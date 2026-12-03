@@ -201,9 +201,9 @@ retirement and engine closure release the pending buffers.
 
 Numerical frontier traversal orders alternatives by inherited checked objective
 bounds, visiting unbounded alternatives first. It keeps both children of every
-split, including unresolved leaves. A checked branching recommendation can preserve
-the selected parent's scheduling rank for the first child. The other child uses
-the ordinary rank. Improved checked incumbents reawaken those
+split, including unresolved leaves. A checked branching recommendation can make
+the first child the next funded continuation. Its complementary child enters the
+ordinary queue. Improved checked incumbents reawaken unresolved
 leaves for dominance closure. An ancestor bound can close a queued child without
 another LP query. The traversal can reuse the checked ancestor proof for siblings
 whose scopes imply its assumptions. An import keeps the ancestor scope for final

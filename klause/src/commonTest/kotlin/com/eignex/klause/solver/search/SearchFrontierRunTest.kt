@@ -6,18 +6,10 @@ import kotlin.test.assertIs
 
 class SearchFrontierRunTest {
     @Test
-    fun `frontier should continue a preferred child before a tied region`() {
-        assertEquals(listOf("0-", "00", "1-", "01", "10", "11"), preferredVisits(firstRank = 0))
-    }
-
-    @Test
-    fun `frontier should carry the selected parent rank to only the preferred child`() {
-        assertEquals(listOf("0-", "00", "1-", "10", "11", "01"), preferredVisits(firstRank = 10))
-    }
-
-    private fun preferredVisits(firstRank: Int): List<String> {
+    fun `frontier should resume a preferred child before better ranked regions`() {
         val session = SearchSession(emptyList())
         val visited = ArrayList<String>()
+        var released = false
         session.initialize()
         val policy = object : SearchNodePolicy {
             override fun beforeBranch(context: SearchContext): SearchNodeDisposition {
@@ -29,16 +21,27 @@ class SearchFrontierRunTest {
                     false -> "0"
                     null -> "-"
                 }
-                return if (right == null) SearchNodeDisposition.Expand else SearchNodeDisposition.Prune
+                if (!left && !released) return SearchNodeDisposition.Indeterminate
+                return if (left && right == null) SearchNodeDisposition.Expand else SearchNodeDisposition.Prune
             }
         }
         val run = SearchFrontierRun(session, SearchSolveParams(), BooleanBranching.SourceOrder(2), policy,
-            SearchDecisionBudget.Unlimited, { if (session.boolValue(0) == false) firstRank else 0 },
-            Comparator<Int> { left, right -> left.compareTo(right) },
-            { false }, preferFirstChild = { session.boolValue(0) == false && session.boolValue(1) == null })
+            SearchDecisionBudget.Unlimited, {
+                when (session.boolValue(0)) {
+                    false -> -1
+                    true -> 10
+                    null -> 0
+                }
+            }, Comparator<Int> { left, right -> left.compareTo(right) },
+            { visited.size == 2 && !released }, revision = { if (released) 1L else 0L },
+            continueFirstChild = { session.boolValue(0) == true && session.boolValue(1) == null })
 
-        assertIs<SearchRunEvent.Exhausted>(run.next())
-        return visited
+        assertIs<SearchRunEvent.Paused>(run.next())
+        released = true
+        val result = run.next()
+
+        assertIs<SearchRunEvent.Exhausted>(result)
+        assertEquals(listOf("0-", "1-", "10", "0-", "11"), visited)
     }
 
     @Test

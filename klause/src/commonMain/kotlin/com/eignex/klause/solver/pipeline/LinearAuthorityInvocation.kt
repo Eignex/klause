@@ -192,7 +192,7 @@ internal class LinearAuthorityInvocation(
                 else -> requireNotNull(left.second).compareTo(requireNotNull(right.second))
             }
         }, ::paused, { incumbentRevision },
-        preferFirstChild = if (params.sourceReliabilityBranching != SourceReliabilityBranching.SourceOrder)
+        continueFirstChild = if (params.sourceReliabilityBranching != SourceReliabilityBranching.SourceOrder)
             component::preferCheckedSplitContinuation else null,
     )
 
