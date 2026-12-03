@@ -9,7 +9,7 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 
-private const val RANK_CAPACITY_REROUTE_COST = false
+private const val RANK_CAPACITY_REROUTE_COST = true
 
 private data class FlowIncidence(val row: Int, val sign: Int)
 private data class FlowStep(val arc: Int, val to: Int, val direction: Int)
