@@ -98,6 +98,8 @@ internal class LinearAuthorityInvocation(
         override val accounting get() = currentStop.accounting
         override val admission get() = admissionFrom(currentStop)
     }
+    private val automaticCheckStop = if (automaticCapacity) stop or ExecutionControl { !canPayReceivingReceipt() }
+    else stop
     private var sliceEnd: ComparableTimeMark? = null
     private var endWork = Long.MAX_VALUE
     private var startWork = 0L
@@ -238,9 +240,14 @@ internal class LinearAuthorityInvocation(
             external()?.takeUnless { it === incumbent }?.let { sample ->
                 val before = incumbentRevision
                 val automatic = automaticCapacity && supportsAutomaticCapacity(sample)
-                val completed = if (params.sourceIncumbentCompletion || automatic)
-                    completion?.complete(context, sample, stop) else sample
-                val offered = completed ?: sample.takeIf { automatic && !params.sourceIncumbentCompletion }
+                val completed = when {
+                    params.sourceIncumbentCompletion -> completion?.complete(context, sample, stop)
+                    automatic -> completion?.complete(context, sample, automaticCheckStop)
+                    else -> sample
+                }
+                val offered = completed ?: sample.takeIf {
+                    automatic && !params.sourceIncumbentCompletion && canPayReceivingReceipt()
+                }
                 if (offered != null && offered !== incumbent) {
                     offer(offered, external = true, automaticallyCompleted = automatic && completed != null)
                 }
@@ -423,8 +430,9 @@ internal class LinearAuthorityInvocation(
     }
 
     private fun offer(sample: Sample, external: Boolean, automaticallyCompleted: Boolean = false) {
+        val cancellation = if (automaticallyCompleted) automaticCheckStop else stop
         val checking = if (external && (params.sourceIncumbentCompletion || automaticallyCompleted))
-            completion?.checking(stop) ?: stop else stop
+            completion?.checking(cancellation) ?: cancellation else cancellation
         if (checking()) {
             observeExternalOffer(external, "Stopped")
             return

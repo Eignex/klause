@@ -656,7 +656,13 @@ internal class JointLinearRepair(
             prepareAutomaticProjection(cancellation, receivingAllowance?.invoke() ?: 0L)
         }
         advanceRankedProbe(condition, cancellation)?.let { return it }
-        advanceMixedResidual(condition, cancellation)?.let { return it }
+        val mixed = if (automaticMixedResidual && mixedResidualEnabled) {
+            val allowance = receivingAllowance?.invoke() ?: 0L
+            if (allowance == 0L) null else funding.withinWorkAllowance(toSourceWork(allowance)) {
+                advanceMixedResidual(condition, cancellation)
+            }
+        } else advanceMixedResidual(condition, cancellation)
+        mixed?.let { return it }
         if (pending != condition) {
             retire()
             val key = refutationKey(condition, cancellation)
@@ -994,7 +1000,7 @@ internal class JointLinearRepair(
         if (!automaticMixedResidual || automaticProjectionFinished || allowance == 0L ||
             incumbentCompletionCheck == null || sourceIntegers != null || stop() || cancellation()
         ) return
-        val sourceWork = minOf(allowance, Long.MAX_VALUE / LP_WORK_PER_NODE) * LP_WORK_PER_NODE
+        val sourceWork = toSourceWork(allowance)
         val workBefore = funding.spent
         val allocationBefore = funding.allocated
         try {
@@ -1030,12 +1036,15 @@ internal class JointLinearRepair(
     private fun receivingWindowOpen(): Boolean =
         receivingShape != false && sourceIntegers == null && !stop() && !funding.paused
 
+    private fun toSourceWork(allowance: Long): Long =
+        minOf(allowance, Long.MAX_VALUE / LP_WORK_PER_NODE) * LP_WORK_PER_NODE
+
     private fun advanceReceivingOffer(outer: ExecutionControl, allowance: Long): JointMixedResidual.Result? {
         val receipt = receivingReceipt ?: return null
         val cutoff = receivingCutoff ?: return null
         val originalCheck = incumbentCompletionCheck ?: return null
         if (allowance == 0L || receipt.sample.exactReals == null || outer() || !receivingWindowOpen()) return null
-        val sourceWork = minOf(allowance, Long.MAX_VALUE / LP_WORK_PER_NODE) * LP_WORK_PER_NODE
+        val sourceWork = toSourceWork(allowance)
         val token = outer or stop
         val ingressWork = funding.spent
         val ingressBytes = funding.allocated
