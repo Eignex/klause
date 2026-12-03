@@ -1,6 +1,7 @@
 package com.eignex.klause.lp.engine
 
 import com.eignex.klause.simplex.basis.IndexedVector
+import com.eignex.util.collections.IntArrayList
 import kotlin.math.abs
 
 @Suppress("LongParameterList")
@@ -15,13 +16,25 @@ internal class DualLeavingPricing(
     private var collect = false
     private var storage: DualLeavingRows? = null
     private var active: DualLeavingRows? = null
+    private var scanStorage: IntArrayList? = null
+    private var boundedScanRows: IntArrayList? = null
     private var selectedViolation = 0.0
     val violation: Double get() = abs(selectedViolation)
     val belowLower: Boolean get() = selectedViolation < 0.0
 
-    fun begin(carryValues: Boolean) {
+    fun begin(carryValues: Boolean, finiteLower: BooleanArray? = null, finiteUpper: BooleanArray? = null) {
         collect = carryValues && basicVar.size >= MIN_INDEXED_ROWS
         active = null
+        boundedScanRows = if (collect && finiteLower != null && finiteUpper != null) {
+            val rows = scanStorage ?: IntArrayList().also { scanStorage = it }
+            rows.clear()
+            for (row in basicVar.indices) {
+                val column = basicVar[row]
+                if (finiteLower[column] || finiteUpper[column]) rows.add(row)
+            }
+            // The open sides persist for the pass. A free basic cannot violate a bound and leave its row.
+            rows.takeIf { it.size <= basicVar.size - sparseLimit }
+        } else null
     }
 
     fun select(
@@ -90,8 +103,11 @@ internal class DualLeavingPricing(
         var capture = rebuild
         var best = -1
         var bestScore = 0.0
-        observations.dualLeavingRowsInspected += basicVar.size
-        for (row in basicVar.indices) {
+        val bounded = boundedScanRows
+        val rows = bounded?.size ?: basicVar.size
+        observations.dualLeavingRowsInspected += rows
+        for (position in 0 until rows) {
+            val row = bounded?.get(position) ?: position
             val violation = violation(row, numerical, beta, enforced, finiteLower, finiteUpper)
             if (violation == 0.0) continue
             val score = score(row, violation)

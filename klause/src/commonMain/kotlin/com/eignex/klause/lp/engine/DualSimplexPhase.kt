@@ -82,7 +82,8 @@ internal class DualSimplexPhase(
         var useCached = cachedValues
         var valueUpdates = 0
         val carryValues = model.exactState != null && !artificialBounds.active
-        leavingPricing.begin(carryValues)
+        if (enforced == null) leavingPricing.begin(carryValues, finiteLower, finiteUpper)
+        else leavingPricing.begin(carryValues)
         reducedPricing.clear()
         val carryPricing = !zeroObjective && enforced == null && model.m > 1
         val beta = workspace.dualBeta

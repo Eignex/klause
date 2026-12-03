@@ -89,7 +89,10 @@ verification reprices the selected row. The index admits bases of at least 64
 rows with at most one eighth of the rows violated and falls back to the scan
 when the spike or violations are dense. Ties prefer the lowest row index in
 both paths. An empty index on carried values requests a fresh scan of every
-row before accepting feasibility. Entering selection uses a scaled Harris window, a ministep
+eligible row before accepting feasibility. An unboxed exact pass can use an ordered
+scan of the rows whose initial basic columns have a finite side. Every pivot leaves
+on a bound, so the omitted free basics keep their rows for the pass. A new pass
+captures its own bound presence. Entering selection uses a scaled Harris window, a ministep
 floor and a breakpoint walk. On an unboxed, unmasked optimization pass,
 `DualReducedCostPricing` applies the dual step over the pivotal row's support.
 It updates cached reduced costs and carries the multipliers for columns priced

@@ -58,6 +58,20 @@ class DualLeavingPricingTest {
         assertEquals(128L, fixture.observations.dualLeavingRowsInspected)
     }
 
+    @Test
+    fun `a new pass should scan a row that acquired a finite side`() {
+        val fixture = Fixture()
+        fixture.beta[3] = -8.0
+        fixture.beta[7] = -4.0
+        fixture.beginWithBounds(7)
+        assertEquals(7, fixture.select(refresh = true))
+
+        fixture.beginWithBounds(3, 7)
+
+        assertEquals(3, fixture.select(refresh = true))
+        assertEquals(3L, fixture.observations.dualLeavingRowsInspected)
+    }
+
     private class Fixture {
         val beta = DoubleArray(64)
         val gamma = DoubleArray(beta.size) { 1.0 }
@@ -67,6 +81,8 @@ class DualLeavingPricingTest {
                 addRow(intArrayOf(x), longArrayOf(1L), Relation.EQ, 1L)
             }
         }.build(Sense.MINIMIZE)
+        private var lower: BooleanArray? = null
+        private var upper: BooleanArray? = null
         private val numerical = LpScalingView.create(model, LpScalingOptions(enabled = false))
         val observations = SimplexObservations()
         val pricing = DualLeavingPricing(
@@ -75,7 +91,13 @@ class DualLeavingPricingTest {
             observations, 1e-7,
         ).also { it.begin(carryValues = true) }
 
-        fun select(refresh: Boolean = false): Int = pricing.select(numerical, beta, null, null, null, refresh)
+        fun beginWithBounds(vararg rows: Int) {
+            lower = BooleanArray(model.numVars).apply { for (row in rows) this[model.n + row] = true }
+            upper = BooleanArray(model.numVars)
+            pricing.begin(carryValues = true, lower, upper)
+        }
+
+        fun select(refresh: Boolean = false): Int = pricing.select(numerical, beta, null, lower, upper, refresh)
 
         fun update(vararg rows: Int) {
             val spike = IndexedVector(beta.size)
