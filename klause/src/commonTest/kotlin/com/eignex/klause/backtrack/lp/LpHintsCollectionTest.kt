@@ -66,6 +66,46 @@ class LpHintsCollectionTest {
     }
 
     @Test
+    fun `automatic collection starts only after a slice with a matching LP split`() {
+        val builder = LpBuilder()
+        builder.addVar(0, 10, cost = 1L)
+        val trail = LpBoundTrail(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
+        val relaxation = LpRelaxation(assertNotNull(trail.state.ownerWorkingModel()), intArrayOf(0),
+            booleanArrayOf(false), 0L, intArrayOf(0), IntArray(0))
+        val hints = LpHints(1, 0, directionalGains = true, automaticVariableOrder = true,
+            deferAutomaticAdviceUntilResume = true)
+        val variable = VarRef.IntVar(0)
+        val down = SearchDecision.IntAtMost(0, 2)
+        val up = SearchDecision.IntAtLeast(0, 3)
+        val alternatives = listOf(down, up)
+
+        fun parent() {
+            hints.beginNode(0, 100.0)
+            hints.record(relaxation, doubleArrayOf(2.25), DoubleArray(0))
+            hints.recordObjective(relaxation, 10.0)
+            hints.branch(variable)
+        }
+
+        hints.pauseSearchSlice()
+        for ((decision, point, objective) in listOf(
+            Triple(down, 2.0, 11.0), Triple(up, 3.0, 13.0), Triple(down, 2.0, 11.0),
+        )) {
+            parent()
+            hints.commit(decision, 1)
+            hints.beginNode(1, 100.0)
+            hints.record(relaxation, doubleArrayOf(point), DoubleArray(0))
+            hints.recordObjective(relaxation, objective)
+        }
+        parent()
+        assertEquals(alternatives, hints.orderAlternatives(variable, alternatives, ExecutionControl.Never))
+
+        hints.pauseSearchSlice()
+        parent()
+
+        assertEquals(listOf(up, down), hints.orderAlternatives(variable, alternatives, ExecutionControl.Never))
+    }
+
+    @Test
     fun `unavailable collection preserves ordinary alternatives`() {
         for (condition in listOf("disabled", "unbounded", "missing", "reset", "cancelled")) {
             val builder = LpBuilder()

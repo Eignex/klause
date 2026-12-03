@@ -185,42 +185,43 @@ internal class LpDirectionalHistory(
         parentLimit = start
     }
 
-    fun commit(decision: SearchDecision, level: Int) {
+    fun commit(decision: SearchDecision, level: Int): Boolean {
         if (parentLimit == 0) {
             charge(2L)
             pending = null
-            return
+            return false
         }
         trimParents(level)
         pending = null
         val parent = parents?.getOrNull(level - 1) ?: run {
             charge(3L)
-            return
+            return false
         }
         charge(7L)
         val variable = parent.variable
         val up = when (decision) {
             is SearchDecision.Bool -> {
-                if (variable !is VarRef.Bool || variable.varId != (decision.literal ushr 1)) return
+                if (variable !is VarRef.Bool || variable.varId != (decision.literal ushr 1)) return false
                 decision.literal and 1 == 0
             }
             is SearchDecision.IntAtMost -> {
                 if (variable !is VarRef.IntVar || variable.varId != decision.variable ||
                     decision.upper.toDouble() != parent.split
-                ) return
+                ) return false
                 false
             }
             is SearchDecision.IntAtLeast -> {
                 if (variable !is VarRef.IntVar || variable.varId != decision.variable ||
                     decision.lower.toDouble() != parent.split + 1.0
-                ) return
+                ) return false
                 true
             }
-            else -> return
+            else -> return false
         }
         val distance = if (up) parent.split + 1.0 - parent.value else parent.value - parent.split
-        if (distance <= DISTANCE_TOL || distance >= 1.0 - DISTANCE_TOL) return
+        if (distance <= DISTANCE_TOL || distance >= 1.0 - DISTANCE_TOL) return false
         pending = Pending(parent, up, distance, level)
+        return true
     }
 
     fun infeasible() {

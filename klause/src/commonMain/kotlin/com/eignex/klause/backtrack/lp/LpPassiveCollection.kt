@@ -9,6 +9,7 @@ internal class LpPassiveCollection(
     private val charge: (Long) -> Unit,
     maxChecks: Int = 128,
     maxSelections: Int = 32,
+    private val changedOnly: Boolean = false,
 ) {
     private var remainingChecks = maxChecks
     private var remainingSelections = maxSelections
@@ -57,11 +58,12 @@ internal class LpPassiveCollection(
             }
         }
         if (alternatives != listOf(down, up) && alternatives != listOf(up, down)) return alternatives
+        val proposal = if (preferUp) up else down
+        val differs = alternatives.first() != proposal
+        if (changedOnly && !differs) return alternatives
         remainingSelections--
         charge(16L)
         if (!fresh()) return alternatives.also { observe("PASSIVE_COLLECTION_STALE") }
-        val proposal = if (preferUp) up else down
-        val differs = alternatives.first() != proposal
         observe("PASSIVE_COLLECTION_COMPARED")
         observe(if (differs) "PASSIVE_COLLECTION_PROPOSAL_CHANGED" else "PASSIVE_COLLECTION_PROPOSAL_AGREED")
         if (!fresh()) return alternatives.also { observe("PASSIVE_COLLECTION_STALE") }

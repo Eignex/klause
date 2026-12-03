@@ -401,6 +401,8 @@ must reach it and the proposed first child's lower estimate must exceed the
 ordinary first child's upper estimate. An ordinary deferred range straddling
 the gap keeps the ordinary split. Each estimate scales recent normalized gains
 by the current fractional movement. The chosen split remains exhaustive.
+The pausable automatic worker collects observations during its first visit
+and starts comparing variables only after a slice pauses with a committed LP split.
 The scope retains the most recent oldest-sample stamp of any variable with reliable positive gains
 and skips history lookups until such a variable has been observed, or after all
 such observations have aged out. Samples from different variables cannot open that
@@ -425,11 +427,8 @@ references for variables that have held reliable positive gains in both directio
 each visit still checks the variable's own current observations and fractional point.
 Index growth, visits and reclamation charge the LP allowance. Reset invalidates an
 active visit, and equal scores retain Boolean-before-integer, ascending-ID precedence.
-On discrete working models the default finite LP portfolio worker accepts a variable
-replacement when the proposal's conservative geometric gain exceeds the upper
-geometric gain from the ordinary variable's recent samples. A relative tolerance
-keeps close scores in ordinary order. Automatic variable advice retains ordinary
-child order.
+Automatic variable advice chooses a variable without preferring either of its
+children. A relative tolerance keeps close scores in ordinary order.
 
 The same recent directional estimates can order the selected variable's two
 existing adjacent alternatives. It visits the lower predicted gain first to seek
@@ -449,7 +448,9 @@ child first to collect missing passive information. It uses a recent positive
 directional estimate for the selected variable and only reorders the two adjacent alternatives
 around its fresh fractional LP point. Each direction needs an in-age observation
 before collection can complete a nearly reliable pair, and the more observed side
-must have a stable positive estimate. A scope-wide availability
+must have a stable positive estimate. After resuming, the pausable automatic
+worker can visit the under-observed deferred child of an ordinary lower-first
+integer split. The same collection rules and limits apply. A scope-wide availability
 stamp skips collection lookups until such observations exist. Equal sample counts or two reliable directions
 keep ordinary order. Pooled point replay keeps precedence. Collection checks at most
 128 eligible branches and nominates at most 32 splits per invocation; restarts and

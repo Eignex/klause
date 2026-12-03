@@ -23,13 +23,16 @@ internal class LpHints(
     private val charge: (Long) -> Unit = {},
     private val applyAdvice: Boolean = true,
     private val automaticVariableOrder: Boolean = false,
+    deferAutomaticAdviceUntilResume: Boolean = false,
 ) : LpHintSink {
     private val collect = directionalGains && numIntVars.toLong() + numBoolVars <= 8192L
     private val history = LpDirectionalHistory(observe, charge = charge)
     private val passiveChoice = if (collect) LpPassiveVariableChoice(applyAdvice, observe, charge) else null
     private val passiveValues = if (collect && !automaticVariableOrder) LpPassiveValueChoice(applyAdvice, observe, charge)
     else null
-    private val passiveCollection = if (collect && !automaticVariableOrder) LpPassiveCollection(observe, charge) else null
+    private var passiveCollection = if (collect && !automaticVariableOrder) LpPassiveCollection(observe, charge) else null
+    private var variableAdviceReady = !automaticVariableOrder || !deferAutomaticAdviceUntilResume
+    private var committedLpSplit = false
     private var passivePoint: LpRelaxation? = null
     private var passiveState: LpExactState? = null
     private var freshRecord = false
@@ -166,7 +169,15 @@ internal class LpHints(
         passiveValues?.commit(decision, solveStamp) { !cancelled() && passivePointCurrent() }
         passiveCollection?.commit(decision, solveStamp) { !cancelled() && passivePointCurrent() }
         if (collect && scopeModel != null) {
-            history.commit(decision, depth)
+            val matched = history.commit(decision, depth)
+            if (matched && !variableAdviceReady) committedLpSplit = true
+        }
+    }
+
+    fun pauseSearchSlice() {
+        if (!variableAdviceReady && committedLpSplit) {
+            variableAdviceReady = true
+            passiveCollection = LpPassiveCollection(observe, charge, changedOnly = true)
         }
     }
 
@@ -180,7 +191,7 @@ internal class LpHints(
         return readyDirectionalScore(if (isBool) VarRef.Bool(varId) else VarRef.IntVar(varId))
     }
 
-    private fun hasDirectionalScore(): Boolean = collect && directionalGains && objectiveRecorded &&
+    private fun hasDirectionalScore(): Boolean = variableAdviceReady && collect && directionalGains && objectiveRecorded &&
         history.hasReliableHistory && passivePointCurrent()
 
     val hasDirectionalCandidates: Boolean get() = hasDirectionalScore()
@@ -363,12 +374,13 @@ internal class LpHints(
         cancelled: ExecutionControl,
     ): List<SearchDecision> {
         val collection = passiveCollection ?: return alternatives
-        val values = checkNotNull(passiveValues)
-        values.clear()
+        passiveValues?.clear()
+        val values = passiveValues?.takeIf { history.hasValueHistory }
         collection.clear()
-        val valueReady = history.hasValueHistory
-        val collectReady = cutoff.isFinite() && collection.available && history.hasCollectionHistory
-        if (!history.hasObservations || (!valueReady && !collectReady) ||
+        val collectReady = cutoff.isFinite() && collection.available && history.hasCollectionHistory &&
+            (!automaticVariableOrder || (passiveChoice?.nominatedVariable == null && variable is VarRef.IntVar &&
+                alternatives.firstOrNull() is SearchDecision.IntAtMost))
+        if (!history.hasObservations || (values == null && !collectReady) ||
             cancelled() || !passivePointCurrent()
         ) return alternatives
         val point = passivePoint
@@ -378,7 +390,7 @@ internal class LpHints(
             !cancelled() && passivePoint === point && passiveState === state &&
                 stamp == solveStamp && passivePointCurrent()
         }
-        if (valueReady) {
+        if (values != null) {
             val advised = values.select(variable, value(variable), alternatives, history, stamp,
                 cutoff = cutoff - scopeConstant.toDouble(), fresh = current)
             if (values.hasNomination) return advised
