@@ -51,6 +51,8 @@ internal data class LinearInvocationResult(
     val gapClosed: Boolean = false,
 )
 
+private const val PUBLISH_CAPACITY_REROUTE = false
+
 internal class LinearAuthorityInvocation(
     private val context: SourceProofContext,
     private val params: TheoryParams,
@@ -84,6 +86,8 @@ internal class LinearAuthorityInvocation(
     frontierBranching: SourceReliabilityBranching = SourceReliabilityBranching.SourceOrder,
     private val automaticCapacityColumns: Int? = null,
     private val clock: TimeSource.WithComparableMarks = TimeSource.Monotonic,
+    private val rerouteReceipt: ((Sample) -> Pair<Long, BigFraction>?)? = null,
+    private val onRerouteUse: (Long) -> Unit = {},
 ) : AutoCloseable {
     init {
         require(borrowedAuthority?.funding == null || borrowedAuthority.funding === funding) {
@@ -95,6 +99,8 @@ internal class LinearAuthorityInvocation(
         automaticCapacityColumns in 2..96 && context.coordinateCount <= 512 && context.premiseCount <= 4_096 &&
         context.scope.objective?.sense == ObjectiveSense.MINIMIZE
     private var closed = false
+    private var lastRerouteVersion = 0L
+    private var rerouteProved = false
     private var currentStop = params.timeout.withAccounting(params.cancellation) or params.cancellation
     private val stop = object : ExecutionControl() {
         override fun isCancelled(): Boolean = closed || currentStop()
@@ -272,6 +278,12 @@ internal class LinearAuthorityInvocation(
                     importedIncumbent = incumbent
                     onIncumbentImport?.invoke()
                 }
+                if (!automaticTurnSpent && rerouteReceipt != null) {
+                    val workBefore = funding.spent
+                    probeCapacityReroute(sample)
+                    automaticTurnSpent = funding.spent != workBefore &&
+                        (!canPayReceivingReceipt() || funding.paused)
+                }
             }
             if (stop()) return finish(null, if (params.timeout()) TerminationReason.Timeout
             else TerminationReason.Cancelled)
@@ -325,6 +337,101 @@ internal class LinearAuthorityInvocation(
     private fun paused(): Boolean = work > startWork && (work >= endWork || sliceEnd?.hasPassedNow() == true)
 
     fun canPayReceivingReceipt(): Boolean = work < endWork && sliceEnd?.hasPassedNow() != true
+
+    private fun probeCapacityReroute(sample: Sample) {
+        val receipt = rerouteReceipt ?: return
+        val original = incumbentCompletionCheck ?: return
+        if (rerouteProved || !automaticCapacity || automaticCheckStop()) return
+        if (component.rootBound == null) {
+            observeExternalOffer(true, "RerouteRootPending")
+            return
+        }
+        val scope = context.scope.condition
+        if (scope.coordinateRestrictionCount != 0L || scope.hasIntegerRows) return
+        val (version, cutoff) = receipt(sample) ?: return
+        if (version <= lastRerouteVersion || value?.let { it < cutoff } == true) return
+        val remaining = (endWork - work).coerceIn(0L, Long.MAX_VALUE / LP_WORK_PER_NODE)
+        val allowance = (remaining * LP_WORK_PER_NODE - funding.spent % LP_WORK_PER_NODE).coerceAtLeast(0L)
+        if (allowance == 0L) return
+        lastRerouteVersion = version
+        val before = funding.spent
+        val bytes = funding.allocated
+        try {
+            funding.withinWorkAllowance(allowance) {
+                val token = BoundedIncumbentCheck(budget, automaticCheckStop)
+                val center = rerouteCenter(sample, token)
+                if (center == null) {
+                    observeExternalOffer(true, "RerouteRepresentationDeclined")
+                    return@withinWorkAllowance
+                }
+                val network = LinearCapacityReroute.capture(context, center, funding, token, requireLoaded = true)
+                if (network == null) {
+                    observeExternalOffer(true, "RerouteNetworkDeclined")
+                    return@withinWorkAllowance
+                }
+                val centerValue = workingValue(center, false, token) ?: return@withinWorkAllowance
+                if (centerValue != cutoff || token() || !original(center, centerValue, token) || token()) {
+                    observeExternalOffer(true, "RerouteCenterRejected")
+                    return@withinWorkAllowance
+                }
+                onRerouteUse(version)
+                observeExternalOffer(true, "RerouteCentersChecked")
+                network.propose(funding, token) { candidate, closed, length ->
+                    val improved = workingValue(candidate, false, token)
+                    if (improved == null || improved >= centerValue || token() ||
+                        !original(candidate, improved, token) || token()
+                    ) {
+                        observeExternalOffer(true, "RerouteCandidateDeclined")
+                        false
+                    } else {
+                        val traceWork = 32L + 16L * (center.numIntVars + center.numRealVars)
+                        if (token() || !funding.reserveAllocation(512L + 16L * traceWork)) return@propose false
+                        token.charge(traceWork)
+                        if (token()) return@propose false
+                        val integers = center.ints.joinToString(",")
+                        val reals = requireNotNull(center.exactReals).joinToString(",")
+                        if (token()) return@propose false
+                        candidate.capacityRerouteWitness = true
+                        rerouteProved = true
+                        observeExternalOffer(true, "RerouteOriginalChecked")
+                        externalOffers["numericalRerouteCenterVersion"] = version
+                        externalOffers["numericalReroutePathLength"] = length.toLong()
+                        println("c % capacity-reroute version=$version cutoff=$cutoff center=$centerValue " +
+                            "candidate=$improved closed=$closed path=$length " +
+                            "work=${funding.spent - before} bytes=${funding.allocated - bytes} " +
+                            "publish=$PUBLISH_CAPACITY_REROUTE pins=0 ints=$integers reals=$reals")
+                        if (PUBLISH_CAPACITY_REROUTE) {
+                            callback(candidate, improved)
+                            observeExternalOffer(true, "RerouteEmitted")
+                        }
+                        true
+                    }
+                }
+                externalOffers["numericalRerouteClosures"] = network.testedClosures.toLong()
+                externalOffers["numericalReroutePaths"] = network.foundPaths.toLong()
+            }
+        } catch (_: IncumbentCheckExhausted) {
+            observeExternalOffer(true, "RerouteAllowanceSpent")
+        } finally {
+            val workKey = "numericalRerouteWork"
+            val allocationKey = "numericalRerouteAllocation"
+            externalOffers[workKey] = (externalOffers[workKey] ?: 0L) + funding.spent - before
+            externalOffers[allocationKey] = (externalOffers[allocationKey] ?: 0L) + funding.allocated - bytes
+        }
+    }
+
+    private fun rerouteCenter(sample: Sample, checking: ExecutionControl): Sample? {
+        if (sample.exactReals != null) return sample
+        if (sample.algebraicReals != null || sample.symbolicReals != null || checking() ||
+            !funding.reserveAllocation(128L + 96L * sample.numRealVars)
+        ) return null
+        val reals = List(sample.numRealVars) { id ->
+            if (checking()) return null
+            checking.charge(6L)
+            BigFraction.ofDouble(sample.approximateRealValue(id))?.takeIf { it.den == BIG_ONE } ?: return null
+        }
+        return sample.copy(exactReals = reals)
+    }
 
     private class AutomaticCheckExhausted : RuntimeException()
 
