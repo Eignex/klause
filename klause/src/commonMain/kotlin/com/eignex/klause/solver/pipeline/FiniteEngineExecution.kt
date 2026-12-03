@@ -832,6 +832,10 @@ private fun backtrackDryRun(
 
 private fun AttributedImprovement.toFiniteImprovement(preamble: Duration): FiniteImprovement {
     val improvement = result as MinimizeResult.WithSample
-    val label = if (improvement.sample.capacityBranchWitness) "$workerLabel/capacity-guided-branch" else workerLabel
+    val label = when {
+        improvement.sample.capacityRerouteWitness -> "$workerLabel/capacity-reroute"
+        improvement.sample.capacityBranchWitness -> "$workerLabel/capacity-guided-branch"
+        else -> workerLabel
+    }
     return FiniteImprovement(improvement.sample, label, (elapsed + preamble).inWholeMilliseconds, improvement.objective)
 }
