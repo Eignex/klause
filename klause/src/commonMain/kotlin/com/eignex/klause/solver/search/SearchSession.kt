@@ -2,7 +2,9 @@ package com.eignex.klause.solver.search
 
 import com.eignex.klause.solver.result.OpenTheoryClauseStats
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.PrimaryWorkerStage
 import com.eignex.klause.util.SharingMemoryObservation
+import com.eignex.klause.util.measurePrimaryWorkerCost
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.MutableIntIntMap
 
@@ -415,13 +417,19 @@ class SearchSession(
 
     private fun retractTo(decisionLevel: Int) {
         if (decisionLevel == this.decisionLevel) return
-        trail.retractTo(decisionLevel, if (learning.hasReasons) learnedUnassignments else unassignListener)
-        learning.onRetraction(trail.boolTrail.size)
-        singleComponent?.retract(decisionLevel) ?: components.forEach { it.retract(decisionLevel) }
+        measurePrimaryWorkerCost(PrimaryWorkerStage.SHARED_RETRACTION) {
+            trail.retractTo(decisionLevel, if (learning.hasReasons) learnedUnassignments else unassignListener)
+            learning.onRetraction(trail.boolTrail.size)
+            singleComponent?.retract(decisionLevel) ?: components.forEach { it.retract(decisionLevel) }
+        }
     }
 
     /** Run all components until each has observed the current shared state once. */
-    fun propagate(): ComponentResult {
+    fun propagate(): ComponentResult = measurePrimaryWorkerCost(PrimaryWorkerStage.SHARED_FIXPOINT) {
+        propagateWithin()
+    }
+
+    private fun propagateWithin(): ComponentResult {
         while (true) {
             selfPublicationsPending = false
             while (trail.pendingAssertions.isNotEmpty()) {
@@ -453,7 +461,7 @@ class SearchSession(
             }
             val result = runComponents { it.propagate(this) }
             if (result !is ComponentResult.Consistent) return result
-            val learned = propagateLearnedClauses()
+            val learned = measurePrimaryWorkerCost(PrimaryWorkerStage.LEARNING) { propagateLearnedClauses() }
             if (learned !is ComponentResult.Consistent) return learned
             if (trail.pendingAssertions.isEmpty() && !selfPublicationsPending) return ComponentResult.Consistent
         }
@@ -484,7 +492,7 @@ class SearchSession(
         val resolver = conflictResolver ?: return null
         conflictResolver = null
         conflictOwner = null
-        return resolver to resolver.resolveConflict(this)
+        return resolver to measurePrimaryWorkerCost(PrimaryWorkerStage.LEARNING) { resolver.resolveConflict(this) }
     }
 
     internal val hasNativeConflictResolver: Boolean
