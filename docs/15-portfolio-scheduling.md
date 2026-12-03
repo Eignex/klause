@@ -629,6 +629,8 @@ exact received point that offers a linked capacity exchange with a positive
 saving in fixed objective costs. The worker pays for topology, applicability and
 both source checks within its current grant before using the point to order a
 split. An explicit completion setting takes precedence over automatic selection.
+The frontier retains its depth preference through later verified discoveries.
+A capacity closure still requires the current checked imported point.
 For a verified signed residual projection, Joint instead uses the checked offer
 as a private target. This target can open even without an ordinary query cutoff
 and is tied to the receiving source version and ordered pins. The existing
