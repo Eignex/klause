@@ -60,8 +60,9 @@ private object FrozenJointProjectionSuite : BenchSuite {
     override fun describe() = BenchDescriptor("frozen-joint-projection", "A funded comparison on a frozen Joint opening")
 
     override fun plan(request: BenchRequest): List<BenchCase> {
-        require(request.parameters.keys == setOf("cases", "projected"))
+        require(request.parameters.keys == setOf("cases", "projected", "seed-delivery"))
         val projected = request.parameters.getValue("projected").toBooleanStrict()
+        val delivery = request.parameters.getValue("seed-delivery").toBooleanStrict()
         val cases = BenchProtocol.json.decodeFromString<List<BenchCase>>(request.parameters.getValue("cases"))
         require(cases.size in 1..4 && cases.map { it.id }.distinct().size == cases.size)
         return cases.map { case ->
@@ -69,7 +70,8 @@ private object FrozenJointProjectionSuite : BenchSuite {
             require(source.root == BenchInputRoot.CORPUS && source.role == "model" && source.sha256 != null)
             require(case.parameters.keys == setOf("frame", "frame-sha256", "plain-sha256"))
             require(case.attributes.getValue("suite") == "miplib3" && case.attributes.getValue("problem") == "pk1")
-            case.copy(parameters = case.parameters + mapOf("projected" to projected.toString()),
+            case.copy(parameters = case.parameters + mapOf("projected" to projected.toString(),
+                    "seed-delivery" to delivery.toString()),
                 resources = BenchResources(1, 4096, 90))
         }
     }
@@ -113,7 +115,8 @@ private object FrozenJointProjectionSuite : BenchSuite {
         val system = NumericalFrontierSnapshot.system(working).toString()
         val systemHash = sha256(system.encodeToByteArray())
         val output = replay(working, checker, frame, systemHash, sourceHash, seed,
-            case.parameters.getValue("projected").toBooleanStrict())
+            case.parameters.getValue("projected").toBooleanStrict(),
+            case.parameters.getValue("seed-delivery").toBooleanStrict())
         val details = buildJsonObject {
             put("sourceSha256", sourceHash)
             put("frameSha256", frameHash)
@@ -128,7 +131,7 @@ private object FrozenJointProjectionSuite : BenchSuite {
     }
 
     private fun replay(working: SourceProofContext, checker: Any, frame: JsonObject, systemHash: String,
-        sourceHash: String, seed: Long, projected: Boolean,
+        sourceHash: String, seed: Long, projected: Boolean, delivery: Boolean,
     ): JsonObject {
         fun field(name: String) = frame.getValue(name).jsonPrimitive.content
         if (field("sourceSha256") != sourceHash || field("seed").toLong() != seed ||
@@ -157,7 +160,8 @@ private object FrozenJointProjectionSuite : BenchSuite {
         val binding = type.declaredConstructors.single().newInstance(working, checker)
         val report = type.methods.single { it.name == "compareProjected" }.invoke(binding, center, pins, cutoff,
             field("availableWork").toLong(), field("remainingAllocation").toLong(),
-            field("remainingOperations").toInt(), minOf(1_000_000_000L, field("ownerRemainingNs").toLong()), projected)
+            field("remainingOperations").toInt(), minOf(1_000_000_000L, field("ownerRemainingNs").toLong()),
+            projected, delivery)
         val point = NumericalResidualProfile.call(report, "getCheckedPoint") as Sample?
         return buildJsonObject {
             put("status", "Completed")
