@@ -5,7 +5,6 @@ import com.eignex.klause.lp.SourceLpFunding
 import com.eignex.klause.lp.optimization.withLinearAuthority
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.evidence.SourceClaim
-import com.eignex.klause.solver.evidence.SourceCoordinate
 import com.eignex.klause.solver.evidence.SourceDerivation
 import com.eignex.klause.solver.evidence.SourceEvidence
 import com.eignex.klause.solver.evidence.SourceEvidenceCheck
@@ -33,7 +32,7 @@ internal fun replaySparseClosure(
     source: SourceProofContext,
     frame: JsonObject,
     originalCheck: (Sample, BigFraction, ExecutionControl) -> Boolean,
-    reroute: Boolean,
+    allowUnloaded: Boolean,
     recenter: Boolean,
     cancellation: ExecutionControl,
 ): JsonObject {
@@ -83,8 +82,8 @@ internal fun replaySparseClosure(
     val networks = mutableListOf<FrozenCapacityReroute>()
     var stopped: String? = null
     val failedWorkingChecks = linkedMapOf<String, Int>()
-    fun proposeFrom(anchor: Sample, anchorValue: BigFraction): Sample? {
-        val network = FrozenCapacityReroute.capture(source, anchor, funding, control) ?: return null
+    fun proposeFrom(anchor: Sample, anchorValue: BigFraction, requireLoaded: Boolean): Sample? {
+        val network = FrozenCapacityReroute.capture(source, anchor, funding, control, requireLoaded) ?: return null
         networks += network
         var retained: Sample? = null
         network.propose(funding, control) { sample, integer, length ->
@@ -121,19 +120,12 @@ internal fun replaySparseClosure(
         baseline = evaluate(center)
         val originalCenter = baseline.readOriginalValue()
         if (originalCenter == null) status = "CenterRejected"
+        else if (originalCenter != cutoff) status = "CenterCutoffMismatch"
         else {
-            val proposal = frozenClosures(source, center, funding, control)
-            if (proposal == null) status = "NoSupportedClosure"
-            else {
-                closure = evaluate(proposal.sample)
-                closed = proposal.closed
-            }
-            if (reroute && (closure?.readOriginalValue()?.let { it < cutoff && it < originalCenter } != true)) {
-                val first = proposeFrom(center, originalCenter)
-                if (first == null) status = "NoCheckedReroute"
-                else if (recenter && !control()) {
-                    proposeFrom(first, requireNotNull(closure?.readOriginalValue()))
-                }
+            val first = proposeFrom(center, originalCenter, requireLoaded = !allowUnloaded)
+            if (first == null) status = "NoCheckedReroute"
+            else if (recenter && !control()) {
+                proposeFrom(first, requireNotNull(closure?.readOriginalValue()), requireLoaded = false)
             }
         }
     } catch (_: IncumbentCheckExhausted) {
@@ -149,6 +141,7 @@ internal fun replaySparseClosure(
         put("stop", stopped)
         put("offeredVersion", version)
         put("cutoff", cutoff.toString())
+        put("allowUnloaded", allowUnloaded)
         put("center", baseline ?: JsonNull)
         put("candidate", closure ?: JsonNull)
         put("closedCoordinates", JsonArray(closed.map(::JsonPrimitive)))
@@ -170,63 +163,6 @@ internal fun replaySparseClosure(
         put("allocation", funding.allocated)
         put("remainingWallNanos", remainingWall)
     }
-}
-
-private data class FrozenClosures(val sample: Sample, val closed: List<Int>)
-
-private fun frozenClosures(
-    source: SourceProofContext,
-    sample: Sample,
-    funding: SourceLpFunding,
-    control: ExecutionControl,
-): FrozenClosures? {
-    val columns = sample.numIntVars
-    if (control() || !funding.reserveAllocation(512L + 112L * (columns + sample.numRealVars))) return null
-    control.charge(1L + source.premiseCount.toLong() * 32L + columns * 8L)
-    val directCosts = source.objective.filterKeys { it.kind == SourceCoordinate.Kind.Integer }.mapKeys { it.key.id }
-    val bridgedCosts = if (directCosts.isEmpty()) JointCapacityPoseRank.activationCosts(source, control) else null
-    val costs = bridgedCosts ?: directCosts
-    val linked = BooleanArray(columns)
-    val loaded = BooleanArray(columns)
-    val exactReals = requireNotNull(sample.exactReals)
-    for (premise in source.premises.values) {
-        if (control()) return null
-        val row = premise.inequality
-        if (premise.guardCount != 0 || premise.integerPinCount != 0 || row.strict ||
-            row.supportSize != 2 || !row.rhs.isZero
-        ) continue
-        val terms = row.coefficients.entries
-        val integer = terms.singleOrNull { it.key.kind == SourceCoordinate.Kind.Integer } ?: continue
-        val real = terms.singleOrNull { it.key.kind == SourceCoordinate.Kind.Real } ?: continue
-        if (integer.value >= BigFraction.ZERO || real.value <= BigFraction.ZERO) continue
-        val coordinate = integer.key.id
-        if (coordinate !in linked.indices || real.key.id !in exactReals.indices) continue
-        linked[coordinate] = true
-        if (!exactReals[real.key.id].isZero) loaded[coordinate] = true
-    }
-    val eligible = costs.entries.filter { (column, cost) ->
-        column in linked.indices && linked[column] && !loaded[column] &&
-            cost > BigFraction.ZERO && sample.exactIntValue(column) == BIG_ONE
-    }
-    val selected = listOfNotNull(eligible.maxWithOrNull(Comparator { first, second -> first.value.compareTo(second.value) }))
-    if (selected.isEmpty() || control()) return null
-    control.charge(16L * selected.size)
-    val savings = selected.fold(BigFraction.ZERO) { sum, entry -> sum + entry.value }
-    val integers = sample.ints
-    for (entry in selected) integers[entry.key] = 0L
-    val reals = exactReals.toMutableList()
-    if (bridgedCosts != null) {
-        val objective = source.objective.keys.single()
-        val coefficient = source.premises.values.firstNotNullOfOrNull { premise ->
-            if (control()) return null
-            if (premise.guardCount != 0 || premise.integerPinCount != 0 || premise.inequality.strict) null
-            else premise.inequality.coefficient(objective)?.takeIf { it < BigFraction.ZERO }
-        } ?: return null
-        reals[objective.id] += savings * coefficient.reciprocal()
-    }
-    val proposed = sample.copy(ints = integers, exactInts = null, exactReals = reals,
-        reals = DoubleArray(reals.size) { reals[it].toDouble() })
-    return FrozenClosures(proposed, selected.map { it.key })
 }
 
 private fun JsonObject.readOriginalValue(): BigFraction? =

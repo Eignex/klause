@@ -118,6 +118,7 @@ internal class FrozenCapacityReroute private constructor(
             sample: Sample,
             funding: SourceLpFunding,
             control: ExecutionControl,
+            requireLoaded: Boolean,
         ): FrozenCapacityReroute? {
             val reals = requireNotNull(sample.exactReals)
             if (sample.numBoolVars != 0 ||
@@ -232,6 +233,7 @@ internal class FrozenCapacityReroute private constructor(
                 .filter { costs[it.integer]?.let { cost -> cost > BigFraction.ZERO } == true &&
                     sample.exactIntValue(it.integer) == BIG_ONE && endpoints[it.arc].isNotEmpty() }
                 .sortedWith { first, second -> costs.getValue(second.integer).compareTo(costs.getValue(first.integer)) }
+            if (closing.isEmpty() || (requireLoaded && closing.any { reals[it.arc].isZero })) return null
             return FrozenCapacityReroute(sample, point, objective, objectiveColumn, endpoints, adjacency,
                 capacityLower, upper.copyOf(incidence.size), closing, supplies.size)
         }
