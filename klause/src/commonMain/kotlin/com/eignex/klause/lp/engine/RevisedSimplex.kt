@@ -94,6 +94,7 @@ internal class RevisedSimplex(
     LpDirectionalValueSolver {
     private var activeSolve: LpSolveCursor<FloatLpResult?>? = null
     private var solveStarted = false
+    private var primalOpeningAttempted = false
     override val currentWork: Long get() = work.ops
     internal val lastDevexWeightCorrections: Int get() = observations.lastDevexWeightCorrections
     internal val lastHarrisMinistepSelections: Int get() = observations.lastHarrisMinistepSelections
@@ -1642,6 +1643,19 @@ internal class RevisedSimplex(
                     if (refactorize(LpRefactorReason.RECONCILE_RECOVERY) == SimplexBasisRefactor.FAILED) return null
                 }
             }
+        }
+        if (reset && kept && warm == null && enforced == null && !primalOpeningAttempted &&
+            model.exactState != null && basicValueCache.model == null && objectiveCostColumn() in 0 until n &&
+            basicVar.indices.all { basicVar[it] == model.slackCol(it) }
+        ) {
+            primalOpeningAttempted = true
+            val trial = solvePrimalCore(null, reuse = true, reset = false, progress = progress)
+            if (trial != null || repairStop != null || !resourcesRemain(progress)) return trial
+            // Both phases spend the same solve allowance. Restart with the ordinary logical headings.
+            observations.termination = null
+            observations.warmStarted = false
+            numericalFailure = false
+            return solveCore(null, reuse = false, reset = false, progress = progress)
         }
         if (model.exactState != null) repairNonbasicStatuses()
         val before = basicValueCache.model?.exactState
