@@ -77,6 +77,8 @@ iterate available as a bound proposal for downstream checking.
 The floating LP builder coalesces repeated terms in source order and counts and
 fills primitive CSC arrays in row order. Cancelled entries occupy no slot, but
 rounding during coalescing still marks the coefficients inexact for certification.
+The simplex matrix appends the logical unit columns to the scaled CSC and gives
+the resulting arrays to the basis backend.
 
 Pricing, scatter, accumulation and basis residuals pass cached Koblas column views to
 the default engine. Dual leaving

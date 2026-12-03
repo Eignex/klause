@@ -2661,27 +2661,17 @@ private fun EngineRefactorTrigger.refactorReason(): LpRefactorReason = when (thi
 private fun lpColumns(model: LpScalingView): SparseMatrix {
     val m = model.m
     val n = model.n
-    var nnz = m // one per slack column
-    for (j in 0 until n) model.forEachInColumn(j) { _, _ -> nnz++ }
-    val rows = IntArray(nnz)
-    val cols = IntArray(nnz)
-    val vals = DoubleArray(nnz)
-    var k = 0
-    for (j in 0 until n) {
-        model.forEachInColumn(j) { i, v ->
-            rows[k] = i
-            cols[k] = j
-            vals[k] = v
-            k++
-        }
-    }
+    val structuralEntries = model.colPtr[n]
+    val pointers = model.colPtr.copyOf(model.numVars + 1)
+    val rows = model.rowIdx.copyOf(structuralEntries + m)
+    val values = model.colVal.copyOf(structuralEntries + m)
     for (i in 0 until m) {
-        rows[k] = i
-        cols[k] = n + i
-        vals[k] = 1.0
-        k++
+        val entry = structuralEntries + i
+        pointers[n + i + 1] = entry + 1
+        rows[entry] = i
+        values[entry] = 1.0
     }
-    return SparseMatrix.ofTriplets(m, n + m, rows, cols, vals)
+    return SparseMatrix.wrap(m, model.numVars, pointers, rows, values)
 }
 
 internal class SimplexNumericalMetrics {
