@@ -567,6 +567,7 @@ private fun reconstructCandidates(
     limits: ReconstructionLimits,
     goal: ReconstructionGoal = ReconstructionGoal.ATTAINMENT,
     inputObserver: LpCertificationObserver? = null,
+    preferBasis: Boolean = false,
     validate: (ReconstructionMeter) -> Unit = {},
 ): ReconstructedCertificate {
     val meter = ReconstructionMeter(limits, cancellation)
@@ -607,7 +608,16 @@ private fun reconstructCandidates(
         }
         val rho = if (pointComplete) null else ray?.invoke(meter)
         if (goal != ReconstructionGoal.POINT) checkPoint()
-        if (y != null) current.dual(y, ray = false)
+        val basisFirst = preferBasis && basis != null && goal == ReconstructionGoal.BOUND && limits.maxAttempts > 0
+        if (y != null) {
+            if (basisFirst) {
+                meter.attempts++
+                current.basisDual(y, requireNotNull(basis))?.let {
+                    current.dual(it, ray = false, usesBasis = true, basis = basis)
+                }
+            }
+            if (current.bound == null) current.dual(y, ray = false)
+        }
         if (rho != null && current.point == null) {
             current.dual(rho, ray = true)
             if (current.conflict == null) current.dual(rho.map { meter.fraction(it.negated()) }, ray = true)
@@ -622,7 +632,8 @@ private fun reconstructCandidates(
             var previous: BigInt? = null
             var round = 0
             for (attempt in 0 until limits.maxAttempts) {
-                val repairBasis = goal == ReconstructionGoal.BOUND && y != null && basis != null && attempt == 0
+                val repairBasis = !basisFirst && goal == ReconstructionGoal.BOUND &&
+                    y != null && basis != null && attempt == 0
                 if (repairBasis) {
                     meter.attempts++
                     current.basisDual(requireNotNull(y), requireNotNull(basis))?.let {
@@ -1005,11 +1016,13 @@ internal fun certifyLpBoundOnly(
     observer: LpCertificationObserver? = null,
     policy: LpCertificationPolicy = ProductionLpCertificationPolicy,
     basis: Basis? = null,
+    preferBasis: Boolean = false,
 ): ReconstructedCertificate {
     val observation = observer?.takeUnless { it is LpClaimObservation }?.let {
         LpClaimObservation(LpClaim.BOUND, it)
     }
-    val checked = certifyLpBoundOnlyWithin(model, duals, limits, cancellation, observation ?: observer, policy, basis)
+    val checked = certifyLpBoundOnlyWithin(model, duals, limits, cancellation, observation ?: observer, policy, basis,
+        preferBasis)
     observation?.finish(CertifiedLpResult(null, checked.bound, null, null, checked.conflict,
         false, { null }, reconstruction = checked.metrics))
     return checked
@@ -1023,6 +1036,7 @@ private fun certifyLpBoundOnlyWithin(
     observer: LpCertificationObserver? = null,
     policy: LpCertificationPolicy = ProductionLpCertificationPolicy,
     basis: Basis? = null,
+    preferBasis: Boolean,
 ): ReconstructedCertificate {
     val timer = LpPhaseTimer(observer, LpSolvePhase.BOUND_CERTIFICATE)
     val checked = reconstructCandidates(
@@ -1030,6 +1044,7 @@ private fun certifyLpBoundOnlyWithin(
         { meter -> reconstructIeee(duals, meter) }, null, basis, cancellation, limits,
         goal = ReconstructionGoal.BOUND,
         inputObserver = observer,
+        preferBasis = preferBasis,
         validate = { meter ->
             meter.poll()
             meter.step(duals.size.toLong())

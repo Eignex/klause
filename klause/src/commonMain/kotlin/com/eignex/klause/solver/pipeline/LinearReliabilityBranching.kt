@@ -183,6 +183,8 @@ internal class LinearReliabilityBranching(
         funding.charge(0L, modeledAllocation)
         observe("ProbeChildren", metrics.completed.toLong())
         observe("ProbeCertificateWork", metrics.certificateWork)
+        observe("ProbeCertificateBasisWork", metrics.certificateBasisWork)
+        observe("ProbeCertificateRestarts", metrics.certificateRestarts.toLong())
         observe("ProbePreparationWork", metrics.preparationWork)
         observe("ProbeFloatWork", metrics.solveWork)
         observe("ProbeAllocation", modeledAllocation)
