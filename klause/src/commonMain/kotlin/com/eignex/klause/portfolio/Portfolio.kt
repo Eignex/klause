@@ -14,6 +14,7 @@ import com.eignex.klause.solver.ResumableSolve
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.SearchInitializationCancelled
 import com.eignex.klause.solver.SliceWorkAccounting
+import com.eignex.klause.solver.SliceWorkSnapshot
 import com.eignex.klause.solver.SolveResult
 import com.eignex.klause.solver.incumbent.Candidate
 import com.eignex.klause.solver.incumbent.CandidateVerifier
@@ -477,7 +478,7 @@ class Portfolio(
         terminalCheck: PortfolioTerminalCheck?,
         onAccepted: ((AcceptedPortfolioIncumbent<V>) -> Unit)?,
     ): MinimizeResult {
-        val run = Schedule(cancellation, arrayOfNulls<ResumableSearch>(workers.size))
+        val run = Schedule(cancellation, arrayOfNulls<ResumableSearch>(workers.size), traceProofSlices = true)
         val incumbent = incumbents.exchange
         if (incumbent.current() != null) {
             run.endFeasibilityCoverage()
@@ -548,6 +549,12 @@ class Portfolio(
             pending[claim.arm] = null
             val r = candidate.assignment
             if (claim.fault != null || !incumbents.isImproving(candidate.objective)) return
+            claim.proofSlice?.let { slice ->
+                if (slice.drainsAtFirstCheck == null) {
+                    slice.drainsAtFirstCheck = slice.drainCount
+                    slice.workAtFirstCheck = run.handles[claim.arm]?.work
+                }
+            }
             val started = TimeSource.Monotonic.markNow()
             val verification = verifyWitness(workers[claim.arm], r.sample, r.objective)
             claim.verified(verification)
@@ -577,6 +584,7 @@ class Portfolio(
             val arm = claim.arm
             val worker = workers[arm]
             claim.hadIncumbent = incumbent.current() != null
+            claim.proofSlice?.let { it.workAtStart = run.handles[arm]?.work }
             val opening = run.handles[arm] == null
             val armToken = segmentToken(worker, run.token, claim)
             val workerBound = {
@@ -726,6 +734,18 @@ class Portfolio(
                 claim.checkingNanos += checkingStarted.elapsedNow().inWholeNanoseconds
             }
             claim.trialTime = evaluationStarted.elapsedNow()
+            claim.proofSlice?.let { slice ->
+                slice.offeredMillis = offeredMillis
+                slice.repaidWork = (handle as? SliceWorkAccounting)?.repaidWork
+                slice.workAtEnd = handle?.work
+            }
+            claim.selectorProbe?.let { probe ->
+                val accounting = handle as? SliceWorkAccounting
+                probe.snapshot = accounting?.workSnapshot
+                probe.repaidWork = accounting?.repaidWork
+                probe.offeredMillis = offeredMillis
+                probe.opened = opening && handle != null
+            }
             run.locked {
                 run.observeContinuation(claim, handle, !opening, work, offeredMillis, terminal, failure)
                 val checkingStarted = TimeSource.Monotonic.markNow()
@@ -872,6 +892,41 @@ class Portfolio(
         return if (reason == null) Verification.Accepted(Candidate(sample, value)) else Verification.Rejected(reason)
     }
 
+    private class ProofSliceCapture(val ordinal: Int, val startedMillis: Long) {
+        val imports = mutableListOf<ClauseDrain>()
+        var drainCount = 0
+        var workAtStart: Long? = null
+        var workAtEnd: Long? = null
+        var offeredMillis: Long? = null
+        var repaidWork: Long? = null
+        var drainsAtFirstCheck: Int? = null
+        var workAtFirstCheck: Long? = null
+
+        fun recordDrain(drain: ClauseDrain) {
+            drainCount++
+            if (imports.size < 64) imports.add(drain)
+        }
+    }
+
+    private class EarlyClaimCapture(val selection: String, val previousExports: Long) {
+        var work = 0L
+        var charge = 0L
+    }
+
+    private class SelectorProbeCapture {
+        var snapshot: SliceWorkSnapshot? = null
+        var repaidWork: Long? = null
+        var offeredMillis: Long? = null
+        var opened = false
+        var drainCount = 0
+        val imports = ArrayList<ClauseDrain>(8)
+
+        fun recordDrain(drain: ClauseDrain) {
+            drainCount++
+            if (imports.size < 8) imports.add(drain)
+        }
+    }
+
     // A whole segment is the arm's share of the entire solve, run on a lane of its own until the run ends.
     private class Claim(
         val arm: Int,
@@ -898,6 +953,9 @@ class Portfolio(
         var initializationWork = 0L
         var selectedPhase = PortfolioPhase.FEASIBILITY
         var includesWorkRepayment = false
+        var proofSlice: ProofSliceCapture? = null
+        var earlyCapture: EarlyClaimCapture? = null
+        var selectorProbe: SelectorProbeCapture? = null
 
         fun verified(verdict: Verification<*, *>?) {
             if (verdict != null && verificationWork < Long.MAX_VALUE) verificationWork++
@@ -931,7 +989,19 @@ class Portfolio(
     // locked; a handle is advanced only by the lane holding its arm; preparation hints are read only while the arm
     // is idle.
     @Suppress("TooGenericExceptionCaught")
-    private inner class Schedule<H : AutoCloseable>(cancellation: ExecutionControl, val handles: Array<H?>) {
+    private inner class Schedule<H : AutoCloseable>(
+        cancellation: ExecutionControl,
+        val handles: Array<H?>,
+        traceProofSlices: Boolean = false,
+    ) {
+        private val tracedProofArm =
+            if (traceProofSlices && lanes == 1 && diagnostics == null && workerExitReporting) {
+                workers.indexOfFirst { it.label == "bt/satOptimized" }
+            } else -1
+        private val proofSlices = if (tracedProofArm >= 0) ArrayList<ProofSlice>(4) else null
+        private val earlyClaims = if (tracedProofArm >= 0) ArrayList<EarlyClaim>(9) else null
+        private var selectorProbe: SelectorProbe? = null
+        private val coverageSamples = if (earlyClaims != null) ArrayList<EarlyCoverage>(3) else null
         private val scopedReward = if (rewardPolicy is SourceRateReward)
             rewardPolicy.fresh(workers.map { it.family }) else rewardPolicy
         val pricesAcceptedGains: Boolean get() = scopedReward is SourceRateReward
@@ -1171,6 +1241,10 @@ class Portfolio(
             val notification = runCatching {
                 diagnostics?.onEvent?.invoke(finished)
                 onProgress?.invoke(finished)
+                proofSlices?.forEach { onProgress?.invoke(it) }
+                earlyClaims?.forEach { onProgress?.invoke(it) }
+                coverageSamples?.forEach { onProgress?.invoke(it) }
+                selectorProbe?.let { onProgress?.invoke(it) }
             }
             if (failure != null) {
                 notification.exceptionOrNull()?.takeUnless { it === failure }?.let(failure::addSuppressed)
@@ -1188,14 +1262,41 @@ class Portfolio(
                 while (!token() && (diagnostics == null || chargedWork < diagnostics.workLimit)) {
                     val claim = claim(index) ?: break
                     val started = runTimeSource.markNow()
+                    val slices = proofSlices
+                    val tracedMeter = if (slices != null && claim.arm == tracedProofArm && slices.size < 4 &&
+                        claim.selectedPhase == PortfolioPhase.FEASIBILITY
+                    ) {
+                        val capture = ProofSliceCapture(slices.size + 1, epoch.elapsedNow().inWholeMilliseconds)
+                        claim.proofSlice = capture
+                        workers[claim.arm].sharingMeter?.also { meter ->
+                            meter.onClauseDrain = capture::recordDrain
+                        }
+                    } else if (claim.earlyCapture != null && claim.probing &&
+                        workers[claim.arm].label == "bt/selector-switch" && selectorProbe == null
+                    ) {
+                        val capture = SelectorProbeCapture()
+                        claim.selectorProbe = capture
+                        workers[claim.arm].sharingMeter?.also { meter ->
+                            meter.onClauseDrain = capture::recordDrain
+                        }
+                    } else null
                     try {
                         segment(claim)
                     } finally {
+                        tracedMeter?.onClauseDrain = null
                         val spent = started.elapsedNow().inWholeNanoseconds
                         locked {
                             busy[claim.arm] = false
                             activeSince[claim.arm] = null
                             armNanos[claim.arm] += spent
+                            claim.earlyCapture?.let { capture ->
+                                val worker = workers[claim.arm]
+                                val exports = worker.sharingMeter?.clauseExports() ?: 0L
+                                earlyClaims?.add(EarlyClaim(
+                                    claim.segment, worker.label, capture.selection, claim.handleNodes, sliceWork,
+                                    capture.work, capture.charge, spent, exports - capture.previousExports,
+                                ))
+                            }
                             progressLog.active(claim.arm, spent)
                             totalNanos += spent
                         }
@@ -1239,8 +1340,11 @@ class Portfolio(
                 eligible.filter { preparationRevisits[it] && !busy[it] && !retired[it] }
                     .minByOrNull { (it - nextPreparationArm + workers.size) % workers.size }
             }
-            val owed = if (dedicated || earlyCore != null || probe != null) null
-            else owedArm(eligible) ?: owedCompleteArm(eligible)
+            val traceClaim = earlyClaims != null && segmentIndex < 9
+            val checkCoverage = !dedicated && earlyCore == null && probe == null
+            val shareOwed = if (checkCoverage) owedArm(eligible) else null
+            val coverageOwed = if (checkCoverage && shareOwed == null) owedCompleteArm(eligible, traceClaim) else null
+            val owed = shareOwed ?: coverageOwed
             val arm = when {
                 dedicated -> lane
 
@@ -1296,6 +1400,18 @@ class Portfolio(
             ).also { claim ->
                 claim.selectedPhase = if (feasibilityComplete) PortfolioPhase.IMPROVEMENT
                 else PortfolioPhase.FEASIBILITY
+                if (traceClaim) {
+                    val selection = when {
+                        dedicated -> "dedicated"
+                        earlyCore != null -> "early-core"
+                        probe != null -> "probe"
+                        shareOwed != null -> "minimum-share"
+                        coverageOwed != null -> "feasibility-coverage"
+                        revisit != null -> "preparation-revisit"
+                        else -> "policy"
+                    }
+                    claim.earlyCapture = EarlyClaimCapture(selection, workers[arm].sharingMeter?.clauseExports() ?: 0L)
+                }
                 diagnostics?.onEvent?.invoke(PortfolioEvent.Selected(claim.segment, arm, workers[arm].label,
                     claim.sliceWork))
             }
@@ -1413,7 +1529,7 @@ class Portfolio(
             return free.maxBy { debt.getValue(it) }.takeIf { debt.getValue(it) > 0.0 }
         }
 
-        private fun owedCompleteArm(eligibleArms: List<Int>): Int? {
+        private fun owedCompleteArm(eligibleArms: List<Int>, trace: Boolean = false): Int? {
             if (feasibilityComplete) return null
             val active = eligibleArms.filter { !retired[it] && !workers[it].auxiliaryProof }
             val complete = active.filter { workers[it].family == ArmFamily.Backtrack }
@@ -1427,7 +1543,10 @@ class Portfolio(
             val lag = if (diagnostics != null) baseSliceWork else baseSliceMillis.milliseconds.inWholeNanoseconds
             val covered = (elapsed.values.sum() - lag).coerceAtLeast(0.0)
             val owed = covered / activeFamilyCount / complete.size
-            return free.minBy { elapsed.getValue(it) }.takeIf { elapsed.getValue(it) < owed }
+            val least = free.minBy { elapsed.getValue(it) }
+            val elapsedLeast = elapsed.getValue(least)
+            if (trace) coverageSamples?.add(EarlyCoverage(segmentIndex, workers[least].label, elapsedLeast, owed))
+            return least.takeIf { elapsedLeast < owed }
         }
 
         private fun policyFamily(arm: Int): ArmFamily {
@@ -1508,6 +1627,17 @@ class Portfolio(
             val searchCharge = if (work > 0L || claim.includesWorkRepayment) work else claim.sliceWork
             val checking = if (diagnostics != null) claim.verificationWork else 0L
             val charge = searchCharge + minOf(checking, Long.MAX_VALUE - searchCharge)
+            claim.earlyCapture?.let {
+                it.work = work
+                it.charge = charge
+            }
+            claim.selectorProbe?.let { probe ->
+                selectorProbe = SelectorProbe(
+                    claim.segment, claim.handleNodes, work, charge, probe.offeredMillis,
+                    claim.trialTime.inWholeMilliseconds, claim.initializationWork, probe.repaidWork, probe.opened,
+                    probe.snapshot, probe.drainCount, probe.imports,
+                )
+            }
             armWork[arm] += charge
             chargedWork += minOf(charge, Long.MAX_VALUE - chargedWork)
             diagnostics?.onEvent?.invoke(PortfolioEvent.Charged(claim.segment, arm, work, checking, charge, failed))
@@ -1539,6 +1669,14 @@ class Portfolio(
             recorded[arm] = true
             progressLog.record(settled, claim.checkingNanos)
             onProgress?.invoke(PortfolioEvent.Progressed(settled))
+            claim.proofSlice?.let { slice ->
+                proofSlices?.add(ProofSlice(
+                    slice.ordinal, claim.segment, claim.handleNodes, slice.offeredMillis, slice.repaidWork,
+                    work, claim.trialTime.inWholeMilliseconds, claim.verificationWork, claim.improved,
+                    slice.drainsAtFirstCheck, slice.workAtFirstCheck, slice.workAtStart, slice.workAtEnd,
+                    slice.startedMillis, slice.drainCount, slice.imports,
+                ))
+            }
             val reward = if (failed || claim.fault != null) {
                 (scopedReward as? SourceRateReward)?.reward(settled)
                 0.0
