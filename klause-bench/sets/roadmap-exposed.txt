@@ -352,3 +352,9 @@ klause-generated-4657-v4/anneal-reactors
 # Reservation: https://github.com/Eignex/klause/pull/5018
 klause-generated-4657-v5/lineage-a
 klause-generated-4657-v5/lineage-b
+
+# #4653 first use covers two exact proof-learning confirmation families and their related encodings.
+# Custody: https://github.com/Eignex/klause/pull/4931
+# Protocol: https://github.com/Eignex/klause/issues/4653#issuecomment-7383620956
+klause-generated-4653-v1/relay-budget
+klause-generated-4653-v1/storage-reservation
