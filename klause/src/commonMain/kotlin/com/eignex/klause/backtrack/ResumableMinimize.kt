@@ -1,5 +1,6 @@
 package com.eignex.klause.backtrack
 
+import com.eignex.klause.backtrack.lp.LpChildOutcomeCensus
 import com.eignex.klause.backtrack.lp.LpHints
 import com.eignex.klause.backtrack.lp.LpSiblingDecisionTrace
 import com.eignex.klause.backtrack.lp.lbTreeSearch
@@ -743,6 +744,12 @@ internal class ResumableMinimize(
                 siblingTrace = params.onEvent?.takeIf { siblingOrder && !params.lpDirectionalGains }?.let { emit ->
                     LpSiblingDecisionTrace({ emit(SearchEvent.FiniteSiblingTrace(it)) }, tracePrefix = true,
                         decisionAt = { searchSession.decisionAt(it) }, spent = { slice.spent() })
+                },
+                childOutcomeCensus = params.onEvent?.takeIf {
+                    siblingOrder && !params.lpDirectionalGains && !params.lpDirectionalAdvice
+                }?.let { emit ->
+                    LpChildOutcomeCensus({ emit(SearchEvent.FiniteSiblingTrace(it)) },
+                        { searchSession.decisionAt(it) }, { slice.spent() })
                 })
         }
         lpEngine.lpHints = lpHints
@@ -1844,6 +1851,10 @@ internal class ResumableMinimize(
             lpHints?.siblingTrace?.assertion(decision, status)
         }
 
+        override fun onRetraction(level: Int, reason: String) {
+            lpHints?.childOutcomeCensus?.retract(level, reason)
+        }
+
         override fun onRestart() {
             lpHints?.siblingTrace?.restart()
             lpHints?.resetHistory()
@@ -1875,6 +1886,7 @@ internal class ResumableMinimize(
 
         override fun orderAlternatives(variable: VarRef, alternatives: List<SearchDecision>): List<SearchDecision> {
             val ordered = lpHints?.orderAlternatives(variable, alternatives, params.cancellation) ?: alternatives
+            lpHints?.observeChildOutcomes(variable, ordered, session.decisionLevel + 1)
             lpHints?.traceNomination(ordered, session.decisionLevel + 1)
             if (sourcePreference != null) {
                 val first = ordered.firstOrNull()
@@ -2044,7 +2056,10 @@ internal class ResumableMinimize(
             stoppedOptimizationLeaf = null
             clearOptimization()
             pendingIncumbent = incumbent
-            if (incumbent != null) lpHints?.siblingTrace?.incumbent(incumbent.objective)
+            if (incumbent != null) {
+                lpHints?.siblingTrace?.incumbent(incumbent.objective)
+                lpHints?.childOutcomeCensus?.incumbent(incumbent.objective)
+            }
             return when {
                 unboundedLeaf != null -> SearchModelDisposition.Surface
 

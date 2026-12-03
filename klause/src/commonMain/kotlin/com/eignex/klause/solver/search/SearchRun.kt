@@ -172,6 +172,10 @@ class SearchRun internal constructor(
                             branchObserver?.onUncommittedAssertion(decision, status)
                         }
 
+                        override fun onRetraction(level: Int, reason: String) {
+                            branchObserver?.onRetraction(level, reason)
+                        }
+
                         override fun onCommit(decision: SearchDecision, decisionLevel: Int) {
                             decisions++
                             observer.onCommit(decision, decisionLevel)
@@ -588,6 +592,7 @@ class SearchRun internal constructor(
                 }
             }
         }
+        branchObserver?.onRetraction(frame.level, "exhausted-frame")
         frames.removeLast()
         return Advance.Exhausted
     }
@@ -609,7 +614,10 @@ class SearchRun internal constructor(
     private fun backtrack(): Boolean {
         while (frames.isNotEmpty()) {
             val frame = frames.last()
-            if (unfinishedDecision == null && session.decisionLevel > frame.level) session.popTo(frame.level)
+            if (unfinishedDecision == null && session.decisionLevel > frame.level) {
+                branchObserver?.onRetraction(frame.level, "chronological")
+                session.popTo(frame.level)
+            }
             when (advanceFrame()) {
                 Advance.Expanded -> return true
 
@@ -692,6 +700,7 @@ class SearchRun internal constructor(
             learnedApplied = true
             params.restart.recordConflict(conflict.lbd, session.decisionLevel)
             observer.onLearnedConflict(conflict)
+            branchObserver?.onRetraction(conflict.decisionLevel, "backjump")
             session.popTo(conflict.decisionLevel)
             while (frames.isNotEmpty() && frames.last().level >= conflict.decisionLevel) frames.removeLast()
             when (val result = conflict.apply(session)) {
@@ -729,6 +738,7 @@ class SearchRun internal constructor(
     }
 
     private fun rememberIndeterminate() {
+        branchObserver?.onRetraction(queryRoot, "indeterminate")
         sawIndeterminate = true
         val cause = session.executionControls.stopCause
         indeterminateCause = cause.takeUnless { it == SearchStopCause.Timeout || it == SearchStopCause.Cancelled }
@@ -783,23 +793,26 @@ class SearchRun internal constructor(
         }
     }
 
-    private fun restart(): SearchRunEvent? = when (session.restartAt(queryRoot)) {
-        ComponentResult.Consistent -> {
-            frames.clear()
-            params.restart.onRestart()
-            observer.onRestart(decisionsSinceRestart)
-            decisionsSinceRestart = 0L
-            params.restart.beginRun()
-            lifecycle.onRestart(session).toEvent(SearchComponentStop.Site.Restart)
-        }
+    private fun restart(): SearchRunEvent? {
+        branchObserver?.onRetraction(queryRoot, "restart")
+        return when (session.restartAt(queryRoot)) {
+            ComponentResult.Consistent -> {
+                frames.clear()
+                params.restart.onRestart()
+                observer.onRestart(decisionsSinceRestart)
+                decisionsSinceRestart = 0L
+                params.restart.beginRun()
+                lifecycle.onRestart(session).toEvent(SearchComponentStop.Site.Restart)
+            }
 
-        is ComponentResult.Conflict -> finish(SearchRunEvent.Exhausted)
+            is ComponentResult.Conflict -> finish(SearchRunEvent.Exhausted)
 
-        ComponentResult.Indeterminate -> if (session.cancelled()) {
-            lifecycle.onCancellation(session).toEvent(SearchComponentStop.Site.ExecutionControl)
-                ?: finish(SearchRunEvent.Indeterminate.Cancelled)
-        } else {
-            finish(SearchRunEvent.Indeterminate.Component, SearchComponentStop.Site.RestartPropagation)
+            ComponentResult.Indeterminate -> if (session.cancelled()) {
+                lifecycle.onCancellation(session).toEvent(SearchComponentStop.Site.ExecutionControl)
+                    ?: finish(SearchRunEvent.Indeterminate.Cancelled)
+            } else {
+                finish(SearchRunEvent.Indeterminate.Component, SearchComponentStop.Site.RestartPropagation)
+            }
         }
     }
 
@@ -934,6 +947,9 @@ interface SearchBranchAttemptObserver : SearchRunObserver {
 
     /** Disposition of an alternative whose assertion does not commit at this observation. */
     fun onUncommittedAssertion(decision: SearchDecision, status: String) {}
+
+    /** Retraction of active search decisions above the given level. */
+    fun onRetraction(level: Int, reason: String) {}
 }
 
 /** Supplies Boolean alternatives before component-owned residual splits. */

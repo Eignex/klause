@@ -135,6 +135,10 @@ internal class BacktrackBrancher(
         branching.onAssertion(decision, status)
     }
 
+    override fun onRetraction(level: Int, reason: String) {
+        branching.onRetraction(level, reason)
+    }
+
     override fun onCommit(decision: SearchDecision, decisionLevel: Int) {
         branching.onCommit(decision, decisionLevel)
         branchObserver?.onCommit(decision, decisionLevel)
@@ -238,6 +242,7 @@ internal interface BacktrackBranching {
     fun onBranch(variable: VarRef) {}
 
     fun onAssertion(decision: SearchDecision, status: String) {}
+    fun onRetraction(level: Int, reason: String) {}
 
     fun onCommit(decision: SearchDecision, depth: Int) {}
 

@@ -24,6 +24,7 @@ internal class LpHints(
     private val applyAdvice: Boolean = true,
     pairedSiblingOrder: Boolean = false,
     val siblingTrace: LpSiblingDecisionTrace? = null,
+    val childOutcomeCensus: LpChildOutcomeCensus? = null,
 ) : LpHintSink {
     private val pairSiblings = pairedSiblingOrder && !directionalGains
     private val collect = (directionalGains || pairSiblings) && numIntVars.toLong() + numBoolVars <= 8192L
@@ -52,6 +53,7 @@ internal class LpHints(
     fun beginNode(depth: Int, bound: Double) {
         clearPassivePoint()
         siblingTrace?.beforeLp(depth, bound)
+        childOutcomeCensus?.beginNode(depth, bound)
         if (scopeModel != null) charge(1L)
         cutoff = bound
         freshRecord = false
@@ -62,6 +64,7 @@ internal class LpHints(
 
     override fun recordObjective(relaxation: LpRelaxation, objective: Double) {
         siblingTrace?.optimum(relaxation, objective)
+        childOutcomeCensus?.optimum(relaxation)
         if (collect) {
             charge(2L)
             observe(if (pairSiblings) "PASSIVE_SIBLING_OPTIMUM_CHECK" else "PASSIVE_VARIABLE_OPTIMUM_CHECK")
@@ -167,6 +170,7 @@ internal class LpHints(
     }
 
     fun commit(decision: SearchDecision, depth: Int, cancelled: ExecutionControl = ExecutionControl.Never) {
+        childOutcomeCensus?.commit(decision, depth)
         siblingTrace?.visitSibling(decision, depth)
         siblingTrace?.assertion(decision, "committed")
         siblingTrace?.replaced(depth)
@@ -185,6 +189,21 @@ internal class LpHints(
 
     fun traceNomination(ordered: List<SearchDecision>, depth: Int) {
         traceParent?.let { siblingTrace?.nominate(it, ordered, depth, applyAdvice) }
+    }
+
+    fun observeChildOutcomes(variable: VarRef, alternatives: List<SearchDecision>, depth: Int) {
+        val census = childOutcomeCensus ?: return
+        if (variable !is VarRef.IntVar || alternatives.size != 2 || !cutoff.isFinite() || !passivePointCurrent()) return
+        val lower = alternatives[0] as? SearchDecision.IntAtMost ?: return
+        val upper = alternatives[1] as? SearchDecision.IntAtLeast ?: return
+        if (lower.variable != variable.varId || upper.variable != variable.varId || lower.upper == Long.MAX_VALUE ||
+            lower.upper + 1L != upper.lower
+        ) return
+        val point = value(variable)
+        if (!(point > lower.upper.toDouble() && point < upper.lower.toDouble())) return
+        val relaxation = passivePoint ?: return
+        val state = passiveState ?: return
+        census.nominate(solveStamp, depth, point, cutoff, lower, upper, LpChildOutcomeCensus.Scope(relaxation, state))
     }
 
     private fun traceRepeatedPair(variable: VarRef, value: Double, forecast: LpDirectionalHistory.SiblingForecast) {
