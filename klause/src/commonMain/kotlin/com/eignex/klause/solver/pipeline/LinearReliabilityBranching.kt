@@ -66,6 +66,7 @@ internal class LinearReliabilityBranching(
     private var stamp = 0L
     private var probeWork = 0L
     private var probes = 0
+    private var nearbyParents = 0
 
     class CheckedChoice(val candidate: Pair<SourceCoordinate, BigFraction>, val split: LinearCheckedSplit)
 
@@ -133,7 +134,21 @@ internal class LinearReliabilityBranching(
         measure: (Pair<SourceCoordinate, BigFraction>, Long, (LpProbeMetrics) -> Unit) -> LinearCheckedSplit?,
     ): CheckedChoice? {
         if (probes > 0 || candidates.size < 2 || stop()) return null
-        if (condition != DIAGNOSTIC_PARENT) return null
+        if (condition != DIAGNOSTIC_PARENT) {
+            if (nearbyParents < MAX_NEARBY_PARENTS && condition.coordinateRestrictionCount in 3L..6L &&
+                candidates.any { it.first == DIAGNOSTIC_COORDINATE } && pay(8L)) {
+                nearbyParents++
+                val bounds = buildString {
+                    condition.forEachNumericBound { coordinate, value, upper ->
+                        if (isNotEmpty()) append(',')
+                        append(if (upper) 'U' else 'L')
+                        append(coordinate.kind.name).append(coordinate.id).append('_').append(value)
+                    }
+                }
+                observe("ProbeNearbyParent@$bounds", 1L)
+            }
+            return null
+        }
         observe("ProbeTargetParent", 1L)
         val challenger = candidates.drop(1).firstOrNull {
             it.first == DIAGNOSTIC_COORDINATE && validFraction(fraction(it))
@@ -254,6 +269,7 @@ internal class LinearReliabilityBranching(
         const val DISTANCE_TOLERANCE = 1e-6
         const val MAX_CANDIDATES = 64
         const val MAX_PROBE_WORK = 131_072L
+        const val MAX_NEARBY_PARENTS = 8
         const val MIN_SCOPED_WORK = 8_192L
         val DIAGNOSTIC_COORDINATE = SourceCoordinate(SourceCoordinate.Kind.Integer, 21)
         val DIAGNOSTIC_PARENT = SourceCondition(
