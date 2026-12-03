@@ -4,7 +4,7 @@ import com.eignex.klause.lp.engine.LpExactState
 import com.eignex.klause.lp.relaxation.LpRelaxation
 import com.eignex.klause.solver.search.SearchDecision
 
-internal class LpSiblingDecisionTrace(private val emit: (String) -> Unit) {
+internal class LpSiblingDecisionTrace(private val emit: (String) -> Unit, tracePrefix: Boolean = false) {
     class Parent(
         val stamp: Int,
         val variable: Int,
@@ -24,36 +24,59 @@ internal class LpSiblingDecisionTrace(private val emit: (String) -> Unit) {
     }
 
     private class Nomination(
+        val index: Int,
         val stamp: Int,
         val depth: Int,
         val first: SearchDecision,
         val second: SearchDecision,
-    )
+    ) {
+        var assertions = 0
+
+        fun position(decision: SearchDecision): String? = when {
+            decision === first -> "first"
+            decision === second -> "second"
+            else -> null
+        }
+    }
 
     var started: Boolean = false
         private set
     private var child: Child? = null
     private var nomination: Nomination? = null
-    private var assertions = 0
+    private val prefix = if (tracePrefix) ArrayList<Nomination>() else null
+    private var restartCount = 0
+    private var truncated = false
 
     fun nominate(parent: Parent, ordered: List<SearchDecision>, depth: Int, applied: Boolean) {
-        if (nomination != null || ordered.size != 2) return
+        if (ordered.size != 2) return
+        if (nomination != null && (prefix == null || started)) return
+        if (prefix?.size == 32) {
+            if (!truncated) {
+                truncated = true
+                emit("prefix-truncated size=${prefix.size}")
+            }
+            return
+        }
         val first = ordered[0]
-        nomination = Nomination(parent.stamp, depth, first, ordered[1])
-        emitSelection("nomination", parent, first, depth, applied)
+        val tracked = Nomination(prefix?.size ?: 0, parent.stamp, depth, first, ordered[1])
+        if (nomination == null) {
+            nomination = tracked
+            emitSelection("nomination", parent, first, depth, applied)
+        }
+        if (prefix == null || started) return
+        prefix.add(tracked)
+        emitSelection("prefix-nomination index=${tracked.index} restart=$restartCount", parent, first, depth, applied)
     }
 
     fun assertion(decision: SearchDecision, status: String) {
-        val tracked = nomination ?: return
-        if (assertions >= 16) return
-        val position = when {
-            decision === tracked.first -> "first"
-            decision === tracked.second -> "second"
-            else -> return
-        }
-        assertions++
-        emit("assertion stamp=${tracked.stamp} depth=${tracked.depth} position=$position status=$status " +
-            "decision=$decision")
+        val active = if (started) null else prefix
+        val tracked = active?.lastOrNull { it.position(decision) != null } ?: nomination ?: return
+        if (tracked.assertions >= 16) return
+        val position = tracked.position(decision) ?: return
+        tracked.assertions++
+        val event = "stamp=${tracked.stamp} depth=${tracked.depth} position=$position status=$status decision=$decision"
+        if (tracked === nomination) emit("assertion $event")
+        if (active != null) emit("prefix-assertion index=${tracked.index} $event")
     }
 
     fun commit(parent: Parent, decision: SearchDecision, depth: Int, applied: Boolean) {
@@ -100,6 +123,7 @@ internal class LpSiblingDecisionTrace(private val emit: (String) -> Unit) {
     }
 
     fun restart() {
+        restartCount++
         child?.let { finish(it.depth, "restart") }
     }
 
