@@ -1,13 +1,17 @@
 package com.eignex.klause.meta.alns
 
+import com.eignex.klause.arithmetic.difference.DifferenceEdge
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
+import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.scheduling.Diffn
 import com.eignex.klause.ir.IntDomain
+import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.bake
+import com.eignex.klause.propagation.difference.DifferenceSystem
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.util.ExecutionControl
@@ -65,6 +69,32 @@ class DiffnOrderScopeTest {
         val pins = DiffnOrderScope.proposals(problem, LinearObjective(), center).asSequence().filterNotNull().first()
 
         assertEquals(mapOf(2 to 9L, 8 to 4L), pins.ints)
+    }
+
+    @Test
+    fun `a supported boundary end should release its box before a perpendicular side`() {
+        val rectangles = listOf(0 to 1, 1 to 3, 2 to 3).map { (left, right) ->
+            Diffn(
+                intArrayOf(left, right), intArrayOf(left + 4, right + 4), longArrayOf(), longArrayOf(),
+                widthVars = intArrayOf(left + 8, right + 8), heightVars = intArrayOf(left + 12, right + 12),
+            )
+        }
+        val ends = (0..3).map { box ->
+            Linear(longArrayOf(1, 1, -1), intArrayOf(box, box + 8, box + 16), LinearOp.EQ, 0L)
+        }
+        val support = listOf(DifferenceEdge(16, 18, -1L), DifferenceEdge(18, 0, -6L))
+        val rows = support.map { edge ->
+            Linear(longArrayOf(1, -1), intArrayOf(edge.target, edge.source), LinearOp.LE, edge.bound)
+        }
+        val problem = Problem(0, 20, Array(20) { IntDomain(0, 50) },
+            rectangles + ends + rows + DifferenceSystem(support)).bake()
+        val center = Sample(booleanArrayOf(), longArrayOf(
+            0, 8, 2, 7, 0, 0, 9, 5, 8, 7, 5, 4, 3, 3, 3, 3, 8, 15, 7, 11,
+        ))
+
+        val pins = DiffnOrderScope.proposals(problem, LinearObjective(), center).asSequence().filterNotNull().first()
+
+        assertEquals(mapOf(3 to 7L, 7 to 5L, 11 to 4L, 15 to 3L), pins.ints)
     }
 
     @Test

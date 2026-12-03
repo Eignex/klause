@@ -46,6 +46,13 @@ internal class DiffnEndIndex {
         factor.heightVars?.let { for (dimension in it) dimensions.add(dimension) }
     }
 
+    fun addRectangle(x: Int, y: Int, width: Int, height: Int) {
+        origins.add(x)
+        origins.add(y)
+        if (width >= 0) dimensions.add(width)
+        if (height >= 0) dimensions.add(height)
+    }
+
     fun addRow(factorId: Int, row: Linear) {
         val vars = row.vars
         if (vars.size == 3) {
@@ -145,7 +152,7 @@ internal class DiffnEndIndex {
         return if (linked != null || floor != null) DiffnEndBounds(linked, floor) else null
     }
 
-    private fun link(origin: Int, dimension: Int): DiffnEnd? {
+    fun link(origin: Int, dimension: Int): DiffnEnd? {
         val direct = sums[key(origin, dimension)]
         if (direct != null && direct.offset != Long.MIN_VALUE) {
             return DiffnEnd(direct.end, direct.offset - 1L, direct.factor)
