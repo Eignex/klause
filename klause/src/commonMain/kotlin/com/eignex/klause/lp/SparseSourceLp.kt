@@ -95,7 +95,7 @@ internal class SparseSourceLp private constructor(
         for (row in weights.indices) {
             if (cancellation()) return null
             val weight = weights[row]
-            if (!listOf(weight).admittedSourcePoint()) return null
+            if (!weight.admittedSourceScalar()) return null
             if (weight < BigFraction.ZERO) {
                 val opposite = oppositeRows[row]
                 if (opposite < 0) return null

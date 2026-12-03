@@ -585,9 +585,10 @@ internal class SourceLp(
     }
 }
 
-internal fun List<BigFraction>.admittedSourcePoint(): Boolean = all {
-    it.num.magnitudeBitLength() <= 4096 && it.den.magnitudeBitLength() <= 4096
-}
+internal fun BigFraction.admittedSourceScalar(): Boolean =
+    num.magnitudeBitLength() <= 4096 && den.magnitudeBitLength() <= 4096
+
+internal fun List<BigFraction>.admittedSourcePoint(): Boolean = all { it.admittedSourceScalar() }
 
 internal fun List<BigFraction>.satisfiesSourceRows(
     rows: List<ExactRationalInequality>,

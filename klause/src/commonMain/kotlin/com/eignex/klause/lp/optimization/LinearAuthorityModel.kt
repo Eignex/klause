@@ -2,6 +2,7 @@ package com.eignex.klause.lp.optimization
 
 import com.eignex.klause.lp.SourceLpInput
 import com.eignex.klause.lp.admittedSourcePoint
+import com.eignex.klause.lp.admittedSourceScalar
 import com.eignex.klause.lp.engine.ExactLpBounds
 import com.eignex.klause.lp.engine.ExactLpColumn
 import com.eignex.klause.lp.engine.ExactLpNumber
@@ -61,14 +62,14 @@ internal class LinearAuthorityModel private constructor(
             if (cancellation()) return null
             val weight = multipliers[id]
             if (weight < BigFraction.ZERO) return null
-            weights[rowIds[id]] += weight
             if (weight.isZero) continue
+            weights[rowIds[id]] = weight
             val row = rows[id]
             for (entry in row.columns.indices) {
                 if (cancellation()) return null
                 val column = row.columns[entry]
                 residual[column] -= weight * row.coefficients[entry]
-                if (!listOf(residual[column]).admittedSourcePoint()) return null
+                if (!residual[column].admittedSourceScalar()) return null
             }
         }
         for (column in residual.indices) {
@@ -103,11 +104,12 @@ internal class LinearAuthorityModel private constructor(
                 val column = row.columns.single()
                 if (id in inactive) continue
                 val coefficient = row.coefficients.single()
-                if (column !in 0 until variables || !listOf(coefficient, row.rhs).admittedSourcePoint()) {
+                if (column !in 0 until variables || !coefficient.admittedSourceScalar() ||
+                    !row.rhs.admittedSourceScalar()) {
                     return identity()
                 }
                 val value = row.rhs * coefficient.reciprocal()
-                if (!listOf(value).admittedSourcePoint()) return identity()
+                if (!value.admittedSourceScalar()) return identity()
                 val bounds = if (coefficient < BigFraction.ZERO) lower else upper
                 val previous = bounds[column]
                 if (previous == null || if (coefficient < BigFraction.ZERO) value > previous.value
