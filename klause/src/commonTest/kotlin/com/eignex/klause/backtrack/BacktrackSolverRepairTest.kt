@@ -1,6 +1,8 @@
 package com.eignex.klause.backtrack
 
 import com.eignex.klause.backtrack.selector.IndomainMax
+import com.eignex.klause.backtrack.selector.IndomainMin
+import com.eignex.klause.backtrack.selector.InputOrder
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.formats.mps.Mps
@@ -18,6 +20,7 @@ import com.eignex.klause.lp.engine.LpQueryRoute
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.bake
+import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.toLinearObjective
 import com.eignex.klause.solver.result.TerminationReason
@@ -32,6 +35,25 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class BacktrackSolverRepairTest {
+    @Test
+    fun `deferred repair should prefer the center boolean on its first unpriced branch`() {
+        val problem = Problem(2, 1, arrayOf(IntDomain(0, 3)), listOf(
+            Cardinality.exactlyOne(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
+        )).bake()
+        val objective = LinearObjective(intCoefficients = longArrayOf(1L))
+        val center = Sample(booleanArrayOf(true, false), longArrayOf(2L))
+        val params = BacktrackParams(variableSelector = InputOrder, valueSelector = IndomainMin)
+
+        BacktrackSolver(problem).openRepair(objective, params, deferredPreparation = true).use { repair ->
+            assertTrue(repair.prepare(ExecutionControl.Never, 10_000L))
+            assertTrue(repair.beginExact(Assumptions.None, 100L, BigFraction.ofLong(2L), ExecutionControl.Never,
+                phaseCenter = center))
+            val sample = assertNotNull(repair.runSlice(ExecutionControl.Never, Long.MAX_VALUE, 10_000L).sample)
+
+            assertEquals(listOf(true, false), sample.bools.toList())
+        }
+    }
+
     @Test
     fun `deferred repair should reserve part of a bounded LP first slice for CP`() {
         val problem = Problem(0, 2, Array(2) { IntDomain(0, 5) }, listOf(

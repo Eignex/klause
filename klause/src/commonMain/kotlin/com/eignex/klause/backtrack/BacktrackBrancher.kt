@@ -208,6 +208,11 @@ internal class BacktrackBrancher(
         }
         phase.onSolution(sample)
     }
+
+    fun setRepairPhaseCenter(center: Sample?) {
+        require(center == null || center.numBoolVars == session.problem.numBoolVars)
+        phase.repairCenter = center
+    }
 }
 
 internal fun splitIntAlternatives(

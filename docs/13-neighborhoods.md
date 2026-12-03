@@ -397,6 +397,8 @@ keeps intermediate geometry pinned where its columns are unshared with the
 released rectangles. Source disjunctions and dependent coordinates
 remain available to repair. Each scope rebinds one retained LP-first source
 search with a monotone exact cutoff. LP queries read the rebound trail.
+When LP guidance and saved phases supply no Boolean preference, the scope can
+try the center's value first while keeping both branches available.
 Numerical preparation and LP query offers use up to half of each bounded
 search grant, leaving allowance for CP. Layout and atomic edits also spend
 the scope's grant, with excess carried forward. The scoped

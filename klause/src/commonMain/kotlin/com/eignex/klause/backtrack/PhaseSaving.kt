@@ -26,6 +26,7 @@ internal class PhaseSaving(numBoolVars: Int, numIntVars: Int, private val params
     private val solutionBools: BooleanArray? = if (params.solutionPhasing) BooleanArray(numBoolVars) else null
     private val solutionInts: LongArray? = if (params.solutionPhasing) LongArray(numIntVars) else null
     private var hasSolution = false
+    var repairCenter: Sample? = null
 
     private var bestTrailSize = -1
     private var rephaseMode = RephaseMode.TARGET
@@ -79,7 +80,8 @@ internal class PhaseSaving(numBoolVars: Int, numIntVars: Int, private val params
 
                 RephaseMode.RANDOM -> if ((rng ?: Random.Default).nextBoolean()) 1L else 0L
             }
-            if (preferred != null) sequenceOf(preferred) + values.filter { it != preferred } else values
+            val first = preferred ?: repairCenter?.let { if (it.boolValue(v)) 1L else 0L }
+            if (first != null) sequenceOf(first) + values.filter { it != first } else values
         }
 
         is VarRef.IntVar -> {

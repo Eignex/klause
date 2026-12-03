@@ -181,9 +181,11 @@ class BacktrackSolver internal constructor(
                 cutoff: BigFraction,
                 cancellation: ExecutionControl,
                 work: Long,
+                phaseCenter: Sample?,
             ): Boolean =
                 beginFragment(assumptions, decisionBudget,
-                    SourceObjectiveScore(cutoff.toDouble(), cutoff).pruningBound, cutoff, true, cancellation, work)
+                    SourceObjectiveScore(cutoff.toDouble(), cutoff).pruningBound, cutoff, true, cancellation, work,
+                    phaseCenter)
 
             private fun beginFragment(
                 assumptions: Assumptions,
@@ -193,10 +195,12 @@ class BacktrackSolver internal constructor(
                 requireExactCompletion: Boolean,
                 cancellation: ExecutionControl,
                 work: Long = -1L,
+                phaseCenter: Sample? = null,
             ): Boolean {
                 try {
                     check(!closed) { "repair search is closed" }
                     require(decisionBudget >= 0L)
+                    require(phaseCenter == null || deferredPreparation)
                     val monotone = if (exactCutoff != null && activeExactCutoff != null) {
                         exactCutoff <= checkNotNull(activeExactCutoff)
                     } else if (exactCutoff == null && cutoff == Double.POSITIVE_INFINITY) {
@@ -213,7 +217,8 @@ class BacktrackSolver internal constructor(
                         started = false
                         return false
                     }
-                    if (!deferredPreparation) handle.rebind(assumptions, decisionBudget)
+                    if (deferredPreparation) handle.setRepairPhaseCenter(phaseCenter)
+                    else handle.rebind(assumptions, decisionBudget)
                     best = null
                     terminal = null
                     started = true

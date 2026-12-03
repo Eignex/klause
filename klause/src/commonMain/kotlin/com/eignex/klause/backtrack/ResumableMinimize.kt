@@ -816,6 +816,11 @@ internal class ResumableMinimize(
 
     internal val repairInstalled: Boolean get() = installation == null
 
+    internal fun setRepairPhaseCenter(center: Sample?) {
+        check(scopedSearch && repairInstalled && !closed)
+        brancher.setRepairPhaseCenter(center)
+    }
+
     private fun deferredRootInitialization() = searchSession.prepareInitialization { component, context ->
         if (deferredInstallation && component === cp) {
             cp.prepareInitialization(context)
