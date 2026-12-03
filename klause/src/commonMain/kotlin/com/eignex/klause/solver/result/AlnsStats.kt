@@ -18,6 +18,20 @@ data class AlnsStats(
     val bootstrapLsMillis: Long = 0,
     /** Wall milliseconds in repair operators, including construction and reseeding. */
     val repairMillis: Long = 0,
+    /** Scheduled work spent constructing connected repair proposals. */
+    val connectedProposalWork: Long = 0,
+    /** Number of prepared connected repair handles. */
+    val connectedInstallations: Long = 0,
+    /** Number of completely bound connected repair scopes. */
+    val connectedBindings: Long = 0,
+    /** Scheduled work spent preparing and searching connected repair scopes. */
+    val connectedWork: Long = 0,
+    /** Complete-search nodes inside connected repair scopes. */
+    val connectedNodes: Long = 0,
+    /** Number of connected repair scopes retired by completion or improvement. */
+    val connectedRetirements: Long = 0,
+    /** Strict improvements accepted from connected repair scopes. */
+    val connectedIncumbents: Long = 0,
 ) {
     /** Combine independent ALNS runs by adding their observations. */
     fun mergedWith(other: AlnsStats): AlnsStats = AlnsStats(
@@ -29,5 +43,12 @@ data class AlnsStats(
         bootstrapCpMillis + other.bootstrapCpMillis,
         bootstrapLsMillis + other.bootstrapLsMillis,
         repairMillis + other.repairMillis,
+        connectedProposalWork + other.connectedProposalWork,
+        connectedInstallations + other.connectedInstallations,
+        connectedBindings + other.connectedBindings,
+        connectedWork + other.connectedWork,
+        connectedNodes + other.connectedNodes,
+        connectedRetirements + other.connectedRetirements,
+        connectedIncumbents + other.connectedIncumbents,
     )
 }
