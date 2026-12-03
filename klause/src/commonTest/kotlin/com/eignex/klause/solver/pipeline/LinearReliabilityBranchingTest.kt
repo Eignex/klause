@@ -48,12 +48,36 @@ class LinearReliabilityBranchingTest {
 
     @Test
     fun `a paid pair should corroborate observations from a different parent`() {
+        val policy = paidSeedPolicy()
+        val candidate = candidates[1]
+        assertNull(policy.recommend(candidates))
+        val next = scope.copy(condition = scope.condition.bound(independent, BigFraction.ONE, upper = false))
+
+        recordChildren(policy, 1, next)
+        var seeded = false
+
+        assertEquals(candidate, policy.recommend(candidates) { seeded = true })
+        assertEquals(true, seeded)
+    }
+
+    @Test
+    fun `ordinary observations at the paid parent should not count as corroboration`() {
+        val policy = paidSeedPolicy()
+
+        recordChildren(policy, 1, scope)
+
+        assertNull(policy.recommend(candidates))
+    }
+
+    private fun paidSeedPolicy(): LinearReliabilityBranching {
         val funding = SourceLpFunding(6_000_000L, 16_000_000L).also {
             it.grant(6_000_000L)
             it.charge(4_300_000L)
         }
         val policy = policy(funding)
-        recordPairedChildren(policy, 0L)
+        val first = scope.copy(condition = scope.condition.bound(independent, BigFraction.ZERO, upper = false))
+        recordChildren(policy, 0, first)
+        recordChildren(policy, 1, first, listOf(true))
         val next = scope.copy(condition = scope.condition.bound(independent, BigFraction.ONE, upper = false))
         recordChildren(policy, 0, next)
         val candidate = candidates[1]
@@ -64,12 +88,7 @@ class LinearReliabilityBranchingTest {
             val above = scope.copy(condition = scope.condition.bound(candidate.first, BigFraction.ONE, upper = false))
             LinearCheckedSplit(bound(below, 3L), bound(above, 3L))
         })
-        assertNull(policy.recommend(candidates))
-        recordChildren(policy, 1, next)
-        var seeded = false
-
-        assertEquals(candidate, policy.recommend(candidates) { seeded = true })
-        assertEquals(true, seeded)
+        return policy
     }
 
     private fun recordPairedChildren(policy: LinearReliabilityBranching, region: Long) {
@@ -78,10 +97,13 @@ class LinearReliabilityBranchingTest {
         for (index in candidates.indices) recordChildren(policy, index, parentScope)
     }
 
-    private fun recordChildren(policy: LinearReliabilityBranching, index: Int, parentScope: SourceScope) {
+    private fun recordChildren(
+        policy: LinearReliabilityBranching, index: Int, parentScope: SourceScope,
+        directions: List<Boolean> = listOf(true, false),
+    ) {
         val candidate = candidates[index]
         val parent = assertNotNull(policy.parent(candidate, bound(parentScope, 0L), parentScope.condition))
-        for (upper in listOf(true, false)) {
+        for (upper in directions) {
             policy.beginObservation()
             val endpoint = if (upper) BigFraction.ZERO else BigFraction.ONE
             val child = parentScope.copy(condition = parentScope.condition.bound(candidate.first, endpoint, upper))
