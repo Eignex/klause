@@ -206,14 +206,31 @@ class BasisFactorsTest {
         val rebuilt = assertIs<LuBuildResult.Built>(
             builder.build(changedBasis, IntArray(2) { -1 }, proposedOrder = old.factors.symbolic),
         )
+        val budgeted = assertIs<LuBuildResult.Built>(
+            builder.build(changedBasis, IntArray(2) { -1 }, LuPivotPolicy(maxWork = 1_000), old.factors.symbolic),
+        )
 
         assertTrue(rebuilt.report.proposedOrder)
         assertFalse(rebuilt.report.reusedOrder)
         assertTrue(rebuilt.report.fallback)
         assertEquals(LuBuildRejection.NO_USABLE_PIVOT, rebuilt.report.proposedRejection)
-        assertTrue(assertNotNull(rebuilt.report.proposedWork).pivots < changedBasis.size)
+        assertEquals(0, assertNotNull(rebuilt.report.proposedWork).pivots)
+        assertEquals(budgeted.report, rebuilt.report)
         assertTrue(rebuilt.report.units > rebuilt.work.units)
         assertTrue(reconstructionResidual(matrix, changedBasis, rebuilt.factors) <= 1e-12)
+    }
+
+    @Test
+    fun `nonfinite selected input should take precedence over a missing proposed opening`() {
+        val matrix = sparse(arrayOf(doubleArrayOf(0.0, Double.NaN), doubleArrayOf(1.0, 1.0)))
+        val order = SymbolicLu(intArrayOf(0, 1), intArrayOf(0, 1))
+
+        val result = assertIs<LuBuildResult.Rejected>(
+            BasisFactors(matrix).build(intArrayOf(0, 1), intArrayOf(-1, -1), proposedOrder = order),
+        )
+
+        assertEquals(LuBuildRejection.NONFINITE_INPUT, result.report.proposedRejection)
+        assertEquals(result.work, result.report.proposedWork)
     }
 
     private fun sparse(values: Array<DoubleArray>): SparseMatrix {

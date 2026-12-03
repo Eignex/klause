@@ -114,14 +114,16 @@ internal class BasisFactors private constructor(private val ownedSource: BasisSo
         }
         val columns = basisColumns.copyOf()
         val units = unitRows.copyOf()
-        if (proposedOrder == null && policy.maxEntries == Long.MAX_VALUE && policy.maxWork == Long.MAX_VALUE) {
+        val unlimited = policy.maxEntries == Long.MAX_VALUE && policy.maxWork == Long.MAX_VALUE
+        if (proposedOrder == null && unlimited) {
             buildDiagonal(columns, units, policy.absoluteTolerance)?.let { return it }
         }
         fun attempt(order: SymbolicLu?) = LuConstruction(source, columns, units, policy, order, buffers).build()
 
         val proposal = proposedOrder?.let { copyOrderProposal(it, dimension) }
         if (proposal != null) {
-            val proposed = attempt(proposal)
+            val declinedOpening = if (unlimited) declineProposedOpening(columns, units, proposal, policy) else null
+            val proposed = declinedOpening ?: attempt(proposal)
             if (proposed is LuAttemptResult.Built) {
                 return proposed.result(
                     LuBuildReport(true, true, false, null, null, proposed.work),
@@ -155,6 +157,44 @@ internal class BasisFactors private constructor(private val ownedSource: BasisSo
         }
         val fresh = attempt(null)
         return fresh.result(LuBuildReport(false, false, false, null, null, fresh.work))
+    }
+
+    private fun declineProposedOpening(
+        columns: IntArray,
+        units: IntArray,
+        proposal: SymbolicLu,
+        policy: LuPivotPolicy,
+    ): LuAttemptResult.Rejected? {
+        if (dimension == 0) return null
+        val row = proposal.rowOrder[0]
+        val slot = proposal.columnOrder[0]
+        val unitRow = units[slot]
+        val coefficient = when (unitRow) {
+            -1 -> source[row, columns[slot]]
+            row -> 1.0
+            else -> 0.0
+        }
+        if (absolutePivotUsable(abs(coefficient), policy.absoluteTolerance)) return null
+
+        // Loading normally reports nonfinite selected entries before testing the first pivot.
+        val pointers = ownedSource.pointers
+        val values = ownedSource.values
+        var inputEntries = 0
+        var finite = true
+        for (index in columns.indices) {
+            if (units[index] >= 0) {
+                inputEntries++
+            } else {
+                val column = columns[index]
+                val from = pointers[column]
+                val end = pointers[column + 1]
+                inputEntries += end - from
+                for (entry in from until end) if (!values[entry].isFinite()) finite = false
+            }
+        }
+        val reason = if (finite) LuBuildRejection.NO_USABLE_PIVOT else LuBuildRejection.NONFINITE_INPUT
+        val work = EMPTY_LU_BUILD_WORK.copy(inputEntries = inputEntries, candidates = if (finite) 1L else 0L)
+        return LuAttemptResult.Rejected(reason, work)
     }
 
     private fun buildDiagonal(columns: IntArray, units: IntArray, tolerance: Double): LuBuildResult.Built? {
@@ -204,6 +244,8 @@ private class LuBuffers(size: Int) {
 }
 
 private val EMPTY_LU_BUILD_WORK = LuBuildWork(0, 0, 0, 0, 0, 0, 0, 0, 0)
+
+private fun absolutePivotUsable(magnitude: Double, tolerance: Double): Boolean = magnitude > 0.0 && magnitude >= tolerance
 
 internal fun copyOrderProposal(proposal: SymbolicLu, dimension: Int): SymbolicLu? {
     val rows = proposal.rowOrder.copyOf()
@@ -381,7 +423,7 @@ private class LuConstruction(
     private fun acceptable(row: Int, column: Int): Boolean {
         candidates++
         val magnitude = abs(columns[column].getOrDefault(row, 0.0))
-        if (!(magnitude > 0.0 && magnitude >= policy.absoluteTolerance)) return false
+        if (!absolutePivotUsable(magnitude, policy.absoluteTolerance)) return false
         if (columns[column].size == 1) return true
         val cached = columnMax[column]
         if (cached >= 0.0) return magnitude >= policy.relativeThreshold * cached

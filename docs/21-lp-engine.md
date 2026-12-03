@@ -114,7 +114,9 @@ repair, indexed forward/transpose solves and rational factors. Each owner has fi
 dimension, both permutations and three-valued update results. Mutable coefficient
 inputs are captured defensively before use. A fresh permuted diagonal basis can
 publish its full-size factors directly, sharing each diagonal factor with its
-transpose. Budgeted elimination and proposed orders follow the ordinary pivot path.
+transpose. Unlimited replay can decline an unusable first pivot from the
+captured coefficients before materializing the sparse maps, with the same input
+validation and work charge as ordinary replay.
 Dense partial-pivot LU is selected only
 for dimensions 2–6 with at least 50% density in the selected basis and a pivot policy
 without entry or work limits; it produces the
