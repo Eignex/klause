@@ -162,18 +162,21 @@ internal class LpDirectionalProbes(
         policy: LpCertificationPolicy,
         token: ExecutionControl,
         observe: (LpProbeMetrics) -> Unit,
-    ): List<LpDirectionalBounds>? = query(columns, splits, allowance, token, observe,
-        ResultMapping(value = { child, _, result, budget ->
-            val grant = LpCertificationGrant(budget.remaining(), budget.certificateRemaining(limits.maxAllocation))
-            val checked = certifyLpBoundOnly(child, result.duals, grant.restrict(limits), token,
-                policy = policy, basis = result.basis, preferBasis = true)
-            budget.certify(checked.metrics)
-            checked.bound ?: budget.stop(when (checked.metrics.decline) {
-                ReconstructionDecline.WORK, ReconstructionDecline.ALLOCATION -> LpProbeDecline.ALLOWANCE
-                ReconstructionDecline.CANCELLED -> LpProbeDecline.CANCELLED
-                else -> LpProbeDecline.CERTIFICATE
-            })
-        }, pair = ::LpDirectionalBounds))
+    ): List<LpDirectionalBounds>? {
+        val matrix = ProbeReconstructionMatrix()
+        return query(columns, splits, allowance, token, observe,
+            ResultMapping(value = { child, _, result, budget ->
+                val grant = LpCertificationGrant(budget.remaining(), budget.certificateRemaining(limits.maxAllocation))
+                val checked = certifyLpBoundOnly(child, result.duals, grant.restrict(limits), token,
+                    policy = policy, basis = result.basis, preferBasis = true, probeMatrix = matrix)
+                budget.certify(checked.metrics)
+                checked.bound ?: budget.stop(when (checked.metrics.decline) {
+                    ReconstructionDecline.WORK, ReconstructionDecline.ALLOCATION -> LpProbeDecline.ALLOWANCE
+                    ReconstructionDecline.CANCELLED -> LpProbeDecline.CANCELLED
+                    else -> LpProbeDecline.CERTIFICATE
+                })
+            }, pair = ::LpDirectionalBounds))
+    }
 
     private fun <T> floatingMapping(
         value: (Double) -> Double?, pair: (Double, Double) -> T,
