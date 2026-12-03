@@ -11,7 +11,7 @@ import com.eignex.klause.solver.search.VarRef
 internal fun LpEngine.lpBranchPick(session: PropagationSession, hints: LpHints?): VarRef? {
     hints ?: return null
     if (problem.numBoolVars + problem.numIntVars > LP_BRANCH_SCAN_CAP) return null
-    if (hints.hasComponentValues) {
+    if (!hints.hasRankingPoint) {
         hints.selected(null)
         return null
     }
