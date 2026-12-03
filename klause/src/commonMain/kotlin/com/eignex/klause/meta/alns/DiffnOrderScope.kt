@@ -156,12 +156,14 @@ internal object DiffnOrderScope {
                 if (!proposed[anchor.axis].add(block)) continue
                 val released = HashSet<Int>()
                 val outside = HashSet<Int>()
+                val boundary = ArrayList<Side>()
                 val orthogonalOrigins = HashSet<Int>()
                 val axisColumns = HashSet<Int>()
                 for (box in rectangles) {
                     yield(null)
                     if (box.side(anchor.axis).origin !in block) {
                         box.mark(outside)
+                        boundary.add(box.side(1 - anchor.axis))
                         continue
                     }
                     box.mark(released)
@@ -170,6 +172,9 @@ internal object DiffnOrderScope {
                     if (along.dimension >= 0) axisColumns.add(along.dimension)
                     orthogonalOrigins.add(box.side(1 - anchor.axis).origin)
                 }
+                releasePerpendicularBoundary(
+                    problem, center, graph[1 - anchor.axis], orthogonalOrigins, boundary, released,
+                )
                 val fixed = outside.filterNot { it in released }.ifEmpty {
                     // If the block covers the model, keep its orthogonal origins as the scope boundary.
                     orthogonalOrigins.filterNot { it in axisColumns }
@@ -186,6 +191,37 @@ internal object DiffnOrderScope {
                 ))
             }
         }.iterator()
+
+    private suspend fun SequenceScope<Assumptions?>.releasePerpendicularBoundary(
+        problem: BakedProblem,
+        center: Sample,
+        orders: Orders,
+        inside: Set<Int>,
+        boundary: List<Side>,
+        released: MutableSet<Int>,
+    ) {
+        var strongest: Side? = null
+        var slack = 0.0
+        for (side in boundary) {
+            yield(null)
+            if (side.dimension < 0 || side.dimension in released) continue
+            val shrink = side.length(center).toDouble() - problem.rootIntDomain(side.dimension).min.toDouble()
+            if (shrink <= slack) continue
+            for (direction in listOf(orders.previous, orders.next)) {
+                for (neighbor in direction[side.origin].orEmpty()) {
+                    yield(null)
+                    if (neighbor !in inside) continue
+                    strongest = side
+                    slack = shrink
+                    break
+                }
+            }
+        }
+        if (strongest != null) {
+            released.add(strongest.origin)
+            released.add(strongest.dimension)
+        }
+    }
 
     // Perpendicular orders locate the outside span. Keeping intermediate rectangles fixed limits the repair.
     private suspend fun SequenceScope<Assumptions?>.releaseLinkedLargest(

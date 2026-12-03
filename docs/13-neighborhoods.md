@@ -395,7 +395,9 @@ of the connected rectangles, keeping unrelated
 rectangle coordinates fixed. A perpendicular order path can extend the scope
 to a longer outside span. The proposal releases its endpoint rectangle and
 keeps intermediate geometry pinned where its columns are unshared with the
-released rectangles. Source disjunctions and dependent coordinates
+released rectangles. An outside rectangle directly joined by a perpendicular
+order can also release its origin and size on that axis.
+Source disjunctions and dependent coordinates
 remain available to repair. Each scope rebinds one retained LP-first source
 search with a monotone exact cutoff. LP queries read the rebound trail.
 Numerical preparation and LP query offers use up to half of each bounded

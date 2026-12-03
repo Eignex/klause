@@ -52,6 +52,22 @@ class DiffnOrderScopeTest {
     }
 
     @Test
+    fun `a perpendicular boundary box should release only its linked side`() {
+        val factors = listOf(0 to 1, 1 to 2).map { (left, right) ->
+            Diffn(
+                intArrayOf(left, right), intArrayOf(left + 3, right + 3), longArrayOf(), longArrayOf(),
+                widthVars = intArrayOf(left + 6, right + 6), heightVars = intArrayOf(left + 9, right + 9),
+            )
+        }
+        val problem = Problem(0, 12, Array(12) { IntDomain(0, 50) }, factors).bake()
+        val center = Sample(booleanArrayOf(), longArrayOf(0, 8, 9, 0, 0, 3, 8, 7, 4, 3, 3, 6))
+
+        val pins = DiffnOrderScope.proposals(problem, LinearObjective(), center).asSequence().filterNotNull().first()
+
+        assertEquals(mapOf(2 to 9L, 8 to 4L), pins.ints)
+    }
+
+    @Test
     fun `a perpendicular separation chain should preserve intermediate geometry`() {
         val pairs = listOf(0 to 1, 1 to 3, 3 to 2, 4 to 5).map { (left, right) ->
             Diffn(
