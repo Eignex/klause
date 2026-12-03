@@ -29,6 +29,7 @@ import com.eignex.klause.portfolio.Kind
 import com.eignex.klause.portfolio.LeafRealCompletion
 import com.eignex.klause.portfolio.LocalSearchCatalog
 import com.eignex.klause.portfolio.PortfolioScenario
+import com.eignex.klause.portfolio.binaryIntegers
 import com.eignex.klause.portfolio.capLp
 import com.eignex.klause.portfolio.editing
 import com.eignex.klause.presolve.SourceMapping
@@ -625,7 +626,9 @@ private fun executePortfolio(
             jointCapacityPoses = reader[ExecutionOption.jointCapacityPoses] == true,
             jointMixedResidual = reader[ExecutionOption.jointMixedResidual] == true,
             automatic = automatic == true && !explicitCompletion,
-            exactCapacityClosure = automatic == null && !explicitCompletion,
+            exactCapacityClosure = automatic == null && !explicitCompletion &&
+                request.numericalCompanionParams != null && request.problem.numBoolVars == 0 &&
+                request.problem.numRealVars > 0 && request.problem.binaryIntegers,
         )
     }
     val executor = FinitePipeline.portfolioExecutor(
@@ -660,7 +663,7 @@ private fun executePortfolio(
             }
         },
         objectiveCoordinates = request.objectiveCoordinates,
-        incumbentCompletionCheck = request.incumbentCompletionCheck(incumbentReuse.automatic),
+        incumbentCompletionCheck = request.incumbentCompletionCheck(incumbentReuse),
         improvementProofShare = proofShare ?: 0.5,
         deferLpProbes = deferLpProbes,
         includeRestartingProof = includeRestartingProof,
