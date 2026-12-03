@@ -8,6 +8,33 @@ import kotlin.test.assertTrue
 
 class IntEventOverflowTest {
     @Test
+    fun `paired bound subscriptions should retain separate ordered postings`() {
+        val index = IntEventOverflow()
+        val lower = IntEvent.pack(3, IntEvent.LB_RAISED)
+        val upper = IntEvent.pack(3, IntEvent.UB_LOWERED)
+        index.subscribe(lower, 10)
+
+        index.subscribeBounds(3, 11)
+        index.subscribe(upper, 12)
+        index.subscribeBounds(3, 13)
+
+        assertEquals(listOf(10, 11, 13), assertNotNull(index[lower]).toIntArray().toList())
+        assertEquals(listOf(11, 12, 13), assertNotNull(index[upper]).toIntArray().toList())
+    }
+
+    @Test
+    fun `paired bound subscriptions should reuse the populated search path`() {
+        val paired = IntEventOverflow()
+        val separate = IntEventOverflow()
+        for (key in 0..15) {
+            paired.subscribe(key, 0)
+            separate.subscribe(key, 0)
+        }
+
+        assertTrue(paired.subscribeBounds(3, 1) < separate.subscribe(12, 1) + separate.subscribe(13, 1))
+    }
+
+    @Test
     fun `small grants should release event entries beside a live posting`() {
         val index = IntEventOverflow()
         index.subscribe(0, 0)
