@@ -25,6 +25,41 @@ import kotlin.test.assertTrue
 
 class LpHintsTest {
     @Test
+    fun `automatic sibling advice commits the upper child of an adjacent split`() {
+        val builder = LpBuilder()
+        builder.addVar(0, 10, cost = 1L)
+        val trail = LpBoundTrail(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
+        val relaxation = LpRelaxation(assertNotNull(trail.state.ownerWorkingModel()), intArrayOf(0),
+            booleanArrayOf(false), 0L, intArrayOf(0), IntArray(0))
+        val events = ArrayList<String>()
+        val hints = LpHints(1, 0, pairedSiblingOrder = true, observe = events::add)
+        val variable = VarRef.IntVar(0)
+        val down = SearchDecision.IntAtMost(0, 2)
+        val up = SearchDecision.IntAtLeast(0, 3)
+        fun record(depth: Int, point: Double, objective: Double) {
+            hints.beginNode(depth, 20.0)
+            hints.record(relaxation, doubleArrayOf(point), DoubleArray(0))
+            hints.recordObjective(relaxation, objective)
+        }
+        repeat(2) { pair ->
+            record(0, 2.5, 10.0)
+            hints.branch(variable)
+            hints.commit(down, 1)
+            record(1, 2.0, 14.0 + pair)
+            hints.commit(up, 1)
+            record(1, 3.0, 11.0 + pair)
+        }
+        record(0, 2.5, 10.0)
+        hints.branch(variable)
+
+        val alternatives = hints.orderAlternatives(variable, listOf(down, up), ExecutionControl.Never)
+        hints.commit(alternatives.first(), 1)
+
+        assertEquals(listOf(up, down), alternatives)
+        assertTrue("PASSIVE_VALUE_COMMIT_CHANGED" in events)
+    }
+
+    @Test
     fun `cancellation discards a reliable variable commitment`() {
         val builder = LpBuilder()
         builder.addVar(0, 10, cost = 1L)
@@ -494,6 +529,20 @@ class LpHintsTest {
         hints.resetScope()
 
         assertEquals(0L, hints.order(VarRef.IntVar(0), sequenceOf(0L, 1L)).first())
+    }
+
+    @Test
+    fun `a scalar value replaces component ordering with sibling advice enabled`() {
+        val builder = LpBuilder()
+        builder.addVar(0, 10, cost = 1L)
+        val relaxation = LpRelaxation(builder.build(Sense.MINIMIZE), intArrayOf(0),
+            booleanArrayOf(false), 0L, intArrayOf(0), IntArray(0))
+        val hints = LpHints(numIntVars = 1, numBoolVars = 0, pairedSiblingOrder = true)
+        hints.recordComponentValues(relaxation, doubleArrayOf(7.75))
+
+        hints.record(relaxation, doubleArrayOf(2.25), DoubleArray(0))
+
+        assertEquals(2L, hints.order(VarRef.IntVar(0), sequenceOf(0L, 1L)).first())
     }
 
     private fun componentValueHints(): LpHints {

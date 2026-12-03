@@ -2,6 +2,7 @@ package com.eignex.klause.backtrack.lp
 
 import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.solver.search.VarRef
+import com.eignex.util.collections.MutableIntObjectMap
 import kotlin.math.abs
 import kotlin.math.floor
 import kotlin.math.sqrt
@@ -10,6 +11,7 @@ internal class LpDirectionalHistory(
     private val observe: (String) -> Unit,
     private val maxAge: Long = 256L,
     private val charge: (Long) -> Unit = {},
+    private val pairSiblings: Boolean = false,
 ) {
     private class Direction {
         var count = 0
@@ -26,10 +28,19 @@ internal class LpDirectionalHistory(
     private class Gains(val variable: VarRef, val down: Direction = Direction(), val up: Direction = Direction()) {
         var indexed = false
     }
-    private class Parent(val objective: Double, val variable: VarRef, val value: Double)
+    private class Parent(val objective: Double, val variable: VarRef, val value: Double) {
+        var firstGain = Double.NaN
+        var firstStamp = -1L
+        var firstUp = false
+        var paired = false
+    }
+
+    private class SiblingPair(val down: Double, val up: Double, val stamp: Long)
+    private class PairedGains(var latest: SiblingPair, var previous: SiblingPair? = null)
     private class Pending(val parent: Parent, val up: Boolean, val distance: Double, val depth: Int)
 
     private val gains = HashMap<VarRef, Gains>()
+    private val pairedGains = if (pairSiblings) MutableIntObjectMap<PairedGains>() else null
     private var candidates: Array<VarRef?>? = null
     private var candidateCount = 0
     private var generation = 0L
@@ -52,7 +63,7 @@ internal class LpDirectionalHistory(
         if (pending?.depth != level) pending = null
     }
 
-    val retainedEntries: Int get() = gains.size + parentCount
+    val retainedEntries: Int get() = gains.size + (pairedGains?.size ?: 0) + parentCount
 
     val hasReliableHistory: Boolean get() = reliableStamp >= 0L && stamp - reliableStamp <= maxAge
 
@@ -67,8 +78,9 @@ internal class LpDirectionalHistory(
         val retainedCandidates = candidateCount
         candidates = null
         candidateCount = 0
-        charge(gains.size.toLong() + retainedCandidates)
+        charge(gains.size.toLong() + retainedCandidates + (pairedGains?.size ?: 0))
         gains.clear()
+        pairedGains?.clear()
         trimParents(0)
         pending = null
         objective = Double.NaN
@@ -87,6 +99,10 @@ internal class LpDirectionalHistory(
         val normalized = gain / child.distance
         if (!gain.isFinite() || gain < 0.0 || !normalized.isFinite()) {
             observe("UNUSABLE")
+            return
+        }
+        if (pairSiblings) {
+            recordSibling(child, normalized)
             return
         }
         val history = gains.getOrPut(child.parent.variable) { Gains(child.parent.variable) }
@@ -117,6 +133,43 @@ internal class LpDirectionalHistory(
             } else observe("UNSTABLE")
         }
         observe(if (child.up) "UP" else "DOWN")
+    }
+
+    private fun recordSibling(child: Pending, gain: Double) {
+        val parent = child.parent
+        val version = generation
+        charge(2L)
+        if (version != generation || parent.paired) return
+        if (!parent.firstGain.isFinite()) {
+            parent.firstGain = gain
+            parent.firstStamp = stamp
+            parent.firstUp = child.up
+            return
+        }
+        if (parent.firstUp == child.up) return
+        parent.paired = true
+        if (stamp - parent.firstStamp > maxAge) return
+        charge(6L)
+        if (version != generation) return
+        val down = if (child.up) parent.firstGain else gain
+        val up = if (child.up) gain else parent.firstGain
+        val pair = SiblingPair(down, up, parent.firstStamp)
+        val samples = checkNotNull(pairedGains)
+        val previous = samples[parent.variable.varId]
+        if (previous == null) {
+            samples.put(parent.variable.varId, PairedGains(pair))
+        } else {
+            val prior = previous.latest
+            previous.previous = prior
+            previous.latest = pair
+            val oldest = minOf(prior.stamp, pair.stamp)
+            if (stamp - oldest <= maxAge) {
+                valueStamp = maxOf(valueStamp, oldest)
+                observe("PASSIVE_SIBLING_PAIR_READY")
+            }
+        }
+        observed = true
+        observe("PASSIVE_SIBLING_PAIR")
     }
 
     private fun index(history: Gains) {
@@ -152,7 +205,9 @@ internal class LpDirectionalHistory(
     fun branch(variable: VarRef, value: Double) {
         charge(8L)
         trimParents(depth)
-        if (depth !in 0 until MAX_DEPTH || !objective.isFinite() || !value.isFinite()) return
+        if (depth !in 0 until MAX_DEPTH || !objective.isFinite() || !value.isFinite() ||
+            pairSiblings && variable !is VarRef.IntVar
+        ) return
         val fraction = value - floor(value)
         if (fraction <= DISTANCE_TOL || fraction >= 1.0 - DISTANCE_TOL) return
         val records = parents ?: run {
@@ -243,6 +298,38 @@ internal class LpDirectionalHistory(
         if (gap.isNaN() || gap <= 0.0) return null
         val preferHighGain = maxOf(down, up) >= gap
         return if (preferHighGain) up > down else up < down
+    }
+
+    fun preferPairedUpperChild(variable: VarRef, value: Double, cutoff: Double): Boolean {
+        if (variable !is VarRef.IntVar) return false
+        val fraction = value - floor(value)
+        val gap = cutoff - objective
+        if (!gap.isFinite() || gap <= 0.0 || fraction <= DISTANCE_TOL || fraction >= 1.0 - DISTANCE_TOL ||
+            !fraction.isFinite()
+        ) return false
+        charge(3L)
+        val samples = pairedGains?.get(variable.varId) ?: return false
+        val previous = samples.previous ?: return false
+        val latest = samples.latest
+        if (!favorsUpper(latest, fraction, gap) || !favorsUpper(previous, fraction, gap)) return false
+        charge(8L)
+        if (sameSiblingGain(latest.down, previous.down) || sameSiblingGain(latest.up, previous.up)) {
+            observe("PASSIVE_SIBLING_PAIR_REPEAT")
+            return false
+        }
+        return true
+    }
+
+    private fun sameSiblingGain(first: Double, second: Double): Boolean =
+        abs(first - second) <= 1e-9 * maxOf(1.0, first, second)
+
+    private fun favorsUpper(pair: SiblingPair, fraction: Double, gap: Double): Boolean {
+        if (stamp - pair.stamp > maxAge) return false
+        charge(4L)
+        val down = pair.down * fraction
+        val up = pair.up * (1.0 - fraction)
+        val tolerance = 1e-9 * maxOf(1.0, gap)
+        return gap - down > tolerance && down - up > tolerance
     }
 
     private fun reliable(variable: VarRef, value: Double): Gains? {

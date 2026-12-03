@@ -582,13 +582,7 @@ internal class ResumableMinimize(
     }
 
     // The engine records each node's LP solution here; the descent reads it for variable and value order.
-    private val lpHints: LpHints? =
-        if (params.lpPlan.branching) {
-            LpHints(problem.numIntVars, problem.numBoolVars, params.lpDirectionalGains,
-                sink.lp::observeDirectionalBranch, charge = { lpEngine.noteNodeOverhead(it) },
-                applyAdvice = params.lpDirectionalAdvice)
-        } else
-            null
+    private var lpHints: LpHints? = null
 
     private lateinit var cp: CpSearchComponent
     private val session: PropagationSession get() = cp.session
@@ -737,6 +731,14 @@ internal class ResumableMinimize(
             ),
         )
         lpEngine.preparation().forEach { yield(Unit) }
+        if (params.lpPlan.branching) {
+            val plan = lpEngine.params.lpPlan
+            lpHints = LpHints(problem.numIntVars, problem.numBoolVars, params.lpDirectionalGains,
+                sink.lp::observeDirectionalBranch, charge = { lpEngine.noteNodeOverhead(it) },
+                applyAdvice = params.lpDirectionalAdvice,
+                pairedSiblingOrder = params.lpPairedSiblingOrder && pausable && !rebindable &&
+                    problem.numRealVars == 0 && plan.bounding && plan.branching)
+        }
         lpEngine.lpHints = lpHints
         lpEngine.hasComponentHintIncumbent = { incumbents.current() != null }
         yield(Unit)

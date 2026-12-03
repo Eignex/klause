@@ -11,6 +11,89 @@ import kotlin.test.assertTrue
 
 class LpDirectionalHistoryTest {
     @Test
+    fun `paired siblings agree despite gain scales varying by parent`() {
+        val history = LpDirectionalHistory({}, pairSiblings = true)
+        val variable = VarRef.IntVar(0)
+        recordSiblingFrame(history, variable, downGain = 3.0, upGain = 1.0)
+        recordSiblingFrame(history, variable, downGain = 8.0, upGain = 4.0)
+        history.beginNode(0)
+        history.record(10.0)
+
+        assertTrue(history.preferPairedUpperChild(variable, 0.5, 20.0))
+    }
+
+    @Test
+    fun `identical sibling gain pairs retain ordinary order`() {
+        val history = LpDirectionalHistory({}, pairSiblings = true)
+        val variable = VarRef.IntVar(0)
+        repeat(2) { recordSiblingFrame(history, variable, downGain = 3.0, upGain = 1.0) }
+        history.beginNode(0)
+        history.record(10.0)
+
+        assertFalse(history.preferPairedUpperChild(variable, 0.5, 20.0))
+    }
+
+    @Test
+    fun `a numerically repeated gain on either side retains ordinary order`() {
+        val variable = VarRef.IntVar(0)
+        for ((down, up) in listOf((3.0 + 1e-10) to 2.0, 7.0 to (1.0 + 1e-10))) {
+            val history = LpDirectionalHistory({}, pairSiblings = true)
+            recordSiblingFrame(history, variable, downGain = 3.0, upGain = 1.0)
+            recordSiblingFrame(history, variable, downGain = down, upGain = up)
+            history.beginNode(0)
+            history.record(10.0)
+
+            assertFalse(history.preferPairedUpperChild(variable, 0.5, 20.0))
+        }
+    }
+
+    @Test
+    fun `unmatched observations cannot form a second sibling pair`() {
+        val history = LpDirectionalHistory({}, pairSiblings = true)
+        val variable = VarRef.IntVar(0)
+        recordSiblingFrame(history, variable, downGain = 3.0, upGain = 1.0)
+        recordSiblingFrame(history, variable, downGain = 8.0, upGain = null)
+        recordSiblingFrame(history, variable, downGain = null, upGain = 4.0)
+        history.beginNode(0)
+        history.record(10.0)
+
+        assertFalse(history.preferPairedUpperChild(variable, 0.5, 20.0))
+    }
+
+    @Test
+    fun `a sibling pair that disagrees keeps ordinary order`() {
+        val history = LpDirectionalHistory({}, pairSiblings = true)
+        val variable = VarRef.IntVar(0)
+        recordSiblingFrame(history, variable, downGain = 3.0, upGain = 5.0)
+        recordSiblingFrame(history, variable, downGain = 8.0, upGain = 4.0)
+        history.beginNode(0)
+        history.record(10.0)
+
+        assertFalse(history.preferPairedUpperChild(variable, 0.5, 20.0))
+    }
+
+    private fun recordSiblingFrame(
+        history: LpDirectionalHistory,
+        variable: VarRef.IntVar,
+        downGain: Double?,
+        upGain: Double?,
+    ) {
+        history.beginNode(0)
+        history.record(10.0)
+        history.branch(variable, 0.5)
+        if (downGain != null) {
+            history.commit(SearchDecision.IntAtMost(variable.varId, 0), 1)
+            history.beginNode(1)
+            history.record(10.0 + downGain)
+        }
+        if (upGain != null) {
+            history.commit(SearchDecision.IntAtLeast(variable.varId, 1), 1)
+            history.beginNode(1)
+            history.record(10.0 + upGain)
+        }
+    }
+
+    @Test
     fun `candidate visits include each mature positive variable once`() {
         val history = LpDirectionalHistory({})
         val variables = (0 until 20).map { VarRef.Bool(it) }

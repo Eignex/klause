@@ -380,7 +380,7 @@ sample. These advisory observations supply no certified bound or pruning authori
 The common objective constant stays in the scope key and is excluded from gain
 subtraction, preserving small gains when the constant exceeds floating precision.
 
-The finite consumer is opt-in through `BacktrackParams.lpDirectionalGains` or
+Variable replacement and its directional child order are opt-in through `BacktrackParams.lpDirectionalGains` or
 `lp-directional-gains=true`, with LP bounding and branching enabled. Two recent samples
 in each direction permit the geometric mean of the predicted child gains; a zero
 gain in either direction keeps the fallback. Otherwise reduced-cost/fractionality
@@ -410,8 +410,8 @@ the actual variable and matching
 adjacent split committed by search; replacement, retraction and retirement discard
 an unconsumed nomination. Variable commitment rechecks cancellation and current
 LP state after charging its work and before attributing advice, using the existing LP allowance.
-Disabled directional gains collect no history or retained model scope and charge no
-history bookkeeping. Ordinary LP value preferences and reduced-cost scores remain available.
+Ordinary LP value preferences and reduced-cost scores guide branching when both
+finite consumers are disabled.
 The bounded selector reads reduced-cost scores by primitive variable ID and kind.
 The ordinary variable is selected before directional candidates are visited. Missing
 reliable reference measurements skip that visit. A bounded source-scoped index reuses
@@ -432,6 +432,18 @@ allowance, and checks the current point, scope, solve stamp and cancellation.
 Value nominations and matching committed changes have separate counters from
 variable advice and missing-direction collection. Withheld advice retains ordinary
 value order while paying the same comparison work.
+
+The pausable finite default LP worker can use completed sibling pairs to order a
+lower-first integer split. A pair comprises two immediate child optima attached to
+one parent branch in a matching LP scope. The worker projects the normalized gains
+of each of the two latest in-age pairs to the current fractional point. It visits
+the upper child first when both pairs predict a strictly smaller gain for that
+child, both children stay below the incumbent gap and each direction's normalized
+gains differ beyond the numerical comparison tolerance. This comparison uses each
+pair separately, so a change in gain scale between parents can preserve a
+consistent directional preference. It reuses the same freshness, cancellation,
+replay and exhaustive-split checks as the opt-in child order. Component points
+guide ordinary ordering until a current scalar relaxation supplies sibling evidence.
 
 With a finite incumbent cutoff, the same opt-in path can visit an under-observed
 child first to collect missing passive information. It uses a recent positive
