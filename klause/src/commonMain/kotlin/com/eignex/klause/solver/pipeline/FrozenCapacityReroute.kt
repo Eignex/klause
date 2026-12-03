@@ -29,8 +29,14 @@ internal class FrozenCapacityReroute private constructor(
         private set
     var foundPaths = 0
         private set
+    var splitClosures = 0
+        private set
+    var splitAugmentations = 0
+        private set
 
-    fun propose(funding: SourceLpFunding, control: ExecutionControl, accept: (Sample, Int, Int) -> Boolean) {
+    fun propose(funding: SourceLpFunding, control: ExecutionControl, allowSplit: Boolean,
+        accept: (Sample, Int, Int) -> Boolean,
+    ) {
         val originalReals = requireNotNull(anchor.exactReals)
         for (link in closing) {
             if (control()) break
@@ -39,16 +45,29 @@ internal class FrozenCapacityReroute private constructor(
             if (amount <= BigFraction.ZERO || (lower[arc]?.let { it > BigFraction.ZERO } == true)) continue
             if (!funding.reserveAllocation(512L + 80L * (adjacency.size + point.size))) break
             testedClosures++
-            val steps = reroute(arc, amount, point, control) ?: continue
+            val steps = reroute(arc, amount, point, control)
+            val split = if (steps == null && allowSplit) splitReroute(arc, amount, funding, control) else null
+            if (steps == null && split == null) continue
             foundPaths++
             val reals = originalReals.toMutableList()
             val integers = anchor.ints
             integers[link.integer] = 0L
-            reals[arc] = BigFraction.ZERO
-            for (step in steps) {
-                if (step.arc !in reals.indices) continue
-                reals[step.arc] = reals[step.arc] + if (step.direction == 1) amount else amount.negated()
+            val pathLength = if (split != null) {
+                for (id in reals.indices) {
+                    if (control()) return
+                    control.charge(1L)
+                    reals[id] = split.first[id]
+                }
+                split.second
+            } else {
+                val whole = requireNotNull(steps)
+                for (step in whole) {
+                    if (step.arc !in reals.indices) continue
+                    reals[step.arc] = reals[step.arc] + if (step.direction == 1) amount else amount.negated()
+                }
+                whole.size
             }
+            reals[arc] = BigFraction.ZERO
             var total = objective.rhs
             val coefficient = checkNotNull(objective.coefficient(objectiveColumn))
             val evaluated = objective.forEachCoefficient { coordinate, cost ->
@@ -69,14 +88,53 @@ internal class FrozenCapacityReroute private constructor(
             if (nextObjective >= point[objectiveColumn.id]) continue
             reals[objectiveColumn.id] = nextObjective
             if (accept(anchor.copy(ints = integers, exactInts = null, exactReals = reals,
-                    reals = DoubleArray(reals.size) { reals[it].toDouble() }), link.integer, steps.size)
+                    reals = DoubleArray(reals.size) { reals[it].toDouble() }), link.integer, pathLength)
             ) return
         }
     }
 
-    private fun reroute(
+    private fun splitReroute(
         arc: Int,
         amount: BigFraction,
+        funding: SourceLpFunding,
+        control: ExecutionControl,
+    ): Pair<List<BigFraction>, Int>? {
+        if (control() || !funding.reserveAllocation(128L + 32L * point.size)) return null
+        control.charge(point.size.toLong())
+        val flow = point.toMutableList()
+        var left = amount
+        var pathLength = 0
+        while (left > BigFraction.ZERO) {
+            if (control() || !funding.reserveAllocation(512L + 80L * adjacency.size)) return null
+            val steps = reroute(arc, null, flow, control) ?: return null
+            var transfer = left
+            for (step in steps) {
+                if (control()) return null
+                control.charge(8L)
+                val capacity = residualCapacity(step, flow)
+                if (capacity != null && capacity < transfer) transfer = capacity
+            }
+            check(transfer > BigFraction.ZERO)
+            for (step in steps) {
+                if (control()) return null
+                control.charge(8L)
+                flow[step.arc] += if (step.direction == 1) transfer else transfer.negated()
+            }
+            left -= transfer
+            pathLength += steps.size
+            splitAugmentations++
+        }
+        splitClosures++
+        return flow to pathLength
+    }
+
+    private fun residualCapacity(step: FlowStep, point: List<BigFraction>): BigFraction? =
+        if (step.direction == 1) upper[step.arc]?.let { it - point[step.arc] }
+        else lower[step.arc]?.let { point[step.arc] - it }
+
+    private fun reroute(
+        arc: Int,
+        amount: BigFraction?,
         point: List<BigFraction>,
         control: ExecutionControl,
     ): List<FlowStep>? {
@@ -93,10 +151,10 @@ internal class FrozenCapacityReroute private constructor(
                 if (control()) return null
                 control.charge(8L)
                 if (step.arc == arc || previous[step.to] != -1) continue
-                val within = if (step.direction == 1)
-                    upper[step.arc]?.let { point[step.arc] + amount <= it } ?: true
-                else lower[step.arc]?.let { point[step.arc] - amount >= it } ?: true
-                if (!within) continue
+                val capacity = residualCapacity(step, point)
+                if (capacity != null && (capacity <= BigFraction.ZERO || (amount != null && capacity < amount))) {
+                    continue
+                }
                 previous[step.to] = current
                 stepTo[step.to] = step
                 pending.addLast(step.to)

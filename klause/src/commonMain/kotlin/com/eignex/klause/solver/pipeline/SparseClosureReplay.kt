@@ -34,6 +34,7 @@ internal fun replaySparseClosure(
     originalCheck: (Sample, BigFraction, ExecutionControl) -> Boolean,
     allowUnloaded: Boolean,
     recenter: Boolean,
+    splitPaths: Boolean,
     cancellation: ExecutionControl,
 ): JsonObject {
     val center = readFrameSample(frame.getValue("center").jsonObject)
@@ -86,7 +87,7 @@ internal fun replaySparseClosure(
         val network = FrozenCapacityReroute.capture(source, anchor, funding, control, requireLoaded) ?: return null
         networks += network
         var retained: Sample? = null
-        network.propose(funding, control) { sample, integer, length ->
+        network.propose(funding, control, splitPaths) { sample, integer, length ->
             checkedPaths++
             val checked = evaluate(sample)
             val value = checked.readOriginalValue()
@@ -142,6 +143,7 @@ internal fun replaySparseClosure(
         put("offeredVersion", version)
         put("cutoff", cutoff.toString())
         put("allowUnloaded", allowUnloaded)
+        put("splitPaths", splitPaths)
         put("center", baseline ?: JsonNull)
         put("candidate", closure ?: JsonNull)
         put("closedCoordinates", JsonArray(closed.map(::JsonPrimitive)))
@@ -151,6 +153,8 @@ internal fun replaySparseClosure(
         put("networkPasses", networks.size)
         put("testedClosures", networks.sumOf { it.testedClosures })
         put("foundPaths", networks.sumOf { it.foundPaths })
+        put("splitClosures", networks.sumOf { it.splitClosures })
+        put("splitAugmentations", networks.sumOf { it.splitAugmentations })
         put("checkedPaths", checkedPaths)
         put("acceptedPaths", JsonArray(acceptedPaths))
         put("pathLength", pathLength)
