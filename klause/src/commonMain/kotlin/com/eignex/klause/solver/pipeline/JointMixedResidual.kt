@@ -70,13 +70,9 @@ internal class JointMixedResidual private constructor(
             if (columns !in 2..62 || reals !in 4..96 || reals % 2 != 0 || center.numBoolVars != 0 ||
                 source.scope.condition.coordinateRestrictionCount != 0L ||
                 source.scope.condition.integerRowStorageEntries != 0L || !source.objectiveConstant.isZero ||
-                source.scope.objective?.sense != ObjectiveSense.MINIMIZE) return false
+                source.scope.objective?.sense != ObjectiveSense.MINIMIZE || !source.affineObjectiveAvailable) return false
             // Binary bounds, nonnegativity, shared upper bounds, paired mixed rows and the objective bridge.
-            if (source.premiseCount != 2 * columns + 3 * reals - 3) return false
-            return source.objective.entries.singleOrNull()?.let { (coordinate, coefficient) ->
-                coordinate.kind == SourceCoordinate.Kind.Real && coordinate.id in 0 until reals &&
-                    coefficient == BigFraction.ONE
-            } == true
+            return source.premiseCount == 2 * columns + 3 * reals - 3
         }
 
         private fun whole(value: BigFraction): Long? {

@@ -1,6 +1,7 @@
 package com.eignex.klause.solver.pipeline
 
 import com.eignex.klause.RuntimeInitializedTest
+import com.eignex.klause.factor.arithmetic.ExactLinear
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.LinearOp
@@ -15,6 +16,7 @@ import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceFormat
 import com.eignex.klause.ir.SourceSemantics
 import com.eignex.klause.ir.SourceTolerance
+import com.eignex.klause.ir.Term
 import com.eignex.klause.lp.SourceLpBudget
 import com.eignex.klause.lp.SourceLpFunding
 import com.eignex.klause.lp.optimization.withLinearAuthority
@@ -43,6 +45,56 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class JointLinearRepairCompletionTest : RuntimeInitializedTest() {
+    @Test
+    fun `a checked mixed proposal should improve before topology arrives`() {
+        val cap = Term.ofRealVar(0)
+        val positive = Term.ofRealVar(1)
+        val negative = Term.ofRealVar(2)
+        val objectiveCoordinate = Term.ofRealVar(3)
+        val one = BigFraction.ONE
+        val minusOne = BigFraction.MINUS_ONE
+        val zero = BigFraction.ZERO
+        val model = Problem(0,
+            intBounds = IntBounds.fromModelBounds(longArrayOf(0, 0), longArrayOf(1, 1), null, null),
+            factors = arrayOf(
+                ExactLinear.of(intArrayOf(positive, cap), listOf(one, minusOne), LinearOp.LE, zero),
+                ExactLinear.of(intArrayOf(negative, cap), listOf(one, minusOne), LinearOp.LE, zero),
+                ExactLinear.of(intArrayOf(Term.ofIntVar(0), positive, negative),
+                    listOf(one, one, minusOne), LinearOp.EQ, one),
+                ExactLinear.of(intArrayOf(objectiveCoordinate, cap), listOf(one, minusOne), LinearOp.EQ, zero),
+            ), numRealVars = 4, realLower = doubleArrayOf(0.0, 0.0, 0.0, Double.NEGATIVE_INFINITY),
+            realUpper = DoubleArray(4) { Double.POSITIVE_INFINITY })
+        val objective = LinearObjective(realCoefficients = doubleArrayOf(0.0, 0.0, 0.0, 1.0))
+        val source = assertNotNull(model.linearAuthorityContext(objective, ObjectiveSense.MINIMIZE,
+            ExecutionControl.Never))
+        val guidance = LinearRepairGuidance()
+        val budget = SourceLpBudget(funding = SourceLpFunding(100_000, 100_000).also { it.grant(100_000) })
+        assertTrue(guidance.remember(source, mapOf(
+            SourceCoordinate(SourceCoordinate.Kind.Integer, 0) to 0.5,
+            SourceCoordinate(SourceCoordinate.Kind.Integer, 1) to 0.0,
+        ), budget, ExecutionControl.Never))
+        val center = Sample(BooleanArray(0), longArrayOf(0, 0), doubleArrayOf(1.0, 1.0, 0.0, 1.0),
+            exactReals = listOf(one, one, zero, one))
+        val events = mutableListOf<JointRepairComparison>()
+        val verifier = SourceEvidenceVerifier(source.withLinearAuthority())
+
+        JointLinearRepair(model, source, objective, TheoryParams(sourceIncumbentCompletion = true, maxFlips = 1),
+            external = { center }, incumbentCompletionCheck = { sample, _, stop ->
+                verifier.verify(SourceEvidence(source.scope, SourceClaim.Witness(sample), SourceDerivation.SourceWitness),
+                    stop) == SourceEvidenceCheck.Checked
+            }, repairGuidance = guidance, onComparison = events::add).use { repair ->
+            repair.enableMixedResidual()
+            repair.search(adaptive = true).use { search ->
+                assertTrue(search.advance(ExecutionControl.Never, 5_000))
+
+                val result = assertIs<MinimizeResult.WithSample>(search.minimizeResult(TerminationReason.BudgetExhausted))
+                assertEquals(zero, objective.evaluateExact(result.sample))
+                assertContentEquals(longArrayOf(1, 0), result.sample.ints)
+                assertTrue(events.none { it.phase == "query" })
+            }
+        }
+    }
+
     @Test
     fun `a newer incompatible point should not displace the checked proposal seed`() {
         val model = Problem(0,
