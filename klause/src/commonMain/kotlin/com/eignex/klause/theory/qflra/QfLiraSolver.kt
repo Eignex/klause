@@ -2284,7 +2284,7 @@ class ExactLiraSearchComponent internal constructor(
 
 private const val UNASSIGNED = -1
 private const val DECLINED_HINT = -2
-private const val SUPPRESS_OPENING_REAL_GUIDE = false
+private const val SUPPRESS_OPENING_REAL_GUIDE = true
 private const val MAX_POINT_HINT_ENTRIES = 65_536
 private const val MAX_POINT_HINT_BITS = 4096
 private const val FALSE = 0
