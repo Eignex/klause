@@ -17,6 +17,7 @@ import com.eignex.klause.solver.evidence.SourceValue
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.MutableIntObjectMap
 import com.eignex.util.numbers.BigFraction
+import com.eignex.util.numbers.compareTo
 
 internal enum class SourceReliabilityBranching(
     val applyHistory: Boolean, val probe: Boolean = false, val cutoffOnly: Boolean = false,
@@ -208,7 +209,8 @@ internal class LinearReliabilityBranching(
         if (!downGain.isFinite() || !upGain.isFinite() || minOf(downGain, upGain) <= 0.0 || stop()) return null
         if (cutoffOnly) {
             val standing = checkNotNull(cutoff)
-            val reachesCutoff = if (minimizes) maxOf(below, above) >= standing else minOf(below, above) <= standing
+            val reachesCutoff = if (minimizes) below >= standing || above >= standing
+            else below <= standing || above <= standing
             if (!reachesCutoff) return null
             observe("ProbeCheckedCutoffPair", 1L)
         }
