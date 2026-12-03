@@ -741,7 +741,8 @@ internal class ResumableMinimize(
                 applyAdvice = params.lpDirectionalAdvice,
                 pairedSiblingOrder = siblingOrder,
                 siblingTrace = params.onEvent?.takeIf { siblingOrder && !params.lpDirectionalGains }?.let { emit ->
-                    LpSiblingDecisionTrace({ emit(SearchEvent.FiniteSiblingTrace(it)) }, tracePrefix = true)
+                    LpSiblingDecisionTrace({ emit(SearchEvent.FiniteSiblingTrace(it)) }, tracePrefix = true,
+                        decisionAt = { searchSession.decisionAt(it) }, spent = { slice.spent() })
                 })
         }
         lpEngine.lpHints = lpHints
@@ -2043,6 +2044,7 @@ internal class ResumableMinimize(
             stoppedOptimizationLeaf = null
             clearOptimization()
             pendingIncumbent = incumbent
+            if (incumbent != null) lpHints?.siblingTrace?.incumbent(incumbent.objective)
             return when {
                 unboundedLeaf != null -> SearchModelDisposition.Surface
 

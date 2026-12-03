@@ -12,6 +12,42 @@ import kotlin.test.assertNotNull
 
 class LpSiblingDecisionTraceTest {
     @Test
+    fun `native incumbents identify the exact committed sibling in the trail`() {
+        val builder = LpBuilder()
+        builder.addVar(0, 10, cost = 1L)
+        val trail = LpBoundTrail(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
+        val relaxation = LpRelaxation(assertNotNull(trail.state.ownerWorkingModel()), intArrayOf(0),
+            booleanArrayOf(false), 0L, intArrayOf(0), IntArray(0))
+        val forecast = LpDirectionalHistory.SiblingForecast(10.0, 4.0, 1.0, 5, 5.0, 2.0, 10)
+        val parent = LpSiblingDecisionTrace.Parent(12, 0, 2.5, relaxation, trail.state, 20.0, forecast)
+        val up = SearchDecision.IntAtLeast(0, 3)
+        val down = SearchDecision.IntAtMost(0, 2)
+        var active: SearchDecision = SearchDecision.Bool(0)
+        var work = 100L
+        val events = ArrayList<String>()
+        val trace = LpSiblingDecisionTrace(events::add, tracePrefix = true,
+            decisionAt = { level -> active.takeIf { level == 3 } }, spent = { work })
+
+        trace.nominate(parent, listOf(up, down), depth = 3, applied = true)
+        trace.commit(parent, up, depth = 3, applied = true)
+        work += 3L
+        trace.incumbent(19.0)
+        active = SearchDecision.Bool(1)
+        work += 5L
+        trace.visitSibling(down, depth = 3)
+        work += 7L
+        trace.incumbent(16.0)
+        active = SearchDecision.Bool(1)
+        trace.incumbent(15.0)
+
+        assertEquals(listOf(
+            "child-incumbent stamp=12 depth=3 position=first work=3 objective=19.0",
+            "child-incumbent stamp=12 depth=3 position=second work=15 objective=16.0",
+            "child-incumbent stamp=12 depth=3 position=outside work=15 objective=15.0",
+        ), events.filter { it.startsWith("child-incumbent ") })
+    }
+
+    @Test
     fun `assertions stay with their own nominated frame across restarts`() {
         val builder = LpBuilder()
         builder.addVar(0, 10, cost = 1L)

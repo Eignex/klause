@@ -4,7 +4,12 @@ import com.eignex.klause.lp.engine.LpExactState
 import com.eignex.klause.lp.relaxation.LpRelaxation
 import com.eignex.klause.solver.search.SearchDecision
 
-internal class LpSiblingDecisionTrace(private val emit: (String) -> Unit, tracePrefix: Boolean = false) {
+internal class LpSiblingDecisionTrace(
+    private val emit: (String) -> Unit,
+    tracePrefix: Boolean = false,
+    private val decisionAt: (Int) -> SearchDecision? = { null },
+    private val spent: () -> Long = { 0L },
+) {
     class Parent(
         val stamp: Int,
         val variable: Int,
@@ -39,10 +44,20 @@ internal class LpSiblingDecisionTrace(private val emit: (String) -> Unit, traceP
         }
     }
 
+    private class Visit(
+        val split: Nomination,
+        val startWork: Long,
+        var trailDecision: SearchDecision?,
+        var position: String,
+    ) {
+        var incumbentCount = 0
+    }
+
     var started: Boolean = false
         private set
     private var child: Child? = null
     private var nomination: Nomination? = null
+    private var visit: Visit? = null
     private val prefix = if (tracePrefix) ArrayList<Nomination>() else null
     private var restartCount = 0
     private var truncated = false
@@ -85,6 +100,34 @@ internal class LpSiblingDecisionTrace(private val emit: (String) -> Unit, traceP
         started = true
         child = Child(parent, depth)
         emitSelection("commit", parent, decision, depth, applied)
+        val split = prefix?.lastOrNull { it.position(decision) != null } ?: nomination ?: return
+        val position = split.position(decision) ?: return
+        if (split.depth != depth) return
+        val trailDecision = decisionAt(depth) ?: return
+        visit = Visit(split, spent(), trailDecision, position)
+        emit("child-visit stamp=${split.stamp} depth=$depth position=$position work=0")
+    }
+
+    fun visitSibling(decision: SearchDecision, depth: Int) {
+        val active = visit ?: return
+        if (active.split.depth != depth) return
+        val position = active.split.position(decision) ?: return
+        val trailDecision = decisionAt(depth) ?: return
+        if (active.trailDecision === trailDecision) return
+        active.trailDecision = trailDecision
+        active.position = position
+        emit("child-visit stamp=${active.split.stamp} depth=$depth position=$position work=${spent() - active.startWork}")
+    }
+
+    fun incumbent(objective: Double) {
+        val active = visit ?: return
+        if (active.incumbentCount >= 24) return
+        active.incumbentCount++
+        val position = if (active.trailDecision != null && decisionAt(active.split.depth) === active.trailDecision) {
+            active.position
+        } else "outside"
+        emit("child-incumbent stamp=${active.split.stamp} depth=${active.split.depth} position=$position " +
+            "work=${spent() - active.startWork} objective=$objective")
     }
 
     private fun emitSelection(kind: String, parent: Parent, decision: SearchDecision, depth: Int, applied: Boolean) {
@@ -135,6 +178,7 @@ internal class LpSiblingDecisionTrace(private val emit: (String) -> Unit, traceP
 
     fun restart() {
         restartCount++
+        visit?.trailDecision = null
         child?.let { finish(it.depth, "restart") }
     }
 

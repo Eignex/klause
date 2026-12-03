@@ -167,6 +167,7 @@ internal class LpHints(
     }
 
     fun commit(decision: SearchDecision, depth: Int, cancelled: ExecutionControl = ExecutionControl.Never) {
+        siblingTrace?.visitSibling(decision, depth)
         siblingTrace?.assertion(decision, "committed")
         siblingTrace?.replaced(depth)
         if (passiveChoice?.nominatedVariable != null) {
