@@ -1,5 +1,6 @@
 package com.eignex.klause.lp.engine
 
+import com.eignex.klause.util.monotonicNanos
 import com.eignex.klause.simplex.basis.BasisOperationWork
 import com.eignex.klause.simplex.basis.BasisSolver
 import com.eignex.klause.simplex.basis.KotlinBasisSolver
@@ -27,10 +28,18 @@ internal class SimplexBasisLifecycle(m: Int, numVars: Int) {
         workLimit: Long,
         initialOrder: SymbolicLu? = null,
         cancelled: () -> Boolean,
-    ): BasisSolver = current ?: (factory?.invoke(matrix) ?: KotlinBasisSolver(
-        matrix, policy = LuPivotPolicy(maxEntries = entryLimit, maxWork = workLimit, cancelled = cancelled),
-        initialOrder = initialOrder,
-    )).also { current = it }
+    ): BasisSolver {
+        current?.let { return it }
+        val start = monotonicNanos()
+        val opened = factory?.invoke(matrix) ?: KotlinBasisSolver(
+            matrix, policy = LuPivotPolicy(maxEntries = entryLimit, maxWork = workLimit, cancelled = cancelled),
+            initialOrder = initialOrder,
+        )
+        val end = monotonicNanos()
+        current = opened
+        println("BASIS_OWNER start=$start end=$end")
+        return opened
+    }
 
     fun installCopy(solver: BasisSolver, columns: IntArray, unitRows: IntArray) {
         check(current == null)

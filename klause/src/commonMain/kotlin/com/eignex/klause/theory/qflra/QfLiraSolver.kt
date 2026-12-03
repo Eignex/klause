@@ -1,5 +1,6 @@
 package com.eignex.klause.theory.qflra
 
+import com.eignex.klause.util.monotonicNanos
 import com.eignex.klause.ir.LinearForm
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.LinearRow
@@ -20,6 +21,7 @@ import com.eignex.klause.lp.bounding.LpPropagator
 import com.eignex.klause.lp.bounding.LpSearchPolicy
 import com.eignex.klause.lp.bounding.LpSeparatorGate
 import com.eignex.klause.lp.closeSourceLpOwners
+import com.eignex.klause.lp.engine.CertifiedLpResult
 import com.eignex.klause.lp.engine.ExactBasisMetrics
 import com.eignex.klause.lp.engine.ExactLpModel
 import com.eignex.klause.lp.engine.ExactLpNumber
@@ -188,6 +190,12 @@ class ExactLiraSearchComponent internal constructor(
     private val hasPrivateReals = sourceRealCount != model.numRealVars
     private var smtStats: SmtStatsSink? = null
     private var primaryLpObserver: LpCertificationObserver? = null
+    private var basisProbeVisit = 0
+    private var basisProbePostBegin = false
+
+    internal fun finishBasisProbeBegin() {
+        basisProbePostBegin = true
+    }
     private val bools = IntArray(model.numBoolVars) { UNASSIGNED }
     private var unassignedBooleans = model.numBoolVars
     private var completeTraversalObserved = false
@@ -1741,7 +1749,7 @@ class ExactLiraSearchComponent internal constructor(
         firstNumericalQuery = false
         if (complete) smtStats?.observeCompleteSearchLinearCheck()
         var result = measurePartialLinearPhase({ partialLinearNumericalNs += it }) {
-            solvePrimaryLp(LpClaim.FEASIBLE_COMPLETION)
+            solvePrimaryLp(LpClaim.FEASIBLE_COMPLETION, context.decisionLevel)
         }
         var projectedWitness: ExactLiraAssignment? = null
         if (result != null && result.verdict != LpVerdict.INFEASIBLE && system.usesStrictMargin &&
@@ -1752,7 +1760,7 @@ class ExactLiraSearchComponent internal constructor(
                 projectedWitness = checkedCompleteWitness(result.exactPrimal?.take(model.numRealVars))
             }
             if (projectedWitness == null) {
-                result = solvePrimaryLp(LpClaim.BOUND) ?: result
+                result = solvePrimaryLp(LpClaim.BOUND, context.decisionLevel) ?: result
             }
         }
         if (complete) {
@@ -1821,10 +1829,22 @@ class ExactLiraSearchComponent internal constructor(
         return ComponentResult.Consistent
     }
 
-    private fun solvePrimaryLp(claim: LpClaim) =
-        lp.solve(sparsePointRecovery = true, claim = claim).also {
-            primaryLpObserver?.observeDualLeavingPricing(lp.lastMetrics)
+    private fun solvePrimaryLp(claim: LpClaim, depth: Int): CertifiedLpResult? {
+        val start = monotonicNanos()
+        val result = lp.solve(sparsePointRecovery = true, claim = claim)
+        val end = monotonicNanos()
+        val metrics = lp.lastMetrics
+        primaryLpObserver?.observeDualLeavingPricing(metrics)
+        if (completeTraversalObserved) {
+            val phase = if (basisProbePostBegin) "POST" else "BEGIN"
+            println("BASIS_VISIT visit=${++basisProbeVisit} phase=$phase depth=$depth" +
+                " start=$start end=$end claim=$claim verdict=${result?.verdict} float=${result?.float != null}" +
+                " pivots=${metrics.pivots} work=${metrics.workOps} preparation=${metrics.preparationOps}" +
+                " initial=${metrics.initialRefactorizations} warm=${metrics.warmStartRefactorizations} backend=${metrics.backendRequestedRefactorizations}" +
+                " point=${result?.exactPrimal?.hashCode()} bound=${result?.lowerBound?.hashCode()}")
         }
+        return result
+    }
 
     private fun tryIntegerDifference(context: SearchContext): ComponentResult? {
         val difference = integerDifference ?: return null

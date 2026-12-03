@@ -1,5 +1,6 @@
 package com.eignex.klause.simplex.basis
 
+import com.eignex.klause.util.monotonicNanos
 import com.eignex.koblas.DenseVector
 import com.eignex.koblas.SparseMatrix
 import com.eignex.koblas.koblas
@@ -119,7 +120,9 @@ internal class KotlinBasisSolver private constructor(
         // Invalidate before a numerical attempt: even an exceptional build cannot expose stale factors.
         invalidate()
         val meter = BasisBuildAccumulator(BasisBuildKind.REFACTORIZATION)
+        val start = monotonicNanos()
         val result = build(basicIndex, proposedOrder)
+        val end = monotonicNanos()
         meter.add(result.report)
         val report = meter.report(
             result is LuBuildResult.Built,
@@ -132,6 +135,8 @@ internal class KotlinBasisSolver private constructor(
         }
         operationMeter.success(BasisOperationKind.REFACTORIZATION, report.units)
         install(result, basicIndex, IntArray(n) { -1 })
+        val installed = monotonicNanos()
+        println("BASIS_BUILD start=$start end=$end installed=$installed rows=$n work=${report.units}")
         return true
     }
 
@@ -539,11 +544,13 @@ internal class KotlinBasisSolver private constructor(
         val updateUnits = saturatedAdd(validationUnits, checkNotNull(current.ft.lastUpdateWork).units)
         workMeter.updateSuccess(updateUnits)
         operationMeter.success(BasisOperationKind.UPDATE, updateUnits)
-        return if (current.ft.updateCount >= updateLimit || current.ft.fillAdvice(fillFactor)) {
-            BasisUpdate.REFACTORIZE
-        } else {
-            BasisUpdate.APPLIED
+        val reachedAge = current.ft.updateCount >= updateLimit
+        if (reachedAge || current.ft.fillAdvice(fillFactor)) {
+            println("BASIS_REQUEST at=${monotonicNanos()} updates=${current.ft.updateCount}" +
+                " age=$reachedAge fill=${current.ft.fillAdvice(fillFactor)}")
+            return BasisUpdate.REFACTORIZE
         }
+        return BasisUpdate.APPLIED
     }
 
     internal val lastUpdateWork: ForrestTomlinWork? get() = cache?.ft?.lastUpdateWork
