@@ -263,10 +263,12 @@ internal class ExactNeighborhood(
     private fun check(condition: ExactNeighborhoodCondition, cancellation: ExecutionControl): ExactNeighborhoodResult {
         val shared = sharedIncumbents
         val version = centerVersion
-        if (shared == null || version == 0L || version == usedVersion) return completion.check(condition, cancellation)
+        if (shared == null || version == 0L) return completion.check(condition, cancellation)
         return shared.check(condition, cancellation) {
-            usedVersion = version
-            shared.observe(PortfolioLifecycleKind.INCUMBENT_CONSUMED, version)
+            if (usedVersion != version) {
+                usedVersion = version
+                shared.observe(PortfolioLifecycleKind.INCUMBENT_CONSUMED, version)
+            }
         }
     }
 

@@ -177,7 +177,7 @@ internal class RetainedLinearQueries(
             return ExactNeighborhoodResult.Undecided
         }
         if (sourceRefuted) return ExactNeighborhoodResult.Refuted
-        val search = prepared() ?: run {
+        val search = prepared(forCondition = onConditioned != null) ?: run {
             if (onConditioned != null) observe("StoppedAt${sourceOpeningStage()}")
             return if (sourceRefuted) ExactNeighborhoodResult.Refuted else ExactNeighborhoodResult.Undecided
         }
@@ -188,18 +188,20 @@ internal class RetainedLinearQueries(
         }
         val enclosingLevel = session.decisionLevel
         return try {
-            val boundary = session.push(SearchDecision.Theory(marker))
-            if (boundary !is ComponentResult.Consistent) return boundary.result()
-            observe("BoundaryOpened")
-            for (index in conditions.indices) {
-                val applied = apply(session, conditions[index])
-                if (onConditioned != null && index == conditions.lastIndex && !scope.stop() &&
-                    (applied is ComponentResult.Consistent || applied is ComponentResult.Conflict)
-                ) {
+            val asserted = if (onConditioned == null) {
+                applyConditions(session, conditions) {}
+            } else {
+                session.deferPropagation { applyConditions(session, conditions) { observe("BoundaryOpened") } }
+            }
+            if (asserted !is ComponentResult.Consistent) return asserted.result()
+            if (onConditioned != null) {
+                observe("ConditionAsserted")
+                val propagated = session.propagate()
+                if (!scope.stop() && propagated !is ComponentResult.Indeterminate) {
                     observe("ConditionApplied")
                     onConditioned()
                 }
-                if (applied !is ComponentResult.Consistent) return applied.result()
+                if (propagated !is ComponentResult.Consistent) return propagated.result()
             }
             val cutoff = conditions.mapNotNull { it.cutoff }
                 .reduceOrNull { left, right -> if (left <= right) left else right }
@@ -231,7 +233,7 @@ internal class RetainedLinearQueries(
     }
 
     @Suppress("TooGenericExceptionCaught") // Invocation cleanup preserves an arbitrary primary failure.
-    private fun prepared(): PlannedSearch? {
+    private fun prepared(forCondition: Boolean = false): PlannedSearch? {
         planned?.let { return it }
         // Preparing the same source repeats its decline, so only a stop leaves the source reopenable.
         val created = open(scope.stop, state) ?: run {
@@ -241,8 +243,10 @@ internal class RetainedLinearQueries(
         var retained = false
         var failure: Throwable? = null
         try {
-            created.session.bindOpenTheoryWork(state.work)
-            when (created.session.initialize()) {
+            val session = created.session
+            session.bindOpenTheoryWork(state.work)
+            val initialized = if (forCondition) session.initializeForCondition() else session.initialize()
+            when (initialized) {
                 ComponentResult.Consistent -> if (!scope.stop()) {
                     planned = created
                     retained = true
@@ -260,6 +264,21 @@ internal class RetainedLinearQueries(
         } finally {
             if (!retained) created.closeAfter(failure)
         }
+    }
+
+    private fun applyConditions(
+        session: SearchSession,
+        conditions: List<ExactNeighborhoodCondition>,
+        onBoundaryOpened: () -> Unit,
+    ): ComponentResult {
+        val boundary = session.push(SearchDecision.Theory(marker))
+        if (boundary !is ComponentResult.Consistent) return boundary
+        onBoundaryOpened()
+        for (condition in conditions) {
+            val applied = apply(session, condition)
+            if (applied !is ComponentResult.Consistent) return applied
+        }
+        return ComponentResult.Consistent
     }
 
     private fun apply(session: SearchSession, condition: ExactNeighborhoodCondition): ComponentResult {

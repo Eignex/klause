@@ -37,6 +37,36 @@ import kotlin.test.assertTrue
 
 class RetainedLinearQueriesTest {
     @Test
+    fun `a borrowed query should apply its window before the first propagation`() {
+        val model = Problem(1, 0, emptyArray(), emptyArray())
+        var allowNeutralPropagation = false
+        var conditioned = false
+        val component = object : SearchComponent {
+            override fun propagate(context: SearchContext): ComponentResult =
+                if (allowNeutralPropagation || context.boolValue(0) == true) ComponentResult.Consistent
+                else ComponentResult.Indeterminate
+
+            override fun check(context: SearchContext): ComponentCheck = ComponentCheck.Feasible
+        }
+        val queries = RetainedLinearQueries(model, TheoryParams(), null) { _, _ ->
+            PlannedSearch(SearchSession(listOf(component)), null, null, SearchInvocationResources())
+        }
+
+        queries.use {
+            val borrowed = ExactNeighborhoodCondition(mapOf(0 to true), emptyMap(), emptyMap())
+            val result = it.check(borrowed, ExecutionControl.Never) { conditioned = true }
+
+            assertTrue(conditioned)
+            assertTrue(assertIs<ExactNeighborhoodResult.Witness>(result).sample.boolValue(0))
+
+            allowNeutralPropagation = true
+            val sibling = ExactNeighborhoodCondition(mapOf(0 to false), emptyMap(), emptyMap())
+            val opposite = assertIs<ExactNeighborhoodResult.Witness>(it.check(sibling, ExecutionControl.Never))
+            assertFalse(opposite.sample.boolValue(0))
+        }
+    }
+
+    @Test
     fun `point checking should debit and retain its containing work allowance`() {
         val model = Problem(0, 0, emptyArray(), arrayOf(
             ExactLinear.of(intArrayOf(Term.ofRealVar(0)), listOf(BigFraction.ofLong(2)),

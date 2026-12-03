@@ -272,9 +272,19 @@ class SearchSession(
 
     /** Initialize all components at the shared root. */
     fun initialize(): ComponentResult {
-        initializationStarted = true
-        val result = runComponents { it.initialize(this) }
+        val result = initializeComponents()
         return if (result is ComponentResult.Consistent) propagate() else result
+    }
+
+    /** Deliver root assertions before the caller enters a scope for its condition. */
+    internal fun initializeForCondition(): ComponentResult {
+        val result = initializeComponents()
+        return if (result is ComponentResult.Consistent) drainPendingAssertions() else result
+    }
+
+    private fun initializeComponents(): ComponentResult {
+        initializationStarted = true
+        return runComponents { it.initialize(this) }
     }
 
     internal fun prepareInitialization(
@@ -420,37 +430,57 @@ class SearchSession(
         singleComponent?.retract(decisionLevel) ?: components.forEach { it.retract(decisionLevel) }
     }
 
-    /** Run all components until each has observed the current shared state once. */
-    fun propagate(): ComponentResult {
-        while (true) {
-            selfPublicationsPending = false
-            while (trail.pendingAssertions.isNotEmpty()) {
-                val pending = trail.pendingAssertions.first()
-                val registered = (pending.decision as? SearchDecision.Theory)?.decision as? RegisteredTheoryDecision
-                val integer = (registered?.payload as? SearchIntegerBound)?.decision()
-                val asserted = integer ?: pending.decision
-                if (integer != null) {
-                    val result = updateIntFact(integer, SearchAtomPremise.Asserted(pending.decision))
+    private var propagationDeferred = false
+
+    /** Batch assertions in one private scope before its first propagation pass. */
+    internal fun <T> deferPropagation(action: () -> T): T {
+        val previous = propagationDeferred
+        propagationDeferred = true
+        return try {
+            action()
+        } finally {
+            propagationDeferred = previous
+        }
+    }
+
+    private fun drainPendingAssertions(): ComponentResult {
+        while (trail.pendingAssertions.isNotEmpty()) {
+            val pending = trail.pendingAssertions.first()
+            val registered = (pending.decision as? SearchDecision.Theory)?.decision as? RegisteredTheoryDecision
+            val integer = (registered?.payload as? SearchIntegerBound)?.decision()
+            val asserted = integer ?: pending.decision
+            if (integer != null) {
+                val result = updateIntFact(integer, SearchAtomPremise.Asserted(pending.decision))
+                if (result !is ComponentResult.Consistent) {
+                    if (result is ComponentResult.Conflict) trail.pendingAssertions.removeFirst()
+                    return result
+                }
+            }
+            while (pending.nextComponent < components.size) {
+                val component = components[pending.nextComponent]
+                if (component !== pending.source) {
+                    activeComponent = component
+                    val result = component.assert(asserted, this)
+                    activeComponent = null
                     if (result !is ComponentResult.Consistent) {
                         if (result is ComponentResult.Conflict) trail.pendingAssertions.removeFirst()
-                        return result
+                        return recordConflict(component, result)
                     }
                 }
-                while (pending.nextComponent < components.size) {
-                    val component = components[pending.nextComponent]
-                    if (component !== pending.source) {
-                        activeComponent = component
-                        val result = component.assert(asserted, this)
-                        activeComponent = null
-                        if (result !is ComponentResult.Consistent) {
-                            if (result is ComponentResult.Conflict) trail.pendingAssertions.removeFirst()
-                            return recordConflict(component, result)
-                        }
-                    }
-                    pending.nextComponent++
-                }
-                trail.pendingAssertions.removeFirst()
+                pending.nextComponent++
             }
+            trail.pendingAssertions.removeFirst()
+        }
+        return ComponentResult.Consistent
+    }
+
+    /** Run all components until each has observed the current shared state once. */
+    fun propagate(): ComponentResult {
+        if (propagationDeferred) return ComponentResult.Consistent
+        while (true) {
+            selfPublicationsPending = false
+            val asserted = drainPendingAssertions()
+            if (asserted !is ComponentResult.Consistent) return asserted
             val result = runComponents { it.propagate(this) }
             if (result !is ComponentResult.Consistent) return result
             val learned = propagateLearnedClauses()
