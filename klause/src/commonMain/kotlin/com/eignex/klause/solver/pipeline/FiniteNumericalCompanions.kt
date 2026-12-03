@@ -113,10 +113,6 @@ internal class FiniteNumericalCompanions private constructor(
         val sharesCheckedOffers = sharePoints && model.binaryIntegers && incumbentCompletionCheck != null
         val guideCapacityClosures = incumbentReuse.capacityBranchGuidance && sharesCheckedOffers
         val automatic = incumbentReuse.automatic && sharesCheckedOffers && !params.sourceIncumbentCompletion
-        fun mixedShape(source: SourceProofContext): Boolean = automatic &&
-            JointMixedResidual.hasRequiredShape(source, model.numIntVars, model.numRealVars, model.numBoolVars)
-        val automaticGuidance = if (automatic && (context == null || mixedShape(context)))
-            LinearRepairGuidance() else null
         val binding = EngineInvocation(plan, identity, objective)
         fun factory(arm: Int, family: ArmFamily, create: (PortfolioWorkerSlot) -> PortfolioWorker) =
             PortfolioArmFactory(plan, arm, family,
@@ -136,10 +132,11 @@ internal class FiniteNumericalCompanions private constructor(
                 worker = PortfolioWorker.ofMinimize(FiniteCompanionArms.NUMERICAL_TRAVERSAL, firstArm, resumable = {
                     val limits = local(slot)
                     fun open(source: SourceProofContext): ResumableSearch {
-                        val mixed = mixedShape(source)
+                        val automaticCapacity = automatic && !JointMixedResidual.hasRequiredShape(
+                            source, model.numIntVars, model.numRealVars, model.numBoolVars,
+                        )
                         return numericalSearch(limits, worker, source, sharePoints, gap, guideCapacityClosures,
-                            incumbentReuse.jointCapacityPoses, automatic && !mixed,
-                            if (mixed) automaticGuidance else repairGuidance)
+                            incumbentReuse.jointCapacityPoses, automaticCapacity)
                     }
                     val search = if (admission == null) {
                         open(requireNotNull(context))
@@ -157,15 +154,11 @@ internal class FiniteNumericalCompanions private constructor(
             },
             factory(firstArm + 1, ArmFamily.LocalSearch) { slot ->
                 repairGuidance?.let(slot::own)
-                automaticGuidance?.let(slot::own)
                 lateinit var companion: PortfolioWorker
                 val limits = local(slot)
-                fun open(source: SourceProofContext): PortfolioWorker {
-                    val mixed = mixedShape(source)
-                    return repairWorker(slot, firstArm + 1, limits, source, sharePoints,
-                        incumbentReuse.jointMixedResidual, mixed,
-                        if (mixed) automaticGuidance else repairGuidance) { companion }
-                }
+                fun open(source: SourceProofContext): PortfolioWorker =
+                    repairWorker(slot, firstArm + 1, limits, source, sharePoints,
+                        incumbentReuse.jointMixedResidual) { companion }
                 val worker = context?.let(::open)
                 companion = PortfolioWorker.ofMinimize(FiniteCompanionArms.JOINT_REPAIR, firstArm + 1,
                     countsInstructions = true,
@@ -191,7 +184,6 @@ internal class FiniteNumericalCompanions private constructor(
 
     private fun repairWorker(slot: PortfolioWorkerSlot, arm: Int, limits: TheoryParams,
         context: SourceProofContext, sharePoints: Boolean, jointMixedResidual: Boolean,
-        automaticMixedResidual: Boolean, guidance: LinearRepairGuidance?,
         companion: () -> PortfolioWorker): PortfolioWorker {
         var readVersion = 0L
         var importedVersion = 0L
@@ -208,8 +200,7 @@ internal class FiniteNumericalCompanions private constructor(
                 companion().observeLifecycle(PortfolioLifecycleKind.INCUMBENT_CONSUMED, version)
             }, publicationLifetime = limits.cancellation or limits.timeout, observeExternalIncumbents = true,
             sharedCompletions = completionSharing,
-            repairGuidance = guidance,
-            automaticIncumbentCheck = incumbentCompletionCheck.takeIf { automaticMixedResidual },
+            repairGuidance = repairGuidance,
             incumbentCompletionCheck = incumbentCompletionCheck.takeIf { limits.sourceIncumbentCompletion },
             onObservation = onObservation?.let { report -> { observation -> report(slot.seed, observation) } },
             onComparison = onComparison?.let { report ->
@@ -234,7 +225,7 @@ internal class FiniteNumericalCompanions private constructor(
         if (jointMixedResidual) repair.enableMixedResidual()
         return exactNeighborhoodWorker(FiniteCompanionArms.JOINT_REPAIR, arm, objective,
             limits.cancellation, limits.timeout, { repair.exhausted },
-            pendingIncumbentTrial = { limits.sourceIncumbentCompletion && repair.incumbentTrialPending },
+            pendingIncumbentTrial = { repair.incumbentTrialPending },
             open = { repair.search(adaptive = adaptiveRepair, seed = slot.seed) })
     }
 
@@ -248,8 +239,7 @@ internal class FiniteNumericalCompanions private constructor(
 
     private fun numericalSearch(limits: TheoryParams, worker: PortfolioWorker,
         context: SourceProofContext, sharePoints: Boolean, gap: OptimalityGap?,
-        guideCapacityClosures: Boolean, jointCapacityPoses: Boolean, automaticCapacity: Boolean,
-        guidance: LinearRepairGuidance?): ResumableSearch =
+        guideCapacityClosures: Boolean, jointCapacityPoses: Boolean, automaticCapacity: Boolean): ResumableSearch =
         object : ResumableSearch {
             private var readVersion = 0L
             private var importedVersion = 0L
@@ -260,7 +250,7 @@ internal class FiniteNumericalCompanions private constructor(
                 }, onIncumbentUse = {
                     worker.observeLifecycle(PortfolioLifecycleKind.INCUMBENT_CONSUMED, importedVersion)
                 }, observeExternalIncumbents = true, sharedCompletions = completionSharing,
-                incumbentCompletionCheck = incumbentCompletionCheck, repairGuidance = guidance,
+                incumbentCompletionCheck = incumbentCompletionCheck, repairGuidance = repairGuidance,
                 gap = gap, useSourceGap = false, capacityBranchGuidance = guideCapacityClosures,
                 shareCapacityTopology = jointCapacityPoses,
                 automaticCapacityColumns = model.numIntVars.takeIf { automaticCapacity })
