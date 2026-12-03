@@ -6,6 +6,7 @@ import com.eignex.klause.lp.engine.ExactLpBounds
 import com.eignex.klause.lp.engine.ExactLpColumn
 import com.eignex.klause.lp.engine.ExactLpNumber
 import com.eignex.klause.lp.engine.ExactLpSide
+import com.eignex.klause.lp.engine.LpProbeBranch
 import com.eignex.klause.simplex.exact.ExactRationalInequality
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
@@ -52,10 +53,11 @@ internal class LinearAuthorityModel private constructor(
         multipliers: List<BigFraction>,
         target: List<BigFraction>,
         cancellation: ExecutionControl,
+        branch: LpProbeBranch? = null,
     ): List<BigFraction>? {
         if (multipliers.size != rows.size || target.size != columns.size ||
             !multipliers.admittedSourcePoint() || !target.admittedSourcePoint()) return null
-        val weights = MutableList(original.size) { BigFraction.ZERO }
+        val weights = MutableList(original.size + if (branch == null) 0 else 1) { BigFraction.ZERO }
         val residual = target.toMutableList()
         for (id in rows.indices) {
             if (cancellation()) return null
@@ -75,7 +77,13 @@ internal class LinearAuthorityModel private constructor(
             if (cancellation()) return null
             val coefficient = residual[column]
             if (coefficient.isZero) continue
-            val side = (if (coefficient < BigFraction.ZERO) lower[column] else upper[column]) ?: return null
+            val usesUpper = coefficient > BigFraction.ZERO
+            if (branch != null && branch.column == column && branch.upper == usesUpper) {
+                // The caller verifies the last coefficient against the original split assumption.
+                weights[original.size] = if (usesUpper) coefficient else coefficient.negated()
+                continue
+            }
+            val side = (if (usesUpper) upper[column] else lower[column]) ?: return null
             weights[side.row] += coefficient * original[side.row].coefficients.single().reciprocal()
         }
         return weights.takeIf { it.admittedSourcePoint() }

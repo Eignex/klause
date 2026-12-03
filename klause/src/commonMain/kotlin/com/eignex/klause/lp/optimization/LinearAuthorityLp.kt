@@ -100,23 +100,15 @@ internal class LinearAuthorityLp(
     fun liftPaidAlternative(
         parent: LinearAuthorityQuery,
         paid: LpPaidBranchBound,
-        endpoint: BigFraction,
         cancellation: ExecutionControl,
     ): List<BigFraction>? {
         val emitted = session?.directionalRows(parent.context.scope) ?: return null
         val packed = guidancePacked?.takeIf {
             guidanceRows === parent.closureRows && guidanceInactive == parent.inactive
         } ?: return null
-        val branch = paid.branch
-        val sign = if (branch.upper) BigFraction.ONE else BigFraction.MINUS_ONE
-        val row = ExactRationalInequality(intArrayOf(branch.column), listOf(sign), sign * endpoint)
-        val child = LinearAuthorityModel.prepare(parent.closureRows + row, parent.costs.size, cancellation,
-            parent.inactive) ?: return null
-        // The split must change a coordinate side without changing the emitted row mapping.
-        if (child.coordinateConflictWeights != null || child.rowIds != packed.rowIds) return null
         val dual = paid.bound.dualMultipliers ?: return null
         val expanded = emitted.sourceRowWeights(dual.map { it.negated() }, cancellation) ?: return null
-        return child.lift(expanded, parent.costs.map { it.negated() }, cancellation)
+        return packed.lift(expanded, parent.costs.map { it.negated() }, cancellation, branch = paid.branch)
     }
 
     fun invalidateGuidance() = session?.invalidateGuidance() ?: Unit

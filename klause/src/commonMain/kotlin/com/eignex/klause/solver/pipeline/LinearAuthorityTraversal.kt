@@ -804,7 +804,16 @@ internal class LinearAuthorityTraversal(
             if (scopedAdvice != null) traceScopedBranch("Reserved", selected.first)
             val paidCoverage = scopedAdvice?.let { advised ->
                 val advisedThreshold = checkNotNull(recommendation).candidate.floorSplit().second
-                authority.checkPaidAlternatives(branch, useGuidance && useCuts, advised, advisedThreshold, cancellation)
+                val paidPreparation = budget.measuredPreparationWork
+                val paidVerification = budget.measuredBoundCertificationWork
+                val proof = authority.checkPaidAlternatives(branch, useGuidance && useCuts,
+                    advised, advisedThreshold, cancellation)
+                val scope = branchingTraceScope(current.condition)
+                observations["numericalReliabilityPaidCoverage@$scope@LiftWork"] =
+                    budget.measuredPreparationWork - paidPreparation
+                observations["numericalReliabilityPaidCoverage@$scope@VerificationWork"] =
+                    budget.measuredBoundCertificationWork - paidVerification
+                proof
             }
             current.split = CoverageSplit.Integer(selected.first, selected.second, current.condition).also { split ->
                 if (candidate != null && result.objectiveRelaxationSplit) {

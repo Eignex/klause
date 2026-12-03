@@ -166,15 +166,23 @@ internal class LinearAuthority(
         val up = retained[above]?.takeUnless { it.branch.upper } ?: return null
         val column = parent.directionalColumn(coordinate)
         if (down.branch.column != column || up.branch.column != column) return null
-        val allocation = 192L + 192L * (parent.cited.size.toLong() + parent.costs.size)
-        fun check(scope: SourceScope, paid: LpPaidBranchBound, endpoint: BigFraction): SourceEvidence? {
-            val limit = minOf(4096L, funding.availableWork / 8L)
-            if (limit <= 0L || allocation >= funding.remainingAllocation || cancellation()) return null
+        val allocation = 192L + 96L * parent.cited.size + 64L * parent.costs.size
+        fun check(scope: SourceScope, paid: LpPaidBranchBound): SourceEvidence? {
+            val liftingLimit = funding.availableWork / 8L
+            if (liftingLimit <= 0L || allocation >= funding.remainingAllocation || cancellation()) return null
             funding.charge(0L, allocation)
+            var liftWork = 0L
+            val liftStop = ExecutionControl { cancellation() || ++liftWork > liftingLimit }
+            val weights = try {
+                lp.liftPaidAlternative(parent, paid, liftStop) ?: return null
+            } finally {
+                budget.observe(preparation = minOf(liftWork, liftingLimit))
+            }
+            val limit = minOf(4096L, funding.availableWork / 8L)
+            if (limit <= 0L || cancellation()) return null
             var work = 0L
             val token = ExecutionControl { cancellation() || ++work > limit }
             try {
-                val weights = lp.liftPaidAlternative(parent, paid, endpoint, token) ?: return null
                 val terms = ArrayList<SourceDerivation.Combination.Term>()
                 for ((index, weight) in weights.withIndex()) {
                     if (token()) return null
@@ -192,8 +200,8 @@ internal class LinearAuthority(
                 budget.observe(boundCertification = minOf(work, limit))
             }
         }
-        val downProof = check(below, down, threshold) ?: return null
-        val upProof = check(above, up, aboveEndpoint) ?: return null
+        val downProof = check(below, down) ?: return null
+        val upProof = check(above, up) ?: return null
         return downProof to upProof
     }
 

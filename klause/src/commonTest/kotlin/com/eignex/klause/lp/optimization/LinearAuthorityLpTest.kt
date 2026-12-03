@@ -3,12 +3,28 @@ package com.eignex.klause.lp.optimization
 import com.eignex.klause.lp.engine.ExactLpBounds
 import com.eignex.klause.lp.engine.ExactLpNumber
 import com.eignex.klause.lp.engine.ExactLpSide
+import com.eignex.klause.lp.engine.LpProbeBranch
+import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 
 class LinearAuthorityLpTest {
+    @Test
+    fun `lifting a paid dual should use its original split side`() {
+        val stop = ExecutionControl.Never
+        val parent = assertNotNull(LinearAuthorityModel.prepare(emptyList(), 1, stop))
+
+        for (upper in listOf(false, true)) {
+            val branch = LpProbeBranch(0, 0, upper)
+            val target = listOf(if (upper) BigFraction.ONE else BigFraction.MINUS_ONE)
+
+            assertEquals(listOf(BigFraction.ONE), parent.lift(emptyList(), target, stop, branch))
+        }
+    }
+
     @Test
     fun `advice outside a present side should use its exact endpoint`() {
         val lower = ExactLpSide(ExactLpNumber.of(0L))
