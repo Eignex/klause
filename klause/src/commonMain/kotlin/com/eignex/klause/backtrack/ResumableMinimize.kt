@@ -1080,12 +1080,19 @@ internal class ResumableMinimize(
             val maximum = boundary.ceilLong()?.let { addExactOrNull(it, -1L) } ?: return null
             if (maximum >= domain.max) return null
             repairBindingSteps++
-            return session.pinIntAtMost(variable, maximum)
+            return session.pinIntAtMost(variable, maximum).also { observeCutoffPin(variable, "max", maximum, it) }
         }
         val minimum = boundary.floorLong()?.let { addExactOrNull(it, 1L) } ?: return null
         if (minimum <= domain.min) return null
         repairBindingSteps++
-        return session.pinIntAtLeast(variable, minimum)
+        return session.pinIntAtLeast(variable, minimum).also { observeCutoffPin(variable, "min", minimum, it) }
+    }
+
+    private fun observeCutoffPin(variable: Int, direction: String, bound: Long, result: PropagationResult) {
+        params.onEvent?.invoke(SearchEvent.ConnectedDiffnDiagnostic(
+            "connected Diffn cutoff column=$variable $direction=$bound " +
+                "conflict=${result is PropagationResult.Unsat} interrupted=${session.fixpointCancelled}",
+        ))
     }
 
     private fun startRebind() {
