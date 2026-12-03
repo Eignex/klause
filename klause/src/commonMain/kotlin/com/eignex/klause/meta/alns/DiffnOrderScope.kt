@@ -182,6 +182,7 @@ internal object DiffnOrderScope {
                         )
                         if (!extended.isEmpty && expandedProposals.add(extended)) {
                             offered(null)
+                            traceOffer?.invoke(anchor.axis, block.size + 1, true)
                             yield(extended)
                         }
                     }
