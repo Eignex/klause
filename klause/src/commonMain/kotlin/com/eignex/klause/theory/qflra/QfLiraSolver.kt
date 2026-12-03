@@ -221,6 +221,9 @@ class ExactLiraSearchComponent internal constructor(
     private var outcome: ComponentCheck? = null
     private var unconsumedLpPoint: List<BigFraction>? = null
     private var retainedLpPoint: List<BigFraction>? = null
+    private var useSourcePolarityAtOpening = false
+    private var firstNumericalQuery = true
+    private var useSourcePolarityForRetainedPoint = false
     private var deferPartialNumericalChecks = false
     private var partialNumericalCheckDeferred = false
     private var sourceCheckedPoint: List<BigFraction>? = null
@@ -402,6 +405,11 @@ class ExactLiraSearchComponent internal constructor(
         deferPartialNumericalChecks = true
     }
 
+    internal fun useSourcePolarityForOpeningPoint() {
+        check(context == null && completeTraversalObserved && model.numIntVars == 0)
+        useSourcePolarityAtOpening = true
+    }
+
     internal fun partialPointHints(
         stop: ExecutionControl,
         defaultOpening: Boolean = false,
@@ -440,7 +448,8 @@ class ExactLiraSearchComponent internal constructor(
                 observeCompleteStage("POINT_HINT_UNAVAILABLE")
                 null
             } else {
-                val preference = when (pointHintValues?.getOrNull(variable)) {
+                val pointHint = if (useSourcePolarityForRetainedPoint) null else pointHintValues?.getOrNull(variable)
+                val preference = when (pointHint) {
                     LIRA_TRUE -> true
                     FALSE -> false
                     else -> null
@@ -1719,6 +1728,9 @@ class ExactLiraSearchComponent internal constructor(
         }
         partialNumericalCheckDeferred = false
         val complete = completeTraversalObserved && unassignedBooleans == 0
+        val sourcePolarity = useSourcePolarityAtOpening && firstNumericalQuery && !complete &&
+            context.decisionLevel == 0 && solveContext.certificationPolicy === ProductionLpCertificationPolicy
+        firstNumericalQuery = false
         if (complete) smtStats?.observeCompleteSearchLinearCheck()
         var result = measurePartialLinearPhase({ partialLinearNumericalNs += it }) {
             solvePrimaryLp(LpClaim.FEASIBLE_COMPLETION)
@@ -1768,7 +1780,10 @@ class ExactLiraSearchComponent internal constructor(
         }
         candidate = result.exactPrimal?.takeIf(system::hasPositiveMargin)
             ?.take(model.numRealVars + model.numIntVars)
-        if (candidate != null) retainedLpPoint = result.exactPrimal?.take(system.pointColumns)
+        if (candidate != null) {
+            retainedLpPoint = result.exactPrimal?.take(system.pointColumns)
+            useSourcePolarityForRetainedPoint = sourcePolarity
+        }
         unconsumedLpPoint = candidate
         val marginConflict = system.usesStrictMargin && result.lowerBound?.let { it >= BigFraction.ZERO } == true
         if (result.verdict == LpVerdict.INFEASIBLE || marginConflict) {
