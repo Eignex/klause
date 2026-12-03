@@ -24,11 +24,23 @@ internal class IntEventOverflow {
     fun subscribe(key: Int, factor: Int): Long {
         val before = entries.size
         val posting = entries.getOrPut(key) { IntArrayList(1) }
-        var work = entries.lastWork + if (entries.size > before) 4L else 0L
+        return append(posting, factor, before)
+    }
+
+    fun subscribeBounds(intVar: Int, factor: Int): Long {
+        val before = entries.size
+        val lower = entries.getOrPutSlot(IntEvent.pack(intVar, IntEvent.LB_RAISED)) { IntArrayList(1) }
+        val lowerWork = append(lower.value, factor, before)
+        val beforeUpper = entries.size
+        val upper = entries.getOrPutAdjacentSlot(lower, IntEvent.pack(intVar, IntEvent.UB_LOWERED)) { IntArrayList(1) }
+        return lowerWork + append(upper.value, factor, beforeUpper)
+    }
+
+    private fun append(posting: IntArrayList, factor: Int, previousSize: Int): Long {
         val count = posting.size
-        work += 2L + if (count == posting.borrowBackingArray().size) count * 3L + 1L else 0L
+        val growth = if (count == posting.borrowBackingArray().size) count * 3L + 1L else 0L
         posting.add(factor)
-        return work
+        return entries.lastWork + (if (entries.size > previousSize) 4L else 0L) + 2L + growth
     }
 
     fun forEach(visit: (Long) -> Unit = {}, action: (Int, IntArrayList) -> Unit) {

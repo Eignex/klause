@@ -60,6 +60,17 @@ internal class MutableIntObjectIndex<V : Any> {
         return insert(key, default(), found)
     }
 
+    fun getOrPutAdjacentSlot(even: Slot<V>, oddKey: Int, default: () -> V): Slot<V> {
+        val leaf = even as Leaf<V>
+        require(leaf.owner === this && leaf.key or 1 == oddKey && leaf.key != oddKey)
+        val parent = leaf.parent
+        check(parent != null || root === leaf)
+        // Adjacent keys differ at the lowest branch, so the even leaf is their common search representative.
+        lastWork = 1L
+        if (parent?.mask == 1) return parent.one as Leaf<V>
+        return insert(oddKey, default(), leaf)
+    }
+
     private fun insert(key: Int, value: V, representative: Leaf<V>?): Leaf<V> {
         val leaf = Leaf(key, value, this)
         if (representative == null) {
