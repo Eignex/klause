@@ -282,10 +282,9 @@ internal class LinearAuthorityTraversal(
 
     fun updateGlobalBound() {
         val minimizes = source.scope.objective?.sense == com.eignex.klause.ir.ObjectiveSense.MINIMIZE
-        val coverage = root.boundCoverage(null, minimizes, cancellation) ?: return
-        val value = coverage.value ?: return
         val checkedValue = ((rootBound?.claim as? SourceClaim.Bound)?.value as? SourceValue.Rational)?.value
-        if (checkedValue != null && if (minimizes) value <= checkedValue else value >= checkedValue) return
+        val coverage = root.boundCoverage(null, minimizes, cancellation, checkedValue) ?: return
+        val value = coverage.value ?: return
         checked(SourceClaim.Bound(value), coverage.proof)?.let { rootBound = it }
     }
 
@@ -907,7 +906,9 @@ private class CoverageNode(val condition: SourceCondition) {
         else -> emptySet()
     }
 
-    fun boundCoverage(inherited: SourceEvidence?, minimizes: Boolean, cancellation: ExecutionControl): BoundCoverage? {
+    fun boundCoverage(
+        inherited: SourceEvidence?, minimizes: Boolean, cancellation: ExecutionControl, checkedValue: BigFraction?,
+    ): BoundCoverage? {
         if (cancellation()) return null
         fun value(evidence: SourceEvidence): BigFraction =
             ((evidence.claim as SourceClaim.Bound).value as SourceValue.Rational).value
@@ -916,8 +917,8 @@ private class CoverageNode(val condition: SourceCondition) {
         }
         val children = split
         if (children != null) {
-            val below = children.below.boundCoverage(bound, minimizes, cancellation) ?: return null
-            val above = children.above.boundCoverage(bound, minimizes, cancellation) ?: return null
+            val below = children.below.boundCoverage(bound, minimizes, cancellation, checkedValue) ?: return null
+            val above = children.above.boundCoverage(bound, minimizes, cancellation, checkedValue) ?: return null
             val selected = listOfNotNull(below.value, above.value).reduceOrNull { left, right ->
                 if (if (minimizes) left <= right else left >= right) left else right
             }
@@ -931,7 +932,11 @@ private class CoverageNode(val condition: SourceCondition) {
         }
         val terminal = result?.evidence
         if (terminal?.claim == SourceClaim.Refutation) return BoundCoverage(null, terminal.derivation)
-        return bound?.let { BoundCoverage(value(it), it.derivation) }
+        bound ?: return null
+        val leafValue = value(bound)
+        // A single leaf that only reaches the published value prevents strengthening across the complete split.
+        if (checkedValue != null && if (minimizes) leafValue <= checkedValue else leafValue >= checkedValue) return null
+        return BoundCoverage(leafValue, bound.derivation)
     }
 
     fun completedLeaves(): List<LinearAuthorityResult>? {

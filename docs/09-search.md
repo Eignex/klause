@@ -213,6 +213,8 @@ leaves for dominance closure. An ancestor bound can close a queued child without
 another LP query. The traversal can reuse the checked ancestor proof for siblings
 whose scopes imply its assumptions. An import keeps the ancestor scope for final
 verification. A derivation can also check directly in the child's source scope.
+Coverage construction stops when a leaf bound cannot strengthen the published
+source bound.
 Replayed decisions charge the ordinary work and
 decision allowances; the retained queue is capped at 4,096 alternatives. A failed
 required check or exhausted queue allowance withholds completion.
