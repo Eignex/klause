@@ -16,6 +16,7 @@ internal class BoundedCompanionSearch(
     private val activeLimit: Duration = 4_000.milliseconds,
     private val sliceLimit: Duration = 250.milliseconds,
     private val clock: TimeSource = TimeSource.Monotonic,
+    private val observeFinalWindow: ((Boolean) -> Unit)? = null,
 ) : InstructionSlicedSearch, ReseedGuard, ResumableSearch by search {
     private var active = Duration.ZERO
     private var terminal: MinimizeResult? = null
@@ -56,8 +57,10 @@ internal class BoundedCompanionSearch(
         }
         val mark = clock.markNow()
         try {
-            terminal = run(minOf(sliceMillis, sliceLimit.inWholeMilliseconds,
-                (activeLimit - active).inWholeMilliseconds.coerceAtLeast(1)))
+            val requested = minOf(sliceMillis, sliceLimit.inWholeMilliseconds)
+            val remaining = (activeLimit - active).inWholeMilliseconds.coerceAtLeast(1)
+            observeFinalWindow?.invoke(remaining <= requested)
+            terminal = run(minOf(requested, remaining))
         } finally {
             active += mark.elapsedNow()
         }
