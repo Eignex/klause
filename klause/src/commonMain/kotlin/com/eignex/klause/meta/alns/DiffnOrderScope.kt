@@ -11,19 +11,34 @@ import com.eignex.util.numbers.addExactOrNull
 import kotlin.math.abs
 
 internal object DiffnOrderScope {
-    fun hasSharedRectangle(factors: Array<out Factor>): Boolean {
-        val owners = MutableLongIntMap()
-        for ((factorId, factor) in factors.withIndex()) {
+    fun hasMultipleVariableFactors(factors: Array<out Factor>): Boolean {
+        var found = false
+        for (factor in factors) {
             if (factor !is Diffn || !factor.varSize) continue
-            for (box in 0 until factor.n) {
-                val origin = (factor.xs[box].toLong() shl 32) or factor.ys[box].toLong()
-                val owner = owners.getOrDefault(origin, factorId)
-                if (owner != factorId) return true
-                owners.put(origin, factorId)
-            }
+            if (found) return true
+            found = true
         }
         return false
     }
+
+    fun sharedRectangleAdmission(factors: Array<out Factor>): Iterator<Boolean?> = sequence {
+        val owners = MutableLongIntMap()
+        for ((factorId, factor) in factors.withIndex()) {
+            yield(null)
+            if (factor !is Diffn || !factor.varSize) continue
+            for (box in 0 until factor.n) {
+                yield(null)
+                val origin = (factor.xs[box].toLong() shl 32) or factor.ys[box].toLong()
+                val owner = owners.getOrDefault(origin, factorId)
+                if (owner != factorId) {
+                    yield(true)
+                    return@sequence
+                }
+                owners.put(origin, factorId)
+            }
+        }
+        yield(false)
+    }.iterator()
 
     private data class Side(val origin: Int, val dimension: Int, val fixedSize: Long) {
         fun length(center: Sample): Long = if (dimension < 0) fixedSize else center.intValue(dimension)

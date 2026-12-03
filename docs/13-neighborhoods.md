@@ -388,9 +388,10 @@ authority.
 
 When distinct variable-size rectangle factors share both origin columns of a
 rectangle, the automatic ALNS worker can spend part of its existing slice on
-a connected separation block. A pair with one
-realized separation induces a directed edge on that axis. Inbound and outbound
-closures release the geometry of the connected rectangles, keeping unrelated
+a connected separation block. It charges the shared-origin scan to that slice
+and can resume it in a later one. A pair with one realized separation induces a
+directed edge on that axis. Inbound and outbound closures release the geometry
+of the connected rectangles, keeping unrelated
 rectangle coordinates fixed. A perpendicular order path can extend the scope
 to a longer outside span. The proposal releases its endpoint rectangle and
 keeps intermediate geometry pinned where its columns are unshared with the

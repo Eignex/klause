@@ -146,7 +146,8 @@ internal class AlnsWorkerConfig private constructor(
             acceptanceFor = acceptanceFactory(),
             literalSweep = definitionalSweep,
             connectedRepairLp = connectedRepairLp?.takeIf {
-                objective != null && problem.numRealVars == 0 && DiffnOrderScope.hasSharedRectangle(problem.factors)
+                objective != null && problem.numRealVars == 0 &&
+                    DiffnOrderScope.hasMultipleVariableFactors(problem.factors)
             },
             rng = Random(seed + index),
         )

@@ -71,13 +71,17 @@ class AlnsTest {
             intArrayOf(0, 1), intArrayOf(2, 3), longArrayOf(), longArrayOf(1, 1),
             widthVars = intArrayOf(4, 5),
         )
+        val shared = Diffn(
+            intArrayOf(1, 6), intArrayOf(3, 7), longArrayOf(), longArrayOf(1, 1),
+            widthVars = intArrayOf(5, 8),
+        )
         val border = ReifiedLinear(0, longArrayOf(1), intArrayOf(1), LinearOp.LE, 2L)
-        val problem = Problem(1, 6, arrayOf(
+        val problem = Problem(1, 9, arrayOf(
             IntDomain(0, 0), IntDomain(2, 5), IntDomain(0, 0), IntDomain(0, 0),
-            IntDomain(2, 2), IntDomain(2, 2),
-        ), listOf(rectangles, border)).bake()
-        val objective = LinearObjective(intCoefficients = longArrayOf(0, 1, 0, 0, 0, 0))
-        val center = Sample(booleanArrayOf(false), longArrayOf(0, 4, 0, 0, 2, 2))
+            IntDomain(2, 2), IntDomain(2, 2), IntDomain(7, 7), IntDomain(0, 0), IntDomain(2, 2),
+        ), listOf(rectangles, shared, border)).bake()
+        val objective = LinearObjective(intCoefficients = longArrayOf(0, 1, 0, 0, 0, 0, 0, 0, 0))
+        val center = Sample(booleanArrayOf(false), longArrayOf(0, 4, 0, 0, 2, 2, 7, 0, 2))
         val alns = Alns(inner = NoFeasibleLs(problem), repairOperators = listOf(RepairOperator { null }),
             backtrack = BacktrackSolver(problem), backtrackParams = BacktrackParams(randomSeed = 7L),
             maxIterations = 1, connectedRepairLp = LpConfig.AUTO)

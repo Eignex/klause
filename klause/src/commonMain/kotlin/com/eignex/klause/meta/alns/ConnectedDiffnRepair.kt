@@ -35,6 +35,8 @@ internal class ConnectedDiffnRepair(
         override val stopPolling get() = cancellation.stopPolling
     }
     private var handle: RepairSearch? = null
+    private var admission: Iterator<Boolean?>? = DiffnOrderScope.sharedRectangleAdmission(source.problem.factors)
+    private var admitted = false
     private var proposalCenter: Sample? = null
     private var proposals: Iterator<Assumptions?>? = null
     private var scope: Assumptions? = null
@@ -66,6 +68,19 @@ internal class ConnectedDiffnRepair(
             debt = saturatedAdd(debt, (cost - remaining).coerceAtLeast(0L))
             remaining = (remaining - cost).coerceAtLeast(0L)
         }
+        admission?.let { scan ->
+            while (remaining > 0L && !stop() && scan.hasNext()) {
+                val result = scan.next()
+                remaining--
+                charge(1L)
+                if (result != null) {
+                    admitted = result
+                    admission = null
+                    break
+                }
+            }
+        }
+        if (!admitted) return Step(grant - remaining)
         if (!bound && proposalCenter !== center) {
             proposalCenter = center
             proposals = DiffnOrderScope.proposals(source.problem, objective, center)
