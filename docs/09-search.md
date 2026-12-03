@@ -390,7 +390,8 @@ A zero estimate is stable only when both recent observations are zero.
 Each observation ages separately.
 Replacing the ordinary LP variable requires reliable history for that reference
 as well, including measured zero gains, and a strictly greater predicted gain.
-The automatic finite variable policy compares adjacent integer splits with a current
+The aggressive LP portfolio arm applies the automatic variable policy on supported
+finite optimization models. It compares adjacent integer splits with a current
 incumbent and the lower child first. Pooled replay takes precedence. For each split,
 the upper estimate for the first child's gain must remain below the incumbent gap.
 The proposed first child's lower estimate must meet the ordinary first child's
