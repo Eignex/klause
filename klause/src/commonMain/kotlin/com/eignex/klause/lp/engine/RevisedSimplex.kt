@@ -190,6 +190,7 @@ internal class RevisedSimplex(
 
     private val pricingState = SimplexPricingState(m, numVars)
     private val workspace = SimplexWorkspace(m, numVars)
+    private val dualBoundPresence = SimplexDualBoundPresence()
     private val dualRhs = workspace.dualRhs
     private val dualValues = workspace.dualValues
     private val qualityRhs = workspace.qualityRhs
@@ -1223,7 +1224,7 @@ internal class RevisedSimplex(
     private fun refreshNumerical(next: LpModel) {
         val refreshed = numerical.refresh(next)
         if (refreshed != null) {
-            model = next
+            replaceModel(next)
             numerical = refreshed
             pendingNumericalWork.add(refreshed.metrics.work)
             return
@@ -1243,7 +1244,7 @@ internal class RevisedSimplex(
         if (token()) return false
         continuationAvailable = false
         stoppedContinuationBasis = null
-        model = next
+        replaceModel(next)
         numerical = refreshed
         pendingNumericalWork.add(refreshed.metrics.work)
         solveControl.stopToken = token
@@ -1259,7 +1260,7 @@ internal class RevisedSimplex(
     private fun installUnscaledFallback(next: LpModel) {
         val fallback = LpScalingView.identityAfterFallback(next, numerical.metrics)
         val failure = basisLifecycle.retire()
-        model = next
+        replaceModel(next)
         numerical = fallback
         pendingNumericalWork.add(fallback.metrics.work)
         columns = lpColumns(numerical)
@@ -1278,6 +1279,11 @@ internal class RevisedSimplex(
         artificialBounds.clear()
         invalidateBasisDependentState()
         if (failure != null) throw failure
+    }
+
+    private fun replaceModel(next: LpModel) {
+        dualBoundPresence.adopt(model, next)
+        model = next
     }
 
     private fun invalidateUncertainBasisState() {
@@ -1677,16 +1683,7 @@ internal class RevisedSimplex(
         resetGamma()
         // Bounds stay fixed for this solve; the leaving scan otherwise reads every basic column from the
         // exact model on every iteration. Artificial sides count as finite until they are dropped.
-        val finiteLower = if (m > 0 && model.exactState != null) {
-            BooleanArray(numVars) { finiteLowerAt(it) }
-        } else {
-            null
-        }
-        val finiteUpper = if (m > 0 && model.exactState != null) {
-            BooleanArray(numVars) { finiteUpperAt(it) }
-        } else {
-            null
-        }
+        val finite = if (m > 0 && model.exactState != null) dualBoundPresence.capture(model, artificialBounds) else null
         val beta = dualBeta
         // Cached basic values were seated on the real bounds, which an artificial seat does not match.
         val useCached = kept && model.exactState != null && !artificialBounds.active && basicValueCache.restore(
@@ -1696,7 +1693,7 @@ internal class RevisedSimplex(
         )
         hasImportedParentValues = seeded && useCached
         return when (dualPhase.run(
-            model, numerical, enforced, progress, finiteLower, finiteUpper, rowCols, rowVals, useCached,
+            model, numerical, enforced, progress, finite?.lower, finite?.upper, rowCols, rowVals, useCached,
             objectiveCostColumn() == NO_OBJECTIVE_COST,
         )) {
             DualPhaseResult.OPTIMAL -> if (progress.dualCarriedPricingUsed) finishCarriedDual(beta, progress)
@@ -2081,25 +2078,8 @@ internal class RevisedSimplex(
         basisLifecycle.kept = true
         solvedExactState = model.exactState
         basicValueCache.retain(model, numerical, status, beta)
-        // Re-add the lower-bound shift the model folded out (c·lo), so [FloatLpResult.objective] is the
-        // objective in original coordinates — matching the exact certify.
-        var obj = model.objConstantD
-        for (j in 0 until numVars) {
-            val c = cost(j)
-            if (c != 0.0 && status[j] != VarStatus.BASIC) obj += c * seat(numerical, status[j], j)
-        }
-        for (i in 0 until m) {
-            val c = cost(basicVar[i])
-            if (c != 0.0) obj += c * beta[i]
-        }
-        val primal = DoubleArray(n)
-        for (j in 0 until n) {
-            primal[j] = model.loShiftD(j) + numerical.sourceCoordinate(j, seat(numerical, status[j], j))
-        }
-        for (i in 0 until m) {
-            val v = basicVar[i]
-            if (v < n) primal[v] = model.loShiftD(v) + numerical.sourceCoordinate(v, beta[i])
-        }
+        val obj = objectiveAt(beta)
+        val primal = sourcePrimalPoint(beta)
         val basis = Basis(basicVar.copyOf(), status.copyOf(), captureEligible = basisCaptureEligible)
         optimalBasis = basis
         optimalPrimal = primal
@@ -2120,6 +2100,32 @@ internal class RevisedSimplex(
             refactorizations = observations.refactorizations,
             exactState = model.exactState,
         )
+    }
+
+    private fun objectiveAt(beta: DoubleArray): Double {
+        // The shifted model's constant includes the objective contribution from its origins.
+        var objective = model.objConstantD
+        for (j in 0 until numVars) {
+            val c = cost(j)
+            if (c != 0.0 && status[j] != VarStatus.BASIC) objective += c * seat(numerical, status[j], j)
+        }
+        for (i in 0 until m) {
+            val c = cost(basicVar[i])
+            if (c != 0.0) objective += c * beta[i]
+        }
+        return objective
+    }
+
+    private fun sourcePrimalPoint(beta: DoubleArray): DoubleArray {
+        val primal = DoubleArray(n)
+        for (j in 0 until n) {
+            primal[j] = model.loShiftD(j) + numerical.sourceCoordinate(j, seat(numerical, status[j], j))
+        }
+        for (i in 0 until m) {
+            val v = basicVar[i]
+            if (v < n) primal[v] = model.loShiftD(v) + numerical.sourceCoordinate(v, beta[i])
+        }
+        return primal
     }
 
     private fun recordSourceResiduals(beta: DoubleArray, sourceDuals: DoubleArray) {
@@ -2186,23 +2192,8 @@ internal class RevisedSimplex(
     // Leaves [optimalBasis] and [optimalPrimal] alone, so tableau cut generation declines on its own.
     private fun truncated(beta: DoubleArray): FloatLpResult = profiled(SimplexProfilePhase.OUTPUT) {
         solvedExactState = model.exactState
-        var obj = model.objConstantD
-        for (j in 0 until numVars) {
-            val c = cost(j)
-            if (c != 0.0 && status[j] != VarStatus.BASIC) obj += c * seat(numerical, status[j], j)
-        }
-        for (i in 0 until m) {
-            val c = cost(basicVar[i])
-            if (c != 0.0) obj += c * beta[i]
-        }
-        val primal = DoubleArray(n)
-        for (j in 0 until n) {
-            primal[j] = model.loShiftD(j) + numerical.sourceCoordinate(j, seat(numerical, status[j], j))
-        }
-        for (i in 0 until m) {
-            val v = basicVar[i]
-            if (v < n) primal[v] = model.loShiftD(v) + numerical.sourceCoordinate(v, beta[i])
-        }
+        val obj = objectiveAt(beta)
+        val primal = sourcePrimalPoint(beta)
         val scaledDuals = duals()
         recordDegeneracy(scaledDuals)
         val y = DoubleArray(m) { numerical.sourceDual(it, scaledDuals[it]) }

@@ -920,6 +920,10 @@ internal class JointLinearRepair(
         if (!rankedProbeAttempted && sourceIntegers == null && model.numBoolVars == 0) {
             val topology = repairGuidance?.findCapacity(source) ?: return null
             rankedProbeAttempted = true
+            if (!topology.hasLinks) {
+                observe("jointRepairRankedPoseEmptyTopology")
+                return null
+            }
             observe("jointRepairRankedPoseAttempts")
             val beforeWork = funding.spent
             val beforeAllocation = funding.allocated
