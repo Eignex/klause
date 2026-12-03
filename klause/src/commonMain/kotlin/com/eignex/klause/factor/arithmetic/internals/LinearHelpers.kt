@@ -672,24 +672,29 @@ private fun tightenLinearTerms(
             !loOverflow && !subOverflows(sumLo, loTerm) && !subOverflows(bound, sumLo - loTerm)
         ) {
             val slack0 = bound - (sumLo - loTerm)
-            if (c > 0) {
-                val t = floorDivLong(slack0, c)
-                if (!tightenLinearMax(state, v, t) { loReason(i, liftBudget(c, t, -slack0)) }) return false
-            } else {
-                val t = ceilDivLong(slack0, c)
-                if (!tightenLinearMin(state, v, t) { loReason(i, liftBudget(c, t, -slack0)) }) return false
+            // A feasible weighted endpoint needs no quotient or rounding.
+            if (hiTerm > slack0) {
+                if (c > 0) {
+                    val t = floorDivLong(slack0, c)
+                    if (!tightenLinearMax(state, v, t) { loReason(i, liftBudget(c, t, -slack0)) }) return false
+                } else {
+                    val t = ceilDivLong(slack0, c)
+                    if (!tightenLinearMin(state, v, t) { loReason(i, liftBudget(c, t, -slack0)) }) return false
+                }
             }
         }
         if ((op == LinearOp.GE || op == LinearOp.EQ) &&
             !hiOverflow && !subOverflows(sumHi, hiTerm) && !subOverflows(bound, sumHi - hiTerm)
         ) {
             val needed = bound - (sumHi - hiTerm)
-            if (c > 0) {
-                val t = ceilDivLong(needed, c)
-                if (!tightenLinearMin(state, v, t) { hiReason(i, liftBudget(-c, t, needed)) }) return false
-            } else {
-                val t = floorDivLong(needed, c)
-                if (!tightenLinearMax(state, v, t) { hiReason(i, liftBudget(-c, t, needed)) }) return false
+            if (loTerm < needed) {
+                if (c > 0) {
+                    val t = ceilDivLong(needed, c)
+                    if (!tightenLinearMin(state, v, t) { hiReason(i, liftBudget(-c, t, needed)) }) return false
+                } else {
+                    val t = floorDivLong(needed, c)
+                    if (!tightenLinearMax(state, v, t) { hiReason(i, liftBudget(-c, t, needed)) }) return false
+                }
             }
         }
     }
