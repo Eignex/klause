@@ -35,7 +35,7 @@ import com.eignex.util.concurrent.Mutex
  */
 object PortfolioBuilder {
     private val integerRowOptimizationWorkers = setOf(
-        BacktrackArm.SatOptimized.label, BacktrackArm.SelectorSwitch.label, BacktrackArm.LpDefault.label,
+        BacktrackArm.SatOptimized.label, BacktrackArm.LpDefault.label,
     )
 
     /**
