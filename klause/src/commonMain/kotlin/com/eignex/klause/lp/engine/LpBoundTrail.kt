@@ -3,6 +3,7 @@ package com.eignex.klause.lp.engine
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.PollStride
 import com.eignex.klause.util.pollStop
+import com.eignex.util.collections.LongHashSet
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.minus
@@ -52,7 +53,8 @@ internal class LpBoundTrail(initial: LpExactState) {
     ): Boolean {
         if (token.admission?.exhausted == true || token.pollStop() || column !in 0 until state.model.numVars ||
             (column >= state.model.n && !state.rows.row(column - state.model.n).active) || witness < 0L ||
-            state.assertionView.any { it.witness == witness } || state.boundRevision == Long.MAX_VALUE
+            (witness <= state.assertionWitnessCeiling && state.assertionView.any { it.witness == witness }) ||
+            state.boundRevision == Long.MAX_VALUE
         ) {
             return false
         }
@@ -76,7 +78,8 @@ internal class LpBoundTrail(initial: LpExactState) {
             return assertUnprojectedBounds(assertions, token)
         }
         val before = state.assertionView
-        val witnesses = before.mapTo(HashSet()) { it.witness }
+        var witnessCeiling = state.assertionWitnessCeiling
+        var witnesses: LongHashSet? = null
         val lower = Array(state.model.numVars) { state.activeSide(it, false) }
         val upper = Array(state.model.numVars) { state.activeSide(it, true) }
         val changed = LinkedHashSet<Int>()
@@ -86,10 +89,19 @@ internal class LpBoundTrail(initial: LpExactState) {
         for (assertion in assertions) {
             if ((stride.due() && token()) || assertion.column !in lower.indices || assertion.depth != state.depth ||
                 (assertion.column >= state.model.n && !state.rows.row(assertion.column - state.model.n).active) ||
-                assertion.witness < 0L || !witnesses.add(assertion.witness) ||
-                state.boundRevision > Long.MAX_VALUE - count - 1L
+                assertion.witness < 0L || state.boundRevision > Long.MAX_VALUE - count - 1L
             ) {
                 return LpBoundBatchResult.Declined(count + 1)
+            }
+            if (witnesses != null || assertion.witness <= witnessCeiling) {
+                val seen = witnesses ?: LongHashSet().also { index ->
+                    for (prior in before) index.add(prior.witness)
+                    for (prior in 0 until count) index.add(assertions[prior].witness)
+                    witnesses = index
+                }
+                if (!seen.add(assertion.witness)) return LpBoundBatchResult.Declined(count + 1)
+            } else {
+                witnessCeiling = assertion.witness
             }
             val sides = if (assertion.upper) upper else lower
             val previous = sides[assertion.column]
