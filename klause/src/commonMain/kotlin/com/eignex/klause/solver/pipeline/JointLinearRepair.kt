@@ -340,6 +340,7 @@ internal class JointLinearRepair(
     ): ExactNeighborhood {
         var focusedCutoff: BigFraction? = null
         var focusedRemaining = 0
+        val fundedMixedRepair = mixedResidualEnabled || automaticMixedResidual
         return ExactNeighborhood(
             model.numBoolVars, List(model.numIntVars + model.numRealVars) { BigFraction.ZERO }, this, objective,
             coordinateValues = { sample ->
@@ -349,7 +350,7 @@ internal class JointLinearRepair(
             maximumMoves = params.maxFlips, maximumInstructions = params.maxInstructions ?: Long.MAX_VALUE,
             maximumImprovementMoves = if (adaptive) params.alnsIterations.toLong() else null,
             nativeWork = { work }, completionStats = { stats }, onClose = ::close,
-            completeWithinWork = if (mixedResidualEnabled || automaticMixedResidual) { condition, cancellation, allowance ->
+            completeWithinWork = if (fundedMixedRepair) { condition, cancellation, allowance ->
                 attempt(condition, cancellation, allowance).result
             } else null,
             prepareBooleanCenter = { prepare(it, bootstrap = !adaptive) }, rootCoordinateValue = ::center,
