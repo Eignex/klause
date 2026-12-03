@@ -7,6 +7,15 @@ import kotlin.test.assertIs
 class SearchFrontierRunTest {
     @Test
     fun `frontier should continue a preferred child before a tied region`() {
+        assertEquals(listOf("0-", "00", "1-", "01", "10", "11"), preferredVisits(firstRank = 0))
+    }
+
+    @Test
+    fun `frontier should carry the selected parent rank to only the preferred child`() {
+        assertEquals(listOf("0-", "00", "1-", "10", "11", "01"), preferredVisits(firstRank = 10))
+    }
+
+    private fun preferredVisits(firstRank: Int): List<String> {
         val session = SearchSession(emptyList())
         val visited = ArrayList<String>()
         session.initialize()
@@ -24,12 +33,12 @@ class SearchFrontierRunTest {
             }
         }
         val run = SearchFrontierRun(session, SearchSolveParams(), BooleanBranching.SourceOrder(2), policy,
-            SearchDecisionBudget.Unlimited, { 0 }, Comparator<Int> { left, right -> left.compareTo(right) },
+            SearchDecisionBudget.Unlimited, { if (session.boolValue(0) == false) firstRank else 0 },
+            Comparator<Int> { left, right -> left.compareTo(right) },
             { false }, preferFirstChild = { session.boolValue(0) == false && session.boolValue(1) == null })
 
         assertIs<SearchRunEvent.Exhausted>(run.next())
-
-        assertEquals(listOf("0-", "00", "1-", "01", "10", "11"), visited)
+        return visited
     }
 
     @Test

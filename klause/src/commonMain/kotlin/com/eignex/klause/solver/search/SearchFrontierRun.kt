@@ -69,9 +69,12 @@ internal class SearchFrontierRun<K>(
                     }
                     val key = rank()
                     val prefer = preferFirstChild?.invoke() == true
+                    val continuationRank = if (prefer && compare.compare(entry.rank, key) < 0) entry.rank else key
                     for (index in alternatives.indices) {
-                        val order = if (index == 0 && prefer) preferredSequence++ else sequence++
-                        enqueue(Entry(Path(entry.path, alternatives[index]), key, order))
+                        val continuation = index == 0 && prefer
+                        val order = if (continuation) preferredSequence++ else sequence++
+                        enqueue(Entry(Path(entry.path, alternatives[index]), if (continuation) continuationRank else key,
+                            order))
                     }
                     selected = null
                 }
