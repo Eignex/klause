@@ -629,11 +629,11 @@ exact received point that offers a linked capacity exchange with a positive
 saving in fixed objective costs. The worker pays for topology, applicability and
 both source checks within its current grant before using the point to order a
 split. An explicit completion setting takes precedence over automatic selection.
-Joint repair can select a mixed residual projection under the same option. It
-reconstructs an exact center from a received point and checks the working and
-original source in its current turn. A checked late offer can supply the target
-for a bounded pose with fixed ordered pins. An improved pose is checked on the
-original source before publication.
+Joint can use the allowance left after a receiving query yields to reconstruct
+and check a mixed residual center. The ordinary query retains its own cutoff.
+Joint uses the checked offer's objective and ordered agreement pins for the
+private repair pose. It checks an improved pose on the original source before
+publication.
 
 Imported points remain query incumbents
 and centers and earn no discovery reward: only a point the repair query produces

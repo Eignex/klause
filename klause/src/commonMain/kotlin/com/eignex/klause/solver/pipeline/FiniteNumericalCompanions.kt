@@ -211,6 +211,7 @@ internal class FiniteNumericalCompanions private constructor(
             }, publicationLifetime = limits.cancellation or limits.timeout, observeExternalIncumbents = true,
             sharedCompletions = completionSharing,
             repairGuidance = guidance,
+            ownsRepairGuidance = automaticMixedResidual,
             automaticIncumbentCheck = incumbentCompletionCheck.takeIf { automaticMixedResidual },
             incumbentCompletionCheck = incumbentCompletionCheck.takeIf { limits.sourceIncumbentCompletion },
             onObservation = onObservation?.let { report -> { observation -> report(slot.seed, observation) } },
@@ -236,7 +237,7 @@ internal class FiniteNumericalCompanions private constructor(
         if (jointMixedResidual) repair.enableMixedResidual()
         return exactNeighborhoodWorker(FiniteCompanionArms.JOINT_REPAIR, arm, objective,
             limits.cancellation, limits.timeout, { repair.exhausted },
-            pendingIncumbentTrial = { limits.sourceIncumbentCompletion && repair.incumbentTrialPending },
+            pendingIncumbentTrial = { repair.incumbentTrialPending },
             open = { repair.search(adaptive = adaptiveRepair, seed = slot.seed) })
     }
 
