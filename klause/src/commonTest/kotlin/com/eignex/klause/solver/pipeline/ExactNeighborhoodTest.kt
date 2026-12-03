@@ -34,6 +34,25 @@ class ExactNeighborhoodTest {
     }
 
     @Test
+    fun `private work should account for node charges made during the query`() {
+        val budget = NodeBudget(100L)
+        var work = 0L
+        val search = ExactNeighborhood(0, listOf(BigFraction.ZERO), ExactNeighborhoodCompletion { _, _ ->
+            error("expected a completion with work allowance")
+        }, nodeBudget = budget.allowance, coordinateValues = { emptyList() }, maximumMoves = 1,
+            nativeWork = { work }, completeWithinWork = { _, _, remaining ->
+                repeat(25) { budget.spend() }
+                work += 61L
+                work += remaining()
+                ExactNeighborhoodResult.Refuted
+            })
+
+        search.advance(ExecutionControl.Never, 100L)
+
+        assertEquals(87L, budget.spent)
+    }
+
+    @Test
     fun `a private pause without progress should yield the current grant`() {
         var checks = 0
         val search = ExactNeighborhood(0, listOf(BigFraction.ZERO), ExactNeighborhoodCompletion { _, _ ->

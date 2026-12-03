@@ -122,7 +122,7 @@ internal class JointLinearRepair(
     private var receivingReceipt: LinearIncumbentCompletion.CheckedOffer? = null
     private var receivingCutoff: BigFraction? = null
     private var receivingVersion = 0L
-    private var receivingEnabledForSlice = false
+    private var receivingSliceAllowance: (() -> Long)? = null
     private var receivingShape: Boolean? = null
     private var relaxationProposal: ExactNeighborhoodCondition? = null
     private var retainedProposal: ExactNeighborhoodCondition? = null
@@ -228,9 +228,12 @@ internal class JointLinearRepair(
         }
         val completed = when {
             completion == null -> offered
-            receiving && cutoff != null && receivingEnabledForSlice ->
+            receiving && cutoff != null && receivingSliceAllowance != null ->
                 completion.completeForReceiving(source, offered, stop,
-                    { receivingWindowOpen() && query?.canPayReceivingReceipt() == true }) {
+                    {
+                        receivingWindowOpen() && query?.canPayReceivingReceipt() == true &&
+                            (receivingSliceAllowance?.invoke() ?: 0L) > 0L
+                    }) {
                     receivingReceipt = it
                     receivingCutoff = cutoff
                     receivingVersion = version
@@ -582,7 +585,7 @@ internal class JointLinearRepair(
         attempt(condition, cancellation).result
 
     fun attempt(condition: ExactNeighborhoodCondition, cancellation: ExecutionControl,
-        receivingAllowance: Long = 0L): JointRepairAttempt {
+        receivingAllowance: (() -> Long)? = null): JointRepairAttempt {
         readyCenterStep = null
         val result = advanceAttempt(condition, cancellation, receivingAllowance)
         if (result.result != ExactNeighborhoodResult.Paused) {
@@ -629,9 +632,8 @@ internal class JointLinearRepair(
     }
 
     private fun advanceAttempt(condition: ExactNeighborhoodCondition,
-        cancellation: ExecutionControl, receivingAllowance: Long): JointRepairAttempt {
+        cancellation: ExecutionControl, receivingAllowance: (() -> Long)?): JointRepairAttempt {
         check(!closed)
-        val workBefore = if (receivingAllowance > 0) work else 0L
         if (stop() || exhausted) return stoppedAttempt()
         if (cancellation()) return JointRepairAttempt(ExactNeighborhoodResult.Paused)
         advanceRankedProbe(condition, cancellation)?.let { return it }
@@ -697,12 +699,11 @@ internal class JointLinearRepair(
         val active = requireNotNull(query)
         val millis = cancellation.deadline()?.let { (it - TimeSource.Monotonic.markNow()).inWholeMilliseconds }
             ?.coerceIn(1, QUERY_SLICE_MILLIS) ?: QUERY_SLICE_MILLIS
-        receivingEnabledForSlice = mixedResidualEnabled && receivingAllowance > 0 &&
-            receivingAllowance > work - workBefore
+        receivingSliceAllowance = receivingAllowance.takeIf { mixedResidualEnabled }
         val result = try {
             active.runSlice(ExecutionControl.Never, millis, QUERY_SLICE_WORK) { _, _ -> }
         } finally {
-            receivingEnabledForSlice = false
+            receivingSliceAllowance = null
         }
         val snapshot = result ?: active.snapshot(TerminationReason.BudgetExhausted)
         val imported = completion != null && active.incumbentIsImported
@@ -710,10 +711,7 @@ internal class JointLinearRepair(
         val sample = snapshot.incumbent?.takeUnless { imported || it === publishedQueryIncumbent }?.takeIf {
             condition.cutoff == null || requireNotNull(objective).evaluateExact(it) < condition.cutoff
         }
-        val received = if (receivingAllowance == 0L) null else {
-            val remaining = (receivingAllowance - (work - workBefore)).coerceAtLeast(0L)
-            advanceReceivingOffer(cancellation, remaining)
-        }
+        val received = receivingAllowance?.let { advanceReceivingOffer(cancellation, it()) }
         if (received != null && !stop() && !(publicationLifetime ?: cancellation)()) {
             val candidate = requireNotNull(received.sample)
             val value = requireNotNull(received.value)
