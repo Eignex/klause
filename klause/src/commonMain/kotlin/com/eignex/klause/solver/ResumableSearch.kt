@@ -90,7 +90,15 @@ internal interface SliceWorkAccounting {
     val workSnapshot: SliceWorkSnapshot? get() = null
 }
 
-internal data class SliceWorkSnapshot(val nodes: Long, val lpWork: Long, val propagationWork: Long)
+internal data class SliceWorkSnapshot(
+    val nodes: Long,
+    val lpWork: Long,
+    val propagationWork: Long,
+    val engineWork: Long = 0L,
+    val standaloneWork: Long = 0L,
+    val leafWork: Long = 0L,
+    val engineSites: Map<String, Long> = emptyMap(),
+)
 
 /**
  * An [Optimizer] whose search state can be paused and resumed across slices, such as

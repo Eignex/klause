@@ -625,7 +625,12 @@ internal class ResumableMinimize(
     override val stats: SolveStats get() = sink.snapshot()
 
     override val work: Long get() = saturatedAdd(slice.spent(), repairBindingSteps)
-    override val workSnapshot: SliceWorkSnapshot get() = slice.snapshot()
+    override val workSnapshot: SliceWorkSnapshot get() = slice.snapshot().copy(
+        engineWork = if (::lpEngine.isInitialized) lpEngine.totalSolveWork() else 0L,
+        standaloneWork = sink.lp.standaloneWork,
+        leafWork = leafSearchWork,
+        engineSites = if (::lpEngine.isInitialized) lpEngine.chargeSites.toMap() else emptyMap(),
+    )
 
     private class RepairBinding(val assumptions: Assumptions) {
         var initializer: Iterator<ComponentResult?>? = null
