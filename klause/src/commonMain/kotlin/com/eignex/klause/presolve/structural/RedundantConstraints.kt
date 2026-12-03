@@ -1,5 +1,6 @@
 package com.eignex.klause.presolve.structural
 
+import com.eignex.klause.factor.arithmetic.ExactLinear
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.bool.Clause
@@ -35,6 +36,7 @@ import com.eignex.util.numbers.addExact
 
 // Lifts bool var ids into a range disjoint from int var ids so the two cannot alias in a shallow key.
 private const val BOOL_VAR_MARK = 1L shl 40
+private const val REAL_VAR_MARK = 1L shl 41
 
 internal object RedundantConstraints {
     private class Interrupted : RuntimeException()
@@ -128,6 +130,10 @@ internal object RedundantConstraints {
             val sk = shallowKey(f, scan)
             val counts = census.getOrPut(duplicateFamily(f), ::DuplicateCensus)
             counts.seen++
+            if (f is ExactLinear) {
+                val realSum = f.variables.reals.sumOf { splitmix64(it.toLong() or REAL_VAR_MARK) }
+                counts.realBuckets += sk + realSum * 31
+            }
             val first = firstByShallow[sk]
             if (first == null) {
                 counts.newBuckets++
@@ -142,6 +148,7 @@ internal object RedundantConstraints {
             }
             counts.incomingKeys++
             if (f::class != first::class) counts.crossFamily++
+            if (f is Clause && first is Clause && f.literals.contentEquals(first.literals)) counts.sameSequence++
             val key = fullKey(f, scan)
             val representative = keys[key]
             if (representative == null) {
@@ -161,7 +168,8 @@ internal object RedundantConstraints {
                     "seen=${counts.seen} newBuckets=${counts.newBuckets} firstKeys=${counts.firstKeys} " +
                     "incomingKeys=${counts.incomingKeys} crossFamily=${counts.crossFamily} " +
                     "distinctCollision=${counts.distinctCollision} sameRepresentative=${counts.sameRepresentative} " +
-                    "sameShallowFirst=${counts.sameShallowFirst} equalDifferentObject=${counts.equalDifferentObject}",
+                    "sameShallowFirst=${counts.sameShallowFirst} equalDifferentObject=${counts.equalDifferentObject} " +
+                    "sameSequence=${counts.sameSequence} realBuckets=${counts.realBuckets.size}",
             )
         }
         // Unit-coefficient clause rows have the same bound; their duplicates were removed by keys.
@@ -219,7 +227,7 @@ internal object RedundantConstraints {
     }
 
     private fun duplicateFamily(factor: Factor): String = when (factor) {
-        is Clause -> if (factor.size == 2) "ClauseBinary" else "ClauseOther"
+        is Clause -> "Clause${factor.size}"
         else -> factor::class.simpleName ?: "Unknown"
     }
 
@@ -233,6 +241,8 @@ internal object RedundantConstraints {
         var sameRepresentative = 0
         var sameShallowFirst = 0
         var equalDifferentObject = 0
+        var sameSequence = 0
+        val realBuckets = HashSet<Long>()
     }
 
     // [out] holds the phase-1/2 survivors in `Problem.factors` order.
