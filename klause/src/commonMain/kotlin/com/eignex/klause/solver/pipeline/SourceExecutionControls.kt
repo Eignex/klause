@@ -18,6 +18,7 @@ internal class SourceExecutionControls(
     val presolveConfig: PresolveConfig?,
     val prepareOnly: Boolean,
     val frontierProofLearning: SourceProofLearning,
+    val frontierBranching: SourceReliabilityBranching = SourceReliabilityBranching.Automatic,
 )
 
 internal fun bindSourceExecutionControls(
@@ -100,6 +101,7 @@ internal fun bindSourceExecutionControls(
             resolvedPresolve,
             prepareOnly,
             if (companions) reader.frontierProofLearning() else SourceProofLearning.Automatic,
+            if (companions) reader.frontierBranching() else SourceReliabilityBranching.Automatic,
         )
     }
     val decisions = reader[ExecutionOption.maxDecisions] ?: BacktrackParams().maxDecisions
@@ -220,6 +222,14 @@ private fun ExecutionOptionReader.frontierProofLearning(): SourceProofLearning =
         else -> pipelineConfigError("engine param source-proof-learning has unknown value " + policy)
     }
 
+private fun ExecutionOptionReader.frontierBranching(): SourceReliabilityBranching =
+    when (val policy = this[ExecutionOption.sourceReliabilityBranching]) {
+        null, "automatic" -> SourceReliabilityBranching.Automatic
+        "source-order" -> SourceReliabilityBranching.SourceOrder
+        "withheld" -> SourceReliabilityBranching.Withheld
+        else -> pipelineConfigError("engine param source-reliability-branching has unknown value " + policy)
+    }
+
 private fun TheoryParams.withSourceCompanionControls(reader: ExecutionOptionReader): TheoryParams = copy(
     sourceLpWorkLimit = reader.defaulted(ExecutionOption.sourceLpWorkLimit,
         sourceLpWorkLimit) ?: Long.MAX_VALUE,
@@ -284,7 +294,8 @@ private fun FiniteSolveRequest.withSourceControls(
 
 private fun ExecutionOptions.withoutSourceCompanionControls(): ExecutionOptions = without(
     "source-lp-work-limit", "source-lp-allocation-limit", "source-lp-operations",
-    "source-cuts", "source-point-cuts", "source-cut-branching", "source-aggregate-cuts", "source-proof-learning",
+    "source-cuts", "source-point-cuts", "source-cut-branching", "source-aggregate-cuts",
+    "source-proof-learning", "source-reliability-branching",
     "source-refutation-reuse", "source-refutation-propagation",
     "source-incumbent-completion", "source-refutation-center-step",
 )

@@ -142,6 +142,7 @@ internal fun FinitePipeline.portfolioExecutor(
             funded = fundedCompanions, waitForImprovement = waitForCompanionImprovement,
             adaptiveRepair = adaptiveCompanionRepair, onJointRepair = onJointRepair,
             frontierProofLearning = numericalCompanions?.frontierProofLearning ?: SourceProofLearning.Automatic,
+            frontierBranching = numericalCompanions?.frontierBranching ?: SourceReliabilityBranching.Automatic,
             incumbentReuse = incumbentReuse),
         cancellation, onEvent)
     val finiteFactories = PortfolioBuilder.factories(
