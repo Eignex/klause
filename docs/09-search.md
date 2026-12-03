@@ -393,6 +393,8 @@ as well, including measured zero gains, and a strictly greater predicted gain.
 The automatic finite variable policy compares adjacent integer splits with a current
 incumbent and the lower child first. Pooled replay takes precedence. For each split,
 the upper estimate for the first child's gain must remain below the incumbent gap.
+The proposed first child's lower estimate must meet the ordinary first child's
+upper estimate within relative numerical tolerance.
 The proposed split's lower estimate for the deferred child's gain must reach the
 gap while the ordinary split's upper estimate stays below it. Each estimate scales
 recent normalized gains by the current fractional movement. The chosen split
