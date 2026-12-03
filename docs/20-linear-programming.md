@@ -346,9 +346,10 @@ finite search hints after cut re-solves. Only an optimal result supplies an
 objective sample; an unfinished cut solve keeps the preceding point, and cancellation
 withholds publication. [Finite guidance](09-search.md#finite-lp-directional-guidance)
 owns selection and history lifetime.
-Publishing a point charges its model pass, and variable selection charges its bounded
-scan to the same LP effort ledger. These costs join numerical and maintenance work
-in the worker's cumulative allowance and per-node effort observations.
+Publishing a point charges its model pass. Variable ranking scans only when a
+ranking point is available and charges the scan to the same LP effort ledger.
+These costs join numerical and maintenance work in the worker's cumulative
+allowance and per-node effort observations.
 
 Optional node queries earn work credit at the configured per-node effort cap, with
 initial and stored credit bounded by the existing warmup count. The first optional
