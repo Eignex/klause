@@ -4,6 +4,7 @@ import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.lp.LpDirectionalSamples
 import com.eignex.klause.lp.SourceLpBudget
 import com.eignex.klause.lp.SourceLpFunding
+import com.eignex.klause.lp.engine.LpProbeDecline
 import com.eignex.klause.lp.engine.LpProbeMetrics
 import com.eignex.klause.lp.optimization.LinearCheckedSplit
 import com.eignex.klause.lp.optimization.floorSplit
@@ -131,8 +132,7 @@ internal class LinearReliabilityBranching(
         measure: (Pair<SourceCoordinate, BigFraction>, Long, Double, (LpProbeMetrics) -> Unit) -> LinearCheckedSplit?,
     ): CheckedChoice? {
         if (probes >= MAX_CUTOFF_PROBES || candidates.size < 2 || stop() || acceptedCutoff) return null
-        val offered = minOf(MAX_PROBE_WORK, funding.availableWork / 8L, funding.remainingAllocation / 64L,
-            (funding.spent - probeWork) / 32L - probeWork)
+        val offered = cutoffAllowance()
         if (offered < MIN_SCOPED_WORK) return null
         val reference = boundValue(bound, condition) ?: return null
         val cutoff = incumbent() ?: return null
@@ -140,23 +140,39 @@ internal class LinearReliabilityBranching(
         val difference = if (minimizes) cutoff - reference else reference - cutoff
         val minimumGain = difference.toDouble()
         if (!minimumGain.isFinite() || minimumGain <= 0.0) return null
-        val challenger = cutoffCandidate(candidates) ?: return null
+        var challenger = cutoffCandidate(candidates) ?: return null
         val first = candidates.first()
         val firstFraction = fraction(first)
         if (!validFraction(firstFraction)) return null
         val baseline = prediction(first.first, firstFraction)
-        if (!pay(8L)) return null
-        attemptedCutoffColumns[probes] = challenger.first.id
-        probes++
-        observe("ProbeBatches", 1L)
-        observe("ProbeCandidate@" + challenger.first.id, 1L)
-        val before = funding.spent
-        val pair = try {
-            measure(challenger, offered, minimumGain, ::recordProbe)
-        } finally {
-            val work = funding.spent - before
-            probeWork += work
-            observe("ProbeChargedWork", work)
+        val batchOverhead = 8L
+        var zeroLogicalGain = false
+        fun checkCandidate(allowance: Long): LinearCheckedSplit? {
+            if (!pay(batchOverhead)) return null
+            attemptedCutoffColumns[probes] = challenger.first.id
+            probes++
+            observe("ProbeBatches", 1L)
+            observe("ProbeCandidate@" + challenger.first.id, 1L)
+            val before = funding.spent
+            return try {
+                measure(challenger, allowance, minimumGain) { metrics ->
+                    if (metrics.decline == LpProbeDecline.ZERO_LOGICAL_GAIN) zeroLogicalGain = true
+                    recordProbe(metrics)
+                }
+            } finally {
+                val work = funding.spent - before
+                probeWork += work
+                observe("ProbeChargedWork", work)
+            }
+        }
+        val start = funding.spent
+        val pair = checkCandidate(offered) ?: run {
+            if (!zeroLogicalGain || probes >= MAX_CUTOFF_PROBES || stop()) return null
+            challenger = cutoffCandidate(candidates) ?: return null
+            val remaining = minOf(cutoffAllowance(), offered - (funding.spent - start) - batchOverhead)
+            if (remaining < MIN_SCOPED_WORK) return null
+            observe("ProbeLogicalAlternateOffers", 1L)
+            checkCandidate(remaining)
         } ?: return null
         val threshold = challenger.floorSplit().second
         val below = boundValue(pair.below, condition.bound(challenger.first, threshold, upper = true),
@@ -177,6 +193,11 @@ internal class LinearReliabilityBranching(
         observe("RecommendationsFromProbe", 1L)
         return CheckedChoice(challenger, pair)
     }
+
+    private fun cutoffAllowance(): Long = minOf(
+        MAX_PROBE_WORK, funding.availableWork / 8L, funding.remainingAllocation / 64L,
+        (funding.spent - probeWork) / 32L - probeWork,
+    )
 
     private fun cutoffCandidate(
         candidates: List<Pair<SourceCoordinate, BigFraction>>,
