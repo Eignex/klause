@@ -321,7 +321,10 @@ private fun classifyPointRejection(column: Int, structuralColumns: Int, strictEn
         if (column < structuralColumns) LpPointRejection.COLUMN_BOUND else LpPointRejection.LOGICAL_BOUND
     }
 
-private class ReconstructionRun(private val a: ReconstructionAuthority, private val meter: ReconstructionMeter) {
+private class ReconstructionRun(
+    private val a: ReconstructionAuthority, private val meter: ReconstructionMeter,
+    private val compactBound: Boolean = false,
+) {
     var pointRejection: LpPointRejection? = null
         private set
     var point: ReconstructedPoint? = null
@@ -357,19 +360,14 @@ private class ReconstructionRun(private val a: ReconstructionAuthority, private 
     fun dual(candidate: List<BigFraction>, ray: Boolean, usesBasis: Boolean = false, basis: Basis? = null) {
         meter.phase = if (ray) ReconstructionPhase.RAY else ReconstructionPhase.DUAL
         if (ray) meter.rayChecks++ else meter.dualChecks++
-        val checked = try {
-            FixedReconstructionVerifier(a, meter).dual(candidate, ray)
-        } catch (_: ReconstructionOverflow) {
-            meter.verificationRestarts++
-            BigReconstructionVerifier(a, meter).dual(candidate, ray)
-        } ?: run {
+        val checked = verifyDual(candidate, ray) ?: run {
             if (usesBasis) meter.basisDualRejection = meter.dualRejection?.let {
                 it.copy(basic = basis?.status?.get(it.column) == VarStatus.BASIC)
             }
             return
         }
         if (ray && !(checked.value.signum() > 0 || (checked.value.isZero && checked.strict))) return
-        val support = a.support(candidate, checked.selected)
+        val support = if (compactBound) null else a.support(candidate, checked.selected)
         meter.storage((candidate.size.toLong() + checked.selected.size) * 32L)
         if (ray) {
             val rows = candidate.indices.filter { !candidate[it].isZero }
@@ -393,6 +391,24 @@ private class ReconstructionRun(private val a: ReconstructionAuthority, private 
                 dual = checked
                 boundUsesBasis = usesBasis
             }
+        }
+    }
+
+    private fun verifyDual(candidate: List<BigFraction>, ray: Boolean): ReconstructedDual? {
+        if (compactBound) {
+            check(!ray)
+            try {
+                return scaledProbeBound(a, candidate)?.let { ReconstructedDual(it, emptyList(), emptyList(), false) }
+            } catch (stop: ReconstructionStop) {
+                if (stop.reason != ReconstructionDecline.BITS) throw stop
+                meter.verificationRestarts++
+            }
+        }
+        return try {
+            FixedReconstructionVerifier(a, meter).dual(candidate, ray)
+        } catch (_: ReconstructionOverflow) {
+            meter.verificationRestarts++
+            BigReconstructionVerifier(a, meter).dual(candidate, ray)
         }
     }
 
@@ -568,8 +584,10 @@ private fun reconstructCandidates(
     goal: ReconstructionGoal = ReconstructionGoal.ATTAINMENT,
     inputObserver: LpCertificationObserver? = null,
     preferBasis: Boolean = false,
+    probeMatrix: ProbeReconstructionMatrix? = null,
     validate: (ReconstructionMeter) -> Unit = {},
 ): ReconstructedCertificate {
+    require(probeMatrix == null || goal == ReconstructionGoal.BOUND)
     val meter = ReconstructionMeter(limits, cancellation)
     var run: ReconstructionRun? = null
     var decline: ReconstructionDecline? = null
@@ -584,11 +602,11 @@ private fun reconstructCandidates(
                 throw ReconstructionStop(ReconstructionDecline.INVALID_INPUT)
             }
             validate(meter)
-            ReconstructionAuthority(model, meter).also { inputComplete = true }
+            ReconstructionAuthority(model, meter, probeMatrix).also { inputComplete = true }
         } finally {
             inputTimer?.finish(if (inputComplete) "CAPTURED" else "DECLINED", meter.spentWork)
         }
-        val current = ReconstructionRun(authority, meter)
+        val current = ReconstructionRun(authority, meter, compactBound = probeMatrix != null)
         run = current
         meter.storage((primalSize.toLong() + dualSize + raySize) * 24L)
         val x = primal?.let { values ->
@@ -1017,12 +1035,13 @@ internal fun certifyLpBoundOnly(
     policy: LpCertificationPolicy = ProductionLpCertificationPolicy,
     basis: Basis? = null,
     preferBasis: Boolean = false,
+    probeMatrix: ProbeReconstructionMatrix? = null,
 ): ReconstructedCertificate {
     val observation = observer?.takeUnless { it is LpClaimObservation }?.let {
         LpClaimObservation(LpClaim.BOUND, it)
     }
     val checked = certifyLpBoundOnlyWithin(model, duals, limits, cancellation, observation ?: observer, policy, basis,
-        preferBasis)
+        preferBasis, probeMatrix)
     observation?.finish(CertifiedLpResult(null, checked.bound, null, null, checked.conflict,
         false, { null }, reconstruction = checked.metrics))
     return checked
@@ -1037,6 +1056,7 @@ private fun certifyLpBoundOnlyWithin(
     policy: LpCertificationPolicy = ProductionLpCertificationPolicy,
     basis: Basis? = null,
     preferBasis: Boolean,
+    probeMatrix: ProbeReconstructionMatrix?,
 ): ReconstructedCertificate {
     val timer = LpPhaseTimer(observer, LpSolvePhase.BOUND_CERTIFICATE)
     val checked = reconstructCandidates(
@@ -1045,6 +1065,7 @@ private fun certifyLpBoundOnlyWithin(
         goal = ReconstructionGoal.BOUND,
         inputObserver = observer,
         preferBasis = preferBasis,
+        probeMatrix = probeMatrix,
         validate = { meter ->
             meter.poll()
             meter.step(duals.size.toLong())
