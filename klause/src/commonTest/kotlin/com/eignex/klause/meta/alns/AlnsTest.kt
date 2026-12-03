@@ -32,6 +32,7 @@ import com.eignex.klause.meta.alns.AlnsTestFixtures.selectOptimum
 import com.eignex.klause.meta.alns.AlnsTestFixtures.selectProblem
 import com.eignex.klause.meta.alns.AlnsTestFixtures.starvedBootstrap
 import com.eignex.klause.propagation.Assumptions
+import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.DeducedRestrictions
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.solver.InstructionSlicedSearch
@@ -67,19 +68,7 @@ import kotlin.test.assertTrue
 class AlnsTest {
     @Test
     fun `connected rectangle repair should reopen a coupled source choice`() {
-        val rectangles = Diffn(
-            intArrayOf(0, 1), intArrayOf(2, 3), longArrayOf(), longArrayOf(1, 1),
-            widthVars = intArrayOf(4, 5),
-        )
-        val shared = Diffn(
-            intArrayOf(1, 6), intArrayOf(3, 7), longArrayOf(), longArrayOf(1, 1),
-            widthVars = intArrayOf(5, 8),
-        )
-        val border = ReifiedLinear(0, longArrayOf(1), intArrayOf(1), LinearOp.LE, 2L)
-        val problem = Problem(1, 9, arrayOf(
-            IntDomain(0, 0), IntDomain(2, 5), IntDomain(0, 0), IntDomain(0, 0),
-            IntDomain(2, 2), IntDomain(2, 2), IntDomain(7, 7), IntDomain(0, 0), IntDomain(2, 2),
-        ), listOf(rectangles, shared, border)).bake()
+        val problem = connectedRectanglesProblem()
         val objective = LinearObjective(intCoefficients = longArrayOf(0, 1, 0, 0, 0, 0, 0, 0, 0))
         val center = Sample(booleanArrayOf(false), longArrayOf(0, 4, 0, 0, 2, 2, 7, 0, 2))
         val alns = Alns(inner = NoFeasibleLs(problem), repairOperators = listOf(RepairOperator { null }),
@@ -93,6 +82,49 @@ class AlnsTest {
 
         assertEquals(2L, incumbent.intValue(1))
         assertTrue(incumbent.boolValue(0))
+    }
+
+    @Test
+    fun `a fresh connected scope should get the ordinary improvement in the same slice`() {
+        val problem = connectedRectanglesProblem()
+        val objective = LinearObjective(intCoefficients = longArrayOf(0, 1))
+        val seed = Sample(booleanArrayOf(false), longArrayOf(0, 4, 0, 0, 2, 2, 7, 0, 2))
+        val ordinary = Sample(booleanArrayOf(false), longArrayOf(0, 3, 0, 0, 2, 2, 7, 0, 2))
+        var repairs = 0
+        val alns = Alns(inner = NoFeasibleLs(problem),
+            destroyOperators = listOf(DestroyOperator { _, _, _, _, _ -> FreedVars(intArrayOf(0), intArrayOf(1)) }),
+            repairOperators = listOf(RepairOperator { if (++repairs == 2) ordinary else null }),
+            backtrack = BacktrackSolver(problem), backtrackParams = BacktrackParams(randomSeed = 7L),
+            maxIterations = 2, flipsPerIteration = 4L, connectedRepairLp = LpConfig.AUTO)
+        val handle = assertIs<InstructionSlicedSearch>(
+            alns.resumable(objective, LocalSearchParams(initialAssignment = seed)),
+        )
+        val published = mutableListOf<Long>()
+
+        handle.use { search ->
+            search.runInstructionSlice(ExecutionControl.Never, Long.MAX_VALUE, 4L) {}
+            search.runInstructionSlice(ExecutionControl.Never, Long.MAX_VALUE, 32_000L) {
+                published.add(it.sample.intValue(1))
+            }
+        }
+
+        assertEquals(listOf(3L, 2L), published)
+    }
+
+    private fun connectedRectanglesProblem(): BakedProblem {
+        val rectangles = Diffn(
+            intArrayOf(0, 1), intArrayOf(2, 3), longArrayOf(), longArrayOf(1, 1),
+            widthVars = intArrayOf(4, 5),
+        )
+        val shared = Diffn(
+            intArrayOf(1, 6), intArrayOf(3, 7), longArrayOf(), longArrayOf(1, 1),
+            widthVars = intArrayOf(5, 8),
+        )
+        val border = ReifiedLinear(0, longArrayOf(1), intArrayOf(1), LinearOp.LE, 2L)
+        return Problem(1, 9, arrayOf(
+            IntDomain(0, 0), IntDomain(2, 5), IntDomain(0, 0), IntDomain(0, 0),
+            IntDomain(2, 2), IntDomain(2, 2), IntDomain(7, 7), IntDomain(0, 0), IntDomain(2, 2),
+        ), listOf(rectangles, shared, border)).bake()
     }
 
     @Test

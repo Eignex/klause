@@ -277,8 +277,15 @@ internal class Alns(
             check(!closed) { "the ALNS neighborhood search is closed" }
             currentCancellation = params.cancellation
             val instructionBudget = params.maxInstructions
-            val connectedInstructions = advanceConnected(params, onIncumbent, sliceWork, instructionsPerWork)
-            if (instructionBudget != null && connectedInstructions >= instructionBudget) return result()
+            val offeredWork = connectedOffer(params, sliceWork, instructionsPerWork)
+            // A new scope can start from an ordinary improvement in this slice. Give a bound scope its resume grant.
+            val deferOffer = iter > 0 && connected?.hasBoundScope == false && instructionBudget != null &&
+                instructionBudget != Long.MAX_VALUE
+            var reservation = if (deferOffer) connectedCharge(offeredWork, params, instructionsPerWork) else 0L
+            var instructionsUsed = if (reservation == 0L) {
+                advanceConnected(params, onIncumbent, offeredWork, instructionsPerWork)
+            } else 0L
+            if (instructionBudget != null && instructionsUsed >= instructionBudget) return result()
             var initializationInterrupted = false
             if (!repairOpened && !params.cancellation()) {
                 val started = TimeSource.Monotonic.markNow()
@@ -298,15 +305,27 @@ internal class Alns(
                 }
             }
             if (initializationInterrupted) return result()
-            var instructionsUsed = connectedInstructions
             val nodeBudget = params.nodeBudget
 
-            while (iter < maxIterations && (instructionBudget == null || instructionsUsed < instructionBudget)) {
+            fun useReservation() {
+                if (reservation == 0L) return
+                reservation = 0L
+                if (params.cancellation() || nodeBudget?.allowance?.movesLeft() == 0L) return
+                instructionsUsed += advanceConnected(params, onIncumbent, offeredWork, instructionsPerWork)
+            }
+
+            while (iter < maxIterations) {
+                val ordinaryLeft = instructionBudget?.let { it - instructionsUsed - reservation } ?: Long.MAX_VALUE
+                if (ordinaryLeft <= 0L) {
+                    if (reservation == 0L) break
+                    useReservation()
+                    continue
+                }
                 if (params.cancellation() || nodeBudget?.allowance?.movesLeft() == 0L) break
                 // Clipped to the remaining budget so the last iteration can't overshoot by a whole flipsPerIteration.
                 val iterFlips = minOf(
                     flipsPerIteration,
-                    instructionBudget?.let { it - instructionsUsed } ?: Long.MAX_VALUE,
+                    ordinaryLeft,
                     nodeBudget?.allowance?.movesLeft() ?: Long.MAX_VALUE,
                 )
                 val perIterParams = params.copy(
@@ -416,28 +435,46 @@ internal class Alns(
                     incumbent = repaired
                     incumbentObj = repairedObj
                 }
-                if (isNewBest) onIncumbent?.invoke(result())
+                if (isNewBest) {
+                    onIncumbent?.invoke(result())
+                    useReservation()
+                }
                 iter++
             }
 
+            useReservation()
             return result()
         }
 
-        private fun advanceConnected(
+        private fun connectedOffer(
             params: LocalSearchParams,
-            onIncumbent: ((MinimizeResult.BestFound) -> Unit)?,
             sliceWork: Long,
             instructionsPerWork: Double,
         ): Long {
-            val repair = connected?.takeUnless { it.rejected } ?: return 0L
-            val instructions = params.maxInstructions?.takeUnless { it == Long.MAX_VALUE } ?: CONNECTED_INSTRUCTIONS
-            val slice = minOf((instructions / instructionsPerWork).toLong(),
+            if (connected == null || connected.rejected) return 0L
+            val slice = minOf((connectedInstructions(params) / instructionsPerWork).toLong(),
                 if (sliceWork < 0L) Long.MAX_VALUE else sliceWork)
             if (slice == 0L || params.cancellation() || params.nodeBudget?.allowance?.movesLeft() == 0L) return 0L
             val fractional = slice % CONNECTED_SHARE + connectedWorkRemainder
             val work = slice / CONNECTED_SHARE + fractional / CONNECTED_SHARE
             connectedWorkRemainder = fractional % CONNECTED_SHARE
+            return work
+        }
+
+        private fun connectedInstructions(params: LocalSearchParams): Long =
+            params.maxInstructions?.takeUnless { it == Long.MAX_VALUE } ?: CONNECTED_INSTRUCTIONS
+
+        private fun connectedCharge(work: Long, params: LocalSearchParams, instructionsPerWork: Double): Long =
+            ceil(work * instructionsPerWork).toLong().coerceAtMost(connectedInstructions(params))
+
+        private fun advanceConnected(
+            params: LocalSearchParams,
+            onIncumbent: ((MinimizeResult.BestFound) -> Unit)?,
+            work: Long,
+            instructionsPerWork: Double,
+        ): Long {
             if (work == 0L) return 0L
+            val repair = checkNotNull(connected)
             val started = TimeSource.Monotonic.markNow()
             val step = repair.advance(params.assumptions, params.cancellation.shorten(1.0 / CONNECTED_SHARE), work) {
                 pooled.acquire(bestSample, params.cancellation)?.let { sample ->
@@ -448,7 +485,7 @@ internal class Alns(
             telemetry.repairNanos += started.elapsedNow().inWholeNanoseconds
             telemetry.repairCpNodes += step.nodes
             if (params.cancellation.workScheduled()) telemetry.repairDebt = repair.debt
-            val charged = ceil(step.work * instructionsPerWork).toLong().coerceAtMost(instructions)
+            val charged = connectedCharge(step.work, params, instructionsPerWork)
             telemetry.outerAllowance += charged
             if (step.sample != null && adopt(step.sample)) {
                 onIncumbent?.invoke(result())
