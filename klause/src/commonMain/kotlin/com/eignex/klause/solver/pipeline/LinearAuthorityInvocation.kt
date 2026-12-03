@@ -126,6 +126,8 @@ internal class LinearAuthorityInvocation(
     private var automaticCapacitySeed: Sample? = null
     private var rankWithIncumbent = guideIncumbent
     private var automaticCheckedOffer: Pair<Sample, BigFraction>? = null
+    private var representedOffer: Sample? = null
+    private var exactRepresentation: Sample? = null
     private var result: LinearInvocationResult? = null
     private val budget = SourceLpBudget(maxOperations = params.sourceLpOperations,
         onWork = state.smt::observeSourceLp, funding = funding)
@@ -250,8 +252,9 @@ internal class LinearAuthorityInvocation(
                 var checked = false
                 if (automaticCapacity) {
                     val workBefore = funding.spent
-                    val supported = supportsAutomaticCapacity(sample)
-                    checked = supported && checkAutomaticOffer(sample)
+                    val exact = exactAutomaticOffer(sample)
+                    val supported = exact != null && supportsAutomaticCapacity(exact)
+                    checked = supported && (exact === incumbent || checkAutomaticOffer(requireNotNull(exact)))
                     automaticTurnSpent = (supported || funding.spent != workBefore) &&
                         (!canPayReceivingReceipt() || funding.paused)
                 }
@@ -381,6 +384,57 @@ internal class LinearAuthorityInvocation(
         val preferClosure = seed != null || (capacityBranchGuidance && guideIncumbent)
         component.setIncumbentGuidance(guideIncumbent || seed != null,
             if (preferClosure) ::preferCapacityClosure else null)
+    }
+
+    private fun exactAutomaticOffer(sample: Sample): Sample? {
+        if (sample.exactReals != null) return sample
+        if (sample === representedOffer) return exactRepresentation
+        if (sample.algebraicReals != null || sample.symbolicReals != null ||
+            sample.numIntVars != automaticCapacityColumns ||
+            sample.numBoolVars.toLong() + sample.numIntVars + sample.numRealVars > context.coordinateCount
+        ) return null
+        val workBefore = funding.spent
+        return try {
+            representIntegralReals(sample)
+        } finally {
+            val work = funding.spent - workBefore
+            if (work > 0L) {
+                val stage = "numericalAutomaticIntegralRepresentationWork"
+                externalOffers[stage] = (externalOffers[stage] ?: 0L) + work
+            }
+        }
+    }
+
+    private fun representIntegralReals(sample: Sample): Sample? {
+        val reals = sample.numRealVars
+        if (!chargeAutomaticCapacityPreparation(1L + 4L * reals, 0L)) return null
+        for (coordinate in 0 until reals) {
+            if (automaticCheckStop()) return null
+            val value = sample.approximateRealValue(coordinate)
+            val integer = value.toLong()
+            if (integer == Long.MAX_VALUE || integer.toDouble() != value) {
+                representedOffer = sample
+                exactRepresentation = null
+                observeExternalOffer(true, "AutomaticIntegralRepresentationDeclined")
+                return null
+            }
+        }
+        val work = 1L + 8L * reals + 4L * (sample.numIntVars + sample.numBoolVars)
+        val bytes = 256L + 192L * reals + 32L * (sample.numIntVars + sample.numBoolVars)
+        if (!chargeAutomaticCapacityPreparation(work, bytes)) return null
+        val values = ArrayList<BigFraction>(reals)
+        for (coordinate in 0 until reals) {
+            if (automaticCheckStop()) return null
+            values += BigFraction.ofLong(sample.approximateRealValue(coordinate).toLong())
+        }
+        // Rational zero canonicalizes either binary64 zero without changing its value.
+        var exact = sample.copy(reals = DoubleArray(reals) { values[it].toDouble() }, exactReals = values)
+        sample.coordinateFrame?.let { exact = exact.withCoordinateFrame(it) }
+        sample.semantics?.let { exact = exact.withSourceSemantics(it) }
+        representedOffer = sample
+        exactRepresentation = exact
+        observeExternalOffer(true, "AutomaticIntegralRepresentationBuilt")
+        return exact
     }
 
     private fun supportsAutomaticCapacity(sample: Sample): Boolean {

@@ -324,6 +324,44 @@ class LinearAuthorityInvocationTest : RuntimeInitializedTest() {
     }
 
     @Test
+    fun `automatic numerical reuse should preserve the values of an integral floating offer`() {
+        val (source, received) = capacityOffer(replacementCost = 2L)
+        val floating = received.copy(exactReals = null)
+        var checked: Sample? = null
+        var imported = false
+
+        LinearAuthorityInvocation(source, TheoryParams(), external = { floating }, boundOrdered = true,
+            automaticCapacityColumns = floating.numIntVars, onIncumbentImport = { imported = true },
+            incumbentCompletionCheck = { sample, _, _ ->
+                checked = sample
+                true
+            },
+        ).use { invocation ->
+            invocation.runSlice(ExecutionControl { imported }, Long.MAX_VALUE, 1_000) { _, _ -> }
+        }
+
+        assertEquals(received.exactReals, assertNotNull(checked).exactReals)
+    }
+
+    @Test
+    fun `automatic numerical reuse should decline a fractional floating offer before checking`() {
+        val (source, received) = capacityOffer(replacementCost = 2L)
+        val floating = received.copy(reals = doubleArrayOf(1.0, 0.5, 3.0), exactReals = null)
+        var checked = false
+
+        LinearAuthorityInvocation(source, TheoryParams(), external = { floating }, boundOrdered = true,
+            automaticCapacityColumns = floating.numIntVars, incumbentCompletionCheck = { _, _, _ ->
+                checked = true
+                true
+            },
+        ).use { invocation ->
+            invocation.runSlice(ExecutionControl { checked }, Long.MAX_VALUE, 1_000) { _, _ -> }
+        }
+
+        assertFalse(checked)
+    }
+
+    @Test
     fun `automatic numerical receipt should stop at the current turn allowance`() {
         val (source, received) = capacityOffer(replacementCost = 2L)
         var started = false
