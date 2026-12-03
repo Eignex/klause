@@ -85,6 +85,8 @@ internal class LinearAuthorityInvocation(
     frontierBranching: SourceReliabilityBranching = SourceReliabilityBranching.SourceOrder,
     private val automaticCapacityColumns: Int? = null,
     private val clock: TimeSource.WithComparableMarks = TimeSource.Monotonic,
+    private val onZeroLoadCenterUse: (() -> Long)? = null,
+    private val publishZeroLoadClosure: Boolean = false,
 ) : AutoCloseable {
     init {
         require(borrowedAuthority?.funding == null || borrowedAuthority.funding === funding) {
@@ -253,12 +255,13 @@ internal class LinearAuthorityInvocation(
             external()?.takeUnless { it === incumbent }?.let { sample ->
                 val before = incumbentRevision
                 var checked = false
+                var closure: Pair<Sample, BigFraction>? = null
                 if (automaticCapacity) {
                     val workBefore = funding.spent
                     val exact = exactAutomaticOffer(sample)
                     val supported = exact != null && supportsAutomaticCapacity(exact)
                     checked = supported && (exact === incumbent || checkAutomaticOffer(requireNotNull(exact)))
-                    if (!supported && exact != null && exact !== sample) probeZeroLoadClosure(exact)
+                    if (!supported && exact != null && exact !== sample) closure = probeZeroLoadClosure(exact)
                     automaticTurnSpent = (supported || funding.spent != workBefore) &&
                         (!canPayReceivingReceipt() || funding.paused)
                 }
@@ -275,6 +278,13 @@ internal class LinearAuthorityInvocation(
                     importedIncumbents++
                     importedIncumbent = incumbent
                     onIncumbentImport?.invoke()
+                }
+                if (publishZeroLoadClosure && closure != null && !stop()) {
+                    val beforeClosure = incumbentRevision
+                    acceptOffer(closure.first, closure.second, external = false)
+                    if (incumbentRevision != beforeClosure) {
+                        observeExternalOffer(true, "ZeroLoadCandidateEmitted")
+                    }
                 }
             }
             if (stop()) return finish(null, if (params.timeout()) TerminationReason.Timeout
@@ -379,27 +389,30 @@ internal class LinearAuthorityInvocation(
         return exact
     }
 
-    private fun probeZeroLoadClosure(sample: Sample) {
-        val original = incumbentCompletionCheck ?: return
+    private fun probeZeroLoadClosure(sample: Sample): Pair<Sample, BigFraction>? {
+        val original = incumbentCompletionCheck ?: return null
         val allowance = receivingWorkAllowance()
-        if (zeroLoadProbed || allowance == 0L || automaticCheckStop()) return
+        if (zeroLoadProbed || allowance == 0L || automaticCheckStop()) return null
         val before = funding.spent
         val bytes = funding.allocated
-        try {
+        return try {
             funding.withinWorkAllowance(allowance) {
                 val token = BoundedIncumbentCheck(budget, automaticCheckStop, pollWork = true)
-                val candidate = zeroLoadCandidate(sample, token) ?: return@withinWorkAllowance
+                val candidate = zeroLoadCandidate(sample, token) ?: return@withinWorkAllowance null
                 observeExternalOffer(true, "ZeroLoadAttempted")
-                val initial = verifyAutomaticOffer(sample, original) ?: return@withinWorkAllowance
-                val improved = verifyAutomaticOffer(candidate, original) ?: return@withinWorkAllowance
-                if (improved < initial) {
-                    observeExternalOffer(true, "ZeroLoadCheckedImprovement")
-                    recordWholeZeroLoadValue("Center", initial)
-                    recordWholeZeroLoadValue("Candidate", improved)
-                }
+                val initial = verifyAutomaticOffer(sample, original) ?: return@withinWorkAllowance null
+                val improved = verifyAutomaticOffer(candidate, original) ?: return@withinWorkAllowance null
+                if (improved >= initial) return@withinWorkAllowance null
+                observeExternalOffer(true, "ZeroLoadCheckedImprovement")
+                recordWholeZeroLoadValue("Center", initial)
+                recordWholeZeroLoadValue("Candidate", improved)
+                val version = onZeroLoadCenterUse?.invoke()
+                if (version != null) externalOffers["numericalZeroLoadProofCenterVersion"] = version
+                candidate to improved
             }
         } catch (_: IncumbentCheckExhausted) {
             observeExternalOffer(true, "ZeroLoadGrantStopped")
+            null
         } finally {
             val work = funding.spent - before
             val allocation = funding.allocated - bytes

@@ -365,18 +365,25 @@ class LinearAuthorityInvocationTest : RuntimeInitializedTest() {
     fun `a checked unused capacity can close with the objective bridge updated`() {
         val (source, received) = capacityOffer(replacementCost = 4L)
         val floating = received.copy(reals = doubleArrayOf(0.0, 0.0, 3.0), exactReals = null)
-        val checked = mutableListOf<BigFraction>()
+        for (publish in listOf(false, true)) {
+            val checked = mutableListOf<BigFraction>()
+            val emitted = mutableListOf<BigFraction>()
+            LinearAuthorityInvocation(source, TheoryParams(), external = { floating }, boundOrdered = true,
+                observeExternalIncumbents = true, automaticCapacityColumns = floating.numIntVars,
+                incumbentCompletionCheck = { _, value, _ ->
+                    checked += value
+                    true
+                },
+                publishZeroLoadClosure = publish,
+            ).use { invocation ->
+                invocation.runSlice(ExecutionControl.Never, Long.MAX_VALUE, 1_000) { _, value -> emitted += value }
 
-        LinearAuthorityInvocation(source, TheoryParams(), external = { floating }, boundOrdered = true,
-            automaticCapacityColumns = floating.numIntVars, incumbentCompletionCheck = { _, value, _ ->
-                checked += value
-                true
-            },
-        ).use { invocation ->
-            invocation.runSlice(ExecutionControl.Never, Long.MAX_VALUE, 1_000) { _, _ -> }
+                assertEquals(listOf(BigFraction.ofLong(3L), BigFraction.ZERO), checked)
+                val receipt = invocation.stats.smt.completeSearchStages?.get("numericalExternalZeroLoadCandidateEmitted")
+                assertEquals(1L.takeIf { publish }, receipt)
+                if (publish) assertEquals(BigFraction.ZERO, emitted.firstOrNull())
+            }
         }
-
-        assertEquals(listOf(BigFraction.ofLong(3L), BigFraction.ZERO), checked)
     }
 
     @Test
