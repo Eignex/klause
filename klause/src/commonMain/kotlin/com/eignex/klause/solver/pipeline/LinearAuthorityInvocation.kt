@@ -79,7 +79,7 @@ internal class LinearAuthorityInvocation(
     private val guideIncumbent: Boolean = params.sourceIncumbentCompletion,
     private val capacityBranchGuidance: Boolean = false,
     private val shareCapacityTopology: Boolean = false,
-    private val automaticCapacity: Boolean = false,
+    private val automaticCapacityColumns: Int? = null,
 ) : AutoCloseable {
     init {
         require(borrowedAuthority?.funding == null || borrowedAuthority.funding === funding) {
@@ -87,6 +87,9 @@ internal class LinearAuthorityInvocation(
         }
     }
     private val started = TimeSource.Monotonic.markNow()
+    private val automaticCapacity = automaticCapacityColumns != null && automaticCapacityColumns in 2..96 &&
+        context.coordinateCount <= 512 && context.premiseCount <= 4_096 &&
+        context.scope.objective?.sense == ObjectiveSense.MINIMIZE
     private var closed = false
     private var currentStop = params.timeout.withAccounting(params.cancellation) or params.cancellation
     private val stop = object : ExecutionControl() {
@@ -315,9 +318,10 @@ internal class LinearAuthorityInvocation(
     private fun guidesAutomaticIncumbent(): Boolean = incumbent != null && incumbent === automaticCapacitySeed
 
     private fun supportsAutomaticCapacity(sample: Sample): Boolean {
+        if (sample.exactReals == null) return false
         if (sample === automaticEvaluatedOffer) return automaticOfferHasSaving
         val columns = sample.numIntVars
-        if (columns !in 2..96 || context.coordinateCount > 512 || context.premiseCount > 4_096) return false
+        if (columns != automaticCapacityColumns) return false
         val links = automaticLinks ?: run {
             val before = funding.spent
             try {

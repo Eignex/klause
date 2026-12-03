@@ -626,12 +626,13 @@ its existing grant. The incumbent and ordinary query retain their own scope.
 
 With `source-automatic-incumbent-reuse=true`, each companion tests its source
 under its own grant before adopting a checked point. Numerical traversal requires
-a linked capacity exchange with a positive saving in the fixed objective costs.
-It checks the received point before using the exchange to order a split. Joint
-repair requires an exact signed-residual projection and uses it to generate
-points that must pass both working and original witness checks. Ordinary sharing
-carries the scalar cutoff and assignments while either worker is ineligible. An
-explicit completion setting takes precedence over automatic selection.
+an exact received point and a linked capacity exchange with a positive saving in
+the fixed objective costs. It checks the received point before using the exchange
+to order a split. Joint repair requires an exact signed-residual projection and
+uses it to generate points that must pass both working and original witness
+checks. Ordinary sharing carries the scalar cutoff and assignments while either
+worker is ineligible. An explicit completion setting takes precedence over
+automatic selection.
 
 Imported points remain query incumbents
 and centers and earn no discovery reward: only a point the repair query produces

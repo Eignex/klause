@@ -327,7 +327,7 @@ class LinearAuthorityInvocationTest : RuntimeInitializedTest() {
             var imported = false
             val checked = mutableListOf<BigFraction>()
             LinearAuthorityInvocation(source, TheoryParams(), external = { received }, boundOrdered = true,
-                onIncumbentImport = { imported = true }, automaticCapacity = true,
+                onIncumbentImport = { imported = true }, automaticCapacityColumns = received.numIntVars,
                 incumbentCompletionCheck = { _, value, _ ->
                     checked += value
                     true

@@ -262,7 +262,8 @@ internal class FiniteNumericalCompanions private constructor(
                 }, observeExternalIncumbents = true, sharedCompletions = completionSharing,
                 incumbentCompletionCheck = incumbentCompletionCheck, repairGuidance = guidance,
                 gap = gap, useSourceGap = false, capacityBranchGuidance = guideCapacityClosures,
-                shareCapacityTopology = jointCapacityPoses, automaticCapacity = automaticCapacity)
+                shareCapacityTopology = jointCapacityPoses,
+                automaticCapacityColumns = model.numIntVars.takeIf { automaticCapacity })
             private var result: MinimizeResult? = null
             private var closed = false
             override val isDone: Boolean get() = result != null
