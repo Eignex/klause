@@ -1602,9 +1602,10 @@ internal class RevisedSimplex(
         }
         var kept = reuse && basisLifecycle.kept && basisLifecycle.factorized
         basisLifecycle.kept = false
-        if (pricing.crashViolatedLogicals && reset && kept && warm == null && enforced == null && !preparedCrashAttempted &&
-            solveControl.strictProbeWorkLimit == 0L && model.exactState?.depth == 0 && basicValueCache.model == null &&
-            objectiveCostColumn() in 0 until n && basicVar.indices.all { basicVar[it] == model.slackCol(it) }
+        if (pricing.crashViolatedLogicals && reset && kept && warm == null && enforced == null &&
+            !preparedCrashAttempted && solveControl.strictProbeWorkLimit == 0L && model.exactState?.depth == 0 &&
+            basicValueCache.model == null && objectiveCostColumn() in 0 until n &&
+            basicVar.indices.all { basicVar[it] == model.slackCol(it) }
         ) {
             preparedCrashAttempted = true
             kept = tryPreparedCrashStart(progress)
@@ -1744,8 +1745,9 @@ internal class RevisedSimplex(
         val violatedRows = BooleanArray(m) { row ->
             val logical = model.slackCol(row)
             val value = basicRhs[row]
-            val violated = model.hasFiniteLower(logical) && value < numerical.lowerD(logical) - feasibilityTolerance ||
-                model.hasFiniteUpper(logical) && value > numerical.upperD(logical) + feasibilityTolerance
+            val below = model.hasFiniteLower(logical) && value < numerical.lowerD(logical) - feasibilityTolerance
+            val violated = below ||
+                (model.hasFiniteUpper(logical) && value > numerical.upperD(logical) + feasibilityTolerance)
             if (violated) violations++
             violated
         }
