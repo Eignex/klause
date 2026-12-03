@@ -624,6 +624,12 @@ inherited restrictions, then checks the original source again before offering a
 strict improvement. The repair worker pays for projection, search and checks from
 its existing grant. The incumbent and ordinary query retain their own scope.
 
+With `source-automatic-incumbent-reuse=true`, Numerical traversal can use an
+exact received point that offers a linked capacity exchange with a positive
+saving in fixed objective costs. The worker pays for topology, applicability and
+both source checks within its current grant before using the point to order a
+split. An explicit completion setting takes precedence over automatic selection.
+
 Imported points remain query incumbents
 and centers and earn no discovery reward: only a point the repair query produces
 enters companion publication and original-source rechecking.

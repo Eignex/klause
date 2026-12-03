@@ -71,6 +71,7 @@ internal class FiniteIncumbentReuseControls(
     val capacityBranchGuidance: Boolean = false,
     val jointCapacityPoses: Boolean = false,
     val jointMixedResidual: Boolean = false,
+    val automatic: Boolean = false,
 )
 
 internal fun FinitePipeline.portfolioExecutor(
@@ -140,11 +141,9 @@ internal fun FinitePipeline.portfolioExecutor(
             incumbentCompletionCheck = incumbentCompletionCheck,
             funded = fundedCompanions, waitForImprovement = waitForCompanionImprovement,
             adaptiveRepair = adaptiveCompanionRepair, onJointRepair = onJointRepair,
-            capacityBranchGuidance = incumbentReuse.capacityBranchGuidance,
             frontierProofLearning = numericalCompanions?.frontierProofLearning ?: SourceProofLearning.Automatic,
             frontierBranching = numericalCompanions?.frontierBranching ?: SourceReliabilityBranching.Automatic,
-            jointCapacityPoses = incumbentReuse.jointCapacityPoses,
-            jointMixedResidual = incumbentReuse.jointMixedResidual),
+            incumbentReuse = incumbentReuse),
         cancellation, onEvent)
     val finiteFactories = PortfolioBuilder.factories(
         problem, scenario, objective, lsObjective, definitionalSweep, onEvent,

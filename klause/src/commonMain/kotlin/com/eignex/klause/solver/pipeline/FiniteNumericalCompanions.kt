@@ -109,11 +109,12 @@ internal class FiniteNumericalCompanions private constructor(
     private val repairGuidance = if (completionSharing != null) LinearRepairGuidance() else null
 
     fun factories(plan: PreparedSourcePlan, firstArm: Int, sharePoints: Boolean = true,
-        gap: OptimalityGap? = null, capacityBranchGuidance: Boolean = false,
-        jointCapacityPoses: Boolean = false, jointMixedResidual: Boolean = false): List<PortfolioArmFactory> {
+        gap: OptimalityGap? = null, incumbentReuse: FiniteIncumbentReuseControls = FiniteIncumbentReuseControls(),
+    ): List<PortfolioArmFactory> {
         val identity = ModelIdentity.of(model, objective)
-        val guideCapacityClosures = capacityBranchGuidance && sharePoints && model.binaryIntegers &&
-            incumbentCompletionCheck != null
+        val sharesCheckedOffers = sharePoints && model.binaryIntegers && incumbentCompletionCheck != null
+        val guideCapacityClosures = incumbentReuse.capacityBranchGuidance && sharesCheckedOffers
+        val automatic = incumbentReuse.automatic && sharesCheckedOffers && !params.sourceIncumbentCompletion
         val binding = EngineInvocation(plan, identity, objective)
         fun factory(arm: Int, family: ArmFamily, create: (PortfolioWorkerSlot) -> PortfolioWorker) =
             PortfolioArmFactory(plan, arm, family,
@@ -132,14 +133,17 @@ internal class FiniteNumericalCompanions private constructor(
                 lateinit var worker: PortfolioWorker
                 worker = PortfolioWorker.ofMinimize(FiniteCompanionArms.NUMERICAL_TRAVERSAL, firstArm, resumable = {
                     val limits = local(slot)
+                    fun open(source: SourceProofContext): ResumableSearch {
+                        val automaticCapacity = automatic && !JointMixedResidual.hasRequiredShape(
+                            source, model.numIntVars, model.numRealVars, model.numBoolVars,
+                        )
+                        return numericalSearch(limits, worker, source, sharePoints, gap, guideCapacityClosures,
+                            incumbentReuse.jointCapacityPoses, automaticCapacity)
+                    }
                     val search = if (admission == null) {
-                        numericalSearch(limits, worker, requireNotNull(context), sharePoints, gap,
-                            guideCapacityClosures, jointCapacityPoses)
+                        open(requireNotNull(context))
                     } else DeferredCompanionSearch({ admission.declineReason }) { global, millis ->
-                        admission.contextForStart(global, millis)?.let {
-                            numericalSearch(limits, worker, it, sharePoints, gap, guideCapacityClosures,
-                                jointCapacityPoses)
-                        }
+                        admission.contextForStart(global, millis)?.let(::open)
                     }
                     BoundedCompanionSearch(search, "finiteNumericalCompanion",
                         activeLimit = requireNotNull(cost.activeMillis).milliseconds,
@@ -154,17 +158,17 @@ internal class FiniteNumericalCompanions private constructor(
                 repairGuidance?.let(slot::own)
                 lateinit var companion: PortfolioWorker
                 val limits = local(slot)
-                val worker = context?.let {
-                    repairWorker(slot, firstArm + 1, limits, it, sharePoints, jointMixedResidual) { companion }
-                }
+                fun open(source: SourceProofContext): PortfolioWorker =
+                    repairWorker(slot, firstArm + 1, limits, source, sharePoints,
+                        incumbentReuse.jointMixedResidual) { companion }
+                val worker = context?.let(::open)
                 companion = PortfolioWorker.ofMinimize(FiniteCompanionArms.JOINT_REPAIR, firstArm + 1,
                     countsInstructions = true,
                     resumable = {
                         val search = if (worker != null) requireNotNull(worker.newResumableSearch(incumbents::bound))
                         else DeferredCompanionSearch({ requireNotNull(admission).declineReason }) { global, millis ->
                             requireNotNull(admission).contextForStart(global, millis)?.let {
-                                val deferred = repairWorker(slot, firstArm + 1, limits, it, sharePoints,
-                                    jointMixedResidual) { companion }
+                                val deferred = open(it)
                                 requireNotNull(deferred.newResumableSearch(incumbents::bound))
                             }
                         }
@@ -199,7 +203,7 @@ internal class FiniteNumericalCompanions private constructor(
             }, publicationLifetime = limits.cancellation or limits.timeout, observeExternalIncumbents = true,
             sharedCompletions = completionSharing,
             repairGuidance = repairGuidance,
-            incumbentCompletionCheck = incumbentCompletionCheck,
+            incumbentCompletionCheck = incumbentCompletionCheck.takeIf { limits.sourceIncumbentCompletion },
             onObservation = onObservation?.let { report -> { observation -> report(slot.seed, observation) } },
             onComparison = onComparison?.let { report ->
                 { comparison ->
@@ -237,7 +241,7 @@ internal class FiniteNumericalCompanions private constructor(
 
     private fun numericalSearch(limits: TheoryParams, worker: PortfolioWorker,
         context: SourceProofContext, sharePoints: Boolean, gap: OptimalityGap?,
-        guideCapacityClosures: Boolean, jointCapacityPoses: Boolean): ResumableSearch =
+        guideCapacityClosures: Boolean, jointCapacityPoses: Boolean, automaticCapacity: Boolean): ResumableSearch =
         object : ResumableSearch {
             private var readVersion = 0L
             private var importedVersion = 0L
@@ -251,7 +255,8 @@ internal class FiniteNumericalCompanions private constructor(
                 incumbentCompletionCheck = incumbentCompletionCheck, repairGuidance = repairGuidance,
                 gap = gap, useSourceGap = false, capacityBranchGuidance = guideCapacityClosures,
                 proofLearning = frontierProofLearning, frontierBranching = frontierBranching,
-                shareCapacityTopology = jointCapacityPoses)
+                shareCapacityTopology = jointCapacityPoses,
+                automaticCapacityColumns = model.numIntVars.takeIf { automaticCapacity })
             private var result: MinimizeResult? = null
             private var closed = false
             override val isDone: Boolean get() = result != null

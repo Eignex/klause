@@ -268,10 +268,11 @@ internal class JointMixedResidual private constructor(
             return ReceivingSearch(model, scoped, bits, cutoff, threshold, movable, origin, order, budget)
         }
 
-        fun hasRequiredShape(source: SourceProofContext, center: Sample): Boolean {
-            val columns = center.numIntVars
-            val reals = center.numRealVars
-            if (columns !in 2..62 || reals !in 4..96 || reals % 2 != 0 || center.numBoolVars != 0 ||
+        fun hasRequiredShape(source: SourceProofContext, center: Sample): Boolean =
+            hasRequiredShape(source, center.numIntVars, center.numRealVars, center.numBoolVars)
+
+        fun hasRequiredShape(source: SourceProofContext, columns: Int, reals: Int, bools: Int): Boolean {
+            if (columns !in 2..62 || reals !in 4..96 || reals % 2 != 0 || bools != 0 ||
                 source.scope.condition.coordinateRestrictionCount != 0L ||
                 source.scope.condition.integerRowStorageEntries != 0L || !source.objectiveConstant.isZero ||
                 source.scope.objective?.sense != ObjectiveSense.MINIMIZE || !source.affineObjectiveAvailable

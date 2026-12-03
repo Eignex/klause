@@ -540,6 +540,7 @@ private fun executePortfolio(
                 "portfolio-proof-share", "portfolio-proof-workers", "portfolio-lp-start", "portfolio-probes",
                 "boolean-proof-tasks", "companion-admission", "companion-repair", "portfolio-publications",
                 "source-capacity-branch-guidance", "source-joint-capacity-poses", "source-joint-mixed-residual",
+                "source-automatic-incumbent-reuse",
             ),
             randomSeed = request.randomSeed,
             defaultArms = request.defaultArms,
@@ -616,6 +617,15 @@ private fun executePortfolio(
         scenario.diagnosticWorkLimit == null && request.numericalCompanionParams == null &&
         probePolicy == InitialProbePolicy.ORDINARY && !deferLpProbes && !bufferedPublications
     ) request.seedAnchoredTour(callbacks) else null
+    val incumbentReuse = request.executionOptions.reader().let { reader ->
+        FiniteIncumbentReuseControls(
+            capacityBranchGuidance = reader[ExecutionOption.capacityBranchGuidance] == true,
+            jointCapacityPoses = reader[ExecutionOption.jointCapacityPoses] == true,
+            jointMixedResidual = reader[ExecutionOption.jointMixedResidual] == true,
+            automatic = reader[ExecutionOption.automaticIncumbentReuse] == true &&
+                reader[ExecutionOption.sourceIncumbentCompletion] == null,
+        )
+    }
     val executor = FinitePipeline.portfolioExecutor(
         request.problem,
         scenario,
@@ -648,7 +658,7 @@ private fun executePortfolio(
             }
         },
         objectiveCoordinates = request.objectiveCoordinates,
-        incumbentCompletionCheck = request.incumbentCompletionCheck(),
+        incumbentCompletionCheck = request.incumbentCompletionCheck(incumbentReuse.automatic),
         improvementProofShare = proofShare ?: 0.5,
         deferLpProbes = deferLpProbes,
         includeRestartingProof = includeRestartingProof,
@@ -657,13 +667,7 @@ private fun executePortfolio(
         fundedCompanions = fundedCompanions,
         waitForCompanionImprovement = admission == "progress-funded",
         adaptiveCompanionRepair = adaptiveCompanionRepair,
-        incumbentReuse = request.executionOptions.reader().let { reader ->
-            FiniteIncumbentReuseControls(
-                capacityBranchGuidance = reader[ExecutionOption.capacityBranchGuidance] == true,
-                jointCapacityPoses = reader[ExecutionOption.jointCapacityPoses] == true,
-                jointMixedResidual = reader[ExecutionOption.jointMixedResidual] == true,
-            )
-        },
+        incumbentReuse = incumbentReuse,
         bufferedPublications = bufferedPublications,
         privateRebuildBudgetOnly = request.executionOptions.privateRebuildBudgetOnly ||
             privateScenario !== baseScenario,

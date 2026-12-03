@@ -81,7 +81,7 @@ internal class LinearAuthorityTraversal(
     private val gap: OptimalityGap? = null,
     private val useSourceGap: Boolean = true,
     private val gapTolerance: OptimalityTolerance? = source.semantics?.effective?.optimalityTolerance,
-    private val guideIncumbent: Boolean = false,
+    private var guideIncumbent: Boolean = false,
     private val preferCapacityClosure: ((SourceCoordinate) -> Boolean)? = null,
     private val proofLearning: SourceProofLearning = SourceProofLearning.Disabled,
     private val reliabilityBranching: SourceReliabilityBranching = SourceReliabilityBranching.SourceOrder,
@@ -264,6 +264,10 @@ internal class LinearAuthorityTraversal(
         private set
     var rootBound: SourceEvidence? = null
         private set
+
+    fun setIncumbentGuidance(enabled: Boolean) {
+        guideIncumbent = enabled
+    }
 
     fun frontierRank(): BigFraction? {
         val minimizes = source.scope.objective?.sense == com.eignex.klause.ir.ObjectiveSense.MINIMIZE
