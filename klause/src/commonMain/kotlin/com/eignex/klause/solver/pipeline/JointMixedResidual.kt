@@ -76,7 +76,9 @@ internal class JointMixedResidual private constructor(
             condition.bools.isNotEmpty() || condition.integerRowStorageEntries != 0L ||
             condition.lower != condition.upper) return false
         val setup = 1L + 8L * (columns + reals + condition.lower.size)
-        if (stop() || funding.availableWork <= setup || !funding.reserveAllocation(96L + 8L * reals)) return false
+        if (stop()) return false
+        if (funding.availableWork <= setup) throw ReceivingWorkExhausted()
+        if (!funding.reserveAllocation(96L + 8L * reals)) return false
         stop.charge(setup)
         var bits = 0L
         for (id in 0 until columns) {
@@ -96,7 +98,8 @@ internal class JointMixedResidual private constructor(
         val rowCost = 8L + 2L * bits.countOneBits()
         // The projection bounds every coefficient and right hand side by 10^9 and verifies both orientations.
         for (row in rows) {
-            if (stop() || funding.availableWork <= rowCost) return false
+            if (stop()) return false
+            if (funding.availableWork <= rowCost) throw ReceivingWorkExhausted()
             stop.charge(rowCost)
             var activity = values[row.positive] - values[row.negative]
             var active = bits

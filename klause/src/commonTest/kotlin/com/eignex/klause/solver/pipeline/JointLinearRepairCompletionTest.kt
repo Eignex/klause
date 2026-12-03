@@ -141,10 +141,16 @@ class JointLinearRepairCompletionTest : RuntimeInitializedTest() {
                     budget, ExecutionControl.Never, original)
             }
             val receiving = assertNotNull(search)
+
+            val beforePreflight = funding.spent
+            val preflight =
+                funding.withinWorkAllowance(50L) { receiving.advance(ExecutionControl.Never, original) }
+            assertNull(preflight)
+            assertEquals(0, originalAttempts)
+            assertTrue(funding.spent - beforePreflight in 1L until 50L)
+
             val before = funding.spent
-
             val paused = funding.withinWorkAllowance(250L) { receiving.advance(ExecutionControl.Never, original) }
-
             assertNull(paused)
             assertEquals(1, originalAttempts)
             assertEquals(250L, funding.spent - before)
