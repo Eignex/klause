@@ -9,8 +9,8 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.lp.bounding.LpAutoConfig
 import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.lp.bounding.LpEmphasis
-import com.eignex.klause.lp.bounding.PortfolioLpSupport
-import com.eignex.klause.lp.bounding.SparseSourceRowOverlap
+import com.eignex.klause.lp.bounding.LpPlan
+import com.eignex.klause.lp.bounding.hasDefaultNumericalSettings
 import com.eignex.klause.meta.coreguided.CoreGuidedSearch
 import com.eignex.klause.presolve.binaryChannelLiteral
 import com.eignex.klause.propagation.BakedProblem
@@ -34,7 +34,7 @@ internal sealed interface ArmNeed {
 
     // Some LP technique to enable at emphasis under the run's `--lp` ceiling; without one the arm is a copy
     // of the conflict-driven arm it is built on.
-    data class Relaxation(val emphasis: LpEmphasis, val requiresDenseBounding: Boolean = false) : ArmNeed
+    data class Relaxation(val emphasis: LpEmphasis) : ArmNeed
 }
 
 // Each relaxation fact is computed at most once, and only when some arm asks for it.
@@ -47,11 +47,10 @@ internal class ProblemFacts(
     val binaryEqualityObjective: Boolean = false,
     val extensionalSupports: Boolean = false,
     val construction: WorkerConstructionCost = WorkerConstructionCost(0, 0),
-    val defaultSparseCeiling: LpConfig? = null,
     private val observer: ((String, WorkerEligibility) -> Unit)? = null,
-    private val relaxation: (LpEmphasis) -> PortfolioLpSupport,
+    private val relaxation: (LpEmphasis) -> Boolean,
 ) {
-    private val relaxations = HashMap<LpEmphasis, PortfolioLpSupport>()
+    private val relaxations = HashMap<LpEmphasis, Boolean>()
 
     fun offers(need: ArmNeed): Boolean = when (need) {
         ArmNeed.Clausal -> profile.problemClass == ProblemClass.Sat
@@ -59,11 +58,7 @@ internal class ProblemFacts(
         ArmNeed.BooleanObjective -> booleanObjective
         ArmNeed.ExtensionalSupports -> extensionalSupports && !profile.optimizing &&
             profile.problemClass == ProblemClass.FiniteCp
-        is ArmNeed.Relaxation -> when (relaxations.getOrPut(need.emphasis) { relaxation(need.emphasis) }) {
-            PortfolioLpSupport.NONE -> false
-            PortfolioLpSupport.DENSE_BOUNDING -> true
-            PortfolioLpSupport.OTHER -> !need.requiresDenseBounding
-        }
+        is ArmNeed.Relaxation -> relaxations.getOrPut(need.emphasis) { relaxation(need.emphasis) }
     }
 
     fun offersAll(needs: Collection<ArmNeed>): Boolean = needs.all(::offers)
@@ -82,42 +77,33 @@ internal class ProblemFacts(
             profile: ProblemProfile,
             lpCeiling: LpConfig,
             objective: LinearObjective? = null,
-            inspectSparseSourceRows: Boolean = false,
             observer: ((String, WorkerEligibility) -> Unit)? = null,
         ): ProblemFacts {
             val binary = problem.binaryIntegers
             val binarySource = objective?.binaryIntegerSource
             val binaryView = binarySource != null
-            val binaryEquality = (binary && problem.hasBinaryEqualityObjective(objective)) || binarySource?.let {
-                it.problem.binaryIntegers && it.problem.hasBinaryEqualityObjective(it.objective)
-            } == true
-            val continuous = objective?.realCoefficientValues?.any { it != 0.0 } == true
-            val sparseRows = if (inspectSparseSourceRows) SparseSourceRowOverlap(problem.factors.size) else null
-            val integerLinear = problem.factors.any { it !is SymmetryHandling } && problem.factors.all {
-                sparseRows?.include(it)
-                if (it is SymmetryHandling || (binaryView && it is DifferenceSystem)) return@all true
-                if (binaryView && it.binaryChannelLiteral() != Lit.NONE) {
-                    val domain = problem.rootIntDomain(it.intVars.single())
-                    if (domain.min >= 0L && domain.max <= 1L) return@all true
-                }
-                val form = it.linearForm as? LinearForm.Conjunction ?: return@all false
-                form.rows.isNotEmpty() && form.rows.all { row ->
-                    row.isLongUnconditional && (row.isIntegerOnly || binaryView)
-                }
-            }
-            val defaultSparseCeiling = if (integerLinear && sparseRows?.permitsDefault == true) {
-                lpCeiling.withDefaultSparseAdmission()
-            } else null
             return ProblemFacts(
                 profile,
                 construction = WorkerConstructionCost(problem.numBoolVars.toLong() + problem.numIntVars +
                     problem.numRealVars, problem.factors.size),
-                defaultSparseCeiling = defaultSparseCeiling,
                 observer = observer,
                 binaryIntegers = binary,
-                binaryEqualityObjective = binaryEquality,
-                continuousObjective = continuous,
-                integerLinear = integerLinear,
+                binaryEqualityObjective = (binary && problem.hasBinaryEqualityObjective(objective)) ||
+                    binarySource?.let {
+                        it.problem.binaryIntegers && it.problem.hasBinaryEqualityObjective(it.objective)
+                    } == true,
+                continuousObjective = objective?.realCoefficientValues?.any { it != 0.0 } == true,
+                integerLinear = problem.factors.any { it !is SymmetryHandling } && problem.factors.all {
+                    if (it is SymmetryHandling || (binaryView && it is DifferenceSystem)) return@all true
+                    if (binaryView && it.binaryChannelLiteral() != Lit.NONE) {
+                        val domain = problem.rootIntDomain(it.intVars.single())
+                        if (domain.min >= 0L && domain.max <= 1L) return@all true
+                    }
+                    val form = it.linearForm as? LinearForm.Conjunction ?: return@all false
+                    form.rows.isNotEmpty() && form.rows.all { row ->
+                        row.isLongUnconditional && (row.isIntegerOnly || binaryView)
+                    }
+                },
                 booleanObjective = objective?.let {
                     CoreGuidedSearch.eligible(problem, it) &&
                         it.boolWeightValues.any { weight -> weight != 0L }
@@ -128,18 +114,16 @@ internal class ProblemFacts(
                             factor.xs.all { problem.rootIntDomain(it).spanOrNull(32L) != null }
                     },
                 relaxation = { emphasis ->
-                    LpAutoConfig.portfolioLpSupport(
-                        problem, LpConfig(emphasis).cappedUnder(defaultSparseCeiling ?: lpCeiling), objective,
-                    )
+                    LpAutoConfig.resolve(
+                        problem, LpConfig(emphasis).cappedUnder(lpCeiling), LpPlan(), objective,
+                    ).hasDefaultNumericalSettings().not()
                 },
             )
         }
 
         // Facts for composing without a model; every relaxation is offered.
         fun assumed(kind: Kind, problemClass: ProblemClass = ProblemClass.FiniteCp): ProblemFacts =
-            ProblemFacts(ProblemProfile(problemClass, kind == Kind.COP, wide = false, scheduling = false)) {
-                PortfolioLpSupport.DENSE_BOUNDING
-            }
+            ProblemFacts(ProblemProfile(problemClass, kind == Kind.COP, wide = false, scheduling = false)) { true }
     }
 }
 

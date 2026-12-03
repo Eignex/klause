@@ -71,33 +71,9 @@ private fun sparsePreparationFits(
     lowOverlapOnly: Boolean = false,
 ): Boolean = entries <= MAX_ENTRIES && sparsePreparationWork(rows, columns, entries, lowOverlapOnly) <= allowance
 
-internal class SparseSourceEligibility(problem: Problem, private val lowOverlapOnly: Boolean) {
-    private val rows = problem.factors.size.toLong()
-    private val columns = problem.numIntVars.toLong() + problem.numBoolVars + problem.numRealVars
-    private var entries = 0L
-    private var fillRisk = 0L
-
-    var supported = sparseShapeFits(rows, columns) && fitsSourceEnvelope()
-        private set
-
-    private fun fitsSourceEnvelope(): Boolean =
-        sparsePreparationFits(rows, columns, entries, SPARSE_LP_MAX_PREPARATION_WORK, lowOverlapOnly) &&
-            fillRisk <= MAX_AUTOMATIC_FILL_RISK &&
-            sparseLpStorage(rows, columns, entries) <= SPARSE_LP_MAX_ALLOCATION &&
-            sparsePreparationWork(rows, columns, entries, lowOverlapOnly) +
-            sparsePassWork(rows, columns, entries, fillRisk) <= SPARSE_LP_MAX_WORK
-
-    fun include(factor: Factor) {
-        if (!supported) return
-        val size = compactSourceRowSize(factor)
-        if (size == UNSUPPORTED_SOURCE_ROW) {
-            supported = false
-            return
-        }
-        entries += size
-        if (!lowOverlapOnly) fillRisk += sourceRowPairs(size)
-        supported = fitsSourceEnvelope()
-    }
+internal fun permitsDefaultSparseSourceRows(problem: Problem): Boolean {
+    val overlap = SparseSourceRowOverlap(problem.factors.size)
+    return problem.factors.all(overlap::include) && overlap.permitsDefault
 }
 
 internal class SparseSourceRowOverlap(private val rowCount: Int) {
@@ -110,19 +86,20 @@ internal class SparseSourceRowOverlap(private val rowCount: Int) {
     val permitsDefault: Boolean
         get() = supported && excess <= 0L
 
-    fun include(factor: Factor) {
-        if (!supported) return
+    fun include(factor: Factor): Boolean {
+        if (!supported) return false
         inspectedRows++
         val size = compactSourceRowSize(factor)
         if (size == UNSUPPORTED_SOURCE_ROW || entries + size > MAX_ENTRIES) {
             supported = false
-            return
+            return false
         }
         entries += size
         val nonzeros = sourceRowNonzeros(factor).toLong()
         excess += nonzeros * (nonzeros - ROW_EXCESS_AXIS)
         // Even a row at the minimum of the excess quadratic cannot offset more than this.
         if (excess > MAX_SOURCE_ROW_OFFSET * (rowCount - inspectedRows)) supported = false
+        return supported
     }
 }
 
