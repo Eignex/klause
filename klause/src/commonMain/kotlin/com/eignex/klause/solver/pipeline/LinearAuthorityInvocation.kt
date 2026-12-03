@@ -84,6 +84,8 @@ internal class LinearAuthorityInvocation(
     frontierBranching: SourceReliabilityBranching = SourceReliabilityBranching.SourceOrder,
     private val automaticCapacityColumns: Int? = null,
     private val clock: TimeSource.WithComparableMarks = TimeSource.Monotonic,
+    private val capacityReceipt: ((Sample) -> Pair<Long, BigFraction>?)? = null,
+    private val onExactCapacityUse: (Long) -> Unit = {},
 ) : AutoCloseable {
     init {
         require(borrowedAuthority?.funding == null || borrowedAuthority.funding === funding) {
@@ -95,6 +97,10 @@ internal class LinearAuthorityInvocation(
         automaticCapacityColumns in 2..96 && context.coordinateCount <= 512 && context.premiseCount <= 4_096 &&
         context.scope.objective?.sense == ObjectiveSense.MINIMIZE
     private var closed = false
+    private var lastExactCapacityVersion = 0L
+    private var exactCapacityProved = false
+    private var capacitySupportReady = false
+    private var capacitySupport: UnloadedCapacityClosures? = null
     private var currentStop = params.timeout.withAccounting(params.cancellation) or params.cancellation
     private val stop = object : ExecutionControl() {
         override fun isCancelled(): Boolean = closed || currentStop()
@@ -272,6 +278,12 @@ internal class LinearAuthorityInvocation(
                     importedIncumbent = incumbent
                     onIncumbentImport?.invoke()
                 }
+                if (!automaticTurnSpent && capacityReceipt != null) {
+                    val workBefore = funding.spent
+                    probeExactCapacityClosure(sample)
+                    automaticTurnSpent = funding.spent != workBefore &&
+                        (!canPayReceivingReceipt() || funding.paused)
+                }
             }
             if (stop()) return finish(null, if (params.timeout()) TerminationReason.Timeout
             else TerminationReason.Cancelled)
@@ -325,6 +337,64 @@ internal class LinearAuthorityInvocation(
     private fun paused(): Boolean = work > startWork && (work >= endWork || sliceEnd?.hasPassedNow() == true)
 
     fun canPayReceivingReceipt(): Boolean = work < endWork && sliceEnd?.hasPassedNow() != true
+
+    private fun probeExactCapacityClosure(sample: Sample) {
+        val receipt = capacityReceipt ?: return
+        val original = incumbentCompletionCheck ?: return
+        val scope = context.scope.condition
+        if (exactCapacityProved || sample.exactReals != null || sample.numIntVars == 0 || sample.numRealVars == 0 ||
+            context.scope.objective?.sense != ObjectiveSense.MINIMIZE ||
+            scope.coordinateRestrictionCount != 0L || scope.hasIntegerRows || !canPayReceivingReceipt()
+        ) return
+        if (capacitySupportReady && capacitySupport == null) return
+        val (version, cutoff) = receipt(sample) ?: return
+        if (version <= lastExactCapacityVersion || value?.let { it < cutoff } == true) return
+        val remaining = (endWork - work).coerceIn(0L, Long.MAX_VALUE / LP_WORK_PER_NODE)
+        val allowance = (remaining * LP_WORK_PER_NODE - funding.spent % LP_WORK_PER_NODE).coerceAtLeast(0L)
+        if (allowance == 0L) return
+        lastExactCapacityVersion = version
+        val before = funding.spent
+        val bytes = funding.allocated
+        try {
+            funding.withinWorkAllowance(allowance) {
+                val control = BoundedIncumbentCheck(budget, stop or ExecutionControl { !canPayReceivingReceipt() })
+                if (!capacitySupportReady) {
+                    if (!funding.reserveAllocation(384L)) return@withinWorkAllowance
+                    val captured = UnloadedCapacityClosures.capture(context, sample, funding, control)
+                    if (control()) return@withinWorkAllowance
+                    capacitySupport = captured
+                    capacitySupportReady = true
+                    if (captured == null) observeExactCapacity("UnsupportedSource", 1L)
+                }
+                val support = capacitySupport ?: return@withinWorkAllowance
+                if (!support.hasUnloadedOffer(sample, control)) {
+                    observeExactCapacity("OfferDeclined", 1L)
+                    return@withinWorkAllowance
+                }
+                val trial = ExactCapacityClosureSearch(context, funding, control,
+                    { sample, checking -> workingValue(sample, false, checking) }, original, ::observeExactCapacity)
+                observeExactCapacity("Openings", 1L)
+                val proof = trial.search(sample, cutoff, support) { onExactCapacityUse(version) }
+                    ?: return@withinWorkAllowance
+                if (control()) return@withinWorkAllowance
+                exactCapacityProved = true
+                observeExactCapacity("Proofs", 1L)
+                proof.point.exactCapacityClosureWitness = true
+                callback(proof.point, proof.value)
+                observeExactCapacity("Emitted", 1L)
+            }
+        } catch (_: IncumbentCheckExhausted) {
+            observeExactCapacity("AllowanceSpent", 1L)
+        } finally {
+            observeExactCapacity("Work", funding.spent - before)
+            observeExactCapacity("Allocation", funding.allocated - bytes)
+        }
+    }
+
+    private fun observeExactCapacity(stage: String, units: Long) {
+        val key = "numericalExactCapacity$stage"
+        externalOffers[key] = (externalOffers[key] ?: 0L) + units
+    }
 
     private class AutomaticCheckExhausted : RuntimeException()
 
