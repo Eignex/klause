@@ -33,8 +33,9 @@ import com.eignex.util.hash.splitmix64
 import com.eignex.util.numbers.CheckedLongOverflowException
 import com.eignex.util.numbers.addExact
 
-// Lifts bool var ids into a range disjoint from int var ids so the two cannot alias in a shallow key.
+// The tags keep column ids from different domains distinct within a shallow key.
 private const val BOOL_VAR_MARK = 1L shl 40
+private const val REAL_VAR_MARK = 1L shl 41
 
 internal object RedundantConstraints {
     private class Interrupted : RuntimeException()
@@ -124,7 +125,7 @@ internal object RedundantConstraints {
         val keysByShallow = HashMap<Long, HashSet<StructuralKey>>()
         for (f in factors) {
             visit(scan)
-            val sk = shallowKey(f, scan)
+            val sk = fullPassShallowKey(f, scan)
             val first = firstByShallow[sk]
             if (first == null) {
                 firstByShallow[sk] = f
@@ -616,6 +617,16 @@ internal object RedundantConstraints {
             terms.add(coeffs[i])
         }
         return TermKey(terms)
+    }
+
+    private fun fullPassShallowKey(factor: Factor, scan: ScanMeter): Long {
+        val key = shallowKey(factor, scan)
+        var realSum = 0L
+        for (variable in factor.variables.reals) {
+            visit(scan)
+            realSum += splitmix64(variable.toLong() or REAL_VAR_MARK)
+        }
+        return key + realSum * 31
     }
 
     // Order-invariant so full structural-key equality implies it: a Linear's key compares its terms as a
