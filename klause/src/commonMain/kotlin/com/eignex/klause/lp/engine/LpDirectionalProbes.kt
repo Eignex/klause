@@ -66,6 +66,8 @@ internal data class LpProbeMetrics(
     val numerical: LpProbeNumerical? = null,
     val certificateWork: Long = 0L,
     val certificateAllocation: Long = 0L,
+    val certificateBasisWork: Long = 0L,
+    val certificateRestarts: Int = 0,
 ) {
     val work: Long get() {
         val numericalWork = preparationWork + minOf(solveWork, Long.MAX_VALUE - preparationWork)
@@ -164,7 +166,7 @@ internal class LpDirectionalProbes(
         ResultMapping(value = { child, _, result, budget ->
             val grant = LpCertificationGrant(budget.remaining(), budget.certificateRemaining(limits.maxAllocation))
             val checked = certifyLpBoundOnly(child, result.duals, grant.restrict(limits), token,
-                policy = policy, basis = result.basis)
+                policy = policy, basis = result.basis, preferBasis = true)
             budget.certify(checked.metrics)
             checked.bound ?: budget.stop(when (checked.metrics.decline) {
                 ReconstructionDecline.WORK, ReconstructionDecline.ALLOCATION -> LpProbeDecline.ALLOWANCE
@@ -369,6 +371,7 @@ internal class LpDirectionalProbes(
         var decline: LpProbeDecline? = null
         var preflight: LpProbePreflight? = null
         var numerical: LpProbeNumerical? = null
+        var certification: ReconstructionMetrics? = null
         val remainingChildren: Int get() = queries - completed
 
         fun remaining(): Long = if (preparation >= allowance || solving >= allowance - preparation) 0L
@@ -380,6 +383,7 @@ internal class LpDirectionalProbes(
         fun certificateRemaining(limit: Long): Long = (limit - certificateAllocation).coerceAtLeast(0L)
 
         fun certify(metrics: ReconstructionMetrics) {
+            certification = metrics
             certifying += minOf(metrics.work, Long.MAX_VALUE - certifying)
             certificateAllocation += minOf(metrics.allocation, Long.MAX_VALUE - certificateAllocation)
         }
@@ -411,9 +415,11 @@ internal class LpDirectionalProbes(
         fun publish(observe: (LpProbeMetrics) -> Unit) {
             val metrics = LpProbeMetrics(preparation - reportedPreparation, solving - reportedSolving,
                 completed - reportedCompleted, decline, preflight, numerical,
-                certifying - reportedCertifying, certificateAllocation - reportedCertificateAllocation)
+                certifying - reportedCertifying, certificateAllocation - reportedCertificateAllocation,
+                certification?.basisWork ?: 0L, certification?.verificationRestarts ?: 0)
             preflight = null
             numerical = null
+            certification = null
             reportedPreparation = preparation
             reportedSolving = solving
             reportedCertifying = certifying
