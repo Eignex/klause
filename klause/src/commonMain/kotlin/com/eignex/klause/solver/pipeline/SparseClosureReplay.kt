@@ -34,6 +34,7 @@ internal fun replaySparseClosure(
     frame: JsonObject,
     originalCheck: (Sample, BigFraction, ExecutionControl) -> Boolean,
     reroute: Boolean,
+    best: Boolean,
     cancellation: ExecutionControl,
 ): JsonObject {
     val center = readFrameSample(frame.getValue("center").jsonObject)
@@ -78,8 +79,10 @@ internal fun replaySparseClosure(
     var closed: List<Int> = emptyList()
     var saving: BigFraction? = null
     var checkedPaths = 0
+    val acceptedPaths = mutableListOf<JsonObject>()
     var pathLength: Int? = null
     var network: FrozenCapacityReroute? = null
+    var stopped: String? = null
     val failedWorkingChecks = linkedMapOf<String, Int>()
     try {
         baseline = evaluate(center)
@@ -100,12 +103,20 @@ internal fun replaySparseClosure(
                     val checked = evaluate(sample)
                     val value = checked.readOriginalValue()
                     if (value != null && value < cutoff && value < originalCenter) {
-                        closure = checked
-                        closed = listOf(integer)
-                        pathLength = length
-                        saving = originalCenter - value
-                        status = "Completed"
-                        true
+                        acceptedPaths += buildJsonObject {
+                            put("coordinate", integer)
+                            put("pathLength", length)
+                            put("original", value.toString())
+                            put("work", funding.spent)
+                        }
+                        if (closure?.readOriginalValue()?.let { value < it } != false) {
+                            closure = checked
+                            closed = listOf(integer)
+                            pathLength = length
+                            saving = originalCenter - value
+                            status = "Completed"
+                        }
+                        !best
                     } else {
                         val stage = when {
                             value != null -> "OriginalNotImproving"
@@ -120,13 +131,16 @@ internal fun replaySparseClosure(
             }
         }
     } catch (_: IncumbentCheckExhausted) {
-        status = "CheckAllowanceSpent"
+        stopped = "CheckAllowanceSpent"
     }
-    if (stop() && closure?.readOriginalValue() == null) status = "DeadlineSpent"
+    if (stop()) stopped = "DeadlineSpent"
+    if (funding.paused && stopped == null) stopped = "CheckAllowanceSpent"
     val centerValue = baseline?.readOriginalValue()
     val closureValue = closure?.readOriginalValue()
+    if (closureValue == null && stopped != null) status = stopped
     return buildJsonObject {
         put("status", status)
+        put("stop", stopped)
         put("offeredVersion", version)
         put("cutoff", cutoff.toString())
         put("center", baseline ?: JsonNull)
@@ -138,6 +152,7 @@ internal fun replaySparseClosure(
         put("testedClosures", network?.testedClosures ?: 0)
         put("foundPaths", network?.foundPaths ?: 0)
         put("checkedPaths", checkedPaths)
+        put("acceptedPaths", JsonArray(acceptedPaths))
         put("pathLength", pathLength)
         put("failedChecks", JsonObject(failedWorkingChecks.mapValues { JsonPrimitive(it.value) }))
         put("strictOriginalImprovement", status == "Completed" && centerValue != null &&

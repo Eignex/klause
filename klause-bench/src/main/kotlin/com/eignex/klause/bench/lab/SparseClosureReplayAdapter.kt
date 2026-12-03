@@ -54,8 +54,9 @@ private object SparseClosureReplaySuite : BenchSuite {
     override fun describe() = BenchDescriptor("sparse-closure-replay", "Exact verification of a frozen working frame")
 
     override fun plan(request: BenchRequest): List<BenchCase> {
-        require(request.parameters.keys == setOf("cases", "reroute"))
+        require(request.parameters.keys == setOf("cases", "reroute", "best"))
         val reroute = request.parameters.getValue("reroute").toBooleanStrict()
+        val best = request.parameters.getValue("best").toBooleanStrict()
         val cases = BenchProtocol.json.decodeFromString<List<BenchCase>>(request.parameters.getValue("cases"))
         require(cases.size in 1..4 && cases.map { it.id }.distinct().size == cases.size)
         return cases.map { case ->
@@ -63,7 +64,7 @@ private object SparseClosureReplaySuite : BenchSuite {
             require(source.root == BenchInputRoot.CORPUS && source.role == "model" && source.sha256 != null)
             require(case.parameters.keys == setOf("frame", "frame-sha256", "plain-sha256"))
             require(case.attributes.getValue("suite") == "miplib3" && case.attributes.getValue("problem") == "pp08aCUTS")
-            case.copy(parameters = case.parameters + ("reroute" to reroute.toString()),
+            case.copy(parameters = case.parameters + mapOf("reroute" to reroute.toString(), "best" to best.toString()),
                 resources = BenchResources(1, 4096, 90))
         }
     }
@@ -106,7 +107,8 @@ private object SparseClosureReplaySuite : BenchSuite {
         }.invoke(null, original, NumericalResidualProfile.call(preparation, "getSourceMapping"))
         val replay = Class.forName(PIPELINE + "SparseClosureReplayKt").methods.single { it.name == "replaySparseClosure" }
         val output = replay.invoke(null, working, frame, checker,
-            case.parameters.getValue("reroute").toBooleanStrict(), stop) as JsonObject
+            case.parameters.getValue("reroute").toBooleanStrict(),
+            case.parameters.getValue("best").toBooleanStrict(), stop) as JsonObject
         val details = buildJsonObject {
             put("sourceSha256", sourceHash)
             put("frameSha256", frameHash)
