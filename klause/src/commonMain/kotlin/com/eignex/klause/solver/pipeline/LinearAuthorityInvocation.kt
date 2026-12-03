@@ -54,6 +54,7 @@ internal data class LinearInvocationResult(
 private const val PUBLISH_CAPACITY_REROUTE = true
 private const val RECENTER_CAPACITY_REROUTE = true
 private const val CLOSE_UNUSED_CAPACITY_AFTER_REROUTE = true
+private const val PUBLISH_UNUSED_CAPACITY_AFTER_REROUTE = false
 
 internal class LinearAuthorityInvocation(
     private val context: SourceProofContext,
@@ -392,8 +393,9 @@ internal class LinearAuthorityInvocation(
                 val unused = if (CLOSE_UNUSED_CAPACITY_AFTER_REROUTE && second != null) {
                     checkedUnusedCapacity(network, proof, original, token, traceWork)
                 } else null
-                val publishedSample = unused?.sample ?: proof.sample
-                val publishedValue = unused?.value ?: proof.value
+                val publishedGroup = unused.takeIf { PUBLISH_UNUSED_CAPACITY_AFTER_REROUTE }
+                val publishedSample = publishedGroup?.sample ?: proof.sample
+                val publishedValue = publishedGroup?.value ?: proof.value
                 if (token()) return@withinWorkAllowance
                 token.charge(traceWork)
                 if (token()) return@withinWorkAllowance
@@ -403,13 +405,18 @@ internal class LinearAuthorityInvocation(
                 val closed = buildList {
                     add(first.closed)
                     if (second != null) add(second.closed)
-                    if (unused != null) addAll(unused.closed)
+                    if (publishedGroup != null) addAll(publishedGroup.closed)
                 }.joinToString(",")
                 val length = first.length + (second?.length ?: 0)
                 publishedSample.capacityRerouteWitness = true
                 rerouteProved = true
                 externalOffers["numericalRerouteCenterVersion"] = version
                 externalOffers["numericalReroutePathLength"] = length.toLong()
+                if (unused != null) {
+                    val extra = unused.closed.joinToString(",")
+                    println("c % capacity-reroute-unused version=$version compound=${proof.value} " +
+                        "checked=${unused.value} closed=$extra publish=$PUBLISH_UNUSED_CAPACITY_AFTER_REROUTE")
+                }
                 println("c % capacity-reroute version=$version cutoff=$cutoff center=$centerValue " +
                     "candidate=$publishedValue closed=$closed path=$length " +
                     "work=${funding.spent - before} bytes=${funding.allocated - bytes} " +
