@@ -53,7 +53,7 @@ internal data class LinearInvocationResult(
 
 private const val PUBLISH_CAPACITY_REROUTE = true
 private const val RECENTER_CAPACITY_REROUTE = true
-private const val ALLOW_UNLOADED_IN_FINAL_WINDOW = true
+private const val CLOSE_UNUSED_CAPACITY_AFTER_REROUTE = false
 
 internal class LinearAuthorityInvocation(
     private val context: SourceProofContext,
@@ -369,8 +369,7 @@ internal class LinearAuthorityInvocation(
                 }
                 val finalWindow = finalRerouteWindow()
                 if (finalWindow) observeExternalOffer(true, "RerouteFinalWindowObserved")
-                val requireLoaded = !ALLOW_UNLOADED_IN_FINAL_WINDOW || !finalWindow
-                val network = LinearCapacityReroute.capture(context, center, funding, token, requireLoaded)
+                val network = LinearCapacityReroute.capture(context, center, funding, token, requireLoaded = false)
                 if (network == null) {
                     observeExternalOffer(true, "RerouteNetworkDeclined")
                     return@withinWorkAllowance
@@ -390,24 +389,33 @@ internal class LinearAuthorityInvocation(
                     recenterCapacityReroute(first, original, token, traceWork)
                 } else null
                 val proof = second ?: first
+                val unused = if (CLOSE_UNUSED_CAPACITY_AFTER_REROUTE && second != null) {
+                    checkedUnusedCapacity(network, proof, original, token, traceWork)
+                } else null
+                val publishedSample = unused?.sample ?: proof.sample
+                val publishedValue = unused?.value ?: proof.value
                 if (token()) return@withinWorkAllowance
                 token.charge(traceWork)
                 if (token()) return@withinWorkAllowance
                 val integers = center.ints.joinToString(",")
                 val reals = requireNotNull(center.exactReals).joinToString(",")
                 if (token()) return@withinWorkAllowance
-                val closed = if (second == null) first.closed.toString() else "${first.closed},${second.closed}"
+                val closed = buildList {
+                    add(first.closed)
+                    if (second != null) add(second.closed)
+                    if (unused != null) addAll(unused.closed)
+                }.joinToString(",")
                 val length = first.length + (second?.length ?: 0)
-                proof.sample.capacityRerouteWitness = true
+                publishedSample.capacityRerouteWitness = true
                 rerouteProved = true
                 externalOffers["numericalRerouteCenterVersion"] = version
                 externalOffers["numericalReroutePathLength"] = length.toLong()
                 println("c % capacity-reroute version=$version cutoff=$cutoff center=$centerValue " +
-                    "candidate=${proof.value} closed=$closed path=$length " +
+                    "candidate=$publishedValue closed=$closed path=$length " +
                     "work=${funding.spent - before} bytes=${funding.allocated - bytes} " +
                     "publish=$PUBLISH_CAPACITY_REROUTE pins=0 ints=$integers reals=$reals")
                 if (PUBLISH_CAPACITY_REROUTE) {
-                    callback(proof.sample, proof.value)
+                    callback(publishedSample, publishedValue)
                     observeExternalOffer(true, "RerouteEmitted")
                 }
             }
@@ -422,6 +430,37 @@ internal class LinearAuthorityInvocation(
     }
 
     private data class RerouteWitness(val sample: Sample, val value: BigFraction, val closed: Int, val length: Int)
+
+    private data class UnusedCapacityWitness(val sample: Sample, val value: BigFraction, val closed: List<Int>)
+
+    private fun checkedUnusedCapacity(
+        network: LinearCapacityReroute,
+        proof: RerouteWitness,
+        original: (Sample, BigFraction, ExecutionControl) -> Boolean,
+        token: ExecutionControl,
+        traceWork: Long,
+    ): UnusedCapacityWitness? {
+        val remaining = funding.availableWork - traceWork - 8L
+        if (remaining <= 0L || token()) return null
+        return try {
+            funding.withinWorkAllowance(remaining) {
+                val (sample, closed) = network.closeUnused(proof.sample, funding, token)
+                    ?: return@withinWorkAllowance null
+                observeExternalOffer(true, "RerouteUnusedTried")
+                val value = workingValue(sample, false, token)
+                if (value == null || value >= proof.value || token() || !original(sample, value, token) || token()) {
+                    observeExternalOffer(true, "RerouteUnusedDeclined")
+                    return@withinWorkAllowance null
+                }
+                externalOffers["numericalRerouteUnusedClosed"] = closed.size.toLong()
+                observeExternalOffer(true, "RerouteUnusedOriginalChecked")
+                UnusedCapacityWitness(sample, value, closed)
+            }
+        } catch (_: IncumbentCheckExhausted) {
+            observeExternalOffer(true, "RerouteUnusedAllowanceSpent")
+            null
+        }
+    }
 
     private fun checkedCapacityReroute(
         network: LinearCapacityReroute,
@@ -483,7 +522,7 @@ internal class LinearAuthorityInvocation(
             checking.charge(6L)
             BigFraction.ofDouble(sample.approximateRealValue(id))?.takeIf { it.den == BIG_ONE } ?: return null
         }
-        return sample.copy(exactReals = reals)
+        return sample.copy(reals = DoubleArray(reals.size) { reals[it].toDouble() }, exactReals = reals)
     }
 
     private class AutomaticCheckExhausted : RuntimeException()
