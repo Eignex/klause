@@ -217,7 +217,11 @@ internal class DualSimplexPhase(
             }
             epoch++
             val touchedCount = formPivotRow(epoch, pivotRow, rowCols, rowVals)
-            if (!collectEligibleEntering(model, numerical, touchedCount, belowLower, enforced)) {
+            val query = progress.postRootQuery
+            val trace = if (query == null) null else
+                query.harris(progress.dualIterations, r, basicVar[r], operations.updateCount, worst, belowLower)
+            trace?.recordRow(pivotRow, touchedColumns, touchedCount, pivotRowEntries)
+            if (!collectEligibleEntering(model, numerical, touchedCount, belowLower, enforced, trace)) {
                 if (!reducedPricing.carried) return DualPhaseResult.NUMERICAL_FAILURE
                 reducedPricing.clear()
                 progress.dualIterations--
@@ -238,6 +242,7 @@ internal class DualSimplexPhase(
                     model,
                     numerical,
                     zeroObjective,
+                    trace,
                 )
             }
             if (entering == EnteringChoice.ResourceStopped) {
@@ -314,6 +319,9 @@ internal class DualSimplexPhase(
                 return DualPhaseResult.NUMERICAL_FAILURE
             }
             val leaving = basicVar[r]
+            trace?.emit(
+                q, choice.flipCount, zeroObjective && pricing.zeroObjective == LpZeroObjectivePricing.MIN_BOUND_SUPPORT,
+            )
             progress.postRootQuery?.step(
                 "P${choice.flipCount}${if (belowLower) "L" else "U"}", r, leaving, q, operations.updateCount, beta[r],
             )
@@ -434,6 +442,7 @@ internal class DualSimplexPhase(
         touchedCount: Int,
         belowLower: Boolean,
         enforced: BooleanArray?,
+        trace: HarrisPivotTrace?,
     ): Boolean = profiled(SimplexProfilePhase.PRICING) {
         eligibleColumns.clear()
         for (t in 0 until touchedCount) {
@@ -462,6 +471,7 @@ internal class DualSimplexPhase(
             }
             enteringRatios[j] = ratio
             eligibleColumns.add(j)
+            trace?.recordEligible(j, status[j], reduced, ratio)
         }
         true
     }
@@ -489,8 +499,10 @@ internal class DualSimplexPhase(
         model: LpModel,
         numerical: LpScalingView,
         zeroObjective: Boolean,
+        trace: HarrisPivotTrace?,
     ): EnteringChoice = profiled(SimplexProfilePhase.PRICING) {
         sortByRatio(elig, ordered, ratioBuf)
+        trace?.recordOrder(elig)
         var acc = 0.0
         var flipCount = 0
         for (idx in 0 until elig.size) {
@@ -503,8 +515,9 @@ internal class DualSimplexPhase(
                 flipCount++
             } else {
                 val remaining = maxOf(delta - acc, 0.0)
+                trace?.beginFinishingSearch(idx, remaining)
                 val best = harrisFinishingColumn(
-                    elig, idx, remaining, theoryCandidates, ratioBuf, pivotRowEntry, model, numerical,
+                    elig, idx, remaining, theoryCandidates, ratioBuf, pivotRowEntry, model, numerical, trace,
                 )
                 if (best != -1) {
                     val minimizeBoundSupport =
@@ -548,6 +561,7 @@ internal class DualSimplexPhase(
         pivotRowEntry: DoubleArray,
         model: LpModel,
         numerical: LpScalingView,
+        trace: HarrisPivotTrace?,
     ): Int {
         var harrisBound = Double.POSITIVE_INFINITY
         var best = -1
@@ -561,6 +575,7 @@ internal class DualSimplexPhase(
             val canFinish = candRange == Double.MAX_VALUE || mag * candRange >= remaining - tolerance
             val relaxed = maxOf(minimumDelta / mag, ratioBuf[cand] + harrisTolerance / mag)
             harrisBound = minOf(harrisBound, relaxed)
+            trace?.recordAdmitted(cand, mag, candRange, canFinish, harrisBound)
             if (canFinish) {
                 if (mag > bestMag) {
                     bestMag = mag
@@ -570,6 +585,7 @@ internal class DualSimplexPhase(
             }
             k++
         }
+        trace?.recordWinner(best)
         return best
     }
 

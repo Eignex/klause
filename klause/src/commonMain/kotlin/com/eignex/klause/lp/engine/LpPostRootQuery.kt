@@ -5,6 +5,11 @@ internal class LpPostRootQuery(private val index: Int, private val booleans: Int
     private val starts = ArrayList<String>(2)
     private val steps = ArrayList<String>(16)
     private var stepCount = 0
+    private var harrisCount = 0
+
+    fun harris(iteration: Int, row: Int, leaving: Int, age: Int, delta: Double, belowLower: Boolean): HarrisPivotTrace? =
+        if (index == 1 && harrisCount < 128) HarrisPivotTrace(++harrisCount, iteration, row, leaving, age, delta,
+            belowLower) else null
 
     fun recordInput(state: LpExactState, claim: LpClaim) {
         val assertions = state.assertionView
