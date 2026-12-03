@@ -1755,7 +1755,7 @@ internal class RevisedSimplex(
     private fun dualFeasible(): Boolean {
         val dual = duals()
         val column = objectiveCostColumn()
-        if (model.exactState == null || column == MULTIPLE_OBJECTIVE_COST || (column >= 0 && dualVec.count != 0)) {
+        if (model.exactState == null || column == MULTIPLE_OBJECTIVE_COSTS || (column >= 0 && dualVec.count != 0)) {
             return checkDualFeasibility(dual, 0, numVars, terminalPricing = false)
         }
         // A zero dual over the finite exact projection leaves the sole objective cost as the only possible violation.
