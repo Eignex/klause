@@ -172,8 +172,7 @@ internal class LinearAuthorityInvocation(
         feedbackRequest = feedbackRequest, aggregateBranching = aggregateBranching, repairGuidance = repairGuidance,
         gap = gap, useSourceGap = useSourceGap, gapTolerance = gapTolerance,
         guideIncumbent = guideIncumbent, proofLearning = proofLearning,
-        preferCapacityClosure = if (automaticCapacity || (capacityBranchGuidance && guideIncumbent))
-            ::preferCapacityClosure else null)
+        preferCapacityClosure = if (capacityBranchGuidance && guideIncumbent) ::preferCapacityClosure else null)
     private val session = SearchComponentSet(listOf(component)).session(params.maxLeaves, stop,
         atoms = if (params.sourceRefutationPropagation) SearchAtomRegistry(
             context.coordinates.filter {
@@ -371,7 +370,9 @@ internal class LinearAuthorityInvocation(
     private fun setAutomaticGuidance(seed: Sample?) {
         automaticCapacitySeed = seed
         if (seed != null) rankWithIncumbent = true
-        component.setIncumbentGuidance(guideIncumbent || seed != null)
+        val preferClosure = seed != null || (capacityBranchGuidance && guideIncumbent)
+        component.setIncumbentGuidance(guideIncumbent || seed != null,
+            if (preferClosure) ::preferCapacityClosure else null)
     }
 
     private fun supportsAutomaticCapacity(sample: Sample): Boolean {
