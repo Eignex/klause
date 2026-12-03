@@ -64,6 +64,21 @@ internal class JointMixedResidual private constructor(
         private fun real(id: Int) = SourceCoordinate(SourceCoordinate.Kind.Real, id)
         private fun integer(id: Int) = SourceCoordinate(SourceCoordinate.Kind.Integer, id)
 
+        fun hasRequiredShape(source: SourceProofContext, center: Sample): Boolean {
+            val columns = center.numIntVars
+            val reals = center.numRealVars
+            if (columns !in 2..62 || reals !in 4..96 || reals % 2 != 0 || center.numBoolVars != 0 ||
+                source.scope.condition.coordinateRestrictionCount != 0L ||
+                source.scope.condition.integerRowStorageEntries != 0L || !source.objectiveConstant.isZero ||
+                source.scope.objective?.sense != ObjectiveSense.MINIMIZE) return false
+            // Binary bounds, nonnegativity, shared upper bounds, paired mixed rows and the objective bridge.
+            if (source.premiseCount != 2 * columns + 3 * reals - 3) return false
+            return source.objective.entries.singleOrNull()?.let { (coordinate, coefficient) ->
+                coordinate.kind == SourceCoordinate.Kind.Real && coordinate.id in 0 until reals &&
+                    coefficient == BigFraction.ONE
+            } == true
+        }
+
         private fun whole(value: BigFraction): Long? {
             if (value.den != BIG_ONE || !value.num.fitsLong()) return null
             return value.num.toLongExact().takeIf { it in -1_000_000_000L..1_000_000_000L }
