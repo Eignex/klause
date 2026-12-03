@@ -329,10 +329,8 @@ internal class LinearAuthorityInvocation(
                 val costs = JointCapacityPoseRank.activationCosts(context) ?: return false
                 if (costs.isEmpty() || !chargeCapacityPreparation(64L * columns, 32L * columns)) return false
                 val checking = stop or ExecutionControl { paused() || funding.paused }
-                val center = BooleanArray(columns) { sample.exactIntValue(it) == BIG_ONE }
-                val graph = LinearCapacitySupports(context, center, checking, ::chargeCapacityPreparation,
-                    shareTopology = true)
-                val topology = graph.captureTopology()?.takeIf { it.hasLinks && !checking() } ?: return false
+                val topology = LinearCapacitySupports.captureTopology(context, columns, checking,
+                    ::chargeCapacityPreparation)?.takeIf { it.hasLinks && !checking() } ?: return false
                 CapacityLinks(topology, costs).also { automaticLinks = it }
             } finally {
                 val stage = "numericalAutomaticCapacityPreparation"

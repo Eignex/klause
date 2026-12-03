@@ -6,14 +6,19 @@ import com.eignex.klause.solver.evidence.SourceProofContext
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 
-internal class LinearCapacitySupports(
+internal class LinearCapacitySupports private constructor(
     source: SourceProofContext,
-    private val center: BooleanArray,
+    private val columns: Int,
+    private val center: BooleanArray?,
     private val stop: ExecutionControl,
     private val charge: (Long, Long) -> Boolean,
-    private val shareTopology: Boolean = false,
+    private val shareTopology: Boolean,
 ) {
-    private val opposite = BooleanArray(center.size)
+    constructor(source: SourceProofContext, center: BooleanArray, stop: ExecutionControl,
+        charge: (Long, Long) -> Boolean, shareTopology: Boolean = false,
+    ) : this(source, center.size, center, stop, charge, shareTopology)
+
+    private val opposite = center?.let { BooleanArray(columns) }
     private var topologyInput: Pair<List<SourceInequality>, Map<SourceCoordinate, Int>>? = null
     val captured = buildAdjacency(source)
 
@@ -38,12 +43,21 @@ internal class LinearCapacitySupports(
                 ?: return@allPremises true
             val integer = terms.entries.singleOrNull { it.key.kind == SourceCoordinate.Kind.Integer }
                 ?: return@allPremises true
-            if (real.value > BigFraction.ZERO && integer.value < BigFraction.ZERO && integer.key.id in center.indices) {
+            if (real.value > BigFraction.ZERO && integer.value < BigFraction.ZERO &&
+                integer.key.id in 0 until columns
+            ) {
                 activator.getOrPut(real.key) { integer.key.id }
             }
             true
         }
         if (!scanned) return false
+        if (center != null && !markOpposite(short, activator, center, requireNotNull(opposite))) return false
+        if (shareTopology) topologyInput = short to activator
+        return true
+    }
+
+    private fun markOpposite(short: List<SourceInequality>, activator: Map<SourceCoordinate, Int>, center: BooleanArray,
+        opposite: BooleanArray): Boolean {
         for (row in short) {
             if (stop() || !charge(128L * row.supportSize, 96L * row.supportSize)) return false
             val linked = IntArray(row.supportSize)
@@ -61,15 +75,14 @@ internal class LinearCapacitySupports(
                 for (i in 0 until linkedCount) opposite[linked[i]] = true
             }
         }
-        if (shareTopology) topologyInput = short to activator
         return true
     }
 
     fun captureTopology(): LinearCapacityTopology? {
         val (rows, activator) = topologyInput ?: return null
         topologyInput = null
-        val words = (center.size + Long.SIZE_BITS - 1) / Long.SIZE_BITS
-        val count = center.size * words
+        val words = (columns + Long.SIZE_BITS - 1) / Long.SIZE_BITS
+        val count = columns * words
         val work = 1L + count + rows.sumOf { 4L * it.supportSize * it.supportSize }
         if (stop() || !charge(work, 192L + 8L * count)) return null
         val links = LongArray(count)
@@ -95,7 +108,13 @@ internal class LinearCapacitySupports(
         return LinearCapacityTopology(words, links, hasLinks)
     }
 
-    fun connectsOppositeCapacity(id: Int): Boolean = id in opposite.indices && opposite[id]
+    fun connectsOppositeCapacity(id: Int): Boolean = opposite?.getOrNull(id) == true
+
+    companion object {
+        fun captureTopology(source: SourceProofContext, columns: Int, stop: ExecutionControl,
+            charge: (Long, Long) -> Boolean): LinearCapacityTopology? =
+            LinearCapacitySupports(source, columns, null, stop, charge, shareTopology = true).captureTopology()
+    }
 }
 
 internal class LinearCapacityTopology(private val words: Int, private val links: LongArray, val hasLinks: Boolean) {
