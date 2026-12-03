@@ -8,6 +8,7 @@ import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.solver.RepairSearch
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.solver.result.SearchEvent
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.workScheduled
 import com.eignex.util.numbers.saturatedAdd
@@ -17,6 +18,7 @@ internal class ConnectedDiffnRepair(
     private val objective: LinearObjective,
     private val params: BacktrackParams,
     private val lp: LpConfig,
+    private val trace: ((SearchEvent) -> Unit)? = null,
 ) : AutoCloseable {
     class Step(
         val work: Long,
@@ -53,6 +55,20 @@ internal class ConnectedDiffnRepair(
     private var installed = false
     private var preferredWideningAxis: Int? = null
     private var spanTarget: DiffnOrderScope.SpanTarget? = null
+    var scopeAxis = -1
+        private set
+    var scopeOrigins = 0
+        private set
+    private var expanded = false
+    private var scopeNodes = 0L
+    private var scopeWorkStarted = 0L
+
+    private inline fun observe(message: () -> String) {
+        trace?.invoke(SearchEvent.ConnectedDiffnDiagnostic(message()))
+    }
+
+    private fun scopeDescription(): String =
+        "axis=$scopeAxis rectangles=$scopeOrigins expanded=$expanded"
 
     fun onPublication(step: Step) {
         preferredWideningAxis = step.wideningAxis
@@ -98,9 +114,12 @@ internal class ConnectedDiffnRepair(
         val center = acquireCenter()
         if (!bound && proposalCenter !== center) {
             proposalCenter = center
-            proposals = DiffnOrderScope.proposals(source.problem, objective, center, preferredWideningAxis) {
-                spanTarget = it
-            }
+            proposals = DiffnOrderScope.proposals(source.problem, objective, center, preferredWideningAxis,
+                offered = { spanTarget = it }, traceOffer = { axis, origins, wider ->
+                    scopeAxis = axis
+                    scopeOrigins = origins
+                    expanded = wider
+                })
             scope = null
             scopeAssumptions = null
         }
@@ -121,6 +140,7 @@ internal class ConnectedDiffnRepair(
             val before = search.work
             installed = search.prepare(this.stop, remaining)
             pay((search.work - before).coerceAtLeast(0L))
+            if (installed) observe { "connected Diffn prepared work=${search.work}" }
         }
         if (!installed || remaining == 0L || stop()) return Step(grant - remaining)
         if (!bound) {
@@ -131,6 +151,15 @@ internal class ConnectedDiffnRepair(
             pay((search.work - before).coerceAtLeast(0L))
             if (!complete) return Step(grant - remaining)
             bound = true
+            scopeNodes = 0L
+            scopeWorkStarted = search.work
+            observe {
+                val maxima = pins.deductions.intMaxKeys.indices.joinToString(",") { i ->
+                    "${pins.deductions.intMaxKeys[i]}:${pins.deductions.intMaxValues[i]}"
+                }
+                "connected Diffn bound ${scopeDescription()} center=${objective.evaluateExact(center)} " +
+                    "pins=${pins.numInts} maxima=$maxima remaining=$remaining spanTarget=$spanTarget"
+            }
         }
         if (remaining == 0L || stop()) return Step(grant - remaining)
         val before = search.work
@@ -145,7 +174,15 @@ internal class ConnectedDiffnRepair(
         remaining -= measured - over
         debt = saturatedAdd(debt, over)
         val nodes = (search.stats.search.nodes.sum - beforeNodes).toLong()
+        if (scopeNodes == 0L && nodes > 0L) {
+            observe { "connected Diffn first CP ${scopeDescription()} grant=$bounded nodes=$nodes" }
+        }
+        scopeNodes += nodes
         if (step.reason != null || step.sample != null) {
+            observe {
+                "connected Diffn retired ${scopeDescription()} work=${search.work - scopeWorkStarted} " +
+                    "nodes=$scopeNodes reason=${step.reason} score=${step.sample?.let(objective::evaluateExact)}"
+            }
             bound = false
             scope = null
             scopeAssumptions = null
