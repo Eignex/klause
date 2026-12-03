@@ -452,6 +452,9 @@ class OpenTheoryEngine internal constructor(
                     ),
                 )
             }
+            if (automaticRealLinear && planned.theory is ExactLiraSearchComponent) {
+                state.smt.observeCompleteSearchStage("INITIAL_REAL_ROOT_FIXINGS", planned.session.rootFixedCount.toLong())
+            }
             val activityRestart = if (automaticRealLinear && model.numBoolVars > 0) {
                 ActivityRestartBooleanBranching(model.numBoolVars, REAL_LINEAR_RESTART_DECISIONS)
             } else null

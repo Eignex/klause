@@ -221,6 +221,8 @@ class ExactLiraSearchComponent internal constructor(
     private var outcome: ComponentCheck? = null
     private var unconsumedLpPoint: List<BigFraction>? = null
     private var retainedLpPoint: List<BigFraction>? = null
+    private var firstNumericalQuery = true
+    private var retainedLpPointFromOpening = false
     private var deferPartialNumericalChecks = false
     private var partialNumericalCheckDeferred = false
     private var sourceCheckedPoint: List<BigFraction>? = null
@@ -444,6 +446,13 @@ class ExactLiraSearchComponent internal constructor(
                     LIRA_TRUE -> true
                     FALSE -> false
                     else -> null
+                }
+                if (preference != null && retainedLpPointFromOpening) {
+                    observeCompleteStage("OPENING_REAL_GUIDE_LOOKUP")
+                    if (SUPPRESS_OPENING_REAL_GUIDE) {
+                        observeCompleteStage("OPENING_REAL_GUIDE_SUPPRESSED")
+                        return@SearchCandidateHints null
+                    }
                 }
                 observeCompleteStage(if (preference == null) "POINT_HINT_NO_PREFERENCE" else "POINT_HINT_PREFERRED")
                 preference
@@ -1719,6 +1728,10 @@ class ExactLiraSearchComponent internal constructor(
         }
         partialNumericalCheckDeferred = false
         val complete = completeTraversalObserved && unassignedBooleans == 0
+        val openingQuery = firstNumericalQuery && context.decisionLevel == 0 && !complete &&
+            deferPartialNumericalChecks && model.numIntVars == 0 &&
+            solveContext.certificationPolicy === ProductionLpCertificationPolicy
+        firstNumericalQuery = false
         if (complete) smtStats?.observeCompleteSearchLinearCheck()
         var result = measurePartialLinearPhase({ partialLinearNumericalNs += it }) {
             solvePrimaryLp(LpClaim.FEASIBLE_COMPLETION)
@@ -1768,7 +1781,11 @@ class ExactLiraSearchComponent internal constructor(
         }
         candidate = result.exactPrimal?.takeIf(system::hasPositiveMargin)
             ?.take(model.numRealVars + model.numIntVars)
-        if (candidate != null) retainedLpPoint = result.exactPrimal?.take(system.pointColumns)
+        if (candidate != null) {
+            retainedLpPoint = result.exactPrimal?.take(system.pointColumns)
+            retainedLpPointFromOpening = openingQuery
+            if (openingQuery) observeCompleteStage("OPENING_REAL_GUIDE_POINT")
+        }
         unconsumedLpPoint = candidate
         val marginConflict = system.usesStrictMargin && result.lowerBound?.let { it >= BigFraction.ZERO } == true
         if (result.verdict == LpVerdict.INFEASIBLE || marginConflict) {
@@ -2267,6 +2284,7 @@ class ExactLiraSearchComponent internal constructor(
 
 private const val UNASSIGNED = -1
 private const val DECLINED_HINT = -2
+private const val SUPPRESS_OPENING_REAL_GUIDE = false
 private const val MAX_POINT_HINT_ENTRIES = 65_536
 private const val MAX_POINT_HINT_BITS = 4096
 private const val FALSE = 0
