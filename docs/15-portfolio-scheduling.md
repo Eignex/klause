@@ -638,6 +638,16 @@ Joint uses the checked offer's objective and ordered agreement pins for the
 private repair pose. It checks an improved pose on the original source before
 publication.
 
+By default, Numerical traversal can use a checked approximate point whose
+active binary gates several unloaded real coordinates. It recognizes the signed
+source rows and the paired objective equality within its current grant. Paired
+source equalities and active endpoints can reduce continuous repair to a single
+exact parameter. The worker intersects its feasible interval with the working
+rows and checks the recovered center on the original source. It prices closures
+of unloaded activations together and checks the proposed group against the
+working and original source before publishing a strict objective improvement.
+Explicit incumbent-reuse settings select their own receiving policy.
+
 Imported points remain query incumbents
 and centers and earn no discovery reward: only a point the repair query produces
 enters companion publication and original-source rechecking.
