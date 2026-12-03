@@ -69,9 +69,13 @@ internal class BacktrackWorkerConfig(
         BacktrackWorkerConfig(recipe, zeroObjectivePricing, toleranceCheck, mode, onLpQuery, onGuidance, numericalLp,
             optimalityGap, onRootPoint)
 
-    fun withIntegerRowLearning(): BacktrackWorkerConfig =
-        BacktrackWorkerConfig(recipe.editing { it.copy(integerRowLearning = true) }, zeroObjectivePricing,
+    fun withIntegerRowLearning(admitRows: Boolean): BacktrackWorkerConfig {
+        val configured = recipe.editing {
+            it.copy(integerRowLearning = true, integerRowAdmission = it.integerRowAdmission && admitRows)
+        }
+        return BacktrackWorkerConfig(configured, zeroObjectivePricing,
             toleranceCheck, coreRefinement, onLpQuery, onGuidance, numericalLp, optimalityGap, onRootPoint)
+    }
 
     fun withLpQueryObserver(observer: (String, Double?, LpQueryObservation) -> Unit): BacktrackWorkerConfig =
         BacktrackWorkerConfig(recipe, zeroObjectivePricing, toleranceCheck, coreRefinement, observer, onGuidance,
