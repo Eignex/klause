@@ -46,7 +46,9 @@ import com.eignex.klause.theory.qflra.ExactLiraSearchComponent
 import com.eignex.klause.theory.qflra.ExactLraAssignment
 import com.eignex.klause.theory.qfnra.ExactNraAssignment
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.PrimaryWorkerStage
 import com.eignex.klause.util.includingStop
+import com.eignex.klause.util.measurePrimaryWorkerCost
 import com.eignex.kumulant.stat.summary.MaxResult
 import com.eignex.kumulant.stat.summary.SumResult
 import com.eignex.util.numbers.BigInt
@@ -366,7 +368,7 @@ class OpenTheoryEngine internal constructor(
         // starts rather than after it.
         if (cancellation()) return OpenTheoryStart.Decided(unknown(params.timeout(), stats = stats, state = state))
         // Preparation runs before the route exists, so its refutation is the model's verdict.
-        val source = prepare(cancellation)
+        val source = measurePrimaryWorkerCost(PrimaryWorkerStage.SOURCE_PREPARE) { prepare(cancellation) }
         val prepared = source.prepared
         stats.presolve = prepared.stats
         if (cancellation()) return OpenTheoryStart.Decided(unknown(params.timeout(), stats = stats, state = state))
@@ -410,16 +412,18 @@ class OpenTheoryEngine internal constructor(
         val plan = selectedPlan.forObjectiveRound(model, appended = false, cancellation = cancellation)
         if (cancellation()) return OpenTheoryStart.Decided(unknown(params.timeout(), stats = stats, state = state))
         val cpDomains = plan.cpSourceDomains(model)
-        val planned = plan.search(
-            model,
-            cpDomains,
-            maxChecks = params.maxLeaves,
-            cancellation = cancellation,
-            learnedDb = SearchLearnedDbParams(params.maxLearnedClauses, params.lbdGlue),
-            smtStats = state.smt,
-            theorySolveStop = cancellation,
-            openHintFlips = params.openHintFlips,
-        )
+        val planned = measurePrimaryWorkerCost(PrimaryWorkerStage.SESSION_CONSTRUCTION) {
+            plan.search(
+                model,
+                cpDomains,
+                maxChecks = params.maxLeaves,
+                cancellation = cancellation,
+                learnedDb = SearchLearnedDbParams(params.maxLearnedClauses, params.lbdGlue),
+                smtStats = state.smt,
+                theorySolveStop = cancellation,
+                openHintFlips = params.openHintFlips,
+            )
+        }
         var handedOff = false
         var failure: Throwable? = null
         try {
@@ -435,7 +439,7 @@ class OpenTheoryEngine internal constructor(
                 }
             }
             planned.session.bindOpenTheoryWork(work)
-            when (planned.session.initialize()) {
+            when (measurePrimaryWorkerCost(PrimaryWorkerStage.SESSION_INITIALIZE) { planned.session.initialize() }) {
                 ComponentResult.Consistent -> Unit
 
                 is ComponentResult.Conflict -> return OpenTheoryStart.Decided(
