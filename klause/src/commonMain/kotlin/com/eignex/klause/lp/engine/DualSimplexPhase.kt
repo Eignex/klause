@@ -557,7 +557,7 @@ internal class DualSimplexPhase(
             val relaxed = maxOf(minimumDelta / mag, ratioBuf[cand] + harrisTolerance / mag)
             harrisBound = minOf(harrisBound, relaxed)
             if (canFinish) {
-                if (mag > bestMag) {
+                if (mag > bestMag || (cand < best && mag == bestMag && ratioBuf[cand] == ratioBuf[best])) {
                     bestMag = mag
                     best = cand
                 }

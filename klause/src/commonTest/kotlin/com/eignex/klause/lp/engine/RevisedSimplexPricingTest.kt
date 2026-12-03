@@ -18,6 +18,43 @@ import kotlin.test.assertTrue
 class RevisedSimplexPricingTest {
 
     @Test
+    fun `tied finishing columns should prefer the lower index regardless of transpose order`() {
+        val source = LpBuilder().apply {
+            val lower = addVar(0L, 10L, cost = 1L)
+            val higher = addVar(0L, 10L, cost = 1L)
+            val free = addFreeVar(null, null)
+            val bounded = addVar(0L, 10L)
+            addRow(intArrayOf(higher, free), longArrayOf(1L, 1L), Relation.EQ, 0L)
+            addRow(intArrayOf(lower, free, bounded), longArrayOf(-1L, 1L, 1L), Relation.EQ, -1L)
+        }.build(Sense.MINIMIZE)
+        val model = assertNotNull(LpExactState(assertNotNull(source.authoritativeModel())).toWorkingModel())
+        val warm = Basis(
+            intArrayOf(2, 3),
+            arrayOf(VarStatus.AT_LOWER, VarStatus.AT_LOWER, VarStatus.BASIC, VarStatus.BASIC,
+                VarStatus.FIXED, VarStatus.FIXED),
+        )
+        val solver = RevisedSimplex(model, scalingOptions = LpScalingOptions(enabled = false), basisSolverFactory = {
+            val delegate = KotlinBasisSolver(it)
+            object : BasisSolver by delegate {
+                override fun btran(x: IndexedVector, expectedDensity: Double) {
+                    delegate.btran(x, expectedDensity)
+                    val first = x[0]
+                    val second = x[1]
+                    x.clear()
+                    if (first != 0.0) x.store(0, first)
+                    if (second != 0.0) x.store(1, second)
+                }
+            }
+        })
+
+        solver.use {
+            val point = assertNotNull(certifyLpResult(model, it, assertNotNull(it.solve(warm))).exactPrimal)
+
+            assertEquals(listOf(BigFraction.ofLong(1L), BigFraction.ZERO), point.take(2))
+        }
+    }
+
+    @Test
     fun `sparse dual pivots should reuse prices and certify with fresh multipliers`() {
         val model = repeatedPricingModel()
 
