@@ -801,6 +801,7 @@ internal class Alns(
             connectedProposalWork = connected?.proposalWork ?: 0L,
             connectedInstallations = connected?.installations ?: 0L,
             connectedBindings = connected?.bindings ?: 0L,
+            connectedMemberBindings = connected?.memberBindings ?: 0L,
             connectedWork = connected?.work ?: 0L,
             connectedNodes = connectedNodes,
             connectedRetirements = connected?.retirements ?: 0L,

@@ -11,6 +11,8 @@ import kotlin.math.abs
 
 internal class DiffnOrderScope(private val problem: BakedProblem) {
     private val sharedMembers = DiffnSharedMembers(problem)
+    var lastProposalUsedMembers = false
+        private set
     private data class Side(val origin: Int, val dimension: Int, val fixedSize: Long) {
         fun length(center: Sample): Long = if (dimension < 0) fixedSize else center.intValue(dimension)
         fun before(other: Side, center: Sample): Boolean =
@@ -121,7 +123,8 @@ internal class DiffnOrderScope(private val problem: BakedProblem) {
                         if (block.add(neighbor)) pending.addLast(neighbor)
                     }
                 }
-                if (!releaseSharedMember(block, rectangles, objective, anchor.axis, center)) {
+                val usedMembers = releaseSharedMember(block, rectangles, objective, anchor.axis, center)
+                if (!usedMembers) {
                     widest[anchor.axis]?.let { largest ->
                         releaseLinkedLargest(block, rectangles, graph[1 - anchor.axis], anchor.axis, largest, center)
                     }
@@ -154,6 +157,7 @@ internal class DiffnOrderScope(private val problem: BakedProblem) {
                     yield(null)
                     values[i] = center.intValue(variable)
                 }
+                lastProposalUsedMembers = usedMembers
                 yield(Assumptions(
                     intArrayOf(), booleanArrayOf(), keys, values,
                 ))

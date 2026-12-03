@@ -50,6 +50,8 @@ internal class ConnectedDiffnRepair(
         private set
     internal var bindings = 0L
         private set
+    internal var memberBindings = 0L
+        private set
     internal var work = 0L
         private set
     internal var retirements = 0L
@@ -114,6 +116,7 @@ internal class ConnectedDiffnRepair(
             if (!complete) return Step(grant - remaining)
             bound = true
             bindings++
+            if (scopeFinder.lastProposalUsedMembers) memberBindings++
         }
         if (remaining == 0L || stop()) return Step(grant - remaining)
         val before = search.work
