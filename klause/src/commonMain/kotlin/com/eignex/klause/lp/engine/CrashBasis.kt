@@ -78,9 +78,11 @@ internal fun triangularCrashBasis(
     val headings = IntArray(model.m) { model.slackCol(it) }
     if (violatedRows != null) {
         passes++
-        if (!charge(model.n.toLong() * (1L + Int.SIZE_BITS - model.n.countLeadingZeroBits()))) {
+        val sortWork = model.n.toLong() * (1L + Int.SIZE_BITS - model.n.countLeadingZeroBits())
+        if (workLimit > 0L && sortWork > workLimit - work) {
             return result(decline = CrashBasisDecline.RESOURCE_LIMIT)
         }
+        charge(sortWork)
         val order = argsortByIntKey(model.n) { supportRows[it].size }
         for (column in order) {
             if (!eligible[column]) continue
