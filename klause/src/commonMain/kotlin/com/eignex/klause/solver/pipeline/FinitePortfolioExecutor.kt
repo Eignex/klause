@@ -67,6 +67,7 @@ internal fun FinitePipeline.portfolioExecutor(
     onEvent, onFault, preparedPlan, cancellation, false,
 )
 
+@JvmName("configuredPortfolioExecutor")
 internal fun FinitePipeline.portfolioExecutor(
     problem: BakedProblem,
     scenario: PortfolioScenario,
