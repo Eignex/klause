@@ -86,7 +86,20 @@ class DiffnOrderScopeTest {
         assertEquals(mapOf(0 to 0L, 6 to 0L), scope.ints)
     }
 
-    private fun chainScopes(includeUnrelatedPair: Boolean): Sequence<Assumptions> {
+    @Test
+    fun `the initial endpoint offer widens after shortening the outside span`() {
+        val offered = mutableListOf<DiffnOrderScope.SpanTarget?>()
+
+        chainScopes(includeUnrelatedPair = true, preferExpanded = false) { offered.add(it) }.first()
+
+        assertEquals(listOf(DiffnOrderScope.SpanTarget(14, 6L)), offered)
+    }
+
+    private fun chainScopes(
+        includeUnrelatedPair: Boolean,
+        preferExpanded: Boolean = true,
+        offered: (DiffnOrderScope.SpanTarget?) -> Unit = {},
+    ): Sequence<Assumptions> {
         val edges = listOf(0 to 1, 1 to 3, 3 to 2)
         val pairs = (if (includeUnrelatedPair) edges + (4 to 5) else edges).map { (left, right) ->
             Diffn(
@@ -100,6 +113,7 @@ class DiffnOrderScopeTest {
             booleanArrayOf(),
             longArrayOf(0, 6, 4, 8, 40, 42, 0, 0, 4, 2, 0, 0, 6, 6, 10, 1, 1, 1, 2, 2, 2, 2, 2, 2),
         )
-        return DiffnOrderScope.proposals(problem, LinearObjective(), center).asSequence().filterNotNull()
+        return DiffnOrderScope.proposals(problem, LinearObjective(), center, preferExpanded, offered)
+            .asSequence().filterNotNull()
     }
 }

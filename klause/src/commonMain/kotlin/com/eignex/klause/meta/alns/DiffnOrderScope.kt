@@ -69,10 +69,21 @@ internal object DiffnOrderScope {
 
     private data class Anchor(val axis: Int, val origin: Int, val incoming: Boolean, val pressure: Double)
     private data class LinkedComponent(val origins: Set<Int>, val primarySpan: Long)
+    private data class Expansion(val block: Set<Int>, val span: Side, val target: SpanTarget)
+
+    data class SpanTarget(val dimension: Int, val maximum: Long) {
+        fun reachedBy(sample: Sample): Boolean = sample.intValue(dimension) <= maximum
+    }
 
     // Null steps let the caller meter the source scan, graph traversal and pin construction separately
     // from the retained search. All original disjunctions and their booleans remain available to repair.
-    fun proposals(problem: BakedProblem, objective: LinearObjective, center: Sample): Iterator<Assumptions?> =
+    fun proposals(
+        problem: BakedProblem,
+        objective: LinearObjective,
+        center: Sample,
+        preferExpanded: Boolean = false,
+        offered: (SpanTarget?) -> Unit = {},
+    ): Iterator<Assumptions?> =
         sequence {
             val rectangles = LinkedHashSet<Box>()
             val graph = Array(2) { Orders() }
@@ -152,36 +163,56 @@ internal object DiffnOrderScope {
                         if (block.add(neighbor)) pending.addLast(neighbor)
                     }
                 }
-                widest[anchor.axis]?.let { largest ->
-                    val perpendicular = linkedComponent(
-                        block, rectangles, graph[1 - anchor.axis], anchor.axis, largest, center,
-                    )
-                    if (perpendicular != null) {
-                        val span = largest.side(anchor.axis)
-                        block.add(span.origin)
-                        val expanded = LinkedHashSet(block)
-                        for (box in rectangles) {
-                            yield(null)
-                            if (box.side(1 - anchor.axis).origin in perpendicular.origins) {
-                                expanded.add(box.side(anchor.axis).origin)
-                            }
-                        }
-                        if (expanded.size > block.size) {
-                            val fixed = scopePins(rectangles, expanded, anchor.axis, center, keepOrthogonal = false)
-                            val scope = if (fixed.isEmpty) {
-                                val minimum = problem.rootIntDomain(span.dimension).min
-                                framePins(problem, rectangles, block, anchor.axis, span, center)
-                                    .withTightenedMax(span.dimension, maxOf(perpendicular.primarySpan, minimum))
-                            } else fixed
-                            if (expandedProposals.add(scope)) yield(scope)
-                        }
+                val expansion = widest[anchor.axis]?.let { largest ->
+                    expand(problem, block, rectangles, graph[1 - anchor.axis], anchor.axis, largest, center)
+                }
+                val narrow = if (proposed[anchor.axis].add(block)) {
+                    scopePins(rectangles, block, anchor.axis, center, keepOrthogonal = true).takeUnless { it.isEmpty }
+                } else null
+                if (!preferExpanded && narrow != null) {
+                    offered(expansion?.target)
+                    yield(narrow)
+                }
+                if (expansion != null) {
+                    val fixed = scopePins(rectangles, expansion.block, anchor.axis, center, keepOrthogonal = false)
+                    val scope = if (fixed.isEmpty) {
+                        val span = expansion.span
+                        framePins(problem, rectangles, block, anchor.axis, span, center)
+                            .withTightenedMax(span.dimension, expansion.target.maximum)
+                    } else fixed
+                    if (expandedProposals.add(scope)) {
+                        offered(null)
+                        yield(scope)
                     }
                 }
-                if (!proposed[anchor.axis].add(block)) continue
-                val fixed = scopePins(rectangles, block, anchor.axis, center, keepOrthogonal = true)
-                if (!fixed.isEmpty) yield(fixed)
+                if (preferExpanded && narrow != null) {
+                    offered(null)
+                    yield(narrow)
+                }
             }
         }.iterator()
+
+    private suspend fun SequenceScope<Assumptions?>.expand(
+        problem: BakedProblem,
+        block: MutableSet<Int>,
+        rectangles: Set<Box>,
+        orders: Orders,
+        axis: Int,
+        largest: Box,
+        center: Sample,
+    ): Expansion? {
+        val perpendicular = linkedComponent(block, rectangles, orders, axis, largest, center) ?: return null
+        val span = largest.side(axis)
+        block.add(span.origin)
+        val expanded = LinkedHashSet(block)
+        for (box in rectangles) {
+            yield(null)
+            if (box.side(1 - axis).origin in perpendicular.origins) expanded.add(box.side(axis).origin)
+        }
+        if (expanded.size == block.size) return null
+        val minimum = problem.rootIntDomain(span.dimension).min
+        return Expansion(expanded, span, SpanTarget(span.dimension, maxOf(perpendicular.primarySpan, minimum)))
+    }
 
     private suspend fun SequenceScope<Assumptions?>.framePins(
         problem: BakedProblem,
