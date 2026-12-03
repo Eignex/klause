@@ -240,6 +240,8 @@ class ExactLiraSearchComponent internal constructor(
     private var pointHintPoint: List<BigFraction>? = null
     private var retainedPointHintRowValues: IntArray? = null
     private var retainedPointHintValues: IntArray? = null
+    private var allowPointHintFallback = false
+    private var fallbackPointHintValues: IntArray? = null
     private var pointHintLevel = -1
     private var pointHintStop = ExecutionControl.Never
     internal var defaultPointHintsRetired = false
@@ -402,6 +404,11 @@ class ExactLiraSearchComponent internal constructor(
         deferPartialNumericalChecks = true
     }
 
+    internal fun useRetainedPointHintFallback() {
+        check(context == null && completeTraversalObserved && model.numIntVars == 0)
+        allowPointHintFallback = true
+    }
+
     internal fun partialPointHints(
         stop: ExecutionControl,
         defaultOpening: Boolean = false,
@@ -437,18 +444,28 @@ class ExactLiraSearchComponent internal constructor(
             if (pointHintRows == null) return@SearchCandidateHints null
             observeCompleteStage("POINT_HINT_CONSULTED")
             if (!partialPointHintAvailable()) {
-                observeCompleteStage("POINT_HINT_UNAVAILABLE")
-                null
+                val preference = fallbackPointHint(variable)
+                observeCompleteStage(if (preference == null) "POINT_HINT_UNAVAILABLE" else "POINT_HINT_RETAINED_PREFERRED")
+                preference
             } else {
-                val preference = when (pointHintValues?.getOrNull(variable)) {
-                    LIRA_TRUE -> true
-                    FALSE -> false
-                    else -> null
-                }
+                val preference = pointHintPreference(pointHintValues, variable)
                 observeCompleteStage(if (preference == null) "POINT_HINT_NO_PREFERENCE" else "POINT_HINT_PREFERRED")
                 preference
             }
         }
+    }
+
+    private fun fallbackPointHint(variable: Int): Boolean? {
+        val values = fallbackPointHintValues ?: return null
+        val current = context ?: return null
+        if (current.cancelled() || pointHintStop() || parentStop()) return null
+        return pointHintPreference(values, variable)
+    }
+
+    private fun pointHintPreference(values: IntArray?, variable: Int): Boolean? = when (values?.getOrNull(variable)) {
+        LIRA_TRUE -> true
+        FALSE -> false
+        else -> null
     }
 
     internal fun partialPointHintAvailable(): Boolean {
@@ -467,6 +484,7 @@ class ExactLiraSearchComponent internal constructor(
         pointHintPoint = null
         retainedPointHintRowValues = null
         retainedPointHintValues = null
+        fallbackPointHintValues = null
         pointHintCacheable = false
         pointHintLevel = -1
         pointHintStop = ExecutionControl.Never
@@ -733,10 +751,7 @@ class ExactLiraSearchComponent internal constructor(
         val retained = retainedPointHintValues
         if (pointHintCacheable && retained != null && point == pointHintPoint) {
             if (hintStop() || operationStop() || pointHintStop()) return
-            pointHintLevel = context.decisionLevel
-            pointHintValues = retained
-            smtStats?.observePointHintCapture()
-            observeCompleteStage("POINT_HINT_REUSE")
+            publishPointHints(retained, context, "POINT_HINT_REUSE")
             return
         }
         operationAccounting?.charge(model.numBoolVars.toLong() + point.size +
@@ -794,10 +809,15 @@ class ExactLiraSearchComponent internal constructor(
             retainedPointHintRowValues = rowValues
         }
         if (hintStop() || operationStop() || pointHintStop()) return
+        publishPointHints(values, context, "POINT_HINT_LP_CAPTURE")
+    }
+
+    private fun publishPointHints(values: IntArray, context: SearchContext, stage: String) {
         pointHintLevel = context.decisionLevel
         pointHintValues = values
+        if (allowPointHintFallback && pointHintCacheable) fallbackPointHintValues = values
         smtStats?.observePointHintCapture()
-        observeCompleteStage("POINT_HINT_LP_CAPTURE")
+        observeCompleteStage(stage)
     }
 
     private fun hintTruth(
@@ -1045,6 +1065,7 @@ class ExactLiraSearchComponent internal constructor(
     override fun onRestart(context: SearchContext) {
         floatCandidate = null
         pointHintValues = null
+        fallbackPointHintValues = null
         lp.onRestart(context)
     }
     override fun close() {

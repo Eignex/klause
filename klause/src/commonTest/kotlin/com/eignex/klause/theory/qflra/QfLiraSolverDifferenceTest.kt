@@ -126,6 +126,34 @@ class QfLiraSolverDifferenceTest {
     }
 
     @Test
+    fun `a deferred sibling should retain the last completed point preference`() {
+        val model = Problem(2, intBounds = openBounds(0), numRealVars = 1,
+            realLower = doubleArrayOf(Double.NEGATIVE_INFINITY),
+            realUpper = doubleArrayOf(Double.POSITIVE_INFINITY), factors = arrayOf(
+                ReifiedRealLinear(0, intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(1.0),
+                    LinearOp.LE, 0.0),
+                ReifiedRealLinear(1, intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(1.0),
+                    LinearOp.LE, 1.0),
+            ))
+        ExactLiraSearchComponent(model).use { component ->
+            component.observeCompleteTraversal()
+            component.useIncrementalSourceRows()
+            component.deferAlternatePartialNumericalChecks()
+            component.useRetainedPointHintFallback()
+            val hints = assertNotNull(component.partialPointHints(ExecutionControl.Never)).second
+            val session = SearchSession(listOf(component), atoms = SearchAtomRegistry(2))
+            assertIs<ComponentResult.Consistent>(session.initialize())
+            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(0, true))))
+            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(1, true))))
+            assertIs<ComponentCheck.Feasible>(component.check(session))
+            session.popTo(0)
+            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(0, false))))
+
+            assertEquals(true, hints.preferredBool(1))
+        }
+    }
+
+    @Test
     fun `a large strict chain should complete through its retained margin LP`() {
         val chain = Array<Factor>(129) { column ->
             Linear(intArrayOf(), doubleArrayOf(), intArrayOf(column, column + 1),
