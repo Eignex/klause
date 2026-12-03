@@ -202,6 +202,7 @@ internal class LinearReliabilityBranching(
         observe("ProbeCertificateWork", metrics.certificateWork)
         observe("ProbeCertificateBasisWork", metrics.certificateBasisWork)
         observe("ProbeCertificateRestarts", metrics.certificateRestarts.toLong())
+        metrics.certificateDecline?.let { observe("ProbeCertificateDeclined" + it.name, 1L) }
         observe("ProbePreparationWork", metrics.preparationWork)
         observe("ProbeFloatWork", metrics.solveWork)
         observe("ProbeAllocation", metrics.modeledAllocation)

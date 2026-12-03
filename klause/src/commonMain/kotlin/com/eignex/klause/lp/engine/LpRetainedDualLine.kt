@@ -129,7 +129,7 @@ internal fun certifyRetainedDualPair(
         }
         observe(LpProbeMetrics(0L, 0L, if (decline == null) 1 else 0, decline, certificateWork = metrics.work,
             certificateAllocation = metrics.allocation, certificateBasisWork = metrics.basisWork,
-            certificateRestarts = metrics.verificationRestarts))
+            certificateRestarts = metrics.verificationRestarts, certificateDecline = metrics.decline))
         return checked.bound.takeUnless { cancellation() }
     }
     val below = check(down, split, upper = true) ?: return null

@@ -2417,8 +2417,8 @@ internal class RevisedSimplex(
         val sortPasses = Int.SIZE_BITS - numVars.countLeadingZeroBits()
         val charge = 2L * colVal.size + (16L + 4L * sortPasses) * numVars + 8L * m + nnzB +
             factors.updateCount.toLong() * m
-        val allocation = 32L * charge
-        if (charge >= allowance || allocation >= limits.maxAllocation) return decline(LpProbeDecline.ALLOWANCE)
+        if (charge >= allowance || limits.maxAllocation == 0L) return decline(LpProbeDecline.ALLOWANCE)
+        // The caller charges preparation separately from the exact certificate allocation grant.
         observe(LpProbeMetrics(charge, 0L, 0))
         return try {
             val row = IndexedVector(m)
@@ -2432,7 +2432,7 @@ internal class RevisedSimplex(
             val up = line.proposal(upper = false, ((split + 1L).toDouble() - value) / scale)
                 ?: return decline(LpProbeDecline.CERTIFICATE)
             certifyRetainedDualPair(state, column, split, down, up,
-                LpCertificationGrant(allowance - charge, limits.maxAllocation - allocation), limits, policy, token,
+                LpCertificationGrant(allowance - charge, limits.maxAllocation), limits, policy, token,
                 observe)
         } catch (_: ArithmeticException) {
             decline(LpProbeDecline.CHILD)
