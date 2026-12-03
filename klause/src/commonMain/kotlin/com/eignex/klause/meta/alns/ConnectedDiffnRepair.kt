@@ -18,7 +18,13 @@ internal class ConnectedDiffnRepair(
     private val params: BacktrackParams,
     private val lp: LpConfig,
 ) : AutoCloseable {
-    class Step(val work: Long, val sample: Sample? = null, val nodes: Long = 0L)
+    class Step(
+        val work: Long,
+        val sample: Sample? = null,
+        val nodes: Long = 0L,
+        val axis: Int = 0,
+        val blockSize: Int = 0,
+    )
 
     private var cancellation = ExecutionControl.Never
 
@@ -49,6 +55,11 @@ internal class ConnectedDiffnRepair(
         private set
     internal var bindings = 0L
         private set
+    internal var connectorBindings = 0L
+        private set
+    private var selectedAxis = 0
+    private var selectedBlockSize = 0
+    private var opensConnectorOrigins = false
     internal var work = 0L
         private set
     internal var retirements = 0L
@@ -79,7 +90,11 @@ internal class ConnectedDiffnRepair(
         }
         if (!bound && proposalCenter !== center) {
             proposalCenter = center
-            proposals = DiffnOrderScope.proposals(source.problem, objective, center)
+            proposals = DiffnOrderScope.proposals(source.problem, objective, center) { axis, blockSize, opensOrigins ->
+                selectedAxis = axis
+                selectedBlockSize = blockSize
+                opensConnectorOrigins = opensOrigins
+            }
             scope = null
             scopeAssumptions = null
         }
@@ -113,6 +128,7 @@ internal class ConnectedDiffnRepair(
             if (!complete) return Step(grant - remaining)
             bound = true
             bindings++
+            if (opensConnectorOrigins) connectorBindings++
         }
         if (remaining == 0L || stop()) return Step(grant - remaining)
         val before = search.work
@@ -133,7 +149,7 @@ internal class ConnectedDiffnRepair(
             scope = null
             scopeAssumptions = null
         }
-        return Step(grant - remaining, step.sample, nodes)
+        return Step(grant - remaining, step.sample, nodes, selectedAxis, selectedBlockSize)
     }
 
     private fun open(): RepairSearch {

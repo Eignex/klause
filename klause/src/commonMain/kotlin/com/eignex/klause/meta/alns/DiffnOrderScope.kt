@@ -40,7 +40,12 @@ internal object DiffnOrderScope {
 
     // Null steps let the caller meter the source scan, graph traversal and pin construction separately
     // from the retained search. All original disjunctions and their booleans remain available to repair.
-    fun proposals(problem: BakedProblem, objective: LinearObjective, center: Sample): Iterator<Assumptions?> =
+    fun proposals(
+        problem: BakedProblem,
+        objective: LinearObjective,
+        center: Sample,
+        onScope: ((axis: Int, blockSize: Int, opensConnectorOrigins: Boolean) -> Unit)? = null,
+    ): Iterator<Assumptions?> =
         sequence {
             val rectangles = LinkedHashSet<Box>()
             val graph = Array(2) { Orders() }
@@ -154,6 +159,7 @@ internal object DiffnOrderScope {
                     orthogonalOrigins.filterNot { it in axisColumns }
                 }.sorted()
                 if (fixed.isEmpty()) continue
+                onScope?.invoke(anchor.axis, block.size, false)
                 yieldPins(fixed, center)
                 if (connectorOrigins.isNotEmpty()) {
                     val relaxed = ArrayList<Int>(fixed.size)
@@ -162,6 +168,7 @@ internal object DiffnOrderScope {
                         if (variable !in connectorOrigins || variable in outsideDimensions) relaxed.add(variable)
                     }
                     if (relaxed.isNotEmpty() && relaxed.size < fixed.size) {
+                        onScope?.invoke(anchor.axis, block.size, true)
                         yieldPins(relaxed, center)
                     }
                 }

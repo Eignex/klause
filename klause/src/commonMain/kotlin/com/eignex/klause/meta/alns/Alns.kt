@@ -27,6 +27,7 @@ import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.resources.LS_INSTRUCTIONS_PER_WORK
 import com.eignex.klause.solver.result.AlnsStats
 import com.eignex.klause.solver.result.MinimizeResult
+import com.eignex.klause.solver.result.SearchEvent
 import com.eignex.klause.solver.result.SolveStats
 import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.solver.validation.checkPointRestrictions
@@ -453,6 +454,9 @@ internal class Alns(
             telemetry.outerAllowance += charged
             if (step.sample != null && adopt(step.sample)) {
                 telemetry.connectedIncumbents++
+                params.onEvent?.invoke(SearchEvent.ConnectedDiffnIncumbent(
+                    objective.evaluateExact(bestSample).toString(), step.axis, step.blockSize,
+                ))
                 onIncumbent?.invoke(result())
             }
             return charged
@@ -801,6 +805,7 @@ internal class Alns(
             connectedProposalWork = connected?.proposalWork ?: 0L,
             connectedInstallations = connected?.installations ?: 0L,
             connectedBindings = connected?.bindings ?: 0L,
+            connectedConnectorBindings = connected?.connectorBindings ?: 0L,
             connectedWork = connected?.work ?: 0L,
             connectedNodes = connectedNodes,
             connectedRetirements = connected?.retirements ?: 0L,
