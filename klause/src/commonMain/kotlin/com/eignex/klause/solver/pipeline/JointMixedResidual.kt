@@ -2,9 +2,9 @@ package com.eignex.klause.solver.pipeline
 
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.lp.SourceLpBudget
+import com.eignex.klause.lp.SourceLpFunding
 import com.eignex.klause.lp.optimization.atScope
 import com.eignex.klause.lp.optimization.withLinearAuthority
-import com.eignex.klause.lp.optimization.withRationalWitnessAuthority
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.evidence.SourceClaim
 import com.eignex.klause.solver.evidence.SourceCoordinate
@@ -28,6 +28,7 @@ internal class JointMixedResidual private constructor(
     private val cap: Int,
     private val objective: Int,
     private val rows: List<Residual>,
+    private val source: SourceProofContext,
 ) {
     private class Residual(val positive: Int, val negative: Int, val rhs: Long, val weights: LongArray)
 
@@ -61,6 +62,51 @@ internal class JointMixedResidual private constructor(
             exactReals = values.map(BigFraction::ofLong)) to BigFraction.ofLong(bound)
     }
 
+    private fun integralWorkingWitness(sample: Sample, scope: SourceProofContext, value: BigFraction,
+        cutoff: BigFraction, funding: SourceLpFunding, stop: ExecutionControl): Boolean {
+        val exact = sample.exactReals ?: return false
+        val condition = scope.scope.condition
+        if (sample.numBoolVars != 0 || sample.numIntVars != columns || sample.numRealVars != reals ||
+            exact.size != reals || sample.algebraicReals != null || sample.symbolicReals != null ||
+            scope.coordinateCount != columns + reals || !scope.hasSameLinearData(source) ||
+            scope.scope.revision != source.scope.revision || scope.scope.objective != source.scope.objective ||
+            condition.bools.isNotEmpty() || condition.integerRowStorageEntries != 0L ||
+            condition.lower != condition.upper) return false
+        val setup = 1L + 8L * (columns + reals + condition.lower.size)
+        if (stop() || funding.availableWork <= setup || !funding.reserveAllocation(32L + 8L * reals)) return false
+        stop.charge(setup)
+        var bits = 0L
+        for (id in 0 until columns) {
+            when (sample.exactIntValue(id)) {
+                BIG_ONE -> bits = bits or (1L shl id)
+                BigFraction.ZERO.num -> Unit
+                else -> return false
+            }
+        }
+        for ((id, pin) in condition.lower) {
+            if (id.kind != SourceCoordinate.Kind.Integer || id.id !in 0 until columns ||
+                pin != BigFraction.ofLong((bits ushr id.id) and 1L)) return false
+        }
+        if (value >= cutoff || exact[objective] != value || exact[cap] != value) return false
+        val limit = whole(value)?.takeIf { it >= 0L } ?: return false
+        val values = LongArray(reals) { id -> whole(exact[id])?.takeIf { it in 0L..limit } ?: return false }
+        val rowCost = 8L + 2L * bits.countOneBits()
+        // The projection bounds every coefficient and right hand side by 10^9 and verifies both orientations.
+        for (row in rows) {
+            if (stop() || funding.availableWork <= rowCost) return false
+            stop.charge(rowCost)
+            var activity = values[row.positive] - values[row.negative]
+            var active = bits
+            while (active != 0L) {
+                activity += row.weights[active.countTrailingZeroBits()]
+                active = active and (active - 1L)
+            }
+            if (activity != row.rhs) return false
+        }
+        return !stop() && (scope.semanticsChecker?.witness(sample, scope.scope, stop)
+            ?: SourceEvidenceCheck.Checked) == SourceEvidenceCheck.Checked && !stop()
+    }
+
     class ReceivingSearch(
         private val model: JointMixedResidual,
         private val scope: SourceProofContext,
@@ -74,11 +120,14 @@ internal class JointMixedResidual private constructor(
     ) {
         private val funding = checkNotNull(budget.funding)
         private val positions = IntArray(4)
-        private val verifier = SourceEvidenceVerifier(scope.withRationalWitnessAuthority())
         private var radius = 1
         private var candidate = 0L
         private var estimate = 0L
         var visited = 0L
+            private set
+        var workingAttempts = 0L
+            private set
+        var workingChecked = 0L
             private set
         var done = false
             private set
@@ -99,9 +148,10 @@ internal class JointMixedResidual private constructor(
             originalCheck: (Sample, BigFraction, ExecutionControl) -> Boolean): Result? {
             val stop = metered(budget, cancellation)
             fun verifies(sample: Sample, value: BigFraction): Boolean {
-                val witness = SourceEvidence(scope.scope, SourceClaim.Witness(sample), SourceDerivation.SourceWitness)
-                return verifier.verify(witness, stop) == SourceEvidenceCheck.Checked &&
-                    originalCheck(sample, value, stop) && !stop()
+                workingAttempts++
+                if (!model.integralWorkingWitness(sample, scope, value, cutoff, funding, stop)) return false
+                workingChecked++
+                return originalCheck(sample, value, stop) && !stop()
             }
             while (!done && !stop()) {
                 if (candidate != 0L) {
@@ -300,7 +350,7 @@ internal class JointMixedResidual private constructor(
                 Residual(positive, negative, rhs, weights)
             }
             if (used != capped || used + cap.id != nonnegative || used.size + 2 != reals) return null
-            return JointMixedResidual(columns, reals, cap.id, objective.id, residuals)
+            return JointMixedResidual(columns, reals, cap.id, objective.id, residuals, source)
         }
 
         fun improve(source: SourceProofContext, condition: ExactNeighborhoodCondition, center: Sample,
