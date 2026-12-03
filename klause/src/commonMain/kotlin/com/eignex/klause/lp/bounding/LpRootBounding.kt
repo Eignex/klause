@@ -457,7 +457,9 @@ internal fun LpEngine.harvestRootCuts(
             var installedCutRows: List<String>? = null
             var round = 0
             while (round++ < CUT_POOL_ROUNDS && !cancellation.pollStop()) {
-                relaxation.sourceMap?.withCpBounds(relaxation.model, session, ::noteSourceWork)?.let(pool::remap)
+                relaxation.sourceMap?.withCpBounds(relaxation.model, session) {
+                    noteSourceWork(it, "root-cut-bounds")
+                }?.let(pool::remap)
                 pool.observe(result.primal)
                 resultObserved = true
                 val ctx = CutContext(problem, relaxation, result.primal, session, cancellation, ::noteRootOverhead)
