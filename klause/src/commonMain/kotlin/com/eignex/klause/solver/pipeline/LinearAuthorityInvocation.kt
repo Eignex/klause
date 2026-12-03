@@ -54,7 +54,7 @@ internal data class LinearInvocationResult(
 private const val PUBLISH_CAPACITY_REROUTE = true
 private const val RECENTER_CAPACITY_REROUTE = true
 private const val CLOSE_UNUSED_CAPACITY_AFTER_REROUTE = true
-private const val PUBLISH_UNUSED_CAPACITY_AFTER_REROUTE = false
+private const val PUBLISH_UNUSED_CAPACITY_AFTER_REROUTE = true
 
 internal class LinearAuthorityInvocation(
     private val context: SourceProofContext,
