@@ -16,6 +16,7 @@ import com.eignex.klause.solver.evidence.SourceEvidence
 import com.eignex.klause.solver.evidence.SourceEvidenceCheck
 import com.eignex.klause.solver.evidence.SourceEvidenceVerifier
 import com.eignex.klause.solver.evidence.SourceProofContext
+import com.eignex.klause.solver.evidence.SourceRefutationImport
 import com.eignex.klause.solver.evidence.SourceValue
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_ONE
@@ -51,6 +52,7 @@ internal class LinearAuthority(
     guidancePolicy: SparseSourceLpPolicy = SparseSourceLpPolicy(),
     additionalCuts: List<LinearAuthorityCut> = emptyList(),
     private val aggregateCuts: Boolean = false,
+    private val establishRefutation: ((SourceEvidence) -> SourceEvidence?)? = null,
 ) : AutoCloseable {
     init {
         require(additionalCuts.size <= 64)
@@ -682,27 +684,30 @@ internal class LinearAuthority(
             })
         fun checked(claim: SourceClaim, proof: SourceDerivation): SourceEvidence? {
             val evidence = SourceEvidence(source.scope, claim, proof)
+            if (claim == SourceClaim.Refutation) establishRefutation?.invoke(evidence)?.let { return it }
             return evidence.takeIf {
                 SourceEvidenceVerifier(context).verify(it, cancellation) == SourceEvidenceCheck.Checked
+            }
+        }
+        fun checkedRefutation(weights: List<BigFraction>, observeCheck: Boolean = true): SourceEvidence? {
+            val proposed = LinearPinnedRefutation(derivation(weights))
+            return checked(SourceClaim.Refutation, proposed)?.also {
+                val imported = it.derivation as? SourceRefutationImport
+                val used = imported?.evidence?.derivation ?: it.derivation
+                conflictFamilies = if (used === proposed) supportedFamilies(weights) else emptySet()
+                if (observeCheck) observeCutConsumption(conflictFamilies, "CHECKED_CONFLICT")
             }
         }
         fun refutation(result: LinearAuthorityLpResult): SourceEvidence? {
             if (result.result.verdict != LpVerdict.INFEASIBLE) return null
             result.conflictWeights?.let { weights ->
-                checked(SourceClaim.Refutation, LinearPinnedRefutation(derivation(weights)))?.let {
-                    conflictFamilies = supportedFamilies(weights)
-                    observeCutConsumption(conflictFamilies, "CHECKED_CONFLICT")
-                    return it
-                }
+                checkedRefutation(weights)?.let { return it }
             }
             if (guidance) return null
             val zeros = List(coordinates.size) { BigFraction.ZERO }
             val weights = combination(zeros, BigFraction.MINUS_ONE, false)
                 ?: combination(zeros, BigFraction.ZERO, true) ?: return null
-            return checked(SourceClaim.Refutation, LinearPinnedRefutation(derivation(weights)))?.also {
-                conflictFamilies = supportedFamilies(weights)
-                observeCutConsumption(conflictFamilies, "CHECKED_CONFLICT")
-            }
+            return checkedRefutation(weights)
         }
         val closureRows = prepared.closureRows
         val guide = if (guidance) lp.advance(closureRows, costs, constant, source.scope, cancellation, inactive,
@@ -722,8 +727,7 @@ internal class LinearAuthority(
         }
         if (guide?.paused == true) return LinearAuthorityResult(paused = true)
         guide?.coordinateConflictWeights?.let { weights ->
-            val evidence = checked(SourceClaim.Refutation, LinearPinnedRefutation(derivation(weights)))
-            conflictFamilies = if (evidence != null) supportedFamilies(weights) else emptySet()
+            val evidence = checkedRefutation(weights, observeCheck = false)
             return LinearAuthorityResult(evidence = evidence, coordinateConflict = evidence != null,
                 cutConflictFamilies = conflictFamilies)
         }

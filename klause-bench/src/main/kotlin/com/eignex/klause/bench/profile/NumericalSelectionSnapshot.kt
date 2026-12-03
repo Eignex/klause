@@ -4,6 +4,7 @@ import com.eignex.klause.bench.profile.NumericalFrontierSnapshot.Companion.coeff
 import com.eignex.klause.bench.profile.NumericalFrontierSnapshot.Companion.field
 import com.eignex.klause.bench.profile.NumericalFrontierSnapshot.Companion.scope
 import com.eignex.klause.bench.profile.NumericalFrontierSnapshot.Companion.system
+import com.eignex.klause.lp.optimization.LinearAuthoritySemantics
 import com.eignex.klause.lp.optimization.LinearPinnedObjective
 import com.eignex.klause.lp.optimization.LinearPinnedRefutation
 import com.eignex.klause.lp.optimization.withLinearAuthority
@@ -15,6 +16,7 @@ import com.eignex.klause.solver.evidence.SourceEvidenceVerifier
 import com.eignex.klause.solver.evidence.SourceInequality
 import com.eignex.klause.solver.evidence.SourceProofContext
 import com.eignex.klause.solver.evidence.SourceScope
+import com.eignex.klause.solver.evidence.SourceSemanticsChecker
 import com.eignex.klause.solver.evidence.SourceValue
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
@@ -186,10 +188,14 @@ internal class NumericalSelectionSnapshot(private val stop: ExecutionControl) {
             put("value", (it.value as SourceValue.Rational).value.toString())
         }
         put("derivation", proof(evidence.derivation))
-        val originalScope = SourceProofContext(evidence.scope, context.coordinates, context.premises,
-            context.objective, context.objectiveConstant, semantics = context.semantics)
-        put("freshNativeCheck", SourceEvidenceVerifier(originalScope.withLinearAuthority())
-            .verify(evidence, stop).toString())
+        fun original(scope: SourceScope, checker: SourceSemanticsChecker? = null): SourceProofContext =
+            SourceProofContext(scope, context.coordinates, context.premises, context.objective,
+                context.objectiveConstant, checker, context.semantics)
+        val retained = evidence.derivation.takeIf { it::class.simpleName == "SourceRefutationImport" }
+            ?.let { field(it, "evidence") as SourceEvidence }
+        val checkedContext = if (retained == null) original(evidence.scope).withLinearAuthority()
+        else original(evidence.scope, LinearAuthoritySemantics(original(retained.scope)))
+        put("freshNativeCheck", SourceEvidenceVerifier(checkedContext).verify(evidence, stop).toString())
     }
 
     fun proof(value: SourceDerivation, depth: Int = 0): JsonObject {
@@ -248,6 +254,12 @@ internal class NumericalSelectionSnapshot(private val stop: ExecutionControl) {
                         put("claim", "Bound")
                         put("value", (claim.value as SourceValue.Rational).value.toString())
                         put("strict", claim.strict)
+                        put("derivation", proof(imported.derivation, depth + 1))
+                    }
+                    "SourceRefutationImport" -> {
+                        val imported = field(value, "evidence") as SourceEvidence
+                        put("scope", scope(imported.scope))
+                        put("claim", "Refutation")
                         put("derivation", proof(imported.derivation, depth + 1))
                     }
                     else -> error("unsupported captured numerical derivation: ${value::class.simpleName}")

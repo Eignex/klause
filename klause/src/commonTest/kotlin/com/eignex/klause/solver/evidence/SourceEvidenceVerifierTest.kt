@@ -73,6 +73,33 @@ class SourceEvidenceVerifierTest {
     }
 
     @Test
+    fun `refutation imports should cover an objective bound at the original leaf depth`() {
+        val split = SourceCoordinate(SourceCoordinate.Kind.Integer, 1)
+        val contradiction = SourcePremise(SourceInequality(emptyMap(), BigFraction.MINUS_ONE))
+        val source = SourceProofContext(scope, setOf(x, split), mapOf("conflict" to contradiction),
+            mapOf(x to BigFraction.ONE))
+        val retained = SourceEvidence(scope, SourceClaim.Refutation, SourceDerivation.Premise("conflict"))
+        val leaf = SourceRefutationImport(retained)
+        val proof = SourceEvidence(scope, SourceClaim.Bound(BigFraction.ONE),
+            SourceDerivation.IntegerSplit(split, BigFraction.ZERO, leaf, leaf))
+
+        assertEquals(SourceEvidenceCheck.Checked, SourceEvidenceVerifier(source, maximumDepth = 3).verify(proof))
+    }
+
+    @Test
+    fun `a refutation import should reject bounds missing from the receiver scope`() {
+        val retainedScope = scope.copy(condition = scope.condition.bound(x, BigFraction.ZERO, upper = true))
+        val conflict = SourceDerivation.Combination(listOf(
+            SourceDerivation.Combination.Term(BigFraction.ONE, SourceDerivation.Premise("lower")),
+            SourceDerivation.Combination.Term(BigFraction.ONE, SourceDerivation.Assumption(x, upper = true)),
+        ))
+        val retained = SourceEvidence(retainedScope, SourceClaim.Refutation, conflict)
+        val imported = SourceEvidence(scope, SourceClaim.Refutation, SourceRefutationImport(retained))
+
+        assertIs<SourceEvidenceCheck.Rejected>(SourceEvidenceVerifier(context).verify(imported))
+    }
+
+    @Test
     fun `context should reject an undeclared inequality coordinate`() {
         for (kind in SourceCoordinate.Kind.entries) {
             val undeclared = SourceCoordinate(kind, 1)

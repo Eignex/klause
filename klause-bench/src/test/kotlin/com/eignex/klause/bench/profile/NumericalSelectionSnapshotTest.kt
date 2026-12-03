@@ -1,6 +1,7 @@
 package com.eignex.klause.bench.profile
 
 import com.eignex.klause.ir.ObjectiveSense
+import com.eignex.klause.lp.optimization.LinearPinnedRefutation
 import com.eignex.klause.solver.evidence.SourceClaim
 import com.eignex.klause.solver.evidence.SourceCondition
 import com.eignex.klause.solver.evidence.SourceCoordinate
@@ -8,6 +9,8 @@ import com.eignex.klause.solver.evidence.SourceDerivation
 import com.eignex.klause.solver.evidence.SourceEvidence
 import com.eignex.klause.solver.evidence.SourceInequality
 import com.eignex.klause.solver.evidence.SourceObjective
+import com.eignex.klause.solver.evidence.SourcePremise
+import com.eignex.klause.solver.evidence.SourceProofContext
 import com.eignex.klause.solver.evidence.SourceRevision
 import com.eignex.klause.solver.evidence.SourceScope
 import com.eignex.klause.util.ExecutionControl
@@ -66,6 +69,25 @@ class NumericalSelectionSnapshotTest {
         assertEquals("row", captured.getValue("derivation").jsonObject.getValue("id").jsonPrimitive.content)
         assertFalse("value" in captured)
         assertFalse("coefficients" in captured)
+    }
+
+    @Test
+    fun `a captured affine refutation should verify under its retained scope`() {
+        val receiver = generation.copy(condition = SourceCondition(upper = mapOf(x to BigFraction.ZERO)))
+        val lower = SourcePremise(SourceInequality(mapOf(x to BigFraction.MINUS_ONE), BigFraction.ofLong(-2)))
+        val source = SourceProofContext(receiver, setOf(x), mapOf("lower" to lower), mapOf(x to BigFraction.ONE))
+        val conflict = SourceDerivation.Combination(listOf(
+            SourceDerivation.Combination.Term(BigFraction.ONE, SourceDerivation.Premise("lower")),
+            SourceDerivation.Combination.Term(BigFraction.ONE, SourceDerivation.Assumption(x, upper = true)),
+        ))
+        val retained = SourceEvidence(generation, SourceClaim.Refutation, LinearPinnedRefutation(conflict))
+        val wrapper = Class.forName("com.eignex.klause.solver.evidence.SourceRefutationImport")
+            .getDeclaredConstructor(SourceEvidence::class.java).newInstance(retained) as SourceDerivation
+        val imported = SourceEvidence(receiver, SourceClaim.Refutation, wrapper)
+
+        val captured = NumericalSelectionSnapshot(ExecutionControl.Never).evidence(source, imported)
+
+        assertEquals("Checked", captured.getValue("freshNativeCheck").jsonPrimitive.content)
     }
 
     @Test

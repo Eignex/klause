@@ -6,6 +6,7 @@ import com.eignex.klause.solver.evidence.SourceBoundImport
 import com.eignex.klause.solver.evidence.SourceClaim
 import com.eignex.klause.solver.evidence.SourceCondition
 import com.eignex.klause.solver.evidence.SourceCoordinate
+import com.eignex.klause.solver.evidence.SourceDerivation
 import com.eignex.klause.solver.evidence.SourceEvidence
 import com.eignex.klause.solver.evidence.SourceEvidenceCheck
 import com.eignex.klause.solver.evidence.SourceEvidenceVerifier
@@ -13,6 +14,7 @@ import com.eignex.klause.solver.evidence.SourceInequality
 import com.eignex.klause.solver.evidence.SourceObjective
 import com.eignex.klause.solver.evidence.SourcePremise
 import com.eignex.klause.solver.evidence.SourceProofContext
+import com.eignex.klause.solver.evidence.SourceRefutationImport
 import com.eignex.klause.solver.evidence.SourceRevision
 import com.eignex.klause.solver.evidence.SourceScope
 import com.eignex.klause.solver.pipeline.LinearAuthorityInvocation
@@ -202,6 +204,24 @@ class LinearAuthorityCaptureTest {
         val record = capture.records.single()
         assertEquals(sibling, record.siblingBound)
         assertEquals(BigFraction.ONE, record.incumbent)
+    }
+
+    @Test
+    fun `a scoped refutation should survive full query capture`() {
+        val capture = LinearAuthorityCapture(1, 10_000L, 1_000_000L, ExecutionControl.Never)
+        val retainedScope = scope.copy(condition = scope.condition.bound(x, BigFraction.ZERO, upper = true))
+        val producerScope = retainedScope.copy(condition =
+            retainedScope.condition.bound(x, BigFraction.MINUS_ONE, upper = false))
+        val conflict = SourceDerivation.Combination(listOf(
+            SourceDerivation.Combination.Term(BigFraction.ONE, SourceDerivation.Premise("lower")),
+            SourceDerivation.Combination.Term(BigFraction.ofLong(2), SourceDerivation.Assumption(x, upper = true)),
+        ))
+        val retained = SourceEvidence(retainedScope, SourceClaim.Refutation, LinearPinnedRefutation(conflict))
+        val imported = SourceEvidence(producerScope, SourceClaim.Refutation, SourceRefutationImport(retained))
+
+        capture.record(source.atScope(producerScope), null, null, null, LinearAuthorityResult(evidence = imported))
+
+        assertEquals(imported, capture.records.single().refutation)
     }
 
     @Test
