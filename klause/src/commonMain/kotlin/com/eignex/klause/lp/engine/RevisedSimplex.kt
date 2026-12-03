@@ -1074,7 +1074,7 @@ internal class RevisedSimplex(
             check(model === previous && numerical === view && activeSolve == null)
             continuationAvailable = false
             stoppedContinuationBasis = null
-            model = next
+            replaceModel(next)
             numerical = nextView
             solveControl.stopToken = token
             observations.termination = null
