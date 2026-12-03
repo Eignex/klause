@@ -10,6 +10,7 @@ internal class ExactCapacityClosureSearch(
     private val source: SourceProofContext,
     private val funding: SourceLpFunding,
     private val control: ExecutionControl,
+    private val arithmetic: CapacityClosureArithmetic,
     private val checkWorking: (Sample, ExecutionControl) -> BigFraction?,
     private val checkOriginal: (Sample, BigFraction, ExecutionControl) -> Boolean,
     private val observe: (String, Long) -> Unit,
@@ -17,7 +18,7 @@ internal class ExactCapacityClosureSearch(
     data class Proof(val point: Sample, val value: BigFraction)
 
     fun search(offered: Sample, cutoff: BigFraction, support: UnloadedCapacityClosures,
-        onCenterChecked: () -> Unit,
+        onCenterUsed: () -> Unit,
     ): Proof? {
         val exact = represent(offered) ?: return null
         val center = checkedCenter(exact) ?: return null
@@ -28,11 +29,17 @@ internal class ExactCapacityClosureSearch(
             return null
         }
         observe("CentersChecked", 1L)
-        onCenterChecked()
         var proof: Proof? = null
-        support.tryFrom(anchor, funding, control, observe) { candidate ->
+        var usedCenter = false
+        support.tryFrom(anchor, funding, control, arithmetic, observe) { candidate ->
+            if (!usedCenter) {
+                onCenterUsed()
+                usedCenter = true
+            }
             val value = checkWorking(candidate, control)
-            if (value == null || value >= centerValue || value >= cutoff || control()) {
+            if (value == null || arithmetic.compare(value, centerValue) >= 0 ||
+                arithmetic.compare(value, cutoff) >= 0 || control()
+            ) {
                 observe("CandidateWorkingDeclined", 1L)
                 return@tryFrom false
             }
@@ -49,9 +56,9 @@ internal class ExactCapacityClosureSearch(
 
     private fun checkedCenter(exact: Sample): Pair<Sample, BigFraction>? {
         checkWorking(exact, control)?.let { return exact to it }
-        val projected = projectCapacityCenterBounds(source, exact, funding, control, observe) ?: exact
+        val projected = projectCapacityCenterBounds(source, exact, funding, control, arithmetic, observe) ?: exact
         if (projected !== exact) checkWorking(projected, control)?.let { return projected to it }
-        val repaired = repairCapacityCenterEqualities(source, projected, funding, control, observe)
+        val repaired = repairCapacityCenterEqualities(source, projected, funding, control, arithmetic, observe)
         val value = repaired?.let { checkWorking(it, control) }
         if (value == null) {
             observe("CenterWorkingDeclined", 1L)
@@ -67,11 +74,14 @@ internal class ExactCapacityClosureSearch(
             !funding.reserveAllocation(256L + 512L * size)
         ) return null
         val values = ArrayList<BigFraction>(size)
+        val approx = DoubleArray(size)
         for (coordinate in 0 until size) {
             if (control()) return null
             control.charge(48L)
-            values += BigFraction.ofDouble(sample.approximateRealValue(coordinate)) ?: return null
+            val value = sample.approximateRealValue(coordinate)
+            values += BigFraction.ofDouble(value) ?: return null
+            approx[coordinate] = if (value == 0.0) 0.0 else value
         }
-        return sample.copy(exactReals = values)
+        return sample.copy(reals = approx, exactReals = values)
     }
 }
