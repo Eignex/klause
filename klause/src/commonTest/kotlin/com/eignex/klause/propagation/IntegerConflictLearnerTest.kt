@@ -1048,6 +1048,29 @@ class IntegerConflictLearnerTest : RuntimeInitializedTest() {
     }
 
     @Test
+    fun `a subtree scoped row should stop tightening after backtracking below publication`() {
+        val native = PropagationSession(Problem(0, 3,
+            arrayOf(IntDomain(0, 6), IntDomain(0, 12), IntDomain(0, 24)), arrayOf(
+                Linear(intArrayOf(2, 1, -1), intArrayOf(0, 1, 2), LinearOp.LE, 0),
+                Linear(intArrayOf(2, -1), intArrayOf(0, 1), LinearOp.LE, 0),
+            )), pbLearning = false).apply {
+            enableIntegerRowLearning()
+            configureFirstIntegerRowSubtree(enabled = true)
+        }
+        val row = assertNotNull(IntegerConflictRow.source(
+            intArrayOf(0, 2), arrayOf(bigIntOf(4), bigIntOf(-1)), bigIntOf(0), useLo = true,
+        ))
+        assertIs<PropagationResult.Implied>(native.pinIntAtMost(2, 7))
+        assertIs<PropagationResult.Implied>(native.addLearnedIntegerRow(row, lbd = 3))
+        assertEquals(1L, native.intDomain(0).max)
+
+        native.popToLevel(0)
+        assertIs<PropagationResult.Implied>(native.pinIntAtMost(2, 11))
+
+        assertEquals(5L, native.intDomain(0).max)
+    }
+
+    @Test
     fun `the production traversal should consume an integer row with PB disabled`() {
         val native = PropagationSession(Problem(0, 3, arrayOf(IntDomain(0, 6), IntDomain(0, 12), IntDomain(0, 24)),
             arrayOf(

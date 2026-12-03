@@ -23,6 +23,7 @@ internal class LearnedIntegerPropagator(
 ) : LearnedPropagator {
     // Admission owns this propagator, so its cache owner can unlink it without scanning other rows.
     internal var retentionSlot = -1
+    internal var outsidePublicationSubtree = false
     private var fired = false
     override val boolVars: IntArray =
         if (row.guard == Lit.NONE) emptyIntArray() else intArrayOf(Lit.variable(row.guard))
@@ -34,6 +35,10 @@ internal class LearnedIntegerPropagator(
     }
 
     override fun propagate(state: PropagationState, factorId: Int): Boolean {
+        if (outsidePublicationSubtree) {
+            state.integerRowFirstSiblingWakeSkips++
+            return true
+        }
         val initial = !fired
         fired = true
         if (!initial) state.integerRowPostInitialFires++
