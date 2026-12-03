@@ -48,7 +48,8 @@ class LpColdPointProjectionTest {
         val primal = listOf(BigFraction.ofLong(3L))
 
         val projected = assertNotNull(source.projectFreeLogicalRows(LpProjectionMeter()))
-        val compactPoint = assertNotNull(checkedLpWitness(assertNotNull(LpExactState(projected).ownerWorkingModel()), primal))
+        val compact = assertNotNull(LpExactState(projected.model).ownerWorkingModel())
+        val compactPoint = assertNotNull(checkedLpWitness(compact, primal))
         val fullPoint = assertNotNull(checkedLpWitness(assertNotNull(LpExactState(source).ownerWorkingModel()), primal))
 
         assertEquals(1, projected.model.m)
@@ -67,7 +68,8 @@ class LpColdPointProjectionTest {
         val primal = listOf(BigFraction.ofLong(1L))
 
         val projected = assertNotNull(source.projectFreeLogicalRows(LpProjectionMeter()))
-        val result = checkedLpWitness(assertNotNull(LpExactState(projected).ownerWorkingModel()), primal)
+        val compact = assertNotNull(LpExactState(projected.model).ownerWorkingModel())
+        val result = checkedLpWitness(compact, primal)
 
         assertNull(result)
     }
