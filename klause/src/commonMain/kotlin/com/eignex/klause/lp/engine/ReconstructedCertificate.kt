@@ -16,7 +16,17 @@ import com.eignex.util.numbers.shr
 import com.eignex.util.numbers.toLong
 import com.eignex.util.numbers.toLongExact
 
-private class ReconstructedPoint(val witness: ExactLpWitness, val coordinates: List<BigFraction>)
+internal class ReconstructedPointActivities {
+    class Snapshot(val matrix: Any, val rhs: Any, val coordinates: List<Frac128>)
+
+    var retained: Snapshot? = null
+}
+
+private class ReconstructedPoint(
+    val witness: ExactLpWitness,
+    val coordinates: List<BigFraction>,
+    val activities: ReconstructedPointActivities.Snapshot? = null,
+)
 private class ReconstructedDual(
     val value: BigFraction,
     val reduced: List<BigFraction>,
@@ -27,6 +37,7 @@ private class ReconstructedDual(
 private class FixedReconstructionVerifier(
     private val a: ReconstructionAuthority,
     private val meter: ReconstructionMeter,
+    private val pointActivities: ReconstructedPointActivities? = null,
 ) {
     var pointRejection: LpPointRejection? = null
         private set
@@ -99,12 +110,17 @@ private class FixedReconstructionVerifier(
     fun point(primal: List<BigFraction>): ReconstructedPoint? {
         meter.storage(a.size.toLong() * 32L)
         val x = primal.map { from(it) }.toMutableList()
-        val slack = a.rhs.map { from(it) }.toMutableList()
-        for (j in 0 until a.n) {
-            val value = x[j]
-            val entries = a.matrix[j]
-            if (value.isZero) meter.step(entries.size.toLong())
-            else for ((row, coefficient) in entries) slack[row] = minus(slack[row], times(from(coefficient), value))
+        val rhsIdentity = a.pointActivityRhsIdentity
+        val previous = pointActivities?.retained?.takeIf { it.matrix === a.matrix && it.rhs === rhsIdentity }
+        val slack = previous?.let { updateActivities(x, it.coordinates) } ?: run {
+            val fresh = a.rhs.map { from(it) }.toMutableList()
+            for (j in 0 until a.n) {
+                val value = x[j]
+                val entries = a.matrix[j]
+                if (value.isZero) meter.step(entries.size.toLong())
+                else for ((row, coefficient) in entries) fresh[row] = minus(fresh[row], times(from(coefficient), value))
+            }
+            fresh
         }
         x.addAll(slack)
         var value = from(a.constant)
@@ -135,7 +151,51 @@ private class FixedReconstructionVerifier(
                 coordinates[it]
             } else big(plus(x[it], from(a.origins[it])))
         }
-        return ReconstructedPoint(ExactLpWitness(sourcePrimal, big(sourceObjective)), coordinates)
+        val witness = ExactLpWitness(sourcePrimal, big(sourceObjective))
+        val activities = if (pointActivities != null && rhsIdentity != null) {
+            meter.storage(48L)
+            ReconstructedPointActivities.Snapshot(a.matrix, rhsIdentity, x)
+        } else null
+        return ReconstructedPoint(witness, coordinates, activities)
+    }
+
+    private fun updateActivities(x: List<Frac128>, before: List<Frac128>): MutableList<Frac128>? {
+        meter.storage(a.n.toLong() * Int.SIZE_BYTES)
+        val changed = IntArray(a.n)
+        var changes = 0
+        var deltaProducts = 0L
+        var fullProducts = 0L
+        for (j in x.indices) {
+            meter.step()
+            val next = x[j]
+            val prior = before[j]
+            val entries = a.matrix[j].size
+            if (!next.isZero) fullProducts += entries
+            if (next.nHi == prior.nHi && next.nLo == prior.nLo && next.dHi == prior.dHi && next.dLo == prior.dLo) {
+                continue
+            }
+            changed[changes++] = j
+            deltaProducts += entries
+        }
+        if (deltaProducts + changes >= fullProducts) return null
+        meter.storage(a.m.toLong() * 8L)
+        val slack = before.subList(a.n, a.size).toMutableList()
+        // An intermediate difference can overflow even when a fresh activity fits.
+        val update = Frac128Ops()
+        for (i in 0 until changes) {
+            val j = changed[i]
+            val difference = update.minus(x[j], before[j])
+            if (update.overflowed()) return null
+            meter.fixed(difference)
+            for ((row, coefficient) in a.matrix[j]) {
+                val product = update.times(from(coefficient), difference)
+                if (update.overflowed()) return null
+                val value = update.minus(slack[row], meter.fixed(product))
+                if (update.overflowed()) return null
+                slack[row] = meter.fixed(value)
+            }
+        }
+        return slack
     }
 
     fun dual(multipliers: List<BigFraction>, ray: Boolean): ReconstructedDual? {
@@ -324,6 +384,7 @@ private fun classifyPointRejection(column: Int, structuralColumns: Int, strictEn
 private class ReconstructionRun(
     private val a: ReconstructionAuthority, private val meter: ReconstructionMeter,
     private val compactBound: Boolean = false,
+    private val pointActivities: ReconstructedPointActivities? = null,
 ) {
     var pointRejection: LpPointRejection? = null
         private set
@@ -341,7 +402,7 @@ private class ReconstructionRun(
         meter.phase = ReconstructionPhase.POINT
         meter.pointChecks++
         val checked = try {
-            val verifier = FixedReconstructionVerifier(a, meter)
+            val verifier = FixedReconstructionVerifier(a, meter, pointActivities)
             verifier.point(candidate).also { pointRejection = verifier.pointRejection }
         } catch (_: ReconstructionOverflow) {
             meter.verificationRestarts++
@@ -508,6 +569,7 @@ internal fun reconstructCertificate(
     cancellation: ExecutionControl = ExecutionControl.Never,
     limits: ReconstructionLimits = ReconstructionLimits(),
     claim: LpClaim = LpClaim.ATTAINED_OPTIMUM,
+    pointActivities: ReconstructedPointActivities? = null,
 ): ReconstructedCertificate = reconstructCandidates(
     model.n, model.m, primal?.size ?: 0, duals?.size ?: 0, ray?.size ?: 0,
     primal?.let { values -> { meter -> reconstructIeee(values, meter) } },
@@ -518,6 +580,7 @@ internal fun reconstructCertificate(
     goal = if (claim == LpClaim.FEASIBLE_COMPLETION || claim == LpClaim.CONTRADICTION) {
         ReconstructionGoal.POINT
     } else ReconstructionGoal.ATTAINMENT,
+    pointActivities = pointActivities.takeIf { claim == LpClaim.FEASIBLE_COMPLETION && limits.maxBits >= 128 },
     validate = { meter ->
         for (vector in listOfNotNull(primal, duals, ray)) {
             meter.step(vector.size.toLong())
@@ -589,6 +652,7 @@ private fun reconstructCandidates(
     inputObserver: LpCertificationObserver? = null,
     preferBasis: Boolean = false,
     compactBound: Boolean = false,
+    pointActivities: ReconstructedPointActivities? = null,
     validate: (ReconstructionMeter) -> Unit = {},
 ): ReconstructedCertificate {
     require(!compactBound || goal == ReconstructionGoal.BOUND)
@@ -610,7 +674,7 @@ private fun reconstructCandidates(
         } finally {
             inputTimer?.finish(if (inputComplete) "CAPTURED" else "DECLINED", meter.spentWork)
         }
-        val current = ReconstructionRun(authority, meter, compactBound)
+        val current = ReconstructionRun(authority, meter, compactBound, pointActivities)
         run = current
         meter.storage((primalSize.toLong() + dualSize + raySize) * 24L)
         val x = primal?.let { values ->
@@ -740,6 +804,7 @@ private fun reconstructCandidates(
         decline = ReconstructionDecline.CANCELLED
         run = null
     }
+    if (decline == null) run?.point?.activities?.let { pointActivities?.retained = it }
     return ReconstructedCertificate(
         run?.point?.witness,
         run?.bound,

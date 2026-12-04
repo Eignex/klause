@@ -675,6 +675,8 @@ private fun certifyLpResultWithin(
             cancellation = cancellation,
             claim = claim,
             limits = reconstructionGrant(),
+            pointActivities = refinement?.source?.reconstructedPointActivities
+                .takeIf { policy === ProductionLpCertificationPolicy },
         )
         observer?.observe(
             LpCertifier.RATIONAL,

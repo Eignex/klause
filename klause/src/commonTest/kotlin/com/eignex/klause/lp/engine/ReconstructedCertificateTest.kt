@@ -424,6 +424,34 @@ class ReconstructedCertificateTest {
     }
 
     @Test
+    fun `retained activities should leave enough work to check a changed point`() {
+        val zero = ExactLpNumber.of(0L)
+        val one = ExactLpNumber.of(1L)
+        val rhs = ExactLpNumber.of(8L)
+        val source = ExactLpModel(
+            listOf(List(8) { ExactLpEntry(it, one) }, listOf(ExactLpEntry(0, one))),
+            List(8) { rhs },
+            List(10) { ExactLpColumn(ExactLpBounds(ExactLpSide(zero))) },
+            List(8) { ExactLpRow() },
+            ExactLpObjective(List(10) { zero }),
+        )
+        val model = assertNotNull(LpExactState(source).toWorkingModel())
+        val activities = ReconstructedPointActivities()
+        reconstructCertificate(
+            model, doubleArrayOf(2.0, 1.0), claim = LpClaim.FEASIBLE_COMPLETION, pointActivities = activities,
+        )
+        val point = doubleArrayOf(2.0, 2.0)
+        val fresh = reconstructCertificate(model, point, claim = LpClaim.FEASIBLE_COMPLETION)
+
+        val result = reconstructCertificate(
+            model, point, claim = LpClaim.FEASIBLE_COMPLETION, pointActivities = activities,
+            limits = ReconstructionLimits(maxWork = fresh.metrics.work - 1L),
+        )
+
+        assertEquals(listOf(BigFraction.ofLong(2L), BigFraction.ofLong(2L)), result.witness?.primal)
+    }
+
+    @Test
     fun `strict equality should be a bound but never a feasible point`() {
         val zero = ExactLpNumber.of(0L)
         val source = ExactLpModel(
