@@ -756,6 +756,7 @@ internal class JointLinearRepair(
                 compare("discovery", "checked-late-mixed", cutoff = receivingOffer?.value, candidate = value,
                     seedVersion = receivingOffer?.version)
                 if (retained) {
+                    observe("jointRepairLateMixedRetainedQueries")
                     clearReceivingProgress()
                 } else retire()
                 anchor = candidate
@@ -1360,7 +1361,6 @@ internal class JointLinearRepair(
                 retainedProposal = condition
                 retainedMixedCutoff = value
                 publishedQueryIncumbent = candidate
-                observe("jointRepairLateMixedRetainedQueries")
                 true
             }
         } catch (_: IncumbentCheckExhausted) {
