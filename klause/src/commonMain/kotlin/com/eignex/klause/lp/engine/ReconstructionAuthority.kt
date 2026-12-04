@@ -218,6 +218,16 @@ internal class ReconstructionMeter(
         storage(48L)
     }
 
+    fun recordIntegralActivity(product: Long, activity: Long) {
+        val bits = maxOf(signedMagnitudeBits(product), signedMagnitudeBits(activity))
+        maxBits = maxOf(maxBits, bits)
+    }
+
+    private fun signedMagnitudeBits(value: Long): Int {
+        val magnitude = if (value < 0L) 0uL - value.toULong() else value.toULong()
+        return Long.SIZE_BITS - magnitude.countLeadingZeroBits()
+    }
+
     fun snapshot(decline: ReconstructionDecline?) = ReconstructionMetrics(
         attempts, pointChecks, dualChecks, rayChecks, pointSuccesses, dualSuccesses, raySuccesses,
         vectorRestarts, verificationRestarts, work, allocation, maxBits, decline, phase, dualRejection, vectorRejection,

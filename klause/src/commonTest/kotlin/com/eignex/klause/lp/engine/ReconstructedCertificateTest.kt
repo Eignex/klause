@@ -424,6 +424,26 @@ class ReconstructedCertificateTest {
     }
 
     @Test
+    fun `integral activities should leave enough work to verify the point`() {
+        val zero = ExactLpNumber.of(0L)
+        val one = ExactLpNumber.of(1L)
+        val source = ExactLpModel(
+            listOf(List(8) { ExactLpEntry(it, one) }),
+            List(8) { ExactLpNumber.of(3L) },
+            List(9) { ExactLpColumn(ExactLpBounds(ExactLpSide(zero))) },
+            List(8) { ExactLpRow() },
+            ExactLpObjective(List(9) { zero }),
+        )
+        val model = assertNotNull(LpExactState(source).toWorkingModel())
+        val primal = doubleArrayOf(2.0)
+        val rational = reconstructCertificate(model, primal, limits = ReconstructionLimits(maxBits = 63))
+
+        val result = reconstructCertificate(model, primal, limits = ReconstructionLimits(maxWork = rational.metrics.work - 1L))
+
+        assertEquals(listOf(BigFraction.ofLong(2L)), result.witness?.primal)
+    }
+
+    @Test
     fun `strict equality should be a bound but never a feasible point`() {
         val zero = ExactLpNumber.of(0L)
         val source = ExactLpModel(
