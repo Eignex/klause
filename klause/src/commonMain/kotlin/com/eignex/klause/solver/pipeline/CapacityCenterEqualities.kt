@@ -13,7 +13,7 @@ import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
 
-private const val RECOVER_ANCHORED_EQUALITY_CENTER = false
+private const val RECOVER_ANCHORED_EQUALITY_CENTER = true
 
 internal fun repairCapacityCenterEqualities(
     source: SourceProofContext,
