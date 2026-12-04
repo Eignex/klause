@@ -653,7 +653,7 @@ internal class LinearAuthorityInvocation(
                 if (incumbent === proposed) {
                     observeExactCapacity("CycleOwnerAccepted", 1L)
                     coupledCycleAnchor = group.point
-                    setAutomaticGuidance(proposed)
+                    setAutomaticGuidance(proposed, rankFrontier = false)
                 }
             } else callback(proposed, exact)
             observeExactCapacity("CycleEmitted", 1L)
@@ -752,9 +752,9 @@ internal class LinearAuthorityInvocation(
         }
     }
 
-    private fun setAutomaticGuidance(seed: Sample?) {
+    private fun setAutomaticGuidance(seed: Sample?, rankFrontier: Boolean = true) {
         automaticCapacitySeed = seed
-        if (seed != null) rankWithIncumbent = true
+        if (seed != null && rankFrontier) rankWithIncumbent = true
         component.setIncumbentGuidance(guideIncumbent || seed != null)
     }
 
