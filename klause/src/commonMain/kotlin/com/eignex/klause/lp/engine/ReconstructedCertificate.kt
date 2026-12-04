@@ -5,6 +5,7 @@ import com.eignex.klause.simplex.exact.ExactSimplexBound
 import com.eignex.klause.simplex.exact.Frac128
 import com.eignex.klause.simplex.exact.Frac128Ops
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.monotonicNanos
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.abs
@@ -23,6 +24,33 @@ private class ReconstructedDual(
     val selected: List<ExactSimplexBound>,
     val strict: Boolean,
 )
+
+private class PointReconstructionCost {
+    var verifierNanos = 0L
+    var coordinateExportNanos = 0L
+    var witnessExportNanos = 0L
+    var statusNanos = 0L
+    var restarted = false
+    var status: Boolean? = null
+
+    inline fun <T> exportCoordinates(block: () -> T): T {
+        val start = monotonicNanos()
+        try {
+            return block()
+        } finally {
+            coordinateExportNanos += monotonicNanos() - start
+        }
+    }
+
+    inline fun <T> exportWitness(block: () -> T): T {
+        val start = monotonicNanos()
+        try {
+            return block()
+        } finally {
+            witnessExportNanos += monotonicNanos() - start
+        }
+    }
+}
 
 private class FixedReconstructionVerifier(
     private val a: ReconstructionAuthority,
@@ -96,7 +124,7 @@ private class FixedReconstructionVerifier(
     }
     private fun compare(x: Frac128, y: Frac128): Int = sign(minus(x, y))
 
-    fun point(primal: List<BigFraction>): ReconstructedPoint? {
+    fun point(primal: List<BigFraction>, cost: PointReconstructionCost): ReconstructedPoint? {
         meter.storage(a.size.toLong() * 32L)
         val x = primal.map { from(it) }.toMutableList()
         val slack = a.rhs.map { from(it) }.toMutableList()
@@ -128,14 +156,16 @@ private class FixedReconstructionVerifier(
             else value = plus(value, times(from(a.costs[j]), x[j]))
         }
         val sourceObjective = plus(times(value, reciprocal(from(a.scale))), from(a.external))
-        val coordinates = x.map { big(it) }
-        val sourcePrimal = List(a.n) {
-            if (a.origins[it].isZero) {
-                meter.step()
-                coordinates[it]
-            } else big(plus(x[it], from(a.origins[it])))
+        val coordinates = cost.exportCoordinates { x.map { big(it) } }
+        return cost.exportWitness {
+            val sourcePrimal = List(a.n) {
+                if (a.origins[it].isZero) {
+                    meter.step()
+                    coordinates[it]
+                } else big(plus(x[it], from(a.origins[it])))
+            }
+            ReconstructedPoint(ExactLpWitness(sourcePrimal, big(sourceObjective)), coordinates)
         }
-        return ReconstructedPoint(ExactLpWitness(sourcePrimal, big(sourceObjective)), coordinates)
     }
 
     fun dual(multipliers: List<BigFraction>, ray: Boolean): ReconstructedDual? {
@@ -215,7 +245,7 @@ private class BigReconstructionVerifier(
     }
     private fun compare(x: BigFraction, y: BigFraction): Int = sign(minus(x, y))
 
-    fun point(primal: List<BigFraction>): ReconstructedPoint? {
+    fun point(primal: List<BigFraction>, cost: PointReconstructionCost): ReconstructedPoint? {
         meter.storage(a.size.toLong() * 32L)
         val x = primal.map { from(it) }.toMutableList()
         val slack = a.rhs.map { from(it) }.toMutableList()
@@ -247,14 +277,16 @@ private class BigReconstructionVerifier(
             else value = plus(value, times(from(a.costs[j]), x[j]))
         }
         val sourceObjective = plus(times(value, reciprocal(from(a.scale))), from(a.external))
-        val coordinates = x.map { big(it) }
-        val sourcePrimal = List(a.n) {
-            if (a.origins[it].isZero) {
-                meter.step()
-                coordinates[it]
-            } else big(plus(x[it], from(a.origins[it])))
+        val coordinates = cost.exportCoordinates { x.map { big(it) } }
+        return cost.exportWitness {
+            val sourcePrimal = List(a.n) {
+                if (a.origins[it].isZero) {
+                    meter.step()
+                    coordinates[it]
+                } else big(plus(x[it], from(a.origins[it])))
+            }
+            ReconstructedPoint(ExactLpWitness(sourcePrimal, big(sourceObjective)), coordinates)
         }
-        return ReconstructedPoint(ExactLpWitness(sourcePrimal, big(sourceObjective)), coordinates)
     }
 
     fun dual(multipliers: List<BigFraction>, ray: Boolean): ReconstructedDual? {
@@ -324,6 +356,7 @@ private fun classifyPointRejection(column: Int, structuralColumns: Int, strictEn
 private class ReconstructionRun(
     private val a: ReconstructionAuthority, private val meter: ReconstructionMeter,
     private val compactBound: Boolean = false,
+    private val pointGoal: String = "VERIFY",
 ) {
     var pointRejection: LpPointRejection? = null
         private set
@@ -340,15 +373,40 @@ private class ReconstructionRun(
     fun point(candidate: List<BigFraction>, basis: Basis?) {
         meter.phase = ReconstructionPhase.POINT
         meter.pointChecks++
+        val cost = PointReconstructionCost()
+        val startWork = meter.spentWork
+        try {
+            checkPoint(candidate, basis, cost)
+        } finally {
+            val proof = cost.verifierNanos - cost.coordinateExportNanos - cost.witnessExportNanos
+            println(
+                "LP_POINT_COST goal=$pointGoal columns=${a.n} rows=${a.m} basis=${basis != null} " +
+                    "restarted=${cost.restarted} status=${cost.status} work=${meter.spentWork - startWork} " +
+                    "proof=$proof coordinates=${cost.coordinateExportNanos} witness=${cost.witnessExportNanos} " +
+                    "basisStatus=${cost.statusNanos}",
+            )
+        }
+    }
+
+    private fun checkPoint(candidate: List<BigFraction>, basis: Basis?, cost: PointReconstructionCost) {
+        val verificationStart = monotonicNanos()
         val checked = try {
             val verifier = FixedReconstructionVerifier(a, meter)
-            verifier.point(candidate).also { pointRejection = verifier.pointRejection }
+            verifier.point(candidate, cost).also { pointRejection = verifier.pointRejection }
         } catch (_: ReconstructionOverflow) {
+            cost.restarted = true
             meter.verificationRestarts++
             val verifier = BigReconstructionVerifier(a, meter)
-            verifier.point(candidate).also { pointRejection = verifier.pointRejection }
+            verifier.point(candidate, cost).also { pointRejection = verifier.pointRejection }
+        } finally {
+            cost.verifierNanos = monotonicNanos() - verificationStart
         } ?: return
-        val matches = statusesMatch(checked.coordinates, basis)
+        val statusStart = monotonicNanos()
+        val matches = try {
+            statusesMatch(checked.coordinates, basis).also { cost.status = it }
+        } finally {
+            cost.statusNanos = monotonicNanos() - statusStart
+        }
         meter.step()
         meter.pointSuccesses++
         if (point == null || checked.witness.objective < requireNotNull(point).witness.objective) {
@@ -610,7 +668,7 @@ private fun reconstructCandidates(
         } finally {
             inputTimer?.finish(if (inputComplete) "CAPTURED" else "DECLINED", meter.spentWork)
         }
-        val current = ReconstructionRun(authority, meter, compactBound)
+        val current = ReconstructionRun(authority, meter, compactBound, goal.name)
         run = current
         meter.storage((primalSize.toLong() + dualSize + raySize) * 24L)
         val x = primal?.let { values ->
