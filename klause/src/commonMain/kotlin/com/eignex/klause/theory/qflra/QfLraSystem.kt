@@ -299,7 +299,7 @@ internal class LiveQfLraSystem(
             }
             return holds(column, value)
         }
-        val changed = checkedState?.let { previous -> state.checkChangedBounds(previous, ::acceptsColumn) }
+        val changed = checkedState?.let { previous -> state.checkChangedBounds(previous, stop, ::acceptsColumn) }
         if (changed == false) return false
         if (changed == null) {
             for (column in point.indices) if (!acceptsColumn(column)) return false

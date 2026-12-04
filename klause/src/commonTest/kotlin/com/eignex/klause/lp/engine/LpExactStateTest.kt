@@ -56,6 +56,30 @@ class LpExactStateTest {
     }
 
     @Test
+    fun `point rechecks should visit the differing bound columns across sibling scopes`() {
+        val source = assertNotNull(LpBuilder().apply { repeat(3) { addVar(0L, 10L) } }
+            .build(Sense.MINIMIZE).authoritativeModel())
+        val trail = LpBoundTrail(source)
+        val side = ExactLpSide(ExactLpNumber.of(4L), strict = true)
+        assertTrue(trail.assertBound(2, false, side, 1L))
+        assertTrue(trail.push())
+        assertTrue(trail.assertBound(0, false, side, 2L))
+        val checked = trail.state
+        assertTrue(trail.pop(0))
+        assertTrue(trail.push())
+        assertTrue(trail.assertBound(1, true, side, 3L))
+        val visited = ArrayList<Int>()
+
+        val result = trail.state.checkChangedBounds(checked, ExecutionControl.Never) {
+            visited += it
+            true
+        }
+
+        assertEquals(true, result)
+        assertEquals(listOf(0, 1), visited)
+    }
+
+    @Test
     fun `single appended bounds match a fresh exact replay`() {
         val source = assertNotNull(LpBuilder().apply { repeat(2) { addVar(0L, 10L) } }
             .build(Sense.MINIMIZE).authoritativeModel())

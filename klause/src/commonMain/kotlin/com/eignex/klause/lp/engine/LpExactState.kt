@@ -4,6 +4,7 @@ import com.eignex.klause.simplex.exact.ContinuationDecline
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.pollStop
 import com.eignex.util.arrays.binarySearchInt
+import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.LongHashSet
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.magnitudeBitLength
@@ -289,11 +290,14 @@ internal class LpExactState internal constructor(
         return ceiling
     }
 
-    private fun sharedPrefix(before: List<LpBoundAssertion>): Int {
+    private inline fun sharedPrefix(before: List<LpBoundAssertion>, visit: () -> Unit = {}): Int {
         if (activeAssertions === before) return activeAssertions.size
         val limit = minOf(before.size, activeAssertions.size)
         var k = 0
-        while (k < limit && before[k] === activeAssertions[k]) k++
+        while (k < limit && before[k] === activeAssertions[k]) {
+            visit()
+            k++
+        }
         return k
     }
 
@@ -383,9 +387,38 @@ internal class LpExactState internal constructor(
         objectiveRevision == other.objectiveRevision && popRevision == other.popRevision &&
         rowRevision == other.rowRevision && rows.sameAuthority(other.rows)
 
-    internal fun checkChangedBounds(previous: LpExactState, check: (Int) -> Boolean): Boolean? {
-        if (boundPredecessor !== previous.scalarIdentity) return null
-        return changedBounds.all(check)
+    internal fun checkChangedBounds(previous: LpExactState, stop: ExecutionControl, check: (Int) -> Boolean): Boolean? {
+        if (boundPredecessor === previous.scalarIdentity) return changedBounds.all(check)
+        if (!baseModel.sharesRegion(previous.baseModel) || rows !== previous.rows) return null
+
+        val before = previous.activeAssertions
+        val shared = sharedPrefix(before) {
+            stop.charge(1)
+            if (stop.pollStop()) return false
+        }
+        val touched = IntHashSet()
+        if (!collectChangedBoundColumns(before, shared, touched, stop) ||
+            !collectChangedBoundColumns(activeAssertions, shared, touched, stop)
+        ) return false
+        val count = touched.size
+        stop.charge(count.toLong() * (1L + Int.SIZE_BITS - count.countLeadingZeroBits()))
+        if (stop()) return false
+        return touched.toIntArray().apply { sort() }.all(check)
+    }
+
+    // Both suffixes matter when a retraction removes the side that used to determine a column's bound.
+    private fun collectChangedBoundColumns(
+        assertions: List<LpBoundAssertion>,
+        shared: Int,
+        touched: IntHashSet,
+        stop: ExecutionControl,
+    ): Boolean {
+        for (index in shared until assertions.size) {
+            stop.charge(1)
+            if (stop.pollStop()) return false
+            touched.add(assertions[index].column)
+        }
+        return true
     }
 
     internal fun inheritProjection(previous: LpExactState) {
