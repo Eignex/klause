@@ -15,12 +15,14 @@ import com.eignex.klause.lp.optimization.linearCoordinatesSupported
 import com.eignex.klause.lp.optimization.withLinearAuthority
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.evidence.SourceClaim
+import com.eignex.klause.solver.evidence.SourceCondition
 import com.eignex.klause.solver.evidence.SourceCoordinate
 import com.eignex.klause.solver.evidence.SourceDerivation
 import com.eignex.klause.solver.evidence.SourceEvidence
 import com.eignex.klause.solver.evidence.SourceEvidenceCheck
 import com.eignex.klause.solver.evidence.SourceEvidenceVerifier
 import com.eignex.klause.solver.evidence.SourceProofContext
+import com.eignex.klause.solver.evidence.checkWitness
 import com.eignex.klause.solver.objective.OptimalityGap
 import com.eignex.klause.solver.result.SolveStats
 import com.eignex.klause.solver.result.TerminationReason
@@ -99,6 +101,8 @@ internal class LinearAuthorityInvocation(
     private var closed = false
     private var lastExactCapacityVersion = 0L
     private var exactCapacityProved = false
+    private val groupGuidance = GUIDE_WITH_CHECKED_CAPACITY_GROUP && boundOrdered && capacityReceipt != null
+    private var capacityGroup: Pair<Sample, ExactCapacityClosureSearch.Proof>? = null
     private var capacitySupportReady = false
     private var capacitySupport: UnloadedCapacityClosures? = null
     private var capacityVerifier: CapacityVerifier? = null
@@ -184,7 +188,9 @@ internal class LinearAuthorityInvocation(
         reliabilityBranching = if (boundOrdered) frontierBranching else SourceReliabilityBranching.SourceOrder,
         probeCutoff = { value },
         preferCapacityClosure = if (automaticCapacity || (capacityBranchGuidance && guideIncumbent))
-            ::preferCapacityClosure else null)
+            ::preferCapacityClosure else null,
+        groupPreference = if (groupGuidance) ::capacityGroupPreference else null,
+        onGroupWitness = if (groupGuidance) ::offerGroupSuccessor else null)
     private val session = SearchComponentSet(listOf(component)).session(params.maxLeaves, stop,
         atoms = if (params.sourceRefutationPropagation) SearchAtomRegistry(
             context.coordinates.filter {
@@ -215,7 +221,7 @@ internal class LinearAuthorityInvocation(
                 else -> requireNotNull(left.second).compareTo(requireNotNull(right.second))
             }
         }, ::paused, { incumbentRevision },
-        preferFirstChild = if (frontierBranching == SourceReliabilityBranching.Automatic) {
+        preferFirstChild = if (frontierBranching == SourceReliabilityBranching.Automatic || groupGuidance) {
             component::preferCheckedSplitContinuation
         } else null,
         prepareDecisionCommit = if (frontierBranching != SourceReliabilityBranching.SourceOrder) {
@@ -339,6 +345,68 @@ internal class LinearAuthorityInvocation(
 
     fun canPayReceivingReceipt(): Boolean = work < endWork && sliceEnd?.hasPassedNow() != true
 
+    private fun capacityAllowance(): Long {
+        val remaining = (endWork - work).coerceIn(0L, Long.MAX_VALUE / LP_WORK_PER_NODE)
+        return (remaining * LP_WORK_PER_NODE - funding.spent % LP_WORK_PER_NODE).coerceAtLeast(0L)
+    }
+
+    private fun capacityGroupPreference(condition: SourceCondition, coordinate: SourceCoordinate,
+        threshold: BigFraction): Pair<Boolean, BigFraction>? {
+        val (offered, proof) = capacityGroup ?: return null
+        if (capacityReceipt?.invoke(offered)?.first != lastExactCapacityVersion ||
+            value?.let { it <= proof.value } == true
+        ) {
+            capacityGroup = null
+            return null
+        }
+        if (coordinate.kind != SourceCoordinate.Kind.Integer || coordinate.id !in 0 until proof.point.numIntVars ||
+            !canPayReceivingReceipt() || stop()
+        ) return null
+        val allowance = capacityAllowance()
+        if (allowance == 0L) return null
+        val before = funding.spent
+        val bytes = funding.allocated
+        return try {
+            funding.withinWorkAllowance(allowance) {
+                val control = BoundedIncumbentCheck(budget, stop or ExecutionControl { !canPayReceivingReceipt() })
+                val storage = 512L + 192L * (condition.coordinateRestrictionCount + condition.integerRowStorageEntries)
+                if (control() || !funding.reserveAllocation(storage)) return@withinWorkAllowance null
+                if (condition.checkWitness(proof.point, control) != SourceEvidenceCheck.Checked || control()) {
+                    return@withinWorkAllowance null
+                }
+                val splitValue = BigFraction.of(proof.point.exactIntValue(coordinate.id), BIG_ONE)
+                (splitValue > threshold) to proof.value
+            }
+        } catch (_: IncumbentCheckExhausted) {
+            null
+        } finally {
+            observeExactCapacity("GuideWork", funding.spent - before)
+            observeExactCapacity("GuideAllocation", funding.allocated - bytes)
+        }
+    }
+
+    private fun offerGroupSuccessor(sample: Sample, cutoff: BigFraction) {
+        val exact = workingValue(sample, external = false, stop) ?: return
+        val allowance = capacityAllowance()
+        val original = incumbentCompletionCheck
+        if (original != null && exact < cutoff && allowance > 0L && canPayReceivingReceipt()) {
+            val before = funding.spent
+            val accepted = try {
+                funding.withinWorkAllowance(allowance) {
+                    val control = BoundedIncumbentCheck(budget, stop or ExecutionControl { !canPayReceivingReceipt() })
+                    !control() && original(sample, exact, control) && !control()
+                }
+            } catch (_: IncumbentCheckExhausted) {
+                false
+            } finally {
+                observeExactCapacity("GuidedOriginalWork", funding.spent - before)
+            }
+            if (accepted) sample.capacityGroupWitness = true
+            observeExactCapacity(if (accepted) "GuidedOriginalChecked" else "GuidedOriginalUnavailable", 1L)
+        }
+        acceptOffer(sample, exact, external = false)
+    }
+
     private fun probeExactCapacityClosure(sample: Sample) {
         val receipt = capacityReceipt ?: return
         val original = incumbentCompletionCheck ?: return
@@ -350,8 +418,7 @@ internal class LinearAuthorityInvocation(
         if (capacitySupportReady && capacitySupport == null) return
         val (version, cutoff) = receipt(sample) ?: return
         if (version <= lastExactCapacityVersion || value?.let { it < cutoff } == true) return
-        val remaining = (endWork - work).coerceIn(0L, Long.MAX_VALUE / LP_WORK_PER_NODE)
-        val allowance = (remaining * LP_WORK_PER_NODE - funding.spent % LP_WORK_PER_NODE).coerceAtLeast(0L)
+        val allowance = capacityAllowance()
         if (allowance == 0L) return
         lastExactCapacityVersion = version
         val before = funding.spent
@@ -418,9 +485,12 @@ internal class LinearAuthorityInvocation(
                 if (control()) return@withinWorkAllowance
                 exactCapacityProved = true
                 observeExactCapacity("Proofs", 1L)
-                proof.point.exactCapacityClosureWitness = true
-                callback(proof.point, proof.value)
-                observeExactCapacity("Emitted", 1L)
+                if (groupGuidance && funding.availableWork > 1L && funding.reserveAllocation(64L)) {
+                    budget.observe(preparation = 1L)
+                    capacityGroup = sample to proof
+                    observeExactCapacity("GuideRetained", 1L)
+                }
+                observeExactCapacity("ProofWithheld", 1L)
             }
         } catch (_: IncumbentCheckExhausted) {
             observeExactCapacity("AllowanceSpent", 1L)
@@ -733,3 +803,5 @@ internal class LinearAuthorityInvocation(
         }
     }
 }
+
+private const val GUIDE_WITH_CHECKED_CAPACITY_GROUP = false
