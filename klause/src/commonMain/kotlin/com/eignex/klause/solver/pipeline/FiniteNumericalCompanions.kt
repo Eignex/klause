@@ -200,7 +200,11 @@ internal class FiniteNumericalCompanions private constructor(
         val repair = slot.own(JointLinearRepair(model, context, objective, limits,
             boundOrdered = true, external = {
                 sharedIncumbent(companion(), sharePoints) { readVersion = it }
-            }, externalVersion = { readVersion }, onIncumbentImport = {
+            }, externalVersion = { readVersion },
+            externalCutoff = if (automaticMixedResidual && sharePoints) {
+                { incumbents.exchange.current()?.objective }
+            } else null,
+            onIncumbentImport = {
                 importedVersion = readVersion
                 companion().observeLifecycle(PortfolioLifecycleKind.INCUMBENT_IMPORTED, importedVersion)
             }, onIncumbentUse = {
