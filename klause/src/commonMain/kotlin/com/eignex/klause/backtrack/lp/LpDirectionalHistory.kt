@@ -226,6 +226,39 @@ internal class LpDirectionalHistory(
         val upGain = history.up.gain
         if (downGain == 0.0 || upGain == 0.0) return 0.0
         charge(2L)
+        return projectedScore(value, downGain, upGain)
+    }
+
+    fun shadowEstimate(variable: VarRef, value: Double): Double {
+        if (!value.isFinite() || (variable is VarRef.Bool && value !in 0.0..1.0)) return Double.NaN
+        val history = gains[variable] ?: return Double.NaN
+        if (!stableNow(history.down) || !stableNow(history.up)) return Double.NaN
+        val fraction = value - floor(value)
+        if (fraction <= DISTANCE_TOL || fraction >= 1.0 - DISTANCE_TOL) return Double.NaN
+        val downGain = history.down.gain
+        val upGain = history.up.gain
+        return if (downGain == 0.0 || upGain == 0.0) 0.0 else projectedScore(value, downGain, upGain)
+    }
+
+    private fun stableNow(direction: Direction): Boolean = direction.stable &&
+        stamp - direction.stamp <= maxAge && stamp - direction.previousStamp <= maxAge
+
+    fun hasBetterShadowRival(
+        baseline: VarRef,
+        minimumScore: Double,
+        point: (VarRef) -> Double,
+        available: (VarRef) -> Boolean,
+    ): Boolean {
+        val entries = candidates ?: return false
+        for (index in 0 until candidateCount) {
+            val variable = checkNotNull(entries[index])
+            if (variable == baseline || !available(variable)) continue
+            if (shadowEstimate(variable, point(variable)) > minimumScore) return true
+        }
+        return false
+    }
+
+    private fun projectedScore(value: Double, downGain: Double, upGain: Double): Double {
         val fraction = value - floor(value)
         val downRoot = sqrt(downGain) * sqrt(fraction)
         val upRoot = sqrt(upGain) * sqrt(1.0 - fraction)

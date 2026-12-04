@@ -183,6 +183,17 @@ internal class LpHints(
 
     val hasDirectionalCandidates: Boolean get() = hasDirectionalScore()
 
+    fun observeSelectorFallback(baseline: VarRef, minimumScore: Double, available: (VarRef) -> Boolean) {
+        if (!hasDirectionalScore() || !available(baseline)) return
+        observe("SELECTOR_FALLBACK_LIVE")
+        val reference = history.shadowEstimate(baseline, value(baseline))
+        if (!reference.isFinite()) return
+        observe("SELECTOR_FALLBACK_FINITE_REFERENCE")
+        if (history.hasBetterShadowRival(baseline, maxOf(reference, minimumScore), ::value, available)) {
+            observe("SELECTOR_FALLBACK_BETTER_RIVAL")
+        }
+    }
+
     private fun readyDirectionalScore(variable: VarRef): Double {
         charge(1L)
         observe("PASSIVE_VARIABLE_SCORE")

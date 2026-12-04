@@ -45,6 +45,15 @@ internal fun LpEngine.lpBranchPick(session: PropagationSession, hints: LpHints?)
         cancelled = { params.cancellation() })
 }
 
+internal fun LpHints.observeLpSelectorFallback(session: PropagationSession, baseline: VarRef) {
+    observeSelectorFallback(baseline, LP_BRANCH_MIN_SCORE) { variable ->
+        when (variable) {
+            is VarRef.Bool -> session.needsBoolDecision(variable.varId)
+            is VarRef.IntVar -> session.needsIntDecision(variable.varId)
+        }
+    }
+}
+
 // Below this a variable is effectively LP-integral or cost-free, so the configured selector decides.
 private const val LP_BRANCH_MIN_SCORE = 1e-9
 

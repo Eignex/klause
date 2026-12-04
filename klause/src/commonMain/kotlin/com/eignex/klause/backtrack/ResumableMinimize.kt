@@ -5,6 +5,7 @@ import com.eignex.klause.backtrack.lp.lbTreeSearch
 import com.eignex.klause.backtrack.lp.lpBranchPick
 import com.eignex.klause.backtrack.lp.lpFeasibilityPump
 import com.eignex.klause.backtrack.lp.lpRoundingProbe
+import com.eignex.klause.backtrack.lp.observeLpSelectorFallback
 import com.eignex.klause.backtrack.lp.orderRootValues
 import com.eignex.klause.backtrack.lp.pickRootComponent
 import com.eignex.klause.backtrack.lp.prepareRootComponentOrder
@@ -1820,6 +1821,7 @@ internal class ResumableMinimize(
         private var sourcePreference: Pair<RootPrimalTargets, Long>? = null
         private var sourceDecision: SearchDecision? = null
         private var sourceValueObserved = false
+        private var selectorFallbackEligible = false
 
         override fun onBranch(variable: VarRef) {
             sourcePreference = null
@@ -1840,13 +1842,21 @@ internal class ResumableMinimize(
         }
 
         override fun pick(session: PropagationSession): VarRef? {
+            selectorFallbackEligible = false
             if (incumbents.current() == null && !preferFullRootValue(session)) {
                 lpEngine.pickRootComponent(session, params.cancellation)?.let {
                     lpHints?.selected(null)
                     return it
                 }
             }
-            return lpEngine.lpBranchPick(session, lpHints)
+            val variable = lpEngine.lpBranchPick(session, lpHints)
+            selectorFallbackEligible = variable == null && lpHints?.hasDirectionalCandidates == true &&
+                !lpHints.hasComponentValues
+            return variable
+        }
+
+        override fun onSelectorFallback(variable: VarRef) {
+            if (selectorFallbackEligible) lpHints?.observeLpSelectorFallback(session, variable)
         }
 
         override fun orderValues(variable: VarRef, values: Sequence<Long>): Sequence<Long> {
