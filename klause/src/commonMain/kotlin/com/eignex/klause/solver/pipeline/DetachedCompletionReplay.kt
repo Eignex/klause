@@ -39,6 +39,7 @@ internal fun replayDetachedCompletion(
     exactBasis: Boolean,
     dualBound: Boolean,
     coupledCycles: Boolean,
+    premiseScreen: Boolean,
     cancellation: ExecutionControl,
 ): JsonObject {
     require(!dualBound || exactBasis)
@@ -159,10 +160,23 @@ internal fun replayDetachedCompletion(
                 observe("CycleCaptureWork", funding.spent - before)
                 observe("CycleCaptureAllocation", funding.allocated - bytes)
             }
+            val screen = if (cycles != null && premiseScreen) {
+                val screenWork = funding.spent
+                val screenBytes = funding.allocated
+                try {
+                    CapacityCyclePremiseScreen.capture(source, group, arithmetic, control, ::observe)
+                } catch (_: CapacityClosureArithmeticUnavailable) {
+                    observe("CycleScreenDeclined", 1L)
+                    null
+                } finally {
+                    observe("CycleIndexWork", funding.spent - screenWork)
+                    observe("CycleIndexAllocation", funding.allocated - screenBytes)
+                }
+            } else null
             val movedWork = funding.spent
             val movedBytes = funding.allocated
             try {
-                cycles?.firstAccepted { proposed ->
+                cycles?.firstAccepted(screen) { proposed ->
                     val checkStarted = funding.spent
                     val checkBytes = funding.allocated
                     try {
