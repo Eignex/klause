@@ -45,6 +45,7 @@ internal class ConnectedDiffnRepair(
     var debt = 0L
         private set
     val rejected: Boolean get() = admission == null && !admitted
+    val hasBoundScope: Boolean get() = bound
     private var installed = false
 
     fun advance(
