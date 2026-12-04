@@ -57,9 +57,22 @@ internal class ExactComparison(
     fun rowsInto(rows: MutableList<ExactRationalInequality>, values: ExactColumnValues) =
         rowsInto(rows, if (op == LinearOp.NE) directionAt(values) else null)
 
+    fun rowsInto(rows: MutableList<ExactRationalInequality>, direction: LinearOp? = null) {
+        forEachInequalitySide(direction) { rhs, strict, negated, _ ->
+            rows += when {
+                terms.isEmpty() -> exactRow(emptyMap(), rhs)
+                negated -> ordered.negatedRow(rhs, strict)
+                else -> ordered.row(rhs, strict)
+            }
+        }
+    }
+
     // [direction] is read only for a `≠`. An integer disequality tightens by one; a continuous one turns
     // strict, because no next value exists below a real bound.
-    fun rowsInto(rows: MutableList<ExactRationalInequality>, direction: LinearOp? = null) {
+    inline fun forEachInequalitySide(
+        direction: LinearOp? = null,
+        visit: (rhs: BigFraction, strict: Boolean, negated: Boolean, last: Boolean) -> Unit,
+    ) {
         if (terms.isEmpty()) {
             val holds = when (op) {
                 LinearOp.LE -> if (strict) BigFraction.ZERO < bound else BigFraction.ZERO <= bound
@@ -67,25 +80,30 @@ internal class ExactComparison(
                 LinearOp.EQ -> bound.isZero
                 LinearOp.NE -> !bound.isZero
             }
-            if (!holds) rows += exactRow(emptyMap(), BigFraction.MINUS_ONE)
+            if (!holds) {
+                val negated = op == LinearOp.GE || (op == LinearOp.NE && direction == LinearOp.GE)
+                visit(BigFraction.MINUS_ONE, false, negated, true)
+            }
             return
         }
         when (op) {
-            LinearOp.LE -> rows += ordered.row(bound, strict)
+            LinearOp.LE -> visit(bound, strict, false, true)
 
-            LinearOp.GE -> rows += ordered.negatedRow(bound.negated(), strict)
+            LinearOp.GE -> visit(bound.negated(), strict, true, true)
 
             LinearOp.EQ -> {
-                rows += ordered.row(bound, strict = false)
-                rows += ordered.negatedRow(bound.negated(), strict = false)
+                visit(bound, false, false, false)
+                visit(bound.negated(), false, true, true)
             }
 
             LinearOp.NE -> when (requireNotNull(direction) { "exact disequality direction is missing" }) {
-                LinearOp.LE -> rows += ordered.row(if (hasReals) bound else bound - BigFraction.ONE, hasReals)
+                LinearOp.LE -> visit(if (hasReals) bound else bound - BigFraction.ONE, hasReals, false, true)
 
-                LinearOp.GE -> rows += ordered.negatedRow(
+                LinearOp.GE -> visit(
                     if (hasReals) bound.negated() else bound.negated() - BigFraction.ONE,
                     hasReals,
+                    true,
+                    true,
                 )
 
                 else -> error("exact disequality direction must be an inequality")
