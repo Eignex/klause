@@ -6,6 +6,8 @@ import com.eignex.klause.solver.evidence.SourceProofContext
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 
+private const val BORROW_CENTER_EQUALITY_PAIRS = false
+
 internal class ExactCapacityClosureSearch(
     private val source: SourceProofContext,
     private val funding: SourceLpFunding,
@@ -59,6 +61,21 @@ internal class ExactCapacityClosureSearch(
         checkWorking(exact, control)?.let { return exact to it }
         val projected = projectCapacityCenterBounds(source, exact, funding, control, arithmetic, observe) ?: exact
         if (projected !== exact) checkWorking(projected, control)?.let { return projected to it }
+        if (BORROW_CENTER_EQUALITY_PAIRS) {
+            val borrowed = try {
+                repairCapacityCenterEqualities(source, projected, funding, control, arithmetic, observe,
+                    borrowPairs = true)
+            } catch (_: CapacityClosureArithmeticUnavailable) {
+                null
+            }
+            val value = borrowed?.let { checkWorking(it, control) }
+            if (borrowed != null && value != null) {
+                observe("BorrowedCenterChecked", 1L)
+                return borrowed to value
+            }
+            observe("BorrowedCenterFallback", 1L)
+        }
+        if (control()) return null
         val repaired = repairCapacityCenterEqualities(source, projected, funding, control, arithmetic, observe)
         val value = repaired?.let { checkWorking(it, control) }
         if (value == null) {
