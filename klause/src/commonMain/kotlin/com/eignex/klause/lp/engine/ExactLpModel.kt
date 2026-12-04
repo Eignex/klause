@@ -218,6 +218,8 @@ internal class ExactLpModel private constructor(
     fun column(j: Int): ExactLpColumn = columns[j]
     fun row(i: Int): ExactLpRow = rows[i]
     fun rhs(i: Int): ExactLpNumber = rightHandSide[i]
+
+    internal val pointActivityRhsIdentity: Any get() = rightHandSide
     fun entries(j: Int): List<ExactLpEntry> = matrix[j].toList()
 
     // Engine kernels read the owned immutable list; caller snapshots go through entries.

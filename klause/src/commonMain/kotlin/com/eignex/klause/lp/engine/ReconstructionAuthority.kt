@@ -252,6 +252,7 @@ internal class ReconstructionAuthority private constructor(
         this(state, null, meter, probeMatrix)
 
     private val source = state?.model
+    val pointActivityRhsIdentity: Any? get() = source?.pointActivityRhsIdentity
     val n = source?.n ?: requireNotNull(floating).n
     val m = source?.m ?: requireNotNull(floating).m
     val size = source?.numVars ?: requireNotNull(floating).numVars

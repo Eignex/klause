@@ -29,6 +29,7 @@ internal class LpScopedSolver(
     private var querySequence = 0L
     private val continuationCache = LpExactContinuationCache()
     private val checkedResults = LpCounterResults()
+    internal val reconstructedPointActivities = ReconstructedPointActivities()
     internal val refinementCache = LpRefinementCache()
     internal val pointRecoveryCache = LpRefinementCache()
     private var trail = LpBoundTrail(initial)
@@ -1237,6 +1238,7 @@ internal class LpScopedSolver(
         discardFloatProgress()
         closed = true
         continuationCache.clear()
+        reconstructedPointActivities.retained = null
         checkedResults.declineStorage()
         lastResult = null
         val current = solver

@@ -299,6 +299,11 @@ Exact point reconstruction checks every bound. It skips matrix products for zero
 primal coordinates and objective products for zero objective coefficients. It
 reuses converted coordinates where the source origin is zero. The complete input
 is admitted before these shortcuts.
+The scoped feasibility owner can retain one checked fixed-width point and its
+logical activities. With the same owned matrix and right-hand side, it applies
+changed structural coordinates when they require fewer products than a fresh
+calculation. An overflowing update falls back to fresh activities. Every point
+still checks all current bounds and the objective before publishing a witness.
 Reconstruction shares a complete immutable coefficient capture across models with
 the same owned matrix. Each invocation repeats input, scalar, work and allocation
 admission; bounds, premises, right-hand sides and objective values are read from
