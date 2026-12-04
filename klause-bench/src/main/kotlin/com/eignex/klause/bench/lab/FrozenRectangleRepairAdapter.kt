@@ -153,6 +153,7 @@ private object FrozenRectangleRepair : BenchSuite {
             require(p.getValue("span-rectangle").toInt() > 0)
             require(p.getValue("span-axis") in setOf("width", "height"))
         }
+        p["zero-origin-rectangle"]?.let { require(policy == "target-geometry" && it.toInt() > 0) }
         p["lb-tree-search"]?.toBooleanStrict()
         p["scoped-presolve"]?.toBooleanStrict()
         val reference = policy == "reference-source"
@@ -256,9 +257,13 @@ private object FrozenRectangleRepair : BenchSuite {
             val variable = program.intArray("c_${p.getValue("span-axis")}")[p.getValue("span-rectangle").toInt() - 1]
             SpanCap(variable, maximum.toLong())
         }
+        val zeroOriginRectangle = p["zero-origin-rectangle"]?.toInt()
+        val zeroOrigins = zeroOriginRectangle?.let { rectangle ->
+            listOf(program.intArray("cx_min")[rectangle - 1], program.intArray("cy_min")[rectangle - 1])
+        }.orEmpty()
         val pinRows = geometryPins.values.distinct().map { id ->
             Linear(longArrayOf(1L), intArrayOf(id), LinearOp.EQ, center.intValue(id))
-        }
+        } + zeroOrigins.map { id -> Linear(longArrayOf(1L), intArrayOf(id), LinearOp.EQ, 0L) }
         val preparationMs = prep.elapsedNow().inWholeMilliseconds
         val centerReceipt = if (geometry) checker.point("center", sourceCenter, starting) else null
         check(centerReceipt == null || centerReceipt["state"]?.jsonPrimitive?.content == "valid")
@@ -328,6 +333,7 @@ private object FrozenRectangleRepair : BenchSuite {
             check(target == null || score <= target)
             check(scope.all { it.holds(sample) } && released.none { it.holds(sample) })
             check(geometryPins.values.all { sample.intValue(it) == center.intValue(it) })
+            check(zeroOrigins.all { sample.intValue(it) == 0L })
             check(spanCap?.holds(sample) != false)
             check(holds(original, sample, ExecutionControl.Never)) { "Improvement violates the compiled original" }
             val path = "$name-$score.dzn"
@@ -448,6 +454,7 @@ private object FrozenRectangleRepair : BenchSuite {
                     put("rectangle", p.getValue("span-rectangle").toInt())
                     put("maximum", spanCap.maximum)
                 })
+                zeroOriginRectangle?.let { put("zeroOriginRectangle", it) }
                 p["lb-tree-search"]?.let { put("lbTreeSearch", it.toBooleanStrict()) }
                 p["scoped-presolve"]?.let { put("scopedPresolve", scopedPresolve) }
                 p["geometry-switch"]?.let { put("geometrySwitch", Reports.json.parseToJsonElement(it)) }
