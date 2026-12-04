@@ -119,10 +119,10 @@ internal class ExactRowForm(
     private val rhs: BigFraction,
     private val booleanLiterals: IntArray,
     private val booleanCoefficients: List<BigFraction>,
-    private val relation: LinearOp,
-    private val strict: Boolean,
-    private val hasReals: Boolean,
-    private val ordered: ExactOrderedTerms,
+    val relation: LinearOp,
+    val strict: Boolean,
+    val hasReals: Boolean,
+    val ordered: ExactOrderedTerms,
 ) {
     val hasBooleanTerms get() = booleanLiterals.isNotEmpty()
     private val fixedComparison = if (booleanLiterals.isEmpty()) {
