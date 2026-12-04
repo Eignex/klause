@@ -99,7 +99,9 @@ internal fun repairCapacityCenterEqualities(
                 val id = key.id
                 control.charge(8L)
                 when (key.kind) {
-                    SourceCoordinate.Kind.Boolean -> if (sample.boolValue(id)) rhs = arithmetic.subtract(rhs, coefficient)
+                    SourceCoordinate.Kind.Boolean -> if (sample.boolValue(id)) {
+                        rhs = arithmetic.subtract(rhs, coefficient)
+                    }
                     SourceCoordinate.Kind.Integer -> rhs = arithmetic.subtract(rhs,
                         arithmetic.multiply(coefficient, BigFraction.of(sample.exactIntValue(id), BIG_ONE)))
                     SourceCoordinate.Kind.Real -> if (fixed[id]) rhs = arithmetic.subtract(rhs,

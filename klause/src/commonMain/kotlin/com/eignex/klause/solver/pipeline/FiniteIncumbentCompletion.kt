@@ -10,7 +10,8 @@ import com.eignex.util.numbers.BigFraction
 internal fun FiniteExecutionRequest.incumbentCompletionCheck(
     reuse: FiniteIncumbentReuseControls,
 ): ((Sample, BigFraction, ExecutionControl) -> Boolean)? {
-    if (numericalCompanionParams?.sourceIncumbentCompletion != true && !reuse.automatic && !reuse.exactCapacityClosure) {
+    val explicit = numericalCompanionParams?.sourceIncumbentCompletion == true
+    if (!explicit && !reuse.automatic && !reuse.exactCapacityClosure) {
         return null
     }
     val original = sourceInvocation?.linearSource ?: return null
