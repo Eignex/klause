@@ -16,6 +16,32 @@ import kotlin.test.assertTrue
 
 class LpDirectionalProbesTest {
     @Test
+    fun `fixed group recourse should leave the paid parent solver intact`() {
+        val builder = LpBuilder()
+        repeat(3) { builder.addVar(0, 1, cost = longArrayOf(3L, 2L, 4L)[it]) }
+        repeat(3) { builder.addRow(intArrayOf(it, (it + 1) % 3), longArrayOf(1, 1), Relation.GE, 1L) }
+        val state = LpExactState(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
+        val model = assertNotNull(state.ownerWorkingModel())
+        RevisedSimplex(model).use { parent ->
+            val point = assertNotNull(parent.solve())
+            val before = parent.lastMetrics
+            var charged = 0L
+
+            val child = assertNotNull(parent.detachedFixedPrimal(state, point.basis, intArrayOf(0, 1),
+                longArrayOf(1L, 0L), 1_000_000L, 32_000_000L, ExecutionControl.Never) { preparation, solve, _ ->
+                charged += preparation + solve
+            })
+
+            assertEquals(1.0, child[0], 1e-7)
+            assertEquals(0.0, child[1], 1e-7)
+            assertEquals(1.0, child[2], 1e-7)
+            assertTrue(charged in 1L..1_000_000L)
+            assertEquals(before, parent.lastMetrics)
+            assertEquals(point.objective, assertNotNull(parent.resolveBounds()).objective, 1e-7)
+        }
+    }
+
+    @Test
     fun `cancellation after a seeded child withholds advice and retains work`() {
         val n = 12
         val diagonal = n / 2 + 2L
