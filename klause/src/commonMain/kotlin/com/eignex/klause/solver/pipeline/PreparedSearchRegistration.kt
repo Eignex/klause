@@ -18,6 +18,8 @@ import com.eignex.klause.solver.search.SourceCoordinateAgreement
 import com.eignex.klause.solver.search.SourceCoordinateAgreementComponent
 import com.eignex.klause.theory.qflra.ExactLiraSearchComponent
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.PrimaryWorkerStage
+import com.eignex.klause.util.measurePrimaryWorkerCost
 
 internal class SearchComponentOpening(
     val cancellation: ExecutionControl,
@@ -173,9 +175,11 @@ internal class PreparedSearchRegistrations(
                 }
                 components + SourceCoordinateAgreementComponent(participants, { session.model() }, supported)
             } else components
-            session = SearchComponentSet(installed, proposals = opening.branchProposals()).session(
-                maxChecks, cancellation, learnedDb, SearchAtomRegistry(boolCount),
-            )
+            session = measurePrimaryWorkerCost(PrimaryWorkerStage.SEARCH_SESSION_BUILD) {
+                SearchComponentSet(installed, proposals = opening.branchProposals()).session(
+                    maxChecks, cancellation, learnedDb, SearchAtomRegistry(boolCount),
+                )
+            }
             if (arithmetic.size > 1) {
                 val owners = registrations.indices.flatMap { index ->
                     val descriptor = registrations[index].descriptor
@@ -191,9 +195,11 @@ internal class PreparedSearchRegistrations(
                 cp,
                 theory,
                 resources,
-                opening.candidateHints(source, theory.takeIf {
-                    arithmetic.size == 1 && (source.numRealVars > 0 || source.numIntVars > 0)
-                }),
+                measurePrimaryWorkerCost(PrimaryWorkerStage.SEARCH_HINT_SETUP) {
+                    opening.candidateHints(source, theory.takeIf {
+                        arithmetic.size == 1 && (source.numRealVars > 0 || source.numIntVars > 0)
+                    })
+                },
             )
         } catch (failure: Throwable) {
             resources.closeAfter(failure)

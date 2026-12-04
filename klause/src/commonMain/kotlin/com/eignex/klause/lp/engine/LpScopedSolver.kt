@@ -4,6 +4,8 @@ import com.eignex.klause.simplex.basis.BasisArithmeticException
 import com.eignex.klause.simplex.basis.BasisOperationWork
 import com.eignex.klause.simplex.exact.ExactContinuationLimits
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.PrimaryWorkerStage
+import com.eignex.klause.util.measurePrimaryWorkerCost
 import com.eignex.klause.util.pollStop
 import com.eignex.klause.util.workScheduled
 import com.eignex.util.numbers.saturatedAdd
@@ -310,7 +312,10 @@ internal class LpScopedSolver(
             return null
         }
         if (state.conflict != null) discardFloatProgress()
-        certifyBoundConflict(state, token, context.certificationPolicy, observer, claim)?.let {
+        val boundConflict = measurePrimaryWorkerCost(PrimaryWorkerStage.LP_CERTIFY) {
+            certifyBoundConflict(state, token, context.certificationPolicy, observer, claim)
+        }
+        boundConflict?.let {
             if (token()) return null
             lastResult = it
             lastMetrics = LpSolveMetrics()
@@ -318,32 +323,34 @@ internal class LpScopedSolver(
             return it
         }
         val attempt = solveFloat(warm, token) ?: return null
-        val certified = certifyLpResult(
-            requireNotNull(state.ownerWorkingModel()),
-            attempt.first,
-            attempt.second,
-            token,
-            policy = context.certificationPolicy,
-            counterResults = counterResults ?: checkedResults,
-            continuationCache = continuationCache,
-            continuationLimits = continuationLimits,
-            fullContinuation = fullContinuation,
-            observer = observer,
-            sparsePointRecovery = sparsePointRecovery,
-            claim = claim,
-            refinement = LpRefinementRequest(
-                this,
-                refinementCache,
-                refinementLimits,
-                workLimit,
-                iterationLimit,
-                preparationWork,
-                lastMetrics,
-                onBasisVerification = context.onRefinementBasisVerification,
-            ),
-            reconstructionLimits = context.reconstructionLimits,
-            basisLimits = context.basisLimits,
-        )
+        val certified = measurePrimaryWorkerCost(PrimaryWorkerStage.LP_CERTIFY) {
+            certifyLpResult(
+                requireNotNull(state.ownerWorkingModel()),
+                attempt.first,
+                attempt.second,
+                token,
+                policy = context.certificationPolicy,
+                counterResults = counterResults ?: checkedResults,
+                continuationCache = continuationCache,
+                continuationLimits = continuationLimits,
+                fullContinuation = fullContinuation,
+                observer = observer,
+                sparsePointRecovery = sparsePointRecovery,
+                claim = claim,
+                refinement = LpRefinementRequest(
+                    this,
+                    refinementCache,
+                    refinementLimits,
+                    workLimit,
+                    iterationLimit,
+                    preparationWork,
+                    lastMetrics,
+                    onBasisVerification = context.onRefinementBasisVerification,
+                ),
+                reconstructionLimits = context.reconstructionLimits,
+                basisLimits = context.basisLimits,
+            )
+        }
         if (token()) return null
         lastResult = certified
         return certified
@@ -480,23 +487,27 @@ internal class LpScopedSolver(
         lastMetrics = LpSolveMetrics()
         lastFloatTermination = null
         val previous = solver
-        if (!prepare(token)) return null
+        if (!measurePrimaryWorkerCost(PrimaryWorkerStage.LP_PREPARE) { prepare(token) }) return null
         val current = requireNotNull(solver)
         var failure: Throwable? = null
         var solveStarted = false
         val result = try {
             try {
-                if (!adoptPrepared(current, state, token)) return null
+                if (!measurePrimaryWorkerCost(PrimaryWorkerStage.LP_PREPARE) { adoptPrepared(current, state, token) }) {
+                    return null
+                }
                 solveStarted = true
                 val queryAllowance = allowance ?: if (current is ComponentLpSolver) {
                     LpFloatAllowance(workLimit, iterationLimit)
                 } else null
                 observeFloatQuery(current, current === previous, queryAllowance, token, LpQueryRoute.SCOPED_FLOAT)
-                when {
-                    warm == null -> current.resolveBounds(queryAllowance)
-                    allowance != null && current is PersistentLpSolver ->
-                        current.withFloatAllowance(allowance) { current.solve(warm) }
-                    else -> current.solve(warm)
+                measurePrimaryWorkerCost(PrimaryWorkerStage.LP_FLOAT) {
+                    when {
+                        warm == null -> current.resolveBounds(queryAllowance)
+                        allowance != null && current is PersistentLpSolver ->
+                            current.withFloatAllowance(allowance) { current.solve(warm) }
+                        else -> current.solve(warm)
+                    }
                 }.also {
                     lastFloatTermination = current.lastTermination
                 }
@@ -1049,6 +1060,7 @@ internal class LpScopedSolver(
         allowComponents: Boolean = componentSplit,
     ): Pair<RetainedLpSolver, Basis>? {
         preparationAttempts++
+        val startup = LpOwnerStartupClock()
         var candidate: RetainedLpSolver? = null
         var accepted = false
         var failure: Throwable? = null
@@ -1087,18 +1099,20 @@ internal class LpScopedSolver(
             // Both routes need the same numerical projection and scaling bound.
             val projectionBudget = if (inspectComponents) maxOf(componentBudget, fallbackBudget) else fallbackBudget
             projection.setWorkLimit(projectionBudget)
-            val working = next.ownerWorkingModel(projection)?.also {
+            val working = startup.measure(LpStartupStage.PROJECTION) { next.ownerWorkingModel(projection) }
+                ?: return null
+            startup.measure(LpStartupStage.SCALING_RESERVATION) {
                 // The numerical owner refreshes its scaled vectors while adopting this state.
                 projection.reserveVectors(next.model)
                 // The reserved scaling bound competes with decomposition and numerical preparation.
-                val bound = LpScalingView.constructionWorkBound(it)
+                val bound = LpScalingView.constructionWorkBound(working)
                 projection.reserve(bound, 0L, matrix = true)
                 constructionBound = bound
-            } ?: return null
+            }
             if (projection.work >= projectionBudget) return null
             if (inspectComponents && projection.work < componentBudget) {
                 projection.restrictWork(componentBudget)
-                candidate = try {
+                candidate = startup.measure(LpStartupStage.COMPONENTS) { try {
                     componentLpSolverOrNull(
                         working, token, projection,
                         { part, childToken, rowOnlyRows ->
@@ -1129,7 +1143,7 @@ internal class LpScopedSolver(
                 } catch (_: LpProjectionStop) {
                     if (monolithicPreparationWork == null || token() || token.admission?.exhausted == true) return null
                     null
-                }
+                } }
             }
             val selectedBudget = if (candidate == null) fallbackBudget else componentBudget
             val remainingWork = if (selectedBudget == Long.MAX_VALUE) 0L else selectedBudget - projection.work
@@ -1137,21 +1151,23 @@ internal class LpScopedSolver(
             if (candidate == null) {
                 if (token() || token.admission?.exhausted == true) return null
                 constructionStarted = true
-                candidate = newPersistentLpSolver(
-                    working,
-                    token,
-                    refactorUpdateLimit,
-                    iterationLimit,
-                    remainingWork,
-                    trackDegeneracy,
-                    context.engineFactory,
-                    pricing,
-                )
+                candidate = startup.measure(LpStartupStage.CONSTRUCTION) {
+                    newPersistentLpSolver(
+                        working,
+                        token,
+                        refactorUpdateLimit,
+                        iterationLimit,
+                        remainingWork,
+                        trackDegeneracy,
+                        context.engineFactory,
+                        pricing,
+                    )
+                }
             }
             createdOwners++
             peakOwners = maxOf(peakOwners, createdOwners - closedOwners)
-            if (!candidate.adopt(next, token)) return null
-            val basis = withLpPreparationReport(report = {
+            if (!startup.measure(LpStartupStage.ADOPTION) { candidate.adopt(next, token) }) return null
+            val basis = startup.measure(LpStartupStage.BASIS) { withLpPreparationReport(report = {
                 val reported = candidate.lastMetrics
                 preparationWork = saturatedAdd(preparationWork, reported.workOps)
                 constructionReported = when (val current = candidate) {
@@ -1167,7 +1183,7 @@ internal class LpScopedSolver(
                     is ComponentLpSolver -> current.prepareLogicals(token, remainingWork)
                     else -> null
                 }
-            } ?: return null
+            } } ?: return null
             if (!basis.validFor(next.model) || (warm == null &&
                     (basis.basicVars.indices.any { basis.basicVars[it] != next.model.n + it } ||
                         basis.status.indices.any { (basis.status[it] == VarStatus.BASIC) != (it >= next.model.n) })) ||
@@ -1194,6 +1210,7 @@ internal class LpScopedSolver(
             if (!accepted && candidate != null) {
                 closeRejectedCandidate(candidate, recordRejectedAppendWork, failure)
             }
+            startup.report(next.model, warm != null, accepted, projection, candidate as? RevisedSimplex)
         }
     }
 

@@ -18,6 +18,8 @@ import com.eignex.klause.theory.rebindEncoding
 import com.eignex.klause.util.ArithmeticExecution
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.PollStride
+import com.eignex.klause.util.PrimaryWorkerStage
+import com.eignex.klause.util.measurePrimaryWorkerCost
 import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.minOf
 import com.eignex.util.numbers.minus
@@ -45,8 +47,9 @@ internal class PreparedExactLiraComponentFactory(
 internal fun prepareExactLiraSource(
     fragment: Problem,
     stop: ExecutionControl,
-): PreparedExactLiraComponentFactory? = sharedExactLiraSource(fragment, stop)
-    ?.let(::PreparedExactLiraComponentFactory)?.takeUnless { stop() }
+): PreparedExactLiraComponentFactory? = measurePrimaryWorkerCost(PrimaryWorkerStage.EXACT_SOURCE_PREPARE) {
+    sharedExactLiraSource(fragment, stop)?.let(::PreparedExactLiraComponentFactory)?.takeUnless { stop() }
+}
 
 internal class PreparedExactLiraSource(
     val model: Problem,
@@ -154,7 +157,9 @@ private fun sharedExactLiraSourceWithin(
             // Exact rational conversion and its owned term buffers are one atomic row operation.
             charge(4L * row.size + 4L)
             charge(row.size.toLong() + 1L)
-            val exact = row.exactForm(model.numRealVars, terms)
+            val exact = measurePrimaryWorkerCost(PrimaryWorkerStage.EXACT_SOURCE_ROW_FORM) {
+                row.exactForm(model.numRealVars, terms)
+            }
             if (rows.due() && stop()) return null
             forms += exact
             preparedRows += PreparedSourceRow(
