@@ -555,6 +555,7 @@ internal fun describeEvent(e: SearchEvent, t: Long, worker: String? = null): Str
             "${e.requirements} declines=${e.declines}"
         is SearchEvent.PortfolioDiagnostic -> "portfolio ${e.event}"
         is SearchEvent.CompanionComparison -> "companion $e"
+        is SearchEvent.ConnectedDiffnDiagnostic -> "[$t ms]$who ${e.message}"
     }
 }
 
@@ -576,10 +577,13 @@ internal fun warnPortfolioFault(fault: ArmFault, emit: (String) -> Unit = ::prin
 internal fun portfolioVerboseListener(
     verbose: Boolean, emit: (String) -> Unit = ::printErrorLine,
 ): ((String, SearchEvent) -> Unit)? {
-    if (!verbose) return null
     val log = cliLogger(verbose = true, emit = emit)
     val start = nowMillis()
-    return { worker, e -> log.v { describeEvent(e, nowMillis() - start, worker) } }
+    return { worker, e ->
+        if (verbose || e is SearchEvent.ConnectedDiffnDiagnostic) {
+            log.v { describeEvent(e, nowMillis() - start, worker) }
+        }
+    }
 }
 
 // Heap figures are reported in MiB, the unit `-Xmx` is set in.
