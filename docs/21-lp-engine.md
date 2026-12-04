@@ -303,6 +303,8 @@ Reconstruction shares a complete immutable coefficient capture across models wit
 the same owned matrix. Each invocation repeats input, scalar, work and allocation
 admission; bounds, premises, right-hand sides and objective values are read from
 the current model. A changed matrix has a separate capture.
+Fixed-width rational normalization cancels common powers of two with word shifts
+when the denominator is a power of two.
 
 ### Safe objective bounds
 

@@ -398,18 +398,24 @@ internal class Frac128Ops : FracOps<Frac128> {
             val num = signedOf(negative, mag) ?: return null
             return Frac128(num.hi, num.lo, 0L, 1L)
         }
-        val g = mag.copy()
-        gcdU(g, den)
-        val one = U128(0uL, 1uL)
         val n = mag.copy()
         val d = den.copy()
-        if (cmpU(g, one) > 0) {
-            val q = U128(0uL, 0uL)
-            divModU(n, g, q)
-            n.set(q)
-            val q2 = U128(0uL, 0uL)
-            divModU(d, g, q2)
-            d.set(q2)
+        if (den.hi.countOneBits() + den.lo.countOneBits() == 1) {
+            val shift = minOf(ctzU(n), ctzU(d))
+            shrU(n, shift)
+            shrU(d, shift)
+        } else {
+            val g = mag.copy()
+            gcdU(g, den)
+            val one = U128(0uL, 1uL)
+            if (cmpU(g, one) > 0) {
+                val q = U128(0uL, 0uL)
+                divModU(n, g, q)
+                n.set(q)
+                val q2 = U128(0uL, 0uL)
+                divModU(d, g, q2)
+                d.set(q2)
+            }
         }
         // Denominator must stay in the positive signed range.
         if (d.hi shr 63 != 0uL) return null
