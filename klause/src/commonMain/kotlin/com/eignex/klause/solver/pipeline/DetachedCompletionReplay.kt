@@ -122,12 +122,14 @@ internal fun replayDetachedCompletion(
     val control = BoundedIncumbentCheck(budget, cancellation)
     val arithmetic = CapacityClosureArithmetic(funding, control)
     val stages = linkedMapOf<String, Long>()
+    var workingCandidateValue: BigFraction? = null
+    var seatedObjective: BigFraction? = null
     fun observe(name: String, value: Long) { stages[name] = (stages[name] ?: 0L) + value }
     val trial = ExactCapacityClosureSearch(source, funding, control, arithmetic,
         { sample, checking ->
             val copies = if (source.semanticsChecker == null) 1L else 2L
             arithmetic.reserve(witnessBytes * copies)
-            checkedValue(sample, checking)
+            checkedValue(sample, checking)?.also { workingCandidateValue = it }
         }, { _, _, _ -> null }, originalCheck, ::observe)
     var status = "Completed"
     val checked = try {
@@ -150,6 +152,7 @@ internal fun replayDetachedCompletion(
             }
             basisCheck.metrics.decline?.let { observe("basis${it.name}", 1L) }
             basisCheck.witness?.let { witness ->
+                seatedObjective = witness.objective
                 arithmetic.reserve(256L + 96L * exactReals.size)
                 control.charge(1L + 8L * ordered.size)
                 val lifted = exactReals.toMutableList()
@@ -174,6 +177,8 @@ internal fun replayDetachedCompletion(
     return buildJsonObject {
         put("status", status)
         put("cutoff", cutoff.toString())
+        put("working", workingCandidateValue?.toString())
+        put("seatedObjective", seatedObjective?.toString())
         put("checked", checked?.value?.toString())
         put("workLimit", work)
         put("allocationLimit", allocation)
