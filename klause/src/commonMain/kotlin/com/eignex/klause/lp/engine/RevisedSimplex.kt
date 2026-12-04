@@ -1755,26 +1755,30 @@ internal class RevisedSimplex(
         // The adjusted RHS visits all statuses, but only structural columns can be nonbasic.
         val scanWork = 2L * (m + colPtr[n].toLong()) + numVars
         if (scanWork >= offered) return true
-        adjustedRhs(basicRhs)
+        measurePrimaryWorkerCost(PrimaryWorkerStage.LP_CRASH_RHS) { adjustedRhs(basicRhs) }
         work.add(m.toLong() + numVars)
         var violations = 0
-        val violatedRows = BooleanArray(m) { row ->
-            val logical = model.slackCol(row)
-            val value = basicRhs[row]
-            val below = model.hasFiniteLower(logical) && value < numerical.lowerD(logical) - feasibilityTolerance
-            val violated = below ||
-                (model.hasFiniteUpper(logical) && value > numerical.upperD(logical) + feasibilityTolerance)
-            if (violated) violations++
-            violated
+        val violatedRows = measurePrimaryWorkerCost(PrimaryWorkerStage.LP_CRASH_VIOLATIONS) {
+            BooleanArray(m) { row ->
+                val logical = model.slackCol(row)
+                val value = basicRhs[row]
+                val below = model.hasFiniteLower(logical) && value < numerical.lowerD(logical) - feasibilityTolerance
+                val violated = below ||
+                    (model.hasFiniteUpper(logical) && value > numerical.upperD(logical) + feasibilityTolerance)
+                if (violated) violations++
+                violated
+            }
         }
         // A sparse leaving set already lets the dual phase price carried values without scanning the basis.
         if (violations == 0 || DualLeavingPricing.admitsIndex(m, violations)) return true
-        val attempt = triangularCrashBasis(model, cancellation, offered - (work.ops - before), violatedRows)
+        val attempt = measurePrimaryWorkerCost(PrimaryWorkerStage.LP_CRASH_PROPOSAL) {
+            triangularCrashBasis(model, cancellation, offered - (work.ops - before), violatedRows)
+        }
         work.add(attempt.metrics.workOps)
         val basis = attempt.basis ?: return true
         if (!resourcesRemain(progress)) return true
         val captureEligible = basisCaptureEligible
-        if (!tryWarmStart(basis)) {
+        if (!measurePrimaryWorkerCost(PrimaryWorkerStage.LP_CRASH_SEAT) { tryWarmStart(basis) }) {
             basisCaptureEligible = captureEligible
             return true
         }

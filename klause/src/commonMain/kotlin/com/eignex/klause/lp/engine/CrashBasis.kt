@@ -1,6 +1,8 @@
 package com.eignex.klause.lp.engine
 
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.PrimaryWorkerStage
+import com.eignex.klause.util.measurePrimaryWorkerCost
 import com.eignex.util.arrays.argsortByIntKey
 import kotlin.math.abs
 
@@ -56,59 +58,63 @@ internal fun triangularCrashBasis(
     val supportRows = Array(model.n) { IntArray(0) }
     val supportValues = Array(model.n) { DoubleArray(0) }
     val eligible = BooleanArray(model.n)
-    for (column in 0 until model.n) {
-        if (cancellation()) return result(decline = CrashBasisDecline.CANCELLED)
-        val rows = ArrayList<Int>()
-        val values = ArrayList<Double>()
-        model.forEachInColumnD(column) { row, value ->
-            if (value != 0.0) {
-                rows += row
-                values += value
+    measurePrimaryWorkerCost(PrimaryWorkerStage.LP_CRASH_SUPPORT) {
+        for (column in 0 until model.n) {
+            if (cancellation()) return result(decline = CrashBasisDecline.CANCELLED)
+            val rows = ArrayList<Int>()
+            val values = ArrayList<Double>()
+            model.forEachInColumnD(column) { row, value ->
+                if (value != 0.0) {
+                    rows += row
+                    values += value
+                }
             }
+            if (!charge(rows.size.toLong() + 1L)) return result(decline = CrashBasisDecline.RESOURCE_LIMIT)
+            supportRows[column] = rows.toIntArray()
+            supportValues[column] = values.toDoubleArray()
+            eligible[column] = model.exactCost(column).isZero && rows.isNotEmpty()
+            if (eligible[column]) candidates++
         }
-        if (!charge(rows.size.toLong() + 1L)) return result(decline = CrashBasisDecline.RESOURCE_LIMIT)
-        supportRows[column] = rows.toIntArray()
-        supportValues[column] = values.toDoubleArray()
-        eligible[column] = model.exactCost(column).isZero && rows.isNotEmpty()
-        if (eligible[column]) candidates++
     }
 
     val uncovered = BooleanArray(model.m) { true }
     val selected = BooleanArray(model.n)
     val headings = IntArray(model.m) { model.slackCol(it) }
-    if (violatedRows != null) {
-        passes++
-        val sortWork = model.n.toLong() * (1L + Int.SIZE_BITS - model.n.countLeadingZeroBits())
-        if (workLimit > 0L && sortWork > workLimit - work) {
-            return result(decline = CrashBasisDecline.RESOURCE_LIMIT)
-        }
-        charge(sortWork)
-        val order = argsortByIntKey(model.n) { supportRows[it].size }
-        for (column in order) {
-            if (!eligible[column]) continue
-            if (cancellation()) return result(decline = CrashBasisDecline.CANCELLED)
-            val rows = supportRows[column]
-            val values = supportValues[column]
-            if (!charge(2L * rows.size + 1L)) return result(decline = CrashBasisDecline.RESOURCE_LIMIT)
-            var pivotRow = -1
-            var pivotMagnitude = 0.0
-            var largestMagnitude = 0.0
-            for (index in rows.indices) {
-                val magnitude = abs(values[index])
-                largestMagnitude = maxOf(largestMagnitude, magnitude)
-                val row = rows[index]
-                if (uncovered[row] && violatedRows[row] && magnitude > pivotMagnitude) {
-                    pivotRow = row
-                    pivotMagnitude = magnitude
-                }
+    measurePrimaryWorkerCost(PrimaryWorkerStage.LP_CRASH_RANK) {
+        if (violatedRows != null) {
+            passes++
+            val sortWork = model.n.toLong() * (1L + Int.SIZE_BITS - model.n.countLeadingZeroBits())
+            if (workLimit > 0L && sortWork > workLimit - work) {
+                return result(decline = CrashBasisDecline.RESOURCE_LIMIT)
             }
-            if (pivotRow < 0 || !largestMagnitude.isFinite() ||
-                pivotMagnitude / largestMagnitude < MIN_CRASH_PIVOT_RATIO
-            ) continue
-            // Later structural rows must have zero entries in this column. The other rows keep their logicals.
-            for (row in rows) uncovered[row] = false
-            headings[pivotRow] = column
-            selectedCount++
+            charge(sortWork)
+            val order = argsortByIntKey(model.n) { supportRows[it].size }
+            for (column in order) {
+                if (!eligible[column]) continue
+                if (cancellation()) return result(decline = CrashBasisDecline.CANCELLED)
+                val rows = supportRows[column]
+                val values = supportValues[column]
+                if (!charge(2L * rows.size + 1L)) return result(decline = CrashBasisDecline.RESOURCE_LIMIT)
+                var pivotRow = -1
+                var pivotMagnitude = 0.0
+                var largestMagnitude = 0.0
+                for (index in rows.indices) {
+                    val magnitude = abs(values[index])
+                    largestMagnitude = maxOf(largestMagnitude, magnitude)
+                    val row = rows[index]
+                    if (uncovered[row] && violatedRows[row] && magnitude > pivotMagnitude) {
+                        pivotRow = row
+                        pivotMagnitude = magnitude
+                    }
+                }
+                if (pivotRow < 0 || !largestMagnitude.isFinite() ||
+                    pivotMagnitude / largestMagnitude < MIN_CRASH_PIVOT_RATIO
+                ) continue
+                // Later structural rows must have zero entries in this column. The other rows keep their logicals.
+                for (row in rows) uncovered[row] = false
+                headings[pivotRow] = column
+                selectedCount++
+            }
         }
     }
     while (violatedRows == null) {
@@ -166,26 +172,28 @@ internal fun triangularCrashBasis(
         return result(decline = CrashBasisDecline.NONZERO_BASIC_COST)
     }
 
-    val status = Array(model.numVars) { VarStatus.BASIC }
-    val basic = BooleanArray(model.numVars)
-    for (heading in headings) basic[heading] = true
-    for (column in 0 until model.numVars) {
-        if (basic[column]) continue
-        if (!charge(1L)) return result(decline = CrashBasisDecline.RESOURCE_LIMIT)
-        val sign = model.exactCost(column).signum()
-        status[column] = when {
-            model.fixed(column) -> VarStatus.FIXED
-            sign > 0 && model.hasFiniteLower(column) -> VarStatus.AT_LOWER
-            sign < 0 && model.hasFiniteUpper(column) -> VarStatus.AT_UPPER
-            sign == 0 && model.hasFiniteLower(column) -> VarStatus.AT_LOWER
-            sign == 0 && model.hasFiniteUpper(column) -> VarStatus.AT_UPPER
-            sign == 0 -> VarStatus.FREE
-            else -> return result(decline = CrashBasisDecline.INVALID_NONBASIC_SEAT)
+    return measurePrimaryWorkerCost(PrimaryWorkerStage.LP_CRASH_STATUS) {
+        val status = Array(model.numVars) { VarStatus.BASIC }
+        val basic = BooleanArray(model.numVars)
+        for (heading in headings) basic[heading] = true
+        for (column in 0 until model.numVars) {
+            if (basic[column]) continue
+            if (!charge(1L)) return result(decline = CrashBasisDecline.RESOURCE_LIMIT)
+            val sign = model.exactCost(column).signum()
+            status[column] = when {
+                model.fixed(column) -> VarStatus.FIXED
+                sign > 0 && model.hasFiniteLower(column) -> VarStatus.AT_LOWER
+                sign < 0 && model.hasFiniteUpper(column) -> VarStatus.AT_UPPER
+                sign == 0 && model.hasFiniteLower(column) -> VarStatus.AT_LOWER
+                sign == 0 && model.hasFiniteUpper(column) -> VarStatus.AT_UPPER
+                sign == 0 -> VarStatus.FREE
+                else -> return result(decline = CrashBasisDecline.INVALID_NONBASIC_SEAT)
+            }
         }
+        for (heading in headings) status[heading] = VarStatus.BASIC
+        val captureEligible = status.none { it == VarStatus.FIXED }
+        result(Basis(headings, status, captureEligible))
     }
-    for (heading in headings) status[heading] = VarStatus.BASIC
-    val captureEligible = status.none { it == VarStatus.FIXED }
-    return result(Basis(headings, status, captureEligible))
 }
 
 private const val MIN_CRASH_PIVOT_RATIO = 1e-7
