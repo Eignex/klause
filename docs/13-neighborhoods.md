@@ -401,6 +401,11 @@ that axis.
 Source disjunctions and dependent coordinates
 remain available to repair. Each scope rebinds one retained LP-first source
 search with a monotone exact cutoff. LP queries read the rebound trail.
+When a placement clause consists of exact reified difference inequalities,
+a scope can keep its unique realized direction away from the rectangle with
+the largest shrinkable span. It reopens directions touching either origin or
+a linked end of that rectangle, with both axes free to adjust within the
+other retained directions. The original source checks every repair witness.
 When ALNS resumes in a finite slice, a bound scope receives its grant first.
 A fresh scope reserves its grant until an ordinary improvement provides a
 center, or until ordinary work reaches its instruction or iteration limit.

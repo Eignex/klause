@@ -73,6 +73,7 @@ internal object DiffnOrderScope {
     // from the retained search. All original disjunctions and their booleans remain available to repair.
     fun proposals(problem: BakedProblem, objective: LinearObjective, center: Sample): Iterator<Assumptions?> =
         sequence {
+            yieldAll(DiffnPlacementScope.proposal(problem, center))
             val rectangles = LinkedHashSet<Box>()
             val graph = Array(2) { Orders() }
             for (factor in problem.factors) {
