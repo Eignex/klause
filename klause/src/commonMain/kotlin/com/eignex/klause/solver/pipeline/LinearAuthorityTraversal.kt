@@ -90,6 +90,7 @@ internal class LinearAuthorityTraversal(
     private val groupPreference: ((SourceCondition, SourceCoordinate, BigFraction) -> Pair<Boolean, BigFraction>?)? = null,
     private val onGroupWitness: ((Sample, BigFraction) -> Unit)? = null,
     private val coupledCycleChangedColumn: ((Sample, Int) -> Boolean)? = null,
+    private val onCoupledCycleUsed: (() -> Unit)? = null,
     private val onRetainedProbeOpportunity: ((SourceProofContext) -> Unit)? = null,
 ) : SearchBrancher, SearchBranchProposal, SearchNodePolicy, AutoCloseable {
     override val branchKind: SearchBranchKind get() = SearchBranchKind.Arithmetic
@@ -249,6 +250,11 @@ internal class LinearAuthorityTraversal(
                 "numericalSupportSelections" to it.selections, "numericalSupportFallbacks" to it.fallbacks)
         }
             ?: emptyMap()) + refutations?.observations().orEmpty() + frontierRefutations?.observations().orEmpty()
+
+    private fun observeCoupledCycleUse(stage: String) {
+        observe(stage)
+        onCoupledCycleUsed?.invoke()
+    }
 
     private fun observe(stage: String, count: Long = 1L) {
         observations[stage] = (observations[stage] ?: 0L) + count
@@ -672,7 +678,7 @@ internal class LinearAuthorityTraversal(
                 if (result.cutBoundFamilies.isNotEmpty()) observe("numericalCutBounds$comparison")
                 if (reachesIncumbent) {
                     if (incumbentPoint?.first?.coupledCapacityWitness == true) {
-                        observe("numericalCoupledCycleBoundUses")
+                        observeCoupledCycleUse("numericalCoupledCycleBoundUses")
                     }
                     if (result.split != null) observe("numericalIncumbentDominatedSplits")
                     current.coveredBound = result.bound
@@ -802,7 +808,7 @@ internal class LinearAuthorityTraversal(
                     observe("numericalCoupledCycleGuideUses")
                 }
                 val upper = BigFraction.of(sample.exactIntValue(column), BIG_ONE) > split.threshold
-                if (upper && sample.coupledCapacityWitness) observe("numericalCoupledCycleGuideUpper")
+                if (upper && sample.coupledCapacityWitness) observeCoupledCycleUse("numericalCoupledCycleGuideUpper")
                 upper
             } ?: false
         } else false
@@ -856,7 +862,7 @@ internal class LinearAuthorityTraversal(
         recordPaidBoundUse(bound)
         authority.observeCutConsumption(families, "BOUND_PRUNE")
         pending--
-        if (sample.coupledCapacityWitness) observe("numericalCoupledCycleBoundUses")
+        if (sample.coupledCapacityWitness) observeCoupledCycleUse("numericalCoupledCycleBoundUses")
         observe("numericalIncumbentBoundClosures")
         observe("numericalClosedLeaves")
         return true
@@ -889,7 +895,7 @@ internal class LinearAuthorityTraversal(
             current.coveredCutFamilies = ancestor.cutFamilies(inherited)
             authority.observeCutConsumption(current.coveredCutFamilies, "INHERITED_BOUND_PRUNE")
             pending--
-            if (sample.coupledCapacityWitness) observe("numericalCoupledCycleBoundUses")
+            if (sample.coupledCapacityWitness) observeCoupledCycleUse("numericalCoupledCycleBoundUses")
             observe("numericalInheritedBoundClosures")
             if (evidence.derivation === retainedCutoff) observe("numericalInheritedCutoffProofReuses")
             observe("numericalClosedLeaves")

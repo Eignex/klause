@@ -103,6 +103,7 @@ internal class LinearAuthorityInvocation(
     private var lastExactCapacityVersion = 0L
     private var exactCapacityProved = false
     private var coupledCycleAnchor: Sample? = null
+    private var rankCycleUntilUse = false
     private val groupGuidance = GUIDE_WITH_CHECKED_CAPACITY_GROUP && boundOrdered && capacityReceipt != null
     private val traceGroupBasis = TRACE_PAID_GROUP_BASIS && boundOrdered && capacityReceipt != null
     private var capacityGroup: Pair<Sample, ExactCapacityClosureSearch.Proof>? = null
@@ -197,6 +198,12 @@ internal class LinearAuthorityInvocation(
         coupledCycleChangedColumn = { sample, column ->
             coupledCycleAnchor?.let { it.intValue(column) != sample.intValue(column) } == true
         },
+        onCoupledCycleUsed = {
+            if (rankCycleUntilUse) {
+                rankCycleUntilUse = false
+                observeExactCapacity("CycleRankReleased", 1L)
+            }
+        },
         onRetainedProbeOpportunity = if (traceGroupBasis) ::inspectLaterGroupBasis else null)
     private val session = SearchComponentSet(listOf(component)).session(params.maxLeaves, stop,
         atoms = if (params.sourceRefutationPropagation) SearchAtomRegistry(
@@ -237,7 +244,7 @@ internal class LinearAuthorityInvocation(
     )
 
     private fun frontierRank(): Pair<Int, BigFraction?> {
-        val depth = if (rankWithIncumbent && incumbent != null) session.decisionLevel else 0
+        val depth = if ((rankWithIncumbent || rankCycleUntilUse) && incumbent != null) session.decisionLevel else 0
         if (depth > 0) guidedFrontierRanks++
         return -depth to component.frontierRank()
     }
@@ -654,6 +661,7 @@ internal class LinearAuthorityInvocation(
                     observeExactCapacity("CycleOwnerAccepted", 1L)
                     coupledCycleAnchor = group.point
                     setAutomaticGuidance(proposed, rankFrontier = false)
+                    rankCycleUntilUse = true
                 }
             } else callback(proposed, exact)
             observeExactCapacity("CycleEmitted", 1L)
@@ -916,6 +924,7 @@ internal class LinearAuthorityInvocation(
         }
         incumbent = sample
         coupledCycleAnchor = null
+        rankCycleUntilUse = false
         if (automaticCapacitySeed != null) setAutomaticGuidance(null)
         importedIncumbent = null
         value = exact
