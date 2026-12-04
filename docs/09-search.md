@@ -419,8 +419,8 @@ the actual variable and matching
 adjacent split committed by search; replacement, retraction and retirement discard
 an unconsumed nomination. Variable commitment rechecks cancellation and current
 LP state after charging its work and before attributing advice, using the existing LP allowance.
-Disabled directional gains collect no history or retained model scope and charge no
-history bookkeeping. Ordinary LP value preferences and reduced-cost scores remain available.
+Disabled directional gains skip child-optimum history and its bookkeeping.
+Ordinary LP value preferences and reduced-cost scores remain available.
 The bounded selector reads reduced-cost scores by primitive variable ID and kind.
 The ordinary variable is selected before directional candidates are visited. Missing
 reliable reference measurements skip that visit. A bounded source-scoped index reuses
@@ -458,6 +458,18 @@ this collection policy and its costs enabled. `lp-directional-advice=false` keep
 the ordinary variable and value choices while retaining enabled directional observation,
 nomination and comparison work; the corresponding backtrack setting is
 `BacktrackParams.lpDirectionalAdvice`.
+
+The pausable LP-default worker can order complementary finite children using signed
+reduced costs at nonbasic endpoints of completed scalar LP optima. The prices reuse
+the current basis and column calculation. Each direction requires two recent
+observations from distinct exact bound snapshots in the same scope and with the
+same unit interval. The worker scales the two rate ranges by the motion from its
+current fractional point. It visits the child with the smaller predicted objective
+increase first when both ranges are stable and disjoint. The live exact LP owner
+and cancellation are checked before using the prediction. Pooled point replay,
+source guidance, and eligible child-optimum advice take precedence. Price collection
+and comparison charge the worker's existing LP allowance, and withholding advice
+retains those charges. Prices provide no proof and require no additional LP query.
 
 Samples share one retained exact base model, active-row identity, objective mapping
 and incumbent cutoff. Read-only column maps shared by bound views compare by identity;

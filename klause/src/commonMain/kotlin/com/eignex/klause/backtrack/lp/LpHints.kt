@@ -18,19 +18,21 @@ import kotlin.math.roundToLong
 // LP values, reduced-cost pseudo-costs and directional history from node solves, read by the descent to
 // order variables and values. Advisory only: it changes search order, never feasibility or the optimum.
 internal class LpHints(
-    numIntVars: Int,
-    numBoolVars: Int,
+    private val numIntVars: Int,
+    private val numBoolVars: Int,
     private val directionalGains: Boolean = false,
     private val observe: (String) -> Unit = {},
     private val charge: (Long) -> Unit = {},
     private val applyAdvice: Boolean = true,
+    endpointPriceOrder: Boolean = false,
 ) : LpHintSink {
     private val collect = directionalGains && numIntVars.toLong() + numBoolVars <= 8192L
+    private val priceOrder = endpointPriceOrder && numIntVars.toLong() + numBoolVars <= 8192L
     private val history = LpDirectionalHistory(observe, charge = charge)
     private val passiveChoice = if (collect) LpPassiveVariableChoice(applyAdvice, observe, charge) else null
     private val passiveValues = if (collect) LpPassiveValueChoice(applyAdvice, observe, charge) else null
     private val passiveCollection = if (collect) LpPassiveCollection(observe, charge) else null
-    private val endpointPrices = if (collect) LpEndpointPrices(numIntVars, numBoolVars, observe) else null
+    private var endpointPrices: LpEndpointPrices? = null
     private var endpointVisit = 0L
     private var endpointObjectiveRevision = -1L
     private var passivePoint: LpRelaxation? = null
@@ -49,7 +51,7 @@ internal class LpHints(
     private var cutoff = Double.NaN
 
     fun beginNode(depth: Int, bound: Double) {
-        endpointVisit++
+        if (priceOrder) endpointVisit++
         endpointPrices?.forgetPoint()
         clearPassivePoint()
         if (scopeModel != null) charge(1L)
@@ -69,21 +71,23 @@ internal class LpHints(
             passiveCollection?.clear()
             passiveState = null
         }
-        if (!collect || relaxation.colVarId.size > 8192) return
+        if ((!collect && !priceOrder) || relaxation.colVarId.size > 8192) return
         val state = relaxation.model.exactState ?: return
         charge(5L)
         val difference = scopeDifference(relaxation, state)
         if (difference != null) {
             if (scopeModel != null) reportScopeDifference(difference)
-            history.clear(report = scopeModel != null)
+            if (collect) history.clear(report = scopeModel != null)
             scopeModel = state.baseModel
             scopeRows = state.rows
             scopeConstant = relaxation.objectiveConstant
             scopeCutoff = cutoff
         }
-        if (difference != null || endpointObjectiveRevision != state.objectiveRevision) {
-            if (endpointObjectiveRevision >= 0L) observe("ENDPOINT_PRICE_SCOPE_RESET")
-            endpointPrices?.clearHistory()
+        if (priceOrder && (difference != null || endpointObjectiveRevision != state.objectiveRevision)) {
+            if (endpointObjectiveRevision >= 0L) {
+                endpointPrices?.clearHistory()
+                observe("ENDPOINT_PRICE_SCOPE_RESET")
+            }
             endpointObjectiveRevision = state.objectiveRevision
         }
         charge(2L)
@@ -91,11 +95,11 @@ internal class LpHints(
         scopeBooleans = relaxation.colIsBool
         // The scoped constant cancels in every gain; adding it can round away a small difference.
         objectiveRecorded = objective.isFinite()
-        if (passiveChoice != null && passivePoint === relaxation) passiveState = state
+        if (passivePoint === relaxation) passiveState = state
         if (objectiveRecorded && passiveState === state) {
             endpointPrices?.acceptPoint(state.boundSnapshotIdentity, endpointVisit)
         } else endpointPrices?.forgetPoint()
-        history.record(objective)
+        if (collect) history.record(objective)
     }
 
     private fun scopeDifference(relaxation: LpRelaxation, state: LpExactState): String? = when {
@@ -171,13 +175,7 @@ internal class LpHints(
         }
     }
 
-    fun commit(
-        decision: SearchDecision,
-        depth: Int,
-        cancelled: ExecutionControl = ExecutionControl.Never,
-        authoritativeState: LpExactState? = null,
-    ) {
-        endpointPrices?.commit(decision, passivePointCurrent() && passiveState === authoritativeState)
+    fun commit(decision: SearchDecision, depth: Int, cancelled: ExecutionControl = ExecutionControl.Never) {
         if (passiveChoice?.nominatedVariable != null) {
             charge(2L)
             passiveChoice.commit(decision) { !cancelled() && passivePointCurrent() }
@@ -186,6 +184,16 @@ internal class LpHints(
         passiveCollection?.commit(decision, solveStamp) { !cancelled() && passivePointCurrent() }
         if (collect && scopeModel != null) {
             history.commit(decision, depth)
+        }
+    }
+
+    fun commitEndpointOrder(
+        decision: SearchDecision,
+        cancelled: ExecutionControl,
+        authoritativeState: () -> LpExactState?,
+    ) {
+        endpointPrices?.commit(decision) {
+            !cancelled() && passivePointCurrent() && passiveState === authoritativeState()
         }
     }
 
@@ -310,8 +318,7 @@ internal class LpHints(
         passivePoint?.model?.exactState === passiveState
 
     private fun clearPassivePoint() {
-        val choice = passiveChoice ?: return
-        choice.clear()
+        passiveChoice?.clear()
         passiveValues?.clear()
         passiveCollection?.clear()
         passivePoint = null
@@ -389,7 +396,7 @@ internal class LpHints(
         endpointObjectiveRevision = -1L
         if (scopeModel != null) {
             charge(2L)
-            history.clear()
+            if (collect) history.clear()
         }
         scopeModel = null
         scopeRows = null
@@ -436,24 +443,34 @@ internal class LpHints(
         objective: Double,
         status: Array<VarStatus>?,
     ) {
-        if (endpointPrices != null) {
+        if (priceOrder) {
             observe(if (status == null) "ENDPOINT_PRICE_NO_LIVE_BASIS" else "ENDPOINT_PRICE_LIVE_BASIS")
         }
         record(relaxation, primal, duals, status)
         recordObjective(relaxation, objective)
     }
 
-    fun observeEndpointOrder(variable: VarRef, alternatives: List<SearchDecision>, authoritativeState: LpExactState?) {
-        val prices = endpointPrices ?: return
-        if (!passivePointCurrent() || passiveState !== authoritativeState || !cutoff.isFinite()) return
-        val point = passivePoint ?: return
+    fun orderByEndpointPrices(
+        variable: VarRef,
+        alternatives: List<SearchDecision>,
+        cancelled: ExecutionControl,
+        authoritativeState: () -> LpExactState?,
+    ): List<SearchDecision> {
+        val prices = endpointPrices ?: return alternatives
+        if (passiveValues?.hasNomination == true || passiveCollection?.hasNomination == true ||
+            !passivePointCurrent() || passiveState !== authoritativeState() || !cutoff.isFinite()
+        ) return alternatives
+        val point = passivePoint ?: return alternatives
         val columns = if (variable is VarRef.Bool) point.boolColOf else point.intColOf
         val column = columns.getOrElse(variable.varId) { -1 }
-        if (column !in 0 until point.model.n) return
-        val lower = endpointLower(point.model, column) ?: return
-        val value = value(variable)
-        if (floor(value) != lower.toDouble()) return
-        prices.consider(variable, value, alternatives, endpointVisit)
+        if (column !in 0 until point.model.n) return alternatives
+        val lower = endpointLower(point.model, column) ?: return alternatives
+        val fractionalPoint = value(variable)
+        if (floor(fractionalPoint) != lower.toDouble()) return alternatives
+        val stamp = solveStamp
+        return prices.select(variable, fractionalPoint, alternatives, endpointVisit) {
+            !cancelled() && solveStamp == stamp && passivePointCurrent() && passiveState === authoritativeState()
+        }
     }
 
     private fun record(
@@ -470,12 +487,16 @@ internal class LpHints(
             passiveChoice.clear()
             passiveValues?.clear()
             passiveCollection?.clear()
+        }
+        if (collect || priceOrder) {
+            if (!collect) charge(2L)
             passivePoint = relaxation
             passiveState = null
         }
         recorded = true
         freshRecord = true
         val model = relaxation.model
+        var priceChecks = 0L
         solveStamp++
         for (col in relaxation.colVarId.indices) {
             val v = relaxation.colVarId[col]
@@ -494,7 +515,8 @@ internal class LpHints(
             val signed = model.costD(col) - dot
             val rc = abs(signed)
             if (rc <= RC_TOL) continue
-            if (status != null && endpointPrices != null) {
+            if (status != null && priceOrder) {
+                priceChecks++
                 capturePrice(relaxation, col, v, status.getOrNull(col), primal[col], signed)
             }
             if (relaxation.colIsBool[col]) {
@@ -503,6 +525,7 @@ internal class LpHints(
                 intRc[v] = if (intRc[v].isNaN()) rc else RC_DECAY * intRc[v] + (1.0 - RC_DECAY) * rc
             }
         }
+        if (priceChecks > 0) charge(priceChecks)
     }
 
     private fun capturePrice(
@@ -527,7 +550,11 @@ internal class LpHints(
             observe("ENDPOINT_PRICE_ENDPOINT_DECLINE")
             return
         }
-        endpointPrices?.stage(variable, isBool, lower, upward, abs(price))
+        val prices = endpointPrices ?: LpEndpointPrices(numIntVars, numBoolVars, observe, applyAdvice, charge).also {
+            charge(ENDPOINT_STORAGE_WORK * (numIntVars + numBoolVars))
+            endpointPrices = it
+        }
+        prices.stage(variable, isBool, lower, upward, abs(price))
     }
 
     private fun endpointLower(model: LpModel, column: Int): Long? {
@@ -595,5 +622,7 @@ internal class LpHints(
         const val INT_TOL = 1e-6
 
         const val EXACT_UNIT_LIMIT = 4_503_599_627_370_496.0
+
+        const val ENDPOINT_STORAGE_WORK = 18L
     }
 }

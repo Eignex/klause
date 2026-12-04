@@ -4,7 +4,13 @@ import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.solver.search.VarRef
 import kotlin.math.floor
 
-internal class LpEndpointPrices(intCount: Int, boolCount: Int, private val observe: (String) -> Unit) {
+internal class LpEndpointPrices(
+    intCount: Int,
+    boolCount: Int,
+    private val observe: (String) -> Unit,
+    private val applyAdvice: Boolean = false,
+    private val charge: (Long) -> Unit = {},
+) {
     private class Side(size: Int) {
         val lower = LongArray(size)
         val latest = DoubleArray(size)
@@ -61,6 +67,7 @@ internal class LpEndpointPrices(intCount: Int, boolCount: Int, private val obser
     private var expected: SearchDecision? = null
 
     fun clearHistory() {
+        charge(CLEAR_WORK_PER_VARIABLE * size)
         up.clear()
         down.clear()
         expected = null
@@ -81,6 +88,7 @@ internal class LpEndpointPrices(intCount: Int, boolCount: Int, private val obser
     }
 
     fun acceptPoint(state: Any, visit: Long) {
+        if (stagedCount > 0) charge(SAMPLE_WORK * stagedCount)
         for (i in 0 until stagedCount) {
             val upward = stagedUp[i]
             val side = if (upward) up else down
@@ -91,19 +99,40 @@ internal class LpEndpointPrices(intCount: Int, boolCount: Int, private val obser
         stagedCount = 0
     }
 
-    fun consider(variable: VarRef, point: Double, alternatives: List<SearchDecision>, visit: Long) {
+    fun select(
+        variable: VarRef,
+        point: Double,
+        alternatives: List<SearchDecision>,
+        visit: Long,
+        fresh: () -> Boolean,
+    ): List<SearchDecision> {
         expected = null
-        if (alternatives.size != 2 || !point.isFinite()) return
+        if (!fresh()) return alternatives
+        val prefer = preferred(variable, point, alternatives, visit) ?: return alternatives
+        val original = alternatives[0]
+        if (prefer == original || !fresh()) return alternatives
+        expected = if (applyAdvice) prefer else original
+        observe("ENDPOINT_PRICE_PROPOSAL_CHANGED")
+        return if (applyAdvice) alternatives.reversed() else alternatives
+    }
+
+    private fun preferred(
+        variable: VarRef,
+        point: Double,
+        alternatives: List<SearchDecision>,
+        visit: Long,
+    ): SearchDecision? {
+        if (alternatives.size != 2 || !point.isFinite()) return null
         val floor = floor(point)
         val fraction = point - floor
-        if (fraction <= POINT_TOL || fraction >= 1.0 - POINT_TOL) return
+        if (fraction <= POINT_TOL || fraction >= 1.0 - POINT_TOL) return null
         val lower = floor.toLong()
         val lowerDecision: SearchDecision
         val upperDecision: SearchDecision
         val index: Int
         when (variable) {
             is VarRef.Bool -> {
-                if (lower != 0L) return
+                if (lower != 0L) return null
                 lowerDecision = SearchDecision.Bool((variable.varId shl 1) or 1)
                 upperDecision = SearchDecision.Bool(variable.varId shl 1)
                 index = intOffset + variable.varId
@@ -118,9 +147,10 @@ internal class LpEndpointPrices(intCount: Int, boolCount: Int, private val obser
         val sibling = when (original) {
             lowerDecision -> upperDecision
             upperDecision -> lowerDecision
-            else -> return
+            else -> return null
         }
-        if (alternatives[1] != sibling) return
+        if (alternatives[1] != sibling) return null
+        charge(ORDER_WORK)
         observe("ENDPOINT_PRICE_ELIGIBLE_ORDER")
         val upReady = up.ready(index, lower)
         val downReady = down.ready(index, lower)
@@ -128,34 +158,39 @@ internal class LpEndpointPrices(intCount: Int, boolCount: Int, private val obser
         if (downReady) observe("ENDPOINT_PRICE_DOWN_PAIR")
         if (!upReady || !downReady) {
             observe("ENDPOINT_PRICE_INSUFFICIENT")
-            return
+            return null
         }
         if (!up.recent(index, visit) || !down.recent(index, visit)) {
             observe("ENDPOINT_PRICE_AGED")
-            return
+            return null
         }
         if (up.high(index) > 2 * up.low(index) || down.high(index) > 2 * down.low(index)) {
             observe("ENDPOINT_PRICE_UNSTABLE")
-            return
+            return null
         }
         observe("ENDPOINT_PRICE_BOTH_STABLE")
-        val prefer = when {
+        return when {
             down.high(index) * fraction < up.low(index) * (1.0 - fraction) -> lowerDecision
             up.high(index) * (1.0 - fraction) < down.low(index) * fraction -> upperDecision
-            else -> return
+            else -> null
         }
-        if (prefer == original) return
-        expected = original
-        observe("ENDPOINT_PRICE_WOULD_REORDER")
     }
 
-    fun commit(decision: SearchDecision, current: Boolean) {
-        if (current && expected == decision) observe("ENDPOINT_PRICE_WOULD_CHANGE_COMMIT")
+    fun commit(decision: SearchDecision, fresh: () -> Boolean) {
+        val nomination = expected ?: return
         expected = null
+        charge(COMMIT_WORK)
+        if (nomination == decision && fresh()) {
+            observe(if (applyAdvice) "ENDPOINT_PRICE_COMMIT_CHANGED" else "ENDPOINT_PRICE_COMMIT_WITHHELD_CHANGED")
+        }
     }
 
     private companion object {
         const val MAX_AGE = 256L
         const val POINT_TOL = 1e-6
+        const val CLEAR_WORK_PER_VARIABLE = 4L
+        const val SAMPLE_WORK = 6L
+        const val ORDER_WORK = 4L
+        const val COMMIT_WORK = 3L
     }
 }

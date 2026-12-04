@@ -60,6 +60,7 @@ class BacktrackSolver internal constructor(
     internal val lpSolveContext: LpSolveContext,
     private val nativeProjection: PropagationProblem?,
     internal val mixedIntegerBlockFastPath: Boolean,
+    internal val lpEndpointPriceOrder: Boolean = false,
 ) : Solver<BacktrackParams>,
     Optimizer<BacktrackParams>,
     ResumableOptimizer<BacktrackParams>,

@@ -586,7 +586,9 @@ internal class ResumableMinimize(
         if (params.lpPlan.branching) {
             LpHints(problem.numIntVars, problem.numBoolVars, params.lpDirectionalGains,
                 sink.lp::observeDirectionalBranch, charge = { lpEngine.noteNodeOverhead(it) },
-                applyAdvice = params.lpDirectionalAdvice)
+                applyAdvice = params.lpDirectionalAdvice,
+                endpointPriceOrder = solver.lpEndpointPriceOrder && pausable &&
+                    params.lpPlan.bounding && problem.numRealVars == 0)
         } else
             null
 
@@ -1829,7 +1831,10 @@ internal class ResumableMinimize(
 
         override fun onCommit(decision: SearchDecision, depth: Int) {
             if (decision === sourceDecision) observeRootValueCommit(decision, depth)
-            lpHints?.commit(decision, depth, params.cancellation, lpEngine.propagator.state)
+            lpHints?.commit(decision, depth, params.cancellation)
+            if (solver.lpEndpointPriceOrder) {
+                lpHints?.commitEndpointOrder(decision, params.cancellation) { lpEngine.propagator.state }
+            }
         }
 
         override fun onRestart() {
@@ -1862,12 +1867,13 @@ internal class ResumableMinimize(
 
         override fun orderAlternatives(variable: VarRef, alternatives: List<SearchDecision>): List<SearchDecision> {
             val ordered = lpHints?.orderAlternatives(variable, alternatives, params.cancellation) ?: alternatives
-            lpHints?.observeEndpointOrder(variable, ordered, lpEngine.propagator.state)
             if (sourcePreference != null) {
                 val first = ordered.firstOrNull()
                 if (first === alternatives.firstOrNull()) sourceDecision = first
+                return ordered
             }
-            return ordered
+            return lpHints?.orderByEndpointPrices(variable, ordered, params.cancellation) { lpEngine.propagator.state }
+                ?: ordered
         }
 
         private fun observeRootValueCommit(decision: SearchDecision, depth: Int) {
