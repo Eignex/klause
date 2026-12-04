@@ -215,7 +215,7 @@ class LpHintsTest {
     }
 
     @Test
-    fun `missing reference measurements keep ordinary selection`() {
+    fun `missing reference measurements keep ordinary selection at reference cost`() {
         val builder = LpBuilder()
         repeat(2) { builder.addVar(0, 10, cost = 1L) }
         val trail = LpBoundTrail(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
@@ -224,7 +224,8 @@ class LpHintsTest {
         val baseline = VarRef.IntVar(0)
         val proposal = VarRef.IntVar(1)
         val events = ArrayList<String>()
-        val hints = LpHints(2, 0, directionalGains = true, observe = events::add)
+        var work = 0L
+        val hints = LpHints(2, 0, directionalGains = true, observe = events::add, charge = { work += it })
         repeat(2) {
             hints.beginNode(0, 100.0)
             hints.record(relaxation, doubleArrayOf(2.25, 3.25), DoubleArray(0))
@@ -248,9 +249,11 @@ class LpHintsTest {
         }
         assertTrue("PASSIVE_VARIABLE_BASELINE_UNRELIABLE" in events)
         events.clear()
+        val before = work
 
         assertEquals(baseline, hints.pickVariable(baseline, 1e-9, { true }, { false }))
 
+        assertEquals(1L, work - before)
         assertTrue("PASSIVE_VARIABLE_BASELINE_UNRELIABLE" in events)
         assertFalse("PASSIVE_VARIABLE_SCORE" in events)
     }

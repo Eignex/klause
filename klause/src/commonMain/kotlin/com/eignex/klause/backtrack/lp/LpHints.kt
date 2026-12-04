@@ -198,20 +198,12 @@ internal class LpHints(
         directionalChoice = variable
     }
 
-    fun beginPassiveSelection() {
-        passiveChoice?.clear()
-        if (!collect || !history.hasReliableHistory) return
-        charge(4L)
-        observe("PASSIVE_VARIABLE_CHECK")
-    }
-
     fun pickVariable(
         baseline: VarRef?,
         minimumScore: Double,
         available: (VarRef) -> Boolean,
         cancelled: () -> Boolean,
     ): VarRef? {
-        beginPassiveSelection()
         if (!hasDirectionalScore()) return baseline.also { selected(null) }
         if (baseline == null) return selectVariable(null, null, cancelled)
         val point = passivePoint
@@ -223,11 +215,14 @@ internal class LpHints(
         }
         charge(1L)
         val reference = history.estimate(baseline, value(baseline))
-        if (!current()) return baseline.also { selected(null) }
         if (!reference.isFinite()) {
-            observe("PASSIVE_VARIABLE_BASELINE_UNRELIABLE")
+            if (current()) observe("PASSIVE_VARIABLE_BASELINE_UNRELIABLE")
             return baseline.also { selected(null) }
         }
+        passiveChoice?.clear()
+        charge(4L)
+        observe("PASSIVE_VARIABLE_CHECK")
+        if (!current()) return baseline.also { selected(null) }
         var proposal: VarRef? = null
         var bestScore = minimumScore
         history.forEachCandidate(current) { variable ->
