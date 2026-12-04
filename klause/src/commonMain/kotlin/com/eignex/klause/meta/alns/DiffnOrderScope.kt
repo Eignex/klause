@@ -6,6 +6,7 @@ import com.eignex.klause.factor.scheduling.Diffn
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.BakedProblem
+import com.eignex.klause.propagation.DiffnEnd
 import com.eignex.klause.propagation.DiffnEndIndex
 import com.eignex.klause.propagation.difference.DifferenceSystem
 import com.eignex.klause.solver.Sample
@@ -94,10 +95,9 @@ internal object DiffnOrderScope {
                     is DifferenceSystem -> if (!factor.privateVertices && factor.indexGuards.isEmpty()) {
                         differenceSystems.add(factor)
                     }
-                    is Linear -> if (factor.vars.size in 2..3) {
-                        extentRows.add(IndexedValue(factorId, factor))
-                    } else if (factor.vars.size > 3) {
-                        spanEqualities.add(factor)
+                    is Linear -> {
+                        if (factor.vars.size in 2..3) extentRows.add(IndexedValue(factorId, factor))
+                        if (factor.vars.size >= 3) spanEqualities.add(factor)
                     }
                     else -> Unit
                 }
@@ -163,6 +163,7 @@ internal object DiffnOrderScope {
                 }
             }
             val paths = arrayOfNulls<IntArray>(graph.size)
+            val knownEnds = HashMap<Side, DiffnEnd?>()
             var supportGraph: DiffnScopePaths? = null
             val proposed = Array(2) { HashSet<Set<Int>>() }
             while (anchors.isNotEmpty()) {
@@ -224,14 +225,14 @@ internal object DiffnOrderScope {
                         }
                         for ((before, after) in separations) {
                             yield(null)
-                            val end = linkedEnds.link(before.origin, before.dimension) ?: continue
+                            val end = resolveEnd(before, linkedEnds, knownEnds) ?: continue
                             val offset = addExactOrNull(end.cellOffset, 1L) ?: continue
                             val bound = subExactOrNull(0L, offset) ?: continue
                             indexed.add(DifferenceEdge(after.origin, end.variable, bound))
                         }
                         supportGraph = indexed
                     }
-                    val end = linkedEnds.link(supportedSpan.origin, supportedSpan.dimension)?.variable
+                    val end = resolveEnd(supportedSpan, linkedEnds, knownEnds)?.variable
                         ?: with(spanEqualities) {
                             this@sequence.findEnd(supportedSpan.origin, supportedSpan.dimension, origins)
                         }
@@ -240,7 +241,7 @@ internal object DiffnOrderScope {
                     }
                 }
                 val pathBoundary = paths[anchor.axis]?.takeIf { supportedSpan != null }?.let { support ->
-                    firstBoundaryOnSupport(support, boundary, sharedOutside, linkedEnds, anchor.axis)
+                    firstBoundaryOnSupport(support, boundary, sharedOutside, linkedEnds, knownEnds, anchor.axis)
                 }
                 if (pathBoundary?.viaEnd != true) {
                     releasePerpendicularBoundary(
@@ -266,11 +267,31 @@ internal object DiffnOrderScope {
             }
         }.iterator()
 
+    private suspend fun SequenceScope<Assumptions?>.resolveEnd(
+        side: Side,
+        index: DiffnEndIndex,
+        known: MutableMap<Side, DiffnEnd?>,
+    ): DiffnEnd? {
+        if (side.dimension < 0 || side in known) return known[side]
+        var link = index.directLink(side.origin, side.dimension)
+        if (link == null) {
+            val aliases = index.offsetLinks(side.origin, side.dimension).iterator()
+            while (aliases.hasNext()) {
+                yield(null)
+                link = aliases.next()
+                if (link != null) break
+            }
+        }
+        known[side] = link
+        return link
+    }
+
     private suspend fun SequenceScope<Assumptions?>.firstBoundaryOnSupport(
         support: IntArray,
         boundary: List<Box>,
         sharedOutside: Set<Int>,
         linkedEnds: DiffnEndIndex,
+        knownEnds: MutableMap<Side, DiffnEnd?>,
         axis: Int,
     ): PathBoundary? {
         if (support.isEmpty()) return null
@@ -285,7 +306,7 @@ internal object DiffnOrderScope {
             ) continue
             val side = box.side(axis)
             byOrigin[side.origin] = box
-            val end = linkedEnds.link(side.origin, side.dimension)?.variable ?: continue
+            val end = resolveEnd(side, linkedEnds, knownEnds)?.variable ?: continue
             if (end < 0) continue
             if (byEnd.put(end, box) != null) repeated.add(end)
         }
