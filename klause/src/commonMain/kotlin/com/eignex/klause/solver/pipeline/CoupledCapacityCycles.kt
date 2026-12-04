@@ -28,7 +28,7 @@ internal class CoupledCapacityCycles private constructor(
     private data class Move(val integers: Map<Int, Int>, val reals: Map<Int, BigFraction>, val objectiveDelta: BigFraction)
     private val center = requireNotNull(anchor.exactReals)
 
-    fun firstAccepted(accept: (Sample) -> Boolean) {
+    fun firstAccepted(screen: CapacityCyclePremiseScreen? = null, accept: (Sample) -> Boolean) {
         val moves = mutableListOf<Move>()
         val visited = mutableSetOf<List<Int>>()
         val path = IntArray(4)
@@ -56,8 +56,20 @@ internal class CoupledCapacityCycles private constructor(
             rows[0] = root
             trace(root, root, 0)
         }
+        var activeScreen = screen
         for (move in moves.sortedWith { a, b -> arithmetic.compare(a.objectiveDelta, b.objectiveDelta) }) {
             if (control()) return
+            val rejected = try {
+                activeScreen?.rejects(move.integers, move.reals, objective, move.objectiveDelta) == true
+            } catch (_: CapacityClosureArithmeticUnavailable) {
+                activeScreen = null
+                observe("CycleScreenDeclined", 1L)
+                false
+            }
+            if (rejected) {
+                observe("CycleScreenRejects", 1L)
+                continue
+            }
             arithmetic.reserve(512L + 112L * (anchor.numIntVars.toLong() + center.size))
             control.charge(1L + anchor.numIntVars + center.size)
             val integers = anchor.ints
