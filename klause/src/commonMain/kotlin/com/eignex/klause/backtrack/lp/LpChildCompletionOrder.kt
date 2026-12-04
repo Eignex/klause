@@ -66,9 +66,15 @@ internal class LpChildCompletionOrder(
 
     private class History(var latest: Sample, var previous: Sample? = null)
 
+    private class CensoredLower(val depth: Int, val upper: SearchDecision.IntAtLeast) {
+        var upperTrail: SearchDecision? = null
+    }
+
     private val active = ArrayList<Frame>()
     private val samples = MutableIntObjectMap<History>()
     private val expiry = arrayOfNulls<Sample>(MAX_AGE + 1)
+    private val censoredLower = ArrayList<CensoredLower>()
+    private var partitionRecords = 0
     private var currentStamp = 0
     private var querying: Frame? = null
 
@@ -86,6 +92,11 @@ internal class LpChildCompletionOrder(
         stamp: Int,
         scope: Scope,
     ): Boolean {
+        discardCensoredFrom(depth)
+        if (partitionRecords < 64) {
+            partitionRecords++
+            trace("COMPLETION_LIVE_PARTITION_${lower.variable}_${lower.upper}_${scope.cutoff.toBits()}")
+        } else trace("COMPLETION_PARTITIONS_TRUNCATED")
         charge(5L)
         discardFrom(depth)
         active.add(Frame(lower, upper, depth, stamp, scope, spent()))
@@ -107,6 +118,11 @@ internal class LpChildCompletionOrder(
     }
 
     fun commit(decision: SearchDecision, depth: Int) {
+        val shadow = censoredLower.lastOrNull()?.takeIf { it.depth == depth }
+        if (shadow != null && decision === shadow.upper) {
+            shadow.upperTrail = decisionAt(depth)
+            if (shadow.upperTrail != null) trace("COMPLETION_CENSORED_UPPER_COMMITTED")
+        }
         val frame = active.lastOrNull()?.takeIf { it.depth == depth && it.visit == null } ?: return
         val upper = when {
             decision === frame.lower -> false
@@ -149,9 +165,17 @@ internal class LpChildCompletionOrder(
     fun retract(level: Int, chronological: Boolean) {
         querying = null
         if (!chronological) {
+            discardCensoredFrom(level + 1)
             if ((active.lastOrNull()?.depth ?: -1) > level) trace("COMPLETION_NONCHRONOLOGICAL_CENSORED")
             discardFrom(level + 1)
             return
+        }
+        discardCensoredFrom(level + 2)
+        val shadow = censoredLower.lastOrNull()?.takeIf { it.depth == level + 1 }
+        val shadowTrail = shadow?.upperTrail
+        if (shadow != null && shadowTrail != null) {
+            if (decisionAt(shadow.depth) === shadowTrail) trace("COMPLETION_CENSORED_UPPER_FINISHED")
+            censoredLower.removeAt(censoredLower.lastIndex)
         }
         discardFrom(level + 2)
         val frame = active.lastOrNull()?.takeIf { it.depth == level + 1 } ?: return
@@ -160,6 +184,10 @@ internal class LpChildCompletionOrder(
         val work = spent() - visit.startWork
         if (!visit.compatible || work <= 0L || decisionAt(frame.depth) !== visit.decision) {
             trace(if (!visit.compatible) "COMPLETION_CHILD_POINT_MISSING" else "COMPLETION_CHILD_TRAIL_DECLINED")
+            if (!visit.upper && !visit.compatible && work > 0L && decisionAt(frame.depth) === visit.decision) {
+                discardCensoredFrom(frame.depth)
+                censoredLower.add(CensoredLower(frame.depth, frame.upper))
+            }
             discardFrom(frame.depth)
             return
         }
@@ -174,11 +202,13 @@ internal class LpChildCompletionOrder(
 
     fun newSlice() {
         if (active.isNotEmpty()) trace("COMPLETION_SLICE_CENSORED")
+        censoredLower.clear()
         discardFrom(0)
     }
 
     fun reset() {
         if (active.isNotEmpty()) trace("COMPLETION_RESET_CENSORED")
+        censoredLower.clear()
         discardFrom(0)
         if (samples.size > 0) charge(samples.size.toLong())
         samples.clear()
@@ -216,6 +246,12 @@ internal class LpChildCompletionOrder(
         val history = samples[expired.variable] ?: return
         if (history.latest === expired) samples.remove(expired.variable)
         else if (history.previous === expired) history.previous = null
+    }
+
+    private fun discardCensoredFrom(depth: Int) {
+        while ((censoredLower.lastOrNull()?.depth ?: -1) >= depth) {
+            censoredLower.removeAt(censoredLower.lastIndex)
+        }
     }
 
     private fun discardFrom(depth: Int) {
