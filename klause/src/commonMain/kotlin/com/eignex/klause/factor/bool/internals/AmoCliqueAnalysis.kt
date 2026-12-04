@@ -149,8 +149,8 @@ private class ConflictGraph(private val cliques: List<Set<Int>>) {
     private val cliqueStart: IntArray
     private val cliquesOf: IntArray
 
-    // The stamp counts a literal sharing two cliques with one member once; it only increases, so
-    // countedFor needs no clearing between calls.
+    // A member stamp prevents counting a neighbour twice through overlapping cliques. The stamp
+    // at the start of a query also tells whether a neighbour's count belongs to that query.
     private val adjacentCount: IntArray
     private val countedFor: IntArray
     private var stamp = 0
@@ -208,17 +208,19 @@ private class ConflictGraph(private val cliques: List<Set<Int>>) {
     // intersecting neighbour sets keeps the working set to literals reachable from the clique.
     fun commonNeighbours(clique: Set<Int>): IntArray {
         val common = IntArrayList()
+        val precedingStamp = stamp
         for (u in clique) {
             stamp++
             forEachNeighbour(u) { pw, w ->
-                if (countedFor[pw] != stamp) {
+                val previousStamp = countedFor[pw]
+                if (previousStamp != stamp) {
                     countedFor[pw] = stamp
-                    adjacentCount[pw]++
-                    if (adjacentCount[pw] == clique.size && w !in clique) common.add(w)
+                    val count = if (previousStamp <= precedingStamp) 1 else adjacentCount[pw] + 1
+                    adjacentCount[pw] = count
+                    if (count == clique.size && w !in clique) common.add(w)
                 }
             }
         }
-        for (u in clique) forEachNeighbour(u) { pw, _ -> adjacentCount[pw] = 0 }
         return common.toIntArray().apply { sort() }
     }
 
