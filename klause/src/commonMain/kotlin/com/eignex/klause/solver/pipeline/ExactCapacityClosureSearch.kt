@@ -6,7 +6,7 @@ import com.eignex.klause.solver.evidence.SourceProofContext
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 
-private const val BORROW_CENTER_EQUALITY_PAIRS = false
+private const val BORROW_CENTER_EQUALITY_PAIRS = true
 
 internal class ExactCapacityClosureSearch(
     private val source: SourceProofContext,
