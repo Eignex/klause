@@ -37,6 +37,7 @@ internal fun replaySparseClosure(
     alternate: Boolean,
     bundle: Boolean,
     delta: Boolean,
+    borrowPairs: Boolean,
     cancellation: ExecutionControl,
 ): JsonObject {
     val center = readFrameSample(frame.getValue("center").jsonObject)
@@ -105,7 +106,8 @@ internal fun replaySparseClosure(
                 val before = funding.spent
                 val bytes = funding.allocated
                 try {
-                    val repaired = repairFrozenEqualities(source, projected, funding, control, ::observe, interval)
+                    val repaired = repairFrozenEqualities(source, projected, funding, control, ::observe, interval,
+                        borrowPairs)
                     if (repaired != null) equalityCheck = check(repaired)
                     repaired.takeIf { equalityCheck == SourceEvidenceCheck.Checked }
                 } finally {
@@ -197,6 +199,8 @@ internal fun replaySparseClosure(
         }
     } catch (_: IncumbentCheckExhausted) {
         status = "CheckAllowanceSpent"
+    } catch (_: CapacityClosureArithmeticUnavailable) {
+        status = "ArithmeticUnavailable"
     }
     if (funding.spent > limit || funding.allocated > allocation) status = "GrantExceeded"
     if (cancellation() && status == "Completed") status = "DeadlineSpent"
@@ -209,6 +213,7 @@ internal fun replaySparseClosure(
         put("alternate", alternate)
         put("bundle", bundle)
         put("delta", delta)
+        put("borrowPairs", borrowPairs)
         put("chosenColumns", JsonArray(chosenColumns.map(::JsonPrimitive)))
         put("offeredVersion", version)
         put("cutoff", cutoff.toString())

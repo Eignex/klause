@@ -23,26 +23,54 @@ internal fun repairFrozenEqualities(
     control: ExecutionControl,
     observe: (String, Long) -> Unit,
     interval: Boolean = false,
+    borrowPairs: Boolean = false,
 ): Sample? {
     val real = requireNotNull(sample.exactReals).toMutableList()
     if (control() || !funding.reserveAllocation(512L + 128L * real.size + 256L * source.premiseCount)) return null
     val fixed = BooleanArray(real.size)
     val equalities = linkedSetOf<SourceInequality>()
-    val seen = mutableSetOf<SourceInequality>()
-    for (premise in source.premises.values) {
-        if (control()) return null
+    val seen = if (borrowPairs) null else mutableSetOf<SourceInequality>()
+    val solvedPremises = if (borrowPairs) mutableSetOf<String>() else null
+    val arithmetic = CapacityClosureArithmetic(funding, control)
+    val intakeWork = funding.spent
+    val intakeBytes = funding.allocated
+    val captured = source.allPremises { name, premise ->
+        if (control()) return@allPremises false
         val row = premise.inequality
-        control.charge(6L + 24L * row.supportSize)
-        if (premise.guardCount != 0 || premise.integerPinCount != 0 || row.strict) continue
+        control.charge(6L)
+        if (premise.guardCount != 0 || premise.integerPinCount != 0 || row.strict) return@allPremises true
         val coordinate = row.singleCoordinate()
         if (coordinate?.kind == SourceCoordinate.Kind.Real) {
             val coefficient = checkNotNull(row.coefficient(coordinate))
-            if (coefficient * real[coordinate.id] == row.rhs) fixed[coordinate.id] = true
-            continue
+            if (arithmetic.multiply(coefficient, real[coordinate.id]) == row.rhs) fixed[coordinate.id] = true
+            return@allPremises true
         }
-        val opposite = SourceInequality(row.coefficients.mapValues { it.value.negated() }, row.rhs.negated())
-        if (seen.add(row) && opposite in seen) equalities += opposite
+        if (solvedPremises == null) {
+            arithmetic.reserve(128L + 192L * row.supportSize)
+            control.charge(24L * row.supportSize)
+            val opposite = SourceInequality(row.coefficients.mapValues { arithmetic.negate(it.value) },
+                arithmetic.negate(row.rhs))
+            val visited = requireNotNull(seen)
+            if (visited.add(row) && opposite in visited) equalities += opposite
+        } else if (name.endsWith("/side/1")) {
+            arithmetic.reserve(96L + 4L * name.length)
+            val first = name.dropLast(1) + "0"
+            val companion = source.premise(first)
+            if (companion != null && companion.guardCount == 0 && companion.integerPinCount == 0 &&
+                frozenOpposite(companion.inequality, row, arithmetic, control)
+            ) {
+                arithmetic.reserve(128L)
+                equalities += companion.inequality
+                solvedPremises += first
+                solvedPremises += name
+            }
+        }
+        true
     }
+    observe("EqualityIntakeWork", funding.spent - intakeWork)
+    observe("EqualityIntakeAllocation", funding.allocated - intakeBytes)
+    observe("TrackedEqualitySides", solvedPremises?.size?.toLong() ?: 0L)
+    if (!captured || control()) return null
     val objective = source.objective.keys.singleOrNull()?.takeIf {
         it.kind == SourceCoordinate.Kind.Real && !fixed[it.id]
     }?.id
@@ -142,8 +170,13 @@ internal fun repairFrozenEqualities(
         if (slope != null) slope[realId] = derivative * inverse
     }
     if (slope != null) {
-        val value = chooseFrozenParameter(source, sample, real, slope, requireNotNull(preferred), control, observe)
-            ?: return null
+        val intervalWork = funding.spent
+        val value = try {
+            chooseFrozenParameter(source, sample, real, slope, requireNotNull(preferred), solvedPremises, control,
+                observe)
+        } finally {
+            observe("EqualityIntervalWork", funding.spent - intervalWork)
+        } ?: return null
         for (index in real.indices) {
             if (control()) return null
             control.charge(4L)
@@ -155,27 +188,49 @@ internal fun repairFrozenEqualities(
     return sample.copy(reals = approx, exactReals = real)
 }
 
+private fun frozenOpposite(
+    left: SourceInequality,
+    right: SourceInequality,
+    arithmetic: CapacityClosureArithmetic,
+    control: ExecutionControl,
+): Boolean {
+    if (left.strict || left.supportSize != right.supportSize || left.rhs != arithmetic.negate(right.rhs)) return false
+    return right.forEachCoefficient { key, coefficient ->
+        if (control()) return@forEachCoefficient false
+        control.charge(4L)
+        left.coefficient(key) == arithmetic.negate(coefficient)
+    }
+}
+
 private fun chooseFrozenParameter(
     source: SourceProofContext,
     sample: Sample,
     constant: List<BigFraction>,
     slope: List<BigFraction>,
     preferred: BigFraction,
+    solvedPremises: Set<String>?,
     control: ExecutionControl,
     observe: (String, Long) -> Unit,
 ): BigFraction? {
     if (source.scope.condition.coordinateRestrictionCount != 0L || source.scope.condition.hasIntegerRows) return null
     var lower: BigFraction? = null
     var upper: BigFraction? = null
-    for (premise in source.premises.values) {
-        if (control()) return null
+    val checked = source.allPremises { name, premise ->
+        if (control()) return@allPremises false
+        if (solvedPremises != null) {
+            control.charge(4L)
+            if (name in solvedPremises) {
+                observe("EqualityIntervalBorrowedSides", 1L)
+                return@allPremises true
+            }
+        }
         if (premise.guards.any { (id, value) -> sample.boolValue(id) != value } ||
             premise.integerPins.any { (coordinate, value) ->
                 BigFraction.of(sample.exactIntValue(coordinate.id), BIG_ONE) != value
             }
-        ) continue
+        ) return@allPremises true
         val row = premise.inequality
-        if (row.strict) return null
+        if (row.strict) return@allPremises false
         var available = row.rhs
         var derivative = BigFraction.ZERO
         if (!row.forEachCoefficient { key, coefficient ->
@@ -193,11 +248,11 @@ private fun chooseFrozenParameter(
                 }
                 true
             }
-        ) return null
+        ) return@allPremises false
         if (derivative.isZero) {
             if (available < BigFraction.ZERO) {
                 observe("ActiveEqualityIntervalConstantConflict", 1L)
-                return null
+                return@allPremises false
             }
         } else {
             val bound = available * derivative.reciprocal()
@@ -205,7 +260,9 @@ private fun chooseFrozenParameter(
                 if (upper?.let { bound < it } != false) upper = bound
             } else if (lower?.let { bound > it } != false) lower = bound
         }
+        true
     }
+    if (!checked || control()) return null
     if (lower != null && upper != null && lower > upper) {
         observe("ActiveEqualityIntervalEmpty", 1L)
         return null

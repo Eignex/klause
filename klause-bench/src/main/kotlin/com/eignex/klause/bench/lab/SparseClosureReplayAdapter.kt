@@ -54,12 +54,14 @@ private object SparseClosureReplaySuite : BenchSuite {
     override fun describe() = BenchDescriptor("sparse-closure-replay", "Exact verification of a frozen working frame")
 
     override fun plan(request: BenchRequest): List<BenchCase> {
-        require(request.parameters.keys == setOf("cases", "recourse", "interval", "alternate", "bundle", "delta"))
+        require(request.parameters.keys == setOf("cases", "recourse", "interval", "alternate", "bundle", "delta",
+            "borrow-pairs"))
         val recourse = request.parameters.getValue("recourse").toBooleanStrict()
         val interval = request.parameters.getValue("interval").toBooleanStrict()
         val alternate = request.parameters.getValue("alternate").toBooleanStrict()
         val bundle = request.parameters.getValue("bundle").toBooleanStrict()
         val delta = request.parameters.getValue("delta").toBooleanStrict()
+        val borrowPairs = request.parameters.getValue("borrow-pairs").toBooleanStrict()
         val cases = BenchProtocol.json.decodeFromString<List<BenchCase>>(request.parameters.getValue("cases"))
         require(cases.size in 1..4 && cases.map { it.id }.distinct().size == cases.size)
         return cases.map { case ->
@@ -69,7 +71,7 @@ private object SparseClosureReplaySuite : BenchSuite {
             require(case.attributes.getValue("suite") == "miplib3" && case.attributes.getValue("problem") == "modglob")
             case.copy(parameters = case.parameters + mapOf("recourse" to recourse.toString(),
                 "interval" to interval.toString(), "alternate" to alternate.toString(), "bundle" to bundle.toString(),
-                "delta" to delta.toString()),
+                "delta" to delta.toString(), "borrow-pairs" to borrowPairs.toString()),
                 resources = BenchResources(1, 4096, 90))
         }
     }
@@ -116,7 +118,8 @@ private object SparseClosureReplaySuite : BenchSuite {
             case.parameters.getValue("interval").toBooleanStrict(),
             case.parameters.getValue("alternate").toBooleanStrict(),
             case.parameters.getValue("bundle").toBooleanStrict(),
-            case.parameters.getValue("delta").toBooleanStrict(), stop) as JsonObject
+            case.parameters.getValue("delta").toBooleanStrict(),
+            case.parameters.getValue("borrow-pairs").toBooleanStrict(), stop) as JsonObject
         val details = buildJsonObject {
             put("sourceSha256", sourceHash)
             put("frameSha256", frameHash)
