@@ -81,7 +81,14 @@ class DiffnOrderScopeTest {
         assertEquals(mapOf(3 to 7L, 7 to 5L, 11 to 4L, 15 to 3L), spanSupportPins(foldedEndpoint = true))
     }
 
-    private fun spanSupportPins(foldedEndpoint: Boolean): Map<Int, Long> {
+    @Test
+    fun `an exterior origin should extend the perpendicular boundary scope`() {
+        assertEquals(mapOf(3 to 7L, 11 to 4L), spanSupportPins(
+            foldedEndpoint = false, throughOrigin = true,
+        ))
+    }
+
+    private fun spanSupportPins(foldedEndpoint: Boolean, throughOrigin: Boolean = false): Map<Int, Long> {
         val rectangles = listOf(0 to 1, 1 to 3, 2 to 3).map { (left, right) ->
             Diffn(
                 intArrayOf(left, right), intArrayOf(left + 4, right + 4), longArrayOf(), longArrayOf(),
@@ -96,7 +103,9 @@ class DiffnOrderScopeTest {
             Linear(longArrayOf(-3, 1, 2, -1, -1), intArrayOf(23, 16, 22, 0, 21), LinearOp.EQ, -2L),
         ) else listOf(Linear(longArrayOf(1, 1, -1), intArrayOf(0, 8, 16), LinearOp.EQ, 0L))
         val endpoint = if (foldedEndpoint) 6L else 8L
-        val support = listOf(
+        val support = if (throughOrigin) listOf(
+            DifferenceEdge(16, 2, 2L - endpoint), DifferenceEdge(2, 0, -1L),
+        ) else listOf(
             DifferenceEdge(16, 6, 9L - endpoint), DifferenceEdge(20, 18, 0L), DifferenceEdge(18, 0, -7L),
         )
         val rows = support.map { edge ->
