@@ -76,7 +76,7 @@ class LpDirectionalProbesTest {
             val exact = assertNotNull(checked.witness)
             assertEquals(listOf(BigFraction.ONE, BigFraction.ZERO, BigFraction.ONE), exact.primal)
             assertTrue(checked.metrics.work > 0L)
-            val encoded = assertNotNull(it.captureCompleted(100_000, 100_000, stop))
+            val encoded = assertNotNull(it.captureBasis(opening = false, 100_000, 100_000, stop))
             val frozen = LpExactCapture.decode(encoded)
             val completed = assertIs<LpExactReplayEvent.Solve>(frozen.events.single())
             val frozenModel = assertNotNull(frozen.initialState.ownerWorkingModel())

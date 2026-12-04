@@ -98,7 +98,7 @@ internal class DetachedGroupPoint(
         return group.copy(reals = approx, exactReals = exact)
     }
 
-    fun capture(checking: ExecutionControl, observe: (String, Long) -> Unit): ByteArray? {
+    fun capture(opening: Boolean, checking: ExecutionControl, observe: (String, Long) -> Unit): ByteArray? {
         val funding = checkNotNull(budget.funding)
         val work = minOf(funding.availableWork / 4L, funding.remainingAllocation / 32L, Int.MAX_VALUE.toLong())
         val allocation = 16L * work
@@ -106,7 +106,7 @@ internal class DetachedGroupPoint(
         budget.observe(preparation = work)
         observe("DetachedCaptureReservedWork", work)
         observe("DetachedCaptureReservedAllocation", allocation)
-        val bytes = cursor.captureCompleted((work / 4L).toInt(), (work / 2L).toInt(), checking) ?: return null
+        val bytes = cursor.captureBasis(opening, (work / 4L).toInt(), (work / 2L).toInt(), checking) ?: return null
         observe("DetachedCaptureBytes", bytes.size.toLong())
         return bytes
     }

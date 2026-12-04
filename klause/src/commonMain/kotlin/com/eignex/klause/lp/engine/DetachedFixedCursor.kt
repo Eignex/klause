@@ -61,12 +61,13 @@ internal class DetachedFixedCursor(
             primalOnly = true)
     }
 
-    fun captureCompleted(valueLimit: Int, byteLimit: Int, checking: ExecutionControl): ByteArray? {
+    fun captureBasis(opening: Boolean, valueLimit: Int, byteLimit: Int, checking: ExecutionControl): ByteArray? {
         check(!closed)
         val state = model.exactState ?: return null
-        val result = completedBasis ?: return null
-        val settings = LpReplaySettings("detached-completed-basis", 0L,
-            solverKind = LpReplaySolverKind.PERSISTENT, componentSplit = false)
+        val result = if (opening) basis else completedBasis ?: return null
+        val label = if (opening) "detached-opening-basis" else "detached-completed-basis"
+        val settings = LpReplaySettings(label, 0L,
+            solverKind = LpReplaySolverKind.PERSISTENT, componentSplit = false, workLimit = limit)
         return LpExactCapture.capture(state, settings, listOf(LpExactReplayEvent.Solve(result)))
             .encodeWithin(valueLimit, byteLimit, checking)
     }

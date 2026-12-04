@@ -486,7 +486,8 @@ internal class LinearAuthorityInvocation(
     private fun detachedReceiptCurrent(group: DetachedRecourse): Boolean =
         capacityReceipt?.invoke(group.offered)?.first == group.version && value?.let { it <= group.cutoff } != true
 
-    private fun traceDetachedBasisFrame(group: DetachedRecourse, rounded: Sample, control: ExecutionControl) {
+    private fun traceDetachedBasisFrame(group: DetachedRecourse, rounded: Sample, control: ExecutionControl,
+        label: String = "basis") {
         val pins = group.branch.scope.condition
         val checked = group.checkedGroup
         val width = checked.numIntVars + 2L * checked.numRealVars + pins.coordinateRestrictionCount +
@@ -497,10 +498,22 @@ internal class LinearAuthorityInvocation(
         val real = (0 until rounded.numRealVars).joinToString(",") { rounded.approximateRealValue(it).toBits().toString() }
         val rows = pins.integerRows.joinToString("|") { "${it.coefficients}:${it.rhs}:${it.strict}" }
         val standing = capacityReceipt?.invoke(group.offered)?.second
-        println("c % detached-basis-frame version=${group.version} cutoff=${group.cutoff} " +
+        println("c % detached-$label-frame version=${group.version} cutoff=${group.cutoff} " +
             "available=${funding.availableWork} allocation=${funding.remainingAllocation} " +
             "standing=$standing bools=${pins.bools} lower=${pins.lower} upper=${pins.upper} rows=$rows " +
             "ints=${checked.ints.joinToString(",")} center=${checked.exactReals?.joinToString(",")} vector=$real")
+    }
+
+    private fun traceDetachedBasis(group: DetachedRecourse, opening: Boolean, control: ExecutionControl) {
+        val label = if (opening) "opening" else "basis"
+        group.cursor.capture(opening, control, ::observeExactCapacity)?.let { capture ->
+            val order = group.cursor.coordinates.joinToString(",") { "${it.kind.name}:${it.id}" }
+            println("c % detached-$label-coordinates $order")
+            val chunks = capture.toHexString().chunked(4096)
+            for ((index, chunk) in chunks.withIndex()) {
+                println("c % detached-$label-capture ${index + 1}/${chunks.size} $chunk")
+            }
+        }
     }
 
     private fun advanceDetachedGroup(group: DetachedRecourse, quote: Long, control: ExecutionControl) {
@@ -525,14 +538,7 @@ internal class LinearAuthorityInvocation(
         val candidate = try {
             traceDetachedBasisFrame(group, rounded, control)
             if (CAPTURE_DETACHED_COMPLETED_BASIS) {
-                group.cursor.capture(control, ::observeExactCapacity)?.let { capture ->
-                    val order = group.cursor.coordinates.joinToString(",") { "${it.kind.name}:${it.id}" }
-                    println("c % detached-basis-coordinates $order")
-                    val chunks = capture.toHexString().chunked(4096)
-                    for ((index, chunk) in chunks.withIndex()) {
-                        println("c % detached-basis-capture ${index + 1}/${chunks.size} $chunk")
-                    }
-                }
+                traceDetachedBasis(group, opening = false, control)
             }
             if (!CHECK_DETACHED_COMPLETED_BASIS) rounded
             else if (detachedReceiptCurrent(group)) {
@@ -679,6 +685,10 @@ internal class LinearAuthorityInvocation(
                                 val pending = DetachedRecourse(sample, version, branch, proof.value, proof.point,
                                     trial, cursor)
                                 detachedRecourse = pending
+                                if (CAPTURE_DETACHED_COMPLETED_BASIS) {
+                                    traceDetachedBasisFrame(pending, proof.point, control, label = "opening")
+                                    traceDetachedBasis(pending, opening = true, control)
+                                }
                                 advanceDetachedGroup(pending, opening - (funding.spent - recourseWork), control)
                             }
                         } finally {
