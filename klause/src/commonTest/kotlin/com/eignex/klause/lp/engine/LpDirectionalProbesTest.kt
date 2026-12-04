@@ -49,6 +49,32 @@ class LpDirectionalProbesTest {
     }
 
     @Test
+    fun `fixed group recourse should resume after the paid parent closes`() {
+        val builder = LpBuilder()
+        repeat(3) { builder.addVar(0, 1, cost = longArrayOf(3L, 2L, 4L)[it]) }
+        repeat(3) { builder.addRow(intArrayOf(it, (it + 1) % 3), longArrayOf(1, 1), Relation.GE, 1L) }
+        val state = LpExactState(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
+        val model = assertNotNull(state.ownerWorkingModel())
+        val stop = ExecutionControl()
+        var paid = 0L
+        val detached = RevisedSimplex(model).use { parent ->
+            val point = assertNotNull(parent.solve())
+            assertNotNull(parent.openDetachedFixed(state, point.basis, intArrayOf(0, 1), longArrayOf(1L, 0L),
+                100_000L, 100_000L, 3_200_000L, stop, stop) { preparation, solve, _, _ ->
+                paid += preparation + solve
+            }).also { assertIs<LpSolveStep.Paused>(it.advance(1L, stop)) }
+        }
+
+        detached.use {
+            val first = paid
+            val result = assertIs<LpSolveStep.Completed<DoubleArray?>>(it.advance(100_000L, stop))
+            val point = assertNotNull(result.value)
+            assertContentEquals(doubleArrayOf(1.0, 0.0, 1.0), point.copyOf(3))
+            assertTrue(first > 0L && paid > first)
+        }
+    }
+
+    @Test
     fun `fixed group recourse should leave the paid parent solver intact`() {
         val builder = LpBuilder()
         repeat(3) { builder.addVar(0, 1, cost = longArrayOf(3L, 2L, 4L)[it]) }

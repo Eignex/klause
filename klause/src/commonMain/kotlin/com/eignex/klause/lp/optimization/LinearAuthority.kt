@@ -6,10 +6,12 @@ import com.eignex.klause.lp.SourceLpFunding
 import com.eignex.klause.lp.SparseSourceLpPolicy
 import com.eignex.klause.lp.engine.CertifiedLpBound
 import com.eignex.klause.lp.engine.CutFamily
+import com.eignex.klause.lp.engine.DetachedFixedCursor
 import com.eignex.klause.lp.engine.LpCertificationGrant
 import com.eignex.klause.lp.engine.LpClaim
 import com.eignex.klause.lp.engine.LpProbeMetrics
 import com.eignex.klause.lp.engine.LpSolvePhase
+import com.eignex.klause.lp.engine.LpSolveStep
 import com.eignex.klause.lp.engine.LpVerdict
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.evidence.SourceClaim
@@ -50,6 +52,32 @@ internal data class LinearAuthorityResult(
 )
 
 internal class LinearCheckedSplit(val below: SourceEvidence, val above: SourceEvidence)
+
+internal class DetachedGroupPoint(
+    private val cursor: DetachedFixedCursor,
+    private val coordinates: List<SourceCoordinate>,
+    private val group: Sample,
+) : AutoCloseable {
+    fun advance(work: Long, checking: ExecutionControl): LpSolveStep<Sample?> =
+        when (val step = cursor.advance(work, checking)) {
+            LpSolveStep.Paused -> LpSolveStep.Paused
+            is LpSolveStep.Completed -> LpSolveStep.Completed(step.value?.let { lift(it, checking) })
+        }
+
+    private fun lift(raw: DoubleArray, checking: ExecutionControl): Sample? {
+        if (raw.size < coordinates.size || checking()) return null
+        checking.charge(1L + 8L * coordinates.size)
+        val reals = DoubleArray(group.numRealVars)
+        for ((column, coordinate) in coordinates.withIndex()) {
+            if (coordinate.kind != SourceCoordinate.Kind.Real) continue
+            if (coordinate.id !in reals.indices || !raw[column].isFinite()) return null
+            reals[coordinate.id] = raw[column]
+        }
+        return group.copy(reals = reals, exactReals = null)
+    }
+
+    override fun close() = cursor.close()
+}
 
 private const val PROBE_NUMERICAL_BYTES_PER_WORK = 32L
 private const val PROBE_CERTIFICATE_BYTES_PER_WORK = 16L
@@ -122,8 +150,8 @@ internal class LinearAuthority(
         return lp.retainedProbeState(parent, checking)
     }
 
-    fun detachedGroupPoint(source: SourceProofContext, group: Sample, work: Long,
-        checking: ExecutionControl): Sample? {
+    fun openDetachedGroup(source: SourceProofContext, group: Sample, opening: Long, work: Long,
+        checking: ExecutionControl, lifetime: ExecutionControl): DetachedGroupPoint? {
         val parent = query?.takeIf { it.context.scope == source.scope } ?: return null
         val funding = budget.funding ?: return null
         if (checking() || !funding.reserveAllocation(512L + 64L * parent.coordinates.size)) return null
@@ -140,15 +168,8 @@ internal class LinearAuthority(
             values[integer++] = exact.toLongExact()
         }
         if (integer != columns.size) return null
-        val raw = lp.detachedFixedPrimal(parent, columns, values, work, checking) ?: return null
-        if (raw.size < parent.coordinates.size || checking()) return null
-        val reals = DoubleArray(group.numRealVars)
-        for ((column, coordinate) in parent.coordinates.withIndex()) {
-            if (coordinate.kind != SourceCoordinate.Kind.Real) continue
-            if (coordinate.id !in reals.indices || !raw[column].isFinite()) return null
-            reals[coordinate.id] = raw[column]
-        }
-        return group.copy(reals = reals, exactReals = null)
+        val cursor = lp.openDetachedFixed(parent, columns, values, opening, work, checking, lifetime) ?: return null
+        return DetachedGroupPoint(cursor, parent.coordinates, group)
     }
 
     fun checkDirectionalBounds(
