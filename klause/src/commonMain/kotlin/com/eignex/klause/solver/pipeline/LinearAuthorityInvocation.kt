@@ -804,4 +804,4 @@ internal class LinearAuthorityInvocation(
     }
 }
 
-private const val GUIDE_WITH_CHECKED_CAPACITY_GROUP = false
+private const val GUIDE_WITH_CHECKED_CAPACITY_GROUP = true
