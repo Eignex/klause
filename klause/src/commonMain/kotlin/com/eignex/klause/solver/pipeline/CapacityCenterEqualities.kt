@@ -13,6 +13,8 @@ import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
 
+private const val RECOVER_ANCHORED_EQUALITY_CENTER = false
+
 internal fun repairCapacityCenterEqualities(
     source: SourceProofContext,
     sample: Sample,
@@ -141,12 +143,18 @@ internal fun repairCapacityCenterEqualities(
     }
     val freeDimension = unresolved.size - reduction.pivots.size
     observe("ActiveEqualityFreeDimension", freeDimension.toLong())
-    if (freeDimension != 1 || !funding.reserveAllocation(64L * real.size)) return null
-    val pivots = reduction.pivots.toSet()
-    val parameter = unresolved[unresolved.indices.single { it !in pivots }]
-    val preferred = real[parameter]
-    real[parameter] = BigFraction.ZERO
-    val slope = MutableList(real.size) { if (it == parameter) BigFraction.ONE else BigFraction.ZERO }
+    observe("ActiveEqualityDimension$freeDimension", 1L)
+    if (freeDimension != 1 && !RECOVER_ANCHORED_EQUALITY_CENTER) return null
+    val parameter = if (freeDimension == 0) null else {
+        if (!funding.reserveAllocation(64L * real.size)) return null
+        val pivots = reduction.pivots.toSet()
+        unresolved[unresolved.indices.first { it !in pivots }]
+    }
+    val preferred = parameter?.let(real::get)
+    val slope = parameter?.let { active ->
+        real[active] = BigFraction.ZERO
+        MutableList(real.size) { if (it == active) BigFraction.ONE else BigFraction.ZERO }
+    }
     for (index in reduction.rows.indices.reversed()) {
         if (control()) return null
         val row = reduction.rows[index]
@@ -157,23 +165,30 @@ internal fun repairCapacityCenterEqualities(
             val realId = unresolved[row.index[entry]]
             val coefficient = BigFraction.of(row.value[entry], BIG_ONE)
             rhs = arithmetic.subtract(rhs, arithmetic.multiply(coefficient, real[realId]))
-            derivative = arithmetic.subtract(derivative, arithmetic.multiply(coefficient, slope[realId]))
+            if (slope != null) {
+                derivative = arithmetic.subtract(derivative, arithmetic.multiply(coefficient, slope[realId]))
+            }
         }
         val realId = unresolved[reduction.pivots[index]]
         val pivot = BigFraction.of(row.value[0], BIG_ONE)
         real[realId] = arithmetic.divide(rhs, pivot)
-        slope[realId] = arithmetic.divide(derivative, pivot)
+        if (slope != null) slope[realId] = arithmetic.divide(derivative, pivot)
     }
-    val intervalWork = funding.spent
-    val value = try {
-        chooseCapacityCenterParameter(source, sample, real, slope, preferred, solvedPremises, control, arithmetic,
-            observe)
-    } finally {
-        observe("EqualityIntervalWork", funding.spent - intervalWork)
-    } ?: return null
-    for (index in real.indices) {
-        if (control()) return null
-        real[index] = arithmetic.add(real[index], arithmetic.multiply(value, slope[index]))
+    if (slope == null) {
+        observe("UniqueEqualityCenter", 1L)
+    } else {
+        val intervalWork = funding.spent
+        val value = try {
+            chooseCapacityCenterParameter(source, sample, real, slope, requireNotNull(preferred), solvedPremises,
+                control, arithmetic, observe)
+        } finally {
+            observe("EqualityIntervalWork", funding.spent - intervalWork)
+        } ?: return null
+        if (freeDimension > 1) observe("AnchoredEqualityCenter", 1L)
+        for (index in real.indices) {
+            if (control()) return null
+            real[index] = arithmetic.add(real[index], arithmetic.multiply(value, slope[index]))
+        }
     }
     val approx = DoubleArray(real.size) { arithmetic.rounded(real[it]) }
     if (control() || approx.any { !it.isFinite() }) return null

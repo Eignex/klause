@@ -381,6 +381,27 @@ internal class LinearAuthorityInvocation(
                 val verifier = capacityVerifier ?: prepareCapacityVerifier(arithmetic, control)?.also {
                     capacityVerifier = it
                 } ?: return@withinWorkAllowance
+                val traceWork = 128L + 16L * (sample.numBoolVars + sample.numIntVars + sample.numRealVars)
+                if (control() || !funding.reserveAllocation(1024L + 96L * traceWork)) return@withinWorkAllowance
+                control.charge(traceWork)
+                if (control()) return@withinWorkAllowance
+                val booleans = if (sample.numBoolVars == 0) "-" else
+                    (0 until sample.numBoolVars).joinToString(",") { if (sample.boolValue(it)) "1" else "0" }
+                val integers = (0 until sample.numIntVars).joinToString(",") { sample.exactIntValue(it).toString() }
+                val reals = (0 until sample.numRealVars).joinToString(",") {
+                    sample.approximateRealValue(it).toBits().toString()
+                }
+                if (control()) return@withinWorkAllowance
+                println("c % exact-capacity-opening version=$version cutoff=$cutoff available=$available " +
+                    "allocation=$allocationAvailable pins=0 bools=$booleans ints=$integers reals=$reals")
+                var ranks = 0
+                fun observeRecovery(stage: String, units: Long) {
+                    observeExactCapacity(stage, units)
+                    if (stage == "ActiveEqualityFreeDimension") {
+                        ranks++
+                        println("c % exact-capacity-rank version=$version trial=$ranks free=$units")
+                    }
+                }
                 val copies = if (context.semanticsChecker == null) 1L else 2L
                 fun checkWorking(point: Sample, checking: ExecutionControl): BigFraction? {
                     arithmetic.reserve(copies * verifier.witnessBytes)
@@ -418,18 +439,10 @@ internal class LinearAuthorityInvocation(
                             observeExactCapacity("MoveCheckWork", funding.spent - checkWork)
                             observeExactCapacity("MoveCheckAllocation", funding.allocated - checkBytes)
                         }
-                    }, original, ::observeExactCapacity)
+                    }, original, ::observeRecovery)
                 observeExactCapacity("Openings", 1L)
                 val proof = trial.search(sample, cutoff, support) { onExactCapacityUse(version) }
                     ?: return@withinWorkAllowance
-                val traceWork = 64L + 16L * (sample.numIntVars + sample.numRealVars)
-                if (control() || !funding.reserveAllocation(512L + 64L * traceWork)) return@withinWorkAllowance
-                control.charge(traceWork)
-                if (control()) return@withinWorkAllowance
-                val integers = sample.ints.joinToString(",")
-                val reals = (0 until sample.numRealVars).joinToString(",") {
-                    sample.approximateRealValue(it).toBits().toString()
-                }
                 if (control()) return@withinWorkAllowance
                 exactCapacityProved = true
                 observeExactCapacity("Proofs", 1L)
