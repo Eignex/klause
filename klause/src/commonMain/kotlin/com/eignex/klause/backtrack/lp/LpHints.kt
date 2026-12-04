@@ -24,10 +24,9 @@ internal class LpHints(
     private val observe: (String) -> Unit = {},
     private val charge: (Long) -> Unit = {},
     private val applyAdvice: Boolean = true,
-    endpointPriceOrder: Boolean = false,
 ) : LpHintSink {
     private val collect = directionalGains && numIntVars.toLong() + numBoolVars <= 8192L
-    private val priceOrder = endpointPriceOrder && numIntVars.toLong() + numBoolVars <= 8192L
+    private var priceOrder = false
     private val history = LpDirectionalHistory(observe, charge = charge)
     private val passiveChoice = if (collect) LpPassiveVariableChoice(applyAdvice, observe, charge) else null
     private val passiveValues = if (collect) LpPassiveValueChoice(applyAdvice, observe, charge) else null
@@ -49,6 +48,10 @@ internal class LpHints(
     private var scopeConstant = 0L
     private var scopeCutoff = Double.NaN
     private var cutoff = Double.NaN
+
+    fun enableEndpointPriceOrder() {
+        priceOrder = numIntVars.toLong() + numBoolVars <= 8192L
+    }
 
     fun beginNode(depth: Int, bound: Double) {
         if (priceOrder) endpointVisit++

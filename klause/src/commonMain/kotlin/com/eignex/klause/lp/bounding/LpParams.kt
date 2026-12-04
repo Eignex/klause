@@ -1,8 +1,7 @@
 package com.eignex.klause.lp.bounding
 
-import com.eignex.klause.lp.engine.VarStatus
-
 import com.eignex.klause.lp.engine.LpZeroObjectivePricing
+import com.eignex.klause.lp.engine.VarStatus
 import com.eignex.klause.lp.relaxation.LpRelaxation
 import com.eignex.klause.util.ExecutionControl
 

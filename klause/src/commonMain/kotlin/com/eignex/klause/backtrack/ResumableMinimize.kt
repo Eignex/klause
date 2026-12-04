@@ -586,9 +586,7 @@ internal class ResumableMinimize(
         if (params.lpPlan.branching) {
             LpHints(problem.numIntVars, problem.numBoolVars, params.lpDirectionalGains,
                 sink.lp::observeDirectionalBranch, charge = { lpEngine.noteNodeOverhead(it) },
-                applyAdvice = params.lpDirectionalAdvice,
-                endpointPriceOrder = solver.lpEndpointPriceOrder && pausable &&
-                    params.lpPlan.bounding && problem.numRealVars == 0)
+                applyAdvice = params.lpDirectionalAdvice)
         } else
             null
 
@@ -739,6 +737,12 @@ internal class ResumableMinimize(
             ),
         )
         lpEngine.preparation().forEach { yield(Unit) }
+        val plan = lpEngine.params.lpPlan
+        if (solver.lpEndpointPriceOrder && pausable && !rebindable &&
+            problem.numRealVars == 0 && plan.bounding && plan.branching
+        ) {
+            lpHints?.enableEndpointPriceOrder()
+        }
         lpEngine.lpHints = lpHints
         lpEngine.hasComponentHintIncumbent = { incumbents.current() != null }
         yield(Unit)

@@ -10,7 +10,9 @@ import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.lp.bounding.LpPlan
+import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.solver.objective.LinearObjective
@@ -26,16 +28,7 @@ import kotlin.test.assertTrue
 class ResumableMinimizeDirectionalTest : RuntimeInitializedTest() {
     @Test
     fun `finite search consumes both directional gains across cooperative slices`() {
-        val blocks = 4
-        val variables = blocks * 3
-        val factors = ArrayList<Factor>()
-        repeat(blocks) { block ->
-            repeat(3) { edge ->
-                factors.add(Linear(longArrayOf(1L, 1L),
-                    intArrayOf(block * 3 + edge, block * 3 + (edge + 1) % 3), LinearOp.GE, 1L))
-            }
-        }
-        val problem = Problem(0, variables, Array(variables) { IntDomain(0, 1) }, factors.toTypedArray()).bake()
+        val problem = coveringTriangles(4)
         val params = BacktrackParams(
             variableSelector = InputOrder,
             valueSelector = IndomainMin,
@@ -51,7 +44,7 @@ class ResumableMinimizeDirectionalTest : RuntimeInitializedTest() {
             },
         )
 
-        val objective = LinearObjective(intCoefficients = LongArray(variables) { 1L })
+        val objective = LinearObjective(intCoefficients = LongArray(problem.numIntVars) { 1L })
         ResumableMinimize(BacktrackSolver(problem), objective, params).use { search ->
             var slices = 0
             while (slices < 128 && !search.isDone &&
@@ -67,6 +60,29 @@ class ResumableMinimizeDirectionalTest : RuntimeInitializedTest() {
             assertTrue((observations["DOWN"] ?: 0L) >= 2L, diagnostic)
             assertTrue((observations["UP"] ?: 0L) >= 2L, diagnostic)
             assertTrue((observations["CONSUMED"] ?: 0L) > 0L, diagnostic)
+        }
+    }
+
+    @Test
+    fun `endpoint prices observe node optima with automatically resolved bounding`() {
+        val problem = coveringTriangles(4)
+        val objective = LinearObjective(intCoefficients = LongArray(problem.numIntVars) { 1L })
+        val params = BacktrackParams(
+            variableSelector = InputOrder,
+            valueSelector = IndomainMin,
+            lpConfig = LpConfig(),
+            lpPlan = LpPlan(rootBudgetMillis = 0L, rootCutHarvest = false, boundMaxOpsPerNode = 0L),
+        )
+        val solver = BacktrackSolver(problem, LpSolveContext.Production, nativeProjection = null,
+            mixedIntegerBlockFastPath = false, lpEndpointPriceOrder = true)
+
+        ResumableMinimize(solver, objective, params).use { search ->
+            search.runSlice(ExecutionControl.Never, 10_000L, 256L) {}
+
+            val outcomes = search.stats.lp.phases["DIRECTIONAL_BRANCH_NODE"]?.outcomes.orEmpty()
+            val observed = (outcomes["ENDPOINT_PRICE_LIVE_BASIS"] ?: 0L) +
+                (outcomes["ENDPOINT_PRICE_NO_LIVE_BASIS"] ?: 0L)
+            assertTrue(observed > 0L, "$outcomes; solves=${search.stats.lp.solves.sum}")
         }
     }
 
@@ -88,4 +104,14 @@ class ResumableMinimizeDirectionalTest : RuntimeInitializedTest() {
             assertEquals(before + 1L, after)
         }
     }
+
+    private fun coveringTriangles(blocks: Int) = Problem(
+        0,
+        blocks * 3,
+        Array(blocks * 3) { IntDomain(0, 1) },
+        Array<Factor>(blocks * 3) { vertex ->
+            val next = vertex / 3 * 3 + (vertex + 1) % 3
+            Linear(longArrayOf(1L, 1L), intArrayOf(vertex, next), LinearOp.GE, 1L)
+        },
+    ).bake()
 }
