@@ -743,7 +743,7 @@ internal class JointLinearRepair(
             val value = requireNotNull(received.value)
             val improvesRetained = retainedMixedCutoff?.let { value < it } ?: true
             if (improvesRetained && (sample == null || value < requireNotNull(objective).evaluateExact(sample))) {
-                val retained = result == null && automaticMixedResidual &&
+                val retained = result == null && automaticMixedResidual && retainedMixedCutoff == null &&
                     retainCompatibleMixedQuery(condition, candidate, value, cancellation,
                         receivingAllowance?.invoke() ?: 0L)
                 if (stop() || (publicationLifetime ?: cancellation)()) {

@@ -640,7 +640,8 @@ publication. The active ordinary query can continue when the published point
 also satisfies that query's pins. Joint pays for the pin check from its existing
 grant. Further offers from the retained query must improve the published value.
 A stronger checked cutoff from the canonical exchange retires the query before
-its next proposal or resume.
+its next proposal or resume. Another mixed residual publication from the
+retained query also retires it.
 
 Imported points remain query incumbents
 and centers and earn no discovery reward: only a point the repair query produces
