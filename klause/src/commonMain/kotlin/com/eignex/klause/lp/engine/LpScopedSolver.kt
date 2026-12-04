@@ -428,6 +428,13 @@ internal class LpScopedSolver(
     internal fun hasRetainedProbeBasis(basis: Basis): Boolean = !closed && !workingActive && pendingFloat == null &&
         (solver as? RevisedSimplex)?.hasRetainedProbeBasis(state, basis) == true
 
+    internal fun detachedFixedPrimal(basis: Basis, columns: IntArray, values: LongArray,
+        work: Long, allocation: Long, token: ExecutionControl, observe: (Long, Long, Long) -> Unit): DoubleArray? {
+        if (closed || workingActive || pendingFloat != null) return null
+        return (solver as? RevisedSimplex)?.detachedFixedPrimal(state, basis, columns, values,
+            work, allocation, token, observe)
+    }
+
     fun directionalBounds(
         source: LpProbeSource, column: Int, split: Long, allowance: Long, minimumGain: Double?,
         limits: ReconstructionLimits, token: ExecutionControl,

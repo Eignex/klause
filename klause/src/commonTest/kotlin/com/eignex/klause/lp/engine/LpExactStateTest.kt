@@ -88,6 +88,26 @@ class LpExactStateTest {
     }
 
     @Test
+    fun `fixed column probe should preserve parent sides while applying all private fixes`() {
+        val source = assertNotNull(LpBuilder().apply {
+            addVar(3L, 9L)
+            addVar(0L, 10L)
+        }.build(Sense.MINIMIZE).authoritativeModel())
+        val parent = LpExactState(source)
+
+        val child = assertNotNull(parent.probeFixedColumns(intArrayOf(0, 1), longArrayOf(6L, 5L),
+            LpProjectionMeter()))
+
+        assertEquals(source.column(0), parent.model.column(0))
+        assertEquals(source.column(1), parent.model.column(1))
+        assertEquals(List(2) { true }, List(2) { child.model.column(it).bounds.fixed })
+        assertEquals(listOf(6L, 5L).map(BigFraction::ofLong), List(2) {
+            val column = child.model.column(it)
+            assertNotNull(column.bounds.lower).number.value + column.origin.value
+        })
+    }
+
+    @Test
     fun `probe descendants preserve parent and sibling bounds`() {
         for (upper in listOf(false, true)) {
             val source = assertNotNull(LpBuilder().apply {

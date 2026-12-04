@@ -174,6 +174,41 @@ internal class LpExactState internal constructor(
             .takeIf { it.conflict == null }
     }
 
+    internal fun probeFixedColumns(columns: IntArray, values: LongArray, meter: LpProjectionMeter): LpExactState? {
+        if (columns.isEmpty() || columns.size != values.size || boundRevision == Long.MAX_VALUE) return null
+        if (columns.any { it !in 0 until model.n } || columns.indices.any {
+                it > 0 && columns[it - 1] >= columns[it]
+            }
+        ) return null
+        val sides = 2L * columns.size
+        if (assertionWitnessCeiling >= Long.MAX_VALUE - sides || sides + activeAssertions.size > Int.MAX_VALUE) return null
+        val entries = model.numVars.toLong() + activeAssertions.size + scopeMarks.size + sides
+        meter.reserve(8L * entries + 64L, 128L * entries + 1024L, matrix = false)
+        val assertions = ArrayList<LpBoundAssertion>(activeAssertions.size + 2 * columns.size)
+        assertions.addAll(activeAssertions)
+        var witness = assertionWitnessCeiling + 1L
+        for (index in columns.indices) {
+            val column = columns[index]
+            val coordinate = model.column(column)
+            val origin = coordinate.origin.value
+            val bits = maxOf(Long.SIZE_BITS, origin.num.magnitudeBitLength(), origin.den.magnitudeBitLength(),
+                coordinate.bounds.lower?.number?.value?.num?.magnitudeBitLength() ?: 0,
+                coordinate.bounds.upper?.number?.value?.num?.magnitudeBitLength() ?: 0,
+                coordinate.bounds.lower?.number?.value?.den?.magnitudeBitLength() ?: 0,
+                coordinate.bounds.upper?.number?.value?.den?.magnitudeBitLength() ?: 0)
+            val words = (bits.toLong() + Long.SIZE_BITS - 1L) / Long.SIZE_BITS
+            if (words > Int.MAX_VALUE / 16L) return null
+            meter.reserve(32L + 32L * words * words, 128L + 64L * words, matrix = false)
+            val side = ExactLpSide(ExactLpNumber.of(BigFraction.ofLong(values[index]) - origin))
+            assertions += LpBoundAssertion(column, upper = false, side, witness++, depth)
+            assertions += LpBoundAssertion(column, upper = true, side, witness++, depth)
+        }
+        return LpExactState(baseModel, assertions, scopeMarks, matrixRevision, boundRevision + 1L,
+            objectiveRevision, popRevision, columns.toList(), rows, rowRevision, previous = this)
+            .also { it.inheritProjection(this) }
+            .takeIf { it.conflict == null }
+    }
+
     init {
         require(listOf(matrixRevision, boundRevision, objectiveRevision, popRevision, rowRevision).all { it >= 0L })
         require(rows.size == baseModel.m)

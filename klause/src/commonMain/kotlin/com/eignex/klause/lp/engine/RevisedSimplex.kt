@@ -2473,6 +2473,58 @@ internal class RevisedSimplex(
             basis.basicVars.contentEquals(expected.basicVars) && basis.status.contentEquals(expected.status)
     }
 
+    internal fun detachedFixedPrimal(
+        state: LpExactState, basis: Basis, columns: IntArray, values: LongArray,
+        allowance: Long, allocationLimit: Long, token: ExecutionControl,
+        observe: (preparation: Long, solve: Long, allocation: Long) -> Unit,
+    ): DoubleArray? {
+        if (token() || !hasRetainedProbeBasis(state, basis)) return null
+        val copy = probeFactorCopy()?.takeIf { basis.basicVars.contentEquals(basicVar) } ?: return null
+        val projection = LpProjectionMeter(allowance, allocationLimit, token)
+        var spent = 0L
+        var factorWork = 0L
+        try {
+            val child = state.probeFixedColumns(columns, values, projection)?.ownerWorkingModel(projection)
+                ?: return null
+            val scaling = numerical.refreshWorkBound(child)
+            val matrix = matrixView()
+            val copying = copy.additionalWork + 6L * m + 64L
+            val workspace = simplexWorkspaceWork(child.m, child.numVars)
+            val sourceCopy = if (copy.sharesSource) 0L else 4L * (matrix.colVal.size.toLong() + child.m)
+            val setup = scaling + copying + workspace + sourceCopy
+            projection.reserve(setup, setup * 32L, matrix = false)
+            val available = minOf(allowance - projection.work, (allocationLimit - projection.allocation) / 32L)
+            val entries = minOf(pricing.basisEntryLimit, maxOf(copy.entries, available / 4L))
+            val work = available - entries
+            if (work <= 0L || entries < copy.entries || token()) return null
+            val view = numerical.refresh(child) ?: return null
+            val factors = SimplexFactorCopy(matrix.columns, copy, basis.basicVars,
+                basisLifecycle.columns, basisLifecycle.unitRows)
+            RevisedSimplex(child, token, refactorUpdateLimit, iterationLimit, work, trackDegeneracy,
+                basisSolverFactory, pricing.copy(basisEntryLimit = entries,
+                    basisWorkLimit = minOf(pricing.basisWorkLimit, work)), reuseRationalOrder, scalingOptions,
+                primalPricingTolerance, syntheticWorkEnabled, phaseOneLongSteps, phaseOneIncrementalValues,
+                singletonStart, initialScaling = view, initialMatrix = matrix, allowUnscaledFallback = false,
+                initialFactorCopy = factors, reuseProbeValues = reuseProbeValues).use { solver ->
+                solver.boundProbeWork(work)
+                return try {
+                    solver.solve(basis)?.takeIf { it.optimal && !token() }?.primal
+                } finally {
+                    val metrics = solver.lastMetrics
+                    spent = metrics.workOps
+                    factorWork = if (metrics.basisBuildUnmeasured > 0L) entries
+                    else minOf(entries, metrics.factorEntriesBuilt)
+                }
+            }
+        } catch (_: LpProjectionStop) {
+            return null
+        } catch (_: BasisArithmeticException) {
+            return null
+        } finally {
+            observe(projection.work + factorWork, spent, projection.allocation + 32L * (spent + factorWork))
+        }
+    }
+
     override fun directionalBounds(
         source: LpProbeSource, column: Int, split: Long, allowance: Long, minimumGain: Double?,
         limits: ReconstructionLimits, policy: LpCertificationPolicy, token: ExecutionControl,
