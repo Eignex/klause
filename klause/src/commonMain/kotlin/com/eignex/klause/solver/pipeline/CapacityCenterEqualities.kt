@@ -20,35 +20,60 @@ internal fun repairCapacityCenterEqualities(
     control: ExecutionControl,
     arithmetic: CapacityClosureArithmetic,
     observe: (String, Long) -> Unit,
+    borrowPairs: Boolean = false,
 ): Sample? {
     val exact = requireNotNull(sample.exactReals)
     if (control() || !funding.reserveAllocation(512L + 128L * exact.size + 256L * source.premiseCount)) return null
     val real = exact.toMutableList()
     val fixed = BooleanArray(real.size)
     val equalities = linkedSetOf<SourceInequality>()
-    val seen = mutableSetOf<SourceInequality>()
-    for (premise in source.premises.values) {
-        if (control()) return null
+    val seen = if (borrowPairs) null else mutableSetOf<SourceInequality>()
+    val solvedPremises = if (borrowPairs) mutableSetOf<String>() else null
+    val intakeWork = funding.spent
+    val intakeBytes = funding.allocated
+    val captured = source.allPremises { name, premise ->
+        if (control()) return@allPremises false
         val row = premise.inequality
-        control.charge(6L + 24L * row.supportSize)
-        if (premise.guardCount != 0 || premise.integerPinCount != 0 || row.strict) continue
+        control.charge(6L)
+        if (premise.guardCount != 0 || premise.integerPinCount != 0 || row.strict) return@allPremises true
         val coordinate = row.singleCoordinate()
         if (coordinate?.kind == SourceCoordinate.Kind.Real) {
             val coefficient = checkNotNull(row.coefficient(coordinate))
             if (arithmetic.multiply(coefficient, real[coordinate.id]) == row.rhs) fixed[coordinate.id] = true
-            continue
+            return@allPremises true
         }
-        arithmetic.reserve(128L + 192L * row.supportSize)
-        val negated = linkedMapOf<SourceCoordinate, BigFraction>()
-        if (!row.forEachCoefficient { key, coefficient ->
-                if (control()) return@forEachCoefficient false
-                negated[key] = arithmetic.negate(coefficient)
-                true
+        if (solvedPremises == null) {
+            arithmetic.reserve(128L + 192L * row.supportSize)
+            control.charge(24L * row.supportSize)
+            val negated = linkedMapOf<SourceCoordinate, BigFraction>()
+            if (!row.forEachCoefficient { key, coefficient ->
+                    if (control()) return@forEachCoefficient false
+                    negated[key] = arithmetic.negate(coefficient)
+                    true
+                }
+            ) return@allPremises false
+            val opposite = SourceInequality(negated, arithmetic.negate(row.rhs))
+            val visited = requireNotNull(seen)
+            if (visited.add(row) && opposite in visited) equalities += opposite
+        } else if (name.endsWith("/side/1")) {
+            arithmetic.reserve(96L + 4L * name.length)
+            val first = name.dropLast(1) + "0"
+            val companion = source.premise(first)
+            if (companion != null && companion.guardCount == 0 && companion.integerPinCount == 0 &&
+                capacityOpposite(companion.inequality, row, arithmetic, control)
+            ) {
+                arithmetic.reserve(128L)
+                equalities += companion.inequality
+                solvedPremises += first
+                solvedPremises += name
             }
-        ) return null
-        val opposite = SourceInequality(negated, arithmetic.negate(row.rhs))
-        if (seen.add(row) && opposite in seen) equalities += opposite
+        }
+        true
     }
+    observe("EqualityIntakeWork", funding.spent - intakeWork)
+    observe("EqualityIntakeAllocation", funding.allocated - intakeBytes)
+    observe("TrackedEqualitySides", solvedPremises?.size?.toLong() ?: 0L)
+    if (!captured || control()) return null
     val objective = source.objective.keys.singleOrNull()?.takeIf {
         it.kind == SourceCoordinate.Kind.Real && !fixed[it.id]
     }?.id
@@ -139,8 +164,13 @@ internal fun repairCapacityCenterEqualities(
         real[realId] = arithmetic.divide(rhs, pivot)
         slope[realId] = arithmetic.divide(derivative, pivot)
     }
-    val value = chooseCapacityCenterParameter(source, sample, real, slope, preferred, control, arithmetic, observe)
-        ?: return null
+    val intervalWork = funding.spent
+    val value = try {
+        chooseCapacityCenterParameter(source, sample, real, slope, preferred, solvedPremises, control, arithmetic,
+            observe)
+    } finally {
+        observe("EqualityIntervalWork", funding.spent - intervalWork)
+    } ?: return null
     for (index in real.indices) {
         if (control()) return null
         real[index] = arithmetic.add(real[index], arithmetic.multiply(value, slope[index]))
@@ -150,12 +180,27 @@ internal fun repairCapacityCenterEqualities(
     return sample.copy(reals = approx, exactReals = real)
 }
 
+private fun capacityOpposite(
+    left: SourceInequality,
+    right: SourceInequality,
+    arithmetic: CapacityClosureArithmetic,
+    control: ExecutionControl,
+): Boolean {
+    if (left.strict || left.supportSize != right.supportSize || left.rhs != arithmetic.negate(right.rhs)) return false
+    return right.forEachCoefficient { key, coefficient ->
+        if (control()) return@forEachCoefficient false
+        control.charge(4L)
+        left.coefficient(key) == arithmetic.negate(coefficient)
+    }
+}
+
 private fun chooseCapacityCenterParameter(
     source: SourceProofContext,
     sample: Sample,
     constant: List<BigFraction>,
     slope: List<BigFraction>,
     preferred: BigFraction,
+    solvedPremises: Set<String>?,
     control: ExecutionControl,
     arithmetic: CapacityClosureArithmetic,
     observe: (String, Long) -> Unit,
@@ -163,15 +208,22 @@ private fun chooseCapacityCenterParameter(
     if (source.scope.condition.coordinateRestrictionCount != 0L || source.scope.condition.hasIntegerRows) return null
     var lower: BigFraction? = null
     var upper: BigFraction? = null
-    for (premise in source.premises.values) {
-        if (control()) return null
+    val checked = source.allPremises { name, premise ->
+        if (control()) return@allPremises false
+        if (solvedPremises != null) {
+            control.charge(4L)
+            if (name in solvedPremises) {
+                observe("EqualityIntervalBorrowedSides", 1L)
+                return@allPremises true
+            }
+        }
         if (premise.guards.any { (id, value) -> sample.boolValue(id) != value } ||
             premise.integerPins.any { (coordinate, value) ->
                 BigFraction.of(sample.exactIntValue(coordinate.id), BIG_ONE) != value
             }
-        ) continue
+        ) return@allPremises true
         val row = premise.inequality
-        if (row.strict) return null
+        if (row.strict) return@allPremises false
         var available = row.rhs
         var derivative = BigFraction.ZERO
         if (!row.forEachCoefficient { key, coefficient ->
@@ -191,11 +243,11 @@ private fun chooseCapacityCenterParameter(
                 }
                 true
             }
-        ) return null
+        ) return@allPremises false
         if (derivative.isZero) {
             if (available < BigFraction.ZERO) {
                 observe("ActiveEqualityIntervalConstantConflict", 1L)
-                return null
+                return@allPremises false
             }
         } else {
             val bound = arithmetic.divide(available, derivative)
@@ -203,7 +255,9 @@ private fun chooseCapacityCenterParameter(
                 if (upper?.let { arithmetic.compare(bound, it) < 0 } != false) upper = bound
             } else if (lower?.let { arithmetic.compare(bound, it) > 0 } != false) lower = bound
         }
+        true
     }
+    if (!checked || control()) return null
     if (lower != null && upper != null && arithmetic.compare(lower, upper) > 0) {
         observe("ActiveEqualityIntervalEmpty", 1L)
         return null
