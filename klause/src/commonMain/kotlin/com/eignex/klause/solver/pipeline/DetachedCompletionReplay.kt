@@ -2,12 +2,14 @@ package com.eignex.klause.solver.pipeline
 
 import com.eignex.klause.lp.SourceLpBudget
 import com.eignex.klause.lp.SourceLpFunding
+import com.eignex.klause.lp.engine.Basis
 import com.eignex.klause.lp.engine.ExactBasisLimits
 import com.eignex.klause.lp.engine.LpCertificationGrant
 import com.eignex.klause.lp.engine.LpExactCapture
 import com.eignex.klause.lp.engine.LpExactReplayEvent
 import com.eignex.klause.lp.engine.ReconstructionLimits
 import com.eignex.klause.lp.engine.RevisedSimplex
+import com.eignex.klause.lp.engine.VarStatus
 import com.eignex.klause.lp.engine.verifyExactBasis
 import com.eignex.klause.lp.optimization.withLinearAuthority
 import com.eignex.klause.simplex.basis.RationalBasisLimits
@@ -35,8 +37,10 @@ internal fun replayDetachedCompletion(
     capture: ByteArray,
     originalCheck: (Sample, BigFraction, ExecutionControl) -> Boolean,
     exactBasis: Boolean,
+    dualBound: Boolean,
     cancellation: ExecutionControl,
 ): JsonObject {
+    require(!dualBound || exactBasis)
     fun field(key: String) = frame.getValue(key).jsonPrimitive.content
     require(field("bools") == "{}" && field("lower") == "{}" && field("upper") == "{}" && field("rows").isEmpty())
     val cutoff = detachedFraction(field("cutoff"))
@@ -89,7 +93,11 @@ internal fun replayDetachedCompletion(
         put("setupWork", setupFunding.spent)
         put("setupAllocation", setupFunding.allocated)
     }
-    val opening = snapshot.settings.label == "detached-opening-basis"
+    val completed = frame["completedHeadings"]?.jsonPrimitive?.content?.let {
+        Basis(it.split(',').map(String::toInt).toIntArray(),
+            field("completedStatuses").split(',').map(VarStatus::valueOf).toTypedArray())
+    }
+    val opening = completed == null && snapshot.settings.label == "detached-opening-basis"
     val completionWorkLimit = snapshot.settings.workLimit.takeIf { opening } ?: 0L
     var solveWork = 0L
     var solveTermination: String? = null
@@ -111,7 +119,12 @@ internal fun replayDetachedCompletion(
         put("setupWork", setupFunding.spent)
         put("setupAllocation", setupFunding.allocated)
     }
-    val basis = completion?.basis ?: capturedBasis
+    val basis = completed ?: completion?.basis ?: capturedBasis
+    if (completed != null) {
+        val recorded = field("completedVector").split(',').map { Double.fromBits(it.toLong()) }
+        require(recorded.size == vector.size)
+        for (coordinate in vector.indices) vector[coordinate] = recorded[coordinate]
+    }
     if (completion != null) {
         for ((column, coordinate) in ordered.withIndex()) {
             if (coordinate.kind == SourceCoordinate.Kind.Real) vector[coordinate.id] = completion.primal[column]
@@ -124,6 +137,8 @@ internal fun replayDetachedCompletion(
     val stages = linkedMapOf<String, Long>()
     var workingCandidateValue: BigFraction? = null
     var seatedObjective: BigFraction? = null
+    var lowerBound: BigFraction? = null
+    var complementary = false
     fun observe(name: String, value: Long) { stages[name] = (stages[name] ?: 0L) + value }
     val trial = ExactCapacityClosureSearch(source, funding, control, arithmetic,
         { sample, checking ->
@@ -138,12 +153,13 @@ internal fun replayDetachedCompletion(
             val limits = ExactBasisLimits(RationalBasisLimits(dimension = model.m),
                 ReconstructionLimits(maxWork = grant.work, maxAllocation = grant.allocation))
             val basisCheck = verifyExactBasis(model, basis, cancellation = control, limits = grant.restrict(limits),
-                primalOnly = true)
+                primalOnly = !dualBound)
             budget.observe(refinement = basisCheck.metrics.work)
             funding.charge(0L, basisCheck.metrics.allocation)
             observe("basisWork", basisCheck.metrics.work)
             observe("basisAllocation", basisCheck.metrics.allocation)
             observe("basisVerificationChecks", basisCheck.metrics.verificationChecks.toLong())
+            observe("basisRestarts", basisCheck.metrics.restarts.toLong())
             observe("basisMaxBits", basisCheck.metrics.maxBits.toLong())
             observe("basisPhase${basisCheck.metrics.phase.name}", 1L)
             for (phase in basisCheck.metrics.operations) {
@@ -151,6 +167,8 @@ internal fun replayDetachedCompletion(
                 observe("basisAllocation${phase.phase.name}", phase.allocation)
             }
             basisCheck.metrics.decline?.let { observe("basis${it.name}", 1L) }
+            lowerBound = basisCheck.bound?.value
+            complementary = basisCheck.complementary
             basisCheck.witness?.let { witness ->
                 seatedObjective = witness.objective
                 arithmetic.reserve(256L + 96L * exactReals.size)
@@ -179,6 +197,8 @@ internal fun replayDetachedCompletion(
         put("cutoff", cutoff.toString())
         put("working", workingCandidateValue?.toString())
         put("seatedObjective", seatedObjective?.toString())
+        put("lowerBound", lowerBound?.toString())
+        put("complementary", complementary)
         put("checked", checked?.value?.toString())
         put("workLimit", work)
         put("allocationLimit", allocation)
