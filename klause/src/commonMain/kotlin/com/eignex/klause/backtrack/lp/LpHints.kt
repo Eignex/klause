@@ -200,11 +200,24 @@ internal class LpHints(
         }
     }
 
-    fun observeOrdinaryOrder(alternatives: List<SearchDecision>, session: PropagationSession, objective: LinearObjective) {
+    fun observeOrdinaryOrder(
+        alternatives: List<SearchDecision>,
+        session: PropagationSession,
+        objective: LinearObjective,
+        currentBoxFloor: () -> Long,
+    ) {
         if (alternatives.size != 2) return
-        history.observeOrdinaryOrder(alternatives[0], alternatives[1]) { decision ->
-            ordinaryBoxFloor?.let { forecastChildBox(session, objective, it, cutoff, decision) }
-        }
+        val floor = ordinaryBoxFloor
+        history.observeOrdinaryOrder(alternatives[0], alternatives[1],
+            forecast = { decision -> floor?.let { forecastChildBox(session, objective, it, cutoff, decision) } },
+            forecastAfterFixing = afterFixing@{ first, second ->
+                val finalFloor = currentBoxFloor()
+                if (finalFloor == Long.MIN_VALUE) return@afterFixing null
+                if (floor != null && finalFloor > floor) observe("CURRENT_CHILD_BOX_FLOOR_TIGHTER")
+                val firstPrunes = forecastChildBox(session, objective, finalFloor, cutoff, first)
+                val secondPrunes = forecastChildBox(session, objective, finalFloor, cutoff, second)
+                if (firstPrunes == null || secondPrunes == null) null else firstPrunes to secondPrunes
+            })
     }
 
     fun commit(decision: SearchDecision, depth: Int, cancelled: ExecutionControl = ExecutionControl.Never) {

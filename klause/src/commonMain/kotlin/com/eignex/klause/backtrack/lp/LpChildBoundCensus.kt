@@ -15,6 +15,8 @@ internal class LpChildBoundCensus(private val observe: (String) -> Unit, private
         var committed = false
         var evaluatedBox = false
         var excludedByBox: Boolean? = null
+        var evaluatedCurrentBox = false
+        var excludedByCurrentBox: Boolean? = null
     }
 
     private data class Sample(val split: Split, val startedAt: Long, val endedAt: Long, val openUp: Boolean?)
@@ -58,6 +60,7 @@ internal class LpChildBoundCensus(private val observe: (String) -> Unit, private
         frame.committed = true
         if (frame.wouldReorder && frame.direction == up) observe("CHILD_BOUND_WOULD_CHANGE_COMMIT")
         if (frame.excludedByBox == up && frame.direction == up) observe("CHILD_BOX_WOULD_CHANGE_COMMIT")
+        if (frame.excludedByCurrentBox == up && frame.direction == up) observe("CURRENT_CHILD_BOX_WOULD_CHANGE_COMMIT")
     }
 
     fun forecast(frame: Frame, up: Boolean, firstPrunes: Boolean, secondPrunes: Boolean) {
@@ -66,6 +69,15 @@ internal class LpChildBoundCensus(private val observe: (String) -> Unit, private
         frame.excludedByBox = if (firstPrunes == secondPrunes) null else if (firstPrunes) up else !up
         if (firstPrunes != secondPrunes) {
             observe(if (firstPrunes) "CHILD_BOX_EXCLUDES_FIRST" else "CHILD_BOX_EXCLUDES_SECOND")
+        }
+    }
+
+    fun forecastAfterFixing(frame: Frame, up: Boolean, firstPrunes: Boolean, secondPrunes: Boolean) {
+        frame.evaluatedCurrentBox = true
+        observe("CURRENT_CHILD_BOX_EVALUATED")
+        frame.excludedByCurrentBox = if (firstPrunes == secondPrunes) null else if (firstPrunes) up else !up
+        if (firstPrunes != secondPrunes) {
+            observe(if (firstPrunes) "CURRENT_CHILD_BOX_EXCLUDES_FIRST" else "CURRENT_CHILD_BOX_EXCLUDES_SECOND")
         }
     }
 
@@ -87,6 +99,15 @@ internal class LpChildBoundCensus(private val observe: (String) -> Unit, private
             })
         } else if (frame.excludedByBox == up) {
             observe("CHILD_BOX_FORECAST_BUT_OPEN")
+        }
+        if (outcome == Outcome.PROVED) {
+            observe(when {
+                !frame.evaluatedCurrentBox -> "CURRENT_CHILD_BOX_PROVED_WITHOUT_FORECAST"
+                frame.excludedByCurrentBox == up -> "CURRENT_CHILD_BOX_PROVED_AS_FORECAST"
+                else -> "CURRENT_CHILD_BOX_PROVED_BEYOND_FORECAST"
+            })
+        } else if (frame.excludedByCurrentBox == up) {
+            observe("CURRENT_CHILD_BOX_FORECAST_BUT_OPEN")
         }
         val lower = frame.lower ?: return
         val upper = frame.upper ?: return

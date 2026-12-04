@@ -61,8 +61,12 @@ import com.eignex.util.numbers.mulExact
 import kotlin.math.abs
 import kotlin.math.nextUp
 
-internal fun LpEngine.linearLowerBound(obj: LinearObjective, session: PropagationSession): Long = try {
-    var total = addExact(obj.constant, boolLowerBoundPart(obj, session))
+internal fun LpEngine.linearLowerBound(
+    obj: LinearObjective,
+    session: PropagationSession,
+    cacheBooleanBound: Boolean = true,
+): Long = try {
+    var total = addExact(obj.constant, boolLowerBoundPart(obj, session, cacheBooleanBound))
     val sp = session.problem
     val ni = minOf(sp.numIntVars, obj.intCoefficientValues.size)
     for (i in 0 until ni) {
@@ -80,8 +84,14 @@ internal fun LpEngine.linearLowerBound(obj: LinearObjective, session: Propagatio
 
 // Once installed at the root the trail maintains this sum incrementally, avoiding an O(numBoolVars)
 // rescan per node. The rescan path throws on overflow so the caller falls back to no bound.
-private fun LpEngine.boolLowerBoundPart(obj: LinearObjective, session: PropagationSession): Long {
-    if (session.installObjectiveBoolBound(obj.boolWeightValues)) return session.objectiveBoolLowerBound()
+private fun LpEngine.boolLowerBoundPart(
+    obj: LinearObjective,
+    session: PropagationSession,
+    cacheBooleanBound: Boolean,
+): Long {
+    if (cacheBooleanBound && session.installObjectiveBoolBound(obj.boolWeightValues)) {
+        return session.objectiveBoolLowerBound()
+    }
     var sum = 0L
     val nb = minOf(session.problem.numBoolVars, obj.boolWeightValues.size)
     for (b in 0 until nb) {
