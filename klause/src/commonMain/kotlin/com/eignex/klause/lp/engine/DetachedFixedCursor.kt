@@ -61,6 +61,16 @@ internal class DetachedFixedCursor(
             primalOnly = true)
     }
 
+    fun captureCompleted(valueLimit: Int, byteLimit: Int, checking: ExecutionControl): ByteArray? {
+        check(!closed)
+        val state = model.exactState ?: return null
+        val result = completedBasis ?: return null
+        val settings = LpReplaySettings("detached-completed-basis", 0L,
+            solverKind = LpReplaySolverKind.PERSISTENT, componentSplit = false)
+        return LpExactCapture.capture(state, settings, listOf(LpExactReplayEvent.Solve(result)))
+            .encodeWithin(valueLimit, byteLimit, checking)
+    }
+
     private fun observeProgress() {
         val metrics = solver.lastMetrics
         val total = maxOf(paid, metrics.workOps)

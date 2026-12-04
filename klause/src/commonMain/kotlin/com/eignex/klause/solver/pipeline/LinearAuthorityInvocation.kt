@@ -524,6 +524,16 @@ internal class LinearAuthorityInvocation(
         observeExactCapacity("DetachedCandidates", 1L)
         val candidate = try {
             traceDetachedBasisFrame(group, rounded, control)
+            if (CAPTURE_DETACHED_COMPLETED_BASIS) {
+                group.cursor.capture(control, ::observeExactCapacity)?.let { capture ->
+                    val order = group.cursor.coordinates.joinToString(",") { "${it.kind.name}:${it.id}" }
+                    println("c % detached-basis-coordinates $order")
+                    val chunks = capture.toHexString().chunked(4096)
+                    for ((index, chunk) in chunks.withIndex()) {
+                        println("c % detached-basis-capture ${index + 1}/${chunks.size} $chunk")
+                    }
+                }
+            }
             if (!CHECK_DETACHED_COMPLETED_BASIS) rounded
             else if (detachedReceiptCurrent(group)) {
                 observeExactCapacity("DetachedBasisAttempts", 1L)
@@ -1002,3 +1012,4 @@ private const val TRACE_PAID_GROUP_BASIS = true
 private const val TRY_DETACHED_GROUP_RECOURSE = true
 private const val RETAIN_DETACHED_GROUP_CURSOR = true
 private const val CHECK_DETACHED_COMPLETED_BASIS = false
+private const val CAPTURE_DETACHED_COMPLETED_BASIS = true
