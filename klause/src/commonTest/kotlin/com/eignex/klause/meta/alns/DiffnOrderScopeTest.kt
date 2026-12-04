@@ -96,6 +96,13 @@ class DiffnOrderScopeTest {
         assertEquals(8, visited - unused)
     }
 
+    @Test
+    fun `an active path should pass over the box with the perpendicular side`() {
+        val pins = spanSupportProposals(false, throughBothEnds = true).filterNotNull().first().ints
+
+        assertEquals(mapOf(3 to 7L, 7 to 5L, 11 to 4L, 15 to 3L), pins)
+    }
+
     private fun spanSupportPins(foldedEndpoint: Boolean, throughOrigin: Boolean = false): Map<Int, Long> =
         spanSupportProposals(foldedEndpoint, throughOrigin).filterNotNull().first().ints
 
@@ -103,6 +110,7 @@ class DiffnOrderScopeTest {
         foldedEndpoint: Boolean,
         throughOrigin: Boolean = false,
         aliasesOn: Int? = null,
+        throughBothEnds: Boolean = false,
     ): Sequence<Assumptions?> {
         val rectangles = listOf(0 to 1, 1 to 3, 2 to 3).map { (left, right) ->
             Diffn(
@@ -128,11 +136,15 @@ class DiffnOrderScopeTest {
             else -> listOf(Linear(longArrayOf(1, 1, -1), intArrayOf(0, 8, 16), LinearOp.EQ, 0L))
         }
         val endpoint = if (foldedEndpoint) 6L else 8L
-        val support = if (throughOrigin) listOf(
-            DifferenceEdge(16, 2, 2L - endpoint), DifferenceEdge(2, 0, -1L),
-        ) else listOf(
-            DifferenceEdge(16, 6, 9L - endpoint), DifferenceEdge(20, 18, 0L), DifferenceEdge(18, 0, -7L),
-        )
+        val support = when {
+            throughOrigin -> listOf(DifferenceEdge(16, 2, 2L - endpoint), DifferenceEdge(2, 0, -1L))
+            throughBothEnds -> listOf(
+                DifferenceEdge(16, 18, 0L), DifferenceEdge(18, 19, 3L), DifferenceEdge(19, 0, -10L),
+            )
+            else -> listOf(
+                DifferenceEdge(16, 6, 9L - endpoint), DifferenceEdge(20, 18, 0L), DifferenceEdge(18, 0, -7L),
+            )
+        }
         val rows = support.map { edge ->
             Linear(longArrayOf(1, -1), intArrayOf(edge.target, edge.source), LinearOp.LE, edge.bound)
         }
