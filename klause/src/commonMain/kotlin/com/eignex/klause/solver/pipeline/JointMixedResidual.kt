@@ -33,10 +33,19 @@ internal class JointMixedResidual private constructor(
     private class Residual(val positive: Int, val negative: Int, val rhs: Long, val weights: LongArray)
     private class CheckedResidualPoint(override val context: SourceProofContext, override val sample: Sample) :
         CheckedAffinePoint
+    private class CheckedResidualOffer(
+        private val source: SourceProofContext,
+        override val sample: Sample,
+        private val original: (Sample, BigFraction, ExecutionControl) -> Boolean,
+    ) : LinearIncumbentCompletion.CheckedOffer {
+        override fun certifies(source: SourceProofContext,
+            check: (Sample, BigFraction, ExecutionControl) -> Boolean): Boolean =
+            this.source === source && original === check
+    }
     private class ReceivingWorkExhausted : RuntimeException("mixed receiving work allowance exhausted")
 
     data class Result(val status: String, val visited: Long = 0L, val sample: Sample? = null,
-        val value: BigFraction? = null)
+        val value: BigFraction? = null, val checkedOffer: LinearIncumbentCompletion.CheckedOffer? = null)
 
     private fun residuals(bits: Long): LongArray = LongArray(rows.size) {
         val row = rows[it]
@@ -172,20 +181,30 @@ internal class JointMixedResidual private constructor(
         }
 
         fun advance(cancellation: ExecutionControl,
-            originalCheck: (Sample, BigFraction, ExecutionControl) -> Boolean): Result? = try {
-            advanceGranted(cancellation, originalCheck)
+            originalCheck: (Sample, BigFraction, ExecutionControl) -> Boolean,
+            retainCheckedOffer: Boolean = false,
+            onOriginalCheck: ((Boolean, Long) -> Unit)? = null): Result? = try {
+            advanceGranted(cancellation, originalCheck, retainCheckedOffer, onOriginalCheck)
         } catch (_: ReceivingWorkExhausted) {
             null
         }
 
         private fun advanceGranted(cancellation: ExecutionControl,
-            originalCheck: (Sample, BigFraction, ExecutionControl) -> Boolean): Result? {
+            originalCheck: (Sample, BigFraction, ExecutionControl) -> Boolean,
+            retainCheckedOffer: Boolean, onOriginalCheck: ((Boolean, Long) -> Unit)?): Result? {
             val stop = metered(budget, cancellation)
             fun verifies(sample: Sample, value: BigFraction): Boolean {
                 workingAttempts++
                 if (!model.integralWorkingWitness(sample, scope, value, cutoff, funding, stop)) return false
                 workingChecked++
-                return originalCheck(sample, value, stop) && !stop()
+                val before = funding.spent
+                var accepted = false
+                try {
+                    accepted = originalCheck(sample, value, stop)
+                } finally {
+                    onOriginalCheck?.invoke(accepted, funding.spent - before)
+                }
+                return accepted && !stop()
             }
             while (!done && !stop()) {
                 if (candidate != 0L) {
@@ -199,7 +218,13 @@ internal class JointMixedResidual private constructor(
                     candidate = 0L
                     if (accepted) {
                         done = true
-                        return Result("Checked", visited, sample, value)
+                        val offer = if (retainCheckedOffer && funding.availableWork > 1L &&
+                            funding.reserveAllocation(64L)
+                        ) {
+                            budget.observe(preparation = 1L)
+                            CheckedResidualOffer(model.source, sample, originalCheck)
+                        } else null
+                        return Result("Checked", visited, sample, value, offer)
                     }
                 }
                 if (radius > minOf(4, movable.size)) {

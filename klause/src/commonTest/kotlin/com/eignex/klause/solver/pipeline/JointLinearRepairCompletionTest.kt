@@ -45,6 +45,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class JointLinearRepairCompletionTest : RuntimeInitializedTest() {
@@ -189,23 +190,52 @@ class JointLinearRepairCompletionTest : RuntimeInitializedTest() {
         }
     }
 
-    private fun receiveMixed(source: SourceProofContext, center: Sample,
-        checked: MutableList<BigFraction>): JointMixedResidual.Result? {
-        val funding = SourceLpFunding(100_000, 100_000).also { it.grant(100_000) }
-        val budget = SourceLpBudget(funding = funding)
-        val pins = mapOf(1 to BigFraction.ZERO)
-        val condition = ExactNeighborhoodCondition(emptyMap(), pins, pins, BigFraction.ONE)
+    @Test
+    fun `a retained residual offer should bind to the checked source and verifier`() {
+        val (model, objective, center) = mixedReceiver()
+        val source = assertNotNull(model.linearAuthorityContext(objective, ObjectiveSense.MINIMIZE,
+            ExecutionControl.Never))
+        val otherSource = assertNotNull(model.linearAuthorityContext(objective, ObjectiveSense.MINIMIZE,
+            ExecutionControl.Never))
+        val checked = mutableListOf<BigFraction>()
         val original: (Sample, BigFraction, ExecutionControl) -> Boolean = { _, value, _ ->
             checked += value
             true
         }
+
+        val result = assertNotNull(receiveMixed(source, center, original, retainCheckedOffer = true))
+
+        val offer = assertNotNull(result.checkedOffer)
+        assertSame(result.sample, offer.sample)
+        assertEquals(listOf(BigFraction.ONE, BigFraction.ZERO), checked)
+        assertTrue(offer.certifies(source, original))
+        assertFalse(offer.certifies(otherSource, original))
+        assertFalse(offer.certifies(source) { _, _, _ -> true })
+    }
+
+    private fun receiveMixed(source: SourceProofContext, center: Sample,
+        checked: MutableList<BigFraction>): JointMixedResidual.Result? {
+        val original: (Sample, BigFraction, ExecutionControl) -> Boolean = { _, value, _ ->
+            checked += value
+            true
+        }
+        return receiveMixed(source, center, original)
+    }
+
+    private fun receiveMixed(source: SourceProofContext, center: Sample,
+        original: (Sample, BigFraction, ExecutionControl) -> Boolean,
+        retainCheckedOffer: Boolean = false): JointMixedResidual.Result? {
+        val funding = SourceLpFunding(100_000, 100_000).also { it.grant(100_000) }
+        val budget = SourceLpBudget(funding = funding)
+        val pins = mapOf(1 to BigFraction.ZERO)
+        val condition = ExactNeighborhoodCondition(emptyMap(), pins, pins, BigFraction.ONE)
         return LinearIncumbentCompletion(budget, original) { _, _ -> }.use { completion ->
             var search: JointMixedResidual.ReceivingSearch? = null
             completion.completeForReceiving(source, center, ExecutionControl.Never, { true }) { offer ->
                 search = JointMixedResidual.startReceiving(source, condition, offer, BigFraction.ONE,
                     budget, ExecutionControl.Never, original)
             }
-            assertNotNull(search).advance(ExecutionControl.Never, original)
+            assertNotNull(search).advance(ExecutionControl.Never, original, retainCheckedOffer)
         }
     }
 

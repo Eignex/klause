@@ -130,6 +130,7 @@ internal class JointLinearRepair(
     private var mixedStructuralAttempted = false
     private var receivingOffer: ReceivingOffer? = null
     private var receivingReceipt: LinearIncumbentCompletion.CheckedOffer? = null
+    private var returnedOffer: LinearIncumbentCompletion.CheckedOffer? = null
     private var receivingCutoff: BigFraction? = null
     private var receivingVersion = 0L
     private var receivingSliceAllowance: (() -> Long)? = null
@@ -740,6 +741,7 @@ internal class JointLinearRepair(
                 compare("discovery", "checked-late-mixed", cutoff = receivingOffer?.value, candidate = value,
                     seedVersion = receivingOffer?.version)
                 retire()
+                returnedOffer = received.checkedOffer
                 anchor = candidate
                 selection?.clearRefutation()
                 refutedConditions.clear()
@@ -1053,11 +1055,18 @@ internal class JointLinearRepair(
                     automaticDeclinedVersion = version
                     return@withinWorkAllowance
                 }
-                val checked = completion.completeForReceiving(source, candidate, token, ::receivingWindowOpen) {
-                    receivingReceipt = it
+                fun install(receipt: LinearIncumbentCompletion.CheckedOffer) {
+                    receivingReceipt = receipt
                     receivingCutoff = cutoff ?: value
                     receivingVersion = version
                 }
+                val original = requireNotNull(automaticIncumbentCheck)
+                val retained = returnedOffer?.takeIf { it.sample === candidate && it.certifies(source, original) }
+                val checked = if (retained != null && receivingWindowOpen() && !token()) {
+                    install(retained)
+                    observe("jointRepairAutomaticReusedReceivingReceipt")
+                    candidate
+                } else completion.completeForReceiving(source, candidate, token, ::receivingWindowOpen, ::install)
                 compare("external", if (checked == null) "receiving-unavailable" else "receiving-checked",
                     raw = automaticOfferedRaw, completed = value.takeIf { checked != null }, cutoff = cutoff,
                     seedVersion = version)
@@ -1142,18 +1151,12 @@ internal class JointLinearRepair(
                 lastCheckedTargetVersion = offer.version
                 observe("jointRepairLateMixedCheckedTargetOpened")
             }
-            val result = search.advance(token) { candidate, value, checking ->
-                val before = funding.spent
-                var accepted = false
-                try {
-                    accepted = originalCheck(candidate, value, checking)
-                    accepted
-                } finally {
-                    val key = "jointRepairLateMixedOriginalWork"
-                    stages[key] = combine(key, stages[key] ?: 0L, funding.spent - before)
-                    val stage = if (accepted) "OriginalChecked" else "OriginalDeclined"
-                    observe("jointRepairLateMixed$stage")
-                }
+            val retainReceipt = RETAIN_RETURNED_CHECK && automaticMixedResidual
+            val result = search.advance(token, originalCheck, retainReceipt) { accepted, work ->
+                val key = "jointRepairLateMixedOriginalWork"
+                stages[key] = combine(key, stages[key] ?: 0L, work)
+                val stage = if (accepted) "OriginalChecked" else "OriginalDeclined"
+                observe("jointRepairLateMixed$stage")
             }
             stages["jointRepairLateMixedVisited"] = search.visited
             stages["jointRepairLateMixedWorkingAttempts"] = search.workingAttempts
@@ -1371,6 +1374,7 @@ internal class JointLinearRepair(
         automaticCompletion = null
         automaticProjection = null
         reconstructedOffer = null
+        returnedOffer = null
         resources.own(AutoCloseable { retire() })
         resources.close()
     }
@@ -1379,6 +1383,7 @@ internal class JointLinearRepair(
 private const val QUERY_SLICE_MILLIS = 10L
 private const val QUERY_SLICE_WORK = 64L
 private const val RECEIVING_MIXED_WINDOWS = 4
+private const val RETAIN_RETURNED_CHECK = false
 private const val MAX_REFUTED_CONDITIONS = 4
 private const val MAX_REFUTATION_ENTRIES = 4096
 private const val MAX_REFUTATION_SCALAR_BITS = 4096
