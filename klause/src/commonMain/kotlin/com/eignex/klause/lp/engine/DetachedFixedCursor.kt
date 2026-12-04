@@ -1,11 +1,13 @@
 package com.eignex.klause.lp.engine
 
 import com.eignex.klause.simplex.basis.BasisArithmeticException
+import com.eignex.klause.simplex.basis.RationalBasisLimits
 import com.eignex.klause.util.ExecutionControl
 
 /** Owns a private solver whose immutable rows and initial factors came from a paid parent. */
 internal class DetachedFixedCursor(
     private val solver: RevisedSimplex,
+    private val model: LpModel,
     private val basis: Basis,
     private val limit: Long,
     private val entries: Long,
@@ -14,6 +16,7 @@ internal class DetachedFixedCursor(
     private var cursor: LpSolveCursor<FloatLpResult?>? = null
     private var paid = 0L
     private var paidFactors = 0L
+    private var completedBasis: Basis? = null
     private var closed = false
 
     fun advance(work: Long, checking: ExecutionControl): LpSolveStep<DoubleArray?> {
@@ -41,9 +44,21 @@ internal class DetachedFixedCursor(
                 } else LpSolveStep.Paused
             }
             is LpSolveStep.Completed -> {
-                LpSolveStep.Completed(step.value?.takeIf { it.optimal && paid <= next && !checking() }?.primal)
+                val result = step.value?.takeIf { it.optimal && paid <= next && !checking() }
+                completedBasis = result?.basis
+                LpSolveStep.Completed(result?.primal)
             }
         }
+    }
+
+    fun certify(grant: LpCertificationGrant, checking: ExecutionControl): ExactBasisVerification? {
+        check(!closed)
+        val result = completedBasis ?: return null
+        if (grant.work <= 0L || grant.allocation <= 0L || checking()) return null
+        val limits = ExactBasisLimits(RationalBasisLimits(dimension = model.m),
+            ReconstructionLimits(maxWork = grant.work, maxAllocation = grant.allocation))
+        return verifyExactBasis(model, result, cancellation = checking, limits = grant.restrict(limits),
+            primalOnly = true)
     }
 
     private fun observeProgress() {

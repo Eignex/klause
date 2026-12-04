@@ -112,6 +112,7 @@ internal class LinearAuthorityInvocation(
         val version: Long,
         val branch: SourceProofContext,
         val cutoff: BigFraction,
+        val checkedGroup: Sample,
         val proof: ExactCapacityClosureSearch,
         val cursor: DetachedGroupPoint,
     )
@@ -485,6 +486,23 @@ internal class LinearAuthorityInvocation(
     private fun detachedReceiptCurrent(group: DetachedRecourse): Boolean =
         capacityReceipt?.invoke(group.offered)?.first == group.version && value?.let { it <= group.cutoff } != true
 
+    private fun traceDetachedBasisFrame(group: DetachedRecourse, rounded: Sample, control: ExecutionControl) {
+        val pins = group.branch.scope.condition
+        val checked = group.checkedGroup
+        val width = checked.numIntVars + 2L * checked.numRealVars + pins.coordinateRestrictionCount +
+            pins.integerRowStorageEntries
+        if (control() || !funding.reserveAllocation(1024L + width * 256L)) return
+        control.charge(64L + width * 16L)
+        if (control()) return
+        val real = (0 until rounded.numRealVars).joinToString(",") { rounded.approximateRealValue(it).toBits().toString() }
+        val rows = pins.integerRows.joinToString("|") { "${it.coefficients}:${it.rhs}:${it.strict}" }
+        val standing = capacityReceipt?.invoke(group.offered)?.second
+        println("c % detached-basis-frame version=${group.version} cutoff=${group.cutoff} " +
+            "available=${funding.availableWork} allocation=${funding.remainingAllocation} " +
+            "standing=$standing bools=${pins.bools} lower=${pins.lower} upper=${pins.upper} rows=$rows " +
+            "ints=${checked.ints.joinToString(",")} center=${checked.exactReals?.joinToString(",")} vector=$real")
+    }
+
     private fun advanceDetachedGroup(group: DetachedRecourse, quote: Long, control: ExecutionControl) {
         if (!detachedReceiptCurrent(group)) {
             retireDetachedGroup("DetachedSuperseded")
@@ -497,14 +515,25 @@ internal class LinearAuthorityInvocation(
             if (!RETAIN_DETACHED_GROUP_CURSOR) retireDetachedGroup("DetachedRetiredAfterFirstTurn")
             return
         }
-        val candidate = (step as LpSolveStep.Completed).value
-        retireDetachedGroup("DetachedCompleted")
-        if (candidate == null) {
+        val rounded = (step as LpSolveStep.Completed).value
+        if (rounded == null) {
+            retireDetachedGroup("DetachedCompleted")
             observeExactCapacity("DetachedNoCandidate", 1L)
             return
         }
         observeExactCapacity("DetachedCandidates", 1L)
-        val checked = group.proof.checkDetachedRecourse(candidate, group.cutoff)
+        val candidate = try {
+            traceDetachedBasisFrame(group, rounded, control)
+            if (!CHECK_DETACHED_COMPLETED_BASIS) rounded
+            else if (detachedReceiptCurrent(group)) {
+                observeExactCapacity("DetachedBasisAttempts", 1L)
+                group.cursor.certify(control, ::observeExactCapacity)
+            } else null
+        } finally {
+            retireDetachedGroup("DetachedCompleted")
+        } ?: return
+        val checked = group.proof.checkDetachedRecourse(candidate, group.cutoff,
+            allowRepair = !CHECK_DETACHED_COMPLETED_BASIS)
         if (checked != null && detachedReceiptCurrent(group) &&
             group.branch.scope.condition.checkWitness(checked.point, control) == SourceEvidenceCheck.Checked && !control()
         ) {
@@ -637,7 +666,8 @@ internal class LinearAuthorityInvocation(
                             if (cursor == null) {
                                 observeExactCapacity("DetachedOpeningDeclined", 1L)
                             } else {
-                                val pending = DetachedRecourse(sample, version, branch, proof.value, trial, cursor)
+                                val pending = DetachedRecourse(sample, version, branch, proof.value, proof.point,
+                                    trial, cursor)
                                 detachedRecourse = pending
                                 advanceDetachedGroup(pending, opening - (funding.spent - recourseWork), control)
                             }
@@ -971,3 +1001,4 @@ private const val GUIDE_WITH_CHECKED_CAPACITY_GROUP = false
 private const val TRACE_PAID_GROUP_BASIS = true
 private const val TRY_DETACHED_GROUP_RECOURSE = true
 private const val RETAIN_DETACHED_GROUP_CURSOR = true
+private const val CHECK_DETACHED_COMPLETED_BASIS = false

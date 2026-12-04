@@ -8,11 +8,13 @@ import com.eignex.klause.lp.engine.CertifiedLpBound
 import com.eignex.klause.lp.engine.CutFamily
 import com.eignex.klause.lp.engine.DetachedFixedCursor
 import com.eignex.klause.lp.engine.LpCertificationGrant
+import com.eignex.klause.lp.engine.LpCertifier
 import com.eignex.klause.lp.engine.LpClaim
 import com.eignex.klause.lp.engine.LpProbeMetrics
 import com.eignex.klause.lp.engine.LpSolvePhase
 import com.eignex.klause.lp.engine.LpSolveStep
 import com.eignex.klause.lp.engine.LpVerdict
+import com.eignex.klause.lp.engine.acceptNullable
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.evidence.SourceClaim
 import com.eignex.klause.solver.evidence.SourceCoordinate
@@ -57,12 +59,44 @@ internal class DetachedGroupPoint(
     private val cursor: DetachedFixedCursor,
     private val coordinates: List<SourceCoordinate>,
     private val group: Sample,
+    private val budget: SourceLpBudget,
 ) : AutoCloseable {
     fun advance(work: Long, checking: ExecutionControl): LpSolveStep<Sample?> =
         when (val step = cursor.advance(work, checking)) {
             LpSolveStep.Paused -> LpSolveStep.Paused
             is LpSolveStep.Completed -> LpSolveStep.Completed(step.value?.let { lift(it, checking) })
         }
+
+    fun certify(checking: ExecutionControl, observe: (String, Long) -> Unit): Sample? {
+        val previous = group.exactReals ?: return null
+        val funding = checkNotNull(budget.funding)
+        val grant = LpCertificationGrant(funding.availableWork / 2L, funding.remainingAllocation / 2L)
+        val result = cursor.certify(grant, checking) ?: return null
+        val metrics = result.metrics
+        budget.observe(refinement = metrics.work)
+        funding.charge(0L, metrics.allocation)
+        observe("DetachedBasisWork", metrics.work)
+        observe("DetachedBasisAllocation", metrics.allocation)
+        observe("DetachedBasisPhase${metrics.phase.name}", 1L)
+        metrics.decline?.let { observe("DetachedBasis${it.name}", 1L) }
+        val witness = budget.context.certificationPolicy.acceptNullable(LpCertifier.EXACT_BASIS, result.witness)
+            ?: return null
+        if (checking() || witness.primal.size < coordinates.size ||
+            !funding.reserveAllocation(256L + 96L * group.numRealVars)
+        ) return null
+        checking.charge(1L + 8L * coordinates.size)
+        val exact = previous.toMutableList()
+        val approx = DoubleArray(exact.size)
+        for ((column, coordinate) in coordinates.withIndex()) {
+            if (coordinate.kind == SourceCoordinate.Kind.Real) exact[coordinate.id] = witness.primal[column]
+        }
+        for (id in approx.indices) {
+            approx[id] = exact[id].toDouble()
+            if (!approx[id].isFinite()) return null
+        }
+        observe("DetachedBasisWitness", 1L)
+        return group.copy(reals = approx, exactReals = exact)
+    }
 
     private fun lift(raw: DoubleArray, checking: ExecutionControl): Sample? {
         if (raw.size < coordinates.size || checking()) return null
@@ -169,7 +203,7 @@ internal class LinearAuthority(
         }
         if (integer != columns.size) return null
         val cursor = lp.openDetachedFixed(parent, columns, values, opening, work, checking, lifetime) ?: return null
-        return DetachedGroupPoint(cursor, parent.coordinates, group)
+        return DetachedGroupPoint(cursor, parent.coordinates, group, budget)
     }
 
     fun checkDirectionalBounds(
