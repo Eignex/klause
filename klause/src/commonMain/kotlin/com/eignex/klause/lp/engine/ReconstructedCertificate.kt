@@ -5,14 +5,19 @@ import com.eignex.klause.simplex.exact.ExactSimplexBound
 import com.eignex.klause.simplex.exact.Frac128
 import com.eignex.klause.simplex.exact.Frac128Ops
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
+import com.eignex.util.numbers.CheckedLongOverflowException
 import com.eignex.util.numbers.abs
 import com.eignex.util.numbers.bigIntOf
+import com.eignex.util.numbers.fitsLong
 import com.eignex.util.numbers.magnitudeBitLength
+import com.eignex.util.numbers.mulExact
 import com.eignex.util.numbers.plus
 import com.eignex.util.numbers.shl
 import com.eignex.util.numbers.shr
+import com.eignex.util.numbers.subExact
 import com.eignex.util.numbers.toLong
 import com.eignex.util.numbers.toLongExact
 
@@ -99,14 +104,7 @@ private class FixedReconstructionVerifier(
     fun point(primal: List<BigFraction>): ReconstructedPoint? {
         meter.storage(a.size.toLong() * 32L)
         val x = primal.map { from(it) }.toMutableList()
-        val slack = a.rhs.map { from(it) }.toMutableList()
-        for (j in 0 until a.n) {
-            val value = x[j]
-            val entries = a.matrix[j]
-            if (value.isZero) meter.step(entries.size.toLong())
-            else for ((row, coefficient) in entries) slack[row] = minus(slack[row], times(from(coefficient), value))
-        }
-        x.addAll(slack)
+        x.addAll(activities(x))
         var value = from(a.constant)
         for (j in x.indices) {
             val bounds = a.bounds[j]
@@ -137,6 +135,65 @@ private class FixedReconstructionVerifier(
         }
         return ReconstructedPoint(ExactLpWitness(sourcePrimal, big(sourceObjective)), coordinates)
     }
+
+    private fun activities(point: List<Frac128>): List<Frac128> {
+        if (meter.limits.maxBits < Long.SIZE_BITS) {
+            val slack = a.rhs.map { from(it) }.toMutableList()
+            for (j in point.indices) {
+                val value = point[j]
+                val entries = a.matrix[j]
+                if (value.isZero) meter.step(entries.size.toLong())
+                else for ((row, coefficient) in entries) slack[row] = minus(slack[row], times(from(coefficient), value))
+            }
+            return slack
+        }
+
+        meter.storage(a.m.toLong() * 16L)
+        val integral = LongArray(a.m)
+        val promoted = arrayOfNulls<Frac128>(a.m)
+        for (row in integral.indices) {
+            meter.step()
+            val rhs = a.rhs[row]
+            val word = rhs.integralWord()
+            if (word == null) promoted[row] = from(rhs) else integral[row] = word
+        }
+        for (column in point.indices) {
+            val value = point[column]
+            val entries = a.matrix[column]
+            if (value.isZero) {
+                meter.step(entries.size.toLong())
+                continue
+            }
+            meter.step()
+            val coordinate = if (value.dHi == 0L && value.dLo == 1L && value.nHi == (value.nLo shr 63)) {
+                value.nLo
+            } else null
+            for ((row, coefficient) in entries) {
+                val existing = promoted[row]
+                if (existing == null && coordinate != null) {
+                    meter.step()
+                    val word = coefficient.integralWord()
+                    if (word != null) {
+                        try {
+                            meter.step(2L)
+                            val product = mulExact(word, coordinate)
+                            val activity = subExact(integral[row], product)
+                            meter.recordIntegralActivity(product, activity)
+                            integral[row] = activity
+                            continue
+                        } catch (_: CheckedLongOverflowException) {
+                            // Retry this term at the ordinary fixed width before replacing the row.
+                        }
+                    }
+                }
+                val current = existing ?: ops.ofLong(integral[row])
+                promoted[row] = minus(current, times(from(coefficient), value))
+            }
+        }
+        return List(a.m) { promoted[it] ?: checked(ops.ofLong(integral[it])) }
+    }
+
+    private fun BigFraction.integralWord(): Long? = if (den == BIG_ONE && num.fitsLong()) num.toLongExact() else null
 
     fun dual(multipliers: List<BigFraction>, ray: Boolean): ReconstructedDual? {
         meter.storage((a.m.toLong() + a.size) * 48L)
