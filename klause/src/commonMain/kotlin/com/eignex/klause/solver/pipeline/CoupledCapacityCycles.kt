@@ -58,37 +58,58 @@ internal class CoupledCapacityCycles private constructor(
         }
         var activeScreen = screen
         var accepted: Move? = null
+        val deferred = if (compose && screen != null) {
+            arithmetic.reserve(128L)
+            mutableListOf<Move>()
+        } else null
         for (individual in moves.sortedWith { a, b -> arithmetic.compare(a.objectiveDelta, b.objectiveDelta) }) {
             if (control()) return
-            val prior = accepted
+            val prior = deferred?.lastOrNull() ?: accepted
             val move = if (prior == null) individual else combine(prior, individual) ?: continue
             val rejected = try {
                 activeScreen?.rejects(move.integers, move.reals, objective, move.objectiveDelta) == true
             } catch (_: CapacityClosureArithmeticUnavailable) {
                 activeScreen = null
                 observe("CycleScreenDeclined", 1L)
+                if (!deferred.isNullOrEmpty()) break
                 false
             }
             if (rejected) {
                 observe("CycleScreenRejects", 1L)
                 continue
             }
-            arithmetic.reserve(512L + 112L * (anchor.numIntVars.toLong() + center.size))
-            control.charge(1L + anchor.numIntVars + center.size)
-            val integers = anchor.ints
-            val real = center.toMutableList()
-            for ((id, delta) in move.integers) integers[id] += delta.toLong()
-            for ((id, delta) in move.reals) real[id] = arithmetic.add(real[id], delta)
-            real[objective.id] = arithmetic.add(real[objective.id], move.objectiveDelta)
-            val approx = DoubleArray(center.size) { arithmetic.rounded(real[it]) }
-            if (control()) return
-            observe("CycleCandidatesChecked", 1L)
-            if (accept(anchor.copy(ints = integers, reals = approx, exactReals = real))) {
+            if (deferred != null && activeScreen != null && prior != null) {
+                arithmetic.reserve(32L)
+                control.charge(1L)
+                deferred += move
+                observe("CycleCompositionsDeferred", 1L)
+            } else if (checkMove(move, accept)) {
                 if (!compose) return
                 if (prior != null) observe("CycleCompositionsAccepted", 1L)
                 accepted = move
             }
         }
+        for (move in deferred.orEmpty().asReversed()) {
+            if (control()) return
+            if (checkMove(move, accept)) {
+                observe("CycleCompositionsAccepted", 1L)
+                return
+            }
+        }
+    }
+
+    private fun checkMove(move: Move, accept: (Sample) -> Boolean): Boolean {
+        arithmetic.reserve(512L + 112L * (anchor.numIntVars.toLong() + center.size))
+        control.charge(1L + anchor.numIntVars + center.size)
+        val integers = anchor.ints
+        val real = center.toMutableList()
+        for ((id, delta) in move.integers) integers[id] += delta.toLong()
+        for ((id, delta) in move.reals) real[id] = arithmetic.add(real[id], delta)
+        real[objective.id] = arithmetic.add(real[objective.id], move.objectiveDelta)
+        val approx = DoubleArray(center.size) { arithmetic.rounded(real[it]) }
+        if (control()) return false
+        observe("CycleCandidatesChecked", 1L)
+        return accept(anchor.copy(ints = integers, reals = approx, exactReals = real))
     }
 
     private fun combine(previous: Move, addition: Move): Move? {
