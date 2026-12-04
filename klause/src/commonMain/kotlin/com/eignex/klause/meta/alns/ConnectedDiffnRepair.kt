@@ -55,7 +55,9 @@ internal class ConnectedDiffnRepair(
         private set
     private var expanded = false
     private var scopeNodes = 0L
+    private var scopeNodesStarted = 0L
     private var scopeWorkStarted = 0L
+    private var scopeSpanColumn = -1
 
     private inline fun observe(message: () -> String) {
         trace?.invoke(SearchEvent.ConnectedDiffnDiagnostic(message()))
@@ -111,10 +113,11 @@ internal class ConnectedDiffnRepair(
             val pathTrace = trace?.let { sink -> { message: String ->
                 sink(SearchEvent.ConnectedDiffnDiagnostic(message))
             } }
-            proposals = DiffnOrderScope.proposals(source.problem, objective, center, pathTrace) { axis, origins, wider ->
+            proposals = DiffnOrderScope.proposals(source.problem, objective, center, pathTrace) { axis, origins, wider, spanColumn ->
                 scopeAxis = axis
                 scopeOrigins = origins
                 expanded = wider
+                scopeSpanColumn = spanColumn
             }
             scope = null
             scopeAssumptions = null
@@ -148,6 +151,7 @@ internal class ConnectedDiffnRepair(
             if (!complete) return Step(grant - remaining)
             bound = true
             scopeNodes = 0L
+            scopeNodesStarted = search.stats.search.nodes.sum.toLong()
             scopeWorkStarted = search.work
             observe {
                 val fixed = pins.intKeys.indices.joinToString(",") { i ->
@@ -157,7 +161,8 @@ internal class ConnectedDiffnRepair(
                     "${pins.deductions.intMaxKeys[i]}:${pins.deductions.intMaxValues[i]}"
                 }
                 "connected Diffn bound ${scopeDescription()} center=${objective.evaluateExact(center)} " +
-                    "pins=${pins.numInts} fixed=$fixed maxima=$maxima remaining=$remaining"
+                    "pins=${pins.numInts} fixed=$fixed maxima=$maxima remaining=$remaining " +
+                    "spanColumn=$scopeSpanColumn span=${scopeSpan(center)}"
             }
         }
         if (remaining == 0L || stop()) return Step(grant - remaining)
@@ -189,13 +194,23 @@ internal class ConnectedDiffnRepair(
         return Step(grant - remaining, step.sample, nodes)
     }
 
+    private fun scopeSpan(sample: Sample): Long? =
+        if (scopeSpanColumn < 0) null else sample.intValue(scopeSpanColumn)
+
     private fun open(): RepairSearch {
         val preset = BacktrackPresets.conflictDriven(randomSeed = params.randomSeed)
         return source.openRepair(objective, preset.copy(
             lpConfig = lp,
             nodeBudget = decisions,
             toleranceCheck = params.toleranceCheck,
-        ), deferredPreparation = true)
+        ), deferredPreparation = true, onRepairIncumbent = trace?.let {
+            { sample, work, nodes ->
+                observe {
+                    "connected Diffn inner incumbent ${objective.evaluateExact(sample)} ${scopeDescription()} " +
+                        "work=${work - scopeWorkStarted} nodes=${nodes - scopeNodesStarted} span=${scopeSpan(sample)}"
+                }
+            }
+        })
     }
 
     override fun close() {

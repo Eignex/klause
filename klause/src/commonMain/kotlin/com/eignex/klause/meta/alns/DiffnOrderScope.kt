@@ -83,7 +83,7 @@ internal object DiffnOrderScope {
         objective: LinearObjective,
         center: Sample,
         pathTrace: ((String) -> Unit)? = null,
-        offered: (axis: Int, origins: Int, expanded: Boolean) -> Unit = { _, _, _ -> },
+        offered: (axis: Int, origins: Int, expanded: Boolean, spanColumn: Int) -> Unit = { _, _, _, _ -> },
     ): Iterator<Assumptions?> =
         sequence {
             val rectangles = LinkedHashSet<Box>()
@@ -274,7 +274,8 @@ internal object DiffnOrderScope {
                     yield(null)
                     values[i] = center.intValue(variable)
                 }
-                offered(anchor.axis, block.size, pathBoundary != null)
+                val spanColumn = widest[anchor.axis]?.side(anchor.axis)?.dimension ?: -1
+                offered(anchor.axis, block.size, pathBoundary != null, spanColumn)
                 yield(Assumptions(
                     intArrayOf(), booleanArrayOf(), keys, values,
                 ))
