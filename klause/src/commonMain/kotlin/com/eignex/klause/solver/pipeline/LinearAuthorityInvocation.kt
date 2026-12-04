@@ -11,6 +11,7 @@ import com.eignex.klause.lp.optimization.LinearAuthorityCapture
 import com.eignex.klause.lp.optimization.LinearAuthorityFeedbackRequest
 import com.eignex.klause.lp.optimization.LinearCapacitySupports
 import com.eignex.klause.lp.optimization.LinearCapacityTopology
+import com.eignex.klause.lp.optimization.RetainedProbeState
 import com.eignex.klause.lp.optimization.linearCoordinatesSupported
 import com.eignex.klause.lp.optimization.withLinearAuthority
 import com.eignex.klause.solver.Sample
@@ -102,6 +103,7 @@ internal class LinearAuthorityInvocation(
     private var lastExactCapacityVersion = 0L
     private var exactCapacityProved = false
     private val groupGuidance = GUIDE_WITH_CHECKED_CAPACITY_GROUP && boundOrdered && capacityReceipt != null
+    private val traceGroupBasis = TRACE_PAID_GROUP_BASIS && boundOrdered && capacityReceipt != null
     private var capacityGroup: Pair<Sample, ExactCapacityClosureSearch.Proof>? = null
     private var capacitySupportReady = false
     private var capacitySupport: UnloadedCapacityClosures? = null
@@ -190,7 +192,8 @@ internal class LinearAuthorityInvocation(
         preferCapacityClosure = if (automaticCapacity || (capacityBranchGuidance && guideIncumbent))
             ::preferCapacityClosure else null,
         groupPreference = if (groupGuidance) ::capacityGroupPreference else null,
-        onGroupWitness = if (groupGuidance) ::offerGroupSuccessor else null)
+        onGroupWitness = if (groupGuidance) ::offerGroupSuccessor else null,
+        onRetainedProbeOpportunity = if (traceGroupBasis) ::inspectLaterGroupBasis else null)
     private val session = SearchComponentSet(listOf(component)).session(params.maxLeaves, stop,
         atoms = if (params.sourceRefutationPropagation) SearchAtomRegistry(
             context.coordinates.filter {
@@ -407,6 +410,55 @@ internal class LinearAuthorityInvocation(
         acceptOffer(sample, exact, external = false)
     }
 
+    private fun inspectGroupBasis(phase: String, branch: SourceProofContext?, sample: Sample?,
+        checking: ExecutionControl) {
+        if (checking()) return
+        checking.charge(8L)
+        val result = branch?.let { component.retainedProbeState(it, checking) } ?: RetainedProbeState.NoQuery
+        if (checking()) return
+        observeExactCapacity("Basis${phase}${result.name}", 1L)
+        if (result != RetainedProbeState.Ready || branch == null || sample == null) return
+        val condition = branch.scope.condition
+        val bytes = 512L + 192L * (condition.coordinateRestrictionCount + condition.integerRowStorageEntries)
+        if (!funding.reserveAllocation(bytes)) {
+            observeExactCapacity("Basis${phase}ScopeUnfunded", 1L)
+            return
+        }
+        val check = condition.checkWitness(sample, checking)
+        val scope = when (check) {
+            SourceEvidenceCheck.Checked -> if (checking()) "ScopeUnfunded" else "ScopeFits"
+            is SourceEvidenceCheck.Rejected -> "ScopeConflict"
+            is SourceEvidenceCheck.Unavailable -> "ScopeUnfunded"
+        }
+        observeExactCapacity("Basis$phase$scope", 1L)
+    }
+
+    private fun inspectLaterGroupBasis(source: SourceProofContext) {
+        val (offered, proof) = capacityGroup ?: return
+        if (capacityReceipt?.invoke(offered)?.first != lastExactCapacityVersion ||
+            value?.let { it <= proof.value } == true
+        ) {
+            capacityGroup = null
+            observeExactCapacity("BasisReceiptSuperseded", 1L)
+            return
+        }
+        val allowance = capacityAllowance()
+        if (allowance == 0L || !canPayReceivingReceipt() || stop()) return
+        val before = funding.spent
+        val bytes = funding.allocated
+        try {
+            funding.withinWorkAllowance(allowance) {
+                val control = BoundedIncumbentCheck(budget, stop or ExecutionControl { !canPayReceivingReceipt() })
+                inspectGroupBasis("AfterQuery", source, proof.point, control)
+            }
+        } catch (_: IncumbentCheckExhausted) {
+            observeExactCapacity("BasisAfterQueryUnavailable", 1L)
+        } finally {
+            observeExactCapacity("BasisAfterQueryWork", funding.spent - before)
+            observeExactCapacity("BasisAfterQueryAllocation", funding.allocated - bytes)
+        }
+    }
+
     private fun probeExactCapacityClosure(sample: Sample) {
         val receipt = capacityReceipt ?: return
         val original = incumbentCompletionCheck ?: return
@@ -480,17 +532,21 @@ internal class LinearAuthorityInvocation(
                         }
                     }, original, ::observeExactCapacity)
                 observeExactCapacity("Openings", 1L)
+                if (traceGroupBasis) inspectGroupBasis("Opening", component.lastQueryInCurrentNode(), null, control)
                 val proof = trial.search(sample, cutoff, support) { onExactCapacityUse(version) }
                     ?: return@withinWorkAllowance
                 if (control()) return@withinWorkAllowance
                 exactCapacityProved = true
                 observeExactCapacity("Proofs", 1L)
-                if (groupGuidance && funding.availableWork > 1L && funding.reserveAllocation(64L)) {
+                if ((groupGuidance || traceGroupBasis) && funding.availableWork > 1L && funding.reserveAllocation(64L)) {
                     budget.observe(preparation = 1L)
                     capacityGroup = sample to proof
                     observeExactCapacity("GuideRetained", 1L)
                 }
                 observeExactCapacity("ProofWithheld", 1L)
+                if (traceGroupBasis) {
+                    inspectGroupBasis("Checked", component.lastQueryInCurrentNode(), proof.point, control)
+                }
             }
         } catch (_: IncumbentCheckExhausted) {
             observeExactCapacity("AllowanceSpent", 1L)
@@ -805,3 +861,4 @@ internal class LinearAuthorityInvocation(
 }
 
 private const val GUIDE_WITH_CHECKED_CAPACITY_GROUP = false
+private const val TRACE_PAID_GROUP_BASIS = false

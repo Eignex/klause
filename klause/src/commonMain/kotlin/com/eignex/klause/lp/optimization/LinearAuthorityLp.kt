@@ -88,6 +88,13 @@ internal class LinearAuthorityLp(
     val reuses: Long get() = session?.reuses ?: 0L
     val callerAllocationDeclined: Boolean get() = session?.callerAllocationDeclined == true
 
+    fun retainedProbeState(parent: LinearAuthorityQuery, checking: ExecutionControl): RetainedProbeState {
+        if (guidancePacked == null || guidanceRows !== parent.closureRows || guidanceInactive != parent.inactive) {
+            return RetainedProbeState.NoPackedRows
+        }
+        return session?.retainedProbeState(parent.context.scope, checking) ?: RetainedProbeState.NoSession
+    }
+
     fun <T> withDirectionalBounds(
         parent: LinearAuthorityQuery, column: Int, split: Long, grant: LpCertificationGrant,
         cancellation: ExecutionControl, minimumGain: Double?, observe: (LpProbeMetrics) -> Unit,

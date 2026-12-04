@@ -7,6 +7,7 @@ import com.eignex.klause.lp.engine.CutFamily
 import com.eignex.klause.lp.optimization.LinearActiveRows
 import com.eignex.klause.lp.optimization.LinearApproach
 import com.eignex.klause.lp.optimization.LinearAuthority
+import com.eignex.klause.lp.optimization.RetainedProbeState
 import com.eignex.klause.lp.optimization.LinearAuthorityCapture
 import com.eignex.klause.lp.optimization.LinearAuthorityFeedbackRequest
 import com.eignex.klause.lp.optimization.LinearAuthorityResult
@@ -88,6 +89,7 @@ internal class LinearAuthorityTraversal(
     private val probeCutoff: () -> BigFraction? = { incumbent()?.second },
     private val groupPreference: ((SourceCondition, SourceCoordinate, BigFraction) -> Pair<Boolean, BigFraction>?)? = null,
     private val onGroupWitness: ((Sample, BigFraction) -> Unit)? = null,
+    private val onRetainedProbeOpportunity: ((SourceProofContext) -> Unit)? = null,
 ) : SearchBrancher, SearchBranchProposal, SearchNodePolicy, AutoCloseable {
     override val branchKind: SearchBranchKind get() = SearchBranchKind.Arithmetic
     private val booleanCoordinates = source.coordinates.asSequence()
@@ -195,6 +197,11 @@ internal class LinearAuthorityTraversal(
     private val current: CoverageNode get() = path.last().second
     private var queriedNode: CoverageNode? = null
     private var queriedSource: SourceProofContext? = null
+    fun lastQueryInCurrentNode(): SourceProofContext? = queriedSource.takeIf { queriedNode === current }
+
+    fun retainedProbeState(source: SourceProofContext, checking: ExecutionControl): RetainedProbeState =
+        authority.retainedProbeState(source, checking)
+
     private val proofSource by lazy { source.withLinearAuthority() }
     private val observations = linkedMapOf(
         "numericalIncumbentDominatedSplits" to 0L,
@@ -590,6 +597,7 @@ internal class LinearAuthorityTraversal(
             allocationStop = TerminationReason.BudgetExhausted
             return SearchNodeDisposition.Pause
         }
+        onRetainedProbeOpportunity?.invoke(branch)
         val strongestBound = strongerLinearBound(current.partialBound, queried.bound)
         val result = queried.copy(bound = strongestBound,
             cutBoundFamilies = if (strongestBound != null && strongestBound === current.partialBound) {
