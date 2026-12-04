@@ -614,36 +614,44 @@ internal class LinearAuthorityInvocation(
             observeExactCapacity("CycleIndexWork", funding.spent - indexWork)
             observeExactCapacity("CycleIndexAllocation", funding.allocated - indexAllocation)
         }
-        cycles.firstAccepted(screen) { proposed ->
-            if (capacityReceipt?.invoke(received)?.first != version || control()) return@firstAccepted true
-            val exact = checkWorking(proposed, control) ?: return@firstAccepted false
-            if (arithmetic.compare(exact, group.value) >= 0 ||
+        var best: Pair<Sample, BigFraction>? = null
+        cycles.tryMoves(screen, COMPOSE_COUPLED_CAPACITY_CYCLES,
+            stillCurrent = { capacityReceipt?.invoke(received)?.first == version },
+        ) { proposed ->
+            if (capacityReceipt?.invoke(received)?.first != version || control()) return@tryMoves false
+            val exact = checkWorking(proposed, control) ?: return@tryMoves false
+            if (arithmetic.compare(exact, best?.second ?: group.value) >= 0 ||
                 value?.let { arithmetic.compare(exact, it) >= 0 } == true || control()
-            ) return@firstAccepted false
+            ) return@tryMoves false
             if (!funding.reserveAllocation(pinBytes) ||
                 pins.checkWitness(proposed, control) != SourceEvidenceCheck.Checked || control()
-            ) return@firstAccepted false
+            ) return@tryMoves false
             observeExactCapacity("CycleWorkingAccepted", 1L)
             if (!original(proposed, exact, control) || control()) {
                 observeExactCapacity("CycleOriginalDeclined", 1L)
-                return@firstAccepted false
+                return@tryMoves false
             }
-            if (capacityReceipt?.invoke(received)?.first != version) return@firstAccepted true
+            if (capacityReceipt?.invoke(received)?.first != version) return@tryMoves false
+            if (!funding.reserveAllocation(64L)) return@tryMoves false
+            control.charge(1L)
+            best = proposed to exact
             observeExactCapacity("CycleOriginalChecked", 1L)
-            println("c % live-coupled-checked version=$version cutoff=${group.value} checked=$exact " +
-                "publish=$PUBLISH_COUPLED_CAPACITY_CYCLE")
-            if (PUBLISH_COUPLED_CAPACITY_CYCLE) {
-                proposed.coupledCapacityWitness = true
-                if (ADOPT_COUPLED_CAPACITY_CYCLE) {
-                    acceptOffer(proposed, exact, external = false)
-                    if (incumbent === proposed) {
-                        observeExactCapacity("CycleOwnerAccepted", 1L)
-                        setAutomaticGuidance(proposed)
-                    }
-                } else callback(proposed, exact)
-                observeExactCapacity("CycleEmitted", 1L)
-            }
             true
+        }
+        val (proposed, exact) = best ?: return
+        if (capacityReceipt?.invoke(received)?.first != version || control()) return
+        println("c % live-coupled-checked version=$version cutoff=${group.value} checked=$exact " +
+            "publish=$PUBLISH_COUPLED_CAPACITY_CYCLE")
+        if (PUBLISH_COUPLED_CAPACITY_CYCLE) {
+            proposed.coupledCapacityWitness = true
+            if (ADOPT_COUPLED_CAPACITY_CYCLE) {
+                acceptOffer(proposed, exact, external = false)
+                if (incumbent === proposed) {
+                    observeExactCapacity("CycleOwnerAccepted", 1L)
+                    setAutomaticGuidance(proposed)
+                }
+            } else callback(proposed, exact)
+            observeExactCapacity("CycleEmitted", 1L)
         }
     }
 
@@ -948,3 +956,4 @@ private const val GUIDE_WITH_CHECKED_CAPACITY_GROUP = false
 private const val TRACE_PAID_GROUP_BASIS = false
 private const val PUBLISH_COUPLED_CAPACITY_CYCLE = true
 private const val ADOPT_COUPLED_CAPACITY_CYCLE = true
+private const val COMPOSE_COUPLED_CAPACITY_CYCLES = false

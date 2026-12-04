@@ -28,13 +28,14 @@ internal class CoupledCapacityCycles private constructor(
     private data class Move(val integers: Map<Int, Int>, val reals: Map<Int, BigFraction>, val objectiveDelta: BigFraction)
     private val center = requireNotNull(anchor.exactReals)
 
-    fun firstAccepted(screen: CapacityCyclePremiseScreen? = null, accept: (Sample) -> Boolean) {
+    fun tryMoves(screen: CapacityCyclePremiseScreen? = null, compose: Boolean = false,
+        stillCurrent: () -> Boolean = { true }, accept: (Sample) -> Boolean) {
         val moves = mutableListOf<Move>()
         val visited = mutableSetOf<List<Int>>()
         val path = IntArray(4)
         val rows = IntArray(path.size)
         fun trace(root: Int, row: Int, depth: Int) {
-            if (control()) return
+            if (control() || !stillCurrent()) return
             for (edge in adjacency[row].orEmpty()) {
                 control.charge(4L + depth)
                 if ((0 until depth).any { path[it] == edge }) continue
@@ -57,8 +58,11 @@ internal class CoupledCapacityCycles private constructor(
             trace(root, root, 0)
         }
         var activeScreen = screen
-        for (move in moves.sortedWith { a, b -> arithmetic.compare(a.objectiveDelta, b.objectiveDelta) }) {
-            if (control()) return
+        var accepted: Move? = null
+        for (individual in moves.sortedWith { a, b -> arithmetic.compare(a.objectiveDelta, b.objectiveDelta) }) {
+            if (control() || !stillCurrent()) return
+            val prior = accepted
+            val move = if (prior == null) individual else combine(prior, individual) ?: continue
             val rejected = try {
                 activeScreen?.rejects(move.integers, move.reals, objective, move.objectiveDelta) == true
             } catch (_: CapacityClosureArithmeticUnavailable) {
@@ -80,8 +84,28 @@ internal class CoupledCapacityCycles private constructor(
             val approx = DoubleArray(center.size) { arithmetic.rounded(real[it]) }
             if (control()) return
             observe("CycleCandidatesChecked", 1L)
-            if (accept(anchor.copy(ints = integers, reals = approx, exactReals = real))) return
+            if (accept(anchor.copy(ints = integers, reals = approx, exactReals = real))) {
+                if (!compose) return
+                if (prior != null) observe("CycleCompositionsAccepted", 1L)
+                accepted = move
+            }
         }
+    }
+
+    private fun combine(previous: Move, addition: Move): Move? {
+        control.charge(1L + addition.integers.size)
+        if (addition.integers.keys.any { it in previous.integers }) return null
+        val entries = previous.integers.size.toLong() + addition.integers.size +
+            previous.reals.size + addition.reals.size
+        arithmetic.reserve(384L + 112L * entries)
+        control.charge(entries)
+        val reals = previous.reals.toMutableMap()
+        for ((coordinate, delta) in addition.reals) {
+            reals[coordinate] = arithmetic.add(reals[coordinate] ?: BigFraction.ZERO, delta)
+        }
+        observe("CycleCompositionsProposed", 1L)
+        return Move(previous.integers + addition.integers, reals,
+            arithmetic.add(previous.objectiveDelta, addition.objectiveDelta))
     }
 
     private fun addMoves(path: IntArray, rows: IntArray, moves: MutableList<Move>) {
