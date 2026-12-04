@@ -219,9 +219,11 @@ internal object DiffnOrderScope {
                             yield(null)
                             linkedEnds.addRow(id, row)
                         }
-                        for (system in differenceSystems) for (edge in system.edges) {
-                            yield(null)
-                            indexed.add(edge)
+                        for (system in differenceSystems) {
+                            for (edge in system.edges) {
+                                yield(null)
+                                indexed.add(edge)
+                            }
                         }
                         for ((before, after) in separations) {
                             yield(null)
