@@ -22,7 +22,8 @@ internal class UnloadedCapacityClosures private constructor(
             activation.reals.all { offer.approximateRealValue(it) == 0.0 }
     }
 
-    fun tryFrom(center: Sample, funding: SourceLpFunding, control: ExecutionControl, arithmetic: CapacityClosureArithmetic,
+    fun tryFrom(center: Sample, funding: SourceLpFunding, control: ExecutionControl,
+        arithmetic: CapacityClosureArithmetic,
         observe: (String, Long) -> Unit, accept: (Sample) -> Boolean,
     ) {
         val reals = requireNotNull(center.exactReals)
