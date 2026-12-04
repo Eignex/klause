@@ -89,6 +89,7 @@ internal class LinearAuthorityTraversal(
     private val probeCutoff: () -> BigFraction? = { incumbent()?.second },
     private val groupPreference: ((SourceCondition, SourceCoordinate, BigFraction) -> Pair<Boolean, BigFraction>?)? = null,
     private val onGroupWitness: ((Sample, BigFraction) -> Unit)? = null,
+    private val coupledCycleChangedColumn: ((Sample, Int) -> Boolean)? = null,
     private val onRetainedProbeOpportunity: ((SourceProofContext) -> Unit)? = null,
 ) : SearchBrancher, SearchBranchProposal, SearchNodePolicy, AutoCloseable {
     override val branchKind: SearchBranchKind get() = SearchBranchKind.Arithmetic
@@ -792,11 +793,17 @@ internal class LinearAuthorityTraversal(
             (budget.funding?.availableWork ?: Long.MAX_VALUE) > 1L) {
             budget.observe(preparation = 1L)
             incumbent()?.first?.let { sample ->
-                if (split.coordinate.id !in 0 until sample.numIntVars) false
-                else {
-                    if (sample.coupledCapacityWitness) observe("numericalCoupledCycleGuideUses")
-                    BigFraction.of(sample.exactIntValue(split.coordinate.id), BIG_ONE) > split.threshold
+                val column = split.coordinate.id
+                if (column !in 0 until sample.numIntVars) return@let false
+                if (sample.coupledCapacityWitness) {
+                    if (split.appliedReliability == true ||
+                        coupledCycleChangedColumn?.invoke(sample, column) == false
+                    ) return@let false
+                    observe("numericalCoupledCycleGuideUses")
                 }
+                val upper = BigFraction.of(sample.exactIntValue(column), BIG_ONE) > split.threshold
+                if (upper && sample.coupledCapacityWitness) observe("numericalCoupledCycleGuideUpper")
+                upper
             } ?: false
         } else false
         if (ordinaryUpper) observe("numericalIncumbentBranchPreferences")

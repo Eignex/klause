@@ -102,6 +102,7 @@ internal class LinearAuthorityInvocation(
     private var closed = false
     private var lastExactCapacityVersion = 0L
     private var exactCapacityProved = false
+    private var coupledCycleAnchor: Sample? = null
     private val groupGuidance = GUIDE_WITH_CHECKED_CAPACITY_GROUP && boundOrdered && capacityReceipt != null
     private val traceGroupBasis = TRACE_PAID_GROUP_BASIS && boundOrdered && capacityReceipt != null
     private var capacityGroup: Pair<Sample, ExactCapacityClosureSearch.Proof>? = null
@@ -193,6 +194,9 @@ internal class LinearAuthorityInvocation(
             ::preferCapacityClosure else null,
         groupPreference = if (groupGuidance) ::capacityGroupPreference else null,
         onGroupWitness = if (groupGuidance) ::offerGroupSuccessor else null,
+        coupledCycleChangedColumn = { sample, column ->
+            coupledCycleAnchor?.let { it.intValue(column) != sample.intValue(column) } == true
+        },
         onRetainedProbeOpportunity = if (traceGroupBasis) ::inspectLaterGroupBasis else null)
     private val session = SearchComponentSet(listOf(component)).session(params.maxLeaves, stop,
         atoms = if (params.sourceRefutationPropagation) SearchAtomRegistry(
@@ -648,6 +652,7 @@ internal class LinearAuthorityInvocation(
                 acceptOffer(proposed, exact, external = false)
                 if (incumbent === proposed) {
                     observeExactCapacity("CycleOwnerAccepted", 1L)
+                    coupledCycleAnchor = group.point
                     setAutomaticGuidance(proposed)
                 }
             } else callback(proposed, exact)
@@ -910,6 +915,7 @@ internal class LinearAuthorityInvocation(
             return
         }
         incumbent = sample
+        coupledCycleAnchor = null
         if (automaticCapacitySeed != null) setAutomaticGuidance(null)
         importedIncumbent = null
         value = exact
