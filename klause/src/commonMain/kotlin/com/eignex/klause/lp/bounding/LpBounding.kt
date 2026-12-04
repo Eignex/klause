@@ -332,6 +332,7 @@ private fun LpEngine.solveSelectedCuts(
 
 private fun LpHintSink.recordPoint(engine: LpEngine, relaxation: LpRelaxation, result: FloatLpResult) {
     if (result.blocks > 1 && !engine.params.lpPlan.componentOwnership) {
+        recordObjectiveDecline("COMPONENT_POINT")
         val permitted = engine.componentGuidanceEvidence.permitsPoint(
             engine.hasComponentHintIncumbent(), result.optimal,
         ) { points, refutations, use ->
@@ -350,6 +351,7 @@ private fun LpHintSink.recordPoint(engine: LpEngine, relaxation: LpRelaxation, r
     engine.noteNodeOverhead(relaxation.model.extent() * LpNodeOverhead.GUIDANCE)
     record(relaxation, result.primal, result.duals)
     if (result.optimal) recordObjective(relaxation, result.objective)
+    else recordObjectiveDecline("NONOPTIMAL_POINT")
 }
 
 // Float duals feed the tighter of the safe bound and the certificate's integer-multiplier bound, both
@@ -371,7 +373,11 @@ internal fun LpEngine.sparseSafePrune(
     warm: Basis? = null,
     cutsAllowed: Boolean = false,
 ): LpNodeOutcome {
-    if (cancellation.pollStop()) return LpNodeOutcome(false, null)
+    fun noObjective(reason: String): LpNodeOutcome {
+        hints?.recordObjectiveDecline(reason)
+        return LpNodeOutcome(false, null)
+    }
+    if (cancellation.pollStop()) return noObjective("CANCELLED")
     // Gated residual fast path: re-solve the persistent node-invariant gated model with its kept LU
     // factorization. Sound as a filter because the gated rows' inactive forms are implied by the box, so
     // both models share a feasible set; a feasible verdict deduces only "keep", hence satisfaction only.
@@ -418,10 +424,12 @@ internal fun LpEngine.sparseSafePrune(
             }
         }
     }
-    val relaxation = nodeRelaxation(relaxer, session) ?: return LpNodeOutcome(false, null)
+    val relaxation = nodeRelaxation(relaxer, session) ?: return noObjective("NO_RELAXATION")
     activateCutAttribution(relaxation)
-    if (cancellation.pollStop()) return LpNodeOutcome(false, null)
-    if (relaxation.model.n == 0 && relaxation.model.m == 0 && cutPool.size == 0) return LpNodeOutcome(false, null)
+    if (cancellation.pollStop()) return noObjective("CANCELLED")
+    if (relaxation.model.n == 0 && relaxation.model.m == 0 && cutPool.size == 0) {
+        return noObjective("EMPTY_RELAXATION")
+    }
     val model = relaxation.model
     if (session.decisionLevel == 0 &&
         deferSettledRetainedRoot(session, model, bound, objectiveVar, objectiveAscending)
@@ -452,7 +460,7 @@ internal fun LpEngine.sparseSafePrune(
         sink.lp.observeEngineCost(LpRoute.NODE, propagator.lastMetrics)
         noteSolveOps(propagator.lastMetrics.workOps)
         observeNodePause()
-        return LpNodeOutcome(false, null)
+        return noObjective("NO_SOLVE_ATTEMPT")
     }
     val (simplex, floatResult) = attempted
     // Read the cost off the solver: a dual-unbounded solve, the kind that prunes, returns no result.
@@ -463,13 +471,14 @@ internal fun LpEngine.sparseSafePrune(
     } else {
         observeSolveCost(sink, simplex)
     }
-    if (cancellation.pollStop()) return LpNodeOutcome(false, null)
+    if (cancellation.pollStop()) return noObjective("CANCELLED")
     // Candidate points supply degeneracy feedback; a missing point requires an explicit termination policy.
     floatResult?.let {
         observeNodeWork(it.optimal, simplex.lastDegenerateColumns, simplex.lastColumns, model.m)
     }
     if (floatResult == null) observeNodeWorkStop(simplex)
     val result = floatResult ?: run {
+        hints?.recordObjectiveDecline("NO_SOLVE_POINT")
         if (pruneWithComponentBound(relaxation, simplex, bound, sink, cancellation)) {
             return LpNodeOutcome(true, null)
         }
