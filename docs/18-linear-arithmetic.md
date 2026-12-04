@@ -142,10 +142,12 @@ Mixed components can reuse a continuous point after checking the asserted intege
 bounds; source integrality, finite-domain membership and all selected rows remain
 required before publishing a complete witness.
 Pure-real complete traversal can recheck that point against the selected source comparisons
-before materializing pending LP bounds. Source activities are cached for that owned
-point, while current Boolean constants, strictness and disequality directions are
-checked on each use. Failed checks flush pending source bounds before another LP
-query; successful reuse leaves them pending and supplies no conflict authority.
+before materializing pending LP bounds. The checked LP bounds cover a committed
+comparison while its assertion scope remains active. Pending comparisons and
+disequality directions use the source activities cached for that owned point,
+with current Boolean constants and strictness. Failed checks flush pending source
+bounds before another LP query; successful reuse leaves them pending and supplies
+no conflict authority.
 An unresolved disequality requires ordinary source assertion and direction selection
 before the point can be reused, so search cannot repeat an already assigned split.
 For an unchanged point, the prepared Boolean-input index selects rows whose inputs

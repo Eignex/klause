@@ -1883,12 +1883,17 @@ class ExactLiraSearchComponent internal constructor(
             changed
         } else preparedRows.indices
         var visited = 0L
+        var asserted = 0L
         for (index in selected) {
             visited++
             val prepared = preparedRows[index]
             operationAccounting?.charge(prepared.booleans.size.toLong() + 1L)
             if (lpStop.poll()) return false
             if (prepared.disjunction && prepared.address !in node.rowAssertions) continue
+            if (sourceAssertionLevels[index] >= 0) {
+                asserted++
+                continue
+            }
             val truth = node.rowTruth(prepared, bools) ?: continue
             val comparison = prepared.form.comparison(truth) { bools[it] == LIRA_TRUE }
             val direction = node.disequalityDirections[prepared.address]
@@ -1902,6 +1907,7 @@ class ExactLiraSearchComponent internal constructor(
         sourceCheckedPoint = point
         if (prior == null) sourceCheckedBooleans = bools.copyOf() else bools.copyInto(prior)
         observeCompleteStage("LP_SOURCE_POINT_ROWS", visited)
+        observeCompleteStage("LP_SOURCE_POINT_ASSERTED_REUSE", asserted)
         return true
     }
 
