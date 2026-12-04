@@ -196,6 +196,9 @@ internal interface RepairSearch : AutoCloseable {
     fun runSliceUntilIncumbent(cancellation: ExecutionControl, millis: Long, work: Long): RepairSearchStep =
         runSlice(cancellation, millis, work)
 
+    fun runSliceWithTighterLp(cancellation: ExecutionControl, millis: Long, work: Long): RepairSearchStep =
+        runSlice(cancellation, millis, work)
+
     // The cutoff must be non-increasing across calls: the reused session keeps permanent objective-bound
     // clauses, which stay sound only while every stale bound is looser than the current one.
     fun repair(assumptions: Assumptions, decisionBudget: Long, cutoff: Double,

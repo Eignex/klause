@@ -211,9 +211,12 @@ internal class ConnectedDiffnRepair(
         if (bounded == 0L) return Step(grant - remaining)
         val firstSlice = scopeGrant == 0L
         scopeGrant += bounded
-        val step = if (hasPlacement && !placement) {
-            search.runSliceUntilIncumbent(this.stop, Long.MAX_VALUE, bounded)
-        } else search.runSlice(this.stop, Long.MAX_VALUE, bounded)
+        val step = when {
+            hasPlacement && !placement -> search.runSliceUntilIncumbent(this.stop, Long.MAX_VALUE, bounded)
+            placement && selected.numBools > 0 && selected.numInts == 0 ->
+                search.runSliceWithTighterLp(this.stop, Long.MAX_VALUE, bounded)
+            else -> search.runSlice(this.stop, Long.MAX_VALUE, bounded)
+        }
         val measured = (search.work - before).coerceAtLeast(0L)
         val over = (measured - bounded).coerceAtLeast(0L)
         charge(measured, (decisions?.spent ?: 0L) - beforeDecisions)

@@ -54,6 +54,26 @@ class BacktrackSolverRepairTest {
     }
 
     @Test
+    fun `a tighter repair slice should still offer LP within its smaller allowance`() {
+        val problem = Problem(0, 2, Array(2) { IntDomain(0, 5) }, listOf(
+            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 2),
+        )).bake()
+        val objective = LinearObjective(intCoefficients = longArrayOf(2L, 1L))
+        val params = BacktrackParams(lpPlan = LpPlan(bounding = true))
+        val offers = mutableListOf<Long>()
+        val context = LpSolveContext(onQuery = { offers.add(it.workLimit) })
+
+        BacktrackSolver(problem, context).openRepair(objective, params, deferredPreparation = true).use { repair ->
+            assertTrue(repair.prepare(ExecutionControl.Never, 10_000L))
+            val pins = Assumptions.None.withInt(0, 2L)
+            assertTrue(repair.beginExact(pins, 100L, BigFraction.ofLong(8L), ExecutionControl.Never))
+            repair.runSliceWithTighterLp(ExecutionControl.Never, Long.MAX_VALUE, 32L)
+
+            assertTrue(offers.first() in 1L..8L * LP_WORK_PER_NODE)
+        }
+    }
+
+    @Test
     fun `deferred repair should run its first LP query on the bound scope`() {
         val problem = Problem(0, 2, Array(2) { IntDomain(0, 5) }, listOf(
             Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 2),
