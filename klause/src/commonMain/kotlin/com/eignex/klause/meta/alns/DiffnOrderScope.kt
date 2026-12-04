@@ -247,20 +247,23 @@ internal object DiffnOrderScope {
                         this@sequence.support(supportedSpan.origin, pathEnds[anchor.axis], supportedSpan.length(center))
                     }
                 }
+                val perpendicular = perpendicularBoundary(
+                    problem, center, graph[1 - anchor.axis], orthogonalOrigins, exteriorOrigins,
+                    boundary, 1 - anchor.axis, sharedOutside, released,
+                )
                 val pathBoundary = paths[anchor.axis]?.takeIf { supportedSpan != null }?.let { support ->
-                    firstBoundaryOnSupport(support, boundary, sharedOutside, linkedEnds, anchor.axis)
+                    firstBoundaryOnSupport(support, boundary, sharedOutside, linkedEnds, anchor.axis, perpendicular)
                 }
                 pathTrace?.invoke(
                     "connected Diffn boundary path axis=${anchor.axis} spanOrigin=${supportedSpan?.origin} " +
                         "end=${pathEnds[anchor.axis]} vertices=${paths[anchor.axis]?.joinToString(",")} " +
                         "outside=${boundary.joinToString(",") { it.side(anchor.axis).origin.toString() }} " +
-                        "pick=${pathBoundary?.box?.side(anchor.axis)?.origin} viaEnd=${pathBoundary?.viaEnd}",
+                        "pick=${pathBoundary?.box?.side(anchor.axis)?.origin} viaEnd=${pathBoundary?.viaEnd} " +
+                        "perpendicular=${perpendicular?.origin}",
                 )
-                if (pathBoundary?.viaEnd != true) {
-                    releasePerpendicularBoundary(
-                        problem, center, graph[1 - anchor.axis], orthogonalOrigins, exteriorOrigins,
-                        boundary, 1 - anchor.axis, sharedOutside, released,
-                    )
+                if (pathBoundary?.viaEnd != true && perpendicular != null) {
+                    released.add(perpendicular.origin)
+                    released.add(perpendicular.dimension)
                 }
                 pathBoundary?.box?.forEachColumn { released.add(it) }
                 val fixed = outside.filterNot { it in released }.ifEmpty {
@@ -287,6 +290,7 @@ internal object DiffnOrderScope {
         sharedOutside: Set<Int>,
         linkedEnds: DiffnEndIndex,
         axis: Int,
+        perpendicular: Side?,
     ): PathBoundary? {
         if (support.isEmpty()) return null
         val byEnd = HashMap<Int, Box>()
@@ -294,6 +298,7 @@ internal object DiffnOrderScope {
         val repeated = HashSet<Int>()
         for (box in boundary) {
             yield(null)
+            if (box.side(1 - axis) == perpendicular) continue
             if (box.x.dimension < 0 || box.y.dimension < 0) continue
             if (box.x.origin in sharedOutside || box.y.origin in sharedOutside ||
                 box.x.dimension in sharedOutside || box.y.dimension in sharedOutside
@@ -313,7 +318,7 @@ internal object DiffnOrderScope {
         return firstOrigin?.let { PathBoundary(it, viaEnd = false) }
     }
 
-    private suspend fun SequenceScope<Assumptions?>.releasePerpendicularBoundary(
+    private suspend fun SequenceScope<Assumptions?>.perpendicularBoundary(
         problem: BakedProblem,
         center: Sample,
         orders: Orders,
@@ -322,8 +327,8 @@ internal object DiffnOrderScope {
         boundary: List<Box>,
         axis: Int,
         sharedOutside: Set<Int>,
-        released: MutableSet<Int>,
-    ) {
+        released: Set<Int>,
+    ): Side? {
         var strongest: Side? = null
         var slack = 0.0
         val directions = listOf(orders.previous, orders.next)
@@ -344,10 +349,7 @@ internal object DiffnOrderScope {
                 }
             }
         }
-        if (strongest != null) {
-            released.add(strongest.origin)
-            released.add(strongest.dimension)
-        }
+        return strongest
     }
 
     // Perpendicular orders locate the outside span. Keeping intermediate rectangles fixed limits the repair.
