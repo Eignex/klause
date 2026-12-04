@@ -79,7 +79,13 @@ internal object DiffnOrderScope {
 
     // Null steps let the caller meter the source scan, graph traversal and pin construction separately
     // from the retained search. All original disjunctions and their booleans remain available to repair.
-    fun proposals(problem: BakedProblem, objective: LinearObjective, center: Sample): Iterator<Assumptions?> =
+    fun proposals(
+        problem: BakedProblem,
+        objective: LinearObjective,
+        center: Sample,
+        pathTrace: ((String) -> Unit)? = null,
+        offered: (axis: Int, origins: Int, spanColumn: Int) -> Unit = { _, _, _ -> },
+    ): Iterator<Assumptions?> =
         sequence {
             val rectangles = LinkedHashSet<Box>()
             val graph = Array(2) { Orders() }
@@ -163,6 +169,7 @@ internal object DiffnOrderScope {
                 }
             }
             val paths = arrayOfNulls<IntArray>(graph.size)
+            val traceEnds = IntArray(graph.size) { -1 }
             val knownEnds = HashMap<Side, DiffnEnd?>()
             var supportGraph: DiffnScopePaths? = null
             val proposed = Array(2) { HashSet<Set<Int>>() }
@@ -238,6 +245,7 @@ internal object DiffnOrderScope {
                         ?: with(spanEqualities) {
                             this@sequence.findEnd(supportedSpan.origin, supportedSpan.dimension, origins)
                         }
+                    traceEnds[anchor.axis] = end ?: -1
                     paths[anchor.axis] = with(checkNotNull(supportGraph)) {
                         this@sequence.support(supportedSpan.origin, end ?: -1, supportedSpan.length(center))
                     }
@@ -265,6 +273,16 @@ internal object DiffnOrderScope {
                     yield(null)
                     values[i] = center.intValue(variable)
                 }
+                pathTrace?.invoke(
+                    "connected Diffn boundary axis=${anchor.axis} block=${block.joinToString(",")} " +
+                        "outside=${boundary.joinToString(",") { it.side(1 - anchor.axis).origin.toString() }} " +
+                        "perpendicular=${perpendicular?.origin}:${perpendicular?.dimension} " +
+                        "released=${outside.filter { it in released }.sorted().joinToString(",")} " +
+                        "spanOrigin=${supportedSpan?.origin} end=${traceEnds[anchor.axis]} " +
+                        "vertices=${paths[anchor.axis]?.joinToString(",")} " +
+                        "pathPick=${pathBoundary?.box?.side(anchor.axis)?.origin} viaEnd=${pathBoundary?.viaEnd}",
+                )
+                offered(anchor.axis, block.size, widest[anchor.axis]?.side(anchor.axis)?.dimension ?: -1)
                 yield(Assumptions(
                     intArrayOf(), booleanArrayOf(), keys, values,
                 ))

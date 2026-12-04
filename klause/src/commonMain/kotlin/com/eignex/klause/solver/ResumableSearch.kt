@@ -182,6 +182,7 @@ interface ResumableSolver<P : SolverParams> : Solver<P> {
 internal interface RepairSearch : AutoCloseable {
     val stats: SolveStats get() = SolveStats.EMPTY
     val work: Long get() = stats.search.nodes.sum.toLong()
+    val diagnosticLpWork: Long get() = 0L
     fun prepare(cancellation: ExecutionControl, work: Long): Boolean = true
 
     fun begin(assumptions: Assumptions, decisionBudget: Long, cutoff: Double, cancellation: ExecutionControl)
