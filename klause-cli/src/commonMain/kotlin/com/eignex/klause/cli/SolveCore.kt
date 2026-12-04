@@ -291,7 +291,7 @@ internal object SolveCore {
         }
         for ((factorId, factor) in problem.factors.withIndex()) {
             for (row in factor.impliedLinearRows) {
-                if (row.size !in 2..4 || !row.isIntegerOnly || row.constants !is IntegerConstants) continue
+                if (!row.isIntegerOnly || row.constants !is IntegerConstants) continue
                 val columns = List(row.size) { Term.intVar(row.ref(it)) }
                 if (columns.none { it in geometry }) continue
                 val terms = columns.indices.joinToString(",") { i -> "${columns[i]}:${row.coeff(i)}" }
