@@ -8,6 +8,7 @@ import com.eignex.klause.simplex.basis.IndexedVector
 import com.eignex.klause.simplex.basis.KotlinBasisSolver
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
+import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -71,6 +72,10 @@ class LpDirectionalProbesTest {
             val point = assertNotNull(result.value)
             assertContentEquals(doubleArrayOf(1.0, 0.0, 1.0), point.copyOf(3))
             assertTrue(first > 0L && paid > first)
+            val checked = assertNotNull(it.certify(LpCertificationGrant(100_000L, 3_200_000L), stop))
+            val exact = assertNotNull(checked.witness)
+            assertEquals(listOf(BigFraction.ONE, BigFraction.ZERO, BigFraction.ONE), exact.primal)
+            assertTrue(checked.metrics.work > 0L)
         }
     }
 

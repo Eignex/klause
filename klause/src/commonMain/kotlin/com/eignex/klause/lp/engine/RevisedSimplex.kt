@@ -2513,10 +2513,10 @@ internal class RevisedSimplex(
     ): DetachedFixedCursor? {
         val prepared = prepareDetachedFixed(state, basis, columns, values, openingWork, lifetimeWork, allocation,
             checking, lifetime) { work, bytes -> observe(work, 0L, bytes, null) } ?: return null
-        return DetachedFixedCursor(prepared.solver, basis, prepared.work, prepared.entries, observe)
+        return DetachedFixedCursor(prepared.solver, prepared.model, basis, prepared.work, prepared.entries, observe)
     }
 
-    private class PreparedDetached(val solver: RevisedSimplex, val work: Long, val entries: Long)
+    private class PreparedDetached(val solver: RevisedSimplex, val model: LpModel, val work: Long, val entries: Long)
 
     private fun prepareDetachedFixed(
         state: LpExactState, basis: Basis, columns: IntArray, values: LongArray,
@@ -2554,7 +2554,7 @@ internal class RevisedSimplex(
                 singletonStart, initialScaling = view, initialMatrix = matrix, allowUnscaledFallback = false,
                 initialFactorCopy = factors, reuseProbeValues = reuseProbeValues)
             solver.boundProbeWork(work)
-            return PreparedDetached(solver, work, entries)
+            return PreparedDetached(solver, child, work, entries)
         } catch (_: LpProjectionStop) {
             return null
         } catch (_: BasisArithmeticException) {
