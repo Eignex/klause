@@ -88,7 +88,22 @@ class DiffnOrderScopeTest {
         ))
     }
 
-    private fun spanSupportPins(foldedEndpoint: Boolean, throughOrigin: Boolean = false): Map<Int, Long> {
+    @Test
+    fun `each extent alias visited should spend scope work once`() {
+        val unused = spanSupportProposals(false, aliasesOn = 9).indexOfFirst { it != null }
+        val visited = spanSupportProposals(false, aliasesOn = 8).indexOfFirst { it != null }
+
+        assertEquals(8, visited - unused)
+    }
+
+    private fun spanSupportPins(foldedEndpoint: Boolean, throughOrigin: Boolean = false): Map<Int, Long> =
+        spanSupportProposals(foldedEndpoint, throughOrigin).filterNotNull().first().ints
+
+    private fun spanSupportProposals(
+        foldedEndpoint: Boolean,
+        throughOrigin: Boolean = false,
+        aliasesOn: Int? = null,
+    ): Sequence<Assumptions?> {
         val rectangles = listOf(0 to 1, 1 to 3, 2 to 3).map { (left, right) ->
             Diffn(
                 intArrayOf(left, right), intArrayOf(left + 4, right + 4), longArrayOf(), longArrayOf(),
@@ -98,10 +113,20 @@ class DiffnOrderScopeTest {
         val ends = (1..3).map { box ->
             Linear(longArrayOf(1, 1, -1), intArrayOf(box, box + 8, box + 16), LinearOp.EQ, 0L)
         } + Linear(longArrayOf(1, 1, -1), intArrayOf(7, 15, 20), LinearOp.EQ, 0L)
-        val span = if (foldedEndpoint) listOf(
-            Linear(longArrayOf(-1, 1, -2, 3), intArrayOf(8, 21, 22, 23), LinearOp.EQ, 0L),
-            Linear(longArrayOf(-3, 1, 2, -1, -1), intArrayOf(23, 16, 22, 0, 21), LinearOp.EQ, -2L),
-        ) else listOf(Linear(longArrayOf(1, 1, -1), intArrayOf(0, 8, 16), LinearOp.EQ, 0L))
+        val span = when {
+            foldedEndpoint -> listOf(
+                Linear(longArrayOf(-1, 1, 2), intArrayOf(8, 21, 22), LinearOp.EQ, 0L),
+                Linear(longArrayOf(-2, 1, -1, -1), intArrayOf(22, 16, 0, 21), LinearOp.EQ, -2L),
+            )
+            aliasesOn != null -> (25..32).map { alias ->
+                val offset = if (aliasesOn == 8) 0L else -1L
+                Linear(longArrayOf(1, -1), intArrayOf(aliasesOn, alias), LinearOp.EQ, offset)
+            } + listOf(
+                Linear(longArrayOf(1, -1), intArrayOf(8, 24), LinearOp.EQ, 0L),
+                Linear(longArrayOf(1, 1, -1), intArrayOf(0, 24, 16), LinearOp.EQ, 0L),
+            )
+            else -> listOf(Linear(longArrayOf(1, 1, -1), intArrayOf(0, 8, 16), LinearOp.EQ, 0L))
+        }
         val endpoint = if (foldedEndpoint) 6L else 8L
         val support = if (throughOrigin) listOf(
             DifferenceEdge(16, 2, 2L - endpoint), DifferenceEdge(2, 0, -1L),
@@ -111,13 +136,14 @@ class DiffnOrderScopeTest {
         val rows = support.map { edge ->
             Linear(longArrayOf(1, -1), intArrayOf(edge.target, edge.source), LinearOp.LE, edge.bound)
         }
-        val problem = Problem(0, 24, Array(24) { IntDomain(0, 50) },
+        val count = if (aliasesOn == null) 24 else 33
+        val problem = Problem(0, count, Array(count) { IntDomain(0, 50) },
             rectangles + ends + span + rows + DifferenceSystem(support)).bake()
         val center = Sample(booleanArrayOf(), longArrayOf(
             0, 8, 2, 7, 0, 0, 9, 5, 8, 7, 6, 4, 3, 3, 3, 3, endpoint, 15, 8, 11, 8, 2, 3, 4,
-        ))
+        ) + LongArray(count - 24) { 8L })
 
-        return DiffnOrderScope.proposals(problem, LinearObjective(), center).asSequence().filterNotNull().first().ints
+        return DiffnOrderScope.proposals(problem, LinearObjective(), center).asSequence()
     }
 
     @Test

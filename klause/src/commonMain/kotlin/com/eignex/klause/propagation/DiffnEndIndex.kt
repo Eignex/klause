@@ -153,19 +153,30 @@ internal class DiffnEndIndex {
     }
 
     fun link(origin: Int, dimension: Int): DiffnEnd? {
-        val direct = sums[key(origin, dimension)]
-        if (direct != null && direct.offset != Long.MIN_VALUE) {
-            return DiffnEnd(direct.end, direct.offset - 1L, direct.factor)
-        }
+        directLink(origin, dimension)?.let { return it }
         for (alias in offsets[dimension].orEmpty()) {
-            val sum = sums[key(origin, alias.basis)] ?: continue
-            val offset = sum.offset + alias.offset
-            val overflow = (sum.offset xor offset) and (alias.offset xor offset) < 0L
-            if (!overflow && offset != Long.MIN_VALUE) {
-                return DiffnEnd(sum.end, offset - 1L, sum.factor, alias.factor)
-            }
+            throughAlias(origin, alias)?.let { return it }
         }
         return null
+    }
+
+    fun directLink(origin: Int, dimension: Int): DiffnEnd? {
+        val direct = sums[key(origin, dimension)]
+        return if (direct != null && direct.offset != Long.MIN_VALUE) {
+            DiffnEnd(direct.end, direct.offset - 1L, direct.factor)
+        } else null
+    }
+
+    fun offsetLinks(origin: Int, dimension: Int): Sequence<DiffnEnd?> =
+        offsets[dimension].orEmpty().asSequence().map { throughAlias(origin, it) }
+
+    private fun throughAlias(origin: Int, alias: Offset): DiffnEnd? {
+        val sum = sums[key(origin, alias.basis)] ?: return null
+        val offset = sum.offset + alias.offset
+        val overflow = (sum.offset xor offset) and (alias.offset xor offset) < 0L
+        return if (!overflow && offset != Long.MIN_VALUE) {
+            DiffnEnd(sum.end, offset - 1L, sum.factor, alias.factor)
+        } else null
     }
 
     private fun floor(origin: Int, dimension: Int): DiffnEnd? {

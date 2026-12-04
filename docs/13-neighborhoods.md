@@ -399,9 +399,10 @@ released rectangles. An active difference path bounding the largest released
 span can select an outside rectangle through its linked end. Scope selection
 can recover a folded span endpoint by cancelling the common terms of two
 unconditional integer equalities. The path can follow the incumbent's sole
-realized rectangle separations. It releases both sides of the first eligible
-box along the path whose end is on the path and whose columns are unshared
-with the rest of the exterior. Without such an end on the path, a perpendicular
+realized rectangle separations. Scope work pays for each inspected extent alias
+and reuses the result wherever that side appears. The path releases both sides
+of the first exterior box it crosses through a linked end with unshared columns.
+Without such an end on the path, a perpendicular
 order with unambiguous endpoints can release its exterior side, and the path
 can also release both sides of the first eligible box whose origin it crosses.
 Source disjunctions and dependent coordinates
