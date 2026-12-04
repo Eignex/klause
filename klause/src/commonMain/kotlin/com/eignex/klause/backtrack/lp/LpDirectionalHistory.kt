@@ -62,6 +62,8 @@ internal class LpDirectionalHistory(
 
     val hasObservations: Boolean get() = observed
 
+    val hasPendingChild: Boolean get() = pending != null
+
     fun clear(report: Boolean = true) {
         generation++
         val retainedCandidates = candidateCount
