@@ -43,6 +43,7 @@ internal fun bindSourceExecutionControls(
     val budget = nodeBudget ?: limit?.let(::NodeBudget)
     val seed = reader[ExecutionOption.seed] ?: randomSeed ?: 0L
     val kind = SourceSetup.executionKind(invocation)
+    val finiteSource = kind == SourceExecutionKind.FINITE || kind == SourceExecutionKind.REFUTED
     val preparation = reader.presolve(presolveConfig ?: PresolveConfig.DEFAULT)
     val prepareOnly = reader[ExecutionOption.dryRunPresolve] == true
     // A linear source qualifies native results in its own units; only its finite lowering has a preparation view.
@@ -57,7 +58,7 @@ internal fun bindSourceExecutionControls(
     val owner = if ( cancellation.accounting != null) cancellation else invocation.cancellation
     val stop = invocation.cancellation.withAccounting(owner).includingStop(cancellation).includingStop(timeout)
     val companions = invocation.requestsFiniteNumericalCompanions
-    val explicitCompletion = if (companions) reader[ExecutionOption.sourceIncumbentCompletion] else null
+    val explicitCompletion = if (finiteSource && companions) reader[ExecutionOption.sourceIncumbentCompletion] else null
     val finiteOptions = options.withoutPresolve().without(
         "node-limit", "dry-run-presolve", "open-linear-incremental",
     ).let {
@@ -88,7 +89,7 @@ internal fun bindSourceExecutionControls(
                 numericalCompanions = companions)
         }
     }
-    if (kind == SourceExecutionKind.FINITE || kind == SourceExecutionKind.REFUTED) {
+    if (finiteSource) {
         options.validateKnown()
         val defaults = TheoryParams(nodeBudget = budget, randomSeed = seed, timeout = timeout,
             cancellation = stop)
