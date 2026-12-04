@@ -302,6 +302,9 @@ internal class ExactLpModel private constructor(
     internal fun sharesRegion(other: ExactLpModel): Boolean = matrix === other.matrix &&
         rightHandSide === other.rightHandSide && columns === other.columns && rows === other.rows
 
+    internal fun sharesPointActivityInputs(other: ExactLpModel): Boolean = matrix === other.matrix &&
+        rightHandSide === other.rightHandSide
+
     fun recentered(origins: List<ExactLpNumber>): ExactLpModel {
         require(origins.size == n)
         if ((0 until n).all { origins[it] == columns[it].origin }) return copy()

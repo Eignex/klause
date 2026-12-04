@@ -29,6 +29,7 @@ internal class LpScopedSolver(
     private var querySequence = 0L
     private val continuationCache = LpExactContinuationCache()
     private val checkedResults = LpCounterResults()
+    private val pointActivityCensus = LpPointActivityCensus()
     internal val refinementCache = LpRefinementCache()
     internal val pointRecoveryCache = LpRefinementCache()
     private var trail = LpBoundTrail(initial)
@@ -345,6 +346,7 @@ internal class LpScopedSolver(
             basisLimits = context.basisLimits,
         )
         if (token()) return null
+        if (claim == LpClaim.FEASIBLE_COMPLETION) pointActivityCensus.observe(state.model, certified)
         lastResult = certified
         return certified
     }
