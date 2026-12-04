@@ -157,6 +157,7 @@ internal class LpHints(
             ) {
                 completion.recordObjective(LpChildCompletionOrder.Scope(point, pointState, cutoff))
             } else {
+                observe("COMPLETION_OWNER_SCOPE_RETIRED")
                 clearPassivePoint()
             }
         }
@@ -374,17 +375,26 @@ internal class LpHints(
         cancelled: ExecutionControl,
         depth: Int,
     ): List<SearchDecision> {
-        if (variable !is VarRef.IntVar || alternatives.size != 2 || !cutoff.isFinite() || !passivePointCurrent() ||
-            cancelled()
-        ) return alternatives
-        val lower = alternatives[0] as? SearchDecision.IntAtMost ?: return alternatives
-        val upper = alternatives[1] as? SearchDecision.IntAtLeast ?: return alternatives
+        if (variable !is VarRef.IntVar) return alternatives.also { observe("COMPLETION_NON_INTEGER") }
+        if (alternatives.size != 2) return alternatives.also { observe("COMPLETION_NON_BINARY_SPLIT") }
+        if (!cutoff.isFinite()) return alternatives.also { observe("COMPLETION_CUTOFF_UNAVAILABLE") }
+        if (!passivePointCurrent()) return alternatives.also { observe("COMPLETION_POINT_UNAVAILABLE") }
+        if (cancelled()) return alternatives.also { observe("COMPLETION_CANCELLED") }
+        val lower = alternatives[0] as? SearchDecision.IntAtMost
+        val upper = alternatives[1] as? SearchDecision.IntAtLeast
+        if (lower == null || upper == null) {
+            traceReverseCompletion(variable, alternatives)
+            return alternatives
+        }
         charge(2L)
         if (lower.variable != variable.varId || upper.variable != variable.varId || lower.upper == Long.MAX_VALUE ||
             lower.upper + 1L != upper.lower
-        ) return alternatives
+        ) return alternatives.also { observe("COMPLETION_NON_ADJACENT_SPLIT") }
         val point = value(variable)
-        if (!(point > lower.upper.toDouble() && point < upper.lower.toDouble())) return alternatives
+        if (!(point > lower.upper.toDouble() && point < upper.lower.toDouble())) {
+            return alternatives.also { observe("COMPLETION_POINT_OUTSIDE_SPLIT") }
+        }
+        observe("COMPLETION_LOWER_FIRST_LIVE")
         val relaxation = passivePoint ?: return alternatives
         val state = passiveState ?: return alternatives
         val stamp = solveStamp
@@ -395,6 +405,20 @@ internal class LpHints(
         }
         if (!current()) return alternatives
         return checkNotNull(completionValues).nominate(alternatives, upper, stamp, current)
+    }
+
+    private fun traceReverseCompletion(variable: VarRef.IntVar, alternatives: List<SearchDecision>) {
+        val upper = alternatives[0] as? SearchDecision.IntAtLeast
+        val lower = alternatives[1] as? SearchDecision.IntAtMost
+        if (lower == null || upper == null || lower.variable != variable.varId || upper.variable != variable.varId ||
+            lower.upper == Long.MAX_VALUE || lower.upper + 1L != upper.lower
+        ) {
+            observe("COMPLETION_NON_ADJACENT_SPLIT")
+            return
+        }
+        val point = value(variable)
+        observe(if (point > lower.upper.toDouble() && point < upper.lower.toDouble()) "COMPLETION_UPPER_FIRST_LIVE"
+        else "COMPLETION_POINT_OUTSIDE_SPLIT")
     }
 
     private fun value(variable: VarRef): Double = if (!freshRecord) Double.NaN else when (variable) {

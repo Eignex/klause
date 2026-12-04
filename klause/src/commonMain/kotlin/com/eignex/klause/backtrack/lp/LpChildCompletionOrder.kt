@@ -9,6 +9,7 @@ internal class LpChildCompletionOrder(
     private val charge: (Long) -> Unit,
     private val spent: () -> Long,
     private val decisionAt: (Int) -> SearchDecision?,
+    private val trace: (String) -> Unit = {},
 ) {
     class Scope(
         relaxation: LpRelaxation,
@@ -88,14 +89,21 @@ internal class LpChildCompletionOrder(
         charge(5L)
         discardFrom(depth)
         active.add(Frame(lower, upper, depth, stamp, scope, spent()))
-        val history = samples[lower.variable] ?: return false
-        val previous = history.previous ?: return false
+        val history = samples[lower.variable] ?: return false.also { trace("COMPLETION_NO_SAMPLE") }
+        val previous = history.previous ?: return false.also { trace("COMPLETION_ONE_SAMPLE") }
         val latest = history.latest
         charge(8L)
         if (latest.split != lower.upper || previous.split != lower.upper ||
             !scope.matches(latest.scope, charge) || !scope.matches(previous.scope, charge)
-        ) return false
-        return maxOf(latest.upperWork, previous.upperWork) < minOf(latest.lowerWork, previous.lowerWork)
+        ) return false.also { trace("COMPLETION_HISTORY_MISMATCH") }
+        val upperSeparated = maxOf(latest.upperWork, previous.upperWork) < minOf(latest.lowerWork, previous.lowerWork)
+        trace(when {
+            upperSeparated -> "COMPLETION_UPPER_SEPARATED"
+            maxOf(latest.lowerWork, previous.lowerWork) < minOf(latest.upperWork, previous.upperWork) ->
+                "COMPLETION_LOWER_SEPARATED"
+            else -> "COMPLETION_WORK_OVERLAP"
+        })
+        return upperSeparated
     }
 
     fun commit(decision: SearchDecision, depth: Int) {
@@ -174,6 +182,7 @@ internal class LpChildCompletionOrder(
         }
         val slot = frame.stamp.mod(expiry.size)
         evict(slot)
+        trace("COMPLETION_COMPLETED_PAIR")
         val history = samples[frame.lower.variable]
         val current = Sample(frame, spent())
         expiry[slot] = current

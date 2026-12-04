@@ -744,6 +744,7 @@ internal class ResumableMinimize(
         ) {
             lpHints?.installChildCompletion(LpChildCompletionOrder(
                 { lpEngine.noteNodeOverhead(it) }, { slice.spent() }, { searchSession.decisionAt(it) },
+                trace = sink.lp::observeDirectionalBranch,
             ))
         }
         lpEngine.lpHints = lpHints
