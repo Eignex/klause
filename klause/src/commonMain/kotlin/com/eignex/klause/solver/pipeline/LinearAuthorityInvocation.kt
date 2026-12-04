@@ -947,4 +947,4 @@ internal class LinearAuthorityInvocation(
 private const val GUIDE_WITH_CHECKED_CAPACITY_GROUP = false
 private const val TRACE_PAID_GROUP_BASIS = false
 private const val PUBLISH_COUPLED_CAPACITY_CYCLE = true
-private const val ADOPT_COUPLED_CAPACITY_CYCLE = false
+private const val ADOPT_COUPLED_CAPACITY_CYCLE = true
