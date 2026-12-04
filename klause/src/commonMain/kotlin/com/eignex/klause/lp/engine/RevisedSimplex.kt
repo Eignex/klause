@@ -54,7 +54,7 @@ internal const val DEFAULT_REFACTOR_UPDATE_LIMIT: Int = 64
 
 internal enum class DetachedPrimalKind { NoVector, OptimalVector, TruncatedVector }
 
-private const val CHECK_TRUNCATED_DETACHED_PRIMAL = false
+private const val CHECK_TRUNCATED_DETACHED_PRIMAL = true
 
 // Bounded-variable dual simplex in revised form: a [BasisSolver] owns the factors and updates, and the columns stay
 // in sparse CSC. May return null (non-convergence, dual unboundedness, singular basis); candidates need independent
