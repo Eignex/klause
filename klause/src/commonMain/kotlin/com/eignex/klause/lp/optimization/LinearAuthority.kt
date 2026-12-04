@@ -116,6 +116,12 @@ internal class LinearAuthority(
     private var capturedTemplate: LinearAuthorityTemplate? = null
     private var pointListener: ((LinearAuthorityQuery, List<BigFraction>) -> Unit)? = null
 
+    fun retainedProbeState(source: SourceProofContext, checking: ExecutionControl): RetainedProbeState {
+        val parent = query ?: return RetainedProbeState.NoQuery
+        if (parent.context.scope != source.scope) return RetainedProbeState.DifferentScope
+        return lp.retainedProbeState(parent, checking)
+    }
+
     fun checkDirectionalBounds(
         source: SourceProofContext, cuts: Boolean, candidate: Pair<SourceCoordinate, BigFraction>, allowance: Long,
         cancellation: ExecutionControl, minimumGain: Double? = null,

@@ -425,6 +425,9 @@ internal class LpScopedSolver(
         return (solver as? LpDirectionalCostSolver)?.directionalCosts(pointModel, columns, allowance, token, charge)
     }
 
+    internal fun hasRetainedProbeBasis(basis: Basis): Boolean = !closed && !workingActive && pendingFloat == null &&
+        (solver as? RevisedSimplex)?.hasRetainedProbeBasis(state, basis) == true
+
     fun directionalBounds(
         source: LpProbeSource, column: Int, split: Long, allowance: Long, minimumGain: Double?,
         limits: ReconstructionLimits, token: ExecutionControl,

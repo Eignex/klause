@@ -2466,6 +2466,13 @@ internal class RevisedSimplex(
             }).runValues(columns, splits, allowance - scan, token, observe)
     }
 
+    internal fun hasRetainedProbeBasis(state: LpExactState, expected: Basis): Boolean {
+        val basis = optimalBasis ?: return false
+        return model.exactState === state && solvedExactState === state && activeSolve == null &&
+            optimalPrimal != null && basisLifecycle.factorized && basisLifecycle.current != null &&
+            basis.basicVars.contentEquals(expected.basicVars) && basis.status.contentEquals(expected.status)
+    }
+
     override fun directionalBounds(
         source: LpProbeSource, column: Int, split: Long, allowance: Long, minimumGain: Double?,
         limits: ReconstructionLimits, policy: LpCertificationPolicy, token: ExecutionControl,
