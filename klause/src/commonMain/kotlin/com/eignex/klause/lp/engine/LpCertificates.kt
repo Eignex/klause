@@ -331,7 +331,9 @@ internal fun checkedLpWitness(
         model.sourceObjective(objective)
     }
     meter?.charge(model.n.toLong(), model.n.toLong() * 8L)
-    return ExactLpWitness(primal.toList(), sourceObjective)
+    return ExactLpWitness(primal.toList(), sourceObjective,
+        checkedState = model.exactState.takeIf { meter != null },
+        checkedBits = meter?.limits?.maxBits ?: Int.MAX_VALUE)
 }
 
 internal fun checkedLpUnboundedness(

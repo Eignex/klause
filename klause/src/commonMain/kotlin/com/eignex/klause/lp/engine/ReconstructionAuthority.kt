@@ -360,6 +360,9 @@ internal class ReconstructionAuthority private constructor(
 
     fun probeCoefficientsFitLong(): Boolean = checkNotNull(probeMatrix).coefficientsFitLong(matrix)
 
+    fun witness(primal: List<BigFraction>, objective: BigFraction): ExactLpWitness =
+        ExactLpWitness(primal, objective, checkedState = state, checkedBits = meter.limits.maxBits)
+
     private inline fun forEachColumn(column: Int, action: (Int, BigFraction) -> Unit) {
         val exact = source
         if (exact == null) {

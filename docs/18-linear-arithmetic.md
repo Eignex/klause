@@ -130,7 +130,10 @@ owned point; a changed point clears those values. Definitions with no active bou
 need no evaluation; bounded new definitions are evaluated before acceptance.
 A completed bound check is reusable for the same point values and identical
 immutable LP model or column metadata. Scope edits that preserve that model reuse
-the completed check. Edits and retraction check every changed
+the completed check. A retained point can start from the exact bound check paid for
+by its certificate, when the certificate identifies the live state and its scalar
+envelope fits the point checker. Point admission and the source-row checks still
+apply. Edits and retraction check every changed
 column; newly appended bounded definitions require evaluation before acceptance.
 Closing the component releases the point, checked state and activity caches.
 An unchanged point rechecks only changed bound columns when the exact state

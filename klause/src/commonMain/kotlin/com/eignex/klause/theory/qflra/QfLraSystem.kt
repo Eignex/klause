@@ -21,6 +21,7 @@ import com.eignex.klause.lp.engine.ExactLpNumber
 import com.eignex.klause.lp.engine.ExactLpObjective
 import com.eignex.klause.lp.engine.ExactLpRow
 import com.eignex.klause.lp.engine.ExactLpSide
+import com.eignex.klause.lp.engine.ExactLpWitness
 import com.eignex.klause.lp.engine.LpBoundAssertion
 import com.eignex.klause.lp.engine.LpBoundBatchResult
 import com.eignex.klause.lp.engine.LpExactState
@@ -232,12 +233,15 @@ internal class LiveQfLraSystem(
     val assertionCost = SmtSourceAssertionCost()
     private var checkedPoint: List<BigFraction>? = null
     private var checkedState: LpExactState? = null
+    private class PendingPointProof(val point: List<BigFraction>, val state: LpExactState)
+    private var pendingPointProof: PendingPointProof? = null
     private var definitionPoint = HashMap<Int, BigFraction>()
     private var sourcePoint = HashMap<SmtTermKey, BigFraction>()
 
     fun releasePoint() {
         checkedPoint = null
         checkedState = null
+        pendingPointProof = null
         definitionPoint = HashMap()
         sourcePoint = HashMap()
     }
@@ -245,6 +249,15 @@ internal class LiveQfLraSystem(
     fun hasPositiveMargin(point: List<BigFraction>?): Boolean = marginColumn?.let {
         point?.getOrNull(it)?.signum()?.let { sign -> sign > 0 } == true
     } ?: (point != null)
+
+    fun retainCertifiedPoint(witness: ExactLpWitness): List<BigFraction> {
+        val point = witness.primal.take(pointColumns)
+        val state = lp.state
+        pendingPointProof = if (state != null && witness.primal.size == pointColumns &&
+            witness.certifiesBounds(state, MAX_POINT_BITS)
+        ) PendingPointProof(point, state) else null
+        return point
+    }
 
     fun acceptsPoint(point: List<BigFraction>, stop: ExecutionControl): Boolean {
         val state = lp.state ?: return false
@@ -258,16 +271,20 @@ internal class LiveQfLraSystem(
             definitionPoint.clear()
             sourcePoint.clear()
         }
-        if (state.model === checkedState?.model) {
-            val accepted = !stop()
-            if (accepted) checkedState = state
-            return accepted
+        val proof = pendingPointProof?.takeIf { it.point === point }
+        val previousState = proof?.state ?: checkedState
+        fun accept(): Boolean {
+            if (stop()) return false
+            checkedState = state
+            if (proof != null) pendingPointProof = null
+            return true
         }
+        if (state.model === previousState?.model) return accept()
+        val previous = previousState?.model
         fun holds(column: Int, value: BigFraction): Boolean {
             stop.charge(2L)
             if (stop.pollStop()) return false
             val metadata = state.model.column(column)
-            val previous = checkedState?.model
             if (previous != null && column < previous.numVars && metadata === previous.column(column)) return true
             val bounds = metadata.bounds
             if (bounds.lower?.let { !arithmetic.admitted(it.number.value) } == true ||
@@ -287,7 +304,6 @@ internal class LiveQfLraSystem(
             if (stop.pollStop()) return false
             val metadata = state.model.column(column)
             if (metadata.bounds.lower == null && metadata.bounds.upper == null) return true
-            val previous = checkedState?.model
             if (previous != null && column < previous.numVars && metadata === previous.column(column)) return true
             val term = terms.getOrNull(column - pointColumns) ?: appendedDefinitions[column] ?: return false
             val value = definitionPoint[column] ?: run {
@@ -299,15 +315,13 @@ internal class LiveQfLraSystem(
             }
             return holds(column, value)
         }
-        val changed = checkedState?.let { previous -> state.checkChangedBounds(previous, ::acceptsColumn) }
+        val changed = previousState?.let { state.checkChangedBounds(it, ::acceptsColumn) }
         if (changed == false) return false
         if (changed == null) {
             for (column in point.indices) if (!acceptsColumn(column)) return false
             for (column in definitions.values) if (!acceptsColumn(column)) return false
         }
-        val accepted = !stop()
-        if (accepted) checkedState = state
-        return accepted
+        return accept()
     }
 
     fun checkedPointSatisfies(

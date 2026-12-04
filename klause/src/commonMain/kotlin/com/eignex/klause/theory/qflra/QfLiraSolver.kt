@@ -1789,7 +1789,7 @@ class ExactLiraSearchComponent internal constructor(
         candidate = result.exactPrimal?.takeIf(system::hasPositiveMargin)
             ?.take(model.numRealVars + model.numIntVars)
         if (candidate != null) {
-            retainedLpPoint = result.exactPrimal?.take(system.pointColumns)
+            retainedLpPoint = system.retainCertifiedPoint(checkNotNull(result.witness))
             useSourcePolarityForRetainedPoint = sourcePolarity
         }
         unconsumedLpPoint = candidate
