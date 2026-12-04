@@ -232,12 +232,15 @@ internal class LiveQfLraSystem(
     val assertionCost = SmtSourceAssertionCost()
     private var checkedPoint: List<BigFraction>? = null
     private var checkedState: LpExactState? = null
+    private var rejectedColumn = -1
+    private var rejectedMetadata: ExactLpColumn? = null
     private var definitionPoint = HashMap<Int, BigFraction>()
     private var sourcePoint = HashMap<SmtTermKey, BigFraction>()
 
     fun releasePoint() {
         checkedPoint = null
         checkedState = null
+        rejectedMetadata = null
         definitionPoint = HashMap()
         sourcePoint = HashMap()
     }
@@ -255,6 +258,7 @@ internal class LiveQfLraSystem(
             if (!point.all(arithmetic::admitted)) return false
             checkedPoint = point.toList()
             checkedState = null
+            rejectedMetadata = null
             definitionPoint.clear()
             sourcePoint.clear()
         }
@@ -262,6 +266,11 @@ internal class LiveQfLraSystem(
             val accepted = !stop()
             if (accepted) checkedState = state
             return accepted
+        }
+        val failed = rejectedMetadata
+        if (failed != null && rejectedColumn < state.model.numVars && state.model.column(rejectedColumn) === failed) {
+            stop.charge(2L)
+            return false
         }
         fun holds(column: Int, value: BigFraction): Boolean {
             stop.charge(2L)
@@ -273,11 +282,16 @@ internal class LiveQfLraSystem(
             if (bounds.lower?.let { !arithmetic.admitted(it.number.value) } == true ||
                 bounds.upper?.let { !arithmetic.admitted(it.number.value) } == true
             ) return false
-            return bounds.lower?.let { side ->
+            val accepted = bounds.lower?.let { side ->
                 value > side.number.value || (value == side.number.value && !side.strict)
             } != false && bounds.upper?.let { side ->
                 value < side.number.value || (value == side.number.value && !side.strict)
             } != false
+            if (!accepted) {
+                rejectedColumn = column
+                rejectedMetadata = metadata
+            }
+            return accepted
         }
 
         // Every auxiliary column is defined by its source affine term; retraction changes only its bounds.
@@ -306,7 +320,10 @@ internal class LiveQfLraSystem(
             for (column in definitions.values) if (!acceptsColumn(column)) return false
         }
         val accepted = !stop()
-        if (accepted) checkedState = state
+        if (accepted) {
+            checkedState = state
+            rejectedMetadata = null
+        }
         return accepted
     }
 

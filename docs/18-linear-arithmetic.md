@@ -131,6 +131,8 @@ immutable LP model or column metadata. Scope edits that preserve that model reus
 the completed check. Edits and retraction check every changed
 column; newly appended bounded definitions require evaluation before acceptance.
 Closing the component releases the point, checked state and activity caches.
+An exact bound violation can reject the same point again while that column retains
+identical immutable metadata.
 An unchanged point rechecks only changed bound columns when the exact state
 identifies its checked predecessor. A skipped state or structural edit requires
 the full column check, and auxiliary values follow their indexed affine definitions.
