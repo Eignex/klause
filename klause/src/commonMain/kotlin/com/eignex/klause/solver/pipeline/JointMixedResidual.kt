@@ -293,8 +293,11 @@ internal class JointMixedResidual private constructor(
         fun hasRequiredShape(source: SourceProofContext, center: Sample): Boolean =
             hasRequiredShape(source, center.numIntVars, center.numRealVars, center.numBoolVars)
 
+        fun hasRequiredCoordinates(columns: Int, reals: Int, bools: Int): Boolean =
+            columns in 2..62 && reals in 4..96 && reals % 2 == 0 && bools == 0
+
         fun hasRequiredShape(source: SourceProofContext, columns: Int, reals: Int, bools: Int): Boolean {
-            if (columns !in 2..62 || reals !in 4..96 || reals % 2 != 0 || bools != 0 ||
+            if (!hasRequiredCoordinates(columns, reals, bools) ||
                 source.scope.condition.coordinateRestrictionCount != 0L ||
                 source.scope.condition.integerRowStorageEntries != 0L || !source.objectiveConstant.isZero ||
                 source.scope.objective?.sense != ObjectiveSense.MINIMIZE || !source.affineObjectiveAvailable

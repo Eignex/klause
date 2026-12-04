@@ -636,7 +636,9 @@ Joint can use the allowance left after a receiving query yields to reconstruct
 and check a mixed residual center. The ordinary query retains its own cutoff.
 Joint uses the checked offer's objective and ordered agreement pins for the
 private repair pose. It checks an improved pose on the original source before
-publication.
+publication. This path is selected by default when the prepared source has the
+required mixed residual structure. Explicit incumbent reuse or completion
+settings select the corresponding receiving policy.
 
 Imported points remain query incumbents
 and centers and earn no discovery reward: only a point the repair query produces

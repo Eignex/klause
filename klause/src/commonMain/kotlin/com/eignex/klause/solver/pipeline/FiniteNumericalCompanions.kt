@@ -115,9 +115,11 @@ internal class FiniteNumericalCompanions private constructor(
         val sharesCheckedOffers = sharePoints && model.binaryIntegers && incumbentCompletionCheck != null
         val guideCapacityClosures = incumbentReuse.capacityBranchGuidance && sharesCheckedOffers
         val automatic = incumbentReuse.automatic && sharesCheckedOffers && !params.sourceIncumbentCompletion
-        fun mixedShape(source: SourceProofContext): Boolean = automatic &&
+        val mixedEnabled = automatic || incumbentReuse.defaultMixedResidual &&
+            sharesCheckedOffers && !params.sourceIncumbentCompletion
+        fun mixedShape(source: SourceProofContext): Boolean = mixedEnabled &&
             JointMixedResidual.hasRequiredShape(source, model.numIntVars, model.numRealVars, model.numBoolVars)
-        val automaticGuidance = if (automatic && (context == null || mixedShape(context)))
+        val automaticGuidance = if (mixedEnabled && (context == null || mixedShape(context)))
             LinearRepairGuidance() else null
         val binding = EngineInvocation(plan, identity, objective)
         fun factory(arm: Int, family: ArmFamily, create: (PortfolioWorkerSlot) -> PortfolioWorker) =

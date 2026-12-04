@@ -618,12 +618,19 @@ private fun executePortfolio(
         probePolicy == InitialProbePolicy.ORDINARY && !deferLpProbes && !bufferedPublications
     ) request.seedAnchoredTour(callbacks) else null
     val incumbentReuse = request.executionOptions.reader().let { reader ->
+        val automatic = reader[ExecutionOption.automaticIncumbentReuse]
+        val explicitCompletion = reader[ExecutionOption.sourceIncumbentCompletion] != null
+        val defaultMixed = automatic == null && !explicitCompletion &&
+            request.numericalCompanionParams?.sourceIncumbentCompletion == false &&
+            request.problem.binaryIntegers && JointMixedResidual.hasRequiredCoordinates(
+                request.problem.numIntVars, request.problem.numRealVars, request.problem.numBoolVars,
+            )
         FiniteIncumbentReuseControls(
             capacityBranchGuidance = reader[ExecutionOption.capacityBranchGuidance] == true,
             jointCapacityPoses = reader[ExecutionOption.jointCapacityPoses] == true,
             jointMixedResidual = reader[ExecutionOption.jointMixedResidual] == true,
-            automatic = reader[ExecutionOption.automaticIncumbentReuse] == true &&
-                reader[ExecutionOption.sourceIncumbentCompletion] == null,
+            automatic = automatic == true && !explicitCompletion,
+            defaultMixedResidual = defaultMixed,
         )
     }
     val executor = FinitePipeline.portfolioExecutor(
@@ -658,7 +665,9 @@ private fun executePortfolio(
             }
         },
         objectiveCoordinates = request.objectiveCoordinates,
-        incumbentCompletionCheck = request.incumbentCompletionCheck(incumbentReuse.automatic),
+        incumbentCompletionCheck = request.incumbentCompletionCheck(
+            incumbentReuse.automatic || incumbentReuse.defaultMixedResidual,
+        ),
         improvementProofShare = proofShare ?: 0.5,
         deferLpProbes = deferLpProbes,
         includeRestartingProof = includeRestartingProof,

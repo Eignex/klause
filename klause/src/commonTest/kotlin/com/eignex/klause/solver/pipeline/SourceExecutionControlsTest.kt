@@ -207,6 +207,22 @@ class SourceExecutionControlsTest {
     }
 
     @Test
+    fun `explicitly disabled completion should disable automatic companion reuse`() {
+        val source = LinearSourceProblem(listOf(
+            LinearSourceVariable("i", true, SemanticRational.ZERO, SemanticRational.ONE),
+            LinearSourceVariable("r", false, SemanticRational.ZERO, SemanticRational.ONE),
+        ), emptyList(), LinearSourceObjective(listOf(LinearSourceTerm(1, SemanticRational.ONE))))
+        val invocation = SourceSetup.prepare(SourceSetupRequest(SourceAttachment(source, ProblemSettings()),
+            ExecutionOperation.OPTIMIZE, FiniteEngine.MIXED))
+        val request = SourceExecutionRequest(invocation,
+            ExecutionOptions.parse(listOf("source-incumbent-completion=false")))
+
+        val finite = assertNotNull(request.finiteRequest).invoke(invocation.finiteShape())
+
+        assertEquals(false, finite.executionOptions.reader()[ExecutionOption.automaticIncumbentReuse])
+    }
+
+    @Test
     fun `advisory incumbent completion should require explicit opt in`() {
         val source = SourceAttachment(
             LinearSourceProblem(listOf(LinearSourceVariable("x", false)), emptyList()), ProblemSettings(),

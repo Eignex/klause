@@ -57,12 +57,18 @@ internal fun bindSourceExecutionControls(
     val owner = if ( cancellation.accounting != null) cancellation else invocation.cancellation
     val stop = invocation.cancellation.withAccounting(owner).includingStop(cancellation).includingStop(timeout)
     val companions = invocation.requestsFiniteNumericalCompanions
+    val explicitCompletion = companions && reader[ExecutionOption.sourceIncumbentCompletion] != null
     val finiteOptions = options.withoutPresolve().without(
         "node-limit", "dry-run-presolve", "open-linear-incremental",
     ).let {
         if (companions) it.withoutSourceCompanionControls() else it
     }
         .overriddenBy(ExecutionOptions(ExecutionOption.seed(seed)))
+        .let {
+            if (explicitCompletion) {
+                it.overriddenBy(ExecutionOptions(ExecutionOption.automaticIncumbentReuse(false)))
+            } else it
+        }
     val finite: (FiniteSolveShape) -> FiniteSolveRequest = { shape ->
         val supplied = finiteRequest?.invoke(shape)
         if (supplied == null) {
