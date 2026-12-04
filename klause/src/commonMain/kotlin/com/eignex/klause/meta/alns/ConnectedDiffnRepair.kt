@@ -144,7 +144,8 @@ internal class ConnectedDiffnRepair(
                     val identity = "${center.ints.contentHashCode()}/${center.bools.contentHashCode()}"
                     "connected Diffn proposed ${scopeDescription()} center=${objective.evaluateExact(center)} " +
                         "coordinateHash=$identity proposalWork=$proposalWork offer=$offer grant=$grant " +
-                        "repaid=$repaid remaining=$remaining selected=${scope?.intKeys?.joinToString(",")}"
+                        "repaid=$repaid remaining=$remaining selected=${scope?.intKeys?.joinToString(",")} " +
+                        "selectedBools=${scope?.boolKeys?.joinToString(",")}"
                 }
                 proposalWork = 0L
             }
@@ -188,7 +189,7 @@ internal class ConnectedDiffnRepair(
                     "${pins.deductions.intMaxKeys[i]}:${pins.deductions.intMaxValues[i]}"
                 }
                 "connected Diffn bound ${scopeDescription()} center=${objective.evaluateExact(center)} " +
-                    "pins=${pins.numInts} fixed=$fixed maxima=$maxima bindWork=$bindingWork " +
+                    "pins=${pins.numInts} boolPins=${pins.numBools} fixed=$fixed maxima=$maxima bindWork=$bindingWork " +
                     "bindLpOps=$bindingLpWork grant=$grant remaining=$remaining " +
                     "spanColumn=$scopeSpanColumn span=${scopeSpan(center)}"
             }

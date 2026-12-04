@@ -107,7 +107,7 @@ private object RectEulerWitnessLab : BenchSuite by KlauseLabSuite {
 }
 
 private val OBJECTIVE = Regex("(?m)^_objective\\s*=\\s*(-?\\d+);\\s*$")
-private val CONNECTED = Regex("""% \[\d+ ms] (alns/\S+) connected Diffn incumbent (-?\d+) axis=\d+ rectangles=\d+""")
+private val CONNECTED = Regex("""% \[\d+ ms] (alns/\S+) connected Diffn incumbent (-?\d+) axis=-?\d+ rectangles=\d+""")
 
 private class RectEulerPointCheck(
     private val context: BenchContext,
