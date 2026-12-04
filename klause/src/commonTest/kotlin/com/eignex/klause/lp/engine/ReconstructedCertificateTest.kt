@@ -436,9 +436,15 @@ class ReconstructedCertificateTest {
         )
         val model = assertNotNull(LpExactState(source).toWorkingModel())
         val primal = doubleArrayOf(2.0)
-        val rational = reconstructCertificate(model, primal, limits = ReconstructionLimits(maxBits = 63))
+        val rational = reconstructCertificate(
+            model, primal, limits = ReconstructionLimits(maxBits = 63), claim = LpClaim.FEASIBLE_COMPLETION,
+        )
+        assertNotNull(rational.witness)
 
-        val result = reconstructCertificate(model, primal, limits = ReconstructionLimits(maxWork = rational.metrics.work - 1L))
+        val result = reconstructCertificate(
+            model, primal, limits = ReconstructionLimits(maxWork = rational.metrics.work - 1L),
+            claim = LpClaim.FEASIBLE_COMPLETION,
+        )
 
         assertEquals(listOf(BigFraction.ofLong(2L)), result.witness?.primal)
     }
