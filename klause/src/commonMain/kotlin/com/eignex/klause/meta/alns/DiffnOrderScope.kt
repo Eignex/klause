@@ -74,6 +74,7 @@ internal object DiffnOrderScope {
 
     private data class Anchor(val axis: Int, val origin: Int, val incoming: Boolean, val pressure: Double)
     private data class Separation(val before: Side, val after: Side)
+    private data class PathBoundary(val box: Box, val viaEnd: Boolean)
 
     // Null steps let the caller meter the source scan, graph traversal and pin construction separately
     // from the retained search. All original disjunctions and their booleans remain available to repair.
@@ -246,23 +247,22 @@ internal object DiffnOrderScope {
                         this@sequence.support(supportedSpan.origin, pathEnds[anchor.axis], supportedSpan.length(center))
                     }
                 }
-                val blockingBox = paths[anchor.axis]?.takeIf { supportedSpan != null }?.let { support ->
+                val pathBoundary = paths[anchor.axis]?.takeIf { supportedSpan != null }?.let { support ->
                     firstBoundaryOnSupport(support, boundary, sharedOutside, linkedEnds, anchor.axis)
                 }
                 pathTrace?.invoke(
                     "connected Diffn boundary path axis=${anchor.axis} spanOrigin=${supportedSpan?.origin} " +
                         "end=${pathEnds[anchor.axis]} vertices=${paths[anchor.axis]?.joinToString(",")} " +
                         "outside=${boundary.joinToString(",") { it.side(anchor.axis).origin.toString() }} " +
-                        "pick=${blockingBox?.side(anchor.axis)?.origin}",
+                        "pick=${pathBoundary?.box?.side(anchor.axis)?.origin} viaEnd=${pathBoundary?.viaEnd}",
                 )
-                if (blockingBox != null) {
-                    blockingBox.forEachColumn { released.add(it) }
-                } else {
+                if (pathBoundary?.viaEnd != true) {
                     releasePerpendicularBoundary(
                         problem, center, graph[1 - anchor.axis], orthogonalOrigins, exteriorOrigins,
                         boundary, 1 - anchor.axis, sharedOutside, released,
                     )
                 }
+                pathBoundary?.box?.forEachColumn { released.add(it) }
                 val fixed = outside.filterNot { it in released }.ifEmpty {
                     // If the block covers the model, keep its orthogonal origins as the scope boundary.
                     orthogonalOrigins.filterNot { it in axisColumns }
@@ -274,7 +274,7 @@ internal object DiffnOrderScope {
                     yield(null)
                     values[i] = center.intValue(variable)
                 }
-                offered(anchor.axis, block.size, blockingBox != null)
+                offered(anchor.axis, block.size, pathBoundary != null)
                 yield(Assumptions(
                     intArrayOf(), booleanArrayOf(), keys, values,
                 ))
@@ -287,9 +287,10 @@ internal object DiffnOrderScope {
         sharedOutside: Set<Int>,
         linkedEnds: DiffnEndIndex,
         axis: Int,
-    ): Box? {
+    ): PathBoundary? {
         if (support.isEmpty()) return null
         val byEnd = HashMap<Int, Box>()
+        val byOrigin = HashMap<Int, Box>()
         val repeated = HashSet<Int>()
         for (box in boundary) {
             yield(null)
@@ -298,16 +299,18 @@ internal object DiffnOrderScope {
                 box.x.dimension in sharedOutside || box.y.dimension in sharedOutside
             ) continue
             val side = box.side(axis)
+            byOrigin[side.origin] = box
             val end = linkedEnds.link(side.origin, side.dimension)?.variable ?: continue
             if (end < 0) continue
             if (byEnd.put(end, box) != null) repeated.add(end)
         }
-        for (end in support) {
+        var firstOrigin: Box? = null
+        for (vertex in support) {
             yield(null)
-            if (end in repeated) continue
-            byEnd[end]?.let { return it }
+            if (vertex !in repeated) byEnd[vertex]?.let { return PathBoundary(it, viaEnd = true) }
+            if (firstOrigin == null) firstOrigin = byOrigin[vertex]
         }
-        return null
+        return firstOrigin?.let { PathBoundary(it, viaEnd = false) }
     }
 
     private suspend fun SequenceScope<Assumptions?>.releasePerpendicularBoundary(
