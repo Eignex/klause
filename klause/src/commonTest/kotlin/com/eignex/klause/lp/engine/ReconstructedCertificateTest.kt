@@ -451,10 +451,17 @@ class ReconstructedCertificateTest {
 
     @Test
     fun `fractional activities should retain the original proof allowance`() {
-        val model = LpBuilder().apply {
-            addVar(0L, 1L)
-            addRow(intArrayOf(0), longArrayOf(1L), Relation.LE, 1L)
-        }.build(Sense.MINIMIZE)
+        val zero = ExactLpNumber.of(0L)
+        val one = ExactLpNumber.of(1L)
+        val rhs = ExactLpNumber.of(BigFraction.of(bigIntOf(3L), bigIntOf(2L)))
+        val source = ExactLpModel(
+            listOf(listOf(ExactLpEntry(0, one))),
+            listOf(rhs),
+            List(2) { ExactLpColumn(ExactLpBounds(ExactLpSide(zero))) },
+            listOf(ExactLpRow()),
+            ExactLpObjective(List(2) { zero }),
+        )
+        val model = assertNotNull(LpExactState(source).toWorkingModel())
         val primal = doubleArrayOf(0.5)
         val rational = reconstructCertificate(
             model, primal, limits = ReconstructionLimits(maxBits = 63), claim = LpClaim.FEASIBLE_COMPLETION,
