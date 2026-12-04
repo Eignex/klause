@@ -882,20 +882,28 @@ internal class ResumableMinimize(
         sliceMillis: Long,
         sliceNodes: Long,
         onIncumbent: (MinimizeResult.WithSample) -> Unit,
-    ): MinimizeResult? = runSlice(global, sliceMillis, sliceNodes, false, onIncumbent)
+    ): MinimizeResult? = runSlice(global, sliceMillis, sliceNodes, false, 2L, onIncumbent)
 
     internal fun runSliceUntilIncumbent(
         global: ExecutionControl,
         sliceMillis: Long,
         sliceNodes: Long,
         onIncumbent: (MinimizeResult.WithSample) -> Unit,
-    ): MinimizeResult? = runSlice(global, sliceMillis, sliceNodes, true, onIncumbent)
+    ): MinimizeResult? = runSlice(global, sliceMillis, sliceNodes, true, 2L, onIncumbent)
+
+    internal fun runSliceWithTighterLp(
+        global: ExecutionControl,
+        sliceMillis: Long,
+        sliceNodes: Long,
+        onIncumbent: (MinimizeResult.WithSample) -> Unit,
+    ): MinimizeResult? = runSlice(global, sliceMillis, sliceNodes, false, 4L, onIncumbent)
 
     private fun runSlice(
         global: ExecutionControl,
         sliceMillis: Long,
         sliceNodes: Long,
         pauseAfterIncumbent: Boolean,
+        scopedLpDivisor: Long,
         onIncumbent: (MinimizeResult.WithSample) -> Unit,
     ): MinimizeResult? {
         repaidWork = 0L
@@ -909,7 +917,7 @@ internal class ResumableMinimize(
             if (!admitted) return null
             if (scopedSearch && sliceNodes >= 0L) {
                 // Repeated optional LP passes must leave traversal work in the private grant.
-                val lpNodes = (sliceNodes / 2L).coerceAtMost(Long.MAX_VALUE / LP_WORK_PER_NODE)
+                val lpNodes = (sliceNodes / scopedLpDivisor).coerceAtMost(Long.MAX_VALUE / LP_WORK_PER_NODE)
                 scopedLpWorkEnd = saturatedAdd(lpWork, lpNodes * LP_WORK_PER_NODE)
             }
         }

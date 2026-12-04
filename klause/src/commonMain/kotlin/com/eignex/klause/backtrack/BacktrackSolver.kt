@@ -242,8 +242,13 @@ class BacktrackSolver internal constructor(
                 cancellation: ExecutionControl, millis: Long, work: Long,
             ): RepairSearchStep = runSlice(cancellation, millis, work, true)
 
+            override fun runSliceWithTighterLp(
+                cancellation: ExecutionControl, millis: Long, work: Long,
+            ): RepairSearchStep = runSlice(cancellation, millis, work, false, tighterLp = true)
+
             private fun runSlice(
                 cancellation: ExecutionControl, millis: Long, work: Long, pauseAfterIncumbent: Boolean,
+                tighterLp: Boolean = false,
             ): RepairSearchStep {
                 terminal?.let { return it }
                 check(!closed) { "repair search is closed" }
@@ -258,9 +263,11 @@ class BacktrackSolver internal constructor(
                     yielded = pauseAfterIncumbent
                     onRepairIncumbent?.invoke(point.sample, this.work, stats.search.nodes.sum.toLong())
                 }
-                val result = if (pauseAfterIncumbent) {
-                    handle.runSliceUntilIncumbent(cancellation, millis, work, ::record)
-                } else handle.runSlice(cancellation, millis, work, ::record)
+                val result = when {
+                    pauseAfterIncumbent -> handle.runSliceUntilIncumbent(cancellation, millis, work, ::record)
+                    tighterLp -> handle.runSliceWithTighterLp(cancellation, millis, work, ::record)
+                    else -> handle.runSlice(cancellation, millis, work, ::record)
+                }
                 val reason = when {
                     !deferredPreparation && activeCancellation() -> TerminationReason.Cancelled
                     result is MinimizeResult.BestFound -> result.reason
