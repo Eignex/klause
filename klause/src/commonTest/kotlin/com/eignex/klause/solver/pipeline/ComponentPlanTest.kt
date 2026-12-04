@@ -3,6 +3,7 @@ package com.eignex.klause.solver.pipeline
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.ReifiedRealLinear
 import com.eignex.klause.factor.bool.Cardinality
+import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.factor.global.Increasing
 import com.eignex.klause.ir.Factor
@@ -180,6 +181,19 @@ class ComponentPlanTest {
     }
 
     private fun tighteningFactors(): List<Factor> = listOf(Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 3))
+
+    @Test
+    fun `a composed theory fragment should leave native clauses to the shared watcher`() {
+        val clause = Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true)))
+        val row = Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 0.0)
+        val source = Problem(2, 0, emptyArray(), arrayOf(clause, row), numRealVars = 1)
+
+        val plan = source.componentPlan()
+
+        assertEquals(FactorOwner.SHARED, plan.factorOwner(0))
+        val kept = assertIs<EncodedTheoryFactor>(plan.composedTheoryFragment(source).factors.single())
+        assertEquals(row, kept.source)
+    }
 
     @Test
     fun `variable partition should mark linear open columns theory eligible`() {
