@@ -429,7 +429,8 @@ internal class LpScopedSolver(
         (solver as? RevisedSimplex)?.hasRetainedProbeBasis(state, basis) == true
 
     internal fun detachedFixedPrimal(basis: Basis, columns: IntArray, values: LongArray,
-        work: Long, allocation: Long, token: ExecutionControl, observe: (Long, Long, Long) -> Unit): DoubleArray? {
+        work: Long, allocation: Long, token: ExecutionControl,
+        observe: (Long, Long, Long, LpFloatTermination?) -> Unit): DoubleArray? {
         if (closed || workingActive || pendingFloat != null) return null
         return (solver as? RevisedSimplex)?.detachedFixedPrimal(state, basis, columns, values,
             work, allocation, token, observe)

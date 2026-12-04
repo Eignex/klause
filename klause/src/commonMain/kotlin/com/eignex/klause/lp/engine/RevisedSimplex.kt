@@ -2476,13 +2476,19 @@ internal class RevisedSimplex(
     internal fun detachedFixedPrimal(
         state: LpExactState, basis: Basis, columns: IntArray, values: LongArray,
         allowance: Long, allocationLimit: Long, token: ExecutionControl,
-        observe: (preparation: Long, solve: Long, allocation: Long) -> Unit,
+        observe: (preparation: Long, solve: Long, allocation: Long, termination: LpFloatTermination?) -> Unit,
     ): DoubleArray? {
         if (token() || !hasRetainedProbeBasis(state, basis)) return null
         val copy = probeFactorCopy()?.takeIf { basis.basicVars.contentEquals(basicVar) } ?: return null
-        val projection = LpProjectionMeter(allowance, allocationLimit, token)
+        // The detached solve reports its own meter at retirement.
+        val detachedStop = object : ExecutionControl() {
+            override fun isCancelled(): Boolean = token()
+            override fun deadline() = token.deadline()
+        }
+        val projection = LpProjectionMeter(allowance, allocationLimit, detachedStop)
         var spent = 0L
         var factorWork = 0L
+        var termination: LpFloatTermination? = null
         try {
             val child = state.probeFixedColumns(columns, values, projection)?.ownerWorkingModel(projection)
                 ?: return null
@@ -2500,7 +2506,7 @@ internal class RevisedSimplex(
             val view = numerical.refresh(child) ?: return null
             val factors = SimplexFactorCopy(matrix.columns, copy, basis.basicVars,
                 basisLifecycle.columns, basisLifecycle.unitRows)
-            RevisedSimplex(child, token, refactorUpdateLimit, iterationLimit, work, trackDegeneracy,
+            RevisedSimplex(child, detachedStop, refactorUpdateLimit, iterationLimit, work, trackDegeneracy,
                 basisSolverFactory, pricing.copy(basisEntryLimit = entries,
                     basisWorkLimit = minOf(pricing.basisWorkLimit, work)), reuseRationalOrder, scalingOptions,
                 primalPricingTolerance, syntheticWorkEnabled, phaseOneLongSteps, phaseOneIncrementalValues,
@@ -2512,6 +2518,7 @@ internal class RevisedSimplex(
                 } finally {
                     val metrics = solver.lastMetrics
                     spent = metrics.workOps
+                    termination = solver.lastTermination
                     factorWork = if (metrics.basisBuildUnmeasured > 0L) entries
                     else minOf(entries, metrics.factorEntriesBuilt)
                 }
@@ -2521,7 +2528,7 @@ internal class RevisedSimplex(
         } catch (_: BasisArithmeticException) {
             return null
         } finally {
-            observe(projection.work + factorWork, spent, projection.allocation + 32L * (spent + factorWork))
+            observe(projection.work + factorWork, spent, projection.allocation + 32L * (spent + factorWork), termination)
         }
     }
 

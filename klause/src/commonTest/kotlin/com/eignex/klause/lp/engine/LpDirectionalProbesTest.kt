@@ -7,6 +7,7 @@ import com.eignex.klause.simplex.basis.BasisSolver
 import com.eignex.klause.simplex.basis.IndexedVector
 import com.eignex.klause.simplex.basis.KotlinBasisSolver
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.WorkMeter
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -26,9 +27,11 @@ class LpDirectionalProbesTest {
             val point = assertNotNull(parent.solve())
             val before = parent.lastMetrics
             var charged = 0L
+            var duplicate = 0L
+            val stop = ExecutionControl(accounting = WorkMeter { duplicate += it })
 
             val child = assertNotNull(parent.detachedFixedPrimal(state, point.basis, intArrayOf(0, 1),
-                longArrayOf(1L, 0L), 1_000_000L, 32_000_000L, ExecutionControl.Never) { preparation, solve, _ ->
+                longArrayOf(1L, 0L), 1_000_000L, 32_000_000L, stop) { preparation, solve, _, _ ->
                 charged += preparation + solve
             })
 
@@ -36,6 +39,7 @@ class LpDirectionalProbesTest {
             assertEquals(0.0, child[1], 1e-7)
             assertEquals(1.0, child[2], 1e-7)
             assertTrue(charged in 1L..1_000_000L)
+            assertEquals(0L, duplicate)
             assertEquals(before, parent.lastMetrics)
             assertEquals(point.objective, assertNotNull(parent.resolveBounds()).objective, 1e-7)
         }
