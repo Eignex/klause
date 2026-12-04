@@ -64,6 +64,7 @@ internal class JointLinearRepair(
     private val boundOrdered: Boolean = false,
     private val external: () -> Sample? = { null },
     private val externalVersion: () -> Long = { 0L },
+    private val externalCutoff: (() -> BigFraction?)? = null,
     private val publicationLifetime: ExecutionControl? = null,
     sourceIntegers: IntArray? = null,
     private val onIncumbentImport: (() -> Unit)? = null,
@@ -374,13 +375,8 @@ internal class JointLinearRepair(
                 }
             },
             proposal = ExactNeighborhoodProposal { centers, bools, count, round, radius, cutoff ->
-                retainedProposal?.let {
-                    val retainedCutoff = retainedMixedCutoff
-                    if (retainedCutoff == null || cutoff == null || cutoff >= retainedCutoff) {
-                        return@ExactNeighborhoodProposal it
-                    }
-                    retire()
-                }
+                retireSupersededMixedQuery()
+                retainedProposal?.let { return@ExactNeighborhoodProposal it }
                 var bootstrap = bootstrapPending
                 val checked = preparedCenter?.takeIf {
                     round == 0L &&
@@ -660,6 +656,7 @@ internal class JointLinearRepair(
         check(!closed)
         if (stop() || exhausted) return stoppedAttempt()
         if (cancellation()) return JointRepairAttempt(ExactNeighborhoodResult.Paused)
+        if (retireSupersededMixedQuery()) return JointRepairAttempt(ExactNeighborhoodResult.Undecided)
         advanceRankedProbe(condition, cancellation)?.let { return it }
         advanceMixedResidual(condition, cancellation)?.let { return it }
         if (pending != condition) {
@@ -746,14 +743,19 @@ internal class JointLinearRepair(
             val value = requireNotNull(received.value)
             val improvesRetained = retainedMixedCutoff?.let { value < it } ?: true
             if (improvesRetained && (sample == null || value < requireNotNull(objective).evaluateExact(sample))) {
+                val retained = result == null && automaticMixedResidual &&
+                    retainCompatibleMixedQuery(condition, candidate, value, cancellation,
+                        receivingAllowance?.invoke() ?: 0L)
+                if (stop() || (publicationLifetime ?: cancellation)()) {
+                    retire()
+                    val reason = if (params.timeout()) TerminationReason.Timeout else TerminationReason.Cancelled
+                    return JointRepairAttempt(ExactNeighborhoodResult.Undecided, reason)
+                }
                 observe("jointRepairLateMixedPublished")
                 observe("jointRepairCheckedIncumbents")
                 compare("discovery", "checked-late-mixed", cutoff = receivingOffer?.value, candidate = value,
                     seedVersion = receivingOffer?.version)
-                if (result == null && automaticMixedResidual &&
-                    retainCompatibleMixedQuery(condition, candidate, value, cancellation,
-                        receivingAllowance?.invoke() ?: 0L)
-                ) {
+                if (retained) {
                     clearReceivingProgress()
                 } else retire()
                 anchor = candidate
@@ -801,6 +803,9 @@ internal class JointLinearRepair(
             if (accepted && liveRelaxation && !stop() && !exhausted) {
                 retainedProposal = condition
                 publishedQueryIncumbent = sample
+                if (retainedMixedCutoff != null) {
+                    retainedMixedCutoff = requireNotNull(objective).evaluateExact(sample)
+                }
                 observe("jointRepairRetainedQueryIncumbents")
             } else retire()
             if (accepted) {
@@ -1325,6 +1330,15 @@ internal class JointLinearRepair(
         val probe = rankedProbe
         rankedProbe = null
         probe?.close()
+    }
+
+    private fun retireSupersededMixedQuery(): Boolean {
+        val cutoff = retainedMixedCutoff ?: return false
+        val standing = externalCutoff?.invoke() ?: return false
+        if (standing >= cutoff) return false
+        retire()
+        observe("jointRepairLateMixedRetainedQuerySuperseded")
+        return true
     }
 
     private fun retainCompatibleMixedQuery(condition: ExactNeighborhoodCondition, candidate: Sample,

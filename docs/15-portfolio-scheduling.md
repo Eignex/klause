@@ -639,7 +639,8 @@ private repair pose. It checks an improved pose on the original source before
 publication. The active ordinary query can continue when the published point
 also satisfies that query's pins. Joint pays for the pin check from its existing
 grant. Further offers from the retained query must improve the published value.
-A proposal request with a stronger source cutoff starts a fresh query.
+A stronger checked cutoff from the canonical exchange retires the query before
+its next proposal or resume.
 
 Imported points remain query incumbents
 and centers and earn no discovery reward: only a point the repair query produces
