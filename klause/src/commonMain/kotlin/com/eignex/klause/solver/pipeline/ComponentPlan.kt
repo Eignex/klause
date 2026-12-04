@@ -220,12 +220,19 @@ class ComponentPlan internal constructor(
         return installedFragment
     }
 
-    // Shared clauses stay out because the shared clause component enforces them in the same session.
-    internal fun theoryOwnedFragment(spec: Problem): Problem {
-        requireBelongsTo(spec)
-        val kept = encodedFactorIndices
-        return spec.withFactors(Array(kept.size) { spec.factors[kept[it]] },
-            spec.impliedFactorMask?.let { mask -> BooleanArray(kept.size) { mask[kept[it]] } })
+    // This view is used only when the shared watcher is installed in the same session.
+    internal fun composedTheoryFragment(spec: Problem): Problem {
+        val fragment = encodedTheoryFragment(spec) ?: return theoryFragment(spec)
+        if (factorProjections.providers.encoder !== BuiltInEncoderProvider) return fragment
+        val kept = fragment.factors.indices.filterNot { index ->
+            val factor = fragment.factors[index] as? EncodedTheoryFactor ?: return@filterNot false
+            val origin = factor.attribution.sourceFactorIndex
+            factor.source is Clause && origin in factorOwners.indices &&
+                factorOwners[origin] == FactorOwner.SHARED && spec.factors[origin] === factor.source
+        }
+        if (kept.size == fragment.numFactors) return fragment
+        return fragment.rebindEncoding(spec, Array(kept.size) { fragment.factors[kept[it]] },
+            fragment.impliedFactorMask?.let { mask -> BooleanArray(kept.size) { mask[kept[it]] } })
     }
 
     internal fun forObjectiveRound(
