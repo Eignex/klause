@@ -209,13 +209,16 @@ internal class LpExactState internal constructor(
             for (index in shared until source.activeAssertions.size) touched.add(source.activeAssertions[index].column)
             for (index in shared until activeAssertions.size) touched.add(activeAssertions[index].column)
             changedBounds = touched
-            val appended = if (source.baseModel === baseModel && shared == source.activeAssertions.size &&
-                activeAssertions.size == shared + 1
-            ) activeAssertions.last() else null
+            val appendOnly = source.baseModel === baseModel && shared == source.activeAssertions.size
+            val appended = if (appendOnly && activeAssertions.size == shared + 1) activeAssertions.last() else null
             if (appended != null) {
                 lower = if (appended.upper) source.lower else source.lower.copyOf()
                 upper = if (appended.upper) source.upper.copyOf() else source.upper
                 tighten(appended)
+            } else if (appendOnly && touched.isNotEmpty()) {
+                lower = source.lower.copyOf()
+                upper = source.upper.copyOf()
+                for (index in shared until activeAssertions.size) tighten(activeAssertions[index])
             } else {
                 lower = if (touched.isEmpty()) source.lower else source.lower.copyOf()
                 upper = if (touched.isEmpty()) source.upper else source.upper.copyOf()

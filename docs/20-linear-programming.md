@@ -365,7 +365,9 @@ credit gating.
 
 An exact state appending one bound copies only the changed side; tightening can
 introduce a conflict only at that column, so the state combines it with the
-predecessor's first conflict without a scan. A node query that pivots but stops on
+predecessor's first conflict without a scan. When a batch extends the same exact
+model and assertion prefix, its suffix tightens the predecessor's active sides
+in assertion order. A node query that pivots but stops on
 work before returning a point grows the adaptive request within its ceiling and
 remaining allowance; numerical stops, zero-pivot stops and infeasibility candidates
 give no growth feedback.
