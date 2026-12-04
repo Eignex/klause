@@ -348,8 +348,13 @@ private fun LpHintSink.recordPoint(engine: LpEngine, relaxation: LpRelaxation, r
         return
     }
     engine.noteNodeOverhead(relaxation.model.extent() * LpNodeOverhead.GUIDANCE)
-    record(relaxation, result.primal, result.duals)
-    if (result.optimal) recordObjective(relaxation, result.objective)
+    if (result.optimal) {
+        val state = relaxation.model.exactState
+        val status = result.basis.status.takeIf {
+            state != null && result.blocks == 1 && result.exactState === state && engine.propagator.state === state
+        }
+        recordOptimalPoint(relaxation, result.primal, result.duals, result.objective, status)
+    } else record(relaxation, result.primal, result.duals)
 }
 
 // Float duals feed the tighter of the safe bound and the certificate's integer-multiplier bound, both
