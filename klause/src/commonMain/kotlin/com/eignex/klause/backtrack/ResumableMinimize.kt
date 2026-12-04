@@ -1876,8 +1876,12 @@ internal class ResumableMinimize(
                 if (first === alternatives.firstOrNull()) sourceDecision = first
                 return ordered
             }
-            return lpHints?.orderByEndpointPrices(variable, ordered, params.cancellation) { lpEngine.propagator.state }
-                ?: ordered
+            return lpHints?.orderByEndpointPrices(variable, ordered, params.cancellation, available = { rival ->
+                when (rival) {
+                    is VarRef.Bool -> session.needsBoolDecision(rival.varId)
+                    is VarRef.IntVar -> session.needsIntDecision(rival.varId)
+                }
+            }) { lpEngine.propagator.state } ?: ordered
         }
 
         private fun observeRootValueCommit(decision: SearchDecision, depth: Int) {

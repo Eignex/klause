@@ -12,6 +12,7 @@ import com.eignex.klause.solver.search.VarRef
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 class LpEndpointPricesTest {
@@ -54,6 +55,21 @@ class LpEndpointPricesTest {
         prices.select(variable, 0.5, alternatives, 5L) { true }
 
         assertEquals(alternatives, prices.select(variable, 0.5, alternatives, 6L) { true })
+    }
+
+    @Test
+    fun `directional price projects the distance to its own endpoint`() {
+        val prices = LpEndpointPrices(1, 0, {})
+        prices.select(variable, 0.5, alternatives, 0L) { true }
+        observeSeparatedPrices(prices)
+
+        val up = assertNotNull(prices.projectedGain(variable, 0.25, 5L, upward = true))
+        val down = assertNotNull(prices.projectedGain(variable, 0.25, 5L, upward = false))
+
+        assertEquals(1.5, up.lower)
+        assertEquals(2.25, up.upper)
+        assertEquals(2.25, down.lower)
+        assertEquals(2.5, down.upper)
     }
 
     @Test

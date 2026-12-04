@@ -457,6 +457,7 @@ internal class LpHints(
         variable: VarRef,
         alternatives: List<SearchDecision>,
         cancelled: ExecutionControl,
+        available: (VarRef) -> Boolean,
         authoritativeState: () -> LpExactState?,
     ): List<SearchDecision> {
         if (!priceOrder || passiveValues?.hasNomination == true || passiveCollection?.hasNomination == true ||
@@ -470,9 +471,53 @@ internal class LpHints(
         val fractionalPoint = value(variable)
         if (floor(fractionalPoint) != lower.toDouble() || cancelled()) return alternatives
         val stamp = solveStamp
-        return endpointPriceHistory().select(variable, fractionalPoint, alternatives, endpointVisit) {
+        val current = {
             !cancelled() && solveStamp == stamp && passivePointCurrent() && passiveState === authoritativeState()
         }
+        val prices = endpointPriceHistory()
+        val result = prices.select(variable, fractionalPoint, alternatives, endpointVisit, current)
+        prices.observeVariableShadow {
+            current() && strongerEndpointVariable(variable, fractionalPoint, prices, point, available, current) &&
+                current()
+        }
+        return result
+    }
+
+    private fun strongerEndpointVariable(
+        variable: VarRef,
+        fractionalPoint: Double,
+        prices: LpEndpointPrices,
+        point: LpRelaxation,
+        available: (VarRef) -> Boolean,
+        current: () -> Boolean,
+    ): Boolean {
+        val up = prices.projectedGain(variable, fractionalPoint, endpointVisit, upward = true)
+        val down = prices.projectedGain(variable, fractionalPoint, endpointVisit, upward = false)
+        if (up == null && down == null) {
+            observe("ENDPOINT_VARIABLE_SHADOW_NO_REFERENCE")
+            return false
+        }
+        observe("ENDPOINT_VARIABLE_SHADOW_REFERENCE")
+        for (index in point.colVarId.indices) {
+            if (!current()) return false
+            val id = point.colVarId[index]
+            if (id < 0 || index >= point.model.n) continue
+            val isBool = point.colIsBool[index]
+            val columns = if (isBool) point.boolColOf else point.intColOf
+            if (columns.getOrElse(id) { -1 } != index || prices.sampleIndex(id, isBool) < 0) continue
+            val other = if (isBool) VarRef.Bool(id) else VarRef.IntVar(id)
+            if (other == variable || !available(other)) continue
+            val lower = endpointLower(point.model, index) ?: continue
+            val otherPoint = value(other)
+            if (floor(otherPoint) != lower.toDouble()) continue
+            if (up != null && (prices.projectedGain(other, otherPoint, endpointVisit, upward = true)?.lower
+                    ?: Double.NEGATIVE_INFINITY) > up.upper
+            ) return true
+            if (down != null && (prices.projectedGain(other, otherPoint, endpointVisit, upward = false)?.lower
+                    ?: Double.NEGATIVE_INFINITY) > down.upper
+            ) return true
+        }
+        return false
     }
 
     private fun endpointPriceHistory(): LpEndpointPrices {

@@ -14,6 +14,8 @@ internal class LpEndpointPrices(
     private val applyAdvice: Boolean = false,
     private val charge: (Long) -> Unit = {},
 ) {
+    class ProjectedGain(val lower: Double, val upper: Double)
+
     private class Side(size: Int) {
         val lower = LongArray(size)
         val latest = DoubleArray(size)
@@ -69,6 +71,8 @@ internal class LpEndpointPrices(
     private val stagedUp = BooleanArray(size)
     private var stagedCount = 0
     private var expected: SearchDecision? = null
+    private var ordinarySplit: SearchDecision? = null
+    private var expectedVariableShadow: SearchDecision? = null
     private var fingerprintedModel: ExactLpModel? = null
     private var fingerprint = 0L
 
@@ -77,12 +81,16 @@ internal class LpEndpointPrices(
         up.clear()
         down.clear()
         expected = null
+        ordinarySplit = null
+        expectedVariableShadow = null
         fingerprintedModel = null
     }
 
     fun forgetPoint() {
         stagedCount = 0
         expected = null
+        ordinarySplit = null
+        expectedVariableShadow = null
     }
 
     fun sampleIndex(id: Int, isBool: Boolean): Int {
@@ -141,6 +149,8 @@ internal class LpEndpointPrices(
         fresh: () -> Boolean,
     ): List<SearchDecision> {
         expected = null
+        ordinarySplit = null
+        expectedVariableShadow = null
         if (!fresh()) return alternatives
         val prefer = preferred(variable, point, alternatives, visit) ?: return alternatives
         val original = alternatives[0]
@@ -184,6 +194,7 @@ internal class LpEndpointPrices(
             else -> return null
         }
         if (alternatives[1] != sibling) return null
+        ordinarySplit = original
         charge(ORDER_WORK)
         observe("ENDPOINT_PRICE_ELIGIBLE_ORDER")
         if (!admitted[index]) {
@@ -215,7 +226,36 @@ internal class LpEndpointPrices(
         }
     }
 
+    fun projectedGain(variable: VarRef, point: Double, visit: Long, upward: Boolean): ProjectedGain? {
+        val floor = floor(point)
+        val fraction = point - floor
+        if (!point.isFinite() || fraction <= POINT_TOL || fraction >= 1.0 - POINT_TOL) return null
+        val lower = floor.toLong()
+        val index = when (variable) {
+            is VarRef.Bool -> intOffset + variable.varId
+            is VarRef.IntVar -> variable.varId
+        }
+        val side = if (upward) up else down
+        if (!side.ready(index, lower) || !side.recent(index, visit)) return null
+        val low = side.low(index)
+        val high = side.high(index)
+        if (high > 2 * low) return null
+        val movement = if (upward) 1.0 - fraction else fraction
+        return ProjectedGain(low * movement, high * movement)
+    }
+
+    fun observeVariableShadow(strongerRival: () -> Boolean) {
+        val baseline = ordinarySplit ?: return
+        if (strongerRival()) {
+            expectedVariableShadow = baseline
+            observe("ENDPOINT_VARIABLE_SHADOW_PROPOSAL")
+        }
+    }
+
     fun commit(decision: SearchDecision, fresh: () -> Boolean) {
+        val shadow = expectedVariableShadow
+        expectedVariableShadow = null
+        if (shadow == decision && fresh()) observe("ENDPOINT_VARIABLE_SHADOW_WOULD_CHANGE_COMMIT")
         val nomination = expected ?: return
         expected = null
         charge(COMMIT_WORK)
