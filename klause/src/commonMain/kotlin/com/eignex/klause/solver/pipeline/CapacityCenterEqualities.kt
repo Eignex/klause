@@ -21,6 +21,7 @@ internal fun repairCapacityCenterEqualities(
     arithmetic: CapacityClosureArithmetic,
     observe: (String, Long) -> Unit,
     borrowPairs: Boolean = false,
+    allowFreeAxes: Boolean = false,
 ): Sample? {
     val exact = requireNotNull(sample.exactReals)
     if (control() || !funding.reserveAllocation(512L + 128L * exact.size + 256L * source.premiseCount)) return null
@@ -143,43 +144,55 @@ internal fun repairCapacityCenterEqualities(
     }
     val freeDimension = unresolved.size - reduction.pivots.size
     observe("ActiveEqualityFreeDimension", freeDimension.toLong())
-    if (freeDimension != 1 || !funding.reserveAllocation(64L * real.size)) return null
+    if (freeDimension == 0 || freeDimension != 1 && !allowFreeAxes) return null
     val pivots = reduction.pivots.toSet()
-    val parameter = unresolved[unresolved.indices.single { it !in pivots }]
-    val preferred = real[parameter]
-    real[parameter] = BigFraction.ZERO
-    val slope = MutableList(real.size) { if (it == parameter) BigFraction.ONE else BigFraction.ZERO }
-    for (index in reduction.rows.indices.reversed()) {
-        if (control()) return null
-        val row = reduction.rows[index]
-        var rhs = BigFraction.of(reduction.rhs[index], BIG_ONE)
-        var derivative = BigFraction.ZERO
-        for (entry in 1 until row.index.size) {
+    fun solveAxis(parameter: Int): Sample? {
+        arithmetic.reserve(256L + 88L * real.size)
+        control.charge(1L + real.size)
+        val candidate = real.toMutableList()
+        val preferred = candidate[parameter]
+        candidate[parameter] = BigFraction.ZERO
+        val slope = MutableList(real.size) { if (it == parameter) BigFraction.ONE else BigFraction.ZERO }
+        for (index in reduction.rows.indices.reversed()) {
             if (control()) return null
-            val realId = unresolved[row.index[entry]]
-            val coefficient = BigFraction.of(row.value[entry], BIG_ONE)
-            rhs = arithmetic.subtract(rhs, arithmetic.multiply(coefficient, real[realId]))
-            derivative = arithmetic.subtract(derivative, arithmetic.multiply(coefficient, slope[realId]))
+            val row = reduction.rows[index]
+            var rhs = BigFraction.of(reduction.rhs[index], BIG_ONE)
+            var derivative = BigFraction.ZERO
+            for (entry in 1 until row.index.size) {
+                if (control()) return null
+                val realId = unresolved[row.index[entry]]
+                val coefficient = BigFraction.of(row.value[entry], BIG_ONE)
+                rhs = arithmetic.subtract(rhs, arithmetic.multiply(coefficient, candidate[realId]))
+                derivative = arithmetic.subtract(derivative, arithmetic.multiply(coefficient, slope[realId]))
+            }
+            val realId = unresolved[reduction.pivots[index]]
+            val pivot = BigFraction.of(row.value[0], BIG_ONE)
+            candidate[realId] = arithmetic.divide(rhs, pivot)
+            slope[realId] = arithmetic.divide(derivative, pivot)
         }
-        val realId = unresolved[reduction.pivots[index]]
-        val pivot = BigFraction.of(row.value[0], BIG_ONE)
-        real[realId] = arithmetic.divide(rhs, pivot)
-        slope[realId] = arithmetic.divide(derivative, pivot)
+        val intervalWork = funding.spent
+        val value = try {
+            chooseCapacityCenterParameter(source, sample, candidate, slope, preferred, solvedPremises, control,
+                arithmetic, observe)
+        } finally {
+            observe("EqualityIntervalWork", funding.spent - intervalWork)
+        } ?: return null
+        for (index in candidate.indices) {
+            if (control()) return null
+            candidate[index] = arithmetic.add(candidate[index], arithmetic.multiply(value, slope[index]))
+        }
+        val approx = DoubleArray(candidate.size) { arithmetic.rounded(candidate[it]) }
+        if (control() || approx.any { !it.isFinite() }) return null
+        return sample.copy(reals = approx, exactReals = candidate)
     }
-    val intervalWork = funding.spent
-    val value = try {
-        chooseCapacityCenterParameter(source, sample, real, slope, preferred, solvedPremises, control, arithmetic,
-            observe)
-    } finally {
-        observe("EqualityIntervalWork", funding.spent - intervalWork)
-    } ?: return null
-    for (index in real.indices) {
+    for (columnId in unresolved.indices) {
         if (control()) return null
-        real[index] = arithmetic.add(real[index], arithmetic.multiply(value, slope[index]))
+        control.charge(1L)
+        if (columnId in pivots) continue
+        observe("EqualityAxesTried", 1L)
+        solveAxis(unresolved[columnId])?.let { return it }
     }
-    val approx = DoubleArray(real.size) { arithmetic.rounded(real[it]) }
-    if (control() || approx.any { !it.isFinite() }) return null
-    return sample.copy(reals = approx, exactReals = real)
+    return null
 }
 
 internal fun capacityOpposite(
