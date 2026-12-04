@@ -2124,6 +2124,11 @@ internal class LpEngine(
     private inner class LpSimplexBound : RelaxationBound {
         override val applicable: Boolean get() = lpRelaxer != null
 
+        private fun skipQuery(reason: String): Boolean {
+            lpHints?.recordObjectiveDecline(reason)
+            return false
+        }
+
         override fun prune(
             session: PropagationSession,
             effectiveBound: Double,
@@ -2131,10 +2136,12 @@ internal class LpEngine(
             objectiveAscending: Boolean,
         ): Boolean {
             val lpRelaxerL = lpRelaxer ?: return false
-            if (scopedNodeAllowance() == 0L) return false
-            if (lpEffortGovernor.allowanceSpent) return false
-            if (rootBoundHandedOff && session.decisionLevel == 0) return false
-            if (sparseTrialActive && session.decisionLevel == 0 && retainedRootCumulativeWork() <= 0L) return false
+            if (scopedNodeAllowance() == 0L) return skipQuery("SCOPED_ALLOWANCE")
+            if (lpEffortGovernor.allowanceSpent) return skipQuery("LP_ALLOWANCE")
+            if (rootBoundHandedOff && session.decisionLevel == 0) return skipQuery("ROOT_HANDOFF")
+            if (sparseTrialActive && session.decisionLevel == 0 && retainedRootCumulativeWork() <= 0L) {
+                return skipQuery("RETAINED_ROOT_ALLOWANCE")
+            }
             lpEffortGovernor.observeNode()
             val usesNodeCredit = !params.lpPlan.realResidual && !sparseTrialActive
             if (usesNodeCredit) {
@@ -2147,16 +2154,14 @@ internal class LpEngine(
             if (fundsComponentOffers(session) && componentOffers.observeCheck(session, session.work)) {
                 sink.lp.observeComponentQueryFundingRestored()
             }
-            if (!params.lpPlan.realResidual && (
-                    session.decisionLevel > params.lpPlan.boundMaxDepth ||
-                        ++lpCheckCounter % params.lpPlan.boundEvery != 0 ||
-                        (usesNodeCredit && !nodeQueryFunding.available &&
-                            !(rootCredit && componentStartupCreditAvailable())) ||
-                        !shouldRunComponentNode(session, effectiveBound) ||
-                        !lpLadder.shouldRun()
-                    )
-            ) {
-                return false
+            if (!params.lpPlan.realResidual) {
+                if (session.decisionLevel > params.lpPlan.boundMaxDepth) return skipQuery("DEPTH")
+                if (++lpCheckCounter % params.lpPlan.boundEvery != 0) return skipQuery("CADENCE")
+                if (usesNodeCredit && !nodeQueryFunding.available &&
+                    !(rootCredit && componentStartupCreditAvailable())
+                ) return skipQuery("NODE_FUNDING")
+                if (!shouldRunComponentNode(session, effectiveBound)) return skipQuery("COMPONENT_CADENCE")
+                if (!lpLadder.shouldRun()) return skipQuery("ADAPTIVE_CADENCE")
             }
             val cutsAllowed = lpLadder.cutsEnabled
             val depth = session.decisionLevel
@@ -2194,7 +2199,7 @@ internal class LpEngine(
             }
             if (outcome.queryDeferred) {
                 pendingSolveOps = 0L
-                return false
+                return skipQuery("QUERY_DEFERRED")
             }
             recordInitialNodeConsultation(depth, outcome)
             lpEffortGovernor.observeSolve(pendingSolveOps, outcome.prune,
