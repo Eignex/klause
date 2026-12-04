@@ -57,7 +57,7 @@ internal fun bindSourceExecutionControls(
     val owner = if ( cancellation.accounting != null) cancellation else invocation.cancellation
     val stop = invocation.cancellation.withAccounting(owner).includingStop(cancellation).includingStop(timeout)
     val companions = invocation.requestsFiniteNumericalCompanions
-    val explicitCompletion = companions && reader[ExecutionOption.sourceIncumbentCompletion] != null
+    val explicitCompletion = if (companions) reader[ExecutionOption.sourceIncumbentCompletion] else null
     val finiteOptions = options.withoutPresolve().without(
         "node-limit", "dry-run-presolve", "open-linear-incremental",
     ).let {
@@ -65,7 +65,7 @@ internal fun bindSourceExecutionControls(
     }
         .overriddenBy(ExecutionOptions(ExecutionOption.seed(seed)))
         .let {
-            if (explicitCompletion) {
+            if (explicitCompletion != null) {
                 it.overriddenBy(ExecutionOptions(ExecutionOption.automaticIncumbentReuse(false)))
             } else it
         }
@@ -96,7 +96,7 @@ internal fun bindSourceExecutionControls(
             maxDecisions = reader[ExecutionOption.maxDecisions] ?: defaults.maxDecisions,
             maxFlips = reader[ExecutionOption.maxFlips] ?: defaults.maxFlips,
             maxInstructions = reader[ExecutionOption.maxInstructions],
-        ).withSourceCompanionControls(reader) else defaults
+        ).withSourceCompanionControls(reader, explicitCompletion) else defaults
         return SourceExecutionControls(
             theory,
             PolynomialTheoryParams(),
@@ -236,7 +236,10 @@ private fun ExecutionOptionReader.frontierBranching(): SourceReliabilityBranchin
         else -> pipelineConfigError("engine param source-reliability-branching has unknown value " + policy)
     }
 
-private fun TheoryParams.withSourceCompanionControls(reader: ExecutionOptionReader): TheoryParams = copy(
+private fun TheoryParams.withSourceCompanionControls(
+    reader: ExecutionOptionReader,
+    incumbentCompletion: Boolean? = reader[ExecutionOption.sourceIncumbentCompletion],
+): TheoryParams = copy(
     sourceLpWorkLimit = reader.defaulted(ExecutionOption.sourceLpWorkLimit,
         sourceLpWorkLimit) ?: Long.MAX_VALUE,
     sourceLpAllocationLimit = reader.defaulted(ExecutionOption.sourceLpAllocationLimit,
@@ -246,8 +249,7 @@ private fun TheoryParams.withSourceCompanionControls(reader: ExecutionOptionRead
     sourcePointCuts = reader[ExecutionOption.sourcePointCuts] ?: sourcePointCuts,
     sourceCutBranching = reader[ExecutionOption.sourceCutBranching] ?: sourceCutBranching,
     sourceAggregateCuts = reader[ExecutionOption.sourceAggregateCuts] ?: sourceAggregateCuts,
-    sourceIncumbentCompletion = reader[ExecutionOption.sourceIncumbentCompletion]
-        ?: sourceIncumbentCompletion,
+    sourceIncumbentCompletion = incumbentCompletion ?: sourceIncumbentCompletion,
     sourceRefutationCenterStep = reader[ExecutionOption.sourceRefutationCenterStep]
         ?: sourceRefutationCenterStep,
     sourceRefutationReuse = reader[ExecutionOption.sourceRefutationReuse] ?: sourceRefutationReuse,
