@@ -543,7 +543,7 @@ internal class LinearAuthorityInvocation(
                             observeExactCapacity("MoveCheckWork", funding.spent - checkWork)
                             observeExactCapacity("MoveCheckAllocation", funding.allocated - checkBytes)
                         }
-                    }, original, ::observeTrial)
+                    }, original, ::observeTrial, seatFullRank = true)
                 observeExactCapacity("Openings", 1L)
                 if (traceGroupBasis) inspectGroupBasis("Opening", component.lastQueryInCurrentNode(), null, control)
                 val proof = trial.search(sample, cutoff, support) { onExactCapacityUse(version) }
