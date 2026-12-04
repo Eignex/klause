@@ -234,8 +234,23 @@ internal class LiveQfLraSystem(
     private var checkedState: LpExactState? = null
     private var definitionPoint = HashMap<Int, BigFraction>()
     private var sourcePoint = HashMap<SmtTermKey, BigFraction>()
+    private enum class PointStage { SNAPSHOT, SAME_MODEL, DELTA, FULL_NEW, FULL_FALLBACK }
+    internal var observePointScans = false
+    private var pointStage = -1
+    private val pointScanClock = LongArray(PointStage.entries.size)
+    private val pointScanCalls = LongArray(PointStage.entries.size)
+    private val pointScanVisits = LongArray(PointStage.entries.size)
+    private val pointScanComparisons = LongArray(PointStage.entries.size)
 
     fun releasePoint() {
+        if (pointScanCalls.any { it != 0L }) {
+            val totals = PointStage.entries.joinToString(" ") { stage ->
+                val slot = stage.ordinal
+                "${stage.name}=${pointScanClock[slot]},${pointScanCalls[slot]},${pointScanVisits[slot]},${pointScanComparisons[slot]}"
+            }
+            println("POINT_SCAN_CLOCK $totals")
+            pointScanCalls.fill(0)
+        }
         checkedPoint = null
         checkedState = null
         definitionPoint = HashMap()
@@ -250,18 +265,22 @@ internal class LiveQfLraSystem(
         val state = lp.state ?: return false
         if (point.size != pointColumns || !hasPositiveMargin(point) || state.conflict != null || stop()) return false
         val arithmetic = MixedPointArithmetic(stop)
-        stop.charge(point.size.toLong())
-        if (point != checkedPoint) {
-            if (!point.all(arithmetic::admitted)) return false
-            checkedPoint = point.toList()
-            checkedState = null
-            definitionPoint.clear()
-            sourcePoint.clear()
+        observePointScan(PointStage.SNAPSHOT) {
+            stop.charge(point.size.toLong())
+            if (point != checkedPoint) {
+                if (!point.all(arithmetic::admitted)) return false
+                checkedPoint = point.toList()
+                checkedState = null
+                definitionPoint.clear()
+                sourcePoint.clear()
+            }
         }
         if (state.model === checkedState?.model) {
-            val accepted = !stop()
-            if (accepted) checkedState = state
-            return accepted
+            return observePointScan(PointStage.SAME_MODEL) {
+                val accepted = !stop()
+                if (accepted) checkedState = state
+                accepted
+            }
         }
         fun holds(column: Int, value: BigFraction): Boolean {
             stop.charge(2L)
@@ -270,6 +289,7 @@ internal class LiveQfLraSystem(
             val previous = checkedState?.model
             if (previous != null && column < previous.numVars && metadata === previous.column(column)) return true
             val bounds = metadata.bounds
+            if (pointStage >= 0) pointScanComparisons[pointStage]++
             if (bounds.lower?.let { !arithmetic.admitted(it.number.value) } == true ||
                 bounds.upper?.let { !arithmetic.admitted(it.number.value) } == true
             ) return false
@@ -282,6 +302,7 @@ internal class LiveQfLraSystem(
 
         // Every auxiliary column is defined by its source affine term; retraction changes only its bounds.
         fun acceptsColumn(column: Int): Boolean {
+            if (pointStage >= 0) pointScanVisits[pointStage]++
             if (column < pointColumns) return holds(column, point[column])
             stop.charge(2L)
             if (stop.pollStop()) return false
@@ -299,15 +320,33 @@ internal class LiveQfLraSystem(
             }
             return holds(column, value)
         }
-        val changed = checkedState?.let { previous -> state.checkChangedBounds(previous, ::acceptsColumn) }
+        val previous = checkedState
+        val changed = previous?.let {
+            observePointScan(PointStage.DELTA) { state.checkChangedBounds(it, ::acceptsColumn) }
+        }
         if (changed == false) return false
         if (changed == null) {
-            for (column in point.indices) if (!acceptsColumn(column)) return false
-            for (column in definitions.values) if (!acceptsColumn(column)) return false
+            observePointScan(if (previous == null) PointStage.FULL_NEW else PointStage.FULL_FALLBACK) {
+                for (column in point.indices) if (!acceptsColumn(column)) return false
+                for (column in definitions.values) if (!acceptsColumn(column)) return false
+            }
         }
         val accepted = !stop()
         if (accepted) checkedState = state
         return accepted
+    }
+
+    private inline fun <T> observePointScan(stage: PointStage, action: () -> T): T {
+        if (!observePointScans) return action()
+        pointStage = stage.ordinal
+        val started = TimeSource.Monotonic.markNow()
+        return try {
+            action()
+        } finally {
+            pointScanClock[stage.ordinal] += started.elapsedNow().inWholeNanoseconds
+            pointScanCalls[stage.ordinal]++
+            pointStage = -1
+        }
     }
 
     fun checkedPointSatisfies(

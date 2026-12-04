@@ -1862,9 +1862,9 @@ class ExactLiraSearchComponent internal constructor(
 
     private fun acceptsRetainedSourcePoint(): Boolean {
         val point = retainedLpPoint ?: return false
-        if (model.numIntVars != 0 || solveContext.certificationPolicy !== ProductionLpCertificationPolicy ||
-            !system.acceptsPoint(point, lpStop)
-        ) return false
+        if (model.numIntVars != 0 || solveContext.certificationPolicy !== ProductionLpCertificationPolicy) return false
+        system.observePointScans = true
+        if (!system.acceptsPoint(point, lpStop)) return false
         val prior = sourceCheckedBooleans
         val dependencies = sourceRowsByBoolean
         val selected = if (sourceCheckedPoint === point && prior != null && dependencies != null) {
