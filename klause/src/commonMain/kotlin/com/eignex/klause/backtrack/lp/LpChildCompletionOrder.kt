@@ -120,10 +120,14 @@ internal class LpChildCompletionOrder(
         }
         val trail = decisionAt(depth) ?: return
         frame.visit = Visit(upper, trail, spent())
+        trace(if (upper) "COMPLETION_UPPER_COMMITTED" else "COMPLETION_LOWER_COMMITTED")
     }
 
     fun beginNode(depth: Int, cutoff: Double) {
-        if (active.lastOrNull()?.let { it.scope.cutoff != cutoff } == true) discardFrom(0)
+        if (active.lastOrNull()?.let { it.scope.cutoff != cutoff } == true) {
+            trace("COMPLETION_CUTOFF_CENSORED")
+            discardFrom(0)
+        }
         querying = active.lastOrNull()?.takeIf { it.depth == depth && it.visit != null }
     }
 
@@ -134,7 +138,9 @@ internal class LpChildCompletionOrder(
             charge(3L)
             if (decisionAt(frame.depth) === visit.decision && frame.scope.matches(scope, charge)) {
                 visit.compatible = true
+                trace("COMPLETION_CHILD_SCOPE_CONFIRMED")
             } else {
+                trace("COMPLETION_CHILD_SCOPE_DECLINED")
                 discardFrom(frame.depth)
             }
         }
@@ -143,6 +149,7 @@ internal class LpChildCompletionOrder(
     fun retract(level: Int, chronological: Boolean) {
         querying = null
         if (!chronological) {
+            if ((active.lastOrNull()?.depth ?: -1) > level) trace("COMPLETION_NONCHRONOLOGICAL_CENSORED")
             discardFrom(level + 1)
             return
         }
@@ -152,9 +159,11 @@ internal class LpChildCompletionOrder(
         charge(6L)
         val work = spent() - visit.startWork
         if (!visit.compatible || work <= 0L || decisionAt(frame.depth) !== visit.decision) {
+            trace(if (!visit.compatible) "COMPLETION_CHILD_POINT_MISSING" else "COMPLETION_CHILD_TRAIL_DECLINED")
             discardFrom(frame.depth)
             return
         }
+        trace(if (visit.upper) "COMPLETION_UPPER_FINISHED" else "COMPLETION_LOWER_FINISHED")
         if (visit.upper) frame.upperWork = work else frame.lowerWork = work
         frame.visit = null
         if (frame.lowerWork >= 0L && frame.upperWork >= 0L) {
@@ -164,11 +173,13 @@ internal class LpChildCompletionOrder(
     }
 
     fun newSlice() {
+        if (active.isNotEmpty()) trace("COMPLETION_SLICE_CENSORED")
         discardFrom(0)
     }
 
     fun reset() {
-        newSlice()
+        if (active.isNotEmpty()) trace("COMPLETION_RESET_CENSORED")
+        discardFrom(0)
         if (samples.size > 0) charge(samples.size.toLong())
         samples.clear()
         expiry.fill(null)
