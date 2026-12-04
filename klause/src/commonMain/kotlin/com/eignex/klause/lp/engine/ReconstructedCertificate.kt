@@ -135,7 +135,9 @@ private class FixedReconstructionVerifier(
                 coordinates[it]
             } else big(plus(x[it], from(a.origins[it])))
         }
-        return ReconstructedPoint(ExactLpWitness(sourcePrimal, big(sourceObjective)), coordinates)
+        val point = ReconstructedPoint(ExactLpWitness(sourcePrimal, big(sourceObjective)), coordinates)
+        observeIntegralPointShape(a, primal)
+        return point
     }
 
     fun dual(multipliers: List<BigFraction>, ray: Boolean): ReconstructedDual? {
