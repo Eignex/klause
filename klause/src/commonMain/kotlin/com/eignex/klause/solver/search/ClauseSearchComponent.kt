@@ -1,6 +1,8 @@
 package com.eignex.klause.solver.search
 
 import com.eignex.klause.factor.bool.Clause
+import com.eignex.klause.util.PrimaryWorkerStage
+import com.eignex.klause.util.measurePrimaryWorkerCost
 import com.eignex.util.collections.IntArrayList
 
 /**
@@ -18,7 +20,10 @@ class ClauseSearchComponent(clauses: Iterable<Clause>) :
     private var active: SearchContext? = null
     private var unitsPending = false
 
-    override fun initialize(context: SearchContext): ComponentResult = withContext(context) {
+    override fun initialize(context: SearchContext): ComponentResult =
+        measurePrimaryWorkerCost(PrimaryWorkerStage.CLAUSE_INITIALIZE) { initializeClauses(context) }
+
+    private fun initializeClauses(context: SearchContext): ComponentResult = withContext(context) {
         if (sourceClauses.any { clause -> clause.any { context.atomLiteral(SearchDecision.Bool(it)) == null } }) {
             return@withContext ComponentResult.Indeterminate
         }

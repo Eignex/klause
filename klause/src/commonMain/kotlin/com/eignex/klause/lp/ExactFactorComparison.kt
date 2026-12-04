@@ -8,6 +8,8 @@ import com.eignex.klause.ir.RealConstants
 import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.complemented
 import com.eignex.klause.simplex.exact.ExactRationalInequality
+import com.eignex.klause.util.PrimaryWorkerStage
+import com.eignex.klause.util.measurePrimaryWorkerCost
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
@@ -177,17 +179,22 @@ internal fun LinearRow.exactForm(realColumns: Int, pool: ExactRowTermPool? = nul
     val booleanCoefficients = ArrayList<BigFraction>()
     val c = constants
     val rhs = when (c) {
-        is IntegralConstants -> c.exactBound.asFraction()
-        is RealConstants -> c.bound.asFraction()
+        is IntegralConstants -> measurePrimaryWorkerCost(PrimaryWorkerStage.EXACT_ROW_INTEGER_SCALAR) {
+            c.exactBound.asFraction()
+        }
+
+        is RealConstants -> c.bound.observedRowFraction()
     }
     for (k in 0 until size) {
         val coefficient = when (c) {
-            is IntegralConstants -> c.exactCoeff(k).asFraction()
+            is IntegralConstants -> measurePrimaryWorkerCost(PrimaryWorkerStage.EXACT_ROW_INTEGER_SCALAR) {
+                c.exactCoeff(k).asFraction()
+            }
 
             is RealConstants -> if (k < c.intCoefficients.size) {
-                c.intCoefficients.at(k).asFraction()
+                c.intCoefficients.at(k).observedRowFraction()
             } else {
-                c.realCoefficients.at(k - c.intCoefficients.size).asFraction()
+                c.realCoefficients.at(k - c.intCoefficients.size).observedRowFraction()
             }
         }
         val reference = ref(k)
@@ -202,7 +209,7 @@ internal fun LinearRow.exactForm(realColumns: Int, pool: ExactRowTermPool? = nul
             else -> terms.add(Term.realVar(reference), coefficient)
         }
     }
-    val captured = pool?.captureOwned(terms)
+    val captured = measurePrimaryWorkerCost(PrimaryWorkerStage.EXACT_ROW_TERM_INTERN) { pool?.captureOwned(terms) }
     return ExactRowForm(
         captured?.coefficients ?: terms,
         rhs,
@@ -211,8 +218,19 @@ internal fun LinearRow.exactForm(realColumns: Int, pool: ExactRowTermPool? = nul
         relation,
         strict,
         hasReals = c is RealConstants || (0 until size).any { Term.isReal(ref(it)) },
-        ordered = captured?.ordered ?: ExactOrderedTerms(terms),
+        ordered = captured?.ordered ?: measurePrimaryWorkerCost(PrimaryWorkerStage.EXACT_ROW_TERM_INTERN) {
+            ExactOrderedTerms(terms)
+        },
     )
+}
+
+private fun Double.observedRowFraction(): BigFraction {
+    val stage = if (this == 1.0 || this == -1.0) {
+        PrimaryWorkerStage.EXACT_ROW_BINARY64_UNIT
+    } else {
+        PrimaryWorkerStage.EXACT_ROW_BINARY64_OTHER
+    }
+    return measurePrimaryWorkerCost(stage) { asFraction() }
 }
 
 // Shared by every row stated over the same terms.
