@@ -22,6 +22,7 @@ import com.eignex.klause.solver.evidence.SourceEvidenceVerifier
 import com.eignex.klause.solver.evidence.SourceProofContext
 import com.eignex.klause.solver.evidence.SourceScope
 import com.eignex.klause.solver.evidence.SourceValue
+import com.eignex.klause.solver.evidence.checkWitness
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.result.SolveStats
 import com.eignex.klause.solver.result.TerminationReason
@@ -136,6 +137,7 @@ internal class JointLinearRepair(
     private var receivingShape: Boolean? = null
     private var relaxationProposal: ExactNeighborhoodCondition? = null
     private var retainedProposal: ExactNeighborhoodCondition? = null
+    private var retainedMixedCutoff: BigFraction? = null
     private var publishedQueryIncumbent: Sample? = null
     private var bootstrapHint: LinearRepairGuidance.Hint? = null
     private var bootstrapPending = false
@@ -372,7 +374,13 @@ internal class JointLinearRepair(
                 }
             },
             proposal = ExactNeighborhoodProposal { centers, bools, count, round, radius, cutoff ->
-                retainedProposal?.let { return@ExactNeighborhoodProposal it }
+                retainedProposal?.let {
+                    val retainedCutoff = retainedMixedCutoff
+                    if (retainedCutoff == null || cutoff == null || cutoff >= retainedCutoff) {
+                        return@ExactNeighborhoodProposal it
+                    }
+                    retire()
+                }
                 var bootstrap = bootstrapPending
                 val checked = preparedCenter?.takeIf {
                     round == 0L &&
@@ -713,6 +721,7 @@ internal class JointLinearRepair(
             observe("jointRepairCandidates")
         }
         val active = requireNotNull(query)
+        if (retainedMixedCutoff != null) observe("jointRepairLateMixedRetainedQueryResumes")
         val millis = cancellation.deadline()?.let { (it - TimeSource.Monotonic.markNow()).inWholeMilliseconds }
             ?.coerceIn(1, QUERY_SLICE_MILLIS) ?: QUERY_SLICE_MILLIS
         receivingSliceAllowance = receivingAllowance.takeIf { mixedResidualEnabled }
@@ -725,7 +734,8 @@ internal class JointLinearRepair(
         val imported = completion != null && active.incumbentIsImported
         if (imported && snapshot.incumbent != null) observe("jointRepairImportedPointWithheld")
         val sample = snapshot.incumbent?.takeUnless { imported || it === publishedQueryIncumbent }?.takeIf {
-            condition.cutoff == null || requireNotNull(objective).evaluateExact(it) < condition.cutoff
+            val cutoff = retainedMixedCutoff ?: condition.cutoff
+            cutoff == null || requireNotNull(objective).evaluateExact(it) < cutoff
         }
         if (automaticMixedResidual && receivingAllowance != null) {
             prepareAutomaticReceiving(condition.cutoff, cancellation, receivingAllowance())
@@ -739,7 +749,12 @@ internal class JointLinearRepair(
                 observe("jointRepairCheckedIncumbents")
                 compare("discovery", "checked-late-mixed", cutoff = receivingOffer?.value, candidate = value,
                     seedVersion = receivingOffer?.version)
-                retire()
+                val allowance = receivingAllowance?.invoke() ?: 0L
+                if (result == null && automaticMixedResidual &&
+                    retainCompatibleMixedQuery(condition, candidate, value, cancellation, allowance)
+                ) {
+                    clearReceivingProgress()
+                } else retire()
                 anchor = candidate
                 selection?.clearRefutation()
                 refutedConditions.clear()
@@ -1311,8 +1326,39 @@ internal class JointLinearRepair(
         probe?.close()
     }
 
-    private fun retire() {
-        closeRankedProbe()
+    private fun retainCompatibleMixedQuery(condition: ExactNeighborhoodCondition, candidate: Sample,
+        value: BigFraction, cancellation: ExecutionControl, allowance: Long): Boolean {
+        val scope = queryRefutationScope?.condition ?: return false
+        if (allowance == 0L || stop() || cancellation()) return false
+        val before = funding.spent
+        val bytes = funding.allocated
+        try {
+            return funding.withinWorkAllowance(receivingSourceWork(allowance)) {
+                val checking = BoundedIncumbentCheck(budget, stop or cancellation)
+                val entries = scope.coordinateRestrictionCount + scope.integerRowStorageEntries
+                if (checking() || !funding.reserveAllocation(64L + 192L * entries)) {
+                    return@withinWorkAllowance false
+                }
+                if (scope.checkWitness(candidate, checking) != SourceEvidenceCheck.Checked || checking()) {
+                    return@withinWorkAllowance false
+                }
+                retainedProposal = condition
+                retainedMixedCutoff = value
+                publishedQueryIncumbent = candidate
+                observe("jointRepairLateMixedRetainedQueries")
+                true
+            }
+        } catch (_: IncumbentCheckExhausted) {
+            return false
+        } finally {
+            val workKey = "jointRepairLateMixedRetainedQueryWork"
+            val bytesKey = "jointRepairLateMixedRetainedQueryAllocation"
+            stages[workKey] = combine(workKey, stages[workKey] ?: 0L, funding.spent - before)
+            stages[bytesKey] = combine(bytesKey, stages[bytesKey] ?: 0L, funding.allocated - bytes)
+        }
+    }
+
+    private fun clearReceivingProgress() {
         automaticOfferedSample = null
         automaticOfferedVersion = 0L
         automaticOfferedRaw = null
@@ -1321,6 +1367,11 @@ internal class JointLinearRepair(
         receivingReceipt = null
         receivingCutoff = null
         receivingVersion = 0L
+    }
+
+    private fun retire() {
+        closeRankedProbe()
+        clearReceivingProgress()
         val observations = queryObservations(authority.cutObservations().keys)
         for ((key, value) in observations) stages[key] = combine(key, stages[key] ?: 0, value)
         val active = query
@@ -1332,6 +1383,7 @@ internal class JointLinearRepair(
         queryCenterStep = null
         querySawExternal = false
         retainedProposal = null
+        retainedMixedCutoff = null
         publishedQueryIncumbent = null
         active?.close()
     }
