@@ -103,6 +103,7 @@ internal class LinearAuthorityInvocation(
     private var lastExactCapacityVersion = 0L
     private var exactCapacityProved = false
     private var coupledCycleAnchor: Sample? = null
+    private var capturedCapacityAxis = false
     private val groupGuidance = GUIDE_WITH_CHECKED_CAPACITY_GROUP && boundOrdered && capacityReceipt != null
     private val traceGroupBasis = TRACE_PAID_GROUP_BASIS && boundOrdered && capacityReceipt != null
     private var capacityGroup: Pair<Sample, ExactCapacityClosureSearch.Proof>? = null
@@ -499,6 +500,14 @@ internal class LinearAuthorityInvocation(
                 val verifier = capacityVerifier ?: prepareCapacityVerifier(arithmetic, control)?.also {
                     capacityVerifier = it
                 } ?: return@withinWorkAllowance
+                fun observeTrial(stage: String, units: Long) {
+                    observeExactCapacity(stage, units)
+                    if (stage != "ActiveEqualityFreeDimension") return
+                    observeExactCapacity("EqualityDimension${units}Count", 1L)
+                    if (units != 1L && !capturedCapacityAxis && receipt(sample)?.first == version && !control()) {
+                        capturedCapacityAxis = captureCapacityAxis(sample, cutoff, version, units, control)
+                    }
+                }
                 val copies = if (context.semanticsChecker == null) 1L else 2L
                 fun checkWorking(point: Sample, checking: ExecutionControl): BigFraction? {
                     arithmetic.reserve(copies * verifier.witnessBytes)
@@ -534,7 +543,7 @@ internal class LinearAuthorityInvocation(
                             observeExactCapacity("MoveCheckWork", funding.spent - checkWork)
                             observeExactCapacity("MoveCheckAllocation", funding.allocated - checkBytes)
                         }
-                    }, original, ::observeExactCapacity)
+                    }, original, ::observeTrial)
                 observeExactCapacity("Openings", 1L)
                 if (traceGroupBasis) inspectGroupBasis("Opening", component.lastQueryInCurrentNode(), null, control)
                 val proof = trial.search(sample, cutoff, support) { onExactCapacityUse(version) }
@@ -579,6 +588,29 @@ internal class LinearAuthorityInvocation(
         externalOffers[key] = (externalOffers[key] ?: 0L) + units
     }
 
+    private fun captureCapacityAxis(sample: Sample, cutoff: BigFraction, version: Long, dimension: Long,
+        control: ExecutionControl): Boolean {
+        val branch = component.lastQueryInCurrentNode()
+        val pins = (branch ?: context).scope.condition
+        val entries = sample.numIntVars.toLong() + sample.numRealVars + pins.coordinateRestrictionCount +
+            pins.integerRowStorageEntries
+        val available = funding.availableWork
+        val allocation = funding.remainingAllocation
+        val captureWork = 64L + 16L * entries
+        if (captureWork >= available || !funding.reserveAllocation(512L + 256L * entries)) return false
+        control.charge(captureWork)
+        if (control()) return false
+        val integers = sample.ints.joinToString(",")
+        val reals = (0 until sample.numRealVars).joinToString(",") { sample.approximateRealValue(it).toBits().toString() }
+        val rows = pins.integerRows.joinToString("|") { "${it.coefficients}:${it.rhs}:${it.strict}" }
+        println("c % live-capacity-axis source=${context.scope.revision.identity} version=$version cutoff=$cutoff " +
+            "dimension=$dimension work=$available allocation=$allocation branch=${branch != null} " +
+            "bools=${pins.bools} lower=${pins.lower} upper=${pins.upper} rows=$rows ints=$integers realBits=$reals")
+        observeExactCapacity("AxisCaptureWork", captureWork)
+        observeExactCapacity("AxisCaptures", 1L)
+        return true
+    }
+
     private fun proveCoupledCapacityCycle(
         branch: SourceProofContext,
         group: ExactCapacityClosureSearch.Proof,
@@ -591,9 +623,16 @@ internal class LinearAuthorityInvocation(
     ) {
         val pins = branch.scope.condition
         val pinBytes = 512L + 192L * (pins.coordinateRestrictionCount + pins.integerRowStorageEntries)
-        if (!funding.reserveAllocation(pinBytes) || pins.checkWitness(group.point, control) != SourceEvidenceCheck.Checked ||
-            control()
-        ) return
+        if (!funding.reserveAllocation(pinBytes)) {
+            observeExactCapacity("CyclePinAllocationDeclined", 1L)
+            return
+        }
+        val pinCheck = pins.checkWitness(group.point, control)
+        if (pinCheck != SourceEvidenceCheck.Checked || control()) {
+            observeExactCapacity(if (pinCheck is SourceEvidenceCheck.Rejected) "CyclePinsRejected"
+            else "CyclePinsUnavailable", 1L)
+            return
+        }
         observeExactCapacity("CycleOpenings", 1L)
         val available = funding.availableWork
         val groupSize = group.point.numIntVars.toLong() + group.point.numRealVars
