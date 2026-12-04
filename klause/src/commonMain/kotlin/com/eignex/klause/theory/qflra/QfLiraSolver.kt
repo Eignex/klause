@@ -230,6 +230,9 @@ class ExactLiraSearchComponent internal constructor(
     private var partialNumericalCheckDeferred = false
     private var sourceCheckedPoint: List<BigFraction>? = null
     private var sourceCheckedBooleans: IntArray? = null
+    private enum class SourceRowStage { INDEX, ASSERT_SEED, ASSERT_SELECT, POINT_BOUNDS, POINT_SELECT, POINT_ROWS }
+    private val sourceRowClock = LongArray(SourceRowStage.entries.size)
+    private val sourceRowCalls = LongArray(SourceRowStage.entries.size)
     private var candidate: List<BigFraction>? = null
         set(value) {
             field = value
@@ -1065,6 +1068,13 @@ class ExactLiraSearchComponent internal constructor(
         lp.onRestart(context)
     }
     override fun close() {
+        if (sourceRowCalls.any { it != 0L }) {
+            val clocks = SourceRowStage.entries.joinToString(" ") { stage ->
+                "${stage.name}=${sourceRowClock[stage.ordinal]},${sourceRowCalls[stage.ordinal]}"
+            }
+            println("SOURCE_ROW_CLOCK factors=${model.numFactors} rows=${preparedRows.size} bools=${bools.size} $clocks")
+            sourceRowCalls.fill(0)
+        }
         integerDifference?.close()
         integerDifference = null
         floatCandidate = null
@@ -1542,39 +1552,43 @@ class ExactLiraSearchComponent internal constructor(
 
     private fun sourceRowsToAssert(refreshRoot: Boolean): IntArray? {
         if (sourceRowsByBoolean == null) {
-            val dependencies = LinkedHashMap<Int, MutableList<Int>>()
-            val recurring = ArrayList<Int>()
-            for ((index, prepared) in preparedRows.withIndex()) {
-                operationAccounting?.charge(2L + prepared.booleans.size)
+            timeSourceRows(SourceRowStage.INDEX) {
+                val dependencies = LinkedHashMap<Int, MutableList<Int>>()
+                val recurring = ArrayList<Int>()
+                for ((index, prepared) in preparedRows.withIndex()) {
+                    operationAccounting?.charge(2L + prepared.booleans.size)
+                    if (lpStop.poll()) return null
+                    for (variable in prepared.booleans) dependencies.getOrPut(variable) { ArrayList() } += index
+                    if (prepared.disjunction || prepared.row.relation == LinearOp.EQ ||
+                        prepared.row.relation == LinearOp.NE)
+                        recurring += index
+                }
+                operationAccounting?.charge(preparedRows.size.toLong() + dependencies.size + recurring.size + 1L)
                 if (lpStop.poll()) return null
-                for (variable in prepared.booleans) dependencies.getOrPut(variable) { ArrayList() } += index
-                if (prepared.disjunction || prepared.row.relation == LinearOp.EQ ||
-                    prepared.row.relation == LinearOp.NE)
-                    recurring += index
+                sourceRowsByBoolean = dependencies
+                recurringSourceRows += recurring
             }
-            operationAccounting?.charge(preparedRows.size.toLong() + dependencies.size + recurring.size + 1L)
-            if (lpStop.poll()) return null
-            sourceRowsByBoolean = dependencies
-            recurringSourceRows += recurring
-            pendingSourceRows += preparedRows.indices
+            timeSourceRows(SourceRowStage.ASSERT_SEED) { pendingSourceRows += preparedRows.indices }
         }
-        val dependencies = requireNotNull(sourceRowsByBoolean)
-        for (variable in changedSourceBooleans) {
-            val rows = dependencies[variable].orEmpty()
-            operationAccounting?.charge(rows.size.toLong() + 1L)
+        return timeSourceRows(SourceRowStage.ASSERT_SELECT) {
+            val dependencies = requireNotNull(sourceRowsByBoolean)
+            for (variable in changedSourceBooleans) {
+                val rows = dependencies[variable].orEmpty()
+                operationAccounting?.charge(rows.size.toLong() + 1L)
+                if (lpStop.poll()) return null
+                sourceRowTouches += rows.size
+                pendingSourceRows += rows
+            }
+            changedSourceBooleans.clear()
+            // Disjunction choices and disequality sides can change without assigning a source Boolean.
+            operationAccounting?.charge(recurringSourceRows.size.toLong() + 1L)
             if (lpStop.poll()) return null
-            sourceRowTouches += rows.size
-            pendingSourceRows += rows
+            pendingSourceRows += recurringSourceRows
+            val count = if (refreshRoot) preparedRows.size else pendingSourceRows.size
+            operationAccounting?.charge(count.toLong() * (1L + Int.SIZE_BITS - count.countLeadingZeroBits()))
+            if (lpStop.poll()) return null
+            if (refreshRoot) IntArray(preparedRows.size) { it } else pendingSourceRows.toIntArray().apply { sort() }
         }
-        changedSourceBooleans.clear()
-        // Disjunction choices and disequality sides can change without assigning a source Boolean.
-        operationAccounting?.charge(recurringSourceRows.size.toLong() + 1L)
-        if (lpStop.poll()) return null
-        pendingSourceRows += recurringSourceRows
-        val count = if (refreshRoot) preparedRows.size else pendingSourceRows.size
-        operationAccounting?.charge(count.toLong() * (1L + Int.SIZE_BITS - count.countLeadingZeroBits()))
-        if (lpStop.poll()) return null
-        return if (refreshRoot) IntArray(preparedRows.size) { it } else pendingSourceRows.toIntArray().apply { sort() }
     }
 
     private fun assertDisequalities(
@@ -1863,38 +1877,42 @@ class ExactLiraSearchComponent internal constructor(
     private fun acceptsRetainedSourcePoint(): Boolean {
         val point = retainedLpPoint ?: return false
         if (model.numIntVars != 0 || solveContext.certificationPolicy !== ProductionLpCertificationPolicy ||
-            !system.acceptsPoint(point, lpStop)
+            !timeSourceRows(SourceRowStage.POINT_BOUNDS) { system.acceptsPoint(point, lpStop) }
         ) return false
         val prior = sourceCheckedBooleans
         val dependencies = sourceRowsByBoolean
         val selected = if (sourceCheckedPoint === point && prior != null && dependencies != null) {
-            val changed = LinkedHashSet<Int>()
-            operationAccounting?.charge(bools.size.toLong() + 1L)
-            for (variable in bools.indices) {
-                if (prior[variable] == bools[variable]) continue
-                val rows = dependencies[variable].orEmpty()
-                operationAccounting?.charge(rows.size.toLong() + 1L)
+            timeSourceRows(SourceRowStage.POINT_SELECT) {
+                val changed = LinkedHashSet<Int>()
+                operationAccounting?.charge(bools.size.toLong() + 1L)
+                for (variable in bools.indices) {
+                    if (prior[variable] == bools[variable]) continue
+                    val rows = dependencies[variable].orEmpty()
+                    operationAccounting?.charge(rows.size.toLong() + 1L)
+                    if (lpStop.poll()) return false
+                    changed += rows
+                }
+                operationAccounting?.charge(recurringSourceRows.size.toLong() + 1L)
                 if (lpStop.poll()) return false
-                changed += rows
+                changed += recurringSourceRows
+                changed
             }
-            operationAccounting?.charge(recurringSourceRows.size.toLong() + 1L)
-            if (lpStop.poll()) return false
-            changed += recurringSourceRows
-            changed
         } else preparedRows.indices
         var visited = 0L
-        for (index in selected) {
-            visited++
-            val prepared = preparedRows[index]
-            operationAccounting?.charge(prepared.booleans.size.toLong() + 1L)
-            if (lpStop.poll()) return false
-            if (prepared.disjunction && prepared.address !in node.rowAssertions) continue
-            val truth = node.rowTruth(prepared, bools) ?: continue
-            val comparison = prepared.form.comparison(truth) { bools[it] == LIRA_TRUE }
-            val direction = node.disequalityDirections[prepared.address]
-            if (comparison.op == LinearOp.NE && direction == null) return false
-            if (!system.checkedPointSatisfies(comparison, direction, lpStop)) {
-                return false
+        timeSourceRows(SourceRowStage.POINT_ROWS) {
+            for (index in selected) {
+                visited++
+                val prepared = preparedRows[index]
+                operationAccounting?.charge(prepared.booleans.size.toLong() + 1L)
+                if (lpStop.poll()) return false
+                if (prepared.disjunction && prepared.address !in node.rowAssertions) continue
+                val truth = node.rowTruth(prepared, bools) ?: continue
+                val comparison = prepared.form.comparison(truth) { bools[it] == LIRA_TRUE }
+                val direction = node.disequalityDirections[prepared.address]
+                if (comparison.op == LinearOp.NE && direction == null) return false
+                if (!system.checkedPointSatisfies(comparison, direction, lpStop)) {
+                    return false
+                }
             }
         }
         operationAccounting?.charge(bools.size.toLong() + 1L)
@@ -1903,6 +1921,17 @@ class ExactLiraSearchComponent internal constructor(
         if (prior == null) sourceCheckedBooleans = bools.copyOf() else bools.copyInto(prior)
         observeCompleteStage("LP_SOURCE_POINT_ROWS", visited)
         return true
+    }
+
+    private inline fun <T> timeSourceRows(stage: SourceRowStage, action: () -> T): T {
+        if (!completeTraversalObserved) return action()
+        val started = TimeSource.Monotonic.markNow()
+        return try {
+            action()
+        } finally {
+            sourceRowClock[stage.ordinal] += started.elapsedNow().inWholeNanoseconds
+            sourceRowCalls[stage.ordinal]++
+        }
     }
 
     private fun observeCompleteStage(stage: String, count: Long = 1L) {
