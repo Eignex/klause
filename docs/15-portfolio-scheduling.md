@@ -644,9 +644,11 @@ source rows and the paired objective equality within its current grant. Paired
 source equalities and active endpoints can reduce continuous repair to a single
 exact parameter. The worker verifies the paired rows are exact opposites and
 intersects the interval with the remaining working rows. It checks the recovered
-center on the working and original source. It prices closures
-of unloaded activations together and checks the proposed group against the
-working and original source before publishing a strict objective improvement.
+center on the working and original source. It prices closures of unloaded
+activations together and checks the proposed group against the working and
+original source. A retained group can guide the existing frontier toward a
+compatible branch. Numerical traversal checks a stronger discovered witness on
+the original source before crediting the guided branch.
 Explicit incumbent-reuse settings select their own receiving policy.
 
 Imported points remain query incumbents

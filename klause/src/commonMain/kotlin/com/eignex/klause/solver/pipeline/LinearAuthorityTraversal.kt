@@ -86,6 +86,8 @@ internal class LinearAuthorityTraversal(
     private val proofLearning: SourceProofLearning = SourceProofLearning.Disabled,
     private val reliabilityBranching: SourceReliabilityBranching = SourceReliabilityBranching.SourceOrder,
     private val probeCutoff: () -> BigFraction? = { incumbent()?.second },
+    private val groupPreference: ((SourceCondition, SourceCoordinate, BigFraction) -> Pair<Boolean, BigFraction>?)? = null,
+    private val onGroupWitness: ((Sample, BigFraction) -> Unit)? = null,
 ) : SearchBrancher, SearchBranchProposal, SearchNodePolicy, AutoCloseable {
     override val branchKind: SearchBranchKind get() = SearchBranchKind.Arithmetic
     private val booleanCoordinates = source.coordinates.asSequence()
@@ -153,8 +155,10 @@ internal class LinearAuthorityTraversal(
         }
     }
 
-    fun preferCheckedSplitContinuation(): Boolean =
-        (current.split as? CoverageSplit.Integer)?.appliedReliability == true
+    fun preferCheckedSplitContinuation(): Boolean {
+        val split = current.split as? CoverageSplit.Integer ?: return false
+        return split.appliedReliability == true || split.guidedFirst
+    }
 
     fun prepareReliabilityCommit(decision: SearchDecision): (() -> Unit)? {
         if (decision !is SearchDecision.Theory) return null
@@ -762,7 +766,9 @@ internal class LinearAuthorityTraversal(
 
     private fun offerWitness(sample: Sample) {
         if (current.capacityClosures > 0) sample.capacityBranchWitness = true
-        onIncumbent(sample)
+        val guideCutoff = if (onGroupWitness != null) path.asReversed().firstNotNullOfOrNull { it.second.guideCutoff }
+        else null
+        if (guideCutoff != null) onGroupWitness?.invoke(sample, guideCutoff) else onIncumbent(sample)
     }
 
     override fun nextBranch(context: SearchContext): List<SearchDecision>? {
@@ -791,7 +797,15 @@ internal class LinearAuthorityTraversal(
             if (guided.capacityClosures <= current.capacityClosures) observe("numericalCapacityGuidedBranches")
             guided.capacityClosures = maxOf(guided.capacityClosures, current.capacityClosures + 1)
         }
-        val preferUpper = ordinaryUpper && !preferClosure
+        val group = if (preferClosure || split.appliedReliability == true) null
+        else groupPreference?.invoke(current.condition, split.coordinate, split.threshold)
+        if (group != null) {
+            val child = if (group.first) split.above else split.below
+            child.guideCutoff = group.second
+            split.guidedFirst = true
+            observe("numericalPrivateGroupPreferredBranches")
+        }
+        val preferUpper = group?.first ?: (ordinaryUpper && !preferClosure)
         atom?.alternatives()?.let { return if (preferUpper) it.asReversed() else it }
         return (if (preferUpper) listOf(false, true) else listOf(true, false)).map {
             SearchDecision.Theory(IntegerAlternative(split.coordinate, split.threshold, it))
@@ -951,6 +965,7 @@ private class CoverageNode(val condition: SourceCondition) {
     var pending: Boolean = false
     var canPreferCapacityClosure = false
     var capacityClosures = 0
+    var guideCutoff: BigFraction? = null
     var partialBound: SourceEvidence? = null
     var paidBound: SourceEvidence? = null
     var enteredPaidBound: SourceEvidence? = null
@@ -1041,5 +1056,6 @@ private sealed class CoverageSplit(below: SourceCondition, above: SourceConditio
         var reliabilityParent: LinearReliabilityBranching.Parent? = null
         var appliedReliability: kotlin.Boolean? = null
         var paidAdvice = false
+        var guidedFirst = false
     }
 }
