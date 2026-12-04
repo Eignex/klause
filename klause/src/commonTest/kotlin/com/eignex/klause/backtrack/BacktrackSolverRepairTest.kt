@@ -257,6 +257,28 @@ class BacktrackSolverRepairTest {
     }
 
     @Test
+    fun `repair should yield the first improvement before rebinding a sibling scope`() {
+        val problem = Problem(0, 1, arrayOf(IntDomain(0, 5)), emptyArray()).bake()
+        val objective = LinearObjective(intCoefficients = longArrayOf(1L))
+        val params = BacktrackParams(valueSelector = IndomainMax)
+        BacktrackSolver(problem).openRepair(objective, params).use { repair ->
+            assertTrue(repair.beginExact(Assumptions.None, 100L, BigFraction.ofLong(6L), ExecutionControl.Never))
+
+            val yielded = repair.runSliceUntilIncumbent(ExecutionControl.Never, Long.MAX_VALUE, 100L)
+            val first = assertNotNull(yielded.sample)
+            assertEquals(5L, first.intValue(0))
+            assertTrue(yielded.yieldedAtIncumbent)
+            assertNull(yielded.reason)
+
+            val pins = Assumptions.None.withInt(0, 3L)
+            assertTrue(repair.beginExact(pins, 100L, objective.evaluateExact(first), ExecutionControl.Never))
+            val sibling = repair.runSlice(ExecutionControl.Never, Long.MAX_VALUE, 100L)
+
+            assertEquals(3L, assertNotNull(sibling.sample).intValue(0))
+        }
+    }
+
+    @Test
     fun `repair should keep lifetime cancellation terminal until another fragment begins`() {
         val objective = LinearObjective(boolWeights = longArrayOf(-1L))
         val solver = BacktrackSolver(Problem(1, 0, emptyArray(), emptyArray()).bake())

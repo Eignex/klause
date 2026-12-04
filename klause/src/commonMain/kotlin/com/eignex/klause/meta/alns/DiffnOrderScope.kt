@@ -1,5 +1,7 @@
 package com.eignex.klause.meta.alns
 
+import com.eignex.klause.factor.arithmetic.ReifiedLinear
+import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.scheduling.Diffn
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.propagation.Assumptions
@@ -71,12 +73,21 @@ internal object DiffnOrderScope {
 
     // Null steps let the caller meter the source scan, graph traversal and pin construction separately
     // from the retained search. All original disjunctions and their booleans remain available to repair.
-    fun proposals(problem: BakedProblem, objective: LinearObjective, center: Sample): Iterator<Assumptions?> =
+    fun proposals(
+        problem: BakedProblem,
+        objective: LinearObjective,
+        center: Sample,
+        preparePlacement: () -> Unit = {},
+    ): Iterator<Assumptions?> =
         sequence {
             val rectangles = LinkedHashSet<Box>()
             val graph = Array(2) { Orders() }
+            var hasPlacementClauses = false
+            var hasReifiedPositions = false
             for (factor in problem.factors) {
                 yield(null)
+                if (factor is Clause && factor.literals.size > 1) hasPlacementClauses = true
+                if (factor is ReifiedLinear && factor.vars.size == 2) hasReifiedPositions = true
                 if (factor !is Diffn || !factor.varSize) continue
                 val boxes = ArrayList<Box>(factor.n)
                 for (i in 0 until factor.n) {
@@ -104,6 +115,7 @@ internal object DiffnOrderScope {
                     }
                 }
             }
+            if (hasPlacementClauses && hasReifiedPositions) preparePlacement()
 
             val anchors = ArrayList<Anchor>()
             val widest = arrayOfNulls<Box>(graph.size)

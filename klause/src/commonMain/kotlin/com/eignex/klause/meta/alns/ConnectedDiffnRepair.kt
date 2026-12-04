@@ -18,7 +18,12 @@ internal class ConnectedDiffnRepair(
     private val params: BacktrackParams,
     private val lp: LpConfig,
 ) : AutoCloseable {
-    class Step(val work: Long, val sample: Sample? = null, val nodes: Long = 0L)
+    class Step(
+        val work: Long,
+        val sample: Sample? = null,
+        val nodes: Long = 0L,
+        val yieldedForPlacement: Boolean = false,
+    )
 
     private var cancellation = ExecutionControl.Never
 
@@ -39,6 +44,8 @@ internal class ConnectedDiffnRepair(
     private var admitted = false
     private var proposalCenter: Sample? = null
     private var proposals: Iterator<Assumptions?>? = null
+    private var placement = false
+    private var hasPlacement = false
     private var scope: Assumptions? = null
     private var scopeAssumptions: Assumptions? = null
     private var bound = false
@@ -52,6 +59,7 @@ internal class ConnectedDiffnRepair(
         assumptions: Assumptions,
         control: ExecutionControl,
         offer: Long,
+        placementContinuation: Boolean = false,
         acquireCenter: () -> Sample,
     ): Step {
         cancellation = control
@@ -84,9 +92,13 @@ internal class ConnectedDiffnRepair(
         }
         if (!admitted || remaining == 0L || stop()) return Step(grant - remaining)
         val center = acquireCenter()
-        if (!bound && proposalCenter !== center) {
+        if (!bound && (proposalCenter !== center || placementContinuation && !placement)) {
             proposalCenter = center
-            proposals = DiffnOrderScope.proposals(source.problem, objective, center)
+            placement = placementContinuation
+            proposals = if (placementContinuation) sequence {
+                yieldAll(DiffnPlacementScope.proposal(source.problem, center))
+                yieldAll(geometricProposals(center).asSequence())
+            }.iterator() else geometricProposals(center)
             scope = null
             scopeAssumptions = null
         }
@@ -124,7 +136,9 @@ internal class ConnectedDiffnRepair(
         val beforeDecisions = decisions?.spent ?: 0L
         val bounded = minOf(remaining, params.nodeBudget?.decisionsLeft() ?: Long.MAX_VALUE)
         if (bounded == 0L) return Step(grant - remaining)
-        val step = search.runSlice(this.stop, Long.MAX_VALUE, bounded)
+        val step = if (hasPlacement && !placement) {
+            search.runSliceUntilIncumbent(this.stop, Long.MAX_VALUE, bounded)
+        } else search.runSlice(this.stop, Long.MAX_VALUE, bounded)
         val measured = (search.work - before).coerceAtLeast(0L)
         val over = (measured - bounded).coerceAtLeast(0L)
         charge(measured, (decisions?.spent ?: 0L) - beforeDecisions)
@@ -136,8 +150,11 @@ internal class ConnectedDiffnRepair(
             scope = null
             scopeAssumptions = null
         }
-        return Step(grant - remaining, step.sample, nodes)
+        return Step(grant - remaining, step.sample, nodes, step.yieldedAtIncumbent)
     }
+
+    private fun geometricProposals(center: Sample): Iterator<Assumptions?> =
+        DiffnOrderScope.proposals(source.problem, objective, center) { hasPlacement = true }
 
     private fun open(): RepairSearch {
         val preset = BacktrackPresets.conflictDriven(randomSeed = params.randomSeed)
