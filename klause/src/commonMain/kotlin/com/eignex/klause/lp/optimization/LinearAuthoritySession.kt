@@ -29,6 +29,11 @@ import com.eignex.klause.solver.evidence.SourceScope
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 
+internal enum class RetainedProbeState {
+    NoQuery, NoPackedRows, NoSession, NoOwner, DifferentScope, NoGuidance, NoOptimalCandidate, NoBasis,
+    NoReservation, UnavailableFactor, Ready,
+}
+
 internal class LinearAuthoritySession(
     private val budget: SourceLpBudget,
     private val onLifecycle: (String, Long) -> Unit = { _, _ -> },
@@ -287,6 +292,18 @@ internal class LinearAuthoritySession(
     fun <T> withGuidance(cancellation: ExecutionControl, block: (ExecutionControl) -> T?): T? {
         val reservation = admission ?: return null
         return budget.resumeSparse(reservation, cancellation) { _, active -> block(active) }
+    }
+
+    fun retainedProbeState(scope: SourceScope, checking: ExecutionControl): RetainedProbeState {
+        val current = owner ?: return RetainedProbeState.NoOwner
+        if (authority != scope || query?.scope != scope) return RetainedProbeState.DifferentScope
+        val guide = completed ?: return RetainedProbeState.NoGuidance
+        if (!guide.optimalCandidate) return RetainedProbeState.NoOptimalCandidate
+        val basis = guide.probeBasis ?: return RetainedProbeState.NoBasis
+        if (completedPolicy == null || admission == null) return RetainedProbeState.NoReservation
+        checking.charge(basis.basicVars.size.toLong() + basis.status.size + 1L)
+        return if (!checking() && current.hasRetainedProbeBasis(basis)) RetainedProbeState.Ready
+        else RetainedProbeState.UnavailableFactor
     }
 
     fun <T> withDirectionalBounds(
