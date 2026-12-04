@@ -56,6 +56,8 @@ internal class LpDirectionalHistory(
 
     val hasReliableHistory: Boolean get() = reliableStamp >= 0L && stamp - reliableStamp <= maxAge
 
+    fun onlyIndexedCandidate(variable: VarRef): Boolean = candidateCount == 1 && candidates?.get(0) == variable
+
     val hasValueHistory: Boolean get() = valueStamp >= 0L && stamp - valueStamp <= maxAge
 
     val hasCollectionHistory: Boolean get() = collectionStamp >= 0L && stamp - collectionStamp <= maxAge

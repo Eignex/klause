@@ -213,6 +213,13 @@ internal class LpHints(
         available: (VarRef) -> Boolean,
         cancelled: () -> Boolean,
     ): VarRef? {
+        if (separatedVariableGainsOnly && history.hasReliableHistory) {
+            when {
+                !hasDirectionalScore() -> observe("VARIABLE_ADMISSION_NO_LIVE_POINT")
+                baseline != null && history.onlyIndexedCandidate(baseline) -> observe("VARIABLE_ADMISSION_BASELINE_ONLY")
+                else -> observe("VARIABLE_ADMISSION_CAN_COMPARE")
+            }
+        }
         beginPassiveSelection()
         if (!hasDirectionalScore()) return baseline.also { selected(null) }
         if (baseline == null) return selectVariable(null, null, cancelled)
