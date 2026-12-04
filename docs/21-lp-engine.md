@@ -297,9 +297,9 @@ conflict pruning. Heuristic LP seeding consumes floating coordinates directly an
 requests no certificate.
 Exact point reconstruction checks every bound. It skips matrix products for zero
 primal coordinates and objective products for zero objective coefficients. Row
-activities can accumulate in checked signed words within the bit allowance. A
-fractional operand or overflowing operation promotes its row to the ordinary
-fixed-width rational check. Point reconstruction reuses converted coordinates
+activities use checked signed words for an integral term when the operands and
+both intermediate results fit. Other terms use the fixed-width rational
+operations with the same bound checks. Point reconstruction reuses converted coordinates
 where the source origin is zero. The complete input is admitted before these
 shortcuts.
 Reconstruction shares a complete immutable coefficient capture across models with

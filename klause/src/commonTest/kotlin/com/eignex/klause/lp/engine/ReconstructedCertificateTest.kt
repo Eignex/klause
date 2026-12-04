@@ -450,6 +450,26 @@ class ReconstructedCertificateTest {
     }
 
     @Test
+    fun `fractional activities should retain the original proof allowance`() {
+        val model = LpBuilder().apply {
+            addVar(0L, 1L)
+            addRow(intArrayOf(0), longArrayOf(1L), Relation.LE, 1L)
+        }.build(Sense.MINIMIZE)
+        val primal = doubleArrayOf(0.5)
+        val rational = reconstructCertificate(
+            model, primal, limits = ReconstructionLimits(maxBits = 63), claim = LpClaim.FEASIBLE_COMPLETION,
+        )
+        val witness = assertNotNull(rational.witness)
+
+        val result = reconstructCertificate(
+            model, primal, claim = LpClaim.FEASIBLE_COMPLETION,
+            limits = ReconstructionLimits(maxWork = rational.metrics.work, maxAllocation = rational.metrics.allocation),
+        )
+
+        assertEquals(witness.primal, result.witness?.primal)
+    }
+
+    @Test
     fun `strict equality should be a bound but never a feasible point`() {
         val zero = ExactLpNumber.of(0L)
         val source = ExactLpModel(
