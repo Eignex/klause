@@ -1871,7 +1871,7 @@ internal class ResumableMinimize(
                 deferSimplex -> "SOURCE_GUIDANCE"
                 pruned -> "OTHER_BOUND"
                 else -> "NO_SCALAR_CALLBACK"
-            }, lpEngine.propagator.state, pruned)
+            }, lpEngine.propagator.state, pruned, session)
             // Fixings read the incumbent's own cutoff, so only a prune whose bound stays below that cutoff relies on
             // the gap; it and everything learned from it hold only for points below the recorded bound.
             val gap = params.optimalityGap

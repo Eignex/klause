@@ -154,6 +154,7 @@ internal class LpHints(
         fallbackDecline: String = "NO_SCALAR_CALLBACK",
         authoritativeState: LpExactState? = null,
         pruned: Boolean = false,
+        session: PropagationSession? = null,
     ) {
         passiveChoice?.clear()
         passiveValues?.clear()
@@ -170,7 +171,9 @@ internal class LpHints(
                 !pruned -> LpChildBoundCensus.Outcome.OPEN
                 else -> null
             }
-            history.observeChildBound(outcome)
+            history.observeChildBound(outcome) { attribution ->
+                if (ordinaryProofBound == "LINEAR" && session != null) attribution.classify(session) else null
+            }
         }
         history.finishNode()
         if (scopeModel == null || state == null) return
@@ -208,16 +211,18 @@ internal class LpHints(
     ) {
         if (alternatives.size != 2) return
         val floor = ordinaryBoxFloor
+        var finalFloor = Long.MIN_VALUE
         history.observeOrdinaryOrder(alternatives[0], alternatives[1],
             forecast = { decision -> floor?.let { forecastChildBox(session, objective, it, cutoff, decision) } },
             forecastAfterFixing = afterFixing@{ first, second ->
-                val finalFloor = currentBoxFloor()
+                finalFloor = currentBoxFloor()
                 if (finalFloor == Long.MIN_VALUE) return@afterFixing null
                 if (floor != null && finalFloor > floor) observe("CURRENT_CHILD_BOX_FLOOR_TIGHTER")
                 val firstPrunes = forecastChildBox(session, objective, finalFloor, cutoff, first)
                 val secondPrunes = forecastChildBox(session, objective, finalFloor, cutoff, second)
                 if (firstPrunes == null || secondPrunes == null) null else firstPrunes to secondPrunes
-            })
+            },
+            attribution = { LpChildBoxAttribution.capture(session, objective, finalFloor, cutoff, alternatives[0]) })
     }
 
     fun commit(decision: SearchDecision, depth: Int, cancelled: ExecutionControl = ExecutionControl.Never) {

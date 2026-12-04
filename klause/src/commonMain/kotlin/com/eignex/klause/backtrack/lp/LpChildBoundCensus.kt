@@ -17,6 +17,9 @@ internal class LpChildBoundCensus(private val observe: (String) -> Unit, private
         var excludedByBox: Boolean? = null
         var evaluatedCurrentBox = false
         var excludedByCurrentBox: Boolean? = null
+        var firstCommitted = false
+        var attribution: LpChildBoxAttribution? = null
+        var firstLinearCause: LpChildBoxAttribution.Cause? = null
     }
 
     private data class Sample(val split: Split, val startedAt: Long, val endedAt: Long, val openUp: Boolean?)
@@ -58,6 +61,7 @@ internal class LpChildBoundCensus(private val observe: (String) -> Unit, private
     fun commit(frame: Frame, up: Boolean) {
         if (frame.committed) return
         frame.committed = true
+        frame.firstCommitted = frame.direction == up
         if (frame.wouldReorder && frame.direction == up) observe("CHILD_BOUND_WOULD_CHANGE_COMMIT")
         if (frame.excludedByBox == up && frame.direction == up) observe("CHILD_BOX_WOULD_CHANGE_COMMIT")
         if (frame.excludedByCurrentBox == up && frame.direction == up) observe("CURRENT_CHILD_BOX_WOULD_CHANGE_COMMIT")
@@ -81,7 +85,13 @@ internal class LpChildBoundCensus(private val observe: (String) -> Unit, private
         }
     }
 
-    fun finish(frame: Frame, up: Boolean, outcome: Outcome, stamp: Long) {
+    fun finish(
+        frame: Frame,
+        up: Boolean,
+        outcome: Outcome,
+        stamp: Long,
+        linearCause: () -> LpChildBoxAttribution.Cause? = { null },
+    ) {
         if (stamp - frame.startedAt > maxAge) return
         if (up) {
             if (frame.upper != null) return
@@ -89,6 +99,11 @@ internal class LpChildBoundCensus(private val observe: (String) -> Unit, private
         } else {
             if (frame.lower != null) return
             frame.lower = outcome
+        }
+        if (frame.firstCommitted && frame.direction == up) {
+            frame.firstLinearCause = linearCause()
+            frame.firstLinearCause?.let { observe("CHILD_BOX_ATTRIBUTION_FIRST_${it.name}") }
+            frame.attribution = null
         }
         observe(if (outcome == Outcome.PROVED) "CHILD_BOUND_PROVED" else "CHILD_BOUND_OPEN")
         if (outcome == Outcome.PROVED) {
@@ -111,6 +126,9 @@ internal class LpChildBoundCensus(private val observe: (String) -> Unit, private
         }
         val lower = frame.lower ?: return
         val upper = frame.upper ?: return
+        if ((if (frame.direction == true) lower else upper) == Outcome.OPEN) {
+            frame.firstLinearCause?.let { observe("CHILD_BOX_ATTRIBUTION_OPEN_SIBLING_${it.name}") }
+        }
         val openUp = if (lower == upper) null else upper == Outcome.OPEN
         samples[(stamp % samples.size).toInt()] = Sample(frame.split, frame.startedAt, stamp, openUp)
         observe(if (openUp == null) "CHILD_BOUND_EQUAL_PAIR" else "CHILD_BOUND_MIXED_PAIR")

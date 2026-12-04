@@ -213,6 +213,7 @@ internal class LpDirectionalHistory(
         second: SearchDecision,
         forecast: (SearchDecision) -> Boolean?,
         forecastAfterFixing: (SearchDecision, SearchDecision) -> Pair<Boolean, Boolean>?,
+        attribution: () -> LpChildBoxAttribution?,
     ) {
         val parent = parents?.getOrNull(depth) ?: return
         val frame = parent.frame ?: return
@@ -224,14 +225,18 @@ internal class LpDirectionalHistory(
         census?.forecast(frame, up, firstPrunes, secondPrunes)
         val current = forecastAfterFixing(first, second) ?: return
         census?.forecastAfterFixing(frame, up, current.first, current.second)
+        frame.attribution = attribution()
     }
 
-    fun observeChildBound(outcome: LpChildBoundCensus.Outcome?) {
+    fun observeChildBound(
+        outcome: LpChildBoundCensus.Outcome?,
+        classify: (LpChildBoxAttribution) -> LpChildBoxAttribution.Cause?,
+    ) {
         val child = childBound ?: return
         childBound = null
         val frame = child.parent.frame ?: return
         if (outcome == null) return
-        census?.finish(frame, child.up, outcome, stamp)
+        census?.finish(frame, child.up, outcome, stamp) { frame.attribution?.let(classify) }
     }
 
     private fun Parent.direction(decision: SearchDecision): Boolean? {

@@ -18,15 +18,24 @@ internal fun forecastChildBox(
     decision: SearchDecision,
 ): Boolean? {
     if (!cutoff.isFinite() || abs(cutoff) >= EXACT_LONG_DOUBLE) return null
+    val projected = projectChildBox(session, objective, parentFloor, decision) ?: return null
+    return projected >= ceil(cutoff).toLong()
+}
+
+internal fun projectChildBox(
+    session: PropagationSession,
+    objective: LinearObjective,
+    parentFloor: Long,
+    decision: SearchDecision,
+): Long? {
     // The parent floor can precede tightening. The delta from the current domain only raises that lower bound
     // by the additional cost forced by the branch.
-    val projected = try {
+    return try {
         val increment = objective.branchBoxIncrease(session, decision) ?: return null
         addExact(parentFloor, increment)
     } catch (_: CheckedLongOverflowException) {
-        return null
+        null
     }
-    return projected >= ceil(cutoff).toLong()
 }
 
 private fun LinearObjective.branchBoxIncrease(session: PropagationSession, decision: SearchDecision): Long? =
@@ -60,4 +69,4 @@ private fun LinearObjective.branchBoxIncrease(session: PropagationSession, decis
         else -> null
     }
 
-private const val EXACT_LONG_DOUBLE = 9_007_199_254_740_992.0
+internal const val EXACT_LONG_DOUBLE = 9_007_199_254_740_992.0
