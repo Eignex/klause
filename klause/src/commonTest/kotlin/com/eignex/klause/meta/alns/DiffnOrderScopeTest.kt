@@ -2,8 +2,13 @@ package com.eignex.klause.meta.alns
 
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
+import com.eignex.klause.factor.arithmetic.Linear
+import com.eignex.klause.factor.arithmetic.ReifiedLinear
+import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.scheduling.Diffn
 import com.eignex.klause.ir.IntDomain
+import com.eignex.klause.ir.LinearOp
+import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.propagation.Assumptions
@@ -15,6 +20,31 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 
 class DiffnOrderScopeTest {
+    @Test
+    fun `a placement scope should reopen a linked end and hold an unrelated direction`() {
+        val rectangles = listOf(0 to 1, 1 to 2).map { (left, right) ->
+            Diffn(
+                intArrayOf(left, right), intArrayOf(left + 3, right + 3), longArrayOf(), longArrayOf(2L, 2L),
+                widthVars = intArrayOf(left + 6, right + 6),
+            )
+        }
+        val ends = (0..2).map { start ->
+            Linear(intArrayOf(1, 1, -1), intArrayOf(start, start + 6, start + 9), LinearOp.EQ, 0)
+        }
+        fun direction(id: Int, end: Int, start: Int) =
+            ReifiedLinear(id, intArrayOf(1, -1), intArrayOf(end, start), LinearOp.LE, -1)
+        val placements = listOf(
+            direction(0, 9, 1), direction(1, 1, 9), Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
+            direction(2, 10, 2), direction(3, 2, 10), Clause(intArrayOf(Lit.make(2, true), Lit.make(3, true))),
+        )
+        val problem = Problem(4, 12, Array(12) { IntDomain(0, 50) }, rectangles + ends + placements).bake()
+        val center = Sample(booleanArrayOf(true, false, true, false), longArrayOf(0, 9, 15, 0, 0, 0, 8, 5, 4, 8, 14, 19))
+
+        val pins = DiffnPlacementScope.proposal(problem, center).filterNotNull().single()
+
+        assertEquals(mapOf(2 to true), pins.bools)
+    }
+
     @Test
     fun `a shared rectangle requires common origins in distinct variable size factors`() {
         fun rectangle(left: Int, right: Int) = Diffn(

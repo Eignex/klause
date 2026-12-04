@@ -192,6 +192,9 @@ internal interface RepairSearch : AutoCloseable {
 
     fun runSlice(cancellation: ExecutionControl, millis: Long, work: Long): RepairSearchStep
 
+    fun runSliceUntilIncumbent(cancellation: ExecutionControl, millis: Long, work: Long): RepairSearchStep =
+        runSlice(cancellation, millis, work)
+
     // The cutoff must be non-increasing across calls: the reused session keeps permanent objective-bound
     // clauses, which stay sound only while every stale bound is looser than the current one.
     fun repair(assumptions: Assumptions, decisionBudget: Long, cutoff: Double,
@@ -210,7 +213,11 @@ internal interface RepairSearch : AutoCloseable {
     override fun close() {}
 }
 
-internal data class RepairSearchStep(val sample: Sample?, val reason: TerminationReason?)
+internal data class RepairSearchStep(
+    val sample: Sample?,
+    val reason: TerminationReason?,
+    val yieldedAtIncumbent: Boolean = false,
+)
 
 internal class SearchInitializationCancelled(val stats: SolveStats, val work: Long) :
     CancellationException("search initialization cancelled")

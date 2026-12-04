@@ -475,20 +475,36 @@ internal class Alns(
         ): Long {
             if (work == 0L) return 0L
             val repair = checkNotNull(connected)
+            val control = params.cancellation.shorten(1.0 / CONNECTED_SHARE)
+            var used = 0L
+            var charged = 0L
+            fun absorb(step: ConnectedDiffnRepair.Step): Boolean {
+                used += step.work
+                telemetry.repairCpNodes += step.nodes
+                if (params.cancellation.workScheduled()) telemetry.repairDebt = repair.debt
+                val nextCharge = connectedCharge(used, params, instructionsPerWork)
+                telemetry.outerAllowance += nextCharge - charged
+                charged = nextCharge
+                val sample = step.sample ?: return false
+                if (!adopt(sample)) return false
+                onIncumbent?.invoke(result())
+                return true
+            }
             val started = TimeSource.Monotonic.markNow()
-            val step = repair.advance(params.assumptions, params.cancellation.shorten(1.0 / CONNECTED_SHARE), work) {
+            val step = repair.advance(params.assumptions, control, work) {
                 pooled.acquire(bestSample, params.cancellation)?.let { sample ->
                     if (adopt(sample, publish = false)) onIncumbent?.invoke(result())
                 }
                 bestSample
             }
             telemetry.repairNanos += started.elapsedNow().inWholeNanoseconds
-            telemetry.repairCpNodes += step.nodes
-            if (params.cancellation.workScheduled()) telemetry.repairDebt = repair.debt
-            val charged = connectedCharge(step.work, params, instructionsPerWork)
-            telemetry.outerAllowance += charged
-            if (step.sample != null && adopt(step.sample)) {
-                onIncumbent?.invoke(result())
+            if (absorb(step) && step.yieldedForPlacement && used < work && !control()) {
+                val continued = TimeSource.Monotonic.markNow()
+                val follow = repair.advance(params.assumptions, control, work - used, placementContinuation = true) {
+                    bestSample
+                }
+                telemetry.repairNanos += continued.elapsedNow().inWholeNanoseconds
+                absorb(follow)
             }
             return charged
         }

@@ -229,7 +229,16 @@ class BacktrackSolver internal constructor(
                 }
             }
 
-            override fun runSlice(cancellation: ExecutionControl, millis: Long, work: Long): RepairSearchStep {
+            override fun runSlice(cancellation: ExecutionControl, millis: Long, work: Long): RepairSearchStep =
+                runSlice(cancellation, millis, work, false)
+
+            override fun runSliceUntilIncumbent(
+                cancellation: ExecutionControl, millis: Long, work: Long,
+            ): RepairSearchStep = runSlice(cancellation, millis, work, true)
+
+            private fun runSlice(
+                cancellation: ExecutionControl, millis: Long, work: Long, pauseAfterIncumbent: Boolean,
+            ): RepairSearchStep {
                 terminal?.let { return it }
                 check(!closed) { "repair search is closed" }
                 check(started) { "no repair fragment has been started" }
@@ -237,7 +246,13 @@ class BacktrackSolver internal constructor(
                     if (deferredPreparation) return RepairSearchStep(best, null)
                     return RepairSearchStep(best, TerminationReason.Cancelled).also { terminal = it }
                 }
-                val result = handle.runSlice(cancellation, millis, work) { best = it.sample }
+                var yielded = false
+                val result = if (pauseAfterIncumbent) {
+                    handle.runSliceUntilIncumbent(cancellation, millis, work) {
+                        best = it.sample
+                        yielded = true
+                    }
+                } else handle.runSlice(cancellation, millis, work) { best = it.sample }
                 val reason = when {
                     !deferredPreparation && activeCancellation() -> TerminationReason.Cancelled
                     result is MinimizeResult.BestFound -> result.reason
@@ -246,7 +261,7 @@ class BacktrackSolver internal constructor(
                     result != null -> TerminationReason.SearchExhausted
                     else -> null
                 }
-                return RepairSearchStep(best, reason).also { if (reason != null) terminal = it }
+                return RepairSearchStep(best, reason, yielded).also { if (reason != null) terminal = it }
             }
 
             override fun close() {

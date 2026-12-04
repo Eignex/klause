@@ -881,6 +881,21 @@ internal class ResumableMinimize(
         sliceMillis: Long,
         sliceNodes: Long,
         onIncumbent: (MinimizeResult.WithSample) -> Unit,
+    ): MinimizeResult? = runSlice(global, sliceMillis, sliceNodes, false, onIncumbent)
+
+    internal fun runSliceUntilIncumbent(
+        global: ExecutionControl,
+        sliceMillis: Long,
+        sliceNodes: Long,
+        onIncumbent: (MinimizeResult.WithSample) -> Unit,
+    ): MinimizeResult? = runSlice(global, sliceMillis, sliceNodes, true, onIncumbent)
+
+    private fun runSlice(
+        global: ExecutionControl,
+        sliceMillis: Long,
+        sliceNodes: Long,
+        pauseAfterIncumbent: Boolean,
+        onIncumbent: (MinimizeResult.WithSample) -> Unit,
     ): MinimizeResult? {
         repaidWork = 0L
         done?.let { return it }
@@ -907,20 +922,18 @@ internal class ResumableMinimize(
             if (rebindable) externalCutoff()
             while (true) {
                 when (val e = runUntilEvent()) {
-                    is StepEvent.Incumbent -> onIncumbent(e.result)
+                    is StepEvent.Incumbent -> {
+                        onIncumbent(e.result)
+                        if (pauseAfterIncumbent) {
+                            pauseSlice()
+                            return null
+                        }
+                    }
 
                     is StepEvent.Terminal -> return e.result
 
                     StepEvent.Paused -> {
-                        if (!clauseExchangeEnded) {
-                            if (sliceCancelled())
-                                params.clauseExchange?.onSearchEnd(session)
-                            else
-                                params.clauseExchange?.onSearchPause(session)
-                        }
-                        slice.noteOverspend()
-                        // Restarts sample root fixings too, but an arm that restarts rarely would show none of its own.
-                        sink.search.observeRootFixed(session.rootFixedVariableCount())
+                        pauseSlice()
                         return null
                     }
                 }
@@ -929,6 +942,16 @@ internal class ResumableMinimize(
             closeAfter(failure)
             throw failure
         }
+    }
+
+    private fun pauseSlice() {
+        if (!clauseExchangeEnded) {
+            if (sliceCancelled()) params.clauseExchange?.onSearchEnd(session)
+            else params.clauseExchange?.onSearchPause(session)
+        }
+        slice.noteOverspend()
+        // A rarely restarting arm needs observations even when it yields before a restart.
+        sink.search.observeRootFixed(session.rootFixedVariableCount())
     }
 
     private fun scopedLpWorkRemaining(): Long? {
