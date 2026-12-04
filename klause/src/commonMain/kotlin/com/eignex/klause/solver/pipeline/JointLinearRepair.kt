@@ -1383,7 +1383,7 @@ internal class JointLinearRepair(
 private const val QUERY_SLICE_MILLIS = 10L
 private const val QUERY_SLICE_WORK = 64L
 private const val RECEIVING_MIXED_WINDOWS = 4
-private const val RETAIN_RETURNED_CHECK = false
+private const val RETAIN_RETURNED_CHECK = true
 private const val MAX_REFUTED_CONDITIONS = 4
 private const val MAX_REFUTATION_ENTRIES = 4096
 private const val MAX_REFUTATION_SCALAR_BITS = 4096
