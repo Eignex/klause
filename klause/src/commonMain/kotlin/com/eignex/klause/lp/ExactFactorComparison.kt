@@ -8,6 +8,7 @@ import com.eignex.klause.ir.RealConstants
 import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.complemented
 import com.eignex.klause.simplex.exact.ExactRationalInequality
+import com.eignex.util.collections.IntArrayList
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
@@ -171,11 +172,18 @@ internal class ExactRowForm(
     }
 }
 
+private val noBooleanLiterals = IntArray(0)
+
+private class ExactRowBooleanBuffer {
+    val literals = IntArrayList()
+    val coefficients = ArrayList<BigFraction>()
+}
+
 internal fun LinearRow.exactForm(realColumns: Int, pool: ExactRowTermPool? = null): ExactRowForm {
     val terms = HashMap<Int, BigFraction>()
-    val booleanLiterals = ArrayList<Int>()
-    val booleanCoefficients = ArrayList<BigFraction>()
+    var booleans: ExactRowBooleanBuffer? = null
     val c = constants
+    var hasReals = c is RealConstants
     val rhs = when (c) {
         is IntegralConstants -> c.exactBound.asFraction()
         is RealConstants -> c.bound.asFraction()
@@ -193,24 +201,28 @@ internal fun LinearRow.exactForm(realColumns: Int, pool: ExactRowTermPool? = nul
         val reference = ref(k)
         when {
             Term.isBool(reference) -> {
-                booleanLiterals += Term.lit(reference)
-                booleanCoefficients += coefficient
+                val buffer = booleans ?: ExactRowBooleanBuffer().also { booleans = it }
+                buffer.literals.add(Term.lit(reference))
+                buffer.coefficients.add(coefficient)
             }
 
             Term.isInt(reference) -> terms.add(realColumns + Term.intVar(reference), coefficient)
 
-            else -> terms.add(Term.realVar(reference), coefficient)
+            else -> {
+                hasReals = hasReals || Term.isReal(reference)
+                terms.add(Term.realVar(reference), coefficient)
+            }
         }
     }
     val captured = pool?.captureOwned(terms)
     return ExactRowForm(
         captured?.coefficients ?: terms,
         rhs,
-        booleanLiterals.toIntArray(),
-        booleanCoefficients,
+        booleans?.literals?.toIntArray() ?: noBooleanLiterals,
+        booleans?.coefficients.orEmpty(),
         relation,
         strict,
-        hasReals = c is RealConstants || (0 until size).any { Term.isReal(ref(it)) },
+        hasReals = hasReals,
         ordered = captured?.ordered ?: ExactOrderedTerms(terms),
     )
 }
