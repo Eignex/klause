@@ -73,28 +73,42 @@ class DiffnOrderScopeTest {
 
     @Test
     fun `a realized rectangle separation should connect an exterior end to the span support`() {
+        assertEquals(mapOf(3 to 7L, 7 to 5L, 11 to 4L, 15 to 3L), spanSupportPins(foldedEndpoint = false))
+    }
+
+    @Test
+    fun `matching exact equalities should recover a folded span endpoint`() {
+        assertEquals(mapOf(3 to 7L, 7 to 5L, 11 to 4L, 15 to 3L), spanSupportPins(foldedEndpoint = true))
+    }
+
+    private fun spanSupportPins(foldedEndpoint: Boolean): Map<Int, Long> {
         val rectangles = listOf(0 to 1, 1 to 3, 2 to 3).map { (left, right) ->
             Diffn(
                 intArrayOf(left, right), intArrayOf(left + 4, right + 4), longArrayOf(), longArrayOf(),
                 widthVars = intArrayOf(left + 8, right + 8), heightVars = intArrayOf(left + 12, right + 12),
             )
         }
-        val ends = (0..3).map { box ->
+        val ends = (1..3).map { box ->
             Linear(longArrayOf(1, 1, -1), intArrayOf(box, box + 8, box + 16), LinearOp.EQ, 0L)
         } + Linear(longArrayOf(1, 1, -1), intArrayOf(7, 15, 20), LinearOp.EQ, 0L)
-        val support = listOf(DifferenceEdge(16, 6, 1L), DifferenceEdge(20, 18, 0L), DifferenceEdge(18, 0, -7L))
+        val span = if (foldedEndpoint) listOf(
+            Linear(longArrayOf(-1, 1, -2, 3), intArrayOf(8, 21, 22, 23), LinearOp.EQ, 0L),
+            Linear(longArrayOf(-3, 1, 2, -1, -1), intArrayOf(23, 16, 22, 0, 21), LinearOp.EQ, -2L),
+        ) else listOf(Linear(longArrayOf(1, 1, -1), intArrayOf(0, 8, 16), LinearOp.EQ, 0L))
+        val endpoint = if (foldedEndpoint) 6L else 8L
+        val support = listOf(
+            DifferenceEdge(16, 6, 9L - endpoint), DifferenceEdge(20, 18, 0L), DifferenceEdge(18, 0, -7L),
+        )
         val rows = support.map { edge ->
             Linear(longArrayOf(1, -1), intArrayOf(edge.target, edge.source), LinearOp.LE, edge.bound)
         }
-        val problem = Problem(0, 21, Array(21) { IntDomain(0, 50) },
-            rectangles + ends + rows + DifferenceSystem(support)).bake()
+        val problem = Problem(0, 24, Array(24) { IntDomain(0, 50) },
+            rectangles + ends + span + rows + DifferenceSystem(support)).bake()
         val center = Sample(booleanArrayOf(), longArrayOf(
-            0, 8, 2, 7, 0, 0, 9, 5, 8, 7, 6, 4, 3, 3, 3, 3, 8, 15, 8, 11, 8,
+            0, 8, 2, 7, 0, 0, 9, 5, 8, 7, 6, 4, 3, 3, 3, 3, endpoint, 15, 8, 11, 8, 2, 3, 4,
         ))
 
-        val pins = DiffnOrderScope.proposals(problem, LinearObjective(), center).asSequence().filterNotNull().first()
-
-        assertEquals(mapOf(3 to 7L, 7 to 5L, 11 to 4L, 15 to 3L), pins.ints)
+        return DiffnOrderScope.proposals(problem, LinearObjective(), center).asSequence().filterNotNull().first().ints
     }
 
     @Test
