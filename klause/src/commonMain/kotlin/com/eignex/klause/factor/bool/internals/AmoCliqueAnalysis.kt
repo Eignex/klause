@@ -71,15 +71,20 @@ internal fun maximalAmoCliques(factors: List<Factor>, cancellation: ExecutionCon
 internal fun maximalPersistentAmoCliques(
     factors: List<Factor>,
     cancellation: ExecutionControl = ExecutionControl.Never,
-): List<Set<Int>> = mergeCliques(persistentAmoCliques(factors), cancellation)
+    minimumSize: Int = 0,
+): List<Set<Int>> = mergeCliques(persistentAmoCliques(factors), cancellation, minimumSize)
 
 // Greedy extension is sound because a literal joins only when it conflicts with every current member. A
 // clique whose extension would overrun the budget is kept as it came in, losing strength, never soundness.
 // Clique merging as in Achterberg, Bixby, Gu, Rothberg and Weninger, "Presolve Reductions in Mixed Integer
 // Programming", INFORMS J. Comput. 2020, https://doi.org/10.1287/ijoc.2018.0857.
-internal fun mergeCliques(cliques: List<Set<Int>>, cancellation: ExecutionControl =
-    ExecutionControl.Never): List<Set<Int>> {
-    if (cliques.size < 2) return cliques
+internal fun mergeCliques(
+    cliques: List<Set<Int>>,
+    cancellation: ExecutionControl = ExecutionControl.Never,
+    minimumSize: Int = 0,
+): List<Set<Int>> {
+    if (cliques.isEmpty()) return cliques
+    if (cliques.size == 1) return if (cliques[0].size >= minimumSize) cliques else emptyList()
     var budget = CLIQUE_MERGE_WORK_BUDGET
     val graph = ConflictGraph(cliques)
     val grown = ArrayList<Set<Int>>(cliques.size)
@@ -89,12 +94,11 @@ internal fun mergeCliques(cliques: List<Set<Int>>, cancellation: ExecutionContro
         if (!stopped && (i and CLIQUE_MERGE_CANCEL_POLL_MASK) == 0 && cancellation()) stopped = true
         val cost = if (stopped) Long.MAX_VALUE else graph.extensionCost(clique)
         if (cost > budget) {
-            grown.add(clique)
+            if (clique.size >= minimumSize) grown.add(clique)
             continue
         }
         budget -= cost
         cancellation.charge(CLIQUE_MERGE_WORK_WEIGHT * cost)
-        val members = clique.toHashSet()
         // Candidates: lits adjacent to every base member, taken in id order for determinism. Each
         // one is then re-checked against the members added before it, which the candidate set of the
         // *base* clique does not account for.
@@ -102,10 +106,12 @@ internal fun mergeCliques(cliques: List<Set<Int>>, cancellation: ExecutionContro
         val checks = candidates.size.toLong() * clique.size
         budget -= checks
         cancellation.charge(CLIQUE_MERGE_WORK_WEIGHT * checks)
+        if (candidates.size < minimumSize - clique.size) continue
+        val members = clique.toHashSet()
         for (c in candidates) {
             if (members.all { it == c || graph.adjacent(it, c) }) members.add(c)
         }
-        grown.add(members)
+        if (members.size >= minimumSize) grown.add(members)
     }
     return dropSubsumedCliques(grown)
 }

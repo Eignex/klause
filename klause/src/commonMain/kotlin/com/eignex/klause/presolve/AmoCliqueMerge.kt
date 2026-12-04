@@ -25,8 +25,7 @@ internal object AmoCliqueMerge {
 
     fun mergeAmoCliques(problem: Problem, cancellation: ExecutionControl = ExecutionControl.Never): PassDelta {
         val factors = problem.factors
-        val cliques = maximalPersistentAmoCliques(factors.asList(), cancellation)
-            .filter { it.size >= MIN_CLIQUE_SIZE }
+        val cliques = maximalPersistentAmoCliques(factors.asList(), cancellation, minimumSize = MIN_CLIQUE_SIZE)
         if (cliques.isEmpty() || cancellation()) return PassDelta()
 
         // Index cliques by member literal so each factor is matched only against the cliques that could
