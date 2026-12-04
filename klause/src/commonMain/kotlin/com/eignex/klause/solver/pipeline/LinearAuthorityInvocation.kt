@@ -603,7 +603,18 @@ internal class LinearAuthorityInvocation(
             "bools=${pins.bools} lower=${pins.lower} upper=${pins.upper} rows=$rows ints=$integers reals=$reals")
         val cycles = CoupledCapacityCycles.capture(context, group.point, arithmetic, control,
             ::observeExactCapacity) ?: return
-        cycles.firstAccepted { proposed ->
+        val indexWork = funding.spent
+        val indexAllocation = funding.allocated
+        val screen = try {
+            CapacityCyclePremiseScreen.capture(context, group.point, arithmetic, control, ::observeExactCapacity)
+        } catch (_: CapacityClosureArithmeticUnavailable) {
+            observeExactCapacity("CycleScreenDeclined", 1L)
+            null
+        } finally {
+            observeExactCapacity("CycleIndexWork", funding.spent - indexWork)
+            observeExactCapacity("CycleIndexAllocation", funding.allocated - indexAllocation)
+        }
+        cycles.firstAccepted(screen) { proposed ->
             if (capacityReceipt?.invoke(received)?.first != version || control()) return@firstAccepted true
             val exact = checkWorking(proposed, control) ?: return@firstAccepted false
             if (arithmetic.compare(exact, group.value) >= 0 ||
@@ -623,7 +634,13 @@ internal class LinearAuthorityInvocation(
                 "publish=$PUBLISH_COUPLED_CAPACITY_CYCLE")
             if (PUBLISH_COUPLED_CAPACITY_CYCLE) {
                 proposed.coupledCapacityWitness = true
-                callback(proposed, exact)
+                if (ADOPT_COUPLED_CAPACITY_CYCLE) {
+                    acceptOffer(proposed, exact, external = false)
+                    if (incumbent === proposed) {
+                        observeExactCapacity("CycleOwnerAccepted", 1L)
+                        setAutomaticGuidance(proposed)
+                    }
+                } else callback(proposed, exact)
                 observeExactCapacity("CycleEmitted", 1L)
             }
             true
@@ -930,3 +947,4 @@ internal class LinearAuthorityInvocation(
 private const val GUIDE_WITH_CHECKED_CAPACITY_GROUP = false
 private const val TRACE_PAID_GROUP_BASIS = false
 private const val PUBLISH_COUPLED_CAPACITY_CYCLE = true
+private const val ADOPT_COUPLED_CAPACITY_CYCLE = false

@@ -657,7 +657,8 @@ internal class LinearAuthorityTraversal(
             val bound = result.bound.claim as SourceClaim.Bound
             val after = (bound.value as SourceValue.Rational).value
             val minimizes = source.scope.objective?.sense == com.eignex.klause.ir.ObjectiveSense.MINIMIZE
-            val standing = incumbent()?.second
+            val incumbentPoint = incumbent()
+            val standing = incumbentPoint?.second
             if (result.evidence == null) {
                 val reachesIncumbent = standing != null &&
                     if (minimizes) after >= standing else after <= standing
@@ -669,6 +670,9 @@ internal class LinearAuthorityTraversal(
                 observe("numericalBounds$comparison")
                 if (result.cutBoundFamilies.isNotEmpty()) observe("numericalCutBounds$comparison")
                 if (reachesIncumbent) {
+                    if (incumbentPoint?.first?.coupledCapacityWitness == true) {
+                        observe("numericalCoupledCycleBoundUses")
+                    }
                     if (result.split != null) observe("numericalIncumbentDominatedSplits")
                     current.coveredBound = result.bound
                     current.coveredCutFamilies = result.cutBoundFamilies
@@ -789,8 +793,10 @@ internal class LinearAuthorityTraversal(
             budget.observe(preparation = 1L)
             incumbent()?.first?.let { sample ->
                 if (split.coordinate.id !in 0 until sample.numIntVars) false
-                else BigFraction.of(sample.exactIntValue(split.coordinate.id), BIG_ONE) >
-                    split.threshold
+                else {
+                    if (sample.coupledCapacityWitness) observe("numericalCoupledCycleGuideUses")
+                    BigFraction.of(sample.exactIntValue(split.coordinate.id), BIG_ONE) > split.threshold
+                }
             } ?: false
         } else false
         if (ordinaryUpper) observe("numericalIncumbentBranchPreferences")
@@ -825,7 +831,7 @@ internal class LinearAuthorityTraversal(
         val retained = current.result
         val bound = retained?.bound ?: current.partialBound ?: return false
         val value = ((bound.claim as? SourceClaim.Bound)?.value as? SourceValue.Rational)?.value ?: return false
-        val standing = incumbent()?.second ?: return false
+        val (sample, standing) = incumbent() ?: return false
         val minimizes = source.scope.objective?.sense == com.eignex.klause.ir.ObjectiveSense.MINIMIZE
         if (if (minimizes) value < standing else value > standing) return false
         val families = current.cutFamilies(bound)
@@ -843,6 +849,7 @@ internal class LinearAuthorityTraversal(
         recordPaidBoundUse(bound)
         authority.observeCutConsumption(families, "BOUND_PRUNE")
         pending--
+        if (sample.coupledCapacityWitness) observe("numericalCoupledCycleBoundUses")
         observe("numericalIncumbentBoundClosures")
         observe("numericalClosedLeaves")
         return true
@@ -855,7 +862,7 @@ internal class LinearAuthorityTraversal(
     }
 
     private fun closeInheritedBound(): Boolean {
-        val standing = incumbent()?.second ?: return false
+        val (sample, standing) = incumbent() ?: return false
         val minimizes = source.scope.objective?.sense == com.eignex.klause.ir.ObjectiveSense.MINIMIZE
         for (index in path.lastIndex - 1 downTo 0) {
             if (cancellation()) return false
@@ -875,6 +882,7 @@ internal class LinearAuthorityTraversal(
             current.coveredCutFamilies = ancestor.cutFamilies(inherited)
             authority.observeCutConsumption(current.coveredCutFamilies, "INHERITED_BOUND_PRUNE")
             pending--
+            if (sample.coupledCapacityWitness) observe("numericalCoupledCycleBoundUses")
             observe("numericalInheritedBoundClosures")
             if (evidence.derivation === retainedCutoff) observe("numericalInheritedCutoffProofReuses")
             observe("numericalClosedLeaves")
