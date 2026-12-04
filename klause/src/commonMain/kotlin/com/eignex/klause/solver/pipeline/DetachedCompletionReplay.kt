@@ -40,6 +40,7 @@ internal fun replayDetachedCompletion(
     dualBound: Boolean,
     coupledCycles: Boolean,
     premiseScreen: Boolean,
+    composeCycles: Boolean,
     cancellation: ExecutionControl,
 ): JsonObject {
     require(!dualBound || exactBasis)
@@ -141,6 +142,7 @@ internal fun replayDetachedCompletion(
     var seatedObjective: BigFraction? = null
     var lowerBound: BigFraction? = null
     var complementary = false
+    var acceptedCycle: ExactCapacityClosureSearch.Proof? = null
     fun observe(name: String, value: Long) { stages[name] = (stages[name] ?: 0L) + value }
     val trial = ExactCapacityClosureSearch(source, funding, control, arithmetic,
         { sample, checking ->
@@ -151,7 +153,6 @@ internal fun replayDetachedCompletion(
     var status = "Completed"
     val checked = try {
         if (coupledCycles) {
-            var candidate: ExactCapacityClosureSearch.Proof? = null
             val before = funding.spent
             val bytes = funding.allocated
             val cycles = try {
@@ -176,13 +177,15 @@ internal fun replayDetachedCompletion(
             val movedWork = funding.spent
             val movedBytes = funding.allocated
             try {
-                cycles?.firstAccepted(screen) { proposed ->
+                cycles?.tryMoves(screen, composeCycles) { proposed ->
                     val checkStarted = funding.spent
                     val checkBytes = funding.allocated
                     try {
-                        val checkedPoint = trial.checkDetachedRecourse(proposed, cutoff, allowRepair = false)
-                        candidate = checkedPoint
-                        checkedPoint != null
+                        val target = acceptedCycle?.value ?: cutoff
+                        val checkedPoint = trial.checkDetachedRecourse(proposed, target, allowRepair = false)
+                            ?: return@tryMoves false
+                        acceptedCycle = checkedPoint
+                        true
                     } finally {
                         observe("CycleCheckWork", funding.spent - checkStarted)
                         observe("CycleCheckAllocation", funding.allocated - checkBytes)
@@ -192,7 +195,7 @@ internal fun replayDetachedCompletion(
                 observe("CycleMoveWork", funding.spent - movedWork)
                 observe("CycleMoveAllocation", funding.allocated - movedBytes)
             }
-            candidate
+            acceptedCycle
         } else {
             val point = if (!exactBasis) group.copy(reals = vector, exactReals = null) else {
                 val grant = LpCertificationGrant(funding.availableWork / 2L, funding.remainingAllocation / 2L)
@@ -232,10 +235,10 @@ internal fun replayDetachedCompletion(
         }
     } catch (_: IncumbentCheckExhausted) {
         status = "CheckAllowanceSpent"
-        null
+        acceptedCycle
     } catch (_: CapacityClosureArithmeticUnavailable) {
         status = "ArithmeticUnavailable"
-        null
+        acceptedCycle
     }
     if (funding.spent > work || funding.allocated > allocation) status = "GrantExceeded"
     if (cancellation() && status == "Completed") status = "DeadlineSpent"
