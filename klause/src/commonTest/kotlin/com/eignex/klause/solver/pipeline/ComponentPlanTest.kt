@@ -186,7 +186,8 @@ class ComponentPlanTest {
     fun `a composed theory fragment should leave native clauses to the shared watcher`() {
         val clause = Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true)))
         val row = Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 0.0)
-        val source = Problem(2, 0, emptyArray(), arrayOf(clause, row), numRealVars = 1)
+        val source = Problem(2, 0, emptyArray(), arrayOf(clause, row), numRealVars = 1,
+            realLower = doubleArrayOf(Double.NEGATIVE_INFINITY), realUpper = doubleArrayOf(Double.POSITIVE_INFINITY))
 
         val plan = source.componentPlan()
 
