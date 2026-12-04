@@ -5,6 +5,8 @@ import com.eignex.klause.lp.engine.ExactLpModel
 import com.eignex.klause.lp.engine.LpExactState
 import com.eignex.klause.lp.engine.LpScopedRows
 import com.eignex.klause.lp.relaxation.LpRelaxation
+import com.eignex.klause.propagation.PropagationSession
+import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.solver.search.VarRef
 import com.eignex.klause.util.ExecutionControl
@@ -34,6 +36,7 @@ internal class LpHints(
     private var objectiveRecorded = false
     private var objectiveDecline: String? = null
     private var ordinaryProofBound: String? = null
+    private var ordinaryBoxFloor: Long? = null
     private var directionalChoice: VarRef? = null
     private var scopeModel: ExactLpModel? = null
     private var scopeRows: LpScopedRows? = null
@@ -53,6 +56,7 @@ internal class LpHints(
         objectiveRecorded = false
         objectiveDecline = null
         ordinaryProofBound = null
+        ordinaryBoxFloor = null
         directionalChoice = null
         if (collect) history.beginNode(depth)
     }
@@ -141,6 +145,10 @@ internal class LpHints(
         if (history.hasPendingChild) ordinaryProofBound = bound
     }
 
+    override fun recordOrdinaryBoxFloor(floor: Long) {
+        if (collect) ordinaryBoxFloor = floor
+    }
+
     fun finishNode(
         state: LpExactState? = null,
         fallbackDecline: String = "NO_SCALAR_CALLBACK",
@@ -192,8 +200,11 @@ internal class LpHints(
         }
     }
 
-    fun observeOrdinaryOrder(alternatives: List<SearchDecision>) {
-        if (alternatives.size == 2) history.observeOrdinaryOrder(alternatives[0], alternatives[1])
+    fun observeOrdinaryOrder(alternatives: List<SearchDecision>, session: PropagationSession, objective: LinearObjective) {
+        if (alternatives.size != 2) return
+        history.observeOrdinaryOrder(alternatives[0], alternatives[1]) { decision ->
+            ordinaryBoxFloor?.let { forecastChildBox(session, objective, it, cutoff, decision) }
+        }
     }
 
     fun commit(decision: SearchDecision, depth: Int, cancelled: ExecutionControl = ExecutionControl.Never) {

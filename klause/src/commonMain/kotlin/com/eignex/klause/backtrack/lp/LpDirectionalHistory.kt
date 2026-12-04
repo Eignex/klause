@@ -208,12 +208,19 @@ internal class LpDirectionalHistory(
         parent.frame?.let { census?.commit(it, up) }
     }
 
-    fun observeOrdinaryOrder(first: SearchDecision, second: SearchDecision) {
+    fun observeOrdinaryOrder(
+        first: SearchDecision,
+        second: SearchDecision,
+        forecast: (SearchDecision) -> Boolean?,
+    ) {
         val parent = parents?.getOrNull(depth) ?: return
         val frame = parent.frame ?: return
         val up = parent.direction(first) ?: return
         if (parent.direction(second) != !up) return
         census?.ordinaryOrder(frame, up)
+        val firstPrunes = forecast(first) ?: return
+        val secondPrunes = forecast(second) ?: return
+        census?.forecast(frame, up, firstPrunes, secondPrunes)
     }
 
     fun observeChildBound(outcome: LpChildBoundCensus.Outcome?) {
