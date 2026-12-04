@@ -15,7 +15,9 @@ import com.eignex.klause.lp.bounding.LpSearchPolicy
 import com.eignex.klause.lp.engine.ExactLpNumber
 import com.eignex.klause.lp.engine.ExactLpPremises
 import com.eignex.klause.lp.engine.ExactLpSide
+import com.eignex.klause.lp.engine.LpClaim
 import com.eignex.klause.lp.engine.LpVerdict
+import com.eignex.klause.lp.engine.reconstructCertificate
 import com.eignex.klause.lp.exactForm
 import com.eignex.klause.simplex.exact.ExactRationalInequality
 import com.eignex.klause.solver.search.ComponentResult
@@ -29,6 +31,7 @@ import com.eignex.klause.solver.search.SourceBoundAtom
 import com.eignex.klause.solver.search.SourceBoundTerm
 import com.eignex.klause.solver.search.explainAtoms
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.WorkMeter
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -184,6 +187,25 @@ class QfLraSystemTest {
             val accepted = system.acceptsPoint(point, ExecutionControl { true })
 
             assertFalse(accepted)
+        }
+    }
+
+    @Test
+    fun `a retained certified point should reuse its funded bounds check`() {
+        LpPropagator(object : LpSearchPolicy {}).use { lp ->
+            val system = LiveQfLraSystem(source(), lp)
+            assertTrue(system.install())
+            assertTrue(system.assertRow(row(listOf(1, -1), 1), axiom))
+            val working = assertNotNull(assertNotNull(lp.state).toWorkingModel())
+            val certificate = reconstructCertificate(working, primal = doubleArrayOf(0.0, 0.0),
+                claim = LpClaim.FEASIBLE_COMPLETION)
+            val point = system.retainCertifiedPoint(assertNotNull(certificate.witness))
+            var work = 0L
+            val admission = ExecutionControl({ work > 4L }, WorkMeter { work += it })
+
+            val accepted = system.acceptsPoint(point, admission)
+
+            assertTrue(accepted)
         }
     }
 

@@ -132,7 +132,7 @@ private class FixedReconstructionVerifier(
                 coordinates[it]
             } else big(plus(x[it], from(a.origins[it])))
         }
-        return ReconstructedPoint(ExactLpWitness(sourcePrimal, big(sourceObjective)), coordinates)
+        return ReconstructedPoint(a.witness(sourcePrimal, big(sourceObjective)), coordinates)
     }
 
     private fun activities(point: List<Frac128>): List<Frac128> {
@@ -284,7 +284,7 @@ private class BigReconstructionVerifier(
                 coordinates[it]
             } else big(plus(x[it], from(a.origins[it])))
         }
-        return ReconstructedPoint(ExactLpWitness(sourcePrimal, big(sourceObjective)), coordinates)
+        return ReconstructedPoint(a.witness(sourcePrimal, big(sourceObjective)), coordinates)
     }
 
     fun dual(multipliers: List<BigFraction>, ray: Boolean): ReconstructedDual? {

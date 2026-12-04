@@ -39,7 +39,17 @@ internal enum class LpVerdict {
     INDETERMINATE,
 }
 
-internal class ExactLpWitness(val primal: List<BigFraction>, val objective: BigFraction)
+internal class ExactLpWitness(
+    val primal: List<BigFraction>,
+    val objective: BigFraction,
+    checkedState: LpExactState? = null,
+    private val checkedBits: Int = Int.MAX_VALUE,
+) {
+    private val checkedBounds = checkedState?.boundSnapshotIdentity
+
+    fun certifiesBounds(state: LpExactState, maximumBits: Int): Boolean =
+        checkedBounds === state.boundSnapshotIdentity && checkedBits <= maximumBits
+}
 
 internal class ExactLpUnboundedness(val witness: ExactLpWitness, val direction: List<BigFraction>)
 
