@@ -15,6 +15,7 @@ internal class ExactCapacityClosureSearch(
     private val checkMove: (Sample, Sample, ExecutionControl) -> BigFraction?,
     private val checkOriginal: (Sample, BigFraction, ExecutionControl) -> Boolean,
     private val observe: (String, Long) -> Unit,
+    private val seatFullRank: Boolean = false,
 ) {
     data class Proof(val point: Sample, val value: BigFraction)
 
@@ -61,7 +62,7 @@ internal class ExactCapacityClosureSearch(
         if (projected !== exact) checkWorking(projected, control)?.let { return projected to it }
         val borrowed = try {
             repairCapacityCenterEqualities(source, projected, funding, control, arithmetic, observe,
-                borrowPairs = true)
+                borrowPairs = true, seatFullRank = seatFullRank)
         } catch (_: CapacityClosureArithmeticUnavailable) {
             null
         }
@@ -72,7 +73,8 @@ internal class ExactCapacityClosureSearch(
         }
         observe("BorrowedCenterFallback", 1L)
         if (control()) return null
-        val repaired = repairCapacityCenterEqualities(source, projected, funding, control, arithmetic, observe)
+        val repaired = repairCapacityCenterEqualities(source, projected, funding, control, arithmetic, observe,
+            seatFullRank = seatFullRank)
         val value = repaired?.let { checkWorking(it, control) }
         if (value == null) {
             observe("CenterWorkingDeclined", 1L)
