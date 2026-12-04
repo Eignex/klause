@@ -170,11 +170,12 @@ internal class LiveQfLraSystem(
                 preparationStop.charge(rows[rowIndex].size.toLong() + 1L)
                 if (preparationStop.pollStop()) return@buildMap
                 val comparison = form.comparison(true) { false }
-                val positive = SmtTermKey(comparison.ordered.row(BigFraction.ZERO, false))
-                val keys = shared.getOrPut(positive) {
-                    SmtRowKeys(positive, SmtTermKey(comparison.ordered.negatedRow(BigFraction.ZERO, false)))
+                val keys = getOrPut(comparison.ordered) {
+                    val positive = SmtTermKey(comparison.ordered.row(BigFraction.ZERO, false))
+                    shared.getOrPut(positive) {
+                        SmtRowKeys(positive, SmtTermKey(comparison.ordered.negatedRow(BigFraction.ZERO, false)))
+                    }
                 }
-                put(comparison.ordered, keys)
                 val row = rows[rowIndex]
                 if (marginColumn != null) {
                     keys.includeStrictSides(comparison)
