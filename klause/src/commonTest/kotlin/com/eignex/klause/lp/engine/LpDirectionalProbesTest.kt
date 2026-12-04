@@ -11,11 +11,43 @@ import com.eignex.klause.util.WorkMeter
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class LpDirectionalProbesTest {
+    @Test
+    fun `fixed group recourse should resume a warm child from a paid parent basis`() {
+        val builder = LpBuilder()
+        repeat(3) { builder.addVar(0, 1, cost = longArrayOf(3L, 2L, 4L)[it]) }
+        repeat(3) { builder.addRow(intArrayOf(it, (it + 1) % 3), longArrayOf(1, 1), Relation.GE, 1L) }
+        val state = LpExactState(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
+        val model = assertNotNull(state.ownerWorkingModel())
+        RevisedSimplex(model).use { parent ->
+            val point = assertNotNull(parent.solve())
+            val before = parent.lastMetrics
+            val fixed = assertNotNull(state.probeFixedColumns(intArrayOf(0, 1), longArrayOf(1L, 0L),
+                LpProjectionMeter()))
+            val childModel = assertNotNull(fixed.ownerWorkingModel())
+
+            val result = RevisedSimplex(childModel).use { child ->
+                child.openWarmSolve(point.basis, LpFloatAllowance(100_000L, 100), retainFundingStop = true).use { cursor ->
+                    assertIs<LpSolveStep.Paused>(cursor.advance(1L))
+                    val pausedWork = cursor.work
+                    val completed = assertIs<LpSolveStep.Completed<FloatLpResult?>>(cursor.advance())
+                    assertTrue(cursor.work >= pausedWork)
+                    assertNotNull(completed.value)
+                }
+            }
+
+            assertTrue(result.warmStarted)
+            assertEquals(7.0, result.objective, 1e-7)
+            assertEquals(before, parent.lastMetrics)
+            assertEquals(point.objective, assertNotNull(parent.resolveBounds()).objective, 1e-7)
+        }
+    }
+
     @Test
     fun `fixed group recourse should leave the paid parent solver intact`() {
         val builder = LpBuilder()
