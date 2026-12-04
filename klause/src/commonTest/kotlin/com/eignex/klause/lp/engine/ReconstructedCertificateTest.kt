@@ -37,6 +37,21 @@ class ReconstructedCertificateTest {
     }
 
     @Test
+    fun `feasible completion should retain a point on the witness allowance with a basis`() {
+        val model = LpBuilder().apply { addVar(0L, 5L, cost = 1L) }.build(Sense.MINIMIZE)
+        val primal = doubleArrayOf(0.0)
+        val witnessOnly = reconstructCertificate(model, primal, claim = LpClaim.FEASIBLE_COMPLETION)
+        val basis = Basis(intArrayOf(), arrayOf(VarStatus.AT_LOWER))
+
+        val result = reconstructCertificate(
+            model, primal, basis = basis, limits = ReconstructionLimits(maxWork = witnessOnly.metrics.work),
+            claim = LpClaim.FEASIBLE_COMPLETION,
+        )
+
+        assertEquals(listOf(BigFraction.ZERO), result.witness?.primal)
+    }
+
+    @Test
     fun `a nonoptimal point and a weaker bound should remain independent`() {
         val model = LpBuilder().apply { addVar(0L, 5L, cost = 1L) }.build(Sense.MINIMIZE)
 

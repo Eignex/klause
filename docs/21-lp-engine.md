@@ -296,9 +296,11 @@ consumption: separate observations count accepted leaf packages and actual bound
 conflict pruning. Heuristic LP seeding consumes floating coordinates directly and
 requests no certificate.
 Exact point reconstruction checks every bound. It skips matrix products for zero
-primal coordinates and objective products for zero objective coefficients. It
-reuses converted coordinates where the source origin is zero. The complete input
-is admitted before these shortcuts.
+primal coordinates and objective products for zero objective coefficients. A point
+request without a dual proposal exports only the source witness after verification.
+Requests that compare basis statuses or check primal and dual complementarity retain
+the converted solver coordinates and reuse them where the source origin is zero.
+The complete input is admitted before these shortcuts.
 Reconstruction shares a complete immutable coefficient capture across models with
 the same owned matrix. Each invocation repeats input, scalar, work and allocation
 admission; bounds, premises, right-hand sides and objective values are read from
