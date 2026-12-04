@@ -205,7 +205,7 @@ internal class ConnectedDiffnRepair(
         }
         if (remaining == 0L || stop()) return Step(grant - remaining)
         val before = search.work
-        val beforeNodes = search.stats.search.nodes.sum
+        val beforeStats = search.stats
         val beforeDecisions = decisions?.spent ?: 0L
         val bounded = minOf(remaining, params.nodeBudget?.decisionsLeft() ?: Long.MAX_VALUE)
         if (bounded == 0L) return Step(grant - remaining)
@@ -219,11 +219,13 @@ internal class ConnectedDiffnRepair(
         charge(measured, (decisions?.spent ?: 0L) - beforeDecisions)
         remaining -= measured - over
         debt = saturatedAdd(debt, over)
-        val nodes = (search.stats.search.nodes.sum - beforeNodes).toLong()
+        val afterStats = search.stats
+        val nodes = (afterStats.search.nodes.sum - beforeStats.search.nodes.sum).toLong()
+        val nodeLpPasses = (afterStats.lp.nodePasses.sum - beforeStats.lp.nodePasses.sum).toLong()
         if (firstSlice || (scopeNodes == 0L && nodes > 0L)) {
             observe {
                 "connected Diffn slice ${scopeDescription()} first=$firstSlice grant=$bounded work=$measured " +
-                    "lpOps=${search.diagnosticLpWork - scopeLpStarted} nodes=$nodes debt=$debt"
+                    "lpOps=${search.diagnosticLpWork - scopeLpStarted} nodeLpPasses=$nodeLpPasses nodes=$nodes debt=$debt"
             }
         }
         scopeNodes += nodes
