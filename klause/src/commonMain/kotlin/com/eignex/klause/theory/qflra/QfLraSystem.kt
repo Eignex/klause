@@ -137,6 +137,12 @@ internal fun LinearRow.booleanVariables(): Set<Int> = buildSet {
     }
 }
 
+internal class RetainedSmtPoint(point: List<BigFraction>, sourceColumns: Int, pointColumns: Int) {
+    val values = point.take(pointColumns)
+    // The source projection omits the private strict margin while sharing the owned coordinates.
+    val sourceValues = if (values.size <= sourceColumns) values else values.subList(0, sourceColumns)
+}
+
 // Each normalized multi-column term gets one slack column, so every asserted atom is a bound on a single column;
 // Dutertre and de Moura, "A Fast Linear-Arithmetic Solver for DPLL(T)", CAV 2006,
 // https://doi.org/10.1007/11817963_11.
@@ -246,17 +252,25 @@ internal class LiveQfLraSystem(
         point?.getOrNull(it)?.signum()?.let { sign -> sign > 0 } == true
     } ?: (point != null)
 
-    fun acceptsPoint(point: List<BigFraction>, stop: ExecutionControl): Boolean {
+    fun acceptsPoint(point: RetainedSmtPoint, stop: ExecutionControl): Boolean =
+        acceptsPoint(point.values, stop, owned = true)
+
+    fun acceptsPoint(point: List<BigFraction>, stop: ExecutionControl): Boolean =
+        acceptsPoint(point, stop, owned = false)
+
+    private fun acceptsPoint(point: List<BigFraction>, stop: ExecutionControl, owned: Boolean): Boolean {
         val state = lp.state ?: return false
         if (point.size != pointColumns || !hasPositiveMargin(point) || state.conflict != null || stop()) return false
         val arithmetic = MixedPointArithmetic(stop)
         stop.charge(point.size.toLong())
-        if (point != checkedPoint) {
+        if (point !== checkedPoint && point != checkedPoint) {
             if (!point.all(arithmetic::admitted)) return false
-            checkedPoint = point.toList()
+            checkedPoint = if (owned) point else point.toList()
             checkedState = null
             definitionPoint.clear()
             sourcePoint.clear()
+        } else if (owned) {
+            checkedPoint = point
         }
         if (state.model === checkedState?.model) {
             val accepted = !stop()

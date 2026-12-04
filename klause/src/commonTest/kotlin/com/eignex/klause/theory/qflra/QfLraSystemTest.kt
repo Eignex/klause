@@ -174,6 +174,20 @@ class QfLraSystemTest {
     }
 
     @Test
+    fun `retained points should keep their strict margin after the original coordinates change`() {
+        LpPropagator(object : LpSearchPolicy {}).use { lp ->
+            val system = LiveQfLraSystem(source(), lp, strictMargin = true)
+            assertTrue(system.install())
+            val coordinates = mutableListOf(BigFraction.ZERO, BigFraction.ZERO, BigFraction.ONE)
+            val retained = RetainedSmtPoint(coordinates, sourceColumns = 2, pointColumns = 3)
+
+            coordinates[2] = BigFraction.ZERO
+
+            assertTrue(system.acceptsPoint(retained, ExecutionControl.Never))
+        }
+    }
+
+    @Test
     fun `stopped point rechecks should withhold cached acceptance`() {
         LpPropagator(object : LpSearchPolicy {}).use { lp ->
             val system = LiveQfLraSystem(source(), lp)

@@ -132,6 +132,9 @@ A completed bound check is reusable for the same point values and identical
 immutable LP model or column metadata. Scope edits that preserve that model reuse
 the completed check. Edits and retraction check every changed
 column; newly appended bounded definitions require evaluation before acceptance.
+The component owns one snapshot of each retained point. The bound checker and the
+source projection share its coordinates, and the source projection omits the private
+strict margin.
 Closing the component releases the point, checked state and activity caches.
 An unchanged point rechecks only changed bound columns when the exact state
 identifies its checked predecessor. A skipped state or structural edit requires

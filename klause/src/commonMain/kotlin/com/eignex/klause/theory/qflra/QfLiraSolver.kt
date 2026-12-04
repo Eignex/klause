@@ -221,14 +221,14 @@ class ExactLiraSearchComponent internal constructor(
     private var assignment: ExactLiraAssignment? = null
     private var outcome: ComponentCheck? = null
     private var unconsumedLpPoint: List<BigFraction>? = null
-    private var retainedLpPoint: List<BigFraction>? = null
+    private var retainedLpPoint: RetainedSmtPoint? = null
     private var useSourcePolarityAtOpening = false
     private var crashViolatedLogicalsAtOpening = false
     private var firstNumericalQuery = true
     private var useSourcePolarityForRetainedPoint = false
     private var deferPartialNumericalChecks = false
     private var partialNumericalCheckDeferred = false
-    private var sourceCheckedPoint: List<BigFraction>? = null
+    private var sourceCheckedPoint: RetainedSmtPoint? = null
     private var sourceCheckedBooleans: IntArray? = null
     private var candidate: List<BigFraction>? = null
         set(value) {
@@ -1685,7 +1685,7 @@ class ExactLiraSearchComponent internal constructor(
         }
         if (completeTraversalObserved && acceptsRetainedSourcePoint()) {
             if (!context.consumeCheck()) return ComponentResult.Indeterminate
-            candidate = checkNotNull(retainedLpPoint).take(model.numRealVars)
+            candidate = checkNotNull(retainedLpPoint).sourceValues
             dirty = false
             observeCompleteStage("LP_SOURCE_POINT_RECHECK")
             if (unassignedBooleans > 0) capturePointHints(checkNotNull(candidate), context)
@@ -1715,7 +1715,7 @@ class ExactLiraSearchComponent internal constructor(
             solveContext.certificationPolicy === ProductionLpCertificationPolicy &&
             system.acceptsPoint(retained, lpStop)
         ) {
-            candidate = retained.take(model.numRealVars + model.numIntVars)
+            candidate = retained.sourceValues
             dirty = false
             observeCompleteStage("LP_POINT_RECHECK")
             if (bools.any { it == UNASSIGNED }) capturePointHints(checkNotNull(candidate), context)
@@ -1786,10 +1786,12 @@ class ExactLiraSearchComponent internal constructor(
             LpClaim.FEASIBLE_COMPLETION.consumed(primaryLpObserver)
             return ComponentResult.Consistent
         }
-        candidate = result.exactPrimal?.takeIf(system::hasPositiveMargin)
-            ?.take(model.numRealVars + model.numIntVars)
-        if (candidate != null) {
-            retainedLpPoint = result.exactPrimal?.take(system.pointColumns)
+        val exactPoint = result.exactPrimal?.takeIf(system::hasPositiveMargin)?.let {
+            RetainedSmtPoint(it, model.numRealVars + model.numIntVars, system.pointColumns)
+        }
+        candidate = exactPoint?.sourceValues
+        if (exactPoint != null) {
+            retainedLpPoint = exactPoint
             useSourcePolarityForRetainedPoint = sourcePolarity
         }
         unconsumedLpPoint = candidate
