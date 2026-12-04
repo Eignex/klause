@@ -60,8 +60,10 @@ private object DetachedCompletionReplaySuite : BenchSuite {
     override fun describe() = BenchDescriptor("detached-completion-replay", "Check a frozen completed child")
 
     override fun plan(request: BenchRequest): List<BenchCase> {
-        require(request.parameters.keys == setOf("cases", "exact-basis"))
+        require(request.parameters.keys == setOf("cases", "exact-basis", "dual-bound"))
         val exactBasis = request.parameters.getValue("exact-basis").toBooleanStrict()
+        val dualBound = request.parameters.getValue("dual-bound").toBooleanStrict()
+        require(!dualBound || exactBasis)
         val cases = BenchProtocol.json.decodeFromString<List<BenchCase>>(request.parameters.getValue("cases"))
         require(cases.size in 1..4 && cases.map { it.id }.distinct().size == cases.size)
         return cases.map { case ->
@@ -69,7 +71,8 @@ private object DetachedCompletionReplaySuite : BenchSuite {
             require(source.root == BenchInputRoot.CORPUS && source.role == "model" && source.sha256 != null)
             require(case.parameters.keys == setOf("frame", "frame-sha256", "capture", "capture-sha256", "plain-sha256"))
             require(case.attributes.getValue("suite") == "miplib3" && case.attributes.getValue("problem") == "modglob")
-            case.copy(parameters = case.parameters + ("exact-basis" to exactBasis.toString()),
+            case.copy(parameters = case.parameters + mapOf(
+                "exact-basis" to exactBasis.toString(), "dual-bound" to dualBound.toString()),
                 resources = BenchResources(1, 4096, 90))
         }
     }
@@ -123,7 +126,8 @@ private object DetachedCompletionReplaySuite : BenchSuite {
             it.name == "replayDetachedCompletion"
         }
         val output = replay.invoke(null, working, frame, captureBytes, checker,
-            case.parameters.getValue("exact-basis").toBooleanStrict(), stop) as JsonObject
+            case.parameters.getValue("exact-basis").toBooleanStrict(),
+            case.parameters.getValue("dual-bound").toBooleanStrict(), stop) as JsonObject
         val details = buildJsonObject {
             put("sourceSha256", sourceHash)
             put("frameSha256", frameHash)
