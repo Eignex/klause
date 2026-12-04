@@ -16,6 +16,7 @@ internal class SourceLpFunding(
         private set
     private var granted = 0L
     private var scopedLimit = Long.MAX_VALUE
+    val remainingLifetimeWork: Long get() = (workLimit - spent).coerceAtLeast(0L)
     val remainingWork: Long get() = (minOf(workLimit, scopedLimit) - spent).coerceAtLeast(0L)
     val remainingAllocation: Long get() = (allocationLimit - allocated).coerceAtLeast(0L)
     val availableWork: Long get() = (minOf(workLimit, granted, scopedLimit) - spent).coerceAtLeast(0L)

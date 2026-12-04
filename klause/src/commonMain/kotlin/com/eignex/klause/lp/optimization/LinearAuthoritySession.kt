@@ -6,6 +6,7 @@ import com.eignex.klause.lp.SparseSourceLp
 import com.eignex.klause.lp.SparseSourceLpDecline
 import com.eignex.klause.lp.SparseSourceLpPolicy
 import com.eignex.klause.lp.SparseSourceLpRowPolicy
+import com.eignex.klause.lp.engine.DetachedFixedCursor
 import com.eignex.klause.lp.engine.ExactLpBounds
 import com.eignex.klause.lp.engine.ExactLpColumn
 import com.eignex.klause.lp.engine.ExactLpModel
@@ -306,20 +307,20 @@ internal class LinearAuthoritySession(
         else RetainedProbeState.UnavailableFactor
     }
 
-    fun detachedFixedPrimal(scope: SourceScope, columns: IntArray, values: LongArray, work: Long,
-        checking: ExecutionControl): DoubleArray? {
+    fun openDetachedFixed(scope: SourceScope, columns: IntArray, values: LongArray, opening: Long, work: Long,
+        checking: ExecutionControl, lifetime: ExecutionControl): DetachedFixedCursor? {
         val funding = budget.funding ?: return null
         val current = owner?.takeIf { authority == scope && query?.scope == scope } ?: return null
         val basis = completed?.takeIf { it.optimalCandidate }?.probeBasis ?: return null
         if (admission == null || checking()) return null
-        return current.detachedFixedPrimal(basis, columns, values, minOf(work, funding.availableWork),
-            funding.remainingAllocation, checking) { preparation, solve, bytes, termination ->
+        return current.openDetachedFixed(basis, columns, values, minOf(opening, funding.availableWork), work,
+            funding.remainingAllocation, checking, lifetime) { preparation, solve, bytes, termination ->
             budget.observe(preparation = preparation, floatWork = solve)
             funding.charge(0L, bytes)
             onLifecycle("DetachedPreparationWork", preparation)
             onLifecycle("DetachedFloatWork", solve)
             onLifecycle("DetachedAllocation", bytes)
-            onLifecycle("Detached${termination?.name ?: "PreflightDeclined"}", 1L)
+            if (termination != null) onLifecycle("Detached${termination.name}", 1L)
         }
     }
 

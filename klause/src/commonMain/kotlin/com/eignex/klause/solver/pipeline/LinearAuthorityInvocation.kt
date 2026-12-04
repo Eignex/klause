@@ -6,6 +6,8 @@ import com.eignex.klause.ir.OptimalityTolerance
 import com.eignex.klause.lp.SOURCE_LP_WORK_QUANTUM
 import com.eignex.klause.lp.SourceLpBudget
 import com.eignex.klause.lp.SourceLpFunding
+import com.eignex.klause.lp.engine.LpSolveStep
+import com.eignex.klause.lp.optimization.DetachedGroupPoint
 import com.eignex.klause.lp.optimization.LinearAuthority
 import com.eignex.klause.lp.optimization.LinearAuthorityCapture
 import com.eignex.klause.lp.optimization.LinearAuthorityFeedbackRequest
@@ -105,6 +107,15 @@ internal class LinearAuthorityInvocation(
     private val groupGuidance = GUIDE_WITH_CHECKED_CAPACITY_GROUP && boundOrdered && capacityReceipt != null
     private val traceGroupBasis = TRACE_PAID_GROUP_BASIS && boundOrdered && capacityReceipt != null
     private var capacityGroup: Pair<Sample, ExactCapacityClosureSearch.Proof>? = null
+    private class DetachedRecourse(
+        val offered: Sample,
+        val version: Long,
+        val branch: SourceProofContext,
+        val cutoff: BigFraction,
+        val proof: ExactCapacityClosureSearch,
+        val cursor: DetachedGroupPoint,
+    )
+    private var detachedRecourse: DetachedRecourse? = null
     private var capacitySupportReady = false
     private var capacitySupport: UnloadedCapacityClosures? = null
     private var capacityVerifier: CapacityVerifier? = null
@@ -263,6 +274,7 @@ internal class LinearAuthorityInvocation(
                 return finish(null, TerminationReason.Unsupported)
             }
             funding.grant(maxOf(SOURCE_LP_WORK_QUANTUM, work.coerceIn(0L, 150_000L) * LP_WORK_PER_NODE))
+            val pendingGroup = detachedRecourse
             var automaticTurnSpent = false
             external()?.takeUnless { it === incumbent }?.let { sample ->
                 val before = incumbentRevision
@@ -294,6 +306,9 @@ internal class LinearAuthorityInvocation(
                     automaticTurnSpent = funding.spent != workBefore &&
                         (!canPayReceivingReceipt() || funding.paused)
                 }
+            }
+            if (!automaticTurnSpent && pendingGroup != null && pendingGroup === detachedRecourse) {
+                resumeDetachedGroup(pendingGroup)
             }
             if (stop()) return finish(null, if (params.timeout()) TerminationReason.Timeout
             else TerminationReason.Cancelled)
@@ -460,6 +475,69 @@ internal class LinearAuthorityInvocation(
         }
     }
 
+    private fun retireDetachedGroup(stage: String) {
+        val detached = detachedRecourse ?: return
+        detachedRecourse = null
+        observeExactCapacity(stage, 1L)
+        detached.cursor.close()
+    }
+
+    private fun detachedReceiptCurrent(group: DetachedRecourse): Boolean =
+        capacityReceipt?.invoke(group.offered)?.first == group.version && value?.let { it <= group.cutoff } != true
+
+    private fun advanceDetachedGroup(group: DetachedRecourse, quote: Long, control: ExecutionControl) {
+        if (!detachedReceiptCurrent(group)) {
+            retireDetachedGroup("DetachedSuperseded")
+            return
+        }
+        if (quote <= 0L || control()) return
+        val step = group.cursor.advance(minOf(quote, funding.remainingAllocation / 32L), control)
+        if (step === LpSolveStep.Paused) {
+            observeExactCapacity("DetachedPaused", 1L)
+            if (!RETAIN_DETACHED_GROUP_CURSOR) retireDetachedGroup("DetachedRetiredAfterFirstTurn")
+            return
+        }
+        val candidate = (step as LpSolveStep.Completed).value
+        retireDetachedGroup("DetachedCompleted")
+        if (candidate == null) {
+            observeExactCapacity("DetachedNoCandidate", 1L)
+            return
+        }
+        observeExactCapacity("DetachedCandidates", 1L)
+        val checked = group.proof.checkDetachedRecourse(candidate, group.cutoff)
+        if (checked != null && detachedReceiptCurrent(group) &&
+            group.branch.scope.condition.checkWitness(checked.point, control) == SourceEvidenceCheck.Checked && !control()
+        ) {
+            observeExactCapacity("DetachedOriginalChecked", 1L)
+            println("c % detached-capacity-recourse version=${group.version} cutoff=${group.cutoff} checked=${checked.value}")
+        }
+    }
+
+    private fun resumeDetachedGroup(group: DetachedRecourse) {
+        if (!detachedReceiptCurrent(group)) {
+            retireDetachedGroup("DetachedSuperseded")
+            return
+        }
+        val allowance = capacityAllowance()
+        if (allowance == 0L || stop()) return
+        val before = funding.spent
+        val bytes = funding.allocated
+        try {
+            funding.withinWorkAllowance(allowance) {
+                val control = BoundedIncumbentCheck(budget, stop or ExecutionControl { !canPayReceivingReceipt() })
+                observeExactCapacity("DetachedResumedTurns", 1L)
+                advanceDetachedGroup(group, funding.availableWork / 2L, control)
+            }
+        } catch (_: IncumbentCheckExhausted) {
+            retireDetachedGroup("DetachedAllowanceSpent")
+        } catch (_: CapacityClosureArithmeticUnavailable) {
+            retireDetachedGroup("DetachedArithmeticUnavailable")
+        } finally {
+            observeExactCapacity("DetachedWork", funding.spent - before)
+            observeExactCapacity("DetachedAllocation", funding.allocated - bytes)
+        }
+    }
+
     private fun probeExactCapacityClosure(sample: Sample) {
         val receipt = capacityReceipt ?: return
         val original = incumbentCompletionCheck ?: return
@@ -553,21 +631,15 @@ internal class LinearAuthorityInvocation(
                         val recourseBytes = funding.allocated
                         try {
                             observeExactCapacity("DetachedAttempts", 1L)
-                            val candidate = component.detachedGroupPoint(branch, proof.point,
-                                funding.availableWork / 2L, control)
-                            if (candidate == null) {
-                                observeExactCapacity("DetachedNoCandidate", 1L)
+                            val opening = funding.availableWork / 2L
+                            val cursor = component.openDetachedGroup(branch, proof.point, opening,
+                                funding.remainingLifetimeWork / 2L, control, stop)
+                            if (cursor == null) {
+                                observeExactCapacity("DetachedOpeningDeclined", 1L)
                             } else {
-                                observeExactCapacity("DetachedCandidates", 1L)
-                                val checked = trial.checkDetachedRecourse(candidate, proof.value)
-                                if (checked != null && receipt(sample)?.first == version &&
-                                    branch.scope.condition.checkWitness(checked.point, control) == SourceEvidenceCheck.Checked &&
-                                    !control()
-                                ) {
-                                    observeExactCapacity("DetachedOriginalChecked", 1L)
-                                    println("c % detached-capacity-recourse version=$version cutoff=${proof.value} " +
-                                        "checked=${checked.value}")
-                                }
+                                val pending = DetachedRecourse(sample, version, branch, proof.value, trial, cursor)
+                                detachedRecourse = pending
+                                advanceDetachedGroup(pending, opening - (funding.spent - recourseWork), control)
                             }
                         } finally {
                             observeExactCapacity("DetachedWork", funding.spent - recourseWork)
@@ -577,8 +649,10 @@ internal class LinearAuthorityInvocation(
                 }
             }
         } catch (_: IncumbentCheckExhausted) {
+            retireDetachedGroup("DetachedAllowanceSpent")
             observeExactCapacity("AllowanceSpent", 1L)
         } catch (_: CapacityClosureArithmeticUnavailable) {
+            retireDetachedGroup("DetachedArithmeticUnavailable")
             observeExactCapacity("ArithmeticUnavailable", 1L)
         } finally {
             observeExactCapacity("Work", funding.spent - before)
@@ -861,6 +935,7 @@ internal class LinearAuthorityInvocation(
 
     private fun finish(terminal: SourceEvidence?, reason: TerminationReason,
         gapClosed: Boolean = false): LinearInvocationResult {
+        retireDetachedGroup("DetachedOwnerRetired")
         val cancelled = stop()
         val accepted = terminal?.takeUnless { cancelled }
         val stopped = if (cancelled) {
@@ -876,7 +951,11 @@ internal class LinearAuthorityInvocation(
         closed = true
         state.capture(session)
         try {
-            session.popTo(0)
+            try {
+                retireDetachedGroup("DetachedOwnerRetired")
+            } finally {
+                session.popTo(0)
+            }
         } finally {
             try {
                 component.close()
@@ -891,3 +970,4 @@ internal class LinearAuthorityInvocation(
 private const val GUIDE_WITH_CHECKED_CAPACITY_GROUP = false
 private const val TRACE_PAID_GROUP_BASIS = true
 private const val TRY_DETACHED_GROUP_RECOURSE = true
+private const val RETAIN_DETACHED_GROUP_CURSOR = false

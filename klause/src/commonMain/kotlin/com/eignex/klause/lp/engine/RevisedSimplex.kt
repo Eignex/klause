@@ -2482,17 +2482,54 @@ internal class RevisedSimplex(
         allowance: Long, allocationLimit: Long, token: ExecutionControl,
         observe: (preparation: Long, solve: Long, allocation: Long, termination: LpFloatTermination?) -> Unit,
     ): DoubleArray? {
-        if (token() || !hasRetainedProbeBasis(state, basis)) return null
-        val copy = probeFactorCopy()?.takeIf { basis.basicVars.contentEquals(basicVar) } ?: return null
-        // The detached solve reports its own meter at retirement.
-        val detachedStop = object : ExecutionControl() {
-            override fun isCancelled(): Boolean = token()
-            override fun deadline() = token.deadline()
-        }
-        val projection = LpProjectionMeter(allowance, allocationLimit, detachedStop)
+        val prepared = prepareDetachedFixed(state, basis, columns, values, allowance, allowance, allocationLimit,
+            token, token) { work, bytes -> observe(work, 0L, bytes, null) } ?: return null
         var spent = 0L
         var factorWork = 0L
         var termination: LpFloatTermination? = null
+        try {
+            prepared.solver.use { solver ->
+                return try {
+                    solver.solve(basis)?.takeIf { it.optimal && !token() }?.primal
+                } finally {
+                    val metrics = solver.lastMetrics
+                    spent = metrics.workOps
+                    termination = solver.lastTermination
+                    factorWork = if (metrics.basisBuildUnmeasured > 0L) prepared.entries
+                    else minOf(prepared.entries, metrics.factorEntriesBuilt)
+                }
+            }
+        } catch (_: BasisArithmeticException) {
+            return null
+        } finally {
+            observe(factorWork, spent, 32L * (spent + factorWork), termination)
+        }
+    }
+
+    internal fun openDetachedFixed(
+        state: LpExactState, basis: Basis, columns: IntArray, values: LongArray,
+        openingWork: Long, lifetimeWork: Long, allocation: Long, checking: ExecutionControl,
+        lifetime: ExecutionControl, observe: (Long, Long, Long, LpFloatTermination?) -> Unit,
+    ): DetachedFixedCursor? {
+        val prepared = prepareDetachedFixed(state, basis, columns, values, openingWork, lifetimeWork, allocation,
+            checking, lifetime) { work, bytes -> observe(work, 0L, bytes, null) } ?: return null
+        return DetachedFixedCursor(prepared.solver, basis, prepared.work, prepared.entries, observe)
+    }
+
+    private class PreparedDetached(val solver: RevisedSimplex, val work: Long, val entries: Long)
+
+    private fun prepareDetachedFixed(
+        state: LpExactState, basis: Basis, columns: IntArray, values: LongArray,
+        openingWork: Long, lifetimeWork: Long, allocationLimit: Long, checking: ExecutionControl,
+        lifetime: ExecutionControl, observe: (Long, Long) -> Unit,
+    ): PreparedDetached? {
+        if (openingWork <= 0L || lifetimeWork <= 0L || checking() || !hasRetainedProbeBasis(state, basis)) return null
+        val copy = probeFactorCopy()?.takeIf { basis.basicVars.contentEquals(basicVar) } ?: return null
+        val detachedStop = object : ExecutionControl() {
+            override fun isCancelled(): Boolean = lifetime()
+            override fun deadline() = lifetime.deadline()
+        }
+        val projection = LpProjectionMeter(minOf(openingWork, lifetimeWork), allocationLimit, checking)
         try {
             val child = state.probeFixedColumns(columns, values, projection)?.ownerWorkingModel(projection)
                 ?: return null
@@ -2503,36 +2540,27 @@ internal class RevisedSimplex(
             val sourceCopy = if (copy.sharesSource) 0L else 4L * (matrix.colVal.size.toLong() + child.m)
             val setup = scaling + copying + workspace + sourceCopy
             projection.reserve(setup, setup * 32L, matrix = false)
-            val available = minOf(allowance - projection.work, (allocationLimit - projection.allocation) / 32L)
+            val available = minOf(lifetimeWork - projection.work, (allocationLimit - projection.allocation) / 32L)
             val entries = minOf(pricing.basisEntryLimit, maxOf(copy.entries, available / 4L))
             val work = available - entries
-            if (work <= 0L || entries < copy.entries || token()) return null
+            if (work <= 0L || entries < copy.entries || projection.work >= openingWork || checking()) return null
             val view = numerical.refresh(child) ?: return null
             val factors = SimplexFactorCopy(matrix.columns, copy, basis.basicVars,
                 basisLifecycle.columns, basisLifecycle.unitRows)
-            RevisedSimplex(child, detachedStop, refactorUpdateLimit, iterationLimit, work, trackDegeneracy,
+            val solver = RevisedSimplex(child, detachedStop, refactorUpdateLimit, iterationLimit, work, trackDegeneracy,
                 basisSolverFactory, pricing.copy(basisEntryLimit = entries,
                     basisWorkLimit = minOf(pricing.basisWorkLimit, work)), reuseRationalOrder, scalingOptions,
                 primalPricingTolerance, syntheticWorkEnabled, phaseOneLongSteps, phaseOneIncrementalValues,
                 singletonStart, initialScaling = view, initialMatrix = matrix, allowUnscaledFallback = false,
-                initialFactorCopy = factors, reuseProbeValues = reuseProbeValues).use { solver ->
-                solver.boundProbeWork(work)
-                return try {
-                    solver.solve(basis)?.takeIf { it.optimal && !token() }?.primal
-                } finally {
-                    val metrics = solver.lastMetrics
-                    spent = metrics.workOps
-                    termination = solver.lastTermination
-                    factorWork = if (metrics.basisBuildUnmeasured > 0L) entries
-                    else minOf(entries, metrics.factorEntriesBuilt)
-                }
-            }
+                initialFactorCopy = factors, reuseProbeValues = reuseProbeValues)
+            solver.boundProbeWork(work)
+            return PreparedDetached(solver, work, entries)
         } catch (_: LpProjectionStop) {
             return null
         } catch (_: BasisArithmeticException) {
             return null
         } finally {
-            observe(projection.work + factorWork, spent, projection.allocation + 32L * (spent + factorWork), termination)
+            observe(projection.work, projection.allocation)
         }
     }
 

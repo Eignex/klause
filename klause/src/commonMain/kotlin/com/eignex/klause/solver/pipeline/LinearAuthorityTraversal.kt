@@ -4,6 +4,7 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.OptimalityTolerance
 import com.eignex.klause.lp.SourceLpBudget
 import com.eignex.klause.lp.engine.CutFamily
+import com.eignex.klause.lp.optimization.DetachedGroupPoint
 import com.eignex.klause.lp.optimization.LinearActiveRows
 import com.eignex.klause.lp.optimization.LinearApproach
 import com.eignex.klause.lp.optimization.LinearAuthority
@@ -202,8 +203,9 @@ internal class LinearAuthorityTraversal(
     fun retainedProbeState(source: SourceProofContext, checking: ExecutionControl): RetainedProbeState =
         authority.retainedProbeState(source, checking)
 
-    fun detachedGroupPoint(source: SourceProofContext, sample: Sample, work: Long,
-        checking: ExecutionControl): Sample? = authority.detachedGroupPoint(source, sample, work, checking)
+    fun openDetachedGroup(source: SourceProofContext, sample: Sample, opening: Long, work: Long,
+        checking: ExecutionControl, lifetime: ExecutionControl): DetachedGroupPoint? =
+        authority.openDetachedGroup(source, sample, opening, work, checking, lifetime)
 
     private val proofSource by lazy { source.withLinearAuthority() }
     private val observations = linkedMapOf(

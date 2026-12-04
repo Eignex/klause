@@ -6,6 +6,7 @@ import com.eignex.klause.lp.SparseSourceLpPolicy
 import com.eignex.klause.lp.SparseSourceLpRowPolicy
 import com.eignex.klause.lp.admittedSourcePoint
 import com.eignex.klause.lp.engine.CertifiedLpResult
+import com.eignex.klause.lp.engine.DetachedFixedCursor
 import com.eignex.klause.lp.engine.ExactLpBounds
 import com.eignex.klause.lp.engine.ExactLpColumn
 import com.eignex.klause.lp.engine.ExactLpEntry
@@ -95,12 +96,12 @@ internal class LinearAuthorityLp(
         return session?.retainedProbeState(parent.context.scope, checking) ?: RetainedProbeState.NoSession
     }
 
-    fun detachedFixedPrimal(parent: LinearAuthorityQuery, columns: IntArray, values: LongArray, work: Long,
-        checking: ExecutionControl): DoubleArray? {
+    fun openDetachedFixed(parent: LinearAuthorityQuery, columns: IntArray, values: LongArray, opening: Long,
+        work: Long, checking: ExecutionControl, lifetime: ExecutionControl): DetachedFixedCursor? {
         if (guidancePacked == null || guidanceRows !== parent.closureRows || guidanceInactive != parent.inactive) {
             return null
         }
-        return session?.detachedFixedPrimal(parent.context.scope, columns, values, work, checking)
+        return session?.openDetachedFixed(parent.context.scope, columns, values, opening, work, checking, lifetime)
     }
 
     fun <T> withDirectionalBounds(
