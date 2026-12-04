@@ -237,6 +237,9 @@ internal class LpHints(
             observe("PASSIVE_VARIABLE_BASELINE_UNRELIABLE")
             return baseline.also { selected(null) }
         }
+        if (separatedVariableGainsOnly && history.rivalCeiling(baseline) <= reference) {
+            observe("VARIABLE_ADMISSION_RIVAL_CEILING_REDUNDANT")
+        }
         var proposal: VarRef? = null
         var bestScore = minimumScore
         history.forEachCandidate(current) { variable ->

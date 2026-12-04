@@ -11,6 +11,8 @@ internal class LpDirectionalHistory(
     private val maxAge: Long = 256L,
     private val charge: (Long) -> Unit = {},
 ) {
+    private class ScoreCeiling(val variable: VarRef, val value: Double)
+
     private class Direction {
         var count = 0
         var latest = 0.0
@@ -44,6 +46,8 @@ internal class LpDirectionalHistory(
     private var valueStamp = -1L
     private var collectionStamp = -1L
     private var observed = false
+    private var highestCeiling: ScoreCeiling? = null
+    private var secondCeiling: ScoreCeiling? = null
 
     fun beginNode(level: Int) {
         stamp++
@@ -57,6 +61,11 @@ internal class LpDirectionalHistory(
     val hasReliableHistory: Boolean get() = reliableStamp >= 0L && stamp - reliableStamp <= maxAge
 
     fun onlyIndexedCandidate(variable: VarRef): Boolean = candidateCount == 1 && candidates?.get(0) == variable
+
+    fun rivalCeiling(ordinary: VarRef): Double {
+        val highest = highestCeiling
+        return (if (highest?.variable == ordinary) secondCeiling else highest)?.value ?: 0.0
+    }
 
     val hasValueHistory: Boolean get() = valueStamp >= 0L && stamp - valueStamp <= maxAge
 
@@ -78,6 +87,8 @@ internal class LpDirectionalHistory(
         valueStamp = -1L
         collectionStamp = -1L
         observed = false
+        highestCeiling = null
+        secondCeiling = null
         if (report) observe("RESET")
     }
 
@@ -114,11 +125,26 @@ internal class LpDirectionalHistory(
                 if (history.down.gain > 0.0 || history.up.gain > 0.0) valueStamp = maxOf(valueStamp, pairStamp)
                 if (history.down.gain > 0.0 && history.up.gain > 0.0) {
                     reliableStamp = maxOf(reliableStamp, pairStamp)
+                    recordCeiling(history)
                     index(history)
                 }
             } else observe("UNSTABLE")
         }
         observe(if (child.up) "UP" else "DOWN")
+    }
+
+    private fun recordCeiling(history: Gains) {
+        // Both point-dependent square-root factors are at most one. Stale maxima only defer the scan check.
+        val ceiling = sqrt(history.down.gain) * sqrt(history.up.gain)
+        val highest = highestCeiling
+        if (highest?.variable == history.variable) {
+            if (ceiling > highest.value) highestCeiling = ScoreCeiling(history.variable, ceiling)
+        } else if (highest == null || ceiling > highest.value) {
+            secondCeiling = highest
+            highestCeiling = ScoreCeiling(history.variable, ceiling)
+        } else if (ceiling > (secondCeiling?.value ?: 0.0)) {
+            secondCeiling = ScoreCeiling(history.variable, ceiling)
+        }
     }
 
     private fun index(history: Gains) {
