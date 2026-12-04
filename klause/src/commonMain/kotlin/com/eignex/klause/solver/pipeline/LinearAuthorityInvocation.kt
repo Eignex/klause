@@ -547,6 +547,18 @@ internal class LinearAuthorityInvocation(
                 if (traceGroupBasis) {
                     inspectGroupBasis("Checked", component.lastQueryInCurrentNode(), proof.point, control)
                 }
+                val branch = component.lastQueryInCurrentNode() ?: return@withinWorkAllowance
+                val cycleWork = funding.spent
+                val cycleAllocation = funding.allocated
+                try {
+                    if (receipt(sample)?.first == version && !control()) {
+                        proveCoupledCapacityCycle(branch, proof, sample, version, arithmetic, control,
+                            ::checkWorking, original)
+                    }
+                } finally {
+                    observeExactCapacity("CycleWork", funding.spent - cycleWork)
+                    observeExactCapacity("CycleAllocation", funding.allocated - cycleAllocation)
+                }
             }
         } catch (_: IncumbentCheckExhausted) {
             observeExactCapacity("AllowanceSpent", 1L)
@@ -561,6 +573,61 @@ internal class LinearAuthorityInvocation(
     private fun observeExactCapacity(stage: String, units: Long) {
         val key = "numericalExactCapacity$stage"
         externalOffers[key] = (externalOffers[key] ?: 0L) + units
+    }
+
+    private fun proveCoupledCapacityCycle(
+        branch: SourceProofContext,
+        group: ExactCapacityClosureSearch.Proof,
+        received: Sample,
+        version: Long,
+        arithmetic: CapacityClosureArithmetic,
+        control: ExecutionControl,
+        checkWorking: (Sample, ExecutionControl) -> BigFraction?,
+        original: (Sample, BigFraction, ExecutionControl) -> Boolean,
+    ) {
+        val pins = branch.scope.condition
+        val pinBytes = 512L + 192L * (pins.coordinateRestrictionCount + pins.integerRowStorageEntries)
+        if (!funding.reserveAllocation(pinBytes) || pins.checkWitness(group.point, control) != SourceEvidenceCheck.Checked ||
+            control()
+        ) return
+        observeExactCapacity("CycleOpenings", 1L)
+        val available = funding.availableWork
+        val groupSize = group.point.numIntVars.toLong() + group.point.numRealVars
+        if (!funding.reserveAllocation(512L + 256L * groupSize)) return
+        control.charge(32L + 16L * groupSize)
+        if (control()) return
+        val integers = group.point.ints.joinToString(",")
+        val reals = requireNotNull(group.point.exactReals).joinToString(",")
+        val rows = pins.integerRows.joinToString("|") { "${it.coefficients}:${it.rhs}:${it.strict}" }
+        println("c % live-coupled-opening version=$version cutoff=${group.value} work=$available " +
+            "bools=${pins.bools} lower=${pins.lower} upper=${pins.upper} rows=$rows ints=$integers reals=$reals")
+        val cycles = CoupledCapacityCycles.capture(context, group.point, arithmetic, control,
+            ::observeExactCapacity) ?: return
+        cycles.firstAccepted { proposed ->
+            if (capacityReceipt?.invoke(received)?.first != version || control()) return@firstAccepted true
+            val exact = checkWorking(proposed, control) ?: return@firstAccepted false
+            if (arithmetic.compare(exact, group.value) >= 0 ||
+                value?.let { arithmetic.compare(exact, it) >= 0 } == true || control()
+            ) return@firstAccepted false
+            if (!funding.reserveAllocation(pinBytes) ||
+                pins.checkWitness(proposed, control) != SourceEvidenceCheck.Checked || control()
+            ) return@firstAccepted false
+            observeExactCapacity("CycleWorkingAccepted", 1L)
+            if (!original(proposed, exact, control) || control()) {
+                observeExactCapacity("CycleOriginalDeclined", 1L)
+                return@firstAccepted false
+            }
+            if (capacityReceipt?.invoke(received)?.first != version) return@firstAccepted true
+            observeExactCapacity("CycleOriginalChecked", 1L)
+            println("c % live-coupled-checked version=$version cutoff=${group.value} checked=$exact " +
+                "publish=$PUBLISH_COUPLED_CAPACITY_CYCLE")
+            if (PUBLISH_COUPLED_CAPACITY_CYCLE) {
+                proposed.coupledCapacityWitness = true
+                callback(proposed, exact)
+                observeExactCapacity("CycleEmitted", 1L)
+            }
+            true
+        }
     }
 
     private data class CapacityVerifier(val checker: SourceEvidenceVerifier, val witnessBytes: Long)
@@ -862,3 +929,4 @@ internal class LinearAuthorityInvocation(
 
 private const val GUIDE_WITH_CHECKED_CAPACITY_GROUP = false
 private const val TRACE_PAID_GROUP_BASIS = false
+private const val PUBLISH_COUPLED_CAPACITY_CYCLE = false
