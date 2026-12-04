@@ -13,7 +13,8 @@ owns headings, statuses and the lazy basis backend, and invalidates them on
 retirement even when close fails. `SimplexPricingState` owns Devex weights and
 `SimplexObservations` per-solve counters. `PrimalSimplexPhases` owns feasibility
 repair and objective iteration through a narrow basis-operations contract, sharing
-the workspace and seated basis. `DualSimplexPhase` owns dual iteration, leaving
+the workspace and seated basis. The numerical owner initializes the primal
+operations and phases on first use. `DualSimplexPhase` owns dual iteration, leaving
 selection, Devex correction and bound-flipping entering selection. Basis operations
 return the retained indexed spike used by incremental values and pivot updates;
 dense ratio scans gather that same carrier in row order.

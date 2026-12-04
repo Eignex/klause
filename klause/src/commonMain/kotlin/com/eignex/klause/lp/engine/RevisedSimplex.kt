@@ -235,34 +235,37 @@ internal class RevisedSimplex(
         }
     }
 
-    private val primalOperations = object : PrimalBasisOperations {
-        override fun basicValues(out: DoubleArray): DoubleArray = this@RevisedSimplex.basicValues(out)
-        override fun transposeGradient(gradient: DoubleArray, out: DoubleArray) {
-            btranDense(gradient, out, dualVec)
-        }
-        override fun objectiveDuals(): DoubleArray = duals()
-        override fun dotColumn(values: DoubleArray, column: Int): Double = this@RevisedSimplex.dotColumn(values, column)
-        override fun spike(column: Int): IndexedVector {
-            this@RevisedSimplex.spike(column)
-            return spikeVec
-        }
-        override fun foldPivot(row: Int, entering: Int, leaving: Int): PivotFold =
-            this@RevisedSimplex.foldPivot(row, entering, leaving, withPivotEta = false)
-
-        override fun refactorAtSafePoint(): PrimalPhaseRefactor? = when (refactorAtQualitySafePoint()) {
-            null -> null
-            SimplexBasisRefactor.UNCHANGED -> if (routineRefactor) {
-                PrimalPhaseRefactor.UNCHANGED
-            } else {
-                PrimalPhaseRefactor.RESTART
+    private val primalOperations by lazy(LazyThreadSafetyMode.NONE) {
+        object : PrimalBasisOperations {
+            override fun basicValues(out: DoubleArray): DoubleArray = this@RevisedSimplex.basicValues(out)
+            override fun transposeGradient(gradient: DoubleArray, out: DoubleArray) {
+                btranDense(gradient, out, dualVec)
             }
-            SimplexBasisRefactor.BASIS_CHANGED -> PrimalPhaseRefactor.BASIS_CHANGED
-            SimplexBasisRefactor.FAILED -> PrimalPhaseRefactor.FAILED
+            override fun objectiveDuals(): DoubleArray = duals()
+            override fun dotColumn(values: DoubleArray, column: Int): Double =
+                this@RevisedSimplex.dotColumn(values, column)
+            override fun spike(column: Int): IndexedVector {
+                this@RevisedSimplex.spike(column)
+                return spikeVec
+            }
+            override fun foldPivot(row: Int, entering: Int, leaving: Int): PivotFold =
+                this@RevisedSimplex.foldPivot(row, entering, leaving, withPivotEta = false)
+
+            override fun refactorAtSafePoint(): PrimalPhaseRefactor? = when (refactorAtQualitySafePoint()) {
+                null -> null
+                SimplexBasisRefactor.UNCHANGED -> if (routineRefactor) {
+                    PrimalPhaseRefactor.UNCHANGED
+                } else {
+                    PrimalPhaseRefactor.RESTART
+                }
+                SimplexBasisRefactor.BASIS_CHANGED -> PrimalPhaseRefactor.BASIS_CHANGED
+                SimplexBasisRefactor.FAILED -> PrimalPhaseRefactor.FAILED
+            }
         }
     }
-    private val primalPhases = PrimalSimplexPhases(
-        basisLifecycle, workspace, solveControl, observations, primalOperations, phaseMonitor,
-    )
+    private val primalPhases by lazy(LazyThreadSafetyMode.NONE) {
+        PrimalSimplexPhases(basisLifecycle, workspace, solveControl, observations, primalOperations, phaseMonitor)
+    }
 
     private val artificialBounds = SimplexArtificialBounds(status, observations)
     private val dualOperations = object : DualBasisOperations {
