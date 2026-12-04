@@ -61,6 +61,8 @@ internal interface LpHintSink {
 
     fun recordOrdinaryBoundProof(bound: String) {}
 
+    fun recordOrdinaryBoxFloor(floor: Long) {}
+
     fun recordInfeasible() {}
 
     fun recordComponentValues(relaxation: LpRelaxation, primal: DoubleArray) {}
