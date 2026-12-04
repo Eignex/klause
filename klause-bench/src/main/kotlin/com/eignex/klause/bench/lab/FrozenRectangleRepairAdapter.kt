@@ -143,6 +143,11 @@ private object FrozenRectangleRepair : BenchSuite {
             val choice = Reports.json.decodeFromString<GeometrySwitch>(encoded)
             require(choice.before.gap > 0 && choice.after.gap > 0)
         }
+        p["geometry-holds"]?.let { encoded ->
+            require(policy == "target-geometry")
+            val holds = Reports.json.decodeFromString<List<GeometryEdge>>(encoded)
+            require(holds.isNotEmpty() && holds.all { it.gap > 0 })
+        }
         p["span-max"]?.let { maximum ->
             require(policy == "target-geometry" && maximum.toLong() >= 0)
             require(p.getValue("span-rectangle").toInt() > 0)
@@ -289,16 +294,20 @@ private object FrozenRectangleRepair : BenchSuite {
         require(target == null || target < starting)
         val trials = if (target != null) {
             val held = if (p.getValue("policy") == "target-held") retained else emptyList()
+            val geometryHolds = p["geometry-holds"]?.let { encoded ->
+                Reports.json.decodeFromString<List<GeometryEdge>>(encoded).map { it.resolve(program) }.distinct()
+            }.orEmpty()
+            require(geometryHolds.all { it.holds(center) })
             val geometrySwitch = p["geometry-switch"]?.let { encoded ->
                 Reports.json.decodeFromString<GeometrySwitch>(encoded)
             }
             if (geometrySwitch == null) {
-                listOf(TrialScope(held, emptyList()))
+                listOf(TrialScope(held + geometryHolds, emptyList()))
             } else {
                 val before = geometrySwitch.before.resolve(program)
                 val after = geometrySwitch.after.resolve(program)
                 require(before.holds(center) && !after.holds(center))
-                listOf(TrialScope(held + after, listOf(before)))
+                listOf(TrialScope(held + geometryHolds + after, listOf(before)))
             }
         } else {
             repairScopes(program, p, retained, center)
@@ -442,6 +451,7 @@ private object FrozenRectangleRepair : BenchSuite {
                 p["lb-tree-search"]?.let { put("lbTreeSearch", it.toBooleanStrict()) }
                 p["scoped-presolve"]?.let { put("scopedPresolve", scopedPresolve) }
                 p["geometry-switch"]?.let { put("geometrySwitch", Reports.json.parseToJsonElement(it)) }
+                p["geometry-holds"]?.let { put("geometryHoldsSha256", sha256(it.toByteArray())) }
                 put("observedBestScore", best)
                 put("independentlyCheckedBestScore", sourceCheckedBest)
                 if (target != null) {
