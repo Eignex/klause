@@ -107,9 +107,14 @@ internal class ExactRowTerms(val coefficients: Map<Int, BigFraction>) {
 
 internal class ExactRowTermPool {
     private val terms = HashMap<Map<Int, BigFraction>, ExactRowTerms>()
+    private var emptyTerms: ExactRowTerms? = null
 
-    fun captureOwned(coefficients: Map<Int, BigFraction>): ExactRowTerms =
-        terms.getOrPut(coefficients) { ExactRowTerms(coefficients) }
+    fun captureOwned(coefficients: Map<Int, BigFraction>): ExactRowTerms {
+        if (coefficients.isEmpty()) {
+            return emptyTerms ?: ExactRowTerms(emptyMap()).also { emptyTerms = it }
+        }
+        return terms.getOrPut(coefficients) { ExactRowTerms(coefficients) }
+    }
 }
 
 // Booleans are left open: a Boolean term only moves the right-hand side and the activator only picks the
@@ -172,7 +177,7 @@ internal class ExactRowForm(
 }
 
 internal fun LinearRow.exactForm(realColumns: Int, pool: ExactRowTermPool? = null): ExactRowForm {
-    val terms = HashMap<Int, BigFraction>()
+    var terms: MutableMap<Int, BigFraction>? = null
     val booleanLiterals = ArrayList<Int>()
     val booleanCoefficients = ArrayList<BigFraction>()
     val c = constants
@@ -191,27 +196,26 @@ internal fun LinearRow.exactForm(realColumns: Int, pool: ExactRowTermPool? = nul
             }
         }
         val reference = ref(k)
-        when {
-            Term.isBool(reference) -> {
-                booleanLiterals += Term.lit(reference)
-                booleanCoefficients += coefficient
-            }
-
-            Term.isInt(reference) -> terms.add(realColumns + Term.intVar(reference), coefficient)
-
-            else -> terms.add(Term.realVar(reference), coefficient)
+        if (Term.isBool(reference)) {
+            booleanLiterals += Term.lit(reference)
+            booleanCoefficients += coefficient
+        } else {
+            val entries = terms ?: HashMap<Int, BigFraction>().also { terms = it }
+            val column = if (Term.isInt(reference)) realColumns + Term.intVar(reference) else Term.realVar(reference)
+            entries.add(column, coefficient)
         }
     }
-    val captured = pool?.captureOwned(terms)
+    val coefficients = terms ?: emptyMap()
+    val captured = pool?.captureOwned(coefficients)
     return ExactRowForm(
-        captured?.coefficients ?: terms,
+        captured?.coefficients ?: coefficients,
         rhs,
         booleanLiterals.toIntArray(),
         booleanCoefficients,
         relation,
         strict,
         hasReals = c is RealConstants || (0 until size).any { Term.isReal(ref(it)) },
-        ordered = captured?.ordered ?: ExactOrderedTerms(terms),
+        ordered = captured?.ordered ?: ExactOrderedTerms(coefficients),
     )
 }
 
