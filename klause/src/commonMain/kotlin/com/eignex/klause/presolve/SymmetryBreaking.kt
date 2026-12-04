@@ -161,26 +161,21 @@ internal object SymmetryBreaking {
         if (!sharedSeed && freeBools < 2) return emptyList()
         val seedBool = Array(nBool) { v -> if (v in heldBools) objectiveSeed(SPACE_BOOL, v) else columns.boolSeed(v) }
         val budget = intArrayOf(GENERATOR_WORK_BUDGET)
-        val (intColour, boolColour) = equitablePartition(problem, seedInt, seedBool, budget, cancellation)
-        val intInc = Array(nInt) { IntArrayList() }
-        val boolInc = Array(nBool) { IntArrayList() }
-        problem.factors.forEachIndexed { fi, f ->
-            for (v in f.intVars.distinct()) intInc[v].add(fi)
-            for (v in f.boolVars.distinct()) boolInc[v].add(fi)
-        }
+        val incidence = SymmetryIncidence(problem)
+        val (intColour, boolColour) = equitablePartition(problem, seedInt, seedBool, budget, cancellation, incidence)
         val intMap = IntArray(nInt) { it }
         val boolMap = IntArray(nBool) { it }
         val mapping = VarRemap.borrowed(boolMap, intMap)
         val extra = ArrayList<Factor>()
         for (cell in colourCells(intColour, heldInts)) {
-            for (group in verifiedGroups(problem, cell, intInc, intMap, mapping, cancellation)) {
+            for (group in verifiedGroups(problem, cell, incidence.ints, intMap, mapping, cancellation)) {
                 for (j in 0 until group.size - 1) {
                     extra.add(Linear(intArrayOf(1, -1), intArrayOf(group[j], group[j + 1]), LinearOp.LE, 0))
                 }
             }
         }
         for (cell in colourCells(boolColour, heldBools)) {
-            for (group in verifiedGroups(problem, cell, boolInc, boolMap, mapping, cancellation)) {
+            for (group in verifiedGroups(problem, cell, incidence.bools, boolMap, mapping, cancellation)) {
                 for (j in 0 until group.size - 1) {
                     extra.add(Clause(intArrayOf(Lit.make(group[j], false), Lit.make(group[j + 1], true))))
                 }
