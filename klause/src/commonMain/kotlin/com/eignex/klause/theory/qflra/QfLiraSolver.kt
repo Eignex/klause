@@ -81,6 +81,7 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.PollStride
 import com.eignex.klause.util.WorkMeter
 import com.eignex.util.collections.IntArrayList
+import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.MutableIntObjectMap
 import com.eignex.util.collections.removeKeysAbove
 import com.eignex.util.collections.valueAtMaxKey
@@ -230,6 +231,8 @@ class ExactLiraSearchComponent internal constructor(
     private var partialNumericalCheckDeferred = false
     private var sourceCheckedPoint: List<BigFraction>? = null
     private var sourceCheckedBooleans: IntArray? = null
+    private val sourcePointRows = IntArrayList(0)
+    private val sourcePointRowMembership = IntHashSet()
     private var candidate: List<BigFraction>? = null
         set(value) {
             field = value
@@ -1868,24 +1871,32 @@ class ExactLiraSearchComponent internal constructor(
         val prior = sourceCheckedBooleans
         val dependencies = sourceRowsByBoolean
         val selected = if (sourceCheckedPoint === point && prior != null && dependencies != null) {
-            val changed = LinkedHashSet<Int>()
+            sourcePointRows.clear()
+            sourcePointRowMembership.clear()
+            fun include(rows: List<Int>) {
+                for (index in rows) {
+                    if (sourcePointRowMembership.add(index)) sourcePointRows.add(index)
+                }
+            }
             operationAccounting?.charge(bools.size.toLong() + 1L)
             for (variable in bools.indices) {
                 if (prior[variable] == bools[variable]) continue
                 val rows = dependencies[variable].orEmpty()
                 operationAccounting?.charge(rows.size.toLong() + 1L)
                 if (lpStop.poll()) return false
-                changed += rows
+                include(rows)
             }
             operationAccounting?.charge(recurringSourceRows.size.toLong() + 1L)
             if (lpStop.poll()) return false
-            changed += recurringSourceRows
-            changed
-        } else preparedRows.indices
+            include(recurringSourceRows)
+            sourcePointRows
+        } else null
         var visited = 0L
-        for (index in selected) {
+        val selectedCount = selected?.size ?: preparedRows.size
+        for (position in 0 until selectedCount) {
             visited++
-            val prepared = preparedRows[index]
+            // First insertion order preserves which comparison spends the remaining work allowance.
+            val prepared = preparedRows[selected?.get(position) ?: position]
             operationAccounting?.charge(prepared.booleans.size.toLong() + 1L)
             if (lpStop.poll()) return false
             if (prepared.disjunction && prepared.address !in node.rowAssertions) continue
