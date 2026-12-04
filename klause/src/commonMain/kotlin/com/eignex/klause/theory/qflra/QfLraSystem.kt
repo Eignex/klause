@@ -6,6 +6,7 @@ import com.eignex.klause.ir.LinearRow
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.Term
+import com.eignex.klause.ir.complemented
 import com.eignex.klause.ir.linearRows
 import com.eignex.klause.lp.ExactComparison
 import com.eignex.klause.lp.ExactRowForm
@@ -160,28 +161,29 @@ internal class LiveQfLraSystem(
         index to FixedSmtColumn(lower.value + column.origin.value, SearchAtomPremise.All(emptyList()))
     }.toMap()
     private val canonicalTerms = HashMap<Map<Int, BigFraction>, Map<Int, BigFraction>>()
-    private val initialTerms = HashSet<SmtTermKey>()
+    private val initialTerms = if (strictMargin) null else HashSet<SmtTermKey>()
     private val preparedTerms = buildMap {
         val shared = HashMap<SmtTermKey, SmtRowKeys>()
         for ((factorIndex, forms) in rowForms.withIndex()) {
-            val factor = source.factors[factorIndex]
-            val rows = factor.linearRows
+            val linearForm = source.factors[factorIndex].linearForm
+            val rows = linearForm?.rows.orEmpty()
             for ((rowIndex, form) in forms.withIndex()) {
-                preparationStop.charge(rows[rowIndex].size.toLong() + 1L)
-                if (preparationStop.pollStop()) return@buildMap
-                val comparison = form.comparison(true) { false }
-                val positive = SmtTermKey(comparison.ordered.row(BigFraction.ZERO, false))
-                val keys = shared.getOrPut(positive) {
-                    SmtRowKeys(positive, SmtTermKey(comparison.ordered.negatedRow(BigFraction.ZERO, false)))
-                }
-                put(comparison.ordered, keys)
                 val row = rows[rowIndex]
-                if (marginColumn != null) {
-                    keys.includeStrictSides(comparison)
-                    if (row.activator != LinearRow.ALWAYS) keys.includeStrictSides(form.comparison(false) { false })
+                preparationStop.charge(row.size.toLong() + 1L)
+                if (preparationStop.pollStop()) return@buildMap
+                val positive = SmtTermKey(form.ordered.row(BigFraction.ZERO, false))
+                val keys = shared.getOrPut(positive) {
+                    SmtRowKeys(positive, SmtTermKey(form.ordered.negatedRow(BigFraction.ZERO, false)))
                 }
-                if (factor.linearForm !is LinearForm.Disjunction && row.activator == LinearRow.ALWAYS &&
-                    (0 until row.size).none { Term.isBool(row.ref(it)) }
+                put(form.ordered, keys)
+                if (marginColumn != null) {
+                    keys.includeStrictSides(form.relation, form.strict, form.hasReals)
+                    if (row.activator != LinearRow.ALWAYS) {
+                        keys.includeStrictSides(form.relation.complemented(), !form.strict, form.hasReals)
+                    }
+                }
+                if (initialTerms != null && linearForm !is LinearForm.Disjunction &&
+                    row.activator == LinearRow.ALWAYS && !form.hasBooleanTerms
                 ) {
                     initialTerms += keys.positive
                 }
@@ -199,7 +201,9 @@ internal class LiveQfLraSystem(
         }
     }
     private val terms = buildList {
-        addAll(normalized.filterKeys { strictMargin || it in initialTerms }.values.map { it.term.coefficients })
+        for ((key, slot) in normalized) {
+            if (initialTerms == null || key in initialTerms) add(slot.term.coefficients)
+        }
         if (marginColumn != null) {
             val installed = HashSet<SmtTermKey>()
             for (keys in preparedTerms.values) {
@@ -792,17 +796,17 @@ private class SmtRowKeys(val positive: SmtTermKey, val negative: SmtTermKey) {
         SmtTermKey(comparison.ordered.negatedRow(BigFraction.ZERO, false)),
     )
 
-    private val strict = ArrayList<SmtTermKey>(2)
+    private val strictKeys = ArrayList<SmtTermKey>(2)
 
-    fun includeStrictSides(comparison: ExactComparison) {
+    fun includeStrictSides(relation: LinearOp, strict: Boolean, hasReals: Boolean) {
         if (positive.columns.isEmpty()) return
         fun include(key: SmtTermKey) {
-            if (key !in strict) strict += key
+            if (key !in strictKeys) strictKeys += key
         }
-        when (comparison.op) {
-            LinearOp.LE -> if (comparison.strict) include(positive)
-            LinearOp.GE -> if (comparison.strict) include(negative)
-            LinearOp.NE -> if (comparison.hasReals) {
+        when (relation) {
+            LinearOp.LE -> if (strict) include(positive)
+            LinearOp.GE -> if (strict) include(negative)
+            LinearOp.NE -> if (hasReals) {
                 include(positive)
                 include(negative)
             }
@@ -810,7 +814,7 @@ private class SmtRowKeys(val positive: SmtTermKey, val negative: SmtTermKey) {
         }
     }
 
-    fun strictSides(): List<SmtTermKey> = strict
+    fun strictSides(): List<SmtTermKey> = strictKeys
 }
 
 private class SmtTermSlot(val term: NormalizedSmtTerm) {
