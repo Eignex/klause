@@ -59,6 +59,8 @@ internal interface LpHintSink {
 
     fun recordObjectiveDecline(reason: String) {}
 
+    fun recordOrdinaryBoundProof(bound: String) {}
+
     fun recordInfeasible() {}
 
     fun recordComponentValues(relaxation: LpRelaxation, primal: DoubleArray) {}

@@ -2024,7 +2024,15 @@ internal class LpEngine(
         lastPruneBound = effectiveBound
         for (b in bounds) {
             if (deferSimplex && b is LpSimplexBound) continue
-            if (b.applicable && b.prune(session, effectiveBound, objectiveVar, objectiveAscending)) return true
+            if (b.applicable && b.prune(session, effectiveBound, objectiveVar, objectiveAscending)) {
+                when (b) {
+                    is LinearBound -> lpHints?.recordOrdinaryBoundProof("LINEAR")
+                    is SchedulingFeasibilityArm -> lpHints?.recordOrdinaryBoundProof("SCHEDULING")
+                    is LagrangianArm -> lpHints?.recordOrdinaryBoundProof("LAGRANGIAN")
+                    else -> Unit
+                }
+                return true
+            }
         }
         return false
     }
