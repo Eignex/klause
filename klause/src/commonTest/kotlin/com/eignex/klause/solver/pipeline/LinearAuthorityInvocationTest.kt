@@ -55,7 +55,7 @@ class LinearAuthorityInvocationTest : RuntimeInitializedTest() {
     )
 
     @Test
-    fun `a checked approximate receipt should publish a grouped unloaded closure`() {
+    fun `a checked approximate receipt should withhold a grouped unloaded closure`() {
         val firstFlow = SourceCoordinate(SourceCoordinate.Kind.Real, 1)
         val secondFlow = SourceCoordinate(SourceCoordinate.Kind.Real, 2)
         val thirdFlow = SourceCoordinate(SourceCoordinate.Kind.Real, 3)
@@ -101,7 +101,7 @@ class LinearAuthorityInvocationTest : RuntimeInitializedTest() {
         }
 
         assertEquals(listOf(five + seven, zero), originalChecks)
-        assertEquals(listOf(zero), published)
+        assertEquals(emptyList(), published)
     }
 
     @Test
