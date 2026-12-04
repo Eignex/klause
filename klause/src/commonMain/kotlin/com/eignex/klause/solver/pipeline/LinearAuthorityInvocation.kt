@@ -1001,4 +1001,4 @@ private const val GUIDE_WITH_CHECKED_CAPACITY_GROUP = false
 private const val TRACE_PAID_GROUP_BASIS = true
 private const val TRY_DETACHED_GROUP_RECOURSE = true
 private const val RETAIN_DETACHED_GROUP_CURSOR = true
-private const val CHECK_DETACHED_COMPLETED_BASIS = false
+private const val CHECK_DETACHED_COMPLETED_BASIS = true
