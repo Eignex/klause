@@ -57,6 +57,7 @@ internal class LpEndpointPrices(
 
     private val intOffset = intCount
     private val size = intCount + boolCount
+    private val admitted = BooleanArray(size)
     private val up = Side(size)
     private val down = Side(size)
     private val stagedIndex = IntArray(size)
@@ -78,9 +79,14 @@ internal class LpEndpointPrices(
         expected = null
     }
 
-    fun stage(id: Int, isBool: Boolean, lower: Long, upward: Boolean, rate: Double) {
-        if (stagedCount == size) return
-        stagedIndex[stagedCount] = id + if (isBool) intOffset else 0
+    fun sampleIndex(id: Int, isBool: Boolean): Int {
+        val index = id + if (isBool) intOffset else 0
+        return if (admitted[index]) index else -1
+    }
+
+    fun stage(index: Int, lower: Long, upward: Boolean, rate: Double) {
+        if (index < 0 || stagedCount == size) return
+        stagedIndex[stagedCount] = index
         stagedLower[stagedCount] = lower
         stagedRate[stagedCount] = rate
         stagedUp[stagedCount] = upward
@@ -152,6 +158,11 @@ internal class LpEndpointPrices(
         if (alternatives[1] != sibling) return null
         charge(ORDER_WORK)
         observe("ENDPOINT_PRICE_ELIGIBLE_ORDER")
+        if (!admitted[index]) {
+            admitted[index] = true
+            observe("ENDPOINT_PRICE_VARIABLE_ADMITTED")
+            return null
+        }
         val upReady = up.ready(index, lower)
         val downReady = down.ready(index, lower)
         if (upReady) observe("ENDPOINT_PRICE_UP_PAIR")

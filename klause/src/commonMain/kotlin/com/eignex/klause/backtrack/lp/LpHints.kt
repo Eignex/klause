@@ -459,8 +459,7 @@ internal class LpHints(
         cancelled: ExecutionControl,
         authoritativeState: () -> LpExactState?,
     ): List<SearchDecision> {
-        val prices = endpointPrices ?: return alternatives
-        if (passiveValues?.hasNomination == true || passiveCollection?.hasNomination == true ||
+        if (!priceOrder || passiveValues?.hasNomination == true || passiveCollection?.hasNomination == true ||
             !passivePointCurrent() || passiveState !== authoritativeState() || !cutoff.isFinite()
         ) return alternatives
         val point = passivePoint ?: return alternatives
@@ -469,11 +468,17 @@ internal class LpHints(
         if (column !in 0 until point.model.n) return alternatives
         val lower = endpointLower(point.model, column) ?: return alternatives
         val fractionalPoint = value(variable)
-        if (floor(fractionalPoint) != lower.toDouble()) return alternatives
+        if (floor(fractionalPoint) != lower.toDouble() || cancelled()) return alternatives
         val stamp = solveStamp
-        return prices.select(variable, fractionalPoint, alternatives, endpointVisit) {
+        return endpointPriceHistory().select(variable, fractionalPoint, alternatives, endpointVisit) {
             !cancelled() && solveStamp == stamp && passivePointCurrent() && passiveState === authoritativeState()
         }
+    }
+
+    private fun endpointPriceHistory(): LpEndpointPrices {
+        endpointPrices?.let { return it }
+        charge(ENDPOINT_STORAGE_WORK * (numIntVars + numBoolVars))
+        return LpEndpointPrices(numIntVars, numBoolVars, observe, applyAdvice, charge).also { endpointPrices = it }
     }
 
     private fun record(
@@ -499,6 +504,7 @@ internal class LpHints(
         recorded = true
         freshRecord = true
         val model = relaxation.model
+        val prices = endpointPrices
         var priceChecks = 0L
         solveStamp++
         for (col in relaxation.colVarId.indices) {
@@ -518,9 +524,9 @@ internal class LpHints(
             val signed = model.costD(col) - dot
             val rc = abs(signed)
             if (rc <= RC_TOL) continue
-            if (status != null && priceOrder) {
+            if (status != null && prices != null) {
                 priceChecks++
-                capturePrice(relaxation, col, v, status.getOrNull(col), primal[col], signed)
+                capturePrice(prices, relaxation, col, v, status.getOrNull(col), primal[col], signed)
             }
             if (relaxation.colIsBool[col]) {
                 boolRc[v] = if (boolRc[v].isNaN()) rc else RC_DECAY * boolRc[v] + (1.0 - RC_DECAY) * rc
@@ -532,6 +538,7 @@ internal class LpHints(
     }
 
     private fun capturePrice(
+        prices: LpEndpointPrices,
         relaxation: LpRelaxation,
         column: Int,
         variable: Int,
@@ -546,6 +553,8 @@ internal class LpHints(
         }
         if (!price.isFinite() || !point.isFinite()) return
         val isBool = relaxation.colIsBool[column]
+        val index = prices.sampleIndex(variable, isBool)
+        if (index < 0) return
         val columns = if (isBool) relaxation.boolColOf else relaxation.intColOf
         if (columns.getOrElse(variable) { -1 } != column) return
         val lower = endpointLower(relaxation.model, column)
@@ -553,11 +562,7 @@ internal class LpHints(
             observe("ENDPOINT_PRICE_ENDPOINT_DECLINE")
             return
         }
-        val prices = endpointPrices ?: LpEndpointPrices(numIntVars, numBoolVars, observe, applyAdvice, charge).also {
-            charge(ENDPOINT_STORAGE_WORK * (numIntVars + numBoolVars))
-            endpointPrices = it
-        }
-        prices.stage(variable, isBool, lower, upward, abs(price))
+        prices.stage(index, lower, upward, abs(price))
     }
 
     private fun endpointLower(model: LpModel, column: Int): Long? {

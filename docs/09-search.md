@@ -460,8 +460,9 @@ nomination and comparison work; the corresponding backtrack setting is
 `BacktrackParams.lpDirectionalAdvice`.
 
 The pausable LP-default worker can order complementary finite children using signed
-reduced costs at nonbasic endpoints of completed scalar LP optima. The prices reuse
-the current basis and column calculation. Each direction requires two recent
+reduced costs at nonbasic endpoints of completed scalar LP optima. A fresh
+complementary split admits its variable for observations from later optima. The
+prices reuse the current basis and column calculation. Each direction requires two recent
 observations from distinct exact bound snapshots in the same scope and with the
 same unit interval. The worker scales the two rate ranges by the motion from its
 current fractional point. It visits the child with the smaller predicted objective
