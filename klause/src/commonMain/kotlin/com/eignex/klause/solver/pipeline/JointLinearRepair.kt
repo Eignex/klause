@@ -733,25 +733,26 @@ internal class JointLinearRepair(
         val snapshot = result ?: active.snapshot(TerminationReason.BudgetExhausted)
         val imported = completion != null && active.incumbentIsImported
         if (imported && snapshot.incumbent != null) observe("jointRepairImportedPointWithheld")
+        val receivingTarget = retainedMixedCutoff ?: condition.cutoff
         val sample = snapshot.incumbent?.takeUnless { imported || it === publishedQueryIncumbent }?.takeIf {
-            val cutoff = retainedMixedCutoff ?: condition.cutoff
-            cutoff == null || requireNotNull(objective).evaluateExact(it) < cutoff
+            receivingTarget == null || requireNotNull(objective).evaluateExact(it) < receivingTarget
         }
         if (automaticMixedResidual && receivingAllowance != null) {
-            prepareAutomaticReceiving(condition.cutoff, cancellation, receivingAllowance())
+            prepareAutomaticReceiving(receivingTarget, cancellation, receivingAllowance())
         }
         val received = receivingAllowance?.let { advanceReceivingOffer(cancellation, it()) }
         if (received != null && !stop() && !(publicationLifetime ?: cancellation)()) {
             val candidate = requireNotNull(received.sample)
             val value = requireNotNull(received.value)
-            if (sample == null || value < requireNotNull(objective).evaluateExact(sample)) {
+            val improvesRetained = retainedMixedCutoff?.let { value < it } ?: true
+            if (improvesRetained && (sample == null || value < requireNotNull(objective).evaluateExact(sample))) {
                 observe("jointRepairLateMixedPublished")
                 observe("jointRepairCheckedIncumbents")
                 compare("discovery", "checked-late-mixed", cutoff = receivingOffer?.value, candidate = value,
                     seedVersion = receivingOffer?.version)
-                val allowance = receivingAllowance?.invoke() ?: 0L
                 if (result == null && automaticMixedResidual &&
-                    retainCompatibleMixedQuery(condition, candidate, value, cancellation, allowance)
+                    retainCompatibleMixedQuery(condition, candidate, value, cancellation,
+                        receivingAllowance?.invoke() ?: 0L)
                 ) {
                     clearReceivingProgress()
                 } else retire()

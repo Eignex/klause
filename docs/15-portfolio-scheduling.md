@@ -636,7 +636,10 @@ Joint can use the allowance left after a receiving query yields to reconstruct
 and check a mixed residual center. The ordinary query retains its own cutoff.
 Joint uses the checked offer's objective and ordered agreement pins for the
 private repair pose. It checks an improved pose on the original source before
-publication.
+publication. The active ordinary query can continue when the published point
+also satisfies that query's pins. Joint pays for the pin check from its existing
+grant. Further offers from the retained query must improve the published value.
+A proposal request with a stronger source cutoff starts a fresh query.
 
 Imported points remain query incumbents
 and centers and earn no discovery reward: only a point the repair query produces
