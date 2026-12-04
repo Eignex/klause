@@ -381,16 +381,10 @@ internal class LiveQfLraSystem(
     fun assertComparison(comparison: ExactComparison, direction: LinearOp?, premise: SearchAtomPremise): Boolean {
         // Only source layouts are retained; transient comparisons must not grow a search-wide cache.
         val keys = preparedTerms[comparison.ordered] ?: SmtRowKeys(comparison)
-        val rows = ArrayList<ExactRationalInequality>(2)
-        comparison.rowsInto(rows, direction)
-        for ((index, row) in rows.withIndex()) {
-            val negated = comparison.op == LinearOp.GE ||
-                (comparison.op == LinearOp.NE && direction == LinearOp.GE) ||
-                (comparison.op == LinearOp.EQ && index == 1)
+        return comparison.visitInequalitySides(direction) { rhs, strict, negated, _ ->
             val key = if (negated) keys.negative else keys.positive
-            if (!assertTerms(key, true, row.rhs, row.strict, premise)) return false
-        }
-        return true
+            if (assertTerms(key, true, rhs, strict, premise)) null else false
+        } ?: true
     }
 
     fun assertComparisons(
@@ -413,20 +407,18 @@ internal class LiveQfLraSystem(
             if (lp.state?.depth == 0 && batch.hasBoundsBelow(pointColumns) && !batch.flush()) return batch.conflict
             val comparison = input.comparison
             val keys = preparedTerms[comparison.ordered] ?: SmtRowKeys(comparison)
-            val rows = ArrayList<ExactRationalInequality>(2)
-            comparison.rowsInto(rows)
-            for ((side, row) in rows.withIndex()) {
-                if (stop.pollStop()) return false
-                val negated = comparison.op == LinearOp.GE || (comparison.op == LinearOp.EQ && side == 1)
+            val result = comparison.visitInequalitySides { rhs, strict, negated, last ->
+                if (stop.pollStop()) return@visitInequalitySides false
                 val bounds = prepareBounds(if (negated) keys.negative else keys.positive,
-                    true, row.rhs, row.strict, input.premise, { !stop() && batch.flush() })
-                    ?: return batch.conflict
+                    true, rhs, strict, input.premise, { !stop() && batch.flush() })
+                    ?: return@visitInequalitySides batch.conflict
                 val consistent = bounds.all(batch::add)
                 if (!consistent) {
-                    if (side == rows.lastIndex) batch.complete(index)
-                    return !stop() && (batch.flush() || batch.conflict)
-                }
+                    if (last) batch.complete(index)
+                    !stop() && (batch.flush() || batch.conflict)
+                } else null
             }
+            if (result != null) return result
             batch.complete(index)
         }
         return !stop() && (batch.flush() || batch.conflict)
