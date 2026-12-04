@@ -13,6 +13,8 @@ internal class LpChildBoundCensus(private val observe: (String) -> Unit, private
         var direction: Boolean? = null
         var wouldReorder = false
         var committed = false
+        var evaluatedBox = false
+        var excludedByBox: Boolean? = null
     }
 
     private data class Sample(val split: Split, val startedAt: Long, val endedAt: Long, val openUp: Boolean?)
@@ -55,6 +57,16 @@ internal class LpChildBoundCensus(private val observe: (String) -> Unit, private
         if (frame.committed) return
         frame.committed = true
         if (frame.wouldReorder && frame.direction == up) observe("CHILD_BOUND_WOULD_CHANGE_COMMIT")
+        if (frame.excludedByBox == up && frame.direction == up) observe("CHILD_BOX_WOULD_CHANGE_COMMIT")
+    }
+
+    fun forecast(frame: Frame, up: Boolean, firstPrunes: Boolean, secondPrunes: Boolean) {
+        frame.evaluatedBox = true
+        observe("CHILD_BOX_EVALUATED")
+        frame.excludedByBox = if (firstPrunes == secondPrunes) null else if (firstPrunes) up else !up
+        if (firstPrunes != secondPrunes) {
+            observe(if (firstPrunes) "CHILD_BOX_EXCLUDES_FIRST" else "CHILD_BOX_EXCLUDES_SECOND")
+        }
     }
 
     fun finish(frame: Frame, up: Boolean, outcome: Outcome, stamp: Long) {
@@ -67,6 +79,15 @@ internal class LpChildBoundCensus(private val observe: (String) -> Unit, private
             frame.lower = outcome
         }
         observe(if (outcome == Outcome.PROVED) "CHILD_BOUND_PROVED" else "CHILD_BOUND_OPEN")
+        if (outcome == Outcome.PROVED) {
+            observe(when {
+                !frame.evaluatedBox -> "CHILD_BOX_PROVED_WITHOUT_FORECAST"
+                frame.excludedByBox == up -> "CHILD_BOX_PROVED_AS_FORECAST"
+                else -> "CHILD_BOX_PROVED_BEYOND_FORECAST"
+            })
+        } else if (frame.excludedByBox == up) {
+            observe("CHILD_BOX_FORECAST_BUT_OPEN")
+        }
         val lower = frame.lower ?: return
         val upper = frame.upper ?: return
         val openUp = if (lower == upper) null else upper == Outcome.OPEN

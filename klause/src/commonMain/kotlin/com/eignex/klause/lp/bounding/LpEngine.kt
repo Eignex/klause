@@ -2087,7 +2087,9 @@ internal class LpEngine(
                 return linearBoundDominates(session, effectiveBound)
             }
             val lower = linearLowerBound(objective, session)
-            if (lower == Long.MIN_VALUE || lower < effectiveBound) return false
+            if (lower == Long.MIN_VALUE) return false
+            lpHints?.recordOrdinaryBoxFloor(lower)
+            if (lower < effectiveBound) return false
             // A Long this small converts exactly; a larger one keeps the cutoff as its recorded bound.
             if (abs(lower.toDouble()) < EXACT_LONG_DOUBLE) lastPruneBound = lower.toDouble()
             return true
