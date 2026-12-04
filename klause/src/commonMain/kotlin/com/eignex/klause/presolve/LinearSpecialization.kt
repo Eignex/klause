@@ -25,9 +25,10 @@ import com.eignex.util.numbers.toLongExact
 import com.eignex.util.numbers.unaryMinus
 
 // Replacement kernels require the whole factor, rather than one of its implied rows.
-internal fun Factor.equivalentLinear(visit: () -> Unit = {}): Linear? {
+internal fun Factor.equivalentLinear(integralOnly: Boolean = false, visit: () -> Unit = {}): Linear? {
     val row = (linearForm as? LinearForm.Conjunction)?.rows?.singleOrNull() ?: return null
     if (row.activator != LinearRow.ALWAYS) return null
+    if (integralOnly && row.constants !is IntegralConstants) return null
     return row.specializeLinear(true, emptyMap(), visit)
 }
 

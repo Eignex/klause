@@ -50,7 +50,7 @@ internal object CoefficientStrengthening {
                 infeasible = true
                 break
             }
-            val linear = factor.equivalentLinear()
+            val linear = factor.equivalentLinear(integralOnly = true)
             val pb = if (linear == null && canStrengthenBoolean(factor)) factor.equivalentPseudoBoolean() else null
             val input = linear ?: pb ?: factor
             val rewritten = when {

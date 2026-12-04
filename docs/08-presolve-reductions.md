@@ -22,7 +22,8 @@ structural-key construction atomic.
 ### Linear reductions
 
 Coefficient strengthening divides an integral row by its coefficient gcd and rounds
-the bound inward; an indivisible equality refutes the source. Bounded integer
+the bound inward; an indivisible equality refutes the source. Specialization
+materializes integral rows for the rewrite. Bounded integer
 inequalities can also clamp coefficient magnitudes against the complementary cover
 threshold. Magnitudes, shifts, widths and activities use checked arithmetic; an
 overflow declines the lift and retains any completed gcd reduction. Activity and
