@@ -12,6 +12,8 @@ import com.eignex.klause.solver.search.SearchStopCause
  * thread: keep them cheap and non-blocking, and don't touch engine state from them.
  */
 sealed interface SearchEvent {
+    data class ConnectedDiffnDiagnostic(val message: String) : SearchEvent
+
     /** Retained component-terminal provenance; it supplies no completeness or retry authority. */
     data class BacktrackComponentStop(
         /** First component-terminal observation, retained across slice rearming. */

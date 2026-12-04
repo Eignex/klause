@@ -71,7 +71,13 @@ internal object DiffnOrderScope {
 
     // Null steps let the caller meter the source scan, graph traversal and pin construction separately
     // from the retained search. All original disjunctions and their booleans remain available to repair.
-    fun proposals(problem: BakedProblem, objective: LinearObjective, center: Sample): Iterator<Assumptions?> =
+    fun proposals(
+        problem: BakedProblem,
+        objective: LinearObjective,
+        center: Sample,
+        pathTrace: ((String) -> Unit)? = null,
+        offered: (axis: Int, origins: Int, spanColumn: Int) -> Unit = { _, _, _ -> },
+    ): Iterator<Assumptions?> =
         sequence {
             yieldAll(DiffnPlacementScope.proposal(problem, center))
             val rectangles = LinkedHashSet<Box>()
@@ -177,7 +183,7 @@ internal object DiffnOrderScope {
                     if (along.dimension >= 0) axisColumns.add(along.dimension)
                     orthogonalOrigins.add(box.side(1 - anchor.axis).origin)
                 }
-                releasePerpendicularBoundary(
+                val perpendicular = releasePerpendicularBoundary(
                     problem, center, graph[1 - anchor.axis], orthogonalOrigins, exteriorOrigins,
                     boundary, sharedOutside, released,
                 )
@@ -192,6 +198,13 @@ internal object DiffnOrderScope {
                     yield(null)
                     values[i] = center.intValue(variable)
                 }
+                pathTrace?.invoke(
+                    "connected Diffn boundary axis=${anchor.axis} block=${block.joinToString(",")} " +
+                        "outside=${boundary.joinToString(",") { it.origin.toString() }} " +
+                        "perpendicular=${perpendicular?.origin}:${perpendicular?.dimension} " +
+                        "released=${outside.filter { it in released }.sorted().joinToString(",")}",
+                )
+                offered(anchor.axis, block.size, widest[anchor.axis]?.side(anchor.axis)?.dimension ?: -1)
                 yield(Assumptions(
                     intArrayOf(), booleanArrayOf(), keys, values,
                 ))
@@ -207,7 +220,7 @@ internal object DiffnOrderScope {
         boundary: List<Side>,
         sharedOutside: Set<Int>,
         released: MutableSet<Int>,
-    ) {
+    ): Side? {
         var strongest: Side? = null
         var slack = 0.0
         val directions = listOf(orders.previous, orders.next)
@@ -231,6 +244,7 @@ internal object DiffnOrderScope {
             released.add(strongest.origin)
             released.add(strongest.dimension)
         }
+        return strongest
     }
 
     // Perpendicular orders locate the outside span. Keeping intermediate rectangles fixed limits the repair.
