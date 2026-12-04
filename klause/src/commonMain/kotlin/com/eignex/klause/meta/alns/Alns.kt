@@ -27,6 +27,7 @@ import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.resources.LS_INSTRUCTIONS_PER_WORK
 import com.eignex.klause.solver.result.AlnsStats
 import com.eignex.klause.solver.result.MinimizeResult
+import com.eignex.klause.solver.result.SearchEvent
 import com.eignex.klause.solver.result.SolveStats
 import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.solver.validation.checkPointRestrictions
@@ -234,8 +235,8 @@ internal class Alns(
         private var connectedWorkRemainder = 0L
         private val connected = connectedRepairLp?.let { lp ->
             val solver = backtrack as? BacktrackSolver ?: return@let null
-            val params = backtrackParams ?: return@let null
-            ConnectedDiffnRepair(solver, objective, params, lp)
+            val btParams = backtrackParams ?: return@let null
+            ConnectedDiffnRepair(solver, objective, btParams, lp, params.onEvent)
         }
         private var tracedRepair: RepairTrace.Attempt? = null
         private var repairOpened = false
@@ -487,6 +488,10 @@ internal class Alns(
                 charged = nextCharge
                 val sample = step.sample ?: return false
                 if (!adopt(sample)) return false
+                params.onEvent?.invoke(SearchEvent.ConnectedDiffnDiagnostic(
+                    "connected Diffn incumbent ${objective.evaluateExact(bestSample)} " +
+                        "axis=${repair.scopeAxis} rectangles=${repair.scopeOrigins}",
+                ))
                 onIncumbent?.invoke(result())
                 return true
             }
@@ -499,6 +504,9 @@ internal class Alns(
             }
             telemetry.repairNanos += started.elapsedNow().inWholeNanoseconds
             if (absorb(step) && step.yieldedForPlacement && used < work && !control()) {
+                params.onEvent?.invoke(SearchEvent.ConnectedDiffnDiagnostic(
+                    "connected Diffn placement continuation work=$work used=$used available=${work - used}",
+                ))
                 val continued = TimeSource.Monotonic.markNow()
                 val follow = repair.advance(params.assumptions, control, work - used, placementContinuation = true) {
                     bestSample
