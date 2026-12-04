@@ -182,7 +182,7 @@ internal fun repairCapacityCenterEqualities(
     return sample.copy(reals = approx, exactReals = real)
 }
 
-private fun capacityOpposite(
+internal fun capacityOpposite(
     left: SourceInequality,
     right: SourceInequality,
     arithmetic: CapacityClosureArithmetic,

@@ -38,6 +38,7 @@ internal fun replayDetachedCompletion(
     originalCheck: (Sample, BigFraction, ExecutionControl) -> Boolean,
     exactBasis: Boolean,
     dualBound: Boolean,
+    coupledCycles: Boolean,
     cancellation: ExecutionControl,
 ): JsonObject {
     require(!dualBound || exactBasis)
@@ -148,41 +149,73 @@ internal fun replayDetachedCompletion(
         }, { _, _, _ -> null }, originalCheck, ::observe)
     var status = "Completed"
     val checked = try {
-        val point = if (!exactBasis) group.copy(reals = vector, exactReals = null) else {
-            val grant = LpCertificationGrant(funding.availableWork / 2L, funding.remainingAllocation / 2L)
-            val limits = ExactBasisLimits(RationalBasisLimits(dimension = model.m),
-                ReconstructionLimits(maxWork = grant.work, maxAllocation = grant.allocation))
-            val basisCheck = verifyExactBasis(model, basis, cancellation = control, limits = grant.restrict(limits),
-                primalOnly = !dualBound)
-            budget.observe(refinement = basisCheck.metrics.work)
-            funding.charge(0L, basisCheck.metrics.allocation)
-            observe("basisWork", basisCheck.metrics.work)
-            observe("basisAllocation", basisCheck.metrics.allocation)
-            observe("basisVerificationChecks", basisCheck.metrics.verificationChecks.toLong())
-            observe("basisRestarts", basisCheck.metrics.restarts.toLong())
-            observe("basisMaxBits", basisCheck.metrics.maxBits.toLong())
-            observe("basisPhase${basisCheck.metrics.phase.name}", 1L)
-            for (phase in basisCheck.metrics.operations) {
-                observe("basisWork${phase.phase.name}", phase.work)
-                observe("basisAllocation${phase.phase.name}", phase.allocation)
+        if (coupledCycles) {
+            var candidate: ExactCapacityClosureSearch.Proof? = null
+            val before = funding.spent
+            val bytes = funding.allocated
+            val cycles = try {
+                CoupledCapacityCycles.capture(source, group, arithmetic, control, ::observe)
+            } finally {
+                observe("CycleCaptureWork", funding.spent - before)
+                observe("CycleCaptureAllocation", funding.allocated - bytes)
             }
-            basisCheck.metrics.decline?.let { observe("basis${it.name}", 1L) }
-            lowerBound = basisCheck.bound?.value
-            complementary = basisCheck.complementary
-            basisCheck.witness?.let { witness ->
-                seatedObjective = witness.objective
-                arithmetic.reserve(256L + 96L * exactReals.size)
-                control.charge(1L + 8L * ordered.size)
-                val lifted = exactReals.toMutableList()
-                for ((column, coordinate) in ordered.withIndex()) {
-                    if (coordinate.kind == SourceCoordinate.Kind.Real) lifted[coordinate.id] = witness.primal[column]
-                    else require(coordinate.kind == SourceCoordinate.Kind.Integer &&
-                        witness.primal[column] == BigFraction.ofLong(fixed[coordinate.id]))
+            val movedWork = funding.spent
+            val movedBytes = funding.allocated
+            try {
+                cycles?.firstAccepted { proposed ->
+                    val checkStarted = funding.spent
+                    val checkBytes = funding.allocated
+                    try {
+                        val checkedPoint = trial.checkDetachedRecourse(proposed, cutoff, allowRepair = false)
+                        candidate = checkedPoint
+                        checkedPoint != null
+                    } finally {
+                        observe("CycleCheckWork", funding.spent - checkStarted)
+                        observe("CycleCheckAllocation", funding.allocated - checkBytes)
+                    }
                 }
-                group.copy(reals = DoubleArray(lifted.size) { lifted[it].toDouble() }, exactReals = lifted)
+            } finally {
+                observe("CycleMoveWork", funding.spent - movedWork)
+                observe("CycleMoveAllocation", funding.allocated - movedBytes)
             }
+            candidate
+        } else {
+            val point = if (!exactBasis) group.copy(reals = vector, exactReals = null) else {
+                val grant = LpCertificationGrant(funding.availableWork / 2L, funding.remainingAllocation / 2L)
+                val limits = ExactBasisLimits(RationalBasisLimits(dimension = model.m),
+                    ReconstructionLimits(maxWork = grant.work, maxAllocation = grant.allocation))
+                val basisCheck = verifyExactBasis(model, basis, cancellation = control, limits = grant.restrict(limits),
+                    primalOnly = !dualBound)
+                budget.observe(refinement = basisCheck.metrics.work)
+                funding.charge(0L, basisCheck.metrics.allocation)
+                observe("basisWork", basisCheck.metrics.work)
+                observe("basisAllocation", basisCheck.metrics.allocation)
+                observe("basisVerificationChecks", basisCheck.metrics.verificationChecks.toLong())
+                observe("basisRestarts", basisCheck.metrics.restarts.toLong())
+                observe("basisMaxBits", basisCheck.metrics.maxBits.toLong())
+                observe("basisPhase${basisCheck.metrics.phase.name}", 1L)
+                for (phase in basisCheck.metrics.operations) {
+                    observe("basisWork${phase.phase.name}", phase.work)
+                    observe("basisAllocation${phase.phase.name}", phase.allocation)
+                }
+                basisCheck.metrics.decline?.let { observe("basis${it.name}", 1L) }
+                lowerBound = basisCheck.bound?.value
+                complementary = basisCheck.complementary
+                basisCheck.witness?.let { witness ->
+                    seatedObjective = witness.objective
+                    arithmetic.reserve(256L + 96L * exactReals.size)
+                    control.charge(1L + 8L * ordered.size)
+                    val lifted = exactReals.toMutableList()
+                    for ((column, coordinate) in ordered.withIndex()) {
+                        if (coordinate.kind == SourceCoordinate.Kind.Real) lifted[coordinate.id] = witness.primal[column]
+                        else require(coordinate.kind == SourceCoordinate.Kind.Integer &&
+                            witness.primal[column] == BigFraction.ofLong(fixed[coordinate.id]))
+                    }
+                    group.copy(reals = DoubleArray(lifted.size) { lifted[it].toDouble() }, exactReals = lifted)
+                }
+            }
+            point?.let { trial.checkDetachedRecourse(it, cutoff, allowRepair = !exactBasis) }
         }
-        point?.let { trial.checkDetachedRecourse(it, cutoff, allowRepair = !exactBasis) }
     } catch (_: IncumbentCheckExhausted) {
         status = "CheckAllowanceSpent"
         null
@@ -200,6 +233,18 @@ internal fun replayDetachedCompletion(
         put("lowerBound", lowerBound?.toString())
         put("complementary", complementary)
         put("checked", checked?.value?.toString())
+        checked?.point?.let { point ->
+            put("integerChanges", buildJsonObject {
+                for (id in 0 until point.numIntVars) if (point.intValue(id) != group.intValue(id)) {
+                    put(id.toString(), point.intValue(id))
+                }
+            })
+            put("realChanges", buildJsonObject {
+                point.exactReals?.forEachIndexed { id, value ->
+                    if (value != exactReals[id]) put(id.toString(), value.toString())
+                }
+            })
+        }
         put("workLimit", work)
         put("allocationLimit", allocation)
         put("work", funding.spent)
