@@ -32,6 +32,7 @@ internal class LpHints(
     private var passiveState: LpExactState? = null
     private var freshRecord = false
     private var objectiveRecorded = false
+    private var objectiveDecline: String? = null
     private var directionalChoice: VarRef? = null
     private var scopeModel: ExactLpModel? = null
     private var scopeRows: LpScopedRows? = null
@@ -49,6 +50,7 @@ internal class LpHints(
         cutoff = bound
         freshRecord = false
         objectiveRecorded = false
+        objectiveDecline = null
         directionalChoice = null
         if (collect) history.beginNode(depth)
     }
@@ -63,7 +65,10 @@ internal class LpHints(
             passiveState = null
         }
         if (!collect || relaxation.colVarId.size > 8192) return
-        val state = relaxation.model.exactState ?: return
+        val state = relaxation.model.exactState ?: run {
+            recordObjectiveDecline("NO_EXACT_STATE")
+            return
+        }
         charge(5L)
         val difference = scopeDifference(relaxation, state)
         if (difference != null) {
@@ -126,10 +131,15 @@ internal class LpHints(
         history.infeasible()
     }
 
-    fun finishNode(state: LpExactState? = null) {
+    override fun recordObjectiveDecline(reason: String) {
+        if (history.hasPendingChild) objectiveDecline = reason
+    }
+
+    fun finishNode(state: LpExactState? = null, fallbackDecline: String = "NO_SCALAR_CALLBACK") {
         passiveChoice?.clear()
         passiveValues?.clear()
         passiveCollection?.clear()
+        if (history.hasPendingChild) observe("CHILD_SAMPLE_DECLINE_${objectiveDecline ?: fallbackDecline}")
         history.finishNode()
         if (scopeModel == null || state == null) return
         val difference = when {
