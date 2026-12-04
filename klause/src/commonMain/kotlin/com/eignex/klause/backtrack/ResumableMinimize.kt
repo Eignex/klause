@@ -1752,7 +1752,7 @@ internal class ResumableMinimize(
         override fun onBranch(variable: VarRef) {
             sourcePreference = null
             sourceDecision = null
-            lpHints?.branch(variable)
+            lpHints?.branch(variable, lpEngine.propagator.state)
         }
 
         override fun onCommit(decision: SearchDecision, depth: Int) {
@@ -1790,6 +1790,7 @@ internal class ResumableMinimize(
 
         override fun orderAlternatives(variable: VarRef, alternatives: List<SearchDecision>): List<SearchDecision> {
             val ordered = lpHints?.orderAlternatives(variable, alternatives, params.cancellation) ?: alternatives
+            lpHints?.observeOrdinaryOrder(ordered)
             if (sourcePreference != null) {
                 val first = ordered.firstOrNull()
                 if (first === alternatives.firstOrNull()) sourceDecision = first
@@ -1868,7 +1869,7 @@ internal class ResumableMinimize(
                 deferSimplex -> "SOURCE_GUIDANCE"
                 pruned -> "OTHER_BOUND"
                 else -> "NO_SCALAR_CALLBACK"
-            })
+            }, lpEngine.propagator.state, pruned)
             // Fixings read the incumbent's own cutoff, so only a prune whose bound stays below that cutoff relies on
             // the gap; it and everything learned from it hold only for points below the recorded bound.
             val gap = params.optimalityGap

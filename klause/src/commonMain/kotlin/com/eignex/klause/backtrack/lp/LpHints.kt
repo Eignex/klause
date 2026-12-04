@@ -33,6 +33,7 @@ internal class LpHints(
     private var freshRecord = false
     private var objectiveRecorded = false
     private var objectiveDecline: String? = null
+    private var ordinaryProofBound: String? = null
     private var directionalChoice: VarRef? = null
     private var scopeModel: ExactLpModel? = null
     private var scopeRows: LpScopedRows? = null
@@ -51,6 +52,7 @@ internal class LpHints(
         freshRecord = false
         objectiveRecorded = false
         objectiveDecline = null
+        ordinaryProofBound = null
         directionalChoice = null
         if (collect) history.beginNode(depth)
     }
@@ -135,11 +137,33 @@ internal class LpHints(
         if (history.hasPendingChild) objectiveDecline = reason
     }
 
-    fun finishNode(state: LpExactState? = null, fallbackDecline: String = "NO_SCALAR_CALLBACK") {
+    override fun recordOrdinaryBoundProof(bound: String) {
+        if (history.hasPendingChild) ordinaryProofBound = bound
+    }
+
+    fun finishNode(
+        state: LpExactState? = null,
+        fallbackDecline: String = "NO_SCALAR_CALLBACK",
+        authoritativeState: LpExactState? = null,
+        pruned: Boolean = false,
+    ) {
         passiveChoice?.clear()
         passiveValues?.clear()
         passiveCollection?.clear()
         if (history.hasPendingChild) observe("CHILD_SAMPLE_DECLINE_${objectiveDecline ?: fallbackDecline}")
+        if (history.hasPendingChild && pruned && objectiveDecline == null) {
+            observe("CHILD_BOUND_PRUNE_${ordinaryProofBound ?: "OTHER"}")
+        }
+        if (authoritativeState != null && authoritativeState.baseModel === scopeModel &&
+            authoritativeState.rows === scopeRows && scopeCutoff == cutoff
+        ) {
+            val outcome = when {
+                ordinaryProofBound != null -> LpChildBoundCensus.Outcome.PROVED
+                !pruned -> LpChildBoundCensus.Outcome.OPEN
+                else -> null
+            }
+            history.observeChildBound(outcome)
+        }
         history.finishNode()
         if (scopeModel == null || state == null) return
         val difference = when {
@@ -153,7 +177,7 @@ internal class LpHints(
         }
     }
 
-    fun branch(variable: VarRef) {
+    fun branch(variable: VarRef, authoritativeState: LpExactState? = null) {
         passiveValues?.clear()
         passiveCollection?.clear()
         passiveChoice?.branch(variable, if (passivePointCurrent()) solveStamp else -1)
@@ -162,8 +186,14 @@ internal class LpHints(
         }
         directionalChoice = null
         if (collect && scopeModel != null) {
-            history.branch(variable, value(variable))
+            val proofObservation = authoritativeState != null && passiveState === authoritativeState &&
+                cutoff.isFinite() && passivePointCurrent()
+            history.branch(variable, value(variable), proofObservation)
         }
+    }
+
+    fun observeOrdinaryOrder(alternatives: List<SearchDecision>) {
+        if (alternatives.size == 2) history.observeOrdinaryOrder(alternatives[0], alternatives[1])
     }
 
     fun commit(decision: SearchDecision, depth: Int, cancelled: ExecutionControl = ExecutionControl.Never) {

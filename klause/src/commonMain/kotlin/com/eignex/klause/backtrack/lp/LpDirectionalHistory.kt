@@ -26,7 +26,12 @@ internal class LpDirectionalHistory(
     private class Gains(val variable: VarRef, val down: Direction = Direction(), val up: Direction = Direction()) {
         var indexed = false
     }
-    private class Parent(val objective: Double, val variable: VarRef, val value: Double)
+    private class Parent(
+        val objective: Double,
+        val variable: VarRef,
+        val value: Double,
+        val frame: LpChildBoundCensus.Frame?,
+    )
     private class Pending(val parent: Parent, val up: Boolean, val distance: Double, val depth: Int)
 
     private val gains = HashMap<VarRef, Gains>()
@@ -37,6 +42,8 @@ internal class LpDirectionalHistory(
     private var parentCount = 0
     private var parentLimit = 0
     private var pending: Pending? = null
+    private var childBound: Pending? = null
+    private var census: LpChildBoundCensus? = null
     private var stamp = 0L
     private var depth = 0
     private var objective = Double.NaN
@@ -50,6 +57,7 @@ internal class LpDirectionalHistory(
         depth = level
         objective = Double.NaN
         if (pending?.depth != level) pending = null
+        childBound = pending?.takeIf { it.parent.frame != null }
     }
 
     val retainedEntries: Int get() = gains.size + parentCount
@@ -73,6 +81,8 @@ internal class LpDirectionalHistory(
         gains.clear()
         trimParents(0)
         pending = null
+        childBound = null
+        census?.clear()
         objective = Double.NaN
         reliableStamp = -1L
         valueStamp = -1L
@@ -151,7 +161,7 @@ internal class LpDirectionalHistory(
         }
     }
 
-    fun branch(variable: VarRef, value: Double) {
+    fun branch(variable: VarRef, value: Double, observeProof: Boolean = false) {
         charge(8L)
         trimParents(depth)
         if (depth !in 0 until MAX_DEPTH || !objective.isFinite() || !value.isFinite()) return
@@ -161,7 +171,11 @@ internal class LpDirectionalHistory(
             charge(MAX_DEPTH.toLong())
             arrayOfNulls<Parent>(MAX_DEPTH).also { parents = it }
         }
-        records[depth] = Parent(objective, variable, value)
+        val frame = if (observeProof) {
+            val observer = census ?: LpChildBoundCensus(observe, maxAge).also { census = it }
+            observer.open(variable, floor(value).toLong(), stamp)
+        } else null
+        records[depth] = Parent(objective, variable, value, frame)
         parentCount++
         parentLimit = depth + 1
     }
@@ -186,27 +200,49 @@ internal class LpDirectionalHistory(
         trimParents(level)
         pending = null
         val parent = parents?.getOrNull(level - 1) ?: return
+        val up = parent.direction(decision) ?: return
         val floor = floor(parent.value)
-        val up = when (decision) {
-            is SearchDecision.Bool -> {
-                if (parent.variable != VarRef.Bool(decision.literal ushr 1)) return
-                decision.literal and 1 == 0
-            }
-            is SearchDecision.IntAtMost -> {
-                if (parent.variable != VarRef.IntVar(decision.variable) || decision.upper.toDouble() != floor) return
-                false
-            }
-            is SearchDecision.IntAtLeast -> {
-                if (parent.variable != VarRef.IntVar(decision.variable) ||
-                    decision.lower.toDouble() != floor + 1.0
-                ) return
-                true
-            }
-            else -> return
-        }
         val distance = if (up) floor + 1.0 - parent.value else parent.value - floor
         if (distance <= DISTANCE_TOL || distance >= 1.0 - DISTANCE_TOL) return
         pending = Pending(parent, up, distance, level)
+        parent.frame?.let { census?.commit(it, up) }
+    }
+
+    fun observeOrdinaryOrder(first: SearchDecision, second: SearchDecision) {
+        val parent = parents?.getOrNull(depth) ?: return
+        val frame = parent.frame ?: return
+        val up = parent.direction(first) ?: return
+        if (parent.direction(second) != !up) return
+        census?.ordinaryOrder(frame, up)
+    }
+
+    fun observeChildBound(outcome: LpChildBoundCensus.Outcome?) {
+        val child = childBound ?: return
+        childBound = null
+        val frame = child.parent.frame ?: return
+        if (outcome == null) return
+        census?.finish(frame, child.up, outcome, stamp)
+    }
+
+    private fun Parent.direction(decision: SearchDecision): Boolean? {
+        val floor = floor(value)
+        return when (decision) {
+            is SearchDecision.Bool -> {
+                if (variable != VarRef.Bool(decision.literal ushr 1)) return null
+                decision.literal and 1 == 0
+            }
+            is SearchDecision.IntAtMost -> {
+                if (variable != VarRef.IntVar(decision.variable) || decision.upper.toDouble() != floor) return null
+                false
+            }
+            is SearchDecision.IntAtLeast -> {
+                if (variable != VarRef.IntVar(decision.variable) ||
+                    decision.lower.toDouble() != floor + 1.0
+                ) return null
+                true
+            }
+            else -> null
+        }
     }
 
     fun infeasible() {
