@@ -83,6 +83,8 @@ internal object DiffnOrderScope {
             val graph = Array(2) { Orders() }
             val differenceSystems = ArrayList<DifferenceSystem>()
             val extentRows = ArrayList<IndexedValue<Linear>>()
+            val spanEqualities = DiffnSpanEqualities()
+            val origins = HashSet<Int>()
             val linkedEnds = DiffnEndIndex()
             val separations = LinkedHashSet<Separation>()
             for ((factorId, factor) in problem.factors.withIndex()) {
@@ -91,7 +93,11 @@ internal object DiffnOrderScope {
                     is DifferenceSystem -> if (!factor.privateVertices && factor.indexGuards.isEmpty()) {
                         differenceSystems.add(factor)
                     }
-                    is Linear -> if (factor.vars.size in 2..3) extentRows.add(IndexedValue(factorId, factor))
+                    is Linear -> if (factor.vars.size in 2..3) {
+                        extentRows.add(IndexedValue(factorId, factor))
+                    } else if (factor.vars.size > 3) {
+                        spanEqualities.add(factor)
+                    }
                     else -> Unit
                 }
                 if (factor !is Diffn || !factor.varSize) continue
@@ -105,6 +111,8 @@ internal object DiffnOrderScope {
                     boxes.add(box)
                     if (rectangles.add(box)) {
                         linkedEnds.addRectangle(box.x.origin, box.y.origin, box.x.dimension, box.y.dimension)
+                        origins.add(box.x.origin)
+                        origins.add(box.y.origin)
                     }
                 }
                 for ((i, a) in boxes.withIndex()) {
@@ -222,9 +230,12 @@ internal object DiffnOrderScope {
                         }
                         supportGraph = indexed
                     }
-                    val end = linkedEnds.link(supportedSpan.origin, supportedSpan.dimension)?.variable ?: -1
+                    val end = linkedEnds.link(supportedSpan.origin, supportedSpan.dimension)?.variable
+                        ?: with(spanEqualities) {
+                            this@sequence.findEnd(supportedSpan.origin, supportedSpan.dimension, origins)
+                        }
                     paths[anchor.axis] = with(checkNotNull(supportGraph)) {
-                        this@sequence.support(supportedSpan.origin, end, supportedSpan.length(center))
+                        this@sequence.support(supportedSpan.origin, end ?: -1, supportedSpan.length(center))
                     }
                 }
                 val blockingBox = paths[anchor.axis]?.takeIf { supportedSpan != null }?.let { support ->
