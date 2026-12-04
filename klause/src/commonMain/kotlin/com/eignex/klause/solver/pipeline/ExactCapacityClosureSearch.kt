@@ -6,8 +6,6 @@ import com.eignex.klause.solver.evidence.SourceProofContext
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 
-private const val BORROW_CENTER_EQUALITY_PAIRS = true
-
 internal class ExactCapacityClosureSearch(
     private val source: SourceProofContext,
     private val funding: SourceLpFunding,
@@ -18,7 +16,7 @@ internal class ExactCapacityClosureSearch(
     private val checkOriginal: (Sample, BigFraction, ExecutionControl) -> Boolean,
     private val observe: (String, Long) -> Unit,
 ) {
-    data class Proof(val centerValue: BigFraction, val point: Sample, val value: BigFraction)
+    data class Proof(val point: Sample, val value: BigFraction)
 
     fun search(offered: Sample, cutoff: BigFraction, support: UnloadedCapacityClosures,
         onCenterUsed: () -> Unit,
@@ -51,7 +49,7 @@ internal class ExactCapacityClosureSearch(
                 return@tryFrom false
             }
             observe("CandidatesChecked", 1L)
-            proof = Proof(centerValue, candidate, value)
+            proof = Proof(candidate, value)
             true
         }
         return proof
@@ -61,20 +59,18 @@ internal class ExactCapacityClosureSearch(
         checkWorking(exact, control)?.let { return exact to it }
         val projected = projectCapacityCenterBounds(source, exact, funding, control, arithmetic, observe) ?: exact
         if (projected !== exact) checkWorking(projected, control)?.let { return projected to it }
-        if (BORROW_CENTER_EQUALITY_PAIRS) {
-            val borrowed = try {
-                repairCapacityCenterEqualities(source, projected, funding, control, arithmetic, observe,
-                    borrowPairs = true)
-            } catch (_: CapacityClosureArithmeticUnavailable) {
-                null
-            }
-            val value = borrowed?.let { checkWorking(it, control) }
-            if (borrowed != null && value != null) {
-                observe("BorrowedCenterChecked", 1L)
-                return borrowed to value
-            }
-            observe("BorrowedCenterFallback", 1L)
+        val borrowed = try {
+            repairCapacityCenterEqualities(source, projected, funding, control, arithmetic, observe,
+                borrowPairs = true)
+        } catch (_: CapacityClosureArithmeticUnavailable) {
+            null
         }
+        val borrowedValue = borrowed?.let { checkWorking(it, control) }
+        if (borrowed != null && borrowedValue != null) {
+            observe("BorrowedCenterChecked", 1L)
+            return borrowed to borrowedValue
+        }
+        observe("BorrowedCenterFallback", 1L)
         if (control()) return null
         val repaired = repairCapacityCenterEqualities(source, projected, funding, control, arithmetic, observe)
         val value = repaired?.let { checkWorking(it, control) }
