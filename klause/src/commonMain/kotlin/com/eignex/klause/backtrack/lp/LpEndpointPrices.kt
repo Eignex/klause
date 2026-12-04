@@ -1,5 +1,8 @@
 package com.eignex.klause.backtrack.lp
 
+import com.eignex.klause.lp.engine.ExactLpModel
+import com.eignex.klause.lp.engine.ExactLpSide
+import com.eignex.klause.lp.engine.LpExactState
 import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.solver.search.VarRef
 import kotlin.math.floor
@@ -17,32 +20,32 @@ internal class LpEndpointPrices(
         val preceding = DoubleArray(size)
         val latestVisit = LongArray(size) { -1 }
         val precedingVisit = LongArray(size) { -1 }
-        val latestState = arrayOfNulls<Any>(size)
-        val precedingState = arrayOfNulls<Any>(size)
+        val latestBox = LongArray(size)
+        val precedingBox = LongArray(size)
 
         fun clear() {
             latestVisit.fill(-1)
             precedingVisit.fill(-1)
-            latestState.fill(null)
-            precedingState.fill(null)
         }
 
-        fun record(index: Int, endpoint: Long, rate: Double, visit: Long, state: Any): Boolean {
-            if (latestVisit[index] == visit || latestState[index] === state || precedingState[index] === state) {
+        fun record(index: Int, endpoint: Long, rate: Double, visit: Long, box: Long): Boolean {
+            if (latestVisit[index] == visit ||
+                (latestVisit[index] >= 0L && latestBox[index] == box) ||
+                (precedingVisit[index] >= 0L && precedingBox[index] == box)
+            ) {
                 return false
             }
             if (lower[index] == endpoint) {
                 preceding[index] = latest[index]
                 precedingVisit[index] = latestVisit[index]
-                precedingState[index] = latestState[index]
+                precedingBox[index] = latestBox[index]
             } else {
                 precedingVisit[index] = -1
-                precedingState[index] = null
             }
             lower[index] = endpoint
             latest[index] = rate
             latestVisit[index] = visit
-            latestState[index] = state
+            latestBox[index] = box
             return true
         }
 
@@ -66,12 +69,15 @@ internal class LpEndpointPrices(
     private val stagedUp = BooleanArray(size)
     private var stagedCount = 0
     private var expected: SearchDecision? = null
+    private var fingerprintedModel: ExactLpModel? = null
+    private var fingerprint = 0L
 
     fun clearHistory() {
         charge(CLEAR_WORK_PER_VARIABLE * size)
         up.clear()
         down.clear()
         expected = null
+        fingerprintedModel = null
     }
 
     fun forgetPoint() {
@@ -93,16 +99,38 @@ internal class LpEndpointPrices(
         stagedCount++
     }
 
-    fun acceptPoint(state: Any, visit: Long) {
-        if (stagedCount > 0) charge(SAMPLE_WORK * stagedCount)
+    fun acceptPoint(state: LpExactState, visit: Long) {
+        if (stagedCount == 0) return
+        val box = boxFingerprint(state.model)
+        charge(SAMPLE_WORK * stagedCount)
         for (i in 0 until stagedCount) {
             val upward = stagedUp[i]
             val side = if (upward) up else down
-            if (side.record(stagedIndex[i], stagedLower[i], stagedRate[i], visit, state)) {
+            if (side.record(stagedIndex[i], stagedLower[i], stagedRate[i], visit, box)) {
                 observe(if (upward) "ENDPOINT_PRICE_UP_SAMPLE" else "ENDPOINT_PRICE_DOWN_SAMPLE")
             }
         }
         stagedCount = 0
+    }
+
+    // Equal fingerprints withhold a sample. A collision can only make the filter more conservative.
+    private fun boxFingerprint(model: ExactLpModel): Long {
+        if (fingerprintedModel === model) return fingerprint
+        charge(BOX_WORK_PER_VARIABLE * model.numVars)
+        var hash = 0L
+        for (index in 0 until model.numVars) {
+            val bounds = model.column(index).bounds
+            hash = (hash.rotateLeft(21) xor projectedBits(bounds.lower)) * BOX_HASH_PRIME
+            hash = (hash.rotateLeft(21) xor projectedBits(bounds.upper)) * BOX_HASH_PRIME
+        }
+        fingerprintedModel = model
+        fingerprint = hash
+        return hash
+    }
+
+    private fun projectedBits(side: ExactLpSide?): Long {
+        val value = side?.number?.approximation ?: return MISSING_BOUND_BITS
+        return if (value == 0.0) 0L else value.toBits()
     }
 
     fun select(
@@ -200,6 +228,9 @@ internal class LpEndpointPrices(
         const val MAX_AGE = 256L
         const val POINT_TOL = 1e-6
         const val CLEAR_WORK_PER_VARIABLE = 4L
+        const val BOX_WORK_PER_VARIABLE = 4L
+        const val BOX_HASH_PRIME = 1099511628211L
+        const val MISSING_BOUND_BITS = -1L
         const val SAMPLE_WORK = 6L
         const val ORDER_WORK = 4L
         const val COMMIT_WORK = 3L

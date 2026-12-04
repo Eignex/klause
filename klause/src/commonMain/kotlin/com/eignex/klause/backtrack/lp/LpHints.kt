@@ -100,7 +100,7 @@ internal class LpHints(
         objectiveRecorded = objective.isFinite()
         if (passivePoint === relaxation) passiveState = state
         if (objectiveRecorded && passiveState === state) {
-            endpointPrices?.acceptPoint(state.boundSnapshotIdentity, endpointVisit)
+            endpointPrices?.acceptPoint(state, endpointVisit)
         } else endpointPrices?.forgetPoint()
         if (collect) history.record(objective)
     }

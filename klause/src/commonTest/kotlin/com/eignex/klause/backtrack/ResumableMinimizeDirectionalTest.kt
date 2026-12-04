@@ -80,9 +80,8 @@ class ResumableMinimizeDirectionalTest : RuntimeInitializedTest() {
             search.runSlice(ExecutionControl.Never, 10_000L, 256L) {}
 
             val outcomes = search.stats.lp.phases["DIRECTIONAL_BRANCH_NODE"]?.outcomes.orEmpty()
-            val observed = (outcomes["ENDPOINT_PRICE_LIVE_BASIS"] ?: 0L) +
-                (outcomes["ENDPOINT_PRICE_NO_LIVE_BASIS"] ?: 0L)
-            assertTrue(observed > 0L, "$outcomes; solves=${search.stats.lp.solves.sum}")
+            val liveBases = outcomes["ENDPOINT_PRICE_LIVE_BASIS"] ?: 0L
+            assertTrue(liveBases > 0L, "$outcomes; solves=${search.stats.lp.solves.sum}")
         }
     }
 

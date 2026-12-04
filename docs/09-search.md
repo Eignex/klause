@@ -463,13 +463,15 @@ The pausable LP-default worker can order complementary finite children using sig
 reduced costs at nonbasic endpoints of completed scalar LP optima. A fresh
 complementary split admits its variable for observations from later optima. The
 prices reuse the current basis and column calculation. Each direction requires two recent
-observations from distinct exact bound snapshots in the same scope and with the
-same unit interval. The worker scales the two rate ranges by the motion from its
-current fractional point. It visits the child with the smaller predicted objective
-increase first when both ranges are stable and disjoint. The live exact LP owner
-and cancellation are checked before using the prediction. Pooled point replay,
-source guidance, and eligible child-optimum advice take precedence. Price collection
-and comparison charge the worker's existing LP allowance, and withholding advice
+observations from distinct numerical LP boxes in the same scope and with the same
+unit interval. A fingerprint of projected bounds declines repeated boxes, including
+boxes restored by retraction. The worker scales the two rate ranges by the motion
+from its current fractional point. It visits the child with the smaller predicted
+objective increase first when both ranges are stable and disjoint. The live exact
+LP owner and cancellation are checked before using the prediction. Pooled point
+replay, tracked full-source root offers, and eligible child-optimum advice take
+precedence. Price collection and comparison charge the worker's existing LP
+allowance, and withholding advice
 retains those charges. Prices provide no proof and require no additional LP query.
 
 Samples share one retained exact base model, active-row identity, objective mapping
