@@ -92,6 +92,7 @@ internal class RevisedSimplex(
     LpDirectionalCostSolver,
     LpDirectionalProbeSolver,
     LpDirectionalValueSolver {
+    internal val startupClock = LpOwnerStartupClock()
     private var activeSolve: LpSolveCursor<FloatLpResult?>? = null
     private var solveStarted = false
     private var preparedCrashAttempted = false
@@ -179,13 +180,16 @@ internal class RevisedSimplex(
     private val numVars = model.numVars
     private val constructionState = model.exactState
     private var objectiveCostColumn: Int? = null
-    private var numerical = initialScaling?.also {
-        require(it.source === model && (!it.applied || !allowUnscaledFallback))
-    } ?: LpScalingView.create(model, scalingOptions)
+    private var numerical = startupClock.measure(LpStartupStage.SCALING) {
+        initialScaling?.also {
+            require(it.source === model && (!it.applied || !allowUnscaledFallback))
+        } ?: LpScalingView.create(model, scalingOptions, startupClock)
+    }
         set(value) {
             if (!field.sharesCostsWith(value)) objectiveCostColumn = null
             field = value
         }
+    internal val startupScalingResult = numerical.metrics.decline?.name ?: "APPLIED"
     private var continuationAvailable = false
     private var stoppedContinuationBasis: Basis? = null
 
@@ -203,9 +207,11 @@ internal class RevisedSimplex(
     private val reconcileQueue = workspace.reconcileQueue
 
     // Logical columns explicit, so [basicVar] names exactly what the basis solver factorizes.
-    private var columns: SparseMatrix = initialMatrix?.also {
-        require(initialScaling != null && it.matches(numerical))
-    }?.columns ?: lpColumns(numerical)
+    private var columns: SparseMatrix = startupClock.measure(LpStartupStage.SPARSE_COLUMNS) {
+        initialMatrix?.also {
+            require(initialScaling != null && it.matches(numerical))
+        }?.columns ?: lpColumns(numerical)
+    }
 
     // The CSC the seam holds, read for pricing rather than copied.
     private var colPtr: IntArray = initialMatrix?.colPtr ?: columns.copyColumnPointers()
@@ -505,9 +511,11 @@ internal class RevisedSimplex(
     }
 
     init {
-        if (initialMatrix == null) rebuildRowView() else {
-            rowCols = initialMatrix.rowCols
-            rowVals = initialMatrix.rowVals
+        startupClock.measure(LpStartupStage.ROW_VIEW) {
+            if (initialMatrix == null) rebuildRowView() else {
+                rowCols = initialMatrix.rowCols
+                rowVals = initialMatrix.rowVals
+            }
         }
     }
 
