@@ -38,6 +38,7 @@ private class FixedReconstructionVerifier(
     private val a: ReconstructionAuthority,
     private val meter: ReconstructionMeter,
     private val pointActivities: ReconstructedPointActivities? = null,
+    private val activityClock: PointActivityStageClock? = null,
 ) {
     var pointRejection: LpPointRejection? = null
         private set
@@ -108,11 +109,14 @@ private class FixedReconstructionVerifier(
     private fun compare(x: Frac128, y: Frac128): Int = sign(minus(x, y))
 
     fun point(primal: List<BigFraction>): ReconstructedPoint? {
+        activityClock?.begin()
         meter.storage(a.size.toLong() * 32L)
         val x = primal.map { from(it) }.toMutableList()
+        activityClock?.finish(PointActivityStage.FIXED_INPUT)
         val rhsIdentity = a.pointActivityRhsIdentity
         val previous = pointActivities?.retained?.takeIf { it.matrix === a.matrix && it.rhs === rhsIdentity }
-        val slack = previous?.let { updateActivities(x, it.coordinates) } ?: run {
+        val updated = previous?.let { updateActivities(x, it.coordinates) }
+        val slack = updated ?: run {
             val fresh = a.rhs.map { from(it) }.toMutableList()
             for (j in 0 until a.n) {
                 val value = x[j]
@@ -122,7 +126,9 @@ private class FixedReconstructionVerifier(
             }
             fresh
         }
+        if (updated != null && activityClock != null) activityClock.updates++
         x.addAll(slack)
+        activityClock?.finish(PointActivityStage.ACTIVITIES)
         var value = from(a.constant)
         for (j in x.indices) {
             val bounds = a.bounds[j]
@@ -144,6 +150,7 @@ private class FixedReconstructionVerifier(
             else value = plus(value, times(from(a.costs[j]), x[j]))
         }
         val sourceObjective = plus(times(value, reciprocal(from(a.scale))), from(a.external))
+        activityClock?.finish(PointActivityStage.BOUNDS)
         val coordinates = x.map { big(it) }
         val sourcePrimal = List(a.n) {
             if (a.origins[it].isZero) {
@@ -156,7 +163,9 @@ private class FixedReconstructionVerifier(
             meter.storage(48L)
             ReconstructedPointActivities.Snapshot(a.matrix, rhsIdentity, x)
         } else null
-        return ReconstructedPoint(witness, coordinates, activities)
+        val result = ReconstructedPoint(witness, coordinates, activities)
+        activityClock?.finish(PointActivityStage.EXPORT)
+        return result
     }
 
     private fun updateActivities(x: List<Frac128>, before: List<Frac128>): MutableList<Frac128>? {
@@ -385,6 +394,7 @@ private class ReconstructionRun(
     private val a: ReconstructionAuthority, private val meter: ReconstructionMeter,
     private val compactBound: Boolean = false,
     private val pointActivities: ReconstructedPointActivities? = null,
+    private val activityClock: PointActivityStageClock? = null,
 ) {
     var pointRejection: LpPointRejection? = null
         private set
@@ -402,14 +412,16 @@ private class ReconstructionRun(
         meter.phase = ReconstructionPhase.POINT
         meter.pointChecks++
         val checked = try {
-            val verifier = FixedReconstructionVerifier(a, meter, pointActivities)
+            val verifier = FixedReconstructionVerifier(a, meter, pointActivities, activityClock)
             verifier.point(candidate).also { pointRejection = verifier.pointRejection }
         } catch (_: ReconstructionOverflow) {
             meter.verificationRestarts++
             val verifier = BigReconstructionVerifier(a, meter)
             verifier.point(candidate).also { pointRejection = verifier.pointRejection }
         } ?: return
+        activityClock?.begin()
         val matches = statusesMatch(checked.coordinates, basis)
+        activityClock?.finish(PointActivityStage.BASIS)
         meter.step()
         meter.pointSuccesses++
         if (point == null || checked.witness.objective < requireNotNull(point).witness.objective) {
@@ -656,6 +668,7 @@ private fun reconstructCandidates(
     validate: (ReconstructionMeter) -> Unit = {},
 ): ReconstructedCertificate {
     require(!compactBound || goal == ReconstructionGoal.BOUND)
+    val activityClock = if (goal == ReconstructionGoal.POINT && primal != null) PointActivityStageClock() else null
     val meter = ReconstructionMeter(limits, cancellation)
     var run: ReconstructionRun? = null
     var decline: ReconstructionDecline? = null
@@ -674,12 +687,14 @@ private fun reconstructCandidates(
         } finally {
             inputTimer?.finish(if (inputComplete) "CAPTURED" else "DECLINED", meter.spentWork)
         }
-        val current = ReconstructionRun(authority, meter, compactBound, pointActivities)
+        activityClock?.finish(PointActivityStage.ADMISSION)
+        val current = ReconstructionRun(authority, meter, compactBound, pointActivities, activityClock)
         run = current
         meter.storage((primalSize.toLong() + dualSize + raySize) * 24L)
         val x = primal?.let { values ->
             values(meter).mapIndexed { j, value -> meter.fraction(value - authority.origins[j]) }
         }
+        activityClock?.finish(PointActivityStage.VECTOR)
         fun checkPoint() {
             if (x == null) return
             current.point(x, basis)
@@ -805,6 +820,7 @@ private fun reconstructCandidates(
         run = null
     }
     if (decline == null) run?.point?.activities?.let { pointActivities?.retained = it }
+    activityClock?.report(meter.spentWork, meter.pointChecks, meter.pointSuccesses, meter.verificationRestarts)
     return ReconstructedCertificate(
         run?.point?.witness,
         run?.bound,
