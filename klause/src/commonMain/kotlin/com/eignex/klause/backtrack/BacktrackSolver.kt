@@ -124,9 +124,14 @@ class BacktrackSolver internal constructor(
 
     // One persistent ResumableMinimize, re-seeded per LNS fragment by rebind, so its learned clauses and LP
     // relaxation survive across fragments. The fragment cutoff replaces params' objectiveBoundSupplier.
-    @Suppress("TooGenericExceptionCaught") // the repair owner must preserve arbitrary primary and cleanup failures
     internal fun openRepair(
         objective: LinearObjective, params: BacktrackParams, deferredPreparation: Boolean = false,
+    ): RepairSearch = openRepair(objective, params, deferredPreparation, null)
+
+    @Suppress("TooGenericExceptionCaught") // the repair owner must preserve arbitrary primary and cleanup failures
+    internal fun openRepair(
+        objective: LinearObjective, params: BacktrackParams, deferredPreparation: Boolean,
+        onRepairIncumbent: ((Sample, Long, Long) -> Unit)?,
     ): RepairSearch {
         var activeCutoff = Double.POSITIVE_INFINITY
         var activeExactCutoff: BigFraction? = null
@@ -158,6 +163,7 @@ class BacktrackSolver internal constructor(
             private var preparationSteps = 0L
             override val stats: SolveStats get() = handle.stats
             override val work: Long get() = saturatedAdd(handle.work, preparationSteps)
+            override val diagnosticLpWork: Long get() = handle.diagnosticRepairLpWork
 
             override fun prepare(cancellation: ExecutionControl, work: Long): Boolean {
                 if (!deferredPreparation) return true
@@ -237,7 +243,10 @@ class BacktrackSolver internal constructor(
                     if (deferredPreparation) return RepairSearchStep(best, null)
                     return RepairSearchStep(best, TerminationReason.Cancelled).also { terminal = it }
                 }
-                val result = handle.runSlice(cancellation, millis, work) { best = it.sample }
+                val result = handle.runSlice(cancellation, millis, work) { point ->
+                    best = point.sample
+                    onRepairIncumbent?.invoke(point.sample, this.work, stats.search.nodes.sum.toLong())
+                }
                 val reason = when {
                     !deferredPreparation && activeCancellation() -> TerminationReason.Cancelled
                     result is MinimizeResult.BestFound -> result.reason
