@@ -95,6 +95,14 @@ internal class LinearAuthorityLp(
         return session?.retainedProbeState(parent.context.scope, checking) ?: RetainedProbeState.NoSession
     }
 
+    fun detachedFixedPrimal(parent: LinearAuthorityQuery, columns: IntArray, values: LongArray, work: Long,
+        checking: ExecutionControl): DoubleArray? {
+        if (guidancePacked == null || guidanceRows !== parent.closureRows || guidanceInactive != parent.inactive) {
+            return null
+        }
+        return session?.detachedFixedPrimal(parent.context.scope, columns, values, work, checking)
+    }
+
     fun <T> withDirectionalBounds(
         parent: LinearAuthorityQuery, column: Int, split: Long, grant: LpCertificationGrant,
         cancellation: ExecutionControl, minimumGain: Double?, observe: (LpProbeMetrics) -> Unit,

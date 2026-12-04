@@ -306,6 +306,19 @@ internal class LinearAuthoritySession(
         else RetainedProbeState.UnavailableFactor
     }
 
+    fun detachedFixedPrimal(scope: SourceScope, columns: IntArray, values: LongArray, work: Long,
+        checking: ExecutionControl): DoubleArray? {
+        val funding = budget.funding ?: return null
+        val current = owner?.takeIf { authority == scope && query?.scope == scope } ?: return null
+        val basis = completed?.takeIf { it.optimalCandidate }?.probeBasis ?: return null
+        if (admission == null || checking()) return null
+        return current.detachedFixedPrimal(basis, columns, values, minOf(work, funding.availableWork),
+            funding.remainingAllocation, checking) { preparation, solve, bytes ->
+            budget.observe(preparation = preparation, floatWork = solve)
+            funding.charge(0L, bytes)
+        }
+    }
+
     fun <T> withDirectionalBounds(
         scope: SourceScope, column: Int, split: Long, grant: LpCertificationGrant, cancellation: ExecutionControl,
         minimumGain: Double?, observe: (LpProbeMetrics) -> Unit,

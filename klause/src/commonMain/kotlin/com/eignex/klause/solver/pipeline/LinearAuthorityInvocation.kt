@@ -411,18 +411,18 @@ internal class LinearAuthorityInvocation(
     }
 
     private fun inspectGroupBasis(phase: String, branch: SourceProofContext?, sample: Sample?,
-        checking: ExecutionControl) {
-        if (checking()) return
+        checking: ExecutionControl): Boolean {
+        if (checking()) return false
         checking.charge(8L)
         val result = branch?.let { component.retainedProbeState(it, checking) } ?: RetainedProbeState.NoQuery
-        if (checking()) return
+        if (checking()) return false
         observeExactCapacity("Basis${phase}${result.name}", 1L)
-        if (result != RetainedProbeState.Ready || branch == null || sample == null) return
+        if (result != RetainedProbeState.Ready || branch == null || sample == null) return false
         val condition = branch.scope.condition
         val bytes = 512L + 192L * (condition.coordinateRestrictionCount + condition.integerRowStorageEntries)
         if (!funding.reserveAllocation(bytes)) {
             observeExactCapacity("Basis${phase}ScopeUnfunded", 1L)
-            return
+            return false
         }
         val check = condition.checkWitness(sample, checking)
         val scope = when (check) {
@@ -431,6 +431,7 @@ internal class LinearAuthorityInvocation(
             is SourceEvidenceCheck.Unavailable -> "ScopeUnfunded"
         }
         observeExactCapacity("Basis$phase$scope", 1L)
+        return scope == "ScopeFits"
     }
 
     private fun inspectLaterGroupBasis(source: SourceProofContext) {
@@ -545,7 +546,34 @@ internal class LinearAuthorityInvocation(
                 }
                 observeExactCapacity("ProofWithheld", 1L)
                 if (traceGroupBasis) {
-                    inspectGroupBasis("Checked", component.lastQueryInCurrentNode(), proof.point, control)
+                    val branch = component.lastQueryInCurrentNode()
+                    val ready = inspectGroupBasis("Checked", branch, proof.point, control)
+                    if (TRY_DETACHED_GROUP_RECOURSE && ready && branch != null && receipt(sample)?.first == version) {
+                        val recourseWork = funding.spent
+                        val recourseBytes = funding.allocated
+                        try {
+                            observeExactCapacity("DetachedAttempts", 1L)
+                            val candidate = component.detachedGroupPoint(branch, proof.point,
+                                funding.availableWork / 2L, control)
+                            if (candidate == null) {
+                                observeExactCapacity("DetachedNoCandidate", 1L)
+                            } else {
+                                observeExactCapacity("DetachedCandidates", 1L)
+                                val checked = trial.checkDetachedRecourse(candidate, proof.value)
+                                if (checked != null && receipt(sample)?.first == version &&
+                                    branch.scope.condition.checkWitness(checked.point, control) == SourceEvidenceCheck.Checked &&
+                                    !control()
+                                ) {
+                                    observeExactCapacity("DetachedOriginalChecked", 1L)
+                                    println("c % detached-capacity-recourse version=$version cutoff=${proof.value} " +
+                                        "checked=${checked.value}")
+                                }
+                            }
+                        } finally {
+                            observeExactCapacity("DetachedWork", funding.spent - recourseWork)
+                            observeExactCapacity("DetachedAllocation", funding.allocated - recourseBytes)
+                        }
+                    }
                 }
             }
         } catch (_: IncumbentCheckExhausted) {
@@ -862,3 +890,4 @@ internal class LinearAuthorityInvocation(
 
 private const val GUIDE_WITH_CHECKED_CAPACITY_GROUP = false
 private const val TRACE_PAID_GROUP_BASIS = true
+private const val TRY_DETACHED_GROUP_RECOURSE = false

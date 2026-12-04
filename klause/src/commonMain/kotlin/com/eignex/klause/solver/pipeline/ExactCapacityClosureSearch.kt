@@ -18,6 +18,18 @@ internal class ExactCapacityClosureSearch(
 ) {
     data class Proof(val point: Sample, val value: BigFraction)
 
+    fun checkDetachedRecourse(candidate: Sample, cutoff: BigFraction): Proof? {
+        val exact = represent(candidate) ?: return null
+        val (point, value) = checkedCenter(exact) ?: return null
+        observe("DetachedWorkingChecked", 1L)
+        if (arithmetic.compare(value, cutoff) >= 0 || control()) return null
+        if (!checkOriginal(point, value, control) || control()) {
+            observe("DetachedOriginalRejected", 1L)
+            return null
+        }
+        return Proof(point, value)
+    }
+
     fun search(offered: Sample, cutoff: BigFraction, support: UnloadedCapacityClosures,
         onCenterUsed: () -> Unit,
     ): Proof? {

@@ -122,6 +122,35 @@ internal class LinearAuthority(
         return lp.retainedProbeState(parent, checking)
     }
 
+    fun detachedGroupPoint(source: SourceProofContext, group: Sample, work: Long,
+        checking: ExecutionControl): Sample? {
+        val parent = query?.takeIf { it.context.scope == source.scope } ?: return null
+        val funding = budget.funding ?: return null
+        if (checking() || !funding.reserveAllocation(512L + 64L * parent.coordinates.size)) return null
+        checking.charge(1L + 8L * parent.coordinates.size)
+        val columns = IntArray(group.numIntVars)
+        val values = LongArray(group.numIntVars)
+        var integer = 0
+        for ((column, coordinate) in parent.coordinates.withIndex()) {
+            if (coordinate.kind != SourceCoordinate.Kind.Integer) continue
+            if (integer >= columns.size || coordinate.id !in 0 until group.numIntVars) return null
+            val exact = group.exactIntValue(coordinate.id)
+            if (!exact.fitsLong()) return null
+            columns[integer] = column
+            values[integer++] = exact.toLongExact()
+        }
+        if (integer != columns.size) return null
+        val raw = lp.detachedFixedPrimal(parent, columns, values, work, checking) ?: return null
+        if (raw.size < parent.coordinates.size || checking()) return null
+        val reals = DoubleArray(group.numRealVars)
+        for ((column, coordinate) in parent.coordinates.withIndex()) {
+            if (coordinate.kind != SourceCoordinate.Kind.Real) continue
+            if (coordinate.id !in reals.indices || !raw[column].isFinite()) return null
+            reals[coordinate.id] = raw[column]
+        }
+        return group.copy(reals = reals, exactReals = null)
+    }
+
     fun checkDirectionalBounds(
         source: SourceProofContext, cuts: Boolean, candidate: Pair<SourceCoordinate, BigFraction>, allowance: Long,
         cancellation: ExecutionControl, minimumGain: Double? = null,

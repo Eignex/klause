@@ -202,6 +202,9 @@ internal class LinearAuthorityTraversal(
     fun retainedProbeState(source: SourceProofContext, checking: ExecutionControl): RetainedProbeState =
         authority.retainedProbeState(source, checking)
 
+    fun detachedGroupPoint(source: SourceProofContext, sample: Sample, work: Long,
+        checking: ExecutionControl): Sample? = authority.detachedGroupPoint(source, sample, work, checking)
+
     private val proofSource by lazy { source.withLinearAuthority() }
     private val observations = linkedMapOf(
         "numericalIncumbentDominatedSplits" to 0L,
