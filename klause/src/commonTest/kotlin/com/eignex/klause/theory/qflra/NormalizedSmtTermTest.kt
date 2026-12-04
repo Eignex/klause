@@ -7,15 +7,23 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
 
 class NormalizedSmtTermTest {
+    private fun normalize(
+        expression: Map<Int, BigFraction>,
+        fixed: Map<Int, FixedSmtColumn> = emptyMap(),
+    ): NormalizedSmtTerm {
+        val entries = expression.entries.sortedBy { it.key }
+        return normalizeSmtTerm(IntArray(entries.size) { entries[it].key }, entries.map { it.value }, fixed)
+    }
+
     @Test
     fun `rational multiples should reconstruct the original expression exactly`() {
         val half = BigFraction.ofLong(2).reciprocal()
         val source = mapOf(7 to half, 2 to BigFraction.ofLong(-3), 4 to BigFraction.ZERO)
         val point = mapOf(2 to BigFraction.ofLong(5), 7 to BigFraction.ofLong(-4))
-        val reference = normalizeSmtTerm(source)
+        val reference = normalize(source)
         for (scale in listOf(half, BigFraction.ofLong(-7), BigFraction.ONE)) {
             val expression = source.mapValues { (_, coefficient) -> coefficient * scale }
-            val normalized = normalizeSmtTerm(expression)
+            val normalized = normalize(expression)
             val activity = normalized.coefficients.entries.fold(BigFraction.ZERO) { sum, (column, coefficient) ->
                 sum + coefficient * point.getValue(column)
             }
@@ -33,7 +41,7 @@ class NormalizedSmtTermTest {
         val expression = mapOf(0 to BigFraction.ofLong(-2), 1 to BigFraction.ofLong(3))
         val fixed = mapOf(1 to FixedSmtColumn(BigFraction.ofLong(4), SearchAtomPremise.All(emptyList())))
 
-        val term = normalizeSmtTerm(expression, fixed)
+        val term = normalize(expression, fixed)
 
         assertEquals(BigFraction.ofLong(2), term.bound(BigFraction.ofLong(8)))
         assertEquals(BigFraction.ofLong(8), term.sourceValue(BigFraction.ofLong(2)))
@@ -44,7 +52,7 @@ class NormalizedSmtTermTest {
     fun `all fixed and zero expressions should retain their exact constant`() {
         val fixed = mapOf(0 to FixedSmtColumn(BigFraction.ofLong(3), SearchAtomPremise.All(emptyList())))
         for (coefficient in listOf(BigFraction.ZERO, BigFraction.ofLong(-2))) {
-            val term = normalizeSmtTerm(mapOf(0 to coefficient), fixed)
+            val term = normalize(mapOf(0 to coefficient), fixed)
 
             assertEquals(emptyMap(), term.coefficients)
             assertEquals(coefficient * BigFraction.ofLong(3), term.sourceValue(BigFraction.ZERO))
@@ -54,10 +62,10 @@ class NormalizedSmtTermTest {
     @Test
     fun `source identities and unequal exact ratios should not share`() {
         val half = BigFraction.ofLong(2).reciprocal()
-        val reference = normalizeSmtTerm(mapOf(0 to BigFraction.ONE, 1 to half))
+        val reference = normalize(mapOf(0 to BigFraction.ONE, 1 to half))
         val nearby = BigFraction.ofLong(1L shl 54).reciprocal() + half
 
-        assertNotEquals(reference.coefficients, normalizeSmtTerm(mapOf(0 to BigFraction.ONE, 1 to nearby)).coefficients)
-        assertNotEquals(reference.coefficients, normalizeSmtTerm(mapOf(0 to BigFraction.ONE, 2 to half)).coefficients)
+        assertNotEquals(reference.coefficients, normalize(mapOf(0 to BigFraction.ONE, 1 to nearby)).coefficients)
+        assertNotEquals(reference.coefficients, normalize(mapOf(0 to BigFraction.ONE, 2 to half)).coefficients)
     }
 }

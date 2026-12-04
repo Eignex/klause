@@ -24,14 +24,19 @@ internal data class NormalizedSmtTerm(
     }
 }
 
+// Ordered columns fix the scale by the first coefficient that survives substitution.
 internal fun normalizeSmtTerm(
-    expression: Map<Int, BigFraction>,
+    columns: IntArray,
+    coefficients: List<BigFraction>,
     fixed: Map<Int, FixedSmtColumn> = emptyMap(),
 ): NormalizedSmtTerm {
+    require(columns.size == coefficients.size)
     val residual = LinkedHashMap<Int, BigFraction>()
     val substitutions = ArrayList<SmtTermSubstitution>()
     var offset = BigFraction.ZERO
-    for ((column, coefficient) in expression.entries.sortedBy { it.key }) {
+    for (index in columns.indices) {
+        val column = columns[index]
+        val coefficient = coefficients[index]
         if (coefficient.isZero) continue
         val fixing = fixed[column]
         if (fixing == null) {
