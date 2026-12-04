@@ -11,7 +11,7 @@ internal fun FiniteExecutionRequest.incumbentCompletionCheck(
     reuse: FiniteIncumbentReuseControls,
 ): ((Sample, BigFraction, ExecutionControl) -> Boolean)? {
     val explicit = numericalCompanionParams?.sourceIncumbentCompletion == true
-    if (!explicit && !reuse.automatic && !reuse.exactCapacityClosure) {
+    if (!explicit && !reuse.automatic && !reuse.exactCapacityClosure && !reuse.defaultMixedResidual) {
         return null
     }
     val original = sourceInvocation?.linearSource ?: return null

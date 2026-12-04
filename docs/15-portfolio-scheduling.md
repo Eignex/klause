@@ -649,6 +649,11 @@ of unloaded activations together and checks the proposed group against the
 working and original source before publishing a strict objective improvement.
 Explicit incumbent-reuse settings select their own receiving policy.
 
+When the prepared source has the signed mixed residual system, the default
+receiving policy instead lets Joint repair use the checked incumbent in its
+remaining turn. Numerical traversal can retain the hints already needed by that
+Joint receiver and its ordinary query keeps its own cutoff.
+
 Imported points remain query incumbents
 and centers and earn no discovery reward: only a point the repair query produces
 enters companion publication and original-source rechecking.

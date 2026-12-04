@@ -115,11 +115,15 @@ internal class FiniteNumericalCompanions private constructor(
         val sharesCheckedOffers = sharePoints && model.binaryIntegers && incumbentCompletionCheck != null
         val guideCapacityClosures = incumbentReuse.capacityBranchGuidance && sharesCheckedOffers
         val automatic = incumbentReuse.automatic && sharesCheckedOffers && !params.sourceIncumbentCompletion
+        val defaultMixed = incumbentReuse.defaultMixedResidual && sharesCheckedOffers &&
+            !params.sourceIncumbentCompletion &&
+            JointMixedResidual.hasRequiredCoordinates(model.numIntVars, model.numRealVars, model.numBoolVars)
+        val mixedEnabled = automatic || defaultMixed
         val exactCapacityClosure = incumbentReuse.exactCapacityClosure && sharesCheckedOffers &&
             !params.sourceIncumbentCompletion && model.numBoolVars == 0 && model.numRealVars > 0
-        fun mixedShape(source: SourceProofContext): Boolean = automatic &&
+        fun mixedShape(source: SourceProofContext): Boolean = mixedEnabled &&
             JointMixedResidual.hasRequiredShape(source, model.numIntVars, model.numRealVars, model.numBoolVars)
-        val automaticGuidance = if (automatic && (context == null || mixedShape(context)))
+        val automaticGuidance = if (mixedEnabled && (context == null || mixedShape(context)))
             LinearRepairGuidance() else null
         val binding = EngineInvocation(plan, identity, objective)
         fun factory(arm: Int, family: ArmFamily, create: (PortfolioWorkerSlot) -> PortfolioWorker) =
@@ -142,7 +146,7 @@ internal class FiniteNumericalCompanions private constructor(
                     fun open(source: SourceProofContext): ResumableSearch {
                         val mixed = mixedShape(source)
                         return numericalSearch(limits, worker, source, sharePoints, gap, guideCapacityClosures,
-                            incumbentReuse.jointCapacityPoses, automatic && !mixed, exactCapacityClosure,
+                            incumbentReuse.jointCapacityPoses, automatic && !mixed, exactCapacityClosure && !mixed,
                             if (mixed) automaticGuidance else repairGuidance)
                     }
                     val search = if (admission == null) {

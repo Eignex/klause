@@ -621,14 +621,16 @@ private fun executePortfolio(
     val incumbentReuse = request.executionOptions.reader().let { reader ->
         val automatic = reader[ExecutionOption.automaticIncumbentReuse]
         val explicitCompletion = reader[ExecutionOption.sourceIncumbentCompletion] != null
+        val defaultReuse = automatic == null && !explicitCompletion &&
+            request.numericalCompanionParams != null && request.problem.numBoolVars == 0 &&
+            request.problem.numRealVars > 0 && request.problem.binaryIntegers
         FiniteIncumbentReuseControls(
             capacityBranchGuidance = reader[ExecutionOption.capacityBranchGuidance] == true,
             jointCapacityPoses = reader[ExecutionOption.jointCapacityPoses] == true,
             jointMixedResidual = reader[ExecutionOption.jointMixedResidual] == true,
             automatic = automatic == true && !explicitCompletion,
-            exactCapacityClosure = automatic == null && !explicitCompletion &&
-                request.numericalCompanionParams != null && request.problem.numBoolVars == 0 &&
-                request.problem.numRealVars > 0 && request.problem.binaryIntegers,
+            exactCapacityClosure = defaultReuse,
+            defaultMixedResidual = defaultReuse,
         )
     }
     val executor = FinitePipeline.portfolioExecutor(
