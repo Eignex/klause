@@ -52,6 +52,10 @@ internal class FloatLpResult(
 // Updates folded into the basis before it is rebuilt; bounds fill and rounding drift.
 internal const val DEFAULT_REFACTOR_UPDATE_LIMIT: Int = 64
 
+internal enum class DetachedPrimalKind { NoVector, OptimalVector, TruncatedVector }
+
+private const val CHECK_TRUNCATED_DETACHED_PRIMAL = false
+
 // Bounded-variable dual simplex in revised form: a [BasisSolver] owns the factors and updates, and the columns stay
 // in sparse CSC. May return null (non-convergence, dual unboundedness, singular basis); candidates need independent
 // certification against the source. A basis is named by index into `columns`, fixed for the solver's lifetime, so a
@@ -2476,7 +2480,7 @@ internal class RevisedSimplex(
     internal fun detachedFixedPrimal(
         state: LpExactState, basis: Basis, columns: IntArray, values: LongArray,
         allowance: Long, allocationLimit: Long, token: ExecutionControl,
-        observe: (preparation: Long, solve: Long, allocation: Long, termination: LpFloatTermination?) -> Unit,
+        observe: (Long, Long, Long, LpFloatTermination?, DetachedPrimalKind) -> Unit,
     ): DoubleArray? {
         if (token() || !hasRetainedProbeBasis(state, basis)) return null
         val copy = probeFactorCopy()?.takeIf { basis.basicVars.contentEquals(basicVar) } ?: return null
@@ -2489,6 +2493,7 @@ internal class RevisedSimplex(
         var spent = 0L
         var factorWork = 0L
         var termination: LpFloatTermination? = null
+        var kind = DetachedPrimalKind.NoVector
         try {
             val child = state.probeFixedColumns(columns, values, projection)?.ownerWorkingModel(projection)
                 ?: return null
@@ -2514,7 +2519,12 @@ internal class RevisedSimplex(
                 initialFactorCopy = factors, reuseProbeValues = reuseProbeValues).use { solver ->
                 solver.boundProbeWork(work)
                 return try {
-                    solver.solve(basis)?.takeIf { it.optimal && !token() }?.primal
+                    val result = solver.solve(basis) ?: return null
+                    val primal = result.primal.takeIf { it.size == child.n && it.all(Double::isFinite) } ?: return null
+                    kind = if (result.optimal) DetachedPrimalKind.OptimalVector else DetachedPrimalKind.TruncatedVector
+                    val bounded = solver.lastTermination == LpFloatTermination.WORK ||
+                        solver.lastTermination == LpFloatTermination.PIVOTS
+                    primal.takeIf { !token() && (result.optimal || (CHECK_TRUNCATED_DETACHED_PRIMAL && bounded)) }
                 } finally {
                     val metrics = solver.lastMetrics
                     spent = metrics.workOps
@@ -2528,7 +2538,8 @@ internal class RevisedSimplex(
         } catch (_: BasisArithmeticException) {
             return null
         } finally {
-            observe(projection.work + factorWork, spent, projection.allocation + 32L * (spent + factorWork), termination)
+            observe(projection.work + factorWork, spent, projection.allocation + 32L * (spent + factorWork),
+                termination, kind)
         }
     }
 

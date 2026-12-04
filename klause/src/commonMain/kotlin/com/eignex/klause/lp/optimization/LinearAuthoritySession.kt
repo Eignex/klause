@@ -313,13 +313,14 @@ internal class LinearAuthoritySession(
         val basis = completed?.takeIf { it.optimalCandidate }?.probeBasis ?: return null
         if (admission == null || checking()) return null
         return current.detachedFixedPrimal(basis, columns, values, minOf(work, funding.availableWork),
-            funding.remainingAllocation, checking) { preparation, solve, bytes, termination ->
+            funding.remainingAllocation, checking) { preparation, solve, bytes, termination, kind ->
             budget.observe(preparation = preparation, floatWork = solve)
             funding.charge(0L, bytes)
             onLifecycle("DetachedPreparationWork", preparation)
             onLifecycle("DetachedFloatWork", solve)
             onLifecycle("DetachedAllocation", bytes)
             onLifecycle("Detached${termination?.name ?: "PreflightDeclined"}", 1L)
+            onLifecycle("Detached${kind.name}", 1L)
         }
     }
 
