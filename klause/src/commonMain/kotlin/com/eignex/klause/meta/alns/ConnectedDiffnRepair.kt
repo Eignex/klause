@@ -8,6 +8,7 @@ import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.solver.RepairSearch
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.solver.result.SearchEvent
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.workScheduled
 import com.eignex.util.numbers.saturatedAdd
@@ -17,6 +18,7 @@ internal class ConnectedDiffnRepair(
     private val objective: LinearObjective,
     private val params: BacktrackParams,
     private val lp: LpConfig,
+    private val trace: ((SearchEvent) -> Unit)? = null,
 ) : AutoCloseable {
     class Step(val work: Long, val sample: Sample? = null, val nodes: Long = 0L)
 
@@ -47,6 +49,27 @@ internal class ConnectedDiffnRepair(
     val rejected: Boolean get() = admission == null && !admitted
     val hasBoundScope: Boolean get() = bound
     private var installed = false
+    var scopeAxis = -1
+        private set
+    var scopeOrigins = 0
+        private set
+    private var scopeNodes = 0L
+    private var scopeNodesStarted = 0L
+    private var scopeWorkStarted = 0L
+    private var scopeLpStarted = 0L
+    private var scopeSpanColumn = -1
+    private var scopeNumber = 0
+    private var proposalWork = 0L
+    private var bindingWork = 0L
+    private var bindingLpWork = 0L
+    private var scopeGrant = 0L
+
+    private inline fun observe(message: () -> String) {
+        trace?.invoke(SearchEvent.ConnectedDiffnDiagnostic(message()))
+    }
+
+    private fun scopeDescription(): String =
+        "scope=$scopeNumber axis=$scopeAxis rectangles=$scopeOrigins"
 
     fun advance(
         assumptions: Assumptions,
@@ -84,19 +107,47 @@ internal class ConnectedDiffnRepair(
         }
         if (!admitted || remaining == 0L || stop()) return Step(grant - remaining)
         val center = acquireCenter()
+        proposalCenter?.takeIf { bound && it !== center }?.let { previous ->
+            observe {
+                "connected Diffn newer center ${scopeDescription()} from=${objective.evaluateExact(previous)} " +
+                    "to=${objective.evaluateExact(center)} nodes=$scopeNodes remaining=$remaining"
+            }
+        }
         if (!bound && proposalCenter !== center) {
             proposalCenter = center
-            proposals = DiffnOrderScope.proposals(source.problem, objective, center)
+            proposals = DiffnOrderScope.proposals(source.problem, objective, center, pathTrace = { message ->
+                observe { "$message upcomingScope=${scopeNumber + 1}" }
+            }) { axis, origins, spanColumn ->
+                scopeAxis = axis
+                scopeOrigins = origins
+                scopeSpanColumn = spanColumn
+            }
             scope = null
             scopeAssumptions = null
+            proposalWork = 0L
         }
         if (scope == null) {
+            val before = remaining
             val pending = checkNotNull(proposals)
             while (remaining > 0L && !stop() && pending.hasNext()) {
                 scope = pending.next()
                 remaining--
                 charge(1L)
                 if (scope != null) break
+            }
+            proposalWork += before - remaining
+            if (scope != null) {
+                scopeNumber++
+                bindingWork = 0L
+                bindingLpWork = 0L
+                observe {
+                    val identity = "${center.ints.contentHashCode()}/${center.bools.contentHashCode()}"
+                    "connected Diffn proposed ${scopeDescription()} center=${objective.evaluateExact(center)} " +
+                        "coordinateHash=$identity proposalWork=$proposalWork offer=$offer grant=$grant " +
+                        "repaid=$repaid remaining=$remaining selected=${scope?.intKeys?.joinToString(",")} " +
+                        "selectedBools=${scope?.boolKeys?.joinToString(",")}"
+                }
+                proposalWork = 0L
             }
         }
         val selected = scope ?: return Step(grant - remaining)
@@ -107,16 +158,41 @@ internal class ConnectedDiffnRepair(
             val before = search.work
             installed = search.prepare(this.stop, remaining)
             pay((search.work - before).coerceAtLeast(0L))
+            if (installed) observe {
+                "connected Diffn prepared ${scopeDescription()} work=${search.work} " +
+                    "lpOps=${search.diagnosticLpWork} remaining=$remaining"
+            }
         }
         if (!installed || remaining == 0L || stop()) return Step(grant - remaining)
         if (!bound) {
             val before = search.work
+            val beforeLp = search.diagnosticLpWork
             val pins = scopeAssumptions ?: params.assumptions.mergedWith(assumptions).mergedWith(selected)
                 .also { scopeAssumptions = it }
             val complete = search.beginExact(pins, FRAGMENT_DECISIONS, objective.evaluateExact(center), stop, remaining)
-            pay((search.work - before).coerceAtLeast(0L))
+            val spent = (search.work - before).coerceAtLeast(0L)
+            bindingWork += spent
+            bindingLpWork += search.diagnosticLpWork - beforeLp
+            pay(spent)
             if (!complete) return Step(grant - remaining)
             bound = true
+            scopeNodes = 0L
+            scopeNodesStarted = search.stats.search.nodes.sum.toLong()
+            scopeWorkStarted = search.work
+            scopeLpStarted = search.diagnosticLpWork
+            scopeGrant = 0L
+            observe {
+                val fixed = pins.intKeys.indices.joinToString(",") { i ->
+                    "${pins.intKeys[i]}:${pins.intValues[i]}"
+                }
+                val maxima = pins.deductions.intMaxKeys.indices.joinToString(",") { i ->
+                    "${pins.deductions.intMaxKeys[i]}:${pins.deductions.intMaxValues[i]}"
+                }
+                "connected Diffn bound ${scopeDescription()} center=${objective.evaluateExact(center)} " +
+                    "pins=${pins.numInts} boolPins=${pins.numBools} fixed=$fixed maxima=$maxima bindWork=$bindingWork " +
+                    "bindLpOps=$bindingLpWork grant=$grant remaining=$remaining " +
+                    "spanColumn=$scopeSpanColumn span=${scopeSpan(center)}"
+            }
         }
         if (remaining == 0L || stop()) return Step(grant - remaining)
         val before = search.work
@@ -124,6 +200,8 @@ internal class ConnectedDiffnRepair(
         val beforeDecisions = decisions?.spent ?: 0L
         val bounded = minOf(remaining, params.nodeBudget?.decisionsLeft() ?: Long.MAX_VALUE)
         if (bounded == 0L) return Step(grant - remaining)
+        val firstSlice = scopeGrant == 0L
+        scopeGrant += bounded
         val step = search.runSlice(this.stop, Long.MAX_VALUE, bounded)
         val measured = (search.work - before).coerceAtLeast(0L)
         val over = (measured - bounded).coerceAtLeast(0L)
@@ -131,7 +209,19 @@ internal class ConnectedDiffnRepair(
         remaining -= measured - over
         debt = saturatedAdd(debt, over)
         val nodes = (search.stats.search.nodes.sum - beforeNodes).toLong()
+        if (firstSlice || (scopeNodes == 0L && nodes > 0L)) {
+            observe {
+                "connected Diffn slice ${scopeDescription()} first=$firstSlice grant=$bounded work=$measured " +
+                    "lpOps=${search.diagnosticLpWork - scopeLpStarted} nodes=$nodes debt=$debt"
+            }
+        }
+        scopeNodes += nodes
         if (step.reason != null || step.sample != null) {
+            observe {
+                "connected Diffn retired ${scopeDescription()} work=${search.work - scopeWorkStarted} " +
+                    "lpOps=${search.diagnosticLpWork - scopeLpStarted} grantOffered=$scopeGrant " +
+                    "nodes=$scopeNodes reason=${step.reason} score=${step.sample?.let(objective::evaluateExact)}"
+            }
             bound = false
             scope = null
             scopeAssumptions = null
@@ -139,16 +229,32 @@ internal class ConnectedDiffnRepair(
         return Step(grant - remaining, step.sample, nodes)
     }
 
+    private fun scopeSpan(sample: Sample): Long? =
+        if (scopeSpanColumn < 0) null else sample.intValue(scopeSpanColumn)
+
     private fun open(): RepairSearch {
         val preset = BacktrackPresets.conflictDriven(randomSeed = params.randomSeed)
         return source.openRepair(objective, preset.copy(
             lpConfig = lp,
             nodeBudget = decisions,
             toleranceCheck = params.toleranceCheck,
-        ), deferredPreparation = true)
+        ), deferredPreparation = true, onRepairIncumbent = trace?.let {
+            { sample, work, nodes ->
+                observe {
+                    "connected Diffn inner incumbent ${objective.evaluateExact(sample)} ${scopeDescription()} " +
+                        "work=${work - scopeWorkStarted} nodes=${nodes - scopeNodesStarted} span=${scopeSpan(sample)}"
+                }
+            }
+        })
     }
 
     override fun close() {
+        handle?.takeIf { bound }?.let { search ->
+            observe {
+                "connected Diffn closed while bound ${scopeDescription()} work=${search.work - scopeWorkStarted} " +
+                    "lpOps=${search.diagnosticLpWork - scopeLpStarted} grantOffered=$scopeGrant nodes=$scopeNodes"
+            }
+        }
         handle?.close()
     }
 

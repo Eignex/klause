@@ -225,6 +225,7 @@ internal class ResumableMinimize(
     private val lpWork: Long
         get() = (if (::lpEngine.isInitialized) lpEngine.totalSolveWork() else 0L) +
             sink.lp.standaloneWork + leafSearchWork
+    internal val diagnosticRepairLpWork: Long get() = lpWork
     private val slice = SliceBudget(
         {
             sink.search.searchWork + (clausePrimal?.work ?: 0L) +
