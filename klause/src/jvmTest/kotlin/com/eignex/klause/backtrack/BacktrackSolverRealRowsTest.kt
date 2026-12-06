@@ -3,6 +3,7 @@ package com.eignex.klause.backtrack
 import com.eignex.klause.RuntimeInitializedTest
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.solver.SolveResult
+import org.junit.BeforeClass
 import org.junit.runner.RunWith
 import org.junit.runners.Parameterized
 import kotlin.test.Test
@@ -28,5 +29,12 @@ class BacktrackSolverRealRowsTest(private val reals: Int) : RuntimeInitializedTe
         @JvmStatic
         @Parameterized.Parameters(name = "reals={0}")
         fun widths(): List<Array<Int>> = listOf(arrayOf(2), arrayOf(70))
+
+        // The thousand-row leaf loops compile on their first solve; that cost belongs to class setup.
+        @BeforeClass
+        @JvmStatic
+        fun compileThousandRowLeaf() {
+            BacktrackSolver(manyRealRows(1000L, 2).bake()).solve(BacktrackParams(randomSeed = 1L))
+        }
     }
 }
