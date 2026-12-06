@@ -60,6 +60,7 @@ internal fun LpEngine.constructTableauCuts(
     val metrics = cuts.metrics
     val source = when {
         metrics.factorizations > 0 -> "FACTORIZED"
+        metrics.declinedFactorizations > 0 -> "DECLINED"
         metrics.liveRows > 0 -> "LIVE"
         else -> "NO_ROWS"
     }

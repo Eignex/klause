@@ -41,6 +41,7 @@ internal data class TableauCutMetrics(
     val liveRows: Int = 0,
     val freshRows: Int = 0,
     val factorizations: Int = 0,
+    val declinedFactorizations: Int = 0,
     val extractionWork: Long = 0L,
     val extractionNanos: Long = 0L,
     val gomoryNanos: Long = 0L,
@@ -50,6 +51,7 @@ internal data class TableauCutMetrics(
         liveRows + other.liveRows,
         freshRows + other.freshRows,
         factorizations + other.factorizations,
+        declinedFactorizations + other.declinedFactorizations,
         saturatedAdd(extractionWork, other.extractionWork),
         saturatedAdd(extractionNanos, other.extractionNanos),
         saturatedAdd(gomoryNanos, other.gomoryNanos),
@@ -91,7 +93,7 @@ internal fun interface TableauRowSource {
 // substituting s_r = rhs_r − Σₖ A_{rk} zₖ leaves only structural columns. The divisor d maximizing violation wins.
 // Every step is exact in [Int128]; an overflow or a non-violated result drops the candidate, so cuts are valid, and a
 // row read from any factorization of the basis is only a guide. Each row is read once for both families: from [live]
-// when given, else from one fresh factorization of [basis], which also serves rows [live] fails on.
+// when given, else from one fresh factorization of [basis], which serves every row from the first one [live] fails on.
 // Gomory, "Outline of an algorithm for integer solutions to linear programs", Bull. AMS 64, 1958,
 // https://doi.org/10.1090/S0002-9904-1958-10224-4; MIR after Marchand and Wolsey, "Aggregation and mixed
 // integer rounding to solve MIPs", Oper. Res. 49(3), 2001, https://doi.org/10.1287/opre.49.3.363.11211.
@@ -150,17 +152,22 @@ internal fun integerTableauCuts(
             reader?.let {
                 charge(it.rowWork)
                 read = it.read(i, tableauRow)
-                if (read) liveRows++
+                if (read) liveRows++ else reader = null
             }
             if (!read) {
                 if (fresh == null && !freshDeclined) {
                     fresh = FreshTableauRows.create(input, basis, ::charge)
                     freshDeclined = fresh == null
                 }
-                val rows = fresh ?: break
-                charge(rows.rowWork)
-                if (!rows.read(i, tableauRow)) break
-                freshRows++
+                read = fresh?.let { rows ->
+                    charge(rows.rowWork)
+                    rows.read(i, tableauRow)
+                } == true
+                if (read) freshRows++
+            }
+            if (!read) {
+                extractionNanos += extraction.elapsedNow().inWholeNanoseconds
+                break
             }
             val w = roundDuals(model, tableauRow)?.mult
             if (w != null) for (row in 0 until m) if (!input.supportedRows[row]) w[row] = 0L
@@ -181,7 +188,7 @@ internal fun integerTableauCuts(
     } finally {
         fresh?.close()
     }
-    return TableauCuts(gomory, mir, TableauCutMetrics(liveRows, freshRows, if (fresh != null) 1 else 0,
+    return TableauCuts(gomory, mir, TableauCutMetrics(liveRows, freshRows, if (fresh != null) 1 else 0, if (freshDeclined) 1 else 0,
         extractionWork, extractionNanos, gomoryNanos, mirNanos))
 }
 
