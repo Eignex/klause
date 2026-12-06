@@ -221,4 +221,29 @@ class LinearSourcePublicationTest {
 
         assertTrue("unknown-source-knob" in failure.message.orEmpty())
     }
+
+    @Test
+    fun `a checked native ray over an exact source should report unbounded`() {
+        val source = LinearSourceProblem(
+            listOf(LinearSourceVariable("I", true, lower = SemanticRational.ZERO)),
+            emptyList(),
+            LinearSourceObjective(listOf(LinearSourceTerm(0, SemanticRational.ofLong(-1)))),
+            SourceSemantics(SourceFormat.MPS).resolve(),
+        )
+        val common = CommonOptions().apply { engine = "fixed" }
+        val solvable = linearSourceSolvable(SourceAttachment(source, ProblemSettings()), common, {
+            "I=${it.values.single()}"
+        })
+        var retained: SourceExecutionResult? = null
+        val output = object : OutputProtocol by SmtLibOutput() {
+            override fun onLinearSourceResult(result: SourceExecutionResult) {
+                retained = result
+            }
+        }
+
+        SolveCore.solve(solvable, common, output)
+
+        val result = assertIs<SourceExecutionResult.Linear>(retained)
+        assertEquals(LinearSourceConclusion.UNBOUNDED, result.linearSource?.conclusion)
+    }
 }

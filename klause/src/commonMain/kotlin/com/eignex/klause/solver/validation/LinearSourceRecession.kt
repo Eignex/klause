@@ -5,14 +5,16 @@ import com.eignex.klause.ir.LinearSourceTerm
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 
 // Whether `direction`, in declaration order, is a ray of the original source through the accepted `base` along
 // which the original objective strictly improves. Every coefficient is read exactly. A moved column has no bound on
 // the side it moves to, and every row whose indicator guard holds at `base`, and every unguarded row, keeps its
 // slope on its bounded sides, whether or not the row is tight at `base`. So no residual of `base` grows while every
-// moved term's magnitude eventually does: the ray's tail stays accepted under the same tolerance. Integer columns,
-// and with them the indicator guards, stay fixed, so integrality and the set of enforced rows hold along the ray.
+// moved term's magnitude eventually does: the ray's tail stays accepted under the same tolerance. An integer column
+// moves only by a whole step, so every whole multiple of the ray keeps the base's integrality. Indicator guards stay
+// fixed, so the set of enforced rows holds along the ray.
 internal fun checkLinearSourceRecession(
     base: LinearSourceWitness,
     direction: List<BigFraction>,
@@ -24,13 +26,16 @@ internal fun checkLinearSourceRecession(
     val poll = Poll(stop)
     for ((index, variable) in source.variableValues.withIndex()) {
         if (poll()) return false
-        val sign = direction[index].signum()
+        val step = direction[index]
+        val sign = step.signum()
         val blocking = if (sign < 0) variable.lower else variable.upper
-        if (sign != 0 && (variable.integer || blocking != null)) return false
+        if (sign != 0 && (blocking != null || (variable.integer && step.den != BIG_ONE))) return false
     }
     val values = base.values
     for (row in source.rowValues) {
         if (poll()) return false
+        val guard = row.indicator
+        if (guard != null && !direction[guard.column].isZero) return false
         if (!row.enforcedAt(values)) continue
         val sign = slope(row.termValues, direction, poll)?.signum() ?: return false
         if ((row.lower != null && sign < 0) || (row.upper != null && sign > 0)) return false
