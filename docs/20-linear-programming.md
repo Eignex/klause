@@ -865,17 +865,19 @@ solution leaves at most `n` omissible rows tight with a nonbasic logical, so the
 relaxation is row-heavy when `2(E − n) ≥ m` for `E` omissible rows among `m`.
 The working set starts from the installed rows and the omissible rows violated at
 the objective's minimizing box vertex. Each completed working solve scans the
-omitted rows at its point and installs at most `max(16, n)` of them, most violated
-per unit row norm first; its basis, extended with the new rows' logicals basic,
-warm-starts the next solve over the restricted model. The loop ends when no
+omitted rows at its point and installs at most one batch of them, most violated
+per unit row norm first. The batch starts at `max(16, n)` rows and doubles each
+round, since every round rebuilds and rescans at full-model extent. The working
+basis, extended with the new rows' logicals basic, warm-starts the next solve
+over the restricted model. The loop ends when no
 omitted row is violated, and rows are never removed. Working multipliers and
 Farkas rays, extended by zeros on omitted rows, certify the full relaxation, and
 the extended basis stays dual-feasible. Only a point satisfying every omitted row
 makes the result optimal and eligible as a root point. A recession direction
 moves only columns lacking a finite bound, so an unbounded working solve installs
-every omitted row over such a column before its verdict stands. Working solves
-share the single root solve's work limit; scans, restrictions and solves charge
-root work and poll cancellation. As with full assembly, a refutation or unbounded
+every omitted row over such a column before its verdict stands. Scans, restrictions
+and working solves together spend the single root solve's work limit, charge root
+work and poll cancellation. As with full assembly, a refutation or unbounded
 relaxation supplies no root bound.
 
 An integer guide with known fractional coordinates can prepare a private probe over

@@ -76,6 +76,15 @@ class LpRowGenerationTest {
     }
 
     @Test
+    fun `scan work counts against the work limit`() {
+        val model = tradeoffModel()
+
+        val outcome = generation(model, workLimit = 2 * model.extent()).solve()
+
+        assertIs<LpRowGenerationOutcome.Declined>(outcome)
+    }
+
+    @Test
     fun `an unbounded working set installs the omitted rows over open columns`() {
         val builder = LpBuilder()
         val x = builder.addFreeVar(0, null, cost = -1)
@@ -117,9 +126,12 @@ class LpRowGenerationTest {
         }
     }
 
-    private fun generation(model: LpModel, newSolver: (LpModel) -> LpSolver? = { RevisedSimplex(it) }) =
-        LpRowGeneration(model, assertNotNull(LpRowGeneration.eligibleRows(model, IntArray(model.m) { it })),
-            ExecutionControl.Never, newSolver, chargeSolve = {}, chargeWork = {})
+    private fun generation(
+        model: LpModel,
+        workLimit: Long = 0L,
+        newSolver: (LpModel) -> LpSolver? = { RevisedSimplex(it) },
+    ) = LpRowGeneration(model, assertNotNull(LpRowGeneration.eligibleRows(model, IntArray(model.m) { it })),
+        ExecutionControl.Never, workLimit, { working, _ -> newSolver(working) }, chargeSolve = {}, chargeWork = {})
 
     private fun bound(model: LpModel, duals: DoubleArray): Double? =
         certifiedTightObjectiveLowerBound(model, duals, null, ProductionLpCertificationPolicy)
