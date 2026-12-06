@@ -74,7 +74,7 @@ open class ExecutionControl(
         val end = deadline() ?: return this
         // Read on the deadline's own time source, which need not be the monotonic clock.
         val remaining = -end.elapsedNow()
-        if (remaining <= Duration.ZERO) return this
+        if (remaining <= Duration.ZERO || remaining.isInfinite()) return this
         return this or until(end - remaining * (1.0 - fraction))
     }
 
