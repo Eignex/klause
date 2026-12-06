@@ -188,8 +188,9 @@ internal fun integerTableauCuts(
     } finally {
         fresh?.close()
     }
-    return TableauCuts(gomory, mir, TableauCutMetrics(liveRows, freshRows, if (fresh != null) 1 else 0, if (freshDeclined) 1 else 0,
-        extractionWork, extractionNanos, gomoryNanos, mirNanos))
+    val metrics = TableauCutMetrics(liveRows, freshRows, if (fresh != null) 1 else 0, if (freshDeclined) 1 else 0,
+        extractionWork, extractionNanos, gomoryNanos, mirNanos)
+    return TableauCuts(gomory, mir, metrics)
 }
 
 // Column t of the float basis B is basicVars(t), possibly a slack.
