@@ -11,6 +11,7 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.pollStop
 import com.eignex.util.arrays.argsortBy
 import com.eignex.util.collections.IntArrayList
+import com.eignex.util.numbers.saturatedAdd
 import kotlin.math.abs
 import kotlin.math.sqrt
 
@@ -43,8 +44,10 @@ internal class LpRowGeneration(
     // Rows the working set may omit; [eligibleRows] decides admission.
     private val omissible: BooleanArray,
     private val cancellation: ExecutionControl,
-    // Null when no work remains for another solve.
-    private val newSolver: (LpModel) -> LpSolver?,
+    // Covers scans, working-set builds and solves together; 0 is unlimited.
+    private val workLimit: Long,
+    // Builds a solver for a working set under the given solve work limit, 0 meaning unlimited.
+    private val newSolver: (LpModel, Long) -> LpSolver?,
     private val chargeSolve: (LpSolver) -> Unit,
     private val chargeWork: (Long) -> Unit,
 ) {
@@ -61,8 +64,10 @@ internal class LpRowGeneration(
     private val efficacy = DoubleArray(m)
     private var costedLogicals = false
 
-    // A basic solution has at most n tight rows with nonbasic logicals, so one batch can hold a whole active set.
-    private val batch = maxOf(MIN_BATCH, n)
+    // A basic solution has at most n tight rows with nonbasic logicals, so one batch can hold a whole active set. Each
+    // round rebuilds and rescans at full-model extent, so the batch doubles per round to keep rounds logarithmic.
+    private var batch = maxOf(MIN_BATCH, n)
+    private var spent = 0L
 
     var solves: Int = 0
         private set
@@ -86,7 +91,7 @@ internal class LpRowGeneration(
             val next = installedRowList()
             val warm = basis?.let { remap(it, rows, next) }
             val sub = if (next.size == m) model else {
-                chargeWork(model.extent() * LpNodeOverhead.BUILD)
+                charge(model.extent() * LpNodeOverhead.BUILD)
                 model.restrictTo(allColumns(), IntArrayList(next.size).also { list -> next.forEach(list::add) },
                     colMap = null, copyCosts = true).model
             }
@@ -112,6 +117,7 @@ internal class LpRowGeneration(
             val violated = scan(shifted(result.primal)) ?: return stopped(last, rows)
             if (violated.isEmpty()) return LpRowGenerationOutcome.Solved(extend(result, rows, complete = true))
             for (i in violated) install(i)
+            batch = if (batch > Int.MAX_VALUE / 2) Int.MAX_VALUE else 2 * batch
         }
     }
 
@@ -120,12 +126,14 @@ internal class LpRowGeneration(
             ?: LpRowGenerationOutcome.Declined
 
     private fun attempt(sub: LpModel, warm: Basis?): Attempt? {
-        val solver = newSolver(sub) ?: return null
+        if (workLimit != 0L && spent >= workLimit) return null
+        val solver = newSolver(sub, if (workLimit == 0L) 0L else workLimit - spent) ?: return null
         val attempt = try {
             val result = solver.solve(warm)
             Attempt(result, if (result == null) solver.infeasibleRay?.copyOf() else null, solver.lastTermination)
         } finally {
             try {
+                spent = saturatedAdd(spent, solver.lastMetrics.workOps)
                 chargeSolve(solver)
             } finally {
                 solver.close()
@@ -133,6 +141,11 @@ internal class LpRowGeneration(
         }
         solves++
         return attempt
+    }
+
+    private fun charge(ops: Long) {
+        spent = saturatedAdd(spent, ops)
+        chargeWork(ops)
     }
 
     private fun install(row: Int) {
@@ -151,7 +164,7 @@ internal class LpRowGeneration(
     private fun allColumns(): IntArrayList = IntArrayList(n).also { for (j in 0 until n) it.add(j) }
 
     private fun prepare(): Boolean {
-        chargeWork(model.extent())
+        charge(model.extent())
         for (j in 0 until n) {
             if (cancellation.pollStop()) return false
             val open = !model.hasFiniteLower(j) || !model.hasFiniteUpper(j) ||
@@ -204,7 +217,7 @@ internal class LpRowGeneration(
     }
 
     private fun computeActivity(point: DoubleArray): Boolean {
-        chargeWork(model.extent())
+        charge(model.extent())
         activity.fill(0.0)
         for (j in 0 until n) {
             if (cancellation.pollStop()) return false

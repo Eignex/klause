@@ -29,7 +29,6 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.pollStop
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.CheckedLongOverflowException
-import com.eignex.util.numbers.saturatedAdd
 import kotlin.math.abs
 import kotlin.math.nextDown
 import kotlin.math.round
@@ -259,18 +258,10 @@ private fun LpEngine.rowGenerationRootBound(
 ): Double {
     val started = TimeSource.Monotonic.markNow()
     val before = totalSolveWork()
-    val limit = nodeWorkBudget()
-    var spent = 0L
     val generation = LpRowGeneration(
-        relaxation.model, omissible, cancellation,
-        newSolver = { model ->
-            if (limit != 0L && spent >= limit) null else dualSimplex(model, cancellation,
-                if (limit == 0L) 0L else limit - spent)
-        },
-        chargeSolve = { solver ->
-            spent = saturatedAdd(spent, solver.lastMetrics.workOps)
-            observeRootSolve(solver)
-        },
+        relaxation.model, omissible, cancellation, workLimit = nodeWorkBudget(),
+        newSolver = { model, limit -> dualSimplex(model, cancellation, limit) },
+        chargeSolve = { observeRootSolve(it) },
         chargeWork = ::noteRootOverhead,
     )
     val outcome = generation.solve()
