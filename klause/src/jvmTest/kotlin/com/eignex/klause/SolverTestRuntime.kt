@@ -47,7 +47,7 @@ internal object SolverTestRuntime {
     }
 
     private fun initializeArithmetic() {
-        // Rows past 256 entries split into several kernel slices, a path that compiles on its first use.
+        // Long rows take the unrolled dot kernel, which compiles on its first use.
         for (dimension in listOf(33, 257)) {
             val model = QuadraticModel(
                 List(dimension) { BigFraction.ZERO },
