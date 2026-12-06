@@ -906,41 +906,49 @@ internal class ComponentLpSolver(
         certificationKey?.let { exactLpStateKey(model)?.contentEquals(it) } == true
     }
 
-    override fun gomoryCuts(maxCuts: Int): List<Cut> = localCuts(maxCuts) { owner, count -> owner.gomoryCuts(count) }
-
-    override fun mirCuts(maxCuts: Int): List<Cut> = localCuts(maxCuts) { owner, count -> owner.mirCuts(count) }
-
-    private fun localCuts(maxCuts: Int, separate: (TableauCutSolver, Int) -> List<Cut>): List<Cut> {
+    override fun tableauCuts(request: TableauCutRequest): TableauCuts {
         if (!currentAuthority() || recessionDirection != null ||
-            blockResults?.all { it?.optimal == true } != true || maxCuts <= 0
-        ) return emptyList()
-        val cuts = ArrayList<Cut>()
+            blockResults?.all { it?.optimal == true } != true || request.empty
+        ) return TableauCuts.EMPTY
+        val gomory = ArrayList<Cut>()
+        val mir = ArrayList<Cut>()
+        var metrics = TableauCutMetrics()
         for (index in parts.indices) {
+            val gomoryCap = request.gomoryCuts - gomory.size
+            val mirCap = request.mirCuts - mir.size
+            if ((gomoryCap == 0 && mirCap == 0) || request.cancellation()) break
             val owner = solvers[index] as? TableauCutSolver ?: continue
             val part = parts[index]
-            for (cut in separate(owner, maxCuts - cuts.size)) {
-                val proof = cut.tableau ?: continue
-                if (proof.model !== part.model) continue
-                cuts += Cut(
-                    cut.cols.map { part.cols[it] }.toIntArray(), cut.coeffs, cut.rel, cut.rhs,
-                    tableau = TableauCutProvenance(
-                        model,
-                        proof.columns.map { it.copy(column = part.cols[it.column]) },
-                        proof.rows.map { row ->
-                            CutInputRow(
-                                part.rows[row.index], row.global, row.multiplier, row.rhs, row.relation,
-                                row.columns.map { part.cols[it] }.toIntArray(), row.coefficients,
-                                row.premises, row.exactPremises,
-                            )
-                        },
-                        proof.divisor, proof.mir, proof.reduction,
-                    ),
-                    slack = cut.slack,
-                )
-                if (cuts.size == maxCuts) return cuts
-            }
+            val local = owner.tableauCuts(TableauCutRequest(gomoryCap, mirCap, request.cancellation, request.charge))
+            metrics += local.metrics
+            liftLocalCuts(part, local.gomory, gomory, request.gomoryCuts)
+            liftLocalCuts(part, local.mir, mir, request.mirCuts)
         }
-        return cuts
+        return TableauCuts(gomory, mir, metrics)
+    }
+
+    private fun liftLocalCuts(part: LpNeighborhood, local: List<Cut>, into: MutableList<Cut>, maxCuts: Int) {
+        for (cut in local) {
+            if (into.size == maxCuts) return
+            val proof = cut.tableau ?: continue
+            if (proof.model !== part.model) continue
+            into += Cut(
+                cut.cols.map { part.cols[it] }.toIntArray(), cut.coeffs, cut.rel, cut.rhs,
+                tableau = TableauCutProvenance(
+                    model,
+                    proof.columns.map { it.copy(column = part.cols[it.column]) },
+                    proof.rows.map { row ->
+                        CutInputRow(
+                            part.rows[row.index], row.global, row.multiplier, row.rhs, row.relation,
+                            row.columns.map { part.cols[it] }.toIntArray(), row.coefficients,
+                            row.premises, row.exactPremises,
+                        )
+                    },
+                    proof.divisor, proof.mir, proof.reduction,
+                ),
+                slack = cut.slack,
+            )
+        }
     }
 
     private fun isolatedValue(column: Int): BigFraction? {

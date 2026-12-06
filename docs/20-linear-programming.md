@@ -759,8 +759,9 @@ Cut family identity follows portable proofs and retained rows without contributi
 to proof authority or deduplication. Observations separate construction, mapping
 refusal, admission, selection, tightness, retirement and retraction; a tight or
 selected row establishes no deduction, and certificate support is counted only when
-a checked deduction is consumed. Per-family solve and certificate costs are
-inclusive: families sharing a solve overlap each other and the ordinary LP totals.
+a checked deduction is consumed. Per-family solve, certificate and tableau extraction
+costs are inclusive: families sharing a solve or an extraction overlap each other and
+the ordinary LP totals.
 Terminal results take their final statistics snapshot after releasing numerical
 owners; rebindable handles stay live until their caller retires them.
 

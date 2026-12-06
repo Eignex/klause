@@ -42,6 +42,17 @@ per phase. A retained optimal basis can also report advisory objective costs per
 of at most two basic structural columns, funded before allocation; the read leaves
 the optimum untouched.
 
+Gomory and mixed-integer rounding cuts share one tableau extraction: each fractional
+basic structural row is read once and rounded under both rules, each family keeping
+its own cap. Rows come from the retained factors while no solve is suspended, the
+factors are current and their headings match the optimal basis in slot order; a
+scaled row `ρ_s` of basic column `b` maps back as `ρ(r) = 2^(q(b) + p(r)) ρ_s(r)`.
+Otherwise, and for any row the retained factors fail on, one fresh factorization of
+the optimal basis serves the remaining rows. Exact aggregation alone decides validity,
+so the row source only changes which candidates are proposed. The caller funds the
+heading check, a fresh factorization and every transpose solve, and its token is polled
+before each row.
+
 Explicit directional probes compare the floating objective increase at the two
 adjacent integer bounds of at most two structural columns. Each child is an immutable
 bound-state fork of the parent; one private owner adopts the siblings in turn,

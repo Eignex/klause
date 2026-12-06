@@ -15,7 +15,6 @@ import com.eignex.klause.lp.bounding.LpPlan
 import com.eignex.klause.lp.engine.Basis
 import com.eignex.klause.lp.engine.CertifiedLpBound
 import com.eignex.klause.lp.engine.ComponentLpSolverCapability
-import com.eignex.klause.lp.engine.Cut
 import com.eignex.klause.lp.engine.ExactLpWitness
 import com.eignex.klause.lp.engine.FloatLpResult
 import com.eignex.klause.lp.engine.LpBuilder
@@ -34,7 +33,9 @@ import com.eignex.klause.lp.engine.ProductionLpCertificationPolicy
 import com.eignex.klause.lp.engine.ProductionLpEngineFactory
 import com.eignex.klause.lp.engine.RetainedComponentLpSolverCapability
 import com.eignex.klause.lp.engine.Sense
+import com.eignex.klause.lp.engine.TableauCutRequest
 import com.eignex.klause.lp.engine.TableauCutSolver
+import com.eignex.klause.lp.engine.TableauCuts
 import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.ClauseExchange
 import com.eignex.klause.propagation.PropagationSession
@@ -183,9 +184,7 @@ private class LifecycleFactory : LpEngineFactory {
                 delegate.solvePrimal(warm)
             }
 
-            override fun gomoryCuts(maxCuts: Int): List<Cut> = delegate.gomoryCuts(maxCuts)
-
-            override fun mirCuts(maxCuts: Int): List<Cut> = delegate.mirCuts(maxCuts)
+            override fun tableauCuts(request: TableauCutRequest): TableauCuts = delegate.tableauCuts(request)
 
             override fun close() = record.close(delegate::close, fails(record))
         }

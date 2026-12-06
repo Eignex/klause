@@ -324,10 +324,8 @@ internal interface ComponentLpSolverCapability : LpSolver {
 
 // Gomory and MIR cuts are read off an optimal simplex basis, so only a basis-carrying engine supplies them.
 internal interface TableauCutSolver : LpSolver {
-    // Empty if the last solve was not optimal.
-    fun gomoryCuts(maxCuts: Int): List<Cut>
-
-    fun mirCuts(maxCuts: Int): List<Cut>
+    // Both families from one read of each fractional tableau row. Empty if the last solve was not optimal.
+    fun tableauCuts(request: TableauCutRequest): TableauCuts
 }
 
 internal data class LpFloatAllowance(val work: Long, val iterations: Int) {

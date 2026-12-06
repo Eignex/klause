@@ -469,13 +469,8 @@ internal fun LpEngine.harvestRootCuts(
                         else -> null
                     }
                 }
-                val gomoryCuts = if (gomory) sink.lp.cutLifecycle.measure(CutFamily.GOMORY, "CONSTRUCTION") {
-                    simplex.gomoryCuts(GOMORY_CUTS_PER_ROUND).map { it.withFamily(CutFamily.GOMORY) }
-                } else emptyList()
-                val mirCuts = if (mir) sink.lp.cutLifecycle.measure(CutFamily.MIR, "CONSTRUCTION") {
-                    simplex.mirCuts(GOMORY_CUTS_PER_ROUND).map { it.withFamily(CutFamily.MIR) }
-                } else emptyList()
-                val mappedTableau = (gomoryCuts + mirCuts).mapNotNull { mapGlobalCut(it, relaxation) }
+                val mappedTableau = constructTableauCuts(simplex, gomory, mir, GOMORY_CUTS_PER_ROUND, cancellation)
+                    .mapNotNull { mapGlobalCut(it, relaxation) }
                 if (beforeScheduling && structural.any { it.family == CutFamily.SCHEDULING_COMPLETION }) {
                     beforeScheduling = false
                     val before = checkedRootBound(relaxation, result, cancellation, charged = true)

@@ -243,14 +243,14 @@ class RevisedSimplexNumericsTest {
                 }
             })
             assertNotNull(simplex.solve())
-            assertTrue(simplex.gomoryCuts(4).isNotEmpty())
+            assertTrue(simplex.tableauCuts(TableauCutRequest(4, 0)).gomory.isNotEmpty())
             fail = true
 
             val result = if (gated) simplex.resolveGated(BooleanArray(3) { true }) else simplex.resolveBounds()
 
             assertNull(result)
             assertEquals(1, closed)
-            assertTrue(simplex.gomoryCuts(4).isEmpty())
+            assertTrue(simplex.tableauCuts(TableauCutRequest(4, 0)).gomory.isEmpty())
             assertNull(simplex.infeasibleRay)
             simplex.close()
         }

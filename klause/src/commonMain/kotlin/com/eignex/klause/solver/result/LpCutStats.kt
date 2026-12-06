@@ -17,6 +17,10 @@ internal class LpCutStats(private val record: (String, LpPhaseStats) -> Unit) {
             LpPhaseStats(calls = count, outcomes = mapOf(outcome to count)))
     }
 
+    fun observe(family: CutFamily, stage: String, delta: LpPhaseStats) {
+        record(key(family, stage), delta)
+    }
+
     fun shared(stage: String, delta: LpPhaseStats) {
         for (family in families) record(key(family, stage), delta)
     }

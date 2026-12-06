@@ -51,7 +51,7 @@ class RevisedSimplexRecoveryTest {
         assertEquals(LpFloatTermination.CANCELLED, solver.lastTermination)
         assertNull(solver.infeasibleRay)
         assertNull(solver.solvedExactState)
-        assertTrue(solver.gomoryCuts(1).isEmpty())
+        assertTrue(solver.tableauCuts(TableauCutRequest(1, 0)).gomory.isEmpty())
         solver.close()
     }
 

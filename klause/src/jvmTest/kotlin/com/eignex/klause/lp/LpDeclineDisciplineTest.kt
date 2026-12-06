@@ -25,7 +25,6 @@ import com.eignex.klause.lp.bounding.sparseCertifiedPrune
 import com.eignex.klause.lp.engine.Basis
 import com.eignex.klause.lp.engine.CertifiedLpBound
 import com.eignex.klause.lp.engine.ComponentLpSolverCapability
-import com.eignex.klause.lp.engine.Cut
 import com.eignex.klause.lp.engine.ExactLpWitness
 import com.eignex.klause.lp.engine.FloatLpResult
 import com.eignex.klause.lp.engine.LpBuilder
@@ -50,7 +49,9 @@ import com.eignex.klause.lp.engine.ProductionLpEngineFactory
 import com.eignex.klause.lp.engine.Relation
 import com.eignex.klause.lp.engine.RetainedComponentLpSolverCapability
 import com.eignex.klause.lp.engine.Sense
+import com.eignex.klause.lp.engine.TableauCutRequest
 import com.eignex.klause.lp.engine.TableauCutSolver
+import com.eignex.klause.lp.engine.TableauCuts
 import com.eignex.klause.lp.engine.solveAndCertify
 import com.eignex.klause.lp.relaxation.leafRealFeasibility
 import com.eignex.klause.propagation.BakedProblem
@@ -226,9 +227,7 @@ private class RecordingComponentSolver(
 private class RecordingTableauSolver(private val tableau: TableauCutSolver, calls: MutableList<DeclineCall>) :
     RecordingSolver(tableau, calls),
     TableauCutSolver {
-    override fun gomoryCuts(maxCuts: Int): List<Cut> = tableau.gomoryCuts(maxCuts)
-
-    override fun mirCuts(maxCuts: Int): List<Cut> = tableau.mirCuts(maxCuts)
+    override fun tableauCuts(request: TableauCutRequest): TableauCuts = tableau.tableauCuts(request)
 }
 
 private class RecordingPersistentSolver(

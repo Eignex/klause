@@ -194,7 +194,7 @@ class RevisedSimplexResolveBoundsTest {
 
             assertNull(result)
             assertNull(solver.solvedExactState)
-            assertTrue(solver.gomoryCuts(1).isEmpty())
+            assertTrue(solver.tableauCuts(TableauCutRequest(1, 0)).gomory.isEmpty())
             assertEquals(1L, trail.state.assertions.single().witness)
         }
     }

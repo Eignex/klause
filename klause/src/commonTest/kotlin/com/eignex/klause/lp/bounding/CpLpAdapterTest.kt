@@ -28,6 +28,7 @@ import com.eignex.klause.lp.engine.LpScopedRow
 import com.eignex.klause.lp.engine.Relation
 import com.eignex.klause.lp.engine.RevisedSimplex
 import com.eignex.klause.lp.engine.TableauCutProvenance
+import com.eignex.klause.lp.engine.TableauCutRequest
 import com.eignex.klause.lp.engine.authoritativeModel
 import com.eignex.klause.lp.engine.integerCertify
 import com.eignex.klause.lp.relaxation.LpExplanation
@@ -437,8 +438,8 @@ class CpLpAdapterTest {
             try {
                 val result = assertNotNull(simplex.solve())
                 assertEquals(-3.5, result.objective)
-                assertTrue(simplex.gomoryCuts(8).isEmpty())
-                assertTrue(simplex.mirCuts(8).isEmpty())
+                assertTrue(simplex.tableauCuts(TableauCutRequest(8, 0)).gomory.isEmpty())
+                assertTrue(simplex.tableauCuts(TableauCutRequest(0, 8)).mir.isEmpty())
             } finally {
                 simplex.close()
             }
@@ -470,7 +471,7 @@ class CpLpAdapterTest {
             val simplex = engine.dualSimplex(local.model, ExecutionControl.Never)
             val (baseResult, raw) = try {
                 val result = assertNotNull(simplex.solve())
-                result to simplex.gomoryCuts(8).single()
+                result to simplex.tableauCuts(TableauCutRequest(8, 0)).gomory.single()
             } finally {
                 simplex.close()
             }

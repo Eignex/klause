@@ -27,6 +27,7 @@ import com.eignex.klause.lp.engine.LpVerdict
 import com.eignex.klause.lp.engine.PersistentLpSolver
 import com.eignex.klause.lp.engine.ProductionLpEngineFactory
 import com.eignex.klause.lp.engine.RecordingLpEngineFactory
+import com.eignex.klause.lp.engine.TableauCutRequest
 import com.eignex.klause.lp.engine.authoritativeModel
 import com.eignex.klause.lp.relaxation.CpToLpRelaxation
 import com.eignex.klause.lp.relaxation.LpAssemblyCancelled
@@ -1161,7 +1162,7 @@ class LpEngineTest {
             val base = relaxer.build(PropagationSession(problem))
             val cut = engine.dualSimplex(base.model, ExecutionControl.Never).use { simplex ->
                 assertNotNull(simplex.solve())
-                simplex.gomoryCuts(8).first()
+                simplex.tableauCuts(TableauCutRequest(8, 0)).gomory.first()
             }
             assertTrue(engine.cutPool.add(cut, base))
             assertEquals(1, engine.lpGlobalCuts.size)
@@ -1192,7 +1193,7 @@ class LpEngineTest {
             val base = relaxer.build(cp.session)
             val cut = engine.dualSimplex(base.model, ExecutionControl.Never).use { simplex ->
                 assertNotNull(simplex.solve())
-                simplex.gomoryCuts(8).first()
+                simplex.tableauCuts(TableauCutRequest(8, 0)).gomory.first()
             }
             assertTrue(engine.cutPool.add(cut, base))
             assertEquals(1, engine.lpGlobalCuts.size)

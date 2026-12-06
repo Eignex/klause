@@ -2650,16 +2650,36 @@ internal class RevisedSimplex(
         return LpDirectionalCost(down / scale, up / scale)
     }
 
-    override fun gomoryCuts(maxCuts: Int): List<Cut> {
-        val basis = optimalBasis ?: return emptyList()
-        val primal = optimalPrimal ?: return emptyList()
-        return integerTableauCuts(model, basis, primal, maxCuts, mir = false)
+    override fun tableauCuts(request: TableauCutRequest): TableauCuts {
+        val basis = optimalBasis ?: return TableauCuts.EMPTY
+        val primal = optimalPrimal ?: return TableauCuts.EMPTY
+        if (request.empty) return TableauCuts.EMPTY
+        return integerTableauCuts(model, basis, primal, request) { charge -> liveTableauRows(basis, charge) }
     }
 
-    override fun mirCuts(maxCuts: Int): List<Cut> {
-        val basis = optimalBasis ?: return emptyList()
-        val primal = optimalPrimal ?: return emptyList()
-        return integerTableauCuts(model, basis, primal, maxCuts, mir = true)
+    // The retained factors serve the optimum's rows only while they still factor its basis in its slot order;
+    // otherwise the caller refactors a copy.
+    private fun liveTableauRows(basis: Basis, charge: (Long) -> Unit): TableauRowReader? {
+        if (activeSolve != null || !basisLifecycle.factorized || solvedExactState !== model.exactState) return null
+        val factors = basisLifecycle.current ?: return null
+        charge(3L * numVars + 2L * m)
+        if (!basis.basicVars.contentEquals(basicVar) || !trackedHeadingsConsistent()) return null
+        val view = numerical
+        val transposeWork = 8L * m + maxOf(nnzB, factors.nnz).toLong() + factors.updateCount.toLong() * m
+        return object : TableauRowReader {
+            private val unit = IndexedVector(m)
+            override val rowWork: Long = transposeWork
+
+            override fun read(slot: Int, row: DoubleArray): Boolean {
+                unit.unit(slot)
+                try {
+                    factors.btran(unit, expectedDensity = 1.0)
+                } catch (_: ArithmeticException) {
+                    return false
+                }
+                return view.sourceTransposeRow(basis.basicVars[slot], unit.gather(row))
+            }
+        }
     }
 
     // False (cold start) on a mismatch, a rejected basis, or a status the bounds cannot seat. A singular warm

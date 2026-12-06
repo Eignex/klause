@@ -68,8 +68,8 @@ class RevisedSimplexScratchTest {
         assertSame(cleanup, failure.suppressedExceptions.single())
         assertNull(solver.infeasibleRay)
         assertNull(solver.infeasibleBasis)
-        assertTrue(solver.gomoryCuts(1).isEmpty())
-        assertTrue(solver.mirCuts(1).isEmpty())
+        assertTrue(solver.tableauCuts(TableauCutRequest(1, 0)).gomory.isEmpty())
+        assertTrue(solver.tableauCuts(TableauCutRequest(0, 1)).mir.isEmpty())
         fail = false
         assertEquals(2.0, assertNotNull(solver.solve()).objective)
         solver.close()
