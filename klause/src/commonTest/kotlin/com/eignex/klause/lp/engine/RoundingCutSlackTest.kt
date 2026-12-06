@@ -25,7 +25,7 @@ class RoundingCutSlackTest {
                 VarStatus.AT_LOWER, VarStatus.FIXED))
             for (mir in listOf(false, true)) {
                 val cuts = integerTableauCuts(model, basis,
-                    doubleArrayOf(origin + 2.0 / 3.0, origin + 1.0 / 3.0), 8, mir)
+                    doubleArrayOf(origin + 2.0 / 3.0, origin + 1.0 / 3.0), TableauCutRequest(8, 8)).family(mir)
                 assertTrue(cuts.isNotEmpty())
                 for (policy in listOf(LpBoundSlack(1.0, 0.0), LpBoundSlack(0.0, 0.25))) {
                     val lower = origin - policy.at(origin.toDouble())

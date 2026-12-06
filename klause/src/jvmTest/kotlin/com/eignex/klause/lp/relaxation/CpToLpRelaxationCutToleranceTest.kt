@@ -13,6 +13,7 @@ import com.eignex.klause.lp.cut.orNull
 import com.eignex.klause.lp.engine.FloatDeductionCertificate
 import com.eignex.klause.lp.engine.LpBoundSlack
 import com.eignex.klause.lp.engine.RevisedSimplex
+import com.eignex.klause.lp.engine.TableauCutRequest
 import com.eignex.klause.lp.engine.integerTableauCuts
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.incumbent.Verification
@@ -39,7 +40,8 @@ class CpToLpRelaxationCutToleranceTest(private val mir: Boolean, private val rel
                 .build(RootDomains(problem))
             RevisedSimplex(base.model).use { solver ->
                 val result = assertNotNull(solver.solve())
-                val cut = integerTableauCuts(base.model, result.basis, result.primal, 1, mir = false).first()
+                val cut = integerTableauCuts(base.model, result.basis, result.primal, TableauCutRequest(1, 0))
+                    .gomory.first()
                 val source = assertNotNull(SourceCut.fromCut(cut, base).orNull())
                 source.toCut(assertNotNull(base.sourceMap))
             }
@@ -71,7 +73,7 @@ class CpToLpRelaxationCutToleranceTest(private val mir: Boolean, private val rel
         val base = relaxer.build(RootDomains(problem))
         val cuts = RevisedSimplex(base.model).use { solver ->
             val result = assertNotNull(solver.solve())
-            integerTableauCuts(base.model, result.basis, result.primal, 8, mir)
+            integerTableauCuts(base.model, result.basis, result.primal, TableauCutRequest(8, 8)).family(mir)
         }
         assertTrue(cuts.isNotEmpty())
         val sourceCut = assertNotNull(SourceCut.fromCut(cuts.first(), base).orNull())

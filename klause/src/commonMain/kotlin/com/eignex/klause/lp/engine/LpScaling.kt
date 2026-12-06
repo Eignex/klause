@@ -99,6 +99,19 @@ internal class LpScalingView private constructor(
     fun sourceCoordinate(column: Int, scaled: Double): Double = requireMapped(scaled, columnExponents[column])
     fun sourceDual(row: Int, scaled: Double): Double = requireMapped(scaled, rowExponents[row])
 
+    // The scaled basis is 2^P B 2^Q_B, so a scaled transpose row ρ_s = B_s⁻ᵀeᵢ maps back as
+    // ρ(r) = 2^(q(b) + p(r)) ρ_s(r) for the slot's basic column b. Underflow is harmless for a rounding guide;
+    // false on a non-finite entry.
+    fun sourceTransposeRow(basicColumn: Int, row: DoubleArray): Boolean {
+        require(row.size == m)
+        val columnExponent = columnExponents[basicColumn]
+        for (r in row.indices) {
+            if (applied) row[r] = scalePowerOfTwo(row[r], columnExponent + rowExponents[r])
+            if (!row[r].isFinite()) return false
+        }
+        return true
+    }
+
     fun sourceDirection(scaled: DoubleArray): DoubleArray {
         require(scaled.size == numVars)
         return DoubleArray(numVars) { sourceCoordinate(it, scaled[it]) }
@@ -605,6 +618,18 @@ private fun checkedScale(value: Double, exponent: Int): Double {
     return if (restored.toRawBits() == value.toRawBits()) scaled else Double.NaN
 }
 
+private fun scalePowerOfTwo(value: Double, exponent: Int): Double {
+    if (value == 0.0 || exponent == 0) return value
+    var scaled = value
+    var remaining = exponent
+    while (remaining != 0 && scaled.isFinite() && scaled != 0.0) {
+        val step = remaining.coerceIn(-EXPONENT_STEP, EXPONENT_STEP)
+        scaled *= Double.fromBits((step + DOUBLE_EXPONENT_BIAS).toLong() shl DOUBLE_SIGNIFICAND_BITS)
+        remaining -= step
+    }
+    return scaled
+}
+
 private fun Double.isSubnormal(): Boolean = this != 0.0 && ((toRawBits() ushr 52) and 0x7ffL) == 0L
 
 private fun scaleVersion(rows: IntArray, columns: IntArray): Long {
@@ -620,4 +645,6 @@ internal class LpScalingArithmeticException : ArithmeticException("unsafe scaled
 private const val MIN_EXPONENT = -1022
 private const val MAX_EXPONENT = 1022
 private const val EXPONENT_STEP = 512
+private const val DOUBLE_EXPONENT_BIAS = 1023
+private const val DOUBLE_SIGNIFICAND_BITS = 52
 private const val LN_TWO = 0.6931471805599453

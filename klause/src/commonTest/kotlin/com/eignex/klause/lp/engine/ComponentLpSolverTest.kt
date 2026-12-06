@@ -599,7 +599,7 @@ class ComponentLpSolverTest {
             assertNull(it.solve())
 
             assertNull(it.exactWitness())
-            assertTrue(it.gomoryCuts(2).isEmpty())
+            assertTrue(it.tableauCuts(TableauCutRequest(2, 0)).gomory.isEmpty())
         }
     }
 
@@ -842,7 +842,7 @@ class ComponentLpSolverTest {
         newComponentTableauCutSolver(model).use { owner ->
             assertEquals(2, assertNotNull(owner.solve()).blocks)
 
-            val cuts = owner.gomoryCuts(2)
+            val cuts = owner.tableauCuts(TableauCutRequest(2, 0)).gomory
 
             assertEquals(2, cuts.size)
             for ((index, cut) in cuts.withIndex()) {
@@ -854,6 +854,27 @@ class ComponentLpSolverTest {
                 assertEquals(listOf(index), proof.rows.single().columns.toList())
                 assertFalse(cut.global)
             }
+        }
+    }
+
+    @Test
+    fun `component tableau cuts should read each block from its live factors`() {
+        val builder = LpBuilder()
+        repeat(2) {
+            val column = builder.addVar(0L, 5L, cost = 1L)
+            builder.addRow(intArrayOf(column), longArrayOf(2L), Relation.GE, 1L)
+        }
+        val model = builder.build(Sense.MINIMIZE)
+        newComponentTableauCutSolver(model).use { owner ->
+            val result = assertNotNull(owner.solve())
+            val request = TableauCutRequest(2, 2)
+            val fresh = integerTableauCuts(model, result.basis, result.primal, request)
+
+            val live = owner.tableauCuts(request)
+
+            assertEquals(0, live.metrics.factorizations)
+            assertEquals(fresh.gomory.map { it.key() }, live.gomory.map { it.key() })
+            assertEquals(fresh.mir.map { it.key() }, live.mir.map { it.key() })
         }
     }
 

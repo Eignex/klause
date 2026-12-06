@@ -207,7 +207,7 @@ class ComponentLpSolverProgressTest {
             assertEquals(BigFraction.ONE, bound.value)
             assertSame(state, assertNotNull(bound.support).state)
             assertNull(it.exactWitness())
-            assertTrue(it.gomoryCuts(3).isEmpty())
+            assertTrue(it.tableauCuts(TableauCutRequest(3, 0)).gomory.isEmpty())
         }
     }
 

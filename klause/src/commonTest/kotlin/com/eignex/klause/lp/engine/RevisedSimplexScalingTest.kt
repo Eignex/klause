@@ -84,7 +84,29 @@ class RevisedSimplexScalingTest {
 
         assertTrue(solver.scalingMetrics.applied)
         assertEquals(1.5, result.primal[x], 1e-9)
-        assertTrue(solver.gomoryCuts(1).isNotEmpty())
+        assertTrue(solver.tableauCuts(TableauCutRequest(1, 0)).gomory.isNotEmpty())
+    }
+
+    @Test
+    fun `scaled live factors should yield the tableau cuts of a fresh basis factorization`() {
+        val builder = LpBuilder()
+        val x = builder.addVar(0L, 10L, cost = 1L)
+        val y = builder.addVar(0L, 10L, cost = 1L)
+        builder.addRow(intArrayOf(x, y), longArrayOf(1_000L, 2_000L), Relation.LE, 3_500L)
+        builder.addRow(intArrayOf(x, y), longArrayOf(3L, -1L), Relation.LE, 2L)
+        val model = builder.build(Sense.MAXIMIZE)
+        val solver = RevisedSimplex(model)
+        val result = assertNotNull(solver.solve())
+        val request = TableauCutRequest(8, 8)
+        val fresh = integerTableauCuts(model, result.basis, result.primal, request)
+
+        val live = solver.tableauCuts(request)
+
+        assertTrue(solver.scalingMetrics.applied)
+        assertEquals(0, live.metrics.factorizations)
+        assertTrue(live.gomory.isNotEmpty() && live.mir.isNotEmpty())
+        assertEquals(fresh.gomory.map { it.key() }, live.gomory.map { it.key() })
+        assertEquals(fresh.mir.map { it.key() }, live.mir.map { it.key() })
     }
 
     @Test

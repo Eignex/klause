@@ -2,15 +2,18 @@ package com.eignex.klause.lp.engine
 
 import com.eignex.klause.simplex.basis.IndexedVector
 import com.eignex.klause.simplex.basis.KotlinBasisSolver
+import com.eignex.klause.util.ExecutionControl
 import com.eignex.koblas.SparseMatrix
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.LongArrayList
 import com.eignex.util.collections.LongHashSet
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.Int128
+import com.eignex.util.numbers.saturatedAdd
 import kotlin.math.abs
 import kotlin.math.round
 import kotlin.math.sqrt
+import kotlin.time.TimeSource
 
 // A basic LP value within this of an integer carries no Gomory cut.
 private const val TABLEAU_FRAC_TOL = 1e-6
@@ -19,12 +22,76 @@ private const val TABLEAU_MIN_VIOLATION = 1e-4
 
 private const val MAX_DIVISORS = 32
 
+// Per-family caps for one extraction; a zero cap leaves that family out.
+internal class TableauCutRequest(
+    val gomoryCuts: Int,
+    val mirCuts: Int,
+    val cancellation: ExecutionControl = ExecutionControl.Never,
+    val charge: (Long) -> Unit = {},
+) {
+    init {
+        require(gomoryCuts >= 0 && mirCuts >= 0)
+    }
+
+    val empty: Boolean get() = gomoryCuts == 0 && mirCuts == 0
+}
+
+// Extraction (tableau rows and their rounded multipliers) is shared by both families; rounding is per family.
+internal data class TableauCutMetrics(
+    val liveRows: Int = 0,
+    val freshRows: Int = 0,
+    val factorizations: Int = 0,
+    val extractionWork: Long = 0L,
+    val extractionNanos: Long = 0L,
+    val gomoryNanos: Long = 0L,
+    val mirNanos: Long = 0L,
+) {
+    operator fun plus(other: TableauCutMetrics) = TableauCutMetrics(
+        liveRows + other.liveRows,
+        freshRows + other.freshRows,
+        factorizations + other.factorizations,
+        saturatedAdd(extractionWork, other.extractionWork),
+        saturatedAdd(extractionNanos, other.extractionNanos),
+        saturatedAdd(gomoryNanos, other.gomoryNanos),
+        saturatedAdd(mirNanos, other.mirNanos),
+    )
+}
+
+internal class TableauCuts(
+    val gomory: List<Cut>,
+    val mir: List<Cut>,
+    val metrics: TableauCutMetrics = TableauCutMetrics(),
+) {
+    fun family(mir: Boolean): List<Cut> = if (mir) this.mir else gomory
+
+    companion object {
+        val EMPTY = TableauCuts(emptyList(), emptyList())
+    }
+}
+
+// The transpose row ρ = B⁻ᵀeᵢ of one optimal basis slot, in source units.
+internal interface TableauRowReader {
+    // Charged before each [read].
+    val rowWork: Long
+
+    // False on an arithmetic failure.
+    fun read(slot: Int, row: DoubleArray): Boolean
+}
+
+// Opened at the first fractional row, so an optimum without one pays no validity check.
+internal fun interface TableauRowSource {
+    // Null when the source cannot serve the basis; [charge] funds the check.
+    fun open(charge: (Long) -> Unit): TableauRowReader?
+}
+
 // For each fractional basic structural variable, the float tableau row ρ = B⁻ᵀeᵢ is rounded to integer multipliers
 // at a power-of-two scale ([roundDuals]). Aggregating the original rows with them gives an exact integer equality
 // Σₖ gₖ zₖ + Σ_{≤-row r} w_r s_r = H over shifted columns zₖ ∈ [0, uₖ] and nonnegative ≤-row slacks s_r. A
-// super-additive f (⌊·/d⌋ for Chvátal–Gomory, the MIR function for [mir]) gives Σ f(gₖ) zₖ + Σ f(w_r) s_r ≤ f(H);
+// super-additive f (⌊·/d⌋ for Chvátal–Gomory, the MIR function) gives Σ f(gₖ) zₖ + Σ f(w_r) s_r ≤ f(H);
 // substituting s_r = rhs_r − Σₖ A_{rk} zₖ leaves only structural columns. The divisor d maximizing violation wins.
-// Every step is exact in [Int128]; an overflow or a non-violated result drops the candidate, so cuts are valid.
+// Every step is exact in [Int128]; an overflow or a non-violated result drops the candidate, so cuts are valid, and a
+// row read from any factorization of the basis is only a guide. Each row is read once for both families: from [live]
+// when given, else from one fresh factorization of [basis], which also serves rows [live] fails on.
 // Gomory, "Outline of an algorithm for integer solutions to linear programs", Bull. AMS 64, 1958,
 // https://doi.org/10.1090/S0002-9904-1958-10224-4; MIR after Marchand and Wolsey, "Aggregation and mixed
 // integer rounding to solve MIPs", Oper. Res. 49(3), 2001, https://doi.org/10.1287/opre.49.3.363.11211.
@@ -33,71 +100,149 @@ internal fun integerTableauCuts(
     model: LpModel,
     basis: Basis,
     primal: DoubleArray,
-    maxCuts: Int,
-    mir: Boolean,
-): List<Cut> {
+    request: TableauCutRequest,
+    live: TableauRowSource? = null,
+): TableauCuts {
     val m = model.m
     val n = model.n
-    if (m == 0 || n == 0 || maxCuts <= 0) return emptyList()
+    if (m == 0 || n == 0 || request.empty) return TableauCuts.EMPTY
     if (primal.size != n || primal.any { !it.isFinite() } || basis.basicVars.size != m ||
         basis.basicVars.any { it !in 0 until model.numVars }
     ) {
-        return emptyList()
+        return TableauCuts.EMPTY
     }
-    val input = IntegerTableauInput.create(model) ?: return emptyList()
+    val input = IntegerTableauInput.create(model) ?: return TableauCuts.EMPTY
+    val cancellation = request.cancellation
+    val isLeRow = BooleanArray(m) { !model.hasFiniteUpper(model.slackCol(it)) }
+    val zStar = DoubleArray(n) { primal[it] - input.origins[it].toDouble() }
 
-    // Column t of the float basis B is basicVars(t), possibly a slack; btran gives the tableau rows.
-    val columns = List(m) { t ->
-        val col = basis.basicVars[t]
-        if (col < n) {
-            val entries = ArrayList<Pair<Int, Double>>()
-            input.forEachCoefficient(col) { i, v -> entries.add(i to v.toDouble()) }
-            entries
-        } else {
-            listOf((col - n) to 1.0)
-        }
+    val gomory = ArrayList<Cut>()
+    val mir = ArrayList<Cut>()
+    val tableauRow = DoubleArray(m)
+    var reader: TableauRowReader? = null
+    var liveOpened = false
+    var fresh: FreshTableauRows? = null
+    var freshDeclined = false
+    var liveRows = 0
+    var freshRows = 0
+    var extractionWork = 0L
+    var extractionNanos = 0L
+    var gomoryNanos = 0L
+    var mirNanos = 0L
+    fun charge(work: Long) {
+        extractionWork = saturatedAdd(extractionWork, work)
+        request.charge(work)
     }
-    val solver = KotlinBasisSolver(SparseMatrix.ofColumns(m, m, columns))
     try {
-        if (!solver.refactorize(IntArray(m) { it })) return emptyList()
-
-        val isLeRow = BooleanArray(m) { !model.hasFiniteUpper(model.slackCol(it)) }
-        val zStar = DoubleArray(n) { primal[it] - input.origins[it].toDouble() }
-
-        val cuts = ArrayList<Cut>()
-        val unit = IndexedVector(m)
-        val tableauRow = DoubleArray(m)
         for (i in 0 until m) {
-            if (cuts.size >= maxCuts) break
+            if (gomory.size >= request.gomoryCuts && mir.size >= request.mirCuts) break
             val bvar = basis.basicVars[i]
             if (bvar >= n) continue
             if (abs(primal[bvar] - round(primal[bvar])) < TABLEAU_FRAC_TOL) continue
+            if (cancellation()) break
 
-            unit.unit(i)
-            try {
-                solver.btran(unit)
-            } catch (_: ArithmeticException) {
-                return emptyList()
+            val extraction = TimeSource.Monotonic.markNow()
+            var read = false
+            if (!liveOpened) {
+                liveOpened = true
+                reader = live?.open(::charge)
             }
-            val w = roundDuals(model, unit.gather(tableauRow))?.mult ?: continue
-            for (row in 0 until m) if (!input.supportedRows[row]) w[row] = 0L
-
-            var anyWeight = false
-            for (r in 0 until m) {
-                if (w[r] == 0L) continue
-                anyWeight = true
+            reader?.let {
+                charge(it.rowWork)
+                read = it.read(i, tableauRow)
+                if (read) liveRows++
             }
-            if (!anyWeight) continue
+            if (!read) {
+                if (fresh == null && !freshDeclined) {
+                    fresh = FreshTableauRows.create(input, basis, ::charge)
+                    freshDeclined = fresh == null
+                }
+                val rows = fresh ?: break
+                charge(rows.rowWork)
+                if (!rows.read(i, tableauRow)) break
+                freshRows++
+            }
+            val w = roundDuals(model, tableauRow)?.mult
+            if (w != null) for (row in 0 until m) if (!input.supportedRows[row]) w[row] = 0L
+            extractionNanos += extraction.elapsedNow().inWholeNanoseconds
+            if (w == null || w.all { it == 0L }) continue
 
-            val cut = bestRoundedCut(input, w, isLeRow, zStar, mir) ?: continue
-            cuts.add(cut)
+            if (gomory.size < request.gomoryCuts) {
+                val rounding = TimeSource.Monotonic.markNow()
+                bestRoundedCut(input, w, isLeRow, zStar, mir = false)?.let(gomory::add)
+                gomoryNanos += rounding.elapsedNow().inWholeNanoseconds
+            }
+            if (mir.size < request.mirCuts) {
+                val rounding = TimeSource.Monotonic.markNow()
+                bestRoundedCut(input, w, isLeRow, zStar, mir = true)?.let(mir::add)
+                mirNanos += rounding.elapsedNow().inWholeNanoseconds
+            }
         }
-        return cuts
     } finally {
-        solver.close()
+        fresh?.close()
     }
+    return TableauCuts(gomory, mir, TableauCutMetrics(liveRows, freshRows, if (fresh != null) 1 else 0,
+        extractionWork, extractionNanos, gomoryNanos, mirNanos))
 }
 
+// Column t of the float basis B is basicVars(t), possibly a slack.
+private class FreshTableauRows private constructor(
+    private val solver: KotlinBasisSolver,
+    m: Int,
+    basisEntries: Long,
+) : TableauRowReader, AutoCloseable {
+    private val unit = IndexedVector(m)
+    override val rowWork: Long = 8L * m + maxOf(basisEntries, solver.nnz.toLong())
+
+    override fun read(slot: Int, row: DoubleArray): Boolean {
+        unit.unit(slot)
+        try {
+            solver.btran(unit, expectedDensity = 1.0)
+        } catch (_: ArithmeticException) {
+            return false
+        }
+        unit.gather(row)
+        return row.all { it.isFinite() }
+    }
+
+    override fun close() = solver.close()
+
+    companion object {
+        fun create(input: IntegerTableauInput, basis: Basis, charge: (Long) -> Unit): FreshTableauRows? {
+            val model = input.model
+            val m = model.m
+            val n = model.n
+            var entries = 0L
+            val columns = List(m) { t ->
+                val col = basis.basicVars[t]
+                if (col < n) {
+                    val column = ArrayList<Pair<Int, Double>>()
+                    input.forEachCoefficient(col) { i, v -> column.add(i to v.toDouble()) }
+                    entries += column.size
+                    column
+                } else {
+                    entries++
+                    listOf((col - n) to 1.0)
+                }
+            }
+            charge(entries + m)
+            val solver = KotlinBasisSolver(SparseMatrix.ofColumns(m, m, columns))
+            var rows: FreshTableauRows? = null
+            try {
+                val factorized = try {
+                    solver.refactorize(IntArray(m) { it })
+                } catch (_: ArithmeticException) {
+                    false
+                }
+                charge(solver.basisOperationWork?.refactorization?.units ?: entries)
+                if (factorized) rows = FreshTableauRows(solver, m, entries)
+                return rows
+            } finally {
+                if (rows == null) solver.close()
+            }
+        }
+    }
+}
 private class IntegerTableauInput(
     val model: LpModel,
     private val integers: IntegerLpView,

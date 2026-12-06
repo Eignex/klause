@@ -1,5 +1,6 @@
 package com.eignex.klause.lp.engine
 
+import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -34,8 +35,9 @@ class IntegerTableauCutsTest {
                 }.build(Sense.MINIMIZE)
                 val basis = Basis(intArrayOf(0), arrayOf(VarStatus.BASIC, VarStatus.AT_LOWER))
                 for (mir in listOf(false, true)) {
-                    val cuts = integerTableauCuts(model, basis, doubleArrayOf(5.5), 8, mir)
-                    val expected = integerTableauCuts(fresh, basis, doubleArrayOf(5.5), 8, mir)
+                    val request = TableauCutRequest(8, 8)
+                    val cuts = integerTableauCuts(model, basis, doubleArrayOf(5.5), request).family(mir)
+                    val expected = integerTableauCuts(fresh, basis, doubleArrayOf(5.5), request).family(mir)
 
                     assertTrue(cuts.isNotEmpty())
                     assertEquals(expected.map { it.key() }, cuts.map { it.key() })
@@ -83,7 +85,7 @@ class IntegerTableauCutsTest {
             )
             val primal = if (row == 1) 2.5 else 1.5
 
-            val cuts = integerTableauCuts(model, basis, doubleArrayOf(primal), 8, mir = false)
+            val cuts = integerTableauCuts(model, basis, doubleArrayOf(primal), TableauCutRequest(8, 0)).gomory
 
             assertTrue(cuts.isNotEmpty())
             for (cut in cuts) {
@@ -109,7 +111,9 @@ class IntegerTableauCutsTest {
         )) {
             val basis = Basis(headings, Array(model.numVars) { VarStatus.AT_LOWER })
 
-            assertTrue(integerTableauCuts(model, basis, doubleArrayOf(primal), 8, mir = false).isEmpty())
+            val cuts = integerTableauCuts(model, basis, doubleArrayOf(primal), TableauCutRequest(8, 0))
+
+            assertTrue(cuts.gomory.isEmpty())
         }
     }
 
@@ -125,7 +129,7 @@ class IntegerTableauCutsTest {
         for (headings in listOf(intArrayOf(x, model.slackCol(1)), intArrayOf(model.slackCol(1), x))) {
             val basis = Basis(headings, Array(model.n + model.m) { VarStatus.AT_LOWER })
             for (mir in listOf(false, true)) {
-                val cuts = integerTableauCuts(model, basis, primal, 8, mir)
+                val cuts = integerTableauCuts(model, basis, primal, TableauCutRequest(8, 8)).family(mir)
 
                 assertTrue(cuts.isNotEmpty())
                 assertTrue(
@@ -153,7 +157,7 @@ class IntegerTableauCutsTest {
         val model = builder.build(Sense.MINIMIZE)
         val basis = Basis(intArrayOf(x, x), Array(3) { VarStatus.AT_LOWER })
 
-        val cuts = integerTableauCuts(model, basis, doubleArrayOf(1.5), 8, mir = false)
+        val cuts = integerTableauCuts(model, basis, doubleArrayOf(1.5), TableauCutRequest(8, 0)).gomory
 
         assertTrue(cuts.isEmpty())
     }
@@ -170,11 +174,60 @@ class IntegerTableauCutsTest {
                 model,
                 Basis(intArrayOf(0), Array(2) { VarStatus.AT_LOWER }),
                 doubleArrayOf(1.5),
-                1,
-                mir = false,
-            )
+                TableauCutRequest(1, 0),
+            ).gomory
 
             assertTrue(cuts.isEmpty())
         }
+    }
+
+    @Test
+    fun `a shared extraction should return the cuts of each family requested alone`() {
+        val builder = LpBuilder()
+        val x = builder.addVar(0, 5)
+        val y = builder.addVar(0, 5)
+        builder.addRow(mapOf(x to 2L), Relation.LE, 3)
+        builder.addRow(mapOf(y to 2L), Relation.LE, 5)
+        val model = builder.build(Sense.MINIMIZE)
+        val basis = Basis(intArrayOf(x, y), Array(model.numVars) { VarStatus.AT_LOWER })
+        val primal = doubleArrayOf(1.5, 2.5)
+        val gomory = integerTableauCuts(model, basis, primal, TableauCutRequest(1, 0)).gomory
+        val mir = integerTableauCuts(model, basis, primal, TableauCutRequest(0, 8)).mir
+
+        val shared = integerTableauCuts(model, basis, primal, TableauCutRequest(1, 8))
+
+        assertEquals(1, shared.metrics.factorizations)
+        assertEquals(gomory.map { it.key() }, shared.gomory.map { it.key() })
+        assertEquals(mir.map { it.key() }, shared.mir.map { it.key() })
+    }
+
+    @Test
+    fun `a cancelled extraction should read no tableau rows`() {
+        val builder = LpBuilder()
+        val x = builder.addVar(0, 5)
+        builder.addRow(mapOf(x to 2L), Relation.LE, 3)
+        val model = builder.build(Sense.MINIMIZE)
+        val basis = Basis(intArrayOf(x), Array(model.numVars) { VarStatus.AT_LOWER })
+
+        val cuts = integerTableauCuts(model, basis, doubleArrayOf(1.5),
+            TableauCutRequest(8, 8, ExecutionControl { true }))
+
+        assertEquals(TableauCutMetrics(), cuts.metrics)
+    }
+
+    @Test
+    fun `extraction should charge its modeled work to the caller`() {
+        val builder = LpBuilder()
+        val x = builder.addVar(0, 5)
+        builder.addRow(mapOf(x to 2L), Relation.LE, 3)
+        val model = builder.build(Sense.MINIMIZE)
+        val basis = Basis(intArrayOf(x), Array(model.numVars) { VarStatus.AT_LOWER })
+        var charged = 0L
+
+        val cuts = integerTableauCuts(model, basis, doubleArrayOf(1.5),
+            TableauCutRequest(8, 8, charge = { charged += it }))
+
+        assertTrue(charged > 0L)
+        assertEquals(cuts.metrics.extractionWork, charged)
     }
 }

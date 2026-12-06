@@ -19,6 +19,7 @@ import com.eignex.klause.lp.engine.LpBuilder
 import com.eignex.klause.lp.engine.LpRowSlack
 import com.eignex.klause.lp.engine.Relation
 import com.eignex.klause.lp.engine.Sense
+import com.eignex.klause.lp.engine.TableauCutRequest
 import com.eignex.klause.lp.engine.VarStatus
 import com.eignex.klause.lp.engine.integerTableauCuts
 import com.eignex.klause.lp.relaxation.CpToLpRelaxation
@@ -545,7 +546,8 @@ class SourceCutTest {
         heads[model.m - 1] = 0
         val basis = Basis(heads, Array(model.numVars) { VarStatus.AT_LOWER })
 
-        val child = integerTableauCuts(model, basis, doubleArrayOf(1.5, 3.0), 1, mir = false).single()
+        val child = integerTableauCuts(model, basis, doubleArrayOf(1.5, 3.0), TableauCutRequest(1, 0))
+            .gomory.single()
         val portable = assertNotNull(SourceCut.fromCut(child, relaxation).orNull())
 
         assertFalse(portable.provenance.global)
@@ -565,9 +567,8 @@ class SourceCutTest {
             model,
             Basis(intArrayOf(0), Array(2) { VarStatus.AT_LOWER }),
             doubleArrayOf(1.5),
-            1,
-            false,
-        ).single()
+            TableauCutRequest(1, 0),
+        ).gomory.single()
         val expression = CutExpression(mapOf(x to BigFraction.ONE))
         val map = CutSourceMap(
             modelToken,
@@ -639,9 +640,8 @@ class SourceCutTest {
             r.model,
             Basis(intArrayOf(0), Array(2) { VarStatus.AT_LOWER }),
             doubleArrayOf(1.5),
-            1,
-            false,
-        ).single()
+            TableauCutRequest(1, 0),
+        ).gomory.single()
 
         val exported = assertNotNull(SharedCut.fromCut(cut, r))
         val imported = assertNotNull(exported.toCut(r))
