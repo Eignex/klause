@@ -21,7 +21,6 @@ import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TestTimeSource
-import kotlin.time.TimeSource
 
 class PortfolioSchedulingTest {
     @Test
@@ -514,9 +513,10 @@ class PortfolioSchedulingTest {
     @Test
     fun `an arm below its owed share should be scheduled before the policy chooses`() {
         val reached = ArrayList<Int>()
-        val fallback = TimeSource.Monotonic.markNow() + 10.seconds
+        val clock = TickingTimeSource()
+        val fallback = clock.markNow() + 10.seconds
 
-        endlessCountedPortfolio(reached, sliceMillis = 20L, minShares = doubleArrayOf(1.0, 0.0)).use {
+        endlessCountedPortfolio(reached, sliceMillis = 20L, minShares = doubleArrayOf(1.0, 0.0), clock = clock).use {
             it.minimize(ExecutionControl { reached.size >= 5 || fallback.hasPassedNow() })
         }
 

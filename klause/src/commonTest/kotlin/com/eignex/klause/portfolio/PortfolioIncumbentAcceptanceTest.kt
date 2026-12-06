@@ -40,7 +40,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.milliseconds
-import kotlin.time.TimeSource
+import kotlin.time.TestTimeSource
 
 class PortfolioIncumbentAcceptanceTest {
     @Test
@@ -430,17 +430,15 @@ class PortfolioIncumbentAcceptanceTest {
             trackingWorker("fast", 0, ScriptedSearch({ true }, perSlice = 200) { slices++ }),
             trackingWorker("idle", 1, ScriptedSearch({ false }) {}),
         )
+        val clock = TestTimeSource()
         var checks = 0
         val slowCheck = WitnessCheck { _, _ ->
             checks++
-            val until = TimeSource.Monotonic.markNow() + 2.milliseconds
-            do {
-                val waiting = !until.hasPassedNow()
-            } while (waiting)
+            clock += 2.milliseconds
             null
         }
 
-        val r = Portfolio.thompson(workers, witnessCheck = slowCheck).use {
+        val r = Portfolio.thompson(workers, witnessCheck = slowCheck).apply { runTimeSource = clock }.use {
             it.minimize(ExecutionControl { slices >= 3 })
         }
 

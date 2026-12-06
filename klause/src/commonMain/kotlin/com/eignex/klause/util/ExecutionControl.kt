@@ -72,10 +72,10 @@ open class ExecutionControl(
     fun shorten(fraction: Double): ExecutionControl {
         require(fraction in 0.0..1.0)
         val end = deadline() ?: return this
-        val now = TimeSource.Monotonic.markNow()
-        val remaining = end - now
+        // Read on the deadline's own time source, which need not be the monotonic clock.
+        val remaining = -end.elapsedNow()
         if (remaining <= Duration.ZERO) return this
-        return this or until(now + remaining * fraction)
+        return this or until(end - remaining * (1.0 - fraction))
     }
 
     /** Standard execution controls. */
