@@ -23,6 +23,11 @@ import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.kumulant.bandit.UnivariateBandit
 import kotlin.random.Random
+import kotlin.time.AbstractLongTimeSource
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.DurationUnit
+import kotlin.time.TimeSource
 
 internal class TrackingResumableSearch(
     private val result: MinimizeResult?,
@@ -191,6 +196,7 @@ internal fun endlessCountedPortfolio(
     sliceMillis: Long,
     probeMillis: Long = 20L,
     minShares: DoubleArray = DoubleArray(0),
+    clock: TimeSource.WithComparableMarks = TickingTimeSource(),
 ): Portfolio {
     val problem = Problem(
         numBoolVars = 3,
@@ -223,5 +229,16 @@ internal fun endlessCountedPortfolio(
         maxSliceWork = endless,
         probeSliceMillis = probeMillis,
         minShares = minShares,
-    )
+    ).apply { runTimeSource = clock }
+}
+
+// A logical clock that advances by [tick] on every read, so time-sliced runs end after a fixed number of polls.
+internal class TickingTimeSource(private val tick: Duration = 1.milliseconds) :
+    AbstractLongTimeSource(DurationUnit.NANOSECONDS) {
+    private var nanos = 0L
+
+    override fun read(): Long {
+        nanos += tick.inWholeNanoseconds
+        return nanos
+    }
 }

@@ -139,7 +139,7 @@ class Portfolio(
     /** Physical progress stream; it grants no deterministic scheduling or proof authority. */
     private val onProgress: ((PortfolioEvent) -> Unit)? = null,
 ) : PortfolioExecutor {
-    internal var runTimeSource: TimeSource = TimeSource.Monotonic
+    internal var runTimeSource: TimeSource.WithComparableMarks = TimeSource.Monotonic
     internal var workerExitReporting: Boolean = onProgress != null
     internal var invocationStarted: TimeMark? = null
     internal var reserveBeforeIncumbentOnly: Boolean = false
@@ -281,7 +281,7 @@ class Portfolio(
                 val worker = workers[arm]
                 val opening = run.handles[arm] == null
                 val armToken = segmentToken(worker, run.token, claim)
-                val setup = TimeSource.Monotonic.markNow()
+                val setup = runTimeSource.markNow()
                 val opened = runCatching {
                     run.handles[arm] ?: (proofTasks?.open(arm, armToken) ?: worker.newResumableSolve(armToken))
                         ?.also { run.handles[arm] = it }
@@ -343,7 +343,7 @@ class Portfolio(
                 val failed = failure != null && failure !is SearchInitializationCancelled
                 // A failing arm leaves the others to answer; an unsound one answered wrongly, so it is quarantined too.
                 if (failure is UnsoundnessException) claim.fault = failure.message
-                val checkingStarted = TimeSource.Monotonic.markNow()
+                val checkingStarted = runTimeSource.markNow()
                 val verification = when (r) {
                     is SolveResult.Sat -> verifyWitness(worker, r.assignment, null)
                     is SolveResult.Unsat -> evidenceVerification?.let { verifier ->
@@ -487,7 +487,7 @@ class Portfolio(
         }
         val pending = MutableList<Candidate<MinimizeResult.WithSample, V>?>(workers.size) { null }
         val finiteCutoffConsumers = workers.any { it.canonicalIncumbentIsCutoff }
-        val start = TimeSource.Monotonic.markNow()
+        val start = runTimeSource.markNow()
         val observedCutoffs = arrayOfNulls<Double>(workers.size)
         val staleCredits = DoubleArray(workers.size)
         var callbackFailure: Throwable? = null
@@ -548,7 +548,7 @@ class Portfolio(
             pending[claim.arm] = null
             val r = candidate.assignment
             if (claim.fault != null || !incumbents.isImproving(candidate.objective)) return
-            val started = TimeSource.Monotonic.markNow()
+            val started = runTimeSource.markNow()
             val verification = verifyWitness(workers[claim.arm], r.sample, r.objective)
             claim.verified(verification)
             claim.checkingNanos += started.elapsedNow().inWholeNanoseconds
@@ -587,7 +587,7 @@ class Portfolio(
                 if (current != null) run.incumbentRead(arm, current.version)
                 cutoff
             }
-            val setup = TimeSource.Monotonic.markNow()
+            val setup = runTimeSource.markNow()
             val opened = runCatching {
                 run.handles[arm] ?: worker.newResumableSearch(workerBound, armToken, incumbent.current()?.assignment)
                     ?.also { run.handles[arm] = it }
@@ -712,7 +712,7 @@ class Portfolio(
                 else -> null
             }
             if (proofKind != null) {
-                val checkingStarted = TimeSource.Monotonic.markNow()
+                val checkingStarted = runTimeSource.markNow()
                 val completed = terminal?.let { actual ->
                     worker.evidenceInvocation?.let { invocation ->
                         CompletedEngineResult.Minimize(invocation, actual,
@@ -728,7 +728,7 @@ class Portfolio(
             claim.trialTime = evaluationStarted.elapsedNow()
             run.locked {
                 run.observeContinuation(claim, handle, !opening, work, offeredMillis, terminal, failure)
-                val checkingStarted = TimeSource.Monotonic.markNow()
+                val checkingStarted = runTimeSource.markNow()
                 val publication = if (!terminalPublished && !failed && claim.fault == null) {
                     terminalCheck?.check(worker, handle)
                 } else null
@@ -873,7 +873,7 @@ class Portfolio(
     }
 
     // A whole segment is the arm's share of the entire solve, run on a lane of its own until the run ends.
-    private class Claim(
+    private inner class Claim(
         val arm: Int,
         val probing: Boolean,
         val sliceMillis: Long,
@@ -886,7 +886,7 @@ class Portfolio(
         // A negative allowance leaves the bound to the run's token.
         val handleNodes: Long get() = if (whole) -1L else sliceWork
 
-        val started = TimeSource.Monotonic.markNow()
+        val started = runTimeSource.markNow()
 
         var indeterminate = false
         var verificationWork = 0L
@@ -917,13 +917,13 @@ class Portfolio(
         // Why the segment's claim was refuted, when it was; the arm is quarantined as the segment settles.
         var fault: String? = null
 
-        private var nextCheck = TimeSource.Monotonic.markNow()
+        private var nextCheck = runTimeSource.markNow()
 
         fun checkDue(): Boolean = nextCheck.hasPassedNow()
 
         // Defers the next check until checking has used no more than CHECK_SHARE of the time.
         fun checked(cost: Duration) {
-            nextCheck = TimeSource.Monotonic.markNow() + cost * ((1.0 - CHECK_SHARE) / CHECK_SHARE)
+            nextCheck = runTimeSource.markNow() + cost * ((1.0 - CHECK_SHARE) / CHECK_SHARE)
         }
     }
 
@@ -1754,7 +1754,7 @@ class Portfolio(
 
     // The offered segment deadline also bounds search after atomic handle construction.
     private fun remainingMillis(token: ExecutionControl): Long = token.deadline()?.let {
-        (it - TimeSource.Monotonic.markNow()).inWholeMilliseconds.coerceAtLeast(0L)
+        (-it.elapsedNow()).inWholeMilliseconds.coerceAtLeast(0L)
     } ?: Long.MAX_VALUE
 
     // Half the remaining time split between families, not arms: the policy shares time by family, and a share per
@@ -1764,7 +1764,7 @@ class Portfolio(
         if (claim.probing) REMAINING_SHARE * claim.probeFraction else REMAINING_SHARE / familyCount
 
     private fun until(millis: Long): ExecutionControl =
-        ExecutionControl.until(TimeSource.Monotonic.markNow() + millis.milliseconds)
+        ExecutionControl.until(runTimeSource.markNow() + millis.milliseconds)
 
     private fun grow(current: Long, cap: Long): Long = (current * sliceGrowth).toLong().coerceAtMost(cap)
 

@@ -489,9 +489,10 @@ class PortfolioWorkAccountingTest {
     @Test
     fun `a counted arm whose probe outlasts its time cap should hand the core to the next arm`() {
         val reached = ArrayList<Int>()
-        val fallback = TimeSource.Monotonic.markNow() + 10.seconds
+        val clock = TickingTimeSource()
+        val fallback = clock.markNow() + 10.seconds
 
-        endlessCountedPortfolio(reached, sliceMillis = 60_000L).use {
+        endlessCountedPortfolio(reached, sliceMillis = 60_000L, clock = clock).use {
             it.minimize(ExecutionControl { reached.size >= 2 || fallback.hasPassedNow() })
         }
 
@@ -501,9 +502,10 @@ class PortfolioWorkAccountingTest {
     @Test
     fun `a counted segment past the probe should end at its time slice`() {
         val reached = ArrayList<Int>()
-        val fallback = TimeSource.Monotonic.markNow() + 10.seconds
+        val clock = TickingTimeSource()
+        val fallback = clock.markNow() + 10.seconds
 
-        endlessCountedPortfolio(reached, sliceMillis = 20L).use {
+        endlessCountedPortfolio(reached, sliceMillis = 20L, clock = clock).use {
             it.minimize(ExecutionControl { reached.size >= 4 || fallback.hasPassedNow() })
         }
 
@@ -513,9 +515,10 @@ class PortfolioWorkAccountingTest {
     @Test
     fun `a short budget should still split into segments however long the slices are`() {
         val reached = ArrayList<Int>()
-        val deadline = ExecutionControl.until(TimeSource.Monotonic.markNow() + 200.milliseconds)
+        val clock = TickingTimeSource()
+        val deadline = ExecutionControl.until(clock.markNow() + 200.milliseconds)
 
-        endlessCountedPortfolio(reached, sliceMillis = 60_000L, probeMillis = 60_000L).use {
+        endlessCountedPortfolio(reached, sliceMillis = 60_000L, probeMillis = 60_000L, clock = clock).use {
             it.minimize(deadline or ExecutionControl { reached.size >= 4 })
         }
 
