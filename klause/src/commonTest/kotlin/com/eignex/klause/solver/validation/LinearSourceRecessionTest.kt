@@ -61,7 +61,7 @@ class LinearSourceRecessionTest {
     }
 
     @Test
-    fun `a ray moving an integer column should prove no recession`() {
+    fun `an integer column should move only by a whole step`() {
         val source = LinearSourceProblem(
             listOf(LinearSourceVariable("n", true, lower = SemanticRational.ZERO)),
             emptyList(),
@@ -69,7 +69,24 @@ class LinearSourceRecessionTest {
         )
         val base = witness(source, BigFraction.ZERO)
 
-        assertFalse(checkLinearSourceRecession(base, listOf(BigFraction.ONE), ExecutionControl.Never))
+        val whole = checkLinearSourceRecession(base, listOf(BigFraction.ONE), ExecutionControl.Never)
+        val fractional = checkLinearSourceRecession(base, listOf(fraction(1, 2)), ExecutionControl.Never)
+
+        assertTrue(whole)
+        assertFalse(fractional)
+    }
+
+    @Test
+    fun `a ray moving an indicator guard should prove no recession`() {
+        val source = LinearSourceProblem(
+            listOf(LinearSourceVariable("x", false, lower = SemanticRational.ZERO), LinearSourceVariable("b", true)),
+            listOf(LinearSourceRow(listOf(term(0, 1, 1)), upper = SemanticRational.ofLong(10),
+                indicator = LinearSourceIndicator(1, whenOne = true))),
+            LinearSourceObjective(listOf(term(0, -1, 1))),
+        )
+        val base = witness(source, BigFraction.ZERO, BigFraction.ZERO)
+
+        assertFalse(checkLinearSourceRecession(base, listOf(BigFraction.ONE, BigFraction.ONE), ExecutionControl.Never))
     }
 
     @Test

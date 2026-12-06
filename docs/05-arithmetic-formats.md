@@ -179,14 +179,17 @@ qualified claim is available. Objectives reflect the captured numeric authority 
 stay in source units. Output identifies caller declaration scope in both modes.
 
 `UNBOUNDED` requires a checked source recession proof under either policy. Under
-zero tolerance the lowered model must equal the source exactly and the base point
-must pass without slack. With positive tolerance the base point passes the
-original-source checks within slack, and the native ray, read in the exact source
-coefficients, must strictly improve the objective, move no integer column, move
-no column towards a declared bound, and keep the slope of every unguarded row and
-every row whose indicator guard holds at the base point on its bounded sides,
-whether or not that row is tight there. Such a ray keeps every residual of the base point from
-growing, so the ray's tail stays accepted. A slope that only binary64 rounding
+zero tolerance a native unboundedness claim qualifies when the lowered model equals
+the source exactly and the base point passes without slack. A native ray, from a
+ray claim under either policy or from finite search under positive tolerance,
+qualifies on its own when its base point passes the original-source checks under
+the captured tolerance and the ray, read in the exact source coefficients,
+strictly improves the objective, moves an integer column only by a whole step,
+moves no indicator guard, moves no column towards a declared bound, and keeps the
+slope of every unguarded row and every row whose indicator guard holds at the base
+point on its bounded sides, whether or not that row is tight there. Such a ray
+keeps every residual of the base point from growing, so every whole multiple of it
+stays accepted. A slope that only binary64 rounding
 made zero is not trusted: a ray whose projection is level on a row whose exact
 slope is not is first moved onto the exact kernel of those rows, and the moved
 ray must pass the same check. A ray that fails both leaves a feasible point

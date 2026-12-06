@@ -6,6 +6,7 @@ import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.Term
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.evidence.SourceClaim
+import com.eignex.klause.solver.evidence.SourceCoordinate
 import com.eignex.klause.solver.evidence.SourceValue
 import com.eignex.klause.solver.objective.closesGap
 import com.eignex.klause.solver.result.QuadraticOptimizationResult
@@ -266,6 +267,13 @@ internal fun executeLinearSource(
                 LinearSourceConclusion.UNBOUNDED
             }
 
+            is SourceClaim.Ray -> {
+                val base = (prepared.check(claim.sample, stop) as? LinearSourceCheck.Accepted)?.witness
+                unboundedBaseCovered = coversUnboundedBase(base)
+                unboundedSourceRay = base != null && provesSourceRecession(base, prepared.sourceRay(claim), stop)
+                LinearSourceConclusion.UNBOUNDED
+            }
+
             else -> if (result.incumbent != null) LinearSourceConclusion.SATISFIABLE else LinearSourceConclusion.UNKNOWN
         }
     }
@@ -506,6 +514,19 @@ private fun provesSourceRecession(base: LinearSourceWitness, ray: List<BigFracti
 private fun PreparedLinearSource.sourceRay(direction: List<BigFraction>): List<BigFraction>? {
     if (direction.size != view.model.numRealVars) return null
     return view.columns.map { if (Term.isReal(it)) direction[Term.realVar(it)] else BigFraction.ZERO }
+}
+
+// A native ray claim's direction in source declaration order; a column the claim omits does not move.
+private fun PreparedLinearSource.sourceRay(claim: SourceClaim.Ray): List<BigFraction> {
+    val direction = claim.direction
+    return view.columns.map { reference ->
+        val coordinate = if (Term.isInt(reference)) {
+            SourceCoordinate(SourceCoordinate.Kind.Integer, Term.intVar(reference))
+        } else {
+            SourceCoordinate(SourceCoordinate.Kind.Real, Term.realVar(reference))
+        }
+        direction[coordinate] ?: BigFraction.ZERO
+    }
 }
 
 private fun BigFraction.magnitude(): BigFraction = if (signum() < 0) negated() else this
