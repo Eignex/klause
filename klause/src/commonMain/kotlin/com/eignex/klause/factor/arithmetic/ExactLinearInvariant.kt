@@ -123,12 +123,7 @@ internal class ExactLinearInvariant(
 
     // Consumes [value] as scratch: it is turned into the residual.
     private fun degreeOfWide(value: Int128, aux: Boolean, softCap: Int): Int {
-        value.subtract(wideBound)
-        val sign = when {
-            value.hi < 0L -> -1
-            value.hi == 0L && value.lo == 0L -> 0
-            else -> 1
-        }
+        val sign = wideResidualSign(value)
         val magnitude = if (value.fitsLong()) magnitude(value.lo) else Long.MAX_VALUE
         return degreeOf(sign, magnitude, aux, softCap)
     }
@@ -299,17 +294,23 @@ internal class ExactLinearInvariant(
         WIDE -> {
             sum.candidate.clear()
             sum.candidate.add(sum.wide)
-            sum.candidate.subtract(wideBound)
-            if (sum.candidate.hi < 0L) {
-                -1
-            } else if (sum.candidate.hi == 0L && sum.candidate.lo == 0L) {
-                0
-            } else {
-                1
-            }
+            wideResidualSign(sum.candidate)
         }
 
         else -> (sum.big - bound).signum()
+    }
+
+    // Turns the in-range sum in [value] into its residual and returns the residual's sign. The bound fits `Long`, so a
+    // subtraction that leaves 128 bits had operands of opposite signs: the residual keeps the sum's sign, the opposite
+    // of the wrapped result's.
+    private fun wideResidualSign(value: Int128): Int {
+        value.subtract(wideBound)
+        return when {
+            value.overflow -> if (value.hi < 0L) 1 else -1
+            value.hi < 0L -> -1
+            value.hi == 0L && value.lo == 0L -> 0
+            else -> 1
+        }
     }
 
     // Exact if `bound − (sum − c·cur)` fits `Long`, otherwise estimated in `Double`.
