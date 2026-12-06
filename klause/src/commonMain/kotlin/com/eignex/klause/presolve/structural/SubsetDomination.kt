@@ -24,7 +24,7 @@ import com.eignex.util.numbers.CheckedLongOverflowException
 import com.eignex.util.numbers.addExact
 import com.eignex.util.numbers.mulExact
 
-internal class SubsetDomination {
+internal class SubsetDomination(private val visitCap: Int = SUBSET_VISIT_CAP) {
     private data class Signature(val terms: List<Pair<Int, Long>>, val bound: Long)
     private class Normal(val signature: Signature, val droppable: Boolean) {
         val coefficients = signature.terms.toMap()
@@ -68,7 +68,7 @@ internal class SubsetDomination {
         return budget.observe("subsume-subset", lane, {
             PresolveSizeStats(output.size, problem.numBoolVars, problem.numIntVars, reals = problem.numRealVars)
         }, null) { invocation ->
-            val scan = Scan(cancellation)
+            val scan = Scan(cancellation, visitCap)
             invocation?.outcome = PresolveInvocationOutcome.ELIGIBILITY_SKIP
             if (problem.numIntVars == 0) return@observe factors
             try {
@@ -262,7 +262,7 @@ internal class SubsetDomination {
         return addExact(mulExact(scale, a.signature.bound), extra) <= b.signature.bound
     }
 
-    private class Scan(cancellation: ExecutionControl) {
+    private class Scan(cancellation: ExecutionControl, private val visitCap: Int) {
         private val meter = ScanMeter(cancellation)
         private var visits = 0
         private var capped = false
@@ -271,7 +271,7 @@ internal class SubsetDomination {
         // Normalization and comparison visits, capped per call.
         fun visit(entries: Int = 1): Boolean {
             if (stopped) return false
-            if (entries > SUBSET_VISIT_CAP - visits) {
+            if (entries > visitCap - visits) {
                 capped = true
                 return false
             }
