@@ -196,12 +196,12 @@ class SubsetDominationTest {
 
     @Test
     fun `bounded calls should resume row normalization until the comparison drops its target`() {
-        val count = 14_000
+        val count = 14
         val small = Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 0)
         val large = Linear(intArrayOf(2, 1), intArrayOf(0, 1), LinearOp.LE, 1)
         val problem = Problem(0, count + 2, Array(count + 2) { IntDomain(0, 1) },
             listOf(small, large) + List(count) { Linear(intArrayOf(1), intArrayOf(it + 2), LinearOp.LE, 0) })
-        val state = SubsetDomination()
+        val state = SubsetDomination(visitCap = 80)
         val budget = PresolveBudget(Long.MAX_VALUE)
         val token = budget.orSpent(ExecutionControl.Never)
         val factors = problem.factors.asList()
@@ -220,7 +220,7 @@ class SubsetDominationTest {
 
     @Test
     fun `a dominator replaced after an interrupted normalization should not supply a drop`() {
-        val count = 14_000
+        val count = 14
         val small = Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 0)
         val loose = Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 1)
         val large = Linear(intArrayOf(2, 1), intArrayOf(0, 1), LinearOp.LE, 1)
@@ -228,7 +228,7 @@ class SubsetDominationTest {
         val domains = Array(count + 2) { IntDomain(0, 1) }
         val source = Problem(0, count + 2, domains, listOf(small, large) + unary)
         val replaced = Problem(0, count + 2, domains, listOf(loose, large) + unary)
-        val state = SubsetDomination()
+        val state = SubsetDomination(visitCap = 80)
         val budget = PresolveBudget(Long.MAX_VALUE)
         val token = budget.orSpent(ExecutionControl.Never)
         state.removeDominated(source, ColumnRanges.of(source.intBounds), source.factors.asList(), token)
