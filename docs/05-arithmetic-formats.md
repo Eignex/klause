@@ -188,7 +188,7 @@ strictly improves the objective, moves an integer column only by a whole step,
 moves no indicator guard, moves no column towards a declared bound, and keeps the
 slope of every unguarded row and every row whose indicator guard holds at the base
 point on its bounded sides, whether or not that row is tight there. Such a ray
-keeps every residual of the base point from growing, so every whole multiple of it
+keeps every residual of the base point from growing, so the tail of its whole multiples
 stays accepted. A slope that only binary64 rounding
 made zero is not trusted: a ray whose projection is level on a row whose exact
 slope is not is first moved onto the exact kernel of those rows, and the moved

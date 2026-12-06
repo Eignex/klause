@@ -14,7 +14,15 @@ import com.eignex.klause.ir.SourceFormat
 import com.eignex.klause.ir.SourceSemantics
 import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.solver.Sample
+import com.eignex.klause.solver.evidence.SourceClaim
+import com.eignex.klause.solver.evidence.SourceCoordinate
+import com.eignex.klause.solver.evidence.SourceDerivation
+import com.eignex.klause.solver.evidence.SourceEvidence
+import com.eignex.klause.solver.evidence.SourceRevision
+import com.eignex.klause.solver.evidence.SourceScope
+import com.eignex.klause.solver.result.LinearOptimizationResult
 import com.eignex.klause.solver.result.SolveStats
+import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
@@ -211,6 +219,32 @@ class LinearSourceOutcomeTest(private val exact: Boolean) {
             listOf(proved), proved, published = listOf(BigFraction.ofLong(20_000)))
 
         assertEquals(LinearSourceConclusion.SATISFIABLE, conclusion)
+    }
+
+    @Test
+    fun `a native ray claim should report unbounded once the source ray proves recession`() {
+        val tenth = BigFraction.ofLong(10).reciprocal()
+        val source = LinearSourceProblem(
+            listOf(LinearSourceVariable("x", false, lower = SemanticRational.ZERO)),
+            emptyList(), LinearSourceObjective(listOf(LinearSourceTerm(0,
+                SemanticRational.of(tenth.num.negate(), tenth.den)))),
+            semantics(),
+        )
+        val invocation = SourceSetup.prepare(SourceSetupRequest(SourceAttachment(source, ProblemSettings()),
+            ExecutionOperation.OPTIMIZE, FiniteEngine.FIXED))
+        val base = realSample(listOf(BigFraction.ZERO))
+        val scope = SourceScope(SourceRevision("ray-source", "klause-ir-exact-v1"))
+        val ray = SourceClaim.Ray(base, mapOf(SourceCoordinate(SourceCoordinate.Kind.Real, 0) to BigFraction.ONE))
+        val linear = LinearOptimizationResult(scope, SourceEvidence(scope, ray, SourceDerivation.SourceRay), null,
+            base, BigFraction.ZERO, TerminationReason.SearchExhausted, SolveStats.EMPTY)
+        val native = OpenTheoryExecution.Optimize(OpenTheoryOptimum.Unbounded(
+            OpenTheoryAssignment.Sampled(base), BigFraction.ZERO, SolveStats.EMPTY, linear))
+
+        val result = executeLinearSource(SourceExecutionRequest(invocation), SourceExecutionCallbacks()) { _, _, _ ->
+            SourceExecutionResult.Linear(invocation, native)
+        }
+
+        assertEquals(LinearSourceConclusion.UNBOUNDED, assertNotNull(result.linearSource).conclusion)
     }
 
     private fun semantics() =
