@@ -130,8 +130,9 @@ class LpRowGenerationTest {
         val builder = LpBuilder()
         val x = builder.addVar(0, 10, cost = -2)
         val y = builder.addVar(0, 10, cost = -1)
-        for ((a, b, rhs) in TRADEOFF_ROWS) builder.addRow(intArrayOf(x, y), longArrayOf(a.toLong(), b.toLong()),
-            Relation.LE, rhs)
+        for ((a, b, rhs) in TRADEOFF_ROWS) {
+            builder.addRow(intArrayOf(x, y), longArrayOf(a.toLong(), b.toLong()), Relation.LE, rhs)
+        }
         return builder.build(Sense.MINIMIZE)
     }
 
