@@ -872,6 +872,7 @@ class ComponentLpSolverTest {
 
             val live = owner.tableauCuts(request)
 
+            assertTrue(live.gomory.isNotEmpty() && live.mir.isNotEmpty())
             assertEquals(0, live.metrics.factorizations)
             assertEquals(fresh.gomory.map { it.key() }, live.gomory.map { it.key() })
             assertEquals(fresh.mir.map { it.key() }, live.mir.map { it.key() })

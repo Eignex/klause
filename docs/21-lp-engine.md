@@ -47,8 +47,8 @@ basic structural row is read once and rounded under both rules, each family keep
 its own cap. Rows come from the retained factors while no solve is suspended, the
 factors are current and their headings match the optimal basis in slot order; a
 scaled row `ρ_s` of basic column `b` maps back as `ρ(r) = 2^(q(b) + p(r)) ρ_s(r)`.
-Otherwise, and for any row the retained factors fail on, one fresh factorization of
-the optimal basis serves the remaining rows. Exact aggregation alone decides validity,
+Otherwise, or from the first row the retained factors fail on, one fresh factorization
+of the optimal basis serves the remaining rows. Exact aggregation alone decides validity,
 so the row source only changes which candidates are proposed. The caller funds the
 heading check, a fresh factorization and every transpose solve, and its token is polled
 before each row.
