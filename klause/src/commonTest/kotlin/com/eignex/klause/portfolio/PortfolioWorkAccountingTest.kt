@@ -39,7 +39,6 @@ import kotlin.time.ComparableTimeMark
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TestTimeSource
-import kotlin.time.TimeSource
 
 class PortfolioWorkAccountingTest {
     @Test
@@ -563,6 +562,7 @@ class PortfolioWorkAccountingTest {
 
     @Test
     fun `opening cost should reduce the offered search allowance`() {
+        val clock = TestTimeSource()
         var openingDeadline: ComparableTimeMark? = null
         var requestedMillis: Long? = null
         var remainingMillis: Long? = null
@@ -584,12 +584,8 @@ class PortfolioWorkAccountingTest {
 
             override fun resumable(objective: LinearObjective, params: BacktrackParams): ResumableSearch {
                 openingDeadline = params.cancellation.deadline()
-                val until = TimeSource.Monotonic.markNow() + 5.milliseconds
-                do {
-                    val waiting = !until.hasPassedNow()
-                } while (waiting)
-                remainingMillis = (checkNotNull(openingDeadline) - TimeSource.Monotonic.markNow())
-                    .inWholeMilliseconds.coerceAtLeast(0L)
+                clock += 5.milliseconds
+                remainingMillis = (-checkNotNull(openingDeadline).elapsedNow()).inWholeMilliseconds.coerceAtLeast(0L)
                 return handle
             }
         }
@@ -602,7 +598,9 @@ class PortfolioWorkAccountingTest {
             ),
         )
 
-        Portfolio.thompson(workers).use { it.minimize(ExecutionControl.after(10.seconds)) }
+        Portfolio.thompson(workers).apply { runTimeSource = clock }.use {
+            it.minimize(ExecutionControl.until(clock.markNow() + 10.seconds))
+        }
 
         assertEquals(1, slices)
         assertTrue(checkNotNull(requestedMillis) <= checkNotNull(remainingMillis) + 1L)

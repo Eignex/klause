@@ -9,7 +9,9 @@ import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 import kotlin.time.ComparableTimeMark
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.hours
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TestTimeSource
@@ -511,5 +513,24 @@ class ExecutionControlTest {
         val soon = ExecutionControl.after(1.seconds)
         val late = ExecutionControl.after(100.seconds)
         assertTrue((late or soon).deadline()!! <= soon.deadline()!!)
+    }
+
+    @Test
+    fun `shortening an infinite deadline should keep the token unchanged`() {
+        val endless = ExecutionControl.after(Duration.INFINITE)
+
+        val shortened = listOf(0.5, 1.0).map { endless.shorten(it) }
+
+        assertTrue(shortened.all { it === endless })
+    }
+
+    @Test
+    fun `shortening a deadline on a test clock should cut its remaining time by the fraction`() {
+        val clock = TestTimeSource()
+        val start = clock.markNow()
+
+        val shortened = ExecutionControl.until(start + 10.seconds).shorten(0.25)
+
+        assertEquals(start + 2500.milliseconds, shortened.deadline())
     }
 }
