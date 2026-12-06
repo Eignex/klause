@@ -29,9 +29,11 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.pollStop
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.CheckedLongOverflowException
+import com.eignex.util.numbers.saturatedAdd
 import kotlin.math.abs
 import kotlin.math.nextDown
 import kotlin.math.round
+import kotlin.time.TimeSource
 
 /**
  * The sound global objective lower bound at the root ([certifiedTightObjectiveLowerBound]) with the
@@ -227,23 +229,64 @@ private fun LpEngine.standaloneRootLpRelaxationBound(
     cancellation: ExecutionControl,
 ): Double {
     val relaxation = relaxer.build(PropagationSession(problem), globalCuts, cancellation)
-    return if (relaxation.model.n == 0) {
-        Double.NaN
-    } else {
-        val simplex = dualSimplex(relaxation.model, cancellation)
-        val result = try {
-            simplex.solve()
-        } finally {
-            try {
-                observeRootSolve(simplex)
-            } finally {
-                simplex.close()
-            }
-        }
-        val bound = result?.let { checkedRootBound(relaxation, it, cancellation) } ?: Double.NaN
-        retainRootPrimalGuidance(relaxation, result, cancellation)
-        bound
+    if (relaxation.model.n == 0) return Double.NaN
+    noteRootOverhead(relaxation.model.m.toLong())
+    LpRowGeneration.eligibleRows(relaxation.model, relaxation.rowFactorIds)?.let { omissible ->
+        return rowGenerationRootBound(relaxation, omissible, cancellation)
     }
+    val simplex = dualSimplex(relaxation.model, cancellation)
+    val result = try {
+        simplex.solve()
+    } finally {
+        try {
+            observeRootSolve(simplex)
+        } finally {
+            simplex.close()
+        }
+    }
+    val bound = result?.let { checkedRootBound(relaxation, it, cancellation) } ?: Double.NaN
+    retainRootPrimalGuidance(relaxation, result, cancellation)
+    return bound
+}
+
+// The working solves share the single root solve's work limit. Only a result whose point satisfies every omitted
+// row is optimal, so an incomplete one bounds the relaxation without becoming a root point. As with a full
+// assembly, a refutation or unbounded relaxation supplies no root bound.
+private fun LpEngine.rowGenerationRootBound(
+    relaxation: LpRelaxation,
+    omissible: BooleanArray,
+    cancellation: ExecutionControl,
+): Double {
+    val started = TimeSource.Monotonic.markNow()
+    val before = totalSolveWork()
+    val limit = nodeWorkBudget()
+    var spent = 0L
+    val generation = LpRowGeneration(
+        relaxation.model, omissible, cancellation,
+        newSolver = { model ->
+            if (limit != 0L && spent >= limit) null else dualSimplex(model, cancellation,
+                if (limit == 0L) 0L else limit - spent)
+        },
+        chargeSolve = { solver ->
+            spent = saturatedAdd(spent, solver.lastMetrics.workOps)
+            observeRootSolve(solver)
+        },
+        chargeWork = ::noteRootOverhead,
+    )
+    val outcome = generation.solve()
+    val result = (outcome as? LpRowGenerationOutcome.Solved)?.result
+    val bound = result?.let { checkedRootBound(relaxation, it, cancellation) } ?: Double.NaN
+    retainRootPrimalGuidance(relaxation, result, cancellation)
+    val label = when {
+        outcome is LpRowGenerationOutcome.Infeasible -> "INFEASIBLE"
+        outcome is LpRowGenerationOutcome.Unbounded -> "UNBOUNDED"
+        result == null -> "DECLINED"
+        result.optimal -> "OPTIMAL"
+        else -> "INCOMPLETE"
+    }
+    sink.lp.observeRootRowGeneration(label, generation.solves, generation.scans, generation.installedRows,
+        relaxation.model.m, started.elapsedNow().inWholeNanoseconds, totalSolveWork() - before)
+    return bound
 }
 
 private fun LpEngine.checkedRootBound(
