@@ -186,6 +186,24 @@ internal class LpStatsSink(private val probeRoute: LpRoute = LpRoute.NODE) {
         phases[key] = (phases[key] ?: LpPhaseStats()).mergedWith(delta)
     }
 
+    @Suppress("LongParameterList") // One observation carries the loop's complete counters.
+    fun observeRootRowGeneration(
+        outcome: String,
+        solves: Int,
+        scans: Int,
+        installedRows: Int,
+        rows: Int,
+        nanos: Long,
+        work: Long,
+    ) {
+        val key = "ROW_GENERATION_ROOT"
+        val delta = LpPhaseStats(calls = 1L, nanos = nanos, work = work, steps = solves.toLong(), outcomes = mapOf(
+            outcome to 1L, "SOLVES_SUM" to solves.toLong(), "SCANS_SUM" to scans.toLong(),
+            "INSTALLED_ROWS_SUM" to installedRows.toLong(), "ROWS_SUM" to rows.toLong(),
+        ))
+        phases[key] = (phases[key] ?: LpPhaseStats()).mergedWith(delta)
+    }
+
     fun observeComponentAdmission(outcome: String, blocks: Int, modeledBytes: Long, basisEntries: Long = 0L) {
         val key = "COMPONENT_ADMISSION_${probeRoute.name}"
         val delta = LpPhaseStats(calls = 1L, outcomes = mapOf(
