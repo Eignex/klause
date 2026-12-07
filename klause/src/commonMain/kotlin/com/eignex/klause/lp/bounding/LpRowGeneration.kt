@@ -5,6 +5,7 @@ import com.eignex.klause.lp.engine.FloatLpResult
 import com.eignex.klause.lp.engine.LpFloatTermination
 import com.eignex.klause.lp.engine.LpModel
 import com.eignex.klause.lp.engine.LpSolver
+import com.eignex.klause.lp.engine.SimplexSolveControl
 import com.eignex.klause.lp.engine.VarStatus
 import com.eignex.klause.lp.engine.restrictTo
 import com.eignex.klause.util.ExecutionControl
@@ -46,7 +47,7 @@ internal class LpRowGeneration(
     private val cancellation: ExecutionControl,
     // Covers scans, working-set builds and solves together; 0 is unlimited.
     private val workLimit: Long,
-    // Shared by every working solve; 0 lets each solver derive its own from its size.
+    // Shared by every working solve; 0 shares the limit a full-model solve would derive from its size.
     private val pivotLimit: Int,
     // Builds a solver for a working set under the given work and pivot limits, 0 meaning the solver default.
     private val newSolver: (LpModel, Long, Int) -> LpSolver?,
@@ -72,6 +73,8 @@ internal class LpRowGeneration(
     private var batch = maxOf(MIN_BATCH, n)
     private var spent = 0L
     private var pivots = 0L
+    private val sharedPivots: Long =
+        if (pivotLimit > 0) pivotLimit.toLong() else SimplexSolveControl.defaultPivotLimit(m, model.numVars)
 
     var solves: Int = 0
         private set
@@ -131,9 +134,9 @@ internal class LpRowGeneration(
             ?: LpRowGenerationOutcome.Declined
 
     private fun attempt(sub: LpModel, warm: Basis?): Attempt? {
-        if (!affords(0L) || (pivotLimit > 0 && pivots >= pivotLimit)) return null
+        if (!affords(0L) || pivots >= sharedPivots) return null
         val solver = newSolver(sub, if (workLimit == 0L) 0L else workLimit - spent,
-            if (pivotLimit > 0) (pivotLimit - pivots).toInt() else 0) ?: return null
+            (sharedPivots - pivots).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()) ?: return null
         val attempt = try {
             val result = solver.solve(warm)
             Attempt(result, if (result == null) solver.infeasibleRay?.copyOf() else null, solver.lastTermination)

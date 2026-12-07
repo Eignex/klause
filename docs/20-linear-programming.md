@@ -881,7 +881,8 @@ satisfying every omitted row makes the result optimal and eligible as a root
 point. A recession direction moves only columns lacking a finite bound, so an
 unbounded working solve installs every omitted row over such a column before its
 verdict stands. Scans, restrictions and working solves together spend the single
-root solve's work limit, and the working solves share its pivot limit. A
+root solve's work limit, and the working solves share one pivot limit: the configured
+one, or else the limit a solve of the full relaxation derives from its size. A
 working-set build that would leave no work for the next solve ends the loop with
 its last result; the scan before it still runs, since only a scan can show the
 result complete. All of it charges root work and polls cancellation. As with

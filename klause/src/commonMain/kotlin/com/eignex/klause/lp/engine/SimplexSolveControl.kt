@@ -13,7 +13,7 @@ internal class SimplexSolveControl(
     private val workLimit: Long,
     token: ExecutionControl,
 ) {
-    private val defaultIterations = 50 * (m + numVars) + 200
+    private val defaultIterations = defaultPivotLimit(m, numVars).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
     val work = LpWork()
     var floatAllowance: LpFloatAllowance? = null
     var retainFundingStop = false
@@ -76,6 +76,11 @@ internal class SimplexSolveControl(
     fun workExhausted(): Boolean = effectiveWorkLimit > 0L && work.ops >= effectiveWorkLimit
 
     fun iterationsRemain(progress: SolveProgress): Boolean = retainFundingStop || progress.iterations < maxIterations
+
+    companion object {
+        // The pivot limit a solve of an m-row model over numVars columns takes when none is configured.
+        fun defaultPivotLimit(m: Int, numVars: Int): Long = 50L * (m.toLong() + numVars) + 200L
+    }
 }
 
 // Recovery may replace factors or headings, but it remains part of one logical solve. Keeping these

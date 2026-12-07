@@ -12,6 +12,7 @@ import com.eignex.klause.lp.engine.ProductionLpCertificationPolicy
 import com.eignex.klause.lp.engine.Relation
 import com.eignex.klause.lp.engine.RevisedSimplex
 import com.eignex.klause.lp.engine.Sense
+import com.eignex.klause.lp.engine.SimplexSolveControl
 import com.eignex.klause.lp.engine.authoritativeModel
 import com.eignex.klause.lp.engine.certifiedTightObjectiveLowerBound
 import com.eignex.klause.lp.engine.certifyLpFarkas
@@ -85,6 +86,17 @@ class LpRowGenerationTest {
     }
 
     @Test
+    fun `working solves share the pivot limit of a full solve`() {
+        val model = tradeoffModel()
+        val limits = ArrayList<Int>()
+
+        generation(model, pivotLimits = limits).solve()
+
+        assertEquals(SimplexSolveControl.defaultPivotLimit(model.m, model.numVars).toInt(), limits.first())
+        assertTrue(limits.size > 1 && limits.last() < limits.first())
+    }
+
+    @Test
     fun `an unbounded working set installs the omitted rows over open columns`() {
         val builder = LpBuilder()
         val x = builder.addFreeVar(0, null, cost = -1)
@@ -140,9 +152,11 @@ class LpRowGenerationTest {
     private fun generation(
         model: LpModel,
         workLimit: Long = 0L,
+        pivotLimits: MutableList<Int> = ArrayList(),
         newSolver: (LpModel) -> LpSolver? = { RevisedSimplex(it) },
     ) = LpRowGeneration(model, assertNotNull(LpRowGeneration.eligibleRows(model, IntArray(model.m) { it })),
-        ExecutionControl.Never, workLimit, pivotLimit = 0, { working, _, _ -> newSolver(working) },
+        ExecutionControl.Never, workLimit, pivotLimit = 0,
+        { working, _, pivots -> pivotLimits.add(pivots); newSolver(working) },
         chargeSolve = { it.lastMetrics.workOps }, chargeWork = {})
 
     private fun tradeoffProblem() = Problem(0, 2, Array(2) { IntDomain(0, 10) }, TRADEOFF_ROWS.map { (a, b, rhs) ->
