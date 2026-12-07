@@ -22,17 +22,9 @@ For example, pin a feature in a product configurator and ask whether the remaini
 
 Use the [Kotlin DSL](docs/03-input-semantics.md#schema-lowering), run the CLI on the JVM or as a native executable, or run Klause as a [Docker server](https://github.com/Eignex/eignex).
 
-## Build
+## Install
 
-With JDK 25 or newer, build the JVM CLI and try a configuration where portable mode (`1`) is enabled and requires a battery (`2`).
-
-```sh
-./gradlew :klause-cli:installJvmDist
-printf 'p cnf 2 2\n1 0\n-1 2 0\n' > config.cnf
-klause-cli/build/install/klause-cli-jvm/bin/klause-cli config.cnf
-```
-
-The solver prints `s SATISFIABLE` and the assignment `v 1 2 0`.
+TODO
 
 ## Model support
 

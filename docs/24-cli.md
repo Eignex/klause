@@ -8,8 +8,8 @@ parsing and output semantics. The CLI adds no solving policy.
 
 `klause-cli` is multiplatform: dispatch, protocols and `Platform.kt` live in
 `commonMain`, with platform services from `com.eignex:util`. The JVM distribution requires JDK 25
-or newer; native executables need no JVM. Build commands live in the
-[repository README](../README.md#build), and runtime numerical options in
+or newer; native executables need no JVM. Build the JVM distribution with
+`./gradlew :klause-cli:installJvmDist`. Runtime numerical options are described in
 [numerical dependencies](22-exact-arithmetic.md#runtime-support).
 
 The JVM launcher stops compilation at the fast compiler tier (`-XX:TieredStopAtLevel=1`): a solve of
