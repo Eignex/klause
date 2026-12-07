@@ -121,10 +121,10 @@ column bounds `max(absolute, relative * abs(bound))`; integrality stays exact.
 [equilibration](21-lp-engine.md) gives the row, so the absolute tolerance applies to
 the row `2^p(r) a·x` the engine solves. Each source fixes its exponents once from its
 coefficients, and a matrix whose nonzero magnitudes lie in `[0.2, 5]` or that holds a
-non-finite coefficient keeps every `p(r) = 0`. Witness acceptance, the
-absolute-tolerance envelope, LP row bands, leaf search rows and polynomial row
-widening read the same exponents; a working model after presolve reads the exponents
-of its own matrix.
+non-finite coefficient keeps every `p(r) = 0`. Witness acceptance, nominal-equivalence
+qualification, the absolute-tolerance envelope, LP row bands, leaf search rows and
+polynomial row widening read the same exponents; a working model after presolve reads
+the exponents of its own matrix.
 For binary64 MPS with only integer columns, source preparation widens the working
 rows and bounds before exact integer propagation when nominal equivalence cannot be
 established and relative tolerance is zero. The absolute-tolerance envelope can

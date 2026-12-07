@@ -12,6 +12,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class MpsToleranceQualificationTest {
@@ -143,6 +144,23 @@ class MpsToleranceQualificationTest {
 
     @Test
     fun `slack reaching the next integer activity should not preserve the nominal row`() {
+        // Equilibration scales the row by 2^2, so 1/4 admits 1/16 in source units: the gap to the activity 1/4.
+        val source = assertNotNull(Mps.parse(
+            "ROWS\n N COST\n L R\nCOLUMNS\n M0 'MARKER' 'INTORG'\n I COST 1 R 0.125\n" +
+                " J R 0.25\n M1 'MARKER' 'INTEND'\nRHS\n RHS R 0.1875\nENDATA",
+        ).toLinearSourceProblem(SemanticOverrides(feasibilityTolerance = SourceTolerance(
+            absolute = SemanticRational.of(BIG_ONE, bigIntOf(4)),
+        ))))
+
+        val qualified = source.toleranceQualification(ExecutionControl.Never)?.verify()
+        val witness = assertNotNull(source.checkMpsWitness(listOf(BigFraction.ZERO, BigFraction.ONE)))
+
+        assertEquals(false, qualified)
+        assertFalse(witness.exact)
+    }
+
+    @Test
+    fun `qualification should read the row slack on its equilibrated scale as acceptance does`() {
         val source = assertNotNull(Mps.parse(
             "ROWS\n N COST\n L R\nCOLUMNS\n M0 'MARKER' 'INTORG'\n I COST 1 R 0.125\n" +
                 " J R 0.25\n M1 'MARKER' 'INTEND'\nRHS\n RHS R 0.1875\nENDATA",
@@ -151,10 +169,9 @@ class MpsToleranceQualificationTest {
         ))))
 
         val qualified = source.toleranceQualification(ExecutionControl.Never)?.verify()
-        val witness = assertNotNull(source.checkMpsWitness(listOf(BigFraction.ZERO, BigFraction.ONE)))
 
-        assertEquals(false, qualified)
-        assertFalse(witness.exact)
+        assertEquals(true, qualified)
+        assertNull(source.checkMpsWitness(listOf(BigFraction.ZERO, BigFraction.ONE)))
     }
 
     @Test
