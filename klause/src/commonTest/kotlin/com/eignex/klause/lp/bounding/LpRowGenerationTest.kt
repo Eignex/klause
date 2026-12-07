@@ -156,7 +156,10 @@ class LpRowGenerationTest {
         newSolver: (LpModel) -> LpSolver? = { RevisedSimplex(it) },
     ) = LpRowGeneration(model, assertNotNull(LpRowGeneration.eligibleRows(model, IntArray(model.m) { it })),
         ExecutionControl.Never, workLimit, pivotLimit = 0,
-        { working, _, pivots -> pivotLimits.add(pivots); newSolver(working) },
+        { working, _, pivots ->
+            pivotLimits.add(pivots)
+            newSolver(working)
+        },
         chargeSolve = { it.lastMetrics.workOps }, chargeWork = {})
 
     private fun tradeoffProblem() = Problem(0, 2, Array(2) { IntDomain(0, 10) }, TRADEOFF_ROWS.map { (a, b, rhs) ->
