@@ -178,7 +178,6 @@ internal class MpsOutput(
     private val effectiveDeclarations: Boolean = false,
     private val rowNames: List<String> = emptyList(),
 ) : BufferedBestOutput() {
-    private var rowScalePrinted = false
     private fun exactSourceWitness(): Boolean? = sourceWitness()?.exact
 
     private var bestObjective: Long? = null
@@ -212,18 +211,16 @@ internal class MpsOutput(
 
     // A tolerance witness states its largest source-unit violation; one beyond the absolute tolerance, which a row
     // admits on its equilibrated scale or the relative component admits, also prints a warning naming which can. The
-    // first one also prints the row exponents acceptance read, which stay fixed for the source.
+    // witness lists the nonzero exponents of its rows that miss by more than the absolute tolerance, and none when no
+    // such row has one, so a reader checks every other row against the absolute tolerance as written.
     override fun arithmeticWitnessPreamble(): List<String> {
         val witness = sourceWitness() ?: return emptyList()
         if (witness.exact) return listOf("c exact $sourceScope MPS source witness")
         val violation = witness.violation.toDouble()
         val lines = mutableListOf("c MPS source tolerance witness", "c sourceViolation=$violation")
-        if (!rowScalePrinted) {
-            rowScalePrinted = true
-            val exponents = witness.toleranceRowExponents
-            if (exponents.size == rowNames.size) {
-                lines += "c feasibilityRowScale=${mpsFeasibilityRowScale(rowNames, exponents)}"
-            }
+        val exponents = witness.scaledRowExponents
+        if (exponents.values.any { it != 0 } && exponents.keys.all { it in rowNames.indices }) {
+            lines += "c feasibilityRowScale=${mpsFeasibilityRowScale(rowNames, exponents)}"
         }
         val policy = witness.source.semantics.effective.feasibilityTolerance ?: return lines
         val absolute = BigFraction.of(policy.absolute.numerator, policy.absolute.denominator)

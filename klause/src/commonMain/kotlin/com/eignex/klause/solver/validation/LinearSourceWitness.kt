@@ -3,7 +3,6 @@ package com.eignex.klause.solver.validation
 import com.eignex.klause.ir.LinearSourceProblem
 import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceTolerance
-import com.eignex.klause.ir.ToleranceRowScale
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
@@ -23,16 +22,14 @@ class LinearSourceWitness internal constructor(
      * exceed the absolute tolerance on a row of large coefficients.
      */
     val violation: BigFraction,
-    private val scale: ToleranceRowScale?,
+    /**
+     * Power-of-two exponent `p(i)` of each original row `i` whose miss exceeds the absolute tolerance, by row index in
+     * row order. Row `i` reads the absolute tolerance on `2^p(i)` times the row, so it admits `absolute * 2^-p(i)` in
+     * source units; every row absent here is within the absolute tolerance as written. Empty when [exact].
+     */
+    val scaledRowExponents: Map<Int, Int>,
 ) {
     private val coordinates = values.toList()
-
-    /**
-     * Power-of-two exponent `p(i)` of each original row, in row order, that accepted this point: row `i` reads the
-     * absolute tolerance on `2^p(i)` times the row, so it admits `absolute * 2^-p(i)` in source units. Every exponent
-     * is zero under an exact tolerance, which reads each row as written.
-     */
-    val toleranceRowExponents: List<Int> get() = List(source.rowValues.size) { scale?.exponent(it) ?: 0 }
 
     /** Independent coordinate container in original declaration order. */
     val values: List<BigFraction> get() = coordinates.toList()
@@ -44,9 +41,9 @@ internal sealed interface LinearSourceCheck {
     data object Declined : LinearSourceCheck
 }
 
-// Bounds read the absolute tolerance in source units. Row `i` reads it on the row the LP engine equilibrates, `2^p(i)
-// a(i)·x`, so in source units it admits `absolute * 2^-p(i)`: [LinearSourceProblem.toleranceRowScale] fixes `p` once
-// per source.
+// Bounds read the absolute tolerance in source units. Row `i` reads it on the row the shared equilibration kernel
+// scales, `2^p(i) a(i)·x`, so in source units it admits `absolute * 2^-p(i)`: [LinearSourceProblem.toleranceRowScale]
+// fixes `p` once per source.
 internal fun checkLinearSourceWitness(
     source: LinearSourceProblem,
     values: List<BigFraction>,
@@ -66,10 +63,16 @@ internal fun checkLinearSourceWitness(
     val relative = BigFraction.of(tolerance.relative.numerator, tolerance.relative.denominator)
     val scale = if (tolerance.isExact) null else source.toleranceRowScale(stop) ?: return LinearSourceCheck.Declined
     var violation = BigFraction.ZERO
+    val scaledRows = LinkedHashMap<Int, Int>()
     fun slack(floor: BigFraction, bound: BigFraction, magnitude: BigFraction): BigFraction {
         val boundMagnitude = bound.magnitude()
         val scaled = relative * if (boundMagnitude > magnitude) boundMagnitude else magnitude
         return if (floor > scaled) floor else scaled
+    }
+    fun miss(value: BigFraction, lower: BigFraction?, upper: BigFraction?): BigFraction = when {
+        lower != null && value < lower -> lower - value
+        upper != null && value > upper -> value - upper
+        else -> BigFraction.ZERO
     }
     fun satisfies(
         value: BigFraction,
@@ -78,10 +81,8 @@ internal fun checkLinearSourceWitness(
         magnitude: BigFraction,
         floor: BigFraction,
     ): Boolean {
-        val below = if (lower != null && value < lower) lower - value else BigFraction.ZERO
-        val above = if (upper != null && value > upper) value - upper else BigFraction.ZERO
-        if (below > violation) violation = below
-        if (above > violation) violation = above
+        val missed = miss(value, lower, upper)
+        if (missed > violation) violation = missed
         return (lower == null || value >= lower - slack(floor, lower, magnitude)) &&
             (upper == null || value <= upper + slack(floor, upper, magnitude))
     }
@@ -106,10 +107,12 @@ internal fun checkLinearSourceWitness(
             activity += value
             magnitude += value.magnitude()
         }
-        val floor = scale?.absoluteSlack(absolute, scale.exponent(index)) ?: absolute
-        if (!satisfies(activity, row.lower?.fraction(), row.upper?.fraction(), magnitude, floor)) {
-            return reject()
-        }
+        val exponent = scale?.exponent(index) ?: 0
+        val floor = scale?.absoluteSlack(absolute, exponent) ?: absolute
+        val lower = row.lower?.fraction()
+        val upper = row.upper?.fraction()
+        if (!satisfies(activity, lower, upper, magnitude, floor)) return reject()
+        if (miss(activity, lower, upper) > absolute) scaledRows[index] = exponent
     }
     val objective = source.objective?.let { objective ->
         var value = objective.constant.fraction()
@@ -122,7 +125,8 @@ internal fun checkLinearSourceWitness(
     return if (stop()) {
         LinearSourceCheck.Declined
     } else {
-        LinearSourceCheck.Accepted(LinearSourceWitness(source, values, objective, violation.isZero, violation, scale))
+        val witness = LinearSourceWitness(source, values, objective, violation.isZero, violation, scaledRows)
+        LinearSourceCheck.Accepted(witness)
     }
 }
 

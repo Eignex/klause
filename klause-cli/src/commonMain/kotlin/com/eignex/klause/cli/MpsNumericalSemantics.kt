@@ -13,12 +13,12 @@ internal fun mpsNumericalSemantics(semantics: EffectiveSourceSemantics): String 
 internal fun mpsOptimalityTolerance(semantics: EffectiveSourceSemantics): String =
     "{\"declared\":${mpsGap(semantics.declared)},\"effective\":${mpsGap(semantics.effective)}}"
 
-// The equilibrated row scale the absolute feasibility tolerance is read on, as its own record beside the fixed
-// semantics block: `2^p` times row `r` is the row acceptance measures, and a row absent from `exponents` keeps
-// `p = 0`. [rowNames] and [exponents] follow the source row order.
-internal fun mpsFeasibilityRowScale(rowNames: List<String>, exponents: List<Int>): String {
-    val entries = exponents.indices.filter { exponents[it] != 0 }
-        .joinToString(",") { "${jsonString(rowNames[it])}:${exponents[it]}" }
+// The equilibrated scale of the rows a witness needs it for, as its own record beside the fixed semantics block:
+// `2^p` times row `r` is the row acceptance measures, and a row absent from `exponents` keeps `p = 0`, the absolute
+// tolerance as written. [exponents] maps source row indexes, in row order, into [rowNames].
+internal fun mpsFeasibilityRowScale(rowNames: List<String>, exponents: Map<Int, Int>): String {
+    val entries = exponents.entries.filter { it.value != 0 }
+        .joinToString(",") { "${jsonString(rowNames[it.key])}:${it.value}" }
     return "{\"schema\":\"mps-row-scale-v1\",\"base\":2,\"exponents\":{$entries}}"
 }
 

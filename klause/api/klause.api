@@ -17944,8 +17944,8 @@ public final class com/eignex/klause/solver/search/Vsids : com/eignex/klause/sol
 public final class com/eignex/klause/solver/validation/LinearSourceWitness {
 	public final fun getExact ()Z
 	public final fun getObjective ()Lcom/eignex/util/numbers/BigFraction;
+	public final fun getScaledRowExponents ()Ljava/util/Map;
 	public final fun getSource ()Lcom/eignex/klause/ir/LinearSourceProblem;
-	public final fun getToleranceRowExponents ()Ljava/util/List;
 	public final fun getValues ()Ljava/util/List;
 	public final fun getViolation ()Lcom/eignex/util/numbers/BigFraction;
 }

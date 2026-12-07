@@ -37,7 +37,7 @@ class MpsNumericalSemanticsTest {
 
     @Test
     fun `the row scale record should list each nonzero exponent by row name`() {
-        val exported = mpsFeasibilityRowScale(listOf("BIG", "UNIT"), listOf(-35, 0))
+        val exported = mpsFeasibilityRowScale(listOf("BIG", "UNIT"), mapOf(0 to -35, 1 to 0))
 
         assertEquals("{\"schema\":\"mps-row-scale-v1\",\"base\":2,\"exponents\":{\"BIG\":-35}}", exported)
     }
