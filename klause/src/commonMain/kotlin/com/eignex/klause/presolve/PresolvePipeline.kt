@@ -30,6 +30,7 @@ import kotlin.time.TimeSource
 // A spin guard: the loop normally exits as soon as a harvest tightens nothing.
 private const val MAX_PRESOLVE_HARVEST_ROUNDS = 4
 private const val MAX_PRE_PROBING_LP_WORK = 4_000_000L
+private const val COMPONENT_PROOF_PASS = "presolve-component-proof"
 
 /**
  * The outcome of [PresolvePipeline.run]: the transformed [problem], a [reconstruct] that lifts a solution
@@ -261,6 +262,7 @@ object PresolvePipeline {
         mappings.add(SourceMapping(sourceProblem, seeded, TransformationGuarantees.IDENTITY))
         val firedPasses = LinkedHashSet<String>() // pass ids that fired, across all rounds, in first-fire order
         prepared.passesFired.forEach { firedPasses.add(it.id) }
+        if (componentRefuted) firedPasses.add(COMPONENT_PROOF_PASS)
         val packing = if (seeded.baked is PropagationResult.Unsat ||
             !config.resolved(PresolvePass.SUBSTITUTE_TUPLE_PACKING, context)
         ) {
@@ -310,7 +312,7 @@ object PresolvePipeline {
             mappings.add(SourceMapping(packed, it.problem, TransformationGuarantees.IDENTITY, it.rebuild))
             firedPasses.add(PresolvePass.SUBSTITUTE_BINARY_COLUMNS.id)
         }
-        var harvest = LpHarvestReport(rootInfeasible = componentRefuted)
+        var harvest = LpHarvestReport() // the LP harvest's own contribution, summed over rounds
         var harvestStats = prepared.stats.lpStats
             .mergedWith(rootInfeasible.stats)
             .mergedWith(rootBounds.stats)
@@ -410,6 +412,7 @@ object PresolvePipeline {
             constraintsRemoved = problem.factors.size - reduced.factors.size,
             infeasible = infeasible || harvest.rootInfeasible,
             lpHarvest = harvest.takeUnless { it.isEmpty },
+            componentProofRefuted = componentRefuted,
             lpStats = harvestStats,
             bakeElapsed = bakeElapsed,
         )
