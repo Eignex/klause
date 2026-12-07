@@ -73,9 +73,9 @@ internal class PolynomialTolerance private constructor(
     fun readsRows(factor: Factor): Boolean = factor.toleranceReading() == ToleranceReading.ROWS
 
     // A reified predicate keeps its exact false side. An inactive indicator imposes no row. Each row reads the absolute
-    // slack on its equilibrated scale in [Problem.toleranceRowScale].
+    // slack on its equilibrated scale in [Problem.toleranceRowScale], built under the encoding's cancellation.
     fun rows(factor: Factor, encoding: PolynomialEncodingContext): PolynomialRealFormula {
-        val rowScale = source.toleranceRowScale
+        val rowScale = source.toleranceRowScale(encoding.cancellation) ?: throw PolynomialSourceInterrupted()
         fun row(row: LinearRow, position: Int): PolynomialRealFormula {
             ScanMeter(encoding.cancellation).use { scan ->
                 if (!scan.visit(row.size.toLong() + 1) || !scan.check()) throw PolynomialSourceInterrupted()

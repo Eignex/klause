@@ -1,8 +1,6 @@
 package com.eignex.klause.cli
 
-import com.eignex.klause.formats.mps.MpsModel
 import com.eignex.klause.ir.EffectiveSourceSemantics
-import com.eignex.klause.ir.LinearSourceProblem
 import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceSemantics
 
@@ -17,12 +15,10 @@ internal fun mpsOptimalityTolerance(semantics: EffectiveSourceSemantics): String
 
 // The equilibrated row scale the absolute feasibility tolerance is read on, as its own record beside the fixed
 // semantics block: `2^p` times row `r` is the row acceptance measures, and a row absent from `exponents` keeps
-// `p = 0`. Null when the tolerance is exact, which reads every row in source units.
-internal fun mpsFeasibilityRowScale(model: MpsModel, source: LinearSourceProblem): String? {
-    if (source.semantics.effective.feasibilityTolerance?.isExact != false) return null
-    val exponents = source.toleranceRowExponents
-    val entries = model.constraints.indices.filter { exponents[it] != 0 }
-        .joinToString(",") { "${jsonString(model.constraints[it].name)}:${exponents[it]}" }
+// `p = 0`. [rowNames] and [exponents] follow the source row order.
+internal fun mpsFeasibilityRowScale(rowNames: List<String>, exponents: List<Int>): String {
+    val entries = exponents.indices.filter { exponents[it] != 0 }
+        .joinToString(",") { "${jsonString(rowNames[it])}:${exponents[it]}" }
     return "{\"schema\":\"mps-row-scale-v1\",\"base\":2,\"exponents\":{$entries}}"
 }
 

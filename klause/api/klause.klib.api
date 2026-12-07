@@ -9351,8 +9351,6 @@ final class com.eignex.klause.ir/LinearSourceProblem : com.eignex.klause.ir/Sour
         final fun <get-rows>(): kotlin.collections/List<com.eignex.klause.ir/LinearSourceRow> // com.eignex.klause.ir/LinearSourceProblem.rows.<get-rows>|<get-rows>(){}[0]
     final val semantics // com.eignex.klause.ir/LinearSourceProblem.semantics|{}semantics[0]
         final fun <get-semantics>(): com.eignex.klause.ir/EffectiveSourceSemantics // com.eignex.klause.ir/LinearSourceProblem.semantics.<get-semantics>|<get-semantics>(){}[0]
-    final val toleranceRowExponents // com.eignex.klause.ir/LinearSourceProblem.toleranceRowExponents|{}toleranceRowExponents[0]
-        final fun <get-toleranceRowExponents>(): kotlin.collections/List<kotlin/Int> // com.eignex.klause.ir/LinearSourceProblem.toleranceRowExponents.<get-toleranceRowExponents>|<get-toleranceRowExponents>(){}[0]
     final val variables // com.eignex.klause.ir/LinearSourceProblem.variables|{}variables[0]
         final fun <get-variables>(): kotlin.collections/List<com.eignex.klause.ir/LinearSourceVariable> // com.eignex.klause.ir/LinearSourceProblem.variables.<get-variables>|<get-variables>(){}[0]
 }
@@ -18721,6 +18719,8 @@ final class com.eignex.klause.solver.validation/LinearSourceWitness { // com.eig
         final fun <get-objective>(): com.eignex.util.numbers/BigFraction? // com.eignex.klause.solver.validation/LinearSourceWitness.objective.<get-objective>|<get-objective>(){}[0]
     final val source // com.eignex.klause.solver.validation/LinearSourceWitness.source|{}source[0]
         final fun <get-source>(): com.eignex.klause.ir/LinearSourceProblem // com.eignex.klause.solver.validation/LinearSourceWitness.source.<get-source>|<get-source>(){}[0]
+    final val toleranceRowExponents // com.eignex.klause.solver.validation/LinearSourceWitness.toleranceRowExponents|{}toleranceRowExponents[0]
+        final fun <get-toleranceRowExponents>(): kotlin.collections/List<kotlin/Int> // com.eignex.klause.solver.validation/LinearSourceWitness.toleranceRowExponents.<get-toleranceRowExponents>|<get-toleranceRowExponents>(){}[0]
     final val values // com.eignex.klause.solver.validation/LinearSourceWitness.values|{}values[0]
         final fun <get-values>(): kotlin.collections/List<com.eignex.util.numbers/BigFraction> // com.eignex.klause.solver.validation/LinearSourceWitness.values.<get-values>|<get-values>(){}[0]
     final val violation // com.eignex.klause.solver.validation/LinearSourceWitness.violation|{}violation[0]

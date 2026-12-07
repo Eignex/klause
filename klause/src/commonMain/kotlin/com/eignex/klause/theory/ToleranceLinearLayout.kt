@@ -59,7 +59,7 @@ internal class ToleranceLinearLayout(private val problem: Problem, policy: Sourc
     private val declarations = ArrayList<ExactSearchRow>()
     private val lower = DoubleArray(problem.numRealVars) { problem.realLower[it] }
     private val upper = DoubleArray(problem.numRealVars) { problem.realUpper[it] }
-    private val rows = ToleranceRows(problem.numRealVars, policy, problem.toleranceRowScale)
+    private val rows = ToleranceRows(problem.numRealVars, policy)
 
     init {
         for ((index, factor) in problem.factors.withIndex()) {
@@ -100,6 +100,7 @@ internal class ToleranceLinearLayout(private val problem: Problem, policy: Sourc
         val exact = encoders.linearTheoryModel(EncodingTarget.LINEAR, kept,
             (0 until problem.numIntVars).associate { SourceIntId(it) to sample.exactIntValue(it) }, cancellation,
             (0 until problem.numBoolVars).associate { SourceBoolId(it) to sample.boolValue(it) }) ?: return null
+        val scale = problem.toleranceRowScale(cancellation) ?: return null
         val factors = ArrayList<Factor>(exact.factors.asList())
         for (index in relaxed) {
             cancellation.charge(1)
@@ -107,7 +108,7 @@ internal class ToleranceLinearLayout(private val problem: Problem, policy: Sourc
             val factor = problem.factors[index]
             val attribution = EncodingAttribution(index, factor.boolVars.map(::SourceBoolId),
                 factor.intVars.map(::SourceIntId), factor.variables.reals.map(::SourceRealId))
-            val forms = fixedForms[index] ?: rows.sampledForms(index, factor, sample) ?: return null
+            val forms = fixedForms[index] ?: rows.sampledForms(index, factor, sample, scale) ?: return null
             for (form in forms) factors += EncodedTheoryFactor(factor, form, attribution)
         }
         factors += declarations
@@ -127,7 +128,6 @@ private fun Factor.statesLinearly(): Boolean =
 private class ToleranceRows(
     private val realColumns: Int,
     private val policy: SourceTolerance,
-    private val scale: ToleranceRowScale,
 ) {
     private val residual = capturedSourceSlack(policy, BigFraction.ZERO)
 
@@ -179,7 +179,12 @@ private class ToleranceRows(
     }
 
     // The forms of a relation that reads [sample]'s discrete coordinates. Null when no linear statement exists.
-    fun sampledForms(index: Int, factor: Factor, sample: Sample): List<LinearForm>? = when (factor) {
+    fun sampledForms(
+        index: Int,
+        factor: Factor,
+        sample: Sample,
+        scale: ToleranceRowScale,
+    ): List<LinearForm>? = when (factor) {
         is RealElement -> {
             val index = sample.exactIntValue(factor.idx)
             val position = if (index.fitsLong()) factor.position(index.toLongExact()) else null

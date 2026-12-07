@@ -18,7 +18,7 @@ internal fun LinearSourceProblem.absoluteToleranceEnvelope(stop: ExecutionContro
     if (stop()) return null
     if (policy.isExact) return this
     val absolute = BigFraction.of(policy.absolute.numerator, policy.absolute.denominator)
-    val scale = toleranceRowScale
+    val scale = toleranceRowScale(stop) ?: return null
     fun shifted(value: SemanticRational?, upper: Boolean, slack: BigFraction): SemanticRational? = value?.let {
         val bound = BigFraction.of(it.numerator, it.denominator) + if (upper) slack else slack.negated()
         SemanticRational.of(bound.num, bound.den)

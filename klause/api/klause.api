@@ -4193,7 +4193,6 @@ public final class com/eignex/klause/ir/LinearSourceProblem : com/eignex/klause/
 	public final fun getRealVarNames ()Ljava/util/Map;
 	public final fun getRows ()Ljava/util/List;
 	public fun getSemantics ()Lcom/eignex/klause/ir/EffectiveSourceSemantics;
-	public final fun getToleranceRowExponents ()Ljava/util/List;
 	public final fun getVariables ()Ljava/util/List;
 }
 
@@ -17946,6 +17945,7 @@ public final class com/eignex/klause/solver/validation/LinearSourceWitness {
 	public final fun getExact ()Z
 	public final fun getObjective ()Lcom/eignex/util/numbers/BigFraction;
 	public final fun getSource ()Lcom/eignex/klause/ir/LinearSourceProblem;
+	public final fun getToleranceRowExponents ()Ljava/util/List;
 	public final fun getValues ()Ljava/util/List;
 	public final fun getViolation ()Lcom/eignex/util/numbers/BigFraction;
 }

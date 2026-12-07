@@ -189,8 +189,13 @@ internal class RealToleranceScope private constructor(
         }
         val point = if (sample.exactReals != null) sample else sample.copy(exactReals = reals)
         val exactPoint = ExactRealPoint(point, reals)
-        val check = ToleranceWitness(exactPoint, policy, cancellation,
-            if (policy.isExact) null else source.toleranceRowScale)
+        val rowScale = if (policy.isExact) {
+            null
+        } else {
+            source.toleranceRowScale(cancellation)
+                ?: return Verification.Indeterminate("tolerance row scale cancelled")
+        }
+        val check = ToleranceWitness(exactPoint, policy, cancellation, rowScale)
         for (id in reals.indices) {
             cancellation.charge(1)
             if (cancellation()) return Verification.Indeterminate("tolerance declaration check cancelled")
