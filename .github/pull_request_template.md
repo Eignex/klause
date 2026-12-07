@@ -9,7 +9,7 @@ STYLE (especially for AI authors):
 - Write what is true now; don't use "now/no longer/previously".
 -->
 
-<!-- TITLE: short and imperative, with a semantic prefix (feat:/fix:/chore:/refactor:/docs:/test:).
+<!-- TITLE: short and imperative, with a semantic prefix (feat:/fix:/chore:/refactor:/docs:/test:/style:).
      No scope parens, no issue numbers in the title. -->
 
 <!--
