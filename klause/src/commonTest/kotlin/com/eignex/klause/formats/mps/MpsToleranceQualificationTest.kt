@@ -159,19 +159,30 @@ class MpsToleranceQualificationTest {
         assertFalse(witness.exact)
     }
 
+    // Equilibration scales the row by 2^2, so 1/16 admits 1/64 in source units, short of the activity 1/4.
+    private fun sixteenthRow() = assertNotNull(Mps.parse(
+        "ROWS\n N COST\n L R\nCOLUMNS\n M0 'MARKER' 'INTORG'\n I COST 1 R 0.125\n" +
+            " J R 0.25\n M1 'MARKER' 'INTEND'\nRHS\n RHS R 0.1875\nENDATA",
+    ).toLinearSourceProblem(SemanticOverrides(feasibilityTolerance = SourceTolerance(
+        absolute = SemanticRational.of(BIG_ONE, bigIntOf(16)),
+    ))))
+
     @Test
-    fun `qualification should read the row slack on its equilibrated scale as acceptance does`() {
-        val source = assertNotNull(Mps.parse(
-            "ROWS\n N COST\n L R\nCOLUMNS\n M0 'MARKER' 'INTORG'\n I COST 1 R 0.125\n" +
-                " J R 0.25\n M1 'MARKER' 'INTEND'\nRHS\n RHS R 0.1875\nENDATA",
-        ).toLinearSourceProblem(SemanticOverrides(feasibilityTolerance = SourceTolerance(
-            absolute = SemanticRational.of(BIG_ONE, bigIntOf(16)),
-        ))))
+    fun `qualification should keep a nominal row whose equilibrated slack stops short of the next activity`() {
+        val source = sixteenthRow()
 
         val qualified = source.toleranceQualification(ExecutionControl.Never)?.verify()
 
         assertEquals(true, qualified)
-        assertNull(source.checkMpsWitness(listOf(BigFraction.ZERO, BigFraction.ONE)))
+    }
+
+    @Test
+    fun `acceptance should refuse the next activity beyond the equilibrated row slack`() {
+        val source = sixteenthRow()
+
+        val witness = source.checkMpsWitness(listOf(BigFraction.ZERO, BigFraction.ONE))
+
+        assertNull(witness)
     }
 
     @Test

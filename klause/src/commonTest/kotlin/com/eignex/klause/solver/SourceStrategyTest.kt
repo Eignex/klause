@@ -291,7 +291,7 @@ class SourceStrategyTest {
     }
 
     @Test
-    fun `affine optimization over a strict row should attain the fixed margin within its row slack`() {
+    fun `affine optimization over a strict row should attain the bound less the fixed margin`() {
         val program = parseFlatZinc("var 0.0..1.0: x; var 0.0..0.5: y; constraint float_lt(x, y); solve maximize x;")
         val objective = LinearObjective(realCoefficients = doubleArrayOf(1.0, 0.0))
 
@@ -299,7 +299,8 @@ class SourceStrategyTest {
             sense = ObjectiveSense.MAXIMIZE)
 
         val result = assertIs<OpenTheoryOptimum.Optimal>(assertIs<OpenTheoryExecution.Optimize>(execution).result)
-        assertEquals(-(0.5 - 1e-6 + 1e-7), result.value.toDouble(), 1e-12)
+        // The declared bound of y admits the absolute slack; the margin row reads none.
+        assertEquals(-(0.5 + 1e-7 - 1e-6), result.value.toDouble(), 1e-12)
     }
 
     @Test

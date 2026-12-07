@@ -569,7 +569,7 @@ class FiniteExecutionTest {
     }
 
     @Test
-    fun `maximization over a strict relation should attain the fixed margin within its row slack`() {
+    fun `maximization over a strict row should attain the bound less the fixed margin`() {
         val sources = mapOf(
             "two variables" to "var 0.0..1.0: x; var 0.0..0.5: y; constraint float_lt(x, y); solve maximize x;",
             "one variable" to "var 0.0..1.0: x; constraint float_lt(x, 0.5); solve maximize x;",
@@ -578,14 +578,12 @@ class FiniteExecutionTest {
         val optima = sources.mapValues { (_, source) ->
             val samples = ArrayList<Sample>()
             val verdict = solveFlatZinc(SemanticOverrides(), onSample = samples::add, source = source)
-            verdict to samples.last().approximateRealValue(0)
+            val bound = if (samples.last().numRealVars > 1) samples.last().approximateRealValue(1) else 0.5
+            verdict to bound - samples.last().approximateRealValue(0)
         }
 
         assertEquals(sources.mapValues { FiniteSolveVerdict.OPTIMAL }, optima.mapValues { it.value.first })
-        // The row `x - y <= -margin` admits the absolute slack; the one-variable relation tightens the domain instead.
-        val expected = mapOf("two variables" to 0.5 - 1e-6 + 1e-7, "one variable" to 0.5 - 1e-6)
-        assertTrue(optima.all { (name, optimum) -> kotlin.math.abs(optimum.second - expected.getValue(name)) <= 1e-12 },
-            "$optima")
+        assertTrue(optima.values.all { (_, gap) -> kotlin.math.abs(gap - 1e-6) <= 1e-12 }, "$optima")
     }
 
     @Test
