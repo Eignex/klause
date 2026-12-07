@@ -30,7 +30,11 @@ TODO
 
 Klause covers SAT and MaxSAT, constraint programming, mixed-integer linear programming, and SMT arithmetic. It reads DIMACS, WCNF, OPB/WBO, XCSP3, MPS, SMT-LIB and FlatZinc, with an integration for [MiniZinc](klause-mzn-lib/README.md). You can use the same solving API across formats because Klause converts their models to a [shared representation](docs/03-input-semantics.md).
 
-Klause's [simplex engine](docs/21-lp-engine.md) uses floating-point arithmetic for speed. In exact mode it checks LP results in rational arithmetic before using them to prune or prove a claim. MPS and FlatZinc use feasibility tolerances by default. Pass `--exact` to require exact checks.
+## What makes Klause different
+
+Klause can combine global constraints, Boolean rules, and integer and real arithmetic in one model. A schedule can enforce a shared resource limit, choose which jobs to run, and optimize a real-valued cost. For supported models, local search and complete search can run together in a portfolio, so one worker can find good solutions while another works to prove optimality.
+
+Klause runs its own floating-point simplex inside search and can reuse the LP basis as bounds change. In exact mode it checks LP results in rational arithmetic before using them to prune search or support a proof. MPS and FlatZinc use feasibility tolerances by default. Pass `--exact` to require [rational certification](docs/21-lp-engine.md#lp-certification).
 
 ## Documentation
 
