@@ -83,21 +83,30 @@ class DenseBasisFactorsTest {
     }
 
     @Test
-    fun `dense construction should reject overflowing and underflowing arithmetic`() {
+    fun `dense construction should reject overflowing arithmetic`() {
+        val matrix = arrayOf(doubleArrayOf(1e308, 1e308), doubleArrayOf(1e308, -1e308))
+        val source = SparseMatrix.ofColumns(2, 2, List(2) { j -> List(2) { i -> i to matrix[i][j] } })
+        val builder = DenseBasisFactors(source)
+        val policy = LuPivotPolicy(absoluteTolerance = 0.0)
+
+        val result = assertIs<LuBuildResult.Rejected>(builder.build(intArrayOf(0, 1), policy))
+
+        assertEquals(LuBuildRejection.ARITHMETIC_BREAKDOWN, result.reason)
+        assertEquals(result.work, builder.build(intArrayOf(0, 1), policy).work)
+    }
+
+    @Test
+    fun `dense construction should build through nonzero underflow`() {
         val matrices = listOf(
-            arrayOf(doubleArrayOf(1e308, 1e308), doubleArrayOf(1e308, -1e308)),
             arrayOf(doubleArrayOf(1e200, 1e-200), doubleArrayOf(1e-200, 2e-200)),
             arrayOf(doubleArrayOf(1.0, 1e-200), doubleArrayOf(1e-200, 1e-200)),
         )
         for (matrix in matrices) {
             val source = SparseMatrix.ofColumns(2, 2, List(2) { j -> List(2) { i -> i to matrix[i][j] } })
-            val builder = DenseBasisFactors(source)
-            val policy = LuPivotPolicy(absoluteTolerance = 0.0)
 
-            val result = assertIs<LuBuildResult.Rejected>(builder.build(intArrayOf(0, 1), policy))
+            val result = DenseBasisFactors(source).build(intArrayOf(0, 1), LuPivotPolicy(absoluteTolerance = 0.0))
 
-            assertEquals(LuBuildRejection.ARITHMETIC_BREAKDOWN, result.reason)
-            assertEquals(result.work, builder.build(intArrayOf(0, 1), policy).work)
+            assertIs<LuBuildResult.Built>(result)
         }
     }
 

@@ -53,76 +53,6 @@ class SparseSlicesTest {
     }
 
     @Test
-    fun `checked scatter should evaluate zero alpha and latch underflow across calls`() {
-        val values = DoubleArray(2)
-        val marks = IntArray(2)
-        val touched = IntArray(2)
-        val status = intArrayOf(8)
-
-        val count = SparseSlices.scatterAxpyChecked(
-            0.0, intArrayOf(0), 0, doubleArrayOf(Double.POSITIVE_INFINITY), 0, 1,
-            values, marks, 1, touched, 0, 0, status, 0,
-        )
-        SparseSlices.scatterAxpyChecked(
-            0.5, intArrayOf(1), 0, doubleArrayOf(Double.MIN_VALUE), 0, 1,
-            values, marks, 1, touched, 0, count, status, 0,
-        )
-
-        assertTrue(values[0].isNaN())
-        assertEquals(0.0, values[1])
-        assertEquals(
-            8 or SparseSlices.ARITHMETIC_NONFINITE or SparseSlices.ARITHMETIC_NONZERO_PRODUCT_UNDERFLOW,
-            status[0],
-        )
-        assertContentEquals(intArrayOf(0, 1), touched)
-    }
-
-    @Test
-    fun `checked reduction should preserve input order and repeated contributions`() {
-        val status = intArrayOf(8)
-
-        val result = SparseSlices.reduceDotChecked(
-            1e16, false, intArrayOf(-1, 0, 0, 0), 1,
-            doubleArrayOf(9.0, 1.0, -1e16, 2.0), 1, 3, doubleArrayOf(1.0), status, 0,
-        )
-
-        assertEquals(2.0, result)
-        assertEquals(8, status[0])
-    }
-
-    @Test
-    fun `checked reduction should not fuse multiplication with subtraction`() {
-        val status = IntArray(1)
-        val operand = 1.0 + 2.220446049250313e-16
-        val roundedProduct = operand * operand
-
-        val result = SparseSlices.reduceDotChecked(
-            roundedProduct, true, intArrayOf(0), 0, doubleArrayOf(operand), 0, 1,
-            doubleArrayOf(operand), status, 0,
-        )
-
-        assertEquals(0.0, result)
-        assertEquals(0, status[0])
-    }
-
-    @Test
-    fun `checked reduction should report underflow and empty nonfinite initial values`() {
-        val status = intArrayOf(8)
-        SparseSlices.reduceDotChecked(
-            0.0, false, intArrayOf(0), 0, doubleArrayOf(Double.MIN_VALUE), 0, 1,
-            doubleArrayOf(0.5), status, 0,
-        )
-
-        val result = SparseSlices.reduceDotChecked(
-            Double.POSITIVE_INFINITY, false, intArrayOf(0), 1, doubleArrayOf(0.0), 1, 0,
-            doubleArrayOf(), status, 0,
-        )
-
-        assertEquals(Double.POSITIVE_INFINITY, result)
-        assertEquals(11, status[0])
-    }
-
-    @Test
     fun `clear should validate before mutation and reset signed zeros for reuse`() {
         val values = doubleArrayOf(-0.0, 3.0)
         val marks = intArrayOf(1, 1)
@@ -239,27 +169,9 @@ class SparseSlicesTest {
                 1.0, intArrayOf(0), 0, doubleArrayOf(2.0), 0, 1, accumulator, marks, 0, touched, 0, 0,
             )
         }
-        assertFailsWith<IllegalArgumentException> {
-            SparseSlices.scatterAxpyChecked(
-                1.0, intArrayOf(0), 0, doubleArrayOf(2.0), 0, 1,
-                accumulator, marks, 0, touched, 0, 0, IntArray(1), 0,
-            )
-        }
 
         assertEquals(5.0, accumulator[0])
         assertEquals(0, marks[0])
-    }
-
-    @Test
-    fun `checked scatter should leave a finite exact product unflagged`() {
-        val status = IntArray(1)
-
-        SparseSlices.scatterAxpyChecked(
-            0.0, intArrayOf(0), 0, doubleArrayOf(4.0), 0, 1,
-            DoubleArray(1), IntArray(1), 5, IntArray(1), 0, 0, status, 0,
-        )
-
-        assertEquals(0, status[0])
     }
 
     @Test

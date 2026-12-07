@@ -13,10 +13,6 @@ import kotlin.math.abs
 // dimension. A cleared mark is zero, which is why an epoch never is. Scatter and gather indices must be unique
 // within their slices; checking that without scratch would cost quadratic work or a full-dimension scan.
 internal object SparseSlices {
-    const val ARITHMETIC_NONFINITE: Int = 1
-
-    const val ARITHMETIC_NONZERO_PRODUCT_UNDERFLOW: Int = 2
-
     @Suppress("LongParameterList")
     fun scatterAxpy(
         alpha: Double,
@@ -48,54 +44,6 @@ internal object SparseSlices {
             }
             accumulator[index] += alpha * values[valueOffset + k]
         }
-        return total
-    }
-
-    @Suppress("LongParameterList")
-    fun scatterAxpyChecked(
-        alpha: Double,
-        indices: IntArray,
-        indexOffset: Int,
-        values: DoubleArray,
-        valueOffset: Int,
-        count: Int,
-        accumulator: DoubleArray,
-        marks: IntArray,
-        epoch: Int,
-        touched: IntArray,
-        touchedOffset: Int,
-        touchedCount: Int,
-        arithmeticStatus: IntArray,
-        statusOffset: Int,
-    ): Int {
-        requireWindow(arithmeticStatus.size, statusOffset, 1, "arithmetic status")
-        requireDistinct(arithmeticStatus, indices, "arithmetic status and indices")
-        requireDistinct(arithmeticStatus, marks, "arithmetic status and marks")
-        requireDistinct(arithmeticStatus, touched, "arithmetic status and touched")
-        validateScatter(
-            indices, indexOffset, values, valueOffset, count,
-            accumulator, marks, epoch, touched, touchedOffset, touchedCount,
-        )
-
-        // Findings are OR-ed into the status rather than thrown, so one pass reports everything a column showed.
-        var status = arithmeticStatus[statusOffset]
-        var total = touchedCount
-        for (k in 0 until count) {
-            val index = indices[indexOffset + k]
-            if (marks[index] != epoch) {
-                accumulator[index] = 0.0
-                marks[index] = epoch
-                touched[touchedOffset + total] = index
-                total++
-            }
-            val value = values[valueOffset + k]
-            val product = alpha * value
-            val updated = accumulator[index] + product
-            if (!product.isFinite() || !updated.isFinite()) status = status or ARITHMETIC_NONFINITE
-            if (alpha != 0.0 && value != 0.0 && product == 0.0) status = status or ARITHMETIC_NONZERO_PRODUCT_UNDERFLOW
-            accumulator[index] = updated
-        }
-        arithmeticStatus[statusOffset] = status
         return total
     }
 
@@ -176,54 +124,6 @@ internal object SparseSlices {
             values[index] = 0.0
             marks[index] = 0
         }
-    }
-
-    // Ordered multiply then add/subtract preserves intermediate diagnostics; a BLAS dot may fuse or reassociate.
-    @Suppress("LongParameterList")
-    fun reduceDotChecked(
-        initial: Double,
-        subtractProducts: Boolean,
-        indices: IntArray,
-        indexOffset: Int,
-        values: DoubleArray,
-        valueOffset: Int,
-        count: Int,
-        dense: DoubleArray,
-        arithmeticStatus: IntArray,
-        statusOffset: Int,
-    ): Double {
-        requireWindow(arithmeticStatus.size, statusOffset, 1, "arithmetic status")
-        requireWindow(indices.size, indexOffset, count, "indices")
-        requireWindow(values.size, valueOffset, count, "values")
-        requireNonoverlap(
-            arithmeticStatus,
-            statusOffset,
-            1,
-            indices,
-            indexOffset,
-            count,
-            "arithmetic status and indices",
-        )
-        validateIndices(indices, indexOffset, count, dense.size, "indices")
-
-        var status = arithmeticStatus[statusOffset]
-        var result = initial
-        if (!initial.isFinite()) status = status or ARITHMETIC_NONFINITE
-        for (k in 0 until count) {
-            val left = values[valueOffset + k]
-            val right = dense[indices[indexOffset + k]]
-            val product = left * right
-            val updated = if (subtractProducts) result - product else result + product
-            if (!left.isFinite() || !right.isFinite() || !product.isFinite() || !updated.isFinite()) {
-                status = status or ARITHMETIC_NONFINITE
-            }
-            if (left.isFinite() && right.isFinite() && left != 0.0 && right != 0.0 && product == 0.0) {
-                status = status or ARITHMETIC_NONZERO_PRODUCT_UNDERFLOW
-            }
-            result = updated
-        }
-        arithmeticStatus[statusOffset] = status
-        return result
     }
 
     fun activeColumnMaxAbs(

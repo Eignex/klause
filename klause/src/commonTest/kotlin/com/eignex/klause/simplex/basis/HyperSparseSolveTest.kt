@@ -27,12 +27,14 @@ class HyperSparseSolveTest {
     }
 
     @Test
-    fun `scatter arithmetic failure should leave modified slots clearable`() {
-        for ((alpha, coefficient) in listOf(1e200 to 1e200, 1e-200 to 1e-200, 1.0 to Double.NaN)) {
+    fun `nonfinite scatter should fail the finiteness check and leave slots clearable`() {
+        for ((alpha, coefficient) in listOf(1e200 to 1e200, 1.0 to Double.NaN)) {
             val work = BasisWorkspace(2)
             val slice = BasisSlice(intArrayOf(0, 1), doubleArrayOf(1.0, coefficient))
 
-            assertFailsWith<BasisArithmeticException> { work.scatter(alpha, slice) }
+            work.scatter(alpha, slice)
+
+            assertFailsWith<BasisArithmeticException> { work.requireFinite() }
 
             work.clear()
             work.scatter(1.0, BasisSlice(intArrayOf(1), doubleArrayOf(3.0)))
@@ -42,13 +44,13 @@ class HyperSparseSolveTest {
     }
 
     @Test
-    fun `scatter should reject addition overflow and remain reusable`() {
+    fun `addition overflow should fail the finiteness check and remain reusable`() {
         val work = BasisWorkspace(1)
         work.set(0, Double.MAX_VALUE)
 
-        assertFailsWith<BasisArithmeticException> {
-            work.scatter(1.0, BasisSlice(intArrayOf(0), doubleArrayOf(Double.MAX_VALUE)))
-        }
+        work.scatter(1.0, BasisSlice(intArrayOf(0), doubleArrayOf(Double.MAX_VALUE)))
+
+        assertFailsWith<BasisArithmeticException> { work.requireFinite() }
 
         work.clear()
         assertEquals(0, work.count)
@@ -172,31 +174,31 @@ class HyperSparseSolveTest {
     }
 
     @Test
-    fun `checked scatter failure should preserve caller vectors and recover on the next solve`() {
-        for ((coefficient, rhs) in listOf(1e200 to 1e200, 1e-200 to 1e-200)) {
-            val matrix = SparseMatrix.ofColumns(
-                2,
-                2,
-                listOf(listOf(0 to 1.0), listOf(0 to coefficient, 1 to 1.0)),
-            )
-            val solver = KotlinBasisSolver(matrix)
-            assertTrue(solver.refactorize(intArrayOf(0, 1)))
-            for (transpose in listOf(false, true)) {
-                val vector = IndexedVector(2).also { it.store(if (transpose) 0 else 1, rhs) }
-                val before = vector.toDoubleArray()
+    fun `nonfinite solve should preserve caller vectors and recover on the next solve`() {
+        val coefficient = 1e200
+        val rhs = 1e200
+        val matrix = SparseMatrix.ofColumns(
+            2,
+            2,
+            listOf(listOf(0 to 1.0), listOf(0 to coefficient, 1 to 1.0)),
+        )
+        val solver = KotlinBasisSolver(matrix)
+        assertTrue(solver.refactorize(intArrayOf(0, 1)))
+        for (transpose in listOf(false, true)) {
+            val vector = IndexedVector(2).also { it.store(if (transpose) 0 else 1, rhs) }
+            val before = vector.toDoubleArray()
 
-                assertFailsWith<ArithmeticException> {
-                    if (transpose) solver.btran(vector, 0.0) else solver.ftran(vector, 0.0)
-                }
-
-                assertContentEquals(before, vector.toDoubleArray())
-                assertEquals(1, vector.count)
-                vector.unit(if (transpose) 1 else 0)
+            assertFailsWith<ArithmeticException> {
                 if (transpose) solver.btran(vector, 0.0) else solver.ftran(vector, 0.0)
-                assertEquals(1.0, vector[if (transpose) 1 else 0])
-                assertEquals(1, vector.count)
             }
-            solver.close()
+
+            assertContentEquals(before, vector.toDoubleArray())
+            assertEquals(1, vector.count)
+            vector.unit(if (transpose) 1 else 0)
+            if (transpose) solver.btran(vector, 0.0) else solver.ftran(vector, 0.0)
+            assertEquals(1.0, vector[if (transpose) 1 else 0])
+            assertEquals(1, vector.count)
         }
+        solver.close()
     }
 }

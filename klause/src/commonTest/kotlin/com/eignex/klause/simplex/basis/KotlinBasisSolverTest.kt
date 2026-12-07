@@ -585,29 +585,41 @@ class KotlinBasisSolverTest {
 
     @Test
     fun `arithmetic failure should leave the argument intact and recover scratch`() {
-        for ((pivot, rhs) in listOf(1e-200 to 1e200, 1e200 to 1e-200)) {
-            val matrix = SparseMatrix.ofColumns(1, 1, listOf(listOf(0 to pivot)))
-            val solver = KotlinBasisSolver(matrix, LuPivotPolicy(absoluteTolerance = 0.0))
-            assertTrue(solver.refactorize(intArrayOf(0)))
-            for (transpose in listOf(false, true)) {
-                val vector = IndexedVector(1).also { it.store(0, rhs) }
-                val before = if (transpose) solver.basisWork.btran else solver.basisWork.ftran
-                assertFailsWith<BasisArithmeticException> {
-                    if (transpose) solver.btran(vector) else solver.ftran(vector)
-                }
-                assertEquals(rhs, vector[0])
-                val declined = if (transpose) solver.basisWork.btran else solver.basisWork.ftran
-                assertEquals(before.attempts + 1, declined.attempts)
-                assertEquals(before.successes, declined.successes)
-                assertTrue(declined.units > before.units)
-                vector.scatter(doubleArrayOf(pivot))
+        val pivot = 1e-200
+        val rhs = 1e200
+        val matrix = SparseMatrix.ofColumns(1, 1, listOf(listOf(0 to pivot)))
+        val solver = KotlinBasisSolver(matrix, LuPivotPolicy(absoluteTolerance = 0.0))
+        assertTrue(solver.refactorize(intArrayOf(0)))
+        for (transpose in listOf(false, true)) {
+            val vector = IndexedVector(1).also { it.store(0, rhs) }
+            val before = if (transpose) solver.basisWork.btran else solver.basisWork.ftran
+            assertFailsWith<BasisArithmeticException> {
                 if (transpose) solver.btran(vector) else solver.ftran(vector)
-                assertEquals(1.0, vector[0])
-                val recovered = if (transpose) solver.basisWork.btran else solver.basisWork.ftran
-                assertEquals(before.attempts + 2, recovered.attempts)
-                assertEquals(before.successes + 1, recovered.successes)
             }
+            assertEquals(rhs, vector[0])
+            val declined = if (transpose) solver.basisWork.btran else solver.basisWork.ftran
+            assertEquals(before.attempts + 1, declined.attempts)
+            assertEquals(before.successes, declined.successes)
+            assertTrue(declined.units > before.units)
+            vector.scatter(doubleArrayOf(pivot))
+            if (transpose) solver.btran(vector) else solver.ftran(vector)
+            assertEquals(1.0, vector[0])
+            val recovered = if (transpose) solver.basisWork.btran else solver.basisWork.ftran
+            assertEquals(before.attempts + 2, recovered.attempts)
+            assertEquals(before.successes + 1, recovered.successes)
         }
+    }
+
+    @Test
+    fun `a quotient that underflows should solve to zero`() {
+        val matrix = SparseMatrix.ofColumns(1, 1, listOf(listOf(0 to 1e200)))
+        val solver = KotlinBasisSolver(matrix, LuPivotPolicy(absoluteTolerance = 0.0))
+        assertTrue(solver.refactorize(intArrayOf(0)))
+        val vector = IndexedVector(1).also { it.store(0, 1e-200) }
+
+        solver.ftran(vector)
+
+        assertEquals(0, vector.count)
     }
 
     @Test

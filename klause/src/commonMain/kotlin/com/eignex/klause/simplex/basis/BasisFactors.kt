@@ -490,11 +490,11 @@ private class LuConstruction(
         return count
     }
 
-    // Each affected row's multiplier into [multipliers] and the lower factor; false on a zero or nonfinite one.
+    // Each affected row's multiplier into [multipliers] and the lower factor; false on a nonfinite one.
     private fun recordMultipliers(j: Int, diagonal: Double, affectedRowCount: Int): Boolean {
         for (k in 0 until affectedRowCount) {
             val multiplier = columns[j].getOrDefault(affectedRows[k], 0.0) / diagonal
-            if (!multiplier.isFinite() || multiplier == 0.0) return false
+            if (!multiplier.isFinite()) return false
             multipliers[k] = multiplier
             if (!reserveEntry()) return false
             lower.add(affectedRows[k], pivots, multiplier)
@@ -511,7 +511,7 @@ private class LuConstruction(
             val before = columns[column].getOrDefault(row, 0.0)
             val after = before - product
             schurUpdates++
-            if (!product.isFinite() || product == 0.0 || !after.isFinite()) return false
+            if (!product.isFinite() || !after.isFinite()) return false
             when {
                 after == 0.0 -> {
                     columns[column].remove(row)

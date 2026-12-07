@@ -11,6 +11,10 @@ import kotlin.math.sqrt
 // Smallest normal double; smaller square sums need scaling to retain precision.
 private const val MIN_NORMAL = 2.2250738585072014e-308
 
+// From this share of stored positions, one contiguous pass over the whole array costs less than the indexed
+// loads, and reaches the vectorised kernel. Positions outside the support hold zero, so the norm is the same.
+private const val DENSE_NORM_DENSITY = 0.25
+
 // Dense values with unique sparse support. Explicit zeros stay stored until clear; arrays never escape.
 internal class IndexedVector(val size: Int) {
     init {
@@ -30,6 +34,7 @@ internal class IndexedVector(val size: Int) {
     fun dot(column: SparseVector): Double = koblas.dot(column, denseValues)
 
     fun nrm2(): Double {
+        if (count >= DENSE_NORM_DENSITY * size) return koblas.nrm2(denseValues)
         var squares = 0.0
         var k = 0
         if (count >= 64) {

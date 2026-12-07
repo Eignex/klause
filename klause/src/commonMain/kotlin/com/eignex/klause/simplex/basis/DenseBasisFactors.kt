@@ -83,23 +83,13 @@ internal class DenseBasisFactors(private val source: SparseMatrix) {
             val before = matrix[i, k]
             val multiplier = before / pivot
             visits++
-            if (!multiplier.isFinite() || (before != 0.0 && multiplier == 0.0)) return false
+            if (!multiplier.isFinite()) return false
             matrix[i, k] = multiplier
             multipliers[i] = multiplier
         }
         for (j in k + 1 until n) {
             pivotRow[j] = matrix[k, j]
             visits++
-        }
-        // The BLAS reduction may fuse products. Check nonzero underflow before handing it the update.
-        for (j in k + 1 until n) {
-            for (i in k + 1 until n) {
-                val product = multipliers[i] * pivotRow[j]
-                visits++
-                if (!product.isFinite() || (multipliers[i] != 0.0 && pivotRow[j] != 0.0 && product == 0.0)) {
-                    return false
-                }
-            }
         }
         if (k + 1 == n) return true
         val start = k + 1
