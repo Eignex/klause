@@ -1538,6 +1538,11 @@ abstract interface com.eignex.klause.ir/Factor { // com.eignex.klause.ir/Factor|
     open fun substituteAffine(kotlin/Int, kotlin/Int, kotlin/Int, kotlin/Int): com.eignex.klause.ir/Factor? // com.eignex.klause.ir/Factor.substituteAffine|substituteAffine(kotlin.Int;kotlin.Int;kotlin.Int;kotlin.Int){}[0]
 }
 
+abstract interface com.eignex.klause.ir/GuardedLinearRow { // com.eignex.klause.ir/GuardedLinearRow|null[0]
+    abstract val guardedRow // com.eignex.klause.ir/GuardedLinearRow.guardedRow|{}guardedRow[0]
+        abstract fun <get-guardedRow>(): com.eignex.klause.ir/LinearRow // com.eignex.klause.ir/GuardedLinearRow.guardedRow.<get-guardedRow>|<get-guardedRow>(){}[0]
+}
+
 abstract interface com.eignex.klause.ir/IntDomain { // com.eignex.klause.ir/IntDomain|null[0]
     abstract val holeCount // com.eignex.klause.ir/IntDomain.holeCount|{}holeCount[0]
         abstract fun <get-holeCount>(): kotlin/Long // com.eignex.klause.ir/IntDomain.holeCount.<get-holeCount>|<get-holeCount>(){}[0]
@@ -7562,9 +7567,11 @@ final class com.eignex.klause.factor.arithmetic/Linear : com.eignex.klause.ir/Fa
     final fun structuralKey(): com.eignex.klause.ir/StructuralKey // com.eignex.klause.factor.arithmetic/Linear.structuralKey|structuralKey(){}[0]
 }
 
-final class com.eignex.klause.factor.arithmetic/LinearIndicator : com.eignex.klause.ir/Factor { // com.eignex.klause.factor.arithmetic/LinearIndicator|null[0]
+final class com.eignex.klause.factor.arithmetic/LinearIndicator : com.eignex.klause.ir/Factor, com.eignex.klause.ir/GuardedLinearRow { // com.eignex.klause.factor.arithmetic/LinearIndicator|null[0]
     constructor <init>(kotlin/Int, kotlin/Boolean, com.eignex.klause.factor.arithmetic/ExactLinear) // com.eignex.klause.factor.arithmetic/LinearIndicator.<init>|<init>(kotlin.Int;kotlin.Boolean;com.eignex.klause.factor.arithmetic.ExactLinear){}[0]
 
+    final val guardedRow // com.eignex.klause.factor.arithmetic/LinearIndicator.guardedRow|{}guardedRow[0]
+        final fun <get-guardedRow>(): com.eignex.klause.ir/LinearRow // com.eignex.klause.factor.arithmetic/LinearIndicator.guardedRow.<get-guardedRow>|<get-guardedRow>(){}[0]
     final val indicator // com.eignex.klause.factor.arithmetic/LinearIndicator.indicator|{}indicator[0]
         final fun <get-indicator>(): kotlin/Int // com.eignex.klause.factor.arithmetic/LinearIndicator.indicator.<get-indicator>|<get-indicator>(){}[0]
     final val row // com.eignex.klause.factor.arithmetic/LinearIndicator.row|{}row[0]
@@ -9344,6 +9351,8 @@ final class com.eignex.klause.ir/LinearSourceProblem : com.eignex.klause.ir/Sour
         final fun <get-rows>(): kotlin.collections/List<com.eignex.klause.ir/LinearSourceRow> // com.eignex.klause.ir/LinearSourceProblem.rows.<get-rows>|<get-rows>(){}[0]
     final val semantics // com.eignex.klause.ir/LinearSourceProblem.semantics|{}semantics[0]
         final fun <get-semantics>(): com.eignex.klause.ir/EffectiveSourceSemantics // com.eignex.klause.ir/LinearSourceProblem.semantics.<get-semantics>|<get-semantics>(){}[0]
+    final val toleranceRowExponents // com.eignex.klause.ir/LinearSourceProblem.toleranceRowExponents|{}toleranceRowExponents[0]
+        final fun <get-toleranceRowExponents>(): kotlin.collections/List<kotlin/Int> // com.eignex.klause.ir/LinearSourceProblem.toleranceRowExponents.<get-toleranceRowExponents>|<get-toleranceRowExponents>(){}[0]
     final val variables // com.eignex.klause.ir/LinearSourceProblem.variables|{}variables[0]
         final fun <get-variables>(): kotlin.collections/List<com.eignex.klause.ir/LinearSourceVariable> // com.eignex.klause.ir/LinearSourceProblem.variables.<get-variables>|<get-variables>(){}[0]
 }
@@ -18711,6 +18720,8 @@ final class com.eignex.klause.solver.validation/LinearSourceWitness { // com.eig
         final fun <get-source>(): com.eignex.klause.ir/LinearSourceProblem // com.eignex.klause.solver.validation/LinearSourceWitness.source.<get-source>|<get-source>(){}[0]
     final val values // com.eignex.klause.solver.validation/LinearSourceWitness.values|{}values[0]
         final fun <get-values>(): kotlin.collections/List<com.eignex.util.numbers/BigFraction> // com.eignex.klause.solver.validation/LinearSourceWitness.values.<get-values>|<get-values>(){}[0]
+    final val violation // com.eignex.klause.solver.validation/LinearSourceWitness.violation|{}violation[0]
+        final fun <get-violation>(): com.eignex.util.numbers/BigFraction // com.eignex.klause.solver.validation/LinearSourceWitness.violation.<get-violation>|<get-violation>(){}[0]
 }
 
 final class com.eignex.klause.solver/Assignment { // com.eignex.klause.solver/Assignment|null[0]

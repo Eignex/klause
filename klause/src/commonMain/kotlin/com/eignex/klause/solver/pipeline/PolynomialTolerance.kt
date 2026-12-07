@@ -15,6 +15,7 @@ import com.eignex.klause.ir.SourceIntId
 import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.ir.VarList
+import com.eignex.klause.ir.absoluteRowSlack
 import com.eignex.klause.lowering.PolynomialRealLowering
 import com.eignex.klause.lowering.PolynomialSourceInterrupted
 import com.eignex.klause.lowering.polynomialRow
@@ -71,13 +72,16 @@ internal class PolynomialTolerance private constructor(
     // Whether widened [factor] is read as rows, so that [rows] states it.
     fun readsRows(factor: Factor): Boolean = factor.toleranceReading() == ToleranceReading.ROWS
 
-    // A reified predicate keeps its exact false side. An inactive indicator imposes no row.
+    // A reified predicate keeps its exact false side. An inactive indicator imposes no row. Each row reads the absolute
+    // slack on its equilibrated scale in [Problem.toleranceRowScale].
     fun rows(factor: Factor, encoding: PolynomialEncodingContext): PolynomialRealFormula {
-        val formula = formula(encoding)
-        fun row(row: LinearRow): PolynomialRealFormula {
+        val rowScale = source.toleranceRowScale
+        fun row(row: LinearRow, position: Int): PolynomialRealFormula {
             ScanMeter(encoding.cancellation).use { scan ->
                 if (!scan.visit(row.size.toLong() + 1) || !scan.check()) throw PolynomialSourceInterrupted()
             }
+            val exponent = rowScale.exponent(encoding.sourceFactorIndex, position)
+            val formula = PolynomialToleranceFormula(absoluteRowSlack(absolute, exponent), relative, encoding)
             return polynomialRow(row, { encoding.integer(SourceIntId(it)) },
                 { encoding.real(SourceRealId(it)) }, encoding::conditional, (formula::row).takeIf { row.readsSlack })
         }
@@ -85,10 +89,10 @@ internal class PolynomialTolerance private constructor(
             val inactive = PolynomialRealFormula.Atom(encoding.integer(SourceIntId(factor.indicator)),
                 PolynomialRelation.NE, PolynomialRealLowering.constant(
                     BigFraction.ofLong(if (factor.whenOne) 1 else 0)))
-            return PolynomialRealFormula.Or(listOf(inactive, row(factor.row)))
+            return PolynomialRealFormula.Or(listOf(inactive, row(factor.row, 0)))
         }
         val form = checkNotNull(factor.linearForm)
-        val rows = form.rows.map(::row)
+        val rows = form.rows.mapIndexed { position, row -> row(row, position) }
         return if (form is LinearForm.Disjunction) PolynomialRealFormula.Or(rows) else PolynomialRealFormula.And(rows)
     }
 

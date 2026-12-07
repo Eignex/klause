@@ -183,7 +183,8 @@ class MpsModeLoadingTest {
         }
         val common = CommonOptions().apply {
             semanticOverrides = SemanticOverrides(
-                feasibilityTolerance = SourceTolerance(absolute = SemanticRational.of(BIG_ONE, bigIntOf(10))),
+                // Equilibration scales the row of 0.1 by 2^3, so 8/10 admits a source residual of 1/10.
+                feasibilityTolerance = SourceTolerance(absolute = SemanticRational.of(bigIntOf(8), bigIntOf(10))),
             )
         }
         val session = MpsMode.newSession()

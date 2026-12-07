@@ -59,8 +59,9 @@ class LinearSourceExecutionTest {
             LinearSourceRow(terms(0, 2), lower = tenth(3)),
             LinearSourceRow(terms(0, 1, 2), upper = tenth(4)),
         )
+        // Equilibration scales these rows by 2^3, so 8/10 admits a source residual of 1/10.
         val semantics = SourceSemantics(
-            SourceFormat.IR, floats = FloatSemantics.Continuous, feasibilityTolerance = SourceTolerance(tenth(1)),
+            SourceFormat.IR, floats = FloatSemantics.Continuous, feasibilityTolerance = SourceTolerance(tenth(8)),
         ).resolve()
         val source = LinearSourceProblem(variables, rows, semantics = semantics)
         val invocation = SourceSetup.prepare(

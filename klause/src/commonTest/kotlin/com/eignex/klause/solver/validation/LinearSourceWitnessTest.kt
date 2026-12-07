@@ -50,6 +50,46 @@ class LinearSourceWitnessTest {
         assertSame(source, witness.source)
     }
 
+    private val largeRow = LinearSourceProblem(
+        listOf(LinearSourceVariable("x", false)),
+        listOf(LinearSourceRow(
+            listOf(LinearSourceTerm(0, SemanticRational.ofLong(30_000_000_000L))),
+            lower = SemanticRational.ofLong(10_000_000_000L),
+        )),
+        semantics = SourceSemantics(
+            SourceFormat.MPS,
+            feasibilityTolerance = SourceTolerance(absolute = SemanticRational.of(BIG_ONE, bigIntOf(10_000_000))),
+        ).resolve(),
+    )
+
+    @Test
+    fun `absolute tolerance should apply to the equilibrated row`() {
+        val third = checkNotNull(BigFraction.ofDouble(1.0 / 3.0))
+
+        val result = checkLinearSourceWitness(largeRow, listOf(third), ExecutionControl.Never)
+
+        assertFalse(assertIs<LinearSourceCheck.Accepted>(result).witness.exact)
+    }
+
+    @Test
+    fun `an accepted point should report its source unit violation`() {
+        val third = checkNotNull(BigFraction.ofDouble(1.0 / 3.0))
+
+        val result = checkLinearSourceWitness(largeRow, listOf(third), ExecutionControl.Never)
+
+        assertEquals(BigFraction.ofLong(10_000_000_000L) - BigFraction.ofLong(30_000_000_000L) * third,
+            assertIs<LinearSourceCheck.Accepted>(result).witness.violation)
+    }
+
+    @Test
+    fun `a violation beyond the absolute tolerance on the equilibrated row should be rejected`() {
+        val short = BigFraction.ofLong(3).reciprocal() - BigFraction.ofLong(1_000_000L).reciprocal()
+
+        val result = checkLinearSourceWitness(largeRow, listOf(short), ExecutionControl.Never)
+
+        assertIs<LinearSourceCheck.Rejected>(result)
+    }
+
     @Test
     fun `relative tolerance should retain canceling original term magnitudes`() {
         val source = LinearSourceProblem(

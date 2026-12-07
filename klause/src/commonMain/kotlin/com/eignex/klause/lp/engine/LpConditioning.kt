@@ -1,5 +1,6 @@
 package com.eignex.klause.lp.engine
 
+import com.eignex.klause.util.withinNoScalingWindow
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -18,14 +19,9 @@ internal class LpConditioning(
     val matrixRatio: Double get() = if (minValue > 0.0) maxValue / minValue else 1.0
 
     // Every magnitude lies inside [0.2, 5], where equilibration declines to scale.
-    val withinHighsNoScalingWindow: Boolean
-        get() = entries == 0 || (minValue >= NO_SCALING_MIN_VALUE && maxValue <= NO_SCALING_MAX_VALUE)
+    val withinHighsNoScalingWindow: Boolean get() = withinNoScalingWindow(minValue, maxValue, entries)
 
     internal companion object {
-        const val NO_SCALING_MIN_VALUE: Double = 0.2
-
-        const val NO_SCALING_MAX_VALUE: Double = 5.0
-
         val EMPTY: LpConditioning = LpConditioning(0.0, 0.0, 1.0, 1.0, 0)
     }
 }

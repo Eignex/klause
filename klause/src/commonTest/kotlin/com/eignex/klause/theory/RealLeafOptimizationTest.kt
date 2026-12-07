@@ -251,6 +251,8 @@ class RealLeafOptimizationTest {
     // `minimize v` over `v/16 + 100k >= 100.125`, `v/32 - 100k >= -199.9375` and `v != 2` with `k` and a free `j` in
     // `[1, 2]`: each `k` states `v >= 2` through one row, the disequality keeps every leaf from the LP's vertex, and
     // within a slack of 1/1024 the leaves of `k = 1` reach `2 - 16/1024` and those of `k = 2` reach `2 - 32/1024`.
+    // Equilibration scales both rows by 2^-7, so a tolerance of 2^-17 leaves that source slack.
+    private val scaledDyadic = SourceTolerance(SemanticRational.of(bigIntOf(1), bigIntOf(131_072)))
     private val sensitiveRows = Problem(
         0, 2, arrayOf(IntDomain(1, 2), IntDomain(1, 2)),
         arrayOf(
@@ -261,7 +263,7 @@ class RealLeafOptimizationTest {
         ),
         numRealVars = 1, realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(10.0),
         semantics = SourceSemantics(SourceFormat.IR, floats = FloatSemantics.Continuous,
-            feasibilityTolerance = dyadic).resolve(),
+            feasibilityTolerance = scaledDyadic).resolve(),
     )
 
     @Test
@@ -269,7 +271,9 @@ class RealLeafOptimizationTest {
         val objective = LinearObjective(realCoefficients = doubleArrayOf(1.0))
 
         val optima = listOf(IndomainMin, IndomainMax).map { selector ->
-            assertIs<MinimizeResult.Optimal>(tolerantMinimum(sensitiveRows, dyadic, objective, selector)).objective
+            assertIs<MinimizeResult.Optimal>(
+                tolerantMinimum(sensitiveRows, scaledDyadic, objective, selector),
+            ).objective
         }
 
         assertEquals(listOf(2.0 - 32.0 / 1024, 2.0 - 32.0 / 1024), optima)
