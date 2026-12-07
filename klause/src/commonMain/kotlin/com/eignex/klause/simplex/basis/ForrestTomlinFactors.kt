@@ -1,6 +1,7 @@
 package com.eignex.klause.simplex.basis
 
-import com.eignex.klause.util.SparseSlices
+import com.eignex.koblas.SparseVector
+import com.eignex.koblas.koblas
 import kotlin.math.abs
 
 internal data class ForrestTomlinWork(
@@ -56,7 +57,7 @@ internal class ForrestTomlinFactors private constructor(
             for (i in transforms.indices) {
                 if (i % 128 == 0 && cancelled()) return null
                 val transform = transforms[i]
-                copiedTransforms.add(ForrestTomlinRow(transform.pivot, transform.entries))
+                copiedTransforms.add(ForrestTomlinRow(transform.pivot, transform.entries, transform.vector))
             }
             if (cancelled()) return null
             ForrestTomlinFactors(copiedUpper, copiedTranspose, initialEntries,
@@ -137,15 +138,18 @@ internal class ForrestTomlinFactors private constructor(
         val order = upper.order
         val position = order.indexOf(pivot)
         eliminateSpikeRow(rows, order, position)
+        column.requireFinite()
+        multipliers.requireFinite()
         val diagonal = row.values[pivot]
         if (!diagonal.isFinite() || diagonal == 0.0 || abs(diagonal) < tolerance) return false
-        basisQuotient(1.0, diagonal)
+        // Solves divide by the diagonal, so its reciprocal must be representable.
+        if (!(1.0 / diagonal).isFinite()) return false
         rows[pivot] = BasisSlice(intArrayOf(pivot), doubleArrayOf(diagonal))
         copiedEntries++
         column.set(pivot, diagonal)
         val columns = columnsWithSpike(pivot)
         val nextOrder = pivotMovedLast(order, position, pivot)
-        val transform = ForrestTomlinRow(pivot, compact(multipliers))
+        val transform = ForrestTomlinRow(pivot, compact(multipliers), n)
         val entries = columns.sumOf { it.count }
         val report = ForrestTomlinWork(
             columnProducts,
@@ -154,7 +158,7 @@ internal class ForrestTomlinFactors private constructor(
             entries,
             transformEntries + transform.entries.count,
         )
-        // Forks retain published slices, so updates replace buffers after all checked arithmetic succeeds.
+        // Forks retain published slices, so updates replace buffers only after the arithmetic is known finite.
         transforms.add(transform)
         upper.columns = columns
         transpose.columns = rows
@@ -195,7 +199,7 @@ internal class ForrestTomlinFactors private constructor(
             val j = order[k]
             val value = row.values[j]
             if (value == 0.0) continue
-            val multiplier = basisQuotient(value, upper.columns[j][j])
+            val multiplier = value / upper.columns[j][j]
             multipliers.set(j, multiplier)
             row.scatter(-multiplier, rows[j])
             rowProducts += rows[j].count
@@ -270,23 +274,17 @@ internal class ForrestTomlinFactors private constructor(
     }
 }
 
-internal class ForrestTomlinRow(val pivot: Int, val entries: BasisSlice) {
-    private val arithmeticStatus = IntArray(1)
+// [vector] wraps the compacted [entries], which own their arrays and never change, so forks share it.
+internal class ForrestTomlinRow(val pivot: Int, val entries: BasisSlice, val vector: SparseVector) {
+    constructor(pivot: Int, entries: BasisSlice, size: Int) :
+        this(pivot, entries, SparseVector.wrap(size, entries.indices, entries.values))
+
     var lastWork = 0L
         private set
 
     fun forward(work: BasisWorkspace): Long {
         lastWork = entries.count.toLong()
-        arithmeticStatus[0] = 0
-        val value = SparseSlices.reduceDotChecked(
-            work.values[pivot], true,
-            entries.indices, entries.offset, entries.values, entries.offset, entries.count,
-            work.values, arithmeticStatus, 0,
-        )
-        if (arithmeticStatus[0] != 0) {
-            throw BasisArithmeticException("checked basis row reduction breakdown")
-        }
-        work.set(pivot, value)
+        work.set(pivot, work.values[pivot] - koblas.dot(vector, work.dense))
         return lastWork
     }
 

@@ -1,6 +1,7 @@
 package com.eignex.klause.simplex.basis
 
 import com.eignex.klause.util.SparseSlices
+import com.eignex.koblas.DenseVector
 import com.eignex.koblas.SparseMatrix
 import com.eignex.util.arrays.binarySearchInt
 
@@ -13,8 +14,12 @@ internal data class TriangularSolveWork(
 )
 
 // Exclusive scratch storage. Membership survives exact cancellation until clear; no tolerance dropping.
+// Arithmetic is unchecked: a nonfinite value persists through every later sum, product and quotient by a
+// finite factor entry, so one check of the result catches it, and a nonzero product that underflows to
+// zero is below any tolerance the simplex applies.
 internal class BasisWorkspace(val size: Int) {
     val values = DoubleArray(size)
+    val dense: DenseVector = DenseVector.wrap(values)
     val indices = IntArray(size)
     private val marks = IntArray(size)
     var count = 0
@@ -42,8 +47,13 @@ internal class BasisWorkspace(val size: Int) {
         // slot once, so dimension-sized support cannot overflow, even after cancellation or repeated indices.
         for (k in offset.toInt() until offset.toInt() + length) {
             val i = slice.indices[k]
-            val updated = basisFinite(values[i] + basisProduct(alpha, slice.values[k]))
-            set(i, updated)
+            set(i, values[i] + alpha * slice.values[k])
+        }
+    }
+
+    fun requireFinite() {
+        for (k in 0 until count) {
+            if (!values[indices[k]].isFinite()) throw BasisArithmeticException("nonfinite basis arithmetic")
         }
     }
 
@@ -64,9 +74,11 @@ internal class BasisWorkspace(val size: Int) {
         }
     }
 
+    // A nonfinite result leaves [vector] untouched.
     fun write(vector: IndexedVector, order: IntArray? = null) {
-        vector.clear()
         try {
+            requireFinite()
+            vector.clear()
             for (k in 0 until count) {
                 val i = indices[k]
                 val value = values[i]
@@ -193,7 +205,7 @@ internal class HyperSparseSolve(
         if (rhs == 0.0) return 0
         val column = matrix.columns[j]
         val pivot = if (unitDiagonal) 1.0 else column[j]
-        val value = basisQuotient(rhs, pivot)
+        val value = rhs / pivot
         // The diagonal is a solve, not a scatter contribution. CSC support is sorted.
         var diagonal = 0
         while (diagonal < column.count && column.indices[column.offset + diagonal] < j) diagonal++
@@ -204,23 +216,6 @@ internal class HyperSparseSolve(
         val entries = (diagonal + column.count - after).toLong()
         return entries
     }
-}
-
-internal fun basisFinite(value: Double): Double {
-    if (!value.isFinite()) throw BasisArithmeticException("nonfinite basis arithmetic")
-    return value
-}
-
-internal fun basisProduct(a: Double, b: Double): Double {
-    val result = basisFinite(a * b)
-    if (result == 0.0 && a != 0.0 && b != 0.0) throw BasisArithmeticException("basis product underflow")
-    return result
-}
-
-internal fun basisQuotient(a: Double, b: Double): Double {
-    val result = basisFinite(a / b)
-    if (result == 0.0 && a != 0.0) throw BasisArithmeticException("basis quotient underflow")
-    return result
 }
 
 internal class BasisSlice(

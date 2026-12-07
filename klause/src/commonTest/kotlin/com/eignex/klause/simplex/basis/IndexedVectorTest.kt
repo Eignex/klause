@@ -12,16 +12,20 @@ import kotlin.test.assertTrue
 class IndexedVectorTest {
     @Test
     fun `norm agrees with packed reference across scaling and tails`() {
-        for (count in listOf(0, 1, 63, 64, 65, 66, 67)) {
-            for (scale in listOf(0.0, 1.0, 1e200, 1e-200)) {
-                val vector = IndexedVector(count * 2 + 3)
-                val packed = DoubleArray(count) { (it % 11 - 5) * scale }
-                for (k in 0 until count) vector.store((count - k) * 2, packed[k])
-                val expected = KoblasEngine.scalar.nrm2(DenseVector.wrap(packed))
+        // A spread of 2 stores about half the positions and 8 about an eighth, reaching the dense and indexed paths.
+        for (spread in listOf(2, 8)) {
+            for (count in listOf(0, 1, 63, 64, 65, 66, 67)) {
+                for (scale in listOf(0.0, 1.0, 1e200, 1e-200)) {
+                    val vector = IndexedVector(count * spread + 3)
+                    val packed = DoubleArray(count) { (it % 11 - 5) * scale }
+                    for (k in 0 until count) vector.store((count - k) * spread, packed[k])
+                    val expected = KoblasEngine.scalar.nrm2(DenseVector.wrap(packed))
 
-                val actual = vector.nrm2()
+                    val actual = vector.nrm2()
 
-                assertTrue(abs(expected - actual) <= 1e-12 * abs(expected), "count=$count scale=$scale")
+                    val case = "spread=$spread count=$count scale=$scale"
+                    assertTrue(abs(expected - actual) <= 1e-12 * abs(expected), case)
+                }
             }
         }
     }

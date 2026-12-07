@@ -157,19 +157,25 @@ class BasisFactorsTest {
     }
 
     @Test
-    fun `construction should decline on overflow and nonzero underflow`() {
+    fun `construction should decline on overflow`() {
+        val builder = BasisFactors(sparse(arrayOf(doubleArrayOf(1e308, 1e308), doubleArrayOf(1e308, -1e308))))
+
+        val result = builder.build(intArrayOf(0, 1), LuPivotPolicy(absoluteTolerance = 0.0))
+
+        assertEquals(LuBuildRejection.ARITHMETIC_BREAKDOWN, assertIs<LuBuildResult.Rejected>(result).reason)
+        assertEquals(result.work, builder.build(intArrayOf(0, 1), LuPivotPolicy(absoluteTolerance = 0.0)).work)
+    }
+
+    @Test
+    fun `construction should build through nonzero underflow`() {
         val matrices = listOf(
-            arrayOf(doubleArrayOf(1e308, 1e308), doubleArrayOf(1e308, -1e308)),
             arrayOf(doubleArrayOf(1e200, 1e-200), doubleArrayOf(1e-200, 2e-200)),
             arrayOf(doubleArrayOf(1.0, 1e-200), doubleArrayOf(1e-200, 1e-200)),
         )
         for (matrix in matrices) {
-            val builder = BasisFactors(sparse(matrix))
+            val result = BasisFactors(sparse(matrix)).build(intArrayOf(0, 1), LuPivotPolicy(absoluteTolerance = 0.0))
 
-            val result = builder.build(intArrayOf(0, 1), LuPivotPolicy(absoluteTolerance = 0.0))
-
-            assertEquals(LuBuildRejection.ARITHMETIC_BREAKDOWN, assertIs<LuBuildResult.Rejected>(result).reason)
-            assertEquals(result.work, builder.build(intArrayOf(0, 1), LuPivotPolicy(absoluteTolerance = 0.0)).work)
+            assertIs<LuBuildResult.Built>(result)
         }
     }
 

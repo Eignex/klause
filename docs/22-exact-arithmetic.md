@@ -337,15 +337,15 @@ outlive the invocation that checked them.
 ## Numerical dependencies
 
 Klause owns LU, reach, pivot policy, Forrest–Tomlin updates, arithmetic admission,
-scratch lifetime, the norm over indexed dense workspace storage, and the workspace
+scratch lifetime, the norm over sparse indexed workspace storage, and the workspace
 scatter, gather and pivot-candidate slices in `util.SparseSlices`. Koblas supplies
-validated CSC containers, structural transposes and vector/indexed kernels; Kumulant
-supplies online statistics and adaptive bandits. Eignex Util supplies primitive
-collections, array algorithms, exact integer and rational primitives, signed integer
-division, checked and saturating arithmetic, and synchronous locks. Checked Long
-operations provide throwing and nullable results; solver paths use nullable results
-when overflow declines a deduction. These dependencies do not select models, routes
-or result semantics.
+validated CSC containers, structural transposes, vector/indexed kernels and the norm
+of a dense indexed vector; Kumulant supplies online statistics and adaptive bandits.
+Eignex Util supplies primitive collections, array algorithms, exact integer and
+rational primitives, signed integer division, checked and saturating arithmetic, and
+synchronous locks. Checked Long operations provide throwing and nullable results;
+solver paths use nullable results when overflow declines a deduction. These
+dependencies do not select models, routes or result semantics.
 
 The [root build](../build.gradle.kts) pins immutable timestamps for KMP roots and
 platform modules. Modules consuming Kumulant declare strict Koblas constraints at
@@ -357,15 +357,15 @@ to platform snapshots. Concrete versions belong to the build.
 
 | Consumer | Integration contract |
 |---|---|
-| `simplex.basis` | Zero-based sorted unique CSC, owned factor copies, explicit stored zeros, retained permutations and fixed-dimension ownership. Workspace scatter fuses index access with checked arithmetic under private unique-touch membership. Dense LU uses windowed GER in owner-local buffers and publishes factor transposes through Koblas; arithmetic guards and failed-attempt work stay in Klause. |
-| `util.SparseSlices` | Validated slice workflows shared by the LP engine and basis: windows, indices and overlap are checked before mutation, and checked dot keeps input order and nonfinite diagnostics. |
+| `simplex.basis` | Zero-based sorted unique CSC, owned factor copies, explicit stored zeros, retained permutations and fixed-dimension ownership. Workspace scatter fuses index access with unchecked arithmetic under private unique-touch membership, and solves and updates check finiteness once on their result. Forrest–Tomlin row transforms are Koblas sparse dot products over the workspace. Dense LU uses windowed GER in owner-local buffers and publishes factor transposes through Koblas; arithmetic guards and failed-attempt work stay in Klause. |
+| `util.SparseSlices` | Validated slice workflows shared by the LP engine and basis: windows, indices and overlap are checked before mutation. |
 | `lp.engine` | Selected-column pricing reads the current owned CSC through a column view's dot product; column updates use indexed kernels. Scaling and refinement keep guarded powers of two and exact accumulation. No dense vendor Level 2/3 call is required. |
 
 Unchecked reductions may reassociate or fuse arithmetic according to the selected
 implementation, so Klause does not use vendor `iamax` to choose pivots. Exact proof
 checks, work and cancellation budgets remain solver responsibilities. The dense
 panel's rank-one `ger` update on a borrowed matrix view always uses portable
-kernels, with Klause's overflow, underflow and finite checks around each call.
+kernels, with Klause's finite check after each call.
 
 ### Runtime support
 
