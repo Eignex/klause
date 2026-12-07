@@ -28,7 +28,7 @@ TODO
 
 ## Model support
 
-Klause covers SAT and MaxSAT, constraint programming, mixed-integer linear programming, and SMT arithmetic. It reads DIMACS, WCNF, OPB/WBO, XCSP3, MPS, SMT-LIB and FlatZinc, with an integration for [MiniZinc](klause-mzn-lib/README.md). The library can save and load its [problem representation as JSON](docs/03-input-semantics.md#problem-json).
+Klause covers SAT and MaxSAT, constraint programming, mixed-integer linear programming, and SMT arithmetic. It reads DIMACS, WCNF, OPB/WBO, XCSP3, MPS, SMT-LIB and FlatZinc, with an integration for [MiniZinc](klause-mzn-lib/README.md). You can use the same solving API across formats because Klause converts their models to a [shared representation](docs/03-input-semantics.md).
 
 Klause's [simplex engine](docs/21-lp-engine.md) uses floating-point arithmetic for speed. In exact mode it checks LP results in rational arithmetic before using them to prune or prove a claim. MPS and FlatZinc use feasibility tolerances by default. Pass `--exact` to require exact checks.
 
