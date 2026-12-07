@@ -46,9 +46,12 @@ internal class LpRowGeneration(
     private val cancellation: ExecutionControl,
     // Covers scans, working-set builds and solves together; 0 is unlimited.
     private val workLimit: Long,
-    // Builds a solver for a working set under the given solve work limit, 0 meaning unlimited.
-    private val newSolver: (LpModel, Long) -> LpSolver?,
-    private val chargeSolve: (LpSolver) -> Unit,
+    // Shared by every working solve; 0 lets each solver derive its own from its size.
+    private val pivotLimit: Int,
+    // Builds a solver for a working set under the given work and pivot limits, 0 meaning the solver default.
+    private val newSolver: (LpModel, Long, Int) -> LpSolver?,
+    // Returns the work charged for the solve, preparation included.
+    private val chargeSolve: (LpSolver) -> Long,
     private val chargeWork: (Long) -> Unit,
 ) {
     private class Attempt(val result: FloatLpResult?, val ray: DoubleArray?, val termination: LpFloatTermination?)
@@ -68,6 +71,7 @@ internal class LpRowGeneration(
     // round rebuilds and rescans at full-model extent, so the batch doubles per round to keep rounds logarithmic.
     private var batch = maxOf(MIN_BATCH, n)
     private var spent = 0L
+    private var pivots = 0L
 
     var solves: Int = 0
         private set
@@ -91,6 +95,7 @@ internal class LpRowGeneration(
             val next = installedRowList()
             val warm = basis?.let { remap(it, rows, next) }
             val sub = if (next.size == m) model else {
+                if (!affords(model.extent() * LpNodeOverhead.BUILD)) return stopped(last, rows)
                 charge(model.extent() * LpNodeOverhead.BUILD)
                 model.restrictTo(allColumns(), IntArrayList(next.size).also { list -> next.forEach(list::add) },
                     colMap = null, copyCosts = true).model
@@ -126,15 +131,16 @@ internal class LpRowGeneration(
             ?: LpRowGenerationOutcome.Declined
 
     private fun attempt(sub: LpModel, warm: Basis?): Attempt? {
-        if (workLimit != 0L && spent >= workLimit) return null
-        val solver = newSolver(sub, if (workLimit == 0L) 0L else workLimit - spent) ?: return null
+        if (!affords(0L) || (pivotLimit > 0 && pivots >= pivotLimit)) return null
+        val solver = newSolver(sub, if (workLimit == 0L) 0L else workLimit - spent,
+            if (pivotLimit > 0) (pivotLimit - pivots).toInt() else 0) ?: return null
         val attempt = try {
             val result = solver.solve(warm)
             Attempt(result, if (result == null) solver.infeasibleRay?.copyOf() else null, solver.lastTermination)
         } finally {
             try {
-                spent = saturatedAdd(spent, solver.lastMetrics.workOps)
-                chargeSolve(solver)
+                pivots += solver.lastMetrics.pivots
+                spent = saturatedAdd(spent, chargeSolve(solver))
             } finally {
                 solver.close()
             }
@@ -142,6 +148,9 @@ internal class LpRowGeneration(
         solves++
         return attempt
     }
+
+    // Whether [ops] more work leaves some of the limit for a solve.
+    private fun affords(ops: Long): Boolean = workLimit == 0L || saturatedAdd(spent, ops) < workLimit
 
     private fun charge(ops: Long) {
         spent = saturatedAdd(spent, ops)
@@ -299,6 +308,17 @@ internal class LpRowGeneration(
                 }
             }
             return omissible.takeIf { 2L * (count - model.n) >= m && count > model.n }
+        }
+
+        /**
+         * Whether [workLimit] (0 is unlimited) funds the loop. Its setup (row norms, the box-point scan and the
+         * first working-set build) must leave at least as much of the limit to the working solves as it takes;
+         * otherwise a full solve under the same limit reaches a truncated dual-feasible bound the loop could not.
+         */
+        fun affordable(model: LpModel, workLimit: Long): Boolean {
+            if (workLimit == 0L) return true
+            val setup = model.extent() * (2L + LpNodeOverhead.BUILD)
+            return setup <= workLimit / 2
         }
     }
 }
