@@ -20,7 +20,7 @@ Klause is an embeddable constraint solver written in Kotlin Multiplatform. It so
 
 For example, pin a feature in a product configurator and ask whether the remaining options still fit. Change the pin to explore another configuration, or sample valid combinations for tests.
 
-Use the [Kotlin DSL](docs/03-input-semantics.md#schema-lowering), run the CLI on the JVM or as a native executable, or run Klause as a Docker server through [Eignex/eignex](https://github.com/Eignex/eignex).
+Use the [Kotlin DSL](docs/03-input-semantics.md#schema-lowering), run the CLI on the JVM or as a native executable, or run Klause as a [Docker server](https://github.com/Eignex/eignex).
 
 ## Build
 
