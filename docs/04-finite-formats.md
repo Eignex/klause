@@ -433,8 +433,9 @@ exactly, its declarations included.
 A backtrack leaf offers its float completion first. A refused point is decided by a
 search over the source relations at the leaf's discrete point, in which every relation
 of the tolerance components holds within the slack its bound alone admits:
-`max(absolute, relative * abs(bound))` for a row, declaration or member, and the
-absolute slack for a residual row. An unconditional strict row states its closed row in
+`max(absolute, relative * abs(bound))` for a declaration or member, the same with the
+absolute part on the row's equilibrated scale for a row, and the absolute slack for a
+residual row. An unconditional strict row states its closed row in
 every component, and components that hold exactly keep their exact encodings for their
 other relations. A witness of the search lies within what acceptance admits, and a refutation
 shows that no point holds every relation within that slack, so the leaf verdict stays

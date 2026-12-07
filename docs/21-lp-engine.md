@@ -133,7 +133,11 @@ residuals, factor fill or per-solve work growth, and a hard update cap. Unavoida
 repeated solve work does not justify rebuilding unchanged factors.
 
 Power-of-two scaling guards lost nonzeros, overflow and underflow, and results map
-back to unscaled authority. Safeguards include small-pivot checks, refactor and
+back to unscaled authority. Its equilibration kernel lives in `util`, so a source computes
+the same row exponents without the engine and applies its absolute feasibility tolerance
+to the rows as the engine scales them
+([tolerance publication](05-arithmetic-formats.md#tolerance-publication)).
+Safeguards include small-pivot checks, refactor and
 recompute, logical repair, unscaled fallback and bounded Bland recovery on primal
 stalls. A dual-infeasible cold slack basis can try bounded dual phase I on a working
 copy; an artificial box never authorizes a source proof, ray or bound.
@@ -207,6 +211,9 @@ also permits tolerance acceptance. Open theories and source LP optimization keep
 certification; leaf witnesses follow the source tolerance.
 An explicitly widened absolute MPS tolerance envelope uses exact deductions and
 completion throughout, because its working rows already state the accepted set.
+Under numerical deductions a float optimum the caller's source acceptance refuses leaves
+that LP solve undecided: neither the projected solve nor a certification session
+completes it through the exact ladder.
 
 Numerical deductions compute no certificate. `FloatDeductionCertificate` sums the
 Lagrangian `L(y)` from the float duals in binary64 and lowers it by that summation's

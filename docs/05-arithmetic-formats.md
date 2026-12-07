@@ -114,9 +114,17 @@ row stays an explicit contradiction.
 Witness checks use exact rational arithmetic on the captured source numbers. Zero
 tolerance uses the written decimals. Positive tolerance checks the retained
 binary64 numbers as exact dyadic rationals, including when a binary64 product or
-sum would overflow. Rows
-permit `max(absolute, relative * max(abs(bound), sum(abs(a(i) * x(i)))))` and
+sum would overflow. Row `r` permits
+`max(absolute * 2^-p(r), relative * max(abs(bound), sum(abs(a(i) * x(i)))))` and
 column bounds `max(absolute, relative * abs(bound))`; integrality stays exact.
+`p(r)` is the power-of-two exponent the LP engine's
+[equilibration](21-lp-engine.md) gives the row, so the absolute tolerance applies to
+the row `2^p(r) a·x` the engine solves. Each source fixes its exponents once from its
+coefficients, and a matrix whose nonzero magnitudes lie in `[0.2, 5]` or that holds a
+non-finite coefficient keeps every `p(r) = 0`. Witness acceptance, the
+absolute-tolerance envelope, LP row bands, leaf search rows and polynomial row
+widening read the same exponents; a working model after presolve reads the exponents
+of its own matrix.
 For binary64 MPS with only integer columns, source preparation widens the working
 rows and bounds before exact integer propagation when nominal equivalence cannot be
 established and relative tolerance is zero. The absolute-tolerance envelope can
@@ -124,10 +132,19 @@ also be requested explicitly for MPS with continuous columns. It retains open si
 and indicators, and uses exact completion without adding another slack.
 Its native accepted-set bounds have scope `absolute-tolerance-envelope`; nominal
 source bounds keep their separate scope.
-Under the default policy both reduce to the absolute slack, so a row whose terms
-are large but cancel is held to the same slack as a row of small terms; a relative
-component makes the slack grow with that scale. `LinearSourceWitness.exact` records whether the accepted point satisfies every row and
-bound without slack. Cancellation withholds the point.
+Under the default policy both reduce to the scaled absolute slack, which follows a
+row's coefficients rather than its activity, so a row whose terms are large but cancel
+is held to the same slack as any row of its coefficients; a relative component makes
+the slack grow with the activity. `LinearSourceWitness.exact` records whether the
+accepted point satisfies every row and bound without slack, and
+`LinearSourceWitness.violation` is its largest miss in source units. Cancellation
+withholds the point.
+
+A positive-tolerance MPS run prints `c feasibilityRowScale=` with schema
+`mps-row-scale-v1`, base 2 and every nonzero row exponent by row name. A tolerance
+witness prints `c MPS source tolerance witness` and `c sourceViolation=`; a violation
+above the absolute tolerance adds a `c warning:` line. The warning never withholds the
+point or the verdict, and `c numericalSemantics=` keeps its key set.
 
 For a checked point with at most 4,096 coordinates over at most 32,768 model entries,
 rendering may snap residuals within `1e-12` of zero to zero when the result is integral,

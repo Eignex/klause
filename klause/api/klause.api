@@ -1411,10 +1411,11 @@ public final class com/eignex/klause/factor/arithmetic/Linear : com/eignex/klaus
 	public fun substituteAffine (IIII)Lcom/eignex/klause/ir/Factor;
 }
 
-public final class com/eignex/klause/factor/arithmetic/LinearIndicator : com/eignex/klause/ir/Factor {
+public final class com/eignex/klause/factor/arithmetic/LinearIndicator : com/eignex/klause/ir/Factor, com/eignex/klause/ir/GuardedLinearRow {
 	public fun <init> (IZLcom/eignex/klause/factor/arithmetic/ExactLinear;)V
 	public fun canSubstituteAffine (IIII)Z
 	public fun getBoolVars ()[I
+	public fun getGuardedRow ()Lcom/eignex/klause/ir/LinearRow;
 	public final fun getIndicator ()I
 	public fun getIntVars ()[I
 	public fun getLinearForm ()Lcom/eignex/klause/ir/LinearForm;
@@ -3964,6 +3965,10 @@ public final class com/eignex/klause/ir/FloatSemantics$Continuous : com/eignex/k
 	public fun toString ()Ljava/lang/String;
 }
 
+public abstract interface class com/eignex/klause/ir/GuardedLinearRow {
+	public abstract fun getGuardedRow ()Lcom/eignex/klause/ir/LinearRow;
+}
+
 public final class com/eignex/klause/ir/IntBounds {
 	public static final field Companion Lcom/eignex/klause/ir/IntBounds$Companion;
 	public final fun getSize ()I
@@ -4188,6 +4193,7 @@ public final class com/eignex/klause/ir/LinearSourceProblem : com/eignex/klause/
 	public final fun getRealVarNames ()Ljava/util/Map;
 	public final fun getRows ()Ljava/util/List;
 	public fun getSemantics ()Lcom/eignex/klause/ir/EffectiveSourceSemantics;
+	public final fun getToleranceRowExponents ()Ljava/util/List;
 	public final fun getVariables ()Ljava/util/List;
 }
 
@@ -17941,6 +17947,7 @@ public final class com/eignex/klause/solver/validation/LinearSourceWitness {
 	public final fun getObjective ()Lcom/eignex/util/numbers/BigFraction;
 	public final fun getSource ()Lcom/eignex/klause/ir/LinearSourceProblem;
 	public final fun getValues ()Ljava/util/List;
+	public final fun getViolation ()Lcom/eignex/util/numbers/BigFraction;
 }
 
 public final class com/eignex/klause/theory/BuiltInEncoderProvider : com/eignex/klause/theory/EncoderProvider {

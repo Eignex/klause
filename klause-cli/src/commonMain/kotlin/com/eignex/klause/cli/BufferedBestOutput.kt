@@ -73,7 +73,8 @@ internal abstract class BufferedBestOutput : OutputProtocol {
 
     protected open fun formatArithmeticObjective(objective: SourceValue): String = arithmeticObjectiveText(objective)
 
-    protected open fun arithmeticWitnessStatus(): String? = null
+    // Lines printed before each arithmetic witness, in order.
+    protected open fun arithmeticWitnessPreamble(): List<String> = emptyList()
 
     final override fun onArithmeticIncumbent(rendered: String, objective: SourceValue): Boolean {
         if (!acceptsSourceWitness()) return false
@@ -85,7 +86,7 @@ internal abstract class BufferedBestOutput : OutputProtocol {
     }
 
     private fun emitWitness(rendered: String) {
-        arithmeticWitnessStatus()?.let(::println)
+        arithmeticWitnessPreamble().forEach(::println)
         println(rendered)
         flushStandardOutput()
         emittedWitness = rendered

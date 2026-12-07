@@ -226,7 +226,7 @@ internal class SmtLibOutput(private val sourceObjective: () -> BigFraction? = { 
         println("; objectiveBoundStrict=${bound.strict}")
     }
 
-    override fun arithmeticWitnessStatus(): String = "sat"
+    override fun arithmeticWitnessPreamble(): List<String> = listOf("sat")
 
     override fun formatArithmeticObjective(objective: SourceValue): String = when (objective) {
         is SourceValue.Algebraic -> smtAlgebraicValue(objective.value)

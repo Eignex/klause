@@ -2,6 +2,7 @@ package com.eignex.klause.factor.arithmetic
 
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.FactorKind
+import com.eignex.klause.ir.GuardedLinearRow
 import com.eignex.klause.ir.LinearRow
 import com.eignex.klause.ir.MixedVars
 import com.eignex.klause.ir.StructuralKey
@@ -15,7 +16,9 @@ class LinearIndicator(
     val whenOne: Boolean,
     /** Exact enabled source comparison. */
     val row: ExactLinear,
-) : Factor {
+) : Factor, GuardedLinearRow {
+    override val guardedRow: LinearRow get() = row
+
     init {
         require(indicator >= 0)
         require(!row.strict) { "indicator row must be non-strict" }

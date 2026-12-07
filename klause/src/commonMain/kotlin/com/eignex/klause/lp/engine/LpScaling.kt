@@ -1,11 +1,14 @@
 package com.eignex.klause.lp.engine
 
+import com.eignex.klause.util.DEFAULT_EQUILIBRATION_PASSES
+import com.eignex.klause.util.equilibrateByPowersOfTwo
 import kotlin.math.abs
-import kotlin.math.ln
 import kotlin.math.pow
-import kotlin.math.roundToInt
 
-internal data class LpScalingOptions(val enabled: Boolean = true, val equilibrationPasses: Int = 4) {
+internal data class LpScalingOptions(
+    val enabled: Boolean = true,
+    val equilibrationPasses: Int = DEFAULT_EQUILIBRATION_PASSES,
+) {
     init {
         require(equilibrationPasses in 1..MAX_EQUILIBRATION_PASSES)
     }
@@ -269,7 +272,7 @@ internal class LpScalingView private constructor(
             }
             val rowExponents = IntArray(model.m)
             val columnExponents = IntArray(model.numVars)
-            equilibrate(
+            equilibrateByPowersOfTwo(
                 model.n,
                 model.m,
                 sourceValues.colPtr,
@@ -517,47 +520,6 @@ private fun projectionLostNonzero(model: LpModel): Boolean {
     return false
 }
 
-private fun equilibrate(
-    n: Int,
-    m: Int,
-    colPtr: IntArray,
-    rowIdx: IntArray,
-    values: DoubleArray,
-    rowExponents: IntArray,
-    columnExponents: IntArray,
-    passes: Int,
-) {
-    val rowMaximum = DoubleArray(m)
-    repeat(passes) {
-        rowMaximum.fill(Double.NEGATIVE_INFINITY)
-        for (j in 0 until n) {
-            for (k in colPtr[j] until colPtr[j + 1]) {
-                val row = rowIdx[k]
-                rowMaximum[row] = maxOf(
-                    rowMaximum[row],
-                    binaryLog(abs(values[k])) + rowExponents[row] + columnExponents[j],
-                )
-            }
-        }
-        for (i in 0 until m) {
-            if (rowMaximum[i].isFinite()) {
-                rowExponents[i] = (rowExponents[i] - rowMaximum[i].roundToInt()).coerceIn(MIN_EXPONENT, MAX_EXPONENT)
-            }
-        }
-        for (j in 0 until n) {
-            var maximum = Double.NEGATIVE_INFINITY
-            for (k in colPtr[j] until colPtr[j + 1]) {
-                val row = rowIdx[k]
-                maximum = maxOf(maximum, binaryLog(abs(values[k])) + rowExponents[row] + columnExponents[j])
-            }
-            if (maximum.isFinite()) {
-                columnExponents[j] =
-                    (columnExponents[j] - maximum.roundToInt()).coerceIn(MIN_EXPONENT, MAX_EXPONENT)
-            }
-        }
-    }
-}
-
 private fun conditioning(n: Int, m: Int, colPtr: IntArray, rowIdx: IntArray, values: DoubleArray): LpConditioning {
     if (n == 0 || m == 0 || values.isEmpty()) return LpConditioning.EMPTY
     val rowMin = DoubleArray(m) { Double.MAX_VALUE }
@@ -585,8 +547,6 @@ private fun conditioning(n: Int, m: Int, colPtr: IntArray, rowIdx: IntArray, val
     for (i in 0 until m) if (rowMax[i] > 0.0) rowRatio = maxOf(rowRatio, rowMax[i] / rowMin[i])
     return LpConditioning(minimum, maximum, rowRatio, columnRatio, values.size)
 }
-
-private fun binaryLog(value: Double): Double = ln(value) / LN_TWO
 
 private fun requireMapped(value: Double, exponent: Int): Double {
     val mapped = checkedScale(value, exponent)
@@ -642,9 +602,6 @@ private fun scaleVersion(rows: IntArray, columns: IntArray): Long {
 
 internal class LpScalingArithmeticException : ArithmeticException("unsafe scaled numerical mapping")
 
-private const val MIN_EXPONENT = -1022
-private const val MAX_EXPONENT = 1022
 private const val EXPONENT_STEP = 512
 private const val DOUBLE_EXPONENT_BIAS = 1023
 private const val DOUBLE_SIGNIFICAND_BITS = 52
-private const val LN_TWO = 0.6931471805599453

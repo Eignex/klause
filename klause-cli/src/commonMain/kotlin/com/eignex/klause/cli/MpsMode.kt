@@ -58,6 +58,7 @@ internal object MpsMode : CliMode {
                 warnDroppedCoefficients(parsed, source, common.diagnostic)
                 println("c numericalSemantics=${mpsNumericalSemantics(source.semantics)}")
                 println("c optimalityTolerance=${mpsOptimalityTolerance(source.semantics)}")
+                mpsFeasibilityRowScale(parsed, source)?.let { println("c feasibilityRowScale=$it") }
                 val state = MpsOutputState(
                     source.semantics.declared.undeclaredIntegers != source.semantics.effective.undeclaredIntegers ||
                         source.semantics.declared.undeclaredReals != source.semantics.effective.undeclaredReals,
@@ -68,8 +69,9 @@ internal object MpsMode : CliMode {
                     SourceAttachment(source, common.config.problemSettings()),
                     common,
                     { witness ->
-                        state.exactSourceWitness = witness.exact
-                        renderMpsSourceWitness(witness, reconstruct, stop)
+                        val shown = displayedMpsSourceWitness(witness, reconstruct, stop)
+                        state.sourceWitness = shown
+                        renderMpsSourceWitness(shown, reconstruct = false)
                     },
                     start.elapsedNow().inWholeMilliseconds,
                 )
@@ -79,7 +81,7 @@ internal object MpsMode : CliMode {
         override fun output(common: CommonOptions): OutputProtocol {
             val state = outputState
             return MpsOutput(
-                exactSourceWitness = { state.exactSourceWitness },
+                sourceWitness = { state.sourceWitness },
                 effectiveDeclarations = state.effectiveDeclarations,
             )
         }
@@ -102,7 +104,7 @@ private fun warnDroppedCoefficients(parsed: MpsModel, source: LinearSourceProble
 }
 
 private class MpsOutputState(val effectiveDeclarations: Boolean = false) {
-    var exactSourceWitness: Boolean? = null
+    var sourceWitness: LinearSourceWitness? = null
 }
 
 private fun MpsModel.fitsMpsReconstructionBudget(stop: ExecutionControl): Boolean {
@@ -123,15 +125,24 @@ internal fun renderMpsSourceWitness(
     reconstruct: Boolean,
     cancellation: ExecutionControl = ExecutionControl.Never,
 ): String {
-    val variables = witness.source.variables
-    val original = witness.values
-    val values = if (reconstruct && original.size <= 4096) {
-        checkedIntegralMpsSource(witness, original, cancellation)?.values ?: original
-    } else original
+    val shown = displayedMpsSourceWitness(witness, reconstruct, cancellation)
+    val variables = shown.source.variables
+    val values = shown.values
     return buildString {
         append("v")
         for (index in variables.indices) append(" ${variables[index].name}=${exactMpsNumber(values[index])}")
     }
+}
+
+// The point rendering prints: [witness], or its integral snap when that passes every original check without slack.
+internal fun displayedMpsSourceWitness(
+    witness: LinearSourceWitness,
+    reconstruct: Boolean,
+    cancellation: ExecutionControl = ExecutionControl.Never,
+): LinearSourceWitness {
+    val original = witness.values
+    if (!reconstruct || original.size > 4096) return witness
+    return checkedIntegralMpsSource(witness, original, cancellation) ?: witness
 }
 
 private fun checkedIntegralMpsSource(
@@ -158,9 +169,11 @@ private fun checkedIntegralMpsSource(
 }
 
 internal class MpsOutput(
-    private val exactSourceWitness: () -> Boolean? = { null },
+    private val sourceWitness: () -> LinearSourceWitness? = { null },
     private val effectiveDeclarations: Boolean = false,
 ) : BufferedBestOutput() {
+    private fun exactSourceWitness(): Boolean? = sourceWitness()?.exact
+
     private var bestObjective: Long? = null
     private var linearSource: LinearSourceOutcome? = null
     private var nativeOptimumExact = false
@@ -190,10 +203,20 @@ internal class MpsOutput(
 
     override fun formatExactObjective(objective: BigFraction): String = exactMpsNumber(objective)
 
-    override fun arithmeticWitnessStatus(): String? = when (exactSourceWitness()) {
-        true -> "c exact $sourceScope MPS source witness"
-        false -> "c MPS source tolerance witness"
-        null -> null
+    // A tolerance witness states its largest source-unit violation; one beyond the absolute tolerance, which only a
+    // row of large coefficients admits on its equilibrated scale, also prints a warning.
+    override fun arithmeticWitnessPreamble(): List<String> {
+        val witness = sourceWitness() ?: return emptyList()
+        if (witness.exact) return listOf("c exact $sourceScope MPS source witness")
+        val violation = witness.violation.toDouble()
+        val lines = mutableListOf("c MPS source tolerance witness", "c sourceViolation=$violation")
+        val absolute = witness.source.semantics.effective.feasibilityTolerance?.absolute
+        if (absolute != null && witness.violation > BigFraction.of(absolute.numerator, absolute.denominator)) {
+            val tolerance = BigFraction.of(absolute.numerator, absolute.denominator).toDouble()
+            lines += "c warning: source violation $violation exceeds the absolute feasibility tolerance $tolerance " +
+                "in source units; rows accept it on their equilibrated scale"
+        }
+        return lines
     }
 
     override fun formatArithmeticObjective(objective: SourceValue): String = when (objective) {

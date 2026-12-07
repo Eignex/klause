@@ -480,6 +480,21 @@ class MpsModeTest {
     }
 
     @Test
+    fun `default tolerance should print the binary64 optimum of a large row with a source violation warning`() {
+        val source = File.createTempFile("mps-large-row", ".mps").apply {
+            writeText("ROWS\n N COST\n G R\nCOLUMNS\n X COST 1 R 3e10\nRHS\n RHS R 1e10\nBOUNDS\n UP B X 1\nENDATA\n")
+            deleteOnExit()
+        }
+
+        val text = captureStdout { assertEquals(0, runCli(arrayOf("-e", "cp", "-p", "1", source.absolutePath))) }
+
+        val third = java.math.BigDecimal(1.0 / 3.0).toPlainString()
+        assertTrue("v X=$third" in text.lines(), text)
+        assertTrue(text.lines().any { it.startsWith("c warning: source violation 5.551115123125783E-7 ") }, text)
+        assertFalse("exact original MPS source witness" in text, text)
+    }
+
+    @Test
     fun `numerical CP and LS completion should retain the configured MPS source guarantee`() {
         val source = File.createTempFile("mps-completion-source-guarantee", ".mps").apply {
             writeText(

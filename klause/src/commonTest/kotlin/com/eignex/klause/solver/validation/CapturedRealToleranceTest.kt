@@ -67,6 +67,17 @@ class CapturedRealToleranceTest {
     }
 
     @Test
+    fun `a linear row should read the absolute slack on its equilibrated scale`() {
+        val large = Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(3e10), LinearOp.GE, 1e10)
+        val tolerance = SourceTolerance(SemanticRational.of(bigIntOf(1), bigIntOf(10_000_000)))
+        val accepts = assertNotNull(
+            capturedRealAcceptance(source(large, tolerance = tolerance), ExecutionControl.Never),
+        )
+
+        assertTrue(accepts(point(1.0 / 3.0)))
+    }
+
+    @Test
     fun `a completion beyond the slack of a linear row should be refused`() {
         val accepts = assertNotNull(capturedRealAcceptance(source(row(LinearOp.EQ, 0.25)), ExecutionControl.Never))
 

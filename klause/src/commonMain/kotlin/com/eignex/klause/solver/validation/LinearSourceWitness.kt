@@ -16,6 +16,12 @@ class LinearSourceWitness internal constructor(
     val objective: BigFraction?,
     /** Whether every original bound and active row holds without tolerance. */
     val exact: Boolean,
+    /**
+     * Largest amount, in source units, by which an original bound or active row misses its side. Zero exactly when
+     * [exact]. Rows accept a point within the absolute tolerance of their equilibrated scale, so this amount can
+     * exceed the absolute tolerance on a row of large coefficients.
+     */
+    val violation: BigFraction,
 ) {
     private val coordinates = values.toList()
 
@@ -29,6 +35,9 @@ internal sealed interface LinearSourceCheck {
     data object Declined : LinearSourceCheck
 }
 
+// Bounds read the absolute tolerance in source units. Row `i` reads it on the row the LP engine equilibrates, `2^p(i)
+// a(i)·x`, so in source units it admits `absolute * 2^-p(i)`: [LinearSourceProblem.toleranceRowScale] fixes `p` once
+// per source.
 internal fun checkLinearSourceWitness(
     source: LinearSourceProblem,
     values: List<BigFraction>,
@@ -46,26 +55,36 @@ internal fun checkLinearSourceWitness(
     val tolerance = source.semantics.effective.feasibilityTolerance ?: SourceTolerance()
     val absolute = BigFraction.of(tolerance.absolute.numerator, tolerance.absolute.denominator)
     val relative = BigFraction.of(tolerance.relative.numerator, tolerance.relative.denominator)
-    var exact = true
-    fun slack(bound: BigFraction, magnitude: BigFraction): BigFraction {
+    val scale = if (tolerance.isExact) null else source.toleranceRowScale
+    var violation = BigFraction.ZERO
+    fun slack(floor: BigFraction, bound: BigFraction, magnitude: BigFraction): BigFraction {
         val boundMagnitude = bound.magnitude()
         val scaled = relative * if (boundMagnitude > magnitude) boundMagnitude else magnitude
-        return if (absolute > scaled) absolute else scaled
+        return if (floor > scaled) floor else scaled
     }
-    fun satisfies(value: BigFraction, lower: BigFraction?, upper: BigFraction?, magnitude: BigFraction): Boolean {
-        if ((lower != null && value < lower) || (upper != null && value > upper)) exact = false
-        return (lower == null || value >= lower - slack(lower, magnitude)) &&
-            (upper == null || value <= upper + slack(upper, magnitude))
+    fun satisfies(
+        value: BigFraction,
+        lower: BigFraction?,
+        upper: BigFraction?,
+        magnitude: BigFraction,
+        floor: BigFraction,
+    ): Boolean {
+        val below = if (lower != null && value < lower) lower - value else BigFraction.ZERO
+        val above = if (upper != null && value > upper) value - upper else BigFraction.ZERO
+        if (below > violation) violation = below
+        if (above > violation) violation = above
+        return (lower == null || value >= lower - slack(floor, lower, magnitude)) &&
+            (upper == null || value <= upper + slack(floor, upper, magnitude))
     }
     for ((index, variable) in source.variableValues.withIndex()) {
         if (stoppedAfterVisit()) return LinearSourceCheck.Declined
         val value = values[index]
         if (variable.integer && value.den != BIG_ONE) return reject()
-        if (!satisfies(value, variable.lower?.fraction(), variable.upper?.fraction(), BigFraction.ZERO)) {
+        if (!satisfies(value, variable.lower?.fraction(), variable.upper?.fraction(), BigFraction.ZERO, absolute)) {
             return reject()
         }
     }
-    for (row in source.rowValues) {
+    for ((index, row) in source.rowValues.withIndex()) {
         if (stoppedAfterVisit()) return LinearSourceCheck.Declined
         val guard = row.indicator
         val trigger = if (guard?.whenOne == true) BigFraction.ONE else BigFraction.ZERO
@@ -78,7 +97,8 @@ internal fun checkLinearSourceWitness(
             activity += value
             magnitude += value.magnitude()
         }
-        if (!satisfies(activity, row.lower?.fraction(), row.upper?.fraction(), magnitude)) {
+        val floor = scale?.absoluteSlack(absolute, scale.exponent(index)) ?: absolute
+        if (!satisfies(activity, row.lower?.fraction(), row.upper?.fraction(), magnitude, floor)) {
             return reject()
         }
     }
@@ -93,7 +113,7 @@ internal fun checkLinearSourceWitness(
     return if (stop()) {
         LinearSourceCheck.Declined
     } else {
-        LinearSourceCheck.Accepted(LinearSourceWitness(source, values, objective, exact))
+        LinearSourceCheck.Accepted(LinearSourceWitness(source, values, objective, violation.isZero, violation))
     }
 }
 

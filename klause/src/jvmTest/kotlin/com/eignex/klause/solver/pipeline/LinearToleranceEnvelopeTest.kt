@@ -92,6 +92,29 @@ class LinearToleranceEnvelopeTest(private val upper: Boolean) {
     }
 
     @Test
+    fun `an absolute envelope should widen a large row by its equilibrated slack`() {
+        val coefficient = BigFraction.ofLong(30_000_000_000L)
+        val side = SemanticRational.ofLong(10_000_000_000L)
+        val source = LinearSourceProblem(listOf(LinearSourceVariable("x", false)),
+            listOf(LinearSourceRow(listOf(LinearSourceTerm(0, SemanticRational.ofLong(30_000_000_000L))),
+                lower = side.takeUnless { upper }, upper = side.takeIf { upper })),
+            semantics = SourceSemantics(SourceFormat.MPS, feasibilityTolerance = tolerance).resolve())
+        val envelope = assertNotNull(source.absoluteToleranceEnvelope(ExecutionControl.Never))
+        val row = envelope.rows.single()
+        val widened = assertNotNull(if (upper) row.upper else row.lower)
+        val boundary = BigFraction.of(widened.numerator, widened.denominator) * coefficient.reciprocal()
+        val outside = boundary + (if (upper) BigFraction.ONE else BigFraction.ONE.negated()) * coefficient.reciprocal()
+
+        val rowSlack = BigFraction.ofLong(1L shl 35) * slack
+        assertEquals(BigFraction.ofLong(10_000_000_000L) + if (upper) rowSlack else rowSlack.negated(),
+            BigFraction.of(widened.numerator, widened.denominator))
+        assertEquals(true, checkLinearSourceWitness(source, listOf(boundary), ExecutionControl.Never)
+            is LinearSourceCheck.Accepted)
+        assertEquals(false, checkLinearSourceWitness(source, listOf(outside), ExecutionControl.Never)
+            is LinearSourceCheck.Accepted)
+    }
+
+    @Test
     fun `a relative tolerance should decline an absolute envelope`() {
         val source = LinearSourceProblem(emptyList(), emptyList(), semantics = SourceSemantics(SourceFormat.MPS,
             feasibilityTolerance = tolerance.copy(relative = SemanticRational.ONE)).resolve())

@@ -22,6 +22,7 @@ import com.eignex.klause.ir.SourceIntId
 import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.ir.Term
+import com.eignex.klause.ir.ToleranceRowScale
 import com.eignex.klause.lp.exactForm
 import com.eignex.klause.solver.PreparedFactorProjections
 import com.eignex.klause.solver.Sample
@@ -40,9 +41,10 @@ import com.eignex.util.numbers.toLongExact
 
 // The sample-independent part of the real completion model of [problem] in which every relation reads [policy] as
 // [RealToleranceScope] defines it, with the slack its bound alone admits: `max(absolute, relative * abs(bound))`
-// for a row, a declaration or a member, and the absolute slack for the residual row `r - f(x) = 0` of a nonlinear
-// relation. Each such region lies inside the one the point check accepts, so an exact witness of [model] is a point
-// within tolerance, and a refutation shows that no point holds every relation within that slack.
+// for a declaration or a member, the same with the absolute part on the row's equilibrated scale for a row, and the
+// absolute slack for the residual row `r - f(x) = 0` of a nonlinear relation. Each such region lies inside the one
+// the point check accepts, so an exact witness of [model] is a point within tolerance, and a refutation shows that no
+// point holds every relation within that slack.
 //
 // An unconditional strict row states its closed margin row in every component. A component that holds exactly keeps
 // its exact encodings and declarations for its other relations. A source with a real product without
@@ -57,7 +59,7 @@ internal class ToleranceLinearLayout(private val problem: Problem, policy: Sourc
     private val declarations = ArrayList<ExactSearchRow>()
     private val lower = DoubleArray(problem.numRealVars) { problem.realLower[it] }
     private val upper = DoubleArray(problem.numRealVars) { problem.realUpper[it] }
-    private val rows = ToleranceRows(problem.numRealVars, policy)
+    private val rows = ToleranceRows(problem.numRealVars, policy, problem.toleranceRowScale)
 
     init {
         for ((index, factor) in problem.factors.withIndex()) {
@@ -105,7 +107,7 @@ internal class ToleranceLinearLayout(private val problem: Problem, policy: Sourc
             val factor = problem.factors[index]
             val attribution = EncodingAttribution(index, factor.boolVars.map(::SourceBoolId),
                 factor.intVars.map(::SourceIntId), factor.variables.reals.map(::SourceRealId))
-            val forms = fixedForms[index] ?: rows.sampledForms(factor, sample) ?: return null
+            val forms = fixedForms[index] ?: rows.sampledForms(index, factor, sample) ?: return null
             for (form in forms) factors += EncodedTheoryFactor(factor, form, attribution)
         }
         factors += declarations
@@ -125,6 +127,7 @@ private fun Factor.statesLinearly(): Boolean =
 private class ToleranceRows(
     private val realColumns: Int,
     private val policy: SourceTolerance,
+    private val scale: ToleranceRowScale,
 ) {
     private val residual = capturedSourceSlack(policy, BigFraction.ZERO)
 
@@ -176,7 +179,7 @@ private class ToleranceRows(
     }
 
     // The forms of a relation that reads [sample]'s discrete coordinates. Null when no linear statement exists.
-    fun sampledForms(factor: Factor, sample: Sample): List<LinearForm>? = when (factor) {
+    fun sampledForms(index: Int, factor: Factor, sample: Sample): List<LinearForm>? = when (factor) {
         is RealElement -> {
             val index = sample.exactIntValue(factor.idx)
             val position = if (index.fitsLong()) factor.position(index.toLongExact()) else null
@@ -194,14 +197,18 @@ private class ToleranceRows(
             LinearOp.EQ, BigFraction.ZERO, residual)))
         is ContinuousProduct -> factor.finiteChoices?.let { guardedProduct(factor, sample) }
         is LinearIndicator -> if (sample.exactIntValue(factor.indicator) == bigIntOf(if (factor.whenOne) 1L else 0L)) {
-            listOf(conjunction(statedRow(factor.row, sample)))
+            listOf(conjunction(statedRow(factor.row, sample, scale.exponent(index))))
         } else emptyList()
         else -> when (val form = factor.linearForm) {
             is LinearForm.Conjunction -> {
                 val margined = factor.statesStrictMargin(margin)
-                listOf(conjunction(form.rows.flatMap { statedRow(it, sample, margined) }))
+                listOf(conjunction(form.rows.withIndex().flatMap { (position, row) ->
+                    statedRow(row, sample, scale.exponent(index, position), margined)
+                }))
             }
-            is LinearForm.Disjunction -> clauses(form.rows.map { statedRow(it, sample) })
+            is LinearForm.Disjunction -> clauses(form.rows.withIndex().map { (position, row) ->
+                statedRow(row, sample, scale.exponent(index, position))
+            })
             else -> null
         }
     }
@@ -274,10 +281,15 @@ private class ToleranceRows(
         return forms
     }
 
-    // The rows one source row states at this point: an active non-strict row widened by the slack of its bound, a
-    // [margined] strict row as its closed margin row, and any other strict row, a disequality or the complement under
-    // a false activator exactly.
-    private fun statedRow(row: LinearRow, sample: Sample, margined: Boolean = false): List<LinearRow> {
+    // The rows one source row states at this point: an active non-strict row widened by the slack of its bound on the
+    // row's equilibrated [exponent], a [margined] strict row as its closed margin row, and any other strict row, a
+    // disequality or the complement under a false activator exactly.
+    private fun statedRow(
+        row: LinearRow,
+        sample: Sample,
+        exponent: Int,
+        margined: Boolean = false,
+    ): List<LinearRow> {
         val active = row.activator == LinearRow.ALWAYS || sample.boolValue(row.activator)
         val stated = row.exactForm(realColumns).comparison(active) { sample.boolValue(it) }
         val comparison = if (margined) stated.withMargin(margin) else stated
@@ -294,7 +306,7 @@ private class ToleranceRows(
             is IntegralConstants -> BigFraction.of(constants.exactBound, BIG_ONE)
             is RealConstants -> checkNotNull(BigFraction.ofDouble(constants.bound))
         }
-        return within(terms, comparison.op, bound, slack(source))
+        return within(terms, comparison.op, bound, capturedSourceSlack(policy, source, rowExponent = exponent))
     }
 
     // `terms op bound` widened by [slack]: an equality becomes the two rows of its band.

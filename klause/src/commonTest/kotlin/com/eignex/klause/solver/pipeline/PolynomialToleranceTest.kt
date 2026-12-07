@@ -415,18 +415,23 @@ class PolynomialToleranceTest {
             result.result.result).incumbent.value.rational)
     }
 
+    // Equilibration scales `300x` by 2^-8 and `-3x` by 2^-2, so an absolute 1/8 admits 1/2 on the lower row and
+    // 32 on the upper one. Rows of `300x` and `-300x` share 2^-8, where an absolute 1/32 admits 8 and the relative
+    // part dominates.
     private val adjacentSource = unrepresentableSource.replace("[3.0], [x], 0.5", "[300.0], [x], 99.5")
-    private val adjacentTolerance = SemanticOverrides(feasibilityTolerance = SourceTolerance(
-        absolute = SemanticRational.of(bigIntOf(1L), bigIntOf(2L)),
-        relative = SemanticRational.of(bigIntOf(1L), bigIntOf(10L)),
-    ))
+    private fun adjacentTolerance(absoluteDenominator: Long) = SemanticOverrides(
+        feasibilityTolerance = SourceTolerance(
+            absolute = SemanticRational.of(bigIntOf(1L), bigIntOf(absoluteDenominator)),
+            relative = SemanticRational.of(bigIntOf(1L), bigIntOf(10L)),
+        ),
+    )
 
     @Test
     fun `an adjacent printable optimum should preserve its exact coordinate`() {
         val source = adjacentSource.replace("solve satisfy;", "solve minimize x;")
-        val program = parseFlatZinc(source, semanticOverrides = adjacentTolerance).sourceProgram
+        val program = parseFlatZinc(source, semanticOverrides = adjacentTolerance(8L)).sourceProgram
 
-        val result = assertIs<SourceExecutionResult.Quadratic>(execute(source, adjacentTolerance))
+        val result = assertIs<SourceExecutionResult.Quadratic>(execute(source, adjacentTolerance(8L)))
 
         val optimum = assertIs<QuadraticOptimizationResult.Optimal>(result.result.result)
         val point = optimum.incumbent
@@ -441,9 +446,10 @@ class PolynomialToleranceTest {
 
     @Test
     fun `a relative row should bound the maximized mixed tolerance objective`() {
-        val source = adjacentSource.replace("solve satisfy;", "solve maximize x;")
+        val source = adjacentSource.replace("[-3.0], [x], -1.5", "[-300.0], [x], -100.0")
+            .replace("solve satisfy;", "solve maximize x;")
 
-        val result = assertIs<SourceExecutionResult.Quadratic>(execute(source, adjacentTolerance))
+        val result = assertIs<SourceExecutionResult.Quadratic>(execute(source, adjacentTolerance(32L)))
 
         val optimum = assertIs<QuadraticOptimizationResult.Optimal>(result.result.result)
         assertEquals(BigFraction.of(bigIntOf(199L), bigIntOf(540L)), optimum.bound.value.rational)

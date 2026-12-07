@@ -23,7 +23,9 @@ import com.eignex.klause.ir.RealConstants
 import com.eignex.klause.ir.RealVars
 import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.ir.Term
+import com.eignex.klause.ir.ToleranceRowScale
 import com.eignex.klause.ir.VarList
+import com.eignex.klause.ir.absoluteRowSlack
 import com.eignex.klause.lp.ExactComparison
 import com.eignex.klause.lp.exactComparison
 import com.eignex.klause.solver.Sample
@@ -77,13 +79,16 @@ internal fun Linear.marginRow(margin: BigFraction): ExactLinear {
     return ExactLinear.of(IntArray(size, ::ref), coefficients, LinearOp.LE, bound - margin)
 }
 
+// `max(absolute * 2^-rowExponent, relative * max(abs(bound), magnitude))`: a row of equilibrated exponent
+// [rowExponent] reads the absolute tolerance on its scaled form; declarations and residual rows read exponent zero.
 internal fun capturedSourceSlack(
     policy: SourceTolerance?,
     bound: BigFraction,
     magnitude: BigFraction = BigFraction.ZERO,
+    rowExponent: Int = 0,
 ): BigFraction {
     if (policy == null || policy.isExact) return BigFraction.ZERO
-    val absolute = BigFraction.of(policy.absolute.numerator, policy.absolute.denominator)
+    val absolute = absoluteRowSlack(BigFraction.of(policy.absolute.numerator, policy.absolute.denominator), rowExponent)
     val relative = BigFraction.of(policy.relative.numerator, policy.relative.denominator)
     val boundMagnitude = bound.magnitude()
     val scale = if (boundMagnitude > magnitude) boundMagnitude else magnitude
@@ -140,8 +145,9 @@ internal fun capturedRealAcceptance(source: Problem, cancellation: ExecutionCont
 
 // The tolerance reading of each relation over real coordinates, and which real coordinates hold exactly.
 //
-// Rows read the slack as MPS rows do: an active non-strict row holds within `max(absolute, relative *
-// max(abs(bound), sum(abs(a(i) * x(i)))))`. An unconditional strict row `a·x < b` over real coordinates holds as the
+// Rows read the slack as MPS rows do: an active non-strict row holds within `max(absolute * 2^-p, relative *
+// max(abs(bound), sum(abs(a(i) * x(i)))))`, where `p` is the row's exponent in [Problem.toleranceRowScale]. An
+// unconditional strict row `a·x < b` over real coordinates holds as the
 // closed row `a·x <= b - 1e-6`, exactly and in every component. A strict row under an activator, a disequality and
 // a row whose activator is false hold exactly. A finite membership admits a value within the slack of a member,
 // measured as a declaration bound.
@@ -183,7 +189,8 @@ internal class RealToleranceScope private constructor(
         }
         val point = if (sample.exactReals != null) sample else sample.copy(exactReals = reals)
         val exactPoint = ExactRealPoint(point, reals)
-        val check = ToleranceWitness(exactPoint, policy, cancellation)
+        val check = ToleranceWitness(exactPoint, policy, cancellation,
+            if (policy.isExact) null else source.toleranceRowScale)
         for (id in reals.indices) {
             cancellation.charge(1)
             if (cancellation()) return Verification.Indeterminate("tolerance declaration check cancelled")
@@ -308,6 +315,7 @@ private class ToleranceWitness(
     private val exactPoint: ExactRealPoint,
     private val policy: SourceTolerance,
     private val cancellation: ExecutionControl,
+    private val rowScale: ToleranceRowScale?,
 ) {
     private val point = exactPoint.sample
     private val reals = exactPoint.reals
@@ -363,10 +371,11 @@ private class ToleranceWitness(
 
     fun rows(id: Int, factor: Factor): Verification<Nothing, Nothing>? {
         val valid = if (factor is LinearIndicator) {
-            point.exactIntValue(factor.indicator) != bigIntOf(if (factor.whenOne) 1L else 0L) || holds(factor.row)
+            point.exactIntValue(factor.indicator) != bigIntOf(if (factor.whenOne) 1L else 0L) ||
+                holds(factor.row, exponent(id, 0))
         } else when (val form = factor.linearForm) {
-            is LinearForm.Conjunction -> form.rows.all(::holds)
-            is LinearForm.Disjunction -> form.rows.any(::holds)
+            is LinearForm.Conjunction -> form.rows.withIndex().all { (index, row) -> holds(row, exponent(id, index)) }
+            is LinearForm.Disjunction -> form.rows.withIndex().any { (index, row) -> holds(row, exponent(id, index)) }
             is LinearForm.Relaxation, null ->
                 return Verification.Indeterminate("real factor $id has no complete witness checker")
         }
@@ -374,12 +383,14 @@ private class ToleranceWitness(
         return if (valid) null else Verification.Rejected("real factor $id refutes the assignment within tolerance")
     }
 
-    private fun holds(row: LinearRow): Boolean {
+    private fun exponent(factor: Int, position: Int): Int = rowScale?.exponent(factor, position) ?: 0
+
+    private fun holds(row: LinearRow, exponent: Int): Boolean {
         cancellation.charge(row.size.toLong() + 1L)
         if (cancellation()) return false
         val active = row.activator == LinearRow.ALWAYS || exactPoint.truth(row.activator)
         if (active && row.readsSlack) {
-            slackedRow(row, point, policy, cancellation)?.let { return it }
+            slackedRow(row, point, policy, cancellation, exponent)?.let { return it }
         }
         return row.exactComparison(reals.size, active, exactPoint::truth).holdsAt(exactPoint)
     }
@@ -579,6 +590,7 @@ private fun slackedRow(
     sample: Sample,
     policy: SourceTolerance,
     cancellation: ExecutionControl,
+    exponent: Int,
 ): Boolean? {
     val constants = row.constants
     val bound = when (constants) {
@@ -610,7 +622,7 @@ private fun slackedRow(
         activity += term
         magnitude += term.magnitude()
     }
-    val slack = capturedSourceSlack(policy, bound, magnitude)
+    val slack = capturedSourceSlack(policy, bound, magnitude, exponent)
     if (cancellation()) return null
     return when (row.relation) {
         LinearOp.LE -> activity <= bound + slack
