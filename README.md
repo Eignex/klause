@@ -32,9 +32,9 @@ Klause covers SAT and MaxSAT, constraint programming, mixed-integer linear progr
 
 ## What makes Klause different
 
-Klause can combine global constraints, Boolean rules, and integer and real arithmetic in one model. A schedule can enforce a shared resource limit, choose which jobs to run, and optimize a real-valued cost. For supported models, local search and complete search can run together in a portfolio, so one worker can find good solutions while another works to prove optimality.
+A single Klause model can choose which jobs to run, keep shared equipment within capacity, and minimize costs that vary with run time. On supported models, one search can look for good solutions while another works to prove that a solution is optimal.
 
-Klause runs its own floating-point simplex inside search and can reuse the LP basis as bounds change. In exact mode it checks LP results in rational arithmetic before using them to prune search or support a proof. MPS and FlatZinc use feasibility tolerances by default. Pass `--exact` to require [rational certification](docs/21-lp-engine.md#lp-certification).
+Klause's built-in linear solver can reuse work as the search narrows the choices. In exact mode Klause checks the solver's results with exact arithmetic before using them to rule out possibilities or prove a result. MPS and FlatZinc allow small numerical differences by default. Pass `--exact` to require [exact checks](docs/21-lp-engine.md#lp-certification).
 
 ## Documentation
 
