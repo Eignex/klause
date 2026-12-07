@@ -312,7 +312,9 @@ private fun solveProjectedAndCertify(
     var sourceRefused = false
     if (result != null && result.optimal) {
         val timer = LpPhaseTimer(observer, LpSolvePhase.SOURCE_FLOAT_ACCEPTANCE)
-        val dualAccepted = floatDualFeasible(model, result, floatOffset)
+        // Numerical deductions take the engine's optimality on its scaled model as the optimum; exact deductions need
+        // the float duals to bound the objective.
+        val dualAccepted = context.numericalDeductions || floatDualFeasible(model, result, floatOffset)
         val accepted = dualAccepted && floatAccept(result)
         sourceRefused = dualAccepted && !accepted
         timer.finish(if (accepted) "ACCEPTED" else "REFUSED")
@@ -320,8 +322,6 @@ private fun solveProjectedAndCertify(
             return@use CertifiedLpResult(result, null, null, null, null, false, { null }, floatOptimum = result)
         }
         // Numerical deductions never complete exactly: a float optimum the caller refuses leaves the solve undecided.
-        // One whose float duals fail goes on to the authoritative model only for the dual proof and cleanup, which
-        // [LpCertificationSession] stops at under numerical deductions.
         if (sourceRefused && context.numericalDeductions) {
             return@use CertifiedLpResult(null, null, null, null, null, false, { null })
         }

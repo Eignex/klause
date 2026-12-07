@@ -215,10 +215,12 @@ also permits tolerance acceptance. Open theories and source LP optimization keep
 certification; leaf witnesses follow the source tolerance.
 An explicitly widened absolute MPS tolerance envelope uses exact deductions and
 completion throughout, because its working rows already state the accepted set.
-Under numerical deductions a float optimum that is not accepted leaves that LP solve
-undecided, whether the caller's source acceptance refuses its point or its duals fail the
-float check, the exact basis duals and the cleanup solve: neither the projected solve nor
-a certification session completes it through the exact ladder.
+Under numerical deductions a float optimum is the optimum when the engine declares its
+scaled model optimal; no dual check, exact basis duals or cleanup solve follows, and the
+caller's source acceptance alone decides its point. A point the caller refuses leaves that
+LP solve undecided: neither the projected solve nor a certification session completes it
+through the exact ladder. Under exact deductions a float optimum also needs float or exact
+basis duals that bound its objective.
 
 Numerical deductions compute no certificate. `FloatDeductionCertificate` sums the
 Lagrangian `L(y)` from the float duals in binary64 and lowers it by that summation's

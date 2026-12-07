@@ -69,7 +69,7 @@ class LpSolveTest {
     }
 
     @Test
-    fun `a numerical float optimum whose duals fail should not complete exactly`() {
+    fun `a numerical float optimum the engine declares optimal should be accepted without a dual proof`() {
         val model = LpBuilder().apply {
             val x = addRealVar(0.0, 10.0, cost = 1.0)
             addRealRow(intArrayOf(x), doubleArrayOf(2.0), Relation.GE, 3.0)
@@ -96,8 +96,8 @@ class LpSolveTest {
 
         val result = solveAndCertify(model, context = context, floatAccept = { true })
 
-        assertEquals(LpVerdict.INDETERMINATE, result.verdict)
-        assertNull(result.witness)
+        assertEquals(LpVerdict.TOLERANCE_OPTIMUM, result.verdict)
+        assertEquals(1.75, assertNotNull(result.floatOptimum).primal.single())
     }
 
     @Test

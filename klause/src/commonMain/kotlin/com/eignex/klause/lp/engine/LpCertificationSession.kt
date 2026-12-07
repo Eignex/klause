@@ -67,15 +67,17 @@ internal class LpCertificationSession(private val context: LpSolveContext, priva
             numericalLpRefutation(model, solver, result, cancellation, observer, context.refutationSlack)
                 ?.let { return it }
         }
-        // Tolerance semantics accept a float optimum before any exact work. Under numerical deductions a float optimum
-        // that is not accepted, whether its duals fail or the caller refuses its point, leaves the solve undecided;
-        // otherwise it falls through to the exact ladder.
+        // Tolerance semantics accept a float optimum before any exact work. Under numerical deductions the engine's
+        // optimality on its scaled model makes it the optimum and the caller decides its point; one the caller refuses
+        // leaves the solve undecided. Otherwise its float duals must bound the objective, or it falls through to the
+        // exact ladder.
         if ((claim == LpClaim.ATTAINED_OPTIMUM || claim == LpClaim.FEASIBLE_COMPLETION) &&
             floatAccept != null && result != null && result.optimal &&
             !cancellation()
         ) {
             val timer = LpPhaseTimer(observer, LpSolvePhase.FLOAT_ACCEPTANCE)
-            val float = floatOptimum(model, result, floatAccept, floatOffset, cancellation, observer)
+            val float = if (context.numericalDeductions) result.takeIf(floatAccept)
+            else floatOptimum(model, result, floatAccept, floatOffset, cancellation, observer)
             timer.finish(if (float != null) "ACCEPTED" else "REFUSED")
             float?.let {
                 return CertifiedLpResult(float, null, null, null, null, false, { null }, floatOptimum = float)
