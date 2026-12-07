@@ -569,7 +569,7 @@ class FiniteExecutionTest {
     }
 
     @Test
-    fun `maximization over a strict row should attain the bound less the fixed margin`() {
+    fun `maximization over a strict relation should attain the fixed margin within its row slack`() {
         val sources = mapOf(
             "two variables" to "var 0.0..1.0: x; var 0.0..0.5: y; constraint float_lt(x, y); solve maximize x;",
             "one variable" to "var 0.0..1.0: x; constraint float_lt(x, 0.5); solve maximize x;",
@@ -582,7 +582,10 @@ class FiniteExecutionTest {
         }
 
         assertEquals(sources.mapValues { FiniteSolveVerdict.OPTIMAL }, optima.mapValues { it.value.first })
-        assertTrue(optima.values.all { (_, x) -> kotlin.math.abs(x - 0.499999) <= 1e-12 }, "$optima")
+        // The row `x - y <= -margin` admits the absolute slack; the one-variable relation tightens the domain instead.
+        val expected = mapOf("two variables" to 0.5 - 1e-6 + 1e-7, "one variable" to 0.5 - 1e-6)
+        assertTrue(optima.all { (name, optimum) -> kotlin.math.abs(optimum.second - expected.getValue(name)) <= 1e-12 },
+            "$optima")
     }
 
     @Test

@@ -319,6 +319,10 @@ private fun solveProjectedAndCertify(
         if (accepted && !cancellation()) {
             return@use CertifiedLpResult(result, null, null, null, null, false, { null }, floatOptimum = result)
         }
+        // Numerical deductions never complete exactly: a float optimum the caller refuses leaves the solve undecided.
+        if (sourceRefused && context.numericalDeductions) {
+            return@use CertifiedLpResult(null, null, null, null, null, false, { null })
+        }
     }
     if (cancellation()) return@use CertifiedLpResult(null, null, null, null, null, false, { null })
     val timer = LpPhaseTimer(observer, LpSolvePhase.AUTHORITATIVE_IMPORT)
