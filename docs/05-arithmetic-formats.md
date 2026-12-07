@@ -126,8 +126,10 @@ its exponents once from its coefficients, under the budget of the first reader t
 needs them, and a matrix whose nonzero magnitudes lie in `[0.2, 5]` or that holds a
 non-finite coefficient keeps every `p(r) = 0`. Witness acceptance, nominal-equivalence
 qualification, the absolute-tolerance envelope, leaf search rows and polynomial row
-widening read the source's exponents. LP row bands read the exponents of the model
-the relaxation is built from, which after presolve is the working model's own matrix.
+widening read the source's exponents. LP relaxations carry no scaled band: under an
+absolute-only tolerance their rows add no band, and the float LP's own feasibility
+tolerance on its equilibrated working rows serves as the row tolerance. On the LP
+side, acceptance of the LP's point is the only reader of the source's exponents.
 For binary64 MPS with only integer columns, source preparation widens the working
 rows and bounds before exact integer propagation when nominal equivalence cannot be
 established and relative tolerance is zero. The absolute-tolerance envelope can
@@ -143,10 +145,12 @@ accepted point satisfies every row and bound without slack, and
 `LinearSourceWitness.violation` is its largest miss in source units. Cancellation
 withholds the point.
 
-A tolerance witness prints `c MPS source tolerance witness` and `c sourceViolation=`;
-the first one of a run also prints `c feasibilityRowScale=` with schema
-`mps-row-scale-v1`, base 2 and every nonzero row exponent its acceptance read, by row
-name, from `LinearSourceWitness.toleranceRowExponents`. A violation above the absolute
+A tolerance witness prints `c MPS source tolerance witness` and `c sourceViolation=`.
+When a row it misses by more than the absolute tolerance has a nonzero exponent, it
+also prints `c feasibilityRowScale=` with schema `mps-row-scale-v1`, base 2 and the
+nonzero exponents of exactly those rows, by row name, from
+`LinearSourceWitness.scaledRowExponents`; otherwise it prints no such line. A row
+absent from the line reads the absolute tolerance as written. A violation above the absolute
 tolerance adds a `c warning:` line naming what admits it: a row's equilibrated scale,
 or under a relative component either one. The warning never withholds the point or
 the verdict, and `c numericalSemantics=` keeps its key set.

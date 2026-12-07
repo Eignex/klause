@@ -82,6 +82,24 @@ class LinearSourceWitnessTest {
     }
 
     @Test
+    fun `an accepted point should list the exponents of only the rows it misses beyond the absolute tolerance`() {
+        val large = SemanticRational.ofLong(30_000_000_000L)
+        val source = LinearSourceProblem(
+            listOf(LinearSourceVariable("x", false)),
+            listOf(
+                LinearSourceRow(listOf(LinearSourceTerm(0, large)), lower = SemanticRational.ofLong(10_000_000_000L)),
+                LinearSourceRow(listOf(LinearSourceTerm(0, large)), upper = SemanticRational.ofLong(20_000_000_000L)),
+            ),
+            semantics = largeRow().semantics,
+        )
+        val third = checkNotNull(BigFraction.ofDouble(1.0 / 3.0))
+
+        val result = checkLinearSourceWitness(source, listOf(third), ExecutionControl.Never)
+
+        assertEquals(mapOf(0 to -35), assertIs<LinearSourceCheck.Accepted>(result).witness.scaledRowExponents)
+    }
+
+    @Test
     fun `a violation beyond the absolute tolerance on the equilibrated row should be rejected`() {
         val short = BigFraction.ofLong(3).reciprocal() - BigFraction.ofLong(1_000_000L).reciprocal()
 

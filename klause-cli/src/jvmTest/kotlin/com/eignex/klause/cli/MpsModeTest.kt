@@ -495,9 +495,12 @@ class MpsModeTest {
     }
 
     @Test
-    fun `a tolerance witness should print the row exponents its acceptance read once`() {
+    fun `a tolerance witness should print the exponents of only the rows that miss beyond the absolute tolerance`() {
         val source = File.createTempFile("mps-large-row-scale", ".mps").apply {
-            writeText("ROWS\n N COST\n G R\nCOLUMNS\n X COST 1 R 3e10\nRHS\n RHS R 1e10\nBOUNDS\n UP B X 1\nENDATA\n")
+            writeText(
+                "ROWS\n N COST\n G R\n L S\nCOLUMNS\n X COST 1 R 3e10 S 3e10\n" +
+                    "RHS\n RHS R 1e10 S 2e10\nBOUNDS\n UP B X 1\nENDATA\n",
+            )
             deleteOnExit()
         }
 
