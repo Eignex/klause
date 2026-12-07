@@ -2627,8 +2627,7 @@ internal class RevisedSimplex(
         for (j in 0 until numVars) {
             if (j % 256 == 0 && token()) return null
             if (status[j] == VarStatus.BASIC || model.fixed(j)) continue
-            var coefficient = 0.0
-            for (k in colPtr[j] until colPtr[j + 1]) coefficient += row[rowIdx[k]] * colVal[k]
+            val coefficient = row.dot(columnViews[j])
             val reducedCost = reducedCosts?.get(j) ?: (cost(j) - columnDot(dualValues, j))
             if (!coefficient.isFinite() || !reducedCost.isFinite()) return null
             val orientation = if (status[j] == VarStatus.AT_UPPER) -1.0 else 1.0
