@@ -49,7 +49,7 @@ internal class LpRowGeneration(
     private val workLimit: Long,
     // Shared by every working solve; 0 shares the limit a full-model solve would derive from its size.
     private val pivotLimit: Int,
-    // Builds a solver for a working set under the given work and pivot limits, 0 meaning the solver default.
+    // Builds a solver for a working set under the given work and pivot limits; a work limit of 0 is the solver default.
     private val newSolver: (LpModel, Long, Int) -> LpSolver?,
     // Returns the work charged for the solve, preparation included.
     private val chargeSolve: (LpSolver) -> Long,
