@@ -22,9 +22,7 @@ import com.eignex.klause.ir.LinearRow
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.Term
-import com.eignex.klause.ir.absoluteRowMultiplier
 import com.eignex.klause.ir.linearRows
-import com.eignex.klause.ir.toleranceRows
 import com.eignex.klause.ir.values
 import com.eignex.klause.lp.Contribution
 import com.eignex.klause.lp.ExactRelaxationBuilder
@@ -1217,29 +1215,14 @@ internal class CpToLpRelaxation(
             return expandedMagnitude(magnitude)
         }
 
-        // The absolute band reads the row's equilibrated scale `2^-p`, which the band multiplier carries; a relative
-        // magnitude is divided by it so the band stays `max(absolute * 2^-p, relative * magnitude)`.
         override fun sourceRowSlack(row: LinearRow, includeAbsolute: Boolean): LpRowSlack? {
             val policy = problem.semantics.effective.feasibilityTolerance ?: return null
             val absoluteOnly = policy.relative.numerator.isZero()
+            if (absoluteOnly && !includeAbsolute) return null
             val hasReals = (0 until row.size).any { Term.isReal(row.ref(it)) }
             if (!problem.semantics.relaxesRows(if (hasReals) 1 else 0)) return null
-            val multiplier = absoluteRowMultiplier(rowExponent(row))
-            if (absoluteOnly && !includeAbsolute && multiplier == 1.0) return null
-            if (absoluteOnly) return LpRowSlack(doubleArrayOf(multiplier), doubleArrayOf(0.0))
-            val relative = row.linearSourceSlack(this) ?: return null
-            return if (multiplier == 1.0) relative
-            else LpRowSlack(doubleArrayOf(multiplier), doubleArrayOf(relative.magnitude(0) / multiplier))
-        }
-
-        // The exponent of [row] among the tolerance rows of the factor being emitted; a row the factor does not
-        // state as written reads the widest exponent of its rows.
-        private fun rowExponent(row: LinearRow): Int {
-            val factor = currentFactorId.takeIf { it in problem.factors.indices } ?: return 0
-            val scale = problem.toleranceRowScale(cancellation) ?: throw LpAssemblyCancelled()
-            if (scale.isIdentity) return 0
-            val position = problem.factors[factor].toleranceRows.indexOfFirst { it === row }
-            return if (position >= 0) scale.exponent(factor, position) else scale.widestExponent(factor)
+            return if (absoluteOnly) LpRowSlack(doubleArrayOf(1.0), doubleArrayOf(0.0))
+            else row.linearSourceSlack(this)
         }
 
         override fun sourceRow(row: LinearRow, scale: BigFraction, emit: () -> Unit) {

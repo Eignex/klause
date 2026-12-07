@@ -10,7 +10,6 @@ import com.eignex.util.numbers.shl
 import com.eignex.util.numbers.times
 import com.eignex.util.numbers.toDouble
 import kotlin.math.abs
-import kotlin.math.pow
 
 // Power-of-two row exponents `p(i)` from the LP engine's equilibration kernel, with its passes and no-scaling window,
 // run on one source's own rows as written. An absolute feasibility tolerance `t` applies to the scaled row
@@ -25,9 +24,6 @@ internal class ToleranceRowScale private constructor(
     private val groupStart: IntArray,
     private val exponents: IntArray,
 ) {
-    // Whether every row keeps its source units.
-    val isIdentity: Boolean = exponents.all { it == 0 }
-
     // `p` of row [position] of [group], zero for a row the scale does not hold.
     fun exponent(group: Int, position: Int = 0): Int {
         if (group !in 0 until groupStart.size - 1) return 0
@@ -35,24 +31,10 @@ internal class ToleranceRowScale private constructor(
         return if (position >= 0 && row < groupStart[group + 1]) exponents[row] else 0
     }
 
-    // The smallest `p` over the rows of [group]: the widest residual any of its rows admits.
-    fun widestExponent(group: Int): Int {
-        if (group !in 0 until groupStart.size - 1) return 0
-        var widest = 0
-        var first = true
-        for (row in groupStart[group] until groupStart[group + 1]) {
-            if (first || exponents[row] < widest) widest = exponents[row]
-            first = false
-        }
-        return widest
-    }
-
     // `absolute * 2^-p`, the source residual [absolute] admits on a row of exponent [exponent].
     fun absoluteSlack(absolute: BigFraction, exponent: Int): BigFraction = absoluteRowSlack(absolute, exponent)
 
     companion object {
-        val IDENTITY: ToleranceRowScale = ToleranceRowScale(intArrayOf(0), IntArray(0))
-
         // Equilibrates the rows [forEachEntry] lists over [columns] columns. A non-finite coefficient leaves the
         // whole matrix unscaled, as does one whose nonzero magnitudes all lie inside the no-scaling window. Every
         // row visit and equilibration pass charges its entries to [control]; null once [control] stops.
@@ -141,9 +123,6 @@ internal fun absoluteRowSlack(absolute: BigFraction, exponent: Int): BigFraction
     exponent < 0 -> absolute * BigFraction.of(BIG_ONE shl -exponent, BIG_ONE)
     else -> absolute * BigFraction.of(BIG_ONE, BIG_ONE shl exponent)
 }
-
-// `2^-p` as an exact double: the multiplier of the absolute tolerance on a row of exponent [exponent].
-internal fun absoluteRowMultiplier(exponent: Int): Double = if (exponent == 0) 1.0 else 2.0.pow(-exponent)
 
 // One group per source row, over declaration-order columns; null once [control] stops.
 internal fun LinearSourceProblem.equilibratedRowScale(control: ExecutionControl): ToleranceRowScale? =

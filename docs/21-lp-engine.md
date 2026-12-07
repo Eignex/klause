@@ -138,7 +138,9 @@ binary logarithm from the magnitude's binary exponent and significand, so every 
 chooses the same exponents. Tolerance acceptance runs that kernel, with the engine's
 passes and no-scaling window, on a source's own rows; the engine scales its working
 model, whose presolved rows, cuts and auxiliary columns can take other exponents
-([tolerance publication](05-arithmetic-formats.md#tolerance-publication)).
+([tolerance publication](05-arithmetic-formats.md#tolerance-publication)). Relaxation
+rows carry no band from the source's exponents: the engine's feasibility tolerance on
+its own scaled rows is their row tolerance.
 Safeguards include small-pivot checks, refactor and
 recompute, logical repair, unscaled fallback and bounded Bland recovery on primal
 stalls. A dual-infeasible cold slack basis can try bounded dual phase I on a working
