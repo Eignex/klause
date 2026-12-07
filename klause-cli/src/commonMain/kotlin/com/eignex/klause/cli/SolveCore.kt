@@ -267,6 +267,7 @@ internal object SolveCore {
                 emit("  lp-harvest: ${parts.joinToString(", ")} ($dims)")
             }
         }
+        if (stats?.componentProofRefuted == true) emit("  presolve-component-proof: root-infeasible")
         // Asking the problem for its own `baked` would force a fresh root fixpoint on a rebuilt problem.
         if (stats?.infeasible == true) {
             emit("  INFEASIBLE: presolve proved the problem unsatisfiable")

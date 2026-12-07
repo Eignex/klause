@@ -17702,10 +17702,12 @@ final class com.eignex.klause.solver.result/PresolveSizeStats { // com.eignex.kl
 }
 
 final class com.eignex.klause.solver.result/PresolveStats { // com.eignex.klause.solver.result/PresolveStats|null[0]
-    constructor <init>(kotlin.collections/List<kotlin/String> = ..., kotlin/Int = ..., kotlin/Boolean = ..., com.eignex.klause.solver.result/LpHarvestReport? = ..., com.eignex.klause.solver.result/LpStats = ..., kotlin.time/Duration = ..., com.eignex.klause.solver.result/PresolveEffortStats? = ...) // com.eignex.klause.solver.result/PresolveStats.<init>|<init>(kotlin.collections.List<kotlin.String>;kotlin.Int;kotlin.Boolean;com.eignex.klause.solver.result.LpHarvestReport?;com.eignex.klause.solver.result.LpStats;kotlin.time.Duration;com.eignex.klause.solver.result.PresolveEffortStats?){}[0]
+    constructor <init>(kotlin.collections/List<kotlin/String> = ..., kotlin/Int = ..., kotlin/Boolean = ..., com.eignex.klause.solver.result/LpHarvestReport? = ..., com.eignex.klause.solver.result/LpStats = ..., kotlin.time/Duration = ..., com.eignex.klause.solver.result/PresolveEffortStats? = ..., kotlin/Boolean = ...) // com.eignex.klause.solver.result/PresolveStats.<init>|<init>(kotlin.collections.List<kotlin.String>;kotlin.Int;kotlin.Boolean;com.eignex.klause.solver.result.LpHarvestReport?;com.eignex.klause.solver.result.LpStats;kotlin.time.Duration;com.eignex.klause.solver.result.PresolveEffortStats?;kotlin.Boolean){}[0]
 
     final val bakeElapsed // com.eignex.klause.solver.result/PresolveStats.bakeElapsed|{}bakeElapsed[0]
         final fun <get-bakeElapsed>(): kotlin.time/Duration // com.eignex.klause.solver.result/PresolveStats.bakeElapsed.<get-bakeElapsed>|<get-bakeElapsed>(){}[0]
+    final val componentProofRefuted // com.eignex.klause.solver.result/PresolveStats.componentProofRefuted|{}componentProofRefuted[0]
+        final fun <get-componentProofRefuted>(): kotlin/Boolean // com.eignex.klause.solver.result/PresolveStats.componentProofRefuted.<get-componentProofRefuted>|<get-componentProofRefuted>(){}[0]
     final val constraintsRemoved // com.eignex.klause.solver.result/PresolveStats.constraintsRemoved|{}constraintsRemoved[0]
         final fun <get-constraintsRemoved>(): kotlin/Int // com.eignex.klause.solver.result/PresolveStats.constraintsRemoved.<get-constraintsRemoved>|<get-constraintsRemoved>(){}[0]
     final val effort // com.eignex.klause.solver.result/PresolveStats.effort|{}effort[0]
@@ -17726,7 +17728,8 @@ final class com.eignex.klause.solver.result/PresolveStats { // com.eignex.klause
     final fun component5(): com.eignex.klause.solver.result/LpStats // com.eignex.klause.solver.result/PresolveStats.component5|component5(){}[0]
     final fun component6(): kotlin.time/Duration // com.eignex.klause.solver.result/PresolveStats.component6|component6(){}[0]
     final fun component7(): com.eignex.klause.solver.result/PresolveEffortStats? // com.eignex.klause.solver.result/PresolveStats.component7|component7(){}[0]
-    final fun copy(kotlin.collections/List<kotlin/String> = ..., kotlin/Int = ..., kotlin/Boolean = ..., com.eignex.klause.solver.result/LpHarvestReport? = ..., com.eignex.klause.solver.result/LpStats = ..., kotlin.time/Duration = ..., com.eignex.klause.solver.result/PresolveEffortStats? = ...): com.eignex.klause.solver.result/PresolveStats // com.eignex.klause.solver.result/PresolveStats.copy|copy(kotlin.collections.List<kotlin.String>;kotlin.Int;kotlin.Boolean;com.eignex.klause.solver.result.LpHarvestReport?;com.eignex.klause.solver.result.LpStats;kotlin.time.Duration;com.eignex.klause.solver.result.PresolveEffortStats?){}[0]
+    final fun component8(): kotlin/Boolean // com.eignex.klause.solver.result/PresolveStats.component8|component8(){}[0]
+    final fun copy(kotlin.collections/List<kotlin/String> = ..., kotlin/Int = ..., kotlin/Boolean = ..., com.eignex.klause.solver.result/LpHarvestReport? = ..., com.eignex.klause.solver.result/LpStats = ..., kotlin.time/Duration = ..., com.eignex.klause.solver.result/PresolveEffortStats? = ..., kotlin/Boolean = ...): com.eignex.klause.solver.result/PresolveStats // com.eignex.klause.solver.result/PresolveStats.copy|copy(kotlin.collections.List<kotlin.String>;kotlin.Int;kotlin.Boolean;com.eignex.klause.solver.result.LpHarvestReport?;com.eignex.klause.solver.result.LpStats;kotlin.time.Duration;com.eignex.klause.solver.result.PresolveEffortStats?;kotlin.Boolean){}[0]
     final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.solver.result/PresolveStats.equals|equals(kotlin.Any?){}[0]
     final fun hashCode(): kotlin/Int // com.eignex.klause.solver.result/PresolveStats.hashCode|hashCode(){}[0]
     final fun toString(): kotlin/String // com.eignex.klause.solver.result/PresolveStats.toString|toString(){}[0]
