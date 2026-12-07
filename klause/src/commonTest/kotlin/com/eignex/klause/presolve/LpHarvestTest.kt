@@ -1,5 +1,6 @@
 package com.eignex.klause.presolve
 
+import com.eignex.klause.factor.arithmetic.ExactLinear
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.FloatSemantics
@@ -13,6 +14,9 @@ import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.lp.bounding.LpEngine
 import com.eignex.klause.lp.bounding.LpParams
 import com.eignex.klause.lp.bounding.LpPlan
+import com.eignex.klause.lp.bounding.admitsPresolveComponentProof
+import com.eignex.klause.lp.bounding.presolveComponentProof
+import com.eignex.klause.lp.engine.LpZeroObjectivePricing
 import com.eignex.klause.lp.relaxation.CpToLpRelaxation
 import com.eignex.klause.lp.relaxation.RootDomains
 import com.eignex.klause.propagation.PropagationResult
@@ -21,8 +25,12 @@ import com.eignex.klause.propagation.bake
 import com.eignex.klause.propagation.baked
 import com.eignex.klause.solver.FactorProjectionProviders
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.solver.result.LpRoute
+import com.eignex.klause.solver.result.LpStatsSink
 import com.eignex.klause.solver.result.SolveStatsSink
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.util.numbers.BigFraction
+import com.eignex.util.numbers.bigIntOf
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -199,17 +207,68 @@ class LpHarvestTest {
         assertSameFeasibleSet(problem, harvested, hi = 5)
     }
 
-    private fun coverSystem(): Problem = Problem(
-        0,
-        3,
-        arrayOf(IntDomain(0, 10), IntDomain(0, 10), IntDomain(0, 10)),
-        arrayOf<Factor>(
+    private fun coverSystem(independentRows: Int = 0): Problem {
+        val columns = if (independentRows == 0) 3 else 3 + 2 * (independentRows + 1)
+        val cover = arrayOf<Factor>(
             Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 3),
             Linear(intArrayOf(1, 1), intArrayOf(1, 2), LinearOp.GE, 3),
             Linear(intArrayOf(1, 1), intArrayOf(0, 2), LinearOp.GE, 3),
             Linear(intArrayOf(1, 1, 1), intArrayOf(0, 1, 2), LinearOp.LE, 4),
-        ),
-    )
+        )
+        val unrelated = Array<Factor>(2 * independentRows) { row ->
+            val column = 3 + row + row / independentRows
+            Linear(intArrayOf(1, 1), intArrayOf(column, column + 1), LinearOp.GE, 3)
+        }
+        return Problem(0, columns, Array(columns) { IntDomain(0, 10) }, cover + unrelated)
+    }
+
+    private fun Problem.withExactRows(denominator: Long = 1L): Problem = withFactors(factors.map { factor ->
+        val row = factor as Linear
+        val divisor = bigIntOf(denominator)
+        val coefficients = List(row.size) { BigFraction.of(bigIntOf(row.coeff(it)), divisor) }
+        ExactLinear.of(IntArray(row.size, row::ref), coefficients, row.op, BigFraction.of(bigIntOf(row.bound), divisor))
+    })
+
+    @Test
+    fun `a component should refute a nonconstant objective source before integer probing`() {
+        val problem = coverSystem(independentRows = 24).withExactRows()
+        val objective = LinearObjective(intCoefficients = LongArray(problem.numIntVars) { 1L })
+        val config = PresolveConfig.parse("off,+probe-int-bounds,+lp-harvest")
+        val budget = PresolveBudget(64_000_000)
+
+        val result = PresolvePipeline.run(problem, objective, config, false, presolveBudget = budget)
+
+        assertTrue(result.stats.infeasible)
+        assertEquals(1L, result.stats.lpStats.phases["PRESOLVE_COMPONENT_PROOF_ROOT"]?.outcomes?.get("REFUTED"))
+    }
+
+    @Test
+    fun `a component query should decline unaffordable parent assembly`() {
+        val problem = coverSystem(independentRows = 24).bake()
+        val stats = LpStatsSink(LpRoute.ROOT)
+        val budget = PresolveBudget(1_500L)
+        val pricing = LpZeroObjectivePricing.MIN_BOUND_SUPPORT
+
+        presolveComponentProof(problem, budget.orSpent(ExecutionControl.Never), pricing, null, stats)
+
+        assertTrue(budget.remaining() > 0L)
+        assertEquals(1L, stats.snapshot().phases["PRESOLVE_COMPONENT_PROOF_ROOT"]?.outcomes?.get("SOURCE_DECLINED"))
+    }
+
+    @Test
+    fun `component proof admission should decline tolerance on scaled integer rows`() {
+        val tolerance = SourceTolerance(absolute = SemanticRational.of(bigIntOf(1), bigIntOf(10)))
+        val source = coverSystem(independentRows = 24).withExactRows(denominator = 10L)
+        val policies = listOf(
+            SourceSemantics(SourceFormat.MPS, feasibilityTolerance = tolerance),
+            SourceSemantics(SourceFormat.IR, floats = FloatSemantics.Continuous, feasibilityTolerance = tolerance),
+        )
+
+        for (policy in policies) {
+            val problem = source.withSourceSemantics(policy.resolve()).bake()
+            assertFalse(problem.admitsPresolveComponentProof(), policy.format.toString())
+        }
+    }
 
     @Test
     fun `numerical harvest should keep typed integer rows exact`() {
