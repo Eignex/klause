@@ -320,6 +320,8 @@ private fun solveProjectedAndCertify(
             return@use CertifiedLpResult(result, null, null, null, null, false, { null }, floatOptimum = result)
         }
         // Numerical deductions never complete exactly: a float optimum the caller refuses leaves the solve undecided.
+        // One whose float duals fail goes on to the authoritative model only for the dual proof and cleanup, which
+        // [LpCertificationSession] stops at under numerical deductions.
         if (sourceRefused && context.numericalDeductions) {
             return@use CertifiedLpResult(null, null, null, null, null, false, { null })
         }
