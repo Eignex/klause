@@ -225,6 +225,11 @@ relative scale. An infinite scale prevents pricing that band's row under positiv
 relative tolerance. Fixed integer products retain their residual band alone.
 Nominal coefficients stay unchanged, and zero-tolerance sources emit their ordinary rows.
 Rebinding, row scopes, layout changes and exact capture retain the bands with the row.
+Bands read no equilibrated row scale. Under an absolute-only tolerance a source row
+adds no band, and the float LP's own feasibility tolerance on its scaled working rows
+serves as the row tolerance; a caller that asks for the absolute part gets the plain
+absolute tolerance. Only acceptance of a relaxation's point reads the source's row
+exponents ([tolerance publication](05-arithmetic-formats.md#tolerance-publication)).
 
 Absolute values, extrema, variable selection, first powers and guarded choice products
 retain the result and expression magnitudes when emitting their linear consequences.
@@ -792,7 +797,8 @@ guidance bound survives a weaker exact fallback with its supporting cut families
 only a stronger checked replacement changes that attribution.
 
 The MPS absolute-tolerance envelope prepares declarations and each stated row side
-widened by the captured absolute feasibility slack before lowering and separation.
+widened by the captured absolute feasibility slack, on each row's equilibrated scale,
+before lowering and separation.
 It preserves missing sides, exact integrality, indicator activation and the original
 objective. Relative feasibility tolerance is unsupported. Its working model requires
 exact deductions and exact leaf completion, so no second band enlarges the accepted set.
