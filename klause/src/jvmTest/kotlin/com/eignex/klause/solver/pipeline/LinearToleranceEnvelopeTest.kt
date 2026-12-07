@@ -18,6 +18,7 @@ import org.junit.runners.Parameterized
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertSame
@@ -91,27 +92,49 @@ class LinearToleranceEnvelopeTest(private val upper: Boolean) {
             is LinearSourceCheck.Accepted)
     }
 
-    @Test
-    fun `an absolute envelope should widen a large row by its equilibrated slack`() {
-        val coefficient = BigFraction.ofLong(30_000_000_000L)
+    private val largeCoefficient = BigFraction.ofLong(30_000_000_000L)
+
+    private fun largeRow(): LinearSourceProblem {
         val side = SemanticRational.ofLong(10_000_000_000L)
-        val source = LinearSourceProblem(listOf(LinearSourceVariable("x", false)),
+        return LinearSourceProblem(listOf(LinearSourceVariable("x", false)),
             listOf(LinearSourceRow(listOf(LinearSourceTerm(0, SemanticRational.ofLong(30_000_000_000L))),
                 lower = side.takeUnless { upper }, upper = side.takeIf { upper })),
             semantics = SourceSemantics(SourceFormat.MPS, feasibilityTolerance = tolerance).resolve())
-        val envelope = assertNotNull(source.absoluteToleranceEnvelope(ExecutionControl.Never))
-        val row = envelope.rows.single()
+    }
+
+    private fun widenedSide(source: LinearSourceProblem): BigFraction {
+        val row = assertNotNull(source.absoluteToleranceEnvelope(ExecutionControl.Never)).rows.single()
         val widened = assertNotNull(if (upper) row.upper else row.lower)
-        val boundary = BigFraction.of(widened.numerator, widened.denominator) * coefficient.reciprocal()
-        val outside = boundary + (if (upper) BigFraction.ONE else BigFraction.ONE.negated()) * coefficient.reciprocal()
+        return BigFraction.of(widened.numerator, widened.denominator)
+    }
+
+    @Test
+    fun `an absolute envelope should widen a large row by its equilibrated slack`() {
+        val widened = widenedSide(largeRow())
 
         val rowSlack = BigFraction.ofLong(1L shl 35) * slack
-        assertEquals(BigFraction.ofLong(10_000_000_000L) + if (upper) rowSlack else rowSlack.negated(),
-            BigFraction.of(widened.numerator, widened.denominator))
-        assertEquals(true, checkLinearSourceWitness(source, listOf(boundary), ExecutionControl.Never)
-            is LinearSourceCheck.Accepted)
-        assertEquals(false, checkLinearSourceWitness(source, listOf(outside), ExecutionControl.Never)
-            is LinearSourceCheck.Accepted)
+        assertEquals(BigFraction.ofLong(10_000_000_000L) + if (upper) rowSlack else rowSlack.negated(), widened)
+    }
+
+    @Test
+    fun `the source should accept the widened side of a large row`() {
+        val source = largeRow()
+        val boundary = widenedSide(source) * largeCoefficient.reciprocal()
+
+        val result = checkLinearSourceWitness(source, listOf(boundary), ExecutionControl.Never)
+
+        assertIs<LinearSourceCheck.Accepted>(result)
+    }
+
+    @Test
+    fun `the source should refuse a point beyond the widened side of a large row`() {
+        val source = largeRow()
+        val step = if (upper) largeCoefficient.reciprocal() else largeCoefficient.reciprocal().negated()
+        val outside = widenedSide(source) * largeCoefficient.reciprocal() + step
+
+        val result = checkLinearSourceWitness(source, listOf(outside), ExecutionControl.Never)
+
+        assertIs<LinearSourceCheck.Rejected>(result)
     }
 
     @Test

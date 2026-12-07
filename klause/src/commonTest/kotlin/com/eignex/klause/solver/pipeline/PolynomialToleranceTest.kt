@@ -416,8 +416,7 @@ class PolynomialToleranceTest {
     }
 
     // Equilibration scales `300x` by 2^-8 and `-3x` by 2^-2, so an absolute 1/8 admits 1/2 on the lower row and
-    // 32 on the upper one. Rows of `300x` and `-300x` share 2^-8, where an absolute 1/32 admits 8 and the relative
-    // part dominates.
+    // 32 on the upper one, and an absolute 1/32 admits 8 on the upper row, under its relative part near `x = 0.37`.
     private val adjacentSource = unrepresentableSource.replace("[3.0], [x], 0.5", "[300.0], [x], 99.5")
     private fun adjacentTolerance(absoluteDenominator: Long) = SemanticOverrides(
         feasibilityTolerance = SourceTolerance(
@@ -446,7 +445,7 @@ class PolynomialToleranceTest {
 
     @Test
     fun `a relative row should bound the maximized mixed tolerance objective`() {
-        val source = adjacentSource.replace("[-3.0], [x], -1.5", "[-300.0], [x], -100.0")
+        val source = adjacentSource.replace("constraint float_lin_le([-3.0], [x], -1.5);\n", "")
             .replace("solve satisfy;", "solve maximize x;")
 
         val result = assertIs<SourceExecutionResult.Quadratic>(execute(source, adjacentTolerance(32L)))
