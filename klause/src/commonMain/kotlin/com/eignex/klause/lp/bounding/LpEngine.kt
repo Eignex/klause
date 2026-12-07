@@ -482,22 +482,25 @@ internal class LpEngine(
         check(!closed) { "LP engine is closed" }
     }
 
+    // Returns the work charged.
     internal fun observeRootSolve(
         solver: LpSolver,
         metrics: com.eignex.klause.lp.engine.LpSolveMetrics = solver.lastMetrics,
-    ) {
-        observeRootWork(metrics)
+    ): Long {
+        val charged = observeRootWork(metrics)
         observeSparseTrial(solver)
+        return charged
     }
 
     internal fun observeRootWork(
         metrics: com.eignex.klause.lp.engine.LpSolveMetrics,
         finished: Boolean = true,
-    ) {
+    ): Long {
         val charged = if (retainedRootEnabled) metrics.copy(workOps =
             saturatedAdd(metrics.workOps, metrics.preparationOps)) else metrics
         sink.lp.observeEngineCost(LpRoute.ROOT, charged, finished)
         chargeWork(charged.workOps)
+        return charged.workOps
     }
 
     internal fun retainRootPrimalGuidance(

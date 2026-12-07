@@ -79,7 +79,7 @@ class LpRowGenerationTest {
     fun `scan work counts against the work limit`() {
         val model = tradeoffModel()
 
-        val outcome = generation(model, workLimit = 2 * model.extent()).solve()
+        val outcome = generation(model, workLimit = 6 * model.extent()).solve()
 
         assertIs<LpRowGenerationOutcome.Declined>(outcome)
     }
@@ -112,11 +112,8 @@ class LpRowGenerationTest {
 
     @Test
     fun `a row heavy root bound comes from delayed rows`() {
-        val problem = Problem(0, 2, Array(2) { IntDomain(0, 10) }, TRADEOFF_ROWS.map { (a, b, rhs) ->
-            Linear(longArrayOf(a.toLong(), b.toLong()), intArrayOf(0, 1), LinearOp.LE, rhs)
-        }).bake()
         val sink = SolveStatsSink("row-heavy-root")
-        LpEngine(problem, LinearObjective(intCoefficients = longArrayOf(-2L, -1L)),
+        LpEngine(tradeoffProblem(), LinearObjective(intCoefficients = longArrayOf(-2L, -1L)),
             LpParams(lpPlan = LpPlan(bounding = true)), sink).use { engine ->
 
             val bound = engine.rootLpRelaxationBound(assertNotNull(engine.lpRelaxer), emptyList())
@@ -126,12 +123,31 @@ class LpRowGenerationTest {
         }
     }
 
+    @Test
+    fun `a root work limit that cannot fund the loop keeps full assembly`() {
+        val sink = SolveStatsSink("row-heavy-root")
+        val params = LpParams(lpPlan = LpPlan(bounding = true, lpWorkBudgetFraction = 0.01), solveBudgetMillis = 1L)
+        val objective = LinearObjective(intCoefficients = longArrayOf(-2L, -1L))
+        LpEngine(tradeoffProblem(), objective, params, sink).use { engine ->
+
+            val bound = engine.rootLpRelaxationBound(assertNotNull(engine.lpRelaxer), emptyList())
+
+            assertNull(sink.snapshot().lp.phases["ROW_GENERATION_ROOT"])
+            assertTrue(bound <= -19.0)
+        }
+    }
+
     private fun generation(
         model: LpModel,
         workLimit: Long = 0L,
         newSolver: (LpModel) -> LpSolver? = { RevisedSimplex(it) },
     ) = LpRowGeneration(model, assertNotNull(LpRowGeneration.eligibleRows(model, IntArray(model.m) { it })),
-        ExecutionControl.Never, workLimit, { working, _ -> newSolver(working) }, chargeSolve = {}, chargeWork = {})
+        ExecutionControl.Never, workLimit, pivotLimit = 0, { working, _, _ -> newSolver(working) },
+        chargeSolve = { it.lastMetrics.workOps }, chargeWork = {})
+
+    private fun tradeoffProblem() = Problem(0, 2, Array(2) { IntDomain(0, 10) }, TRADEOFF_ROWS.map { (a, b, rhs) ->
+        Linear(longArrayOf(a.toLong(), b.toLong()), intArrayOf(0, 1), LinearOp.LE, rhs)
+    }).bake()
 
     private fun bound(model: LpModel, duals: DoubleArray): Double? =
         certifiedTightObjectiveLowerBound(model, duals, null, ProductionLpCertificationPolicy)

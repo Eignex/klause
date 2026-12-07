@@ -107,15 +107,16 @@ internal fun LpEngine.dualSimplex(
     model: LpModel,
     cancellation: ExecutionControl,
     workLimit: Long = nodeWorkBudget(),
+    iterationLimit: Int = nodePivotBudget(),
 ): TableauCutSolver {
     requireOpen()
     if (params.lpPlan.componentOwnership) return newComponentTableauCutSolver(
-        model, cancellation, nodePivotBudget(), workLimit, adaptiveWork, solveContext.engineFactory, pricingOptions,
+        model, cancellation, iterationLimit, workLimit, adaptiveWork, solveContext.engineFactory, pricingOptions,
     )
     return newTableauCutSolver(
         model,
         cancellation,
-        iterationLimit = nodePivotBudget(),
+        iterationLimit = iterationLimit,
         workLimit = workLimit,
         trackDegeneracy = adaptiveWork,
         pricing = pricingOptions,

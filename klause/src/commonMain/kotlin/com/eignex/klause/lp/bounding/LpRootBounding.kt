@@ -230,10 +230,11 @@ private fun LpEngine.standaloneRootLpRelaxationBound(
     val relaxation = relaxer.build(PropagationSession(problem), globalCuts, cancellation)
     if (relaxation.model.n == 0) return Double.NaN
     noteRootOverhead(relaxation.model.m.toLong())
-    LpRowGeneration.eligibleRows(relaxation.model, relaxation.rowFactorIds)?.let { omissible ->
-        return rowGenerationRootBound(relaxation, omissible, cancellation)
-    }
-    val simplex = dualSimplex(relaxation.model, cancellation)
+    val workLimit = nodeWorkBudget()
+    LpRowGeneration.eligibleRows(relaxation.model, relaxation.rowFactorIds)
+        ?.takeIf { LpRowGeneration.affordable(relaxation.model, workLimit) }
+        ?.let { omissible -> return rowGenerationRootBound(relaxation, omissible, workLimit, cancellation) }
+    val simplex = dualSimplex(relaxation.model, cancellation, workLimit)
     val result = try {
         simplex.solve()
     } finally {
@@ -254,13 +255,14 @@ private fun LpEngine.standaloneRootLpRelaxationBound(
 private fun LpEngine.rowGenerationRootBound(
     relaxation: LpRelaxation,
     omissible: BooleanArray,
+    workLimit: Long,
     cancellation: ExecutionControl,
 ): Double {
     val started = TimeSource.Monotonic.markNow()
     val before = totalSolveWork()
     val generation = LpRowGeneration(
-        relaxation.model, omissible, cancellation, workLimit = nodeWorkBudget(),
-        newSolver = { model, limit -> dualSimplex(model, cancellation, limit) },
+        relaxation.model, omissible, cancellation, workLimit, pivotLimit = nodePivotBudget(),
+        newSolver = { model, work, pivots -> dualSimplex(model, cancellation, work, pivots) },
         chargeSolve = { observeRootSolve(it) },
         chargeWork = ::noteRootOverhead,
     )
