@@ -30,10 +30,10 @@ private fun jsonString(value: String): String = buildString {
     append('"')
     for (character in value) {
         when {
-        character == '"' || character == '\\' -> append('\\').append(character)
-        character < ' ' -> append("\\u").append(character.code.toString(16).padStart(4, '0'))
-        else -> append(character)
-    }
+            character == '"' || character == '\\' -> append('\\').append(character)
+            character < ' ' -> append("\\u").append(character.code.toString(16).padStart(4, '0'))
+            else -> append(character)
+        }
     }
     append('"')
 }
