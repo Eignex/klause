@@ -1142,6 +1142,11 @@ A component request does not establish that a component owner was constructed;
 use the component lifecycle counters for that. Query work is the delta of charged
 LP operations and overlaps assembly, numerical and certificate counters. Its time
 also includes nested stages; do not add those observations together.
+`PRESOLVE_COMPONENT_PROOF_ROOT` records the finite presolve query that solves compact
+independent LP blocks before integer probing. `REFUTED` is a whole-parent contradiction,
+`INCONCLUSIVE` solved at least one block without one, `SOURCE_DECLINED` stopped at the
+source screen, `DECLINED` found no admissible block or work, and `INTERRUPTED` observed
+a stop. Its steps count block solves, and its work is the presolve allowance it spent.
 
 ## Worker admission qualification
 

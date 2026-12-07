@@ -46,14 +46,17 @@ rounds, the harvest rerunning only when it tightened something. Automatic harves
 skips clausal satisfaction unless rewrites expose cardinalities with stronger LP rows,
 and propagator-only symmetry does not change that eligibility; explicit
 `+lp-harvest`, nonclausal sources and optimization keep it.
-When the harvest and construction-time integer probing are both scheduled, a
-bounded proof query tests compact independent blocks of closed integer linear
-relaxations with exact source feasibility before probing; a positive source
-feasibility tolerance, the numerical default for MPS and FlatZinc, declines it. It screens
+When the harvest and construction-time integer probing are both scheduled under a
+presolve budget, a bounded proof query tests compact independent blocks of closed
+integer linear relaxations with exact source feasibility before probing. The source
+must be all-linear over integer columns: any Boolean or real variable, open bound,
+nonlinear, disequality, strict or conditional row declines it, and so does a
+positive source feasibility tolerance, the numerical default for MPS and FlatZinc. It screens
 factor incidence and available work before assembly, then verifies component
 membership on the emitted rows. Assembly, splitting, solving and lifting the
 child ray spend the same presolve allowance. Only a contradiction checked on
-the whole relaxation under the source policy is published. The ordinary probing
+the whole relaxation under the source policy is published, as the
+`presolve-component-proof` pass rather than as a harvest result. The ordinary probing
 and harvest continue after an inconclusive or exhausted query.
 [Wide-integer pre-bake bounds](08-presolve-reductions.md#pre-bake-lp-bounds) use a separate safety gate.
 
