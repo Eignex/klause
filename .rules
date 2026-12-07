@@ -115,7 +115,7 @@ Read `klause-bench/README.md` before benchmarking. In short:
   restate the code. Never narrate changes, avoid "now/no longer/previously", and don't cite issues. Keep `TODO`/`FIXME`.
 - KDoc on public API only. Use functional notation for math (`succ(i)`, not `succ[i]`); use `[Symbol]` for links.
 - Single-line conventional commits, no scope, no body/trailers:
-  `feat: `, `fix: `, `chore: `, `refactor: `, `docs: `, `test: `.
+  `feat: `, `fix: `, `chore: `, `refactor: `, `docs: `, `test: `, `style: `.
 - PR body: follow `.github/pull_request_template.md`. Issues are optional; put `Closes #NN`
   on its own line at the top only when the session was created to close that issue.
 - Issues: follow `.github/issue_template.md`. Keep them short, a few plain sentences,
