@@ -69,6 +69,38 @@ class LpSolveTest {
     }
 
     @Test
+    fun `a numerical float optimum whose duals fail should not complete exactly`() {
+        val model = LpBuilder().apply {
+            val x = addRealVar(0.0, 10.0, cost = 1.0)
+            addRealRow(intArrayOf(x), doubleArrayOf(2.0), Relation.GE, 3.0)
+        }.build(Sense.MINIMIZE)
+        val displaced = object : LpEngineFactory by ProductionLpEngineFactory {
+            override fun newGeneralSolver(
+                model: LpModel,
+                cancellation: ExecutionControl,
+                workLimit: Long,
+                pricing: LpPricingOptions,
+            ): LpSolver {
+                val engine = ProductionLpEngineFactory.newGeneralSolver(model, cancellation, workLimit, pricing)
+                return object : LpSolver by engine {
+                    override fun solve(warm: Basis?): FloatLpResult? = engine.solve(warm)?.let { solved ->
+                        val primal = DoubleArray(solved.primal.size) { solved.primal[it] + 0.25 }
+                        FloatLpResult(solved.basis, solved.objective, solved.duals, primal,
+                            exactState = solved.exactState)
+                    }
+                }
+            }
+        }
+
+        val context = LpSolveContext(engineFactory = displaced, numericalDeductions = true)
+
+        val result = solveAndCertify(model, context = context, floatAccept = { true })
+
+        assertEquals(LpVerdict.INDETERMINATE, result.verdict)
+        assertNull(result.witness)
+    }
+
+    @Test
     fun `numerical refutations should require a current ray that passes its check`() {
         val model = LpBuilder().apply {
             val x = addRealVar(0.0, 1.0)
