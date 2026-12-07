@@ -495,6 +495,41 @@ class MpsModeTest {
     }
 
     @Test
+    fun `a tolerance witness should print the row exponents its acceptance read once`() {
+        val source = File.createTempFile("mps-large-row-scale", ".mps").apply {
+            writeText("ROWS\n N COST\n G R\nCOLUMNS\n X COST 1 R 3e10\nRHS\n RHS R 1e10\nBOUNDS\n UP B X 1\nENDATA\n")
+            deleteOnExit()
+        }
+
+        val text = captureStdout { assertEquals(0, runCli(arrayOf("-e", "cp", "-p", "1", source.absolutePath))) }
+
+        val scale = "c feasibilityRowScale={\"schema\":\"mps-row-scale-v1\",\"base\":2,\"exponents\":{\"R\":-35}}"
+        assertEquals(listOf(scale), text.lines().filter { it.startsWith("c feasibilityRowScale=") }, text)
+    }
+
+    @Test
+    fun `a source violation warning should name the tolerance components that admit it`() {
+        val source = File.createTempFile("mps-large-row-warning", ".mps").apply {
+            writeText("ROWS\n N COST\n G R\nCOLUMNS\n X COST 1 R 3e10\nRHS\n RHS R 1e10\nBOUNDS\n UP B X 1\nENDATA\n")
+            deleteOnExit()
+        }
+        val expected = mapOf(
+            emptyList<String>() to "a row accepts it on its equilibrated scale",
+            listOf("--source-relative-tolerance", "1e-9") to
+                "the relative tolerance or a row's equilibrated scale accepts it",
+        )
+
+        val warnings = expected.mapValues { (flags, _) ->
+            val text = captureStdout {
+                assertEquals(0, runCli(arrayOf("-e", "cp", "-p", "1", *flags.toTypedArray(), source.absolutePath)))
+            }
+            text.lines().single { it.startsWith("c warning: source violation ") }.substringAfter("; ")
+        }
+
+        assertEquals(expected, warnings)
+    }
+
+    @Test
     fun `numerical CP and LS completion should retain the configured MPS source guarantee`() {
         val source = File.createTempFile("mps-completion-source-guarantee", ".mps").apply {
             writeText(

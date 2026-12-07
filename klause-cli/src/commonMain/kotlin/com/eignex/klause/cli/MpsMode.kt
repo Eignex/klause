@@ -25,6 +25,7 @@ import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.div
 import com.eignex.util.numbers.fitsLong
+import com.eignex.util.numbers.isZero
 import com.eignex.util.numbers.rem
 import com.eignex.util.numbers.times
 import com.eignex.util.numbers.unaryMinus
@@ -58,10 +59,10 @@ internal object MpsMode : CliMode {
                 warnDroppedCoefficients(parsed, source, common.diagnostic)
                 println("c numericalSemantics=${mpsNumericalSemantics(source.semantics)}")
                 println("c optimalityTolerance=${mpsOptimalityTolerance(source.semantics)}")
-                mpsFeasibilityRowScale(parsed, source)?.let { println("c feasibilityRowScale=$it") }
                 val state = MpsOutputState(
                     source.semantics.declared.undeclaredIntegers != source.semantics.effective.undeclaredIntegers ||
                         source.semantics.declared.undeclaredReals != source.semantics.effective.undeclaredReals,
+                    parsed.constraints.map { it.name },
                 )
                 outputState = state
                 val reconstruct = parsed.fitsMpsReconstructionBudget(stop)
@@ -83,6 +84,7 @@ internal object MpsMode : CliMode {
             return MpsOutput(
                 sourceWitness = { state.sourceWitness },
                 effectiveDeclarations = state.effectiveDeclarations,
+                rowNames = state.rowNames,
             )
         }
     }
@@ -103,7 +105,10 @@ private fun warnDroppedCoefficients(parsed: MpsModel, source: LinearSourceProble
     )
 }
 
-private class MpsOutputState(val effectiveDeclarations: Boolean = false) {
+private class MpsOutputState(
+    val effectiveDeclarations: Boolean = false,
+    val rowNames: List<String> = emptyList(),
+) {
     var sourceWitness: LinearSourceWitness? = null
 }
 
@@ -171,7 +176,9 @@ private fun checkedIntegralMpsSource(
 internal class MpsOutput(
     private val sourceWitness: () -> LinearSourceWitness? = { null },
     private val effectiveDeclarations: Boolean = false,
+    private val rowNames: List<String> = emptyList(),
 ) : BufferedBestOutput() {
+    private var rowScalePrinted = false
     private fun exactSourceWitness(): Boolean? = sourceWitness()?.exact
 
     private var bestObjective: Long? = null
@@ -203,18 +210,29 @@ internal class MpsOutput(
 
     override fun formatExactObjective(objective: BigFraction): String = exactMpsNumber(objective)
 
-    // A tolerance witness states its largest source-unit violation; one beyond the absolute tolerance, which only a
-    // row of large coefficients admits on its equilibrated scale, also prints a warning.
+    // A tolerance witness states its largest source-unit violation; one beyond the absolute tolerance, which a row
+    // admits on its equilibrated scale or the relative component admits, also prints a warning naming which can. The
+    // first one also prints the row exponents acceptance read, which stay fixed for the source.
     override fun arithmeticWitnessPreamble(): List<String> {
         val witness = sourceWitness() ?: return emptyList()
         if (witness.exact) return listOf("c exact $sourceScope MPS source witness")
         val violation = witness.violation.toDouble()
         val lines = mutableListOf("c MPS source tolerance witness", "c sourceViolation=$violation")
-        val absolute = witness.source.semantics.effective.feasibilityTolerance?.absolute
-        if (absolute != null && witness.violation > BigFraction.of(absolute.numerator, absolute.denominator)) {
-            val tolerance = BigFraction.of(absolute.numerator, absolute.denominator).toDouble()
+        if (!rowScalePrinted) {
+            rowScalePrinted = true
+            val exponents = witness.toleranceRowExponents
+            if (exponents.size == rowNames.size) {
+                lines += "c feasibilityRowScale=${mpsFeasibilityRowScale(rowNames, exponents)}"
+            }
+        }
+        val policy = witness.source.semantics.effective.feasibilityTolerance ?: return lines
+        val absolute = BigFraction.of(policy.absolute.numerator, policy.absolute.denominator)
+        if (witness.violation > absolute) {
+            val tolerance = absolute.toDouble()
+            val acceptance = if (policy.relative.numerator.isZero()) "a row accepts it on its equilibrated scale"
+            else "the relative tolerance or a row's equilibrated scale accepts it"
             lines += "c warning: source violation $violation exceeds the absolute feasibility tolerance $tolerance " +
-                "in source units; rows accept it on their equilibrated scale"
+                "in source units; $acceptance"
         }
         return lines
     }

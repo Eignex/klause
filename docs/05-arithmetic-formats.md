@@ -118,13 +118,16 @@ sum would overflow. Row `r` permits
 `max(absolute * 2^-p(r), relative * max(abs(bound), sum(abs(a(i) * x(i)))))` and
 column bounds `max(absolute, relative * abs(bound))`; integrality stays exact.
 `p(r)` is the power-of-two exponent the LP engine's
-[equilibration](21-lp-engine.md) gives the row, so the absolute tolerance applies to
-the row `2^p(r) a·x` the engine solves. Each source fixes its exponents once from its
-coefficients, and a matrix whose nonzero magnitudes lie in `[0.2, 5]` or that holds a
+[equilibration](21-lp-engine.md) kernel, with the engine's passes and no-scaling
+window, gives row `r` of the source as written, and the absolute tolerance applies to
+the scaled row `2^p(r) a·x`. The engine equilibrates its own working model, whose
+presolved rows, cuts and auxiliary columns can take other exponents. Each source fixes
+its exponents once from its coefficients, under the budget of the first reader that
+needs them, and a matrix whose nonzero magnitudes lie in `[0.2, 5]` or that holds a
 non-finite coefficient keeps every `p(r) = 0`. Witness acceptance, nominal-equivalence
-qualification, the absolute-tolerance envelope, LP row bands, leaf search rows and
-polynomial row widening read the same exponents; a working model after presolve reads
-the exponents of its own matrix.
+qualification, the absolute-tolerance envelope, leaf search rows and polynomial row
+widening read the source's exponents. LP row bands read the exponents of the model
+the relaxation is built from, which after presolve is the working model's own matrix.
 For binary64 MPS with only integer columns, source preparation widens the working
 rows and bounds before exact integer propagation when nominal equivalence cannot be
 established and relative tolerance is zero. The absolute-tolerance envelope can
@@ -140,11 +143,13 @@ accepted point satisfies every row and bound without slack, and
 `LinearSourceWitness.violation` is its largest miss in source units. Cancellation
 withholds the point.
 
-A positive-tolerance MPS run prints `c feasibilityRowScale=` with schema
-`mps-row-scale-v1`, base 2 and every nonzero row exponent by row name. A tolerance
-witness prints `c MPS source tolerance witness` and `c sourceViolation=`; a violation
-above the absolute tolerance adds a `c warning:` line. The warning never withholds the
-point or the verdict, and `c numericalSemantics=` keeps its key set.
+A tolerance witness prints `c MPS source tolerance witness` and `c sourceViolation=`;
+the first one of a run also prints `c feasibilityRowScale=` with schema
+`mps-row-scale-v1`, base 2 and every nonzero row exponent its acceptance read, by row
+name, from `LinearSourceWitness.toleranceRowExponents`. A violation above the absolute
+tolerance adds a `c warning:` line naming what admits it: a row's equilibrated scale,
+or under a relative component either one. The warning never withholds the point or
+the verdict, and `c numericalSemantics=` keeps its key set.
 
 For a checked point with at most 4,096 coordinates over at most 32,768 model entries,
 rendering may snap residuals within `1e-12` of zero to zero when the result is integral,

@@ -3,6 +3,7 @@ package com.eignex.klause.solver.validation
 import com.eignex.klause.ir.LinearSourceProblem
 import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceTolerance
+import com.eignex.klause.ir.ToleranceRowScale
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
@@ -22,8 +23,16 @@ class LinearSourceWitness internal constructor(
      * exceed the absolute tolerance on a row of large coefficients.
      */
     val violation: BigFraction,
+    private val scale: ToleranceRowScale?,
 ) {
     private val coordinates = values.toList()
+
+    /**
+     * Power-of-two exponent `p(i)` of each original row, in row order, that accepted this point: row `i` reads the
+     * absolute tolerance on `2^p(i)` times the row, so it admits `absolute * 2^-p(i)` in source units. Every exponent
+     * is zero under an exact tolerance, which reads each row as written.
+     */
+    val toleranceRowExponents: List<Int> get() = List(source.rowValues.size) { scale?.exponent(it) ?: 0 }
 
     /** Independent coordinate container in original declaration order. */
     val values: List<BigFraction> get() = coordinates.toList()
@@ -55,7 +64,7 @@ internal fun checkLinearSourceWitness(
     val tolerance = source.semantics.effective.feasibilityTolerance ?: SourceTolerance()
     val absolute = BigFraction.of(tolerance.absolute.numerator, tolerance.absolute.denominator)
     val relative = BigFraction.of(tolerance.relative.numerator, tolerance.relative.denominator)
-    val scale = if (tolerance.isExact) null else source.toleranceRowScale
+    val scale = if (tolerance.isExact) null else source.toleranceRowScale(stop) ?: return LinearSourceCheck.Declined
     var violation = BigFraction.ZERO
     fun slack(floor: BigFraction, bound: BigFraction, magnitude: BigFraction): BigFraction {
         val boundMagnitude = bound.magnitude()
@@ -113,7 +122,7 @@ internal fun checkLinearSourceWitness(
     return if (stop()) {
         LinearSourceCheck.Declined
     } else {
-        LinearSourceCheck.Accepted(LinearSourceWitness(source, values, objective, violation.isZero, violation))
+        LinearSourceCheck.Accepted(LinearSourceWitness(source, values, objective, violation.isZero, violation, scale))
     }
 }
 

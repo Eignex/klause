@@ -21,6 +21,8 @@ class SemanticRational private constructor(
 
     override fun hashCode(): Int = value.hashCode()
 
+    internal fun toDouble(): Double = value.toDouble()
+
     /** Exact semantic-value construction. */
     companion object {
         /** Additive identity. */

@@ -1,8 +1,6 @@
 package com.eignex.klause.cli
 
-import com.eignex.klause.formats.mps.Mps
 import com.eignex.klause.formats.mps.mpsSemantics
-import com.eignex.klause.formats.mps.toLinearSourceProblem
 import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.klause.ir.SourceTolerance
 import java.io.ByteArrayOutputStream
@@ -38,10 +36,8 @@ class MpsNumericalSemanticsTest {
     }
 
     @Test
-    fun `default MPS tolerance should record each scaled row exponent by row name`() {
-        val parsed = Mps.parse("ROWS\n N COST\n G BIG\n L UNIT\nCOLUMNS\n X BIG 3e10\n Y UNIT 1\nENDATA\n")
-
-        val exported = mpsFeasibilityRowScale(parsed, checkNotNull(parsed.toLinearSourceProblem()))
+    fun `the row scale record should list each nonzero exponent by row name`() {
+        val exported = mpsFeasibilityRowScale(listOf("BIG", "UNIT"), listOf(-35, 0))
 
         assertEquals("{\"schema\":\"mps-row-scale-v1\",\"base\":2,\"exponents\":{\"BIG\":-35}}", exported)
     }

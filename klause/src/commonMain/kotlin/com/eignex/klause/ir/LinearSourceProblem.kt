@@ -1,5 +1,7 @@
 package com.eignex.klause.ir
 
+import com.eignex.klause.util.ExecutionControl
+
 /** A numerical declaration with its original rational bounds and coordinate identity. */
 data class LinearSourceVariable(
     /** Original declaration name. */
@@ -91,15 +93,13 @@ class LinearSourceProblem(
         }
     }
 
-    // Fixed per source, so acceptance, its widened envelope and every rendered record read one scale.
-    internal val toleranceRowScale: ToleranceRowScale by lazy { equilibratedRowScale() }
+    // Fixed per source, so acceptance, its widened envelope and every rendered record read one scale; null once
+    // [control] stops it. Built on the first completed read, under that reader's budget; the scale holds only final
+    // arrays, so a concurrent reader sees it whole or builds its own.
+    internal fun toleranceRowScale(control: ExecutionControl): ToleranceRowScale? =
+        builtToleranceRowScale ?: equilibratedRowScale(control)?.also { builtToleranceRowScale = it }
 
-    /**
-     * Power-of-two exponent `p(i)` of each row in [rows] order. The LP engine's equilibration of these rows scales row
-     * `i` by `2^p(i)`, and an absolute feasibility tolerance applies to that scaled row, so row `i` admits a residual
-     * of `absolute * 2^-p(i)` in source units. The exponents depend only on the coefficients.
-     */
-    val toleranceRowExponents: List<Int> get() = List(rowValues.size) { toleranceRowScale.exponent(it) }
+    private var builtToleranceRowScale: ToleranceRowScale? = null
 
     /** Independent declaration container in source order. */
     val variables: List<LinearSourceVariable> get() = variableValues.toList()

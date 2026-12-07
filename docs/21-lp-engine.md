@@ -133,9 +133,11 @@ residuals, factor fill or per-solve work growth, and a hard update cap. Unavoida
 repeated solve work does not justify rebuilding unchanged factors.
 
 Power-of-two scaling guards lost nonzeros, overflow and underflow, and results map
-back to unscaled authority. Its equilibration kernel lives in `util`, so a source computes
-the same row exponents without the engine and applies its absolute feasibility tolerance
-to the rows as the engine scales them
+back to unscaled authority. Its equilibration kernel lives in `util` and rounds each
+binary logarithm from the magnitude's binary exponent and significand, so every platform
+chooses the same exponents. Tolerance acceptance runs that kernel, with the engine's
+passes and no-scaling window, on a source's own rows; the engine scales its working
+model, whose presolved rows, cuts and auxiliary columns can take other exponents
 ([tolerance publication](05-arithmetic-formats.md#tolerance-publication)).
 Safeguards include small-pivot checks, refactor and
 recompute, logical repair, unscaled fallback and bounded Bland recovery on primal
@@ -211,9 +213,10 @@ also permits tolerance acceptance. Open theories and source LP optimization keep
 certification; leaf witnesses follow the source tolerance.
 An explicitly widened absolute MPS tolerance envelope uses exact deductions and
 completion throughout, because its working rows already state the accepted set.
-Under numerical deductions a float optimum the caller's source acceptance refuses leaves
-that LP solve undecided: neither the projected solve nor a certification session
-completes it through the exact ladder.
+Under numerical deductions a float optimum that is not accepted leaves that LP solve
+undecided, whether the caller's source acceptance refuses its point or its duals fail the
+float check, the exact basis duals and the cleanup solve: neither the projected solve nor
+a certification session completes it through the exact ladder.
 
 Numerical deductions compute no certificate. `FloatDeductionCertificate` sums the
 Lagrangian `L(y)` from the float duals in binary64 and lowers it by that summation's

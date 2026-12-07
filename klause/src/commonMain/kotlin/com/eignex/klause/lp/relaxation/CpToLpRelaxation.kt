@@ -1236,7 +1236,7 @@ internal class CpToLpRelaxation(
         // state as written reads the widest exponent of its rows.
         private fun rowExponent(row: LinearRow): Int {
             val factor = currentFactorId.takeIf { it in problem.factors.indices } ?: return 0
-            val scale = problem.toleranceRowScale
+            val scale = problem.toleranceRowScale(cancellation) ?: throw LpAssemblyCancelled()
             if (scale.isIdentity) return 0
             val position = problem.factors[factor].toleranceRows.indexOfFirst { it === row }
             return if (position >= 0) scale.exponent(factor, position) else scale.widestExponent(factor)
