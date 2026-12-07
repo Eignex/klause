@@ -3,6 +3,8 @@ package com.eignex.klause.presolve
 import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.lp.bounding.LpPlan
+import com.eignex.klause.lp.bounding.admitsPresolveComponentProof
+import com.eignex.klause.lp.bounding.presolveComponentProof
 import com.eignex.klause.lp.engine.LpZeroObjectivePricing
 import com.eignex.klause.lp.relaxation.LpSourcePreparation
 import com.eignex.klause.propagation.BakedProblem
@@ -15,7 +17,9 @@ import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.isClausal
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.result.LpHarvestReport
+import com.eignex.klause.solver.result.LpRoute
 import com.eignex.klause.solver.result.LpStats
+import com.eignex.klause.solver.result.LpStatsSink
 import com.eignex.klause.solver.result.PresolveInvocationOutcome
 import com.eignex.klause.solver.result.PresolveLane
 import com.eignex.klause.solver.result.PresolvePreparationStage
@@ -25,6 +29,7 @@ import kotlin.time.TimeSource
 
 // A spin guard: the loop normally exits as soon as a harvest tightens nothing.
 private const val MAX_PRESOLVE_HARVEST_ROUNDS = 4
+private const val MAX_PRE_PROBING_LP_WORK = 4_000_000L
 
 /**
  * The outcome of [PresolvePipeline.run]: the transformed [problem], a [reconstruct] that lifts a solution
@@ -219,13 +224,30 @@ object PresolvePipeline {
         // Step 0: the deferred base bake, after the pre-bake LP steps that must precede it. A no-op for an
         // already-baked problem.
         val bakeStart = TimeSource.Monotonic.markNow()
+        var componentProofStats: LpStatsSink? = null
+        var componentRefuted = false
         val (baked, seeded) = presolveBudget.observePreparation(
             PresolvePreparationStage.ROOT_BAKE, PresolveLane.FINITE, prebaked, cancellation,
             output = { it.second },
         ) { token, observation ->
             val selected = projections?.forEngineView(prebaked)
             val root = if (selected == null) prebaked.bake(token) else prebaked.bake(selected, token)
-            val explicit = RootBaker.reseed(root, bakeConfig)
+            if (harvestPlan != null && presolveBudget != null &&
+                (bakeConfig.probeIntBounds || bakeConfig.probeIntHoles) && root.baked is PropagationResult.Implied &&
+                root.admitsPresolveComponentProof()
+            ) {
+                val grant = minOf(MAX_PRE_PROBING_LP_WORK, presolveBudget.remaining() / 16L)
+                if (grant > 0L) {
+                    val stats = LpStatsSink(LpRoute.ROOT)
+                    componentProofStats = stats
+                    val proofToken = presolveBudget.sliceWithoutStopObservation(grant) or token
+                    componentRefuted = presolveComponentProof(
+                        root, proofToken, zeroObjectivePricing, randomSeed, stats,
+                    )
+                }
+            }
+            val explicit = if (componentRefuted) RootBaker.provenInfeasible(root, bakeConfig)
+            else RootBaker.reseed(root, bakeConfig)
             val boundedProbing = config.emphasis == PresolveEmphasis.DEFAULT && currentObjective == null &&
                 config.overrides[PresolvePass.PROBE_INT_HOLES] == null &&
                 config.overrides[PresolvePass.PROBE_INT_BOUNDS] == null
@@ -288,10 +310,11 @@ object PresolvePipeline {
             mappings.add(SourceMapping(packed, it.problem, TransformationGuarantees.IDENTITY, it.rebuild))
             firedPasses.add(PresolvePass.SUBSTITUTE_BINARY_COLUMNS.id)
         }
-        var harvest = LpHarvestReport() // the LP harvest's own contribution, summed over rounds
+        var harvest = LpHarvestReport(rootInfeasible = componentRefuted)
         var harvestStats = prepared.stats.lpStats
             .mergedWith(rootInfeasible.stats)
             .mergedWith(rootBounds.stats)
+        componentProofStats?.let { harvestStats = harvestStats.mergedWith(it.snapshot()) }
         var infeasible = current.baked is PropagationResult.Unsat
         var round = 0
         while (!infeasible && round++ < MAX_PRESOLVE_HARVEST_ROUNDS && !cancellation()) {
