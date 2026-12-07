@@ -15,6 +15,9 @@ internal fun LinearSourceProblem.toleranceQualification(stop: ExecutionControl):
         return stop()
     }
     if (interrupted()) return null
+    val tolerance = semantics.effective.feasibilityTolerance ?: SourceTolerance()
+    val absolute = tolerance.absolute.fraction()
+    val scale = if (tolerance.isExact) null else toleranceRowScale
     return LinearToleranceQualification(
         integers = variableValues.map {
             if (interrupted()) return null
@@ -24,7 +27,7 @@ internal fun LinearSourceProblem.toleranceQualification(stop: ExecutionControl):
             if (interrupted()) return null
             it.lower?.fraction() to it.upper?.fraction()
         },
-        rows = rowValues.map { row ->
+        rows = rowValues.mapIndexed { index, row ->
             if (interrupted()) return null
             ToleranceLinearRow(
                 row.termValues.map { term ->
@@ -36,6 +39,7 @@ internal fun LinearSourceProblem.toleranceQualification(stop: ExecutionControl):
                 row.indicator?.let {
                     mapOf(it.column to if (it.whenOne) BigFraction.ONE else BigFraction.ZERO)
                 }.orEmpty(),
+                scale?.absoluteSlack(absolute, scale.exponent(index)) ?: absolute,
             )
         },
         objective = objective?.termValues.orEmpty().map { term ->
@@ -44,7 +48,7 @@ internal fun LinearSourceProblem.toleranceQualification(stop: ExecutionControl):
         },
         objectiveConstant = objective?.constant?.fraction() ?: BigFraction.ZERO,
         minimize = objective?.sense != ObjectiveSense.MAXIMIZE,
-        tolerance = semantics.effective.feasibilityTolerance ?: SourceTolerance(),
+        tolerance = tolerance,
         cancellation = stop,
     )
 }

@@ -11,11 +11,13 @@ import com.eignex.util.numbers.gcd
 import com.eignex.util.numbers.times
 import com.eignex.util.numbers.unaryMinus
 
+// [absolute] is the absolute tolerance in source units on this row: the declared one on the row's equilibrated scale.
 internal class ToleranceLinearRow(
     val terms: List<Pair<Int, BigFraction>>,
     val lower: BigFraction?,
     val upper: BigFraction?,
     val pins: Map<Int, BigFraction>,
+    val absolute: BigFraction,
 )
 
 private class RowLattice(val step: BigFraction, val maximumMagnitude: BigFraction?, val absoluteActivity: Boolean)
@@ -72,8 +74,8 @@ internal class LinearToleranceQualification(
         return interrupted
     }
 
-    private fun slack(bound: BigFraction, magnitude: BigFraction = BigFraction.ZERO): BigFraction =
-        larger(absolute, relative * larger(bound.absolute(), magnitude))
+    private fun slack(bound: BigFraction, magnitude: BigFraction = BigFraction.ZERO, floor: BigFraction = absolute):
+        BigFraction = larger(floor, relative * larger(bound.absolute(), magnitude))
 
     private fun ranges(): List<Pair<BigFraction?, BigFraction?>> {
         val ranges = variableBounds.mapIndexed { index, (lower, upper) ->
@@ -89,13 +91,13 @@ internal class LinearToleranceQualification(
                 if (!row.pins.all { (column, value) -> ranges[column] == (value to value) }) continue
                 val terms = row.terms.filter { !it.second.isZero }
                 if (terms.isEmpty()) {
-                    if (row.lower?.let { BigFraction.ZERO < it - slack(it) } == true ||
-                        row.upper?.let { BigFraction.ZERO > it + slack(it) } == true
+                    if (row.lower?.let { BigFraction.ZERO < it - slack(it, floor = row.absolute) } == true ||
+                        row.upper?.let { BigFraction.ZERO > it + slack(it, floor = row.absolute) } == true
                     ) emptyAcceptedSet = true
                 } else if (terms.size == 1 && relative < BigFraction.ONE) {
                     val (column, coefficient) = terms.single()
-                    val lower = row.lower?.let { acceptedLower(it) / coefficient }
-                    val upper = row.upper?.let { acceptedLower(it.negated()).negated() / coefficient }
+                    val lower = row.lower?.let { acceptedLower(it, row.absolute) / coefficient }
+                    val upper = row.upper?.let { acceptedLower(it.negated(), row.absolute).negated() / coefficient }
                     val (lo, hi) = if (coefficient.signum() > 0) lower to upper else upper to lower
                     val (beforeLow, beforeHigh) = ranges[column]
                     val afterLow = lowerPoint(lo, integers[column])?.let {
@@ -117,8 +119,8 @@ internal class LinearToleranceQualification(
     }
 
     // For one term, sum(abs(a(i) * x(i))) equals abs(activity); solve each slack branch exactly.
-    private fun acceptedLower(bound: BigFraction): BigFraction = smaller(
-        bound - absolute,
+    private fun acceptedLower(bound: BigFraction, floor: BigFraction): BigFraction = smaller(
+        bound - floor,
         bound - relative * bound.absolute(),
         bound / (if (bound.signum() >= 0) BigFraction.ONE + relative else BigFraction.ONE - relative),
     )
@@ -145,8 +147,8 @@ internal class LinearToleranceQualification(
         val coefficients = row.terms.map { it.second }
         if (coefficients.all { it.isZero }) {
             val nominal = (lo == null || BigFraction.ZERO >= lo) && (hi == null || BigFraction.ZERO <= hi)
-            val accepted = (lo == null || BigFraction.ZERO >= lo - slack(lo)) &&
-                (hi == null || BigFraction.ZERO <= hi + slack(hi))
+            val accepted = (lo == null || BigFraction.ZERO >= lo - slack(lo, floor = row.absolute)) &&
+                (hi == null || BigFraction.ZERO <= hi + slack(hi, floor = row.absolute))
             return nominal == accepted
         }
         val finiteActivity = activityRange(row, ranges)
@@ -160,7 +162,7 @@ internal class LinearToleranceQualification(
             val magnitude = lattice.maximumMagnitude ?: if (lattice.absoluteActivity && relative < BigFraction.ONE) {
                 activity.absolute()
             } else return null
-            return slack(bound, magnitude)
+            return slack(bound, magnitude, row.absolute)
         }
         // Slack below the first excluded lattice point cannot admit a nominally invalid integer activity.
         if (lo != null) {
