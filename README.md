@@ -32,8 +32,6 @@ Klause covers SAT and MaxSAT, constraint programming, mixed-integer linear progr
 
 Klause's [simplex engine](docs/21-lp-engine.md) uses floating-point arithmetic for speed. In exact mode it checks LP results in rational arithmetic before using them to prune or prove a claim. MPS and FlatZinc use feasibility tolerances by default. Pass `--exact` to require exact checks.
 
-Nonlinear integer and transcendental arithmetic can return `unknown`, and Klause cannot export proof files. See [SMT-LIB coverage](docs/05-arithmetic-formats.md#supported-models) for the supported language.
-
 ## Documentation
 
 Start with the [user guide](https://eignex.com/docs/klause/) or the [developer documentation](docs/README.md).
