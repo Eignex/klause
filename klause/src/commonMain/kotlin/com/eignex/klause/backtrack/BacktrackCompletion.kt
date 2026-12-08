@@ -23,7 +23,6 @@ import com.eignex.klause.solver.search.completedSearchSample
 import com.eignex.klause.solver.validation.ToleranceRealSearch
 import com.eignex.klause.solver.validation.ToleranceSearchResult
 import com.eignex.klause.solver.validation.permitsToleranceOptimum
-import com.eignex.klause.solver.validation.readingSourceSlack
 import com.eignex.klause.solver.validation.toleranceSearch
 import com.eignex.klause.solver.validation.verifyRealCoordinates
 import com.eignex.klause.theory.AbsRealCompletion
@@ -115,7 +114,7 @@ internal class LpFeasibilityComponent(
             zeroObjectivePricing = params.zeroObjectivePricing,
         ),
         sink ?: SolveStatsSink(backend = "backtrack"),
-        solveContext.readingSourceSlack(problem, params.toleranceCheck),
+        solveContext,
     )
 
     val component: SearchComponent = engine.propagator.also { engine.cpAdapter.attach(cp.session, feasibility = true) }
@@ -197,7 +196,7 @@ private class ResidualRealComponent(
             zeroObjectivePricing = params.zeroObjectivePricing,
         ),
         sink ?: SolveStatsSink(backend = "backtrack"),
-        solveContext.readingSourceSlack(problem, toleranceCheck),
+        solveContext,
     )
     private var completed: Sample? = null
     private var pending: LpSolveCursor<ComponentCheck>? = null
@@ -261,9 +260,9 @@ private class ResidualRealComponent(
             if (checked.result == AbsRealCompletion.Result.Refuted && toleranceSearch == null) {
                 return ComponentCheck.Infeasible()
             }
-            // The relaxation refuted over every side widened by the slack holds no point within tolerance either.
+            // A relaxation the engine refutes under its tolerances holds no point within tolerance either.
             val refuted = toleranceSearch != null &&
-                await(engine.openLeafCertify(cp.session, toleranceCheck, poolRefutation = false)).refutesWithinSlack
+                await(engine.openLeafCertify(cp.session, toleranceCheck, poolRefutation = false)).refutesWithinTolerance
             return if (refuted) ComponentCheck.Infeasible() else ComponentCheck.Indeterminate
         }
         val result = await(engine.openLeafCertify(cp.session, toleranceCheck, poolRefutation = toleranceSearch == null))
@@ -286,11 +285,11 @@ private class ResidualRealComponent(
                 else ComponentCheck.Feasible.also { completed = sample }
             }
 
-            // A refutation over the sides widened by the slack holds within the tolerance. A refused float point and
-            // any other LP refutation leave the decision to the search within tolerance, and that refutation decides
-            // nothing about the region within the slack where the search cannot run.
+            // The engine's numerical refutation holds within the tolerance. A refused float point and an exact
+            // refutation leave the decision to the search within tolerance, and that refutation decides nothing about
+            // the region within the slack where the search cannot run.
             LpVerdict.INFEASIBLE, LpVerdict.INDETERMINATE, LpVerdict.CERTIFIED_BOUND -> {
-                if (result.refutesWithinSlack) return ComponentCheck.Infeasible()
+                if (result.refutesWithinTolerance) return ComponentCheck.Infeasible()
                 val search = toleranceSearch ?: return if (result.verdict == LpVerdict.INFEASIBLE) {
                     ComponentCheck.Infeasible()
                 } else ComponentCheck.Indeterminate

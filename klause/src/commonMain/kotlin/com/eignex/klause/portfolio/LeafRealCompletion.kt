@@ -24,7 +24,6 @@ import com.eignex.klause.solver.validation.RealOptimizationStep
 import com.eignex.klause.solver.validation.ToleranceSearchResult
 import com.eignex.klause.solver.validation.exactRealCosts
 import com.eignex.klause.solver.validation.permitsToleranceOptimum
-import com.eignex.klause.solver.validation.readingSourceSlack
 import com.eignex.klause.solver.validation.toleranceFirst
 import com.eignex.klause.solver.validation.toleranceSearch
 import com.eignex.klause.solver.validation.verifyRealCoordinates
@@ -45,8 +44,7 @@ internal class LeafRealCompletion(
     private val toleranceCheck: ((Sample) -> Boolean)?,
     private val context: LpSolveContext = LpSolveContext.finite(
         problem.semantics.effective.feasibilityTolerance?.isExact == false,
-    ).copy(sparsePointRecovery = !toleranceCheck.permitsToleranceOptimum())
-        .readingSourceSlack(problem, toleranceCheck),
+    ).copy(sparsePointRecovery = !toleranceCheck.permitsToleranceOptimum()),
 ) : CandidateCompletion {
     constructor(problem: Problem, objective: LinearObjective?) : this(problem, objective, null)
 
@@ -80,9 +78,9 @@ internal class LeafRealCompletion(
                 ?: linearCompletion(candidate, cancellation)
         // A source that accepts points within its tolerance offers the floating completion first, as a backtrack
         // leaf does; a refused point leaves the decision to the search within tolerance, and an LP refutation decides
-        // only when it holds over every side widened by the slack.
+        // only when it is the engine's numerical one.
         var widened = false
-        val floating = linearCompletion(candidate, cancellation) { widened = it.refutesWithinSlack }
+        val floating = linearCompletion(candidate, cancellation) { widened = it.refutesWithinTolerance }
         if (floating is Completion.Witness || cancellation() || widened) return floating
         val found = search.complete(candidate, cancellation, null, context)
         val work = floating.work + movesFor(found.work.toDouble())
@@ -104,8 +102,7 @@ internal class LeafRealCompletion(
     }
 
     // Where the search within tolerance cannot decide the candidate, an exact completion is still a point within
-    // tolerance, but neither an exact refutation nor one of the LP short of the sides widened by the slack refutes the
-    // candidate.
+    // tolerance, but an exact refutation does not refute the candidate.
     private fun beyondTolerance(candidate: Sample, cancellation: ExecutionControl, spent: Long): Completion {
         val exact = absCompletion?.let { exactSearch(it, candidate, cancellation, spent) }
         return exact as? Completion.Witness ?: Completion.Undecided(exact?.work ?: spent)
@@ -114,13 +111,12 @@ internal class LeafRealCompletion(
     // A candidate whose objective reads a real coordinate takes the LP optimum when the LP certifies one, as a
     // backtrack leaf does, and is otherwise minimized over the choices of its real relations: within the tolerance
     // where acceptance reads it, and exactly otherwise. Under a tolerance neither an exact optimization, which runs
-    // only where the search within it cannot, nor an LP refutation short of the sides widened by the slack refutes the
-    // candidate.
+    // only where the search within it cannot, nor an exact LP refutation refutes the candidate.
     private fun optimizedCompletion(candidate: Sample, cancellation: ExecutionControl): Completion {
         var leaf: LeafRealResult? = null
         val linear = linearCompletion(candidate, cancellation) { leaf = it }
         val decided = (linear is Completion.Witness && leaf?.verdict != LpVerdict.FEASIBLE) ||
-            leaf?.refutesWithinSlack == true
+            leaf?.refutesWithinTolerance == true
         if (cancellation() || decided) return linear
         val numerical = toleranceSearch != null
         val unrefuted = if (numerical && linear is Completion.Refuted) Completion.Undecided(linear.work) else linear

@@ -10,14 +10,11 @@ import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.UnitConsts
 import com.eignex.klause.ir.WideConstants
 import com.eignex.klause.ir.complemented
-import com.eignex.klause.lp.engine.LpRowSlack
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.CheckedLongOverflowException
 import com.eignex.util.numbers.subExact
 
-internal fun LinearRow.emitLpRelaxation(
-    builder: RelaxationBuilder, projection: LinearLpProjection? = null, slack: LpRowSlack? = null,
-) {
+internal fun LinearRow.emitLpRelaxation(builder: RelaxationBuilder, projection: LinearLpProjection? = null) {
     when (constants) {
         is WideConstants -> {
             if (activator != LinearRow.ALWAYS || !isIntegerOnly) return
@@ -29,12 +26,12 @@ internal fun LinearRow.emitLpRelaxation(
         }
 
         is IntegerConstants -> when {
-            activator == LinearRow.ALWAYS && !strict -> emitSourceLpRow(builder) { emitIntegerLpRelaxation(builder) }
+            activator == LinearRow.ALWAYS && !strict -> emitIntegerLpRelaxation(builder)
             isIntegerOnly && !strict -> emitReifiedIntegerLpRelaxation(builder)
-            else -> emitPinnedLpRelaxation(builder, slack)
+            else -> emitPinnedLpRelaxation(builder)
         }
 
-        is RealConstants -> emitPinnedLpRelaxation(builder, slack)
+        is RealConstants -> emitPinnedLpRelaxation(builder)
     }
 }
 
@@ -77,7 +74,7 @@ private fun LinearRow.emitIntegerLpRelaxation(builder: RelaxationBuilder) {
     }
 }
 
-private fun LinearRow.emitPinnedLpRelaxation(builder: RelaxationBuilder, slack: LpRowSlack?) {
+private fun LinearRow.emitPinnedLpRelaxation(builder: RelaxationBuilder) {
     // A reified row can use a live Boolean pin without inventing a bound for an open column.
     val truth = if (activator == LinearRow.ALWAYS) true else builder.liveBool(activator) ?: return
     val columns = IntArray(size)
@@ -118,9 +115,7 @@ private fun LinearRow.emitPinnedLpRelaxation(builder: RelaxationBuilder, slack: 
     if (BigFraction.ofDouble(rhs) != exactRhs) return
     val premise = if (activator == LinearRow.ALWAYS) intArrayOf() else intArrayOf(Lit.make(activator, truth))
     if (truth) {
-        val displacement = if (strict) null else slack ?: (builder as? SourceRowSlackBuilder)?.sourceRowSlack(this)
-        if (displacement == null) builder.realRow(columns, coefficients, relation, rhs, strict, premise)
-        else builder.derivedRealRow(columns, coefficients, relation, rhs, displacement, premise)
+        builder.realRow(columns, coefficients, relation, rhs, strict, premise)
     } else {
         builder.realRow(columns, coefficients, relation.complemented(), rhs, !strict, premise)
     }

@@ -843,13 +843,6 @@ class ResumableMinimizeRealLeafTest {
             BacktrackParams(randomSeed = 0L, toleranceCheck = unstatedAcceptance(source)))
 
     @Test
-    fun `an integral objective leaf only the slack admits should leave the optimum unproved without a search`() {
-        val result = minimizeUnstated(integralGap(0.9995), LinearObjective(intCoefficients = longArrayOf(1L)))
-
-        assertEquals(1.0, assertIs<MinimizeResult.BestFound>(result).objective)
-    }
-
-    @Test
     fun `an integral objective leaf infeasible beyond the slack should be refuted without a search`() {
         val result = minimizeUnstated(integralGap(0.99), LinearObjective(intCoefficients = longArrayOf(1L)))
 

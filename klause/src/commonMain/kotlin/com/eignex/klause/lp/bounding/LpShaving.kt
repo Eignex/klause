@@ -6,9 +6,9 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.lp.engine.LpCertifier
 import com.eignex.klause.lp.engine.LpSolver
 import com.eignex.klause.lp.engine.acceptNullable
-import com.eignex.klause.lp.engine.floatFarkasRay
 import com.eignex.klause.lp.engine.integerFarkasRay
 import com.eignex.klause.lp.engine.newTableauCutSolver
+import com.eignex.klause.lp.engine.numericalRefutationRay
 import com.eignex.klause.lp.relaxation.LpAssemblyCancelled
 import com.eignex.klause.lp.relaxation.RootDomains
 import com.eignex.klause.lp.rootDomainOf
@@ -274,7 +274,7 @@ internal fun LpEngine.rootLpInfeasibleNoBake(token: ExecutionControl): Boolean {
         }
         if (result != null) return@use false
         val floatRay = simplex.infeasibleRay ?: return@use false
-        if (numericalDeductions) return@use floatFarkasRay(model, floatRay, solveContext.refutationSlack) != null
+        if (numericalDeductions) return@use numericalRefutationRay(model, floatRay) != null
         solveContext.certificationPolicy.acceptNullable(
             LpCertifier.EXACT_FARKAS,
             integerFarkasRay(model, floatRay, observer = rootCertificationObserver()),

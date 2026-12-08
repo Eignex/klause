@@ -325,7 +325,7 @@ internal fun LpRelaxation.leafResult(
     }
     if (certified.verdict == LpVerdict.INFEASIBLE) {
         return LeafRealResult(LpVerdict.INFEASIBLE, emptyDoubleArray(), refutingFactors = factorsOf(certified),
-            refutesWithinSlack = certified.refutesWithinSlack)
+            refutesWithinTolerance = certified.refutesWithinTolerance)
     }
     val exact = exactLeafResult(certified, problem, objective, sample)
     return if (exact.verdict in setOf(LpVerdict.INDETERMINATE, LpVerdict.CERTIFIED_BOUND)) {
@@ -432,9 +432,9 @@ internal class LeafRealResult(
     // The value of the real part of the objective that the leaf approaches but does not attain, when its search
     // proved that; no point of the leaf reaches it.
     val unattainedInfimum: BigFraction? = null,
-    // Whether an infeasibility refutation survives widening every side by the refutation slack, so no point
-    // within the source tolerance completes the leaf either.
-    val refutesWithinSlack: Boolean = false,
+    // Whether an infeasibility refutation is the engine's numerical one, so no point within the source tolerance
+    // completes the leaf either.
+    val refutesWithinTolerance: Boolean = false,
 )
 
 internal fun LeafRealResult.checkedEncoding(

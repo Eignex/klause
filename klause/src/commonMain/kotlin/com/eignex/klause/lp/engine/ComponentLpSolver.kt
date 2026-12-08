@@ -690,7 +690,6 @@ internal class ComponentLpSolver(
 
     override fun numericalFarkasRay(
         state: LpExactState,
-        slack: LpBoundSlack,
         cancellation: ExecutionControl,
         canCheck: (Long) -> Boolean,
         onAdditionalWork: (Long) -> Unit,
@@ -701,7 +700,7 @@ internal class ComponentLpSolver(
         val liftWork = model.m.toLong() + child.m
         if (!canCheck(child.farkasWorkBound() + liftWork)) return null
         var checkedWork = 0L
-        val local = floatFarkasRay(child, failed.ray, slack, cancellation) { checkedWork += it }
+        val local = floatFarkasRay(child, failed.ray, cancellation) { checkedWork += it }
         if (local == null || cancellation()) {
             // A refused speculative check leaves the ordinary parent route pending.
             onAdditionalWork(checkedWork)
@@ -946,7 +945,6 @@ internal class ComponentLpSolver(
                     },
                     proof.divisor, proof.mir, proof.reduction,
                 ),
-                slack = cut.slack,
             )
         }
     }

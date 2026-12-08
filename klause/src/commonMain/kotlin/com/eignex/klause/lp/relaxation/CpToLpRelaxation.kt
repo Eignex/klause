@@ -18,11 +18,8 @@ import com.eignex.klause.factor.table.RealElement
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
-import com.eignex.klause.ir.LinearRow
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.ir.Term
-import com.eignex.klause.ir.linearRows
 import com.eignex.klause.ir.values
 import com.eignex.klause.lp.Contribution
 import com.eignex.klause.lp.ExactRelaxationBuilder
@@ -32,7 +29,6 @@ import com.eignex.klause.lp.LpAuxiliaryColumn
 import com.eignex.klause.lp.NumericalLinearRow
 import com.eignex.klause.lp.RelaxationBuilder
 import com.eignex.klause.lp.SharedIndexChoices
-import com.eignex.klause.lp.SourceRowSlackBuilder
 import com.eignex.klause.lp.cut.CircuitArcModel
 import com.eignex.klause.lp.cut.CircuitSeparator
 import com.eignex.klause.lp.cut.SourceCut
@@ -41,15 +37,11 @@ import com.eignex.klause.lp.emitLpRelaxation
 import com.eignex.klause.lp.engine.Cut
 import com.eignex.klause.lp.engine.CutAuxiliaryDefinition
 import com.eignex.klause.lp.engine.CutProvenance
-import com.eignex.klause.lp.engine.LpBoundSlack
 import com.eignex.klause.lp.engine.LpBuilder
 import com.eignex.klause.lp.engine.LpModel
 import com.eignex.klause.lp.engine.LpRowPremises
-import com.eignex.klause.lp.engine.LpRowSlack
 import com.eignex.klause.lp.engine.Relation
 import com.eignex.klause.lp.engine.Sense
-import com.eignex.klause.lp.engine.scaled
-import com.eignex.klause.lp.linearSourceSlack
 import com.eignex.klause.lp.lpHullEnabled
 import com.eignex.klause.lp.rootDomainOf
 import com.eignex.klause.lp.statesBinary
@@ -70,11 +62,7 @@ import com.eignex.util.collections.MutableIntIntMap
 import com.eignex.util.collections.MutableIntLongMap
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.addExact
-import com.eignex.util.numbers.isZero
 import com.eignex.util.numbers.subExact
-import kotlin.math.abs
-import kotlin.math.max
-import kotlin.math.nextUp
 import kotlin.time.TimeSource
 
 /**
@@ -428,7 +416,7 @@ internal class CpToLpRelaxation(
         private val cancellation: ExecutionControl = ExecutionControl.Never,
         private val region: LpEmissionRegion? = null,
         private val columnDomains: RelaxationDomains = domains,
-    ) : ExactRelaxationBuilder, SharedIndexChoices, LpBoundRowBuilder, SourceRowSlackBuilder {
+    ) : ExactRelaxationBuilder, SharedIndexChoices, LpBoundRowBuilder {
         private val builder = LpBuilder()
         val constructionSize: Long get() = builder.constructionSize
         private val exactRows = ExactRelaxationRows()
@@ -942,7 +930,6 @@ internal class CpToLpRelaxation(
                     val index = builder.rowCount
                     cut.provenance?.let { cutParents[index] = it }
                     builder.addRow(cut.cols, cut.coeffs, cut.rel, cut.rhs, cut.global)
-                    cut.sourceRowSlack(problem)?.let { carryRowSlack(index, it) }
                 }
             }
 
@@ -1024,10 +1011,7 @@ internal class CpToLpRelaxation(
             gatedRowList.add(builder.rowCount)
             gatedAuxList.add(f.aux)
             gatedWhenTrueList.add(1)
-            val premise = intArrayOf(Lit.make(f.aux, true))
-            val slack = if (f.strict) null else sourceRowSlack(f.linearRows.single())
-            if (slack == null) realRow(cols, coeffs, f.op, f.bound, f.strict, premise)
-            else derivedRealRow(cols, coeffs, f.op, f.bound, slack, premise)
+            realRow(cols, coeffs, f.op, f.bound, f.strict, intArrayOf(Lit.make(f.aux, true)))
             gatedRowList.add(builder.rowCount)
             gatedAuxList.add(f.aux)
             gatedWhenTrueList.add(0)
@@ -1053,8 +1037,6 @@ internal class CpToLpRelaxation(
                 if (f.vars.size < 2 || f.vars.size > MAX_RLT_ROW) continue
                 if (row.bound < 0 || f.vars.indices.any { row.coeff(it) <= 0 }) continue
                 if (f.vars.any { !problem.statesBinary(it) }) continue
-                val sourceSlack = sourceRowSlack(f, includeAbsolute = true)
-                if (sourceSlack != null && !hasBinaryDeclarations(f.vars)) continue
                 val b = row.bound
                 for (iIdx in f.vars.indices) {
                     if (rltColumns >= MAX_RLT_COLUMNS) break
@@ -1088,29 +1070,9 @@ internal class CpToLpRelaxation(
                     val colsList = IntArrayList()
                     rltRow.forEach { k, _ -> colsList.add(k) }
                     val cols = colsList.toIntArray()
-                    val index = builder.rowCount
                     builder.addRow(cols, LongArray(cols.size) { rltRow.getOrDefault(cols[it], 0L) }, Relation.LE, 0L)
-                    sourceSlack?.let { carryRowSlack(index, rltRowSlack(f, iIdx, it)) }
                 }
             }
-        }
-
-        private fun hasBinaryDeclarations(variables: IntArray): Boolean = variables.all {
-            problem.intBounds.lower(it) == 0L && problem.intBounds.upper(it) == 1L
-        }
-
-        private fun rltRowSlack(factor: Linear, selected: Int, source: LpRowSlack): LpRowSlack {
-            val row = requireNotNull(factor.integerConstants)
-            var negativeWeight = maxOf(0L, row.bound - row.coeff(selected)).toDouble().nextUp()
-            for (index in factor.vars.indices) {
-                if (index != selected) negativeWeight = (negativeWeight + row.coeff(index).toDouble().nextUp()).nextUp()
-            }
-            // The extension max(0, min(x(i), x(k))) admits declaration crossings below zero.
-            return LpRowSlack(DoubleArray(source.size + 1) {
-                if (it == source.size) negativeWeight else source.multiplier(it)
-            }, DoubleArray(source.size + 1) {
-                if (it == source.size) 0.0 else source.magnitude(it)
-            })
         }
 
         // capacity·M ≥ rhs per plan, rhs recomputed from the live earliest starts so the row tightens as
@@ -1209,63 +1171,6 @@ internal class CpToLpRelaxation(
 
         override fun rootDomain(intVar: Int): IntDomain = problem.rootDomainOf(intVar)
 
-        override fun realMagnitude(realVar: Int): Double {
-            checkCancellation()
-            val magnitude = max(abs(problem.realLower[realVar]), abs(problem.realUpper[realVar]))
-            return expandedMagnitude(magnitude)
-        }
-
-        override fun sourceRowSlack(row: LinearRow, includeAbsolute: Boolean): LpRowSlack? {
-            val policy = problem.semantics.effective.feasibilityTolerance ?: return null
-            val absoluteOnly = policy.relative.numerator.isZero()
-            if (absoluteOnly && !includeAbsolute) return null
-            val hasReals = (0 until row.size).any { Term.isReal(row.ref(it)) }
-            if (!problem.semantics.relaxesRows(if (hasReals) 1 else 0)) return null
-            return if (absoluteOnly) LpRowSlack(doubleArrayOf(1.0), doubleArrayOf(0.0))
-            else row.linearSourceSlack(this)
-        }
-
-        override fun sourceRow(row: LinearRow, scale: BigFraction, emit: () -> Unit) {
-            val index = builder.rowCount
-            emit()
-            if (builder.rowCount != index + 1) return
-            val slack = sourceRowSlack(row) ?: return
-            carryRowSlack(index, if (scale == BigFraction.ONE) slack else slack.scaled(scale.toDouble().nextUp()))
-        }
-
-        override fun sourceIntMagnitude(intVar: Int): Double {
-            checkCancellation()
-            val bounds = problem.intBounds
-            if (!bounds.hasLower(intVar) || !bounds.hasUpper(intVar)) return Double.POSITIVE_INFINITY
-            val magnitude = max(abs(bounds.lower(intVar).toDouble()), abs(bounds.upper(intVar).toDouble()))
-            val outward = if (magnitude == 0.0) 0.0 else magnitude.nextUp()
-            return if (problem.semantics.relaxesRows(0)) expandedMagnitude(outward) else outward
-        }
-
-        override fun sourceSignBoundMagnitude(intVar: Int, upper: Boolean): Double? {
-            checkCancellation()
-            val bounds = problem.intBounds
-            val value = if (upper) {
-                if (!bounds.hasUpper(intVar)) return null
-                bounds.upper(intVar).also { if (it > 0L) return null }
-            } else {
-                if (!bounds.hasLower(intVar)) return null
-                bounds.lower(intVar).also { if (it < 0L) return null }
-            }
-            val magnitude = abs(value.toDouble())
-            return if (magnitude == 0.0) 0.0 else magnitude.nextUp()
-        }
-
-        private fun expandedMagnitude(magnitude: Double): Double {
-            val policy = problem.semantics.effective.feasibilityTolerance
-            if (!magnitude.isFinite() || policy == null || policy.isExact) return magnitude
-            val absolute = BigFraction.of(policy.absolute.numerator, policy.absolute.denominator)
-            val relative = BigFraction.of(policy.relative.numerator, policy.relative.denominator)
-            val slack = LpBoundSlack(if (absolute.isZero) 0.0 else absolute.toDouble().nextUp(),
-                if (relative.isZero) 0.0 else relative.toDouble().nextUp())
-            return (magnitude + slack.at(magnitude).nextUp()).nextUp()
-        }
-
         override fun statesLowerBound(intVar: Int): Boolean = problem.statesLowerBound(intVar)
 
         override fun statesUpperBound(intVar: Int): Boolean = problem.statesUpperBound(intVar)
@@ -1330,25 +1235,6 @@ internal class CpToLpRelaxation(
             premiseLits: IntArray,
         ) = emitRealRow(columns, coeffs, op, rhs, strict, premiseLits)
 
-        override fun derivedRealRow(
-            columns: IntArray, coeffs: DoubleArray, op: LinearOp, rhs: Double, slack: LpRowSlack,
-        ) = derivedRealRow(columns, coeffs, op, rhs, slack, emptyIntArray())
-
-        override fun derivedRealRow(
-            columns: IntArray, coeffs: DoubleArray, op: LinearOp, rhs: Double, slack: LpRowSlack,
-            premiseLits: IntArray,
-        ) {
-            val index = builder.rowCount
-            emitRealRow(columns, coeffs, op, rhs, false, premiseLits)
-            carryRowSlack(index, slack)
-        }
-
-        private fun carryRowSlack(index: Int, slack: LpRowSlack) {
-            if (builder.rowCount == index + 1 && problem.semantics.relaxesRows(problem.numRealVars)) {
-                exactRows.carrySlack(index, slack)
-            }
-        }
-
         override fun realRowForIntValue(
             intVar: Int,
             value: Long,
@@ -1356,24 +1242,12 @@ internal class CpToLpRelaxation(
             coeffs: DoubleArray,
             op: LinearOp,
             rhs: Double,
-        ) = emitRealRowForIntValue(intVar, value, columns, coeffs, op, rhs, null)
-
-        override fun derivedRealRowForIntValue(
-            intVar: Int, value: Long, columns: IntArray, coeffs: DoubleArray, op: LinearOp, rhs: Double,
-            slack: LpRowSlack,
-        ) = emitRealRowForIntValue(intVar, value, columns, coeffs, op, rhs, slack)
-
-        private fun emitRealRowForIntValue(
-            intVar: Int, value: Long, columns: IntArray, coeffs: DoubleArray, op: LinearOp, rhs: Double,
-            slack: LpRowSlack?,
         ) {
             val domain = liveDomain(intVar)
             if (domain.min != value || domain.max != value) return
             val validity = LpRowPremises(intArrayOf(intVar, intVar), booleanArrayOf(false, true),
                 longArrayOf(value, value))
-            val index = builder.rowCount
             emitRealRow(columns, coeffs, op, rhs, false, emptyIntArray(), validity)
-            if (slack != null) carryRowSlack(index, slack)
         }
 
         private fun emitRealRow(

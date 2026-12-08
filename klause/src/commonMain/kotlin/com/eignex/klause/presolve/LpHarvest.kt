@@ -22,7 +22,6 @@ import com.eignex.klause.solver.result.LpHarvestReport
 import com.eignex.klause.solver.result.LpRoute
 import com.eignex.klause.solver.result.LpStats
 import com.eignex.klause.solver.result.SolveStatsSink
-import com.eignex.klause.solver.validation.readingSourceSlack
 import com.eignex.klause.util.ExecutionControl
 
 /**
@@ -102,7 +101,7 @@ internal fun lpRootInfeasibleReporting(
             randomSeed = randomSeed,
         ),
         sink,
-        LpSolveContext.finite(numericalLp).readingSourceSlack(problem),
+        LpSolveContext.finite(numericalLp),
         projections = projections,
     ).rootLpInfeasibleNoBake(cancellation)
     return LpRootInfeasibleResult(infeasible, sink.snapshot().lp)
@@ -153,7 +152,7 @@ internal fun lpRootBoundsReporting(
             randomSeed = randomSeed,
         ),
         sink,
-        LpSolveContext.finite(numericalLp).readingSourceSlack(problem),
+        LpSolveContext.finite(numericalLp),
         projections = projections,
     )
     val shaved = engine.rootLpBoundsNoBake(cancellation, minimumSpan)
@@ -168,6 +167,9 @@ internal fun lpRootBoundsReporting(
             numIntVars = problem.numIntVars,
             intDomains = domains,
             factors = problem.factors,
+            numRealVars = problem.numRealVars,
+            realLower = problem.realLower,
+            realUpper = problem.realUpper,
             // See PresolveShared.rebuildProblem: the open-side marks address a namespace presolve keeps.
             packedOpenIntLo = problem.intBounds.openLowerBits,
             packedOpenIntHi = problem.intBounds.openUpperBits,
@@ -200,7 +202,7 @@ fun lpHarvestReporting(
             randomSeed = randomSeed,
         ),
         sink,
-        LpSolveContext.finite(numericalLp).readingSourceSlack(problem),
+        LpSolveContext.finite(numericalLp),
         eagerSourcePreparation = true,
     )
     if (engine.lpRelaxer == null) return LpHarvestResult(problem, LpHarvestReport(), sink.snapshot().lp)

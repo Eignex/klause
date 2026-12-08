@@ -216,47 +216,16 @@ connected dominant component remains subject to the ordinary size and work guard
 
 ## Numerical authority
 
-Derived real rows can retain an immutable sum of weighted premise bands beside their
-exact row metadata. Each premise supplies its absolute multiplier and a bound on its
-relative scale. Integer-times-real product envelopes carry the product residual band
-and the relevant real endpoint's band multiplied by the integer interval width.
-Declared real ranges, expanded by source feasibility tolerance, bound the product's
-relative scale. An infinite scale prevents pricing that band's row under positive
-relative tolerance. Fixed integer products retain their residual band alone.
-Nominal coefficients stay unchanged, and zero-tolerance sources emit their ordinary rows.
-Rebinding, row scopes, layout changes and exact capture retain the bands with the row.
-Bands read no equilibrated row scale. Under an absolute-only tolerance a source row
-adds no band, and the float LP's own feasibility tolerance on its scaled working rows
-serves as the row tolerance; a caller that asks for the absolute part gets the plain
-absolute tolerance. Only acceptance of a relaxation's point reads the source's row
-exponents ([tolerance publication](05-arithmetic-formats.md#tolerance-publication)).
-
-Absolute values, extrema, variable selection, first powers and guarded choice products
-retain the result and expression magnitudes when emitting their linear consequences.
-Coefficient coalescing preserves that source scale when the result also supplies an
-operand. Constant selection and zero powers use the larger of the constant and result
-magnitudes; a choice operand's membership keeps its fixed member's declaration band.
-Conditional rows retain their Boolean or integer-bound validity premises with the bands.
-Real-coefficient source rows retain the larger of their source right-hand-side magnitude
-and a bound on the sum of absolute source activities. Integer and real declarations
-supply these bounds before Boolean constants are folded or column origins are shifted.
-Open declarations give an infinite scale and withhold relative numerical pricing.
-Integral source rows use the same activity scale in fresh and prepared emissions.
-An exact wide row retains its positive coefficient normalization in the band's weights,
-so relative displacement remains in source units before projection into LP row units.
-Directionally rounded wide rows also carry declaration bands weighted by coefficient
-gaps, covering a tolerance crossing of a declared sign bound. A nonzero coefficient gap
-without a declaration supporting the rounding direction withholds tolerance pricing.
-Boolean RLT rows retain the source row's band and coefficient-weighted lower-declaration
-bands. Their auxiliary extension admits widened binary declarations. Integer rows that
-read tolerance require original zero/one declarations rather than an inferred root box.
-Nonstrict gated reified atoms retain their source activity bands with their activating
-literals in the node-invariant residual model.
-
-Retained cuts keep their derived bands in both source and numeric row units. Rational
-projection scales the weights with the coefficients, and prepared projections, component
-mapping, row scopes and compaction preserve them. A cut without a known displacement
-cannot supply positive-tolerance numerical authority; its nominal row remains available.
+Derived rows are plain rows. Linear consequences of nonlinear factors, McCormick and
+other product envelopes, Boolean RLT rows, rounded wide rows, gated real atoms and
+retained cuts carry their exact coefficients, strictness and validity premises, and no
+tolerance of their own. Conditional rows keep their Boolean or integer-bound validity
+premises through rebinding, row scopes, layout changes and exact capture. Under numerical
+deductions the float LP checks every row, source or derived, under its own feasibility
+tolerance on its scaled working rows; exact deductions read the exact rows at zero
+tolerance ([numerical and exact deductions](21-lp-engine.md#numerical-and-exact-deductions)).
+Only acceptance of a relaxation's point reads the source's row exponents
+([tolerance publication](05-arithmetic-formats.md#tolerance-publication)).
 
 The exact matrix, costs, objective sense/scale/constant, bounds, strictness,
 integrality, origins, source premises, ordered basis and nonbasic statuses determine

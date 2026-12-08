@@ -67,7 +67,7 @@ internal class LpCertificationSession(private val context: LpSolveContext, priva
         continuationLimits: ExactContinuationLimits,
     ): CertifiedLpResult {
         if (context.numericalDeductions && acceptFloatInfeasibility) {
-            numericalLpRefutation(model, solver, result, cancellation, observer, context.refutationSlack)
+            numericalLpRefutation(model, solver, result, cancellation, observer)
                 ?.let { return it }
         }
         // Tolerance semantics accept a float optimum before any exact work. Under numerical deductions one that is not
@@ -119,26 +119,34 @@ internal class LpCertificationSession(private val context: LpSolveContext, priva
     }
 }
 
+// Under numerical deductions an LP the engine declares infeasible under its own scaled tolerances is infeasible, as
+// [acceptFloat] takes its optimality. The engine's [ray] is cited only when its integral fold refutes the box alone,
+// the form a learned clause may cite; otherwise the empty ray refutes without a citable combination. Null only when
+// [cancellation] stops the fold.
+internal fun numericalRefutationRay(
+    model: LpModel,
+    ray: DoubleArray,
+    cancellation: ExecutionControl = ExecutionControl.Never,
+    onScanWork: ((Long) -> Unit)? = null,
+): LongArray? {
+    val cited = floatFarkasRay(model, ray, cancellation, onScanWork)
+    return if (cancellation()) null else cited ?: LongArray(0)
+}
+
 internal fun numericalLpRefutation(
     model: LpModel,
     solver: LpSolver,
     result: FloatLpResult?,
     cancellation: ExecutionControl,
     observer: LpCertificationObserver?,
-    slack: LpBoundSlack = LpBoundSlack.NONE,
 ): CertifiedLpResult? {
     if (cancellation()) return CertifiedLpResult(null, null, null, null, null, false, { null })
     if (result != null || (model.exactState != null && solver.solvedExactState !== model.exactState)) return null
     val ray = solver.infeasibleRay ?: return null
     val timer = LpPhaseTimer(observer, LpSolvePhase.FLOAT_REFUTATION)
-    val checked = floatFarkasRay(model, ray, slack)
-    val stopped = cancellation()
-    timer.finish(if (stopped) "CANCELLED" else if (checked != null) "ACCEPTED" else "REFUSED")
-    if (stopped) return CertifiedLpResult(null, null, null, null, null, false, { null })
-    return checked?.let {
-        CertifiedLpResult(null, null, null, null, null, false, { null }, floatInfeasibility = it,
-            refutesWithinSlack = slack != LpBoundSlack.NONE)
-    }
+    val refutation = numericalRefutationRay(model, ray, cancellation)
+    timer.finish(if (refutation == null) "CANCELLED" else "ACCEPTED")
+    return CertifiedLpResult(null, null, null, null, null, false, { null }, floatInfeasibility = refutation)
 }
 
 // A float optimum the dual check cannot prove under the engine's duals is checked again under the exact duals of

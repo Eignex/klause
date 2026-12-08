@@ -33,13 +33,13 @@ import com.eignex.klause.lp.engine.certifyLpFarkas
 import com.eignex.klause.lp.engine.checkedLpConflict
 import com.eignex.klause.lp.engine.checkedLpWitness
 import com.eignex.klause.lp.engine.exactBits
-import com.eignex.klause.lp.engine.floatFarkasRay
 import com.eignex.klause.lp.engine.hasIntegralObjective
 import com.eignex.klause.lp.engine.lpConditioning
 import com.eignex.klause.lp.engine.newComponentTableauCutSolver
 import com.eignex.klause.lp.engine.newPersistentLpSolver
 import com.eignex.klause.lp.engine.newTableauCutSolver
 import com.eignex.klause.lp.engine.nodeDualCertificate
+import com.eignex.klause.lp.engine.numericalRefutationRay
 import com.eignex.klause.lp.engine.observeLpClaim
 import com.eignex.klause.lp.relaxation.CpToLpRelaxation
 import com.eignex.klause.lp.relaxation.CutSourceWork
@@ -492,7 +492,7 @@ internal fun LpEngine.sparseSafePrune(
         val localRay = if (numericalDeductions && simplex is ComponentLpSolverCapability) {
             model.exactState?.let {
                 simplex.numericalFarkasRay(
-                    it, solveContext.refutationSlack, cancellation,
+                    it, cancellation,
                     canCheck = { work -> !lpWorkAllowanceSpent(work) },
                     onAdditionalWork = this::noteNodeOverhead,
                 )
@@ -631,7 +631,7 @@ internal fun LpEngine.sparseSafePrune(
     val nodeView = if (numericalDeductions) FloatNodeView(boundRel.model) else null
     val numerical = nodeView?.let {
         FloatDeductionCertificate.of(
-            boundRel.model, boundRes.duals, sink.lp.certificationObserver(LpRoute.NODE), it, solveContext.boundSlack,
+            boundRel.model, boundRes.duals, sink.lp.certificationObserver(LpRoute.NODE), it,
         )
     }
     val cert = if (numericalDeductions) {
@@ -639,7 +639,7 @@ internal fun LpEngine.sparseSafePrune(
         if (canFix) for (share in doubleArrayOf(0.0, 0.5)) {
             val duals = DoubleArray(boundRes.duals.size) { boundRes.duals[it] * share }
             val node = checkNotNull(nodeView)
-            FloatDeductionCertificate.of(boundRel.model, duals, node = node, slack = solveContext.boundSlack)
+            FloatDeductionCertificate.of(boundRel.model, duals, node = node)
                 ?.let(additionalCertificates::add)
         }
         numerical
@@ -960,7 +960,7 @@ internal fun LpEngine.objectiveLowerBound(
     observer: LpCertificationObserver?,
     charged: Boolean = false,
 ): Double? = if (numericalDeductions) {
-    FloatDeductionCertificate.of(model, duals, slack = solveContext.boundSlack)?.lowerBound
+    FloatDeductionCertificate.of(model, duals)?.lowerBound
 } else {
     certifiedTightObjectiveLowerBound(
         if (charged) model.alsoCharged(this) else model, duals, observer, solveContext.certificationPolicy,
@@ -969,7 +969,7 @@ internal fun LpEngine.objectiveLowerBound(
 
 // An empty numerical ray refutes the node without a combination a learned clause can cite.
 internal fun LpEngine.infeasibilityRay(model: LpModel, floatRay: DoubleArray, sink: SolveStatsSink): LongArray? {
-    if (numericalDeductions) return floatFarkasRay(model, floatRay, solveContext.refutationSlack)
+    if (numericalDeductions) return numericalRefutationRay(model, floatRay)
     return solveContext.certificationPolicy.acceptNullable(
         LpCertifier.EXACT_FARKAS,
         certifyLpFarkas(model.alsoCharged(this), floatRay, onRoute = {

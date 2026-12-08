@@ -110,27 +110,15 @@ class LpSolveTest {
     }
 
     @Test
-    fun `numerical refutations should require a current ray that passes its check`() {
+    fun `numerical refutations should require an infeasibility declared on the current model`() {
         val model = LpBuilder().apply {
             val x = addRealVar(0.0, 1.0)
             addRealRow(intArrayOf(x), doubleArrayOf(3.0), Relation.GE, 4.0)
         }.build(Sense.MINIMIZE)
-        val feasible = LpBuilder().apply {
-            val x = addRealVar(0.0, 1.0)
-            addRealRow(intArrayOf(x), doubleArrayOf(3.0), Relation.LE, 4.0)
-        }.build(Sense.MINIMIZE)
         val retained = assertNotNull(LpExactState(assertNotNull(model.authoritativeModel())).toWorkingModel())
-        val cases = listOf(
-            model to null,
-            model to doubleArrayOf(),
-            model to doubleArrayOf(0.0),
-            model to doubleArrayOf(Double.NaN),
-            feasible to doubleArrayOf(1.0),
-            retained to doubleArrayOf(1.0),
-        )
         val context = LpSolveContext(certificationPolicy = LpCertificationPolicy { _, _ -> false },
             numericalDeductions = true)
-        for ((active, ray) in cases) {
+        for ((active, ray) in listOf(model to null, retained to doubleArrayOf(1.0))) {
             val solver = object : LpSolver {
                 override val infeasibleRay: DoubleArray? = ray
                 override fun solve(warm: Basis?): FloatLpResult? = null
@@ -145,6 +133,28 @@ class LpSolveTest {
             assertEquals(LpVerdict.INDETERMINATE, result.verdict)
             assertNull(result.floatInfeasibility)
         }
+    }
+
+    @Test
+    fun `an infeasibility the engine declares should refute uncited when its ray fails the check`() {
+        val model = LpBuilder().apply {
+            val x = addRealVar(0.0, 1.0)
+            addRealRow(intArrayOf(x), doubleArrayOf(3.0), Relation.GE, 4.0)
+        }.build(Sense.MINIMIZE)
+        val solver = object : LpSolver {
+            override val infeasibleRay: DoubleArray = doubleArrayOf(0.0)
+            override fun solve(warm: Basis?): FloatLpResult? = null
+            override fun solvePrimal(warm: Basis?): FloatLpResult? = null
+        }
+        val context = LpSolveContext(certificationPolicy = LpCertificationPolicy { _, _ -> false },
+            numericalDeductions = true)
+
+        val result = LpCertificationSession(context, LpPricingOptions()).use {
+            it.certify(model, solver, null, ExecutionControl.Never, null, null, acceptFloatInfeasibility = true)
+        }
+
+        assertEquals(LpVerdict.INFEASIBLE, result.verdict)
+        assertEquals(0, assertNotNull(result.floatInfeasibility).size)
     }
 
     @Test

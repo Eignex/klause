@@ -85,18 +85,8 @@ class BacktrackCompletionTest {
             .solve(BacktrackParams(toleranceCheck = unstatedAcceptance(source, exactPointsOnly = true)))
 
     @Test
-    fun `a linear leaf only the slack admits should stay undecided when the tolerance search cannot run`() {
-        assertIs<SolveResult.Unknown>(solve(gap(0.9995)))
-    }
-
-    @Test
     fun `a linear leaf infeasible beyond the slack should be refuted when the tolerance search cannot run`() {
         assertIs<SolveResult.Unsat>(solve(gap(0.99)))
-    }
-
-    @Test
-    fun `an absolute value only the slack admits should stay undecided when the tolerance search cannot run`() {
-        assertIs<SolveResult.Unknown>(solve(magnitude(0.5005)))
     }
 
     @Test

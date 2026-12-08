@@ -2,8 +2,6 @@ package com.eignex.klause.lp.engine
 
 import com.eignex.klause.simplex.exact.ExactContinuationLimits
 import com.eignex.klause.util.ExecutionControl
-import kotlin.math.abs
-import kotlin.math.max
 
 /** Entering-column policy for feasibility solves with an exactly zero objective. */
 enum class LpZeroObjectivePricing {
@@ -12,20 +10,6 @@ enum class LpZeroObjectivePricing {
 
     /** Prefer fewer disturbed non-free basics, then source-column sparsity and seeded ties. */
     MIN_BOUND_SUPPORT,
-}
-
-// The amount a relaxation side `s` moves by: `max(absolute, relative * abs(s))`.
-internal data class LpBoundSlack(val absolute: Double, val relative: Double) {
-    init {
-        require(absolute >= 0.0 && relative >= 0.0)
-    }
-
-    fun at(side: Double): Double = if (relative == 0.0 || side == 0.0) absolute
-    else max(absolute, relative * abs(side))
-
-    companion object {
-        val NONE = LpBoundSlack(0.0, 0.0)
-    }
 }
 
 // Nonzero objectives ignore [zeroObjective].
@@ -160,10 +144,6 @@ internal data class LpSolveContext(
     // Deductions consume float results within tolerances instead of exact certificates. Only the finite pipeline
     // selects it from source semantics; open theories and source LP optimization keep exact certification.
     val numericalDeductions: Boolean = false,
-    // How far each relaxation side moves in the region the caller decides; numerical bounds hold over it.
-    val boundSlack: LpBoundSlack = LpBoundSlack.NONE,
-    // A numerical refutation holds over this side movement, so it refutes only a model infeasible by more than it.
-    val refutationSlack: LpBoundSlack = LpBoundSlack.NONE,
     val refinementLimits: LpRefinementLimits = LpRefinementLimits(),
     val exactContinuationLimits: ExactContinuationLimits? = null,
     val reconstructionLimits: ReconstructionLimits = ReconstructionLimits(),

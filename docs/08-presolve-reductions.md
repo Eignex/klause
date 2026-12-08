@@ -322,11 +322,8 @@ wide integer column to a continuous one. It queries at most 64 columns, widest
 first, and every accepted tightening requires an LP bound
 ([numerical or exact](21-lp-engine.md#numerical-and-exact-deductions)).
 
-Numerical pre-bake LP checks and the root harvest read the captured source feasibility
-slack when checking refutations and bounds. Their deduction context moves row and
-column sides outward by the same slack as node and leaf LP reasoning, and a root
-refutation must survive that widening. Exact deductions, a zero source tolerance and
-typed integer-only models retain the nominal sides.
+Numerical pre-bake LP checks and the root harvest take the engine's refutations and
+bounds under its own tolerance, as node and leaf LP reasoning does.
 
 ### Binary integer channels
 

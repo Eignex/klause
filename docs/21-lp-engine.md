@@ -139,8 +139,8 @@ chooses the same exponents. Tolerance acceptance runs that kernel, with the engi
 passes and no-scaling window, on a source's own rows; the engine scales its working
 model, whose presolved rows, cuts and auxiliary columns can take other exponents
 ([tolerance publication](05-arithmetic-formats.md#tolerance-publication)). Relaxation
-rows carry no band from the source's exponents: the engine's feasibility tolerance on
-its own scaled rows is their row tolerance.
+rows, source and derived, carry no tolerance of their own: the engine's feasibility
+tolerance on its own scaled rows is their row tolerance.
 Safeguards include small-pivot checks, refactor and
 recompute, logical repair, unscaled fallback and bounded Bland recovery on primal
 stalls. A dual-infeasible cold slack basis can try bounded dual phase I on a working
@@ -229,44 +229,21 @@ bound up. A reduced cost beyond its rounding prices and cites its minimizing sid
 within it prices both sides and cites the finite ones. An open side is priced at the tightest
 bound a single row implies, preferring rows whose validity a reason can cite, and the
 reasons cite that row and each side the implied bound reads; a reduced cost within rounding
-on a side no row bounds counts as zero. A caller whose leaves read a region wider than the
-rows, as a finite search on a source with a tolerance search does, passes an `LpBoundSlack`
-through `LpSolveContext`, and each priced side, a row's slack included, moves by it against
-the bound. A relative slack reads a magnitude no smaller than the side's before the
-lower-bound shift (a column side plus its origin, a right-hand side plus each shifted term),
-so it never falls short of the slack the source bound admits. An open side is derived
-from the widened row and column premises, so its perturbation follows their weights
-and the division by its coefficient. Input magnitudes stay in its rounding estimate
-when perturbations cancel. It supplies node pruning,
-objective propagation,
+on a side no row bounds counts as zero. It supplies node pruning, objective propagation,
 reduced-cost fixing with their reasons, root bounds shared with peers, and shaving; fixing
-also tries the objective box (zero multipliers) and half the duals.
+also tries the objective box (zero multipliers) and half the duals. Every row, source or
+derived, enters this sum as a plain row; none carries a tolerance of its own.
 
-A derived row can replace the uniform side displacement with `LpRowSlack`, an immutable
-sum of weighted premise bands. Each term reads the larger of absolute slack and relative
-slack times its retained magnitude bound; products and sums round outward. Both numerical
-bounds and Farkas checks read this displacement, including when deriving an open column
-side. The exact row retains the numeric metadata through scopes and layout changes, and
-exact capture includes it in the source state key. Zero slack leaves every side unchanged.
-
-Integer tableau cuts combine the bands of their structural lower bounds and input rows.
-Shifting a negative integer premise to zero consumes at most one rounding unit for CG,
-or twice the divisor plus one for scaled MIR; this also covers coefficient gcd rounding.
-An equality's omitted logical column adds its aggregation multiplier's magnitude.
-Repeated magnitudes share one accumulated weight. More than 4096 distinct magnitudes,
-or an overflowing weight, withholds positive-tolerance numerical pricing while retaining
-the nominal cut and its exact interpretation.
-
-`floatFarkasRay` normalises a dual-unbounded ray and accepts it when its binary64 Farkas
-margin exceeds the tolerance times the terms' size, pricing open sides at their row-implied
-bounds. Each implying row is folded into the ray so its open column cancels, in binary64
-and then exactly on the rounded integer ray, slacks first. That ray must pass again against
-the box, each column at the side the exact sign of its combination meets, which is the side
-its clause cites; otherwise the node is refuted without a learned clause. A refutation slack in
-`LpSolveContext` moves every side outward first, in both checks, so the ray refutes only a
-model infeasible by more than that slack. It backs infeasibility pruning, leaf refutation,
-learned conflicts and presolve root infeasibility. Presolve reads the captured source
-slack wherever its row semantics permit tolerance. Mixed row
+Under numerical deductions an LP the engine declares infeasible under its own scaled
+tolerances is infeasible, as its declared optimum is the optimum. The engine's ray only
+decides whether the refutation can be cited. `floatFarkasRay` normalises the ray and
+accepts it when its binary64 Farkas margin exceeds the tolerance times the terms' size,
+pricing open sides at their row-implied bounds. Each implying row is folded into the ray so
+its open column cancels, in binary64 and then exactly on the rounded integer ray, slacks
+first. That ray must pass again against the box, each column at the side the exact sign of
+its combination meets, which is the side its clause cites. A ray that fails either check
+refutes the node without a learned clause. The refutation backs infeasibility pruning, leaf
+refutation, learned conflicts and presolve root infeasibility. Mixed row
 projections, strict-row solves and component bounds have no numerical form and are skipped.
 Optimality, infeasibility and bound claims resting on these deductions are numerical. Under
 exact certification every deduction uses the packages below.

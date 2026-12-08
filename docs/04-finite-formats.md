@@ -439,14 +439,14 @@ residual row. An unconditional strict row states its closed row in
 every component, and components that hold exactly keep their exact encodings for their
 other relations. A witness of the search lies within what acceptance admits, and a refutation
 shows that no point holds every relation within that slack, so the leaf verdict stays
-feasible or infeasible. Numerical LP refutations in root presolve, at nodes and at leaves move every
-row and column side they read outward by the slack first (`LpBoundSlack`), so they refute
-only a region infeasible by more than the slack, and such a refutation decides the leaf
-and keeps its lemma. A leaf of linear rows that the LP leaves undecided, or refutes only
-on the exact sides, reaches the search. A source with a real product without finite
+feasible or infeasible. Numerical LP refutations in root presolve, at nodes and at leaves
+are the engine's: an LP it declares infeasible under its own scaled tolerance is
+infeasible ([numerical deductions](21-lp-engine.md#numerical-and-exact-deductions)), and
+such a refutation decides the leaf and keeps its lemma. A leaf of linear rows that the LP
+leaves undecided, or refutes only exactly, reaches the search. A source with a real product without finite
 choices, a power above one, or a kept relation no linear encoder enforces has no such
 search. Its leaves take an exact completion as a witness, since an exact point holds
-every relation within the slack, and are refuted only by the widened LP; a leaf neither
+every relation within the slack, and are refuted only by the numerical LP; a leaf neither
 decides ends undecided, as does one whose search ends without a decision or finds a point
 acceptance refuses. Minimization completes its leaves the same way when the objective
 reads no real coordinate. At zero tolerance a leaf with an
@@ -477,15 +477,10 @@ ray of that model's polyhedron proves the objective unbounded when its point hol
 within the absolute slack and no relation's residual grows along it. Where that model
 cannot state the source, the exact model is minimized in its place: its points stand
 as incumbents without an optimality proof and its refutation decides nothing. The node
-bounds that prune and propagate against these optima move every side they price by the
-slack too, lowering the bound by the reduced cost times the slack. That is the widening
-the source gives a row, declaration or column that the relaxation states as the source
-does. Product, extremum, selection, guarded-choice and linear-power projections retain
-their [source band scales](20-linear-programming.md#numerical-authority). A cut without
-combined premise bands can combine source sides and move by the sum
-of its multipliers times the slack under the tolerance yet is widened by one slack, so a
-subtree whose improvement lies within the remaining `(sum - 1) * slack` times that row's
-dual can still be pruned or refuted, and its verdict then depends on visiting order. The
+bounds that prune and propagate against these optima are the engine's numerical bounds
+over the relaxation's [plain rows](20-linear-programming.md#numerical-authority) under
+the engine's own tolerance, so a subtree whose only improvement lies at points the
+source slack admits beyond that tolerance can be pruned. The
 rounds are leaf search work: the minimize path charges them to its slice and can
 pause inside a round. The pending leaf retains its cutoff, shared search trail and
 branch stack, candidate cell, incumbent and least unattained infimum. Resuming advances
