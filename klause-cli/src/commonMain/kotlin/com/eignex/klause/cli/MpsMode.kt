@@ -219,7 +219,7 @@ internal class MpsOutput(
         val violation = witness.violation.toDouble()
         val lines = mutableListOf("c MPS source tolerance witness", "c sourceViolation=$violation")
         val exponents = witness.scaledRowExponents
-        if (exponents.values.any { it != 0 } && exponents.keys.all { it in rowNames.indices }) {
+        if (exponents.values.any { it != 0 }) {
             lines += "c feasibilityRowScale=${mpsFeasibilityRowScale(rowNames, exponents)}"
         }
         val policy = witness.source.semantics.effective.feasibilityTolerance ?: return lines
@@ -233,6 +233,9 @@ internal class MpsOutput(
         }
         return lines
     }
+
+    // A satisfaction run prints its point only at completion, with the same lines a streamed witness carries.
+    override fun completionWitnessPreamble(): List<String> = arithmeticWitnessPreamble()
 
     override fun formatArithmeticObjective(objective: SourceValue): String = when (objective) {
         is SourceValue.Rational -> exactMpsNumber(objective.value)
