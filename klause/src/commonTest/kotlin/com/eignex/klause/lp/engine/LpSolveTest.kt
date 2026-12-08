@@ -69,7 +69,7 @@ class LpSolveTest {
     }
 
     @Test
-    fun `a numerical float optimum the engine declares optimal should be accepted without a dual proof`() {
+    fun `a numerical projected float optimum the engine declares optimal should be accepted on the projected solve`() {
         val model = LpBuilder().apply {
             val x = addRealVar(0.0, 10.0, cost = 1.0)
             addRealRow(intArrayOf(x), doubleArrayOf(2.0), Relation.GE, 3.0)
@@ -93,11 +93,20 @@ class LpSolveTest {
         }
 
         val context = LpSolveContext(engineFactory = displaced, numericalDeductions = true)
+        val phases = ArrayList<LpSolvePhase>()
+        val observer = object : LpCertificationObserver {
+            override fun observe(certifier: LpCertifier, success: Boolean, cost: LpCertifierCost) = Unit
+            override fun observeExactInput(accepted: Boolean) = Unit
+            override fun observeSolve(metrics: LpSolveMetrics, component: Boolean) = Unit
+            override fun observePhase(metrics: LpPhaseMetrics) {
+                phases += metrics.phase
+            }
+        }
 
-        val result = solveAndCertify(model, context = context, floatAccept = { true })
+        val result = solveAndCertify(model, observer = observer, context = context, floatAccept = { true })
 
-        assertEquals(LpVerdict.TOLERANCE_OPTIMUM, result.verdict)
         assertEquals(1.75, assertNotNull(result.floatOptimum).primal.single())
+        assertEquals(listOf(LpSolvePhase.SOURCE_FLOAT_ACCEPTANCE), phases)
     }
 
     @Test
