@@ -110,10 +110,12 @@ internal class PrimalSimplexPhases(
             var qAtLower = true
             var best = tolerance
             monitor.profiled(SimplexProfilePhase.PRICING) {
+                val products = operations.columnProducts(pi)
                 for (j in 0 until numVars) {
                     if (status[j] == VarStatus.BASIC || model.fixed(j)) continue
                     progressTrace?.let { it.pricedColumns++ }
-                    val pj = operations.dotColumn(pi, j)
+                    operations.chargeColumn(j)
+                    val pj = products[j]
                     val atLower = status[j] == VarStatus.AT_LOWER || (status[j] == VarStatus.FREE && pj > 0.0)
                     val gain = if (atLower) pj else -pj
                     if (gain > best) {
@@ -326,10 +328,12 @@ internal class PrimalSimplexPhases(
             var best = primalPricingTolerance
             monitor.sample(SimplexPhase.PRIMAL_OBJECTIVE, beta)
             monitor.profiled(SimplexProfilePhase.PRICING) {
+                val products = operations.columnProducts(y)
                 for (j in 0 until numVars) {
                     if (status[j] == VarStatus.BASIC || model.fixed(j)) continue
                     progressTrace?.let { it.pricedColumns++ }
-                    val dj = numerical.costD(j) - operations.dotColumn(y, j)
+                    operations.chargeColumn(j)
+                    val dj = numerical.costD(j) - products[j]
                     val atLower = status[j] == VarStatus.AT_LOWER || (status[j] == VarStatus.FREE && dj < 0.0)
                     // From lower, increasing improves iff d_j < 0; from upper, decreasing improves iff d_j > 0.
                     val gain = if (atLower) -dj else dj
