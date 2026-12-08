@@ -79,9 +79,9 @@ internal class LeafRealCompletion(
         // A source that accepts points within its tolerance offers the floating completion first, as a backtrack
         // leaf does; a refused point leaves the decision to the search within tolerance, and an LP refutation decides
         // only when it is the engine's numerical one.
-        var widened = false
-        val floating = linearCompletion(candidate, cancellation) { widened = it.refutesWithinTolerance }
-        if (floating is Completion.Witness || cancellation() || widened) return floating
+        var engineRefuted = false
+        val floating = linearCompletion(candidate, cancellation) { engineRefuted = it.refutesWithinTolerance }
+        if (floating is Completion.Witness || cancellation() || engineRefuted) return floating
         val found = search.complete(candidate, cancellation, null, context)
         val work = floating.work + movesFor(found.work.toDouble())
         return when (found) {

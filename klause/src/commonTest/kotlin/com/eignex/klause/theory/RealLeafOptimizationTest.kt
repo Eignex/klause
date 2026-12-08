@@ -248,12 +248,12 @@ class RealLeafOptimizationTest {
 
     private val dyadic = SourceTolerance(SemanticRational.of(bigIntOf(1), bigIntOf(1024)))
 
-    // `minimize 5k + v` over `k + v >= 1` with `k` and a free `j` in `[0, 1]` and `v` in `[0, bound]`: `k = 0` needs
-    // `v >= 1 - 1/1024` within a slack of 1/1024, which a bound of 0.99 misses.
-    private fun slackGap(bound: Double) = Problem(
+    // `minimize 5k + v` over `k + v >= 1` with `k` and a free `j` in `[0, 1]` and `v` in `[0, 0.99]`: `k = 0` needs
+    // `v >= 1 - 1/1024` within a slack of 1/1024, which `v` misses.
+    private val slackGap = Problem(
         0, 2, arrayOf(IntDomain(0, 1), IntDomain(0, 1)),
         arrayOf(Linear(intArrayOf(0), doubleArrayOf(1.0), intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 1.0)),
-        numRealVars = 1, realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(bound),
+        numRealVars = 1, realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(0.99),
         semantics = SourceSemantics(SourceFormat.IR, floats = FloatSemantics.Continuous,
             feasibilityTolerance = dyadic).resolve(),
     )
@@ -276,7 +276,7 @@ class RealLeafOptimizationTest {
     fun `a node infeasible beyond the slack should be refuted`() {
         val objective = LinearObjective(intCoefficients = longArrayOf(5L, 0L), realCoefficients = doubleArrayOf(1.0))
 
-        val result = tolerantMinimum(slackGap(0.99), dyadic, objective)
+        val result = tolerantMinimum(slackGap, dyadic, objective)
 
         assertEquals(5.0, assertIs<MinimizeResult.Optimal>(result).objective)
     }
