@@ -501,9 +501,9 @@ private fun parseMps(source: String, policy: String): Input {
     val numerical = tolerance?.isExact == false
     val description = "feasibility=$tolerance,gap=${original.semantics.effective.optimalityTolerance}," +
         "magnitudes=${overrides.magnitudes}"
-    return Input(compiled.model, minimized, compiled.maximize, compiled.objectiveScale, description, numerical) {
-            sample
-        ->
+    return Input(
+        compiled.model, minimized, compiled.maximize, compiled.objectiveScale, description, numerical,
+    ) { sample ->
         val values = compiled.columns.map { column ->
             if (column.real) sample.exactReals?.get(column.id)
                 ?: requireNotNull(BigFraction.ofDouble(sample.approximateRealValue(column.id)))
