@@ -187,6 +187,26 @@ class LpCaptureTest {
     }
 
     @Test
+    fun `exact capture should decode versions 2 3 and 5 and reject version 4`() {
+        val zero = ExactLpNumber.of(0L)
+        val model = ExactLpModel(
+            listOf(emptyList()),
+            emptyList(),
+            listOf(ExactLpColumn(ExactLpBounds(ExactLpSide(zero)))),
+            emptyList(),
+            ExactLpObjective(listOf(zero)),
+        )
+        val bytes = LpExactCapture.capture(model, LpReplaySettings("versions", 0L), listOf(LpExactReplayEvent.Push()))
+            .encode()
+
+        for (version in listOf(2, 3, 5)) {
+            val decoded = LpExactCapture.decode(bytes.copyOf().also { it[11] = version.toByte() })
+            assertTrue(model.sameAuthority(decoded.model))
+        }
+        assertFails { LpExactCapture.decode(bytes.copyOf().also { it[11] = 4 }) }
+    }
+
+    @Test
     fun `exact capture should reject unknown format and event versions`() {
         val zero = ExactLpNumber.of(0L)
         val model = ExactLpModel(

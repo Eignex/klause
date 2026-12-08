@@ -127,9 +127,8 @@ internal fun numericalRefutationRay(
     model: LpModel,
     ray: DoubleArray,
     cancellation: ExecutionControl = ExecutionControl.Never,
-    onScanWork: ((Long) -> Unit)? = null,
 ): LongArray? {
-    val cited = floatFarkasRay(model, ray, cancellation, onScanWork)
+    val cited = floatFarkasRay(model, ray, cancellation)
     return if (cancellation()) null else cited ?: LongArray(0)
 }
 
