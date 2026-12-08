@@ -20,7 +20,6 @@ import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.WideConstants
 import com.eignex.klause.ir.WideConsts
 import com.eignex.klause.ir.linearRows
-import com.eignex.klause.lp.lattice.LATTICE_WORK_WEIGHT
 import com.eignex.klause.presolve.PresolveBudget
 import com.eignex.klause.presolve.PresolvePass
 import com.eignex.klause.util.ExecutionControl
@@ -330,6 +329,6 @@ class DependentEqualitiesTest {
 
         assertTrue(delta.isEmpty)
         assertFalse(delta.infeasible)
-        assertEquals(LATTICE_WORK_WEIGHT, budget.spent())
+        assertEquals(DependentEqualities.ROW_READ_WORK_WEIGHT, budget.spent())
     }
 }

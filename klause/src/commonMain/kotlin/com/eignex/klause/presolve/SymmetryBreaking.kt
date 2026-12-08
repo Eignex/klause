@@ -479,6 +479,7 @@ internal object SymmetryBreaking {
         }
         if (cancellation() || budget[0] <= 0) return emptyList()
         val base = PresolveShared.structuralKeyMultiset(problem.factors.asList())
+        val checkCost = automorphismCheckCost(problem)
 
         val gens = ArrayList<Pair<IntArray, IntArray>>()
         val cellMembers = ArrayList<MutableList<Int>>(cells.size)
@@ -505,7 +506,7 @@ internal object SymmetryBreaking {
                 // its image's, which the factor check below does not see; the seeds are those values.
                 if ((0 until nInt).any { seedIntBase[it] != seedIntBase[perm.first[it]] }) continue
                 if ((0 until nBool).any { seedBoolBase[it] != seedBoolBase[perm.second[it]] }) continue
-                cancellation.charge(problem.factors.size.toLong() + if (objective == null) 0 else nInt + nBool)
+                cancellation.charge(checkCost + if (objective == null) 0 else nInt + nBool)
                 if (cancellation()) break
                 if (!preservesObjective(objective, perm.first, perm.second)) continue
                 if (!isAutomorphism(problem, base, perm.second, perm.first)) continue
@@ -547,12 +548,11 @@ internal object SymmetryBreaking {
         individualize(firstIndiv, 0)
         var step = 1
         while (true) {
-            // The refinement itself charges the budget per arc; a spent budget (or a fired presolve
-            // cancellation) means the partition below may be partial, so abandon this leaf.
+            // The refinement charges both meters per round; a spent budget (or a fired presolve cancellation)
+            // means the partition below may be partial, so abandon this leaf. A partial partition that is
+            // already discrete is the equitable one, since refinement cannot split a singleton.
             if (budget[0] <= 0 || cancellation()) return null
-            val before = budget[0]
-            val (ic, bc) = equitablePartition(problem, seedInt, seedBool, budget, incidence = incidence)
-            cancellation.charge(before.toLong() - budget[0])
+            val (ic, bc) = equitablePartition(problem, seedInt, seedBool, budget, cancellation, incidence)
             val leaf = IntArray(n) { -1 }
             val cellSize = IntArray(n)
             for (v in 0 until nInt) {
@@ -612,6 +612,7 @@ internal object SymmetryBreaking {
         // Skips building the (potentially expensive) structural-key multiset when there is nothing to order.
         if (generators.isEmpty()) return emptyList()
         val base = PresolveShared.structuralKeyMultiset(problem.factors.asList())
+        val checkCost = automorphismCheckCost(problem)
         val dsInt = IntDisjointSet(problem.numIntVars)
         val dsBool = IntDisjointSet(problem.numBoolVars)
         for ((intMap, boolMap) in generators) {
@@ -621,7 +622,7 @@ internal object SymmetryBreaking {
         val intMapId = IntArray(problem.numIntVars) { it }
         val boolMapId = IntArray(problem.numBoolVars) { it }
         fun swapAuto(map: IntArray, a: Int, b: Int): Boolean {
-            cancellation.charge(problem.factors.size.toLong() + problem.numIntVars + problem.numBoolVars)
+            cancellation.charge(checkCost + problem.numIntVars + problem.numBoolVars)
             if (cancellation()) return false
             map[a] = b
             map[b] = a
@@ -660,6 +661,10 @@ internal object SymmetryBreaking {
         return intMap.indices.all { ints.getOrElse(it) { 0L } == ints.getOrElse(intMap[it]) { 0L } } &&
             boolMap.indices.all { bools.getOrElse(it) { 0L } == bools.getOrElse(boolMap[it]) { 0L } }
     }
+
+    // A check remaps and rekeys every factor.
+    private fun automorphismCheckCost(problem: Problem): Long =
+        problem.factors.size + SYMMETRY_KEY_WORK_WEIGHT * problem.factors.sumOf { it.structuralKeyWeight.toLong() }
 
     private fun isAutomorphism(
         problem: Problem,

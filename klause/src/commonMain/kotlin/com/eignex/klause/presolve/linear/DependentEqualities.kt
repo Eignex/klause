@@ -9,7 +9,6 @@ import com.eignex.klause.ir.RealConstants
 import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.impliedLinearRows
 import com.eignex.klause.lp.lattice.EchelonLimits
-import com.eignex.klause.lp.lattice.LATTICE_WORK_WEIGHT
 import com.eignex.klause.lp.lattice.SparseIntRow
 import com.eignex.klause.lp.lattice.bareissEchelon
 import com.eignex.klause.presolve.PresolveScan
@@ -31,6 +30,10 @@ import com.eignex.util.numbers.times
  * larger factors remain premises. Binary partition equations retain finite search structure.
  */
 internal object DependentEqualities {
+    // Reading a factor or converting one coefficient to exact form, in simplex-operation units. Elimination
+    // steps keep the lattice weight, which prices big-integer arithmetic.
+    internal const val ROW_READ_WORK_WEIGHT = 45L
+
     private val limits = EchelonLimits(maxRowEntries = 4096, maxTotalEntries = 262144, maxBits = 4096)
 
     fun dropImplied(problem: Problem, cancellation: ExecutionControl): SourceDelta =
@@ -46,7 +49,7 @@ internal object DependentEqualities {
         var entries = 0L
         problem.factors.forEachIndexed { i, factor ->
             if (cancellation.poll()) return SourceDelta()
-            cancellation.charge(LATTICE_WORK_WEIGHT)
+            cancellation.charge(ROW_READ_WORK_WEIGHT)
             val declared = factor.impliedLinearRows
             val droppable = factor.linearForm is LinearForm.Conjunction && declared.size == 1
             for (row in declared) {
@@ -99,7 +102,7 @@ internal object DependentEqualities {
             val values = ArrayList<BigFraction>(row.size + 1)
             values.add(BigFraction.ofDouble(constants.bound) ?: return null)
             for (k in 0 until row.size) {
-                cancellation.charge(LATTICE_WORK_WEIGHT)
+                cancellation.charge(ROW_READ_WORK_WEIGHT)
                 if (cancellation.poll()) return null
                 val value = if (k < constants.intCoefficients.size) constants.intCoefficients.at(k)
                 else constants.realCoefficients.at(k - constants.intCoefficients.size)
@@ -114,7 +117,7 @@ internal object DependentEqualities {
         if (bound.magnitudeBitLength() > limits.maxBits) return null
         val merged = HashMap<Int, BigInt>(row.size)
         for (k in 0 until row.size) {
-            cancellation.charge(LATTICE_WORK_WEIGHT)
+            cancellation.charge(ROW_READ_WORK_WEIGHT)
             if (cancellation.poll()) return null
             val ref = row.ref(k)
             if (!Term.isInt(ref) && !Term.isReal(ref)) return null

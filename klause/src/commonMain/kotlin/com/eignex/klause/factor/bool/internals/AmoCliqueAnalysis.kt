@@ -66,12 +66,18 @@ private const val CLIQUE_MERGE_CANCEL_POLL_MASK = 0x3F
 
 internal fun maximalAmoCliques(factors: List<Factor>, cancellation: ExecutionControl =
     ExecutionControl.Never): List<Set<Int>> =
-    mergeCliques(amoCliques(factors), cancellation)
+    mergeCliques(amoCliques(factors).also { cancellation.chargeCollection(factors, it) }, cancellation)
 
 internal fun maximalPersistentAmoCliques(
     factors: List<Factor>,
     cancellation: ExecutionControl = ExecutionControl.Never,
-): List<Set<Int>> = mergeCliques(persistentAmoCliques(factors), cancellation)
+): List<Set<Int>> =
+    mergeCliques(persistentAmoCliques(factors).also { cancellation.chargeCollection(factors, it) }, cancellation)
+
+// Collection visits every factor and hashes every base clique member.
+private fun ExecutionControl.chargeCollection(factors: List<Factor>, cliques: List<Set<Int>>) {
+    charge(CLIQUE_MERGE_WORK_WEIGHT * (factors.size + cliques.sumOf { it.size.toLong() }))
+}
 
 // Greedy extension is sound because a literal joins only when it conflicts with every current member. A
 // clique whose extension would overrun the budget is kept as it came in, losing strength, never soundness.
@@ -99,14 +105,18 @@ internal fun mergeCliques(cliques: List<Set<Int>>, cancellation: ExecutionContro
         // one is then re-checked against the members added before it, which the candidate set of the
         // *base* clique does not account for.
         val candidates = graph.commonNeighbours(clique)
-        val checks = candidates.size.toLong() * clique.size
-        budget -= checks
-        cancellation.charge(CLIQUE_MERGE_WORK_WEIGHT * checks)
+        val stepsBefore = graph.steps
         for (c in candidates) {
+            if (graph.steps - stepsBefore > budget) break
             if (members.all { it == c || graph.adjacent(it, c) }) members.add(c)
         }
+        // Each adjacency test merges two clique lists, so the steps taken, not the pairs tested, are the cost.
+        val checks = candidates.size + graph.steps - stepsBefore
+        budget -= checks
+        cancellation.charge(CLIQUE_MERGE_WORK_WEIGHT * checks)
         grown.add(members)
     }
+    cancellation.charge(CLIQUE_MERGE_WORK_WEIGHT * grown.sumOf { it.size.toLong() })
     return dropSubsumedCliques(grown)
 }
 
@@ -155,6 +165,10 @@ private class ConflictGraph(private val cliques: List<Set<Int>>) {
     private val countedFor: IntArray
     private var stamp = 0
 
+    // Merge steps taken by [adjacent], for the caller to charge.
+    var steps = 0L
+        private set
+
     // Summed size of the base cliques containing each literal: the unit the merge budget counts.
     private val visitCost: LongArray
 
@@ -193,6 +207,7 @@ private class ConflictGraph(private val cliques: List<Set<Int>>) {
         val endI = cliqueStart[pu + 1]
         val endJ = cliqueStart[pv + 1]
         while (i < endI && j < endJ) {
+            steps++
             val a = cliquesOf[i]
             val b = cliquesOf[j]
             when {
