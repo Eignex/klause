@@ -303,11 +303,6 @@ class LeafRealCompletionTest {
     }
 
     @Test
-    fun `a candidate only the slack admits should stay undecided when the tolerance search cannot run`() {
-        assertIs<Completion.Undecided>(completeGap(0.9995))
-    }
-
-    @Test
     fun `a candidate infeasible beyond the slack should be refuted when the tolerance search cannot run`() {
         assertIs<Completion.Refuted>(completeGap(0.99))
     }

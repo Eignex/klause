@@ -35,7 +35,7 @@ class LpHarvestTest {
     private val objShavingParams = LpPlan(bounding = true, objectiveShaving = true)
 
     @Test
-    fun `pre bake LP bounds should retain integers admitted by source slack`() {
+    fun `pre bake LP bounds should keep the continuous columns of a model they shave`() {
         val source = Problem(
             0, 1, arrayOf(IntDomain(0, 10)), arrayOf<Factor>(
                 Linear(intArrayOf(0), doubleArrayOf(1.0), intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 2.5),
@@ -48,7 +48,8 @@ class LpHarvestTest {
 
         val result = lpRootBoundsReporting(source, LinearObjective(), shavingParams, numericalLp = true)
 
-        assertEquals(0L, result.problem.finiteIntDomain(0).min)
+        assertEquals(2L, result.problem.finiteIntDomain(0).min)
+        assertEquals(1, result.problem.numRealVars)
     }
 
     @Test
@@ -221,17 +222,6 @@ class LpHarvestTest {
         val result = lpHarvestReporting(problem, LinearObjective(), LpPlan(bounding = true), numericalLp = true)
 
         assertTrue(result.report.rootInfeasible)
-    }
-
-    @Test
-    fun `numerical harvest should read slack on untyped decimal rows`() {
-        val problem = coverSystem().withSourceSemantics(SourceSemantics(
-            SourceFormat.MPS, feasibilityTolerance = SourceTolerance(SemanticRational.ONE),
-        ).resolve()).bake()
-
-        val result = lpHarvestReporting(problem, LinearObjective(), LpPlan(bounding = true), numericalLp = true)
-
-        assertFalse(result.report.rootInfeasible)
     }
 
     @Test

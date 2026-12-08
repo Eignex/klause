@@ -25,7 +25,6 @@ import com.eignex.klause.lp.bounding.shaveObjectiveLb
 import com.eignex.klause.lp.bounding.shaveVariableBounds
 import com.eignex.klause.lp.engine.LpClaim
 import com.eignex.klause.lp.engine.LpPricingOptions
-import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.engine.LpSolveCursor
 import com.eignex.klause.lp.engine.LpSolveStep
 import com.eignex.klause.lp.engine.LpVerdict
@@ -93,7 +92,6 @@ import com.eignex.klause.solver.validation.RealOptimizationStop
 import com.eignex.klause.solver.validation.ToleranceSearchResult
 import com.eignex.klause.solver.validation.checkPointRestrictions
 import com.eignex.klause.solver.validation.exactRealCosts
-import com.eignex.klause.solver.validation.readingSourceSlack
 import com.eignex.klause.solver.validation.toleranceFirst
 import com.eignex.klause.solver.validation.toleranceSearch
 import com.eignex.klause.solver.validation.verifyRealCoordinates
@@ -334,7 +332,7 @@ internal class ResumableMinimize(
 
     private fun realLeafOwner(): LeafRealSolver = leafSolver ?: LeafRealSolver(
         problem, objective, params.lpPlan.componentSplit, sink.lp,
-        slackContext(),
+        solver.lpSolveContext,
         LpPricingOptions(params.zeroObjectivePricing, params.randomSeed ?: 0L),
     ).also {
         resources.own(it)
@@ -393,12 +391,6 @@ internal class ResumableMinimize(
         pending?.close()
     }
 
-    // The LP context of nodes and leaves. Leaves decide within the source tolerance, so a refutation and a bound hold
-    // over every side widened by the slack: otherwise a subtree whose only improvement or only point lies inside the
-    // slack is pruned, or kept, by visiting order.
-    private fun slackContext(): LpSolveContext =
-        solver.lpSolveContext.readingSourceSlack(problem, completionToleranceCheck())
-
     // Whether a leaf's real optimization paused at a slice boundary and resumes with its leaf.
     internal val leafOptimizationPending: Boolean get() = pendingOptimization != null
 
@@ -413,7 +405,7 @@ internal class ResumableMinimize(
         val tolerance = completionToleranceCheck()?.toleranceSearch()
         val undecided = when (real.verdict) {
             LpVerdict.ATTAINED_OPTIMUM, LpVerdict.TOLERANCE_OPTIMUM, LpVerdict.UNBOUNDED -> false
-            LpVerdict.INFEASIBLE -> tolerance != null && !real.refutesWithinSlack
+            LpVerdict.INFEASIBLE -> tolerance != null && !real.refutesWithinTolerance
             else -> true
         }
         if (!undecided) return real
@@ -504,8 +496,8 @@ internal class ResumableMinimize(
     }
 
     private fun integralLeaf(sample: Sample, real: LeafRealResult): LeafRealResult {
-        // A refutation over the sides widened by the slack holds within the tolerance as well.
-        if (real.refutesWithinSlack || (real.verdict != LpVerdict.INFEASIBLE &&
+        // The engine's numerical refutation holds within the tolerance as well.
+        if (real.refutesWithinTolerance || (real.verdict != LpVerdict.INFEASIBLE &&
                 real.verdict != LpVerdict.INDETERMINATE && real.verdict != LpVerdict.CERTIFIED_BOUND)
         ) return real
         val stop = runEndToken()
@@ -723,7 +715,7 @@ internal class ResumableMinimize(
         yield(Unit)
         lpEngine = resources.own(
             LpEngine(
-                problem, objective, params.lpParams(), sink, slackContext(), deferred = true,
+                problem, objective, params.lpParams(), sink, solver.lpSolveContext, deferred = true,
                 rootPointObserver = params.branchObserver as? LpRootPointObserver,
                 scopedSearch = scopedSearch,
                 nodeWorkAllowance = {

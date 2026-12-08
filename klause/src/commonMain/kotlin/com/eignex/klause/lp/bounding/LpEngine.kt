@@ -1898,8 +1898,8 @@ internal class LpEngine(
     fun lastBackjump(): Learned? = lpBackjump
 
     // Exact residual verdict at a full-assignment leaf. An infeasible leaf pools a theory lemma over the
-    // activating literals unless poolRefutation is false, in which case only a refutation that holds within
-    // the refutation slack is pooled. FEASIBLE and ATTAINED_OPTIMUM reals complete the assignment exactly;
+    // activating literals unless poolRefutation is false, in which case only the engine's numerical refutation,
+    // which holds within the tolerance, is pooled. FEASIBLE and ATTAINED_OPTIMUM reals complete the assignment exactly;
     // TOLERANCE_OPTIMUM reals are the float optimum toleranceCheck accepted.
     fun leafCertify(
         session: PropagationSession,
@@ -1956,9 +1956,9 @@ internal class LpEngine(
                         ?: certified.infeasibleRows?.let { LpExplanation.premiseClauseForRows(relaxation, it, session) }
                         ?: activePremiseClause(relaxation, session)
                 }
-                if (clause != null && (poolRefutation || certified.refutesWithinSlack)) lpNogoods?.add(clause)
+                if (clause != null && (poolRefutation || certified.refutesWithinTolerance)) lpNogoods?.add(clause)
                 LeafRealResult(LpVerdict.INFEASIBLE, emptyDoubleArray(),
-                    refutesWithinSlack = certified.refutesWithinSlack)
+                    refutesWithinTolerance = certified.refutesWithinTolerance)
             }
 
             LpVerdict.INDETERMINATE, LpVerdict.CERTIFIED_BOUND -> LeafRealResult(

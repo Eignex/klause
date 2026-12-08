@@ -34,7 +34,7 @@ internal fun ExactLinear.emitExactLpRelaxation(builder: RelaxationBuilder, indic
                 if (Term.isInt(reference)) builder.intColumn(Term.intVar(reference))
                 else builder.realColumn(Term.realVar(reference)).also { if (it < 0) return }
             }
-            emitSourceLpRow(builder, row.sourceScale) { builder.exactRow(columns, row, relation, indicator, value) }
+            builder.exactRow(columns, row, relation, indicator, value)
             return
         }
         if (indicator < 0 && variables.reals.isEmpty()) emitWideLpRelaxation(builder)
@@ -47,10 +47,8 @@ internal fun ExactLinear.emitExactLpRelaxation(builder: RelaxationBuilder, indic
     }
     val coefficients = LongArray(size) { constants.exactCoeff(it).toLongExact() }
     val bound = constants.exactBound.toLongExact()
-    emitSourceLpRow(builder) {
-        if (indicator < 0) builder.row(columns, coefficients, relation, bound)
-        else builder.conditionedRow(columns, coefficients, relation, bound, indicator, value)
-    }
+    if (indicator < 0) builder.row(columns, coefficients, relation, bound)
+    else builder.conditionedRow(columns, coefficients, relation, bound, indicator, value)
 }
 
 internal fun LinearIndicator.emitExactLpRelaxation(builder: RelaxationBuilder) {

@@ -126,9 +126,9 @@ its exponents once from its coefficients, under the budget of the first reader t
 needs them, and a matrix whose nonzero magnitudes lie in `[0.2, 5]` or that holds a
 non-finite coefficient keeps every `p(r) = 0`. Witness acceptance, nominal-equivalence
 qualification, the absolute-tolerance envelope, leaf search rows and polynomial row
-widening read the source's exponents. LP relaxations carry no scaled band: under an
-absolute-only tolerance their rows add no band, and the float LP's own feasibility
-tolerance on its equilibrated working rows serves as the row tolerance. On the LP
+widening read the source's exponents. LP relaxation rows, source and derived, carry no
+tolerance of their own: the float LP's feasibility tolerance on its equilibrated
+working rows serves as the row tolerance. On the LP
 side, acceptance of the LP's point is the only reader of the source's exponents.
 For binary64 MPS with only integer columns, source preparation widens the working
 rows and bounds before exact integer propagation when nominal equivalence cannot be

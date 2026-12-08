@@ -303,17 +303,11 @@ private fun magnitudeAbove(value: BigFraction): Double? =
     quotientAbove(if (value.num.signum() < 0) value.num.negate() else value.num, value.den)
 
 // Rows as equalities Σ a(i, j)·z(j) + s(i) = b(i) with their activity extremes, implying a column's range from the
-// other columns' bounds. Every finite premise moves by [moved] first. Implied bounds include the rounding of the
-// perturbation's operands, so cancellation cannot understate a range.
-internal class RowView(private val exact: FloatEvidenceModel, private val moved: SideSlack? = null) {
-    private val lower = DoubleArray(exact.numVars) {
-        val side = exact.lower(it)
-        if (side.isFinite() && moved != null) side - moved.at(it, side) else side
-    }
-    private val upper = DoubleArray(exact.numVars) {
-        val side = exact.upper(it)
-        if (side.isFinite() && moved != null) side + moved.at(it, side) else side
-    }
+// other columns' bounds. Implied bounds include the rounding of their operands, so cancellation cannot understate a
+// range.
+internal class RowView(private val exact: FloatEvidenceModel) {
+    private val lower = DoubleArray(exact.numVars) { exact.lower(it) }
+    private val upper = DoubleArray(exact.numVars) { exact.upper(it) }
 
     // Finite parts of each row's activity extremes, their absolute sums, how many terms are infinite, and the
     // row's term count.
@@ -389,23 +383,17 @@ internal class RowView(private val exact: FloatEvidenceModel, private val moved:
         }
         if (low.isFinite()) {
             least[i] += low
-            leastMagnitude[i] += if (moved == null) abs(low) else abs(a) * sideMagnitude(j, a < 0)
+            leastMagnitude[i] += abs(low)
         } else {
             leastInfinite[i]++
         }
         if (high.isFinite()) {
             most[i] += high
-            mostMagnitude[i] += if (moved == null) abs(high) else abs(a) * sideMagnitude(j, a > 0)
+            mostMagnitude[i] += abs(high)
         } else {
             mostInfinite[i]++
         }
         terms[i]++
-    }
-
-    // Keep the perturbation's operands in the rounding estimate even when their difference cancels.
-    private fun sideMagnitude(j: Int, upper: Boolean): Double {
-        val side = if (upper) exact.upper(j) else exact.lower(j)
-        return abs(side) + requireNotNull(moved).at(j, side)
     }
 
     fun impliedRange(j: Int): Double = impliedBounds(j).let { max(it.second - it.first, 0.0) }
@@ -577,29 +565,22 @@ internal class FloatDeductionCertificate private constructor(
     }
 
     companion object {
-        // Null when a reduced cost beyond its rounding meets a side no row bounds. Each priced side, rows included,
-        // moves by [slack] against the bound, so the bound holds with every side widened by it.
+        // Null when a reduced cost beyond its rounding meets a side no row bounds.
         fun of(
             model: LpModel,
             y: DoubleArray,
             observer: LpCertificationObserver? = null,
             node: FloatNodeView = FloatNodeView(model),
-            slack: LpBoundSlack = LpBoundSlack.NONE,
         ): FloatDeductionCertificate? {
             val timer = LpPhaseTimer(observer, LpSolvePhase.NODE_DEDUCTION)
             val declined = arrayOf("INPUT")
-            return build(node, y, declined, slack).also {
+            return build(node, y, declined).also {
                 timer.finish(if (it != null) "FLOAT_COMPLETE" else "FLOAT_${declined[0]}")
             }
         }
 
         @Suppress("ReturnCount", "CyclomaticComplexMethod", "LongMethod")
-        private fun build(
-            node: FloatNodeView,
-            y: DoubleArray,
-            declined: Array<String>,
-            slack: LpBoundSlack,
-        ): FloatDeductionCertificate? {
+        private fun build(node: FloatNodeView, y: DoubleArray, declined: Array<String>): FloatDeductionCertificate? {
             val model = node.model
             if (y.size != model.m || !node.finite) return null
             val view = node.evidence
@@ -616,9 +597,8 @@ internal class FloatDeductionCertificate private constructor(
             val reduced = DoubleArray(view.numVars)
             val sides = ByteArray(view.numVars)
             val citedRows = BooleanArray(view.m)
+            val rows = node.rows
             val cache = IntArray(2 * view.m) { NONE_CITED }
-            val moved = SideSlack(view, slack)
-            val rows = if (slack == LpBoundSlack.NONE) node.rows else lazy { RowView(view, moved) }
 
             // An open side is priced at the tightest bound one row implies; that row and each side the implied bound
             // reads are cited.
@@ -641,16 +621,15 @@ internal class FloatDeductionCertificate private constructor(
                     val side = if (boxed.isFinite()) boxed else implied(j, d > 0.0) ?: return null
                     value += d * side
                     magnitude += abs(d * side)
-                    margin += error * abs(side) + if (boxed.isFinite()) abs(d) * moved.at(j, side) else 0.0
+                    margin += error * abs(side)
                     if (boxed.isFinite()) reduced[j] = d / scale
                     continue
                 }
                 // A sign within rounding prices both sides, and the finite box sides are cited. A side no row bounds
                 // takes the reduced cost as the zero it equals within that rounding: the numerical acceptance.
-                val low = if (lower.isFinite()) lower - moved.at(j, lower) else implied(j, true) ?: 0.0
-                val high = if (upper.isFinite()) upper + moved.at(j, upper) else implied(j, false) ?: 0.0
-                val extent = max(abs(low), abs(high))
-                margin += (abs(d) + error) * extent
+                val low = if (lower.isFinite()) lower else implied(j, true) ?: 0.0
+                val high = if (upper.isFinite()) upper else implied(j, false) ?: 0.0
+                margin += (abs(d) + error) * max(abs(low), abs(high))
                 sides[j] = (sides[j].toInt() or finiteSides(view, j)).toByte()
             }
             margin += (view.numVars + view.m + 4) * UNIT_ROUNDOFF * magnitude
@@ -661,35 +640,6 @@ internal class FloatDeductionCertificate private constructor(
             if (!lowerBound.isFinite()) return null
             return FloatDeductionCertificate(model, duals, reduced, sides, citedRows, lowerBound)
         }
-    }
-}
-
-// How far a side of column [j] moves under [slack]. A relative slack reads a magnitude no smaller than the side's
-// before the lower-bound shift: a column side plus its origin, and a row's right-hand side plus each shifted term, so
-// it never falls short of the slack the source bound admits.
-internal class SideSlack(private val view: FloatEvidenceModel, private val slack: LpBoundSlack) {
-    private val rows by lazy(LazyThreadSafetyMode.NONE) {
-        val magnitudes = DoubleArray(view.m) { abs(view.rhs(it)).nextUp() }
-        for (j in 0 until view.n) {
-            val origin = view.origin(j)
-            if (origin != 0.0) view.forEachInColumn(j) { row, a ->
-                magnitudes[row] = (magnitudes[row] + abs(a * origin).nextUp()).nextUp()
-            }
-        }
-        magnitudes
-    }
-
-    fun bands(j: Int, side: Double): LpRowSlack =
-        if (j >= view.n) view.model.exactState?.model?.row(j - view.n)?.slack
-            ?: LpRowSlack(doubleArrayOf(1.0), doubleArrayOf(rows[j - view.n]))
-        else LpRowSlack(doubleArrayOf(1.0), doubleArrayOf((abs(side) + abs(view.origin(j))).nextUp()))
-
-    fun at(j: Int, side: Double): Double = when {
-        slack.absolute == 0.0 && slack.relative == 0.0 -> 0.0
-        j >= view.n -> view.model.exactState?.model?.row(j - view.n)?.slack?.at(slack)
-            ?: if (slack.relative == 0.0) slack.absolute else slack.at(rows[j - view.n])
-        slack.relative == 0.0 -> slack.absolute
-        else -> slack.at(abs(side) + abs(view.origin(j)))
     }
 }
 
@@ -738,12 +688,11 @@ private fun reducedCost(view: FloatEvidenceModel, y: DoubleArray, j: Int): Pair<
 // times the terms' size. An open side the ray meets is priced at the bound another row implies, and that row is
 // folded in so the column cancels, first in binary64, then exactly on the integral ray. The integral ray is rechecked
 // against the box alone at the sides an infeasibility clause cites; when that fails, the empty ray refutes without a
-// citable combination. Every finite side moves outward by [slack] first, so only a model infeasible by more refutes.
+// citable combination.
 @Suppress("ReturnCount")
 internal fun floatFarkasRay(
     model: LpModel,
     ray: DoubleArray,
-    slack: LpBoundSlack = LpBoundSlack.NONE,
     cancellation: ExecutionControl = ExecutionControl.Never,
     onScanWork: ((Long) -> Unit)? = null,
 ): LongArray? {
@@ -759,13 +708,12 @@ internal fun floatFarkasRay(
     val view = FloatEvidenceModel(model)
     onScanWork?.invoke(rowWork)
     val normalized = DoubleArray(ray.size) { ray[it] / largest }
-    val moved = SideSlack(view, slack)
     val rows = lazy {
         model.reportFarkasScan(onScanWork)
-        RowView(view, moved.takeUnless { slack == LpBoundSlack.NONE })
+        RowView(view)
     }
     model.reportFarkasScan(onScanWork)
-    val sign = farkasSign(view, normalized, rows, moved)
+    val sign = farkasSign(view, normalized, rows)
     if (sign == null || cancellation()) return null
     onScanWork?.invoke(rowWork)
     val oriented = DoubleArray(ray.size) { sign * normalized[it] }
@@ -779,7 +727,7 @@ internal fun floatFarkasRay(
     val folded = foldExactly(model, view, rows, rounded, open, cancellation, onScanWork)
     if (cancellation()) return null
     if (folded == null) return LongArray(0)
-    val refutes = refutesInBox(model, view, folded, moved, onScanWork)
+    val refutes = refutesInBox(model, view, folded, onScanWork)
     return if (cancellation()) null else if (refutes) folded else LongArray(0)
 }
 
@@ -869,7 +817,6 @@ internal fun refutesInBox(
     model: LpModel,
     view: FloatEvidenceModel,
     ray: LongArray,
-    moved: SideSlack = SideSlack(view, LpBoundSlack.NONE),
     onScanWork: ((Long) -> Unit)? = null,
 ): Boolean {
     model.reportFarkasScan(onScanWork)
@@ -907,9 +854,8 @@ internal fun refutesInBox(
         val sign = exact?.signum() ?: if (r > 0.0) 1 else -1
         if (sign == 0) continue
         if (exact != null) r = exact.toDouble()
-        val boxed = if (sign > 0) view.upper(j) else view.lower(j)
-        if (!boxed.isFinite()) return false
-        val side = if (sign > 0) boxed + moved.at(j, boxed) else boxed - moved.at(j, boxed)
+        val side = if (sign > 0) view.upper(j) else view.lower(j)
+        if (!side.isFinite()) return false
         most += r * side
         magnitude += abs(r * side)
     }
@@ -919,7 +865,7 @@ internal fun refutesInBox(
 // +1 when ρ·rhs exceeds every ρ·A·z in the box by the margin, -1 when it falls below every one, else null; open sides
 // take their implied bounds from [rows].
 @Suppress("ReturnCount", "CyclomaticComplexMethod")
-private fun farkasSign(view: FloatEvidenceModel, ray: DoubleArray, rows: Lazy<RowView>, moved: SideSlack): Int? {
+private fun farkasSign(view: FloatEvidenceModel, ray: DoubleArray, rows: Lazy<RowView>): Int? {
     var activity = 0.0
     var magnitude = 0.0
     for (i in 0 until view.m) {
@@ -938,9 +884,6 @@ private fun farkasSign(view: FloatEvidenceModel, ray: DoubleArray, rows: Lazy<Ro
             val (low, high) = rows.value.impliedBounds(j)
             lower = low
             upper = high
-        } else {
-            lower -= moved.at(j, lower)
-            upper += moved.at(j, upper)
         }
         val high = r * (if (r > 0.0) upper else lower)
         val low = r * (if (r > 0.0) lower else upper)

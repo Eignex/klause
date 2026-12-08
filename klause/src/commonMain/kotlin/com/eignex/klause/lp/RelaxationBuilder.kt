@@ -5,7 +5,6 @@ import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.SourceBoolId
 import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.lp.engine.LpColumnId
-import com.eignex.klause.lp.engine.LpRowSlack
 import com.eignex.klause.propagation.CpIntId
 import com.eignex.util.arrays.emptyIntArray
 
@@ -61,21 +60,6 @@ interface RelaxationBuilder {
      */
     fun realColumn(realVar: Int): Int = -1
 
-    /** Largest magnitude admitted by a real coordinate's declaration and feasibility band, or infinity. */
-    fun realMagnitude(realVar: Int): Double = Double.POSITIVE_INFINITY
-
-    /** Emit a derived real row whose numerical deductions carry the combined premise displacement [slack]. */
-    fun derivedRealRow(columns: IntArray, coeffs: DoubleArray, op: LinearOp, rhs: Double, slack: LpRowSlack) {
-        realRow(columns, coeffs, op, rhs)
-    }
-
-    /** Emit a derived row carrying both its combined displacement and Boolean validity premises. */
-    fun derivedRealRow(
-        columns: IntArray, coeffs: DoubleArray, op: LinearOp, rhs: Double, slack: LpRowSlack, premiseLits: IntArray,
-    ) {
-        realRow(columns, coeffs, op, rhs, premiseLits = premiseLits)
-    }
-
     /**
      * Emit a real-coefficient row `Σ coeffs(k) · columns(k) ⟨op⟩ rhs` over column handles. Repeated columns
      * are summed. [LinearOp.NE] is ignored. The row forces the model onto the double-precision view.
@@ -101,19 +85,6 @@ interface RelaxationBuilder {
         op: LinearOp,
         rhs: Double,
     ) {}
-
-    /** Emit a derived row valid at [intVar] = [value], retaining its displacement and both bound premises. */
-    fun derivedRealRowForIntValue(
-        intVar: Int,
-        value: Long,
-        columns: IntArray,
-        coeffs: DoubleArray,
-        op: LinearOp,
-        rhs: Double,
-        slack: LpRowSlack,
-    ) {
-        realRowForIntValue(intVar, value, columns, coeffs, op, rhs)
-    }
 
     /**
      * The live pin of Boolean variable [boolVar], or null when unpinned or the builder has no Boolean

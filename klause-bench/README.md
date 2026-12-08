@@ -1155,7 +1155,8 @@ records and 1,024 progress events, reporting omissions and declined captures.
 A source that does not finish preparation with a finite route records a decline.
 Only session-backed native queries are observed; general LP calls are omitted.
 Exact LP payloads, optional owned basis snapshots and latest checked source points
-have separate identities. They do not establish warm replay, original-source proof
+have separate identities. Exact payloads use capture version 5, whose rows carry no
+tolerance; readers accept versions 2, 3 and 5 and reject version 4 payloads. They do not establish warm replay, original-source proof
 authority, CLI equivalence or production performance; capture spends the same
 containing source deadline. Source fetching remains inside the containing lab job.
 

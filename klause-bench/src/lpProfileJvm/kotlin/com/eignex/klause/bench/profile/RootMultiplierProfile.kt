@@ -25,7 +25,6 @@ import com.eignex.klause.lp.engine.ExactLpNumber
 import com.eignex.klause.lp.engine.FloatDeductionCertificate
 import com.eignex.klause.lp.engine.FloatEvidenceModel
 import com.eignex.klause.lp.engine.FloatLpResult
-import com.eignex.klause.lp.engine.LpBoundSlack
 import com.eignex.klause.lp.engine.LpExactState
 import com.eignex.klause.lp.engine.LpFloatAllowance
 import com.eignex.klause.lp.engine.LpModel
@@ -102,7 +101,7 @@ internal object RootMultiplierProfile {
             warm?.simplex?.close()
             null
         }
-        val consumer = BoundConsumer(model, input.slack, relaxation.objectiveConstant,
+        val consumer = BoundConsumer(model, input.numerical, relaxation.objectiveConstant,
             options.getValue("check-work").toLong(), query, queryStarted)
         consumer.check(baseline = true) { DoubleArray(model.m) }
         try {
@@ -274,7 +273,7 @@ internal object RootMultiplierProfile {
             ),
         )
         println("c nativeResult=${result::class.simpleName}")
-        println("c nativeStrictWorkingModel=${input.slack != null}")
+        println("c nativeStrictWorkingModel=${input.numerical}")
         println("c searchNodes=${result.stats.search.nodes.sum}")
         println("c sourceFloorInstalled=${floor != null}")
         println("c sourceFloorTightened=${floor?.raised == true}")
@@ -294,8 +293,8 @@ internal object RootMultiplierProfile {
         }
         val verdict = when {
             candidate == null && result.assignment != null -> "UNKNOWN"
-            result is MinimizeResult.Optimal && input.slack == null -> "OPTIMUM FOUND"
-            result is MinimizeResult.Infeasible && input.slack == null -> "UNSATISFIABLE"
+            result is MinimizeResult.Optimal && !input.numerical -> "OPTIMUM FOUND"
+            result is MinimizeResult.Infeasible && !input.numerical -> "UNSATISFIABLE"
             candidate != null -> "SATISFIABLE"
             else -> "UNKNOWN"
         }
@@ -317,7 +316,7 @@ private data class SearchFloor(val problem: Problem, val raised: Boolean)
 private fun finiteObjectiveFloor(input: Input, checked: BigFraction?): SearchFloor? {
     val objective = input.objective
     val problem = input.problem
-    if (input.slack != null || problem.numRealVars != 0 || problem.intBounds.hasOpenSides) return null
+    if (input.numerical || problem.numRealVars != 0 || problem.intBounds.hasOpenSides) return null
     val booleans = objective.boolWeights
     val integers = objective.intCoefficients
     val boolIds = booleans.indices.filter { booleans[it] != 0L }
@@ -354,7 +353,7 @@ private fun finiteObjectiveFloor(input: Input, checked: BigFraction?): SearchFlo
 
 private class BoundConsumer(
     private val model: LpModel,
-    private val slack: LpBoundSlack?,
+    private val numerical: Boolean,
     private val constant: Long,
     private val grant: Long,
     private val stop: ExecutionControl,
@@ -362,7 +361,7 @@ private class BoundConsumer(
 ) {
     private val entries = (model.doubleView?.colPtr ?: model.csc.colPtr)[model.n]
     private val units = entries.toLong() + model.numVars + model.m
-    private val integral = slack == null && model.hasIntegralObjective()
+    private val integral = !numerical && model.hasIntegralObjective()
     private val limits = ReconstructionLimits(maxCoordinates = model.numVars, maxEntries = entries + model.m,
         maxAllocation = 256L * 1024L * 1024L)
     private var work = 0L
@@ -407,12 +406,12 @@ private class BoundConsumer(
     }
 
     private fun checked(duals: DoubleArray): BigFraction? {
-        if (slack != null) {
-            // A full nominal scan is reserved before the source-tolerance verifier runs.
+        if (numerical) {
+            // A full nominal scan is reserved before the numerical verifier runs.
             val charge = 12L * units
             if (grant - work < charge) return null
             work += charge
-            return FloatDeductionCertificate.of(model, duals, slack = slack)?.lowerBound?.let(BigFraction::ofDouble)
+            return FloatDeductionCertificate.of(model, duals)?.lowerBound?.let(BigFraction::ofDouble)
         }
         val integer = certifyLpIntegerBoundOnly(model, duals, limits.copy(maxWork = grant - work), stop)
         work += integer.metrics.work
@@ -451,7 +450,7 @@ private class Input(
     val maximize: Boolean = false,
     val objectiveScale: Long = 1L,
     val policy: String = "exact",
-    val slack: LpBoundSlack? = null,
+    val numerical: Boolean = false,
     val witness: (Sample) -> Witness?,
 )
 
@@ -499,12 +498,12 @@ private fun parseMps(source: String, policy: String): Input {
     val objective = requireNotNull(compiled.objective).toLinearObjective()
     val minimized = if (compiled.maximize) objective.negated() else objective
     val tolerance = original.semantics.effective.feasibilityTolerance
-    val slack = tolerance?.takeUnless { it.isExact }?.let {
-        LpBoundSlack(BigFraction.of(it.absolute.numerator, it.absolute.denominator).toDouble(), 0.0)
-    }
+    val numerical = tolerance?.isExact == false
     val description = "feasibility=$tolerance,gap=${original.semantics.effective.optimalityTolerance}," +
         "magnitudes=${overrides.magnitudes}"
-    return Input(compiled.model, minimized, compiled.maximize, compiled.objectiveScale, description, slack) { sample ->
+    return Input(compiled.model, minimized, compiled.maximize, compiled.objectiveScale, description, numerical) {
+            sample
+        ->
         val values = compiled.columns.map { column ->
             if (column.real) sample.exactReals?.get(column.id)
                 ?: requireNotNull(BigFraction.ofDouble(sample.approximateRealValue(column.id)))

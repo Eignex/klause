@@ -378,7 +378,7 @@ private fun LpEngine.checkRetainedRootBound(
 ): BigFraction? {
     if (numericalDeductions) {
         val observer = if (sparseTrialActive) rootCertificationObserver() else null
-        return FloatDeductionCertificate.of(model, duals, observer, slack = solveContext.boundSlack)?.lowerBound
+        return FloatDeductionCertificate.of(model, duals, observer)?.lowerBound
             ?.let(BigFraction::ofDouble)
     }
     val observer = rootCertificationObserver()

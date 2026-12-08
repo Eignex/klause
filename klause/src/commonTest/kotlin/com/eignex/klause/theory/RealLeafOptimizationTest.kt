@@ -248,40 +248,8 @@ class RealLeafOptimizationTest {
 
     private val dyadic = SourceTolerance(SemanticRational.of(bigIntOf(1), bigIntOf(1024)))
 
-    // `minimize v` over `v/16 + 100k >= 100.125`, `v/32 - 100k >= -199.9375` and `v != 2` with `k` and a free `j` in
-    // `[1, 2]`: each `k` states `v >= 2` through one row, the disequality keeps every leaf from the LP's vertex, and
-    // within a slack of 1/1024 the leaves of `k = 1` reach `2 - 16/1024` and those of `k = 2` reach `2 - 32/1024`.
-    // Equilibration scales both rows by 2^-7, so a tolerance of 2^-17 leaves that source slack.
-    private val scaledDyadic = SourceTolerance(SemanticRational.of(bigIntOf(1), bigIntOf(131_072)))
-    private val sensitiveRows = Problem(
-        0, 2, arrayOf(IntDomain(1, 2), IntDomain(1, 2)),
-        arrayOf(
-            Linear(intArrayOf(0), doubleArrayOf(100.0), intArrayOf(0), doubleArrayOf(0.0625), LinearOp.GE, 100.125),
-            Linear(intArrayOf(0), doubleArrayOf(-100.0), intArrayOf(0), doubleArrayOf(0.03125), LinearOp.GE,
-                -199.9375),
-            Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(1.0), LinearOp.NE, 2.0),
-        ),
-        numRealVars = 1, realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(10.0),
-        semantics = SourceSemantics(SourceFormat.IR, floats = FloatSemantics.Continuous,
-            feasibilityTolerance = scaledDyadic).resolve(),
-    )
-
-    @Test
-    fun `node bounds should keep a subtree whose only improvement lies within the slack in either branch order`() {
-        val objective = LinearObjective(realCoefficients = doubleArrayOf(1.0))
-
-        val optima = listOf(IndomainMin, IndomainMax).map { selector ->
-            assertIs<MinimizeResult.Optimal>(
-                tolerantMinimum(sensitiveRows, scaledDyadic, objective, selector),
-            ).objective
-        }
-
-        assertEquals(listOf(2.0 - 32.0 / 1024, 2.0 - 32.0 / 1024), optima)
-    }
-
     // `minimize 5k + v` over `k + v >= 1` with `k` and a free `j` in `[0, 1]` and `v` in `[0, bound]`: `k = 0` needs
-    // `v >= 1 - 1/1024` within a slack of 1/1024, which a bound of 0.9995 admits, past the float LP's own tolerance,
-    // and a bound of 0.99 misses by more than the slack.
+    // `v >= 1 - 1/1024` within a slack of 1/1024, which a bound of 0.99 misses.
     private fun slackGap(bound: Double) = Problem(
         0, 2, arrayOf(IntDomain(0, 1), IntDomain(0, 1)),
         arrayOf(Linear(intArrayOf(0), doubleArrayOf(1.0), intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 1.0)),
@@ -302,18 +270,6 @@ class RealLeafOptimizationTest {
             toleranceCheck = acceptance,
             lpPlan = LpPlan(bounding = true, branching = false, probe = false, rootCutHarvest = false))
         return BacktrackSolver(source.bake(), LpSolveContext.finite(numerical = true)).minimize(objective, params)
-    }
-
-    @Test
-    fun `a node infeasible only within the slack should not be refuted in either branch order`() {
-        val objective = LinearObjective(intCoefficients = longArrayOf(5L, 0L), realCoefficients = doubleArrayOf(1.0))
-
-        val optima = listOf(IndomainMin, IndomainMax).map { selector ->
-            assertIs<MinimizeResult.Optimal>(tolerantMinimum(slackGap(0.9995), dyadic, objective, selector))
-                .objective
-        }
-
-        assertEquals(listOf(1.0 - 1.0 / 1024, 1.0 - 1.0 / 1024), optima)
     }
 
     @Test
