@@ -1,6 +1,7 @@
 package com.eignex.klause.factor
 
 import com.eignex.klause.factor.arithmetic.ArrayMinMax
+import com.eignex.klause.factor.arithmetic.ExactLinear
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.arithmetic.RealProduct
@@ -34,8 +35,11 @@ import com.eignex.klause.factor.table.Table
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
+import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.VarRemap
 import com.eignex.klause.model.PbOp
+import com.eignex.util.numbers.BIG_ONE
+import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.parseBigInt
 import kotlin.test.Test
@@ -166,6 +170,17 @@ class FactorRemapTest {
     private val permutation = IntArray(64) { (it * 45) % 64 }.let { VarRemap(it, it, it) }
 
     private val keyedFactors: List<Pair<String, Factor>> = listOf(
+        "ExactLinear" to ExactLinear.of(
+            intArrayOf(Term.ofIntVar(5), Term.ofRealVar(3), Term.ofIntVar(0)),
+            listOf(
+                BigFraction.of(bigIntOf(3), bigIntOf(2)),
+                BigFraction.of(parseBigInt("170141183460469231731687303715884105727"), BIG_ONE),
+                BigFraction.ofLong(-4),
+            ),
+            LinearOp.GE,
+            BigFraction.ONE,
+            activator = 2,
+        ),
         "Increasing" to Increasing(intArrayOf(3, 1, 5), strict = true),
         "Sort" to Sort(intArrayOf(4, 0, 2), intArrayOf(6, 1, 7)),
         "Inverse" to Inverse(intArrayOf(5, 0, 3), intArrayOf(2, 7, 4), fOffset = 1, gOffset = 0),
@@ -273,6 +288,22 @@ class FactorRemapTest {
             MutableObjectiveBound(0L),
         ),
     )
+
+    @Test
+    fun `an exact row remapped onto one column should drop the cancelled term from its key`() {
+        val row = ExactLinear.of(
+            intArrayOf(Term.ofIntVar(0), Term.ofIntVar(1), Term.ofIntVar(2)),
+            listOf(BigFraction.ofLong(2), BigFraction.ofLong(-2), BigFraction.ofLong(5)),
+            LinearOp.LE,
+            BigFraction.ofLong(3),
+        )
+        val merge = VarRemap(IntArray(0), intArrayOf(1, 1, 0))
+
+        val hash = row.remapStructuralHash(merge)
+
+        assertEquals(row.remap(merge).structuralKey(), row.key(merge))
+        assertEquals(row.remap(merge).structuralKey().hashCode(), hash)
+    }
 
     @Test
     fun `remapStructuralHash should equal the remapped key hash for every factor`() {
