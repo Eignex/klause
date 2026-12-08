@@ -511,6 +511,20 @@ class MpsModeTest {
     }
 
     @Test
+    fun `a tolerance witness without an objective should print its source violation before its point`() {
+        val source = File.createTempFile("mps-large-row-feasibility", ".mps").apply {
+            writeText("ROWS\n E R\nCOLUMNS\n X R 3e10\nRHS\n RHS R 1e10\nBOUNDS\n UP B X 1\nENDATA\n")
+            deleteOnExit()
+        }
+
+        val text = captureStdout { assertEquals(0, runCli(arrayOf("-e", "cp", "-p", "1", source.absolutePath))) }
+
+        val lines = text.lines()
+        val violation = lines.indexOfFirst { it.startsWith("c sourceViolation=") }
+        assertTrue(violation in 0 until lines.indexOfFirst { it.startsWith("v X=") }, text)
+    }
+
+    @Test
     fun `a source violation warning should name the tolerance components that admit it`() {
         val source = File.createTempFile("mps-large-row-warning", ".mps").apply {
             writeText("ROWS\n N COST\n G R\nCOLUMNS\n X COST 1 R 3e10\nRHS\n RHS R 1e10\nBOUNDS\n UP B X 1\nENDATA\n")

@@ -76,6 +76,9 @@ internal abstract class BufferedBestOutput : OutputProtocol {
     // Lines printed before each arithmetic witness, in order.
     protected open fun arithmeticWitnessPreamble(): List<String> = emptyList()
 
+    // Lines printed before a best point the run completes without having streamed, in order.
+    protected open fun completionWitnessPreamble(): List<String> = emptyList()
+
     final override fun onArithmeticIncumbent(rendered: String, objective: SourceValue): Boolean {
         if (!acceptsSourceWitness()) return false
         val value = formatArithmeticObjective(objective)
@@ -99,7 +102,10 @@ internal abstract class BufferedBestOutput : OutputProtocol {
         verdictReason(verdict)?.let { println("$commentPrefix $it") }
         // A terminal status does not republish an incumbent already streamed with its objective.
         if (verdict in FEASIBLE_VERDICTS) {
-            best?.takeUnless { it == emittedWitness }?.let { println(it) }
+            best?.takeUnless { it == emittedWitness }?.let {
+                completionWitnessPreamble().forEach(::println)
+                println(it)
+            }
         }
     }
 
