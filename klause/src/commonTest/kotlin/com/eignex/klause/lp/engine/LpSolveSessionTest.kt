@@ -93,6 +93,55 @@ class LpSolveSessionTest {
         }
     }
 
+    // An engine that declares optimal a point displaced off its basis, so the float dual check refuses it.
+    private fun displacedEngine() = object : LpEngineFactory by ProductionLpEngineFactory {
+        override fun newPersistentSolver(
+            model: LpModel, cancellation: ExecutionControl, refactorUpdateLimit: Int,
+            iterationLimit: Int, workLimit: Long, trackDegeneracy: Boolean, pricing: LpPricingOptions,
+        ): PersistentLpSolver {
+            val delegate = ProductionLpEngineFactory.newPersistentSolver(model, cancellation,
+                refactorUpdateLimit, iterationLimit, workLimit, trackDegeneracy, pricing)
+            return object : PersistentLpSolver by delegate {
+                override fun solve(warm: Basis?): FloatLpResult? = delegate.solve(warm)?.let { solved ->
+                    FloatLpResult(solved.basis, solved.objective, solved.duals,
+                        DoubleArray(solved.primal.size) { solved.primal[it] + 0.25 }, exactState = solved.exactState)
+                }
+            }
+        }
+    }
+
+    private fun halfRow(): LpModel {
+        val builder = LpBuilder()
+        val x = builder.addRealVar(0.0, 10.0, cost = 1.0)
+        builder.addRealRow(intArrayOf(x), doubleArrayOf(2.0), Relation.GE, 3.0)
+        return assertNotNull(LpExactState(assertNotNull(
+            builder.build(Sense.MINIMIZE).authoritativeModel())).ownerWorkingModel())
+    }
+
+    @Test
+    fun `a numerical session solve should accept an engine optimum without a dual proof`() {
+        val context = LpSolveContext(engineFactory = displacedEngine(), numericalDeductions = true)
+
+        val result = LpSolveSession(context, componentSplit = false).use { owner ->
+            owner.solve(halfRow(), floatAccept = { true })
+        }
+
+        assertEquals(1.75, assertNotNull(result.floatOptimum).primal.single())
+    }
+
+    @Test
+    fun `a numerical float-only cursor should accept an engine optimum without a dual proof`() {
+        val context = LpSolveContext(engineFactory = displacedEngine(), numericalDeductions = true)
+
+        val accepted = LpSolveSession(context, componentSplit = false).use { owner ->
+            owner.openSolveFloat(halfRow(), ExecutionControl.Never, null, { true }, 0.0).use { cursor ->
+                assertIs<LpSolveStep.Completed<FloatLpResult?>>(cursor.advance()).value
+            }
+        }
+
+        assertEquals(1.75, assertNotNull(accepted).primal.single())
+    }
+
     @Test
     fun `float-only cursors should resume without certifying a refused optimum`() {
         val builder = LpBuilder()
