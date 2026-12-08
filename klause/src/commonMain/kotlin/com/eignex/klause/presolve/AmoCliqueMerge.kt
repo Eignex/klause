@@ -23,6 +23,9 @@ internal object AmoCliqueMerge {
     // Size 2 is already a single binary clause.
     private const val MIN_CLIQUE_SIZE = 3
 
+    // Per factor visited and per literal compared against a candidate clique, in simplex-operation units.
+    private const val MATCH_WORK_WEIGHT = 5L
+
     fun mergeAmoCliques(problem: Problem, cancellation: ExecutionControl = ExecutionControl.Never): PassDelta {
         val factors = problem.factors
         val cliques = maximalPersistentAmoCliques(factors.asList(), cancellation)
@@ -45,8 +48,10 @@ internal object AmoCliqueMerge {
             if ((i and 0x3F) == 0 && cancellation()) return PassDelta()
             val f = factors[i]
             if (f is Clause && f.literals.size >= MIN_CLIQUE_SIZE) atLeastOne.getOrPut(f.literals.toHashSet()) { i }
+            cancellation.charge(MATCH_WORK_WEIGHT)
             val fp = footprint(f) ?: continue
             val cand = litToCliques[fp.first()] ?: continue
+            cancellation.charge(MATCH_WORK_WEIGHT * cand.size * fp.size)
             for (k in 0 until cand.size) {
                 val ci = cand[k]
                 val c = cliques[ci]

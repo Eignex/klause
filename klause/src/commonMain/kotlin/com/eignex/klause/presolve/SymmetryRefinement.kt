@@ -14,6 +14,10 @@ import com.eignex.util.collections.LongArrayList
 // Marks the focal variable in a port signature; far above any dense colour id, so it never collides.
 private const val WL_FOCAL = 1_000_000_000
 
+// Hashing or rebuilding one structural-key word, in simplex-operation units; refinement rounds measure 7k to
+// 15k words per millisecond.
+internal const val SYMMETRY_KEY_WORK_WEIGHT = 24L
+
 // The leading [RefineKey] word is a space tag so an int and a bool variable never share a colour (bool
 // sorts below int); the next word tags the seed or signature shape so distinct shapes never collide.
 internal const val SPACE_BOOL = 0L
@@ -201,12 +205,21 @@ internal class SymmetryIncidence(val problem: Problem) {
     val bools = Array(problem.numBoolVars) { IntArrayList() }
     val arcs: Int
 
+    // Each arc rehashes its whole factor, so a round pays every factor's key weight once per variable it reads.
+    val portVisits: Long
+
     init {
+        var visits = 0L
         problem.factors.forEachIndexed { fi, factor ->
-            for (v in factor.intVars.distinct()) ints[v].add(fi)
-            for (v in factor.boolVars.distinct()) bools[v].add(fi)
+            val intVars = factor.intVars.distinct()
+            val boolVars = factor.boolVars.distinct()
+            for (v in intVars) ints[v].add(fi)
+            for (v in boolVars) bools[v].add(fi)
+            val ports = (intVars.size + boolVars.size).toLong()
+            visits += ports * factor.structuralKeyWeight
         }
         arcs = ints.sumOf { it.size } + bools.sumOf { it.size }
+        portVisits = visits
     }
 }
 
@@ -248,9 +261,10 @@ internal fun equitablePartition(
                 nBool,
             ) { v -> portSignature(problem, boolInc[v], v, isBool = true, intMap, boolMap, mapping, boolColour[v]) }
         // Signature construction and color regrouping cost O(nInt + nBool) even on sparse models;
-        // charge those variables alongside arcs so the work budget bounds refinement rounds.
+        // charge those variables alongside arcs so the work budget bounds refinement rounds. The phase meter
+        // takes the rehashing itself, which grows with factor arity rather than arc count.
         if (budget != null) budget[0] -= arcsPerRound + nInt + nBool
-        cancellation.charge(arcsPerRound.toLong() + nInt + nBool)
+        cancellation.charge(SYMMETRY_KEY_WORK_WEIGHT * incidence.portVisits + nInt + nBool)
         val next = assignColours(sigInt, sigBool, intColour, boolColour)
         if (next == numColours) return intColour to boolColour
         numColours = next
