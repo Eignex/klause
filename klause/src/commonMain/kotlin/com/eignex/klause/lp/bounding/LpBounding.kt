@@ -58,7 +58,6 @@ import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.CheckedLongOverflowException
 import com.eignex.util.numbers.addExact
 import com.eignex.util.numbers.mulExact
-import kotlin.math.abs
 import kotlin.math.nextUp
 
 internal fun LpEngine.linearLowerBound(obj: LinearObjective, session: PropagationSession): Long = try {
@@ -386,31 +385,20 @@ internal fun LpEngine.sparseSafePrune(
             filter.lastFeasible = false
             val gatedModel = filter.relaxation.model
             sink.lp.observeSolve()
-            val gatedDv = gatedModel.doubleView
-            var gatedStrictSaved: DoubleArray? = null
-            if (gatedDv != null && gatedModel.rowStrict.any { it }) {
-                gatedStrictSaved = gatedDv.rhs.copyOf()
-                for (i in 0 until gatedModel.m) {
-                    if (gatedModel.rowStrict[i]) gatedDv.rhs[i] -= STRICT_FILTER_EPS * (1.0 + abs(gatedDv.rhs[i]))
-                }
-            }
             val gatedResult = try {
                 filter.simplex.resolveGated(filter.enforced)
             } finally {
-                try {
-                    if (gatedStrictSaved != null && gatedDv != null) gatedStrictSaved.copyInto(gatedDv.rhs)
-                } finally {
-                    observeSolveCost(sink, filter.simplex)
-                }
+                observeSolveCost(sink, filter.simplex)
             }
             if (gatedResult != null) {
                 filter.enforced.copyInto(filter.lastEnforced)
                 filter.lastFeasible = true
                 return LpNodeOutcome(false, null)
             }
-            // A Farkas proof restricted to the enforced rows is one over the active submodel, so the common
-            // refutation prunes without building the per-node model. Strictness-only conflicts fall
-            // through to the exact rational path below.
+            // The engine solves the closure of the strict rows. A Farkas proof restricted to the enforced rows is one
+            // over the active submodel, so the refutation prunes without building the per-node model: under numerical
+            // deductions the engine's infeasibility refutes, and in exact mode the ray must pass its check, else the
+            // node falls through to the per-node path below.
             val gatedRay = filter.simplex.infeasibleRay?.copyOf()
             if (gatedRay != null && !cancellation.pollStop()) {
                 for (i in 0 until gatedModel.m) if (!filter.enforced[i]) gatedRay[i] = 0.0
@@ -944,9 +932,6 @@ private fun LpEngine.strictSourcePrune(
     }
     return null
 }
-
-// Inward relative rhs perturbation applied to strict rows for the gated float filter solve.
-private const val STRICT_FILTER_EPS = 1e-7
 
 // Charges an exact pass over the model to [engine]: the certificates below work in rationals.
 internal fun LpModel.alsoCharged(engine: LpEngine): LpModel =
