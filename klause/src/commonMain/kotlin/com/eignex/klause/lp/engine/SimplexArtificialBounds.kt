@@ -43,14 +43,15 @@ internal class SimplexArtificialBounds(
         dualFeasible: () -> Boolean,
     ): Boolean {
         val numVars = model.numVars
-        val y = pricing.objectiveDuals()
+        val products = pricing.columnProducts(pricing.objectiveDuals())
         val width = artificialBoundWidth(model, numerical)
         val lower = DoubleArray(numVars) { Double.NaN }
         val upper = DoubleArray(numVars) { Double.NaN }
         var boxed = 0
         for (j in 0 until numVars) {
             if (status[j] == VarStatus.BASIC || model.fixed(j)) continue
-            val reduced = numerical.costD(j) - pricing.dotColumn(y, j)
+            pricing.chargeColumn(j)
+            val reduced = numerical.costD(j) - products[j]
             if (!reduced.isFinite()) return false
             val hasLower = model.hasFiniteLower(j)
             val hasUpper = model.hasFiniteUpper(j)
@@ -151,7 +152,7 @@ internal class SimplexArtificialBounds(
         val numVars = status.size
         val lower = artificialLower ?: return 0
         val upper = artificialUpper ?: return 0
-        val y = pricing.objectiveDuals()
+        val products = pricing.columnProducts(pricing.objectiveDuals())
         var released = 0
         for (j in 0 until numVars) {
             val seated = when (status[j]) {
@@ -159,7 +160,9 @@ internal class SimplexArtificialBounds(
                 VarStatus.AT_UPPER -> !upper[j].isNaN()
                 else -> false
             }
-            if (!seated || abs(numerical.costD(j) - pricing.dotColumn(y, j)) > tolerance) continue
+            if (!seated) continue
+            pricing.chargeColumn(j)
+            if (abs(numerical.costD(j) - products[j]) > tolerance) continue
             status[j] = when {
                 model.hasFiniteLower(j) -> VarStatus.AT_LOWER
                 model.hasFiniteUpper(j) -> VarStatus.AT_UPPER

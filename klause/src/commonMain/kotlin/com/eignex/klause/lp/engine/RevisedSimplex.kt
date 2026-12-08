@@ -212,6 +212,8 @@ internal class RevisedSimplex(
     private var rowIdx: IntArray = initialMatrix?.rowIdx ?: columns.copyRowIndices()
     private var colVal: DoubleArray = initialMatrix?.colVal ?: columns.values
     private var columnViews = ColumnViews(columns)
+    private val columnProductValues = DoubleArray(numVars)
+    private val columnProductsVector = DenseVector.wrap(columnProductValues)
 
     // `columns` by row, so the pivot row from a hypersparse ρ = B⁻ᵀeᵣ costs only the rows it touches.
     private lateinit var rowCols: Array<IntArray>
@@ -241,7 +243,8 @@ internal class RevisedSimplex(
             btranDense(gradient, out, dualVec)
         }
         override fun objectiveDuals(): DoubleArray = duals()
-        override fun dotColumn(values: DoubleArray, column: Int): Double = this@RevisedSimplex.dotColumn(values, column)
+        override fun columnProducts(values: DoubleArray): DoubleArray = this@RevisedSimplex.columnProducts(values)
+        override fun chargeColumn(column: Int) = this@RevisedSimplex.chargeColumn(column)
         override fun spike(column: Int): IndexedVector {
             this@RevisedSimplex.spike(column)
             return spikeVec
@@ -270,6 +273,8 @@ internal class RevisedSimplex(
         override fun basicValues(out: DoubleArray): DoubleArray = this@RevisedSimplex.basicValues(out)
         override fun objectiveDuals(): DoubleArray = duals()
         override fun dotColumn(values: DoubleArray, column: Int): Double = this@RevisedSimplex.dotColumn(values, column)
+        override fun columnProducts(values: DoubleArray): DoubleArray = this@RevisedSimplex.columnProducts(values)
+        override fun chargeColumn(column: Int) = this@RevisedSimplex.chargeColumn(column)
         override fun pivotalRow(row: Int): IndexedVector {
             this@RevisedSimplex.pivotalRow(row)
             return pivotEtaVec
@@ -448,10 +453,11 @@ internal class RevisedSimplex(
     // Uncharged: it informs the budgeting policy, and a meter that grew when the policy is on would measure itself.
     private fun recordDegeneracy(y: DoubleArray) {
         if (!trackDegeneracy) return
+        val products = columnProducts(y)
         var count = 0
         for (j in 0 until numVars) {
             if (status[j] == VarStatus.BASIC) continue
-            if (abs(cost(j) - columnDot(y, j)) <= TOL) count++
+            if (abs(cost(j) - products[j]) <= TOL) count++
         }
         observations.degenerateColumns = count
     }
@@ -546,8 +552,19 @@ internal class RevisedSimplex(
     }
 
     private fun dotColumn(y: DoubleArray, j: Int): Double {
-        work.add(columnNnz(j))
+        chargeColumn(j)
         return columnDot(y, j)
+    }
+
+    private fun chargeColumn(j: Int) {
+        work.add(columnNnz(j))
+    }
+
+    // One transposed pass gives each column the bits [columnDot] would; a logical's unit entry makes it yᵢ.
+    // It also prices basic columns, which costs less than one validated dot call per priced column.
+    private fun columnProducts(y: DoubleArray): DoubleArray {
+        koblas.gemv(1.0, columns, DenseVector.wrap(y), 0.0, columnProductsVector, transpose = true)
+        return columnProductValues
     }
 
     private fun solver(): BasisSolver = basisLifecycle.solver(columns, basisSolverFactory,
@@ -1781,11 +1798,12 @@ internal class RevisedSimplex(
             }
             SimplexBasisRefactor.FAILED -> return null
         }
+        val products = columnProducts(y)
         var start = 0
         while (start < numVars) {
             val end = start + minOf(256, numVars - start)
             work.add(end - start)
-            val feasible = checkDualFeasibility(y, start, end, terminalPricing = true)
+            val feasible = checkDualFeasibility(products, start, end, terminalPricing = true)
             terminalPricingStop()?.let { return stopped(it) }
             if (!feasible) {
                 pauseNumerical(progress.iterations)
@@ -1904,12 +1922,14 @@ internal class RevisedSimplex(
         }
     }
 
-    private fun dualFeasible(): Boolean = checkDualFeasibility(duals(), 0, numVars, terminalPricing = false)
+    private fun dualFeasible(): Boolean =
+        checkDualFeasibility(columnProducts(duals()), 0, numVars, terminalPricing = false)
 
-    private fun checkDualFeasibility(y: DoubleArray, start: Int, end: Int, terminalPricing: Boolean): Boolean {
+    private fun checkDualFeasibility(products: DoubleArray, start: Int, end: Int, terminalPricing: Boolean): Boolean {
         for (j in start until end) {
             if (status[j] == VarStatus.BASIC || model.fixed(j)) continue
-            val reduced = cost(j) - dotColumn(y, j)
+            chargeColumn(j)
+            val reduced = cost(j) - products[j]
             if (terminalPricing) observations.dualTerminalColumnEntries += columnNnz(j)
             if (!reduced.isFinite() || !status[j].allowsReducedCost(reduced, tolerance)) {
                 return recordDualFailure(j, reduced)
@@ -1972,12 +1992,13 @@ internal class RevisedSimplex(
             PivotFold.BASIS_CHANGED -> return IterationResult.BASIS_CHANGED
             PivotFold.FAILED -> return IterationResult.FAILED
         }
-        val y = duals()
+        val products = columnProducts(duals())
         for (j in 0 until numVars) {
             if (j % CANCEL_POLL == 0 && !resourcesRemain(progress)) return IterationResult.FAILED
             work.add(1)
             if (status[j] == VarStatus.BASIC || model.fixed(j)) continue
-            val reduced = cost(j) - dotColumn(y, j)
+            chargeColumn(j)
+            val reduced = cost(j) - products[j]
             when {
                 reduced > tolerance && model.hasFiniteLower(j) -> status[j] = VarStatus.AT_LOWER
                 reduced < -tolerance && model.hasFiniteUpper(j) -> status[j] = VarStatus.AT_UPPER
@@ -2607,10 +2628,11 @@ internal class RevisedSimplex(
 
     private fun directionalReducedCosts(token: ExecutionControl): DoubleArray? {
         val costs = DoubleArray(numVars)
+        val products = columnProducts(dualValues)
         for (j in 0 until numVars) {
             if (j % 256 == 0 && token()) return null
             if (status[j] != VarStatus.BASIC && !model.fixed(j)) {
-                costs[j] = cost(j) - columnDot(dualValues, j)
+                costs[j] = cost(j) - products[j]
             }
         }
         return costs

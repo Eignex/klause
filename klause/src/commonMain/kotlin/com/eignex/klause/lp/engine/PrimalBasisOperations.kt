@@ -4,7 +4,12 @@ import com.eignex.klause.simplex.basis.IndexedVector
 
 internal interface SimplexPhasePricing {
     fun objectiveDuals(): DoubleArray
-    fun dotColumn(values: DoubleArray, column: Int): Double
+
+    // Every column's product with values in one sparse pass, uncharged; the next call reuses the array.
+    fun columnProducts(values: DoubleArray): DoubleArray
+
+    // What a single column dot charges, so a pass reading [columnProducts] spends the same work budget.
+    fun chargeColumn(column: Int)
 }
 
 internal interface PrimalBasisOperations : SimplexPhasePricing {
