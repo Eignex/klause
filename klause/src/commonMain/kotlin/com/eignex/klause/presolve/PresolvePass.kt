@@ -603,6 +603,19 @@ enum class PresolvePass(
     internal val tracksLinearInputs: Boolean
         get() = this == STRENGTHEN_COEFFICIENTS || this == SPARSIFY_LINEAR_ROWS
 
+    // Passes whose finite analysis of a model the source lane already analysed rarely reduces more: root
+    // domains do not reach their criteria, so a completed source run over the same model stands in for it.
+    // Audit runs found no finite reduction after such a source run on symmetry, amo-clique or dual-fix, and
+    // one on subsume. A spending heuristic, not a soundness argument.
+    internal val finiteRepeatsSource: Boolean
+        get() = this == BREAK_SYMMETRIES || this == MERGE_AMO_CLIQUES || this == DUAL_FIX || this == REMOVE_REDUNDANT
+
+    // A source run that would examine nothing declines, so its record never stands in for the finite analysis.
+    internal fun sourceEligible(problem: Problem): Boolean = when (this) {
+        BREAK_SYMMETRIES -> SymmetryBreaking.sourceExamines(problem)
+        else -> true
+    }
+
     internal fun namespaceEligible(problem: Problem, factorCount: Int = problem.factors.size): Boolean = when (this) {
         SUBSUME_CLAUSES -> OriginalClauseSubsumption.eligible(problem.numBoolVars, factorCount)
         PROBE_OPEN_RANGES -> problem.numRealVars > 0 || problem.intBounds.hasOpenSides
