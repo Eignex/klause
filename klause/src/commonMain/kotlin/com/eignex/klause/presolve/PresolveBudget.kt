@@ -81,7 +81,7 @@ class PresolveBudget(
         if (!pass.finiteRepeatsSource || input.occurrences == null) return false
         val last = observations.lastOrNull { it.pass == pass.id && it.lane == PresolveLane.SOURCE } ?: return false
         val completed = last.outcome == PresolveInvocationOutcome.COMPLETE_MISS ||
-            last.outcome == PresolveInvocationOutcome.CHANGED && pass.timing != PresolveTiming.FAST
+            (last.outcome == PresolveInvocationOutcome.CHANGED && pass.timing != PresolveTiming.FAST)
         if (!completed) return false
         val output = last.output
         return output.occurrences == input.occurrences && output.factors == input.factors &&
