@@ -2,8 +2,11 @@ package com.eignex.klause.presolve
 
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.propagation.RootWorkMeter
+import com.eignex.klause.solver.result.PresolveInvocationOutcome
 import com.eignex.klause.solver.result.PresolveInvocationStats
+import com.eignex.klause.solver.result.PresolveLane
 import com.eignex.klause.solver.result.PresolvePreparationStats
+import com.eignex.klause.solver.result.PresolveSizeStats
 import com.eignex.klause.util.ArithmeticWorkSource
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
@@ -70,6 +73,20 @@ class PresolveBudget(
     }
 
     internal val lastInvocation: PresolveInvocationStats? get() = observations.lastOrNull()
+
+    // Whether the source lane's last invocation of [pass] completed over a model of [input]'s dimensions, so a
+    // finite run of a [PresolvePass.finiteRepeatsSource] pass would repeat it. A reduction counts as completed
+    // too, above [PresolveTiming.FAST]: the round engine never reruns a costly pass for its own change alone.
+    internal fun sourceCovers(pass: PresolvePass, input: PresolveSizeStats): Boolean {
+        if (!pass.finiteRepeatsSource || input.occurrences == null) return false
+        val last = observations.lastOrNull { it.pass == pass.id && it.lane == PresolveLane.SOURCE } ?: return false
+        val completed = last.outcome == PresolveInvocationOutcome.COMPLETE_MISS ||
+            last.outcome == PresolveInvocationOutcome.CHANGED && pass.timing != PresolveTiming.FAST
+        if (!completed) return false
+        val output = last.output
+        return output.occurrences == input.occurrences && output.factors == input.factors &&
+            output.booleans == input.booleans && output.integers == input.integers && output.reals == input.reals
+    }
 
     internal fun recordPreparation(observation: PresolvePreparationStats) {
         preparation.add(observation)

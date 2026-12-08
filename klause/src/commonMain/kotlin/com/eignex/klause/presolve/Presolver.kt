@@ -170,7 +170,7 @@ object Presolver {
                 return ctx.presolveBudget.observeRoundPass(
                     pass, PresolveLane.SOURCE, token,
                     { current.presolveSize() },
-                    { pass.namespaceEligible(current) },
+                    { pass.namespaceEligible(current) && pass.sourceEligible(current) },
                 ) { invocation ->
                     val units = entrySize.units(current, token)
                     booleanPins.seed(entrySize.booleanPins)
@@ -234,6 +234,10 @@ object Presolver {
             ctx.linearObjective,
         )
     }
+
+    // Read after the entry size is recorded, which the comparison needs, and before the entry charge.
+    private fun PresolveBudget?.repeatsSource(pass: PresolvePass, invocation: PresolveInvocation?): Boolean =
+        this != null && invocation != null && sourceCovers(pass, invocation.input)
 
     private fun trackAfterCompletedMiss(
         pass: PresolvePass,
@@ -356,6 +360,7 @@ object Presolver {
                 ) { invocation ->
                     val units = entrySize.units(current, token)
                     invocation.recordEntries(units)
+                    if (ctx.presolveBudget.repeatsSource(pass, invocation)) return@observeRoundPass PassOutcome.SKIPPED
                     token.charge(pass.baseWorkWeight * units)
                     if (token.presolveStopped()) return@observeRoundPass PassOutcome.UNCHANGED
                     val delta = pass.applyFinite(current, ctx.withCancellation(token))
@@ -492,6 +497,7 @@ object Presolver {
                     val input = session.passInput()
                     val units = session.entryUnits(token)
                     invocation.recordEntries(units)
+                    if (ctx.presolveBudget.repeatsSource(pass, invocation)) return@observeRoundPass PassOutcome.SKIPPED
                     token.charge(pass.baseWorkWeight * units)
                     if (token()) return@observeRoundPass PassOutcome.UNCHANGED
                     val base = passContext(pass)

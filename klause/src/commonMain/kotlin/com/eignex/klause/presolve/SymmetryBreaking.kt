@@ -65,6 +65,14 @@ internal object SymmetryBreaking {
         return if (extra.isEmpty()) PassDelta() else PassDelta(addedFactors = extra)
     }
 
+    // A source model whose every column is finite leaves the whole analysis to the finite lane, which sees the
+    // same columns with root-propagated domains.
+    fun sourceExamines(problem: Problem): Boolean {
+        val bounds = problem.intBounds
+        return problem.numRealVars > 0 ||
+            (0 until problem.numIntVars).any { !bounds.hasLower(it) || !bounds.hasUpper(it) }
+    }
+
     // Two columns are interchangeable only when their declarations match; a value orbit groups values by
     // which columns admit them, open columns included. Only breaks some theory can own are posted (scalar
     // total orders, Boolean orders, the single-column value pin), since a CP-only factor over an open column
@@ -76,10 +84,7 @@ internal object SymmetryBreaking {
         objectiveBoolVars: Set<Int> = emptySet(),
         cancellation: ExecutionControl = ExecutionControl.Never,
     ): SourceDelta {
-        val bounds = problem.intBounds
-        if (problem.numRealVars == 0 &&
-            (0 until problem.numIntVars).all { bounds.hasLower(it) && bounds.hasUpper(it) }
-        ) return SourceDelta()
+        if (!sourceExamines(problem)) return SourceDelta()
         if (problem.factors.any { it is SymmetryHandling }) return SourceDelta()
         if (generatorRoundCost(problem) > GENERATOR_ROUND_COST_BUDGET) return SourceDelta()
         val columns = activeColumns(problem, SourceSymmetryColumns(problem), cancellation) ?: return SourceDelta()

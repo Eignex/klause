@@ -205,6 +205,61 @@ class PresolverTest {
         }
     }
 
+    private val pairwiseExclusive = Problem(4, 0, emptyArray(), listOf(
+        Clause(intArrayOf(Lit.make(0, false), Lit.make(1, false))),
+        Clause(intArrayOf(Lit.make(1, false), Lit.make(2, false))),
+        Clause(intArrayOf(Lit.make(0, false), Lit.make(2, false))),
+    ))
+
+    private fun amoCliqueLanes(finiteInput: (Problem) -> Problem): List<Pair<PresolveLane, PresolveInvocationOutcome>> {
+        val budget = PresolveBudget(Long.MAX_VALUE)
+        val config = PresolveConfig.parse("off,+amo-clique")
+        val context = PresolveContext(presolveBudget = budget)
+        val source = Presolver.runSource(pairwiseExclusive, config, context)
+        Presolver.run(finiteInput(source.problem).bake(), config, context)
+        return budget.invocations.filter { it.pass == "amo-clique" }.map { it.lane to it.outcome }
+    }
+
+    @Test
+    fun `a finite run should skip amo-clique over the model its source run completed`() {
+        val lanes = amoCliqueLanes { it }
+
+        assertEquals(
+            listOf(
+                PresolveLane.SOURCE to PresolveInvocationOutcome.CHANGED,
+                PresolveLane.FINITE to PresolveInvocationOutcome.ELIGIBILITY_SKIP,
+            ),
+            lanes,
+        )
+    }
+
+    @Test
+    fun `a finite run should analyse amo-clique when the model differs from its source run`() {
+        val extra = Clause(intArrayOf(Lit.make(0, true), Lit.make(3, true)))
+        val lanes = amoCliqueLanes { Problem(it.numBoolVars, 0, emptyArray(), it.factors.toList() + extra) }
+
+        assertEquals(PresolveInvocationOutcome.COMPLETE_MISS, lanes.last().second)
+    }
+
+    @Test
+    fun `a source symmetry run over finite columns should decline so the finite lane analyses them`() {
+        val problem = Problem(0, 2, Array(2) { IntDomain(0, 3) }, listOf(
+            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 4),
+        ))
+        val budget = PresolveBudget(Long.MAX_VALUE)
+        val config = PresolveConfig.parse("off,+symmetry")
+        val context = PresolveContext(presolveBudget = budget)
+        Presolver.run(Presolver.runSource(problem, config, context).problem.bake(), config, context)
+
+        assertEquals(
+            listOf(
+                PresolveLane.SOURCE to PresolveInvocationOutcome.ELIGIBILITY_SKIP,
+                PresolveLane.FINITE to PresolveInvocationOutcome.CHANGED,
+            ),
+            budget.invocations.filter { it.pass == "symmetry" }.map { it.lane to it.outcome },
+        )
+    }
+
     @Test
     fun `linear misses should stay parked across many unrelated Boolean eliminations`() {
         val problem = Problem(64, 2, Array(2) { IntDomain(0, 2) }, listOf(
