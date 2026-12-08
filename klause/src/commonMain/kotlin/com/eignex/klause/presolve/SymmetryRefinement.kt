@@ -205,21 +205,23 @@ internal class SymmetryIncidence(val problem: Problem) {
     val bools = Array(problem.numBoolVars) { IntArrayList() }
     val arcs: Int
 
-    // Each arc rehashes its whole factor, so a round pays every factor's key weight once per variable it reads.
-    val portVisits: Long
+    // A variable's signature rehashes every incident factor whole, so it costs their summed key weights.
+    val intVisits = LongArray(problem.numIntVars)
+    val boolVisits = LongArray(problem.numBoolVars)
 
     init {
-        var visits = 0L
         problem.factors.forEachIndexed { fi, factor ->
-            val intVars = factor.intVars.distinct()
-            val boolVars = factor.boolVars.distinct()
-            for (v in intVars) ints[v].add(fi)
-            for (v in boolVars) bools[v].add(fi)
-            val ports = (intVars.size + boolVars.size).toLong()
-            visits += ports * factor.structuralKeyWeight
+            val weight = factor.structuralKeyWeight.toLong()
+            for (v in factor.intVars.distinct()) {
+                ints[v].add(fi)
+                intVisits[v] += weight
+            }
+            for (v in factor.boolVars.distinct()) {
+                bools[v].add(fi)
+                boolVisits[v] += weight
+            }
         }
         arcs = ints.sumOf { it.size } + bools.sumOf { it.size }
-        portVisits = visits
     }
 }
 
@@ -239,7 +241,6 @@ internal fun equitablePartition(
     val nBool = problem.numBoolVars
     val intInc = incidence.ints
     val boolInc = incidence.bools
-    val arcsPerRound = incidence.arcs
     val intColour = IntArray(nInt)
     val boolColour = IntArray(nBool)
     var numColours = assignColours(seedInt, seedBool, intColour, boolColour)
@@ -251,26 +252,53 @@ internal fun equitablePartition(
         // Callers treat a spent budget as a stop, so the partial colouring returned here is never mistaken
         // for a discrete one.
         if ((budget != null && budget[0] <= 0) || cancellation()) return intColour to boolColour
+        // A discrete partition is already equitable; the search budget still pays the round that confirms it.
+        if (numColours == nInt + nBool) {
+            if (budget != null) budget[0] -= incidence.arcs + nInt + nBool
+            cancellation.charge(nInt.toLong() + nBool)
+            return intColour to boolColour
+        }
         for (v in 0 until nInt) intMap[v] = intColour[v]
         for (v in 0 until nBool) boolMap[v] = boolColour[v]
-        val sigInt = Array(
-            nInt,
-        ) { v -> portSignature(problem, intInc[v], v, isBool = false, intMap, boolMap, mapping, intColour[v]) }
-        val sigBool =
-            Array(
-                nBool,
-            ) { v -> portSignature(problem, boolInc[v], v, isBool = true, intMap, boolMap, mapping, boolColour[v]) }
-        // Signature construction and color regrouping cost O(nInt + nBool) even on sparse models;
-        // charge those variables alongside arcs so the work budget bounds refinement rounds. The phase meter
-        // takes the rehashing itself, which grows with factor arity rather than arc count.
-        if (budget != null) budget[0] -= arcsPerRound + nInt + nBool
-        cancellation.charge(SYMMETRY_KEY_WORK_WEIGHT * incidence.portVisits + nInt + nBool)
+        val cellSize = IntArray(numColours)
+        for (c in intColour) cellSize[c]++
+        for (c in boolColour) cellSize[c]++
+        var visits = 0L
+        val sigInt = Array(nInt) { v ->
+            val colour = intColour[v]
+            if (cellSize[colour] == 1) {
+                settledSignature(SPACE_INT, colour)
+            } else {
+                visits += incidence.intVisits[v]
+                portSignature(problem, intInc[v], v, isBool = false, intMap, boolMap, mapping, colour)
+            }
+        }
+        val sigBool = Array(nBool) { v ->
+            val colour = boolColour[v]
+            if (cellSize[colour] == 1) {
+                settledSignature(SPACE_BOOL, colour)
+            } else {
+                visits += incidence.boolVisits[v]
+                portSignature(problem, boolInc[v], v, isBool = true, intMap, boolMap, mapping, colour)
+            }
+        }
+        // The search budget counts whole rounds over every arc and variable, so it stops the generator search at
+        // the same round whichever colours have settled. The phase meter takes the rehashing actually done,
+        // which grows with factor arity rather than arc count.
+        if (budget != null) budget[0] -= incidence.arcs + nInt + nBool
+        cancellation.charge(SYMMETRY_KEY_WORK_WEIGHT * visits + nInt + nBool)
         val next = assignColours(sigInt, sigBool, intColour, boolColour)
         if (next == numColours) return intColour to boolColour
         numColours = next
     }
     return intColour to boolColour
 }
+
+// A variable alone in its colour keeps a cell of its own, and every signature leads with space and old
+// colour, so these words alone order it among the rest. It skips rehashing its factors; neighbours still
+// read its colour through the remap. Seeds lead with the space too, so colour ids already follow it.
+private fun settledSignature(space: Long, oldColour: Int): RefineKey =
+    RefineKey(longArrayOf(space, SIG_PORT, oldColour.toLong()))
 
 /**
  * [oldColour] plus the sorted incident factor-key hashes with [v] remapped to [WL_FOCAL]. One hash word per

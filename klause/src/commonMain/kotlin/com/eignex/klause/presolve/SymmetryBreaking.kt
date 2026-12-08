@@ -478,15 +478,16 @@ internal object SymmetryBreaking {
             if (v !in objectiveBoolVars) cells.getOrPut(boolColour[v]) { ArrayList() }.add(nInt + v)
         }
         if (cancellation() || budget[0] <= 0) return emptyList()
+        val cellMembers = ArrayList<MutableList<Int>>(cells.size)
+        cells.forEach { _, members -> if (members.size in 2..MAX_VERIFIED_GROUP) cellMembers.add(members) }
+        // Without a candidate cell no generator exists, so the model is never keyed.
+        if (cellMembers.isEmpty()) return emptyList()
         val base = PresolveShared.structuralKeyMultiset(problem.factors.asList())
         val checkCost = automorphismCheckCost(problem)
 
         val gens = ArrayList<Pair<IntArray, IntArray>>()
-        val cellMembers = ArrayList<MutableList<Int>>(cells.size)
-        cells.forEach { _, members -> cellMembers.add(members) }
         for (members in cellMembers) {
             if (cancellation()) break
-            if (members.size < 2 || members.size > MAX_VERIFIED_GROUP) continue
             val sorted = members.sorted()
             val r = sorted[0]
             val refLeaf = refineToDiscrete(problem, incidence, intColour, boolColour, r, budget, cancellation)
