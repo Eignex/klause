@@ -2,7 +2,6 @@ package com.eignex.klause.cli
 
 import com.eignex.klause.formats.mps.Mps
 import com.eignex.klause.formats.mps.MpsModel
-import com.eignex.klause.formats.mps.checkMpsWitness
 import com.eignex.klause.formats.mps.mpsSemantics
 import com.eignex.klause.formats.mps.toLinearSourceProblem
 import com.eignex.klause.ir.LinearSourceProblem
@@ -16,15 +15,12 @@ import com.eignex.klause.solver.pipeline.SourceExecutionResult
 import com.eignex.klause.solver.result.SolveStats
 import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.solver.validation.LinearSourceWitness
-import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.io.openTextFile
 import com.eignex.util.io.useSource
-import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.div
-import com.eignex.util.numbers.fitsLong
 import com.eignex.util.numbers.isZero
 import com.eignex.util.numbers.rem
 import com.eignex.util.numbers.times
@@ -65,14 +61,12 @@ internal object MpsMode : CliMode {
                     parsed.constraints.map { it.name },
                 )
                 outputState = state
-                val reconstruct = parsed.fitsMpsReconstructionBudget(stop)
                 linearSourceSolvable(
                     SourceAttachment(source, common.config.problemSettings()),
                     common,
                     { witness ->
-                        val shown = displayedMpsSourceWitness(witness, reconstruct, stop)
-                        state.sourceWitness = shown
-                        renderMpsSourceWitness(shown, reconstruct = false)
+                        state.sourceWitness = witness
+                        renderMpsSourceWitness(witness)
                     },
                     start.elapsedNow().inWholeMilliseconds,
                 )
@@ -112,65 +106,13 @@ private class MpsOutputState(
     var sourceWitness: LinearSourceWitness? = null
 }
 
-private fun MpsModel.fitsMpsReconstructionBudget(stop: ExecutionControl): Boolean {
-    if (variables.size > 4096) return false
-    var remaining = 32768L - variables.size - objective.indices.size
-    if (remaining < 0L) return false
-    for (row in constraints) {
-        stop.charge(1L)
-        if (stop()) return false
-        remaining -= row.indices.size.toLong() + 1L
-        if (remaining < 0L) return false
-    }
-    return true
-}
-
-internal fun renderMpsSourceWitness(
-    witness: LinearSourceWitness,
-    reconstruct: Boolean,
-    cancellation: ExecutionControl = ExecutionControl.Never,
-): String {
-    val shown = displayedMpsSourceWitness(witness, reconstruct, cancellation)
-    val variables = shown.source.variables
-    val values = shown.values
+internal fun renderMpsSourceWitness(witness: LinearSourceWitness): String {
+    val variables = witness.source.variables
+    val values = witness.values
     return buildString {
         append("v")
         for (index in variables.indices) append(" ${variables[index].name}=${exactMpsNumber(values[index])}")
     }
-}
-
-// The point rendering prints: [witness], or its integral snap when that passes every original check without slack.
-internal fun displayedMpsSourceWitness(
-    witness: LinearSourceWitness,
-    reconstruct: Boolean,
-    cancellation: ExecutionControl = ExecutionControl.Never,
-): LinearSourceWitness {
-    val original = witness.values
-    if (!reconstruct || original.size > 4096) return witness
-    return checkedIntegralMpsSource(witness, original, cancellation) ?: witness
-}
-
-private fun checkedIntegralMpsSource(
-    witness: LinearSourceWitness,
-    original: List<BigFraction>,
-    stop: ExecutionControl,
-): LinearSourceWitness? {
-    if (stop()) return null
-    val variables = witness.source.variables
-    var changed = false
-    val candidate = original.mapIndexed { index, value ->
-        stop.charge(1L)
-        if (stop()) return null
-        when {
-            variables[index].integer || value.isZero -> value
-            abs(value.toDouble()) <= 1e-12 -> BigFraction.ZERO.also { changed = true }
-            value.den == BIG_ONE && value.num.fitsLong() -> value
-            else -> return null
-        }
-    }
-    if (!changed) return null
-    val checked = witness.source.checkMpsWitness(candidate, stop) ?: return null
-    return checked.takeIf { it.exact && it.objective == witness.objective }
 }
 
 internal class MpsOutput(
