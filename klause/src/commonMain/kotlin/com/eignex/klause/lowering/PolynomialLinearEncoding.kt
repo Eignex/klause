@@ -12,13 +12,11 @@ import com.eignex.klause.ir.Term
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 
-// An active comparison can read the uncombined terms. A false activator always states the exact complement.
 internal fun polynomialRow(
     row: LinearRow,
     integer: (Int) -> PolynomialExpression,
     real: (Int) -> PolynomialExpression,
     conditional: (PolynomialRealFormula, PolynomialExpression, PolynomialExpression) -> PolynomialExpression,
-    activeComparison: ((List<PolynomialExpression>, PolynomialRelation, BigFraction) -> PolynomialRealFormula)? = null,
 ): PolynomialRealFormula {
     val terms = List(row.size) { index ->
         val ref = row.ref(index)
@@ -54,11 +52,9 @@ internal fun polynomialRow(
     }
     val expression = if (terms.size == 1) terms.single() else PolynomialExpression.Sum(terms)
     val atom = PolynomialRealFormula.Atom(expression, relation, constant(rhs))
-    val active = activeComparison?.invoke(terms, relation, rhs) ?: atom
-    if (row.activator == LinearRow.ALWAYS) return active
+    if (row.activator == LinearRow.ALWAYS) return atom
     val activator = PolynomialRealFormula.BooleanVariable(SourceBoolId(row.activator))
-    return if (activeComparison == null) PolynomialRealLowering.equivalent(activator, atom)
-    else PolynomialRealLowering.conditional(activator, active, PolynomialRealLowering.not(atom))
+    return PolynomialRealLowering.equivalent(activator, atom)
 }
 
 private fun constant(value: BigFraction): PolynomialExpression = PolynomialRealLowering.constant(value)

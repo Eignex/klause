@@ -15,13 +15,11 @@ import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.presolve.effortStats
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.solver.objective.LinearObjective
-import com.eignex.klause.solver.objective.toQuadraticObjectiveSpec
 import com.eignex.klause.solver.result.PresolveStats
 import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.includingStop
 import kotlin.time.Duration
-import kotlin.time.TimeSource
 
 /** Installed execution family, after source routing and operation admission. */
 enum class SourceExecutionKind {
@@ -535,7 +533,11 @@ private fun executeCapturedSource(
     val invocation = request.invocation
     val kind = SourceSetup.executionKind(invocation)
     val engine = invocation.request.engine
-    return when (val route = invocation.engineRoute) {
+    val route = invocation.engineRoute
+    if ((route is SourceProblemRoute.OpenTheory || route is SourceProblemRoute.PolynomialTheory ||
+            route is SourceProblemRoute.UnsupportedOpen) && invocation.readsToleranceSlack
+    ) return SourceExecutionResult.Declined(invocation, TerminationReason.Unsupported)
+    return when (route) {
         is SourceProblemRoute.NativeFormula -> executeNativeSource(request, route, callbacks, validation)
 
         is SourceProblemRoute.Finite -> {
@@ -600,46 +602,13 @@ private fun executeCapturedSource(
             val params = request.polynomial.boundTo(invocation)
             val objective = invocation.workingLinearObjective
             val sense = if (invocation.maximizeSourceObjective) ObjectiveSense.MAXIMIZE else ObjectiveSense.MINIMIZE
-            fun presolved(bound: PolynomialTheoryParams) = original.prepareSource(
+            val source = original.prepareSource(
                 request.presolveConfig ?: PresolveConfig.DEFAULT,
                 objective?.let { if (invocation.maximizeSourceObjective) it.negated() else it },
-                request.presolveCancellation.includingStop(bound.cancellation).includingStop(bound.timeout),
-                invocation.cancellation.includingStop(bound.cancellation).includingStop(bound.timeout),
+                request.presolveCancellation.includingStop(params.cancellation).includingStop(params.timeout),
+                invocation.cancellation.includingStop(params.cancellation).includingStop(params.timeout),
                 request.presolveBudget,
             )
-            // A source whose acceptance reads a slack has one reading, its widened formula. The exact formula only
-            // searches for a witness in a share of the budget, since an exact point is a tolerance point.
-            val tolerance = if (invocation.linearSource == null) {
-                PolynomialTolerance.of(original.resolvedModel().source)
-            } else null
-            if (tolerance != null) {
-                val started = TimeSource.Monotonic.markNow()
-                val probe = params.exactProbe()
-                val publication = PolynomialPublicationAttempt(tolerance)
-                val source = presolved(probe)
-                val exact = if (source.infeasible) null else {
-                    original.afterSourcePreparation(source, probe.cancellation.includingStop(probe.timeout))
-                }
-                val result = if (objective == null) {
-                    val witness = exact?.let {
-                        executePolynomial(it, probe, engine, request.cores, publication)
-                            .withSourceSemantics(it.preparedPlan.sourceSemantics)
-                    }
-                    SourceExecutionResult.Polynomial(invocation,
-                        original.executeWidened(tolerance, params, engine, request.cores, witness).since(started))
-                } else {
-                    val spec = objective.toQuadraticObjectiveSpec()
-                    SourceExecutionResult.Quadratic(invocation, original.optimizeWidened(tolerance, objective, params,
-                        engine, sense, request.cores, callbacks.onQuadraticIncumbent) { observe ->
-                        exact?.let {
-                            optimizeQuadratic(it.affineOperation(objective, sense), spec, probe, engine, sense,
-                                request.cores, observe, publication)
-                        }
-                    }.since(started))
-                }
-                return result.also { it.preparationStats = source.stats }
-            }
-            val source = presolved(params)
             if (source.infeasible) {
                 return SourceExecutionResult.Refuted(invocation).also { it.preparationStats = source.stats }
             }

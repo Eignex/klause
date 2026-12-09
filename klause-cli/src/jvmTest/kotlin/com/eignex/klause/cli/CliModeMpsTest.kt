@@ -25,7 +25,7 @@ class CliModeMpsTest {
                 RHS
                     RHS       LOWER          3.0
                 BOUNDS
-                 PL BND       X
+                 UP BND       X              10
                 ENDATA
                 """.trimIndent(),
             )
@@ -129,7 +129,7 @@ class CliModeMpsTest {
     }
 
     @Test
-    fun `declining MPS bound closure should retain numerical solving under both certification policies`() {
+    fun `declining MPS bound closure should leave an open model to the exact policy`() {
         val mps = File.createTempFile("cli", ".mps").apply {
             writeText(
                 "NAME          T\nROWS\n N  COST\n L  R1\nCOLUMNS\n" +
@@ -159,10 +159,14 @@ class CliModeMpsTest {
             assertTrue("o -5" in kept.lines(), kept)
             assertTrue("v x=5" in kept.lines(), kept)
             assertTrue("c frontendRoutingOutcome=open" in declined.lines(), declined)
-            assertTrue("c reportedBackend=linear-authority" in declined.lines(), declined)
-            assertTrue("s OPTIMUM FOUND" in declined, declined)
-            assertTrue("v x=5" in declined, declined)
-            assertFalse("cancelled" in declined, declined)
+            if (exact) {
+                assertTrue("c reportedBackend=linear-authority" in declined.lines(), declined)
+                assertTrue("s OPTIMUM FOUND" in declined, declined)
+                assertTrue("v x=5" in declined, declined)
+                assertFalse("cancelled" in declined, declined)
+            } else {
+                assertTrue("s UNKNOWN" in declined.lines(), declined)
+            }
         }
     }
 }

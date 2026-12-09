@@ -11,7 +11,6 @@ import com.eignex.klause.ir.LinearSourceRow
 import com.eignex.klause.ir.LinearSourceTerm
 import com.eignex.klause.ir.LinearSourceVariable
 import com.eignex.klause.ir.ObjectiveSense
-import com.eignex.klause.ir.OptimalityTolerance
 import com.eignex.klause.ir.ProblemSettings
 import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.klause.ir.SemanticRational
@@ -104,33 +103,6 @@ class LinearSourceExecutionTest {
             presolveConfig = PresolveConfig.NONE))
 
         assertEquals(BigFraction.MINUS_ONE, assertNotNull(result.linearSource).incumbent?.objective)
-    }
-
-    @Test
-    fun `a fractional source objective should stop with a loose bound in original units`() {
-        val source = LinearSourceProblem(
-            listOf(LinearSourceVariable("x", true, SemanticRational.ZERO),
-                LinearSourceVariable("y", true, SemanticRational.ZERO)),
-            listOf(LinearSourceRow(listOf(LinearSourceTerm(0, SemanticRational.ONE),
-                LinearSourceTerm(1, SemanticRational.ONE)),
-                lower = SemanticRational.of(BIG_ONE, bigIntOf(2)))),
-            LinearSourceObjective(listOf(LinearSourceTerm(0, SemanticRational.of(BIG_ONE, bigIntOf(10))),
-                LinearSourceTerm(1, SemanticRational.of(BIG_ONE, bigIntOf(10))))),
-            SourceSemantics(SourceFormat.MPS,
-                feasibilityTolerance = SourceTolerance(SemanticRational.of(BIG_ONE, bigIntOf(1000))),
-                optimalityTolerance = OptimalityTolerance(SemanticRational.of(BIG_ONE, bigIntOf(10)))).resolve(),
-        )
-        val invocation = SourceSetup.prepare(SourceSetupRequest(SourceAttachment(source, ProblemSettings()),
-            ExecutionOperation.OPTIMIZE, FiniteEngine.FIXED))
-
-        val result = SourceSetup.execute(SourceExecutionRequest(invocation,
-            theory = TheoryParams(sourceCuts = false), presolveConfig = PresolveConfig.NONE))
-
-        val outcome = assertNotNull(result.linearSource)
-        assertEquals(LinearSourceConclusion.OPTIMAL, outcome.conclusion)
-        val value = assertNotNull(outcome.incumbent?.objective)
-        assertEquals(BigFraction.ofLong(10).reciprocal(), value)
-        assertTrue(assertNotNull(outcome.gapBound) < value)
     }
 
     @Test
@@ -433,9 +405,7 @@ class LinearSourceExecutionTest {
             ),
             SourceSemantics(
                 SourceFormat.MPS,
-                feasibilityTolerance = SourceTolerance(
-                    absolute = SemanticRational.of(BIG_ONE, bigIntOf(1_000_000)),
-                ),
+                feasibilityTolerance = SourceTolerance(),
             ).resolve(),
         )
         val invocation = SourceSetup.prepare(
@@ -474,48 +444,6 @@ class LinearSourceExecutionTest {
         assertEquals(points.last().objective, outcome.incumbent?.objective)
         assertEquals(LinearSourceConclusion.OPTIMAL, outcome.conclusion)
         assertTrue(outcome.claimsCoverTolerance)
-    }
-
-    @Test
-    fun `a nominal rational optimum should report under numerical tolerance policy`() {
-        val source = LinearSourceProblem(
-            listOf(LinearSourceVariable("n", true), LinearSourceVariable("x", false)),
-            listOf(
-                LinearSourceRow(
-                    listOf(LinearSourceTerm(1, SemanticRational.ofLong(3))),
-                    lower = SemanticRational.ONE,
-                    upper = SemanticRational.ONE,
-                ),
-            ),
-            LinearSourceObjective(listOf(LinearSourceTerm(1, SemanticRational.ONE))),
-            SourceSemantics(
-                SourceFormat.MPS,
-                feasibilityTolerance = SourceTolerance(
-                    absolute = SemanticRational.of(BIG_ONE, bigIntOf(1_000_000)),
-                ),
-            ).resolve(),
-        )
-        val invocation = SourceSetup.prepare(
-            SourceSetupRequest(
-                SourceAttachment(source, ProblemSettings()),
-                ExecutionOperation.OPTIMIZE,
-                FiniteEngine.FIXED,
-            ),
-        )
-
-        val result = assertIs<SourceExecutionResult.Linear>(SourceSetup.execute(SourceExecutionRequest(invocation)))
-
-        val outcome = assertNotNull(result.linearSource)
-        val native = assertNotNull(assertIs<OpenTheoryExecution.Optimize>(result.result).result.linearResult)
-        assertIs<SourceClaim.Optimal>(assertNotNull(native.terminal).claim)
-        assertEquals(LinearSourceConclusion.OPTIMAL, outcome.nativeConclusion)
-        assertEquals(LinearSourceConclusion.OPTIMAL, outcome.conclusion)
-        assertFalse(outcome.claimsCoverTolerance)
-        assertTrue(outcome.numericalClaims)
-        assertEquals(BigFraction.ofLong(3).reciprocal(), outcome.incumbent?.objective)
-        assertTrue(assertNotNull(outcome.acceptedObjectiveBound) < assertNotNull(outcome.incumbent?.objective))
-        assertEquals(1, assertNotNull(invocation.preparedPlan).sourceRealCount)
-        assertEquals(2, assertNotNull(invocation.preparedPlan).model?.numRealVars)
     }
 
     @Test
@@ -614,15 +542,13 @@ class LinearSourceExecutionTest {
     }
 
     @Test
-    fun `retained numerical source outcomes should survive a later stopped execution`() {
+    fun `retained source outcomes should survive a later stopped execution`() {
         val source = LinearSourceProblem(
             listOf(LinearSourceVariable("n", true)),
             emptyList(),
             semantics = SourceSemantics(
                 SourceFormat.MPS,
-                feasibilityTolerance = SourceTolerance(
-                    absolute = SemanticRational.of(BIG_ONE, bigIntOf(1_000_000)),
-                ),
+                feasibilityTolerance = SourceTolerance(),
             ).resolve(),
         )
         val invocation = SourceSetup.prepare(
@@ -655,15 +581,13 @@ class LinearSourceExecutionTest {
     }
 
     @Test
-    fun `a source callback failure should leave the captured numerical source reusable`() {
+    fun `a source callback failure should leave the captured source reusable`() {
         val source = LinearSourceProblem(
             listOf(LinearSourceVariable("n", true)),
             emptyList(),
             semantics = SourceSemantics(
                 SourceFormat.MPS,
-                feasibilityTolerance = SourceTolerance(
-                    absolute = SemanticRational.of(BIG_ONE, bigIntOf(1_000_000)),
-                ),
+                feasibilityTolerance = SourceTolerance(),
             ).resolve(),
         )
         val invocation = SourceSetup.prepare(

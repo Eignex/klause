@@ -36,7 +36,6 @@ internal class FlatZincValues private constructor(
     private val approximateRealValue: (Int) -> Double,
     val exactRealValue: (Int) -> String?,
     private val displayed: DisplayedReals,
-    private val approvedRealValue: (Int) -> Double?,
 ) {
     private constructor(sample: Sample, displayed: DisplayedReals) : this(
         { sample.boolValue(it) },
@@ -48,7 +47,6 @@ internal class FlatZincValues private constructor(
             }
         },
         displayed,
-        sample::publishedRealValue,
     )
 
     constructor(sample: Sample, narrowing: ExecutionControl = publicationNarrowing()) : this(
@@ -75,15 +73,13 @@ internal class FlatZincValues private constructor(
             if (assignment is OpenTheoryAssignment.Sampled && assignment.sample.exactReals != null) null
             else assignment.algebraicRealValue(id)
         },
-        approvedRealValue = { id -> (assignment as? OpenTheoryAssignment.Sampled)?.sample?.publishedRealValue(id) },
     )
 
     private val printed = HashSet<Int>()
     private var published: DoubleArray? = null
 
     fun checked(program: FlatZincProgram): FlatZincValues = apply {
-        published = program.publishedReals(boolValue, intValue,
-            { id -> approvedRealValue(id) ?: nearest(id) }, publicationNarrowing())
+        published = program.publishedReals(boolValue, intValue, ::nearest, publicationNarrowing())
     }
 
     // An algebraic coordinate narrows to its nearest binary64 value; one past binary64 prints as the largest

@@ -14,6 +14,7 @@ import com.eignex.klause.lowering.polynomialRow
 import com.eignex.klause.solver.PreparedFactorProjections
 import com.eignex.klause.solver.encodingPreparationScope
 import com.eignex.klause.solver.validation.marginRow
+import com.eignex.klause.solver.validation.readsRealSlack
 import com.eignex.klause.solver.validation.statesStrictMargin
 import com.eignex.klause.solver.validation.strictMargin
 import com.eignex.klause.theory.EncoderDecline
@@ -38,8 +39,7 @@ internal class FactorPolynomialProjection(
     val finiteFactors: List<Int> = if (finiteOwnership == null) emptyList() else model.factors.indices.filter {
         finiteOwnership.factorOwner(it) == FactorOwner.CP
     }
-    val refutesSource: Boolean = finiteOwnership == null ||
-        PolynomialTolerance.of(original) == null
+    val refutesSource: Boolean = finiteOwnership == null || !original.readsRealSlack()
 
     init {
         projections.requireSource(model)

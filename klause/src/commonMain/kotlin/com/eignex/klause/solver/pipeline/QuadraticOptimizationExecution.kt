@@ -74,14 +74,12 @@ internal fun optimizeQuadratic(
     sense: ObjectiveSense,
     cores: Int,
     onAccepted: ((QuadraticIncumbentPublication) -> Unit)?,
-    publicationAttempt: PolynomialPublicationAttempt? = null,
 ): QuadraticOptimizationExecution {
     require(cores > 0)
     val native = QuadraticNativeScope(params, concurrent = cores > 1 && engine != FiniteEngine.FIXED)
     var acceptedSource: ReconstructedPolynomialIncumbent? = null
     val publication = QuadraticPublicationObserver { accepted ->
-        request.reconstructSource(accepted.incumbent, objective, params, native.polynomial, publicationAttempt,
-            recordRejection = false)?.let { point ->
+        request.reconstructSource(accepted.incumbent, params, native.polynomial)?.let { point ->
             val source = if (point === accepted.incumbent) accepted else accepted.copy(incumbent = point)
             acceptedSource = ReconstructedPolynomialIncumbent(accepted.incumbent.sample, source)
             onAccepted?.invoke(source)
@@ -110,7 +108,7 @@ internal fun optimizeQuadratic(
             }
         }
         QuadraticOptimizationExecution(
-            request.publishSource(result, objective, params, native.polynomial, publicationAttempt, acceptedSource),
+            request.publishSource(result, params, native.polynomial, acceptedSource),
             native.polynomialStats, native.numericalWork, native.work,
             if (result is QuadraticOptimizationResult.Unknown || result is QuadraticOptimizationResult.BestFound) {
                 native.declinedResource

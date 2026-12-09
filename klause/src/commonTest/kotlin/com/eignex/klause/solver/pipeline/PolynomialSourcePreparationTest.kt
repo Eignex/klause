@@ -7,7 +7,6 @@ import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.ir.QuadraticObjectiveSpec
 import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.result.QuadraticIncumbent
@@ -49,15 +48,14 @@ class PolynomialSourcePreparationTest {
         val reduced = Sample(booleanArrayOf(), longArrayOf(), doubleArrayOf(0.0, 1.0, 1.0),
             algebraicReals = listOf(zero, one, one))
         val candidate = QuadraticIncumbent(reduced, zero)
-        val objective = QuadraticObjectiveSpec(emptyList())
         val params = PolynomialTheoryParams()
-        val checked = assertNotNull(rebuilt.reconstructSource(candidate, objective, params, ExecutionControl.Never))
+        val checked = assertNotNull(rebuilt.reconstructSource(candidate, params, ExecutionControl.Never))
         val accepted = ReconstructedPolynomialIncumbent(reduced, QuadraticIncumbentPublication(1, checked))
         val terminal = QuadraticOptimizationResult.BestFound(candidate, null, TerminationReason.BudgetExhausted,
             ObjectiveSense.MINIMIZE, SolveStats.EMPTY)
         val exhausted = QuadraticNativeScope(params.copy(maximumWork = 0), concurrent = false)
 
-        val published = rebuilt.publishSource(terminal, objective, params, exhausted.polynomial, accepted = accepted)
+        val published = rebuilt.publishSource(terminal, params, exhausted.polynomial, accepted = accepted)
 
         assertSame(checked.sample, assertIs<QuadraticOptimizationResult.BestFound>(published).incumbent.sample)
     }

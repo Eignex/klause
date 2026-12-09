@@ -259,10 +259,13 @@ class SourceStrategy internal constructor(
 
             is SourceProblemRoute.PolynomialTheory -> {
                 if (!scope.supportsPolynomial(engine)) return scope.unsupported()
-                (
-                    SourceSetup.execute(SourceExecutionRequest(invocation, polynomial = scope.polynomial))
-                        as SourceExecutionResult.Polynomial
-                    ).result.result
+                when (val execution = SourceSetup.execute(
+                    SourceExecutionRequest(invocation, polynomial = scope.polynomial),
+                )) {
+                    is SourceExecutionResult.Polynomial -> execution.result.result
+                    is SourceExecutionResult.Declined -> OpenTheoryResult.Unknown(execution.reason, SolveStats.EMPTY)
+                    else -> error("polynomial satisfaction requires a satisfaction result")
+                }
             }
 
             is SourceProblemRoute.Finite -> finiteSolve(invocation, scope)
@@ -271,11 +274,7 @@ class SourceStrategy internal constructor(
                 if (!scope.supportsOpen(engine)) {
                     return scope.unsupported()
                 }
-                val execution = (
-                    SourceSetup.execute(SourceExecutionRequest(invocation, theory = scope.theory))
-                        as SourceExecutionResult.Linear
-                    ).result
-                (execution as OpenTheoryExecution.Satisfy).result
+                satisfyOpen(invocation, scope)
             }
 
             is SourceProblemRoute.UnsupportedOpen -> {
@@ -285,11 +284,7 @@ class SourceStrategy internal constructor(
                 if (!scope.supportsOpen(engine)) {
                     return scope.unsupported()
                 }
-                val execution = (
-                    SourceSetup.execute(SourceExecutionRequest(invocation, theory = scope.theory))
-                        as SourceExecutionResult.Linear
-                    ).result
-                (execution as OpenTheoryExecution.Satisfy).result
+                satisfyOpen(invocation, scope)
             }
 
             SourceProblemRoute.Refuted -> OpenTheoryResult.Unsat(SolveStats.EMPTY)
@@ -471,8 +466,11 @@ class SourceStrategy internal constructor(
 
             is SourceProblemRoute.OpenTheory, is SourceProblemRoute.UnsupportedOpen -> {
                 if (!scope.supportsOpen(engine)) return incomplete(TerminationReason.Unsupported)
-                (SourceSetup.execute(SourceExecutionRequest(invocation, theory = scope.theory))
-                    as SourceExecutionResult.Linear).result
+                when (val execution = SourceSetup.execute(SourceExecutionRequest(invocation, theory = scope.theory))) {
+                    is SourceExecutionResult.Linear -> execution.result
+                    is SourceExecutionResult.Declined -> incomplete(execution.reason)
+                    else -> error("open optimization requires a linear result")
+                }
             }
 
             SourceProblemRoute.Refuted -> {
@@ -482,6 +480,13 @@ class SourceStrategy internal constructor(
             else -> incomplete(TerminationReason.Unsupported)
         }
     }
+
+    private fun satisfyOpen(invocation: PreparedSourceInvocation, scope: SourceInvocation): OpenTheoryResult =
+        when (val execution = SourceSetup.execute(SourceExecutionRequest(invocation, theory = scope.theory))) {
+            is SourceExecutionResult.Linear -> (execution.result as OpenTheoryExecution.Satisfy).result
+            is SourceExecutionResult.Declined -> OpenTheoryResult.Unknown(execution.reason, SolveStats.EMPTY)
+            else -> error("open satisfaction requires a linear result")
+        }
 
     private fun sourceAttachment(): SourceAttachment = compiledSchema?.sourceBinding?.attachment()
         ?: SourceAttachment(source)

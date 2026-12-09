@@ -211,8 +211,9 @@ LP results. The mode follows the format: the finite pipeline sets it only when t
 declares a positive feasibility tolerance, which MPS and FlatZinc do by default. SMT-LIB, the
 other formats, sources without a declared tolerance and `--exact`, which zeroes the
 tolerance, keep exact certification. Real leaf completion reads it only when the caller
-also permits tolerance acceptance. Open theories and source LP optimization keep exact
-certification; leaf witnesses follow the source tolerance.
+also permits tolerance acceptance. Source LP optimization and the open theories, which a
+source read within a slack does not reach, keep exact certification; leaf witnesses follow
+the source tolerance.
 An explicitly widened absolute MPS tolerance envelope uses exact deductions and
 completion throughout, because its working rows already state the accepted set.
 Under numerical deductions a float optimum is the optimum when the engine declares its

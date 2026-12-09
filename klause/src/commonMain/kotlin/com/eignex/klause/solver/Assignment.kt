@@ -185,16 +185,6 @@ class Sample private constructor(
     internal var capacityBranchWitness: Boolean = false
     private var capturedSemantics: EffectiveSourceSemantics? = null
     private var capturedFrame: Any? = null
-    private var publishedReals: DoubleArray? = null
-
-    internal val hasPublishedReals: Boolean get() = publishedReals != null
-
-    internal fun publishedRealValue(id: Int): Double? = publishedReals?.get(id)
-
-    internal fun withPublishedReals(values: DoubleArray): Sample {
-        require(values.size == numRealVars)
-        return copy().also { it.publishedReals = values.copyOf() }
-    }
 
     /** Coordinate namespace identity, without feasibility or proof authority. */
     val coordinateFrame: Any? get() = capturedFrame
@@ -299,7 +289,6 @@ class Sample private constructor(
             it.capacityBranchWitness = capacityBranchWitness
             it.capturedSemantics = capturedSemantics
             it.capturedFrame = capturedFrame
-            it.publishedReals = publishedReals
         }
     }
 
@@ -311,7 +300,6 @@ class Sample private constructor(
             it.witnessCertificate = witnessCertificate
             it.capturedSemantics = capturedSemantics
             it.capturedFrame = capturedFrame
-            it.publishedReals = publishedReals
         }
 
     /** Number of Boolean and integer values that differ from [other]. */

@@ -128,7 +128,7 @@ class CliModeOpenTheoryTest {
         }
 
         var code = -1
-        val out = captureStdout { code = runCli(arrayOf("-a", "-s", "-t", "10000", mps.absolutePath)) }
+        val out = captureStdout { code = runCli(arrayOf("-a", "-s", "--exact", "-t", "10000", mps.absolutePath)) }
 
         assertEquals(0, code, out)
         assertFalse("openTheoryChecks=0" in out, out)

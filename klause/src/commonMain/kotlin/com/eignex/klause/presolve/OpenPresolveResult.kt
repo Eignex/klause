@@ -111,13 +111,17 @@ fun Problem.presolveOpen(
 // ([structuralIntBounds]) for sides still open. Every bound is the model's own, so closing a side keeps
 // the model equisatisfiable and a later `unsat` reportable. A wide row has no `Long` reading and is
 // skipped, proving fewer bounds but never a wrong one. A budget spent partway leaves only sound bounds.
+// Without [refutes] the phase only narrows bounds: what would refute the model leaves it as it is.
 internal fun Problem.closeOpenBounds(
     cancellation: ExecutionControl = ExecutionControl.Never,
     lpStats: LpStatsSink? = null,
+    refutes: Boolean = true,
 ): OpenPresolveResult {
     val problem = this
+    val unclosed = OpenPresolveResult.Tightened(problem, closedSides = 0)
+    val refuted = if (refutes) OpenPresolveResult.Refuted else unclosed
     val columns = problem.numIntVars
-    if (columns == 0) return OpenPresolveResult.Tightened(problem, closedSides = 0)
+    if (columns == 0) return unclosed
     val declared = Array(columns) { v ->
         OpenIntBounds(
             if (problem.intBounds.hasLower(v)) problem.intBounds.lower(v) else null,
@@ -129,17 +133,19 @@ internal fun Problem.closeOpenBounds(
     // Exact arithmetic refutes ahead of the tightening below, which reads the same rows in `Long` and
     // `Double`. A coefficient times an open bound is the product that leaves 64 bits, so the systems
     // whose forced values are largest are the ones only this pass reaches.
-    if (exactBoundsInfeasible(declared, intRows, cancellation)) return OpenPresolveResult.Refuted
+    if (refutes && exactBoundsInfeasible(declared, intRows, cancellation)) return OpenPresolveResult.Refuted
     // Then the relaxation over the same open ranges. A Farkas ray reaches the systems no bound ever
     // crosses, which is what both the pass above and the tightening below need to conclude anything.
-    if (openLpInfeasible(declared, intRows, cancellation, lpStats?.certificationObserver(LpRoute.STANDALONE))) {
+    if (refutes && openLpInfeasible(declared, intRows, cancellation,
+            lpStats?.certificationObserver(LpRoute.STANDALONE))
+    ) {
         return OpenPresolveResult.Refuted
     }
     // A model with no open side needs no closing but may still deserve refuting, so this exit sits after
     // the exact pass: on this route there is no bake behind it to catch a skipped refutation. Only the
     // exact pass reaches such a model; the relaxation declines a system with nothing open.
     if (declared.none { it.lo == null || it.hi == null }) {
-        return OpenPresolveResult.Tightened(problem, closedSides = 0)
+        return unclosed
     }
     val tightened = tightenOpenIntBounds(
         declared,
@@ -150,24 +156,24 @@ internal fun Problem.closeOpenBounds(
         realUpper = problem.realUpper,
         observer = lpStats?.certificationObserver(LpRoute.STANDALONE),
     )
-    if (tightened.refuted) return OpenPresolveResult.Refuted
+    if (tightened.refuted) return refuted
 
     val bounds = fillFromStructure(tightened.bounds, intRows, cancellation)
     // Both a tightened and a structural bound are necessary conditions on their column, so a pair that
     // crosses has no integer point between them — over the open ranges, not inside a box.
-    if (bounds.any { crossed(it) }) return OpenPresolveResult.Refuted
+    if (bounds.any { crossed(it) }) return refuted
     var closed = 0
     for (v in 0 until columns) {
         if (declared[v].lo == null && bounds[v].lo != null) closed++
         if (declared[v].hi == null && bounds[v].hi != null) closed++
     }
     if (declared.indices.all { declared[it].lo == bounds[it].lo && declared[it].hi == bounds[it].hi }) {
-        return OpenPresolveResult.Tightened(problem, closedSides = 0)
+        return unclosed
     }
     // The proved range narrows sides that were already closed as well as open ones, and either kind of
     // narrowing can empty a declared value set, so it is taken whether or not an open side closed. A
     // column that stayed open keeps its box; only one the proof closed on both sides is reboxed.
-    val tighter = problem.withBounds(bounds) ?: return OpenPresolveResult.Refuted
+    val tighter = problem.withBounds(bounds) ?: return refuted
     return OpenPresolveResult.Tightened(tighter, closedSides = closed)
 }
 
