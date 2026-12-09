@@ -1555,7 +1555,7 @@ internal class LpEngine(
         return propagator.directionalGains(model, columns, splits, work, stop) { metrics ->
             noteNodeOverhead(metrics.work)
             report.observePhase(LpPhaseMetrics(LpSolvePhase.NODE_DEDUCTION, "NUMERICAL_BRANCH_PROBE", 0L,
-                work = metrics.work, steps = metrics.completed.toLong()))
+                work = metrics.work, steps = metrics.completed))
             observe(metrics)
         }
     }
