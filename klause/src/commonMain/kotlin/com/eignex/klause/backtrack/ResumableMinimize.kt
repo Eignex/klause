@@ -1,7 +1,7 @@
 package com.eignex.klause.backtrack
 
 import com.eignex.klause.backtrack.lp.LpHints
-import com.eignex.klause.backtrack.lp.LpNumericalReliability
+import com.eignex.klause.backtrack.lp.LpNumericalChildOrder
 import com.eignex.klause.backtrack.lp.lbTreeSearch
 import com.eignex.klause.backtrack.lp.lpBranchPick
 import com.eignex.klause.backtrack.lp.lpFeasibilityPump
@@ -580,11 +580,9 @@ internal class ResumableMinimize(
             LpHints(problem.numIntVars, problem.numBoolVars, params.lpDirectionalGains,
                 sink.lp::observeDirectionalBranch, charge = { lpEngine.noteNodeOverhead(it) },
                 applyAdvice = params.lpDirectionalAdvice,
-                numericalReliability = if (!params.lpDirectionalGains && solver.lpSolveContext.numericalDeductions &&
-                    problem.numRealVars > 0 && problem.numIntVars >= 2
-                ) LpNumericalReliability(params.lpDirectionalAdvice, sink.lp::observeDirectionalBranch) {
-                    lpEngine.noteNodeOverhead(it)
-                }
+                numericalChildOrder = if (!params.lpDirectionalGains && solver.lpSolveContext.numericalDeductions &&
+                    problem.numRealVars > 0 && problem.numIntVars > 0
+                ) LpNumericalChildOrder(params.lpDirectionalAdvice, sink.lp::observeDirectionalBranch)
                 else null)
         } else
             null
@@ -1860,7 +1858,9 @@ internal class ResumableMinimize(
         }
 
         override fun orderAlternatives(variable: VarRef, alternatives: List<SearchDecision>): List<SearchDecision> {
-            val ordered = lpHints?.orderAlternatives(variable, alternatives, params.cancellation) ?: alternatives
+            val hints = lpHints
+            val guided = hints?.orderAlternatives(variable, alternatives, params.cancellation) ?: alternatives
+            val ordered = hints?.orderNumericalAlternatives(lpEngine, variable, guided) ?: guided
             if (sourcePreference != null) {
                 val first = ordered.firstOrNull()
                 if (first === alternatives.firstOrNull()) sourceDecision = first
