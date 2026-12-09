@@ -401,8 +401,10 @@ the arms it returns.
 
 ### Companion admission
 
-Automatic admission appends both companions to curated sequential mixed optimization
-with the default arm count over binary integers and continuous columns, with finite
+Companions run only for exact linear sources. They decide the exact lowered model, so a
+source with a positive feasibility tolerance seats none: their exact refutation would
+stand in for the tolerance verdict. Automatic admission appends both companions to curated
+sequential mixed optimization with the default arm count over binary integers and continuous columns, with finite
 integer bounds, no Boolean columns, at most 4,096 numeric columns and 16,384 factors,
 and LP bounding enabled. Explicit recipes and arm counts (including an explicit
 default-sized count), source annotations, parallel pools, purely integer models and

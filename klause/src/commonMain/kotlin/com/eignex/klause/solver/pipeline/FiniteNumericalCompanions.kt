@@ -40,7 +40,9 @@ import com.eignex.util.numbers.BigFraction
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TimeSource
 
-internal val PreparedSourceInvocation.requestsFiniteNumericalCompanions: Boolean get() = linearSource != null
+// Companions decide the exact lowered model, so a tolerance source would take their exact verdicts as its own.
+internal val PreparedSourceInvocation.requestsFiniteNumericalCompanions: Boolean
+    get() = linearSource != null && source.semantics.effective.feasibilityTolerance?.isExact != false
 
 internal fun finiteNumericalCompanionEligibility(
     problem: BakedProblem,
