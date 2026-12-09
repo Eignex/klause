@@ -91,7 +91,7 @@ internal class LpRetainedDualLine(
     }
 
     // Finite bound flips consume part of the violation before a breakpoint stops the dual step.
-    fun proposal(upper: Boolean, violation: Double): Proposal? {
+    fun proposal(upper: Boolean, violation: Double, fundSort: ((Int) -> Boolean)? = null): Proposal? {
         val direction = if (upper) 1.0 else -1.0
         var count = 0
         for (column in effects.indices) {
@@ -99,7 +99,7 @@ internal class LpRetainedDualLine(
                 (basis.status[column] == VarStatus.FREE && effects[column] != 0.0)
             ) columns[count++] = column
         }
-        if (count == 0) return null
+        if (count == 0 || fundSort?.invoke(count) == false) return null
         val sorted = argsortBy(count, order, sortScratch) { left, right ->
             ratio[columns[left]].compareTo(ratio[columns[right]])
         }

@@ -30,17 +30,20 @@ class LpDirectionalProbeFundingTest {
     }
 
     @Test
-    fun `finite child boxes fit the reduced cost allowance`() {
+    fun `sparse child prices leave room for both bounds`() {
         val (model, split) = finiteBoundFlip(origin = 7L)
         RevisedSimplex(model).use { solver ->
             assertNotNull(solver.solve())
+            val allowance = 320L
+            var work = 0L
             val bounds = solver.numericalDirectionalBounds(
-                model, split, 7L, 512L, 1.0, ExecutionControl.Never,
-            ) {}
+                model, split, 7L, allowance, 1.0, ExecutionControl.Never,
+            ) { work += it.work }
 
             val pair = assertNotNull(bounds)
             assertTrue(pair.down in 3.0 - 2e-6..3.0)
             assertTrue(pair.up in 5.0 - 2e-6..5.0)
+            assertTrue(work <= allowance)
         }
     }
 

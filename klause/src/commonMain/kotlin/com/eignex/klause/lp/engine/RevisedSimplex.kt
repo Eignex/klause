@@ -2507,7 +2507,7 @@ internal class RevisedSimplex(
             return null
         }
         return directionalBoundProposals(LpProbeSource(point, basis), column, split, allowance, minimumGain, true,
-            token, observe) { _, down, up, work ->
+            token, observe, meterSorts = true) { _, down, up, work ->
             checkNumericalDualPair(point, column, split, down, up, work, token, observe)
         }
     }
@@ -2515,6 +2515,7 @@ internal class RevisedSimplex(
     private fun <T> directionalBoundProposals(
         source: LpProbeSource, column: Int, split: Long, allowance: Long, minimumGain: Double?,
         hasAllocation: Boolean, token: ExecutionControl, observe: (LpProbeMetrics) -> Unit,
+        meterSorts: Boolean = false,
         check: (LpExactState, LpRetainedDualLine.Proposal, LpRetainedDualLine.Proposal, Long) -> T?,
     ): T? {
         fun decline(reason: LpProbeDecline): T? {
@@ -2538,7 +2539,8 @@ internal class RevisedSimplex(
         }
         val sortPasses = Int.SIZE_BITS - numVars.countLeadingZeroBits()
         val transposeWork = 8L * m + maxOf(nnzB, factors.nnz).toLong() + factors.updateCount.toLong() * m
-        val pricingWork = 2L * colVal.size + (16L + 4L * sortPasses) * numVars
+        val sortWork = if (meterSorts) 0L else 4L * sortPasses * numVars
+        val pricingWork = 2L * colVal.size + 16L * numVars + sortWork
         val charge = transposeWork + pricingWork
         if (charge >= allowance || !hasAllocation) return decline(LpProbeDecline.ALLOWANCE)
         observe(LpProbeMetrics(transposeWork, 0L, 0))
@@ -2562,17 +2564,31 @@ internal class RevisedSimplex(
             observe(LpProbeMetrics(pricingWork, 0L, 0))
             val line = LpRetainedDualLine(numerical, basis, dualValues, row, slot, tolerance, token)
             if (!line.price()) return decline(if (token()) LpProbeDecline.CANCELLED else LpProbeDecline.NO_OPTIMUM)
-            val down = line.proposal(upper = true, downViolation)
-                ?: return decline(LpProbeDecline.CERTIFICATE)
-            val up = line.proposal(upper = false, upViolation)
-                ?: return decline(LpProbeDecline.CERTIFICATE)
+            // Most columns do not enter either breakpoint list.
+            var certificateWork = allowance - charge - if (screen) screeningWork else 0L
+            var sortDeclined = false
+            val fundSort: ((Int) -> Boolean)? = if (meterSorts) { count ->
+                val passes = Int.SIZE_BITS - (count - 1).countLeadingZeroBits()
+                val work = 2L * count * passes
+                sortDeclined = work > certificateWork
+                if (!sortDeclined && work > 0L) {
+                    certificateWork -= work
+                    observe(LpProbeMetrics(work, 0L, 0))
+                }
+                !sortDeclined
+            } else null
+            fun proposalDecline(): LpProbeDecline =
+                if (sortDeclined) LpProbeDecline.ALLOWANCE else LpProbeDecline.CERTIFICATE
+            val down = line.proposal(upper = true, downViolation, fundSort)
+                ?: return decline(proposalDecline())
+            val up = line.proposal(upper = false, upViolation, fundSort)
+                ?: return decline(proposalDecline())
             if (minimumGain != null) {
                 val objectiveScale = state.model.objective.scale.approximation
                 if (!objectiveScale.isFinite() || objectiveScale <= 0.0 || minOf(down.gain, up.gain) <= 0.0 ||
                     maxOf(down.gain, up.gain) / objectiveScale < minimumGain
                 ) return decline(LpProbeDecline.GAIN)
             }
-            val certificateWork = allowance - charge - if (screen) screeningWork else 0L
             check(state, down, up, certificateWork)
         } catch (_: ArithmeticException) {
             decline(LpProbeDecline.CHILD)
