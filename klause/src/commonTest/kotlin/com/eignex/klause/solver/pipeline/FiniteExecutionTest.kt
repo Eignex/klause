@@ -434,7 +434,7 @@ class FiniteExecutionTest {
     }
 
     @Test
-    fun `the portfolio should publish every float disequality incumbent in decimals`() {
+    fun `local search should publish every float disequality incumbent in decimals`() {
         val source = """
             var float: x;
             var float: y :: output_var;
@@ -453,8 +453,8 @@ class FiniteExecutionTest {
         val program = parseFlatZinc(source)
         val samples = ArrayList<Sample>()
 
-        solveFlatZinc(numerical, FiniteEngine.MIXED, samples::add, source = source, presolve = PresolveConfig(),
-            nodeBudget = NodeBudget(30), deadline = 10.seconds, onImprovement = samples::add)
+        solveFlatZinc(numerical, FiniteEngine.LOCAL_SEARCH, samples::add, source = source, presolve = PresolveConfig(),
+            nodeBudget = NodeBudget(16), deadline = 10.seconds, onImprovement = samples::add)
         val rendered = samples.map { writeFlatZincSolution(program, it) }
 
         assertTrue(rendered.isNotEmpty())
