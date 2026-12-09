@@ -34,7 +34,9 @@ internal fun LpEngine.lpBranchPick(session: PropagationSession, hints: LpHints?)
             best = VarRef.IntVar(i)
         }
     }
-    if (!hints.hasDirectionalCandidates) return best.also { hints.selected(null) }
+    if (!hints.hasDirectionalCandidates) return best?.let { baseline ->
+        hints.numericalReliability?.select(this, session, baseline, hints.currentSolveStamp, hints::value) ?: baseline
+    }.also { hints.selected(null) }
     return hints.pickVariable(best, LP_BRANCH_MIN_SCORE,
         available = { variable ->
             when (variable) {
