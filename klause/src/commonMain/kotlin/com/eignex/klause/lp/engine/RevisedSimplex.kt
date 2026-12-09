@@ -2507,8 +2507,8 @@ internal class RevisedSimplex(
             return null
         }
         return directionalBoundProposals(LpProbeSource(point, basis), column, split, allowance, minimumGain, true,
-            token, observe) { state, down, up, work ->
-            checkNumericalDualPair(state, column, split, down, up, work, token, observe)
+            token, observe) { _, down, up, work ->
+            checkNumericalDualPair(point, column, split, down, up, work, token, observe)
         }
     }
 

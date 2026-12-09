@@ -3,6 +3,7 @@ package com.eignex.klause.lp.engine
 import com.eignex.klause.simplex.basis.IndexedVector
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.arrays.argsortBy
+import com.eignex.util.numbers.subExact
 import kotlin.math.abs
 
 internal fun hasZeroLogicalGain(
@@ -180,38 +181,30 @@ internal fun certifyRetainedDualPair(
 }
 
 internal fun checkNumericalDualPair(
-    state: LpExactState, column: Int, split: Long,
+    model: LpModel, column: Int, split: Long,
     down: LpRetainedDualLine.Proposal, up: LpRetainedDualLine.Proposal, allowance: Long,
     cancellation: ExecutionControl, observe: (LpProbeMetrics) -> Unit,
 ): LpNumericalDirectionalBounds? {
-    var work = allowance
-    var allocation = minOf(allowance, Long.MAX_VALUE / 16L) * 16L
+    val origin = model.exactState?.model?.column(column)?.origin?.exactLong() ?: return null
+    val relative = subExact(split, origin)
+    val exactLimit = 1L shl 53
+    if (relative !in -exactLimit until exactLimit) return null
+    val entries = (model.doubleView?.colPtr ?: model.csc.colPtr)[model.n].toLong()
+    val scan = 24L * (model.numVars + entries)
+    val bytes = 48L * (model.numVars + entries)
+    if (scan > allowance / 2L) {
+        observe(LpProbeMetrics(0L, 0L, 0, LpProbeDecline.ALLOWANCE))
+        return null
+    }
+
     fun child(dual: DoubleArray, endpoint: Long, upper: Boolean): Double? {
-        val projection = LpProjectionMeter(work, allocation, cancellation)
-        val model = try {
-            state.probeBound(column, upper, endpoint, projection)?.ownerWorkingModel(projection)
-        } catch (_: LpProjectionStop) {
-            null
-        } finally {
-            work -= projection.work
-            allocation -= projection.allocation
-            observe(LpProbeMetrics(projection.work, 0L, 0, certificateAllocation = projection.allocation))
-        }
-        if (cancellation() || model == null) {
-            observe(LpProbeMetrics(0L, 0L, 0,
-                if (cancellation()) LpProbeDecline.CANCELLED else LpProbeDecline.ALLOWANCE))
+        if (cancellation()) {
+            observe(LpProbeMetrics(0L, 0L, 0, LpProbeDecline.CANCELLED))
             return null
         }
-        val entries = (model.doubleView?.colPtr ?: model.csc.colPtr)[model.n].toLong()
-        val scan = 24L * (model.numVars + entries)
-        val bytes = 48L * (model.numVars + entries)
-        if (scan > work || bytes > allocation) {
-            observe(LpProbeMetrics(0L, 0L, 0, LpProbeDecline.ALLOWANCE))
-            return null
-        }
-        work -= scan
-        allocation -= bytes
-        val bound = FloatDeductionCertificate.of(model, dual)?.lowerBound
+        val bound = FloatDeductionCertificate.childLowerBound(
+            model, dual, FloatChildSide(column, upper, endpoint.toDouble()),
+        )
         val decline = when {
             cancellation() -> LpProbeDecline.CANCELLED
             bound == null -> LpProbeDecline.CERTIFICATE
@@ -221,7 +214,7 @@ internal fun checkNumericalDualPair(
             certificateWork = scan, certificateAllocation = bytes))
         return bound.takeIf { decline == null }
     }
-    val below = child(down.duals, split, upper = true) ?: return null
-    val above = child(up.duals, split + 1L, upper = false) ?: return null
+    val below = child(down.duals, relative, upper = true) ?: return null
+    val above = child(up.duals, relative + 1L, upper = false) ?: return null
     return LpNumericalDirectionalBounds(below, above)
 }

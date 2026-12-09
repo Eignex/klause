@@ -30,12 +30,12 @@ class LpDirectionalProbeFundingTest {
     }
 
     @Test
-    fun `floating dual checks bound both complementary children`() {
-        val (model, split) = finiteBoundFlip()
+    fun `floating dual checks bound both shifted complementary children`() {
+        val (model, split) = finiteBoundFlip(origin = 7L)
         RevisedSimplex(model).use { solver ->
             assertNotNull(solver.solve())
             val bounds = solver.numericalDirectionalBounds(
-                model, split, 0L, 20_000L, 1.0, ExecutionControl.Never,
+                model, split, 7L, 20_000L, 1.0, ExecutionControl.Never,
             ) {}
 
             val pair = assertNotNull(bounds)
@@ -44,13 +44,14 @@ class LpDirectionalProbeFundingTest {
         }
     }
 
-    private fun finiteBoundFlip(): Pair<LpModel, Int> {
+    private fun finiteBoundFlip(origin: Long = 0L): Pair<LpModel, Int> {
         val builder = LpBuilder()
-        val split = builder.addVar(0, 2)
+        val split = builder.addVar(origin, origin + 2L)
         val short = builder.addVar(0, 1, cost = 1L)
         val down = builder.addVar(0, 1, cost = 8L)
         val up = builder.addVar(0, 1, cost = 10L)
-        builder.addRow(intArrayOf(split, short, down, up), longArrayOf(4, 1, 4, -4), Relation.EQ, 2L)
+        builder.addRow(intArrayOf(split, short, down, up), longArrayOf(4, 1, 4, -4), Relation.EQ,
+            4L * origin + 2L)
         val state = LpExactState(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
         return assertNotNull(state.ownerWorkingModel()) to split
     }
