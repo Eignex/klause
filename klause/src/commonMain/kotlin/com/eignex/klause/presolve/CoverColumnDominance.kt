@@ -18,7 +18,7 @@ internal object CoverColumnDominance {
 
     // A visit is a few array reads, cheaper than one poll of the presolve stop chain, so the scan meter
     // admits visits from a reservation and polls the stop once per block.
-    private class Work(cancellation: ExecutionControl) : AutoCloseable {
+    private class Work(private val cancellation: ExecutionControl) : AutoCloseable {
         private val scan = ScanMeter(cancellation)
         private var remaining = MAX_INDEX_WORK
         var entries = 0L
@@ -35,7 +35,11 @@ internal object CoverColumnDominance {
             remaining = minOf(MAX_COMPARE_WORK, entries * COMPARE_WORK_PER_ENTRY)
         }
 
-        override fun close() = scan.close()
+        // A scan stopped by its reservation never polled the stop, which is what records the interruption.
+        override fun close() {
+            scan.close()
+            if (scan.stopped) cancellation()
+        }
     }
 
     private class Column {
