@@ -189,29 +189,30 @@ internal fun checkNumericalDualPair(
     val relative = subExact(split, origin)
     val exactLimit = 1L shl 53
     if (relative !in -exactLimit until exactLimit) return null
-    val entries = (model.doubleView?.colPtr ?: model.csc.colPtr)[model.n].toLong()
-    val scan = 24L * (model.numVars + entries)
-    val bytes = 48L * (model.numVars + entries)
-    if (scan > allowance / 2L) {
-        observe(LpProbeMetrics(0L, 0L, 0, LpProbeDecline.ALLOWANCE))
-        return null
-    }
+    val meter = LpProjectionMeter(allowance, minOf(allowance, Long.MAX_VALUE / 16L) * 16L, cancellation)
 
     fun child(dual: DoubleArray, endpoint: Long, upper: Boolean): Double? {
         if (cancellation()) {
             observe(LpProbeMetrics(0L, 0L, 0, LpProbeDecline.CANCELLED))
             return null
         }
-        val bound = FloatDeductionCertificate.childLowerBound(
-            model, dual, FloatChildSide(column, upper, endpoint.toDouble()),
-        )
+        val workBefore = meter.work
+        val bytesBefore = meter.allocation
+        val bound = try {
+            FloatDeductionCertificate.childLowerBound(
+                model, dual, FloatChildSide(column, upper, endpoint.toDouble()), meter,
+            )
+        } catch (_: LpProjectionStop) {
+            null
+        }
         val decline = when {
             cancellation() -> LpProbeDecline.CANCELLED
+            meter.decline != null -> LpProbeDecline.ALLOWANCE
             bound == null -> LpProbeDecline.CERTIFICATE
             else -> null
         }
         observe(LpProbeMetrics(0L, 0L, if (decline == null) 1 else 0, decline,
-            certificateWork = scan, certificateAllocation = bytes))
+            certificateWork = meter.work - workBefore, certificateAllocation = meter.allocation - bytesBefore))
         return bound.takeIf { decline == null }
     }
     val below = child(down.duals, relative, upper = true) ?: return null

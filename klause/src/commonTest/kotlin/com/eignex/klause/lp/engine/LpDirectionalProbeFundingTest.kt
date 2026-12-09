@@ -30,12 +30,12 @@ class LpDirectionalProbeFundingTest {
     }
 
     @Test
-    fun `floating dual checks bound both shifted complementary children`() {
+    fun `finite child boxes fit the reduced cost allowance`() {
         val (model, split) = finiteBoundFlip(origin = 7L)
         RevisedSimplex(model).use { solver ->
             assertNotNull(solver.solve())
             val bounds = solver.numericalDirectionalBounds(
-                model, split, 7L, 20_000L, 1.0, ExecutionControl.Never,
+                model, split, 7L, 512L, 1.0, ExecutionControl.Never,
             ) {}
 
             val pair = assertNotNull(bounds)
