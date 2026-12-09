@@ -430,39 +430,28 @@ each reading. Real coordinates that share a relation form a component, and a com
 with a relation that has no reading, such as a disjunction of several equalities, holds
 exactly, its declarations included.
 
-A backtrack leaf offers its float completion first. A refused point is decided by a
-search over the source relations at the leaf's discrete point, in which every relation
-of the tolerance components holds within the slack its bound alone admits:
-`max(absolute, relative * abs(bound))` for a declaration or member, the same with the
-absolute part on the row's equilibrated scale for a row, and the absolute slack for a
-residual row. An unconditional strict row states its closed row in
-every component, and components that hold exactly keep their exact encodings for their
-other relations. A witness of the search lies within what acceptance admits, and a refutation
-shows that no point holds every relation within that slack, so the leaf verdict stays
-feasible or infeasible. Numerical LP refutations in root presolve, at nodes and at leaves
-are the engine's: an LP it declares infeasible under its own scaled tolerance is
-infeasible ([numerical deductions](21-lp-engine.md#numerical-and-exact-deductions)), and
-such a refutation decides the leaf and keeps its lemma. A leaf of linear rows that the LP
-leaves undecided, or refutes only exactly, reaches the search. A source with a real product without finite
-choices, a power above one, or a kept relation no linear encoder enforces has no such
-search. Its leaves take an exact completion as a witness, since an exact point holds
-every relation within the slack, and are refuted only by the numerical LP; a leaf neither
-decides ends undecided, as does one whose search ends without a decision or finds a point
-acceptance refuses. Minimization completes its leaves the same way when the objective
-reads no real coordinate. At zero tolerance a leaf with an
-absolute value, finite membership or choice product that the leaf LP leaves undecided
-is completed by the exact search, whose refutation stands. Local-search and ALNS workers
+A backtrack leaf offers its float completion first: the float point of the leaf LP,
+which acceptance must admit. A positive tolerance runs no exact completion, so a refused
+or non-optimal float point leaves the leaf undecided, and a search that ends with
+undecided leaves and no answer reports unknown. An infeasible leaf LP refutes the leaf and keeps its lemma; a
+numerical refutation is the engine's, under its own scaled tolerance
+([numerical deductions](21-lp-engine.md#numerical-and-exact-deductions)). The LP states
+only the envelope of an absolute value, an extremum, a finite membership or a choice
+product, and the closure of a disjunction, disequality or strict row, so a leaf whose
+float point lies off such a relation stays undecided. Minimization completes its leaves
+the same way when the objective reads no real coordinate. At zero tolerance a leaf with
+an absolute value, finite membership or choice product that the leaf LP leaves undecided
+is completed by an exact search over the linear encodings of the source relations at the
+leaf's discrete point, whose refutation stands. Local-search and ALNS workers
 [complete candidates](13-neighborhoods.md#continuous-candidate-completion) the same way.
 
 A leaf whose objective reads a real coordinate keeps the leaf LP's optimum when the LP
-certifies it. Numerical mode takes the fast decision wherever one exists: a leaf the
-float LP settles reports the float vertex of the stated rows that acceptance admits,
-and only a leaf the LP cannot settle reports the optimum within the slack. The LP states
-only the envelope of an absolute value, an extremum, a finite
-membership or a choice product, and the closure of a disjunction, disequality or strict
-row, so its optimum can lie off the relation; such a leaf, one with an uncertified
-completion, and in numerical mode one the LP refutes, is minimized by the same search
-extended with the objective. Each round asks the search for a point
+certifies it. Under a positive tolerance that is the float vertex of the stated rows
+that acceptance admits; a leaf the float LP cannot settle stays undecided, and an
+uncertified point acceptance admits stands as an incumbent without an optimality proof.
+At zero tolerance the LP's optimum can lie off a relation it states only by envelope or
+closure; such a leaf, or one with an uncertified completion, is minimized by the exact
+search extended with the objective. Each round asks the search for a point
 below the incumbent, stated as the strict row `c * x < incumbent`, so the search refutes
 every partial choice whose relaxation cannot beat it. The disjunct each relation takes
 at that point, and the side of each disequality, leave a polyhedron inside the search
@@ -471,13 +460,8 @@ incumbent optimal, or the leaf infeasible when there is none. A polyhedron whose
 row keeps it from its infimum contributes that infimum as the row `c * x <= infimum`, so
 another polyhedron that attains it still decides the leaf. A refuted infimum is the
 leaf's floor: its point stands as an incumbent, and the run reports an optimum only
-when its best is at or below every such floor. Under a positive tolerance the model
-within the slack is minimized directly, and its optimum is reported at its point; a
-ray of that model's polyhedron proves the objective unbounded when its point holds
-within the absolute slack and no relation's residual grows along it. Where that model
-cannot state the source, the exact model is minimized in its place: its points stand
-as incumbents without an optimality proof and its refutation decides nothing. The node
-bounds that prune and propagate against these optima are the engine's numerical bounds
+when its best is at or below every such floor. Under a positive tolerance the node
+bounds that prune and propagate are the engine's numerical bounds
 over the relaxation's [plain rows](20-linear-programming.md#numerical-authority) under
 the engine's own tolerance, so a subtree whose only improvement lies at points the
 source slack admits beyond that tolerance can be pruned. The
@@ -501,8 +485,9 @@ since leaf completion attains no supremum, and when all solutions are requested.
 finite lane, for sources with integer columns too, states each unconditional strict row
 as its closed row, so every engine on the original source decides the row acceptance
 reads. An optimum against it is attained. It also leaves each real minimum and
-maximum inert during search and enforces it at the leaf: the leaf completion chooses
-the selected operand, within the slack where acceptance reads it. In a source with
+maximum inert during search and enforces it at the leaf: acceptance reads it at the
+float point under a tolerance, and the exact completion chooses the selected operand at
+zero tolerance. In a source with
 integer columns, a reified non-strict row takes the finite lane and its false side
 holds exactly there. A source the finite lane cannot complete, such as one with an open
 integer or, under `--exact`, an extremum, routes to the linear theory and is decided

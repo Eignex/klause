@@ -31,7 +31,6 @@ import com.eignex.klause.lp.engine.LpVerdict
 import com.eignex.klause.lp.relaxation.LeafRealResult
 import com.eignex.klause.lp.relaxation.LeafRealSolver
 import com.eignex.klause.lp.relaxation.provesUnbounded
-import com.eignex.klause.lp.relaxation.provesUnboundedWithinTolerance
 import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.CpBranching
@@ -89,11 +88,9 @@ import com.eignex.klause.solver.validation.RealCompletionOptimization
 import com.eignex.klause.solver.validation.RealOptimizationResult
 import com.eignex.klause.solver.validation.RealOptimizationStep
 import com.eignex.klause.solver.validation.RealOptimizationStop
-import com.eignex.klause.solver.validation.ToleranceSearchResult
 import com.eignex.klause.solver.validation.checkPointRestrictions
 import com.eignex.klause.solver.validation.exactRealCosts
-import com.eignex.klause.solver.validation.toleranceFirst
-import com.eignex.klause.solver.validation.toleranceSearch
+import com.eignex.klause.solver.validation.permitsToleranceOptimum
 import com.eignex.klause.solver.validation.verifyRealCoordinates
 import com.eignex.klause.solver.withSourceSemantics
 import com.eignex.klause.theory.AbsRealCompletion
@@ -361,11 +358,10 @@ internal class ResumableMinimize(
         }
     }
 
-    // A leaf whose objective reads no real coordinate is completed the way a satisfaction leaf is: the search within
-    // the source tolerance decides a refused or refuted leaf, and an exact search completes a leaf with a disjunction
-    // the relaxation leaves undecided. Any completion of such a leaf attains its objective.
+    // A leaf whose objective reads no real coordinate is completed the way a satisfaction leaf is: an exact search
+    // completes a leaf with a disjunction the relaxation leaves undecided. Any completion of such a leaf attains its
+    // objective.
     private val integralObjective = objective.realCoefficientValues.all { it == 0.0 }
-    private val leafToleranceSearch = params.toleranceCheck.toleranceSearch()?.takeIf { integralObjective }
     private val leafSearch =
         if (integralObjective && problem.requiresRealCompletionSearch()) AbsRealCompletion(problem) else null
 
@@ -373,17 +369,20 @@ internal class ResumableMinimize(
     // again.
     private var searchedResult: LeafRealResult? = null
 
-    // A leaf whose objective reads a real coordinate and that the leaf LP leaves undecided is minimized over the
-    // choices of its real relations (absolute values, finite memberships, choice products, disjunctions, disequalities
-    // and strict rows): within the source tolerance where acceptance reads it, so the leaf's optimum is the one the
-    // source semantics admit, and exactly otherwise. The optimization runs in rounds charged as leaf search work, and a
-    // paused one resumes with the pending leaf.
+    // A leaf whose objective reads a real coordinate and that the leaf LP leaves undecided is minimized exactly over
+    // the choices of its real relations (absolute values, finite memberships, choice products, disjunctions,
+    // disequalities and strict rows). The optimization runs in rounds charged as leaf search work, and a paused one
+    // resumes with the pending leaf.
     private val realCosts =
         if (integralObjective) null else exactRealCosts(objective.realCoefficientValues, problem.numRealVars)
     private val choiceSearch =
         if (realCosts != null && problem.statesRealChoices()) AbsRealCompletion(problem) else null
     private var pendingOptimization: RealCompletionOptimization? = null
     private var stoppedOptimizationLeaf: LeafRealResult? = null
+
+    // Under a tolerance a leaf keeps what its float LP decides: the exact searches run only where acceptance reads the
+    // source exactly.
+    private val exactLeafSearch: Boolean get() = !completionToleranceCheck().permitsToleranceOptimum()
 
     private fun clearOptimization() {
         val pending = pendingOptimization
@@ -402,22 +401,15 @@ internal class ResumableMinimize(
     private fun searchedLeaf(sample: Sample, real: LeafRealResult): LeafRealResult? {
         if (real === searchedResult) return real
         val costs = realCosts ?: return integralLeaf(sample, real)
-        val tolerance = completionToleranceCheck()?.toleranceSearch()
-        val undecided = when (real.verdict) {
-            LpVerdict.ATTAINED_OPTIMUM, LpVerdict.TOLERANCE_OPTIMUM, LpVerdict.UNBOUNDED -> false
-            LpVerdict.INFEASIBLE -> tolerance != null && !real.refutesWithinTolerance
-            else -> true
+        when (real.verdict) {
+            LpVerdict.ATTAINED_OPTIMUM, LpVerdict.TOLERANCE_OPTIMUM, LpVerdict.UNBOUNDED, LpVerdict.INFEASIBLE ->
+                return real
+            else -> Unit
         }
-        if (!undecided) return real
-        val context = solver.lpSolveContext
-        // Within tolerance an exact refutation of the LP decides nothing, so a search that cannot run leaves the leaf
-        // undecided rather than refuted.
-        val optimization = pendingOptimization ?: toleranceFirst(tolerance?.optimize(sample, costs, context)) {
-            choiceSearch?.takeIf { real.verdict != LpVerdict.INFEASIBLE }?.optimize(sample, costs, context)
-        }?.also { pendingOptimization = it }
-            ?: return if (real.verdict == LpVerdict.INFEASIBLE) {
-                LeafRealResult(LpVerdict.INDETERMINATE, doubleArrayOf())
-            } else real
+        val optimization = pendingOptimization
+            ?: choiceSearch?.takeIf { exactLeafSearch }?.optimize(sample, costs, solver.lpSolveContext)
+                ?.also { pendingOptimization = it }
+            ?: return real
         val stop = runEndToken()
         val before = optimization.work
         val step = if (pausable) {
@@ -446,108 +438,52 @@ internal class ResumableMinimize(
         return searched
     }
 
-    // The leaf an optimization decided, with each point checked against the source the way its search reads it.
+    // The leaf an optimization decided, with each point checked exactly against the source.
     private fun optimizedLeaf(sample: Sample, real: LeafRealResult, result: RealOptimizationResult): LeafRealResult {
         fun completed(reals: List<BigFraction>) =
             sample.copy(reals = DoubleArray(reals.size) { reals[it].toDouble() }, exactReals = reals)
 
-        fun accepted(point: Sample) = if (result.withinTolerance) {
-            completionToleranceCheck()?.invoke(point) == true
-        } else verifyRealCoordinates(problem, point) is Verification.Accepted
+        fun accepted(point: Sample) = verifyRealCoordinates(problem, point) is Verification.Accepted
 
-        // A point without an optimality proof completes the leaf without deciding it; a point within tolerance keeps
-        // its exact coordinates, which acceptance read.
-        fun incomplete(point: Sample, infimum: BigFraction? = null) = if (result.withinTolerance) {
-            LeafRealResult(LpVerdict.INDETERMINATE, doubleArrayOf(), uncertifiedReals = point.reals,
-                uncertifiedExactReals = point.exactReals, unattainedInfimum = infimum)
-        } else LeafRealResult(LpVerdict.FEASIBLE, point.reals, point.exactReals, unattainedInfimum = infimum)
+        // A point without an optimality proof completes the leaf without deciding it.
+        fun incomplete(point: Sample, infimum: BigFraction? = null) =
+            LeafRealResult(LpVerdict.FEASIBLE, point.reals, point.exactReals, unattainedInfimum = infimum)
 
-        // An exact refutation of the LP decides nothing about the region within the slack.
-        val unresolved = if (real.verdict != LpVerdict.INFEASIBLE) {
-            real
-        } else LeafRealResult(LpVerdict.INDETERMINATE, doubleArrayOf())
-        // Under a tolerance an exact optimization, which runs only where the search within it cannot, neither refutes
-        // the leaf nor proves its optimum: the region within the slack can hold points it does not see. Its points
-        // stand as incumbents without that proof.
-        val undecisive = !result.withinTolerance && completionToleranceCheck()?.toleranceSearch() != null
         return when (result) {
-            is RealOptimizationResult.Refuted ->
-                if (undecisive) unresolved else LeafRealResult(LpVerdict.INFEASIBLE, doubleArrayOf())
+            RealOptimizationResult.Refuted -> LeafRealResult(LpVerdict.INFEASIBLE, doubleArrayOf())
             is RealOptimizationResult.Optimum -> completed(result.reals).takeIf(::accepted)?.let { point ->
-                if (undecisive) return@let incomplete(point)
-                LeafRealResult(if (result.withinTolerance) LpVerdict.TOLERANCE_OPTIMUM else LpVerdict.ATTAINED_OPTIMUM,
-                    point.reals, result.reals)
-            } ?: unresolved
+                LeafRealResult(LpVerdict.ATTAINED_OPTIMUM, point.reals, result.reals)
+            } ?: real
             is RealOptimizationResult.Unbounded -> {
                 val point = completed(result.reals)
-                val policy = problem.semantics.effective.feasibilityTolerance
                 when {
-                    !accepted(point) -> unresolved
-                    problem.provesUnbounded(objective, point, result.direction) ||
-                        (result.withinTolerance && policy != null &&
-                            problem.provesUnboundedWithinTolerance(objective, point, result.direction, policy)) ->
+                    !accepted(point) -> real
+                    problem.provesUnbounded(objective, point, result.direction) ->
                         LeafRealResult(LpVerdict.UNBOUNDED, point.reals, result.reals, result.direction)
                     else -> incomplete(point)
                 }
             }
             is RealOptimizationResult.Undecided -> result.incumbent?.let(::completed)?.takeIf(::accepted)
-                ?.let { incomplete(it, result.infimum.takeUnless { undecisive }) } ?: unresolved
+                ?.let { incomplete(it, result.infimum) } ?: real
         }
     }
 
     private fun integralLeaf(sample: Sample, real: LeafRealResult): LeafRealResult {
-        // The engine's numerical refutation holds within the tolerance as well.
-        if (real.refutesWithinTolerance || (real.verdict != LpVerdict.INFEASIBLE &&
-                real.verdict != LpVerdict.INDETERMINATE && real.verdict != LpVerdict.CERTIFIED_BOUND)
-        ) return real
+        if (real.verdict != LpVerdict.INDETERMINATE && real.verdict != LpVerdict.CERTIFIED_BOUND) return real
+        val search = leafSearch?.takeIf { exactLeafSearch } ?: return real
         val stop = runEndToken()
-        val tolerant = when (val found = leafToleranceSearch?.complete(sample, stop, null, solver.lpSolveContext)) {
-            null, ToleranceSearchResult.Unavailable -> null
-            is ToleranceSearchResult.Refuted -> {
-                leafSearchWork += found.work
-                return LeafRealResult(LpVerdict.INFEASIBLE, doubleArrayOf()).also(::cacheSearched)
+        val completed = search.complete(sample, stop, null, solver.lpSolveContext)
+        leafSearchWork += completed.work
+        val searched = when (val result = completed.result) {
+            AbsRealCompletion.Result.Refuted -> LeafRealResult(LpVerdict.INFEASIBLE, doubleArrayOf())
+            AbsRealCompletion.Result.Undecided -> real
+            is AbsRealCompletion.Result.Witness -> {
+                val reals = DoubleArray(result.reals.size) { result.reals[it].toDouble() }
+                LeafRealResult(LpVerdict.ATTAINED_OPTIMUM, reals, result.reals).takeIf {
+                    verifyRealCoordinates(problem, sample.copy(reals = reals, exactReals = result.reals)) is
+                        Verification.Accepted
+                } ?: real
             }
-            // An exact refutation of the LP decides nothing about the region within the slack.
-            is ToleranceSearchResult.Undecided -> {
-                leafSearchWork += found.work
-                return if (real.verdict != LpVerdict.INFEASIBLE) {
-                    real
-                } else LeafRealResult(LpVerdict.INDETERMINATE, doubleArrayOf())
-            }
-            is ToleranceSearchResult.Witness -> {
-                leafSearchWork += found.work
-                val reals = DoubleArray(found.reals.size) { found.reals[it].toDouble() }
-                val completed = sample.copy(reals = reals, exactReals = found.reals)
-                LeafRealResult(LpVerdict.TOLERANCE_OPTIMUM, reals, found.reals)
-                    .takeIf { params.toleranceCheck?.invoke(completed) == true }
-            }
-        }
-        // Within tolerance the search over the source decides the leaf. Where it cannot, an exact completion is still
-        // a point within tolerance, but neither an exact refutation nor one of the LP short of the widened sides
-        // refutes the leaf.
-        val numerical = leafToleranceSearch != null
-        if (tolerant != null) return tolerant.also { if (!stop()) cacheSearched(it) }
-        if (real.verdict == LpVerdict.INFEASIBLE && !numerical) return real
-        val exact = leafSearch?.let { search ->
-            val completed = search.complete(sample, stop, null, solver.lpSolveContext)
-            leafSearchWork += completed.work
-            when (val result = completed.result) {
-                AbsRealCompletion.Result.Refuted ->
-                    if (numerical) null else LeafRealResult(LpVerdict.INFEASIBLE, doubleArrayOf())
-                AbsRealCompletion.Result.Undecided -> null
-                is AbsRealCompletion.Result.Witness -> {
-                    val reals = DoubleArray(result.reals.size) { result.reals[it].toDouble() }
-                    LeafRealResult(LpVerdict.ATTAINED_OPTIMUM, reals, result.reals).takeIf {
-                        verifyRealCoordinates(problem, sample.copy(reals = reals, exactReals = result.reals)) is
-                            Verification.Accepted
-                    }
-                }
-            }
-        }
-        val searched = when {
-            exact != null -> exact
-            real.verdict == LpVerdict.INFEASIBLE -> LeafRealResult(LpVerdict.INDETERMINATE, doubleArrayOf())
-            else -> real
         }
         if (!stop()) cacheSearched(searched)
         return searched

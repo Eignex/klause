@@ -145,29 +145,6 @@ class FlatZincFloatSelectionTest {
     }
 
     @Test
-    fun `float extrema should accept zero in the declared result interval`() {
-        val model = FlatZincParser(
-            FlatZincLexer(
-                """
-            var 2..2: i;
-            var -1.0..1.0: x;
-            var 0.0..2.0: y;
-            var -1.0..2.0: r;
-            constraint array_float_element(i, [-1.0, 0.0, 1.0], x);
-            constraint float_eq(y, 0.0);
-            constraint float_min(x, y, r);
-            solve satisfy;
-                """.trimIndent(),
-            ),
-        ).parse()
-        val program = FlatZincCompiler(model, floatChoiceLimit = 1).compile()
-
-        val result = BacktrackSolver.source(program.problem).solve()
-
-        assertIs<OpenTheoryResult.Sat>(result)
-    }
-
-    @Test
     fun `exact float extrema should retain rational source operands`() {
         for ((operation, expected) in listOf("float_min" to "1/3", "float_max" to "2/3")) {
             val program =

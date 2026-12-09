@@ -85,7 +85,6 @@ internal class RealLeafOptimization(
     override var work: Long = 0L
         private set
     private val spent: Long get() = work
-    private val tolerant = search.readsTolerance
     private var encoded = false
     private var encoding: Problem? = null
     private var preparedSearch: PreparedLeafRealSearch? = null
@@ -203,9 +202,9 @@ internal class RealLeafOptimization(
             AbsRealCompletion.Result.Refuted -> if (!cancellation()) {
                 decide(
                     when {
-                        floor != null -> RealOptimizationResult.Undecided(bestPoint(), tolerant, floor)
-                        attained != null -> RealOptimizationResult.Optimum(checkNotNull(incumbent), attained, tolerant)
-                        else -> RealOptimizationResult.Refuted(tolerant)
+                        floor != null -> RealOptimizationResult.Undecided(bestPoint(), floor)
+                        attained != null -> RealOptimizationResult.Optimum(checkNotNull(incumbent), attained)
+                        else -> RealOptimizationResult.Refuted
                     },
                 )
             }
@@ -220,7 +219,7 @@ internal class RealLeafOptimization(
                     }
                     is CellOptimum.Infimum -> if (floor == null || cell.value < floor) infimum = cell.value
                     is CellOptimum.Unbounded ->
-                        decide(RealOptimizationResult.Unbounded(cell.reals, cell.direction, tolerant))
+                        decide(RealOptimizationResult.Unbounded(cell.reals, cell.direction))
                     is CellOptimum.Undecided -> decide(undecided(cell.stop))
                 }
             }
@@ -230,7 +229,7 @@ internal class RealLeafOptimization(
     private fun bestPoint() = nearest?.takeIf { value?.let { best -> objectiveAt(it) < best } != false } ?: incumbent
 
     private fun undecided(stop: RealOptimizationStop? = null) =
-        RealOptimizationResult.Undecided(bestPoint(), tolerant, stop = stop)
+        RealOptimizationResult.Undecided(bestPoint(), stop = stop)
 
     private fun decide(result: RealOptimizationResult) {
         decided = result

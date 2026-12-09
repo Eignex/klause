@@ -21,14 +21,10 @@ import com.eignex.klause.solver.selectedFactorProjections
 import com.eignex.klause.solver.validation.FiniteSourceAcceptance
 import com.eignex.klause.solver.validation.RealOptimizationResult
 import com.eignex.klause.solver.validation.RealOptimizationStep
-import com.eignex.klause.solver.validation.ToleranceSearchResult
 import com.eignex.klause.solver.validation.exactRealCosts
 import com.eignex.klause.solver.validation.permitsToleranceOptimum
-import com.eignex.klause.solver.validation.toleranceFirst
-import com.eignex.klause.solver.validation.toleranceSearch
 import com.eignex.klause.solver.validation.verifyRealCoordinates
 import com.eignex.klause.theory.AbsRealCompletion
-import com.eignex.klause.theory.requiresRealCompletionSearch
 import com.eignex.klause.theory.statesRealChoices
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
@@ -37,7 +33,8 @@ import kotlin.math.ceil
 // Completes a local-search candidate the way a backtrack leaf is completed: pin every Boolean and integer column
 // and solve the residual LP over the continuous columns. The candidate's own continuous values are only guesses.
 // An exact point is a witness outright; a tolerance-only point only when toleranceCheck accepts it. A solve that
-// cancellation cuts short decides nothing.
+// cancellation cuts short decides nothing. Under a tolerance the float LP decides the candidate alone: the exact
+// searches over the choices of the real relations run only where acceptance reads the source exactly.
 internal class LeafRealCompletion(
     private val problem: Problem,
     private val objective: LinearObjective?,
@@ -50,12 +47,9 @@ internal class LeafRealCompletion(
 
     private val encoders = problem.selectedFactorProjections()
     private val encoding = LinearCompletionEncoding(encoders)
-
-    // The source's search within its tolerance, present when acceptance admits tolerance points.
-    private val toleranceSearch = toleranceCheck.toleranceSearch()
-    private val absCompletion = if (
-        problem.factors.any { it is RealAbs || (it as? RealArrayMinMax)?.leafEnforced == true } ||
-        (toleranceSearch != null && problem.requiresRealCompletionSearch())
+    private val exactChoices = !toleranceCheck.permitsToleranceOptimum()
+    private val absCompletion = if (exactChoices &&
+        problem.factors.any { it is RealAbs || (it as? RealArrayMinMax)?.leafEnforced == true }
     ) AbsRealCompletion(problem) else null
     private val realFactors = problem.factors.indices.filter { problem.factors[it].variables.reals.isNotEmpty() }
         .toIntArray()
@@ -64,7 +58,7 @@ internal class LeafRealCompletion(
     // relations that minimizes them where the source has such choices.
     private val realCosts = objective?.let { exactRealCosts(it.realCoefficientValues, problem.numRealVars) }
         ?.takeIf { costs -> costs.any { !it.isZero } }
-    private val choiceSearch = if (realCosts != null && problem.statesRealChoices()) {
+    private val choiceSearch = if (exactChoices && realCosts != null && problem.statesRealChoices()) {
         absCompletion ?: AbsRealCompletion(problem)
     } else null
     var observeLp: ((LpVerdict, LpStats) -> Unit)? = null
@@ -73,89 +67,41 @@ internal class LeafRealCompletion(
     override fun complete(candidate: Sample, cancellation: ExecutionControl): Completion {
         val realObjective = objective != null && objective.realCoefficientValues.any { it != 0.0 }
         if (realObjective) return optimizedCompletion(candidate, cancellation)
-        val search = toleranceSearch
-            ?: return absCompletion?.let { exactSearch(it, candidate, cancellation, 0L) }
-                ?: linearCompletion(candidate, cancellation)
-        // A source that accepts points within its tolerance offers the floating completion first, as a backtrack
-        // leaf does; a refused point leaves the decision to the search within tolerance, and an LP refutation decides
-        // only when it is the engine's numerical one.
-        var engineRefuted = false
-        val floating = linearCompletion(candidate, cancellation) { engineRefuted = it.refutesWithinTolerance }
-        if (floating is Completion.Witness || cancellation() || engineRefuted) return floating
-        val found = search.complete(candidate, cancellation, null, context)
-        val work = floating.work + movesFor(found.work.toDouble())
-        return when (found) {
-            // The LP's proof names the rows the candidate's discrete part cannot satisfy, when it gave one.
-            is ToleranceSearchResult.Refuted -> Completion.Refuted(
-                (floating as? Completion.Refuted)?.factors?.takeIf { it.isNotEmpty() } ?: realFactors, work,
-            )
-            is ToleranceSearchResult.Undecided -> Completion.Undecided(work)
-            ToleranceSearchResult.Unavailable -> beyondTolerance(candidate, cancellation, work)
-            is ToleranceSearchResult.Witness -> {
-                val tolerant = candidate.copy(reals = DoubleArray(found.reals.size) { found.reals[it].toDouble() },
-                    exactReals = found.reals)
-                if (cancellation()) return Completion.Undecided(work)
-                if (toleranceCheck?.invoke(tolerant) == true) Completion.Witness(tolerant, work)
-                else beyondTolerance(candidate, cancellation, work)
-            }
-        }
-    }
-
-    // Where the search within tolerance cannot decide the candidate, an exact completion is still a point within
-    // tolerance, but an exact refutation does not refute the candidate.
-    private fun beyondTolerance(candidate: Sample, cancellation: ExecutionControl, spent: Long): Completion {
-        val exact = absCompletion?.let { exactSearch(it, candidate, cancellation, spent) }
-        return exact as? Completion.Witness ?: Completion.Undecided(exact?.work ?: spent)
+        return absCompletion?.let { exactSearch(it, candidate, cancellation) }
+            ?: linearCompletion(candidate, cancellation)
     }
 
     // A candidate whose objective reads a real coordinate takes the LP optimum when the LP certifies one, as a
-    // backtrack leaf does, and is otherwise minimized over the choices of its real relations: within the tolerance
-    // where acceptance reads it, and exactly otherwise. Under a tolerance neither an exact optimization, which runs
-    // only where the search within it cannot, nor an exact LP refutation refutes the candidate.
+    // backtrack leaf does, and is otherwise minimized exactly over the choices of its real relations.
     private fun optimizedCompletion(candidate: Sample, cancellation: ExecutionControl): Completion {
         var leaf: LeafRealResult? = null
         val linear = linearCompletion(candidate, cancellation) { leaf = it }
         val decided = (linear is Completion.Witness && leaf?.verdict != LpVerdict.FEASIBLE) ||
-            leaf?.refutesWithinTolerance == true
+            linear is Completion.Refuted
         if (cancellation() || decided) return linear
-        val numerical = toleranceSearch != null
-        val unrefuted = if (numerical && linear is Completion.Refuted) Completion.Undecided(linear.work) else linear
-        val costs = realCosts ?: return unrefuted
-        val optimization = toleranceFirst(toleranceSearch?.optimize(candidate, costs, context)) {
-            choiceSearch?.takeIf { linear !is Completion.Refuted }?.optimize(candidate, costs, context)
-        } ?: return unrefuted
+        val costs = realCosts ?: return linear
+        val optimization = choiceSearch?.optimize(candidate, costs, context) ?: return linear
         val step = optimization.use { it.advance(cancellation) }
         val work = linear.work + movesFor(optimization.work.toDouble())
         // A completion the optimization does not improve on keeps the LP's point.
         val kept = (linear as? Completion.Witness)?.let { Completion.Witness(it.sample, work) }
             ?: Completion.Undecided(work)
         val result = (step as? RealOptimizationStep.Completed)?.result ?: return kept
-        fun completed(reals: List<BigFraction>) =
+        fun witness(reals: List<BigFraction>): Completion? =
             candidate.copy(reals = DoubleArray(reals.size) { reals[it].toDouble() }, exactReals = reals)
-
-        fun witness(reals: List<BigFraction>): Completion? = completed(reals).takeIf { point ->
-            if (result.withinTolerance) toleranceCheck?.invoke(point) == true
-            else verifyRealCoordinates(problem, point) is Verification.Accepted
-        }?.let { Completion.Witness(it, work) }
+                .takeIf { verifyRealCoordinates(problem, it) is Verification.Accepted }
+                ?.let { Completion.Witness(it, work) }
         return when (result) {
-            // The LP's proof names the rows the candidate's discrete part cannot satisfy, when it gave one.
-            is RealOptimizationResult.Refuted -> if (numerical && !result.withinTolerance) kept else Completion.Refuted(
-                (linear as? Completion.Refuted)?.factors?.takeIf { it.isNotEmpty() } ?: realFactors, work,
-            )
+            RealOptimizationResult.Refuted -> Completion.Refuted(realFactors, work)
             is RealOptimizationResult.Optimum -> witness(result.reals) ?: kept
             is RealOptimizationResult.Unbounded -> witness(result.reals) ?: kept
             is RealOptimizationResult.Undecided -> result.incumbent?.let(::witness) ?: kept
         }
     }
 
-    private fun exactSearch(
-        search: AbsRealCompletion,
-        candidate: Sample,
-        cancellation: ExecutionControl,
-        spent: Long,
-    ): Completion {
+    private fun exactSearch(search: AbsRealCompletion, candidate: Sample, cancellation: ExecutionControl): Completion {
         val checked = search.complete(candidate, cancellation)
-        val work = spent + movesFor(checked.work.toDouble())
+        val work = movesFor(checked.work.toDouble())
         return when (val result = checked.result) {
             is AbsRealCompletion.Result.Witness -> {
                 val coordinates = DoubleArray(result.reals.size) { result.reals[it].toDouble() }
@@ -181,7 +127,6 @@ internal class LeafRealCompletion(
                 toleranceCheck?.invoke(sample) == true
             },
             toleranceCheck.permitsToleranceOptimum(),
-            search = toleranceSearch,
         )
         val real = leafRealFeasibility(problem, objective, candidate, cancellation, sink = sink,
             context = context, toleranceCheck = check, encoders = encoders, sourceEncoding = encoded)

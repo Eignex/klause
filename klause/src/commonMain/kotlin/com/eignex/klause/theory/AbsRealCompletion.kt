@@ -12,7 +12,6 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.SourceIntId
 import com.eignex.klause.ir.SourceRealId
-import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.linearRows
 import com.eignex.klause.lp.engine.LpSolveContext
@@ -32,9 +31,6 @@ import com.eignex.klause.solver.search.SearchNodeDisposition
 import com.eignex.klause.solver.search.SearchNodePolicy
 import com.eignex.klause.solver.search.SearchRunEvent
 import com.eignex.klause.solver.selectedFactorProjections
-import com.eignex.klause.solver.validation.RealCompletionOptimization
-import com.eignex.klause.solver.validation.ToleranceRealSearch
-import com.eignex.klause.solver.validation.ToleranceSearchResult
 import com.eignex.klause.theory.AbsRealCompletion.Result
 import com.eignex.klause.theory.qflra.PreparedExactLiraComponentFactory
 import com.eignex.klause.theory.qflra.prepareExactLiraSource
@@ -44,25 +40,15 @@ import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 
 // Completes the real coordinates of a fixed discrete point by an exact search over the linear encodings of the
-// source's real relations. With a positive tolerance it searches the `ToleranceLinearLayout` model instead, in which
-// every relation of the tolerance components holds within the slack its bound admits: a witness is a point within
-// tolerance and a refutation shows that no such point exists.
-internal class AbsRealCompletion(private val source: Problem, tolerance: SourceTolerance? = null) {
+// source's real relations: a witness holds every relation exactly, and a refutation shows that no such point exists.
+internal class AbsRealCompletion(private val source: Problem) {
     private val encoders = source.selectedFactorProjections()
-    private val layout = tolerance?.takeUnless { it.isExact }?.let { ToleranceLinearLayout(source, it) }
-
-    // Whether the search within tolerance states every relation of the source.
-    val searchesWithinTolerance: Boolean = layout?.searchable(encoders) == true
-
-    // Whether a point of the search holds the relations only within the source tolerance.
-    val readsTolerance: Boolean get() = layout != null
 
     // The number of real coordinates of the source, which every point of the search assigns.
     val realCount: Int get() = source.numRealVars
 
     sealed interface Result {
-        // A completion; [withinTolerance] when it holds the relations only within the source tolerance.
-        class Witness(val reals: List<BigFraction>, val withinTolerance: Boolean = false) : Result
+        class Witness(val reals: List<BigFraction>) : Result
         data object Refuted : Result
         data object Undecided : Result
     }
@@ -82,23 +68,20 @@ internal class AbsRealCompletion(private val source: Problem, tolerance: SourceT
         val search = encoding(sample, counted)?.let { prepareSearch(sample, it, counted) }
         val found = search?.openSearch(null, counted, controls ?: SearchExecutionControlAdapter(counted), solveContext)
             ?.use { cursor -> (cursor.advance() as LpSolveStep.Completed).value } ?: Result.Undecided
-        val result = if (found is Result.Witness) Result.Witness(found.reals, readsTolerance) else found
-        return Completed(if (counted()) Result.Undecided else result, work)
+        return Completed(if (counted()) Result.Undecided else found, work)
     }
 
-    // The minimization of `sum(costs(r) * x(r))` over the source reals at [sample]'s discrete coordinates, within the
-    // source tolerance when this search reads it.
+    // The minimization of `sum(costs(r) * x(r))` over the source reals at [sample]'s discrete coordinates.
     fun optimize(
         sample: Sample,
         costs: List<BigFraction>,
         solveContext: LpSolveContext = LpSolveContext.Production,
     ): RealLeafOptimization = RealLeafOptimization(this, sample, costs, solveContext)
 
-    // The completion model at [sample]'s discrete coordinates: every relation within the slack when this search reads
-    // the tolerance, and exactly otherwise. Null when an encoder declines or [cancellation] stops the encoding.
+    // The completion model at [sample]'s discrete coordinates, or null when an encoder declines or [cancellation] stops
+    // the encoding.
     fun encoding(sample: Sample, cancellation: ExecutionControl): Problem? =
-        layout?.model(encoders, sample, cancellation) ?: encoders.finiteLinearModel(sample, cancellation)
-            .takeIf { layout == null }
+        encoders.finiteLinearModel(sample, cancellation)
 
     fun prepareSearch(sample: Sample, encoding: Problem, stop: ExecutionControl): PreparedLeafRealSearch? {
         val factors = ArrayList<Factor>()
@@ -181,55 +164,6 @@ internal class PreparedLeafRealSearch(
             }
         }
     }
-}
-
-// The tolerance search of a source, read through [lift] from the frame its callers complete in.
-// Built on first use and shared by every worker of an execution: the completion holds only immutable state, and each
-// search encodes and solves its own model.
-internal class SourceToleranceSearch private constructor(
-    private val completion: Lazy<AbsRealCompletion?>,
-    private val realCount: Int,
-    private val lift: (Sample) -> Sample,
-) : ToleranceRealSearch {
-    constructor(source: Problem, policy: SourceTolerance) : this(
-        lazy { AbsRealCompletion(source, policy).takeIf { it.searchesWithinTolerance } }, source.numRealVars, { it },
-    )
-
-    override fun complete(
-        discrete: Sample,
-        cancellation: ExecutionControl,
-        controls: SearchExecutionControls?,
-        context: LpSolveContext,
-    ): ToleranceSearchResult {
-        val search = completion.value ?: return ToleranceSearchResult.Unavailable
-        val point = lift(discrete)
-        require(point.numRealVars == 0 || point.numRealVars == realCount) { "leaf frame differs from its source" }
-        val completed = search.complete(point, cancellation, controls, context)
-        return when (val result = completed.result) {
-            is AbsRealCompletion.Result.Witness -> if (result.reals.size == realCount) {
-                ToleranceSearchResult.Witness(result.reals, completed.work)
-            } else ToleranceSearchResult.Undecided(completed.work)
-            AbsRealCompletion.Result.Refuted -> ToleranceSearchResult.Refuted(completed.work)
-            AbsRealCompletion.Result.Undecided -> ToleranceSearchResult.Undecided(completed.work)
-        }
-    }
-
-    override fun optimize(
-        discrete: Sample,
-        costs: List<BigFraction>,
-        context: LpSolveContext,
-    ): RealCompletionOptimization? {
-        // Real coordinates keep their indices across the lift, so costs over the working reals read the source's; a
-        // frame whose real count differs has no such reading and leaves the optimization unavailable.
-        if (costs.size != realCount) return null
-        val search = completion.value ?: return null
-        val point = lift(discrete)
-        if (point.numRealVars != 0 && point.numRealVars != realCount) return null
-        return search.optimize(point, costs, context)
-    }
-
-    override fun reconstructedBy(lift: (Sample) -> Sample): ToleranceRealSearch =
-        SourceToleranceSearch(completion, realCount) { this.lift(lift(it)) }
 }
 
 // Whether a fixed discrete point needs a search to complete the reals: an absolute value, a finite membership, a

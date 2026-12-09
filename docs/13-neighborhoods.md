@@ -243,16 +243,14 @@ and probe rules.
 Numerical completion uses the source tolerance callback when one is supplied;
 otherwise it needs exact certification. A source whose acceptance admits tolerance
 points selects numerical completion for every local-search and ALNS worker, including
-a model whose discrete coordinates are all fixed. Without a continuous objective
-term, numerical completion offers the float point first and then searches the leaf
-within the tolerance as a backtrack leaf does. With one, the candidate takes the LP
-optimum when the LP certifies it, and is otherwise minimized over the choices of its
-real relations within the tolerance as a backtrack leaf is, so both reach the same value
-at one discrete point; see
-[FlatZinc floats](04-finite-formats.md#flatzinc-floats). A refutation names the rows
-the LP proof combined when it gave one. Where the search within the tolerance cannot
-decide a candidate, an exact completion is still a witness, and only the engine's
-numerical LP refutation, under its own tolerance, refutes it.
+a model whose discrete coordinates are all fixed. Numerical completion takes the float
+LP point acceptance admits, the LP optimum when the objective has a continuous term, and
+runs no exact search: a candidate the float LP does not settle stays undecided, as a
+backtrack leaf does. Exact completion searches the choices of an absolute value or a
+leaf-enforced extremum, and minimizes over the choices of the real relations when the
+objective has a continuous term and the LP certifies no optimum, as a backtrack leaf
+does; see [FlatZinc floats](04-finite-formats.md#flatzinc-floats). A refutation names
+the rows the LP proof combined when it gave one.
 Exact completion uses bounded point
 recovery and sparse row repair, theory-backed linear completion keeps a worker-private
 conditioned query, and polynomial completion must accept the unchanged finite point.

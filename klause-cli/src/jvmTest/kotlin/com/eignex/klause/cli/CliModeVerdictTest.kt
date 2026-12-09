@@ -217,15 +217,6 @@ class CliModeVerdictTest {
     }
 
     @Test
-    fun `a FlatZinc strict lower bound should attain its minimum at the fixed margin by default`() {
-        val out = solveFlatZinc("var 0.0..1.0: x :: output_var; constraint float_lt(0.0,x); solve minimize x;")
-
-        val value = out.lines().first { it.startsWith("x = ") }.removePrefix("x = ").removeSuffix(";").toDouble()
-        assertEquals(1e-6, value, 1e-20, out)
-        assertTrue("==========" in out.lines() && "unattained-infimum" !in out, out)
-    }
-
-    @Test
     fun `incomplete engines should accept a FlatZinc float bound that tolerance admits`() {
         val source = File.createTempFile("rounded-bound", ".fzn").apply {
             writeText("var 0.0..2.0: y :: output_var; var 200..200: n; var 0.0..200.0: nf; " +
