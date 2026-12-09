@@ -53,6 +53,8 @@ internal class ComponentLpSolver(
     private var continuationTarget: Basis? = null
     override var recessionDirection: DoubleArray? = null
         private set
+    override var floatRecession: FloatLpRecession? = null
+        private set
     override var solvedExactState: LpExactState? = null
         get() = field.takeIf { activeSolve == null }
         private set
@@ -244,6 +246,7 @@ internal class ComponentLpSolver(
         solvedExactState = null
         continuationTarget = null
         recessionDirection = null
+        floatRecession = null
         failedBlock = null
         liftedInfeasibleRay = null
         lastTermination = null
@@ -534,6 +537,7 @@ internal class ComponentLpSolver(
         solvedExactState = null
         continuationTarget = null
         recessionDirection = null
+        floatRecession = null
         reusable.fill(null)
         checkedBounds.fill(null)
         deductions.clear()
@@ -567,15 +571,13 @@ internal class ComponentLpSolver(
         var maxDim = 0
         val results = MutableList<FloatLpResult?>(parts.size) { null }
         blockResults = results
+        var floatRay: DoubleArray? = null
+        fun liftedRay(): DoubleArray = floatRay ?: DoubleArray(model.n).also { floatRay = it }
         for (j in isolated) {
             val c = model.costD(j)
             val shifted = if (model.exactState == null) {
                 if (c < 0.0) {
-                    if (!model.hasFiniteUpper(j)) {
-                        lastTermination = LpFloatTermination.UNBOUNDED_CANDIDATE
-                        return null
-                    }
-                    model.upperD(j)
+                    if (model.hasFiniteUpper(j)) model.upperD(j) else 0.0.also { liftedRay()[j] = 1.0 }
                 } else {
                     0.0
                 }
@@ -611,7 +613,10 @@ internal class ComponentLpSolver(
                 if (lastTermination != null) return null
             }
             metrics += if (reused == null) LpSolveMetrics(componentSolves = 1) else LpSolveMetrics(componentReuses = 1)
-            val r = (reused ?: op(solvers[k])) ?: run {
+            val solved = reused ?: op(solvers[k])
+            // An unbounded block stands on its iterate and ray; the other blocks still solve to complete the point.
+            val recession = if (solved == null) blockRecession(k) else null
+            val r = solved ?: recession?.point ?: run {
                 metrics += solvers[k].lastMetrics
                 lastTermination = solvers[k].lastTermination
                 // A dual-unbounded block is a candidate infeasibility of the whole model: its float
@@ -640,7 +645,8 @@ internal class ComponentLpSolver(
                 lastColumns += solvers[k].lastColumns
             }
             if (!r.optimal && lastTermination == null) lastTermination = solvers[k].lastTermination
-            results[k] = r
+            recession?.direction?.forEachIndexed { column, step -> liftedRay()[part.cols[column]] = step }
+            if (recession == null) results[k] = r
             if (part.model.exactState != null && r.optimal) reusable[k] = r
             objective += r.objective - part.model.objConstantD
             val sub = part.model
@@ -665,8 +671,22 @@ internal class ComponentLpSolver(
         val basis = Basis(basicVars, status)
         // A float optimum can violate an exact source row; continuation must retain its full-model target.
         continuationTarget = basis
-        if (recessionDirection != null) {
+        val isolatedRay = recessionDirection
+        if (isolatedRay != null || floatRay != null) {
             lastTermination = LpFloatTermination.UNBOUNDED_CANDIDATE
+            val direction = liftedRay()
+            isolatedRay?.forEachIndexed { column, step -> if (step != 0.0) direction[column] = step }
+            val point = FloatLpResult(
+                Basis(basicVars.copyOf(), status.copyOf(), captureEligible = false),
+                model.objectiveD(objective),
+                DoubleArray(model.m),
+                primal,
+                pivots,
+                blocks = parts.size,
+                optimal = false,
+                exactState = model.exactState,
+            )
+            floatRecession = FloatLpRecession(point, direction)
             return null
         }
         blockResults = results
@@ -978,6 +998,15 @@ internal class ComponentLpSolver(
         if (model.exactState !== this.model.exactState || !currentAuthority()) return null
         val basis = continuationTarget ?: return null
         return Basis(basis.basicVars.copyOf(), basis.status.copyOf(), captureEligible = false)
+    }
+
+    private fun blockRecession(index: Int): FloatLpRecession? {
+        val child = solvers[index]
+        val state = parts[index].model.exactState
+        return child.floatRecession?.takeIf {
+            child.lastTermination == LpFloatTermination.UNBOUNDED_CANDIDATE &&
+                (state == null || child.solvedExactState === state)
+        }
     }
 
     private fun componentBasis(): Basis {

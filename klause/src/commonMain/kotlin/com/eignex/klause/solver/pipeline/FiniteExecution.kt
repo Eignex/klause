@@ -739,20 +739,22 @@ private fun FiniteExecutionResult.reconstructed(
 }
 
 // The difference of the two lifted assignments one step apart. The source check, not this lift, proves it a
-// ray; a lift that moves a discrete value or loses the exact reals yields none.
+// ray; a lift that moves a discrete value or loses the exact reals yields none. A float origin without exact reals
+// lifts at its binary64 values.
 private fun FiniteExecutionResult.Completed.liftedDirection(
     reconstruct: (Sample) -> Sample,
     point: Sample,
 ): List<BigFraction>? {
     val origin = bestSample ?: return null
-    val reals = origin.exactReals ?: return null
+    val reals = origin.exactReals ?: origin.reals.map { BigFraction.ofDouble(it) ?: return null }
     val direction = unboundedDirection ?: return null
     if (direction.size != reals.size) return null
     val shifted = List(reals.size) { reals[it] + direction[it] }
     val stepped = reconstruct(
         origin.copy(reals = DoubleArray(shifted.size) { shifted[it].toDouble() }, exactReals = shifted),
     )
-    val from = point.exactReals ?: return null
+    val lifted = if (origin.exactReals == null) reconstruct(origin.copy(exactReals = reals)) else point
+    val from = lifted.exactReals ?: return null
     val to = stepped.exactReals ?: return null
     if (!stepped.bools.contentEquals(point.bools) || !stepped.ints.contentEquals(point.ints)) return null
     if (from.size != to.size) return null

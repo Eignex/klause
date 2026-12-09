@@ -48,7 +48,8 @@ internal fun Problem.provesUnbounded(objective: LinearObjective, point: Sample, 
 
 // point must hold every relation within the absolute slack alone, and moving along direction must never grow a
 // residual: a row's activity moves only toward its bound side, an absolute value keeps its operand's sign along
-// the ray, a finite membership does not move. A relation this check cannot read is read exactly.
+// the ray, a finite membership does not move. A relation this check cannot read is read exactly. A float point
+// without exact coordinates is read at its binary64 values.
 internal fun Problem.provesUnboundedWithinTolerance(
     objective: LinearObjective,
     point: Sample,
@@ -57,14 +58,15 @@ internal fun Problem.provesUnboundedWithinTolerance(
     cancellation: ExecutionControl = ExecutionControl.Never,
 ): Boolean {
     if (policy.isExact) return false
-    val reals = point.exactReals ?: return false
+    val reals = point.exactReals ?: point.reals.map { BigFraction.ofDouble(it) ?: return false }
+    val located = if (point.exactReals == null) point.copy(exactReals = reals) else point
     if (reals.size != numRealVars || direction.size != numRealVars) return false
     if (point.numIntVars != numIntVars || point.numBoolVars != numBoolVars) return false
     if (!descends(objective, direction)) return false
     val absolute = SourceTolerance(policy.absolute)
-    if (verifyCapturedRealTolerance(this, point, absolute, cancellation) !is Verification.Accepted) return false
+    if (verifyCapturedRealTolerance(this, located, absolute, cancellation) !is Verification.Accepted) return false
     return factors.all { factor ->
-        factor.variables.reals.all { direction[it].isZero } || keepsWithinTolerance(factor, point, direction)
+        factor.variables.reals.all { direction[it].isZero } || keepsWithinTolerance(factor, located, direction)
     }
 }
 

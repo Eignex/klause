@@ -905,3 +905,21 @@ private const val INTEGRAL_SLACK_RELATIVE: Double = 1e-9
 
 // Duals this far below the largest carry no information a binary64 basis solve can resolve.
 private const val NEGLIGIBLE_DUAL: Double = 1e-15
+
+// For [LpSolveContext.numericalDeductions]: whether [direction] improves the objective without leaving the box. It
+// moves no column toward a finite bound, and c·d is negative beyond the rounding of its binary64 sum.
+internal fun floatRecedes(model: LpModel, direction: DoubleArray): Boolean {
+    if (direction.size != model.n) return false
+    var slope = 0.0
+    var magnitude = 0.0
+    for (j in 0 until model.n) {
+        val step = direction[j]
+        if (!step.isFinite()) return false
+        if (step == 0.0) continue
+        if (if (step < 0.0) model.hasFiniteLower(j) else model.hasFiniteUpper(j)) return false
+        val term = model.costD(j) * step
+        slope += term
+        magnitude += abs(term)
+    }
+    return slope < -(model.n + 4) * UNIT_ROUNDOFF * magnitude
+}

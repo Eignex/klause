@@ -63,6 +63,11 @@ internal enum class LpFloatTermination {
     OTHER,
 }
 
+// An unbounded-candidate stop: [point] is the primal-feasible iterate the stop left, not optimal and with zero duals
+// that bound nothing, and [direction] an improving ray from it over the structural columns. Both are in original
+// coordinates and unchecked.
+internal class FloatLpRecession(val point: FloatLpResult, val direction: DoubleArray)
+
 internal interface LpCertificationObserver {
     fun observe(certifier: LpCertifier, success: Boolean, cost: LpCertifierCost)
     fun observeExactInput(accepted: Boolean)
@@ -229,6 +234,9 @@ internal interface LpSolver : AutoCloseable {
 
     // In original coordinates. Unboundedness also requires an independently checked feasible point.
     val recessionDirection: DoubleArray? get() = null
+
+    // Null unless the last [solve] returned null on an unbounded candidate whose iterate and ray the engine kept.
+    val floatRecession: FloatLpRecession? get() = null
 
     val scalingMetrics: LpScalingMetrics get() = LpScalingMetrics(decline = LpScalingDecline.DISABLED)
 

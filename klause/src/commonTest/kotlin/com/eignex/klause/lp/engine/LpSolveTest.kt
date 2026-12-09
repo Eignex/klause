@@ -184,6 +184,67 @@ class LpSolveTest {
     }
 
     @Test
+    fun `a numerical unbounded LP should stand on the engine ray with every block completed`() {
+        val model = LpBuilder().apply {
+            val x = addRealVar(0.0, null, cost = -1.0)
+            val y = addRealVar(0.0, null, cost = -1.0)
+            addRealRow(intArrayOf(x, y), doubleArrayOf(1.0, -1.0), Relation.LE, 1.0)
+            val z = addRealVar(0.0, 10.0, cost = 1.0)
+            addRealRow(intArrayOf(z), doubleArrayOf(1.0), Relation.GE, 2.0)
+        }.build(Sense.MINIMIZE)
+        val retained = assertNotNull(LpExactState(assertNotNull(model.authoritativeModel())).toWorkingModel())
+        val context = LpSolveContext(
+            certificationPolicy = LpCertificationPolicy { _, _ -> error("exact certification was requested") },
+            numericalDeductions = true,
+        )
+
+        for (source in listOf(model, retained)) {
+            val result = solveAndCertify(source, context = context, floatAccept = { true },
+                acceptFloatInfeasibility = true)
+
+            assertEquals(LpVerdict.UNBOUNDED, result.verdict)
+            assertNull(result.unboundedness)
+            val recession = assertNotNull(result.floatUnboundedness)
+            assertEquals(2.0, recession.point.primal[2])
+            assertTrue(recession.direction[0] > 0.0 && recession.direction[1] > 0.0)
+        }
+    }
+
+    @Test
+    fun `a numerical stop the engine cannot decide should leave the LP undecided without exact work`() {
+        val model = LpBuilder().apply {
+            val x = addRealVar(0.0, null, cost = -1.0)
+            addRealRow(intArrayOf(x), doubleArrayOf(1.0), Relation.GE, 1.0)
+        }.build(Sense.MINIMIZE)
+        val retained = assertNotNull(LpExactState(assertNotNull(model.authoritativeModel())).toWorkingModel())
+        val iterate = FloatLpResult(Basis(intArrayOf(0), arrayOf(VarStatus.BASIC, VarStatus.AT_LOWER)), -1.0,
+            doubleArrayOf(0.0), doubleArrayOf(1.0), optimal = false, exactState = retained.exactState)
+        val context = LpSolveContext(
+            certificationPolicy = LpCertificationPolicy { _, _ -> error("exact certification was requested") },
+            numericalDeductions = true,
+        )
+        val leavingBox = FloatLpRecession(iterate, doubleArrayOf(-1.0))
+        for ((termination, recession) in listOf(LpFloatTermination.NUMERICAL to null,
+            LpFloatTermination.UNBOUNDED_CANDIDATE to leavingBox)) {
+            val solver = object : LpSolver {
+                override val infeasibleRay: DoubleArray? = null
+                override val lastTermination = termination
+                override val floatRecession = recession
+                override val solvedExactState = retained.exactState
+                override fun solve(warm: Basis?): FloatLpResult? = null
+                override fun solvePrimal(warm: Basis?): FloatLpResult? = null
+            }
+
+            val result = LpCertificationSession(context, LpPricingOptions()).use {
+                it.certify(retained, solver, null, ExecutionControl.Never, null, null, floatAccept = { true },
+                    acceptFloatInfeasibility = true)
+            }
+
+            assertEquals(LpVerdict.INDETERMINATE, result.verdict)
+        }
+    }
+
+    @Test
     fun `requested sparse recovery should certify independent denominators beyond the basis ceiling`() {
         val builder = LpBuilder()
         val x = builder.addRealVar(0.0, 1.0)

@@ -235,7 +235,7 @@ private class ResidualRealComponent(
                     result.reals,
                     result.exactReals,
                 )
-                val tolerated = result.verdict == LpVerdict.TOLERANCE_OPTIMUM && toleranceCheck?.invoke(sample) == true
+                val tolerated = result.toleranceCompletion && toleranceCheck?.invoke(sample) == true
                 if ((problem as? BakedProblem)?.factorProjections?.requiresRealSourceCheck == true && !tolerated &&
                     verifyRealCoordinates(problem, sample) !is Verification.Accepted
                 ) ComponentCheck.Indeterminate
