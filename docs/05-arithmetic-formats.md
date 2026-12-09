@@ -214,14 +214,10 @@ moves no indicator guard, moves no column towards a declared bound, and keeps th
 slope of every unguarded row and every row whose indicator guard holds at the base
 point on its bounded sides, whether or not that row is tight there. Such a ray
 keeps every residual of the base point from growing, so the tail of its whole multiples
-stays accepted. A slope that only binary64 rounding
-made zero is not trusted: a ray whose projection is level on a row whose exact
-slope is not is first moved onto the exact kernel of those rows, and the moved
-ray must pass the same check. A ray that fails both leaves a feasible point
-without an unboundedness claim. Under positive tolerance, finite search lifts the
-engine's float ray from a float base point, and a non-strict row whose exact slope
-along it is within the rounding of its binary64 sum counts as level, as the engine
-read it.
+stays accepted. Under positive tolerance a row slope within the rounding of its
+binary64 sum counts as level, as the engine read the row, both in the source check
+and when finite search lifts the engine's float ray from a float base point. A ray
+that fails the check leaves a feasible point without an unboundedness claim.
 
 ## Routing and result strength
 
