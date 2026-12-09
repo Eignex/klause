@@ -9,7 +9,6 @@ import com.eignex.klause.solver.search.VarRef
 import com.eignex.klause.util.ExecutionControl
 import kotlin.math.abs
 import kotlin.math.floor
-import kotlin.math.sqrt
 
 internal class LpNumericalReliability(
     applyAdvice: Boolean, observe: (String) -> Unit, private val charge: (Long) -> Unit,
@@ -19,6 +18,7 @@ internal class LpNumericalReliability(
         { this.observe(it.removePrefix("PASSIVE_VARIABLE_")) }, charge)
     private var point: LpRelaxation? = null
     private var cutoff = Double.NaN
+    private var cutoffGap = Double.NaN
     private var objectiveNoise = Double.NaN
     private var attempts = 0
     private var work = 0L
@@ -38,6 +38,7 @@ internal class LpNumericalReliability(
         val gap = cutoff - full
         if (!gap.isFinite() || gap <= 0.0) return
         point = relaxation
+        cutoffGap = gap
         objectiveNoise = (abs(objective) + abs(full) + abs(cutoff) + 1.0) * OBJECTIVE_ROUNDING
     }
 
@@ -70,17 +71,20 @@ internal class LpNumericalReliability(
         observe("PRICE_BATCH")
         val prices = engine.priceNumericalBranches(relaxation.model,
             intArrayOf(reference.column, challenger.column), allowance) { work += it }
-        val ordinary = prices?.get(0)?.let { score(reference, it) }
-        val rival = prices?.get(1)?.let { score(challenger, it) }
-        if (ordinary == null || !ordinary.isFinite() || rival == null || !rival.isFinite()) {
+        val ordinary = prices?.get(0)?.let { gains(reference, it) }
+        val rival = prices?.get(1)?.let { gains(challenger, it) }
+        if (ordinary == null || rival == null) {
             observe("PRICE_UNAVAILABLE")
             return baseline
         }
         observe("PRICE_COMPARABLE")
-        if (rival <= ordinary + objectiveNoise || rival <= objectiveNoise) {
-            observe("PRICE_FALLBACK")
+        if (ordinary.stronger + objectiveNoise >= cutoffGap ||
+            rival.stronger - objectiveNoise < cutoffGap || rival.weaker <= objectiveNoise
+        ) {
+            observe("PRICE_MISSED_CUTOFF")
             return baseline
         }
+        observe("PRICE_REACHED_CUTOFF")
         return choice.select(challenger.choice, reference.choice, stamp,
             fresh = { point === relaxation && !engine.params.cancellation() },
             reliable = { true })
@@ -113,9 +117,14 @@ internal class LpNumericalReliability(
 
     private class Candidate(val column: Int, val split: Long, val choice: LpPassiveVariableChoice.Candidate)
 
-    private fun score(candidate: Candidate, cost: LpDirectionalCost): Double {
+    private class Gains(val weaker: Double, val stronger: Double)
+
+    private fun gains(candidate: Candidate, cost: LpDirectionalCost): Gains? {
         val fraction = candidate.choice.point - candidate.split.toDouble()
-        return sqrt(cost.down * fraction) * sqrt(cost.up * (1.0 - fraction))
+        val down = cost.down * fraction
+        val up = cost.up * (1.0 - fraction)
+        if (!down.isFinite() || !up.isFinite()) return null
+        return Gains(minOf(down, up), maxOf(down, up))
     }
 
     private fun candidate(
