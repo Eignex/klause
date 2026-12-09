@@ -183,7 +183,7 @@ internal fun certifyRetainedDualPair(
 internal fun checkNumericalDualPair(
     model: LpModel, column: Int, split: Long,
     down: LpRetainedDualLine.Proposal, up: LpRetainedDualLine.Proposal, allowance: Long,
-    cancellation: ExecutionControl, observe: (LpProbeMetrics) -> Unit,
+    cancellation: ExecutionControl, upperOnly: Boolean, observe: (LpProbeMetrics) -> Unit,
 ): LpNumericalDirectionalBounds? {
     val origin = model.exactState?.model?.column(column)?.origin?.exactLong() ?: return null
     val relative = subExact(split, origin)
@@ -214,7 +214,9 @@ internal fun checkNumericalDualPair(
             certificateWork = meter.work - workBefore, certificateAllocation = meter.allocation - bytesBefore))
         return bound.takeIf { decline == null }
     }
-    val below = child(down.duals, relative, upper = true) ?: return null
+    val below = if (upperOnly) null else {
+        child(down.duals, relative, upper = true) ?: return null
+    }
     val above = child(up.duals, relative + 1L, upper = false) ?: return null
     return LpNumericalDirectionalBounds(below, above)
 }

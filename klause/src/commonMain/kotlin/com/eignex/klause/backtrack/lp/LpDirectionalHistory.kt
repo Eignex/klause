@@ -220,6 +220,16 @@ internal class LpDirectionalHistory(
     fun score(variable: VarRef, value: Double): Double = estimate(variable, value)
         .takeIf { it > 0.0 } ?: Double.NaN
 
+    fun observedDownGain(variable: VarRef.IntVar, value: Double): Double? {
+        if (!value.isFinite()) return null
+        val direction = gains[variable]?.down ?: return null
+        expire(direction)
+        val fraction = value - floor(value)
+        if (!direction.stable || fraction <= DISTANCE_TOL || fraction >= 1.0 - DISTANCE_TOL) return null
+        val prediction = direction.gain * fraction
+        return prediction.takeIf { it.isFinite() && it > 0.0 }
+    }
+
     fun estimate(variable: VarRef, value: Double): Double {
         val history = reliable(variable, value) ?: return Double.NaN
         val downGain = history.down.gain

@@ -11,6 +11,22 @@ import kotlin.test.assertTrue
 
 class LpDirectionalHistoryTest {
     @Test
+    fun `two down observations price the same direction at a new fraction`() {
+        val history = LpDirectionalHistory({})
+        val variable = VarRef.IntVar(0)
+        history.beginNode(0)
+        history.record(10.0)
+        history.branch(variable, 0.5)
+        for (objective in doubleArrayOf(11.0, 12.0)) {
+            history.commit(SearchDecision.IntAtMost(variable.varId, 0L), 1)
+            history.beginNode(1)
+            history.record(objective)
+        }
+
+        assertEquals(0.5, history.observedDownGain(variable, 0.25))
+    }
+
+    @Test
     fun `candidate visits include each mature positive variable once`() {
         val history = LpDirectionalHistory({})
         val variables = (0 until 20).map { VarRef.Bool(it) }

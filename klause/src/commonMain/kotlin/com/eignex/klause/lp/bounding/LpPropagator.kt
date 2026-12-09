@@ -127,11 +127,10 @@ internal class LpPropagator(
         column: Int,
         split: Long,
         allowance: Long,
-        minimumGain: Double,
         token: ExecutionControl,
         observe: (LpProbeMetrics) -> Unit,
     ): LpNumericalDirectionalBounds? =
-        owner?.numericalDirectionalBounds(model, column, split, allowance, minimumGain, token, observe)
+        owner?.numericalDirectionalBounds(model, column, split, allowance, token, observe)
 
     private var proofContext: SearchContext? = null
     private var modelKey: Any? = null

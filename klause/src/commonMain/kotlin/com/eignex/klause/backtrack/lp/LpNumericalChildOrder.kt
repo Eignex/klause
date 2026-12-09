@@ -14,6 +14,7 @@ internal class LpNumericalChildOrder(
 ) {
     private var point: LpRelaxation? = null
     private var cutoff = Double.NaN
+    private var parentObjective = Double.NaN
     private var objectiveNoise = Double.NaN
     private var attempts = 0
     private var work = 0L
@@ -33,6 +34,7 @@ internal class LpNumericalChildOrder(
         val full = objective + relaxation.objectiveConstant.toDouble()
         if (!full.isFinite() || !cutoff.isFinite() || full >= cutoff) return
         point = relaxation
+        parentObjective = objective
         objectiveNoise = (abs(objective) + abs(full) + abs(cutoff) + 1.0) * OBJECTIVE_ROUNDING
     }
 
@@ -46,14 +48,13 @@ internal class LpNumericalChildOrder(
 
     fun order(
         engine: LpEngine,
-        variable: VarRef,
+        variable: VarRef.IntVar,
         value: Double,
         alternatives: List<SearchDecision>,
+        observedDown: Double?,
     ): List<SearchDecision> {
         val relaxation = point ?: return alternatives
-        if (variable !is VarRef.IntVar || alternatives.size != 2 || attempts >= MAX_ATTEMPTS ||
-            engine.params.cancellation()
-        ) return alternatives
+        if (alternatives.size != 2 || attempts >= MAX_ATTEMPTS || engine.params.cancellation()) return alternatives
         val floor = floor(value)
         val fraction = value - floor
         if (!(fraction > FRACTION_TOLERANCE && fraction < 1.0 - FRACTION_TOLERANCE)) return alternatives
@@ -62,24 +63,27 @@ internal class LpNumericalChildOrder(
         if (column < 0 || !engine.ownsNumericalBranchPoint(relaxation.model)) return alternatives
         val down = SearchDecision.IntAtMost(variable.varId, split)
         val up = SearchDecision.IntAtLeast(variable.varId, split + 1L)
-        val downFirst = alternatives[0] == down && alternatives[1] == up
-        val upFirst = alternatives[0] == up && alternatives[1] == down
-        if (!downFirst && !upFirst) return alternatives
+        if (alternatives[0] != down || alternatives[1] != up) return alternatives
+        if (observedDown == null) {
+            report("HISTORY_UNAVAILABLE")
+            return alternatives
+        }
         val earned = ((engine.totalSolveWork() - work) / WORK_SHARE - work).coerceAtLeast(0L)
         val allowance = minOf(earned, engine.numericalBranchProbeAllowance(), MAX_WORK)
         if (allowance < MIN_WORK) return alternatives
 
         attempts++
         report("BOUND_BATCH")
-        val bounds = engine.checkNumericalBranch(relaxation.model, column, split, allowance, 0.0) { metrics ->
+        val bound = engine.checkNumericalUpperBranch(relaxation.model, column, split, allowance) { metrics ->
             work += metrics.work
             metrics.decline?.let { report("BOUND_" + it.name) }
             if (metrics.completed > 0) report("BOUND_CHECKED_CHILD")
         } ?: return alternatives
-        report("BOUND_CHECKED_PAIR")
-        val first = if (downFirst) bounds.down else bounds.up
-        val second = if (downFirst) bounds.up else bounds.down
-        if (first - second <= objectiveNoise || engine.params.cancellation()) return alternatives
+        val verifiedGain = bound - parentObjective
+        if (!verifiedGain.isFinite() || verifiedGain < -objectiveNoise ||
+            observedDown - verifiedGain <= objectiveNoise ||
+            engine.params.cancellation()
+        ) return alternatives
         report("PROPOSAL_CHANGED")
         expected = if (applyAdvice) alternatives[1] else alternatives[0]
         return if (applyAdvice) alternatives.asReversed() else alternatives

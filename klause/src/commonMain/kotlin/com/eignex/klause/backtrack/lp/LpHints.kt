@@ -26,6 +26,7 @@ internal class LpHints(
     private val numericalChildOrder: LpNumericalChildOrder? = null,
 ) : LpHintSink {
     private val collect = directionalGains && numIntVars.toLong() + numBoolVars <= 8192L
+    private val track = collect || numericalChildOrder != null
     private val history = LpDirectionalHistory(observe, charge = charge)
     private val passiveChoice = if (collect) LpPassiveVariableChoice(applyAdvice, observe, charge) else null
     private val passiveValues = if (collect) LpPassiveValueChoice(applyAdvice, observe, charge) else null
@@ -53,7 +54,7 @@ internal class LpHints(
         freshRecord = false
         objectiveRecorded = false
         directionalChoice = null
-        if (collect) history.beginNode(depth)
+        if (track) history.beginNode(depth)
     }
 
     override fun recordObjective(relaxation: LpRelaxation, objective: Double) {
@@ -66,7 +67,7 @@ internal class LpHints(
             passiveCollection?.clear()
             passiveState = null
         }
-        if (!collect || relaxation.colVarId.size > 8192) return
+        if (!track || relaxation.colVarId.size > 8192) return
         val state = relaxation.model.exactState ?: return
         charge(5L)
         val difference = scopeDifference(relaxation, state)
@@ -156,7 +157,7 @@ internal class LpHints(
             observe(if (directionalChoice == variable) "CONSUMED" else "FALLBACK")
         }
         directionalChoice = null
-        if (collect && scopeModel != null) {
+        if (track && scopeModel != null) {
             history.branch(variable, value(variable))
         }
     }
@@ -169,7 +170,7 @@ internal class LpHints(
         }
         passiveValues?.commit(decision, solveStamp) { !cancelled() && passivePointCurrent() }
         passiveCollection?.commit(decision, solveStamp) { !cancelled() && passivePointCurrent() }
-        if (collect && scopeModel != null) {
+        if (track && scopeModel != null) {
             history.commit(decision, depth)
         }
     }
@@ -335,8 +336,12 @@ internal class LpHints(
 
     fun orderNumericalAlternatives(
         engine: LpEngine, variable: VarRef, alternatives: List<SearchDecision>,
-    ): List<SearchDecision> =
-        numericalChildOrder?.order(engine, variable, value(variable), alternatives) ?: alternatives
+    ): List<SearchDecision> {
+        val policy = numericalChildOrder ?: return alternatives
+        if (variable !is VarRef.IntVar || !objectiveRecorded || scopeModel == null) return alternatives
+        val point = value(variable)
+        return policy.order(engine, variable, point, alternatives, history.observedDownGain(variable, point))
+    }
 
     private fun value(variable: VarRef): Double = if (!freshRecord) Double.NaN else when (variable) {
         is VarRef.IntVar -> if (intStamp.getOrElse(variable.varId) { -1 } == solveStamp) {

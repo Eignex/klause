@@ -39,7 +39,22 @@ class LpDirectionalProbeFundingTest {
             ) {}
 
             val pair = assertNotNull(bounds)
-            assertTrue(pair.down in 3.0 - 2e-6..3.0)
+            assertTrue(assertNotNull(pair.down) in 3.0 - 2e-6..3.0)
+            assertTrue(pair.up in 5.0 - 2e-6..5.0)
+        }
+    }
+
+    @Test
+    fun `checking the missing upper direction needs one numerical bound`() {
+        val (model, split) = finiteBoundFlip(origin = 7L)
+        RevisedSimplex(model).use { solver ->
+            assertNotNull(solver.solve())
+            val bounds = solver.numericalDirectionalBounds(
+                model, split, 7L, 512L, null, ExecutionControl.Never, upperOnly = true,
+            ) {}
+
+            val pair = assertNotNull(bounds)
+            assertNull(pair.down)
             assertTrue(pair.up in 5.0 - 2e-6..5.0)
         }
     }

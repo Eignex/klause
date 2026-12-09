@@ -46,7 +46,6 @@ import com.eignex.klause.lp.engine.LpClaim
 import com.eignex.klause.lp.engine.LpCounterResults
 import com.eignex.klause.lp.engine.LpFloatTermination
 import com.eignex.klause.lp.engine.LpModel
-import com.eignex.klause.lp.engine.LpNumericalDirectionalBounds
 import com.eignex.klause.lp.engine.LpPhaseMetrics
 import com.eignex.klause.lp.engine.LpPhaseTimer
 import com.eignex.klause.lp.engine.LpPricingOptions
@@ -1541,24 +1540,23 @@ internal class LpEngine(
     fun ownsNumericalBranchPoint(model: LpModel): Boolean =
         solveContext.numericalDeductions && propagator.ownsDirectionalPoint(model)
 
-    fun checkNumericalBranch(
+    fun checkNumericalUpperBranch(
         model: LpModel,
         column: Int,
         split: Long,
         allowance: Long,
-        minimumGain: Double,
         observe: (LpProbeMetrics) -> Unit,
-    ): LpNumericalDirectionalBounds? {
+    ): Double? {
         if (!ownsNumericalBranchPoint(model)) return null
         val work = minOf(allowance, numericalBranchProbeAllowance())
         val stop = params.cancellation or ExecutionControl { lpWorkAllowanceSpent() }
         val report = sink.lp.certificationObserver(LpRoute.NODE)
-        return propagator.numericalDirectionalBounds(model, column, split, work, minimumGain, stop) { metrics ->
+        return propagator.numericalDirectionalBounds(model, column, split, work, stop) { metrics ->
             noteNodeOverhead(metrics.work)
             report.observePhase(LpPhaseMetrics(LpSolvePhase.NODE_DEDUCTION, "NUMERICAL_BRANCH_BOUND", 0L,
                 work = metrics.work, steps = metrics.completed))
             observe(metrics)
-        }
+        }?.up
     }
 
     internal fun noteRootOverhead(ops: Long) {
