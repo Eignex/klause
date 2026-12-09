@@ -3,6 +3,7 @@ package com.eignex.klause.solver.pipeline
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.solver.PreparedFactorProjections
 import com.eignex.klause.solver.SolveResult
@@ -20,7 +21,7 @@ internal fun solveIndependentFinite(projections: PreparedFactorProjections, para
     val result = try {
         if (stop()) return OpenTheoryExecution.Satisfy(
             OpenTheoryResult.Unknown(params.preparationStopReason(stop), SolveStats.EMPTY))
-        BacktrackSolver(projections.problem.bake(projections, stop)).solve(BacktrackParams(
+        BacktrackSolver(projections.problem.bake(projections, stop), LpSolveContext.Production).solve(BacktrackParams(
             maxDecisions = params.maxDecisions,
             maxInstructions = params.maxInstructions,
             nodeBudget = params.nodeBudget,

@@ -14,6 +14,7 @@ import com.eignex.klause.ir.SourceFormat
 import com.eignex.klause.ir.SourceSemantics
 import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.ir.intdomain.intDomainFromSurvivors
+import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.meta.coreguided.CoreGuidedSearch
 import com.eignex.klause.model.PbOp
 import com.eignex.klause.propagation.Assumptions
@@ -101,7 +102,8 @@ class SeparableObjectiveViewTest {
         val problem = prepared.problem.bake()
         val view = checkNotNull(SeparableObjectiveView.create(problem, authority))
         val floors = mutableListOf<Double>()
-        val search = CoreGuidedSearch(problem, authority, BacktrackParams(objectiveLowerBoundSink = { floors += it }))
+        val search = CoreGuidedSearch(problem, authority, BacktrackParams(objectiveLowerBoundSink = { floors += it }),
+            LpSolveContext.Production)
 
         val result = search.use {
             assertIs<MinimizeResult.Optimal>(it.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1) {})
@@ -129,7 +131,7 @@ class SeparableObjectiveViewTest {
             val objective = LinearObjective(intCoefficients = longArrayOf(0, 0, scale), constant = 7)
             val search = CoreGuidedSearch(problem, objective, BacktrackParams(
                 assumptions = Assumptions(ints = mapOf(0 to 1L)),
-            ))
+            ), LpSolveContext.Production)
 
             val result = search.use {
                 assertIs<MinimizeResult.Optimal>(it.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1) {})
@@ -171,7 +173,7 @@ class SeparableObjectiveViewTest {
         val objective = prepared.objective ?: original
         val floors = mutableListOf<Double>()
         val search = CoreGuidedSearch(prepared.problem.bake(), objective,
-            BacktrackParams(objectiveLowerBoundSink = { floors += it }))
+            BacktrackParams(objectiveLowerBoundSink = { floors += it }), LpSolveContext.Production)
 
         val result = search.use {
             assertIs<MinimizeResult.Optimal>(it.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1) {})

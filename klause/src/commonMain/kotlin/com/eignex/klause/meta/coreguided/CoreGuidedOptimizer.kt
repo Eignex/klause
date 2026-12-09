@@ -8,6 +8,7 @@ import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.bake
@@ -77,7 +78,7 @@ internal class CoreGuidedOptimizer(val baseProblem: BakedProblem) {
     }
 
     internal fun resumable(objective: LinearObjective, params: BacktrackParams): ResumableSearch =
-        CoreGuidedSearch(baseProblem, objective, params)
+        CoreGuidedSearch(baseProblem, objective, params, LpSolveContext.Production)
 
     fun minimize(
         softs: List<Soft>,

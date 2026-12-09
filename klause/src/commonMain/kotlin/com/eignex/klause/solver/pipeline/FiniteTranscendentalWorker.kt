@@ -5,6 +5,7 @@ import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.localsearch.CandidateCompletion
 import com.eignex.klause.localsearch.Completion
 import com.eignex.klause.localsearch.LocalSearchSolver
+import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.meta.alns.Alns
 import com.eignex.klause.meta.alns.BacktrackRepair
 import com.eignex.klause.portfolio.PortfolioWorker
@@ -43,6 +44,9 @@ internal class FiniteTranscendentalWorker(
 ) {
     private val strategy = params.strategy
     private val finite = model.finite.bake(model.finiteProjections, cancellation)
+
+    // The transcendental route decides exact semantics, so its LP deductions are certified exactly.
+    private fun exactBacktrack() = BacktrackSolver(finite, LpSolveContext.Production)
     private val pointCheck = FinitePointCheck(finite)
     private val finiteIntegers = model.finiteIntegerIds.withIndex().associate { (local, source) ->
         local to model.problem.integerCoordinates[source]
@@ -89,7 +93,7 @@ internal class FiniteTranscendentalWorker(
         controls: BacktrackParams,
         capture: (TranscendentalWitness) -> Sample,
     ): ResumableSolve =
-        BacktrackSolver(finite).resumableSolve(backtrackParams(condition, controls, capture)).publishSource()
+        exactBacktrack().resumableSolve(backtrackParams(condition, controls, capture)).publishSource()
 
     private val local by lazy {
         val scoped = strategy.localSearch.withAssumptions(strategy.assumptions)
@@ -179,7 +183,7 @@ internal class FiniteTranscendentalWorker(
     private val objective = LinearObjective(intCoefficients = LongArray(finite.numIntVars) { 1L })
 
     fun solve(engine: FiniteEngine): SolveResult = when (engine) {
-        FiniteEngine.BACKTRACK, FiniteEngine.FIXED -> BacktrackSolver(finite).solve(backtrack).publishSource()
+        FiniteEngine.BACKTRACK, FiniteEngine.FIXED -> exactBacktrack().solve(backtrack).publishSource()
         FiniteEngine.LOCAL_SEARCH -> heuristic(localSearch().solve(local)).publishSource()
         FiniteEngine.ALNS -> alns(cancellation)
         FiniteEngine.MIXED -> error("mixed execution requires the shared invocation")
@@ -187,7 +191,7 @@ internal class FiniteTranscendentalWorker(
 
     fun worker(arm: Int, slot: PortfolioWorkerSlot, identity: ModelIdentity): PortfolioWorker = when (arm) {
         0 -> PortfolioWorker.of(
-            "bt+finite-functions", 0, BacktrackSolver(finite).session().publishingSource(), backtrack,
+            "bt+finite-functions", 0, exactBacktrack().session().publishingSource(), backtrack,
         ).bindEvidence(identity)
         1 -> PortfolioWorker.of("ls+finite-functions", 1, localSearch().session().publishingSource(), local,
             withInstructionBudget = { p, units -> p.copy(maxInstructions = minOf(units, p.maxInstructions ?: units)) })
@@ -195,7 +199,7 @@ internal class FiniteTranscendentalWorker(
         2 -> {
             val inner = localSearch()
             val session = slot.own(inner.session())
-            val driver = Alns(inner, session = session, backtrack = BacktrackSolver(finite),
+            val driver = Alns(inner, session = session, backtrack = exactBacktrack(),
                 backtrackParams = repair, repairOperators = BacktrackRepair.Defaults,
                 maxIterations = strategy.alnsIterations,
                 rng = kotlin.random.Random(local.randomSeed ?: 0))
@@ -209,7 +213,7 @@ internal class FiniteTranscendentalWorker(
     private fun alns(stop: ExecutionControl, instructions: Long? = null): SolveResult {
         val inner = localSearch()
         val result = inner.session().use { session ->
-            Alns(inner, session = session, backtrack = BacktrackSolver(finite), backtrackParams = repair,
+            Alns(inner, session = session, backtrack = exactBacktrack(), backtrackParams = repair,
                 repairOperators = BacktrackRepair.Defaults, maxIterations = strategy.alnsIterations)
                 .minimize(objective, local.copy(cancellation = cancellation or stop,
                     maxInstructions = instructions?.let { minOf(it, local.maxInstructions ?: it) }

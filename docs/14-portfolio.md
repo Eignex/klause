@@ -318,7 +318,9 @@ heuristic workers retain witness authority. [Theory contracts](17-theories.md) d
 the completion routes and their invocation lifetimes.
 
 MPS finite invocations complete continuous columns through numerical residual LP
-completion, and the configured source tolerance callback reaches every worker kind.
+completion, and the configured source tolerance callback reaches every worker kind. The
+pipeline's [LP deduction mode](21-lp-engine.md#numerical-and-exact-deductions) reaches
+every backtrack, core-guided and ALNS arm.
 Exact MPS invocations supply no tolerance callback, so a floating completion cannot
 acquire exact authority through sharing.
 

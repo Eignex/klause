@@ -7,6 +7,7 @@ import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.solver.objective.LinearObjective
@@ -85,7 +86,8 @@ class CoreRefinementTest {
             ReifiedLinear(2, longArrayOf(1), intArrayOf(0), LinearOp.GE, 1),
         )).bake()
         val params = BacktrackParams(assumptions = Assumptions(ints = mapOf(0 to 1L)))
-        val search = CoreGuidedSearch(problem, LinearObjective(longArrayOf(1, 100, 100)), params)
+        val search = CoreGuidedSearch(problem, LinearObjective(longArrayOf(1, 100, 100)), params,
+            LpSolveContext.Production)
 
         val result = search.use { it.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {} }
 
@@ -100,7 +102,7 @@ class CoreRefinementTest {
             Clause(intArrayOf(Lit.make(1, true), Lit.make(2, true))),
         )).bake()
         val search = CoreGuidedSearch(problem, LinearObjective(longArrayOf(1, 100, 100)),
-            BacktrackParams())
+            BacktrackParams(), LpSolveContext.Production)
 
         val result = search.use { it.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {} }
 
@@ -114,7 +116,8 @@ class CoreRefinementTest {
         val problem = Problem(4, 0, emptyArray(), Array(2) { sign ->
             Clause(intArrayOf(Lit.make(1, true), Lit.make(2, true), Lit.make(3, sign == 0)))
         }).bake()
-        val search = CoreGuidedSearch(problem, LinearObjective(longArrayOf(7, 7, 7)), BacktrackParams())
+        val search = CoreGuidedSearch(problem, LinearObjective(longArrayOf(7, 7, 7)), BacktrackParams(),
+            LpSolveContext.Production)
 
         val result = search.use { it.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {} }
 
@@ -126,7 +129,8 @@ class CoreRefinementTest {
     @Test
     fun `oll consumes a smaller core from a tree refutation`() {
         val problem = treeConflict().bake()
-        val search = CoreGuidedSearch(problem, LinearObjective(longArrayOf(1, 100, 100)), BacktrackParams())
+        val search = CoreGuidedSearch(problem, LinearObjective(longArrayOf(1, 100, 100)), BacktrackParams(),
+            LpSolveContext.Production)
 
         val result = search.use { it.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {} }
 
@@ -139,7 +143,7 @@ class CoreRefinementTest {
     @Test
     fun `disabled refinement consumes the full certified tree core`() {
         val search = CoreGuidedSearch(treeConflict().bake(), LinearObjective(longArrayOf(1, 100, 100)),
-            BacktrackParams(), coreRefinement = CoreRefinementMode.NONE)
+            BacktrackParams(), LpSolveContext.Production, coreRefinement = CoreRefinementMode.NONE)
 
         search.use { it.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {} }
 
@@ -157,7 +161,7 @@ class CoreRefinementTest {
             Clause(intArrayOf(Lit.make(0, true), Lit.make(2, true))),
         )).bake()
         val search = CoreGuidedSearch(problem, LinearObjective(longArrayOf(0, 1, 1)),
-            BacktrackParams(assumptions = Assumptions(bools = mapOf(0 to false))),
+            BacktrackParams(assumptions = Assumptions(bools = mapOf(0 to false))), LpSolveContext.Production,
             coreRefinement = CoreRefinementMode.REASONS)
 
         val result = search.use { it.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {} }

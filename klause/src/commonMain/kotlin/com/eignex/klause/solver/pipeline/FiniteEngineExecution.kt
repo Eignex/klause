@@ -577,7 +577,9 @@ private fun executePortfolio(
         is PortfolioPlan.LocalSearchDryRun -> return localSearchDryRun(plan.pool)
 
         is PortfolioPlan.BacktrackDryRun ->
-            return backtrackDryRun(request.problem, plan.pool, plan.kind, plan.zeroObjectivePricing)
+            return backtrackDryRun(
+                request.problem, request.lpSolveContext, plan.pool, plan.kind, plan.zeroObjectivePricing,
+            )
 
         is PortfolioPlan.Execute -> Unit
     }
@@ -811,12 +813,13 @@ private fun localSearchDryRun(pool: List<() -> LocalSearchRecipe>?): FiniteExecu
 
 private fun backtrackDryRun(
     problem: BakedProblem,
+    lpSolveContext: LpSolveContext,
     pool: List<() -> BacktrackRecipe>?,
     kind: Kind,
     zeroObjectivePricing: LpZeroObjectivePricing,
 ): FiniteExecutionResult.DryRun {
     val recipes = pool?.map { it() } ?: BacktrackCatalog.ranked(kind)
-    val solver = BacktrackSolver(problem)
+    val solver = BacktrackSolver(problem, lpSolveContext)
     return FiniteExecutionResult.DryRun(
         heading = "solver dry-run: ${recipes.size} backtrack arm(s)",
         lines = buildList {
