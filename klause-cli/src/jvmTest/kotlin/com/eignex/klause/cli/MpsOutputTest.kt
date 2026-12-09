@@ -21,7 +21,7 @@ class MpsOutputTest {
         val output = MpsOutput()
 
         val text = captureStdout {
-            output.onArithmeticIncumbent(renderMpsSourceWitness(point, reconstruct = true),
+            output.onArithmeticIncumbent(renderMpsSourceWitness(point),
                 SourceValue.Rational(assertNotNull(point.objective)))
         }
 
@@ -31,46 +31,17 @@ class MpsOutputTest {
     }
 
     @Test
-    fun `float rendering should check zero reconstruction against source rows`() {
+    fun `a float witness should print its own coordinates`() {
         val source = assertNotNull(Mps.parse(
             "ROWS\n N COST\n E R\nCOLUMNS\n M0 'MARKER' 'INTORG'\n I COST 1 R -1\n" +
                 " M1 'MARKER' 'INTEND'\n X R 1\nRHS\n RHS R 0\nBOUNDS\n BV B I\n LO B X 0\nENDATA",
         ).toLinearSourceProblem())
-        for (residual in listOf(-5e-14, 5e-14)) {
-            val point = assertNotNull(source.checkMpsWitness(
-                listOf(BigFraction.ZERO, assertNotNull(BigFraction.ofDouble(residual))),
-            ))
+        val residual = assertNotNull(BigFraction.ofDouble(5e-14))
+        val point = assertNotNull(source.checkMpsWitness(listOf(BigFraction.ZERO, residual)))
 
-            val rendered = renderMpsSourceWitness(point, reconstruct = true)
+        val rendered = renderMpsSourceWitness(point)
 
-            assertEquals("v I=0 X=0", rendered)
-        }
-    }
-
-    @Test
-    fun `zero reconstruction should preserve a nonzero source equality`() {
-        val source = assertNotNull(Mps.parse(
-            "ROWS\n N COST\n E R\nCOLUMNS\n X COST 0 R 1\nRHS\n RHS R 0.00000000000001\n" +
-                "BOUNDS\n LO B X 0\nENDATA",
-        ).toLinearSourceProblem())
-        val value = assertNotNull(BigFraction.ofDouble(1e-14))
-        val point = assertNotNull(source.checkMpsWitness(listOf(value)))
-
-        val rendered = renderMpsSourceWitness(point, reconstruct = true)
-
-        assertEquals("v X=$value", rendered)
-    }
-
-    @Test
-    fun `zero reconstruction should preserve the source objective at the float point`() {
-        val source = assertNotNull(Mps.parse("ROWS\n N COST\nCOLUMNS\n X COST 1\nBOUNDS\n LO B X 0\nENDATA")
-            .toLinearSourceProblem())
-        val value = assertNotNull(BigFraction.ofDouble(-5e-14))
-        val point = assertNotNull(source.checkMpsWitness(listOf(value)))
-
-        val rendered = renderMpsSourceWitness(point, reconstruct = true)
-
-        assertEquals("v X=$value", rendered)
+        assertEquals("v I=0 X=$residual", rendered)
     }
 
     @Test

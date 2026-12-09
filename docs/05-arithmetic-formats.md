@@ -158,11 +158,7 @@ tolerance adds a `c warning:` line naming what admits it: a row's equilibrated s
 or under a relative component either one. The warning never withholds the point or
 the verdict, and `c numericalSemantics=` keeps its key set.
 
-For a checked point with at most 4,096 coordinates over at most 32,768 model entries,
-rendering may snap residuals within `1e-12` of zero to zero when the result is integral,
-fits `Long`, passes every original check without slack and keeps the same source
-objective; otherwise the original
-float witness is kept. This changes no search or optimization authority.
+Rendering prints the checked witness's coordinates as they are.
 
 With positive feasibility tolerance, completed native optimization and refutation
 report `OPTIMUM FOUND` and `UNSATISFIABLE` under numerical certification policy.
