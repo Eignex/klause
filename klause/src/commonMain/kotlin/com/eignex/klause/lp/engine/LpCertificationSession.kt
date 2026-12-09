@@ -81,6 +81,16 @@ internal class LpCertificationSession(private val context: LpSolveContext, priva
             }
             if (context.numericalDeductions) return CertifiedLpResult(null, null, null, null, null, false, { null })
         }
+        // Numerical deductions read the float stop alone: an unbounded stop stands on its ray, and any other stop that
+        // tolerance semantics would decide leaves the LP undecided rather than starting exact work.
+        if (context.numericalDeductions && acceptFloatInfeasibility && floatAccept != null &&
+            (claim == LpClaim.ATTAINED_OPTIMUM || claim == LpClaim.FEASIBLE_COMPLETION)
+        ) {
+            val unbounded = if (claim == LpClaim.ATTAINED_OPTIMUM) {
+                numericalLpUnboundedness(model, solver, result, floatAccept, cancellation, observer)
+            } else null
+            return unbounded ?: CertifiedLpResult(null, null, null, null, null, false, { null })
+        }
         val ladderTimer = LpPhaseTimer(observer, LpSolvePhase.EXACT_LADDER)
         val state = model.exactState
         val refinement = if (claim != LpClaim.BOUND &&
@@ -146,6 +156,31 @@ internal fun numericalLpRefutation(
     val refutation = numericalRefutationRay(model, ray, cancellation)
     timer.finish(if (refutation == null) "CANCELLED" else "ACCEPTED")
     return CertifiedLpResult(null, null, null, null, null, false, { null }, floatInfeasibility = refutation)
+}
+
+// Under numerical deductions an LP the engine stops on as unbounded under its own scaled tolerances is unbounded, as
+// [LpCertificationSession.acceptFloat] takes its optimality. The engine's iterate must pass [floatAccept] like a float
+// optimum, and its ray is checked against the box alone by [floatRecedes]; the rows are the engine's, whose ratio test
+// found none to block the ray. Null when the solve did not stop on an unbounded candidate or either check refuses.
+internal fun numericalLpUnboundedness(
+    model: LpModel,
+    solver: LpSolver,
+    result: FloatLpResult?,
+    floatAccept: (FloatLpResult) -> Boolean,
+    cancellation: ExecutionControl,
+    observer: LpCertificationObserver?,
+): CertifiedLpResult? {
+    if (result != null || solver.lastTermination != LpFloatTermination.UNBOUNDED_CANDIDATE || cancellation()) {
+        return null
+    }
+    if (model.exactState != null && solver.solvedExactState !== model.exactState) return null
+    val recession = solver.floatRecession ?: return null
+    val timer = LpPhaseTimer(observer, LpSolvePhase.FLOAT_RECESSION)
+    val accepted = floatRecedes(model, recession.direction) && floatAccept(recession.point) && !cancellation()
+    timer.finish(if (accepted) "ACCEPTED" else "REFUSED")
+    return if (accepted) {
+        CertifiedLpResult(null, null, null, null, null, false, { null }, floatUnboundedness = recession)
+    } else null
 }
 
 // A float optimum the dual check cannot prove under the engine's duals is checked again under the exact duals of

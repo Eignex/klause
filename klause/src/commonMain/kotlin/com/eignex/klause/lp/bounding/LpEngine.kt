@@ -75,6 +75,7 @@ import com.eignex.klause.lp.relaxation.floatReals
 import com.eignex.klause.lp.relaxation.gatedEnforcement
 import com.eignex.klause.lp.relaxation.observeConsumption
 import com.eignex.klause.lp.relaxation.prepareSchedulingViews
+import com.eignex.klause.lp.relaxation.toleranceUnboundedLeaf
 import com.eignex.klause.lp.relaxation.withModel
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.ConflictAnalyzer.AnalysisResult.Learned
@@ -1939,8 +1940,11 @@ internal class LpEngine(
                 relaxation.floatReals(checkNotNull(certified.floatOptimum).primal, problem),
             )
 
-            LpVerdict.FEASIBLE, LpVerdict.ATTAINED_OPTIMUM, LpVerdict.UNBOUNDED ->
-                relaxation.exactLeafResult(certified, problem, objective, leafSample(session, emptyDoubleArray()))
+            LpVerdict.FEASIBLE, LpVerdict.ATTAINED_OPTIMUM, LpVerdict.UNBOUNDED -> {
+                val sample = leafSample(session, emptyDoubleArray())
+                certified.floatUnboundedness?.let { relaxation.toleranceUnboundedLeaf(it, problem, objective, sample) }
+                    ?: relaxation.exactLeafResult(certified, problem, objective, sample)
+            }
 
             LpVerdict.INFEASIBLE -> {
                 // The leaf only rejects; the next restart registers the pooled lemma as a permanent clause.

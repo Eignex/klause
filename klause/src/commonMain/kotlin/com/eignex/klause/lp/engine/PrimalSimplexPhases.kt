@@ -24,6 +24,11 @@ internal class PrimalSimplexPhases(
     private val tolerance = 1e-7
     private val feasibilityTolerance = 1e-6
 
+    // The improving ray of the last UNBOUNDED stop over all columns, scaled. A basic rate the ratio test read as no
+    // movement, under its tolerance toward a finite bound, is zero, as that test treated it.
+    var unboundedRay: DoubleArray? = null
+        private set
+
     private fun stopped(reason: LpFloatTermination): PrimalPhaseResult {
         observations.termination = reason
         return PrimalPhaseResult.FAILED
@@ -299,6 +304,7 @@ internal class PrimalSimplexPhases(
         val numVars = model.numVars
         val blandStall = 2 * (m + numVars) + BLAND_STALL_BASE
         val alphaBuf = alphaValues
+        unboundedRay = null
         while (control.iterationsRemain(progress)) {
             monitor.checkpoint(progress)
             val iteration = progress.primalIterations++
@@ -385,6 +391,15 @@ internal class PrimalSimplexPhases(
             }
             if (tMax >= Double.MAX_VALUE) {
                 // This basis is primal feasible; an unbounded objective does not make it dual feasible.
+                unboundedRay = DoubleArray(numVars).also { ray ->
+                    ray[q] = dir
+                    for (i in 0 until m) {
+                        val rate = -alpha[i] * dir
+                        val column = basicVar[i]
+                        val bounded = if (rate < 0.0) model.hasFiniteLower(column) else model.hasFiniteUpper(column)
+                        if (!bounded) ray[column] = rate
+                    }
+                }
                 return PrimalPhaseResult.UNBOUNDED
             }
             if (leaving == -1) {

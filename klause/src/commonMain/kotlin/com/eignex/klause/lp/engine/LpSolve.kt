@@ -93,6 +93,9 @@ internal class CertifiedLpResult(
     val certificationReused: Boolean = false,
     // Numerical refutation only; an empty ray has no combination a learned clause can cite.
     val floatInfeasibility: LongArray? = null,
+    // Numerical unboundedness only: the engine's iterate and ray, accepted under tolerance semantics in place of exact
+    // evidence.
+    val floatUnboundedness: FloatLpRecession? = null,
 ) {
     // A numerical refutation is the engine's under its own tolerances, so no point within the source tolerance
     // escapes it; an exact refutation holds only for the model as stated.
@@ -101,7 +104,7 @@ internal class CertifiedLpResult(
         floatOptimum != null -> LpVerdict.TOLERANCE_OPTIMUM
         floatInfeasibility != null || farkasRay != null || rationalConflict != null || boundConflict != null ->
             LpVerdict.INFEASIBLE
-        unboundedness != null -> LpVerdict.UNBOUNDED
+        unboundedness != null || floatUnboundedness != null -> LpVerdict.UNBOUNDED
         witness != null && bound?.value == witness.objective -> LpVerdict.ATTAINED_OPTIMUM
         witness != null -> LpVerdict.FEASIBLE
         bound != null -> LpVerdict.CERTIFIED_BOUND
@@ -260,7 +263,9 @@ private fun sourceCertifiedResult(
     counterResults: LpCounterResults?,
     policy: LpCertificationPolicy,
 ): CertifiedLpResult {
-    if (result.floatOptimum != null || result.floatInfeasibility != null) return result
+    if (result.floatOptimum != null || result.floatInfeasibility != null || result.floatUnboundedness != null) {
+        return result
+    }
     if (authoritative !== model) {
         if ((result.witness?.let { checkedLpWitness(model, it.primal) } == null && result.witness != null) ||
             result.rationalConflict?.let { !checkedLpConflict(model, it) } == true || cancellation()
@@ -326,6 +331,12 @@ private fun solveProjectedAndCertify(
         if (sourceRefused && context.numericalDeductions) {
             return@use CertifiedLpResult(null, null, null, null, null, false, { null })
         }
+    }
+    // Numerical deductions read this solve alone: an unbounded stop stands on its ray, and any other stop leaves the LP
+    // undecided rather than importing authority for exact work.
+    if (context.numericalDeductions && acceptFloatInfeasibility) {
+        return@use numericalLpUnboundedness(model, solver, result, floatAccept, cancellation, observer)
+            ?: CertifiedLpResult(null, null, null, null, null, false, { null })
     }
     if (cancellation()) return@use CertifiedLpResult(null, null, null, null, null, false, { null })
     val timer = LpPhaseTimer(observer, LpSolvePhase.AUTHORITATIVE_IMPORT)

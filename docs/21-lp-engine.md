@@ -248,8 +248,19 @@ its combination meets, which is the side its clause cites. A ray that fails eith
 refutes the node without a learned clause. The refutation backs infeasibility pruning, leaf
 refutation, learned conflicts and presolve root infeasibility. Mixed row
 projections, strict-row solves and component bounds have no numerical form and are skipped.
-Optimality, infeasibility and bound claims resting on these deductions are numerical. Under
-exact certification every deduction uses the packages below.
+
+An LP the engine stops on as unbounded under its own tolerances is unbounded too. The primal
+ratio test that finds no blocking row keeps the improving ray it read: the entering column's
+step and each basic column's rate, where a rate the test read as no movement toward a finite
+bound is zero. `floatRecedes` checks that ray against the box alone: it moves no column toward
+a finite bound and improves the objective beyond the rounding of its binary64 sum; the rows
+are the engine's. The iterate the ray leaves must pass the caller's source acceptance, as a
+float optimum does. A component solve completes every other block before it reports the
+stitched iterate and ray. Any other stop short of a verdict, such as a work, pivot or numerical
+stop, leaves the LP undecided: neither the projected solve nor a certification session imports
+authority or runs the exact ladder for it.
+Optimality, infeasibility, unboundedness and bound claims resting on these deductions are
+numerical. Under exact certification every deduction uses the packages below.
 
 ### Proof packages
 

@@ -8,6 +8,7 @@ import com.eignex.klause.lp.Contribution
 import com.eignex.klause.lp.cut.CircuitArcModel
 import com.eignex.klause.lp.engine.CertifiedLpResult
 import com.eignex.klause.lp.engine.CutAuxiliaryDefinition
+import com.eignex.klause.lp.engine.FloatLpRecession
 import com.eignex.klause.lp.engine.LpClaim
 import com.eignex.klause.lp.engine.LpColumnId
 import com.eignex.klause.lp.engine.LpLayoutRemap
@@ -266,7 +267,8 @@ private class SampleDomains(private val sample: Sample) : RelaxationDomains {
 
 // Residual real-LP test at a full-assignment leaf: discrete rows already hold at the fixed values, so only
 // real rows bind. FEASIBLE and ATTAINED_OPTIMUM are exact completions; TOLERANCE_OPTIMUM is a float optimum
-// toleranceCheck accepted; UNBOUNDED adds a ray provesUnbounded checked, else the completion stays FEASIBLE;
+// toleranceCheck accepted; UNBOUNDED adds a ray provesUnbounded checked, else the completion stays FEASIBLE, or a
+// numerical ray the factors recede along within tolerance, with float reals only;
 // INFEASIBLE is an exact conflict or a permitted numerical ray; INDETERMINATE degrades the leaf to unknown.
 internal fun leafRealFeasibility(
     problem: Problem,
@@ -323,6 +325,7 @@ internal fun LpRelaxation.leafResult(
         }
         return LeafRealResult(LpVerdict.TOLERANCE_OPTIMUM, floatReals(float.primal, problem))
     }
+    certified.floatUnboundedness?.let { return toleranceUnboundedLeaf(it, problem, objective, sample) }
     if (certified.verdict == LpVerdict.INFEASIBLE) {
         return LeafRealResult(LpVerdict.INFEASIBLE, emptyDoubleArray(), refutingFactors = factorsOf(certified),
             refutesWithinTolerance = certified.refutesWithinTolerance)
@@ -371,6 +374,28 @@ internal fun LpRelaxation.exactLeafResult(
     } else {
         LeafRealResult(LpVerdict.FEASIBLE, reals, exactReals)
     }
+}
+
+// A numerical unboundedness keeps its float ray only when the factors themselves recede along it from its iterate
+// within the source tolerance; otherwise the iterate is a private proposal for an original-source check.
+internal fun LpRelaxation.toleranceUnboundedLeaf(
+    recession: FloatLpRecession,
+    problem: Problem,
+    objective: LinearObjective?,
+    sample: Sample,
+): LeafRealResult {
+    if (problem.factors.any { it is ContinuousProduct }) {
+        return LeafRealResult(LpVerdict.INDETERMINATE, emptyDoubleArray())
+    }
+    val reals = floatReals(recession.point.primal, problem)
+    val undecided = LeafRealResult(LpVerdict.INDETERMINATE, emptyDoubleArray(), uncertifiedReals = reals)
+    val policy = problem.semantics.effective.feasibilityTolerance ?: return undecided
+    val direction = recession.direction.map { BigFraction.ofDouble(it) ?: return undecided }
+        .let { realDirection(it, problem) } ?: return undecided
+    val point = sample.copy(reals = reals, exactReals = null)
+    return if (objective != null && problem.provesUnboundedWithinTolerance(objective, point, direction, policy)) {
+        LeafRealResult(LpVerdict.UNBOUNDED, reals, direction = direction)
+    } else undecided
 }
 
 // Null when the direction moves a discrete column.
@@ -435,7 +460,11 @@ internal class LeafRealResult(
     // Whether an infeasibility refutation is the engine's numerical one, so no point within the source tolerance
     // completes the leaf either.
     val refutesWithinTolerance: Boolean = false,
-)
+) {
+    // Whether the reals are a float point that tolerance semantics accept rather than an exact completion.
+    val toleranceCompletion: Boolean
+        get() = verdict == LpVerdict.TOLERANCE_OPTIMUM || (verdict == LpVerdict.UNBOUNDED && exactReals == null)
+}
 
 internal fun LeafRealResult.checkedEncoding(
     encoded: Problem,

@@ -450,6 +450,9 @@ internal class RevisedSimplex(
     override var infeasibleRay: DoubleArray? = null
         private set
 
+    override var floatRecession: FloatLpRecession? = null
+        private set
+
     // Uncharged: it informs the budgeting policy, and a meter that grew when the policy is on would measure itself.
     private fun recordDegeneracy(y: DoubleArray) {
         if (!trackDegeneracy) return
@@ -605,6 +608,7 @@ internal class RevisedSimplex(
         infeasibleBasis = null
         infeasibleRow = -1
         infeasibleRay = null
+        floatRecession = null
         val failure = basisLifecycle.retire()
         basicValueCache.invalidate()
         solvedExactState = null
@@ -774,6 +778,7 @@ internal class RevisedSimplex(
         infeasibleBasis = null
         infeasibleRow = -1
         infeasibleRay = null
+        floatRecession = null
         ftranDensity = 1.0
         btranDensity = 1.0
         resetGamma()
@@ -1236,6 +1241,7 @@ internal class RevisedSimplex(
         infeasibleBasis = null
         infeasibleRow = -1
         infeasibleRay = null
+        floatRecession = null
         return true
     }
 
@@ -1273,6 +1279,7 @@ internal class RevisedSimplex(
         infeasibleBasis = null
         infeasibleRow = -1
         infeasibleRay = null
+        floatRecession = null
         return true
     }
 
@@ -1375,6 +1382,7 @@ internal class RevisedSimplex(
         infeasibleBasis = null
         infeasibleRow = -1
         infeasibleRay = null
+        floatRecession = null
         basicValueCache.invalidate()
     }
 
@@ -1515,6 +1523,7 @@ internal class RevisedSimplex(
                 infeasibleBasis = null
                 infeasibleRow = -1
                 infeasibleRay = null
+                floatRecession = null
             }
         }
     } catch (_: LpWorkExhausted) {
@@ -1575,6 +1584,7 @@ internal class RevisedSimplex(
         infeasibleBasis = null
         infeasibleRow = -1
         infeasibleRay = null
+        floatRecession = null
         basicValueCache.invalidate()
         solvedExactState = null
         return null
@@ -1594,6 +1604,7 @@ internal class RevisedSimplex(
         infeasibleBasis = null
         infeasibleRow = -1
         infeasibleRay = null
+        floatRecession = null
         observations.reset(warmAttempted)
         solveControl.resetWork()
         observations.lastPreparationOps = takePendingPreparationWork()
@@ -2282,6 +2293,21 @@ internal class RevisedSimplex(
         )
     }
 
+    // The power-of-two scaling is linear, so a scaled ray maps to original coordinates as a point's offset does.
+    private fun recession(beta: DoubleArray, scaled: DoubleArray): FloatLpRecession {
+        val direction = DoubleArray(n) { numerical.sourceCoordinate(it, scaled[it]) }
+        val point = FloatLpResult(
+            Basis(basicVar.copyOf(), status.copyOf(), captureEligible = false),
+            model.objectiveD(objectiveAt(beta)),
+            DoubleArray(m),
+            sourcePrimalPoint(beta),
+            observations.pivots,
+            optimal = false,
+            exactState = model.exactState,
+        )
+        return FloatLpRecession(point, direction)
+    }
+
     // A boxed iterate bounds only the boxed LP, a restriction of the real one, so it is withheld.
     private fun boundOnly(beta: DoubleArray): FloatLpResult? = if (artificialBounds.active) null else truncated(beta)
 
@@ -2859,6 +2885,7 @@ internal class RevisedSimplex(
                 basisLifecycle.kept = true
                 basicValueCache.retain(model, numerical, status, beta, primalOnly = true)
                 solvedExactState = model.exactState
+                floatRecession = primalPhases.unboundedRay?.let { recession(beta, it) }
                 stopped(LpFloatTermination.UNBOUNDED_CANDIDATE)
             }
             PrimalPhaseResult.NUMERICAL_FAILURE -> {

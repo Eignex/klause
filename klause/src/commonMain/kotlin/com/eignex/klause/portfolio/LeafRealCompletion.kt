@@ -136,16 +136,15 @@ internal class LeafRealCompletion(
         observeLp?.invoke(real.verdict, stats)
         observeLeaf(real)
         if (cancellation()) return Completion.Undecided(work)
+        if (real.toleranceCompletion) {
+            val completed = candidate.copy(reals = real.reals, exactReals = null)
+            return if (toleranceCheck?.invoke(completed) == true && !cancellation()) {
+                Completion.Witness(completed, work)
+            } else Completion.Undecided(work)
+        }
         return when (real.verdict) {
             LpVerdict.FEASIBLE, LpVerdict.ATTAINED_OPTIMUM, LpVerdict.UNBOUNDED ->
                 Completion.Witness(candidate.copy(reals = real.reals, exactReals = real.exactReals), work)
-
-            LpVerdict.TOLERANCE_OPTIMUM -> {
-                val completed = candidate.copy(reals = real.reals, exactReals = null)
-                if (toleranceCheck?.invoke(completed) == true && !cancellation()) {
-                    Completion.Witness(completed, work)
-                } else Completion.Undecided(work)
-            }
 
             // The rows the proof combines are what the candidate's discrete part cannot satisfy together.
             LpVerdict.INFEASIBLE -> Completion.Refuted(real.refutingFactors, work)
