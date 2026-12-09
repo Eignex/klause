@@ -44,14 +44,13 @@ import com.eignex.klause.lp.engine.LpCertifier
 import com.eignex.klause.lp.engine.LpCertifierCost
 import com.eignex.klause.lp.engine.LpClaim
 import com.eignex.klause.lp.engine.LpCounterResults
-import com.eignex.klause.lp.engine.LpDirectionalGain
+import com.eignex.klause.lp.engine.LpDirectionalCost
 import com.eignex.klause.lp.engine.LpFloatTermination
 import com.eignex.klause.lp.engine.LpModel
 import com.eignex.klause.lp.engine.LpPhaseMetrics
 import com.eignex.klause.lp.engine.LpPhaseTimer
 import com.eignex.klause.lp.engine.LpPricingOptions
 import com.eignex.klause.lp.engine.LpPrimalGuidance
-import com.eignex.klause.lp.engine.LpProbeMetrics
 import com.eignex.klause.lp.engine.LpScopedRows
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.engine.LpSolveCursor
@@ -1541,22 +1540,21 @@ internal class LpEngine(
     fun ownsNumericalBranchPoint(model: LpModel): Boolean =
         solveContext.numericalDeductions && propagator.ownsDirectionalPoint(model)
 
-    fun probeNumericalBranches(
+    fun priceNumericalBranches(
         model: LpModel,
         columns: IntArray,
-        splits: LongArray,
         allowance: Long,
-        observe: (LpProbeMetrics) -> Unit,
-    ): List<LpDirectionalGain>? {
+        charge: (Long) -> Unit,
+    ): List<LpDirectionalCost?>? {
         if (!ownsNumericalBranchPoint(model)) return null
         val work = minOf(allowance, numericalBranchProbeAllowance())
         val stop = params.cancellation or ExecutionControl { lpWorkAllowanceSpent() }
         val report = sink.lp.certificationObserver(LpRoute.NODE)
-        return propagator.directionalGains(model, columns, splits, work, stop) { metrics ->
-            noteNodeOverhead(metrics.work)
-            report.observePhase(LpPhaseMetrics(LpSolvePhase.NODE_DEDUCTION, "NUMERICAL_BRANCH_PROBE", 0L,
-                work = metrics.work, steps = metrics.completed))
-            observe(metrics)
+        return propagator.directionalCosts(model, columns, work, stop) { spent ->
+            noteNodeOverhead(spent)
+            report.observePhase(LpPhaseMetrics(LpSolvePhase.NODE_DEDUCTION, "NUMERICAL_BRANCH_PRICE", 0L,
+                work = spent))
+            charge(spent)
         }
     }
 

@@ -1,6 +1,7 @@
 package com.eignex.klause.backtrack.lp
 
 import com.eignex.klause.lp.bounding.LpEngine
+import com.eignex.klause.lp.engine.LpDirectionalCost
 import com.eignex.klause.lp.relaxation.LpRelaxation
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.solver.search.SearchDecision
@@ -8,6 +9,7 @@ import com.eignex.klause.solver.search.VarRef
 import com.eignex.klause.util.ExecutionControl
 import kotlin.math.abs
 import kotlin.math.floor
+import kotlin.math.sqrt
 
 internal class LpNumericalReliability(
     applyAdvice: Boolean, observe: (String) -> Unit, private val charge: (Long) -> Unit,
@@ -17,7 +19,6 @@ internal class LpNumericalReliability(
         { this.observe(it.removePrefix("PASSIVE_VARIABLE_")) }, charge)
     private var point: LpRelaxation? = null
     private var cutoff = Double.NaN
-    private var cutoffGain = Double.NaN
     private var objectiveNoise = Double.NaN
     private var attempts = 0
     private var work = 0L
@@ -37,7 +38,6 @@ internal class LpNumericalReliability(
         val gap = cutoff - full
         if (!gap.isFinite() || gap <= 0.0) return
         point = relaxation
-        cutoffGain = gap
         objectiveNoise = (abs(objective) + abs(full) + abs(cutoff) + 1.0) * OBJECTIVE_ROUNDING
     }
 
@@ -59,7 +59,7 @@ internal class LpNumericalReliability(
         val allowance = minOf(earned, engine.numericalBranchProbeAllowance(), MAX_WORK)
         if (allowance < MIN_WORK) return baseline
         if (!engine.ownsNumericalBranchPoint(relaxation.model)) {
-            observe("PROBE_NO_SCOPED_POINT")
+            observe("PRICE_NO_SCOPED_POINT")
             return baseline
         }
         val reference = candidate(session, relaxation, baseline, value(baseline)) ?: return baseline
@@ -67,18 +67,18 @@ internal class LpNumericalReliability(
             ?: return baseline
         if (engine.params.cancellation()) return baseline
         attempts++
-        observe("PROBE_BATCH")
-        val gains = engine.probeNumericalBranches(relaxation.model,
-            intArrayOf(challenger.column), longArrayOf(challenger.split),
-            allowance) { metrics ->
-            work += metrics.work
-            metrics.decline?.let { observe("PROBE_" + it.name) }
-            if (metrics.completed > 0) observe("PROBE_OPTIMAL_CHILD")
-        } ?: return baseline
-        val (down, up) = gains.single()
-        observe("PROBE_COMPLETED_PAIR")
-        if (minOf(down, up) <= objectiveNoise || maxOf(down, up) - objectiveNoise < cutoffGain) {
-            observe("PROBE_MISSED_CUTOFF")
+        observe("PRICE_BATCH")
+        val prices = engine.priceNumericalBranches(relaxation.model,
+            intArrayOf(reference.column, challenger.column), allowance) { work += it }
+        val ordinary = prices?.get(0)?.let { score(reference, it) }
+        val rival = prices?.get(1)?.let { score(challenger, it) }
+        if (ordinary == null || rival == null) {
+            observe("PRICE_UNAVAILABLE")
+            return baseline
+        }
+        observe("PRICE_COMPARABLE")
+        if (rival <= ordinary + objectiveNoise || rival <= objectiveNoise) {
+            observe("PRICE_FALLBACK")
             return baseline
         }
         return choice.select(challenger.choice, reference.choice, stamp,
@@ -113,6 +113,11 @@ internal class LpNumericalReliability(
 
     private class Candidate(val column: Int, val split: Long, val choice: LpPassiveVariableChoice.Candidate)
 
+    private fun score(candidate: Candidate, cost: LpDirectionalCost): Double {
+        val fraction = candidate.choice.point - candidate.split.toDouble()
+        return sqrt(cost.down * fraction) * sqrt(cost.up * (1.0 - fraction))
+    }
+
     private fun candidate(
         session: PropagationSession,
         relaxation: LpRelaxation,
@@ -134,8 +139,8 @@ internal class LpNumericalReliability(
         const val FRACTION_TOLERANCE = 1e-6
         const val OBJECTIVE_ROUNDING = 1e-12
         const val WORK_SHARE = 32L
-        const val MIN_WORK = 16_384L
-        const val MAX_WORK = 250_000L
+        const val MIN_WORK = 4096L
+        const val MAX_WORK = 65_536L
         const val MAX_ATTEMPTS = 4
     }
 }
