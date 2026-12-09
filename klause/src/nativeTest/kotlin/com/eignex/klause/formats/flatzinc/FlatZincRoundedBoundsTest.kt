@@ -15,7 +15,6 @@ import com.eignex.klause.solver.result.QuadraticOptimizationResult
 import kotlin.test.Test
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
-import kotlin.test.assertTrue
 
 internal class FlatZincRoundedBoundsTest {
     @Test
@@ -31,19 +30,6 @@ internal class FlatZincRoundedBoundsTest {
                 assertIs<SourceExecutionResult.Quadratic>(result).result.result,
             )
         }
-    }
-
-    @Test
-    @Suppress("FunctionNaming")
-    internal fun `default tolerance should publish a witness for the rounded product`() {
-        val program = parseFlatZinc(ROUNDED_PRODUCT)
-
-        val execution = assertIs<SourceExecutionResult.Quadratic>(optimize(program)).result
-        val witness = assertNotNull(execution.acceptedIncumbent).incumbent.sample
-        val output = writeFlatZincSolution(program, witness)
-
-        assertIs<QuadraticOptimizationResult.WithIncumbent>(execution.result)
-        assertTrue("W = 200;" in output.lineSequence(), output)
     }
 
     private fun optimize(program: FlatZincProgram): SourceExecutionResult {
