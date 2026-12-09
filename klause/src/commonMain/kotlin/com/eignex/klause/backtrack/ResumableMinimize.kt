@@ -582,7 +582,9 @@ internal class ResumableMinimize(
                 applyAdvice = params.lpDirectionalAdvice,
                 numericalReliability = if (!params.lpDirectionalGains && solver.lpSolveContext.numericalDeductions &&
                     problem.numRealVars > 0 && problem.numIntVars >= 2
-                ) LpNumericalReliability(sink.lp::observeDirectionalBranch) { lpEngine.noteNodeOverhead(it) }
+                ) LpNumericalReliability(params.lpDirectionalAdvice, sink.lp::observeDirectionalBranch) {
+                    lpEngine.noteNodeOverhead(it)
+                }
                 else null)
         } else
             null

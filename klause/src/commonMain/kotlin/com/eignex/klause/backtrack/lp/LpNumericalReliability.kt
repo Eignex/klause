@@ -1,21 +1,24 @@
 package com.eignex.klause.backtrack.lp
 
 import com.eignex.klause.lp.bounding.LpEngine
-import com.eignex.klause.lp.engine.LpDirectionalGain
 import com.eignex.klause.lp.relaxation.LpRelaxation
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.solver.search.VarRef
 import com.eignex.klause.util.ExecutionControl
+import kotlin.math.abs
 import kotlin.math.floor
-import kotlin.math.sqrt
 
-internal class LpNumericalReliability(observe: (String) -> Unit, private val charge: (Long) -> Unit) {
+internal class LpNumericalReliability(
+    applyAdvice: Boolean, observe: (String) -> Unit, private val charge: (Long) -> Unit,
+) {
     private val observe: (String) -> Unit = { observe("NUMERICAL_RELIABILITY_" + it) }
-    private val choice = LpPassiveVariableChoice(true,
+    private val choice = LpPassiveVariableChoice(applyAdvice,
         { this.observe(it.removePrefix("PASSIVE_VARIABLE_")) }, charge)
     private var point: LpRelaxation? = null
     private var cutoff = Double.NaN
+    private var cutoffGain = Double.NaN
+    private var objectiveNoise = Double.NaN
     private var attempts = 0
     private var work = 0L
 
@@ -30,9 +33,12 @@ internal class LpNumericalReliability(observe: (String) -> Unit, private val cha
     }
 
     fun record(relaxation: LpRelaxation, objective: Double) {
-        if (objective.isFinite() && cutoff.isFinite() &&
-            objective + relaxation.objectiveConstant.toDouble() < cutoff
-        ) point = relaxation
+        val full = objective + relaxation.objectiveConstant.toDouble()
+        val gap = cutoff - full
+        if (!gap.isFinite() || gap <= 0.0) return
+        point = relaxation
+        cutoffGain = gap
+        objectiveNoise = (abs(objective) + abs(full) + abs(cutoff) + 1.0) * OBJECTIVE_ROUNDING
     }
 
     fun branch(variable: VarRef, stamp: Int) = choice.branch(variable, stamp)
@@ -51,7 +57,11 @@ internal class LpNumericalReliability(observe: (String) -> Unit, private val cha
         if (baseline !is VarRef.IntVar || attempts >= MAX_ATTEMPTS || engine.params.cancellation()) return baseline
         val earned = ((engine.totalSolveWork() - work) / WORK_SHARE - work).coerceAtLeast(0L)
         val allowance = minOf(earned, engine.numericalBranchProbeAllowance(), MAX_WORK)
-        if (allowance < MIN_WORK || !engine.ownsNumericalBranchPoint(relaxation.model)) return baseline
+        if (allowance < MIN_WORK) return baseline
+        if (!engine.ownsNumericalBranchPoint(relaxation.model)) {
+            observe("PROBE_NO_SCOPED_POINT")
+            return baseline
+        }
         val reference = candidate(session, relaxation, baseline, value(baseline)) ?: return baseline
         val challenger = challenger(session, relaxation, reference, value, engine.params.cancellation)
             ?: return baseline
@@ -59,16 +69,18 @@ internal class LpNumericalReliability(observe: (String) -> Unit, private val cha
         attempts++
         observe("PROBE_BATCH")
         val gains = engine.probeNumericalBranches(relaxation.model,
-            intArrayOf(reference.column, challenger.column), longArrayOf(reference.split, challenger.split),
+            intArrayOf(challenger.column), longArrayOf(challenger.split),
             allowance) { metrics ->
             work += metrics.work
             metrics.decline?.let { observe("PROBE_" + it.name) }
             if (metrics.completed > 0) observe("PROBE_OPTIMAL_CHILD")
         } ?: return baseline
-        val referenceScore = score(gains[0])
-        val challengerScore = score(gains[1])
-        observe("PROBE_COMPLETED_COMPARISON")
-        if (challengerScore <= referenceScore || minOf(gains[1].down, gains[1].up) <= 0.0) return baseline
+        val (down, up) = gains.single()
+        observe("PROBE_COMPLETED_PAIR")
+        if (minOf(down, up) <= objectiveNoise || maxOf(down, up) - objectiveNoise < cutoffGain) {
+            observe("PROBE_MISSED_CUTOFF")
+            return baseline
+        }
         return choice.select(challenger.choice, reference.choice, stamp,
             fresh = { point === relaxation && !engine.params.cancellation() },
             reliable = { true })
@@ -118,12 +130,11 @@ internal class LpNumericalReliability(observe: (String) -> Unit, private val cha
         return Candidate(column, split, LpPassiveVariableChoice.Candidate(variable, point))
     }
 
-    private fun score(gain: LpDirectionalGain): Double = sqrt(gain.down) * sqrt(gain.up)
-
     private companion object {
         const val FRACTION_TOLERANCE = 1e-6
+        const val OBJECTIVE_ROUNDING = 1e-12
         const val WORK_SHARE = 32L
-        const val MIN_WORK = 4096L
+        const val MIN_WORK = 16_384L
         const val MAX_WORK = 250_000L
         const val MAX_ATTEMPTS = 4
     }
