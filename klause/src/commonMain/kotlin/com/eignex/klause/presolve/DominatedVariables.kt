@@ -224,7 +224,7 @@ internal object DominatedVariables {
     }
 
     private fun LinearRow.isVacuousBooleanRow(): Boolean {
-        if ((0 until size).any { !Term.isBool(ref(it)) }) return false
+        for (k in 0 until size) if (!Term.isBool(ref(k))) return false
         val upper = relation == LinearOp.LE
         var extreme = 0L
         try {

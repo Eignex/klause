@@ -7,6 +7,7 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.ScanMeter
 import com.eignex.util.collections.IntArrayList
 
 internal object CoverColumnDominance {
@@ -15,22 +16,26 @@ internal object CoverColumnDominance {
     private const val MAX_COMPARE_WORK = 1_000_000L
     private const val COMPARE_WORK_PER_ENTRY = 16L
 
-    private class Work(private val cancellation: ExecutionControl) {
+    // A visit is a few array reads, cheaper than one poll of the presolve stop chain, so the scan meter
+    // admits visits from a reservation and polls the stop once per block.
+    private class Work(cancellation: ExecutionControl) : AutoCloseable {
+        private val scan = ScanMeter(cancellation)
         private var remaining = MAX_INDEX_WORK
         var entries = 0L
             private set
 
         fun visit(): Boolean {
-            if (remaining == 0L || cancellation()) return false
+            if (remaining == 0L || !scan.visit(1L)) return false
             remaining--
             entries++
-            cancellation.charge(1L)
             return true
         }
 
         fun beginComparisons() {
             remaining = minOf(MAX_COMPARE_WORK, entries * COMPARE_WORK_PER_ENTRY)
         }
+
+        override fun close() = scan.close()
     }
 
     private class Column {
@@ -41,7 +46,10 @@ internal object CoverColumnDominance {
 
     fun pins(problem: Problem, costs: Map<Int, Long>, cancellation: ExecutionControl): List<Factor> {
         if (costs.isEmpty() || problem.numBoolVars > MAX_COLUMNS || cancellation()) return emptyList()
-        val work = Work(cancellation)
+        return Work(cancellation).use { work -> pins(problem, costs, work) }
+    }
+
+    private fun pins(problem: Problem, costs: Map<Int, Long>, work: Work): List<Factor> {
         var hasPositiveCost = false
         for (cost in costs.values) {
             if (!work.visit()) return emptyList()
