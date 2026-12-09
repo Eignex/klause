@@ -110,7 +110,7 @@ class MpsModeTest {
     }
 
     @Test
-    fun `a ray whose binary64 coefficient slope violates a row should leave a numerical point`() {
+    fun `a ray level only within binary64 rounding should be unbounded under tolerance`() {
         val source = File.createTempFile("mps-rounding-slope", ".mps").apply {
             writeText(
                 "ROWS\n N COST\n G R\n E E1\n E E2\nCOLUMNS\n X R 0.1 E1 1\n Y R 0.2 E2 1\n" +
@@ -124,7 +124,7 @@ class MpsModeTest {
             assertEquals(0, runCli(arguments))
         }
 
-        assertTrue("s SATISFIABLE" in text.lines(), text)
+        assertTrue("s UNBOUNDED" in text.lines(), text)
     }
 
     @Test

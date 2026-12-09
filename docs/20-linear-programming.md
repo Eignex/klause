@@ -969,7 +969,8 @@ The result carries numerical refutation separately from exact conflicts and cert
 an empty numerical ray rejects only the current leaf and supplies no learned clause.
 Such a request can also end the leaf as unbounded on the engine's float ray: the ray must move no
 discrete column, and the factors must recede along it from the float point within the source
-tolerance. The leaf keeps float reals, which the source check accepts as it does a tolerance
+tolerance, a non-strict row whose slope is within the rounding of its binary64 sum counting as
+level. The leaf keeps float reals, which the source check accepts as it does a tolerance
 optimum's; a ray that fails leaves the point as a private proposal.
 Fresh, retained and resumable leaf solves share this policy. Exact-only acceptance
 and exact repair requests require exact evidence.
