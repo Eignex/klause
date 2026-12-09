@@ -15,7 +15,6 @@ import com.eignex.klause.solver.validation.LinearSourceWitness
 import com.eignex.klause.solver.validation.capturedSourceSlack
 import com.eignex.klause.solver.validation.checkLinearSourceRecession
 import com.eignex.klause.solver.validation.checkLinearSourceWitness
-import com.eignex.klause.solver.validation.levelLinearSourceRay
 import com.eignex.klause.solver.validation.withinOptimalityGap
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_ONE
@@ -270,7 +269,8 @@ internal fun executeLinearSource(
             is SourceClaim.Ray -> {
                 val base = (prepared.check(claim.sample, stop) as? LinearSourceCheck.Accepted)?.witness
                 unboundedBaseCovered = coversUnboundedBase(base)
-                unboundedSourceRay = base != null && provesSourceRecession(base, prepared.sourceRay(claim), stop)
+                unboundedSourceRay = base != null &&
+                    checkLinearSourceRecession(base, prepared.sourceRay(claim), stop, withinRounding = numerical)
                 LinearSourceConclusion.UNBOUNDED
             }
 
@@ -297,7 +297,8 @@ internal fun executeLinearSource(
                     }
                     unboundedBaseCovered = coversUnboundedBase(base)
                     unboundedSourceRay = numerical && base != null && completed.unboundedDirection
-                        ?.let(prepared::sourceRay)?.let { ray -> provesSourceRecession(base, ray, stop) } == true
+                        ?.let(prepared::sourceRay)
+                        ?.let { ray -> checkLinearSourceRecession(base, ray, stop, withinRounding = true) } == true
                     LinearSourceConclusion.UNBOUNDED
                 }
 
@@ -504,11 +505,6 @@ private fun PreparedLinearSource.matchesNativeObjective(
     val difference = (value - native).magnitude()
     return difference <= capturedSourceSlack(feasibility, native, native.magnitude() + constant + terms) && !stop()
 }
-
-// A working ray proves the source unbounded as read, or once leveled onto the exact rows its projection keeps level.
-private fun provesSourceRecession(base: LinearSourceWitness, ray: List<BigFraction>, stop: ExecutionControl): Boolean =
-    checkLinearSourceRecession(base, ray, stop) ||
-        levelLinearSourceRay(base, ray, stop)?.let { checkLinearSourceRecession(base, it, stop) } == true
 
 // A ray over the working reals in source declaration order; integer backings never move along it.
 private fun PreparedLinearSource.sourceRay(direction: List<BigFraction>): List<BigFraction>? {

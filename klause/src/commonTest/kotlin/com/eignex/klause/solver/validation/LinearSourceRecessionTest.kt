@@ -154,29 +154,35 @@ class LinearSourceRecessionTest {
     }
 
     @Test
-    fun `a ray whose row slope is negative only in exact decimals should prove no recession`() {
-        val source = LinearSourceProblem(
-            listOf("x", "y", "z").map { LinearSourceVariable(it, false, lower = SemanticRational.ZERO) },
-            listOf(
-                LinearSourceRow(listOf(term(0, 1, 10), term(1, 2, 10),
-                    LinearSourceTerm(2, SemanticRational.of(bigIntOf(-30_000_000_000_000_001L),
-                        bigIntOf(100_000_000_000_000_000L)))), lower = SemanticRational.ZERO),
-                LinearSourceRow(listOf(term(0, 1, 1), term(2, -1, 1)), SemanticRational.ZERO, SemanticRational.ZERO),
-                LinearSourceRow(listOf(term(1, 1, 1), term(2, -1, 1)), SemanticRational.ZERO, SemanticRational.ZERO),
-            ),
-            LinearSourceObjective(listOf(term(2, -1, 1))),
-        )
-        val base = witness(source, BigFraction.ZERO, BigFraction.ZERO, BigFraction.ZERO)
-        val ray = listOf(BigFraction.ONE, BigFraction.ONE, BigFraction.ONE)
-
-        val leveled = levelLinearSourceRay(base, ray, ExecutionControl.Never)
+    fun `a ray level only in binary64 should prove no recession when read exactly`() {
+        val (base, ray) = binary64LevelRay()
 
         assertFalse(checkLinearSourceRecession(base, ray, ExecutionControl.Never))
-        assertFalse(checkLinearSourceRecession(base, assertNotNull(leveled), ExecutionControl.Never))
     }
 
     @Test
-    fun `a ray level only in binary64 should be leveled onto the exact source row`() {
+    fun `a ray level only in binary64 should prove recession within rounding`() {
+        val (base, ray) = binary64LevelRay()
+
+        assertTrue(checkLinearSourceRecession(base, ray, ExecutionControl.Never, withinRounding = true))
+    }
+
+    @Test
+    fun `a row slope beyond binary64 rounding should prove no recession within rounding`() {
+        val source = LinearSourceProblem(
+            listOf("x", "z").map { LinearSourceVariable(it, false, lower = SemanticRational.ZERO) },
+            listOf(LinearSourceRow(listOf(term(0, 3, 10), term(1, -31, 100)), lower = SemanticRational.ZERO)),
+            LinearSourceObjective(listOf(term(1, -1, 1))),
+        )
+        val base = witness(source, BigFraction.ZERO, BigFraction.ZERO)
+
+        assertFalse(
+            checkLinearSourceRecession(base, listOf(BigFraction.ONE, BigFraction.ONE), ExecutionControl.Never,
+                withinRounding = true),
+        )
+    }
+
+    private fun binary64LevelRay(): Pair<LinearSourceWitness, List<BigFraction>> {
         val source = LinearSourceProblem(
             listOf("x", "y", "z").map { LinearSourceVariable(it, false, lower = SemanticRational.ZERO) },
             listOf(LinearSourceRow(listOf(term(0, 1, 10), term(1, 2, 10), term(2, -3, 10)),
@@ -185,12 +191,7 @@ class LinearSourceRecessionTest {
         )
         val base = witness(source, BigFraction.ZERO, BigFraction.ZERO, BigFraction.ZERO)
         val projected = assertNotNull(BigFraction.ofDouble(0.3)) * assertNotNull(BigFraction.ofDouble(0.1)).reciprocal()
-        val ray = listOf(projected, BigFraction.ZERO, BigFraction.ONE)
-
-        val leveled = assertNotNull(levelLinearSourceRay(base, ray, ExecutionControl.Never))
-
-        assertFalse(checkLinearSourceRecession(base, ray, ExecutionControl.Never))
-        assertTrue(checkLinearSourceRecession(base, leveled, ExecutionControl.Never))
+        return base to listOf(projected, BigFraction.ZERO, BigFraction.ONE)
     }
 
     private fun witness(source: LinearSourceProblem, vararg values: BigFraction): LinearSourceWitness =
