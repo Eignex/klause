@@ -31,11 +31,17 @@ interface LinearRow {
     val bound: Long get() = (constants as IntegerConstants).bound
 
     /** Whether every term is an integer column. */
-    val isIntegerOnly: Boolean get() = (0 until size).all { Term.isInt(ref(it)) }
+    val isIntegerOnly: Boolean get() {
+        for (k in 0 until size) if (!Term.isInt(ref(k))) return false
+        return true
+    }
 
     /** Whether an unconditional, non-strict row admits 64-bit presolve arithmetic. */
-    val isLongUnconditional: Boolean get() = constants is IntegerConstants && activator == ALWAYS && !strict &&
-        (0 until size).none { Term.isReal(ref(it)) }
+    val isLongUnconditional: Boolean get() {
+        if (constants !is IntegerConstants || activator != ALWAYS || strict) return false
+        for (k in 0 until size) if (Term.isReal(ref(k))) return false
+        return true
+    }
 
     /** Row factories retaining compact coefficient storage. */
     companion object {
