@@ -79,7 +79,14 @@ internal class LpNumericalChildOrder(
         report("BOUND_CHECKED_PAIR")
         val first = if (downFirst) bounds.down else bounds.up
         val second = if (downFirst) bounds.up else bounds.down
-        if (first - second <= objectiveNoise || engine.params.cancellation()) return alternatives
+        val localCutoff = cutoff - relaxation.objectiveConstant.toDouble()
+        val firstAtCutoff = first - localCutoff > objectiveNoise
+        val secondAtCutoff = second - localCutoff > objectiveNoise
+        if (firstAtCutoff) report("FIRST_CHILD_CUTOFF")
+        if (secondAtCutoff) report("SECOND_CHILD_CUTOFF")
+        if (!firstAtCutoff || localCutoff - second <= objectiveNoise || engine.params.cancellation()) {
+            return alternatives
+        }
         report("PROPOSAL_CHANGED")
         expected = if (applyAdvice) alternatives[1] else alternatives[0]
         return if (applyAdvice) alternatives.asReversed() else alternatives
