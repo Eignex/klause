@@ -128,6 +128,24 @@ class MpsModeTest {
     }
 
     @Test
+    fun `the default portfolio should decide a scaled tolerance row under the selected certification policy`() {
+        val source = File.createTempFile("mps-scaled-tolerance-mixed", ".mps").apply {
+            writeText(
+                "ROWS\n N COST\n G R\nCOLUMNS\n M0 MARKER INTORG\n Y COST 1 R 1\n M1 MARKER INTEND\n" +
+                    " X COST 1 R 3e10\nRHS\n RHS R 10000001000\nBOUNDS\n UP B X 0.3333333333333333\n" +
+                    " UP B Y 1\nENDATA\n",
+            )
+            deleteOnExit()
+        }
+        for (exact in listOf(false, true)) {
+            val flags = if (exact) arrayOf("--exact") else emptyArray()
+            val text = captureStdout { assertEquals(0, runCli(arrayOf("-p", "1", *flags, source.absolutePath))) }
+
+            assertTrue((if (exact) "s UNSATISFIABLE" else "s OPTIMUM FOUND") in text.lines(), text)
+        }
+    }
+
+    @Test
     fun `completed native refutations should report under the selected certification policy`() {
         val source = File.createTempFile("mps-tolerated-empty-row", ".mps").apply {
             writeText("ROWS\n N COST\n G R\nCOLUMNS\n X COST 0\nRHS\n RHS R 0.00000005\nENDATA\n")
