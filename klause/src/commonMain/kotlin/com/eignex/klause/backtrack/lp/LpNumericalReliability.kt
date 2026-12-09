@@ -72,7 +72,7 @@ internal class LpNumericalReliability(
             intArrayOf(reference.column, challenger.column), allowance) { work += it }
         val ordinary = prices?.get(0)?.let { score(reference, it) }
         val rival = prices?.get(1)?.let { score(challenger, it) }
-        if (ordinary == null || rival == null) {
+        if (ordinary == null || !ordinary.isFinite() || rival == null || !rival.isFinite()) {
             observe("PRICE_UNAVAILABLE")
             return baseline
         }
