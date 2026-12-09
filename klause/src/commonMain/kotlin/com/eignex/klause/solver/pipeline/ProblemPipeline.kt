@@ -15,6 +15,7 @@ import com.eignex.klause.solver.result.LpRoute
 import com.eignex.klause.solver.result.LpStats
 import com.eignex.klause.solver.result.LpStatsSink
 import com.eignex.klause.solver.validation.marginRow
+import com.eignex.klause.solver.validation.readsToleranceSlack
 import com.eignex.klause.solver.validation.statesStrictMargin
 import com.eignex.klause.solver.validation.strictMargin
 import com.eignex.klause.util.ExecutionControl
@@ -422,7 +423,8 @@ private fun Problem.withNumericalRealSemantics(control: ExecutionControl): Probl
 // sides, so keeping it can move a column to CP or admit a complete fragment, never the reverse.
 private fun Problem.proveBounded(cancellation: ExecutionControl, lpStats: LpStatsSink?): BoundedRouting {
     if (hasFiniteIntegerRanges()) return BoundedRouting.Proved(this)
-    val closed = when (val outcome = closeOpenBounds(cancellation, lpStats)) {
+    // A refutation is an exact decision of the rows, which a source read within a slack does not admit.
+    val closed = when (val outcome = closeOpenBounds(cancellation, lpStats, refutes = !readsToleranceSlack())) {
         OpenPresolveResult.Refuted -> return BoundedRouting.Refuted
         is OpenPresolveResult.Tightened -> outcome
     }

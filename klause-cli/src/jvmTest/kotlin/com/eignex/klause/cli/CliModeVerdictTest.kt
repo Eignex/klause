@@ -199,7 +199,8 @@ class CliModeVerdictTest {
 
     private fun strictGapTerminals(model: String) =
         mapOf("default" to emptyArray<String>(), "exact" to arrayOf("--exact")).mapValues { (_, args) ->
-            solveFlatZinc(model, *args).lines().first { it == "==========" || it == "=====UNSATISFIABLE=====" }
+            solveFlatZinc(model, *args).lines()
+                .first { it == "==========" || it == "=====UNSATISFIABLE=====" || it == "=====UNKNOWN=====" }
         }
 
     @Test
@@ -213,7 +214,7 @@ class CliModeVerdictTest {
     fun `the exact flag should accept a strict row gap below the fixed margin beside a product`() {
         val terminals = strictGapTerminals("$strictGapRows constraint float_times(x,y,p); solve satisfy;")
 
-        assertEquals(mapOf("default" to "=====UNSATISFIABLE=====", "exact" to "=========="), terminals)
+        assertEquals(mapOf("default" to "=====UNKNOWN=====", "exact" to "=========="), terminals)
     }
 
     @Test
@@ -281,15 +282,15 @@ class CliModeVerdictTest {
     }
 
     @Test
-    fun `the default engine should satisfy a float product without the grid`() {
-        val out = solveFlatZinc("$gridProduct solve satisfy;", "-e", "mixed")
+    fun `the mixed engine should satisfy an exact float product without the grid`() {
+        val out = solveFlatZinc("$gridProduct solve satisfy;", "-e", "mixed", "--exact")
 
         assertTrue("==========" in out.lines() && "klause-float-claim" !in out, out)
     }
 
     @Test
-    fun `the default engine should refute an infeasible float product without the grid`() {
-        val out = solveFlatZinc("$gridProduct constraint float_le(z,0.2); solve satisfy;", "-e", "mixed")
+    fun `the mixed engine should refute an infeasible exact float product without the grid`() {
+        val out = solveFlatZinc("$gridProduct constraint float_le(z,0.2); solve satisfy;", "-e", "mixed", "--exact")
 
         assertTrue("=====UNSATISFIABLE=====" in out.lines() && "klause-float-claim" !in out, out)
     }

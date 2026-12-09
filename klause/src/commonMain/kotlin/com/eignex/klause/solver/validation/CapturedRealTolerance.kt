@@ -123,6 +123,17 @@ internal fun verifyCapturedRealTolerance(
 ): Verification<Sample, Unit> =
     RealToleranceScope.of(source).verify(source, sample, policy, cancellation, integerRows = true)
 
+// Whether some relation over real coordinates reads a positive feasibility slack.
+internal fun Problem.readsRealSlack(): Boolean {
+    val policy = semantics.effective.feasibilityTolerance
+    return policy != null && !policy.isExact && numRealVars > 0 && RealToleranceScope.of(this).readsSlack
+}
+
+// Whether acceptance reads a positive feasibility slack anywhere: in every row of a format that leaves its floats
+// untyped, and otherwise in a relation over real coordinates.
+internal fun Problem.readsToleranceSlack(): Boolean =
+    if (semantics.effective.floats == null) semantics.relaxesFeasibility else readsRealSlack()
+
 // Acceptance of real completions within the tolerance the source declares. It is null when that tolerance is
 // zero or absent, when there is no real coordinate, or when no real component reads the slack.
 //
@@ -290,28 +301,6 @@ internal fun Factor.toleranceReading(): ToleranceReading? = when (this) {
 
 // Whether this relation over real coordinates has a tolerance reading, as [RealToleranceScope] defines it.
 internal fun Factor.hasToleranceReading(): Boolean = toleranceReading() != null
-
-// The coordinates a relation read through its coordinates holds within the slack, as [RealToleranceScope] defines it:
-// the result of `r = f(x)`, for a product with finite choices also the operand that selects a member, and the
-// coordinate of a finite membership. Null for any other reading, and for a relation whose read coordinate also states
-// an operand.
-internal fun Factor.slackCoordinates(): IntArray? {
-    if (toleranceReading() != ToleranceReading.COORDINATES) return null
-    val (read, operands) = when (this) {
-        is RealAbs -> intArrayOf(result) to intArrayOf(operand)
-        is RealArrayMinMax -> intArrayOf(result) to xs
-        is RealElement -> intArrayOf(result) to if (arrIsVars) entries else intArrayOf()
-        is RealProduct -> intArrayOf(result) to intArrayOf(realOperand)
-        is ContinuousProduct -> finiteChoices?.let { choices ->
-            intArrayOf(result, choices.operand) to intArrayOf(if (choices.operand == a) b else a)
-        } ?: (intArrayOf(result) to intArrayOf(a, b))
-        is Power -> intArrayOf((result as Power.Coordinate.Real).id.index) to
-            intArrayOf((base as Power.Coordinate.Real).id.index)
-        is RealFiniteDomain -> intArrayOf(variable) to intArrayOf()
-        else -> return null
-    }
-    return read.takeIf { read.distinct().size == read.size && read.none { it in operands } }
-}
 
 // Whether an active row reads the slack: a strict row and a disequality hold exactly.
 internal val LinearRow.readsSlack: Boolean get() = !strict && relation != LinearOp.NE

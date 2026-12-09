@@ -175,11 +175,9 @@ Narrowing runs only where a binary64 value is published: the FlatZinc writer and
 publish their exact witnesses as captured, with the mean of the converted interval
 endpoints as a search guide for the approximate coordinate. Each publication narrows
 under a private allowance, apart from any search budget and from a token that has
-already stopped. The one exception is a tolerance-widened polynomial witness, whose
-floats decide its acceptance: it is narrowed under the verification token and withheld
-when a value stays unsettled. A stopped narrowing keeps the narrowest intervals reached
-and publishes their rounded midpoints; `Sample.undeterminedReals` lists such
-coordinates, and the exact scalar is unchanged.
+already stopped. A stopped narrowing keeps the narrowest intervals reached and
+publishes their rounded midpoints; `Sample.undeterminedReals` lists such coordinates,
+and the exact scalar is unchanged.
 
 ### Algebraic arithmetic and lifting
 

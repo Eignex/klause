@@ -108,6 +108,9 @@ excludes the auxiliary objective definition. A refutation settles the conjunctio
 while component satisfaction leaves the unavailable remainder undecided. Positive
 tolerance requires source-wide coverage for a refutation. An infeasible constant
 row stays an explicit contradiction.
+Under positive tolerance an MPS source takes no
+[open linear](18-linear-arithmetic.md#linear-integer-arithmetic) decision: one whose
+integer bounds routing cannot prove finite reports UNKNOWN as unsupported.
 
 ## Tolerance publication
 
@@ -125,11 +128,11 @@ presolved rows, cuts and auxiliary columns can take other exponents. Each source
 its exponents once from its coefficients, under the budget of the first reader that
 needs them, and a matrix whose nonzero magnitudes lie in `[0.2, 5]` or that holds a
 non-finite coefficient keeps every `p(r) = 0`. Witness acceptance, nominal-equivalence
-qualification, the absolute-tolerance envelope, leaf search rows and polynomial row
-widening read the source's exponents. LP relaxation rows, source and derived, carry no
-tolerance of their own: the float LP's feasibility tolerance on its equilibrated
-working rows serves as the row tolerance. On the LP
-side, acceptance of the LP's point is the only reader of the source's exponents.
+qualification, the absolute-tolerance envelope and leaf search rows read the source's
+exponents. LP relaxation rows, source and derived, carry no tolerance of their own: the
+float LP's feasibility tolerance on its equilibrated working rows serves as the row
+tolerance. On the LP side, acceptance of the LP's point is the only reader of the
+source's exponents.
 For binary64 MPS with only integer columns, source preparation widens the working
 rows and bounds before exact integer propagation when nominal equivalence cannot be
 established and relative tolerance is zero. The absolute-tolerance envelope can

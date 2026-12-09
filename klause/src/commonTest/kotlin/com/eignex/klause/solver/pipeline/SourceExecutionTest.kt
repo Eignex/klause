@@ -6,6 +6,11 @@ import com.eignex.klause.factor.arithmetic.ContinuousProduct
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.global.AllDifferent
+import com.eignex.klause.formats.flatzinc.parseFlatZinc
+import com.eignex.klause.formats.flatzinc.prepareSourceExecution
+import com.eignex.klause.formats.flatzinc.sourceAttachment
+import com.eignex.klause.formats.mps.Mps
+import com.eignex.klause.formats.mps.toLinearSourceProblem
 import com.eignex.klause.formats.smtlib.SmtLib
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntBounds
@@ -20,7 +25,9 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.ProblemSettings
+import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.klause.ir.SemanticRational
+import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.lp.engine.LpExactCapture
 import com.eignex.klause.lp.engine.LpZeroObjectivePricing
@@ -676,5 +683,115 @@ class SourceExecutionTest {
         val native = assertIs<OpenTheoryExecution.Satisfy>(result.result)
         assertEquals(TerminationReason.Timeout, assertIs<OpenTheoryResult.Unknown>(native.result).reason)
         assertSame(source.semantics, result.semantics)
+    }
+
+    private val theorySources: Map<String, (SemanticOverrides) -> SourceExecutionResult> = mapOf(
+        "polynomial" to { overrides ->
+            executeFlatZinc("""
+                var -10.0..10.0: x;
+                var -10.0..10.0: y;
+                var -100.0..100.0: p;
+                constraint float_times(x, y, p);
+                constraint float_lin_eq([1.0], [p], 2.0);
+                constraint float_lin_eq([1.0, -1.0], [x, y], 1.0);
+                solve satisfy;
+            """.trimIndent(), overrides)
+        },
+        "open reals" to { overrides ->
+            executeFlatZinc("""
+                var float: x;
+                var float: y;
+                constraint float_lin_le([1.0, 1.0], [x, y], 10.0);
+                constraint float_lin_ne([1.0, -1.0], [x, y], 0.0);
+                solve satisfy;
+            """.trimIndent(), overrides)
+        },
+        "open integers" to { overrides ->
+            executeMps("""
+                NAME openint
+                ROWS
+                 N obj
+                 G r1
+                 L r2
+                COLUMNS
+                 M1 MARKER INTORG
+                 x obj 1 r1 3
+                 x r2 1
+                 M2 MARKER INTEND
+                 y obj 1 r1 1
+                 y r2 -1
+                RHS
+                 rhs r1 1.5
+                 rhs r2 7
+                BOUNDS
+                 FR bnd x
+                 FR bnd y
+                ENDATA
+            """.trimIndent(), overrides)
+        },
+        "infeasible open integers" to { overrides ->
+            executeMps("""
+                NAME crossed
+                ROWS
+                 N obj
+                 G r1
+                 L r2
+                COLUMNS
+                 M1 MARKER INTORG
+                 x obj 1 r1 1
+                 x r2 1
+                 y obj 1 r1 1
+                 y r2 1
+                 M2 MARKER INTEND
+                RHS
+                 rhs r1 5
+                 rhs r2 3
+                BOUNDS
+                 FR bnd x
+                 FR bnd y
+                ENDATA
+            """.trimIndent(), overrides)
+        },
+    )
+
+    private fun executeMps(source: String, overrides: SemanticOverrides): SourceExecutionResult {
+        val captured = assertNotNull(Mps.parse(source, overrides).toLinearSourceProblem())
+        return SourceSetup.execute(SourceExecutionRequest(SourceSetup.prepare(SourceSetupRequest(
+            SourceAttachment(captured, ProblemSettings()), ExecutionOperation.OPTIMIZE, FiniteEngine.BACKTRACK))))
+    }
+
+    private fun executeFlatZinc(source: String, overrides: SemanticOverrides): SourceExecutionResult {
+        val program = parseFlatZinc(source, semanticOverrides = overrides)
+        val invocation = program.prepareSourceExecution(SourceSetupRequest(program.sourceAttachment(),
+            ExecutionOperation.SATISFY, FiniteEngine.BACKTRACK))
+        return SourceSetup.execute(SourceExecutionRequest(invocation))
+    }
+
+    @Test
+    fun `a source read within a slack should decline the exact theory routes`() {
+        val reasons = theorySources.mapValues { (_, execute) ->
+            (execute(SemanticOverrides()) as? SourceExecutionResult.Declined)?.reason
+        }
+
+        assertEquals(theorySources.mapValues { TerminationReason.Unsupported }, reasons)
+    }
+
+    @Test
+    fun `a zero tolerance should keep the exact theory routes deciding`() {
+        val exact = SemanticOverrides(feasibilityTolerance = SourceTolerance())
+
+        val verdicts = theorySources.mapValues { (_, execute) ->
+            when (val result = execute(exact)) {
+                is SourceExecutionResult.Polynomial -> result.result.result::class.simpleName
+                is SourceExecutionResult.Linear -> when (val native = result.result) {
+                    is OpenTheoryExecution.Satisfy -> native.result::class.simpleName
+                    is OpenTheoryExecution.Optimize -> native.result::class.simpleName
+                }
+                else -> result::class.simpleName
+            }
+        }
+
+        assertEquals(mapOf("polynomial" to "Sat", "open reals" to "Sat", "open integers" to "Optimal",
+            "infeasible open integers" to "Refuted"), verdicts)
     }
 }

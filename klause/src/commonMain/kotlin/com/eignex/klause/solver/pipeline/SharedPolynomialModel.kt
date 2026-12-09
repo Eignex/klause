@@ -40,8 +40,6 @@ internal class SharedPolynomialModel private constructor(
     val integerColumns: Map<Int, Int>,
     val finiteFactorIndices: List<Int>,
     val encodingAttributions: List<EncodingAttribution>,
-    // The source slack [service] states, or null when its formula is the exact source.
-    val tolerance: PolynomialTolerance?,
 ) {
     val finiteEnforcingFactors: Set<Int> = finiteFactorIndices.indices.filter { local ->
         encodingAttributions.any { it.sourceFactorIndex == finiteFactorIndices[local] }
@@ -76,7 +74,6 @@ internal class SharedPolynomialModel private constructor(
             sourceFormula: PolynomialRealFormula?,
             projections: PreparedFactorProjections,
             cancellation: ExecutionControl,
-            widening: PolynomialTolerance? = null,
             onFailure: (EncoderFailure) -> Unit = {},
             onDecline: (EncoderDecline) -> Unit,
         ): SharedPolynomialModel? {
@@ -87,25 +84,17 @@ internal class SharedPolynomialModel private constructor(
                 onDecline(EncoderDecline.RESOURCE)
                 return true
             }
-            fun visit(): Boolean {
-                if (widening == null) return true
-                stop.charge(1)
-                return !stopped()
-            }
             if (stopped()) return null
             for (id in 0 until source.numIntVars) {
-                if (!visit() || !source.intBounds.hasLower(id) || !source.intBounds.hasUpper(id)) return null
+                if (!source.intBounds.hasLower(id) || !source.intBounds.hasUpper(id)) return null
             }
             val participating = BooleanArray(source.numFactors)
             val relevantIntegers = BooleanArray(source.numIntVars)
             val relevantBooleans = BooleanArray(source.numBoolVars)
             for ((index, factor) in source.factors.withIndex()) {
-                if (stopped() || !visit()) return null
+                if (stopped()) return null
                 val continuous = factor.variables.reals.isNotEmpty() ||
-                    factor.linearForm?.rows?.any {
-                        if (!visit()) return null
-                        it.constants is RealConstants
-                    } == true
+                    factor.linearForm?.rows?.any { it.constants is RealConstants } == true
                 val required = continuous ||
                     projections.capabilities(index).propagation == PropagationCapability.UNSUPPORTED
                 if (required) participating[index] = true
@@ -115,15 +104,10 @@ internal class SharedPolynomialModel private constructor(
                 if (stopped()) return null
                 changed = false
                 for ((index, factor) in source.factors.withIndex()) {
-                    if (stopped() || !visit()) return null
+                    if (stopped()) return null
                     if (!participating[index] && projections.encoder(index, EncodingTarget.POLYNOMIAL).enforcesSource) {
-                        val sharesColumn = factor.intVars.any {
-                            if (!visit()) return null
-                            relevantIntegers[it]
-                        } || factor.boolVars.any {
-                            if (!visit()) return null
-                            relevantBooleans[it]
-                        }
+                        val sharesColumn = factor.intVars.any { relevantIntegers[it] } ||
+                            factor.boolVars.any { relevantBooleans[it] }
                         if (sharesColumn) {
                             participating[index] = true
                             changed = true
@@ -131,14 +115,12 @@ internal class SharedPolynomialModel private constructor(
                     }
                     if (participating[index]) {
                         for (id in factor.intVars) {
-                            if (!visit()) return null
                             if (!relevantIntegers[id]) {
                                 relevantIntegers[id] = true
                                 changed = true
                             }
                         }
                         for (id in factor.boolVars) {
-                            if (!visit()) return null
                             if (!relevantBooleans[id]) {
                                 relevantBooleans[id] = true
                                 changed = true
@@ -147,10 +129,7 @@ internal class SharedPolynomialModel private constructor(
                     }
                 }
             }
-            val selectedFactors = participating.indices.filter {
-                if (!visit()) return null
-                participating[it]
-            }
+            val selectedFactors = participating.indices.filter { participating[it] }
             val request = projections.requestEncoders(EncodingTarget.POLYNOMIAL,
                 selectedFactors, cancellation = stop,
                 onFailure = onFailure, onDecline = onDecline)
@@ -163,9 +142,8 @@ internal class SharedPolynomialModel private constructor(
             val kept = ArrayList<Int>()
             val attributions = ArrayList<EncodingAttribution>()
             val installationStop = request.cancellation
-            val tolerance = widening?.takeIf { sourceFormula == null }
-            // Both the exact and the widened formula state an unconditional strict real row as its closed margin row,
-            // the row acceptance and the finite lane read.
+            // An unconditional strict real row is stated as its closed margin row, the row acceptance and the finite
+            // lane read.
             val margin = if (sourceFormula == null) {
                 source.semantics.effective.feasibilityTolerance.strictMargin()
             } else BigFraction.ZERO
@@ -176,11 +154,9 @@ internal class SharedPolynomialModel private constructor(
                 if (projections.hasFinitePeer(index)) kept += index
                 if (!participating[index]) continue
                 val selected = request.encoders[selectedIndex++]
-                val widened = tolerance?.takeIf { it.widens(factor) }
-                val substituted = LinkedHashMap<Int, Int>()
                 val encoding = PolynomialEncodingContext(index, factor, lowering, installationStop,
                     integerCoordinate = { integerIds.getOrPut(it) { lowering.opaqueReal().id.index } },
-                    realCoordinate = { substituted[it] ?: it })
+                    realCoordinate = { it })
                 val decline = try {
                     when {
                         factor.statesStrictMargin(margin) -> null.also {
@@ -188,19 +164,7 @@ internal class SharedPolynomialModel private constructor(
                                 { id -> encoding.integer(SourceIntId(id)) }, { id -> encoding.real(SourceRealId(id)) },
                                 encoding::conditional))
                         }
-                        widened == null -> selected.install(factor, encoding)
-                        widened.readsRows(factor) -> null.also { encoding.polynomial(widened.rows(factor, encoding)) }
-                        else -> {
-                            val isolated = widened.substitutions(factor)
-                            if (isolated == null) {
-                                val formula = widened.coordinates(factor, encoding)
-                                if (formula == null) EncoderDecline.UNSUPPORTED
-                                else null.also { encoding.polynomial(formula) }
-                            } else {
-                                for (id in isolated) substituted[id] = lowering.opaqueReal().id.index
-                                selected.install(factor, encoding)
-                            }
-                        }
+                        else -> selected.install(factor, encoding)
                     }
                 } catch (_: PolynomialSourceInterrupted) {
                     EncoderDecline.RESOURCE
@@ -211,13 +175,11 @@ internal class SharedPolynomialModel private constructor(
                     return null
                 }
                 formulas += encoding.formulas
-                for ((id, exact) in substituted) formulas += checkNotNull(widened).band(real(id), real(exact))
                 attributions += encoding.attribution()
             }
             val fixedReals = LinkedHashMap<Int, BigFraction>()
             for (id in 0 until source.numRealVars) {
                 if (stopped()) return null
-                if (tolerance != null) stop.charge(1)
                 val lower = source.realLower[id]
                 val upper = source.realUpper[id]
                 if (lower.isNaN() || upper.isNaN()) return null
@@ -227,13 +189,11 @@ internal class SharedPolynomialModel private constructor(
                 val lowerValue = BigFraction.ofDouble(lower)
                 val upperValue = BigFraction.ofDouble(upper)
                 if (lowerValue != null) {
-                    val slack = tolerance?.declaration(id, lowerValue) ?: BigFraction.ZERO
-                    formulas += bound(real(id), PolynomialRelation.GE, lowerValue - slack)
-                    if (slack.isZero && lower == upper) fixedReals[id] = lowerValue
+                    formulas += bound(real(id), PolynomialRelation.GE, lowerValue)
+                    if (lower == upper) fixedReals[id] = lowerValue
                 }
                 if (upperValue != null) {
-                    val slack = tolerance?.declaration(id, upperValue) ?: BigFraction.ZERO
-                    formulas += bound(real(id), PolynomialRelation.LE, upperValue + slack)
+                    formulas += bound(real(id), PolynomialRelation.LE, upperValue)
                 }
             }
             if (stopped()) return null
@@ -246,7 +206,6 @@ internal class SharedPolynomialModel private constructor(
                 integerIds.toMap(),
                 kept.toList(),
                 attributions.toList(),
-                tolerance,
             )
         }
 

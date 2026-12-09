@@ -281,57 +281,13 @@ Each strategy uses the plan in its own way:
 
 Rejected heuristic candidates never establish a global refutation.
 
-#### Tolerance-widened formulas
+#### Tolerance sources
 
-A factor source routed here whose acceptance reads a positive slack is decided on the
-unpresolved formula lowered by `PolynomialTolerance`. Active non-strict comparisons
-measure their scale as the maximum of the absolute bound and the sum of the original
-term magnitudes. This sum includes activity from mixed-sign terms even when their
-signed sum cancels. A relation `r = f(x)` measures the residual against
-`abs(r) + abs(f(x))`, including when the result is one of the operands.
-Constant selections use the corresponding single-term row. Declarations and
-finite memberships use their endpoint or member magnitudes. A product with finite
-choices uses the selected member in its product and its membership band. Any choice
-guards identify that member exactly.
-
-A false activator keeps the exact complement. Reified strict rows, disequalities,
-distinctness and other relations in exact components hold exactly. An unconditional
-strict row in any component uses the closed row `a·x <= b - 1e-6` at positive
-tolerance. A declaration fixed at zero remains fixed under relative-only tolerance.
-The widened formula supplies the constraints for LP envelopes, refinement and exact
-completion. The declared box supplies no root objective bound on the widened route.
-SMT-LIB and linear sources, quadratic objectives, zero tolerance and sources whose
-acceptance reads every relation exactly use the exact formula with presolve.
-
-The procedure decides the widened formula exactly within the invocation's budget. Bands
-replace row equalities and fixed declarations by full-dimensional regions that equational
-reduction cannot eliminate, so projection and lifting grow, and widened points lie on band
-boundaries. The exact formula, presolved, first searches for a witness in a quarter of
-the remaining deadline and work allowance, or a fixed allowance when neither bounds the
-invocation. An exact probe supplies a witness or an incumbent when its printed
-coordinates pass source acceptance. Exact refutations and optima have probe scope.
-A full-band refutation decides infeasibility. Lowering and solving the full and
-shrunken formulas spend the remaining native allowance. A limit leaves the decision
-open and retains any accepted incumbent.
-
-Publication checks the entire point against the captured source using both its
-binary64 coordinates and the exact values of their decimal strings. It tries
-nearest rounding first, then nearby representable coordinates. An approved
-adjustment accompanies the exact coordinates through rendering. Multiplying both
-slack components by 1 - 2^-8 can supply another point. Recovery also searches the full
-band with exclusions over the rejecting relation's real operands, conditioned on
-its discrete operands. A cell excludes points that would produce the same failed
-operands under nearest rounding. The ordinary polynomial completion path
-searches outside those cells and checks each candidate for publication. Recovery
-spends the caller's remaining allowance. Exhaustion leaves publication undecided.
-Refutations of the shrunken band and publication restrictions have private scope.
-
-The widened objective uses the published numeric coordinates. A rounded full-band
-optimum closes the result when both binary64 and exact-decimal objective readings
-agree with the full-band bound within the optimality gap. A result that closes
-only the gap carries the bound certificate. An incumbent from a restricted search
-participates in the same improving sequence. A certified full-band objective
-bound accompanies the incumbent only when it is compatible with both readings.
+The procedure decides exact formulas only. A factor source routed here whose
+acceptance reads a positive slack declines as unsupported and reports UNKNOWN, since
+its accepted set is not the exact formula's. SMT-LIB sources, zero tolerance and
+sources whose acceptance reads every relation exactly use the exact formula with
+presolve.
 
 #### Conditioned theory service
 
@@ -347,9 +303,7 @@ Before completion, the component minimizes and maximizes its shared integer
 coordinates over the certified envelopes. Bound publication cites every active
 Boolean pin and both sides of every numeric query restriction through
 `SearchAtomPremise`; root source relations need no trail literal. Retraction
-invalidates the conditioned bound selection. Tolerance sources use their widened
-formula, including private exact function values and residual bands, for the same
-deductions.
+invalidates the conditioned bound selection.
 
 Initial deductions use a checkpointed allowance capped at 65,536 work units and
 one quarter of a finite remaining invocation or containing grant. Integer cursor
@@ -405,8 +359,7 @@ before combining it with the retained cursor's work.
 
 A positive declared optimality gap also permits complete workers to stop with an
 accepted incumbent and a global box or root-relaxation bound. The comparison uses
-exact algebraic values in source objective units and direction. A widened source
-cannot use its original declaration box as a bound. Gap completion sets
+exact algebraic values in source objective units and direction. Gap completion sets
 `QuadraticOptimizationResult.Optimal.gapClosed` and retains a bound certificate,
 without claiming exact attainment. Portfolio admission checks the same gap and source
 scope. Finite-objective polynomial traversal applies the gap through the finite
@@ -440,10 +393,8 @@ The evidence is in-memory, not an exported CAD proof.
 captures Boolean buffers and exact real scalars, each represented by its rational
 defining polynomial and root index and never rounded for publication. The
 [API contract](23-api.md#exact-assignment-values) defines their public access.
-The theory publishes these scalars as captured. Tolerance publication checks
-their narrowed floats within the invocation's budget and retains the exact
-coordinates. Consumers can also narrow exact witnesses outside that budget, as
-[Binary64 values of algebraic scalars](22-exact-arithmetic.md#binary64-values-of-algebraic-scalars)
+The theory publishes these scalars as captured. Consumers narrow exact witnesses to
+binary64 as [Binary64 values of algebraic scalars](22-exact-arithmetic.md#binary64-values-of-algebraic-scalars)
 describes.
 
 ### State and resources

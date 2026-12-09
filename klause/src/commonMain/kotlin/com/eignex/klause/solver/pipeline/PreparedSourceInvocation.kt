@@ -2,6 +2,7 @@ package com.eignex.klause.solver.pipeline
 
 import com.eignex.klause.ir.SearchHints
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.solver.validation.readsToleranceSlack
 import com.eignex.klause.util.ExecutionControl
 
 internal class SourceRouteSelection(
@@ -75,6 +76,12 @@ class PreparedSourceInvocation internal constructor(
     internal val engineRoute: SourceProblemRoute get() = route
 
     internal val enginePlan: PreparedSourcePlan? get() = preparedPlan
+
+    // The open and polynomial theories decide exact formulas, and no numerical procedure stands in for them, so a
+    // source whose acceptance reads a slack declines those routes.
+    internal val readsToleranceSlack: Boolean by lazy {
+        (linearSource?.view?.model ?: source.problem).readsToleranceSlack()
+    }
 
     internal val canonicalPolynomial: Boolean get() = engineRoute is SourceProblemRoute.PolynomialTheory ||
         (enginePlan?.originalSource is com.eignex.klause.ir.Problem &&

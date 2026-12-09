@@ -71,10 +71,6 @@ internal class PolynomialTheoryService private constructor(
 
     fun invocation(params: QfNraParams = QfNraParams()): PolynomialTheoryInvocation =
         PolynomialTheoryInvocation(formula, boolCount, realCount, params, fixedReals)
-
-    fun restrictedBy(restrictions: List<PolynomialRealFormula>): PolynomialTheoryService =
-        PolynomialTheoryService(boolCount, realCount, PolynomialRealFormula.And(listOf(formula) + restrictions),
-            fixedReals)
 }
 
 private fun withFixedReals(

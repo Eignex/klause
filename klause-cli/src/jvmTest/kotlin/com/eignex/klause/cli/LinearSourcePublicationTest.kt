@@ -11,7 +11,6 @@ import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceFormat
 import com.eignex.klause.ir.SourceSemantics
 import com.eignex.klause.ir.SourceTolerance
-import com.eignex.klause.solver.evidence.SourceClaim
 import com.eignex.klause.solver.evidence.SourceValue
 import com.eignex.klause.solver.pipeline.LinearSourceConclusion
 import com.eignex.klause.solver.pipeline.OpenTheoryExecution
@@ -64,9 +63,7 @@ class LinearSourcePublicationTest {
                 upper = SemanticRational.ofLong(7))),
             LinearSourceObjective(listOf(LinearSourceTerm(0, SemanticRational.ONE)),
                 SemanticRational.of(BIG_ONE, bigIntOf(10)), ObjectiveSense.MAXIMIZE),
-            SourceSemantics(SourceFormat.MPS, feasibilityTolerance = SourceTolerance(
-                absolute = SemanticRational.of(BIG_ONE, bigIntOf(1_000_000)),
-            )).resolve(),
+            SourceSemantics(SourceFormat.MPS, feasibilityTolerance = SourceTolerance()).resolve(),
         )
         val common = CommonOptions().apply { engine = "fixed" }
         val solvable = linearSourceSolvable(SourceAttachment(source, ProblemSettings()), common, {
@@ -98,58 +95,14 @@ class LinearSourcePublicationTest {
     }
 
     @Test
-    fun `a nominal optimum should report under captured numerical tolerance policy`() {
-        val source = LinearSourceProblem(
-            listOf(LinearSourceVariable("n", true), LinearSourceVariable("x", false)),
-            listOf(LinearSourceRow(listOf(LinearSourceTerm(1, SemanticRational.ofLong(3))),
-                lower = SemanticRational.ONE, upper = SemanticRational.ONE)),
-            LinearSourceObjective(listOf(LinearSourceTerm(1, SemanticRational.ONE))),
-            SourceSemantics(SourceFormat.MPS, feasibilityTolerance = SourceTolerance(
-                absolute = SemanticRational.of(BIG_ONE, bigIntOf(1_000_000)),
-            )).resolve(),
-        )
-        val common = CommonOptions().apply { engine = "fixed" }
-        val solvable = linearSourceSolvable(SourceAttachment(source, ProblemSettings()), common, {
-            "x=${it.values[1]}"
-        })
-        val values = mutableListOf<BigFraction>()
-        var retained: SourceExecutionResult? = null
-        var completed: Verdict? = null
-        val output = object : OutputProtocol by SmtLibOutput() {
-            override fun onArithmeticIncumbent(rendered: String, objective: SourceValue): Boolean {
-                values += assertIs<SourceValue.Rational>(objective).value
-                return true
-            }
-            override fun onLinearSourceResult(result: SourceExecutionResult) {
-                retained = result
-            }
-            override fun onComplete(verdict: Verdict) {
-                completed = verdict
-            }
-        }
-
-        SolveCore.solve(solvable, common, output)
-
-        assertEquals(listOf(BigFraction.ofLong(3).reciprocal()), values)
-        val result = assertIs<SourceExecutionResult.Linear>(retained)
-        val native = assertIs<OpenTheoryExecution.Optimize>(result.result).result.linearResult
-        assertIs<SourceClaim.Optimal>(assertNotNull(assertNotNull(native).terminal).claim)
-        assertEquals(LinearSourceConclusion.OPTIMAL, result.linearSource?.conclusion)
-        assertTrue(assertNotNull(result.linearSource).numericalClaims)
-        assertEquals(Verdict.OPTIMAL, completed)
-    }
-
-    @Test
-    fun `zero numerical work should retain unknown without a source publication`() {
+    fun `zero work should retain unknown without a source publication`() {
         val source = LinearSourceProblem(
             listOf(LinearSourceVariable("n", true)),
             listOf(LinearSourceRow(listOf(LinearSourceTerm(0, SemanticRational.ofLong(2))),
                 upper = SemanticRational.ofLong(7))),
             LinearSourceObjective(listOf(LinearSourceTerm(0, SemanticRational.ONE)),
                 sense = ObjectiveSense.MAXIMIZE),
-            SourceSemantics(SourceFormat.MPS, feasibilityTolerance = SourceTolerance(
-                absolute = SemanticRational.of(BIG_ONE, bigIntOf(1_000_000)),
-            )).resolve(),
+            SourceSemantics(SourceFormat.MPS, feasibilityTolerance = SourceTolerance()).resolve(),
         )
         val common = CommonOptions().apply {
             engine = "fixed"

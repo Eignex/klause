@@ -263,7 +263,7 @@ class MpsModeTest {
     }
 
     @Test
-    fun `open MPS indicator regions should retain numerical optima under either certification policy`() {
+    fun `open MPS indicator regions should retain their optimum under the exact policy`() {
         val source = File.createTempFile("mps-open-indicator", ".mps").apply {
             writeText(
                 "ROWS\n N COST\n G R\nCOLUMNS\n M0 'MARKER' 'INTORG'\n" +
@@ -272,18 +272,15 @@ class MpsModeTest {
             )
             deleteOnExit()
         }
-        for (flags in listOf(emptyArray(), arrayOf("--exact"))) {
-            val text = captureStdout {
-                assertEquals(0, runCli(arrayOf("-s", "-p", "1", *flags, source.absolutePath)))
-            }
-
-            assertTrue("s OPTIMUM FOUND" in text.lines(), text)
-            if (flags.isEmpty()) assertTrue("optimizationStatus=tolerance-optimum" in text, text)
-            assertTrue("o 0" in text.lines(), text)
-            assertTrue("c frontendRoutingOutcome=open" in text.lines(), text)
-            assertTrue("c reportedBackend=linear-authority" in text.lines(), text)
-            assertFalse("declaredTheoryRoute=" in text, text)
+        val text = captureStdout {
+            assertEquals(0, runCli(arrayOf("-s", "-p", "1", "--exact", source.absolutePath)))
         }
+
+        assertTrue("s OPTIMUM FOUND" in text.lines(), text)
+        assertTrue("o 0" in text.lines(), text)
+        assertTrue("c frontendRoutingOutcome=open" in text.lines(), text)
+        assertTrue("c reportedBackend=linear-authority" in text.lines(), text)
+        assertFalse("declaredTheoryRoute=" in text, text)
     }
 
     @Test
@@ -415,7 +412,7 @@ class MpsModeTest {
     }
 
     @Test
-    fun `open MPS optimization should execute numerical relaxations under default and exact policy`() {
+    fun `open MPS optimization should report its optimum under the exact policy`() {
         val source = File.createTempFile("mps-open-numerical", ".mps").apply {
             writeText(
                 "ROWS\n N COST\n G R\nCOLUMNS\n M0 'MARKER' 'INTORG'\n" +
@@ -424,18 +421,16 @@ class MpsModeTest {
             )
             deleteOnExit()
         }
-        for (flags in listOf(emptyArray(), arrayOf("--exact"))) {
-            val text = captureStdout {
-                assertEquals(0, runCli(arrayOf("-s", "-e", "cp", "-p", "1", *flags, source.absolutePath)))
-            }
-
-            assertTrue("s OPTIMUM FOUND" in text.lines(), text)
-            assertTrue("o 0" in text.lines(), text)
-            assertTrue("v I=0 X=0" in text.lines(), text)
-            assertTrue("c frontendRoutingOutcome=open" in text.lines(), text)
-            assertTrue("reportedBackend=linear-authority" in text, text)
-            assertFalse("declaredTheoryRoute=" in text, text)
+        val text = captureStdout {
+            assertEquals(0, runCli(arrayOf("-s", "-e", "cp", "-p", "1", "--exact", source.absolutePath)))
         }
+
+        assertTrue("s OPTIMUM FOUND" in text.lines(), text)
+        assertTrue("o 0" in text.lines(), text)
+        assertTrue("v I=0 X=0" in text.lines(), text)
+        assertTrue("c frontendRoutingOutcome=open" in text.lines(), text)
+        assertTrue("reportedBackend=linear-authority" in text, text)
+        assertFalse("declaredTheoryRoute=" in text, text)
     }
 
     @Test
@@ -700,7 +695,7 @@ class MpsModeTest {
             writeText(
                 "ROWS\n N COST\n G R\nCOLUMNS\n M0 'MARKER' 'INTORG'\n I COST 1 R -1\n" +
                     " M1 'MARKER' 'INTEND'\n X COST 1.0000000000000000001 R 1\n" +
-                    "BOUNDS\n LI B I 0\n LO B X 0.1\nENDATA\n",
+                    "BOUNDS\n LI B I 0\n UP B I 10\n LO B X 0.1\nENDATA\n",
             )
             deleteOnExit()
         }
@@ -721,7 +716,7 @@ class MpsModeTest {
             writeText(
                 "ROWS\n E R\nCOLUMNS\n M0 'MARKER' 'INTORG'\n I R 0\n" +
                     " M1 'MARKER' 'INTEND'\n X R 10000000000000000\n X R 1\n X R -10000000000000000\n" +
-                    "RHS\n RHS R 1\nBOUNDS\n FR B I\n FR B X\nENDATA\n",
+                    "RHS\n RHS R 1\nBOUNDS\n FX B I 0\n FR B X\nENDATA\n",
             )
             deleteOnExit()
         }
@@ -740,7 +735,7 @@ class MpsModeTest {
             writeText(
                 "ROWS\n E R\nCOLUMNS\n M0 'MARKER' 'INTORG'\n I R 0\n" +
                     " M1 'MARKER' 'INTEND'\n X R 0.1\n X R 0.2\n X R -0.3\n" +
-                    "RHS\n RHS R 0.00000000000000000001\nBOUNDS\n FR B I\n FR B X\nENDATA\n",
+                    "RHS\n RHS R 0.00000000000000000001\nBOUNDS\n LI B I -5\n UI B I 5\n FR B X\nENDATA\n",
             )
             deleteOnExit()
         }
@@ -754,36 +749,6 @@ class MpsModeTest {
             assertTrue("s UNSATISFIABLE" in text.lines(), text)
             if (!exact) assertTrue("MPS numerical status under configured tolerances" in text, text)
             assertFalse(text.lines().any { it.startsWith("v ") }, text)
-        }
-    }
-
-    @Test
-    fun `open numerical heuristics should publish decimal incumbents without optimum claims`() {
-        val mps = File.createTempFile("mpssourceheuristic", ".mps").apply {
-            writeText(
-                "ROWS\n N COST\n E R\nCOLUMNS\n M0 'MARKER' 'INTORG'\n I R 0\n" +
-                    " M1 'MARKER' 'INTEND'\n X COST 0.1 R 0.2\nRHS\n RHS R 0.2\n" +
-                    "BOUNDS\n FR B I\n FR B X\nENDATA\n",
-            )
-            deleteOnExit()
-        }
-        for (engine in listOf("ls", "alns")) {
-            val text = captureStdout {
-                assertEquals(
-                    0,
-                    runCli(
-                        arrayOf(
-                            "-e", engine, "-p", "1", "--param",
-                            "node-limit=10000", "--param", "max-flips=4", mps.absolutePath,
-                        ),
-                    ),
-                )
-            }
-
-            assertTrue("s SATISFIABLE" in text.lines(), text)
-            assertTrue(text.lines().any { it.startsWith("v ") }, text)
-            assertTrue("o 0.1000000000000000055511151231257827021181583404541015625" in text.lines(), text)
-            assertFalse("s OPTIMUM FOUND" in text.lines(), text)
         }
     }
 

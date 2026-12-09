@@ -478,7 +478,7 @@ as the stop fires is not trusted.
 A source without integer columns takes the finite lane under a positive tolerance and
 the [linear theory](18-linear-arithmetic.md) at zero tolerance; an MPS source takes the
 finite lane in both modes. On the finite lane its Booleans and clauses are searched by
-Boolean backtracking with a real completion at each leaf. Such a source stays with the
+Boolean backtracking with a real completion at each leaf. Such a source routes to the
 linear theory when it states an open set over reals (a disequality, a reified row,
 whose false side is a strict complement, or a strict row at zero tolerance),
 since leaf completion attains no supremum, and when all solutions are requested. The
@@ -490,18 +490,13 @@ float point under a tolerance, and the exact completion chooses the selected ope
 zero tolerance. In a source with
 integer columns, a reified non-strict row takes the finite lane and its false side
 holds exactly there. A source the finite lane cannot complete, such as one with an open
-integer or, under `--exact`, an extremum, routes to the linear theory and is decided
-exactly, its strict rows included. A real product without finite
-choices or a power above one routes to the polynomial theory, which states each
-unconditional strict row as its closed row. Under a positive tolerance it decides one
-formula, the [widened formula](19-nonlinear-arithmetic.md#tolerance-widened-formulas),
-with the absolute and relative slack of each source relation. Zero-bound rows
-can receive relative slack from their term magnitudes. A relation such as
-`float_times(x, z, z)` uses the source coordinate in both roles when measuring slack.
-A bounded search for an exact witness comes first, since an exact point is also a
-tolerance point. A widened witness is published only
-when its printed floats pass acceptance, an optimum reports the objective of those
-floats, a widened refutation is the verdict, and a limit leaves the source unknown. Completed search reports its optimum or refutation under this
+integer or, under `--exact`, an extremum, routes to the linear theory. A real product
+without finite choices or a power above one routes to the polynomial theory, which
+states each unconditional strict row as its closed row. Both theories decide the exact
+source, strict rows included, so under a positive tolerance that acceptance reads, a
+source routed to either reports UNKNOWN as unsupported. Routing still proves open
+integer bounds that send a source to the finite lane, but it refutes nothing under
+such a tolerance. Completed finite search reports its optimum or refutation under this
 numerical policy.
 
 `--exact` zeroes the tolerance, so completion and LP certification are exact. It
@@ -532,8 +527,6 @@ fails, the writer tries adjacent binary64 values within a bounded publication al
 `% klause-float-rounding: x = tolerance` identifies an adjusted coordinate. Failure to
 find a checked point withholds the solution block with an explicit publication error.
 Exact-coordinate comments retain the original witness, independently of this decimal point.
-The [polynomial route](19-nonlinear-arithmetic.md#tolerance-widened-formulas) supplies
-its checked adjustments to the writer and the `.ozn` applier.
 For optimization, `% objective=` reads the named source objective from this same
 published decimal assignment. At zero tolerance it instead uses the exact coordinate
 when available. `% klause-exact: _objective` always describes the exact-coordinate
@@ -547,7 +540,6 @@ narrowing ran out of allowance, printed as its interval's rounded midpoint, and
 `overflow` one past binary64, printed as the largest finite value of its sign. The
 fraction or root description retains source authority.
 A completion that carries only binary64 coordinates emits decimal assignments.
-A polynomial witness can also carry exact coordinates for the tolerance-widened formula.
 Float component comments identify source real coordinates. With `-s`, a source
 declaring float variables reports `floatApproximation=false`. Accepted source
 satisfaction and completed optimization use the standard terminal marker;

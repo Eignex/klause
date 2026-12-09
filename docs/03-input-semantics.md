@@ -49,6 +49,9 @@ unsupported result. It can first prove that open integer sides have finite bound
 using a slice of the preparation allowance; failure to close a bound never replaces
 it with a guessed domain. `--param open-bound-proof=false` disables that proof for
 MPS, SMT-LIB and exact FlatZinc.
+The open and polynomial theories decide exact formulas, so a source whose acceptance
+reads a positive feasibility slack takes neither: it reports UNKNOWN as unsupported,
+and its bound proof narrows sides without refuting the source.
 
 A typed linear source with only integer declarations uses exact working rows and
 bounds widened by its absolute feasibility slack when the nominal model does not

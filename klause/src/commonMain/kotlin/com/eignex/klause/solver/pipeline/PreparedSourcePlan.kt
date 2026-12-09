@@ -546,7 +546,6 @@ internal fun Problem.preparePolynomialExecutionPlan(
     providers: FactorProjectionProviders = FactorProjectionProviders.Default,
     projections: PreparedFactorProjections = providers.prepare(this),
     cancellation: ExecutionControl = ExecutionControl.Never,
-    widening: PolynomialTolerance? = null,
 ): PreparedSourcePlan {
     projections.requireSource(this)
     val openInteger = (0 until numIntVars).any { !intBounds.hasLower(it) || !intBounds.hasUpper(it) }
@@ -564,7 +563,7 @@ internal fun Problem.preparePolynomialExecutionPlan(
     val polynomial = if (openInteger) {
         null
     } else {
-        SharedPolynomialModel.lower(this, sourceFormula, projections, cancellation, widening,
+        SharedPolynomialModel.lower(this, sourceFormula, projections, cancellation,
             onFailure = { encodingFailure = it }) { encodingDecline = it }
     }
     val cause = when {

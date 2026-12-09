@@ -2,7 +2,6 @@ package com.eignex.klause.solver.pipeline
 
 import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
 import com.eignex.klause.arithmetic.polynomial.AlgebraicReal
-import com.eignex.klause.arithmetic.polynomial.PolynomialLimits
 import com.eignex.klause.arithmetic.polynomial.RationalPolynomial
 import com.eignex.klause.ir.NonlinearIntegerProblem
 import com.eignex.klause.ir.PolynomialExpression
@@ -22,7 +21,6 @@ import kotlin.math.sqrt
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
-import kotlin.test.assertNull
 
 class NearestRealsTest {
     private fun sample(value: AlgebraicReal) =
@@ -47,14 +45,6 @@ class NearestRealsTest {
 
         assertEquals(value.approximateDouble, narrowed.approximateRealValue(0))
         assertEquals(listOf(0), narrowed.undeterminedReals())
-    }
-
-    @Test
-    fun `an unsettled float point should not be published for acceptance`() {
-        val publishing = sample(root(2)).preparePublishedFloats(ExecutionControl { true }, PolynomialLimits())
-        val published = requireNotNull(publishing.next()).sample
-
-        assertNull(published)
     }
 
     @Test
