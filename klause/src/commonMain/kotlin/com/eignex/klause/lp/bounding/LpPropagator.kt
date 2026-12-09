@@ -13,15 +13,16 @@ import com.eignex.klause.lp.engine.LpBoundBatchResult
 import com.eignex.klause.lp.engine.LpCertificationObserver
 import com.eignex.klause.lp.engine.LpClaim
 import com.eignex.klause.lp.engine.LpComponentAdmission
-import com.eignex.klause.lp.engine.LpDirectionalCost
 import com.eignex.klause.lp.engine.LpExactCitedSide
 import com.eignex.klause.lp.engine.LpExactState
 import com.eignex.klause.lp.engine.LpExactSupport
 import com.eignex.klause.lp.engine.LpFloatAllowance
 import com.eignex.klause.lp.engine.LpLayoutRemap
 import com.eignex.klause.lp.engine.LpModel
+import com.eignex.klause.lp.engine.LpNumericalDirectionalBounds
 import com.eignex.klause.lp.engine.LpPricingOptions
 import com.eignex.klause.lp.engine.LpPrimalGuidance
+import com.eignex.klause.lp.engine.LpProbeMetrics
 import com.eignex.klause.lp.engine.LpScopedMetrics
 import com.eignex.klause.lp.engine.LpScopedRow
 import com.eignex.klause.lp.engine.LpScopedSolver
@@ -121,13 +122,16 @@ internal class LpPropagator(
     fun ownsDirectionalPoint(model: LpModel): Boolean =
         owner?.state?.let { it === model.exactState } == true
 
-    fun directionalCosts(
+    fun numericalDirectionalBounds(
         model: LpModel,
-        columns: IntArray,
+        column: Int,
+        split: Long,
         allowance: Long,
+        minimumGain: Double,
         token: ExecutionControl,
-        charge: (Long) -> Unit,
-    ): List<LpDirectionalCost?>? = owner?.directionalCosts(model, columns, allowance, token, charge)
+        observe: (LpProbeMetrics) -> Unit,
+    ): LpNumericalDirectionalBounds? =
+        owner?.numericalDirectionalBounds(model, column, split, allowance, minimumGain, token, observe)
 
     private var proofContext: SearchContext? = null
     private var modelKey: Any? = null

@@ -178,3 +178,50 @@ internal fun certifyRetainedDualPair(
     val above = check(up, split + 1L, upper = false) ?: return null
     return LpDirectionalBounds(below, above)
 }
+
+internal fun checkNumericalDualPair(
+    state: LpExactState, column: Int, split: Long,
+    down: LpRetainedDualLine.Proposal, up: LpRetainedDualLine.Proposal, allowance: Long,
+    cancellation: ExecutionControl, observe: (LpProbeMetrics) -> Unit,
+): LpNumericalDirectionalBounds? {
+    var work = allowance
+    var allocation = minOf(allowance, Long.MAX_VALUE / 16L) * 16L
+    fun child(dual: DoubleArray, endpoint: Long, upper: Boolean): Double? {
+        val projection = LpProjectionMeter(work, allocation, cancellation)
+        val model = try {
+            state.probeBound(column, upper, endpoint, projection)?.ownerWorkingModel(projection)
+        } catch (_: LpProjectionStop) {
+            null
+        } finally {
+            work -= projection.work
+            allocation -= projection.allocation
+            observe(LpProbeMetrics(projection.work, 0L, 0, certificateAllocation = projection.allocation))
+        }
+        if (cancellation() || model == null) {
+            observe(LpProbeMetrics(0L, 0L, 0,
+                if (cancellation()) LpProbeDecline.CANCELLED else LpProbeDecline.ALLOWANCE))
+            return null
+        }
+        val entries = (model.doubleView?.colPtr ?: model.csc.colPtr)[model.n].toLong()
+        val scan = 24L * (model.numVars + entries)
+        val bytes = 48L * (model.numVars + entries)
+        if (scan > work || bytes > allocation) {
+            observe(LpProbeMetrics(0L, 0L, 0, LpProbeDecline.ALLOWANCE))
+            return null
+        }
+        work -= scan
+        allocation -= bytes
+        val bound = FloatDeductionCertificate.of(model, dual)?.lowerBound
+        val decline = when {
+            cancellation() -> LpProbeDecline.CANCELLED
+            bound == null -> LpProbeDecline.CERTIFICATE
+            else -> null
+        }
+        observe(LpProbeMetrics(0L, 0L, if (decline == null) 1 else 0, decline,
+            certificateWork = scan, certificateAllocation = bytes))
+        return bound.takeIf { decline == null }
+    }
+    val below = child(down.duals, split, upper = true) ?: return null
+    val above = child(up.duals, split + 1L, upper = false) ?: return null
+    return LpNumericalDirectionalBounds(below, above)
+}

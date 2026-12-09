@@ -2491,8 +2491,33 @@ internal class RevisedSimplex(
         source: LpProbeSource, column: Int, split: Long, allowance: Long, minimumGain: Double?,
         limits: ReconstructionLimits, policy: LpCertificationPolicy, token: ExecutionControl,
         observe: (LpProbeMetrics) -> Unit,
-    ): LpDirectionalBounds? {
-        fun decline(reason: LpProbeDecline): LpDirectionalBounds? {
+    ): LpDirectionalBounds? =
+        directionalBoundProposals(source, column, split, allowance, minimumGain, limits.maxAllocation > 0L,
+            token, observe) { state, down, up, work ->
+            certifyRetainedDualPair(state, column, split, down, up,
+                LpCertificationGrant(work, limits.maxAllocation), limits, policy, token, observe)
+        }
+
+    override fun numericalDirectionalBounds(
+        point: LpModel, column: Int, split: Long, allowance: Long, minimumGain: Double,
+        token: ExecutionControl, observe: (LpProbeMetrics) -> Unit,
+    ): LpNumericalDirectionalBounds? {
+        val basis = optimalBasis ?: run {
+            observe(LpProbeMetrics(0L, 0L, 0, LpProbeDecline.NO_OPTIMUM))
+            return null
+        }
+        return directionalBoundProposals(LpProbeSource(point, basis), column, split, allowance, minimumGain, true,
+            token, observe) { state, down, up, work ->
+            checkNumericalDualPair(state, column, split, down, up, work, token, observe)
+        }
+    }
+
+    private fun <T> directionalBoundProposals(
+        source: LpProbeSource, column: Int, split: Long, allowance: Long, minimumGain: Double?,
+        hasAllocation: Boolean, token: ExecutionControl, observe: (LpProbeMetrics) -> Unit,
+        check: (LpExactState, LpRetainedDualLine.Proposal, LpRetainedDualLine.Proposal, Long) -> T?,
+    ): T? {
+        fun decline(reason: LpProbeDecline): T? {
             observe(LpProbeMetrics(0L, 0L, 0, reason))
             return null
         }
@@ -2515,7 +2540,7 @@ internal class RevisedSimplex(
         val transposeWork = 8L * m + maxOf(nnzB, factors.nnz).toLong() + factors.updateCount.toLong() * m
         val pricingWork = 2L * colVal.size + (16L + 4L * sortPasses) * numVars
         val charge = transposeWork + pricingWork
-        if (charge >= allowance || limits.maxAllocation == 0L) return decline(LpProbeDecline.ALLOWANCE)
+        if (charge >= allowance || !hasAllocation) return decline(LpProbeDecline.ALLOWANCE)
         observe(LpProbeMetrics(transposeWork, 0L, 0))
         return try {
             val row = IndexedVector(m)
@@ -2548,9 +2573,7 @@ internal class RevisedSimplex(
                 ) return decline(LpProbeDecline.GAIN)
             }
             val certificateWork = allowance - charge - if (screen) screeningWork else 0L
-            certifyRetainedDualPair(state, column, split, down, up,
-                LpCertificationGrant(certificateWork, limits.maxAllocation), limits, policy, token,
-                observe)
+            check(state, down, up, certificateWork)
         } catch (_: ArithmeticException) {
             decline(LpProbeDecline.CHILD)
         }

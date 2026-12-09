@@ -9,6 +9,8 @@ internal data class LpDirectionalValues(val down: Double, val up: Double)
 
 internal data class LpDirectionalBounds(val down: CertifiedLpBound, val up: CertifiedLpBound)
 
+internal data class LpNumericalDirectionalBounds(val down: Double, val up: Double)
+
 internal data class LpProbeSource(val model: LpModel, val basis: Basis)
 
 internal enum class LpProbeDecline {
@@ -103,6 +105,11 @@ internal interface LpDirectionalValueSolver {
         limits: ReconstructionLimits, policy: LpCertificationPolicy, token: ExecutionControl,
         observe: (LpProbeMetrics) -> Unit,
     ): LpDirectionalBounds?
+
+    fun numericalDirectionalBounds(
+        point: LpModel, column: Int, split: Long, allowance: Long, minimumGain: Double,
+        token: ExecutionControl, observe: (LpProbeMetrics) -> Unit,
+    ): LpNumericalDirectionalBounds?
 }
 
 internal class LpDirectionalProbes(
