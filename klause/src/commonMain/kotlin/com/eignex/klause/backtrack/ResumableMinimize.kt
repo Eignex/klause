@@ -1,6 +1,7 @@
 package com.eignex.klause.backtrack
 
 import com.eignex.klause.backtrack.lp.LpHints
+import com.eignex.klause.backtrack.lp.LpNumericalReliability
 import com.eignex.klause.backtrack.lp.lbTreeSearch
 import com.eignex.klause.backtrack.lp.lpBranchPick
 import com.eignex.klause.backtrack.lp.lpFeasibilityPump
@@ -578,7 +579,11 @@ internal class ResumableMinimize(
         if (params.lpPlan.branching) {
             LpHints(problem.numIntVars, problem.numBoolVars, params.lpDirectionalGains,
                 sink.lp::observeDirectionalBranch, charge = { lpEngine.noteNodeOverhead(it) },
-                applyAdvice = params.lpDirectionalAdvice)
+                applyAdvice = params.lpDirectionalAdvice,
+                numericalReliability = if (!params.lpDirectionalGains && solver.lpSolveContext.numericalDeductions &&
+                    problem.numRealVars > 0 && problem.numIntVars >= 2
+                ) LpNumericalReliability(sink.lp::observeDirectionalBranch) { lpEngine.noteNodeOverhead(it) }
+                else null)
         } else
             null
 
