@@ -8,6 +8,7 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.util.collections.IntHashSet
 import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.fitsLong
 import com.eignex.util.numbers.minus
@@ -53,8 +54,14 @@ internal class BinaryObjectiveView(
             }
             val weights = MutableList(problem.numBoolVars) { bigIntOf(objective.boolWeightValues.getOrElse(it) { 0L }) }
             val factors = problem.factors.toMutableList()
+            // A deduction a unit clause already states would only add a duplicate for subsumption to remove.
+            val stated = IntHashSet()
+            for (factor in problem.factors) {
+                if (factor is Clause && factor.literals.size == 1) stated.add(factor.literals[0])
+            }
             (problem.rootDeductions as? PropagationResult.Implied)?.forEachBool { id, value ->
-                factors.add(Clause(intArrayOf(Lit.make(id, value))))
+                val literal = Lit.make(id, value)
+                if (literal !in stated) factors.add(Clause(intArrayOf(literal)))
             }
             var constant = bigIntOf(objective.constant)
             val retainedCosts = objective.intCoefficientValues.copyOf()

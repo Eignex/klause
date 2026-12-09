@@ -4,8 +4,10 @@ import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.ReifiedLinear
+import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
+import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceFormat
@@ -174,6 +176,17 @@ class BinaryObjectiveViewTest {
                 assertEquals(original.evaluateExact(sample), view.objective.evaluateExact(sample))
             }
         }
+    }
+
+    @Test
+    fun `a root deduction stated by a unit clause should not be repeated`() {
+        val unit = Clause(intArrayOf(Lit.make(0, true)))
+        val problem = Problem(1, 1, arrayOf(IntDomain(0, 1)), listOf(unit)).bake()
+        val original = LinearObjective(intCoefficients = longArrayOf(5))
+
+        val view = checkNotNull(BinaryObjectiveView.create(problem, original))
+
+        assertEquals(problem.factors.count { it is Clause }, view.factors.count { it is Clause })
     }
 
     @Test
