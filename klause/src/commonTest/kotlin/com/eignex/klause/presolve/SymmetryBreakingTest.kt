@@ -372,6 +372,22 @@ class SymmetryBreakingTest {
     }
 
     @Test
+    fun `domain holes should split value orbits where the containing columns change`() {
+        val holed = IntDomain(0, 4).excludeValue(1).excludeValue(3)
+        val problem = Problem(
+            0,
+            3,
+            arrayOf(holed, holed, IntDomain(0, 4)),
+            listOf(AllDifferent(intArrayOf(0, 1, 2))),
+        ).bake()
+
+        val chains = Presolve.breakValuePrecedence(problem).addedFactors.filterIsInstance<ValuePrecede>()
+
+        assertEquals(setOf(0L to 2L, 2L to 4L), chains.map { it.s to it.t }.toSet())
+        assertTrue(chains.all { it.xs.contentEquals(intArrayOf(0, 1)) })
+    }
+
+    @Test
     fun `a value symmetry pin should select a live column`() {
         val problem = Problem(
             0, 2, Array(2) { IntDomain(0, 2) }, listOf(Table(intArrayOf(1), longArrayOf(0, 1, 2))),

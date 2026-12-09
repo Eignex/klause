@@ -318,15 +318,10 @@ internal object SymmetryBreaking {
         val perVarSpan = VALUE_ORBIT_SCAN_BUDGET / active.size
         if (hi > lo + perVarSpan) return null
         // Same set of containing variables ⇒ a candidate orbit; the ascending variable ids are the signature.
-        val incidence = HashMap<RefineKey, MutableList<Long>>()
-        for (value in lo..hi) {
-            // Returning what is grouped so far only forgoes value pins.
-            if (cancellation()) return null
-            cancellation.charge(active.size.toLong())
-            val sig = LongArrayList()
-            for (x in active) if (columns.contains(x, value)) sig.add(x.toLong())
-            if (!sig.isEmpty()) incidence.getOrPut(RefineKey(sig.toLongArray())) { ArrayList() }.add(value)
-        }
+        // Returning what is grouped so far only forgoes value pins.
+        val incidence = segmentIncidence(active, columns, lo, hi, cancellation)
+            ?: scanIncidence(active, columns, lo, hi, cancellation)
+        if (incidence == null || cancellation()) return null
         val orbits = ArrayList<List<Long>>()
         for (candidate in incidence.values) {
             if (cancellation()) break
@@ -337,6 +332,67 @@ internal object SymmetryBreaking {
             for (orbit in refined) if (orbit.size >= 2) orbits.add(orbit)
         }
         return orbits
+    }
+
+    private fun scanIncidence(
+        active: List<Int>,
+        columns: SymmetryColumns,
+        lo: Long,
+        hi: Long,
+        cancellation: ExecutionControl,
+    ): HashMap<RefineKey, MutableList<Long>>? {
+        val incidence = HashMap<RefineKey, MutableList<Long>>()
+        for (value in lo..hi) {
+            if (cancellation()) return null
+            cancellation.charge(active.size.toLong())
+            val sig = LongArrayList()
+            for (x in active) if (columns.contains(x, value)) sig.add(x.toLong())
+            if (!sig.isEmpty()) incidence.getOrPut(RefineKey(sig.toLongArray())) { ArrayList() }.add(value)
+        }
+        return incidence
+    }
+
+    // A column's membership changes only where its range starts or ends or a hole opens or closes, so every
+    // value between two consecutive such boundaries has the same containing columns. Testing each column once
+    // per segment builds the same incidence as testing it once per value. Null when a column has an open
+    // side or the boundaries outnumber the cap, leaving the per-value scan.
+    private fun segmentIncidence(
+        active: List<Int>,
+        columns: SymmetryColumns,
+        lo: Long,
+        hi: Long,
+        cancellation: ExecutionControl,
+    ): HashMap<RefineKey, MutableList<Long>>? {
+        val starts = LongArrayList()
+        starts.add(lo)
+        for (x in active) {
+            val d = columns.finite(x) ?: return null
+            if (starts.size + 2L * d.holeCount > VALUE_SEGMENT_BOUNDARY_CAP) return null
+            if (d.min > lo) starts.add(d.min)
+            if (d.max < hi) starts.add(d.max + 1)
+            d.forEachHole { hole ->
+                if (hole > lo) starts.add(hole)
+                if (hole < hi) starts.add(hole + 1)
+            }
+        }
+        cancellation.charge(starts.size.toLong())
+        val sorted = starts.toLongArray()
+        sorted.sort()
+        val incidence = HashMap<RefineKey, MutableList<Long>>()
+        var k = 0
+        while (k < sorted.size) {
+            val start = sorted[k]
+            while (k < sorted.size && sorted[k] == start) k++
+            val end = if (k < sorted.size) sorted[k] - 1 else hi
+            if (cancellation()) return incidence
+            cancellation.charge(active.size.toLong())
+            val sig = LongArrayList()
+            for (x in active) if (columns.contains(x, start)) sig.add(x.toLong())
+            if (sig.isEmpty()) continue
+            val values = incidence.getOrPut(RefineKey(sig.toLongArray())) { ArrayList() }
+            for (value in start..end) values.add(value)
+        }
+        return incidence
     }
 
     // Value precedence via the native [ValuePrecede] propagator (Law and Lee, "Global Constraints for Integer
@@ -428,6 +484,9 @@ internal object SymmetryBreaking {
 
     // The value-incidence scan is `O((maxValue − minValue) · numIntVars)`.
     private const val VALUE_ORBIT_SCAN_BUDGET = 50_000_000L
+
+    // Segment starts gathered before sorting; a hole-dense model past it keeps the per-value scan.
+    private const val VALUE_SEGMENT_BOUNDARY_CAP = 1_000_000L
 
     // Bound on summed `Factor.structuralKeyWeight` for value-symmetry verification.
     private const val VALUE_ORBIT_KEY_BUDGET = 1_000_000L
