@@ -120,19 +120,19 @@ internal object RedundantConstraints {
         // Phase 1 is two-tier: a cheap [shallowKey] buckets the factors, and the full structural key (a
         // Table's embeds its whole tuple set) is built only on a collision. True duplicates always collide.
         val deduped = ArrayList<Factor>(factors.size)
-        val firstByShallow = HashMap<Long, Factor>()
-        val keysByShallow = HashMap<Long, HashSet<StructuralKey>>()
+        val firstByShallow = MutableLongObjectMap<Factor>(factors.size)
+        val keysByShallow = MutableLongObjectMap<HashSet<StructuralKey>>()
         for (f in factors) {
             visit(scan)
             val sk = shallowKey(f, scan)
             val first = firstByShallow[sk]
             if (first == null) {
-                firstByShallow[sk] = f
+                firstByShallow.put(sk, f)
                 deduped.add(f)
                 continue
             }
             // Shallow collision: the full keys decide. The first factor's key is built once, here.
-            val keys = keysByShallow.getOrPut(sk) { hashSetOf(fullKey(first, scan)) }
+            val keys = keysByShallow[sk] ?: hashSetOf(fullKey(first, scan)).also { keysByShallow.put(sk, it) }
             if (keys.add(fullKey(f, scan))) deduped.add(f)
         }
         // Unit-coefficient clause rows have the same bound; their duplicates were removed by keys.
@@ -144,15 +144,16 @@ internal object RedundantConstraints {
         }
         // Phase 2: bucket the ≤-normalised Linear inequalities by coefficient vector; the bucket's
         // tightest bound (and whether an `=` provides it) decides which inequalities are implied.
-        val bucketMin = HashMap<TermKey, Long>()
-        val bucketEqAtMin = HashMap<TermKey, Boolean>()
+        val buckets = HashMap<TermKey, Tightest>(deduped.size)
         fun offer(key: TermKey, bound: Long, fromEq: Boolean) {
-            val cur = bucketMin[key]
-            if (cur == null || bound < cur) {
-                bucketMin[key] = bound
-                bucketEqAtMin[key] = fromEq
-            } else if (bound == cur && fromEq) {
-                bucketEqAtMin[key] = true
+            val cur = buckets[key]
+            if (cur == null) {
+                buckets[key] = Tightest(bound, fromEq)
+            } else if (bound < cur.bound) {
+                cur.bound = bound
+                cur.fromEq = fromEq
+            } else if (bound == cur.bound && fromEq) {
+                cur.fromEq = true
             }
         }
         for (f in deduped) {
@@ -174,11 +175,11 @@ internal object RedundantConstraints {
                 out.add(f)
                 continue
             }
-            val tightest = bucketMin.getValue(n.key)
+            val tightest = buckets.getValue(n.key)
             val keep = when {
-                n.bound > tightest -> false
+                n.bound > tightest.bound -> false
 
-                bucketEqAtMin[n.key] == true -> false
+                tightest.fromEq -> false
 
                 // The first representative at the tightest bound stays.
                 else -> keptRep.add(n.key)
@@ -603,17 +604,27 @@ internal object RedundantConstraints {
 
     // `(ref, coeff)` pairs sorted by ref. Disjoint integer and Boolean ref tags keep the two kinds apart, and
     // a literal's polarity is part of its ref.
-    private data class TermKey(val terms: List<Long>)
+    private class TermKey(private val terms: LongArray) {
+        private val hash = terms.contentHashCode()
+
+        override fun hashCode() = hash
+
+        override fun equals(other: Any?) = other is TermKey && hash == other.hash && terms.contentEquals(other.terms)
+    }
+
+    private class Tightest(var bound: Long, var fromEq: Boolean)
 
     private fun refKey(refs: IntArray, coeffs: LongArray, scan: ScanMeter?): TermKey {
-        val terms = ArrayList<Long>(refs.size * 2)
-        for (i in refs.indices.sortedBy {
+        // Each entry packs a ref above its position, so an ascending sort orders by ref and keeps ties in place.
+        val order = LongArray(refs.size) { ((refs[it].toLong() - Int.MIN_VALUE) shl 32) or it.toLong() }
+        order.sort()
+        visit(scan, SUBSUME_WORK_WEIGHT * order.size)
+        val terms = LongArray(refs.size * 2)
+        for (k in order.indices) {
             visit(scan)
-            refs[it]
-        }) {
-            visit(scan)
-            terms.add(refs[i].toLong())
-            terms.add(coeffs[i])
+            val i = (order[k] and 0xFFFF_FFFFL).toInt()
+            terms[2 * k] = refs[i].toLong()
+            terms[2 * k + 1] = coeffs[i]
         }
         return TermKey(terms)
     }
