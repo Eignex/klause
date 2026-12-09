@@ -390,7 +390,8 @@ internal class PrivateRebuildSatisfaction(
         val openingStart = TimeSource.Monotonic.markNow()
         var openingRecorded = false
         try {
-            consumer = ResumableSatisfaction(BacktrackSolver(prepared.problem), privateParams, ownsWorkDebt = false,
+            consumer = ResumableSatisfaction(BacktrackSolver(prepared.problem, solver.lpSolveContext), privateParams,
+                ownsWorkDebt = false,
                 affineFactorId = prepared.parityJointFactor, onPropagationWork = { openingPropagationWork = it })
         } catch (stopped: SearchInitializationCancelled) {
             val decisions = stopped.stats.search.nodes.sum.toLong()

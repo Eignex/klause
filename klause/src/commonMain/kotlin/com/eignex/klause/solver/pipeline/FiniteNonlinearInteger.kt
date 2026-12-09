@@ -4,6 +4,7 @@ import com.eignex.klause.arithmetic.polynomial.PolynomialLimits
 import com.eignex.klause.arithmetic.polynomial.PolynomialResource
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.backtrack.NodeBudget
+import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.DeducedRestrictions
 import com.eignex.klause.solver.Sample
@@ -70,7 +71,7 @@ internal fun executeFiniteNonlinearInteger(
         }
     }
     val work = FiniteNonlinearIntegerWork(candidateLimit, budget)
-    val solved = BacktrackSolver(cp.problem).solve(backtrack.copy(
+    val solved = BacktrackSolver(cp.problem, LpSolveContext.Production).solve(backtrack.copy(
         assumptions = finiteAssumptions,
         cancellation = traversalStop,
         nodeBudget = budget,

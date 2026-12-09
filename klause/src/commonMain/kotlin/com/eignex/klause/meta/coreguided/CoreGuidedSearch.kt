@@ -12,6 +12,7 @@ import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.lp.bounding.hasDefaultNumericalSettings
+import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.presolve.SeparableObjectiveView
 import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.BakedProblem
@@ -66,6 +67,7 @@ internal class CoreGuidedSearch(
     private val base: BakedProblem,
     private val objective: LinearObjective,
     private val params: BacktrackParams,
+    private val lpSolveContext: LpSolveContext,
     private val stratify: Boolean = false,
     private val maximumWork: Long? = null,
     private val maximumMillis: Long? = null,
@@ -601,7 +603,7 @@ internal class CoreGuidedSearch(
                 cutExchange = null,
                 objectiveBoundSupplier = if (continuation == null) params.objectiveBoundSupplier else null,
             )
-            val solver = BacktrackSolver(baked)
+            val solver = BacktrackSolver(baked, lpSolveContext)
             val retained = queryLearning?.clauses.orEmpty()
             val capture = queryLearning?.let { learning ->
                 { session: PropagationSession, refuted: Boolean ->

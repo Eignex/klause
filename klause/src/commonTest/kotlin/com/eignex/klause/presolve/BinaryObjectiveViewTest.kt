@@ -12,6 +12,7 @@ import com.eignex.klause.ir.SourceFormat
 import com.eignex.klause.ir.SourceSemantics
 import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.lp.bounding.LpConfig
+import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.meta.coreguided.CoreGuidedSearch
 import com.eignex.klause.portfolio.Kind
 import com.eignex.klause.portfolio.PortfolioBuilder
@@ -261,7 +262,7 @@ class BinaryObjectiveViewTest {
         } finally {
             workers.forEach { it.close() }
         }
-        val core = CoreGuidedSearch(problem, objective, BacktrackParams())
+        val core = CoreGuidedSearch(problem, objective, BacktrackParams(), LpSolveContext.Production)
         val result = try {
             assertIs<MinimizeResult.Optimal>(core.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1) {})
         } finally {

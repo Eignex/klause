@@ -65,14 +65,11 @@ class BacktrackSolver internal constructor(
     ResumableOptimizer<BacktrackParams>,
     ResumableSolver<BacktrackParams> {
 
-    /** Solve a baked problem with production LP dependencies. */
+    /** Solve a baked problem whose LP deductions are certified exactly. */
     constructor(problem: BakedProblem) : this(problem, LpSolveContext.Production)
 
     internal constructor(problem: BakedProblem, lpSolveContext: LpSolveContext,
         nativeProjection: PropagationProblem? = null) : this(problem, lpSolveContext, nativeProjection, false)
-
-    internal constructor(problem: BakedProblem, nativeProjection: PropagationProblem) :
-        this(problem, LpSolveContext.Production, nativeProjection)
 
     internal fun propagationProjection(nativeSat: Boolean, model: BakedProblem = problem): PropagationProblem =
         if (nativeSat && nativeProjection?.isNativeSatEligible == true && nativeProjection.problem === model) {

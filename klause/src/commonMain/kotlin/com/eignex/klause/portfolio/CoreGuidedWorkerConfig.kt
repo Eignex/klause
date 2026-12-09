@@ -4,6 +4,7 @@ import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackPresets
 import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.localsearch.DefinitionalSweep
+import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.meta.coreguided.CoreGuidedSearch
 import com.eignex.klause.meta.coreguided.CoreGuidedSolver
 import com.eignex.klause.meta.coreguided.CoreRefinementMode
@@ -21,20 +22,26 @@ internal class CoreGuidedWorkerConfig(
     private val maximumMillis: Long? = null,
     private val coreRefinement: CoreRefinementMode = CoreRefinementMode.AUTO,
     private val continueProductive: Boolean = false,
+    private val numericalLp: Boolean = false,
     private val edit: ((BacktrackParams) -> BacktrackParams)? = null,
 ) : WorkerConfig {
     override val label: String get() = "core-guided"
     override fun withNodeBudget(budget: NodeBudget): WorkerConfig =
-        CoreGuidedWorkerConfig(budget, maximumWork, maximumMillis, coreRefinement, continueProductive, edit)
+        CoreGuidedWorkerConfig(
+            budget, maximumWork, maximumMillis, coreRefinement, continueProductive, numericalLp, edit,
+        )
 
     override fun withCoreRefinement(mode: CoreRefinementMode): CoreGuidedWorkerConfig =
-        CoreGuidedWorkerConfig(nodeBudget, maximumWork, maximumMillis, mode, continueProductive, edit)
+        CoreGuidedWorkerConfig(nodeBudget, maximumWork, maximumMillis, mode, continueProductive, numericalLp, edit)
+
+    override fun withNumericalLp(): CoreGuidedWorkerConfig =
+        CoreGuidedWorkerConfig(nodeBudget, maximumWork, maximumMillis, coreRefinement, continueProductive, true, edit)
 
     internal fun withActiveTimeLimit(): CoreGuidedWorkerConfig =
-        CoreGuidedWorkerConfig(nodeBudget, maximumWork, 2_000L, coreRefinement, true, edit)
+        CoreGuidedWorkerConfig(nodeBudget, maximumWork, 2_000L, coreRefinement, true, numericalLp, edit)
 
     internal fun withWorkLimit(limit: Long): CoreGuidedWorkerConfig =
-        CoreGuidedWorkerConfig(nodeBudget, limit, null, coreRefinement, false, edit)
+        CoreGuidedWorkerConfig(nodeBudget, limit, null, coreRefinement, false, numericalLp, edit)
 
     override fun materialize(
         problem: BakedProblem,
@@ -70,7 +77,10 @@ internal class CoreGuidedWorkerConfig(
         worker = PortfolioWorker.of(
             workerLabel,
             armId,
-            CoreGuidedSolver(problem, maximumWork, maximumMillis, coreRefinement, continueProductive).session(),
+            CoreGuidedSolver(
+                problem, LpSolveContext.finite(numericalLp), maximumWork, maximumMillis, coreRefinement,
+                continueProductive,
+            ).session(),
             params,
             sourceObjective,
             withBound = if (continueProductive) { parameters, supplier ->

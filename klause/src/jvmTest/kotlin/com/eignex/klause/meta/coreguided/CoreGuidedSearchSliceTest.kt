@@ -4,6 +4,7 @@ import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.result.MinimizeResult
@@ -37,8 +38,9 @@ class CoreGuidedSearchSliceTest(
         ).bake()
         val objective = LinearObjective(longArrayOf(-7, -2, -1), constant = 10)
         val params = BacktrackParams(nativeSat = nativeSat, randomSeed = 3L)
-        val fresh = CoreGuidedSearch(problem, objective, params, coreRefinement = refinement)
-        val sliced = CoreGuidedSearch(problem, objective, params, coreRefinement = refinement)
+        val fresh = CoreGuidedSearch(problem, objective, params, LpSolveContext.Production, coreRefinement = refinement)
+        val sliced = CoreGuidedSearch(problem, objective, params,
+            LpSolveContext.Production, coreRefinement = refinement)
         val expected = assertIs<MinimizeResult.Optimal>(fresh.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1) {})
         var result: MinimizeResult? = null
         var previousWork = 0L
@@ -64,8 +66,10 @@ class CoreGuidedSearchSliceTest(
         ).bake()
         val objective = LinearObjective(longArrayOf(9_007_199_254_740_993L, Long.MAX_VALUE, Long.MIN_VALUE))
         val params = BacktrackParams(nativeSat = nativeSat, randomSeed = 3L)
-        val fresh = CoreGuidedSearch(problem, objective, params, stratify = true, coreRefinement = refinement)
-        val sliced = CoreGuidedSearch(problem, objective, params, stratify = true, coreRefinement = refinement)
+        val fresh = CoreGuidedSearch(problem, objective, params,
+            LpSolveContext.Production, stratify = true, coreRefinement = refinement)
+        val sliced = CoreGuidedSearch(problem, objective, params,
+            LpSolveContext.Production, stratify = true, coreRefinement = refinement)
         val expected = assertIs<MinimizeResult.Optimal>(fresh.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1) {})
         var result: MinimizeResult? = null
 
@@ -89,8 +93,9 @@ class CoreGuidedSearchSliceTest(
         val problem = Problem(1024, 0, emptyArray(), emptyArray()).bake()
         val objective = LinearObjective(LongArray(1024) { 1L })
         val params = BacktrackParams(nativeSat = nativeSat, randomSeed = 3L)
-        val search = CoreGuidedSearch(problem, objective, params, coreRefinement = refinement)
-        val fresh = CoreGuidedSearch(problem, objective, params, coreRefinement = refinement)
+        val search = CoreGuidedSearch(problem, objective, params,
+            LpSolveContext.Production, coreRefinement = refinement)
+        val fresh = CoreGuidedSearch(problem, objective, params, LpSolveContext.Production, coreRefinement = refinement)
         val expected = fresh.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {}
 
         val paused = search.runSlice(ExecutionControl { search.thresholdVisits >= sliceWork }, Long.MAX_VALUE, -1L) {

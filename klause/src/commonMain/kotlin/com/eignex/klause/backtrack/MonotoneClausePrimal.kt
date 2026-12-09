@@ -151,7 +151,7 @@ internal class MonotoneClausePrimal private constructor(
                 }
                 projection = reduced
                 pure = emptyList()
-                openRepair(BacktrackSolver(reduced.problem), Assumptions.None) ?: return null
+                openRepair(BacktrackSolver(reduced.problem, solver.lpSolveContext), Assumptions.None) ?: return null
                 trial = next
             }
             val nodes = if (sliceNodes < 0L) -1L else (sliceNodes - (work - startWork)).coerceAtLeast(0L)

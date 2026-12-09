@@ -3,10 +3,16 @@ package com.eignex.klause.portfolio
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackRecipe
 import com.eignex.klause.factor.bool.Clause
+import com.eignex.klause.factor.bool.PseudoBoolean
+import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.lp.bounding.LpConfig
+import com.eignex.klause.lp.bounding.LpPlan
 import com.eignex.klause.meta.coreguided.CoreRefinementMode
+import com.eignex.klause.model.PbOp
 import com.eignex.klause.propagation.bake
+import com.eignex.klause.solver.ProblemProfile
 import com.eignex.klause.solver.incumbent.CandidateVerifier
 import com.eignex.klause.solver.incumbent.CompletedEngineResult
 import com.eignex.klause.solver.incumbent.EngineInvocation
@@ -21,6 +27,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class CoreGuidedWorkerConfigTest {
     @Test
@@ -161,5 +168,35 @@ class CoreGuidedWorkerConfigTest {
         assertIs<Verification.Accepted<*, *>>(checked)
         handle.close()
         worker.close()
+    }
+
+    @Test
+    fun `a numerical scenario should refute core queries without exact certification`() {
+        // At most one of each adjacent pair on a five-cycle with at least three true: only the relaxation refutes it
+        // before search.
+        val pairs = (0 until 5).map { i ->
+            PseudoBoolean(longArrayOf(1, 1), intArrayOf(Lit.make(i, true), Lit.make((i + 1) % 5, true)), PbOp.LE, 1)
+        }
+        val atLeastThree = PseudoBoolean(LongArray(5) { 1 }, IntArray(5) { Lit.make(it, true) }, PbOp.GE, 3)
+        val problem = Problem(5, 0, emptyArray(), (pairs + atLeastThree).toTypedArray<Factor>()).bake()
+        val objective = LinearObjective(LongArray(5) { 1 })
+        val scenario = PortfolioScenario.sequential(Kind.COP).copy(
+            numericalLp = true,
+            btEdit = { it.copy(nativeSat = false, lpPlan = LpPlan(bounding = true)) },
+        )
+        val facts = ProblemFacts.of(problem, ProblemProfile.of(problem, true), LpConfig.AGGRESSIVE, objective)
+        val config = PortfolioComposition.compose(scenario, facts).filterIsInstance<CoreGuidedWorkerConfig>().single()
+        val worker = config.materialize(problem, 0, 0, 3L, 1.0, objective, null, null, null, null)
+
+        val stats = worker.use {
+            val search = worker.newResumableSearch({ Double.POSITIVE_INFINITY }, ExecutionControl.Never)
+            requireNotNull(search).use { handle ->
+                assertIs<MinimizeResult.Infeasible>(handle.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {})
+                handle.stats.lp
+            }
+        }
+
+        assertTrue(stats.infeasible.sum > 0.0)
+        assertEquals(0.0, stats.exactFarkasRay.attempts.sum)
     }
 }

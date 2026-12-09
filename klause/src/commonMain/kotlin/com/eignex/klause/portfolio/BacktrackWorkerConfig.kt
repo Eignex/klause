@@ -52,7 +52,7 @@ internal class BacktrackWorkerConfig(
         BacktrackWorkerConfig(recipe, zeroObjectivePricing, check, coreRefinement, onLpQuery, onGuidance, numericalLp,
             optimalityGap, onRootPoint)
 
-    fun withNumericalLp(): BacktrackWorkerConfig =
+    override fun withNumericalLp(): BacktrackWorkerConfig =
         BacktrackWorkerConfig(recipe, zeroObjectivePricing, toleranceCheck, coreRefinement, onLpQuery, onGuidance, true,
             optimalityGap, onRootPoint)
 
@@ -168,7 +168,8 @@ internal class BacktrackWorkerConfig(
         }
         if (recipe.label == BacktrackArm.CoreGuided.label) {
             val coreParams = params
-            val core = CoreGuidedWorkerConfig(params.nodeBudget, coreRefinement = coreRefinement) { coreParams }
+            val core = CoreGuidedWorkerConfig(params.nodeBudget, coreRefinement = coreRefinement,
+                numericalLp = numericalLp) { coreParams }
             return core.materialize(
                 problem, index, armId, seed, lsLambda, objective, lsObjective, definitionalSweep, onEvent, pools,
             )

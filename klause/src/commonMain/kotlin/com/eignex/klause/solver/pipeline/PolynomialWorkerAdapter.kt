@@ -7,6 +7,7 @@ import com.eignex.klause.localsearch.CandidateCompletion
 import com.eignex.klause.localsearch.Completion
 import com.eignex.klause.localsearch.LocalSearchParams
 import com.eignex.klause.localsearch.LocalSearchSolver
+import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.meta.alns.Alns
 import com.eignex.klause.meta.alns.BacktrackRepair
 import com.eignex.klause.portfolio.PortfolioWorker
@@ -50,6 +51,9 @@ internal class PolynomialWorkerAdapter(
     private val finite: BakedProblem = binding.preparedPlan.finiteFactorProjections?.let { selected ->
         model.finite.bake(selected.forEngineView(model.finite), this.cancellation)
     } ?: model.finite.bake(this.cancellation)
+
+    // The polynomial route decides exact semantics, so its LP deductions are certified exactly.
+    private fun exactBacktrack() = BacktrackSolver(finite, LpSolveContext.Production)
     private val enforcingFactors = model.finiteEnforcingFactors
     private val pointCheck = FinitePointCheck(finite, enforcingFactors)
     private val fixed = if (params.assumptions.isEmpty && params.assumptions.deductions.isEmpty) {
@@ -141,7 +145,7 @@ internal class PolynomialWorkerAdapter(
     private fun localSearch(): LocalSearchSolver = LocalSearchSolver(finite, completion = completion)
 
     fun solve(engine: FiniteEngine): SolveResult = when (engine) {
-        FiniteEngine.BACKTRACK, FiniteEngine.FIXED -> BacktrackSolver(finite).solve(backtrackParams())
+        FiniteEngine.BACKTRACK, FiniteEngine.FIXED -> exactBacktrack().solve(backtrackParams())
         FiniteEngine.LOCAL_SEARCH -> neighborhood(false)?.solve(cancellation, params.localSearch.maxInstructions)
             ?: heuristic(localSearch().solve(localParams()))
         FiniteEngine.ALNS -> neighborhood(true)?.solve(cancellation, params.localSearch.maxInstructions)
@@ -154,7 +158,7 @@ internal class PolynomialWorkerAdapter(
             "polynomial optimization requires a finite objective"
         }
         return when (engine) {
-            FiniteEngine.BACKTRACK, FiniteEngine.FIXED -> BacktrackSolver(finite).minimize(objective, backtrackParams())
+            FiniteEngine.BACKTRACK, FiniteEngine.FIXED -> exactBacktrack().minimize(objective, backtrackParams())
             FiniteEngine.LOCAL_SEARCH -> neighborhood(false, objective)?.improvements(
                 { Double.POSITIVE_INFINITY }, cancellation, null, params.localSearch.maxInstructions,
             )?.last() ?: heuristic(localSearch().minimize(objective, localParams()))
@@ -181,7 +185,7 @@ internal class PolynomialWorkerAdapter(
         return inner.session().use { session ->
             val alns = Alns(
                 inner, session = session,
-                backtrack = BacktrackSolver(finite), backtrackParams = backtrackParams(),
+                backtrack = exactBacktrack(), backtrackParams = backtrackParams(),
                 repairOperators = BacktrackRepair.Defaults, maxIterations = params.alnsIterations,
             )
             val local = localParams().copy(cancellation = cancellation or stop,
@@ -192,7 +196,7 @@ internal class PolynomialWorkerAdapter(
     }
 
     fun worker(arm: Int, objective: LinearObjective?, slot: PortfolioWorkerSlot): PortfolioWorker = when (arm) {
-        0 -> PortfolioWorker.of("bt+exact-nra", 0, BacktrackSolver(finite).session(), backtrackParams(), objective)
+        0 -> PortfolioWorker.of("bt+exact-nra", 0, exactBacktrack().session(), backtrackParams(), objective)
             .bindEvidence(ModelIdentity.of(model.source, objective))
         1 -> neighborhood(false, objective) ?: PortfolioWorker.of(
             "ls+exact-nra", 1, localSearch().session(), localParams(), objective,
@@ -205,7 +209,7 @@ internal class PolynomialWorkerAdapter(
     private fun retainedAlns(objective: LinearObjective?, slot: PortfolioWorkerSlot): PortfolioWorker {
         val inner = localSearch()
         val session = slot.own(inner.session())
-        val driver = Alns(inner, session = session, backtrack = BacktrackSolver(finite),
+        val driver = Alns(inner, session = session, backtrack = exactBacktrack(),
             backtrackParams = backtrackParams(), repairOperators = BacktrackRepair.Defaults,
             maxIterations = params.alnsIterations, rng = kotlin.random.Random(params.localSearch.randomSeed ?: 0))
         if (objective != null) return PortfolioWorker.ofMinimize("alns+exact-nra", 2, countsInstructions = true,

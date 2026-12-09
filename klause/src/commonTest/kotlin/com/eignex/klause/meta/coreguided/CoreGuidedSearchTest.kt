@@ -23,6 +23,7 @@ import com.eignex.klause.ir.SourceFormat
 import com.eignex.klause.ir.SourceSemantics
 import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.ir.intdomain.intDomainFromSurvivors
+import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.BuiltInPropagationProjectionProvider
 import com.eignex.klause.propagation.PropagationProjection
@@ -66,8 +67,9 @@ class CoreGuidedSearchTest {
         val source = repeatedQueryProblem()
         val objective = LinearObjective(longArrayOf(0, 0, 0, 1, 2))
         val params = BacktrackParams(variableSelector = InputOrder, valueSelector = IndomainMin, pbLearning = false)
-        val retained = CoreGuidedSearch(source, objective, params)
-        val control = CoreGuidedSearch(source, objective, params, retainQueryLearning = false)
+        val retained = CoreGuidedSearch(source, objective, params, LpSolveContext.Production)
+        val control = CoreGuidedSearch(source, objective, params,
+            LpSolveContext.Production, retainQueryLearning = false)
 
         val withLearning = retained.use { it.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {} }
         val withoutLearning = control.use { it.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {} }
@@ -86,7 +88,7 @@ class CoreGuidedSearchTest {
         val source = repeatedQueryProblem(conditional = true)
         val objective = LinearObjective(longArrayOf(0, 0, 0, 1, 2))
         val params = BacktrackParams(variableSelector = InputOrder, valueSelector = IndomainMin, pbLearning = false)
-        val search = CoreGuidedSearch(source, objective, params)
+        val search = CoreGuidedSearch(source, objective, params, LpSolveContext.Production)
 
         val result = search.use { it.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {} }
 
@@ -121,7 +123,7 @@ class CoreGuidedSearchTest {
             }
         }
         val params = BacktrackParams(variableSelector = selector, valueSelector = IndomainMin, pbLearning = false)
-        val search = CoreGuidedSearch(source, objective, params)
+        val search = CoreGuidedSearch(source, objective, params, LpSolveContext.Production)
 
         val result = search.use { it.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {} }
 
@@ -136,7 +138,7 @@ class CoreGuidedSearchTest {
         var stopped = false
         val params = BacktrackParams(variableSelector = InputOrder, valueSelector = IndomainMin, pbLearning = false,
             assumptions = Assumptions(bools = mapOf(7 to false)), objectiveLowerBoundSink = { stopped = true })
-        val search = CoreGuidedSearch(source, objective, params)
+        val search = CoreGuidedSearch(source, objective, params, LpSolveContext.Production)
         val cancellation = ExecutionControl { stopped }
 
         val paused = search.runSlice(cancellation, Long.MAX_VALUE, -1L) {}
@@ -166,7 +168,7 @@ class CoreGuidedSearchTest {
             }
         }
         val params = BacktrackParams(variableSelector = selector, valueSelector = IndomainMin, pbLearning = false)
-        val search = CoreGuidedSearch(source, objective, params)
+        val search = CoreGuidedSearch(source, objective, params, LpSolveContext.Production)
 
         search.use { it.runSlice(ExecutionControl { cancelled }, Long.MAX_VALUE, -1L) {} }
 
@@ -196,7 +198,7 @@ class CoreGuidedSearchTest {
         var cancelled = false
         val search = CoreGuidedSearch(source, LinearObjective(longArrayOf(1, 1, 1)),
             BacktrackParams(objectiveBoundSupplier = { 2.0 },
-                objectiveLowerBoundSink = { if (it == 1.0) cancelled = true }),
+                objectiveLowerBoundSink = { if (it == 1.0) cancelled = true }), LpSolveContext.Production,
             maximumMillis = 2_000L, continueProductive = true)
         val caller = ExecutionControl.after(60.seconds) or ExecutionControl { cancelled }
 
@@ -218,7 +220,7 @@ class CoreGuidedSearchTest {
         )).bake()
         val objective = LinearObjective(intCoefficients = longArrayOf(Long.MAX_VALUE, Long.MAX_VALUE))
         val search = CoreGuidedSearch(problem, objective, BacktrackParams(nativeSat = false, randomSeed = 3L),
-            maximumWork = 2L)
+            LpSolveContext.Production, maximumWork = 2L)
 
         val stopped = search.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) { error("unattained objective") }
         val charged = search.work
@@ -250,7 +252,7 @@ class CoreGuidedSearchTest {
         })
         val objective = LinearObjective(longArrayOf(1))
         val search = CoreGuidedSearch(Problem(1, 0, emptyArray(), emptyArray()).bake(), objective,
-            params, timeSource = clock)
+            params, LpSolveContext.Production, timeSource = clock)
 
         val result = search.runSlice(token, 1_000L, -1L) {}
 
@@ -270,7 +272,8 @@ class CoreGuidedSearchTest {
             emptyList()
         })
         val objective = LinearObjective(longArrayOf(1))
-        val search = CoreGuidedSearch(Problem(1, 0, emptyArray(), emptyArray()).bake(), objective, params)
+        val search = CoreGuidedSearch(Problem(1, 0, emptyArray(), emptyArray()).bake(), objective, params,
+            LpSolveContext.Production)
 
         val paused = search.runSlice(ExecutionControl { cancelled }, Long.MAX_VALUE, -1L) {
             error("cancelled construction")
@@ -308,7 +311,7 @@ class CoreGuidedSearchTest {
             },
         ).bake()
         val objective = LinearObjective(longArrayOf(1))
-        val search = CoreGuidedSearch(problem, objective, params, timeSource = clock)
+        val search = CoreGuidedSearch(problem, objective, params, LpSolveContext.Production, timeSource = clock)
 
         val paused = search.runSlice(ExecutionControl.Never, 1_000L, -1L) { error("interrupted query") }
 
@@ -332,6 +335,7 @@ class CoreGuidedSearchTest {
             Problem(2, 0, emptyArray(), emptyArray()).bake(),
             LinearObjective(longArrayOf(1)),
             params,
+            LpSolveContext.Production,
         )
 
         val stopped = search.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) { error("unchecked candidate") }
@@ -366,6 +370,7 @@ class CoreGuidedSearchTest {
             Problem(1, 0, emptyArray(), emptyArray()).bake(),
             objective,
             params,
+            LpSolveContext.Production,
             timeSource = clock,
         )
 
@@ -400,7 +405,7 @@ class CoreGuidedSearchTest {
             val clock = TestTimeSource()
             val interrupter = ClockJumpOnDecision(clock)
             val bounded = params.copy(componentFactory = { listOf(interrupter) })
-            val search = CoreGuidedSearch(problem, objective, bounded, timeSource = clock)
+            val search = CoreGuidedSearch(problem, objective, bounded, LpSolveContext.Production, timeSource = clock)
 
             val stopped = search.runSlice(ExecutionControl.Never, 1_000L, -1L) {}
             val charged = search.work
@@ -436,7 +441,8 @@ class CoreGuidedSearchTest {
         val objective = LinearObjective(longArrayOf(-1))
         observedModels.clear()
 
-        val result = CoreGuidedSolver(baked).minimize(objective, BacktrackParams(nativeSat = false))
+        val result = CoreGuidedSolver(baked, LpSolveContext.Production)
+            .minimize(objective, BacktrackParams(nativeSat = false))
 
         val optimal = assertIs<MinimizeResult.Optimal>(result)
         assertTrue(optimal.sample.boolValue(0))
@@ -458,7 +464,7 @@ class CoreGuidedSearchTest {
             ),
         ).bake()
         val objective = LinearObjective(longArrayOf(1))
-        val search = CoreGuidedSearch(problem, objective, BacktrackParams(nativeSat = false))
+        val search = CoreGuidedSearch(problem, objective, BacktrackParams(nativeSat = false), LpSolveContext.Production)
         var result: MinimizeResult? = null
 
         repeat(10) {
@@ -489,7 +495,7 @@ class CoreGuidedSearchTest {
         }
         val search = CoreGuidedSearch(source.bake(providers.prepare(source)),
             LinearObjective(longArrayOf(1, 1, 1)),
-            BacktrackParams(objectiveBoundSupplier = { 2.0 }),
+            BacktrackParams(objectiveBoundSupplier = { 2.0 }), LpSolveContext.Production,
             maximumMillis = 2_000L, timeSource = clock, continueProductive = true)
         val caller = ExecutionControl.after(60.seconds)
 
@@ -517,7 +523,7 @@ class CoreGuidedSearchTest {
             val search = CoreGuidedSearch(
                 source.bake(providers.prepare(source)),
                 LinearObjective(longArrayOf(1, 1)),
-                BacktrackParams(objectiveBoundSupplier = { 2.0 }),
+                BacktrackParams(objectiveBoundSupplier = { 2.0 }), LpSolveContext.Production,
                 maximumMillis = 2_000L,
                 timeSource = clock,
                 continueProductive = productive,
@@ -550,6 +556,7 @@ class CoreGuidedSearchTest {
             Problem(1, 0, emptyArray(), emptyArray()).bake(),
             LinearObjective(longArrayOf(1)),
             params,
+            LpSolveContext.Production,
             maximumMillis = 2_000L,
             timeSource = clock,
         )
@@ -566,7 +573,8 @@ class CoreGuidedSearchTest {
     fun `core work allowance should include preparation and not renew on resume`() {
         val problem = Problem(8192, 0, emptyArray(), emptyArray()).bake()
         val objective = LinearObjective(LongArray(8192) { 1L })
-        val search = CoreGuidedSearch(problem, objective, BacktrackParams(), maximumWork = 1L)
+        val search = CoreGuidedSearch(problem, objective, BacktrackParams(),
+            LpSolveContext.Production, maximumWork = 1L)
 
         val stopped = search.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1) { error("unprepared witness") }
         val charged = search.work
@@ -585,7 +593,7 @@ class CoreGuidedSearchTest {
     fun `exhausted preparation slice should pause before decisions and resume the same objective`() {
         val problem = Problem(1024, 0, emptyArray(), emptyArray()).bake()
         val objective = LinearObjective(LongArray(1024) { 1L })
-        val search = CoreGuidedSearch(problem, objective, BacktrackParams())
+        val search = CoreGuidedSearch(problem, objective, BacktrackParams(), LpSolveContext.Production)
 
         val paused = search.runSlice(ExecutionControl.Never, Long.MAX_VALUE, 1) { error("unfinished preparation") }
         val charged = search.work
@@ -612,7 +620,7 @@ class CoreGuidedSearchTest {
                 val objective = LinearObjective(longArrayOf(weight))
                 val params = BacktrackParams(assumptions = Assumptions(bools = mapOf(0 to pin)))
 
-                val result = CoreGuidedSolver(problem).minimize(objective, params)
+                val result = CoreGuidedSolver(problem, LpSolveContext.Production).minimize(objective, params)
 
                 val optimal = assertIs<MinimizeResult.Optimal>(result)
                 assertEquals(pin, optimal.sample.boolValue(0))
@@ -638,7 +646,8 @@ class CoreGuidedSearchTest {
             }
         }
         val objective = LinearObjective(longArrayOf(1, 1))
-        val search = CoreGuidedSearch(source.bake(providers.prepare(source)), objective, BacktrackParams())
+        val search = CoreGuidedSearch(source.bake(providers.prepare(source)), objective, BacktrackParams(),
+            LpSolveContext.Production)
         val initialPreparation = search.preparationWork
 
         val paused = search.runSlice(ExecutionControl { cancelled }, Long.MAX_VALUE,
@@ -679,7 +688,8 @@ class CoreGuidedSearchTest {
 
         val selection = providers.prepare(source).projected(engineView, intArrayOf(0))
 
-        val result = CoreGuidedSolver(engineView.bake(selection)).minimize(objective, BacktrackParams())
+        val result = CoreGuidedSolver(engineView.bake(selection), LpSolveContext.Production)
+            .minimize(objective, BacktrackParams())
 
         val optimal = assertIs<MinimizeResult.Optimal>(result)
         assertEquals(3L, objective.evaluateLong(optimal.sample))
@@ -699,7 +709,7 @@ class CoreGuidedSearchTest {
         ).bake()
         val objective = LinearObjective(longArrayOf(-1, -10, 0, -10), constant = 21)
 
-        val result = CoreGuidedSolver(problem).minimize(objective, BacktrackParams())
+        val result = CoreGuidedSolver(problem, LpSolveContext.Production).minimize(objective, BacktrackParams())
 
         val optimal = assertIs<MinimizeResult.Optimal>(result)
         assertEquals(1L, objective.evaluateLong(optimal.sample))
@@ -712,7 +722,7 @@ class CoreGuidedSearchTest {
         val problem = Problem(5, 0, emptyArray(), arrayOf(Cardinality(literals, min = 3, max = 5))).bake()
         val objective = LinearObjective(LongArray(5) { 1 })
 
-        val result = CoreGuidedSolver(problem).minimize(objective, BacktrackParams())
+        val result = CoreGuidedSolver(problem, LpSolveContext.Production).minimize(objective, BacktrackParams())
 
         val optimal = assertIs<MinimizeResult.Optimal>(result)
         assertEquals(3L, objective.evaluateLong(optimal.sample))
@@ -727,7 +737,7 @@ class CoreGuidedSearchTest {
         val problem = Problem(6, 0, emptyArray(), factors).bake()
         val objective = LinearObjective(longArrayOf(3, 3, 3, 3, 3, 1))
 
-        val result = CoreGuidedSolver(problem).minimize(objective, BacktrackParams())
+        val result = CoreGuidedSolver(problem, LpSolveContext.Production).minimize(objective, BacktrackParams())
 
         val optimal = assertIs<MinimizeResult.Optimal>(result)
         assertEquals(10L, objective.evaluateLong(optimal.sample))
@@ -743,6 +753,7 @@ class CoreGuidedSearchTest {
             problem,
             objective,
             BacktrackParams(variableSelector = InputOrder, valueSelector = IndomainMin, maxDecisions = 3),
+            LpSolveContext.Production,
             stratify = true,
         )
 
@@ -766,7 +777,7 @@ class CoreGuidedSearchTest {
         ).bake()
         val objective = LinearObjective(longArrayOf(-6, -1, -1), constant = 8)
 
-        val result = CoreGuidedSolver(problem).minimize(objective, BacktrackParams())
+        val result = CoreGuidedSolver(problem, LpSolveContext.Production).minimize(objective, BacktrackParams())
 
         val optimal = assertIs<MinimizeResult.Optimal>(result)
         assertEquals(2L, objective.evaluateLong(optimal.sample))
@@ -780,7 +791,7 @@ class CoreGuidedSearchTest {
         val objective = LinearObjective(longArrayOf(-5, -3), constant = 8)
         val params = BacktrackParams(assumptions = Assumptions(bools = mapOf(0 to false)))
 
-        val result = CoreGuidedSolver(problem).minimize(objective, params)
+        val result = CoreGuidedSolver(problem, LpSolveContext.Production).minimize(objective, params)
 
         val optimal = assertIs<MinimizeResult.Optimal>(result)
         assertFalse(optimal.sample.boolValue(0))
@@ -793,7 +804,8 @@ class CoreGuidedSearchTest {
         val source = Dimacs.parseWcnf("p wcnf 2 4 20\n20 -1 -2 0\n5 1 0\n3 2 0\n2 0\n").toProblem()
         val objective = source.objective.toLinearObjective()
 
-        val result = CoreGuidedSolver(source.problem.bake()).minimize(objective, BacktrackParams())
+        val result = CoreGuidedSolver(source.problem.bake(), LpSolveContext.Production)
+            .minimize(objective, BacktrackParams())
 
         val optimal = assertIs<MinimizeResult.Optimal>(result)
         assertTrue(optimal.sample.boolValue(0))
@@ -806,7 +818,8 @@ class CoreGuidedSearchTest {
         val source = Opb.parse("min: +5 ~x1 +3 ~x2 ;\n+1 x1 +1 x2 <= 1 ;\n").toProblem()
         val objective = requireNotNull(source.objective).toLinearObjective()
 
-        val result = CoreGuidedSolver(source.problem.bake()).minimize(objective, BacktrackParams())
+        val result = CoreGuidedSolver(source.problem.bake(), LpSolveContext.Production)
+            .minimize(objective, BacktrackParams())
 
         val optimal = assertIs<MinimizeResult.Optimal>(result)
         assertTrue(optimal.sample.boolValue(0))
@@ -826,7 +839,7 @@ class CoreGuidedSearchTest {
             ),
         ).bake()
         val objective = LinearObjective(longArrayOf(Long.MAX_VALUE, Long.MAX_VALUE))
-        val search = CoreGuidedSearch(problem, objective, BacktrackParams())
+        val search = CoreGuidedSearch(problem, objective, BacktrackParams(), LpSolveContext.Production)
 
         val result = search.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1) {}
 
@@ -839,7 +852,7 @@ class CoreGuidedSearchTest {
     fun `cancelled slice should publish no incomplete proof and resume`() {
         val problem = Problem(1, 0, emptyArray(), emptyArray()).bake()
         val objective = LinearObjective(longArrayOf(Long.MIN_VALUE), constant = 4)
-        val search = CoreGuidedSearch(problem, objective, BacktrackParams())
+        val search = CoreGuidedSearch(problem, objective, BacktrackParams(), LpSolveContext.Production)
 
         val paused = search.runSlice(ExecutionControl { true }, Long.MAX_VALUE, 1) { error("cancelled publication") }
         val result = search.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1) {}
@@ -867,7 +880,7 @@ class CoreGuidedSearchTest {
         val search = CoreGuidedSearch(
             problem,
             objective,
-            BacktrackParams(objectiveLowerBoundSink = { if (it == 1.0) cancelled = true }),
+            BacktrackParams(objectiveLowerBoundSink = { if (it == 1.0) cancelled = true }), LpSolveContext.Production,
             stratify = true,
         )
 
@@ -900,7 +913,8 @@ class CoreGuidedSearchTest {
             ),
         ).bake()
 
-        val result = CoreGuidedSolver(problem).minimize(LinearObjective(longArrayOf(5)), BacktrackParams())
+        val result = CoreGuidedSolver(problem, LpSolveContext.Production)
+            .minimize(LinearObjective(longArrayOf(5)), BacktrackParams())
 
         assertIs<MinimizeResult.Infeasible>(result)
     }
@@ -912,7 +926,7 @@ class CoreGuidedSearchTest {
         val search = CoreGuidedSearch(
             pairCover().bake(),
             objective,
-            BacktrackParams(objectiveLowerBoundSink = { floors += it }),
+            BacktrackParams(objectiveLowerBoundSink = { floors += it }), LpSolveContext.Production,
         )
 
         val result = assertIs<MinimizeResult.Optimal>(search.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1) {})
@@ -932,7 +946,8 @@ class CoreGuidedSearchTest {
         val problem = pairCover(6, channels).bake()
         val floors = mutableListOf<Double>()
         val objective = LinearObjective(longArrayOf(3, 3, 3, 5, 7, 8))
-        val search = CoreGuidedSearch(problem, objective, BacktrackParams(objectiveLowerBoundSink = { floors += it }))
+        val search = CoreGuidedSearch(problem, objective, BacktrackParams(objectiveLowerBoundSink = { floors += it }),
+            LpSolveContext.Production)
 
         val result = assertIs<MinimizeResult.Optimal>(search.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1) {})
 
@@ -951,7 +966,8 @@ class CoreGuidedSearchTest {
         ).bake()
         val floors = mutableListOf<Double>()
         val objective = LinearObjective(intCoefficients = longArrayOf(-2, -7), constant = 4)
-        val search = CoreGuidedSearch(problem, objective, BacktrackParams(objectiveLowerBoundSink = { floors += it }))
+        val search = CoreGuidedSearch(problem, objective, BacktrackParams(objectiveLowerBoundSink = { floors += it }),
+            LpSolveContext.Production)
 
         val result = assertIs<MinimizeResult.Optimal>(search.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1) {})
 
@@ -965,7 +981,7 @@ class CoreGuidedSearchTest {
     fun `caller integer pins should scope the integer cost optimum`() {
         val objective = LinearObjective(intCoefficients = longArrayOf(1, 1, 1))
         val params = BacktrackParams(assumptions = Assumptions(ints = mapOf(0 to 8L)))
-        val search = CoreGuidedSearch(pairCover().bake(), objective, params)
+        val search = CoreGuidedSearch(pairCover().bake(), objective, params, LpSolveContext.Production)
 
         val result = assertIs<MinimizeResult.Optimal>(search.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1) {})
 
@@ -987,7 +1003,7 @@ class CoreGuidedSearchTest {
             ),
         ).bake()
 
-        val result = CoreGuidedSolver(problem).minimize(
+        val result = CoreGuidedSolver(problem, LpSolveContext.Production).minimize(
             LinearObjective(intCoefficients = longArrayOf(1, 1, 1)),
             BacktrackParams(),
         )
@@ -1021,7 +1037,8 @@ class CoreGuidedSearchTest {
     @Test
     fun `closed pending search should reject another slice`() {
         val problem = Problem(1, 0, emptyArray(), emptyArray()).bake()
-        val search = CoreGuidedSearch(problem, LinearObjective(longArrayOf(1)), BacktrackParams())
+        val search = CoreGuidedSearch(problem, LinearObjective(longArrayOf(1)), BacktrackParams(),
+            LpSolveContext.Production)
 
         search.close()
 

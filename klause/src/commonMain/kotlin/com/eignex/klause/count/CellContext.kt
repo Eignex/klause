@@ -5,6 +5,7 @@ import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.backtrack.SearchOutcome
 import com.eignex.klause.backtrack.projectedOutcomes
 import com.eignex.klause.factor.bool.Xor
+import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.solver.Sample
@@ -52,7 +53,8 @@ internal class CellContext private constructor(
             return CellResult(0, capped = false, representatives = emptyList(), complete = true)
         }
         val params = BacktrackPresets.satOptimized().copy(maxDecisions = maxDecisions)
-        val outcomes = BacktrackSolver(problem.withHashes(hashes).bake()).projectedOutcomes(params, boolSet, intSet)
+        val outcomes = BacktrackSolver(problem.withHashes(hashes).bake(), LpSolveContext.Production)
+            .projectedOutcomes(params, boolSet, intSet)
         val representatives = ArrayList<Sample>()
         var complete = false
         for (outcome in outcomes) {

@@ -2,6 +2,7 @@ package com.eignex.klause.count
 
 import com.eignex.klause.backtrack.BacktrackPresets
 import com.eignex.klause.backtrack.BacktrackSolver
+import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.solver.SolveResult
@@ -68,7 +69,7 @@ internal object AnytimeCounter {
             yield(ExactCountInterval(BIG_ZERO, suffix[0]))
             return@sequence
         }
-        val solver = BacktrackSolver(problem)
+        val solver = BacktrackSolver(problem, LpSolveContext.Production)
         var lower = BIG_ZERO
         var openMass = BIG_ZERO // Includes unchecked children of a partially expanded node.
         var undecidedMass = BIG_ZERO

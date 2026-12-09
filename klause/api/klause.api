@@ -12921,7 +12921,6 @@ public final class com/eignex/klause/solver/pipeline/FinitePipelineRequest {
 }
 
 public final class com/eignex/klause/solver/pipeline/FinitePortfolioExecutorKt {
-	public static final fun backtrackSolver (Lcom/eignex/klause/solver/pipeline/FinitePipeline;Lcom/eignex/klause/propagation/BakedProblem;)Lcom/eignex/klause/backtrack/BacktrackSolver;
 	public static final fun portfolioExecutor (Lcom/eignex/klause/solver/pipeline/FinitePipeline;Lcom/eignex/klause/propagation/BakedProblem;Lcom/eignex/klause/portfolio/PortfolioScenario;Lcom/eignex/klause/solver/objective/LinearObjective;Lcom/eignex/klause/solver/objective/IncrementalObjective;Lcom/eignex/klause/localsearch/DefinitionalSweep;Lkotlin/jvm/functions/Function2;Lkotlin/jvm/functions/Function1;)Lcom/eignex/klause/portfolio/PortfolioExecutor;
 	public static synthetic fun portfolioExecutor$default (Lcom/eignex/klause/solver/pipeline/FinitePipeline;Lcom/eignex/klause/propagation/BakedProblem;Lcom/eignex/klause/portfolio/PortfolioScenario;Lcom/eignex/klause/solver/objective/LinearObjective;Lcom/eignex/klause/solver/objective/IncrementalObjective;Lcom/eignex/klause/localsearch/DefinitionalSweep;Lkotlin/jvm/functions/Function2;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Lcom/eignex/klause/portfolio/PortfolioExecutor;
 }

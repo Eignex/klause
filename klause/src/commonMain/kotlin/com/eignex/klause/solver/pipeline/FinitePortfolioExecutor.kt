@@ -1,6 +1,5 @@
 package com.eignex.klause.solver.pipeline
 
-import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.backtrack.PooledGuidanceObservation
 import com.eignex.klause.localsearch.DefinitionalSweep
 import com.eignex.klause.lp.bounding.LpConfig
@@ -332,9 +331,6 @@ internal fun booleanIncumbentShares(workers: List<PortfolioWorker>): DoubleArray
     val share = 1.0 / families / complete.size
     return DoubleArray(workers.size).also { shares -> complete.forEach { shares[it] = share } }
 }
-
-/** Creates the fixed finite-domain solver over [problem]. */
-fun FinitePipeline.backtrackSolver(problem: BakedProblem): BacktrackSolver = BacktrackSolver(problem)
 
 internal fun clausalProofShares(
     scenario: PortfolioScenario,

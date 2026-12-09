@@ -145,7 +145,8 @@ data class PortfolioScenario(
     val sharingMemoryBytes: Long? = null,
     /** Apply bounded root defaults to eligible curated satisfaction recipes. */
     val rootMaintenance: Boolean = true,
-    /** Whether the backtrack arms' LP deductions accept float results within tolerances. */
+    /** Whether the LP deductions of the backtrack, core-guided and neighbourhood-repair arms accept float results
+     *  within tolerances. */
     val numericalLp: Boolean = false,
     /** Gap within which the backtrack arms and the run end minimization; see [BacktrackParams.optimalityGap]. */
     val optimalityGap: OptimalityGap? = null,
@@ -192,6 +193,9 @@ data class PortfolioScenario(
 internal sealed interface WorkerConfig {
     fun withNodeBudget(budget: NodeBudget): WorkerConfig
     fun withCoreRefinement(mode: CoreRefinementMode): WorkerConfig = this
+
+    // LP deductions accept float results within tolerances; arms that solve no LP ignore it.
+    fun withNumericalLp(): WorkerConfig = this
     fun withLsResiduals(): WorkerConfig = this
     fun withLsPhaseTimes(): WorkerConfig = this
 
@@ -254,7 +258,7 @@ internal object PortfolioComposition {
         val check = scenario.toleranceCheck
         return arms.map { arm ->
             val numerical = arm.config.let {
-                if (scenario.numericalLp && it is BacktrackWorkerConfig) it.withNumericalLp() else it
+                if (scenario.numericalLp) it.withNumericalLp() else it
             }.let {
                 val gap = scenario.optimalityGap
                 if (gap != null && it is BacktrackWorkerConfig) it.withOptimalityGap(gap) else it
