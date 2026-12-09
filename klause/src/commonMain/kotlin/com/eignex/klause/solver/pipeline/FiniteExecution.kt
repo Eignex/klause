@@ -36,8 +36,6 @@ import com.eignex.klause.solver.validation.FiniteSourceAcceptance
 import com.eignex.klause.solver.validation.LinearSourceCheck
 import com.eignex.klause.solver.validation.capturedRealAcceptance
 import com.eignex.klause.solver.validation.permitsToleranceOptimum
-import com.eignex.klause.solver.validation.toleranceSearch
-import com.eignex.klause.theory.SourceToleranceSearch
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.includingStop
 import com.eignex.util.numbers.BigFraction
@@ -482,13 +480,8 @@ internal fun FinitePipeline.solve(
         (request.toleranceCheck ?: invocation?.let {
             capturedRealAcceptance(it.source.problem, stop)
         })?.let { check ->
-            val source = invocation?.source?.problem
-            val policy = source?.semantics?.effective?.feasibilityTolerance
             FiniteSourceAcceptance(check, permitsToleranceOptimum && check.permitsToleranceOptimum(),
-                (check as? FiniteSourceAcceptance)?.objective,
-                (check as? FiniteSourceAcceptance)?.search ?: policy?.takeIf {
-                    !it.isExact && request.toleranceCheck == null && check is FiniteSourceAcceptance
-                }?.let { SourceToleranceSearch(checkNotNull(source), it) })
+                (check as? FiniteSourceAcceptance)?.objective)
         }
     } else {
         FiniteSourceAcceptance(
@@ -549,7 +542,7 @@ internal fun FinitePipeline.solve(
                 FiniteSourceAcceptance({ check(preparation.reconstruct(it)) }, check.permitsToleranceOptimum(),
                     (check as? FiniteSourceAcceptance)?.objective?.let { score ->
                         { sample -> score(preparation.reconstruct(sample)) }
-                    }, check.toleranceSearch()?.reconstructedBy(preparation.reconstruct))
+                    })
             },
             sourceInvocation = request.shape.sourceInvocation,
             sourceMapping = preparation.sourceMapping,

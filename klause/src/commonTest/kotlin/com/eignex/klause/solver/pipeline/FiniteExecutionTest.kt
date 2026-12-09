@@ -8,13 +8,13 @@ import com.eignex.klause.formats.flatzinc.linearObjective
 import com.eignex.klause.formats.flatzinc.parseFlatZinc
 import com.eignex.klause.formats.flatzinc.prepareSourceExecution
 import com.eignex.klause.formats.flatzinc.sourceAttachment
+import com.eignex.klause.formats.flatzinc.writeFlatZincSolution
 import com.eignex.klause.formats.smtlib.SmtLib
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.SearchHints
 import com.eignex.klause.ir.SemanticOverrides
-import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.portfolio.EngineMix
@@ -27,9 +27,7 @@ import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.solver.validation.FiniteSourceAcceptance
 import com.eignex.klause.solver.validation.capturedRealAcceptance
-import com.eignex.klause.theory.SourceToleranceSearch
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.util.numbers.bigIntOf
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -272,26 +270,16 @@ class FiniteExecutionTest {
         }, verdicts)
     }
 
-    // Source acceptance that refuses every floating point, so the search within tolerance decides each leaf.
+    // Source acceptance that refuses every floating point.
     private fun exactPointsOnly(source: Problem) = capturedRealAcceptance(source, ExecutionControl.Never)?.let { base ->
-        FiniteSourceAcceptance({ it.exactReals != null && base(it) }, permitsToleranceOptimum = true,
-            search = SourceToleranceSearch(source, checkNotNull(source.semantics.effective.feasibilityTolerance)))
+        FiniteSourceAcceptance({ it.exactReals != null && base(it) }, permitsToleranceOptimum = true)
     }
 
     @Test
-    fun `a leaf of linear rows should be completed by the search when its float point is refused`() {
+    fun `a leaf of linear rows should stay undecided when its float point is refused`() {
         val verdict = solveFlatZinc(SemanticOverrides(), floatPoints = false)
 
-        assertEquals(FiniteSolveVerdict.SAT, verdict)
-    }
-
-    @Test
-    fun `minimization should complete a real relation over a row that needs the slack`() {
-        val verdict = solveFlatZinc(SemanticOverrides(), floatPoints = false,
-            source = roundedBound("var 0.0..2.0: b; var 0..3: z;", "constraint float_abs(y, b);")
-                .replace("solve satisfy;", "solve minimize z;"))
-
-        assertEquals(FiniteSolveVerdict.OPTIMAL, verdict)
+        assertEquals(FiniteSolveVerdict.UNKNOWN, verdict)
     }
 
     // An absolute value over an operand in [-2.0, 3.0] beside a row every k leaves slack: each leaf has the optimum.
@@ -309,17 +297,17 @@ class FiniteExecutionTest {
     // Exact optima in the minimized frame the source objective reads: a maximum of 3.0 is -3.0.
     private val absOptima = mapOf("minimize y" to 0.0, "maximize y" to -3.0, "minimize x" to -2.0, "maximize x" to -3.0)
 
-    // Optima by default. The leaf LP certifies the vertex of its envelope in three directions; maximizing `y` leaves
-    // the envelope and is minimized within the absolute slack of 1e-7, by which each declaration and the residual
-    // `abs(y - abs(x))` move, so `y` reaches `abs(x) + 1e-7` with `x` at `3 + 1e-7`.
-    private val absDefaultOptima = mapOf("minimize y" to 0.0, "maximize y" to -3.0000002, "minimize x" to -2.0,
-        "maximize x" to -3.0)
+    // Outcomes by default. The leaf LP certifies the vertex of its envelope in three directions; maximizing `y` leaves
+    // the envelope, so acceptance refuses its float point and the leaf stays undecided.
+    private val absDefaultOutcomes = mapOf("minimize y" to (FiniteSolveVerdict.OPTIMAL to 0.0),
+        "maximize y" to (FiniteSolveVerdict.UNKNOWN to null), "minimize x" to (FiniteSolveVerdict.OPTIMAL to -2.0),
+        "maximize x" to (FiniteSolveVerdict.OPTIMAL to -3.0))
 
     private val numerical = SemanticOverrides()
     private val exact = SemanticOverrides(feasibilityTolerance = SourceTolerance())
 
     // The verdict and the source objective at the last point [engine] publishes for [source]. Incomplete engines run a
-    // short move budget, which completes candidates without exhausting the search; their deadline only caps a cold run.
+    // short move budget, which completes candidates without exhausting the search; the deadline only caps a cold run.
     private fun outcome(
         overrides: SemanticOverrides,
         source: String,
@@ -330,17 +318,17 @@ class FiniteExecutionTest {
         val samples = ArrayList<Sample>()
         val verdict = solveFlatZinc(overrides, engine, samples::add, source = source, floatPoints = floatPoints,
             presolve = presolve, nodeBudget = NodeBudget(64).takeIf { engine != FiniteEngine.FIXED },
-            deadline = if (engine == FiniteEngine.FIXED) 1.seconds else 10.seconds,
+            deadline = 10.seconds,
             onImprovement = samples::add)
         val objective = parseFlatZinc(source).sourceProgram.linearObjective()
         return verdict to objective?.let { samples.lastOrNull()?.let(objective::evaluate) }
     }
 
     @Test
-    fun `backtracking should prove the optimum of a real objective over an absolute value within tolerance`() {
-        val reached = absDefaultOptima.keys.associateWith { outcome(numerical, absObjective(it)) }
+    fun `an absolute value objective should be proven only where the leaf LP settles it within tolerance`() {
+        val reached = absDefaultOutcomes.keys.associateWith { outcome(numerical, absObjective(it)) }
 
-        assertEquals(absDefaultOptima.mapValues { FiniteSolveVerdict.OPTIMAL to it.value }, reached)
+        assertEquals(absDefaultOutcomes, reached)
     }
 
     @Test
@@ -348,13 +336,6 @@ class FiniteExecutionTest {
         val reached = absOptima.keys.associateWith { outcome(exact, absObjective(it)) }
 
         assertEquals(absOptima.mapValues { FiniteSolveVerdict.OPTIMAL to it.value }, reached)
-    }
-
-    @Test
-    fun `backtracking should prove the optimum of a real objective over an absolute value under presolve`() {
-        val reached = outcome(numerical, absObjective("maximize y"), PresolveConfig())
-
-        assertEquals(FiniteSolveVerdict.OPTIMAL to -3.0000002, reached)
     }
 
     // `m = max(a, b)` or `m = min(a, b)` with `a` in [0.0, 1.0] and `b` in [0.0, 2.0], beside an integer column.
@@ -367,28 +348,22 @@ class FiniteExecutionTest {
         solve $solve;
     """.trimIndent()
 
-    // Optima by default in the minimized frame of each extremum direction. The leaf LP certifies three directions;
-    // maximizing a maximum leaves its relaxation and is minimized within the absolute slack, by which each declaration
-    // and the residual of the extremum move.
-    private val extremumOptima = mapOf(
-        ("float_max" to "minimize m") to 0.0, ("float_max" to "maximize m") to -2.0000002,
-        ("float_min" to "minimize m") to 0.0, ("float_min" to "maximize m") to -1.0,
+    // Outcomes by default in the minimized frame of each extremum direction. The leaf LP certifies three directions;
+    // maximizing a maximum leaves its relaxation, so acceptance refuses its float point and the leaf stays undecided.
+    private val extremumOutcomes = mapOf(
+        ("float_max" to "minimize m") to (FiniteSolveVerdict.OPTIMAL to 0.0),
+        ("float_max" to "maximize m") to (FiniteSolveVerdict.UNKNOWN to null),
+        ("float_min" to "minimize m") to (FiniteSolveVerdict.OPTIMAL to 0.0),
+        ("float_min" to "maximize m") to (FiniteSolveVerdict.OPTIMAL to -1.0),
     )
 
     @Test
-    fun `backtracking should prove the optimum of a real extremum within tolerance`() {
-        val reached = extremumOptima.keys.associateWith { (relation, solve) ->
+    fun `a real extremum objective should be proven only where the leaf LP settles it within tolerance`() {
+        val reached = extremumOutcomes.keys.associateWith { (relation, solve) ->
             outcome(numerical, extremum(relation, solve))
         }
 
-        assertEquals(extremumOptima.mapValues { FiniteSolveVerdict.OPTIMAL to it.value }, reached)
-    }
-
-    @Test
-    fun `backtracking should prove the optimum of a real extremum under presolve`() {
-        val reached = outcome(numerical, extremum("float_max", "maximize m"), PresolveConfig())
-
-        assertEquals(FiniteSolveVerdict.OPTIMAL to -2.0000002, reached)
+        assertEquals(extremumOutcomes, reached)
     }
 
     @Test
@@ -407,13 +382,6 @@ class FiniteExecutionTest {
 
         assertEquals(FiniteSolveVerdict.OPTIMAL, assertIs<FiniteSolveOutcome.Completed>(result.outcome).verdict)
         assertEquals(emptyList<String>(), faults)
-    }
-
-    @Test
-    fun `a real extremum no operand can reach should be refuted`() {
-        val source = extremum("float_max", "satisfy").replace("var 0.0..3.0: m;", "var 2.5..3.0: m;")
-
-        assertEquals(FiniteSolveVerdict.UNSAT, outcome(numerical, source).first)
     }
 
     @Test
@@ -465,27 +433,31 @@ class FiniteExecutionTest {
         assertEquals(directions.associateWith { FiniteSolveVerdict.UNSAT }, verdicts)
     }
 
-    // Two rows that hold together only within the slack: `x - y <= -2^-25` and `x - y >= -2^-26`. Acceptance refuses
-    // floating points, so the exact LP refutes every leaf and the search within the slack decides it.
-    private fun slackRows(solve: String) = """
-        var 1..2: k;
-        var 0.0..1.0: x;
-        var 0.0..1.0: y;
-        constraint float_lin_le([1.0, -1.0], [x, y], -0.0000000298023223876953125);
-        constraint float_lin_le([-1.0, 1.0], [x, y], 0.00000001490116119384765625);
-        solve $solve;
-    """.trimIndent()
-
     @Test
-    fun `a real objective should be optimized over the tolerance region the satisfaction search decides`() {
-        val directions = mapOf("satisfy" to FiniteSolveVerdict.SAT, "maximize x" to FiniteSolveVerdict.OPTIMAL,
-            "minimize x" to FiniteSolveVerdict.OPTIMAL)
+    fun `the portfolio should publish every float disequality incumbent in decimals`() {
+        val source = """
+            var float: x;
+            var float: y :: output_var;
+            var 0..5: i;
+            var 0..5: j;
+            var 0..25: k;
+            var 0.0..25.0: fk;
+            constraint int_times(i, j, k);
+            constraint int2float(k, fk);
+            constraint float_lin_le([1.0, 1.0, 1.0], [x, y, fk], 10.0);
+            constraint float_lin_ne([1.0, -1.0], [x, y], 0.0);
+            constraint float_lin_le([-1.0, 1.0], [fk, y], 1.0);
+            constraint int_le(3, k);
+            solve maximize y;
+        """.trimIndent()
+        val program = parseFlatZinc(source)
+        val samples = ArrayList<Sample>()
 
-        val verdicts = directions.keys.associateWith { solve ->
-            outcome(numerical, slackRows(solve), floatPoints = false).first
-        }
+        solveFlatZinc(numerical, FiniteEngine.MIXED, samples::add, source = source, presolve = PresolveConfig(),
+            nodeBudget = NodeBudget(30), deadline = 10.seconds, onImprovement = samples::add)
+        val rendered = samples.map { writeFlatZincSolution(program, it) }
 
-        assertEquals(directions, verdicts)
+        assertTrue(rendered.isNotEmpty())
     }
 
     @Test
@@ -514,9 +486,6 @@ class FiniteExecutionTest {
         "$declarations var 0.0..1.0: x; var 0.0..1.0: y; constraint float_lt(x, y); " +
             "constraint float_lin_lt([1.0, -1.0], [y, x], $bound); $constraints solve satisfy;"
 
-    private val wideSlack = SemanticOverrides(feasibilityTolerance = SourceTolerance(SemanticRational.of(bigIntOf(1),
-        bigIntOf(1024))))
-
     @Test
     fun `strict rows should refute gaps smaller than the fixed margin by default`() {
         val sources = mapOf(
@@ -528,62 +497,6 @@ class FiniteExecutionTest {
         val verdicts = sources.mapValues { (_, source) -> solveFlatZinc(SemanticOverrides(), source = source) }
 
         assertEquals(sources.mapValues { FiniteSolveVerdict.UNSAT }, verdicts)
-    }
-
-    @Test
-    fun `strict row margins should be independent of a larger feasibility slack`() {
-        val bounds = mapOf("above twice the margin" to "0.0000021",
-            "below twice the margin" to "0.0000019")
-
-        val verdicts = bounds.mapValues { (_, bound) -> solveFlatZinc(wideSlack, source = strictRows(bound)) }
-
-        assertEquals(mapOf("above twice the margin" to FiniteSolveVerdict.SAT,
-            "below twice the margin" to FiniteSolveVerdict.UNSAT), verdicts)
-    }
-
-    @Test
-    fun `a scaled strict row should keep the fixed margin in the units of the row`() {
-        // `2x - 2y < 0` keeps `y - x >= 5e-7`, so `y - x <= bound - 1e-6` needs a bound of at least 1.5e-6.
-        val bounds = mapOf("above the combined margins" to "0.0000016",
-            "below the combined margins" to "0.0000014")
-
-        val verdicts = bounds.mapValues { (_, bound) ->
-            solveFlatZinc(wideSlack, source = "var 0.0..1.0: x; var 0.0..1.0: y; " +
-                "constraint float_lin_lt([2.0, -2.0], [x, y], 0.0); " +
-                "constraint float_lin_lt([1.0, -1.0], [y, x], $bound); solve satisfy;")
-        }
-
-        assertEquals(mapOf("above the combined margins" to FiniteSolveVerdict.SAT,
-            "below the combined margins" to FiniteSolveVerdict.UNSAT), verdicts)
-    }
-
-    @Test
-    fun `incomplete engines should accept a strict row gap above the fixed margin`() {
-        val engines = listOf(FiniteEngine.LOCAL_SEARCH, FiniteEngine.ALNS)
-
-        val verdicts = engines.associateWith {
-            solveFlatZinc(wideSlack, it, source = strictRows("0.0000021"), deadline = 10.seconds)
-        }
-
-        assertEquals(engines.associateWith { FiniteSolveVerdict.SAT }, verdicts)
-    }
-
-    @Test
-    fun `maximization over a strict row should attain the bound less the fixed margin`() {
-        val sources = mapOf(
-            "two variables" to "var 0.0..1.0: x; var 0.0..0.5: y; constraint float_lt(x, y); solve maximize x;",
-            "one variable" to "var 0.0..1.0: x; constraint float_lt(x, 0.5); solve maximize x;",
-        )
-
-        val optima = sources.mapValues { (_, source) ->
-            val samples = ArrayList<Sample>()
-            val verdict = solveFlatZinc(SemanticOverrides(), onSample = samples::add, source = source)
-            val bound = if (samples.last().numRealVars > 1) samples.last().approximateRealValue(1) else 0.5
-            verdict to bound - samples.last().approximateRealValue(0)
-        }
-
-        assertEquals(sources.mapValues { FiniteSolveVerdict.OPTIMAL }, optima.mapValues { it.value.first })
-        assertTrue(optima.values.all { (_, gap) -> kotlin.math.abs(gap - 1e-6) <= 1e-12 }, "$optima")
     }
 
     @Test

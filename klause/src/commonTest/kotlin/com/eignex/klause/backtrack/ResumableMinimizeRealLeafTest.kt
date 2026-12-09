@@ -838,19 +838,19 @@ class ResumableMinimizeRealLeafTest {
             feasibilityTolerance = dyadicSlack).resolve(),
     )
 
-    private fun minimizeUnstated(source: Problem, objective: LinearObjective): MinimizeResult =
+    private fun minimizeTolerant(source: Problem, objective: LinearObjective): MinimizeResult =
         BacktrackSolver(source.bake(), LpSolveContext.finite(numerical = true)).minimize(objective,
-            BacktrackParams(randomSeed = 0L, toleranceCheck = unstatedAcceptance(source)))
+            BacktrackParams(randomSeed = 0L, toleranceCheck = tolerantAcceptance(source)))
 
     @Test
     fun `an integral objective leaf infeasible beyond the slack should be refuted without a search`() {
-        val result = minimizeUnstated(integralGap(0.99), LinearObjective(intCoefficients = longArrayOf(1L)))
+        val result = minimizeTolerant(integralGap(0.99), LinearObjective(intCoefficients = longArrayOf(1L)))
 
         assertEquals(1.0, assertIs<MinimizeResult.Optimal>(result).objective)
     }
 
     @Test
-    fun `an exact optimum under a tolerance the search cannot state should stand without an optimality proof`() {
+    fun `a real objective leaf the LP leaves off the relation should stay undecided under a tolerance`() {
         // `r1 = abs(x)`, `r2 = abs(w)` and `x + w = 0`: the leaf LP misses the optimum 0 of `r1 - r2`.
         val source = tolerantReals(
             arrayOf(RealAbs(0, 2), RealAbs(1, 3),
@@ -858,9 +858,9 @@ class ResumableMinimizeRealLeafTest {
             doubleArrayOf(-1.0, -1.0, 0.0, 0.0), doubleArrayOf(1.0, 1.0, 1.0, 1.0),
         )
 
-        val result = minimizeUnstated(source, LinearObjective(realCoefficients = doubleArrayOf(0.0, 0.0, 1.0, -1.0)))
+        val result = minimizeTolerant(source, LinearObjective(realCoefficients = doubleArrayOf(0.0, 0.0, 1.0, -1.0)))
 
-        assertEquals(0.0, assertIs<MinimizeResult.BestFound>(result).objective)
+        assertIs<MinimizeResult.Unknown>(result)
     }
 }
 

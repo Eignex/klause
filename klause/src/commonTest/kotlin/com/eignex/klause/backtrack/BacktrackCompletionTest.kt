@@ -12,37 +12,13 @@ import com.eignex.klause.ir.SourceSemantics
 import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.propagation.bake
-import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.SolveResult
-import com.eignex.klause.solver.search.SearchExecutionControls
 import com.eignex.klause.solver.validation.FiniteSourceAcceptance
-import com.eignex.klause.solver.validation.RealCompletionOptimization
-import com.eignex.klause.solver.validation.ToleranceRealSearch
-import com.eignex.klause.solver.validation.ToleranceSearchResult
 import com.eignex.klause.solver.validation.capturedRealAcceptance
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
 import kotlin.test.Test
 import kotlin.test.assertIs
-
-// A search within the tolerance that states nothing, as for a source whose tolerance layout it cannot search.
-internal object UnstatedToleranceSearch : ToleranceRealSearch {
-    override fun complete(
-        discrete: Sample,
-        cancellation: ExecutionControl,
-        controls: SearchExecutionControls?,
-        context: LpSolveContext,
-    ): ToleranceSearchResult = ToleranceSearchResult.Unavailable
-
-    override fun optimize(
-        discrete: Sample,
-        costs: List<BigFraction>,
-        context: LpSolveContext,
-    ): RealCompletionOptimization? = null
-
-    override fun reconstructedBy(lift: (Sample) -> Sample): ToleranceRealSearch = this
-}
 
 // A slack of 1/1024, past the float LP's own feasibility tolerance.
 internal val dyadicSlack = SourceTolerance(SemanticRational.of(bigIntOf(1), bigIntOf(1024)))
@@ -54,12 +30,10 @@ internal fun tolerantReals(factors: Array<Factor>, lower: DoubleArray, upper: Do
         feasibilityTolerance = dyadicSlack).resolve(),
 )
 
-// Acceptance of [source] within its tolerance, of exact points only when [exactPointsOnly], with a search that cannot
-// state it.
-internal fun unstatedAcceptance(source: Problem, exactPointsOnly: Boolean = false): FiniteSourceAcceptance {
+// Acceptance of [source] within its tolerance, of exact points only when [exactPointsOnly].
+internal fun tolerantAcceptance(source: Problem, exactPointsOnly: Boolean = false): FiniteSourceAcceptance {
     val accepts = checkNotNull(capturedRealAcceptance(source, ExecutionControl.Never))
-    return FiniteSourceAcceptance({ (!exactPointsOnly || it.exactReals != null) && accepts(it) }, true,
-        search = UnstatedToleranceSearch)
+    return FiniteSourceAcceptance({ (!exactPointsOnly || it.exactReals != null) && accepts(it) }, true)
 }
 
 class BacktrackCompletionTest {
@@ -79,18 +53,18 @@ class BacktrackCompletionTest {
         doubleArrayOf(-1.0, 0.0), doubleArrayOf(1.0, 2.0),
     )
 
-    // Acceptance refuses floating points, so a leaf no exact point completes reaches the search within tolerance.
+    // Acceptance refuses floating points, so no leaf completes.
     private fun solve(source: Problem): SolveResult =
         BacktrackSolver(source.bake(), LpSolveContext.finite(numerical = true))
-            .solve(BacktrackParams(toleranceCheck = unstatedAcceptance(source, exactPointsOnly = true)))
+            .solve(BacktrackParams(toleranceCheck = tolerantAcceptance(source, exactPointsOnly = true)))
 
     @Test
-    fun `a linear leaf infeasible beyond the slack should be refuted when the tolerance search cannot run`() {
+    fun `a linear leaf infeasible beyond the slack should be refuted`() {
         assertIs<SolveResult.Unsat>(solve(gap(0.99)))
     }
 
     @Test
-    fun `an absolute value beyond the slack should be refuted when the tolerance search cannot run`() {
+    fun `an absolute value beyond the slack should be refuted`() {
         assertIs<SolveResult.Unsat>(solve(magnitude(0.6)))
     }
 }

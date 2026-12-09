@@ -9,7 +9,6 @@ import com.eignex.klause.backtrack.selector.InputOrder
 import com.eignex.klause.backtrack.selector.ValueSelector
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.RealAbs
-import com.eignex.klause.factor.arithmetic.RealArrayMinMax
 import com.eignex.klause.factor.arithmetic.RealFiniteDomain
 import com.eignex.klause.factor.arithmetic.ReifiedRealLinear
 import com.eignex.klause.ir.FloatSemantics
@@ -260,12 +259,11 @@ class RealLeafOptimizationTest {
 
     private fun tolerantMinimum(
         source: Problem,
-        policy: SourceTolerance,
         objective: LinearObjective,
         selector: ValueSelector = IndomainMin,
     ): MinimizeResult {
         val accepts = checkNotNull(capturedRealAcceptance(source, ExecutionControl.Never))
-        val acceptance = FiniteSourceAcceptance(accepts, true, search = SourceToleranceSearch(source, policy))
+        val acceptance = FiniteSourceAcceptance(accepts, true)
         val params = BacktrackParams(randomSeed = 0L, variableSelector = InputOrder, valueSelector = selector,
             toleranceCheck = acceptance,
             lpPlan = LpPlan(bounding = true, branching = false, probe = false, rootCutHarvest = false))
@@ -276,7 +274,7 @@ class RealLeafOptimizationTest {
     fun `a node infeasible beyond the slack should be refuted`() {
         val objective = LinearObjective(intCoefficients = longArrayOf(5L, 0L), realCoefficients = doubleArrayOf(1.0))
 
-        val result = tolerantMinimum(slackGap, dyadic, objective)
+        val result = tolerantMinimum(slackGap, objective)
 
         assertEquals(5.0, assertIs<MinimizeResult.Optimal>(result).objective)
     }
@@ -322,74 +320,28 @@ class RealLeafOptimizationTest {
         assertEquals(listOf(0.0, -0.5, 0.0), objectives)
     }
 
-    // `y = abs(x)` with `x` in `[-2, 3]` and `y` in `[0, 5]`, exact or within a tenth.
-    private fun magnitude(tolerance: SourceTolerance?) = Problem(
-        0, 0, emptyArray(), arrayOf(RealAbs(0, 1)),
-        numRealVars = 2, realLower = doubleArrayOf(-2.0, 0.0), realUpper = doubleArrayOf(3.0, 5.0),
-        semantics = SourceSemantics(SourceFormat.IR, floats = FloatSemantics.Continuous,
-            feasibilityTolerance = tolerance).resolve(),
-    )
+    // `y = abs(x)` with `x` in `[-2, 3]` and `y` in `[0, 5]`.
+    private val magnitude = Problem(0, 0, emptyArray(), arrayOf(RealAbs(0, 1)), numRealVars = 2,
+        realLower = doubleArrayOf(-2.0, 0.0), realUpper = doubleArrayOf(3.0, 5.0))
 
-    private val tenth = SourceTolerance(SemanticRational.of(bigIntOf(1), bigIntOf(10)))
-
-    // Each direction's objective over `(x, y)` with its exact optimum and its optimum within a tenth. The LP certifies
-    // the vertex of its envelope in three directions; maximizing `y` leaves the envelope and is minimized within the
-    // tenth, by which each declared bound and the residual `abs(y - abs(x))` move.
+    // Each direction's objective over `(x, y)` with its exact optimum. The LP certifies the vertex of its envelope in
+    // three directions; maximizing `y` leaves the envelope.
     private val magnitudeOptima = listOf(
-        doubleArrayOf(0.0, 1.0) to (0.0 to 0.0),
-        doubleArrayOf(0.0, -1.0) to (-3.0 to -3.2),
-        doubleArrayOf(1.0, 0.0) to (-2.0 to -2.0),
-        doubleArrayOf(-1.0, 0.0) to (-3.0 to -3.0),
+        doubleArrayOf(0.0, 1.0) to 0.0,
+        doubleArrayOf(0.0, -1.0) to -3.0,
+        doubleArrayOf(1.0, 0.0) to -2.0,
+        doubleArrayOf(-1.0, 0.0) to -3.0,
     )
-
-    // The objective candidate completion reaches over [source] under [tolerance].
-    private fun completedObjective(source: Problem, costs: DoubleArray, tolerance: SourceTolerance?): Double {
-        val acceptance = tolerance?.let { policy ->
-            FiniteSourceAcceptance(checkNotNull(capturedRealAcceptance(source, ExecutionControl.Never)), true,
-                search = SourceToleranceSearch(source, policy))
-        }
-        val objective = LinearObjective(realCoefficients = costs)
-        val completed = LeafRealCompletion(source, objective, acceptance).complete(leaf, ExecutionControl.Never)
-        return objective.evaluate(assertIs<Completion.Witness>(completed).sample)
-    }
 
     @Test
     fun `candidate completion should reach the exact optimum of an absolute value without a tolerance`() {
-        val reached = magnitudeOptima.map { (costs, _) -> completedObjective(magnitude(null), costs, null) }
-
-        assertEquals(magnitudeOptima.map { it.second.first }, reached)
-    }
-
-    @Test
-    fun `candidate completion should reach the optimum of an absolute value within the tolerance`() {
-        val reached = magnitudeOptima.map { (costs, _) -> completedObjective(magnitude(tenth), costs, tenth) }
-
-        assertEquals(magnitudeOptima.map { it.second.second }, reached)
-    }
-
-    // `m = max(a, b)` or `m = min(a, b)`, leaf-enforced, with `a` in `[0, 1]`, `b` in `[0, 2]`, within a tenth.
-    private fun extremum(max: Boolean) = Problem(
-        0, 0, emptyArray(), arrayOf(RealArrayMinMax(2, intArrayOf(0, 1), max).leafEnforcedCopy()),
-        numRealVars = 3, realLower = doubleArrayOf(0.0, 0.0, 0.0), realUpper = doubleArrayOf(1.0, 2.0, 3.0),
-        semantics = SourceSemantics(SourceFormat.IR, floats = FloatSemantics.Continuous,
-            feasibilityTolerance = tenth).resolve(),
-    )
-
-    @Test
-    fun `candidate completion should reach the optimum of a leaf enforced extremum within the tolerance`() {
-        val optima =
-            mapOf((true to 1.0) to 0.0, (true to -1.0) to -2.2, (false to 1.0) to 0.0, (false to -1.0) to -1.0)
-
-        val reached = optima.keys.associateWith { (max, sign) ->
-            val source = extremum(max)
-            val accepts = checkNotNull(capturedRealAcceptance(source, ExecutionControl.Never))
-            val acceptance = FiniteSourceAcceptance(accepts, true, search = SourceToleranceSearch(source, tenth))
-            val objective = LinearObjective(realCoefficients = doubleArrayOf(0.0, 0.0, sign))
-            val completed = LeafRealCompletion(source, objective, acceptance).complete(leaf, ExecutionControl.Never)
+        val reached = magnitudeOptima.map { (costs, _) ->
+            val objective = LinearObjective(realCoefficients = costs)
+            val completed = LeafRealCompletion(magnitude, objective).complete(leaf, ExecutionControl.Never)
             objective.evaluate(assertIs<Completion.Witness>(completed).sample)
         }
 
-        assertEquals(optima, reached)
+        assertEquals(magnitudeOptima.map { it.second }, reached)
     }
 
     @Test

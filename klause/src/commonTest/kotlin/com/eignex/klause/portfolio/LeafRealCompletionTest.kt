@@ -1,7 +1,7 @@
 package com.eignex.klause.portfolio
 
+import com.eignex.klause.backtrack.tolerantAcceptance
 import com.eignex.klause.backtrack.tolerantReals
-import com.eignex.klause.backtrack.unstatedAcceptance
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.RealProduct
 import com.eignex.klause.formats.mps.Mps
@@ -35,7 +35,6 @@ import com.eignex.klause.theory.EncoderDecline
 import com.eignex.klause.theory.EncoderProvider
 import com.eignex.klause.theory.EncoderSupport
 import com.eignex.klause.theory.EncodingTarget
-import com.eignex.klause.theory.SourceToleranceSearch
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
@@ -95,7 +94,7 @@ class LeafRealCompletionTest {
             semantics = SourceSemantics(SourceFormat.IR, floats = FloatSemantics.Continuous,
                 feasibilityTolerance = tenth).resolve())
         val acceptance = FiniteSourceAcceptance(assertNotNull(capturedRealAcceptance(tolerant, ExecutionControl.Never)),
-            permitsToleranceOptimum = true, search = SourceToleranceSearch(tolerant, tenth))
+            permitsToleranceOptimum = true)
 
         val completion = LeafRealCompletion(tolerant, null, acceptance)
             .complete(Sample(BooleanArray(0), longArrayOf(0), doubleArrayOf(1.0, 0.0)), ExecutionControl.Never)
@@ -292,18 +291,18 @@ class LeafRealCompletionTest {
         }
     }
 
-    // `v >= 1` over `v` in `[0, bound]`, within a slack of 1/1024, completed with a search that cannot state it.
+    // `v >= 1` over `v` in `[0, bound]`, within a slack of 1/1024.
     private fun completeGap(bound: Double): Completion {
         val source = tolerantReals(
             arrayOf(Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 1.0)),
             doubleArrayOf(0.0), doubleArrayOf(bound),
         )
-        return LeafRealCompletion(source, null, unstatedAcceptance(source))
+        return LeafRealCompletion(source, null, tolerantAcceptance(source))
             .complete(Sample(BooleanArray(0), LongArray(0)), ExecutionControl.Never)
     }
 
     @Test
-    fun `a candidate infeasible beyond the slack should be refuted when the tolerance search cannot run`() {
+    fun `a candidate infeasible beyond the slack should be refuted`() {
         assertIs<Completion.Refuted>(completeGap(0.99))
     }
 }

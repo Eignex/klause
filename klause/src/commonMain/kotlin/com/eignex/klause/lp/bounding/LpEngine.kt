@@ -1898,21 +1898,18 @@ internal class LpEngine(
     fun lastBackjump(): Learned? = lpBackjump
 
     // Exact residual verdict at a full-assignment leaf. An infeasible leaf pools a theory lemma over the
-    // activating literals unless poolRefutation is false, in which case only the engine's numerical refutation,
-    // which holds within the tolerance, is pooled. FEASIBLE and ATTAINED_OPTIMUM reals complete the assignment exactly;
+    // activating literals. FEASIBLE and ATTAINED_OPTIMUM reals complete the assignment exactly;
     // TOLERANCE_OPTIMUM reals are the float optimum toleranceCheck accepted.
     fun leafCertify(
         session: PropagationSession,
         toleranceCheck: ((Sample) -> Boolean)? = null,
-        poolRefutation: Boolean = true,
-    ): LeafRealResult = openLeafCertify(session, toleranceCheck, poolRefutation).use { cursor ->
+    ): LeafRealResult = openLeafCertify(session, toleranceCheck).use { cursor ->
         (cursor.advance() as LpSolveStep.Completed).value
     }
 
     internal fun openLeafCertify(
         session: PropagationSession,
         toleranceCheck: ((Sample) -> Boolean)? = null,
-        poolRefutation: Boolean = true,
     ): LpSolveCursor<LeafRealResult> = LpSolveCursor {
         requireOpen()
         lpBackjump = null
@@ -1956,7 +1953,7 @@ internal class LpEngine(
                         ?: certified.infeasibleRows?.let { LpExplanation.premiseClauseForRows(relaxation, it, session) }
                         ?: activePremiseClause(relaxation, session)
                 }
-                if (clause != null && (poolRefutation || certified.refutesWithinTolerance)) lpNogoods?.add(clause)
+                if (clause != null) lpNogoods?.add(clause)
                 LeafRealResult(LpVerdict.INFEASIBLE, emptyDoubleArray(),
                     refutesWithinTolerance = certified.refutesWithinTolerance)
             }
@@ -1968,7 +1965,7 @@ internal class LpEngine(
         }.also { it.observeConsumption(sink.lp) }
     }
 
-    // A refusal starts no exact work, which leaves the caller its own exact completion.
+    // A refusal starts no exact work.
     internal fun openLeafFloatCompletion(
         session: PropagationSession,
         toleranceCheck: (Sample) -> Boolean,

@@ -20,10 +20,7 @@ import com.eignex.klause.solver.search.ComponentCheck
 import com.eignex.klause.solver.search.SearchComponent
 import com.eignex.klause.solver.search.SearchContext
 import com.eignex.klause.solver.search.completedSearchSample
-import com.eignex.klause.solver.validation.ToleranceRealSearch
-import com.eignex.klause.solver.validation.ToleranceSearchResult
 import com.eignex.klause.solver.validation.permitsToleranceOptimum
-import com.eignex.klause.solver.validation.toleranceSearch
 import com.eignex.klause.solver.validation.verifyRealCoordinates
 import com.eignex.klause.theory.AbsRealCompletion
 import com.eignex.klause.theory.requiresRealCompletionSearch
@@ -177,11 +174,12 @@ private class ResidualRealComponent(
 ) : SearchComponent,
     LpSearchResource {
     private val toleranceCheck = params.toleranceCheck
-    private val absCompletion = if (problem.requiresRealCompletionSearch()) AbsRealCompletion(problem) else null
 
-    // The source's search within its tolerance, present when acceptance admits tolerance points.
-    private val toleranceSearch = toleranceCheck.toleranceSearch()
+    // Under a tolerance a leaf completes only at a float point acceptance admits; exact completion runs only where
+    // acceptance reads the source exactly.
     private val floatCompletion = toleranceCheck.permitsToleranceOptimum()
+    private val choiceLeaf = problem.requiresRealCompletionSearch()
+    private val absCompletion = if (choiceLeaf && !floatCompletion) AbsRealCompletion(problem) else null
     private val solveContext = solveContext
     private var absWork = 0L
     private val engine = LpEngine(
@@ -222,50 +220,9 @@ private class ResidualRealComponent(
     private suspend fun LpSolveCursor<ComponentCheck>.checkLeaf(context: SearchContext): ComponentCheck {
         completed = null
         if (context.cancelled()) return ComponentCheck.Indeterminate
-        absCompletion?.let { completion ->
-            if (toleranceCheck != null && floatCompletion) {
-                await(engine.openLeafFloatCompletion(cp.session, toleranceCheck))?.let { sample ->
-                    completed = sample
-                    return ComponentCheck.Feasible
-                }
-                if (context.cancelled()) return ComponentCheck.Indeterminate
-            }
-            val discrete = discrete()
-            val stop = context.executionControls.cancellation
-            // Within tolerance the search over the source decides the leaf. Where it cannot, an exact completion is
-            // still a point within tolerance, but an exact refutation decides nothing about the region within the
-            // slack.
-            toleranceSearch?.let { search ->
-                when (val decided = withinTolerance(search, discrete, context)) {
-                    ToleranceLeaf.Refuted -> return ComponentCheck.Infeasible()
-                    ToleranceLeaf.Undecided -> return ComponentCheck.Indeterminate
-                    ToleranceLeaf.Unavailable -> Unit
-                    is ToleranceLeaf.Completed -> {
-                        completed = decided.sample
-                        return ComponentCheck.Feasible
-                    }
-                }
-            }
-            val checked = completion.complete(discrete, stop, context.executionControls, solveContext)
-            absWork += checked.work
-            val exact = (checked.result as? AbsRealCompletion.Result.Witness)?.let { result ->
-                discrete.copy(reals = DoubleArray(result.reals.size) { result.reals[it].toDouble() },
-                    exactReals = result.reals,
-                ).takeIf { verifyRealCoordinates(problem, it, stop) is Verification.Accepted }
-            }
-            exact?.let { sample ->
-                completed = sample
-                return ComponentCheck.Feasible
-            }
-            if (checked.result == AbsRealCompletion.Result.Refuted && toleranceSearch == null) {
-                return ComponentCheck.Infeasible()
-            }
-            // A relaxation the engine refutes under its tolerances holds no point within tolerance either.
-            val refuted = toleranceSearch != null &&
-                await(engine.openLeafCertify(cp.session, toleranceCheck, poolRefutation = false)).refutesWithinTolerance
-            return if (refuted) ComponentCheck.Infeasible() else ComponentCheck.Indeterminate
-        }
-        val result = await(engine.openLeafCertify(cp.session, toleranceCheck, poolRefutation = toleranceSearch == null))
+        absCompletion?.let { return exactChoiceLeaf(it, context) }
+        if (choiceLeaf && toleranceCheck != null) return floatChoiceLeaf(toleranceCheck, context)
+        val result = await(engine.openLeafCertify(cp.session, toleranceCheck))
         return when (result.verdict) {
             LpVerdict.FEASIBLE,
             LpVerdict.ATTAINED_OPTIMUM,
@@ -285,44 +242,39 @@ private class ResidualRealComponent(
                 else ComponentCheck.Feasible.also { completed = sample }
             }
 
-            // The engine's numerical refutation holds within the tolerance. A refused float point and an exact
-            // refutation leave the decision to the search within tolerance, and that refutation decides nothing about
-            // the region within the slack where the search cannot run.
-            LpVerdict.INFEASIBLE, LpVerdict.INDETERMINATE, LpVerdict.CERTIFIED_BOUND -> {
-                if (result.refutesWithinTolerance) return ComponentCheck.Infeasible()
-                val search = toleranceSearch ?: return if (result.verdict == LpVerdict.INFEASIBLE) {
-                    ComponentCheck.Infeasible()
-                } else ComponentCheck.Indeterminate
-                when (val decided = withinTolerance(search, discrete(), context)) {
-                    ToleranceLeaf.Refuted -> ComponentCheck.Infeasible()
-                    ToleranceLeaf.Undecided, ToleranceLeaf.Unavailable -> ComponentCheck.Indeterminate
-                    is ToleranceLeaf.Completed -> ComponentCheck.Feasible.also { completed = decided.sample }
-                }
-            }
+            LpVerdict.INFEASIBLE -> ComponentCheck.Infeasible()
+            LpVerdict.INDETERMINATE, LpVerdict.CERTIFIED_BOUND -> ComponentCheck.Indeterminate
         }
     }
 
-    private sealed interface ToleranceLeaf {
-        data object Refuted : ToleranceLeaf
-        data object Undecided : ToleranceLeaf
-        data object Unavailable : ToleranceLeaf
-        class Completed(val sample: Sample) : ToleranceLeaf
+    // A choice the relaxation states as one closed region leaves its float point undecided when acceptance refuses it,
+    // while a refutation of that region refutes every choice.
+    private suspend fun LpSolveCursor<ComponentCheck>.floatChoiceLeaf(
+        check: (Sample) -> Boolean,
+        context: SearchContext,
+    ): ComponentCheck {
+        await(engine.openLeafFloatCompletion(cp.session, check))?.let { sample ->
+            completed = sample
+            return ComponentCheck.Feasible
+        }
+        if (context.cancelled()) return ComponentCheck.Indeterminate
+        val refuted = await(engine.openLeafCertify(cp.session, check)).verdict == LpVerdict.INFEASIBLE
+        return if (refuted) ComponentCheck.Infeasible() else ComponentCheck.Indeterminate
     }
 
-    // The leaf decided by the search within tolerance. A source the search cannot state, or a witness acceptance
-    // refuses, is unavailable: it decides nothing.
-    private fun withinTolerance(search: ToleranceRealSearch, discrete: Sample, context: SearchContext): ToleranceLeaf {
+    private fun exactChoiceLeaf(completion: AbsRealCompletion, context: SearchContext): ComponentCheck {
+        val discrete = discrete()
         val stop = context.executionControls.cancellation
-        val found = search.complete(discrete, stop, context.executionControls, solveContext)
-        absWork += found.work
-        return when (found) {
-            is ToleranceSearchResult.Refuted -> ToleranceLeaf.Refuted
-            is ToleranceSearchResult.Undecided -> ToleranceLeaf.Undecided
-            ToleranceSearchResult.Unavailable -> ToleranceLeaf.Unavailable
-            is ToleranceSearchResult.Witness -> discrete.copy(
-                reals = DoubleArray(found.reals.size) { found.reals[it].toDouble() }, exactReals = found.reals,
-            ).takeIf { toleranceCheck?.invoke(it) == true }?.let(ToleranceLeaf::Completed)
-                ?: if (stop()) ToleranceLeaf.Undecided else ToleranceLeaf.Unavailable
+        val checked = completion.complete(discrete, stop, context.executionControls, solveContext)
+        absWork += checked.work
+        return when (val result = checked.result) {
+            AbsRealCompletion.Result.Refuted -> ComponentCheck.Infeasible()
+            AbsRealCompletion.Result.Undecided -> ComponentCheck.Indeterminate
+            is AbsRealCompletion.Result.Witness -> discrete.copy(
+                reals = DoubleArray(result.reals.size) { result.reals[it].toDouble() }, exactReals = result.reals,
+            ).takeIf { verifyRealCoordinates(problem, it, stop) is Verification.Accepted }
+                ?.let { sample -> ComponentCheck.Feasible.also { completed = sample } }
+                ?: ComponentCheck.Indeterminate
         }
     }
 
