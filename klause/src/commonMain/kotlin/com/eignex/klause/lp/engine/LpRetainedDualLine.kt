@@ -190,6 +190,7 @@ internal fun checkNumericalDualPair(
     val exactLimit = 1L shl 53
     if (relative !in -exactLimit until exactLimit) return null
     val meter = LpProjectionMeter(allowance, minOf(allowance, Long.MAX_VALUE / 16L) * 16L, cancellation)
+    val checker = FloatDeductionCertificate.ChildBounds(model, meter)
 
     fun child(dual: DoubleArray, endpoint: Long, upper: Boolean): Double? {
         if (cancellation()) {
@@ -199,9 +200,7 @@ internal fun checkNumericalDualPair(
         val workBefore = meter.work
         val bytesBefore = meter.allocation
         val bound = try {
-            FloatDeductionCertificate.childLowerBound(
-                model, dual, FloatChildSide(column, upper, endpoint.toDouble()), meter,
-            )
+            checker.lowerBound(dual, FloatChildSide(column, upper, endpoint.toDouble()))
         } catch (_: LpProjectionStop) {
             null
         }

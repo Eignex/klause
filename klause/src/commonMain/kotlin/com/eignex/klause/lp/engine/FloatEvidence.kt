@@ -573,6 +573,33 @@ internal class FloatDeductionCertificate private constructor(
         return if (steps < Long.MAX_VALUE.toDouble()) steps.toLong() else null
     }
 
+    internal class ChildBounds(private val model: LpModel, private val meter: LpProjectionMeter) {
+        private val entries = (model.doubleView?.colPtr ?: model.csc.colPtr)[model.n].toLong()
+
+        // A row-implied interval for the parent holds in both restricted children.
+        private val parentRows = lazy {
+            meter.reserve(8L * entries + 8L * model.numVars + 12L * model.m,
+                24L * entries + 48L * model.numVars + 72L * model.m, matrix = false)
+            RowView(FloatEvidenceModel(model))
+        }
+
+        fun lowerBound(y: DoubleArray, side: FloatChildSide): Double? {
+            if (model.exactState == null || !model.finiteExactInput() ||
+                side.column !in 0 until model.n || !side.side.isFinite()
+            ) return null
+            val view = FloatEvidenceModel(model, side)
+            if (view.lower(side.column) > view.upper(side.column)) return null
+            meter.reserve(4L * entries + 12L * model.numVars + 8L * model.m,
+                64L * model.numVars + 24L * model.m, matrix = false)
+            val rows = lazy {
+                meter.reserve(8L * entries + 4L * model.numVars + 4L * model.m,
+                    16L * model.numVars + 24L * model.m, matrix = false)
+                parentRows.value
+            }
+            return build(view, rows, y, arrayOf("INPUT"))?.lowerBound
+        }
+    }
+
     companion object {
         // Null when a reduced cost beyond its rounding meets a side no row bounds.
         fun of(
@@ -587,26 +614,6 @@ internal class FloatDeductionCertificate private constructor(
             else null).also {
                 timer.finish(if (it != null) "FLOAT_COMPLETE" else "FLOAT_${declined[0]}")
             }
-        }
-
-        fun childLowerBound(
-            model: LpModel, y: DoubleArray, side: FloatChildSide, meter: LpProjectionMeter,
-        ): Double? {
-            if (model.exactState == null || !model.finiteExactInput() ||
-                side.column !in 0 until model.n || !side.side.isFinite()
-            ) return null
-            val view = FloatEvidenceModel(model, side)
-            if (view.lower(side.column) > view.upper(side.column)) return null
-            val entries = (model.doubleView?.colPtr ?: model.csc.colPtr)[model.n].toLong()
-            // Charge the reduced costs separately from the optional row intervals for open columns.
-            meter.reserve(4L * entries + 12L * model.numVars + 8L * model.m,
-                64L * model.numVars + 24L * model.m, matrix = false)
-            val rows = lazy {
-                meter.reserve(16L * entries + 12L * model.numVars + 16L * model.m,
-                    24L * entries + 64L * model.numVars + 96L * model.m, matrix = false)
-                RowView(view)
-            }
-            return build(view, rows, y, arrayOf("INPUT"))?.lowerBound
         }
 
         @Suppress("ReturnCount", "CyclomaticComplexMethod", "LongMethod")
