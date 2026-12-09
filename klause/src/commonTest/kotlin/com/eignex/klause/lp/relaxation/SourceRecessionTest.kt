@@ -243,4 +243,17 @@ class SourceRecessionTest {
             "absolute value sign flips" to false, "strict row on its boundary" to false, "disequality moved" to false,
             "toward a declared bound" to false), cases)
     }
+
+    @Test
+    fun `provesUnboundedWithinTolerance should read a row slope within binary64 rounding as level`() {
+        val origin = listOf(BigFraction.ZERO, BigFraction.ZERO)
+        val row = realRow(intArrayOf(0, 1), doubleArrayOf(0.3, -0.1), LinearOp.EQ, 0.0)
+
+        val cases = mapOf(
+            "slope only rounding leaves" to provesWithinTenth(listOf(row), origin, listOf(-1L, -3L)),
+            "slope beyond rounding" to provesWithinTenth(listOf(row), origin, listOf(-1L, -2L)),
+        )
+
+        assertEquals(mapOf("slope only rounding leaves" to true, "slope beyond rounding" to false), cases)
+    }
 }
