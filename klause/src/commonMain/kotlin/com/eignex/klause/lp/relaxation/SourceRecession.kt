@@ -21,6 +21,7 @@ import com.eignex.klause.ir.RealConsts
 import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.complemented
+import com.eignex.klause.lp.engine.UNIT_ROUNDOFF
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.solver.objective.LinearObjective
@@ -48,8 +49,9 @@ internal fun Problem.provesUnbounded(objective: LinearObjective, point: Sample, 
 
 // point must hold every relation within the absolute slack alone, and moving along direction must never grow a
 // residual: a row's activity moves only toward its bound side, an absolute value keeps its operand's sign along
-// the ray, a finite membership does not move. A relation this check cannot read is read exactly. A float point
-// without exact coordinates is read at its binary64 values.
+// the ray, a finite membership does not move. A non-strict row slope within the rounding of its binary64 sum reads as
+// level. A relation this check cannot read is read exactly. A float point without exact coordinates is read at its
+// binary64 values.
 internal fun Problem.provesUnboundedWithinTolerance(
     objective: LinearObjective,
     point: Sample,
@@ -223,30 +225,46 @@ private fun rowKeeps(
     val reals = checkNotNull(point.exactReals)
     var activity = BigFraction.ZERO
     var slope = BigFraction.ZERO
+    var magnitude = BigFraction.ZERO
     for (i in intVars.indices) {
         val coefficient = BigFraction.ofDouble(intCoefficients.at(i)) ?: return false
         activity += coefficient * BigFraction.ofLong(point.intValue(intVars[i]))
     }
     for (j in realVars.indices) {
         val coefficient = BigFraction.ofDouble(realCoefficients.at(j)) ?: return false
+        val rate = coefficient * direction[realVars[j]]
         activity += coefficient * reals[realVars[j]]
-        slope += coefficient * direction[realVars[j]]
+        slope += rate
+        magnitude += rate.magnitude()
     }
     val rhs = BigFraction.ofDouble(bound) ?: return false
     val side = activity.compareTo(rhs)
     // Unsided, a non-strict row is read for its movement alone; strict rows and disequalities hold exactly.
     val free = !sided && !strict
+    val sign = if (free) slope.roundedSign(magnitude, realVars.size) else slope.signum()
     return when (op) {
-        LinearOp.LE -> (free || (if (strict) side < 0 else side <= 0)) && slope.signum() <= 0
-        LinearOp.GE -> (free || (if (strict) side > 0 else side >= 0)) && slope.signum() >= 0
-        LinearOp.EQ -> (free || side == 0) && slope.isZero
+        LinearOp.LE -> (free || (if (strict) side < 0 else side <= 0)) && sign <= 0
+        LinearOp.GE -> (free || (if (strict) side > 0 else side >= 0)) && sign >= 0
+        LinearOp.EQ -> (free || side == 0) && sign == 0
         LinearOp.NE -> side != 0 && slope.isZero
     }
 }
 
+// The sign of a row slope summed from [terms] products of a ray, with any slope within the rounding of their binary64
+// sum read as level: tolerance semantics take the engine's reading of its own rows, and a ray the engine computed in
+// binary64 levels a row only to that rounding.
+private fun BigFraction.roundedSign(magnitude: BigFraction, terms: Int): Int {
+    val rounding = magnitude * (BigFraction.ofDouble((terms + 4) * UNIT_ROUNDOFF) ?: return signum())
+    return if (magnitude() <= rounding) 0 else signum()
+}
+
+private fun BigFraction.magnitude(): BigFraction = if (signum() < 0) negated() else this
+
 private fun ExactLinear.keeps(point: Sample, direction: List<BigFraction>, sided: Boolean = true): Boolean {
     var activity = BigFraction.ZERO
     var movement = BigFraction.ZERO
+    var magnitude = BigFraction.ZERO
+    var moving = 0
     val reals = point.exactReals ?: return false
     for (index in 0 until size) {
         val coefficient = BigFraction.of(constants.exactCoeff(index), BIG_ONE)
@@ -255,8 +273,11 @@ private fun ExactLinear.keeps(point: Sample, direction: List<BigFraction>, sided
             activity += coefficient * BigFraction.of(point.exactIntValue(Term.intVar(reference)), BIG_ONE)
         } else {
             val id = Term.realVar(reference)
+            val rate = coefficient * direction[id]
             activity += coefficient * reals[id]
-            movement += coefficient * direction[id]
+            movement += rate
+            magnitude += rate.magnitude()
+            moving++
         }
     }
     val bound = BigFraction.of(constants.exactBound, BIG_ONE)
@@ -264,12 +285,11 @@ private fun ExactLinear.keeps(point: Sample, direction: List<BigFraction>, sided
     val comparison = if (truth) relation else relation.complemented()
     val strictSide = if (truth) strict else !strict
     val free = !sided && !strictSide
+    val sign = if (free) movement.roundedSign(magnitude, moving) else movement.signum()
     return when (comparison) {
-        LinearOp.LE -> (free || (if (strictSide) activity < bound else activity <= bound)) &&
-            movement <= BigFraction.ZERO
-        LinearOp.GE -> (free || (if (strictSide) activity > bound else activity >= bound)) &&
-            movement >= BigFraction.ZERO
-        LinearOp.EQ -> (free || activity == bound) && movement.isZero
+        LinearOp.LE -> (free || (if (strictSide) activity < bound else activity <= bound)) && sign <= 0
+        LinearOp.GE -> (free || (if (strictSide) activity > bound else activity >= bound)) && sign >= 0
+        LinearOp.EQ -> (free || activity == bound) && sign == 0
         LinearOp.NE -> activity != bound && movement.isZero
     }
 }

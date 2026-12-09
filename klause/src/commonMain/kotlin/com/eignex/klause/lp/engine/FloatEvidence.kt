@@ -22,7 +22,7 @@ internal const val FLOAT_EVIDENCE_TOLERANCE: Double = 1e-7
 
 // Unit roundoff of binary64: a reduced cost summed from k terms, each a double standing in for an exact cost or
 // coefficient, carries at most about (k + 4)·u·Σ|terms| error.
-private const val UNIT_ROUNDOFF: Double = 1.1102230246251565e-16
+internal const val UNIT_ROUNDOFF: Double = 1.1102230246251565e-16
 
 // Duals from a float basis solve carry error relative to the terms they price, beyond the summation's own rounding.
 // Purely relative, so a column priced only by tiny terms keeps a tiny margin; capped by the float tolerance itself.

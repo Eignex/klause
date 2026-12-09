@@ -222,7 +222,10 @@ stays accepted. A slope that only binary64 rounding
 made zero is not trusted: a ray whose projection is level on a row whose exact
 slope is not is first moved onto the exact kernel of those rows, and the moved
 ray must pass the same check. A ray that fails both leaves a feasible point
-without an unboundedness claim.
+without an unboundedness claim. Under positive tolerance, finite search lifts the
+engine's float ray from a float base point, and a non-strict row whose exact slope
+along it is within the rounding of its binary64 sum counts as level, as the engine
+read it.
 
 ## Routing and result strength
 
