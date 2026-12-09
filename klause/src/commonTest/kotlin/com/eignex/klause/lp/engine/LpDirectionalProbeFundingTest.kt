@@ -15,14 +15,7 @@ import kotlin.test.assertTrue
 class LpDirectionalProbeFundingTest {
     @Test
     fun `retained directional bounds price past a finite bound flip`() {
-        val builder = LpBuilder()
-        val split = builder.addVar(0, 2)
-        val short = builder.addVar(0, 1, cost = 1L)
-        val down = builder.addVar(0, 1, cost = 8L)
-        val up = builder.addVar(0, 1, cost = 10L)
-        builder.addRow(intArrayOf(split, short, down, up), longArrayOf(4, 1, 4, -4), Relation.EQ, 2L)
-        val state = LpExactState(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
-        val model = assertNotNull(state.ownerWorkingModel())
+        val (model, split) = finiteBoundFlip()
         RevisedSimplex(model).use { solver ->
             val point = assertNotNull(solver.solve())
 
@@ -34,6 +27,32 @@ class LpDirectionalProbeFundingTest {
             assertEquals(BigFraction.ofLong(3L), pair.down.value)
             assertEquals(BigFraction.ofLong(5L), pair.up.value)
         }
+    }
+
+    @Test
+    fun `floating dual checks bound both complementary children`() {
+        val (model, split) = finiteBoundFlip()
+        RevisedSimplex(model).use { solver ->
+            assertNotNull(solver.solve())
+            val bounds = solver.numericalDirectionalBounds(
+                model, split, 0L, 20_000L, 1.0, ExecutionControl.Never,
+            ) {}
+
+            val pair = assertNotNull(bounds)
+            assertTrue(pair.down in 3.0 - 2e-6..3.0)
+            assertTrue(pair.up in 5.0 - 2e-6..5.0)
+        }
+    }
+
+    private fun finiteBoundFlip(): Pair<LpModel, Int> {
+        val builder = LpBuilder()
+        val split = builder.addVar(0, 2)
+        val short = builder.addVar(0, 1, cost = 1L)
+        val down = builder.addVar(0, 1, cost = 8L)
+        val up = builder.addVar(0, 1, cost = 10L)
+        builder.addRow(intArrayOf(split, short, down, up), longArrayOf(4, 1, 4, -4), Relation.EQ, 2L)
+        val state = LpExactState(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
+        return assertNotNull(state.ownerWorkingModel()) to split
     }
 
     @Test
