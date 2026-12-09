@@ -147,6 +147,41 @@ private fun propagateToEmpty(
     return false
 }
 
+// The smallest and largest values `Σ c·x` reaches over the current bounds, kept as finite sums plus a count
+// of open terms, so excluding one term is a subtraction rather than a pass over the row.
+private class Activity {
+    var minSum: BigInt = BIG_ZERO
+    var minOpen = 0
+    var maxSum: BigInt = BIG_ZERO
+    var maxOpen = 0
+
+    fun add(c: BigInt, minAt: BigInt?, maxAt: BigInt?) {
+        if (minAt == null) minOpen++ else minSum += c * minAt
+        if (maxAt == null) maxOpen++ else maxSum += c * maxAt
+    }
+
+    fun minWithout(c: BigInt, own: BigInt?): BigInt? = rest(minSum, minOpen, c, own)
+
+    fun maxWithout(c: BigInt, own: BigInt?): BigInt? = rest(maxSum, maxOpen, c, own)
+
+    fun moveMin(c: BigInt, old: BigInt?, new: BigInt) {
+        if (old == null) minOpen-- else minSum -= c * old
+        minSum += c * new
+    }
+
+    fun moveMax(c: BigInt, old: BigInt?, new: BigInt) {
+        if (old == null) maxOpen-- else maxSum -= c * old
+        maxSum += c * new
+    }
+
+    private fun rest(sum: BigInt, open: Int, c: BigInt, own: BigInt?): BigInt? = when {
+        own == null -> if (open == 1) sum else null
+        open == 0 -> sum - c * own
+        else -> null
+    }
+}
+
+// A term tightened earlier in the sweep moves the activity at once, so later terms read its new bound.
 private inline fun tightenRow(
     row: Row,
     lo: Array<BigInt?>,
@@ -154,36 +189,31 @@ private inline fun tightenRow(
     cancellation: ExecutionControl,
     onChange: () -> Unit,
 ): Boolean {
+    cancellation.charge(EXACT_REFUTATION_WORK_WEIGHT * row.coeffs.size)
+    val activity = Activity()
+    for ((i, ci) in row.coeffs) {
+        if (ci > BIG_ZERO) activity.add(ci, lo[i], hi[i]) else activity.add(ci, hi[i], lo[i])
+    }
     for ((j, c) in row.coeffs) {
-        // A wide row is quadratic in big integers and can outlast the whole budget alone, so poll per
-        // term; an early exit reads as "not refuted".
-        if (cancellation()) return false
-        cancellation.charge(EXACT_REFUTATION_WORK_WEIGHT * row.coeffs.size)
-        var restMin: BigInt? = BIG_ZERO
-        var restMax: BigInt? = BIG_ZERO
-        for ((i, ci) in row.coeffs) {
-            if (i == j) continue
-            val positive = ci > BIG_ZERO
-            val low = if (positive) lo[i] else hi[i]
-            val high = if (positive) hi[i] else lo[i]
-            restMin = if (restMin == null || low == null) null else restMin + ci * low
-            restMax = if (restMax == null || high == null) null else restMax + ci * high
-        }
+        val positive = c > BIG_ZERO
         // Σ c·x ⟨op⟩ bound isolates term j as c·xⱼ ≤ bound − restMin, and an equality also gives
         // c·xⱼ ≥ bound − restMax.
+        val restMin = activity.minWithout(c, if (positive) lo[j] else hi[j])
+        val restMax = activity.maxWithout(c, if (positive) hi[j] else lo[j])
         val upper = restMin?.let { rest -> row.bound - rest }
         val lower = if (row.equality) restMax?.let { rest -> row.bound - rest } else null
-        val positive = c > BIG_ZERO
         val newHi = if (positive) upper?.let { s -> floorDiv(s, c) } else lower?.let { s -> floorDiv(s, c) }
         val newLo = if (positive) lower?.let { s -> ceilDiv(s, c) } else upper?.let { s -> ceilDiv(s, c) }
         val curHi = hi[j]
         val curLo = lo[j]
         if (newHi != null && (curHi == null || newHi < curHi)) {
             hi[j] = newHi
+            if (positive) activity.moveMax(c, curHi, newHi) else activity.moveMin(c, curHi, newHi)
             onChange()
         }
         if (newLo != null && (curLo == null || newLo > curLo)) {
             lo[j] = newLo
+            if (positive) activity.moveMin(c, curLo, newLo) else activity.moveMax(c, curLo, newLo)
             onChange()
         }
         val l = lo[j]
@@ -193,8 +223,9 @@ private inline fun tightenRow(
     return false
 }
 
-// Work units per big-integer term touched, relative to one simplex op.
-private const val EXACT_REFUTATION_WORK_WEIGHT = 161L
+// Work units per big-integer term touched. Open-range bounds stay small, so a term costs about 45 ns: the
+// LCTES models measure 18k to 36k terms per millisecond.
+private const val EXACT_REFUTATION_WORK_WEIGHT = 12L
 
 // Enough sweeps for a long implication chain, few enough that a slowly-converging system still stops.
 private const val MAX_ROUNDS = 64
