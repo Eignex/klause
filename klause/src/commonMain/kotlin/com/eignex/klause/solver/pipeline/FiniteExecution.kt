@@ -4,10 +4,18 @@ import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.backtrack.PooledGuidanceObservation
 import com.eignex.klause.factor.scheduling.Diffn
 import com.eignex.klause.factor.table.Element
+import com.eignex.klause.ir.NumericAuthority
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.ir.SemanticRational
+import com.eignex.klause.ir.SourceFormat
+import com.eignex.klause.ir.Term
 import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.lp.bounding.LpRootPointObservation
+import com.eignex.klause.lp.bounding.LpTechnique
+import com.eignex.klause.lp.cut.NumericalMpsCutSource
+import com.eignex.klause.lp.cut.NumericalMpsCuts
+import com.eignex.klause.lp.cut.numericalMpsRootBound
 import com.eignex.klause.lp.engine.LpQueryObservation
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.engine.LpZeroObjectivePricing
@@ -20,12 +28,14 @@ import com.eignex.klause.presolve.PresolveBudget
 import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.presolve.RebuildStep
 import com.eignex.klause.presolve.effortStats
+import com.eignex.klause.presolve.retainedCoordinates
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.SolveResult
 import com.eignex.klause.solver.encodingPreparationScope
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.OptimalityGap
+import com.eignex.klause.solver.result.LpPhaseStats
 import com.eignex.klause.solver.result.MinimizeResult
 import com.eignex.klause.solver.result.PresolveStats
 import com.eignex.klause.solver.result.SearchEvent
@@ -231,6 +241,7 @@ class FiniteSolveResult(
     private var retainedSourceMinimum: MinimizeResult? = null
     internal val nativeSourceMinimum: MinimizeResult? get() = retainedSourceMinimum
     internal var nativeObjectiveBound: FiniteObjectiveBound? = null
+    internal var acceptedSourceRootBound: LinearSourceBound? = null
 
     internal constructor(
         preparation: FinitePipelinePreparation,
@@ -472,6 +483,19 @@ internal fun FinitePipeline.solve(
     } else null
     val invocation = request.shape.sourceInvocation
     val linearSource = invocation?.linearSource
+    val numericalMpsCutControls = lpSolveContext.numericalDeductions &&
+        linearSource?.view?.source?.semantics?.effective?.format == SourceFormat.MPS
+    val finiteOptions = request.executionOptions.let {
+        if (numericalMpsCutControls) {
+            it.without("source-cuts", "source-aggregate-cuts", "source-root-accepted-bound", "source-fractional-mir")
+        } else it
+    }
+    val rootBoundStart = TimeSource.Monotonic.markNow()
+    var acceptedRootPhase: LpPhaseStats? = null
+    val acceptedSourceRootBound = if (numericalMpsCutControls && request.shape.optimize) {
+        request.probeAcceptedMpsRoot(stop) { acceptedRootPhase = it }
+    } else null
+    preparationElapsed += rootBoundStart.elapsedNow()
     val permitsToleranceOptimum = invocation?.let {
         it.source.semantics.effective.feasibilityTolerance?.isExact == false &&
             it.linearSource?.acceptedModelExact != true
@@ -517,10 +541,10 @@ internal fun FinitePipeline.solve(
             // completion in the incomplete workers would refuse the points the complete ones publish.
             executionOptions = if (linearSource == null &&
                 (invocation == null || !sourceCheck.permitsToleranceOptimum())
-            ) request.executionOptions else request.executionOptions.withNumericalCompletion(),
+            ) finiteOptions else finiteOptions.withNumericalCompletion(),
             randomSeed = request.randomSeed,
             defaultArms = request.defaultArms,
-            lpConfig = request.lpConfig,
+            lpConfig = request.lpConfigForNumericalMpsCuts(preparation, stop),
             zeroObjectivePricing = request.zeroObjectivePricing,
             cancellation = stop,
             nodeBudget = request.nodeBudget,
@@ -581,12 +605,12 @@ internal fun FinitePipeline.solve(
             request.shape.preparedPlan.finiteSourceMapping?.source ?: request.shape.finiteProblem,
             request.shape.linearObjective,
         )
-            .toSolveOutcome(preparation.sourceMapping?.objectiveAdjustment).withPresolve(preparation.presolve),
+            .toSolveOutcome(preparation.sourceMapping?.objectiveAdjustment).withPresolve(preparation.presolve, acceptedRootPhase),
         (execution as? FiniteExecutionResult.Completed)?.nativeSourceResult,
         (execution as? FiniteExecutionResult.Completed)?.nativeSourceMinimum,
         (execution as? FiniteExecutionResult.Completed)?.completeSearchAdmitted,
         (execution as? FiniteExecutionResult.Completed)?.nativeObjectiveBound,
-    )
+    ).also { it.acceptedSourceRootBound = acceptedSourceRootBound }
 }
 
 // The source's optimality gap over the prepared objective: a working value reads in source units through the presolve
@@ -689,10 +713,12 @@ private fun FiniteExecutionResult.toSolveOutcome(adjustment: ObjectiveAdjustment
         ).withTerminationReason(terminationReason)
     }
 
-private fun FiniteSolveOutcome.withPresolve(presolve: PresolveStats?): FiniteSolveOutcome = when (this) {
+private fun FiniteSolveOutcome.withPresolve(presolve: PresolveStats?, acceptedRoot: LpPhaseStats? = null): FiniteSolveOutcome = when (this) {
     is FiniteSolveOutcome.Completed -> FiniteSolveOutcome.Completed(
         verdict,
-        stats.withPresolve(presolve),
+        stats.withPresolve(presolve).let {
+            if (acceptedRoot == null) it else it.copy(lp = it.lp.copy(phases = it.lp.phases + ("MPS_ACCEPTED_ROOT" to acceptedRoot)))
+        },
         solutions,
         bestSample,
         elapsedMs,
@@ -769,4 +795,63 @@ private fun FiniteSolveRequest.interruptedReason(): TerminationReason = when {
     nodeBudget?.exhausted() == true -> TerminationReason.BudgetExhausted
     cancellation() -> TerminationReason.Cancelled
     else -> TerminationReason.BudgetExhausted
+}
+
+@Suppress("ReturnCount")
+private fun FiniteSolveRequest.lpConfigForNumericalMpsCuts(
+    preparation: FinitePipelinePreparation,
+    cancellation: ExecutionControl,
+): LpConfig {
+    if (!lpSolveContext.numericalDeductions || !shape.optimize || lpConfig.overrides[LpTechnique.CUTS] == false) {
+        return lpConfig
+    }
+    val options = executionOptions.reader()
+    val automatic = options[ExecutionOption.sourceRootAcceptedBound] != false
+    if (!(options[ExecutionOption.sourceAggregateCuts] ?: automatic) || options[ExecutionOption.sourceCuts] == false) {
+        return lpConfig
+    }
+    val source = shape.sourceInvocation?.linearSource?.view ?: return lpConfig
+    val semantics = source.source.semantics.effective
+    if (semantics.format != SourceFormat.MPS || semantics.numericAuthority != NumericAuthority.BINARY64_LITERALS ||
+        semantics.feasibilityTolerance?.relative != SemanticRational.ZERO ||
+        source.objectiveScale != BigFraction.ONE ||
+        source.sourceIntegerCoordinates.isEmpty() || source.sourceRealCoordinates.isEmpty()
+    ) return lpConfig
+    val mapping = preparation.sourceMapping ?: return lpConfig
+    if (mapping.source !== source.model || mapping.target !== preparation.problem) return lpConfig
+    val retained = mapping.retainedCoordinates(cancellation) ?: return lpConfig
+    val columns = IntArray(source.columns.size) { index ->
+        val term = source.columns[index]
+        if (Term.isReal(term)) term else {
+            val target = retained.int(Term.intVar(term))
+            if (target >= 0) Term.ofIntVar(target) else NumericalMpsCuts.UNMAPPED_TERM
+        }
+    }
+    val fullMir = options[ExecutionOption.sourceFractionalMir] == true
+    return lpConfig.withNumericalMpsCutSource(NumericalMpsCutSource(source.source, columns, fullMir))
+}
+
+@Suppress("ReturnCount")
+private fun FiniteSolveRequest.probeAcceptedMpsRoot(
+    stop: ExecutionControl,
+    onWork: (LpPhaseStats) -> Unit,
+): LinearSourceBound? {
+    val options = executionOptions.reader()
+    if (options[ExecutionOption.sourceRootAcceptedBound] == false) return null
+    val view = shape.sourceInvocation?.linearSource?.view ?: return null
+    val source = view.source
+    val semantics = source.semantics.effective
+    if (semantics.numericAuthority != NumericAuthority.BINARY64_LITERALS ||
+        semantics.feasibilityTolerance?.relative != SemanticRational.ZERO ||
+        view.sourceIntegerCoordinates.isEmpty() || view.sourceRealCoordinates.isEmpty()
+    ) return null
+    val sense = source.objective?.sense ?: return null
+    val cuts = lpConfig.overrides[LpTechnique.CUTS] != false && options[ExecutionOption.sourceCuts] != false &&
+        (options[ExecutionOption.sourceAggregateCuts] ?: true)
+    val fullMir = options[ExecutionOption.sourceFractionalMir] != false
+    val model = NumericalMpsCutSource(source, view.columns, fullMir)
+    val bound = numericalMpsRootBound(model, cuts, lpSolveContext.engineFactory, stop, onWork)
+        ?: return null
+    val value = BigFraction.ofDouble(if (sense == ObjectiveSense.MAXIMIZE) -bound else bound) ?: return null
+    return LinearSourceBound(value, sense, strict = false, toleranceEnvelope = true)
 }
