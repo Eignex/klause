@@ -748,7 +748,10 @@ class ExactLiraSearchComponent internal constructor(
         if (point.size != model.numRealVars + model.numIntVars || operationStop() || pointHintStop()) return
         operationAccounting?.charge(point.size.toLong() + 1L)
         val retained = retainedPointHintValues
-        if (pointHintCacheable && retained != null && point == pointHintPoint) {
+        val sourcePolarity = useSourcePolarityForRetainedPoint
+        if (pointHintCacheable && retained != null && (sourcePolarity || retained !== SOURCE_POLARITY_HINTS) &&
+            point == pointHintPoint
+        ) {
             if (hintStop() || operationStop() || pointHintStop()) return
             pointHintLevel = context.decisionLevel
             pointHintValues = retained
@@ -756,10 +759,15 @@ class ExactLiraSearchComponent internal constructor(
             observeCompleteStage("POINT_HINT_REUSE")
             return
         }
-        operationAccounting?.charge(model.numBoolVars.toLong() + point.size +
-            (if (pointHintCacheable) rows.size else 0) + 1L)
+        val preferenceEntries = if (sourcePolarity) 0L else
+            model.numBoolVars.toLong() + if (pointHintCacheable) rows.size else 0
+        operationAccounting?.charge(preferenceEntries + point.size + 1L)
         if (operationStop() || point.any { hintStop.poll() || !hintScalar(it) }) return
         if (operationStop() || pointHintStop()) return
+        if (sourcePolarity) {
+            publishPointHints(point, context, SOURCE_POLARITY_HINTS, null)
+            return
+        }
         val values = IntArray(model.numBoolVars) { UNASSIGNED }
         val rowValues = if (pointHintCacheable) IntArray(rows.size) { UNASSIGNED } else null
         val previousPoint = pointHintPoint
@@ -803,6 +811,15 @@ class ExactLiraSearchComponent internal constructor(
                 values[variable] = value
             }
         }
+        publishPointHints(point, context, values, rowValues)
+    }
+
+    private fun publishPointHints(
+        point: List<BigFraction>,
+        context: SearchContext,
+        values: IntArray,
+        rowValues: IntArray?,
+    ) {
         if (pointHintCacheable) {
             operationAccounting?.charge(point.size.toLong() + 1L)
             if (hintStop() || operationStop() || pointHintStop()) return
@@ -2298,6 +2315,7 @@ private const val UNASSIGNED = -1
 private const val DECLINED_HINT = -2
 private const val MAX_POINT_HINT_ENTRIES = 65_536
 private const val MAX_POINT_HINT_BITS = 4096
+private val SOURCE_POLARITY_HINTS = intArrayOf()
 private const val FALSE = 0
 internal const val LIRA_TRUE = 1
 
