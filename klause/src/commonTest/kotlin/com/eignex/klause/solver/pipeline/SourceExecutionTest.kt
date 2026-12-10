@@ -53,8 +53,8 @@ import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
-import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertSame
@@ -803,7 +803,8 @@ class SourceExecutionTest {
         val verdict = assertIs<OpenTheoryResult.Sat>(assertIs<OpenTheoryExecution.Satisfy>(result.result).result)
         val point = assertIs<OpenTheoryAssignment.Sampled>(verdict.assignment).sample
 
-        assertFalse(point.boolValue(0))
+        val reals = assertNotNull(point.exactReals)
+        assertNotEquals(reals[0], reals[1])
     }
 
     @Test
@@ -887,6 +888,18 @@ class SourceExecutionTest {
         val limit = assertIs<OpenTheoryOptimum.Bounded>(assertIs<OpenTheoryExecution.Optimize>(result.result).result)
 
         assertEquals(TerminationReason.BudgetExhausted, limit.reason)
+    }
+
+    @Test
+    fun `numerical open search should retain a one shot cancellation`() {
+        var polls = 0
+        val result = assertIs<SourceExecutionResult.Linear>(executeMps(
+            fractionalOpenMps, SemanticOverrides(), TheoryParams(cancellation = ExecutionControl { ++polls == 1 })))
+        val cancelled = assertIs<OpenTheoryOptimum.Bounded>(
+            assertIs<OpenTheoryExecution.Optimize>(result.result).result,
+        )
+
+        assertEquals(TerminationReason.Cancelled, cancelled.reason)
     }
 
     @Test
