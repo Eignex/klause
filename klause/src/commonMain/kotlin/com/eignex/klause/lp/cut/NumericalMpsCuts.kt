@@ -112,6 +112,39 @@ internal class NumericalMpsCuts(private val source: NumericalMpsCutSource) {
 
     class SourceNode(val model: ExactLpModel, val lower: DoubleArray, val upper: DoubleArray)
 
+    fun captureSplitRows(
+        point: DoubleArray,
+        candidates: List<Int>,
+        stop: ExecutionControl,
+        observe: (String) -> Unit,
+    ) {
+        val input = prepared ?: return
+        val eligible = BooleanArray(input.columns.size)
+        for (column in candidates) {
+            eligible[column] = true
+            observe("CAPTURE_COLUMN_${column}_${point[column].splitBits()}")
+        }
+        for (side in input.sides) {
+            stop.charge(1L + 3L * side.columns.size)
+            if (stop()) break
+            val shared = side.columns.count { eligible[it] }
+            if (shared == 0) continue
+            val activity = side.at(point)
+            val magnitude = side.columns.indices.sumOf { abs(side.coefficients[it] * point[side.columns[it]]) }
+            val slack = side.rhs - activity
+            val active = slack.isFinite() && magnitude.isFinite() &&
+                abs(slack) <= 1e-6 * maxOf(1.0, abs(side.rhs), magnitude)
+            if (!active && shared < 2) continue
+            val terms = side.columns.indices.joinToString("_") { k ->
+                val j = side.columns[k]
+                val kind = if (eligible[j]) "B" else if (input.columns[j].integral) "I" else "R"
+                "${kind}${j}-${side.coefficients[k].splitBits()}"
+            }
+            val status = if (active) "ACTIVE" else "OTHER"
+            observe("CAPTURE_ROW_${status}_${side.id}_${side.rhs.splitBits()}_${activity.splitBits()}_$terms")
+        }
+    }
+
     fun sourceNode(session: PropagationSession?, stop: ExecutionControl): SourceNode? {
         val input = prepared ?: prepare(stop) ?: return null
         val base = acceptedModel ?: acceptedModel(input, stop)?.also { acceptedModel = it } ?: return null
@@ -663,3 +696,5 @@ internal class NumericalMpsCuts(private val source: NumericalMpsCutSource) {
         }
     }
 }
+
+internal fun Double.splitBits(): String = toBits().toULong().toString(16)

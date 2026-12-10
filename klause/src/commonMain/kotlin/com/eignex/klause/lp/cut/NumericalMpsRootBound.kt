@@ -33,6 +33,7 @@ internal fun numericalMpsRootBound(
     cuts: Boolean,
     factory: LpEngineFactory,
     cancellation: ExecutionControl,
+    captureSplits: Boolean = false,
     onWork: (LpPhaseStats) -> Unit = {},
 ): Double? {
     var work = 0L
@@ -160,6 +161,12 @@ internal fun numericalMpsRootBound(
                 uncut.model.column(j).integral && lower[j] == 0.0 && upper[j] == 1.0 &&
                     point.primal[j] > SPLIT_FRACTION && point.primal[j] < 1.0 - SPLIT_FRACTION
             }.sortedBy { j -> abs(point.primal[j] - 0.5) }
+            if (captureSplits) {
+                observe("CAPTURE_ROOT_${point.objective.splitBits()}_${ordinary.splitBits()}")
+                val captureEnd = work + minOf(remaining() / 8L, ROOT_SCAN_WORK)
+                separator.captureSplitRows(point.primal, candidates, stop or ExecutionControl({ work >= captureEnd }),
+                    ::observe)
+            }
             val splits = ArrayList<LpScopedRow>()
             fun retain(cut: LpScopedRow, floor: Double) {
                 if (floor > splitFloor) {
@@ -171,8 +178,10 @@ internal fun numericalMpsRootBound(
             for (column in candidates.take(SPLIT_COLUMNS)) {
                 if (remaining() < 4L * SPLIT_WORK || stop()) break
                 observe("SPLIT_ATTEMPTED")
-                val lo = splitBound(uncut, point, column, 0) ?: continue
-                val hi = splitBound(uncut, point, column, 1) ?: continue
+                val lo = splitBound(uncut, point, column, 0)
+                val hi = if (lo == null) null else splitBound(uncut, point, column, 1)
+                if (captureSplits) observe("CAPTURE_UNARY_${column}_${lo?.splitBits() ?: "X"}_${hi?.splitBits() ?: "X"}")
+                if (lo == null || hi == null) continue
                 observe("SPLIT_BOTH_CHECKED")
                 val atPoint = lo + (hi - lo) * point.primal[column]
                 if (atPoint <= point.objective + SPLIT_MARGIN) continue
@@ -193,6 +202,10 @@ internal fun numericalMpsRootBound(
                     if (available <= 0L) Double.NaN else splitBound(
                         uncut, point, first, face, second, stage = "JOINT_FACE", workLimit = minOf(SPLIT_WORK, available / 2L),
                     ) ?: Double.NaN
+                }
+                if (captureSplits) {
+                    val faces = bounds.joinToString("_") { if (it.isFinite()) it.splitBits() else "X" }
+                    observe("CAPTURE_PAIR_${first}_${second}_$faces")
                 }
                 if (bounds.any { !it.isFinite() }) continue
                 observe("JOINT_ALL_CHECKED")

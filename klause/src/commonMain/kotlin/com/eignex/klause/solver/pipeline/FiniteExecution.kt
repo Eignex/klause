@@ -487,7 +487,8 @@ internal fun FinitePipeline.solve(
         linearSource?.view?.source?.semantics?.effective?.format == SourceFormat.MPS
     val finiteOptions = request.executionOptions.let {
         if (numericalMpsCutControls) {
-            it.without("source-cuts", "source-aggregate-cuts", "source-root-accepted-bound", "source-fractional-mir")
+            it.without("source-cuts", "source-aggregate-cuts", "source-root-accepted-bound", "source-fractional-mir",
+                "source-split-capture")
         } else it
     }
     val rootBoundStart = TimeSource.Monotonic.markNow()
@@ -850,7 +851,8 @@ private fun FiniteSolveRequest.probeAcceptedMpsRoot(
         (options[ExecutionOption.sourceAggregateCuts] ?: true)
     val fullMir = options[ExecutionOption.sourceFractionalMir] != false
     val model = NumericalMpsCutSource(source, view.columns, fullMir)
-    val bound = numericalMpsRootBound(model, cuts, lpSolveContext.engineFactory, stop, onWork)
+    val bound = numericalMpsRootBound(model, cuts, lpSolveContext.engineFactory, stop,
+        captureSplits = options[ExecutionOption.sourceSplitCapture] == true, onWork = onWork)
         ?: return null
     val value = BigFraction.ofDouble(if (sense == ObjectiveSense.MAXIMIZE) -bound else bound) ?: return null
     return LinearSourceBound(value, sense, strict = false, toleranceEnvelope = true)
