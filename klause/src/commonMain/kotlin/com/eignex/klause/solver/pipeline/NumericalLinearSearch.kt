@@ -60,6 +60,8 @@ internal class NumericalLinearSearch(
 
     val satisfactionComplete: Boolean get() = !objective && best != null
     val hasUnresolvedLeaves: Boolean get() = retiredWithoutBound || lowestRetiredBound != null
+    val preparations: Long get() = lp.preparations
+    val reuses: Long get() = lp.reuses
 
     fun covers(value: BigFraction): Boolean = !retiredWithoutBound && closes(lowestRetiredBound, value)
 
@@ -75,7 +77,7 @@ internal class NumericalLinearSearch(
         return NumericalLinearStep.Closed
     }
 
-    fun rejectsBooleanPrefix(condition: SourceCondition, stop: ExecutionControl): Boolean =
+    fun rejectsBooleanPrefix(condition: SourceCondition, stop: ExecutionControl): Boolean? =
         source.rejectsBooleanPrefix(condition, stop)
 
     fun visit(

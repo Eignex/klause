@@ -7,6 +7,7 @@ import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.evidence.SourceValue
 import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.solver.result.TerminationReason
+import com.eignex.klause.solver.validation.LinearSourceCheck
 import com.eignex.klause.solver.validation.checkLinearSourceRecession
 import com.eignex.klause.solver.validation.verifyCapturedRealTolerance
 import com.eignex.klause.util.ExecutionControl
@@ -21,7 +22,9 @@ internal fun executeNumericalOpenLinear(
 ): OpenTheoryExecution {
     val semantics = invocation.source.semantics
     val policy = checkNotNull(semantics.effective.feasibilityTolerance)
-    val stop = params.cancellation.includingStop(params.timeout)
+    val cancellation = params.cancellation.retainStop()
+    val timeout = params.timeout.retainStop()
+    val stop = cancellation.includingStop(timeout)
     val funding = SourceLpFunding(params.sourceLpWorkLimit, params.sourceLpAllocationLimit)
     funding.grant(funding.remainingWork)
     val linear = invocation.linearSource
@@ -32,7 +35,7 @@ internal fun executeNumericalOpenLinear(
         return incomplete(TerminationReason.Unsupported)
     }
     val source = NumericalLinearModel.capture(request, problem, funding, stop) ?: return incomplete(when {
-        params.timeout() -> TerminationReason.Timeout
+        timeout() -> TerminationReason.Timeout
         stop() -> TerminationReason.Cancelled
         funding.exhausted -> TerminationReason.BudgetExhausted
         else -> TerminationReason.Unsupported
@@ -61,8 +64,8 @@ internal fun executeNumericalOpenLinear(
         }
 
     val publication = SourcePublicationObserver(onAccepted)
-    val controls = params.copy(sourceIncumbentCompletion = false, sourceRefutationReuse = false,
-        sourceRefutationPropagation = false)
+    val controls = params.copy(cancellation = cancellation, timeout = timeout, sourceIncumbentCompletion = false,
+        sourceRefutationReuse = false, sourceRefutationPropagation = false)
     return publication.execute {
         LinearAuthorityInvocation(source.context, controls, funding = funding, guideIncumbent = false,
             gapTolerance = tolerance, useSourceGap = false, numerical = { budget, publish ->
@@ -112,5 +115,14 @@ internal fun executeNumericalOpenLinear(
                 }
             }
         }
+    }
+}
+
+private fun ExecutionControl.retainStop(): ExecutionControl = object : ExecutionControl(this) {
+    private var stopped = false
+
+    override fun isCancelled(): Boolean {
+        if (!stopped) stopped = this@retainStop()
+        return stopped
     }
 }

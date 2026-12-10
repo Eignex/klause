@@ -3,11 +3,13 @@ package com.eignex.klause.lp.optimization
 import com.eignex.klause.lp.SourceLpBudget
 import com.eignex.klause.lp.SourceLpSparseAdmission
 import com.eignex.klause.lp.SparseSourceLp
+import com.eignex.klause.lp.SparseSourceLpDecline
 import com.eignex.klause.lp.SparseSourceLpPolicy
 import com.eignex.klause.lp.SparseSourceLpRowPolicy
 import com.eignex.klause.lp.engine.ExactLpColumn
 import com.eignex.klause.lp.engine.LpBoundAssertion
 import com.eignex.klause.lp.engine.LpBoundBatchResult
+import com.eignex.klause.lp.engine.LpCertificationGrant
 import com.eignex.klause.lp.engine.LpExactState
 import com.eignex.klause.lp.engine.LpFloatTermination
 import com.eignex.klause.lp.engine.LpScopedSolver
@@ -30,6 +32,11 @@ internal class NumericalLinearLp(
 ) : AutoCloseable {
     private val policy = SparseSourceLpPolicy(rowPolicy = SparseSourceLpRowPolicy.UNCONDITIONAL_EQUALITIES)
     private var region: Region? = null
+    private var callerPreparationDeclined = false
+    var preparations = 0L
+        private set
+    var reuses = 0L
+        private set
     private var currentStop = ExecutionControl.Never
     private val stop = object : ExecutionControl() {
         override fun isCancelled(): Boolean = currentStop()
@@ -49,15 +56,16 @@ internal class NumericalLinearLp(
         cancellation: ExecutionControl,
     ): NumericalLinearLpResult {
         var retained = region
-        if (retained?.rows !== rows) {
+        if (retained == null || retained.rows !== rows) {
             close()
-            retained = prepare(rows, costs, margin = false, cancellation) ?: return NumericalLinearLpResult.Stopped(null)
+            retained = prepare(rows, costs, margin = false, cancellation) ?: return declinedPreparation()
             region = retained
         } else {
             // Reserve a query even when the matrix and factors survive the branch.
             val reservation = budget.admitSparse(retained.admission.prepared, cancellation)
                 ?: return NumericalLinearLpResult.Stopped(null)
             reservation.close()
+            reuses++
         }
         return solve(retained, bounds, cancellation)
     }
@@ -68,7 +76,7 @@ internal class NumericalLinearLp(
         cancellation: ExecutionControl,
     ): NumericalLinearLpResult {
         val temporary = prepare(rows, List(costs.size) { BigFraction.ZERO }, margin = true, cancellation)
-            ?: return NumericalLinearLpResult.Stopped(null)
+            ?: return declinedPreparation()
         return try {
             solve(temporary, bounds, cancellation)
         } finally {
@@ -82,13 +90,24 @@ internal class NumericalLinearLp(
         margin: Boolean,
         cancellation: ExecutionControl,
     ): Region? {
+        callerPreparationDeclined = false
         val receipt = budget.admitSparse(cancellation) { active ->
-            SparseSourceLp.prepare(rows, columns, costs, BigFraction.ZERO, policy, active, pointMargin = margin,
-                funding = budget.funding)
+            val work = minOf(policy.preparation.work, budget.funding?.availableWork ?: Long.MAX_VALUE)
+            val restricted = policy.copy(preparation = policy.preparation.copy(work = work))
+            SparseSourceLp.prepare(rows, columns, costs, BigFraction.ZERO, restricted, active, pointMargin = margin,
+                funding = budget.funding).also { result ->
+                callerPreparationDeclined = result.decline == SparseSourceLpDecline.CALLER_ALLOCATION ||
+                    (result.decline == SparseSourceLpDecline.WORK && work < policy.preparation.work)
+            }
         } ?: return null
+        preparations++
         return Region(rows, receipt, LpScopedSolver(LpExactState(receipt.prepared.model), stop,
             context = budget.context, iterationLimit = policy.floating.iterations, workLimit = policy.floating.work))
     }
+
+    private fun declinedPreparation() = NumericalLinearLpResult.Stopped(
+        LpFloatTermination.WORK.takeIf { callerPreparationDeclined },
+    )
 
     private fun solve(
         region: Region,
@@ -98,13 +117,19 @@ internal class NumericalLinearLp(
         budget.resumeSparse(region.admission, cancellation) { _, active ->
             currentStop = active
             val owner = region.solver
-            val preparation = owner.metrics.preparationWork
+            val preparation = owner.metrics
+            val funding = budget.funding
             var floatWork = 0L
             try {
+                if (funding != null) {
+                    owner.restrictPreparation(LpCertificationGrant(funding.availableWork, funding.remainingAllocation))
+                }
                 if (!owner.pop(0, active) || !owner.push(active) ||
-                    owner.assertBounds(bounds, active) !is LpBoundBatchResult.Applied
+                    owner.assertBounds(bounds, active) !is LpBoundBatchResult.Applied ||
+                    !owner.prepare(active)
                 ) return@resumeSparse NumericalLinearLpResult.Stopped(null)
-                val available = budget.funding?.availableWork ?: policy.floating.work
+                val prepared = owner.metrics.preparationWork - preparation.preparationWork
+                val available = funding?.availableWork?.minus(prepared)?.coerceAtLeast(0L) ?: policy.floating.work
                 if (available == 0L) return@resumeSparse NumericalLinearLpResult.Stopped(LpFloatTermination.WORK)
                 val allowance = policy.floating.copy(work = minOf(available, policy.floating.work))
                 val solved = owner.solveFloat(token = active, allowance = allowance)
@@ -119,7 +144,9 @@ internal class NumericalLinearLp(
                     else -> NumericalLinearLpResult.Stopped(termination)
                 }
             } finally {
-                budget.observe(preparation = owner.metrics.preparationWork - preparation, floatWork = floatWork)
+                val total = owner.metrics
+                funding?.charge(0L, total.preparationAllocation - preparation.preparationAllocation)
+                budget.observe(preparation = total.preparationWork - preparation.preparationWork, floatWork = floatWork)
             }
         } ?: NumericalLinearLpResult.Stopped(null)
 

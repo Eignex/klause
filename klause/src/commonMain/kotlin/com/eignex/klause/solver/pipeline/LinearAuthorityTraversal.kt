@@ -220,8 +220,8 @@ internal class LinearAuthorityTraversal(
             "numericalPendingLeaves" to pending,
             "numericalPeakPendingLeaves" to peakPending,
             "numericalRetainedNodes" to retained,
-            "numericalLpPreparations" to authority.preparations,
-            "numericalLpReuses" to authority.reuses,
+            "numericalLpPreparations" to (numerical?.preparations ?: authority.preparations),
+            "numericalLpReuses" to (numerical?.reuses ?: authority.reuses),
         ) + (aggregateBranches?.let {
             mapOf("numericalAggregateBranchWork" to it.work,
                 "numericalAggregateBranchAllocation" to it.allocation,
@@ -766,11 +766,17 @@ internal class LinearAuthorityTraversal(
     private fun beforeNumericalBranch(context: SearchContext, search: NumericalLinearSearch): SearchNodeDisposition {
         if (current.numericalClosed) return SearchNodeDisposition.Prune
         if (current.split != null) return SearchNodeDisposition.Expand
-        if (search.rejectsBooleanPrefix(current.condition, cancellation)) {
-            current.numericalClosed = true
-            pending--
-            observe("numericalClosedLeaves")
-            return SearchNodeDisposition.Prune
+        if (current.assertion !is SearchDecision.Theory) {
+            when (search.rejectsBooleanPrefix(current.condition, cancellation)) {
+                null -> return SearchNodeDisposition.Indeterminate
+                true -> {
+                    current.numericalClosed = true
+                    pending--
+                    observe("numericalClosedLeaves")
+                    return SearchNodeDisposition.Prune
+                }
+                false -> Unit
+            }
         }
         if (booleanCoordinates.any { context.boolValue(it) == null }) return SearchNodeDisposition.Expand
         if (!context.consumeCheck()) return SearchNodeDisposition.Indeterminate

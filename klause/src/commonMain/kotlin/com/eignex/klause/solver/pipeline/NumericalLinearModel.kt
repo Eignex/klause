@@ -43,12 +43,15 @@ internal class NumericalLinearModel private constructor(
 ) {
     fun coordinate(integer: Int) = SourceCoordinate(SourceCoordinate.Kind.Integer, integer)
 
-    fun rejectsBooleanPrefix(condition: SourceCondition, stop: ExecutionControl): Boolean {
+    fun rejectsBooleanPrefix(condition: SourceCondition, stop: ExecutionControl): Boolean? {
         if (clauses.isEmpty()) return false
         val truth = condition.bools
         for (clause in clauses) {
-            if (stop()) return false
-            if (clause.literals.all { literal -> truth[Lit.variable(literal)] == !Lit.isPositive(literal) }) return true
+            val violated = clause.literals.all { literal ->
+                if (stop()) return null
+                truth[Lit.variable(literal)] == !Lit.isPositive(literal)
+            }
+            if (violated) return true
         }
         return false
     }
