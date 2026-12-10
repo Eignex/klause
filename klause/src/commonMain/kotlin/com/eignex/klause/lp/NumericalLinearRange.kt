@@ -42,7 +42,9 @@ private fun ExactLinearInterval.tryEmitRange(
     }
     val compact = coefficientStorage as? IntegerConstants
     if (compact != null && lower.fitsLong() && linearForm.rows.all { it.compactRelaxationSupported() }) {
-        return builder.integerRange(columns, compact.coeffs, lower.toLongExact(), upper.toLongExact(), indicator, trigger)
+        return builder.integerRange(
+            columns, compact.coeffs, lower.toLongExact(), upper.toLongExact(), indicator, trigger,
+        )
     }
     val range = numericalRange(lower, upper) ?: return false
     return builder.exactRange(columns, range, indicator, trigger)

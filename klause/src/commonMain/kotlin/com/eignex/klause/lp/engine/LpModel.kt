@@ -851,7 +851,6 @@ internal class LpBuilder {
         }
         return entries.finishWords()
     }
-
 }
 
 private fun LpDoubleView.copyObjective(roundedCost: Boolean): LpDoubleView = LpDoubleView(
