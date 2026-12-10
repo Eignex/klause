@@ -77,6 +77,9 @@ jobs:
       - name: Verify lab SDK caching and retry policy
         run: bash klause-bench/scripts/run-verified-gradle.sh -p buildSrc test
 
+      - name: Compile release library metadata
+        run: bash klause-bench/scripts/run-verified-gradle.sh --retry-buildsrc-metadata --refresh-dependencies -Ptargets.full :klause:compileCommonMainKotlinMetadata
+
       - name: Run JVM tests with coverage
         run: bash klause-bench/scripts/run-verified-gradle.sh --retry-buildsrc-metadata --refresh-dependencies check -x :klause:linuxX64Test -x :klause-cli:linuxX64Test koverXmlReport :klause-cli:installJvmDist :klause:stageLpProfileJvm
 
