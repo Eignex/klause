@@ -578,6 +578,11 @@ while keeping its assigned-fact basis and observations per state. The
 [private worker contract](07-presolve.md#private-worker-qualification) defines
 its grants, cache reset and bounded reasons.
 
+Integer conflict resolution tries eligible bound premises from the latest trail
+position, breaking ties by term order. It checks the first premise directly and
+allocates a priority heap if earlier premises remain to try. Exact source and
+combination checks use the same arithmetic allowance throughout.
+
 Learned integer rows subscribe to lower/upper bound events in the dynamic watch
 index. A compressed binary index owns one posting per event; its branch masks
 strictly decrease, bounding lookups by the integer key width. A funded removal
