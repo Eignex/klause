@@ -170,6 +170,41 @@ class NumericalMpsCutsTest {
         assertTrue(flow <= cover.rhs.value)
     }
 
+    @Test
+    fun `a demand prefix should separate a fractionally activated production plan`() {
+        val (_, cuts) = productionDemandCovers()
+        val point = doubleArrayOf(0.3, 0.3, 3.0, 3.0, 0.0)
+
+        assertTrue(cuts.any { row -> row.coefficients().sumOf { (j, a) -> a.approximation * point[j] } > row.rhs.approximation })
+    }
+
+    @Test
+    fun `a demand prefix should retain accepted production within activation tolerance`() {
+        val (source, cuts) = productionDemandCovers()
+        val point = listOf(16L, 0L, 95L, 1L, 47L).map { BigFraction.of(bigIntOf(it), bigIntOf(16L)) }
+        assertNotNull(source.checkMpsWitness(point))
+
+        val accepted = cuts.all { row ->
+            row.coefficients().fold(BigFraction.ZERO) { sum, (j, a) -> sum + a.value * point[j] } <= row.rhs.value
+        }
+
+        assertTrue(accepted)
+    }
+
+    private fun productionDemandCovers(): Pair<LinearSourceProblem, List<LpScopedRow>> {
+        val mps = Mps.parse(
+            "ROWS\n N COST\n L U\n L V\n E D1\n E D2\nCOLUMNS\n M0 'MARKER' 'INTORG'\n X1 COST 1 U -10\n" +
+                " X2 COST 1 V -10\n M1 'MARKER' 'INTEND'\n F1 U 1 D1 1\n F2 V 1 D2 1\n S D1 -1 D2 1\n" +
+                "RHS\n RHS D1 3 D2 3\nBOUNDS\n BV B X1\n BV B X2\n LO B F1 0\n LO B F2 0\n LO B S 0\nENDATA", tolerance(),
+        )
+        val source = assertNotNull(mps.toLinearSourceProblem())
+        val view = assertNotNull(lowerLinearSource(source, ProblemSettings(), true, ExecutionControl.Never))
+        val separator = NumericalMpsCuts(NumericalMpsCutSource(source, view.columns))
+        val node = assertNotNull(separator.sourceNode(null, ExecutionControl.Never))
+        val point = doubleArrayOf(0.3, 0.3, 3.0, 3.0, 0.0)
+        return source to separator.selectSourceDemandCovers(point, node.lower, node.upper, 6L, ExecutionControl.Never)
+    }
+
     private fun sourceFlowCover(): Pair<LinearSourceProblem, LpScopedRow> {
         val mps = Mps.parse(
             "ROWS\n N COST\n L U\n L V\n L CAP\nCOLUMNS\n M0 'MARKER' 'INTORG'\n X1 COST 1 U -7\n" +

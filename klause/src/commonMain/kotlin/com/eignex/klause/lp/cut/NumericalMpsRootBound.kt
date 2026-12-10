@@ -114,19 +114,28 @@ internal fun numericalMpsRootBound(
             separator.selectSourceFlowCovers(point.primal, lower, upper, uncut.rows.lastId + chosen.size + 1L,
                 stop or ExecutionControl({ work >= flowEnd }))
         } else emptyList()
-        if ((chosen.isEmpty() && flow.isEmpty()) || stop()) return ordinary
-        val rows = chosen.mapIndexed { i, cut -> cut.scopedRow(uncut.rows.lastId + i + 1L, global = true) } + flow
+        val demandEnd = work + minOf(remaining() / 4L, ROOT_SCAN_WORK)
+        val demand = if (source.fullMir) {
+            separator.selectSourceDemandCovers(point.primal, lower, upper,
+                uncut.rows.lastId + chosen.size + flow.size + 1L, stop or ExecutionControl({ work >= demandEnd }))
+        } else emptyList()
+        val rows = chosen.mapIndexed { i, cut -> cut.scopedRow(uncut.rows.lastId + i + 1L, global = true) } + flow + demand
+        if (rows.isEmpty() || stop()) return ordinary
         stop.charge(rows.sumOf { it.coefficientCount.toLong() })
         val selected = LpExactState(uncut.baseModel.appendScopedRows(emptyList(), rows))
         val selectedModel = project(selected) ?: return ordinary
         observe("INSTALLED")
         if (flow.isNotEmpty()) observe("FLOW_COVER_INSTALLED")
+        if (demand.isNotEmpty()) observe("DEMAND_COVER_INSTALLED")
         val result = solve(selectedModel, "SELECTED_SOLVE", point.basis.extended(uncut.model, selected.model),
             remaining() * 2L / 3L) ?: return ordinary
         val proof = price(selected, selectedModel, result, "SELECTED") ?: return ordinary
         val usesSelected = rows.indices.any { proof.multiplier(uncutModel.m + it) < 0.0 }
         if (usesSelected) observe("SELECTED_CITED")
         if (flow.indices.any { proof.multiplier(uncutModel.m + chosen.size + it) < 0.0 }) observe("FLOW_COVER_CITED")
+        if (demand.indices.any { proof.multiplier(uncutModel.m + chosen.size + flow.size + it) < 0.0 }) {
+            observe("DEMAND_COVER_CITED")
+        }
         if (usesSelected && (ordinary == null || proof.lowerBound > ordinary)) proof.lowerBound else ordinary
     } finally {
         onWork(LpPhaseStats(calls = 1L, work = work, outcomes = phases))

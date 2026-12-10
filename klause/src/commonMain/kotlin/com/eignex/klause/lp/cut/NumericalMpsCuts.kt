@@ -106,6 +106,8 @@ internal class NumericalMpsCuts(private val source: NumericalMpsCutSource) {
     private class FlowLink(val indicator: Int, val openCapacity: Double, val closedAllowance: Double)
     private class FlowArc(val flow: Int, val indicator: Int, val coefficient: Double, val cap: Double, val allowance: Double)
     private class FlowCover(val columns: IntArray, val coefficients: DoubleArray, val rhs: Double, val score: Double)
+    private class DemandRow(val production: IntArray, val incoming: Int, val outgoing: Int, val demand: Double)
+    private class DemandArc(val flow: Int, val indicator: Int, val earlierDemand: Double)
 
     private var prepared: Prepared? = null
     private var acceptedModel: ExactLpModel? = null
@@ -345,27 +347,7 @@ internal class NumericalMpsCuts(private val source: NumericalMpsCutSource) {
         stop: ExecutionControl,
     ): List<LpScopedRow> {
         val input = prepared ?: prepare(stop) ?: return emptyList()
-        val links = arrayOfNulls<FlowLink>(input.columns.size)
-        for (row in input.sides) {
-            stop.charge(1L)
-            if (stop()) return emptyList()
-            if (row.columns.size != 2 || row.coefficients[0] * row.coefficients[1] >= 0.0) continue
-            val positive = if (row.coefficients[0] > 0.0) 0 else 1
-            val flow = row.columns[positive]
-            val indicator = row.columns[1 - positive]
-            if (input.columns[flow].integral || !input.columns[indicator].integral || !lower[flow].isFinite() ||
-                lower[indicator] < 0.0 || upper[indicator] > 1.0
-            ) continue
-            val pivot = row.coefficients[positive]
-            val cap = (-row.coefficients[1 - positive] / pivot).nextUp()
-            val offset = ((row.rhs / pivot).nextUp() - lower[flow]).nextUp()
-            if (!cap.isFinite() || !offset.isFinite()) continue
-            val link = FlowLink(indicator, cap, maxOf(0.0, offset))
-            val previous = links[flow]
-            if (previous == null || cap + link.closedAllowance < previous.openCapacity + previous.closedAllowance) {
-                links[flow] = link
-            }
-        }
+        val links = flowLinks(input, lower, upper, stop) ?: return emptyList()
         val proposals = ArrayList<FlowCover>()
         for (row in input.sides) {
             stop.charge(1L + row.columns.size)
@@ -401,10 +383,124 @@ internal class NumericalMpsCuts(private val source: NumericalMpsCutSource) {
             }
             if (best != null) proposals.add(best)
         }
-        return proposals.sortedByDescending { it.score }.take(SOURCE_BATCH).mapIndexed { i, cut ->
+        return rootRows(proposals, nextId)
+    }
+
+    private fun flowLinks(input: Prepared, lower: DoubleArray, upper: DoubleArray, stop: ExecutionControl): Array<FlowLink?>? {
+        val links = arrayOfNulls<FlowLink>(input.columns.size)
+        for (row in input.sides) {
+            stop.charge(1L)
+            if (stop()) return null
+            if (row.columns.size != 2 || row.coefficients[0] * row.coefficients[1] >= 0.0) continue
+            val positive = if (row.coefficients[0] > 0.0) 0 else 1
+            val flow = row.columns[positive]
+            val indicator = row.columns[1 - positive]
+            if (input.columns[flow].integral || !input.columns[indicator].integral || !lower[flow].isFinite() ||
+                lower[indicator] < 0.0 || upper[indicator] > 1.0
+            ) continue
+            val pivot = row.coefficients[positive]
+            val cap = (-row.coefficients[1 - positive] / pivot).nextUp()
+            val offset = ((row.rhs / pivot).nextUp() - lower[flow]).nextUp()
+            if (!cap.isFinite() || !offset.isFinite()) continue
+            val link = FlowLink(indicator, cap, maxOf(0.0, offset))
+            val previous = links[flow]
+            if (previous == null || cap + link.closedAllowance < previous.openCapacity + previous.closedAllowance) {
+                links[flow] = link
+            }
+        }
+        return links
+    }
+
+    fun selectSourceDemandCovers(
+        point: DoubleArray,
+        lower: DoubleArray,
+        upper: DoubleArray,
+        nextId: Long,
+        stop: ExecutionControl,
+    ): List<LpScopedRow> {
+        val input = prepared ?: prepare(stop) ?: return emptyList()
+        val links = flowLinks(input, lower, upper, stop) ?: return emptyList()
+        val periods = ArrayList<DemandRow>()
+        for (side in input.sides) {
+            stop.charge(1L + side.columns.size)
+            if (stop()) return emptyList()
+            val period = demandRow(input, side, links) ?: continue
+            periods.add(period)
+        }
+        val next = periods.filter { it.incoming >= 0 }.groupBy { it.incoming }
+        val proposals = ArrayList<FlowCover>()
+        for (begin in periods) {
+            if (stop()) break
+            if (begin.incoming >= 0) continue
+            val seen = HashSet<DemandRow>()
+            val arcs = ArrayList<DemandArc>()
+            var period: DemandRow? = begin
+            var demand = 0.0
+            var required = 0.0
+            while (period != null && seen.add(period) && !stop()) {
+                stop.charge(1L + period.production.size)
+                demand = (demand + period.demand).nextDown()
+                for (j in period.production) {
+                    val link = requireNotNull(links[j])
+                    arcs.add(DemandArc(j, link.indicator, required))
+                    demand = (demand - (lower[j] + link.closedAllowance).nextUp()).nextDown()
+                }
+                val carryLower = if (period.outgoing < 0) 0.0 else lower[period.outgoing]
+                val prefix = (demand + carryLower).nextDown()
+                if (prefix.isFinite()) required = maxOf(required, prefix)
+                if (required > 0.0) demandCover(arcs, required, point, lower, stop)?.let(proposals::add)
+                period = next[period.outgoing]?.singleOrNull()
+            }
+        }
+        return rootRows(proposals, nextId)
+    }
+
+    private fun demandRow(input: Prepared, side: Side, links: Array<FlowLink?>): DemandRow? {
+        val production = IntArrayList()
+        var incoming = -1
+        var outgoing = -1
+        for (i in side.columns.indices) {
+            val column = side.columns[i]
+            val a = side.coefficients[i]
+            if (input.columns[column].integral || abs(a) != 1.0) return null
+            when {
+                links[column] != null && a < 0.0 -> production.add(column)
+                links[column] != null -> return null
+                a < 0.0 && incoming < 0 -> incoming = column
+                a > 0.0 && outgoing < 0 -> outgoing = column
+                else -> return null
+            }
+        }
+        if (production.size == 0) return null
+        return DemandRow(production.toIntArray(), incoming, outgoing, (-side.rhs).nextDown())
+    }
+
+    // At the first active omitted setup, earlier included production covers the preceding prefix.
+    // Its residual-demand coefficient covers the difference. With no such setup, the whole prefix is required.
+    private fun demandCover(
+        arcs: List<DemandArc>, required: Double, point: DoubleArray, lower: DoubleArray, stop: ExecutionControl,
+    ): FlowCover? {
+        val terms = LinkedHashMap<Int, Double>()
+        var rhs = -required
+        for (arc in arcs) {
+            stop.charge(1L)
+            if (stop()) return null
+            val residual = (required - arc.earlierDemand).nextUp()
+            val flow = point[arc.flow] - lower[arc.flow]
+            if (flow <= residual * point[arc.indicator]) {
+                terms[arc.flow] = (terms[arc.flow] ?: 0.0) - 1.0
+                rhs = (rhs - lower[arc.flow]).nextUp()
+            } else {
+                terms[arc.indicator] = ((terms[arc.indicator] ?: 0.0) - residual).nextDown()
+            }
+        }
+        return rootCover(terms, rhs, point)
+    }
+
+    private fun rootRows(proposals: List<FlowCover>, nextId: Long): List<LpScopedRow> =
+        proposals.sortedByDescending { it.score }.take(SOURCE_BATCH).mapIndexed { i, cut ->
             scopedSourceRow(nextId + i, cut.columns, cut.coefficients, cut.rhs, global = true)
         }
-    }
 
     private fun greedyCover(ranked: List<FlowArc>, first: Int, capacity: Double, stop: ExecutionControl): List<FlowArc>? {
         val cover = ArrayList<FlowArc>()
@@ -445,6 +541,10 @@ internal class NumericalMpsCuts(private val source: NumericalMpsCutSource) {
             rhs = (rhs + arc.allowance).nextUp()
             rhs = (rhs - lifting).nextUp()
         }
+        return rootCover(terms, rhs, point)
+    }
+
+    private fun rootCover(terms: Map<Int, Double>, rhs: Double, point: DoubleArray): FlowCover? {
         val efficacy = (terms.entries.sumOf { (j, a) -> a * point[j] } - rhs) / sqrt(terms.values.sumOf { it * it })
         if (!rhs.isFinite() || !efficacy.isFinite() || efficacy < CutPool.MIN_EFFICACY) return null
         val ordered = terms.entries.sortedBy { it.key }
