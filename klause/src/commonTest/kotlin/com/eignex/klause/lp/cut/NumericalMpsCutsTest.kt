@@ -174,6 +174,17 @@ class NumericalMpsCutsTest {
     }
 
     @Test
+    fun `joint objective pricing should preserve all four faces and cut a fractional point`() {
+        val bounds = doubleArrayOf(0.0, 100.0, 100.0, 0.0)
+        val cut = assertNotNull(jointObjectiveSplit(bounds, 0.75, 0.25))
+
+        assertTrue(cut.valueAt(0.75, 0.25) > 49.0)
+        for (face in bounds.indices) {
+            assertTrue(cut.valueAt((face and 1).toDouble(), (face shr 1).toDouble()) <= bounds[face])
+        }
+    }
+
+    @Test
     fun `a source row implied upper side should strengthen a mixed cut`() {
         val mps = Mps.parse(
             "ROWS\n N COST\n L LINK\n L CAP\nCOLUMNS\n M0 'MARKER' 'INTORG'\n X COST 1 LINK -4\n" +

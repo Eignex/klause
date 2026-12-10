@@ -88,19 +88,32 @@ internal fun numericalMpsRootBound(
         val result = solve(projected, "${stage}_PRICE_GUIDE", point.basis, minOf(guideWork, remaining() / 2L)) ?: return null
         return certify(model, result.duals)?.also { observe("${stage}_GUIDED_CHECKED") }
     }
-    fun splitBound(uncut: LpExactState, point: FloatLpResult, column: Int, endpoint: Long): Double? {
+    fun splitBound(
+        uncut: LpExactState,
+        point: FloatLpResult,
+        first: Int,
+        face: Int,
+        second: Int = -1,
+        stage: String = "SPLIT_FACE",
+        workLimit: Long = SPLIT_WORK,
+    ): Double? {
         stop.charge(uncut.model.numVars.toLong())
-        val side = ExactLpSide(ExactLpNumber.of(endpoint))
+        val firstSide = ExactLpSide(ExactLpNumber.of((face and 1).toLong()))
+        val secondSide = ExactLpSide(ExactLpNumber.of((face shr 1).toLong()))
         val columns = List(uncut.model.numVars) { j ->
             val original = uncut.model.column(j)
-            if (j == column) original.copy(bounds = ExactLpBounds(side, side)) else original
+            when (j) {
+                first -> original.copy(bounds = ExactLpBounds(firstSide, firstSide))
+                second -> original.copy(bounds = ExactLpBounds(secondSide, secondSide))
+                else -> original
+            }
         }
-        val face = LpExactState(uncut.model.withBoundColumns(columns), rows = uncut.rows, previous = uncut)
-        face.inheritProjection(uncut)
-        face.inheritScalars(uncut)
-        val projected = project(face) ?: return null
-        val pointOnFace = solve(projected, "SPLIT_FACE", point.basis, minOf(SPLIT_WORK, remaining() / 4L)) ?: return null
-        return price(face, projected, pointOnFace, "SPLIT_FACE", SPLIT_WORK)?.lowerBound
+        val region = LpExactState(uncut.model.withBoundColumns(columns), rows = uncut.rows, previous = uncut)
+        region.inheritProjection(uncut)
+        region.inheritScalars(uncut)
+        val projected = project(region) ?: return null
+        val pointOnFace = solve(projected, stage, point.basis, minOf(workLimit, remaining() / 4L)) ?: return null
+        return price(region, projected, pointOnFace, stage, workLimit)?.lowerBound
     }
     return try {
         val separator = NumericalMpsCuts(source)
@@ -141,29 +154,55 @@ internal fun numericalMpsRootBound(
         val aggregates = chosen.mapIndexed { i, cut -> cut.scopedRow(uncut.rows.lastId + i + 1L, global = true) }
         var strongestSplit = -1
         var splitFloor = Double.NEGATIVE_INFINITY
+        var firstJointRow = -1
         val rows = if (aggregates.isEmpty() && source.fullMir && ordinary != null) {
             val candidates = (0 until uncut.model.n).filter { j ->
                 uncut.model.column(j).integral && lower[j] == 0.0 && upper[j] == 1.0 &&
                     point.primal[j] > SPLIT_FRACTION && point.primal[j] < 1.0 - SPLIT_FRACTION
             }.sortedBy { j -> abs(point.primal[j] - 0.5) }
             val splits = ArrayList<LpScopedRow>()
-            for (column in candidates.take(SPLIT_COLUMNS)) {
-                if (remaining() < 4L * SPLIT_WORK || stop()) break
-                observe("SPLIT_ATTEMPTED")
-                val lo = splitBound(uncut, point, column, 0L) ?: continue
-                val hi = splitBound(uncut, point, column, 1L) ?: continue
-                observe("SPLIT_BOTH_CHECKED")
-                val atPoint = lo + (hi - lo) * point.primal[column]
-                if (atPoint <= point.objective + SPLIT_MARGIN) continue
-                val cut = sourceObjectiveSplitRow(uncut.model, uncut.rows.lastId + splits.size + 1L, column, lo, hi)
-                    ?: continue
-                val floor = minOf(lo, hi)
+            fun retain(cut: LpScopedRow, floor: Double) {
                 if (floor > splitFloor) {
                     strongestSplit = splits.size
                     splitFloor = floor
                 }
                 splits.add(cut)
+            }
+            for (column in candidates.take(SPLIT_COLUMNS)) {
+                if (remaining() < 4L * SPLIT_WORK || stop()) break
+                observe("SPLIT_ATTEMPTED")
+                val lo = splitBound(uncut, point, column, 0) ?: continue
+                val hi = splitBound(uncut, point, column, 1) ?: continue
+                observe("SPLIT_BOTH_CHECKED")
+                val atPoint = lo + (hi - lo) * point.primal[column]
+                if (atPoint <= point.objective + SPLIT_MARGIN) continue
+                val cut = sourceObjectiveSplitRow(uncut.model, uncut.rows.lastId + splits.size + 1L, column, lo, hi)
+                    ?: continue
+                retain(cut, minOf(lo, hi))
                 observe("SPLIT_SEPARATING")
+            }
+            val shortlist = candidates.take(SPLIT_COLUMNS)
+            val pairs = shortlist.flatMapIndexed { i, first -> shortlist.drop(i + 1).map { first to it } }
+                .sortedBy { (first, second) -> abs(point.primal[first] - 0.5) + abs(point.primal[second] - 0.5) }
+            val jointEnd = work + remaining() / 2L
+            for ((first, second) in pairs.take(JOINT_SPLITS)) {
+                if (jointEnd - work < SPLIT_WORK / 2L || stop()) break
+                observe("JOINT_ATTEMPTED")
+                val bounds = DoubleArray(4) { face ->
+                    val available = jointEnd - work
+                    if (available <= 0L) Double.NaN else splitBound(
+                        uncut, point, first, face, second, stage = "JOINT_FACE", workLimit = minOf(SPLIT_WORK, available / 2L),
+                    ) ?: Double.NaN
+                }
+                if (bounds.any { !it.isFinite() }) continue
+                observe("JOINT_ALL_CHECKED")
+                val split = jointObjectiveSplit(bounds, point.primal[first], point.primal[second]) ?: continue
+                if (split.valueAt(point.primal[first], point.primal[second]) <= point.objective + SPLIT_MARGIN) continue
+                val cut = sourceObjectiveRow(uncut.model, uncut.rows.lastId + splits.size + 1L,
+                    mapOf(first to split.first, second to split.second), split.constant) ?: continue
+                if (firstJointRow < 0) firstJointRow = splits.size
+                retain(cut, split.floor)
+                observe("JOINT_SEPARATING")
             }
             splits
         } else aggregates
@@ -188,6 +227,9 @@ internal fun numericalMpsRootBound(
         val usesSelected = rows.indices.any { proof.multiplier(uncutModel.m + it) < 0.0 }
         if (usesSelected) observe("SELECTED_CITED")
         if (usesSelected && aggregates.isEmpty()) observe("SPLIT_CITED")
+        if (firstJointRow >= 0 &&
+            (firstJointRow until rows.size).any { proof.multiplier(uncutModel.m + it) < 0.0 }
+        ) observe("JOINT_CITED")
         if (usesSelected && (ordinary == null || proof.lowerBound > ordinary)) proof.lowerBound else ordinary
     } finally {
         onWork(LpPhaseStats(calls = 1L, work = work, outcomes = phases))
@@ -204,17 +246,60 @@ internal fun sourceObjectiveSplitRow(
     highFaceBound: Double,
 ): LpScopedRow? {
     val slope = if (highFaceBound == lowFaceBound) 0.0 else (highFaceBound - lowFaceBound).nextDown()
-    val rhs = (model.objective.externalConstant.approximation - lowFaceBound).nextUp()
-    if (!slope.isFinite() || !rhs.isFinite()) return null
+    return sourceObjectiveRow(model, id, mapOf(column to slope), lowFaceBound)
+}
+
+private fun sourceObjectiveRow(
+    model: ExactLpModel,
+    id: Long,
+    slopes: Map<Int, Double>,
+    lower: Double,
+): LpScopedRow? {
+    val rhs = (model.objective.externalConstant.approximation - lower).nextUp()
+    if (!rhs.isFinite()) return null
     val terms = ArrayList<Pair<Int, ExactLpNumber>>()
     for (j in 0 until model.n) {
         val objective = model.objective.cost(j).approximation
-        val coefficient = if (j == column && slope != 0.0) (slope - objective).nextDown() else -objective
+        val slope = slopes[j]
+        val coefficient = if (slope != null && slope != 0.0) (slope - objective).nextDown() else -objective
         if (!coefficient.isFinite()) return null
         if (coefficient != 0.0) terms.add(j to ExactLpNumber.ofIeee(coefficient))
     }
     val slack = ExactLpColumn(ExactLpBounds(lower = ExactLpSide(ExactLpNumber.of(0L))), integral = false)
     return LpScopedRow(id, terms, ExactLpNumber.ofIeee(rhs), slack, ExactLpRow(global = true))
+}
+
+internal class JointObjectiveSplit(val constant: Double, val first: Double, val second: Double) {
+    val floor: Double get() = ((constant + minOf(0.0, first)).nextDown() + minOf(0.0, second)).nextDown()
+    fun valueAt(a: Double, b: Double): Double = constant + first * a + second * b
+}
+
+// Each corner and its two neighbors determine a candidate slope. Lower the intercept until
+// all four certified faces imply the same objective row.
+internal fun jointObjectiveSplit(bounds: DoubleArray, pointFirst: Double, pointSecond: Double): JointObjectiveSplit? {
+    var best: JointObjectiveSplit? = null
+    var bestValue = Double.NEGATIVE_INFINITY
+    for (corner in 0..3) {
+        val first = if ((corner and 1) == 0) bounds[corner xor 1] - bounds[corner]
+        else bounds[corner] - bounds[corner xor 1]
+        val second = if ((corner and 2) == 0) bounds[corner xor 2] - bounds[corner]
+        else bounds[corner] - bounds[corner xor 2]
+        if (!first.isFinite() || !second.isFinite()) continue
+        var intercept = Double.POSITIVE_INFINITY
+        for (face in 0..3) {
+            val a = if ((face and 1) == 0) 0.0 else first
+            val b = if ((face and 2) == 0) 0.0 else second
+            intercept = minOf(intercept, ((bounds[face] - a).nextDown() - b).nextDown())
+        }
+        if (!intercept.isFinite()) continue
+        val cut = JointObjectiveSplit(intercept, first, second)
+        val value = cut.valueAt(pointFirst, pointSecond)
+        if (value.isFinite() && value > bestValue) {
+            best = cut
+            bestValue = value
+        }
+    }
+    return best
 }
 
 // Perturb one-sided objective prices toward their missing endpoints, and certify the original
@@ -245,5 +330,6 @@ private const val ROOT_ALLOCATION = 16L * 1024 * 1024
 private const val OPEN_PRICE_MARGIN = 2e-6
 private const val SPLIT_WORK = 650_000L
 private const val SPLIT_COLUMNS = 8
+private const val JOINT_SPLITS = 4
 private const val SPLIT_FRACTION = 0.05
 private const val SPLIT_MARGIN = 1e-7
