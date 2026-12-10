@@ -32,6 +32,10 @@ class Clause(literals: IntArray) :
     Factor,
     LinearRow {
 
+    // Watch selection is a propagation preference. Structural readers only need the canonical literals.
+    private val firstWatch = literals.firstOrNull() ?: Lit.NONE
+    private val secondWatch = literals.firstOrNull { it != firstWatch } ?: Lit.NONE
+
     // Factors may outlive a frontend's scratch buffer.
     val literals: IntArray = distinctLiterals(literals.copyOf())
 
@@ -47,7 +51,25 @@ class Clause(literals: IntArray) :
         it.constInts(distinctLiterals(mapping.lits(literals)))
     }
 
-    override fun remap(mapping: VarRemap): Factor = Clause(mapping.lits(literals))
+    internal fun propagationLiterals(): IntArray {
+        if (literals.size < 2 || (literals[0] == firstWatch && literals[1] == secondWatch)) return literals
+        return IntArray(literals.size).also { copyPropagationLiterals(it, 0) }
+    }
+
+    internal fun copyPropagationLiterals(destination: IntArray, offset: Int) {
+        if (literals.size < 2 || (literals[0] == firstWatch && literals[1] == secondWatch)) {
+            literals.copyInto(destination, offset)
+            return
+        }
+        destination[offset] = firstWatch
+        destination[offset + 1] = secondWatch
+        var next = offset + 2
+        for (lit in literals) {
+            if (lit != firstWatch && lit != secondWatch) destination[next++] = lit
+        }
+    }
+
+    override fun remap(mapping: VarRemap): Factor = Clause(mapping.lits(propagationLiterals()))
 
     override val variables: VarList = BoolVars(literals.sortedLitVars())
 

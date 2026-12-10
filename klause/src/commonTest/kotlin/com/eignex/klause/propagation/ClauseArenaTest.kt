@@ -21,11 +21,11 @@ class ClauseArenaTest {
     )
 
     @Test
-    fun `each clause should be recoverable from the arena in original order`() {
+    fun `the arena should keep the first distinct watches of each clause`() {
         val c0 = intArrayOf(Lit.make(0, true), Lit.make(1, false))
         val c1 = intArrayOf(Lit.make(2, true))
-        val c2 = intArrayOf(Lit.make(0, false), Lit.make(1, true), Lit.make(2, false))
-        val arena = cnf(c0, c1, c2).clauseArena
+        val c2 = intArrayOf(Lit.make(2, false), Lit.make(0, false), Lit.make(1, true))
+        val arena = cnf(c0, c1, intArrayOf(c2[0]) + c2).clauseArena
 
         assertContentEquals(c0, arena.lits.copyOfRange(arena.start(0), arena.end(0)))
         assertContentEquals(c1, arena.lits.copyOfRange(arena.start(1), arena.end(1)))

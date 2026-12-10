@@ -227,6 +227,7 @@ and live pins remain scoped premises.
 
 `Clause` retains a disjunction of distinct, sorted source literals. Its polynomial encoder emits
 that Boolean structure directly, without private numeric indicator coordinates.
+Propagation keeps the first two distinct source literals as its initial watches.
 
 `PseudoBoolean` and `ReifiedPseudoBoolean` retain exact integral coefficients,
 literal polarity, comparison and right-hand side. Repeated identical literals
