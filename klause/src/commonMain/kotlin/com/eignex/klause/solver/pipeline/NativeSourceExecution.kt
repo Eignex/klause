@@ -114,6 +114,9 @@ internal fun executeNativeSource(
             },
         )
     }
+    if (invocation.source.semantics.relaxesFeasibility && invocation.linearSource?.acceptedModelExact != true) {
+        return SourceExecutionResult.Declined(invocation, TerminationReason.Unsupported)
+    }
     val engine = invocation.request.engine
     val sense = if (invocation.maximizeSourceObjective) ObjectiveSense.MAXIMIZE else ObjectiveSense.MINIMIZE
     val quadratic = invocation.sourceQuadraticObjective
