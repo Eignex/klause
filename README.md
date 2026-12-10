@@ -34,11 +34,17 @@ Klause reads DIMACS, WCNF, OPB/WBO, XCSP3, MPS, SMT-LIB and FlatZinc, with an in
 
 Klause fits applications that keep a model and ask new questions as inputs change. A product configurator can check each new feature choice against the rules. A test generator can sample different valid inputs. A scheduler can replan assignments when people or equipment become unavailable.
 
-On supported optimization models, Klause can run searches side by side. One can look for a usable solution while another works to prove which solution is best.
+## How Klause solves a model
+
+Klause combines constraint programming with conflict-driven backtracking. It narrows the possible values, tries a choice, and propagates its consequences. When a branch fails, Klause can learn which decisions caused the conflict and use that information in later branches.
+
+Arithmetic theories work under the same search decisions. Finite-domain constraints narrow Boolean and bounded integer choices, while arithmetic components handle open-ended integers and reals. For example, choosing to run a job can activate both a linear budget constraint and a nonlinear energy equation. The arithmetic check considers both constraints together and can fill in missing values or report a conflict to the search. See [how theories work together](docs/17-theories.md#shared-composition-contract).
+
+Local search changes values in a candidate assignment to reduce violations or improve the objective. It can use the same arithmetic checks to complete a candidate. On supported models, local search and backtracking can run side by side and share improving solutions while backtracking works toward a proof.
 
 ## The LP engine
 
-Klause uses linear programming (LP) to narrow the search. It builds a relaxation from linear constraints and selected global constraints. For example, a shared equipment limit can give the LP a lower bound on a schedule's finish time. The LP can tighten variable bounds, show that a branch cannot beat the best solution, and explain conflicts using the original constraints and current decisions. See [linear programming in Klause](docs/20-linear-programming.md).
+Klause uses linear programming (LP) both to check linear arithmetic and to narrow the choices in a mixed model. For search, it builds a relaxation from linear constraints and simpler forms of selected global constraints. For example, a shared equipment limit can contribute a lower bound on a schedule's finish time. The LP can tighten variable bounds, show that a branch cannot beat the best solution, and explain conflicts using the original constraints and current decisions. See [linear programming in Klause](docs/20-linear-programming.md).
 
 Klause's revised simplex can reuse its sparse LU factorization as search tightens bounds or backtracks. The engine can also deactivate rows in place to preserve the LP's layout. CP-SAT carries simplex state forward when it rebuilds the LP matrix after a change to the active rows.
 
