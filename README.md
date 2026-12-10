@@ -52,7 +52,7 @@ During constraint propagation, Klause builds an LP relaxation from linear constr
 
 SMT-LIB uses exact mode by default in Klause. MPS and FlatZinc default to numerical checks with small tolerances and also support exact mode. See the [LP engine documentation](docs/21-lp-engine.md#lp-certification).
 
-Klause, CP-SAT, and Z3 differ in how they use linear programming during search and when they use exact arithmetic.
+Klause draws heavily on CP-SAT and Z3 for its approach to arithmetic during search. The solvers differ in what they use LP for and when they use exact arithmetic.
 
 - **Klause** combines CP-SAT-style LP propagation with Z3-style arithmetic theory checks in one search. Both roles share Klause's main LP engine, a floating-point revised simplex with Forrest-Tomlin basis updates.
 - **CP-SAT** uses a heavily tuned LP relaxation to guide search over Boolean and integer decisions. Klause also uses LP to solve for continuous variables in the model itself. For example, a solution can choose which pumps to run and give their real-valued flow rates.
