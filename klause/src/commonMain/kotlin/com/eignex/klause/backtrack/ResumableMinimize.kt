@@ -2044,6 +2044,7 @@ internal class ResumableMinimize(
                 pooledIncumbents?.poll()?.takeIf { local == null || it.objective < local.objective.display }?.let {
                     val replay = local == null && replayPooledIncumbent
                     brancher.importPooledSolution(it.assignment, guideValues = true, replay = replay)
+                    solver.receiverTrace?.pooledGuidance("resume", it.version, replay)
                     params.branchObserver.observeGuidance(PooledGuidanceKind.IMPORT) {
                         PooledGuidanceObservation(PooledGuidanceKind.IMPORT, replay, "resume",
                             it.version, it.objective, local?.objective?.display,
@@ -2073,6 +2074,7 @@ internal class ResumableMinimize(
             pooledIncumbents?.poll()?.let {
                 val replay = replayPooledIncumbent && incumbents.current() == null
                 brancher.importPooledSolution(it.assignment, replay = replay)
+                solver.receiverTrace?.pooledGuidance("restart", it.version, replay)
             }
             return SearchRunDisposition.Continue
         }
