@@ -16,9 +16,7 @@
 
 [![License](https://img.shields.io/github/license/eignex/klause)](LICENSE)
 
-Klause is a constraint solver for satisfaction and optimization problems over Booleans, integers and reals. Compile a model once, then solve it under different assumptions. On supported models you can also enumerate solutions, sample alternatives, check assignments, and count possibilities exactly or estimate the count with a stated confidence level.
-
-Use Klause through the [modeling DSL](docs/03-input-semantics.md#schema-lowering) or run it as a CLI.
+Klause is a constraint solver for satisfaction and optimization problems over Booleans, integers and reals. Compile a model once, then solve it under different assumptions. On supported models you can also enumerate solutions, sample alternatives, check assignments, and count possibilities exactly or estimate the count with a stated confidence level. Use Klause through the [modeling DSL](docs/03-input-semantics.md#schema-lowering) or run it as a CLI.
 
 ## Install
 
@@ -38,19 +36,21 @@ Embed Klause as a Kotlin Multiplatform library to run the solver in your applica
 
 ## How Klause solves a model
 
-Klause combines CP-SAT-style constraint search with the SMT approach to arithmetic used by Z3. Its finite-domain search uses lazy clause generation (LCG), as in Chuffed. Propagators explain why they narrow a variable's domain. When a branch hits a conflict, Klause uses those explanations to learn a clause that rules out the conflicting combination of decisions.
+Klause combines CP-SAT-style constraint search with satisfiability modulo theories (SMT), the approach used by Z3. Its finite-domain search uses lazy clause generation (LCG), as in Chuffed. Propagators explain why they narrow a variable's domain. When a branch hits a conflict, Klause uses those explanations to learn a clause that rules out the conflicting combination of decisions.
 
-Arithmetic theories work under the same search decisions. Finite-domain constraints narrow Boolean and bounded integer choices, while arithmetic components handle open-ended integers and reals. For example, choosing to run a job can activate both a linear budget constraint and a nonlinear energy equation. The arithmetic check considers both constraints together and can fill in missing values or report a conflict to the search. See [how theories work together](docs/17-theories.md#shared-composition-contract).
+In SMT, theory solvers check whether the constraints are consistent with the current search decisions. Klause uses finite-domain propagation for Boolean and bounded integer choices, and arithmetic theories for unbounded integers and reals. For example, choosing to run a job can activate both a linear budget constraint and a nonlinear energy equation. The arithmetic check considers both constraints together and can fill in missing values or report a conflict to the search. See [how theories work together](docs/17-theories.md#shared-composition-contract).
 
 Local search changes values in a candidate assignment to reduce violations or improve the objective. It can use the same arithmetic checks to complete a candidate. On supported models, local search and backtracking can run side by side and share improving solutions while backtracking works toward a proof.
 
 ## The LP engine
 
-Klause uses its linear programming (LP) engine to guide constraint search and to check linear arithmetic. Search builds an LP relaxation from linear constraints and simpler forms of selected global constraints, as CP-SAT does for integer models. For example, a shared equipment limit can give a lower bound on a schedule's finish time. LP bounds can narrow variable domains or rule out branches, and LP conflicts feed into clause learning. The linear arithmetic theory can use the same engine to solve for real variables in the original model. See [linear programming in Klause](docs/20-linear-programming.md).
+Klause uses its linear programming (LP) engine across its arithmetic theories, including nonlinear ones. The linear theory can solve linear constraints directly to find values or explain a conflict. Nonlinear theories use linear relaxations to bound expressions and rule out impossible regions. They check candidate solutions against the original constraints.
 
-Klause and CP-SAT both update LP bounds in place and reuse simplex state. Klause can turn a conditional row off on backtracking by relaxing its bounds in place. That keeps the matrix assembled and can preserve the sparse LU factors across compatible bound changes. CP-SAT's constraint manager can add cuts to tighten the relaxation and drop inactive rows to keep it smaller. When the selection of rows changes, CP-SAT rebuilds the matrix and warm-starts the solve from its saved basis.
+Klause also uses LP relaxations for constraint propagation. These relaxations combine linear constraints with simpler forms of selected global constraints. For example, a shared equipment limit can give a lower bound on a schedule's finish time. LP bounds can narrow variable domains or rule out branches, and LP conflicts feed into clause learning. See [linear programming in Klause](docs/20-linear-programming.md).
 
-Klause's main LP engine uses floating-point revised simplex with Forrest-Tomlin basis updates. GLOP, the LP solver used by CP-SAT, also uses revised simplex. In exact mode, Klause checks results with exact arithmetic and can switch to an exact tableau for feasibility checks. Z3's linear real arithmetic solver maintains an exact tableau throughout search.
+- **Klause** uses floating-point revised simplex with Forrest-Tomlin basis updates as its main LP engine. It can keep the LP matrix assembled on backtracking by turning conditional rows off in place. In exact mode, it checks results with exact arithmetic and can switch to an exact tableau for feasibility checks.
+- **CP-SAT** also uses floating-point revised simplex, solving LP relaxations of integer models during propagation. Its constraint manager can add cuts to tighten the relaxation and drop inactive rows to keep it smaller. When the selected rows change, it rebuilds the matrix and warm-starts the solve from its saved basis.
+- **Z3** maintains an exact tableau in its linear real arithmetic solver. As search changes bounds, the solver can use the tableau to explain conflicts directly.
 
 SMT-LIB uses exact mode by default in Klause. MPS and FlatZinc default to numerical checks with small tolerances and also support exact mode. See the [LP engine documentation](docs/21-lp-engine.md#lp-certification).
 
