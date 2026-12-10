@@ -564,6 +564,7 @@ internal fun reconstructRationalCertificate(
     ray: List<BigFraction>? = null,
     cancellation: ExecutionControl = ExecutionControl.Never,
     limits: ReconstructionLimits = ReconstructionLimits(),
+    acceptWitness: ((ExactLpWitness) -> Boolean)? = null,
 ): ReconstructedCertificate = reconstructCandidates(
     model.n, model.m, primal?.size ?: 0, duals?.size ?: 0, ray?.size ?: 0,
     primal?.let { values -> { meter -> values.map(meter::fraction) } },
@@ -571,6 +572,7 @@ internal fun reconstructRationalCertificate(
     ray?.let { values -> { meter -> values.map(meter::fraction) } },
     basis, cancellation, limits,
     capture = { ReconstructionAuthority(model, it) },
+    acceptWitness = acceptWitness,
 )
 
 private fun reconstructIeee(values: DoubleArray, meter: ReconstructionMeter): List<BigFraction> = values.map {
@@ -619,6 +621,7 @@ private fun reconstructCandidates(
     inputObserver: LpCertificationObserver? = null,
     preferBasis: Boolean = false,
     compactBound: Boolean = false,
+    acceptWitness: ((ExactLpWitness) -> Boolean)? = null,
     validate: (ReconstructionMeter) -> Unit = {},
 ): ReconstructedCertificate {
     require(!compactBound || goal == ReconstructionGoal.BOUND)
@@ -646,20 +649,22 @@ private fun reconstructCandidates(
         val x = primal?.let { values ->
             values(meter).mapIndexed { j, value -> meter.fraction(value - authority.origins[j]) }
         }
+        fun witnessAccepted(): Boolean = current.point?.witness?.let { acceptWitness?.invoke(it) } == true
+        fun pointComplete(): Boolean = (goal == ReconstructionGoal.POINT && current.point != null) || witnessAccepted()
         fun checkPoint() {
             if (x == null) return
             current.point(x, basis)
-            if (goal != ReconstructionGoal.POINT || current.point == null) {
+            if (!pointComplete()) {
                 current.seated(x, basis)?.takeIf { it != x }?.let { current.point(it, basis) }
             }
         }
-        if (goal == ReconstructionGoal.POINT) checkPoint()
-        val pointComplete = goal == ReconstructionGoal.POINT && current.point != null
-        val y = if (pointComplete) null else duals?.invoke(meter)?.let {
+        val checkPointFirst = goal == ReconstructionGoal.POINT || acceptWitness != null
+        if (checkPointFirst) checkPoint()
+        val y = if (pointComplete()) null else duals?.invoke(meter)?.let {
             if (goal == ReconstructionGoal.BOUND) repairBoundMultipliers(authority, it, meter) else it
         }
-        val rho = if (pointComplete) null else ray?.invoke(meter)
-        if (goal != ReconstructionGoal.POINT) checkPoint()
+        val rho = if (pointComplete()) null else ray?.invoke(meter)
+        if (!checkPointFirst) checkPoint()
         val basisFirst = preferBasis && y != null && basis != null && goal == ReconstructionGoal.BOUND &&
             limits.maxAttempts > 0
         if (y != null) {
@@ -676,7 +681,7 @@ private fun reconstructCandidates(
             if (current.conflict == null) current.dual(rho.map { meter.fraction(it.negated()) }, ray = true)
         }
         val remainingAttempts = limits.maxAttempts - if (basisFirst) 1 else 0
-        if (!current.attained() && current.conflict == null &&
+        if (!witnessAccepted() && !current.attained() && current.conflict == null &&
             (goal != ReconstructionGoal.POINT || current.point == null) &&
             (goal != ReconstructionGoal.BOUND || (current.bound == null && remainingAttempts > 0))
         ) {
@@ -712,11 +717,11 @@ private fun reconstructCandidates(
                 if (!repairBasis) meter.attempts++
                 if (x != null) {
                     reconstructExactVector(x, denominator, meter)?.let { current.point(it, basis) }
-                    if (goal != ReconstructionGoal.POINT || current.point == null) {
+                    if (!pointComplete()) {
                         current.reconstructedSeated(x, basis, denominator)?.let { current.point(it, basis) }
                     }
                 }
-                if (y != null && (goal != ReconstructionGoal.POINT || current.point == null)) {
+                if (y != null && !pointComplete()) {
                     if (goal != ReconstructionGoal.BOUND || current.bound == null) {
                         val vector = reconstructExactVector(y, denominator, meter)
                             ?: if (goal == ReconstructionGoal.BOUND) {
@@ -743,7 +748,7 @@ private fun reconstructCandidates(
                         }
                     }
                 }
-                if (current.attained() || current.conflict != null ||
+                if (witnessAccepted() || current.attained() || current.conflict != null ||
                     (goal == ReconstructionGoal.BOUND && current.bound != null) ||
                     (goal == ReconstructionGoal.POINT && current.point != null)
                 ) break
@@ -867,8 +872,9 @@ internal fun verifyRationalCertificate(
     basis: Basis? = null,
     cancellation: ExecutionControl = ExecutionControl.Never,
     limits: ReconstructionLimits = ReconstructionLimits(),
+    acceptWitness: ((ExactLpWitness) -> Boolean)? = null,
 ): ReconstructedCertificate = verifyRationalCertificate(
-    model.n, model.m, sourcePrimal, duals, ray, basis, cancellation, limits,
+    model.n, model.m, sourcePrimal, duals, ray, basis, cancellation, limits, acceptWitness,
 ) { ReconstructionAuthority(model, it) }
 
 internal fun verifyRationalCertificate(
@@ -890,6 +896,7 @@ private inline fun verifyRationalCertificate(
     basis: Basis?,
     cancellation: ExecutionControl,
     limits: ReconstructionLimits,
+    noinline acceptWitness: ((ExactLpWitness) -> Boolean)? = null,
     capture: (ReconstructionMeter) -> ReconstructionAuthority,
 ): ReconstructedCertificate {
     val meter = ReconstructionMeter(limits, cancellation)
@@ -912,7 +919,9 @@ private inline fun verifyRationalCertificate(
                 basis,
             )
         }
-        duals?.let { current.dual(it.map { value -> meter.fraction(value) }, ray = false) }
+        if (current.point?.witness?.let { acceptWitness?.invoke(it) } != true) {
+            duals?.let { current.dual(it.map { value -> meter.fraction(value) }, ray = false) }
+        }
         if (ray != null && current.point == null) {
             val candidate = ray.map { meter.fraction(it) }
             current.dual(candidate, ray = true)

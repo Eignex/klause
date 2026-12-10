@@ -6,6 +6,7 @@ import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.negate
 import com.eignex.util.numbers.plus
+import com.eignex.util.numbers.shl
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -14,6 +15,26 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class ReconstructedCertificateTest {
+    @Test
+    fun `a positive margin witness should finish before unused dual reconstruction`() {
+        val model = LpBuilder().apply {
+            addVar(0L, 1L, cost = -1L)
+            addRow(intArrayOf(0), longArrayOf(1L), Relation.LE, 1L)
+        }.build(Sense.MINIMIZE)
+        val largeDual = BigFraction.of(BIG_ONE shl 192, BIG_ONE)
+
+        val result = reconstructRationalCertificate(
+            model,
+            listOf(BigFraction.ONE),
+            listOf(largeDual),
+            limits = ReconstructionLimits(maxBits = 128),
+            acceptWitness = { it.objective.signum() < 0 },
+        )
+
+        assertEquals(listOf(BigFraction.ONE), result.witness?.primal)
+        assertNull(result.metrics.decline)
+    }
+
     @Test
     fun `feasible completion should retain a checked point without funding an unused dual`() {
         val model = LpBuilder().apply {

@@ -152,6 +152,7 @@ private class RefinementRun(
         y: List<BigFraction>?,
         basis: Basis?,
         reconstruct: Boolean,
+        acceptWitness: ((ExactLpWitness) -> Boolean)? = null,
     ): ReconstructedCertificate {
         meter.poll()
         val checked = if (reconstruct) {
@@ -162,6 +163,7 @@ private class RefinementRun(
                 basis,
                 cancellation = meter.token,
                 limits = meter.proofLimits(),
+                acceptWitness = acceptWitness,
             )
         } else {
             verifyRationalCertificate(
@@ -171,6 +173,7 @@ private class RefinementRun(
                 basis = basis,
                 cancellation = meter.token,
                 limits = meter.proofLimits(),
+                acceptWitness = acceptWitness,
             )
         }
         meter.record(checked)
@@ -186,6 +189,7 @@ private class RefinementRun(
         output: RefinedCandidate,
         factors: ExactBasisCache,
         reconstructInitial: Boolean = true,
+        acceptWitness: ((ExactLpWitness) -> Boolean)? = null,
         sufficient: (RefinedCandidate) -> Boolean = { it.attained || it.conflict != null },
     ) {
         if (duals.size != a.source.m) meter.stop(LpRefinementDecline.CANDIDATE)
@@ -196,7 +200,7 @@ private class RefinementRun(
         var basis = proposed?.takeIf(a::validBasis)
         output.basis = basis
         output.accept(
-            check(a, if (knownPoint == null) a.sourcePoint(x) else null, y, basis, reconstructInitial),
+            check(a, if (knownPoint == null) a.sourcePoint(x) else null, y, basis, reconstructInitial, acceptWitness),
             pointBasis = pointUsesBasis,
         )
         output.dual = y
@@ -253,7 +257,10 @@ private class RefinementRun(
                 val reconstruct = round >= nextReconstruction
                 if (knownPoint != null) meter.charge(x.size.toLong())
                 val primalCandidate = if (x == knownPoint) null else a.sourcePoint(x)
-                output.accept(check(a, primalCandidate, y, basis, reconstruct), pointBasis = pointUsesBasis)
+                output.accept(
+                    check(a, primalCandidate, y, basis, reconstruct, acceptWitness),
+                    pointBasis = pointUsesBasis,
+                )
                 if (reconstruct) nextReconstruction = nextReconstructionRound(round)
                 if (sufficient(output)) break
                 if (stalls >= 2) {
@@ -492,7 +499,10 @@ private class RefinementRun(
                     output.accept(checked)
                 } else {
                     val factors = ExactBasisCache()
-                    improve(a, result.primal, result.duals, result.basis, scope, output, factors) {
+                    improve(
+                        a, result.primal, result.duals, result.basis, scope, output, factors,
+                        acceptWitness = strict::positive,
+                    ) {
                         strict.positive(it.point) || it.conflict != null || it.bound?.value?.signum() == 0
                     }
                     if (!strict.positive(output.point) && output.conflict == null) {
