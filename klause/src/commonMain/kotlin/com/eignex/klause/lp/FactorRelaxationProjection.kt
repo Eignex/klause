@@ -49,7 +49,9 @@ internal fun Factor.buildLpRelaxation(builder: RelaxationBuilder, linearProjecti
         return
     }
     if (this is LinearIntervalIndicator) {
-        row.emitExactLpRelaxation(builder, indicator, indicatedForm.trigger)
+        val trigger = indicatedForm.trigger
+        val domain = builder.liveDomain(indicator)
+        if (domain.min == trigger && domain.max == trigger) row.emitExactLpRelaxation(builder, indicator, trigger)
         return
     }
     indicatedLinearForm?.let {
