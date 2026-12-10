@@ -8,8 +8,10 @@ import com.eignex.klause.lp.engine.ExactLpColumn
 import com.eignex.klause.lp.engine.ExactLpNumber
 import com.eignex.klause.lp.engine.ExactLpRow
 import com.eignex.klause.lp.engine.ExactLpSide
+import com.eignex.klause.lp.engine.FLOAT_EVIDENCE_TOLERANCE
 import com.eignex.klause.lp.engine.FloatDeductionCertificate
 import com.eignex.klause.lp.engine.FloatLpResult
+import com.eignex.klause.lp.engine.FloatNodeView
 import com.eignex.klause.lp.engine.LpClaim
 import com.eignex.klause.lp.engine.LpExactState
 import com.eignex.klause.lp.engine.LpModel
@@ -25,6 +27,7 @@ import com.eignex.klause.solver.result.LpRoute
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
 import com.eignex.util.numbers.BigFraction
+import kotlin.math.abs
 import kotlin.math.nextDown
 import kotlin.math.nextUp
 
@@ -39,7 +42,7 @@ internal class NumericalCutTrial(source: NumericalMpsCutSource) {
         session: PropagationSession,
         base: LpRelaxation,
         baseline: FloatLpResult,
-        ordinaryBound: BigFraction,
+        ordinaryBound: BigFraction?,
         cutoff: BigFraction,
         searchCutoff: Double,
         cancellation: ExecutionControl,
@@ -51,20 +54,31 @@ internal class NumericalCutTrial(source: NumericalMpsCutSource) {
         val grant = minOf(nodeQueryWorkBudget() ?: Long.MAX_VALUE, nodeWorkBudget().takeIf { it > 0L }
             ?: Long.MAX_VALUE, MAX_WORK)
         if (grant <= 0L) return false
+        val value = baseline.objective + base.objectiveConstant.toDouble()
+        val primalCeiling = (value + FLOAT_EVIDENCE_TOLERANCE * maxOf(1.0, abs(value))).nextUp()
+        if (ordinaryBound == null && !(primalCeiling < cutoff.toDouble().nextDown())) return false
         consultations++
         val stats = sink.lp.cutLifecycle
         var family = CutFamily.SOURCE_AGGREGATION
         fun event(stage: String, outcome: String) = stats.event(family, stage, outcome)
         event("FLOAT_RECEIVER", "OPEN_NODE")
+        if (ordinaryBound == null) event("FLOAT_RECEIVER", "ORDINARY_BOUND_UNAVAILABLE")
         var scanWork = 0L
         val meter = WorkMeter { work ->
             scanWork += work
             cancellation.charge(work)
         }
         val stop = ExecutionControl({ cancellation() || scanWork >= minOf(grant / 4, MAX_SCAN_WORK) }, meter)
+        var representativeUpper: DoubleArray? = null
         val cut = try {
             stats.measure(family, "CONSTRUCTION") {
                 separator.select(base, baseline.primal, stop) { event("FLOAT_RECEIVER", it) }
+                    ?.also {
+                        val selectionWork = scanWork
+                        val geometryStop = ExecutionControl({ cancellation() ||
+                            scanWork - selectionWork >= minOf(grant / 12, MAX_GEOMETRY_WORK) }, meter)
+                        representativeUpper = separator.representativeUpper(base, state.model, geometryStop)
+                    }
             }
         } finally {
             noteNodeOverhead(scanWork)
@@ -76,8 +90,29 @@ internal class NumericalCutTrial(source: NumericalMpsCutSource) {
         }
         if (cancellation() || lpWorkAllowanceSpent()) return false
         if (cut.sources.size == 1) family = CutFamily.SOURCE_MIXED_ROUNDING
+        var proofWork = base.model.extent()
+        val ordinary = if (representativeUpper != null) {
+            fun unavailable(column: Int, lower: Boolean) {
+                event("FLOAT_ORDINARY_OPEN_SIDE", "C${column}_${if (lower) "LOWER" else "UPPER"}")
+            }
+            val caps = requireNotNull(representativeUpper)
+            stats.observe(family, "FLOAT_REPRESENTATIVE", LpPhaseStats(calls = 1L,
+                outcomes = mapOf("FINITE_SIDES" to caps.count(Double::isFinite).toLong())))
+            proofWork += base.model.extent()
+            val recovered = FloatDeductionCertificate.of(base.model, baseline.duals, node =
+                FloatNodeView(base.model, caps, ::unavailable))?.lowerBound?.let { fullBound(base, it) }
+            if (recovered != null && ordinaryBound == null) event("FLOAT_RECEIVER", "ORDINARY_BOX_RECOVERED")
+            if (ordinaryBound != null && (recovered == null || ordinaryBound >= recovered)) ordinaryBound else recovered
+        } else ordinaryBound
+        if (ordinary != null && ordinary >= cutoff) {
+            noteNodeOverhead(proofWork - base.model.extent())
+            event("FLOAT_RECEIVER", "ORDINARY_BOX_ALREADY_PRUNES")
+            return false
+        }
+        noteNodeOverhead(proofWork)
+        if (proofWork >= grant - scanWork || cancellation() || lpWorkAllowanceSpent()) return false
         event("SELECTION", "SELECTED")
-        val projection = LpProjectionMeter(grant - scanWork, ALLOCATION, cancellation)
+        val projection = LpProjectionMeter(grant - scanWork - proofWork, ALLOCATION, cancellation)
         val projected = stats.measure(family, "ASSEMBLY") {
             sibling(state, cut, projection)
         }
@@ -89,7 +124,7 @@ internal class NumericalCutTrial(source: NumericalMpsCutSource) {
             projection.decline?.let { event("FLOAT_PROJECTION", it.name) }
             return false
         }
-        val budget = grant - scanWork - projection.work
+        val budget = grant - scanWork - proofWork - projection.work
         if (budget <= 0L) return false
         val oldFamilies = stats.families
         stats.families = oldFamilies + family
@@ -117,14 +152,16 @@ internal class NumericalCutTrial(source: NumericalMpsCutSource) {
             event("FLOAT_RECEIVER", "NO_POINT")
             return false
         }
+        val view = FloatNodeView(projected, representativeUpper) { column, lower ->
+            event("FLOAT_SELECTED_OPEN_SIDE", "C${column}_${if (lower) "LOWER" else "UPPER"}")
+        }
         val certificate = FloatDeductionCertificate.of(projected, result.duals,
-            sink.lp.certificationObserver(LpRoute.NODE)) ?: run {
+            sink.lp.certificationObserver(LpRoute.NODE), view) ?: run {
             event("FLOAT_RECEIVER", "BOUND_DECLINED")
             return false
         }
-        val full = checkNotNull(BigFraction.ofDouble(certificate.lowerBound)) +
-            BigFraction.ofLong(base.objectiveConstant)
-        if (cancellation() || full <= ordinaryBound) {
+        val full = fullBound(base, certificate.lowerBound)
+        if (cancellation() || (ordinary != null && full <= ordinary)) {
             event("FLOAT_RECEIVER", "BOUND_NOT_STRONGER")
             return false
         }
@@ -149,8 +186,9 @@ internal class NumericalCutTrial(source: NumericalMpsCutSource) {
             val terms = cut.columns.indices.joinToString("_") { index ->
                 "${cut.columns[index]}-${cut.coefficients[index].toBits().toString(16)}"
             }
+            val oldBound = ordinary?.toDouble()?.toBits()?.toString(16) ?: "NA"
             event("FLOAT_RECEIPT", "D${session.decisionLevel}_I${incumbent.toBits().toString(16)}" +
-                "_T${cutoff.toDouble().toBits().toString(16)}_B${ordinaryBound.toDouble().toBits().toString(16)}" +
+                "_T${cutoff.toDouble().toBits().toString(16)}_B${oldBound}_U${primalCeiling.toBits().toString(16)}" +
                 "_N${full.toDouble().toBits().toString(16)}_R${row}-${rowId}" +
                 "_M${multiplier.toBits().toString(16)}_S${ids}_W${weights}" +
                 "_H${cut.rhs.toBits().toString(16)}_C${terms}_P$scope")
@@ -190,11 +228,15 @@ internal class NumericalCutTrial(source: NumericalMpsCutSource) {
 
     private fun number(value: Double): ExactLpNumber = ExactLpNumber.of(checkNotNull(BigFraction.ofDouble(value)))
 
+    private fun fullBound(base: LpRelaxation, value: Double): BigFraction =
+        checkNotNull(BigFraction.ofDouble(value)) + BigFraction.ofLong(base.objectiveConstant)
+
     companion object {
         private const val MAX_CONSULTATIONS = 32
         private const val MAX_RECEIPTS = 4
         private const val MAX_WORK = 500_000L
         private const val MAX_SCAN_WORK = 60_000L
+        private const val MAX_GEOMETRY_WORK = 20_000L
         private const val ALLOCATION = 8L * 1024 * 1024
     }
 }

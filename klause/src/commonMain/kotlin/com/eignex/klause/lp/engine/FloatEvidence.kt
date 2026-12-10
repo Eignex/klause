@@ -463,7 +463,9 @@ internal fun LpModel.floatProjectionAuthoritative(): Boolean {
         upper.indices.all { !hasUpper[it] || upper[it] in exactRange } && objConstant in exactRange
 }
 
-internal class FloatEvidenceModel(val model: LpModel) {
+internal class FloatEvidenceModel(val model: LpModel, private val structuralUpper: DoubleArray?) {
+    constructor(model: LpModel) : this(model, null)
+
     private val source = model.exactState?.model
     val n: Int get() = model.n
     val m: Int get() = model.m
@@ -485,12 +487,15 @@ internal class FloatEvidenceModel(val model: LpModel) {
     } else {
         Double.NEGATIVE_INFINITY
     }
-    fun upper(column: Int): Double = source?.let {
-        it.column(column).bounds.upper?.number?.approximation ?: Double.POSITIVE_INFINITY
-    } ?: if (model.hasFiniteUpper(column) && !probeClamped(column, model.probeClampedHi)) {
-        model.upperD(column)
-    } else {
-        Double.POSITIVE_INFINITY
+    fun upper(column: Int): Double {
+        val stated = source?.let {
+            it.column(column).bounds.upper?.number?.approximation ?: Double.POSITIVE_INFINITY
+        } ?: if (model.hasFiniteUpper(column) && !probeClamped(column, model.probeClampedHi)) {
+            model.upperD(column)
+        } else {
+            Double.POSITIVE_INFINITY
+        }
+        return minOf(stated, structuralUpper?.getOrNull(column) ?: Double.POSITIVE_INFINITY)
     }
 
     private fun probeClamped(column: Int, clamped: BooleanArray): Boolean =
@@ -507,9 +512,15 @@ internal class FloatEvidenceModel(val model: LpModel) {
 }
 
 // Shared by the certificates priced against one node model.
-internal class FloatNodeView(val model: LpModel) {
+internal class FloatNodeView(
+    val model: LpModel,
+    structuralUpper: DoubleArray?,
+    val openSide: ((Int, Boolean) -> Unit)? = null,
+) {
+    constructor(model: LpModel) : this(model, null)
+
     val finite: Boolean by lazy { model.finiteExactInput() }
-    val evidence = FloatEvidenceModel(model)
+    val evidence = FloatEvidenceModel(model, structuralUpper)
     val rows = lazy { RowView(evidence) }
 }
 
@@ -620,7 +631,10 @@ internal class FloatDeductionCertificate private constructor(
                 if (abs(d) > error) {
                     val boxed = if (d > 0.0) lower else upper
                     declined[0] = if (j >= view.n) "OPEN_SLACK" else "OPEN_COLUMN"
-                    val side = if (boxed.isFinite()) boxed else implied(j, d > 0.0) ?: return null
+                    val side = if (boxed.isFinite()) boxed else implied(j, d > 0.0) ?: run {
+                        node.openSide?.invoke(j, d > 0.0)
+                        return null
+                    }
                     value += d * side
                     magnitude += abs(d * side)
                     margin += error * abs(side)

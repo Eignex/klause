@@ -3,6 +3,7 @@ package com.eignex.klause.lp.cut
 import com.eignex.klause.ir.LinearSourceProblem
 import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.Term
+import com.eignex.klause.lp.engine.ExactLpModel
 import com.eignex.klause.lp.relaxation.LpRelaxation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.IntArrayList
@@ -70,6 +71,54 @@ internal class NumericalMpsCuts(private val source: NumericalMpsCutSource) {
     )
 
     private var prepared: Prepared? = null
+
+    // Both mirrored columns can be reduced by their minimum. Every row and the objective keep the
+    // same value, and one part reaches zero. The source endpoints bound the remaining part.
+    fun representativeUpper(relaxation: LpRelaxation, model: ExactLpModel, stop: ExecutionControl): DoubleArray? {
+        val input = prepared ?: prepare(stop) ?: return null
+        val realCount = 1 + (relaxation.colRealId.maxOrNull() ?: -1)
+        val positive = IntArray(realCount) { -1 }
+        val negative = IntArray(realCount) { -1 }
+        for (index in relaxation.colRealId.indices) {
+            stop.charge(1L)
+            if (stop()) return null
+            val real = relaxation.colRealId[index]
+            if (real >= 0) (if (relaxation.colRealSign[index] > 0) positive else negative)[real] = index
+        }
+        val upper = DoubleArray(model.n) { Double.POSITIVE_INFINITY }
+        for (index in source.columns.indices) {
+            stop.charge(1L)
+            if (stop()) return null
+            val reference = source.columns[index]
+            if (!Term.isReal(reference)) continue
+            val real = Term.realVar(reference)
+            if (real !in positive.indices) continue
+            val plus = positive[real]
+            val minus = negative[real]
+            val band = input.columns[index]
+            if (plus < 0 || minus < 0 || !(band.upper.isFinite() || band.lower.isFinite()) ||
+                !mirrorPair(model, plus, minus, stop)
+            ) continue
+            if (band.upper.isFinite()) upper[plus] = maxOf(0.0, band.upper)
+            if (band.lower.isFinite()) upper[minus] = maxOf(0.0, -band.lower)
+        }
+        return upper.takeIf { !stop() && it.any(Double::isFinite) }
+    }
+
+    private fun mirrorPair(model: ExactLpModel, plus: Int, minus: Int, stop: ExecutionControl): Boolean {
+        val left = model.column(plus)
+        val right = model.column(minus)
+        if (!left.origin.value.isZero || !right.origin.value.isZero || left.bounds.lower?.number?.value?.isZero != true ||
+            right.bounds.lower?.number?.value?.isZero != true ||
+            model.objective.cost(plus).value != model.objective.cost(minus).value.negated()
+        ) return false
+        val first = model.columnEntries(plus)
+        val second = model.columnEntries(minus)
+        stop.charge(first.size.toLong() + second.size)
+        return !stop() && first.size == second.size && first.indices.all {
+            first[it].row == second[it].row && first[it].number.value == second[it].number.value.negated()
+        }
+    }
 
     @Suppress("ReturnCount")
     private fun prepare(stop: ExecutionControl): Prepared? {

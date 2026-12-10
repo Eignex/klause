@@ -12,6 +12,7 @@ import com.eignex.klause.ir.SourceFormat
 import com.eignex.klause.ir.Term
 import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.lp.bounding.LpRootPointObservation
+import com.eignex.klause.lp.bounding.LpTechnique
 import com.eignex.klause.lp.cut.NumericalMpsCutSource
 import com.eignex.klause.lp.cut.NumericalMpsCuts
 import com.eignex.klause.lp.engine.LpQueryObservation
@@ -479,6 +480,11 @@ internal fun FinitePipeline.solve(
     } else null
     val invocation = request.shape.sourceInvocation
     val linearSource = invocation?.linearSource
+    val numericalMpsCutControls = lpSolveContext.numericalDeductions &&
+        linearSource?.view?.source?.semantics?.effective?.format == SourceFormat.MPS
+    val finiteOptions = request.executionOptions.let {
+        if (numericalMpsCutControls) it.without("source-cuts", "source-aggregate-cuts") else it
+    }
     val permitsToleranceOptimum = invocation?.let {
         it.source.semantics.effective.feasibilityTolerance?.isExact == false &&
             it.linearSource?.acceptedModelExact != true
@@ -524,7 +530,7 @@ internal fun FinitePipeline.solve(
             // completion in the incomplete workers would refuse the points the complete ones publish.
             executionOptions = if (linearSource == null &&
                 (invocation == null || !sourceCheck.permitsToleranceOptimum())
-            ) request.executionOptions else request.executionOptions.withNumericalCompletion(),
+            ) finiteOptions else finiteOptions.withNumericalCompletion(),
             randomSeed = request.randomSeed,
             defaultArms = request.defaultArms,
             lpConfig = request.lpConfigForNumericalMpsCuts(preparation, stop),
@@ -780,7 +786,9 @@ private fun FiniteSolveRequest.lpConfigForNumericalMpsCuts(
     preparation: FinitePipelinePreparation,
     cancellation: ExecutionControl,
 ): LpConfig {
-    if (!lpSolveContext.numericalDeductions || !shape.optimize) return lpConfig
+    if (!lpSolveContext.numericalDeductions || !shape.optimize || lpConfig.overrides[LpTechnique.CUTS] == false) {
+        return lpConfig
+    }
     val options = executionOptions.reader()
     if (options[ExecutionOption.sourceAggregateCuts] != true || options[ExecutionOption.sourceCuts] == false) {
         return lpConfig

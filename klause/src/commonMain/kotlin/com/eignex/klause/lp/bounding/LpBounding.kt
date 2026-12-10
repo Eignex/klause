@@ -703,6 +703,13 @@ internal fun LpEngine.sparseSafePrune(
         solveContext.certificationPolicy,
     )
     if (lower == null) {
+        val trial = numericalCutTrial
+        if (canPrune && trial != null) {
+            val threshold = sourceObjectiveCutoff(boundRel, bound)
+            if (threshold != null && trial.prune(this, session, boundRel, boundRes, null, threshold, bound,
+                    cancellation)
+            ) return LpNodeOutcome(true, null)
+        }
         val prune = rowMeter != null &&
             applyMixedRowBounds(boundRel, session, sink, learn, cancellation, rowMeter, relaxer) { optimalBasis = null }
         return LpNodeOutcome(prune, if (prune) null else optimalBasis)
