@@ -8,6 +8,7 @@ import com.eignex.klause.model.PbOp
 import com.eignex.klause.util.perCharSource
 import com.eignex.util.io.CharSource
 import com.eignex.util.io.StringCharSource
+import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.parseBigInt
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -102,7 +103,8 @@ class OpbTest {
         assertEquals(3, out.problem.numBoolVars)
         assertEquals(3, out.problem.factors.filterIsInstance<Clause>().size)
         val pb = out.problem.factors.filterIsInstance<PseudoBoolean>().single()
-        assertEquals(listOf(Lit.make(2, true), Lit.make(2, true)), pb.literals.toList())
+        assertEquals(Lit.make(2, true), pb.literals.single())
+        assertEquals(bigIntOf(2), pb.constants.exactCoeff(0))
     }
 
     @Test

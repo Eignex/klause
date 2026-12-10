@@ -43,7 +43,9 @@ internal class PseudoBooleanTerms(
                 coalescePbTerms(mapped, sourceWeights, sourceConstants.bound)
             }
 
-            is WideConstants -> coalescePbTerms(mapped, sourceConstants.coefficients.toTypedArray(), sourceConstants.bound)
+            is WideConstants -> coalescePbTerms(
+                mapped, sourceConstants.coefficients.toTypedArray(), sourceConstants.bound,
+            )
         }
     }
 }

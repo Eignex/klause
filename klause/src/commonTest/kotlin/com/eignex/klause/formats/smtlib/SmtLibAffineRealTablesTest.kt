@@ -35,7 +35,7 @@ class SmtLibAffineRealTablesTest {
             .single { it.activator == LinearRow.ALWAYS && it.size == 3 }
 
         assertEquals(LinearOp.EQ, row.relation)
-        assertEquals(listOf("10", "-10", "-6"), (0 until row.size).map { row.constants.exactCoeff(it).toString() })
+        assertEquals(listOf("-10", "-6", "10"), (0 until row.size).map { row.constants.exactCoeff(it).toString() })
         assertEquals("-50", row.constants.exactBound.toString())
         assertEquals(0, source.model.numIntVars)
         assertEquals(3, source.model.numRealVars)
@@ -126,7 +126,7 @@ class SmtLibAffineRealTablesTest {
         val row = source.model.factors.filterIsInstance<ExactLinear>()
             .single { it.activator == LinearRow.ALWAYS && it.size == 3 }
 
-        assertEquals(listOf("1", "-1", "-1"), (0 until row.size).map { row.constants.exactCoeff(it).toString() })
+        assertEquals(listOf("-1", "-1", "1"), (0 until row.size).map { row.constants.exactCoeff(it).toString() })
         assertEquals("0", row.constants.exactBound.toString())
     }
 
@@ -253,7 +253,7 @@ class SmtLibAffineRealTablesTest {
         val row = capture.infer().filterIsInstance<ExactLinear>().single()
 
         assertEquals(3, row.size)
-        assertEquals(listOf("1", "-1", "-1"), (0 until row.size).map { row.constants.exactCoeff(it).toString() })
+        assertEquals(listOf("-1", "-1", "1"), (0 until row.size).map { row.constants.exactCoeff(it).toString() })
         assertEquals("0", row.constants.exactBound.toString())
     }
 
@@ -276,7 +276,7 @@ class SmtLibAffineRealTablesTest {
         val row = source.model.factors.filterIsInstance<ExactLinear>()
             .single { it.activator == LinearRow.ALWAYS && it.size == 3 }
 
-        assertEquals(listOf("36893488147419103230", "-2", "-18446744073709551615"),
+        assertEquals(listOf("-2", "-18446744073709551615", "36893488147419103230"),
             (0 until row.size).map { row.constants.exactCoeff(it).toString() })
         assertEquals("18446744073709551616", row.constants.exactBound.toString())
     }

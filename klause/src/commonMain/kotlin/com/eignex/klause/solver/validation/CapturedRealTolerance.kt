@@ -23,10 +23,10 @@ import com.eignex.klause.ir.RealConstants
 import com.eignex.klause.ir.RealVars
 import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.ir.Term
-import com.eignex.klause.ir.authoredSize
 import com.eignex.klause.ir.ToleranceRowScale
 import com.eignex.klause.ir.VarList
 import com.eignex.klause.ir.absoluteRowSlack
+import com.eignex.klause.ir.authoredSize
 import com.eignex.klause.lp.ExactComparison
 import com.eignex.klause.lp.exactComparison
 import com.eignex.klause.solver.Sample

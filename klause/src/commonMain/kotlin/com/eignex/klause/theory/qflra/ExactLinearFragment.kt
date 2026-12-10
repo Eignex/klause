@@ -21,7 +21,10 @@ internal val Factor.exactTheoryOwnable: Boolean
             is IntegralConstants -> true
 
             is RealConstants -> constants.bound.isFinite() &&
-                (0 until constants.intCoefficients.sourceSize).all { constants.intCoefficients.sourceAt(it).isFinite() } &&
-                (0 until constants.realCoefficients.sourceSize).all { constants.realCoefficients.sourceAt(it).isFinite() }
+                (0 until constants.intCoefficients.sourceSize).all {
+                    constants.intCoefficients.sourceAt(it).isFinite()
+                } && (0 until constants.realCoefficients.sourceSize).all {
+                    constants.realCoefficients.sourceAt(it).isFinite()
+                }
         }
     }
