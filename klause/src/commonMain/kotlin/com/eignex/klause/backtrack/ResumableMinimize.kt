@@ -1833,10 +1833,17 @@ internal class ResumableMinimize(
         override fun beforeBranch(context: SearchContext): SearchNodeDisposition {
             slice.charge()
             if (pausable && slice.workExpired()) return SearchNodeDisposition.Pause
+            lpHints?.enterNumericalChild(searchSession)
             when (simplify(context, false)) {
-                SearchRunDisposition.Exhausted -> return SearchNodeDisposition.Prune
+                SearchRunDisposition.Exhausted -> {
+                    lpHints?.finishNumericalChild("CP_PRUNED")
+                    return SearchNodeDisposition.Prune
+                }
                 SearchRunDisposition.Pause -> return SearchNodeDisposition.Pause
-                SearchRunDisposition.Indeterminate -> return SearchNodeDisposition.Indeterminate
+                SearchRunDisposition.Indeterminate -> {
+                    lpHints?.finishNumericalChild("INDETERMINATE")
+                    return SearchNodeDisposition.Indeterminate
+                }
                 SearchRunDisposition.Continue -> Unit
             }
             val externalBound = externalCutoff()
@@ -1853,7 +1860,10 @@ internal class ResumableMinimize(
                     lpEngine.linearBoundDominates(session, exactBound)
                 else
                     lpEngine.linearBoundDominates(session, effectiveBound)
-                if (dominated) return SearchNodeDisposition.Prune
+                if (dominated) {
+                    lpHints?.finishNumericalChild("LINEAR_PRUNED")
+                    return SearchNodeDisposition.Prune
+                }
             }
             // Persistent LP fixings may use only a cutoff that survives every later repair. Elsewhere a node whose
             // bound lies within the optimality gap of the incumbent holds no point the search must still find.
@@ -1878,6 +1888,7 @@ internal class ResumableMinimize(
                 singleObj?.ascending ?: true, deferSimplex = deferSimplex)
             lpEngine.fixingCutoff = Double.NaN
             lpHints?.finishNode(lpEngine.cpAdapter.currentModel?.exactState)
+            lpHints?.finishNumericalChild(if (pruned) "LP_PRUNED" else "EXPANDED")
             // Fixings read the incumbent's own cutoff, so only a prune whose bound stays below that cutoff relies on
             // the gap; it and everything learned from it hold only for points below the recorded bound.
             val gap = params.optimalityGap

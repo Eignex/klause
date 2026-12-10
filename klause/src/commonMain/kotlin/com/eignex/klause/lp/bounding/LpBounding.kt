@@ -622,6 +622,7 @@ internal fun LpEngine.sparseSafePrune(
             boundRel.model, boundRes.duals, sink.lp.certificationObserver(LpRoute.NODE), it,
         )
     }
+    if (numerical != null) hints?.recordNumericalObjectiveBound()
     val cert = if (numericalDeductions) {
         // The objective box and half the LP duals fix columns the LP duals leave free, as the exact alternatives do.
         if (canFix) for (share in doubleArrayOf(0.0, 0.5)) {
