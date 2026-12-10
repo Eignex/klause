@@ -67,6 +67,7 @@ internal class LpHints(
         checkedHistory?.pick(engine, session, baseline, ::value) ?: baseline
 
     override fun recordObjective(relaxation: LpRelaxation, objective: Double) {
+        checkedHistory?.recordOptimum(relaxation)
         if (passiveChoice != null) {
             charge(2L)
             observe("PASSIVE_VARIABLE_OPTIMUM_CHECK")

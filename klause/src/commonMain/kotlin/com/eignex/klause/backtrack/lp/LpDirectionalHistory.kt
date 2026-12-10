@@ -17,6 +17,11 @@ internal class LpDirectionalHistory(
         var previous = 0.0
         var stamp = 0L
         var previousStamp = 0L
+        var latestScope: Any? = null
+        var previousScope: Any? = null
+
+        fun saw(scope: Any): Boolean =
+            (count > 0 && latestScope === scope) || (count >= RELIABILITY && previousScope === scope)
 
         val gain: Double get() = if (count >= RELIABILITY) minOf(latest, previous) else latest
 
@@ -26,7 +31,7 @@ internal class LpDirectionalHistory(
     private class Gains(val variable: VarRef, val down: Direction = Direction(), val up: Direction = Direction()) {
         var indexed = false
     }
-    private class Parent(val objective: Double, val variable: VarRef, val value: Double)
+    private class Parent(val objective: Double, val variable: VarRef, val value: Double, val scope: Any?)
     private class Pending(val parent: Parent, val up: Boolean, val distance: Double, val depth: Int)
 
     private val gains = HashMap<VarRef, Gains>()
@@ -40,6 +45,7 @@ internal class LpDirectionalHistory(
     private var stamp = 0L
     private var depth = 0
     private var objective = Double.NaN
+    private var pointScope: Any? = null
     private var reliableStamp = -1L
     private var valueStamp = -1L
     private var collectionStamp = -1L
@@ -49,6 +55,7 @@ internal class LpDirectionalHistory(
         stamp++
         depth = level
         objective = Double.NaN
+        pointScope = null
         if (pending?.depth != level) pending = null
     }
 
@@ -72,6 +79,7 @@ internal class LpDirectionalHistory(
         trimParents(0)
         pending = null
         objective = Double.NaN
+        pointScope = null
         reliableStamp = -1L
         valueStamp = -1L
         collectionStamp = -1L
@@ -79,8 +87,9 @@ internal class LpDirectionalHistory(
         if (report) observe("RESET")
     }
 
-    fun record(value: Double) {
+    fun record(value: Double, scope: Any? = null) {
         objective = value
+        pointScope = scope
         val child = pending ?: return
         pending = null
         val gain = value - child.parent.objective
@@ -89,10 +98,37 @@ internal class LpDirectionalHistory(
             observe("UNUSABLE")
             return
         }
-        val history = gains.getOrPut(child.parent.variable) { Gains(child.parent.variable) }
+        recordGain(child.parent.variable, child.up, normalized, child.parent.scope, probe = false)
+    }
+
+    fun needsProbe(variable: VarRef, up: Boolean, scope: Any): Boolean {
+        val history = gains[variable] ?: return true
+        val direction = if (up) history.up else history.down
+        expire(direction)
+        return !direction.stable && !direction.saw(scope)
+    }
+
+    fun recordProbe(variable: VarRef, point: Double, up: Boolean, bound: Double, scope: Any) {
+        if (pointScope !== scope || !point.isFinite()) return
+        val fraction = point - floor(point)
+        val distance = if (up) 1.0 - fraction else fraction
+        if (distance <= DISTANCE_TOL || distance >= 1.0 - DISTANCE_TOL) return
+        val gain = (bound - objective) / distance
+        if (!gain.isFinite() || gain < 0.0) return
+        recordGain(variable, up, gain, scope, probe = true)
+    }
+
+    private fun recordGain(variable: VarRef, up: Boolean, normalized: Double, scope: Any?, probe: Boolean) {
+        val history = gains.getOrPut(variable) { Gains(variable) }
         expire(history.down)
         expire(history.up)
-        val direction = if (child.up) history.up else history.down
+        val direction = if (up) history.up else history.down
+        if (scope != null && direction.saw(scope)) {
+            observe("SAME_PARENT")
+            return
+        }
+        direction.previousScope = direction.latestScope
+        direction.latestScope = scope
         direction.previous = direction.latest
         direction.previousStamp = direction.stamp
         direction.latest = normalized
@@ -116,7 +152,8 @@ internal class LpDirectionalHistory(
                 }
             } else observe("UNSTABLE")
         }
-        observe(if (child.up) "UP" else "DOWN")
+        val side = if (up) "UP" else "DOWN"
+        observe(if (probe) "PROBE_" + side else side)
     }
 
     private fun index(history: Gains) {
@@ -159,7 +196,7 @@ internal class LpDirectionalHistory(
             charge(MAX_DEPTH.toLong())
             arrayOfNulls<Parent>(MAX_DEPTH).also { parents = it }
         }
-        records[depth] = Parent(objective, variable, value)
+        records[depth] = Parent(objective, variable, value, pointScope)
         parentCount++
         parentLimit = depth + 1
     }
@@ -278,11 +315,14 @@ internal class LpDirectionalHistory(
     private fun expire(direction: Direction) {
         if (direction.count > 0 && stamp - direction.stamp > maxAge) {
             direction.count = 0
+            direction.latestScope = null
+            direction.previousScope = null
             direction.latest = 0.0
             direction.previous = 0.0
             observe("EXPIRED")
         } else if (direction.count >= RELIABILITY && stamp - direction.previousStamp > maxAge) {
             direction.count = 1
+            direction.previousScope = null
             direction.previous = 0.0
             observe("EXPIRED")
         }
