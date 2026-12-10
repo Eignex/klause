@@ -13,7 +13,7 @@ import com.eignex.klause.factor.table.RealElement
 import com.eignex.klause.ir.LinearForm
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.lp.finiteRelaxationSupported
-import com.eignex.klause.lp.hasCompleteGuardedLpCompletion
+import com.eignex.klause.lp.hasCompleteLpCompletion
 import com.eignex.klause.solver.AssignmentCheckCapability
 import com.eignex.klause.solver.PreparedFactorProjections
 import com.eignex.klause.solver.PropagationCapability
@@ -86,7 +86,7 @@ internal fun Problem.finiteRealFactorSupported(index: Int, projections: Prepared
     return factor is RealAbs || factor is RealElement || factor is RealFiniteDomain ||
         (factor is RealArrayMinMax && factor.leafEnforced) ||
         (factor is ContinuousProduct &&
-            (factor.hasCompleteGuardedLpCompletion() || factor.finiteChoices?.hasGuards == false)) ||
+            (factor.hasCompleteLpCompletion() || factor.finiteChoices?.hasGuards == false)) ||
         (factor is Power && factor.base is Power.Coordinate.Real && factor.exponent <= 1) ||
         ((factor.linearForm is LinearForm.Conjunction || factor.linearForm is LinearForm.Disjunction) &&
             factor.linearForm!!.rows.none { it.strict })

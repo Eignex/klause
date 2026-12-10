@@ -52,7 +52,7 @@ internal fun FlatZincCompiler.emitFiniteFloatProduct(a: FloatRef, b: FloatRef, r
 private fun FlatZincCompiler.productChoiceGuards(
     operand: FloatCoordinate, members: DoubleArray, tolerance: SourceTolerance,
 ): IntArray? {
-    if (operand.lo == operand.hi) return intArrayOf(trueLit())
+    if (members.size <= 1) return null
     val element = finiteFloatElements[operand.varId] ?: return null
     val positions = element.values.indices.groupBy { canonicalProductValue(element.values[it]) }
     if (positions.keys != members.map(::canonicalProductValue).toSet() ||
