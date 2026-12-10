@@ -44,7 +44,9 @@ class PreparedFiniteRealSupportTest(
             val samples = factorCodecSamples().filter { it.second.variables.reals.isNotEmpty() }
                 .mapIndexed { index, (key, factor) ->
                     val operations = when (key) {
-                        "exactLinear", "realProduct", "realAbs", "realFiniteDomain", "realElement" -> finite
+                        "exactLinear", "exactLinearInterval", "realLinearInterval",
+                        "realProduct", "realAbs", "realFiniteDomain", "realElement",
+                        -> finite
                         "continuousProduct" -> if ((factor as ContinuousProduct).finiteChoices != null) finite
                         else polynomial
                         "power" -> polynomial
