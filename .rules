@@ -135,8 +135,11 @@ Read `klause-bench/README.md` before benchmarking. In short:
 - Numerical mode never reverts to exact. Under a positive feasibility tolerance, the MPS and FlatZinc default,
   every LP decision comes from the float engine under its tolerances. Nothing falls back to, retries in or
   re-checks with exact arithmetic: no exact certification, exact point recovery, exact elimination, exact
-  companion, exact route or exact arm, whether automatic or chosen by model shape. A question the numerical
-  path cannot decide is answered `UNKNOWN`. Exact arithmetic runs only when the user asks for it: `--exact`,
+  companion, exact route or exact arm, whether automatic or chosen by model shape. The ambition is that
+  numerical mode supports every capability exact mode has, through its own float machinery. A case numerical
+  machinery cannot decide answers `UNKNOWN`, never an exact stand-in; some cases may not be possible at all,
+  and a numerical path that is possible but missing is an open issue. Exact arithmetic runs only when the
+  user asks for it: `--exact`,
   a zero tolerance, `--source-tolerance-envelope true`, or a format whose semantics are exact (SMT-LIB). Never
   mix exact and numerical arms in one solve. Checking a point's residuals against the source tolerance, and
   integer or Boolean reasoning that is exact by construction (propagation, clause learning), are not
