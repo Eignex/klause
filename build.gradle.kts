@@ -13,26 +13,26 @@ val koblasJvmArgs = buildList {
 }
 
 val koblasPins = mapOf(
-    "koblas" to "0.1.1-20261202.073020-358",
-    "koblas-jvm" to "0.1.1-20261202.073020-361",
-    "koblas-linuxx64" to "0.1.1-20261202.073020-356",
-    "koblas-linuxarm64" to "0.1.1-20261202.073020-358",
-    "koblas-macosarm64" to "0.1.1-20261202.073020-380",
+    "koblas" to "0.1.1-20261210.125626-363",
+    "koblas-jvm" to "0.1.1-20261210.125626-366",
+    "koblas-linuxx64" to "0.1.1-20261210.125626-361",
+    "koblas-linuxarm64" to "0.1.1-20261210.125626-363",
+    "koblas-macosarm64" to "0.1.1-20261210.125626-385",
 )
 
 val skemaPins = listOf("skema", "skema-jvm", "skema-linuxx64", "skema-linuxarm64", "skema-macosarm64")
     .associateWith { "0.4.1-20261116.152019-3" }
 
 val kumulantPins = mapOf(
-    "kumulant" to "0.3.4-20261202.074542-150",
-    "kumulant-jvm" to "0.3.4-20261202.074542-150",
-    "kumulant-linuxx64" to "0.3.4-20261202.074542-150",
-    "kumulant-linuxarm64" to "0.3.4-20261202.074542-150",
-    "kumulant-macosarm64" to "0.3.4-20261202.074542-149",
+    "kumulant" to "0.3.4-20261210.131434-155",
+    "kumulant-jvm" to "0.3.4-20261210.131434-155",
+    "kumulant-linuxx64" to "0.3.4-20261210.131434-155",
+    "kumulant-linuxarm64" to "0.3.4-20261210.131434-155",
+    "kumulant-macosarm64" to "0.3.4-20261210.131434-154",
 )
 
 val utilPins = listOf("util", "util-jvm", "util-linuxx64", "util-linuxarm64", "util-macosarm64")
-    .associateWith { "0.0.1-ci.43969094073.1-20261116.222329-1" }
+    .associateWith { "0.0.1-ci.48545366173.1-20261210.122547-1" }
 
 val kpermutePins = listOf("kpermute", "kpermute-jvm", "kpermute-linuxx64", "kpermute-linuxarm64", "kpermute-macosarm64")
     .associateWith { "1.3.1-20261116.152032-8" }

@@ -3,9 +3,21 @@ package com.eignex.klause.portfolio
 import com.eignex.kumulant.bandit.UnivariateBandit
 import com.eignex.kumulant.bandit.univariate.BetaBernoulliTS
 import com.eignex.kumulant.bandit.univariate.MultiArmedBandit
+import com.eignex.kumulant.core.StatState
 import com.eignex.kumulant.stat.summary.BernoulliSumResult
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
 import kotlin.math.pow
 import kotlin.random.Random
+
+// State of a [DiscountedThompson]: the inner bandit state and the faded evidence choose rebuilds its arms from.
+@Serializable
+@SerialName("DiscountedThompsonState")
+internal data class DiscountedThompsonState(
+    val inner: StatState,
+    val successes: List<Double>,
+    val trials: List<Double>,
+) : StatState
 
 // Beta-Bernoulli Thompson sampling whose evidence fades with the segments the pool runs. Thompson sampling has
 // no fixed exploration share for a bad arm to tax the run with. Each update is weighted by the share of its
@@ -58,6 +70,30 @@ internal class DiscountedThompson(
         successes.fill(0.0)
         trials.fill(0.0)
         selectorDirty = false
+    }
+
+    override fun exportState(): StatState =
+        DiscountedThompsonState(inner.exportState(), successes.toList(), trials.toList())
+
+    override fun validateState(state: StatState) {
+        require(state is DiscountedThompsonState) {
+            "DiscountedThompson cannot restore ${state::class.simpleName}; expected DiscountedThompsonState"
+        }
+        require(state.successes.size == nbrArms && state.trials.size == nbrArms) {
+            "state has ${state.successes.size} successes and ${state.trials.size} trials for $nbrArms arms"
+        }
+        inner.validateState(state.inner)
+    }
+
+    override fun restoreState(state: StatState) {
+        validateState(state)
+        val restored = state as DiscountedThompsonState
+        inner.restoreState(restored.inner)
+        for (arm in 0 until nbrArms) {
+            successes[arm] = restored.successes[arm]
+            trials[arm] = restored.trials[arm]
+        }
+        selectorDirty = true
     }
 
     fun chooseAmong(arms: Collection<Int>): Int {

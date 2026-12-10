@@ -6,6 +6,8 @@ import com.eignex.klause.solver.result.SolveStats
 import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.kumulant.bandit.UnivariateBandit
+import com.eignex.kumulant.core.StatState
+import com.eignex.kumulant.core.StateList
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -246,6 +248,9 @@ class PortfolioAuxiliaryTrialTest {
                 updates += armIndex
             }
             override fun reset() = Unit
+            override fun exportState(): StatState = StateList(emptyList())
+            override fun validateState(state: StatState) = Unit
+            override fun restoreState(state: StatState) = Unit
         }
 
         Portfolio(workers, bandit, maxSliceWork = 5_000L, reseedStaleThreshold = 0).use {
