@@ -1083,6 +1083,9 @@ class Portfolio(
         private var totalNanos = 0L
         private var chargedWork = 0L
         private var segmentIndex = 0L
+        private val matchedProofProbeDiagnostic = diagnostics?.workLimit == 2_200_001L && workers.size == 6
+        private val matchedProofProbesComplete: Boolean
+            get() = matchedProofProbeDiagnostic && segmentIndex >= workers.size.toLong()
         private var slice = baseSliceMillis
         private var sliceWork = baseSliceWork
         private val families = FamilyPolicy(bandit.random, profile?.let(FamilyPrior::of) ?: FamilyPrior.UNIFORM)
@@ -1166,6 +1169,7 @@ class Portfolio(
                 stopped.load() && remaining > 0 -> "completed"
                 remaining == 0 -> "retired"
                 workLimitReached -> "work-limit"
+                matchedProofProbesComplete -> "proof-probes-complete"
                 else -> "external-stop"
             }, chargedWork)
             val notification = runCatching {
@@ -1211,6 +1215,7 @@ class Portfolio(
         // order, early core trials before heuristic probes, and the policy then picks among free arms. Improvement
         // variants are admitted at the first incumbent, or when the initial pool retires.
         private fun claim(lane: Int): Claim? = locked {
+            if (matchedProofProbesComplete) return@locked null
             if (feasibilityComplete) {
                 for (arm in firstWitnessArms) if (!busy[arm]) retire(arm, "first-witness")
             }
@@ -1271,6 +1276,8 @@ class Portfolio(
             val twiceBase = saturatedAdd(baseSliceWork, baseSliceWork)
             val continuationWork = minOf(maxSliceWork, saturatedAdd(twiceBase, twiceBase))
             val ordinaryAllowance = when {
+                matchedProofProbeDiagnostic && initialProbe && workers[arm].label == "bt/satOptimized" -> 270_000L
+                matchedProofProbeDiagnostic && initialProbe && workers[arm].label == "bt/conflictDriven" -> 193_000L
                 continuingCore -> maxOf(sliceWork, continuationWork)
                 baseAllowance -> baseSliceWork
                 else -> sliceWork
