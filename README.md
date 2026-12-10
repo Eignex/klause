@@ -46,15 +46,17 @@ Local search changes values in a candidate assignment to reduce violations or im
 
 ## The LP engine
 
-Klause uses its linear programming (LP) engine across its arithmetic theories, including nonlinear ones. The linear theory can solve linear constraints directly to find values or explain a conflict. Nonlinear theories use linear relaxations to bound expressions and rule out impossible regions. They check candidate solutions against the original constraints.
+Klause uses the same linear programming (LP) engine in its arithmetic theories and in constraint propagation. The linear arithmetic theory can solve its constraints directly to find values or explain a conflict. Nonlinear theories use linear relaxations to bound expressions and rule out impossible regions, then check candidates against the original constraints.
 
-Klause also uses LP relaxations for constraint propagation. These relaxations combine linear constraints with simpler forms of selected global constraints. For example, a shared equipment limit can give a lower bound on a schedule's finish time. LP bounds can narrow variable domains or rule out branches, and LP conflicts feed into clause learning. See [linear programming in Klause](docs/20-linear-programming.md).
+During constraint propagation, Klause builds an LP relaxation from linear constraints and simpler forms of selected global constraints. A shared equipment limit, for example, can give a lower bound on a schedule's finish time. LP bounds can narrow variable domains or rule out branches, and LP conflicts feed into clause learning. See [linear programming in Klause](docs/20-linear-programming.md).
+
+SMT-LIB uses exact mode by default in Klause. MPS and FlatZinc default to numerical checks with small tolerances and also support exact mode. See the [LP engine documentation](docs/21-lp-engine.md#lp-certification).
+
+### Compared with CP-SAT and Z3
 
 - **Klause** combines CP-SAT-style LP propagation with Z3-style arithmetic theory checks in one search. Both roles share Klause's main LP engine, a floating-point revised simplex with Forrest-Tomlin basis updates.
 - **CP-SAT** uses a heavily tuned LP relaxation to guide search over Boolean and integer decisions. Klause also uses LP to solve for continuous variables in the model itself. For example, a solution can choose which pumps to run and give their real-valued flow rates.
 - **Z3** uses an exact rational tableau throughout linear real arithmetic search. Klause's revised simplex uses double-precision floating point. In exact mode, Klause checks results with exact fractions, using big integers when needed. It switches to an exact tableau when a feasibility check needs an exact solve.
-
-SMT-LIB uses exact mode by default in Klause. MPS and FlatZinc default to numerical checks with small tolerances and also support exact mode. See the [LP engine documentation](docs/21-lp-engine.md#lp-certification).
 
 ## Documentation
 
