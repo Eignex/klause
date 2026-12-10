@@ -44,11 +44,11 @@ Local search changes values in a candidate assignment to reduce violations or im
 
 ## The LP engine
 
-Klause uses linear programming (LP) to check linear arithmetic and to guide search. During search, it integrates an LP relaxation into constraint propagation, as CP-SAT does. The relaxation combines linear constraints with simpler forms of selected global constraints. For example, a shared equipment limit can contribute a lower bound on a schedule's finish time. LP bounds can narrow variable domains or rule out branches that cannot improve the best solution. LP conflicts feed into the same clause learning as conflicts from other propagators. See [linear programming in Klause](docs/20-linear-programming.md).
+Klause uses linear programming (LP) to guide search and to solve for real variables in the original model. To guide search, it runs an LP relaxation alongside constraint propagation, as CP-SAT does for integer models. The relaxation combines linear constraints with simpler forms of selected global constraints. For example, a shared equipment limit can give a lower bound on a schedule's finish time. LP bounds can narrow variable domains or rule out branches, and LP conflicts feed into clause learning. See [linear programming in Klause](docs/20-linear-programming.md).
 
-Klause's revised simplex can reuse its sparse LU factorization as search tightens bounds or backtracks. The engine can also deactivate rows in place to preserve the LP's layout. CP-SAT carries simplex state forward when it rebuilds the LP matrix after a change to the active rows.
+When Klause backtracks, it can switch off rows in place and keep the same LP matrix. Its revised simplex can reuse the sparse LU factorization when only bounds change. CP-SAT rebuilds its LP matrix when the active set of rows changes and carries the saved simplex state forward to the next solve.
 
-Klause runs simplex in floating point. In exact mode, it checks the results with exact arithmetic before using them to rule out choices or prove a result. Z3's linear real arithmetic solver performs the simplex steps directly in an exact tableau.
+Klause's revised simplex performs its pivots in floating point. In exact mode, Klause verifies the resulting points, bounds, and conflicts with exact arithmetic before relying on them. Z3's linear real arithmetic solver maintains an exact tableau and performs the pivots themselves in exact arithmetic.
 
 SMT-LIB uses exact mode by default in Klause. MPS and FlatZinc default to numerical checks with small tolerances and also support exact mode. See the [LP engine documentation](docs/21-lp-engine.md#lp-certification).
 
