@@ -514,7 +514,7 @@ internal class ResumableMinimize(
         if (params.lpPlan.branching) {
             LpHints(problem.numIntVars, problem.numBoolVars, params.lpDirectionalGains,
                 sink.lp::observeDirectionalBranch, charge = { lpEngine.noteNodeOverhead(it) },
-                applyAdvice = params.lpDirectionalAdvice)
+                applyAdvice = false, applyIncidentForecast = params.lpDirectionalAdvice)
         } else
             null
 
@@ -1757,7 +1757,7 @@ internal class ResumableMinimize(
 
         override fun onCommit(decision: SearchDecision, depth: Int) {
             if (decision === sourceDecision) observeRootValueCommit(decision, depth)
-            lpHints?.commit(decision, depth, params.cancellation)
+            lpHints?.commit(decision, depth, params.cancellation) { lpEngine.propagator.state }
         }
 
         override fun onRestart() {
@@ -1790,14 +1790,17 @@ internal class ResumableMinimize(
 
         override fun orderAlternatives(variable: VarRef, alternatives: List<SearchDecision>): List<SearchDecision> {
             val ordered = lpHints?.orderAlternatives(variable, alternatives, params.cancellation) ?: alternatives
-            lpHints?.observeOrdinaryOrder(ordered, session, objective) {
+            val forecast = lpHints?.orderOrdinaryAlternatives(
+                ordered, session, objective, ordered === alternatives && sourcePreference == null,
+                params.cancellation, { lpEngine.propagator.state },
+            ) {
                 lpEngine.linearLowerBound(objective, session, cacheBooleanBound = false)
-            }
+            } ?: ordered
             if (sourcePreference != null) {
                 val first = ordered.firstOrNull()
                 if (first === alternatives.firstOrNull()) sourceDecision = first
             }
-            return ordered
+            return forecast
         }
 
         private fun observeRootValueCommit(decision: SearchDecision, depth: Int) {

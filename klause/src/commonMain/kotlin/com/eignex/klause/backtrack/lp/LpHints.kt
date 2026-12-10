@@ -24,7 +24,10 @@ internal class LpHints(
     private val observe: (String) -> Unit = {},
     private val charge: (Long) -> Unit = {},
     private val applyAdvice: Boolean = true,
+    private val applyIncidentForecast: Boolean = false,
 ) : LpHintSink {
+    private class IncidentNomination(val decision: SearchDecision, val state: LpExactState, val stamp: Int)
+
     private val collect = directionalGains && numIntVars.toLong() + numBoolVars <= 8192L
     private val history = LpDirectionalHistory(observe, charge = charge)
     private val passiveChoice = if (collect) LpPassiveVariableChoice(applyAdvice, observe, charge) else null
@@ -37,6 +40,7 @@ internal class LpHints(
     private var objectiveDecline: String? = null
     private var ordinaryProofBound: String? = null
     private var ordinaryBoxFloor: Long? = null
+    private var incidentNomination: IncidentNomination? = null
     private var directionalChoice: VarRef? = null
     private var scopeModel: ExactLpModel? = null
     private var scopeRows: LpScopedRows? = null
@@ -192,6 +196,7 @@ internal class LpHints(
     }
 
     fun branch(variable: VarRef, authoritativeState: LpExactState? = null) {
+        incidentNomination = null
         passiveValues?.clear()
         passiveCollection?.clear()
         passiveChoice?.branch(variable, if (passivePointCurrent()) solveStamp else -1)
@@ -206,15 +211,27 @@ internal class LpHints(
         }
     }
 
-    fun observeOrdinaryOrder(
+    @Suppress("LongParameterList")
+    fun orderOrdinaryAlternatives(
         alternatives: List<SearchDecision>,
         session: PropagationSession,
         objective: LinearObjective,
+        incidentAllowed: Boolean,
+        cancelled: ExecutionControl,
+        authoritativeState: () -> LpExactState?,
         currentBoxFloor: () -> Long,
-    ) {
-        if (alternatives.size != 2) return
+    ): List<SearchDecision> {
+        incidentNomination = null
+        if (alternatives.size != 2) return alternatives
+        val state = passiveState
+        val stamp = solveStamp
+        val current = {
+            incidentAllowed && state != null && state === passiveState && stamp == solveStamp &&
+                state === authoritativeState() && passivePointCurrent() && !cancelled()
+        }
         val floor = ordinaryBoxFloor
         var finalFloor = Long.MIN_VALUE
+        var proposed = false
         history.observeOrdinaryOrder(alternatives[0], alternatives[1],
             forecast = { decision -> floor?.let { forecastChildBox(session, objective, it, cutoff, decision) } },
             forecastAfterFixing = afterFixing@{ first, second ->
@@ -226,10 +243,39 @@ internal class LpHints(
                 if (firstPrunes == null || secondPrunes == null) null else firstPrunes to secondPrunes
             },
             attribution = { LpChildBoxAttribution.capture(session, objective, finalFloor, cutoff, alternatives[0]) },
-            incidentForecast = { LpIncidentRowForecast(session, objective).order(alternatives[0], alternatives[1], cutoff) })
+            incidentForecast = {
+                if (!current()) null
+                else LpIncidentRowForecast(session, objective, charge)
+                    .order(alternatives[0], alternatives[1], cutoff) { !current() }
+                    ?.also { proposed = it.first && !it.second }
+            })
+        if (!proposed || state == null || !current()) return alternatives
+        charge(2L)
+        if (!current()) return alternatives
+        observe("INCIDENT_CHILD_ORDER_PROPOSED")
+        val chosen = alternatives[if (applyIncidentForecast) 1 else 0]
+        incidentNomination = IncidentNomination(chosen, state, stamp)
+        return if (applyIncidentForecast) alternatives.asReversed() else alternatives
     }
 
-    fun commit(decision: SearchDecision, depth: Int, cancelled: ExecutionControl = ExecutionControl.Never) {
+    fun commit(
+        decision: SearchDecision,
+        depth: Int,
+        cancelled: ExecutionControl = ExecutionControl.Never,
+        authoritativeState: () -> LpExactState? = { null },
+    ) {
+        val incident = incidentNomination
+        incidentNomination = null
+        if (incident != null) {
+            charge(1L)
+            if (decision === incident.decision && solveStamp == incident.stamp && passivePointCurrent() &&
+                incident.state === passiveState && incident.state === authoritativeState() && !cancelled()
+            ) {
+                val outcome = if (applyIncidentForecast) "INCIDENT_CHILD_ORDER_COMMITTED"
+                else "INCIDENT_CHILD_ORDER_WITHHELD"
+                observe(outcome)
+            }
+        }
         if (passiveChoice?.nominatedVariable != null) {
             charge(2L)
             passiveChoice.commit(decision) { !cancelled() && passivePointCurrent() }
@@ -362,6 +408,7 @@ internal class LpHints(
         passivePoint?.model?.exactState === passiveState
 
     private fun clearPassivePoint() {
+        incidentNomination = null
         val choice = passiveChoice ?: return
         choice.clear()
         passiveValues?.clear()

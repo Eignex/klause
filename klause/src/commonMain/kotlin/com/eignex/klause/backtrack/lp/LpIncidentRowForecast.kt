@@ -17,7 +17,11 @@ import com.eignex.util.numbers.mulExact
 import com.eignex.util.numbers.subExact
 import kotlin.math.ceil
 
-internal class LpIncidentRowForecast(session: PropagationSession, private val objective: LinearObjective) {
+internal class LpIncidentRowForecast(
+    session: PropagationSession,
+    private val objective: LinearObjective,
+    private val charge: (Long) -> Unit = {},
+) {
     private val boolCount = session.problem.numBoolVars
     private val size = boolCount + session.problem.numIntVars
     private val lower = LongArray(size) { id ->
@@ -32,23 +36,34 @@ internal class LpIncidentRowForecast(session: PropagationSession, private val ob
     }
     private val factors = session.problem.factors
 
-    fun order(first: SearchDecision, second: SearchDecision, cutoff: Double): Pair<Boolean, Boolean>? {
+    init {
+        charge(2L * size)
+    }
+
+    fun order(
+        first: SearchDecision,
+        second: SearchDecision,
+        cutoff: Double,
+        cancelled: () -> Boolean = { false },
+    ): Pair<Boolean, Boolean>? {
         if (!cutoff.isFinite() || kotlin.math.abs(cutoff) >= EXACT_LONG_DOUBLE ||
             objective.realCoefficientValues.any { it != 0.0 }
         ) return null
-        val firstFloor = floor(first) ?: return null
-        val secondFloor = floor(second) ?: return null
+        val firstFloor = floor(first, cancelled) ?: return null
+        val secondFloor = floor(second, cancelled) ?: return null
         val target = ceil(cutoff).toLong()
         return (firstFloor >= target) to (secondFloor >= target)
     }
 
-    private fun floor(decision: SearchDecision): Long? {
+    private fun floor(decision: SearchDecision, cancelled: () -> Boolean): Long? {
         val branch = when (decision) {
             is SearchDecision.Bool -> Lit.variable(decision.literal)
             is SearchDecision.IntAtLeast -> boolCount + decision.variable
             is SearchDecision.IntAtMost -> boolCount + decision.variable
             else -> return null
         }
+        if (cancelled()) return null
+        charge(2L * size)
         val lo = lower.copyOf()
         val hi = upper.copyOf()
         when (decision) {
@@ -58,16 +73,21 @@ internal class LpIncidentRowForecast(session: PropagationSession, private val ob
             else -> return null
         }
         if (lo[branch] > hi[branch]) return null
+        charge(2L * size)
         val childLo = lo.copyOf()
         val childHi = hi.copyOf()
         for (factor in factors) {
+            if (cancelled()) return null
+            charge(1L)
             val conjunction = factor.linearForm as? LinearForm.Conjunction ?: continue
             for (row in conjunction.rows) {
+                charge(row.size.toLong())
                 val rowBranch = (0 until row.size).any { variable(row.ref(it)) == branch }
                 if (!rowBranch || !row.isLongUnconditional || row.relation == LinearOp.NE) continue
                 project(row, lo, hi, childLo, childHi)
             }
         }
+        charge(size.toLong())
         return try {
             var floor = objective.constant
             for (id in 0 until size) {
@@ -83,6 +103,7 @@ internal class LpIncidentRowForecast(session: PropagationSession, private val ob
     }
 
     private fun project(row: LinearRow, lo: LongArray, hi: LongArray, childLo: LongArray, childHi: LongArray) {
+        charge(2L * row.size)
         val ids = IntArray(row.size)
         val weights = LongArray(row.size)
         val distinct = IntHashSet(row.size)
@@ -119,6 +140,7 @@ internal class LpIncidentRowForecast(session: PropagationSession, private val ob
         childLo: LongArray,
         childHi: LongArray,
     ) {
+        charge(2L * ids.size)
         try {
             val extrema = LongArray(ids.size)
             var activity = 0L
