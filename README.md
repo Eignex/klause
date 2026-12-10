@@ -34,7 +34,11 @@ Klause covers SAT and MaxSAT, constraint programming, mixed-integer linear progr
 
 A single Klause model can choose which jobs to run, keep shared equipment within capacity, and minimize costs that vary with run time. On supported models, one search can look for good solutions while another works to prove that a solution is optimal.
 
-Klause's built-in linear solver can reuse work as the search narrows the choices. In exact mode Klause checks the solver's results with exact arithmetic before using them to rule out possibilities or prove a result. MPS and FlatZinc allow small numerical differences by default. Pass `--exact` to require [exact checks](docs/21-lp-engine.md#lp-certification).
+## The LP engine
+
+Klause has its own linear programming (LP) engine, written in Kotlin. It can reuse earlier calculations as the search progresses, helping it spot dead ends and skip choices that cannot improve on the best solution so far.
+
+For formats such as SMT-LIB, Klause checks LP results with exact arithmetic before using them to rule out choices or prove a result. MPS and FlatZinc use numerical checks with small tolerances by default. Pass `--exact` to require [exact checks](docs/21-lp-engine.md#lp-certification).
 
 ## Documentation
 
