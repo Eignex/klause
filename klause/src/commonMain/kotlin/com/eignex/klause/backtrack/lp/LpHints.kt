@@ -28,6 +28,9 @@ internal class LpHints(
     private val passiveChoice = if (collect) LpPassiveVariableChoice(applyAdvice, observe, charge) else null
     private val passiveValues = if (collect) LpPassiveValueChoice(applyAdvice, observe, charge) else null
     private val passiveCollection = if (collect) LpPassiveCollection(observe, charge) else null
+    private var completionValues: LpPassiveValueChoice? = null
+    private var childCompletionOrder: LpChildCompletionOrder? = null
+    private var completionPoint: LpRelaxation? = null
     private var passivePoint: LpRelaxation? = null
     private var passiveState: LpExactState? = null
     private var freshRecord = false
@@ -43,8 +46,16 @@ internal class LpHints(
     private var scopeCutoff = Double.NaN
     private var cutoff = Double.NaN
 
+    fun installChildCompletion(order: LpChildCompletionOrder) {
+        check(!directionalGains && childCompletionOrder == null)
+        childCompletionOrder = order
+        completionValues = LpPassiveValueChoice(applyAdvice, observe, charge)
+    }
+
     fun beginNode(depth: Int, bound: Double) {
         clearPassivePoint()
+        clearCompletionPoint()
+        childCompletionOrder?.beginNode(depth, bound)
         if (scopeModel != null) charge(1L)
         cutoff = bound
         freshRecord = false
@@ -123,10 +134,19 @@ internal class LpHints(
 
     override fun recordInfeasible() {
         clearPassivePoint()
+        clearCompletionPoint()
         history.infeasible()
     }
 
-    fun finishNode(state: LpExactState? = null) {
+    fun finishNode(state: LpExactState? = null, cancelled: ExecutionControl = ExecutionControl.Never) {
+        val completion = childCompletionOrder
+        if (completion?.needsChildPoint == true && !cancelled()) {
+            val point = completionPoint
+            val pointState = point?.model?.exactState
+            if (point != null && pointState != null && completion.owns(pointState)) {
+                completion.recordObjective(LpChildCompletionOrder.Scope(point, pointState, cutoff))
+            }
+        }
         passiveChoice?.clear()
         passiveValues?.clear()
         passiveCollection?.clear()
@@ -144,6 +164,7 @@ internal class LpHints(
     }
 
     fun branch(variable: VarRef) {
+        completionValues?.clear()
         passiveValues?.clear()
         passiveCollection?.clear()
         passiveChoice?.branch(variable, if (passivePointCurrent()) solveStamp else -1)
@@ -157,6 +178,10 @@ internal class LpHints(
     }
 
     fun commit(decision: SearchDecision, depth: Int, cancelled: ExecutionControl = ExecutionControl.Never) {
+        completionValues?.commit(decision, solveStamp) {
+            !cancelled() && completionPoint?.model?.exactState?.let { childCompletionOrder?.owns(it) } == true
+        }
+        childCompletionOrder?.commit(decision, depth)
         if (passiveChoice?.nominatedVariable != null) {
             charge(2L)
             passiveChoice.commit(decision) { !cancelled() && passivePointCurrent() }
@@ -297,11 +322,38 @@ internal class LpHints(
         passiveState = null
     }
 
+    private fun clearCompletionPoint() {
+        if (completionPoint == null) return
+        completionPoint = null
+        completionValues?.clear()
+    }
+
+    fun restartCompletionSlice() {
+        clearCompletionPoint()
+        childCompletionOrder?.newSlice()
+    }
+
+    fun resetCompletion() {
+        clearCompletionPoint()
+        childCompletionOrder?.reset()
+    }
+
+    fun retractCompletion(level: Int, chronological: Boolean) {
+        clearCompletionPoint()
+        childCompletionOrder?.retract(level, chronological)
+    }
+
     fun orderAlternatives(
         variable: VarRef,
         alternatives: List<SearchDecision>,
         cancelled: ExecutionControl,
+        depth: Int = 0,
+        allowCompletion: Boolean = true,
     ): List<SearchDecision> {
+        val completion = childCompletionOrder
+        if (completion != null && allowCompletion) {
+            return orderByCompletion(completion, variable, alternatives, cancelled, depth)
+        }
         val collection = passiveCollection ?: return alternatives
         val values = checkNotNull(passiveValues)
         values.clear()
@@ -325,6 +377,36 @@ internal class LpHints(
         }
         if (!collectReady || !current()) return alternatives
         return collection.select(variable, value(variable), alternatives, history, stamp, current)
+    }
+
+    private fun orderByCompletion(
+        completion: LpChildCompletionOrder,
+        variable: VarRef,
+        alternatives: List<SearchDecision>,
+        cancelled: ExecutionControl,
+        depth: Int,
+    ): List<SearchDecision> {
+        if (variable !is VarRef.IntVar || alternatives.size != 2 || cancelled()) return alternatives
+        val relaxation = completionPoint ?: return alternatives
+        val lower = alternatives[0] as? SearchDecision.IntAtMost ?: return alternatives
+        val upper = alternatives[1] as? SearchDecision.IntAtLeast ?: return alternatives
+        charge(2L)
+        if (lower.variable != variable.varId || upper.variable != variable.varId || lower.upper == Long.MAX_VALUE ||
+            lower.upper + 1L != upper.lower
+        ) return alternatives
+        val point = value(variable)
+        if (!(point > lower.upper.toDouble() && point < upper.lower.toDouble())) return alternatives
+        val state = relaxation.model.exactState ?: return alternatives
+        if (!completion.owns(state)) return alternatives
+        val stamp = solveStamp
+        val scope = LpChildCompletionOrder.Scope(relaxation, state, cutoff)
+        observe("PASSIVE_COMPLETION_BRANCH_SCOPE")
+        if (!completion.observe(lower, upper, depth, stamp, scope)) return alternatives
+        val current = {
+            !cancelled() && stamp == solveStamp && completionPoint === relaxation && completion.owns(state)
+        }
+        if (!current()) return alternatives
+        return checkNotNull(completionValues).nominate(alternatives, upper, stamp, current)
     }
 
     private fun value(variable: VarRef): Double = if (!freshRecord) Double.NaN else when (variable) {
@@ -363,6 +445,7 @@ internal class LpHints(
 
     fun resetHistory() {
         clearPassivePoint()
+        resetCompletion()
         if (scopeModel != null) {
             charge(2L)
             history.clear()
@@ -396,6 +479,7 @@ internal class LpHints(
 
     override fun recordComponentValues(relaxation: LpRelaxation, primal: DoubleArray) {
         clearPassivePoint()
+        clearCompletionPoint()
         freshRecord = false
         objectiveRecorded = false
         componentValues = ComponentValues(primal, relaxation.intColOf, relaxation.boolColOf)
@@ -403,6 +487,7 @@ internal class LpHints(
 
     override fun record(relaxation: LpRelaxation, primal: DoubleArray, duals: DoubleArray) {
         componentValues = null
+        clearCompletionPoint()
         if (passiveChoice != null) {
             charge(2L)
             observe("PASSIVE_VARIABLE_POINT")
@@ -416,6 +501,7 @@ internal class LpHints(
         freshRecord = true
         val model = relaxation.model
         solveStamp++
+        childCompletionOrder?.advance(solveStamp)
         for (col in relaxation.colVarId.indices) {
             val v = relaxation.colVarId[col]
             if (v < 0 || col >= primal.size) continue
@@ -437,6 +523,16 @@ internal class LpHints(
             } else {
                 intRc[v] = if (intRc[v].isNaN()) rc else RC_DECAY * intRc[v] + (1.0 - RC_DECAY) * rc
             }
+        }
+    }
+
+    override fun recordOptimal(relaxation: LpRelaxation, primal: DoubleArray, duals: DoubleArray, objective: Double) {
+        record(relaxation, primal, duals)
+        if (childCompletionOrder == null) {
+            recordObjective(relaxation, objective)
+        } else if (cutoff.isFinite() && objective.isFinite() && relaxation.model.exactState != null) {
+            charge(1L)
+            completionPoint = relaxation
         }
     }
 

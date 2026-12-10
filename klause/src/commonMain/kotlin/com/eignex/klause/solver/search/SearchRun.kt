@@ -21,6 +21,7 @@ class SearchRun internal constructor(
     private val retryLeaves: Boolean = true,
 ) {
     private val branchObserver = observer as? SearchBranchAttemptObserver
+    private val retractionObserver = observer as? SearchRetractionObserver
     private val branchSources = if (branchSelection === SearchBranchSelection.Default) {
         null
     } else {
@@ -136,6 +137,7 @@ class SearchRun internal constructor(
     }
 
     private fun retainLeaf(model: Boolean = false) {
+        retractionObserver?.onRetraction(queryRoot, chronological = false)
         if (!retryLeaves) {
             unresolvedModel = unresolvedModel || model
             rememberIndeterminate()
@@ -163,7 +165,7 @@ class SearchRun internal constructor(
             openRun = {
                 SearchRun(session, params.copy(maxDecisions = (params.maxDecisions - decisions).coerceAtLeast(0L)),
                     booleanBranching, decisionBudget,
-                    object : SearchBranchAttemptObserver, SearchRunObserver by observer {
+                    object : SearchBranchAttemptObserver, SearchRetractionObserver, SearchRunObserver by observer {
                         override fun onAttempt(decision: SearchDecision, context: SearchContext) {
                             branchObserver?.onAttempt(decision, context)
                         }
@@ -171,6 +173,10 @@ class SearchRun internal constructor(
                         override fun onCommit(decision: SearchDecision, decisionLevel: Int) {
                             decisions++
                             observer.onCommit(decision, decisionLevel)
+                        }
+
+                        override fun onRetraction(level: Int, chronological: Boolean) {
+                            retractionObserver?.onRetraction(level, chronological)
                         }
                     },
                     SearchModelContinuation.Chronological, retryModelPolicy(), nodePolicy,
@@ -413,6 +419,7 @@ class SearchRun internal constructor(
             }
 
             SearchModelDisposition.Skip -> {
+                retractionObserver?.onRetraction(queryRoot, chronological = false)
                 resumeAfterSolution = false
                 lastModel = null
                 if (surfaceSkip) {
@@ -568,6 +575,7 @@ class SearchRun internal constructor(
                 }
             }
         }
+        retractionObserver?.onRetraction(frame.level, chronological = false)
         frames.removeLast()
         return Advance.Exhausted
     }
@@ -589,7 +597,10 @@ class SearchRun internal constructor(
     private fun backtrack(): Boolean {
         while (frames.isNotEmpty()) {
             val frame = frames.last()
-            if (unfinishedDecision == null && session.decisionLevel > frame.level) session.popTo(frame.level)
+            if (unfinishedDecision == null && session.decisionLevel > frame.level) {
+                retractionObserver?.onRetraction(frame.level, chronological = true)
+                session.popTo(frame.level)
+            }
             when (advanceFrame()) {
                 Advance.Expanded -> return true
 
@@ -672,6 +683,7 @@ class SearchRun internal constructor(
             learnedApplied = true
             params.restart.recordConflict(conflict.lbd, session.decisionLevel)
             observer.onLearnedConflict(conflict)
+            retractionObserver?.onRetraction(conflict.decisionLevel, chronological = false)
             session.popTo(conflict.decisionLevel)
             while (frames.isNotEmpty() && frames.last().level >= conflict.decisionLevel) frames.removeLast()
             when (val result = conflict.apply(session)) {
@@ -709,6 +721,7 @@ class SearchRun internal constructor(
     }
 
     private fun rememberIndeterminate() {
+        retractionObserver?.onRetraction(queryRoot, chronological = false)
         sawIndeterminate = true
         val cause = session.executionControls.stopCause
         indeterminateCause = cause.takeUnless { it == SearchStopCause.Timeout || it == SearchStopCause.Cancelled }
@@ -911,6 +924,10 @@ interface SearchRunObserver {
 interface SearchBranchAttemptObserver : SearchRunObserver {
     /** A tightening alternative is entering its assertion, including alternatives that conflict immediately. */
     fun onAttempt(decision: SearchDecision, context: SearchContext)
+}
+
+internal interface SearchRetractionObserver {
+    fun onRetraction(level: Int, chronological: Boolean)
 }
 
 /** Supplies Boolean alternatives before component-owned residual splits. */
