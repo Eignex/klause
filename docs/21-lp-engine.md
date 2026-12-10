@@ -3,6 +3,16 @@
 The LP engine solves an assembled relaxation and certifies its numerical results.
 Its basis state, exact checks and resource limits remain separate from model-facing relaxation policy.
 
+## Sparse matrix assembly
+
+The builder copies already ordered, unique LP columns into sparse rows. It orders
+and coalesces other inputs once, then creates the column layout from those same
+entries. The row layout remains available to component and neighborhood scans.
+A representable ranged comparison shares one logical slack bounded by the
+interval width. Numerical assembly uses separate endpoint rows when the boxed
+form would change a shifted endpoint. Bound rebinding and neighborhood
+extraction carry rounded widths for exact authority.
+
 ## Floating simplex and basis factors
 
 [SimplexWorkspace](../klause/src/commonMain/kotlin/com/eignex/klause/lp/engine/SimplexWorkspace.kt)

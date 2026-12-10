@@ -31,6 +31,14 @@ internal class LpNeighborhood(
 internal class LpRowIndex(val rowPtr: IntArray, val colIdx: IntArray)
 
 internal fun LpModel.rowIndex(projection: LpProjectionMeter? = null): LpRowIndex {
+    if (exactState == null) {
+        val retained = if (doubleView == null) csc.rowMajor?.index
+        else if (csc.rowIdx.isEmpty()) doubleView.rowMajor?.index else null
+        if (retained != null) {
+            projection?.poll()
+            return retained
+        }
+    }
     // Deduplicate per column across the two patterns (rows ascending within each), then bucket by row.
     projection?.reserve(m.toLong() + 1L, (m.toLong() + 1L) * 4L, matrix = true)
     val rowPtr = IntArray(m + 1)
@@ -268,7 +276,7 @@ internal fun LpModel.restrictTo(
             colPtr = dColPtr, rowIdx = dRowIdx, colVal = dColVal,
             rhs = dRhs, cost = dCost, upper = dUpper, hasUpper = dHasUpper,
             objConstant = dObjConstant, loShift = dLoShift, inexactCoefficients = view.inexactCoefficients,
-            shifts = restrictedShifts(view.shifts, takenRows, takenCols),
+            shifts = restrictedShifts(view.shifts, takenRows, takenCols, n),
         )
     }
     val model = LpModel(
@@ -402,9 +410,10 @@ private fun restrictedShifts(
     parent: Lazy<LpExactShifts>,
     rows: IntArrayList,
     columns: IntArrayList,
+    sourceStructuralColumns: Int,
 ): Lazy<LpExactShifts> {
     if (parent.isInitialized() && parent.value === LpExactShifts.NONE) return parent
     val takenRows = rows.toIntArray()
     val takenColumns = columns.toIntArray()
-    return lazy { parent.value.restrict(takenRows, takenColumns) }
+    return lazy { parent.value.restrict(takenRows, takenColumns, sourceStructuralColumns) }
 }

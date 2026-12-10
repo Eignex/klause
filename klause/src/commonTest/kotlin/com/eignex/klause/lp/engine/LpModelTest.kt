@@ -89,6 +89,49 @@ class LpModelTest {
     }
 
     @Test
+    fun `a ranged compact row should bound its logical slack by its width`() {
+        val builder = LpBuilder()
+        val x = builder.addVar(2L, 7L)
+        assertTrue(builder.addRange(intArrayOf(x), longArrayOf(1L), 3L, 5L))
+
+        val model = builder.build(Sense.MINIMIZE)
+
+        assertEquals(1, model.m)
+        assertEquals(3L, model.rhs.single())
+        assertEquals(BigFraction.ofLong(2L), model.exactBounds(model.slackCol(0)).upper?.number?.value)
+    }
+
+    @Test
+    fun `rebind should preserve an exact ranged slack width that rounded to binary64`() {
+        val model = LpBuilder().apply {
+            val x = addVar(0L, 7L)
+            addRealRange(
+                intArrayOf(x), doubleArrayOf(1.0), -1.0, 10_000_000_000_000_000.0, preserveFloatSides = false,
+            )
+        }.build(Sense.MINIMIZE)
+        val expected = BigFraction.ofLong(10_000_000_000_000_001L)
+
+        val rebound = model.rebind(longArrayOf(0L), longArrayOf(2L))
+
+        assertEquals(expected, rebound.exactBounds(rebound.slackCol(0)).upper?.number?.value)
+    }
+
+    @Test
+    fun `a numerical range should retain its lower endpoint when the boxed form rounds`() {
+        for ((origin, lower) in listOf(-2.0 to -1.0, -3.0 to 0.0)) {
+            val model = LpBuilder().apply {
+                val x = addRealVar(origin, 1e16, cost = 1.0)
+                addRealRange(intArrayOf(x), doubleArrayOf(1.0), lower, 1e16)
+            }.build(Sense.MINIMIZE)
+
+            val result = solveLp(model)
+
+            assertEquals(FloatLpStatus.OPTIMAL, result.status)
+            assertEquals(lower, result.primal(0), 1e-8)
+        }
+    }
+
+    @Test
     fun `floating columns should retain row order across empty and cancelled entries`() {
         val model = LpBuilder().apply {
             val x = addRealVar(0.0, 2.0)
@@ -103,6 +146,10 @@ class LpModelTest {
         assertContentEquals(intArrayOf(0, 2, 2, 4), view.colPtr)
         assertContentEquals(intArrayOf(0, 2, 0, 2), view.rowIdx)
         assertContentEquals(doubleArrayOf(-1.5, 3.5, -0.75, 2.5), view.colVal)
+        val rows = assertNotNull(view.rowMajor)
+        assertContentEquals(intArrayOf(0, 2, 2, 4), rows.index.rowPtr)
+        assertContentEquals(intArrayOf(0, 2, 0, 2), rows.index.colIdx)
+        assertContentEquals(doubleArrayOf(-1.5, -0.75, 3.5, 2.5), rows.values)
         assertFalse(view.inexactCoefficients)
     }
 
@@ -140,6 +187,10 @@ class LpModelTest {
         assertContentEquals(intArrayOf(0, 1, 3, 4), model.csc.colPtr)
         assertContentEquals(intArrayOf(0, 0, 1, 1), model.csc.rowIdx)
         assertContentEquals(longArrayOf(-2L, -1L, 5L, -6L), model.csc.colVal)
+        val rows = assertNotNull(model.csc.rowMajor)
+        assertContentEquals(intArrayOf(0, 2, 4), rows.index.rowPtr)
+        assertContentEquals(intArrayOf(0, 1, 1, 2), rows.index.colIdx)
+        assertContentEquals(longArrayOf(-2L, -1L, 5L, -6L), rows.values)
     }
 
     @Test

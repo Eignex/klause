@@ -12,6 +12,19 @@ internal class NumericalLinearRow(val coefficients: List<BigFraction>, val rhs: 
 
 internal interface ExactRelaxationBuilder : RelaxationBuilder {
     fun exactRow(columns: IntArray, row: NumericalLinearRow, op: LinearOp, indicator: Int, value: Long)
+
+    fun integerRange(
+        columns: IntArray,
+        coefficients: LongArray,
+        lower: Long,
+        upper: Long,
+        indicator: Int,
+        trigger: Long,
+    ): Boolean
+
+    fun exactRange(columns: IntArray, row: NumericalLinearRange, indicator: Int, trigger: Long): Boolean
+
+    fun realRange(columns: IntArray, coefficients: DoubleArray, lower: Double, upper: Double)
 }
 
 internal fun LinearRow.numericalRow(): NumericalLinearRow? {
@@ -25,11 +38,11 @@ internal fun LinearRow.numericalRow(): NumericalLinearRow? {
     if (scale < BIG_ONE) scale = BIG_ONE
     val coefficients = List(size) { BigFraction.of(constants.exactCoeff(it), scale) }
     val rhs = BigFraction.of(constants.exactBound, scale)
-    if (!rhs.projects() || coefficients.any { !it.projects() }) return null
+    if (!rhs.projectsToDouble() || coefficients.any { !it.projectsToDouble() }) return null
     return NumericalLinearRow(coefficients, rhs)
 }
 
-private fun BigFraction.projects(): Boolean {
+internal fun BigFraction.projectsToDouble(): Boolean {
     val value = toDouble()
     return value.isFinite() && (isZero || value != 0.0)
 }

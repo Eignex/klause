@@ -4,8 +4,10 @@ import com.eignex.klause.factor.arithmetic.ArrayMinMax
 import com.eignex.klause.factor.arithmetic.ContinuousProduct
 import com.eignex.klause.factor.arithmetic.ExactLinear
 import com.eignex.klause.factor.arithmetic.ExactLinearInterval
+import com.eignex.klause.factor.arithmetic.LinearIntervalIndicator
 import com.eignex.klause.factor.arithmetic.Power
 import com.eignex.klause.factor.arithmetic.Product
+import com.eignex.klause.factor.arithmetic.RealLinearInterval
 import com.eignex.klause.factor.arithmetic.RealProduct
 import com.eignex.klause.factor.arithmetic.ReifiedCardinality
 import com.eignex.klause.factor.arithmetic.ReifiedPseudoBoolean
@@ -38,7 +40,17 @@ internal fun Factor.buildLpRelaxation(builder: RelaxationBuilder, linearProjecti
         return
     }
     if (this is ExactLinearInterval) {
-        for (row in linearForm.rows) row.emitExactLpRelaxation(builder)
+        emitExactLpRelaxation(builder)
+        return
+    }
+    if (this is RealLinearInterval) {
+        emitLpRelaxation(builder, linearProjection)
+        return
+    }
+    if (this is LinearIntervalIndicator) {
+        val trigger = indicatedForm.trigger
+        val domain = builder.liveDomain(indicator)
+        if (domain.min == trigger && domain.max == trigger) row.emitExactLpRelaxation(builder, indicator, trigger)
         return
     }
     indicatedLinearForm?.let {

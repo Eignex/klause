@@ -177,6 +177,8 @@ internal class LpRetainedSources(
         val storageUnits: Long = columns.size.toLong() + rows.size + emission.relaxation.model.let { model ->
             model.n.toLong() * 16L + model.m.toLong() * 16L +
                 (model.doubleView?.colVal?.size ?: model.csc.rowIdx.size).toLong() * 3L +
+                (model.csc.rowMajor?.let { it.values.size.toLong() * 3L + it.index.rowPtr.size } ?: 0L) +
+                (model.doubleView?.rowMajor?.let { it.values.size.toLong() * 3L + it.index.rowPtr.size } ?: 0L) +
                 model.rowPremises.sumOf { (it?.vars?.size ?: 0).toLong() * 3L + (it?.boolLits?.size ?: 0) }
         }
     }

@@ -26,6 +26,7 @@ import com.eignex.klause.lp.ExactRelaxationBuilder
 import com.eignex.klause.lp.HullFlags
 import com.eignex.klause.lp.LinearLpProjection
 import com.eignex.klause.lp.LpAuxiliaryColumn
+import com.eignex.klause.lp.NumericalLinearRange
 import com.eignex.klause.lp.NumericalLinearRow
 import com.eignex.klause.lp.RelaxationBuilder
 import com.eignex.klause.lp.SharedIndexChoices
@@ -1226,6 +1227,63 @@ internal class CpToLpRelaxation(
             val expanded = columns + IntArray(mirrored.size) { realNegOf.getOrDefault(columns[mirrored[it]], -1) }
             val coefficients = row.coefficients + mirrored.map { row.coefficients[it].negated() }
             exactRows.add(builder, expanded, coefficients, rel, row.rhs, premises)
+        }
+
+        override fun integerRange(
+            columns: IntArray,
+            coefficients: LongArray,
+            lower: Long,
+            upper: Long,
+            indicator: Int,
+            trigger: Long,
+        ): Boolean {
+            checkCancellation()
+            if (problem.semantics.relaxesFeasibility) return false
+            val premises = rangePremises(indicator, trigger)
+            if (indicator >= 0 && premises == null) return true
+            val mirrored = columns.indices.filter { realNegOf.containsKey(columns[it]) }
+            if (mirrored.any { coefficients[it] == Long.MIN_VALUE }) return false
+            val expanded = expandRangeColumns(columns, mirrored)
+            val weights = if (mirrored.isEmpty()) coefficients
+            else coefficients + LongArray(mirrored.size) { -coefficients[mirrored[it]] }
+            return builder.addRange(expanded, weights, lower, upper, premises)
+        }
+
+        override fun exactRange(
+            columns: IntArray, row: NumericalLinearRange, indicator: Int, trigger: Long,
+        ): Boolean {
+            checkCancellation()
+            if (problem.semantics.relaxesFeasibility) return false
+            val premises = rangePremises(indicator, trigger)
+            if (indicator >= 0 && premises == null) return true
+            val mirrored = columns.indices.filter { realNegOf.containsKey(columns[it]) }
+            val expanded = expandRangeColumns(columns, mirrored)
+            val coefficients = row.coefficients + mirrored.map { row.coefficients[it].negated() }
+            exactRows.addRange(builder, expanded, coefficients, row.lower, row.upper, premises)
+            return true
+        }
+
+        override fun realRange(columns: IntArray, coefficients: DoubleArray, lower: Double, upper: Double) {
+            checkCancellation()
+            val mirrored = columns.indices.filter { realNegOf.containsKey(columns[it]) }
+            val expanded = expandRangeColumns(columns, mirrored)
+            val weights = if (mirrored.isEmpty()) coefficients
+            else coefficients + DoubleArray(mirrored.size) { -coefficients[mirrored[it]] }
+            builder.addRealRange(expanded, weights, lower, upper)
+        }
+
+        private fun expandRangeColumns(columns: IntArray, mirrored: List<Int>): IntArray =
+            if (mirrored.isEmpty()) columns else {
+                columns + IntArray(mirrored.size) { realNegOf.getOrDefault(columns[mirrored[it]], -1) }
+            }
+
+        private fun rangePremises(indicator: Int, trigger: Long): LpRowPremises? {
+            if (indicator < 0) return null
+            val domain = liveDomain(indicator)
+            if (domain.min != trigger || domain.max != trigger) return null
+            return LpRowPremises(
+                intArrayOf(indicator, indicator), booleanArrayOf(false, true), longArrayOf(trigger, trigger),
+            )
         }
 
         override fun realRow(

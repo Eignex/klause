@@ -1,6 +1,7 @@
 package com.eignex.klause.lp.relaxation
 
 import com.eignex.klause.factor.arithmetic.ExactLinear
+import com.eignex.klause.factor.arithmetic.ExactLinearInterval
 import com.eignex.klause.factor.arithmetic.LinearIndicator
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
@@ -46,6 +47,27 @@ class ExactRelaxationRowsTest {
         val point = assertNotNull(result.exactPrimal)
         val column = relaxation.colRealId.indexOf(0)
         assertEquals(BigFraction.ONE, point[column])
+    }
+
+    @Test
+    fun `a wide range should retain an exact slack width across rounded endpoints`() {
+        val tiny = BigFraction.of(BIG_ONE, parseBigInt("100000000000000000000"))
+        val row = ExactLinearInterval.of(
+            intArrayOf(Term.ofRealVar(0)), listOf(BigFraction.ONE), BigFraction.ONE, BigFraction.ONE + tiny,
+        )
+        val problem = Problem(
+            0, 0, emptyArray(), arrayOf<Factor>(row),
+            numRealVars = 1, realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(2.0),
+        )
+
+        val exact =
+            assertNotNull(CpToLpRelaxation(problem, null).build(RootDomains(problem)).model.authoritativeModel())
+
+        assertEquals(1, exact.m)
+        assertEquals(
+            BigFraction.of(BIG_ONE, parseBigInt("100000000000000000001")),
+            exact.column(exact.n).bounds.upper?.number?.value,
+        )
     }
 
     @Test
