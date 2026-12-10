@@ -59,8 +59,8 @@ MPS defaults to `SourceTolerance(absolute=1/10000000)`: an absolute slack with n
 relative component. Each component can be replaced independently. Zero in both requires
 exact checks and certificates, including exact finite LP certification. A positive
 component selects numerical finite LP deductions and never reverts to exact ones; what
-they leave undecided is `UNKNOWN`. A requested tolerance envelope certifies deductions
-exactly over its widened model. MPS also declares
+they leave undecided is `UNKNOWN`, which `--exact` decides on a rerun. A requested
+tolerance envelope certifies deductions exactly over its widened model. MPS also declares
 `OptimalityTolerance(absolute=1/10000000, relative=1/10000)`. Its absolute floor
 is a separate constant equal to the default absolute slack, the amount by which an
 accepted point is already uncertain; replacing the feasibility slack does not move

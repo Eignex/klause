@@ -213,8 +213,9 @@ other formats, sources without a declared tolerance and `--exact`, which zeroes 
 tolerance, keep exact certification. Numerical mode never reverts to exact: no LP solve,
 route, companion or arm under a positive tolerance falls back to, retries in or re-checks
 with exact arithmetic, whatever the model's shape. A model the numerical paths cannot
-decide is answered `UNKNOWN`. Exact arithmetic runs under a positive tolerance only when
-the user requests it, through the absolute-tolerance envelope option. Every finite search that solves an LP takes the
+decide is answered `UNKNOWN`; the user reruns such a model with `--exact`. Exact
+arithmetic runs under a positive tolerance only when the user requests it, through the
+absolute-tolerance envelope option. Every finite search that solves an LP takes the
 selected mode: the backtrack arms, the core-guided worker's queries, ALNS repair searches
 and the searches these open on reduced models. Real leaf completion reads it only when the
 caller also permits tolerance acceptance. Source LP optimization, the open theories, the
