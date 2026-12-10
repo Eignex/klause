@@ -39,6 +39,7 @@ internal class DualSimplexPhase(
     private val reducedPricing = DualReducedCostPricing(basis, workspace, operations, observations, work, tolerance)
     private val harrisTolerance: Double get() = 0.5 * tolerance
     private val minimumDelta: Double get() = 0.01 * tolerance
+    private var smallFeasibilityPivot = false
     var infeasibleRow: Int = -1
         private set
     var publishStoppedBound: Boolean = false
@@ -75,6 +76,7 @@ internal class DualSimplexPhase(
         rowVals: Array<DoubleArray>,
         cachedValues: Boolean,
         zeroObjective: Boolean,
+        feasibilityOnly: Boolean,
     ): DualPhaseResult {
         infeasibleRow = -1
         publishStoppedBound = false
@@ -199,7 +201,7 @@ internal class DualSimplexPhase(
                 }
             }
 
-            reducedPricing.prepare(carryPricing && !artificialBounds.active)
+            if (!feasibilityOnly) reducedPricing.prepare(carryPricing && !artificialBounds.active)
             when (operations.refactorAtSafePoint()) {
                 null -> Unit
 
@@ -216,7 +218,7 @@ internal class DualSimplexPhase(
             }
             epoch++
             val touchedCount = formPivotRow(epoch, pivotRow, rowCols, rowVals)
-            if (!collectEligibleEntering(model, numerical, touchedCount, belowLower, enforced)) {
+            if (!collectEligibleEntering(model, numerical, touchedCount, belowLower, enforced, feasibilityOnly)) {
                 if (!reducedPricing.carried) return DualPhaseResult.NUMERICAL_FAILURE
                 reducedPricing.clear()
                 progress.dualIterations--
@@ -294,6 +296,8 @@ internal class DualSimplexPhase(
                     progress.dualIterations--
                     continue
                 }
+                // A coefficient can be unsafe to pivot on yet still repair the violation.
+                if (smallFeasibilityPivot) return DualPhaseResult.NUMERICAL_FAILURE
                 infeasibleRow = r
                 return DualPhaseResult.INFEASIBLE
             }
@@ -429,8 +433,10 @@ internal class DualSimplexPhase(
         touchedCount: Int,
         belowLower: Boolean,
         enforced: BooleanArray?,
+        feasibilityOnly: Boolean,
     ): Boolean = profiled(SimplexProfilePhase.PRICING) {
         eligibleColumns.clear()
+        smallFeasibilityPivot = false
         for (t in 0 until touchedCount) {
             val j = touchedColumns[t]
             if (status[j] == VarStatus.BASIC || model.fixed(j)) continue
@@ -439,7 +445,8 @@ internal class DualSimplexPhase(
             if (enforced != null && j >= model.n && !enforced[j - model.n]) continue
             val a = pivotRowEntries[j]
             if (!a.isFinite()) return@profiled false
-            if (abs(a) < tolerance) continue
+            val magnitude = abs(a)
+            if (magnitude == 0.0 || (!feasibilityOnly && magnitude < tolerance)) continue
             val atLower = status[j] == VarStatus.AT_LOWER
             val eligible = if (status[j] == VarStatus.FREE) {
                 true
@@ -449,8 +456,12 @@ internal class DualSimplexPhase(
                 (atLower && a > 0) || (!atLower && a < 0)
             }
             if (!eligible) continue
+            if (magnitude < tolerance) {
+                smallFeasibilityPivot = true
+                continue
+            }
             progressTrace?.let { it.pricedColumns++ }
-            val reduced = reducedPricing.price(numerical, j)
+            val reduced = if (feasibilityOnly) 0.0 else reducedPricing.price(numerical, j)
             val ratio = abs(reduced / a)
             if (!ratio.isFinite() || (reducedPricing.carried && !status[j].allowsReducedCost(reduced, tolerance))) {
                 return@profiled false
