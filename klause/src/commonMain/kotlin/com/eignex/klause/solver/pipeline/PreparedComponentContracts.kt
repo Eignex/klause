@@ -3,13 +3,13 @@ package com.eignex.klause.solver.pipeline
 import com.eignex.klause.factor.arithmetic.ContinuousProduct
 import com.eignex.klause.factor.arithmetic.ExactLinear
 import com.eignex.klause.factor.arithmetic.ExactLinearInterval
-import com.eignex.klause.factor.arithmetic.indicatedLinearForm
 import com.eignex.klause.factor.arithmetic.Power
 import com.eignex.klause.factor.arithmetic.RealAbs
 import com.eignex.klause.factor.arithmetic.RealArrayMinMax
 import com.eignex.klause.factor.arithmetic.RealFiniteDomain
 import com.eignex.klause.factor.arithmetic.RealLinearInterval
 import com.eignex.klause.factor.arithmetic.RealProduct
+import com.eignex.klause.factor.arithmetic.indicatedLinearForm
 import com.eignex.klause.factor.scheduling.Cumulative
 import com.eignex.klause.factor.table.RealElement
 import com.eignex.klause.ir.LinearForm

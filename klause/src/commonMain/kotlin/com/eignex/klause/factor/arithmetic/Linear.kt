@@ -27,10 +27,10 @@ import com.eignex.klause.ir.WideConstants
 import com.eignex.klause.ir.WideConsts
 import com.eignex.klause.ir.comparisonSet
 import com.eignex.klause.ir.constsOf
-import com.eignex.klause.ir.singleRelation
 import com.eignex.klause.ir.hashRemappedKey
 import com.eignex.klause.ir.indices
 import com.eignex.klause.ir.materializeKey
+import com.eignex.klause.ir.singleRelation
 import com.eignex.klause.localsearch.Invariant
 import com.eignex.klause.propagation.NoPropagator
 import com.eignex.util.arrays.emptyIntArray

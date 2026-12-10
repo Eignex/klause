@@ -253,7 +253,7 @@ internal class IntegerConflictLearner(private val state: PropagationState) {
             return null
         }
         val useLo = marker[LAZY_PAYLOAD + 1] == 1
-        if (useLo && !source.hasUpper || !useLo && !source.hasLower) return null
+        if (if (useLo) !source.hasUpper else !source.hasLower) return null
         val sourceRow = normalizedSource(source, useLo) ?: return null
         if ((sourceRow.coefficient(variable) > BIG_ZERO) == lower) return null
         state.arithmeticLearningTrace?.row("integer.endpoint-row", sourceRow, state, marker[2])
