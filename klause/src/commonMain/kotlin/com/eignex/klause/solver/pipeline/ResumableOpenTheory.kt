@@ -9,6 +9,7 @@ import com.eignex.klause.solver.search.SearchNodePolicy
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.bindStopControl
 import com.eignex.klause.util.followStopControl
+import com.eignex.klause.util.observePrimaryWorkerCost
 import kotlin.time.ComparableTimeMark
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TimeSource
@@ -32,6 +33,7 @@ internal class ResumableOpenTheory(
     private var run: OpenTheoryEngine.OpenTheoryRun? = null
     private var verdict: OpenTheoryResult? = null
     private var preparationStats: PresolveStats? = null
+    private var observedSlices = 0
 
     private val pausing = object : SearchNodePolicy {
         override fun beforeBranch(context: SearchContext): SearchNodeDisposition {
@@ -63,14 +65,15 @@ internal class ResumableOpenTheory(
         sliceEnd =
             if (sliceMillis == Long.MAX_VALUE) null else TimeSource.Monotonic.markNow() + sliceMillis.milliseconds
         expandedThisSlice = false
-        val current = run ?: when (val begun = begin()) {
+        val slice = ++observedSlices
+        val current = run ?: when (val begun = observePrimaryWorkerCost("ROOT", slice) { begin() }) {
             is OpenTheoryStart.Decided -> return decide(begun.result)
             is OpenTheoryStart.Running -> begun.run.also {
                 preparationStats = it.preparationStats
                 run = it
             }
         }
-        val result = current.advance() ?: return null
+        val result = observePrimaryWorkerCost("ADVANCE", slice) { current.advance() } ?: return null
         return decide(result)
     }
 
@@ -88,11 +91,13 @@ internal class ResumableOpenTheory(
 
     override fun close() {
         val current = run ?: return
-        try {
-            if (verdict == null) state.capture(current.session)
-            current.close()
-        } finally {
-            run = null
+        observePrimaryWorkerCost("RETIRE", observedSlices) {
+            try {
+                if (verdict == null) state.capture(current.session)
+                current.close()
+            } finally {
+                run = null
+            }
         }
     }
 }

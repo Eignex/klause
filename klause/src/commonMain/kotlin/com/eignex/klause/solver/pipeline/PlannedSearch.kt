@@ -21,6 +21,8 @@ import com.eignex.klause.theory.qflra.prepareExactLiraSource
 import com.eignex.klause.util.ArithmeticWorkSource
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
+import com.eignex.klause.util.PrimaryWorkerStage
+import com.eignex.klause.util.measurePrimaryWorkerCost
 import com.eignex.klause.util.reserveWork
 
 /** Components and session built from a [ComponentPlan]. */
@@ -61,9 +63,12 @@ internal fun ComponentPlan.search(
     smtStats: SmtStatsSink?,
     theorySolveStop: ExecutionControl? = null,
     openHintFlips: Long? = null,
-): PlannedSearch = PreparedSearchComponents(this, spec, cpDomains).open(
-    maxChecks, cancellation, learnedDb, smtStats, theorySolveStop, openHintFlips,
-)
+): PlannedSearch {
+    val prepared = measurePrimaryWorkerCost(PrimaryWorkerStage.SEARCH_COMPONENT_LAYOUT) {
+        PreparedSearchComponents(this, spec, cpDomains)
+    }
+    return prepared.open(maxChecks, cancellation, learnedDb, smtStats, theorySolveStop, openHintFlips)
+}
 
 internal class PreparedSearchComponents(
     private val plan: ComponentPlan,

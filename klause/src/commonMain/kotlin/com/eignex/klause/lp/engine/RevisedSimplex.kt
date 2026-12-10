@@ -16,6 +16,8 @@ import com.eignex.klause.simplex.basis.IndexedVector
 import com.eignex.klause.simplex.basis.RationalBasisOrder
 import com.eignex.klause.simplex.basis.SymbolicLu
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.PrimaryWorkerStage
+import com.eignex.klause.util.measurePrimaryWorkerCost
 import com.eignex.klause.util.pollStop
 import com.eignex.koblas.DenseVector
 import com.eignex.koblas.SparseMatrix
@@ -623,7 +625,10 @@ internal class RevisedSimplex(
 
     // A singular factorization goes to basis repair; [SimplexBasisRefactor.FAILED] leaves this engine unable to solve
     // until a later call succeeds.
-    private fun refactorize(reason: LpRefactorReason): SimplexBasisRefactor = profiled(SimplexProfilePhase.REFACTOR) {
+    private fun refactorize(reason: LpRefactorReason): SimplexBasisRefactor =
+        measurePrimaryWorkerCost(PrimaryWorkerStage.LP_REFACTOR) { refactorizeWithin(reason) }
+
+    private fun refactorizeWithin(reason: LpRefactorReason): SimplexBasisRefactor = profiled(SimplexProfilePhase.REFACTOR) {
         if (repairStop != null) {
             observations.termination = repairTermination()
             return@profiled SimplexBasisRefactor.FAILED
@@ -1636,7 +1641,7 @@ internal class RevisedSimplex(
             basicVar.indices.all { basicVar[it] == model.slackCol(it) }
         ) {
             preparedCrashAttempted = true
-            kept = tryPreparedCrashStart(progress)
+            kept = measurePrimaryWorkerCost(PrimaryWorkerStage.LP_OPENING) { tryPreparedCrashStart(progress) }
             if (!resourcesRemain(progress) || repairStop != null) return null
         }
         // A kept factorization implies the basis it factorizes is still seated, so that is the warmest
@@ -1740,11 +1745,14 @@ internal class RevisedSimplex(
             solve = { rhs, change -> ftranDense(rhs, change, rhsVec, boundUpdateFtran = true) },
         )
         hasImportedParentValues = seeded && useCached
-        return when (dualPhase.run(
-            model, numerical, enforced, progress, finite?.lower, finite?.upper, rowCols, rowVals, useCached,
-            zeroObjective = feasibilityOnly || objectiveCostColumn() == NO_OBJECTIVE_COST,
-            feasibilityOnly = feasibilityOnly,
-        )) {
+        val result = measurePrimaryWorkerCost(PrimaryWorkerStage.LP_DUAL_PHASE) {
+            dualPhase.run(
+                model, numerical, enforced, progress, finite?.lower, finite?.upper, rowCols, rowVals, useCached,
+                zeroObjective = feasibilityOnly || objectiveCostColumn() == NO_OBJECTIVE_COST,
+                feasibilityOnly = feasibilityOnly,
+            )
+        }
+        return when (result) {
             DualPhaseResult.OPTIMAL -> when {
                 feasibilityOnly -> {
                     pauseNumerical(progress.iterations)
