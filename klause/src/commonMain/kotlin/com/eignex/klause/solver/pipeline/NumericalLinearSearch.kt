@@ -20,6 +20,7 @@ import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
+import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.fitsLong
 import com.eignex.util.numbers.toLongExact
 import kotlin.math.floor
@@ -208,7 +209,12 @@ internal class NumericalLinearSearch(
         val reals = source.problem.numRealVars
         val direction = List(source.columns.size) { BigFraction.ofDouble(raw[it]) ?: return false }
         // Binary64 directions are dyadic, so the largest fractional denominator clears every integer step.
-        val scale = direction.subList(reals, direction.size).maxOfOrNull { it.den } ?: BIG_ONE
+        var scale = BIG_ONE
+        for (index in reals until direction.size) {
+            if (stop()) return false
+            val denominator = direction[index].den
+            if (denominator > scale) scale = denominator
+        }
         val step = if (scale == BIG_ONE) direction else direction.map { it * BigFraction.of(scale, BIG_ONE) }
         if (stop() || !checkRay(sample, step, stop) || stop()) return false
         unbounded = sample to step
