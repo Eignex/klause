@@ -181,6 +181,8 @@ internal class LpEngine(
     }
 
     private var rootPointObserver = rootPointObserver
+    internal val numericalCutTrial = params0.lpConfig?.numericalMpsCutSource
+        ?.takeIf { solveContext.numericalDeductions }?.let(::NumericalCutTrial)
     private val rootPointOwner = rootPointObserver?.let { Any() }
     private var rootPointSequence = 0L
     private var rootPointQuery = 0L

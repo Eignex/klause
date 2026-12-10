@@ -196,7 +196,7 @@ internal fun LpEngine.solveNode(
 
 // Reads the cost off the engine rather than the result: a dual-unbounded or non-convergent solve has
 // no result, and every `observeSolve` must pair with exactly one charge.
-private fun LpEngine.observeSolveCost(sink: SolveStatsSink, solver: LpSolver) {
+internal fun LpEngine.observeSolveCost(sink: SolveStatsSink, solver: LpSolver) {
     sink.lp.observeEngineCost(LpRoute.NODE, solver.lastMetrics)
     observeSparseTrial(solver)
     noteSolveOps(solver.lastWorkOps)
@@ -717,6 +717,9 @@ internal fun LpEngine.sparseSafePrune(
         LpClaim.BOUND.consumed(sink.lp.certificationObserver(LpRoute.NODE))
         return LpNodeOutcome(true, null)
     }
+    if (cutoff != null && numericalCutTrial?.prune(this, session, boundRel, boundRes,
+            full, cutoff, bound, cancellation) == true
+    ) return LpNodeOutcome(true, null)
     // With learning, propagate the exact certified bound, the only one the reduced-cost reason proves;
     // otherwise tighten reason-less to the ceiling of the combined bound.
     if (canPropagate && sourceRange != null) {

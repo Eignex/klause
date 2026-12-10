@@ -527,6 +527,8 @@ internal class FloatDeductionCertificate private constructor(
     private val rows: BooleanArray,
     val lowerBound: Double,
 ) : LpDeductionCertificate {
+    fun multiplier(row: Int): Double = duals[row]
+
     override fun extraCitedSides(col: Int): Int = sides[col].toInt()
     private val bound by lazy { checkNotNull(BigFraction.ofDouble(lowerBound)) }
 

@@ -4,10 +4,16 @@ import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.backtrack.PooledGuidanceObservation
 import com.eignex.klause.factor.scheduling.Diffn
 import com.eignex.klause.factor.table.Element
+import com.eignex.klause.ir.NumericAuthority
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.ir.SemanticRational
+import com.eignex.klause.ir.SourceFormat
+import com.eignex.klause.ir.Term
 import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.lp.bounding.LpRootPointObservation
+import com.eignex.klause.lp.cut.NumericalMpsCutSource
+import com.eignex.klause.lp.cut.NumericalMpsCuts
 import com.eignex.klause.lp.engine.LpQueryObservation
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.engine.LpZeroObjectivePricing
@@ -20,6 +26,7 @@ import com.eignex.klause.presolve.PresolveBudget
 import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.presolve.RebuildStep
 import com.eignex.klause.presolve.effortStats
+import com.eignex.klause.presolve.retainedCoordinates
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.SolveResult
@@ -520,7 +527,7 @@ internal fun FinitePipeline.solve(
             ) request.executionOptions else request.executionOptions.withNumericalCompletion(),
             randomSeed = request.randomSeed,
             defaultArms = request.defaultArms,
-            lpConfig = request.lpConfig,
+            lpConfig = request.lpConfigForNumericalMpsCuts(preparation, stop),
             zeroObjectivePricing = request.zeroObjectivePricing,
             cancellation = stop,
             nodeBudget = request.nodeBudget,
@@ -766,4 +773,33 @@ private fun FiniteSolveRequest.interruptedReason(): TerminationReason = when {
     nodeBudget?.exhausted() == true -> TerminationReason.BudgetExhausted
     cancellation() -> TerminationReason.Cancelled
     else -> TerminationReason.BudgetExhausted
+}
+
+@Suppress("ReturnCount")
+private fun FiniteSolveRequest.lpConfigForNumericalMpsCuts(
+    preparation: FinitePipelinePreparation,
+    cancellation: ExecutionControl,
+): LpConfig {
+    if (!lpSolveContext.numericalDeductions || !shape.optimize) return lpConfig
+    val options = executionOptions.reader()
+    if (options[ExecutionOption.sourceAggregateCuts] != true || options[ExecutionOption.sourceCuts] == false) {
+        return lpConfig
+    }
+    val source = shape.sourceInvocation?.linearSource?.view ?: return lpConfig
+    val semantics = source.source.semantics.effective
+    if (semantics.format != SourceFormat.MPS || semantics.numericAuthority != NumericAuthority.BINARY64_LITERALS ||
+        semantics.feasibilityTolerance?.relative != SemanticRational.ZERO ||
+        source.sourceIntegerCoordinates.isEmpty() || source.sourceRealCoordinates.isEmpty()
+    ) return lpConfig
+    val mapping = preparation.sourceMapping ?: return lpConfig
+    if (mapping.source !== source.model || mapping.target !== preparation.problem) return lpConfig
+    val retained = mapping.retainedCoordinates(cancellation) ?: return lpConfig
+    val columns = IntArray(source.columns.size) { index ->
+        val term = source.columns[index]
+        if (Term.isReal(term)) term else {
+            val target = retained.int(Term.intVar(term))
+            if (target >= 0) Term.ofIntVar(target) else NumericalMpsCuts.UNMAPPED_TERM
+        }
+    }
+    return lpConfig.withNumericalMpsCutSource(NumericalMpsCutSource(source.source, columns))
 }
