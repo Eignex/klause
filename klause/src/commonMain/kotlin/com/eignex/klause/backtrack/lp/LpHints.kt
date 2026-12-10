@@ -5,6 +5,8 @@ import com.eignex.klause.lp.engine.ExactLpModel
 import com.eignex.klause.lp.engine.LpExactState
 import com.eignex.klause.lp.engine.LpScopedRows
 import com.eignex.klause.lp.relaxation.LpRelaxation
+import com.eignex.klause.propagation.PropagationSession
+import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.solver.search.VarRef
 import com.eignex.klause.util.ExecutionControl
@@ -22,6 +24,7 @@ internal class LpHints(
     private val observe: (String) -> Unit = {},
     private val charge: (Long) -> Unit = {},
     private val applyAdvice: Boolean = true,
+    traceIncidentChoices: Boolean = false,
 ) : LpHintSink {
     private val collect = directionalGains && numIntVars.toLong() + numBoolVars <= 8192L
     private val history = LpDirectionalHistory(observe, charge = charge)
@@ -30,6 +33,9 @@ internal class LpHints(
     private val passiveCollection = if (collect) LpPassiveCollection(observe, charge) else null
     private var passivePoint: LpRelaxation? = null
     private var passiveState: LpExactState? = null
+    private val incidentTrace = if (traceIncidentChoices) OrdinaryIncidentForecast() else null
+    private var incidentPoint: LpRelaxation? = null
+    private var incidentOwner: LpExactState? = null
     private var freshRecord = false
     private var objectiveRecorded = false
     private var directionalChoice: VarRef? = null
@@ -54,6 +60,9 @@ internal class LpHints(
     }
 
     override fun recordObjective(relaxation: LpRelaxation, objective: Double) {
+        if (incidentPoint === relaxation) {
+            incidentOwner = if (objective.isFinite()) relaxation.model.exactState else null
+        }
         if (passiveChoice != null) {
             charge(2L)
             observe("PASSIVE_VARIABLE_OPTIMUM_CHECK")
@@ -144,6 +153,7 @@ internal class LpHints(
     }
 
     fun branch(variable: VarRef) {
+        incidentTrace?.clear()
         passiveValues?.clear()
         passiveCollection?.clear()
         passiveChoice?.branch(variable, if (passivePointCurrent()) solveStamp else -1)
@@ -289,6 +299,11 @@ internal class LpHints(
         passivePoint?.model?.exactState === passiveState
 
     private fun clearPassivePoint() {
+        if (incidentTrace != null) {
+            incidentTrace.clear()
+            incidentPoint = null
+            incidentOwner = null
+        }
         val choice = passiveChoice ?: return
         choice.clear()
         passiveValues?.clear()
@@ -325,6 +340,31 @@ internal class LpHints(
         }
         if (!collectReady || !current()) return alternatives
         return collection.select(variable, value(variable), alternatives, history, stamp, current)
+    }
+
+    fun traceOrdinaryIncident(
+        variable: VarRef,
+        alternatives: List<SearchDecision>,
+        session: PropagationSession,
+        objective: LinearObjective,
+        cancelled: ExecutionControl,
+        owner: () -> LpExactState?,
+    ) {
+        val trace = incidentTrace ?: return
+        val state = incidentOwner ?: return
+        val stamp = solveStamp
+        trace.observe(variable, value(variable), alternatives, session, objective, cutoff, state, stamp) {
+            !cancelled() && freshRecord && solveStamp == stamp &&
+                state === incidentOwner && state === incidentPoint?.model?.exactState && state === owner()
+        }
+    }
+
+    fun traceIncidentCommit(
+        decision: SearchDecision,
+        cancelled: ExecutionControl,
+        owner: LpExactState?,
+    ): OrdinaryIncidentForecast.Opportunity? = incidentTrace?.commit(decision, solveStamp, owner) {
+        !cancelled() && freshRecord && incidentOwner != null && incidentOwner === incidentPoint?.model?.exactState
     }
 
     private fun value(variable: VarRef): Double = if (!freshRecord) Double.NaN else when (variable) {
@@ -403,6 +443,11 @@ internal class LpHints(
 
     override fun record(relaxation: LpRelaxation, primal: DoubleArray, duals: DoubleArray) {
         componentValues = null
+        if (incidentTrace != null && cutoff.isFinite()) {
+            incidentTrace.clear()
+            incidentOwner = null
+            incidentPoint = relaxation
+        }
         if (passiveChoice != null) {
             charge(2L)
             observe("PASSIVE_VARIABLE_POINT")

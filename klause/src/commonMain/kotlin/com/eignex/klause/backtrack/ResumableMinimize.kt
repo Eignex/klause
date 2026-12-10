@@ -514,7 +514,9 @@ internal class ResumableMinimize(
         if (params.lpPlan.branching) {
             LpHints(problem.numIntVars, problem.numBoolVars, params.lpDirectionalGains,
                 sink.lp::observeDirectionalBranch, charge = { lpEngine.noteNodeOverhead(it) },
-                applyAdvice = params.lpDirectionalAdvice)
+                applyAdvice = params.lpDirectionalAdvice,
+                traceIncidentChoices = solver.traceOrdinaryIncidents && pausable && !rebindable &&
+                    problem.numRealVars == 0 && params.onEvent != null)
         } else
             null
 
@@ -1752,6 +1754,7 @@ internal class ResumableMinimize(
         private var sourcePreference: Pair<RootPrimalTargets, Long>? = null
         private var sourceDecision: SearchDecision? = null
         private var sourceValueObserved = false
+        private var incidentTraces = 0
 
         override fun onBranch(variable: VarRef) {
             sourcePreference = null
@@ -1762,6 +1765,14 @@ internal class ResumableMinimize(
         override fun onCommit(decision: SearchDecision, depth: Int) {
             if (decision === sourceDecision) observeRootValueCommit(decision, depth)
             lpHints?.commit(decision, depth, params.cancellation)
+            if (solver.traceOrdinaryIncidents && incidentTraces < 64) {
+                lpHints?.traceIncidentCommit(decision, params.cancellation, lpEngine.propagator.state)?.let { choice ->
+                    incidentTraces++
+                    params.onEvent?.invoke(SearchEvent.OrdinaryIncidentChoice(
+                        depth, choice.cutoff, choice.firstFloor, choice.secondFloor, choice.ordinary, choice.deferred,
+                    ))
+                }
+            }
         }
 
         override fun onRestart() {
@@ -1797,6 +1808,10 @@ internal class ResumableMinimize(
             if (sourcePreference != null) {
                 val first = ordered.firstOrNull()
                 if (first === alternatives.firstOrNull()) sourceDecision = first
+            } else if (solver.traceOrdinaryIncidents && incidentTraces < 64 && ordered === alternatives) {
+                lpHints?.traceOrdinaryIncident(variable, ordered, session, objective, params.cancellation) {
+                    lpEngine.propagator.state
+                }
             }
             return ordered
         }
@@ -1821,6 +1836,8 @@ internal class ResumableMinimize(
     }
 
     private inner class LpNodePolicy : SearchNodePolicy {
+        private var firstLpEntryObserved = false
+
         override fun beforeBranch(context: SearchContext): SearchNodeDisposition {
             slice.charge()
             if (pausable && slice.workExpired()) return SearchNodeDisposition.Pause
@@ -1850,6 +1867,10 @@ internal class ResumableMinimize(
             // bound lies within the optimality gap of the incumbent holds no point the search must still find.
             val lpBound = if (rebindable) externalBound
             else params.optimalityGap?.cutoff(effectiveBound) ?: effectiveBound
+            if (solver.traceFirstLpEntry && !firstLpEntryObserved) {
+                firstLpEntryObserved = true
+                params.onEvent?.invoke(SearchEvent.OrdinaryLpEntry(context.decisionLevel, externalBound, lpBound))
+            }
             val gapCutoff = lpBound < effectiveBound
             lpEngine.fixingCutoff = if (gapCutoff) effectiveBound else Double.NaN
             lpHints?.beginNode(context.decisionLevel, lpBound)

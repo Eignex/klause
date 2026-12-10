@@ -2,6 +2,7 @@ package com.eignex.klause.solver.result
 
 import com.eignex.klause.portfolio.PortfolioEvent
 import com.eignex.klause.solver.search.SearchComponentStop
+import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.solver.search.SearchStopCause
 
 /**
@@ -12,6 +13,19 @@ import com.eignex.klause.solver.search.SearchStopCause
  * thread: keep them cheap and non-blocking, and don't touch engine state from them.
  */
 sealed interface SearchEvent {
+    /** A committed ordinary split with a prospective incident-order change. */
+    data class OrdinaryIncidentChoice(
+        val depth: Int,
+        val cutoff: Double,
+        val firstFloor: Long,
+        val secondFloor: Long,
+        val ordinary: SearchDecision,
+        val deferred: SearchDecision,
+    ) : SearchEvent
+
+    /** The cutoff present at the first finite LP bound attempt. */
+    data class OrdinaryLpEntry(val depth: Int, val externalBound: Double, val cutoff: Double) : SearchEvent
+
     /** Retained component-terminal provenance; it supplies no completeness or retry authority. */
     data class BacktrackComponentStop(
         /** First component-terminal observation, retained across slice rearming. */
