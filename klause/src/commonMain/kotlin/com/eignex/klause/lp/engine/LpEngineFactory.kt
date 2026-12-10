@@ -149,8 +149,7 @@ internal data class LpSolveContext(
     val startArbitraryPrecision: Boolean = false,
     val preserveOverflowCheckpoint: Boolean = true,
     val onQuery: ((LpQueryObservation) -> Unit)? = null,
-    // Deductions consume float results within tolerances instead of exact certificates. Only the finite pipeline
-    // selects it from source semantics; open theories and source LP optimization keep exact certification.
+    // Deductions consume float results within tolerances. The finite pipeline selects this mode from source semantics.
     val numericalDeductions: Boolean = false,
     val refinementLimits: LpRefinementLimits = LpRefinementLimits(),
     val exactContinuationLimits: ExactContinuationLimits? = null,

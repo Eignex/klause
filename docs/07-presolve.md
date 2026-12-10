@@ -16,6 +16,12 @@ root bake then establishes the propagation fixpoint of the root model; optional
 failed-literal and singleton arc consistency tiers extend it from the presolve lane,
 so the engine never depends on presolve. Finite rounds follow.
 
+For numerical satisfaction and optimization, finite route preparation lowers
+real extrema into rows and private binary selectors. Its source mapping composes
+with finite presolve, so any reconstruction that reads a selector runs before the
+witness drops those columns. Acceptance checks the reconstructed point against the
+original extrema under the source tolerance.
+
 Source and finite rounds share one bounded-fixpoint scheduler. A pass above the
 cheapest tier reruns only after other passes changed at least 1% of the model and met
 its observed cost/yield threshold: charged analysis and rebuild work, divided by the

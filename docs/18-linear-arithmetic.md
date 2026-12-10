@@ -145,10 +145,12 @@ Mixed components can reuse a continuous point after checking the asserted intege
 bounds; source integrality, finite-domain membership and all selected rows remain
 required before publishing a complete witness.
 Pure-real complete traversal can recheck that point against the selected source comparisons
-before materializing pending LP bounds. Source activities are cached for that owned
-point, while current Boolean constants, strictness and disequality directions are
-checked on each use. Failed checks flush pending source bounds before another LP
-query; successful reuse leaves them pending and supplies no conflict authority.
+before materializing pending LP bounds. The checked LP bounds cover a committed
+comparison while its assertion scope remains active. Pending comparisons and
+disequality directions use the source activities cached for that owned point,
+with current Boolean constants and strictness. Failed checks flush pending source
+bounds before another LP query; successful reuse leaves them pending and supplies
+no conflict authority.
 An unresolved disequality requires ordinary source assertion and direction selection
 before the point can be reused, so search cannot repeat an already assigned split.
 For an unchanged point, the prepared Boolean-input index selects rows whose inputs
@@ -599,6 +601,28 @@ and [MixedRealCompletion](../klause/src/commonMain/kotlin/com/eignex/klause/theo
 implement witness recovery.
 [ComponentPlan](../klause/src/commonMain/kotlin/com/eignex/klause/solver/pipeline/ComponentPlan.kt)
 owns finite/theory decomposition; the open route is `EXACT_LIRA`.
+
+## Numerical open linear search
+
+MPS and FlatZinc with positive feasibility tolerance can take the shared linear
+traversal. An LP at a selected Boolean branch contains the active affine rows
+and original column bounds. A missing side stays infinite. Disequalities select
+one of their two sides, and integer indicator rows enter the relaxation when
+their pins are established. Fractional integer points supply complementary
+floor and successor branches. A retained sparse LP can reuse its matrix and
+factors across integer branches.
+
+The float engine's completed infeasible and optimal results decide node
+infeasibility and objective bounds under its scaled tolerances. An optimum needs
+a source-checked point and coverage of the remaining branches. A second float
+query can maximize a common slack to find a point inside strict rows. A failed
+witness check, an unresolved strict boundary or an exhausted allowance can leave
+an incomplete result, with any accepted incumbent retained.
+
+[LinearAuthorityTraversal](../klause/src/commonMain/kotlin/com/eignex/klause/solver/pipeline/LinearAuthorityTraversal.kt)
+owns the shared traversal and
+[NumericalLinearLp](../klause/src/commonMain/kotlin/com/eignex/klause/lp/optimization/NumericalLinearLp.kt)
+owns the scoped float LPs.
 
 ---
 

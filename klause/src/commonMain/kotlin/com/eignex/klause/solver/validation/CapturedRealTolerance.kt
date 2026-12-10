@@ -120,8 +120,9 @@ internal fun verifyCapturedRealTolerance(
     sample: Sample,
     policy: SourceTolerance,
     cancellation: ExecutionControl,
+    integerRows: Boolean = true,
 ): Verification<Sample, Unit> =
-    RealToleranceScope.of(source).verify(source, sample, policy, cancellation, integerRows = true)
+    RealToleranceScope.of(source).verify(source, sample, policy, cancellation, integerRows)
 
 // Whether some relation over real coordinates reads a positive feasibility slack.
 internal fun Problem.readsRealSlack(): Boolean {

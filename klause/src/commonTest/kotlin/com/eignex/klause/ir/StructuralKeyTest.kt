@@ -28,6 +28,21 @@ class StructuralKeyTest {
         }
     }
 
+    @Test
+    fun `ascending pairs should match the key for permuted pairs with stable ties`() {
+        val ascending = intArrayOf(Int.MIN_VALUE, -1, -1, Int.MAX_VALUE)
+        val permuted = intArrayOf(Int.MAX_VALUE, Int.MIN_VALUE, -1, -1)
+
+        val expected = StructuralKey.of(FactorKind.LINEAR) {
+            pairsByKey(permuted) { (it + 3L) % permuted.size }
+        }
+        val actual = StructuralKey.of(FactorKind.LINEAR) {
+            pairsByKey(ascending) { it.toLong() }
+        }
+
+        assertEquals(expected, actual)
+    }
+
     private fun key(expectedWords: Int): StructuralKey = StructuralKeyBuilder(expectedWords).apply {
         int(7)
         longs(LongArray(40) { it.toLong() })

@@ -59,8 +59,12 @@ internal class ExactComparison(
 
     // [direction] is read only for a `≠`. An integer disequality tightens by one; a continuous one turns
     // strict, because no next value exists below a real bound.
-    fun rowsInto(rows: MutableList<ExactRationalInequality>, direction: LinearOp? = null) {
-        if (terms.isEmpty()) {
+    fun rowsInto(
+        rows: MutableList<ExactRationalInequality>,
+        direction: LinearOp? = null,
+        retainConstant: Boolean = false,
+    ) {
+        if (terms.isEmpty() && !retainConstant) {
             val holds = when (op) {
                 LinearOp.LE -> if (strict) BigFraction.ZERO < bound else BigFraction.ZERO <= bound
                 LinearOp.GE -> if (strict) BigFraction.ZERO > bound else BigFraction.ZERO >= bound

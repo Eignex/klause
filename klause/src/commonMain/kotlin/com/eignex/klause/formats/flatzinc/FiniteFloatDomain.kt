@@ -2,7 +2,12 @@ package com.eignex.klause.formats.flatzinc
 
 import com.eignex.klause.lowering.FloatCoordinate
 
-internal data class FiniteFloatDomain(val constraintIndex: Int, val variable: FloatCoordinate, val values: DoubleArray)
+internal data class FiniteFloatDomain(
+    val constraintIndex: Int,
+    val variable: FloatCoordinate,
+    val values: DoubleArray,
+    val elementIndex: FznExpr? = null,
+)
 
 internal fun FlatZincCompiler.collectFiniteFloatDomains(): List<FiniteFloatDomain> {
     val equalities = HashMap<Int, Pair<FloatCoordinate, Double>>()
@@ -41,7 +46,8 @@ internal fun FlatZincCompiler.collectFiniteFloatDomains(): List<FiniteFloatDomai
         if (c.name == "array_float_element" && c.args.size == 3) {
             val variable = (resolveFloatVarOrConst(c.args[2]) as? FloatRef.Var)?.bk
                 ?: return@mapIndexedNotNull null
-            return@mapIndexedNotNull FiniteFloatDomain(index, variable, evalFloatConstArray(c.args[1]))
+            return@mapIndexedNotNull FiniteFloatDomain(index, variable, evalFloatConstArray(c.args[1]),
+                elementIndex = c.args[0])
         }
         val guards = when {
             c.name == "bool_clause" && c.args.size == 2 && boolVariables(c.args[1])?.isEmpty() == true ->

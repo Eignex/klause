@@ -169,7 +169,7 @@ private fun Factor.generalExecutionCapabilities(): FactorExecutionCapabilities? 
         scoring = ScoringCapability.INERT, relaxation = RelaxationCapability.NONE,
         inertReason = "Empty real membership is enforced by finite propagation and exact source certification.",
     ) else realArithmetic.copy(scoring = ScoringCapability.INERT, relaxation = RelaxationCapability.NONE)
-    is ContinuousProduct -> if (finiteChoices?.hasGuards == true) realArithmetic else
+    is ContinuousProduct -> if (finiteChoices?.hasGuards == true || finiteChoices?.size == 1) realArithmetic else
         realArithmetic.copy(relaxation = RelaxationCapability.NONE)
     is ObjectiveBoundFactor -> objectiveOverlay
     is GaussianXor, is DifferenceSystem -> redundantRows

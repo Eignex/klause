@@ -78,6 +78,7 @@ internal class FlatZincCompiler(
     internal val realLo = ArrayList<Double>()
     internal val realHi = ArrayList<Double>()
     internal val finiteFloatChoices = HashMap<Int, DoubleArray>()
+    internal val finiteFloatElements = HashMap<Int, FiniteFloatDomain>()
     internal val floatValueLiterals = HashMap<Pair<Int, Double>, Int>()
     internal val integerFloatSources = HashMap<Int, Int>()
 
@@ -597,7 +598,7 @@ internal class FlatZincCompiler(
         }
     }
 
-    internal fun synthesizeOutputItems(): List<OutputItem>? {
+    internal fun synthesizeOutputItems(): List<OutputItem> {
         val items = ArrayList<OutputItem>()
         for (decl in model.varDecls) {
             val asArray = decl.annotations.firstOrNull { it.name == "output_array" }
@@ -616,7 +617,7 @@ internal class FlatZincCompiler(
                 }
             }
         }
-        return if (items.isEmpty()) null else items
+        return items
     }
 
     internal fun compileOutput(items: List<FznExpr>): List<OutputItem> = items.map { compileOutputItem(it) }

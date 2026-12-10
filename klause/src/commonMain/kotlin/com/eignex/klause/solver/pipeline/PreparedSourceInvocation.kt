@@ -1,6 +1,7 @@
 package com.eignex.klause.solver.pipeline
 
 import com.eignex.klause.ir.SearchHints
+import com.eignex.klause.ir.SourceFormat
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.validation.readsToleranceSlack
 import com.eignex.klause.util.ExecutionControl
@@ -77,8 +78,12 @@ class PreparedSourceInvocation internal constructor(
 
     internal val enginePlan: PreparedSourcePlan? get() = preparedPlan
 
-    // The open and polynomial theories decide exact formulas, and no numerical procedure stands in for them, so a
-    // source whose acceptance reads a slack declines those routes.
+    internal val usesNumericalOpenLinear: Boolean get() {
+        val semantics = source.semantics.effective
+        return semantics.feasibilityTolerance?.isExact == false && !request.linearToleranceEnvelope &&
+            (semantics.format == SourceFormat.MPS || semantics.format == SourceFormat.FLATZINC)
+    }
+
     internal val readsToleranceSlack: Boolean by lazy {
         (linearSource?.view?.model ?: source.problem).readsToleranceSlack()
     }

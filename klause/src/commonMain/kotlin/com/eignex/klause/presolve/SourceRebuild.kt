@@ -67,11 +67,16 @@ internal sealed interface RebuildStep {
     ) : RebuildStep
 }
 
-// Immutable and lane-neutral, in recovery order. The witness adapter truncates appended Boolean
-// coordinates to [sourceBoolVars] after all steps have read them.
-internal class SourceRebuilds(steps: List<RebuildStep>, val sourceBoolVars: Int? = null) {
+// Immutable and lane-neutral, in recovery order. The witness adapter truncates appended coordinates
+// after all steps have read them.
+internal class SourceRebuilds(
+    steps: List<RebuildStep>,
+    val sourceBoolVars: Int? = null,
+    val sourceIntVars: Int? = null,
+) {
     init {
         require(sourceBoolVars == null || sourceBoolVars >= 0)
+        require(sourceIntVars == null || sourceIntVars >= 0)
     }
 
     internal val steps: List<RebuildStep> = steps.map { step ->
@@ -102,7 +107,7 @@ internal class SourceRebuilds(steps: List<RebuildStep>, val sourceBoolVars: Int?
         }
     }
 
-    val isEmpty: Boolean get() = steps.isEmpty() && sourceBoolVars == null
+    val isEmpty: Boolean get() = steps.isEmpty() && sourceBoolVars == null && sourceIntVars == null
 
     val touchesInts: Boolean get() = steps.any {
         it is RebuildStep.AffineValue || it is RebuildStep.QuotientValue || it is RebuildStep.ComparisonValue ||
@@ -280,7 +285,9 @@ internal class SourceRebuilds(steps: List<RebuildStep>, val sourceBoolVars: Int?
         fun compose(passes: List<SourceRebuilds>): SourceRebuilds {
             val steps = passes.asReversed().flatMap { it.steps }
             val sourceBoolVars = passes.firstNotNullOfOrNull { it.sourceBoolVars }
-            return if (steps.isEmpty() && sourceBoolVars == null) NONE else SourceRebuilds(steps, sourceBoolVars)
+            val sourceIntVars = passes.firstNotNullOfOrNull { it.sourceIntVars }
+            return if (steps.isEmpty() && sourceBoolVars == null && sourceIntVars == null) NONE else
+                SourceRebuilds(steps, sourceBoolVars, sourceIntVars)
         }
     }
 }
@@ -293,21 +300,25 @@ internal fun SourceRebuilds.asSampleLift(): ((Sample) -> Sample)? = if (isEmpty)
         val bools = sample.bools
         val sourceBools = sourceBoolVars ?: bools.size
         require(sourceBools <= bools.size) { "reconstruction cannot extend the reduced Boolean namespace" }
+        val sourceInts = sourceIntVars ?: sample.numIntVars
+        require(sourceInts <= sample.numIntVars) { "reconstruction cannot extend the reduced integer namespace" }
+        val sourceBoolsEqual = sourceBools == bools.size
         val exact = sample.exactInts
         if (exact == null) {
             val ints = sample.ints
             rebuildInto(bools, ints)
-            sample.copy(bools = if (sourceBools == bools.size) bools else bools.copyOf(sourceBools), ints = ints)
+            sample.copy(bools = if (sourceBoolsEqual) bools else bools.copyOf(sourceBools),
+                ints = if (sourceInts == ints.size) ints else ints.copyOf(sourceInts))
         } else {
             val ints = exact.toTypedArray()
             rebuildInto(bools, ints)
-            val finite = if (ints.all { it.fitsLong() }) {
-                LongArray(ints.size) { ints[it].toLongExact() }
+            val finite = if ((0 until sourceInts).all { ints[it].fitsLong() }) {
+                LongArray(sourceInts) { ints[it].toLongExact() }
             } else {
                 emptyLongArray()
             }
-            sample.copy(bools = if (sourceBools == bools.size) bools else bools.copyOf(sourceBools),
-                ints = finite, exactInts = ints.toList())
+            sample.copy(bools = if (sourceBoolsEqual) bools else bools.copyOf(sourceBools),
+                ints = finite, exactInts = ints.asList().take(sourceInts))
         }
     }
 }

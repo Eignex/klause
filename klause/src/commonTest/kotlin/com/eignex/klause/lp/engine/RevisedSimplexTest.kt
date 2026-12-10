@@ -16,6 +16,166 @@ import kotlin.test.assertTrue
 class RevisedSimplexTest {
 
     @Test
+    fun `a cold start optimizes an upper open column capped by rows`() {
+        val builder = LpBuilder()
+        val x = builder.addOpenAboveVar(0, cost = -1)
+        val y = builder.addVar(0, 10)
+        builder.addRow(intArrayOf(y), longArrayOf(1), Relation.GE, 1)
+        builder.addRow(intArrayOf(x, y), longArrayOf(1, -1), Relation.LE, 3)
+        for (rhs in 20L..22L) builder.addRow(intArrayOf(y), longArrayOf(1), Relation.LE, rhs)
+        val model = builder.build(Sense.MINIMIZE)
+
+        val result = assertNotNull(RevisedSimplex(model).use { it.solve() })
+
+        assertTrue(result.optimal)
+        assertEquals(13.0, result.primal[x], 1e-9)
+        assertEquals(-13.0, result.objective, 1e-9)
+    }
+
+    @Test
+    fun `a cold start retains a recession direction for an improving upper open column`() {
+        val builder = LpBuilder()
+        val x = builder.addOpenAboveVar(0, cost = -1)
+        val y = builder.addOpenAboveVar(0)
+        builder.addRow(intArrayOf(x, y), longArrayOf(1, -1), Relation.LE, 1)
+        val model = builder.build(Sense.MINIMIZE)
+
+        RevisedSimplex(model).use { solver ->
+            repeat(2) {
+                val result = solver.resolveBounds()
+
+                assertNull(result)
+                assertEquals(LpFloatTermination.UNBOUNDED_CANDIDATE, solver.lastTermination)
+                val direction = assertNotNull(solver.floatRecession).direction
+                assertTrue(direction[x] > 0.0 && direction[y] >= direction[x])
+            }
+        }
+    }
+
+    @Test
+    fun `a cold start refutes contradictory rows over an improving upper open column`() {
+        val builder = LpBuilder()
+        val x = builder.addOpenAboveVar(0, cost = -1)
+        builder.addRow(intArrayOf(x), longArrayOf(1), Relation.GE, 14)
+        builder.addRow(intArrayOf(x), longArrayOf(1), Relation.LE, 13)
+        val model = builder.build(Sense.MINIMIZE)
+
+        RevisedSimplex(model).use { solver ->
+            val result = solver.solve()
+
+            assertNull(result)
+            assertEquals(LpFloatTermination.INFEASIBLE_CANDIDATE, solver.lastTermination)
+            assertNotNull(floatFarkasRay(model, assertNotNull(solver.infeasibleRay)))
+        }
+    }
+
+    @Test
+    fun `a cold start accounts for a costed logical in its reduced costs`() {
+        val builder = LpBuilder()
+        val x = builder.addOpenAboveVar(0)
+        builder.addRow(intArrayOf(x), longArrayOf(1), Relation.LE, 13)
+        val authority = assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel())
+        val objective = authority.objective.withCosts(listOf(ExactLpNumber.of(0L), ExactLpNumber.of(1L)))
+        val model = assertNotNull(authority.withObjective(objective).toIntegerModel())
+
+        val result = assertNotNull(RevisedSimplex(model).use { it.solve() })
+
+        assertTrue(result.optimal)
+        assertEquals(13.0, result.primal[x], 1e-9)
+        assertEquals(0.0, result.objective, 1e-9)
+    }
+
+    @Test
+    fun `a cold start repairs feasibility through an upper open column with a small phase one price`() {
+        val builder = LpBuilder()
+        val x = builder.addOpenAboveVar(0, cost = -1)
+        val y = builder.addOpenAboveVar(0)
+        builder.addRow(intArrayOf(x), longArrayOf(1), Relation.GE, 2)
+        builder.addRow(intArrayOf(x, y), longArrayOf(20_000_000, -1), Relation.LE, 20_000_000)
+        builder.addRow(intArrayOf(x), longArrayOf(1), Relation.LE, 3)
+        val model = builder.build(Sense.MINIMIZE)
+
+        val result = assertNotNull(RevisedSimplex(model, scalingOptions = LpScalingOptions(enabled = false)).use {
+            it.solve()
+        })
+
+        assertTrue(result.optimal)
+        assertEquals(-3.0, result.objective, 1e-9)
+        assertEquals(3.0, result.primal[x], 1e-9)
+        assertTrue(result.primal[y] >= 40_000_000.0)
+    }
+
+    @Test
+    fun `a cold start withholds the objective bound when feasibility repair exhausts the pivot budget`() {
+        val builder = LpBuilder()
+        val x = builder.addOpenAboveVar(0, cost = -1)
+        builder.addRow(intArrayOf(x), longArrayOf(1), Relation.GE, 1)
+        builder.addRow(intArrayOf(x), longArrayOf(1), Relation.LE, 13)
+        val model = builder.build(Sense.MINIMIZE)
+
+        RevisedSimplex(model, iterationLimit = 1).use { solver ->
+            val result = solver.solve()
+
+            assertNull(result)
+            assertEquals(LpFloatTermination.PIVOTS, solver.lastTermination)
+        }
+    }
+
+    @Test
+    fun `a cold start can await more iterations between feasibility repair and optimization`() {
+        val builder = LpBuilder()
+        val x = builder.addOpenAboveVar(0, cost = -1)
+        builder.addRow(intArrayOf(x), longArrayOf(1), Relation.LE, 13)
+        val model = builder.build(Sense.MINIMIZE)
+
+        RevisedSimplex(model).use { solver ->
+            solver.openSolve(LpFloatAllowance(Long.MAX_VALUE, 1), retainFundingStop = true).use { cursor ->
+                assertIs<LpSolveStep.Paused>(cursor.advance())
+                assertTrue(solver.promoteSolve(LpFloatAllowance(Long.MAX_VALUE, 16)))
+                val result = assertIs<LpSolveStep.Completed<FloatLpResult?>>(cursor.advance()).value
+
+                assertEquals(13.0, assertNotNull(result).primal[x], 1e-9)
+            }
+        }
+    }
+
+    @Test
+    fun `a cold start declines a refutation with a small eligible feasibility pivot`() {
+        val builder = LpBuilder()
+        val x = builder.addOpenAboveVar(0, cost = -1)
+        val y = builder.addOpenAboveVar(0)
+        builder.addRow(intArrayOf(x, y), longArrayOf(1, -1), Relation.GE, 2)
+        builder.addRealRow(intArrayOf(x, y), doubleArrayOf(2.0, -2.00000005), Relation.LE, 2.0)
+        val model = builder.build(Sense.MINIMIZE)
+
+        RevisedSimplex(model, scalingOptions = LpScalingOptions(enabled = false)).use { solver ->
+            val result = solver.solve()
+
+            assertNull(result)
+            assertEquals(LpFloatTermination.NUMERICAL, solver.lastTermination)
+            assertNull(solver.infeasibleRay)
+        }
+    }
+
+    @Test
+    fun `a cold start declines a recession direction that violates a nearly parallel row`() {
+        val builder = LpBuilder()
+        val x = builder.addOpenAboveVar(0, cost = -1)
+        val y = builder.addOpenAboveVar(0)
+        builder.addRow(intArrayOf(x, y), longArrayOf(1, -1), Relation.LE, 0)
+        builder.addRealRow(intArrayOf(x, y), doubleArrayOf(-0.99999995, 1.0), Relation.LE, 1.0)
+        val model = builder.build(Sense.MINIMIZE)
+
+        RevisedSimplex(model, scalingOptions = LpScalingOptions(enabled = false)).use { solver ->
+            val result = solver.solve()
+
+            assertNull(result)
+            assertEquals(LpFloatTermination.NUMERICAL, solver.lastTermination)
+            assertNull(solver.floatRecession)
+        }
+    }
+
+    @Test
     fun `basis directional costs preserve source units and seated directions`() {
         for (sense in listOf(Sense.MINIMIZE, Sense.MAXIMIZE)) {
             for (upperSeated in listOf(false, true)) {

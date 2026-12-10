@@ -444,9 +444,10 @@ or non-optimal float point leaves the leaf undecided, and a search that ends wit
 undecided leaves and no answer reports unknown. An infeasible leaf LP refutes the leaf and keeps its lemma; a
 numerical refutation is the engine's, under its own scaled tolerance
 ([numerical deductions](21-lp-engine.md#numerical-and-exact-deductions)). The LP states
-only the envelope of an absolute value, an extremum, a finite membership or a choice
-product, and the closure of a disjunction, disequality or strict row, so a leaf whose
-float point lies off such a relation stays undecided. Minimization completes its leaves
+the envelope of an absolute value or finite membership and the closure of a disjunction,
+disequality or strict row. A declared singleton or a constant-array element selected by
+the leaf's integer index supplies an affine product row. Source acceptance checks the
+complete point. Minimization completes its leaves
 the same way when the objective reads no real coordinate. At zero tolerance a leaf with
 an absolute value, finite membership or choice product that the leaf LP leaves undecided
 is completed by an exact search over the linear encodings of the source relations at the
@@ -492,20 +493,18 @@ whose false side is a strict complement, or a strict row at zero tolerance),
 since leaf completion attains no supremum, and when all solutions are requested. The
 finite lane, for sources with integer columns too, states each unconditional strict row
 as its closed row, so every engine on the original source decides the row acceptance
-reads. An optimum against it is attained. It also leaves each real minimum and
-maximum inert during search and enforces it at the leaf: acceptance reads it at the
-float point under a tolerance, and the exact completion chooses the selected operand at
-zero tolerance. In a source with
+reads. An optimum against it is attained. With a positive tolerance, selector rows
+enforce each real minimum and maximum during search. In a source with
 integer columns, a reified non-strict row takes the finite lane and its false side
 holds exactly there. A source the finite lane cannot complete, such as one with an open
 integer or, under `--exact`, an extremum, routes to the linear theory. A real product
 without finite choices or a power above one routes to the polynomial theory, which
-states each unconditional strict row as its closed row. Both theories decide the exact
-source, strict rows included, so under a positive tolerance that acceptance reads, a
-source routed to either reports UNKNOWN as unsupported. Routing still proves open
-integer bounds that send a source to the finite lane, but it refutes nothing under
-such a tolerance. Completed finite search reports its optimum or refutation under this
-numerical policy.
+states each unconditional strict row as its closed row. With positive tolerance,
+open affine sources use [numerical branch-and-bound](18-linear-arithmetic.md#numerical-open-linear-search);
+the Boolean traversal selects reified rows and both sides of disequalities.
+The float LP decides node bounds and infeasibility. A point still has to pass the
+FlatZinc source check. A resource stop or unresolved search returns an incomplete
+result. The exact polynomial route declines when acceptance reads a positive slack.
 
 `--exact` zeroes the tolerance, so completion and LP certification are exact. It
 preserves continuous variables and open bounds, routes linear
@@ -523,6 +522,10 @@ within the declared slack of its bound is accepted under the numerical policy;
 zero tolerance requires the exact defining relation and bound together.
 
 ### MiniZinc output rendering
+
+FlatZinc assignments come from the explicit output clause or the declarations
+marked `output_var` and `output_array`. A model with an empty output specification
+still emits a solution separator.
 
 Exact coordinates are emitted as `% klause-exact:` comments beside
 MiniZinc-compatible decimal assignments. Rational coordinates retain their fraction;

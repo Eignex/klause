@@ -7,7 +7,7 @@ import com.eignex.klause.localsearch.Completion
 import com.eignex.klause.localsearch.LocalSearchModel
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.lp.engine.LpVerdict
-import com.eignex.klause.lp.hasCompleteGuardedLpCompletion
+import com.eignex.klause.lp.hasCompleteLpCompletion
 import com.eignex.klause.lp.relaxation.LeafRealSolver
 import com.eignex.klause.lp.relaxation.leafRealFeasibility
 import com.eignex.klause.portfolio.LeafRealCompletion
@@ -191,7 +191,7 @@ class ContinuousProductEncoderTest {
 
             val selected = FactorProjectionProviders.Default.prepare(source)
 
-            assertEquals(complete, factor.hasCompleteGuardedLpCompletion())
+            assertEquals(complete, factor.hasCompleteLpCompletion())
             assertNotNull(selected.linearTheoryModel(EncodingTarget.LINEAR))
         }
     }

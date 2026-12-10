@@ -337,9 +337,11 @@ internal fun executeLinearSource(
 
                         is OpenTheoryOptimum.Unbounded -> {
                             assignment(optimum.witness)
-                            unboundedBaseCovered = coversUnboundedBase(
-                                (prepared.check(optimum.witness, stop) as? LinearSourceCheck.Accepted)?.witness,
-                            )
+                            val base = (prepared.check(optimum.witness, stop) as? LinearSourceCheck.Accepted)?.witness
+                            unboundedBaseCovered = coversUnboundedBase(base)
+                            unboundedSourceRay = base != null && execution.numericalRecessionDirection?.let {
+                                checkLinearSourceRecession(base, it, stop, withinRounding = true)
+                            } == true
                             native = LinearSourceConclusion.UNBOUNDED
                         }
 

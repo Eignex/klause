@@ -143,8 +143,14 @@ rows, source and derived, carry no tolerance of their own: the engine's feasibil
 tolerance on its own scaled rows is their row tolerance.
 Safeguards include small-pivot checks, refactor and
 recompute, logical repair, unscaled fallback and bounded Bland recovery on primal
-stalls. A dual-infeasible cold slack basis can try bounded dual phase I on a working
-copy; an artificial box never authorizes a source proof, ray or bound.
+stalls. A compact cold start checks whether its seated columns satisfy the reduced-cost
+signs. If the basis is dual-infeasible, dual simplex with a zero objective repairs
+feasibility on the original bounds before primal simplex prices the source objective.
+Both phases share the solve allowance. A feasibility iterate supplies no objective
+bound. A skipped small pivot cannot establish a refutation in that feasibility pass,
+and a compact primal recession direction must satisfy the scaled rows to rounding.
+An exact-state cold start can try bounded dual phase I with an artificial box, whose
+bounds and rays supply no source authority.
 
 [simplex.basis](../klause/src/commonMain/kotlin/com/eignex/klause/simplex/basis)
 owns sparse and small dense elimination, DFS reach, Forrest-Tomlin updates, logical
@@ -215,13 +221,12 @@ route, companion or arm under a positive tolerance falls back to, retries in or 
 with exact arithmetic, whatever the model's shape. A model the numerical paths cannot
 decide is answered `UNKNOWN`; the user reruns such a model with `--exact`. Exact
 arithmetic runs under a positive tolerance only when the user requests it, through the
-absolute-tolerance envelope option. Every finite search that solves an LP takes the
-selected mode: the backtrack arms, the core-guided worker's queries, ALNS repair searches
-and the searches these open on reduced models. A numerical real leaf publishes a point only
-when the caller accepts it in source coordinates, including leaves with only declared real bounds.
-Source LP optimization, the open theories, the
-polynomial and transcendental routes and model counting, which a source read within a
-slack does not reach, keep exact certification; leaf witnesses follow the source tolerance.
+absolute-tolerance envelope option. Every finite worker that solves an LP uses the
+invocation's mode, including local search, core-guided queries and ALNS repair searches.
+A numerical real leaf publishes a point only when the caller accepts it in source
+coordinates, including leaves with only declared real bounds. Numerical open linear search
+uses float LP declarations under the same policy. Exact theory routes and model counting
+keep exact certification when their source policy admits that authority.
 A requested absolute MPS tolerance envelope uses exact deductions and completion
 throughout, because its working rows already state the accepted set. The envelope that
 binary64 MPS with only integer columns takes without a request uses numerical deductions.
@@ -292,7 +297,9 @@ dependencies to the engine. `LpCertificationPolicy` is the immutable acceptance
 seam: certifiers always compute and report their observations, and the policy
 decides which results may be used. A source check grants no permission to accept a
 floating optimum. Finite deductions consult no certifier unless exact certification is
-selected ([numerical and exact deductions](#numerical-and-exact-deductions)); open theories always certify.
+selected ([numerical and exact deductions](#numerical-and-exact-deductions)).
+The [numerical open linear traversal](18-linear-arithmetic.md#numerical-open-linear-search)
+also consumes float LP declarations under positive tolerance.
 
 Model-facing solves state an explicit claim: bound, contradiction, feasible completion or
 attained optimum. Bound requests use dual-only reconstruction without primal recovery;

@@ -22,7 +22,7 @@ data class FlatZincProgram(
     val floatVarsByName: Map<String, FloatCoordinate>,
     /** Declared arrays by name. */
     val arraysByName: Map<String, FlatZincArray>,
-    /** Ordered output items or null when no output clause exists. */
+    /** Ordered output items, empty for an empty solution block, or null to render all scalar coordinates. */
     val outputItems: List<OutputItem>?,
     /** Search hints inferred from search annotations. */
     val searchHints: FlatZincSearchHints?,

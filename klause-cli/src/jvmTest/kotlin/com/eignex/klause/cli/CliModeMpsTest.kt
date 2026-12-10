@@ -129,7 +129,7 @@ class CliModeMpsTest {
     }
 
     @Test
-    fun `declining MPS bound closure should leave an open model to the exact policy`() {
+    fun `open MPS search should optimize when bound closure is disabled`() {
         val mps = File.createTempFile("cli", ".mps").apply {
             writeText(
                 "NAME          T\nROWS\n N  COST\n L  R1\nCOLUMNS\n" +
@@ -159,14 +159,12 @@ class CliModeMpsTest {
             assertTrue("o -5" in kept.lines(), kept)
             assertTrue("v x=5" in kept.lines(), kept)
             assertTrue("c frontendRoutingOutcome=open" in declined.lines(), declined)
-            if (exact) {
-                assertTrue("c reportedBackend=linear-authority" in declined.lines(), declined)
-                assertTrue("s OPTIMUM FOUND" in declined, declined)
-                assertTrue("v x=5" in declined, declined)
-                assertFalse("cancelled" in declined, declined)
-            } else {
-                assertTrue("s UNKNOWN" in declined.lines(), declined)
-            }
+            val backend = if (exact) "linear-authority" else "numerical-linear"
+            assertTrue("c reportedBackend=$backend" in declined.lines(), declined)
+            assertTrue("s OPTIMUM FOUND" in declined.lines(), declined)
+            assertTrue("o -5" in declined.lines(), declined)
+            assertTrue("v x=5" in declined.lines(), declined)
+            assertFalse("cancelled" in declined, declined)
         }
     }
 }

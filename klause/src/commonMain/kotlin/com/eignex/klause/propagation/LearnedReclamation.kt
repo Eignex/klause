@@ -135,7 +135,7 @@ internal fun PropagationState.prepareReclamation(
     nativeEngine?.prepareReclamation(budget, retained, keep)?.let { return retained }
     for (i in 0 until count) {
         budget.visit()
-        retained[i] = retained[i] || (!learned.retiredOf(i) &&
+        retained[i] = retained[i] || (i != expiredSubtreeIntegerRowIndex && !learned.retiredOf(i) &&
             (learned.store[i, GeneralLearnedRows.PERMANENT] == 1 || keep(i, learned.store[i, GeneralLearnedRows.LBD])))
     }
     if (factorAttribution != null) budget.atomic(count.toLong() * count)

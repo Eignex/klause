@@ -37,6 +37,7 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
+import com.eignex.util.numbers.isZero
 import kotlin.time.ComparableTimeMark
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TimeSource
@@ -84,6 +85,7 @@ internal class LinearAuthorityInvocation(
     frontierBranching: SourceReliabilityBranching = SourceReliabilityBranching.SourceOrder,
     private val automaticCapacityColumns: Int? = null,
     private val clock: TimeSource.WithComparableMarks = TimeSource.Monotonic,
+    numerical: ((SourceLpBudget, (Sample, BigFraction) -> Unit) -> NumericalLinearSearch)? = null,
 ) : AutoCloseable {
     init {
         require(borrowedAuthority?.funding == null || borrowedAuthority.funding === funding) {
@@ -130,6 +132,7 @@ internal class LinearAuthorityInvocation(
     private var result: LinearInvocationResult? = null
     private val budget = SourceLpBudget(maxOperations = params.sourceLpOperations,
         onWork = state.smt::observeSourceLp, funding = funding)
+    val numericalSearch = numerical?.invoke(budget) { sample, value -> acceptOffer(sample, value, external = false) }
     private val completion = if (params.sourceIncumbentCompletion)
         LinearIncumbentCompletion(budget, incumbentCompletionCheck, sharedCompletions,
             observe = ::observeCompletion) else null
@@ -139,8 +142,11 @@ internal class LinearAuthorityInvocation(
     fun captureTo(journal: LinearAuthorityCapture) = component.captureTo(journal)
     val work: Long get() = state.work.spent.let { it + minOf(funding.spent / LP_WORK_PER_NODE, Long.MAX_VALUE - it) }
     val stats: SolveStats get() = SolveStats(
-        run = SolveStats.EMPTY.run.copy(backend = "linear-authority",
-            wallMs = started.elapsedNow().inWholeMilliseconds, timedOut = params.timeout()),
+        run = SolveStats.EMPTY.run.copy(
+            backend = if (numericalSearch == null) "linear-authority" else "numerical-linear",
+            wallMs = started.elapsedNow().inWholeMilliseconds,
+            timedOut = params.timeout(),
+        ),
         smt = state.smt.snapshot().let { snapshot ->
             snapshot.copy(
                 completeSearchStages = snapshot.completeSearchStages.orEmpty() + component.observations() +
@@ -175,7 +181,7 @@ internal class LinearAuthorityInvocation(
         gap = gap, useSourceGap = useSourceGap, gapTolerance = gapTolerance,
         guideIncumbent = guideIncumbent, proofLearning = proofLearning,
         reliabilityBranching = if (boundOrdered) frontierBranching else SourceReliabilityBranching.SourceOrder,
-        probeCutoff = { value },
+        probeCutoff = { value }, numerical = numericalSearch,
         preferCapacityClosure = if (automaticCapacity || (capacityBranchGuidance && guideIncumbent))
             ::preferCapacityClosure else null)
     private val session = SearchComponentSet(listOf(component)).session(params.maxLeaves, stop,
@@ -246,7 +252,9 @@ internal class LinearAuthorityInvocation(
             if (!context.affineObjectiveAvailable || !context.linearCoordinatesSupported()) {
                 return finish(null, TerminationReason.Unsupported)
             }
-            funding.grant(maxOf(SOURCE_LP_WORK_QUANTUM, work.coerceIn(0L, 150_000L) * LP_WORK_PER_NODE))
+            funding.grant(if (numericalSearch == null) {
+                maxOf(SOURCE_LP_WORK_QUANTUM, work.coerceIn(0L, 150_000L) * LP_WORK_PER_NODE)
+            } else funding.remainingWork)
             var automaticTurnSpent = false
             external()?.takeUnless { it === incumbent }?.let { sample ->
                 val before = incumbentRevision
@@ -284,6 +292,18 @@ internal class LinearAuthorityInvocation(
                 }
             }
             val event = frontier?.next() ?: checkNotNull(run).next()
+            numericalSearch?.let { search ->
+                return when {
+                    search.satisfactionComplete || search.unbounded != null ->
+                        finish(null, TerminationReason.SearchExhausted)
+                    event == SearchRunEvent.Exhausted && !funding.exhausted ->
+                        finish(null, TerminationReason.SearchExhausted)
+                    event == SearchRunEvent.Paused && !stop() && !funding.exhausted &&
+                        component.allocationStop == null -> null
+                    event == SearchRunEvent.Indeterminate.Budget -> finish(null, TerminationReason.BudgetExhausted)
+                    else -> finish(null, incompleteReason())
+                }
+            }
             if (boundOrdered) component.updateGlobalBound()
             component.ray?.let { return finish(it, TerminationReason.SearchExhausted) }
             if (component.gapBound() != null) return finish(null, TerminationReason.SearchExhausted, gapClosed = true)
@@ -319,7 +339,7 @@ internal class LinearAuthorityInvocation(
     private fun incompleteReason(): TerminationReason = when {
         funding.exhausted || component.operationDenied || session.workExhausted() ||
             session.checkBudgetExhausted() || session.decisionBudgetExhausted() -> TerminationReason.BudgetExhausted
-        else -> component.allocationStop ?: TerminationReason.Unsupported
+        else -> component.allocationStop ?: numericalSearch?.stopReason ?: TerminationReason.Unsupported
     }
 
     private fun paused(): Boolean = work > startWork && (work >= endWork || sliceEnd?.hasPassedNow() == true)
@@ -438,7 +458,7 @@ internal class LinearAuthorityInvocation(
         var saving = false
         links.topology.forEachLinked(closing) { opening ->
             val openingCost = links.costs[opening] ?: BigFraction.ZERO
-            if (!saving && seed.exactIntValue(opening).signum() == 0 && cost > openingCost) {
+            if (!saving && seed.exactIntValue(opening).isZero() && cost > openingCost) {
                 saving = true
             }
         }
@@ -456,7 +476,7 @@ internal class LinearAuthorityInvocation(
             if (!chargeAutomaticCapacityPreparation(1L + seed.numIntVars, 0L)) return false
             var linkedOpening = false
             links.topology.forEachLinked(coordinate.id) {
-                if (!linkedOpening && seed.exactIntValue(it).signum() == 0) linkedOpening = true
+                if (!linkedOpening && seed.exactIntValue(it).isZero()) linkedOpening = true
             }
             if (!linkedOpening) return false
             consumeImport(seed)
