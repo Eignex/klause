@@ -505,6 +505,13 @@ internal fun LpEngine.sparseSafePrune(
             val clause = if (learn) learnedClause(relaxation, ray, session, sink, localRay) else null
             return LpNodeOutcome(true, null, clause)
         }
+        val trial = numericalCutTrial
+        if (trial != null && bound.isFinite()) {
+            val cutoff = sourceObjectiveCutoff(relaxation, bound)
+            if (cutoff != null && trial.prune(this, session, relaxation, null, null, cutoff, bound, cancellation)) {
+                return LpNodeOutcome(true, null)
+            }
+        }
         return LpNodeOutcome(false, null)
     }
     if (session.decisionLevel == 0) recordRootQueryBound(relaxation, result)

@@ -38,6 +38,7 @@ internal class NumericalCutTrial(source: NumericalMpsCutSource) {
     private var recorded = 0
     private var recordedProjectionDeclines = 0
     private var uncutBasis: Basis? = null
+    private var uncutOptimal = false
     private var closestOpen: OpenReceipt? = null
 
     fun recordClosestOpen(engine: LpEngine) {
@@ -51,20 +52,22 @@ internal class NumericalCutTrial(source: NumericalMpsCutSource) {
         engine: LpEngine,
         session: PropagationSession,
         base: LpRelaxation,
-        baseline: FloatLpResult,
+        baseline: FloatLpResult?,
         ordinaryBound: BigFraction?,
         cutoff: BigFraction,
         searchCutoff: Double,
         cancellation: ExecutionControl,
     ): Boolean = with(engine) {
-        if (consultations >= MAX_CONSULTATIONS || !baseline.optimal || session.decisionLevel == 0 ||
+        if (consultations >= MAX_CONSULTATIONS || session.decisionLevel == 0 ||
             lpWorkAllowanceSpent() || cancellation()
         ) return false
         val grant = minOf(nodeQueryWorkBudget() ?: Long.MAX_VALUE, nodeWorkBudget().takeIf { it > 0L }
             ?: Long.MAX_VALUE, MAX_WORK)
         val threshold = cutoff.toDouble().nextDown()
-        val baselinePoint = upperObjective(baseline.objective + base.objectiveConstant.toDouble())
-        if (grant <= 0L || (ordinaryBound == null && !(baselinePoint < threshold))) return false
+        if (grant <= 0L) return false
+        if (ordinaryBound == null && baseline?.optimal == true &&
+            upperObjective(baseline.objective + base.objectiveConstant.toDouble()) >= threshold
+        ) return false
         consultations++
         val stats = sink.lp.cutLifecycle
         var family = FAMILY
@@ -72,6 +75,8 @@ internal class NumericalCutTrial(source: NumericalMpsCutSource) {
         val incumbent = fixingCutoff.takeIf { it.isFinite() } ?: searchCutoff
         event("FLOAT_RECEIVER", "OPEN_NODE")
         if (ordinaryBound == null) event("FLOAT_RECEIVER", "ORDINARY_BOUND_UNAVAILABLE")
+        if (baseline == null) event("FLOAT_RECEIVER", "ORDINARY_NO_POINT")
+        if (baseline?.optimal == false) event("FLOAT_RECEIVER", "ORDINARY_TRUNCATED")
         var overhead = 0L
         var solveWork = 0L
         fun available(): Long = (grant - overhead - solveWork).coerceAtLeast(0L)
@@ -133,11 +138,13 @@ internal class NumericalCutTrial(source: NumericalMpsCutSource) {
             projectionDeclined("UNCUT_PROJECTION_DECLINED")
             return false
         }
-        val point = solve(uncutModel, uncutBasis, available() / 2L, "FLOAT_UNCUT_SOLVE") ?: run {
+        val uncutWork = if (uncutOptimal) available() / 2L else available() * 2L / 3L
+        val point = solve(uncutModel, uncutBasis, uncutWork, "FLOAT_UNCUT_SOLVE") ?: run {
             event("FLOAT_RECEIVER", "UNCUT_NO_POINT")
             return false
         }
-        if (point.optimal) uncutBasis = point.basis
+        uncutBasis = point.basis
+        uncutOptimal = point.optimal
         val sourcePoint = upperObjective(point.objective)
         if (!point.optimal || !(sourcePoint < threshold) || cancellation() || lpWorkAllowanceSpent()) {
             event("FLOAT_RECEIVER", if (point.optimal) "UNCUT_POINT_AT_CUTOFF" else "UNCUT_TRUNCATED")
