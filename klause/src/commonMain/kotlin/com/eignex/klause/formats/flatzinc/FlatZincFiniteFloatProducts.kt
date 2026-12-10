@@ -87,7 +87,8 @@ private fun separatedProductMembers(members: Set<Double>, tolerance: SourceToler
     // Bounding |x| by |c| + |x-c| gives a conservative interval shared by the element and product checks.
     fun radius(value: BigFraction): BigFraction {
         val magnitude = if (value.signum() < 0) value.negated() else value
-        return maxOf(absolute, relativeRadius * magnitude)
+        val relativeSlack = relativeRadius * magnitude
+        return if (absolute > relativeSlack) absolute else relativeSlack
     }
     return members.sorted().map { requireNotNull(BigFraction.ofDouble(it)) }.zipWithNext().all { (left, right) ->
         right - left > radius(left) + radius(right)
