@@ -259,7 +259,7 @@ object PortfolioBuilder {
             !lpCeiling.resolved(LpTechnique.BOUNDING)
         ) return false
         return permitsDefaultSparseShape(problem, rows) && !problem.intBounds.hasOpenSides &&
-            LpAutoConfig.compactSourceExceedsBaseCap(problem, rows)
+            LpAutoConfig.compactSourceExceedsBaseCap(problem, problem.factors.size.toLong())
     }
 
     /**
