@@ -79,10 +79,15 @@ internal class BacktrackBrancher(
 
     override fun nextBranch(context: SearchContext): List<SearchDecision>? {
         val guided = branching.pick(session)?.takeIf(::isOpen)
-        val variable = guided ?: variables.pick(session, rng) ?: return null
+        var variable = guided ?: variables.pick(session, rng) ?: return null
         if (firstFeasibilityTrace?.atAttempt(83) == true && guided == null && variable is VarRef.IntVar) {
-            firstFeasibilityTrace.tie(context.decisionLevel, variable, variables.vsidsIntegerActivity(variable.varId),
-                variables.vsidsIntegerActivity(14), session.needsIntDecision(14))
+            val chosenActivity = variables.vsidsIntegerActivity(variable.varId)
+            val otherActivity = variables.vsidsIntegerActivity(14)
+            val otherOpen = session.needsIntDecision(14)
+            firstFeasibilityTrace.tie(context.decisionLevel, variable, chosenActivity, otherActivity, otherOpen)
+            if (context.decisionLevel == 24 && variable.varId == 28 && otherOpen &&
+                chosenActivity == 0.0 && otherActivity == 0.0 && firstFeasibilityTrace.replayTieAtFirstDifference()
+            ) variable = VarRef.IntVar(14)
         }
         firstFeasibilityTrace?.picked(variable, guided != null, context.decisionLevel)
         if (restart.phaseMode() != PhaseMode.UNMANAGED) phase.setManagedMode(restart.phaseMode())

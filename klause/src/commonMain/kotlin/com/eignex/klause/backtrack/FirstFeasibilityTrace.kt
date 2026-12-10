@@ -16,6 +16,7 @@ internal class FirstFeasibilityTrace(private val emit: (String) -> Unit) {
     private var attempts = 0
     private var finished = false
     private var summary: String? = null
+    private var tieReplayed = false
     private var omittedMilestones = 0
     private val arithmetic = ArithmeticLearningTrace(1024, 65536) { kind, data ->
         if (milestones.size < 1024) milestones.add("mark $attempts $kind ${data.joinToString(",")}")
@@ -68,6 +69,13 @@ internal class FirstFeasibilityTrace(private val emit: (String) -> Unit) {
 
     fun tie(level: Int, variable: VarRef, selectedActivity: Double?, otherActivity: Double?, otherOpen: Boolean) {
         observe("tie $level $variable $selectedActivity $otherActivity $otherOpen")
+    }
+
+    fun replayTieAtFirstDifference(): Boolean {
+        if (tieReplayed) return false
+        tieReplayed = true
+        observe("tie-replayed 28 14")
+        return true
     }
 
     fun restarted(decisions: Long) {
