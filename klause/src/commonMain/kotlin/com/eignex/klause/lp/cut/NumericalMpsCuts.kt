@@ -12,6 +12,8 @@ import com.eignex.klause.lp.engine.ExactLpNumber
 import com.eignex.klause.lp.engine.ExactLpObjective
 import com.eignex.klause.lp.engine.ExactLpRow
 import com.eignex.klause.lp.engine.ExactLpSide
+import com.eignex.klause.lp.engine.LpBoundAssertion
+import com.eignex.klause.lp.engine.LpExactState
 import com.eignex.klause.lp.relaxation.LpRelaxation
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.util.ExecutionControl
@@ -101,33 +103,40 @@ internal class NumericalMpsCuts(private val source: NumericalMpsCutSource) {
     )
 
     private var prepared: Prepared? = null
-    private var acceptedModel: ExactLpModel? = null
+    private var rootState: LpExactState? = null
+    private var previousNode: LpExactState? = null
 
-    class SourceNode(val model: ExactLpModel, val lower: DoubleArray, val upper: DoubleArray)
+    class SourceNode(val state: LpExactState, val lower: DoubleArray, val upper: DoubleArray)
 
     fun sourceNode(session: PropagationSession, stop: ExecutionControl): SourceNode? {
         val input = prepared ?: prepare(stop) ?: return null
-        val base = acceptedModel ?: acceptedModel(input, stop)?.also { acceptedModel = it } ?: return null
+        val root = rootState ?: acceptedModel(input, stop)?.let { LpExactState(it) }?.also { rootState = it } ?: return null
+        val base = root.baseModel
         val lower = DoubleArray(base.n)
         val upper = DoubleArray(base.n)
-        val columns = List(base.numVars) { j ->
+        val assertions = ArrayList<LpBoundAssertion>()
+        for (j in 0 until base.n) {
             stop.charge(1L)
             if (stop()) return null
             val original = base.column(j)
-            if (j >= base.n) return@List original
             val bound = input.columns[j]
             val reference = source.columns[j]
             val scoped = if (bound.integral && reference != UNMAPPED_TERM && Term.isInt(reference)) {
                 session.intDomain(Term.intVar(reference))
             } else null
-            val low = if (bound.integral) ceil(bound.lower) else bound.lower
-            val high = if (bound.integral) floor(bound.upper) else bound.upper
+            val low = original.bounds.lower?.number?.approximation ?: Double.NEGATIVE_INFINITY
+            val high = original.bounds.upper?.number?.approximation ?: Double.POSITIVE_INFINITY
             lower[j] = maxOf(low, scoped?.let { outwardLong(it.min, lower = true) } ?: Double.NEGATIVE_INFINITY)
             upper[j] = minOf(high, scoped?.let { outwardLong(it.max, lower = false) } ?: Double.POSITIVE_INFINITY)
             if (lower[j] > upper[j]) return null
-            original.copy(bounds = ExactLpBounds(side(lower[j]), side(upper[j])))
+            if (lower[j] > low) assertions.add(LpBoundAssertion(j, false, requireNotNull(side(lower[j])), 2L * j, 0))
+            if (upper[j] < high) assertions.add(LpBoundAssertion(j, true, requireNotNull(side(upper[j])), 2L * j + 1L, 0))
         }
-        return SourceNode(base.withBoundColumns(columns), lower, upper)
+        val before = previousNode ?: root
+        val state = LpExactState(base, assertions = assertions, rows = root.rows,
+            boundRevision = before.boundRevision + 1L, previous = before).also { it.inheritProjection(before) }
+        previousNode = state
+        return SourceNode(state, lower, upper)
     }
 
     // Pricing the original objective avoids the split objective column and nominal-only working rows.
@@ -141,21 +150,34 @@ internal class NumericalMpsCuts(private val source: NumericalMpsCutSource) {
         if (objective.termValues.map { it.column }.distinct().size != objective.termValues.size) return null
         val matrix = List(count) { ArrayList<ExactLpEntry>() }
         val rhs = ArrayList<ExactLpNumber>(input.sides.size)
-        for ((i, row) in input.sides.withIndex()) {
+        val slacks = ArrayList<ExactLpColumn>(input.sides.size)
+        val zero = ExactLpNumber.of(0L)
+        var index = 0
+        while (index < input.sides.size) {
+            val row = input.sides[index++]
+            val opposite = input.sides.getOrNull(index)?.takeIf { it.id / 2 == row.id / 2 }
             stop.charge(1L + row.columns.size)
             if (stop()) return null
             if (row.columns.toSet().size != row.columns.size) return null
             for (k in row.columns.indices) {
                 val value = row.coefficients[k]
-                if (value != 0.0) matrix[row.columns[k]].add(ExactLpEntry(i, ExactLpNumber.ofIeee(value)))
+                if (value != 0.0) matrix[row.columns[k]].add(ExactLpEntry(rhs.size, ExactLpNumber.ofIeee(value)))
             }
             rhs.add(ExactLpNumber.ofIeee(row.rhs))
+            // Both tolerated sides share one bounded slack in the priced model. Separation retains the side IDs.
+            val width = if (opposite == null) null else {
+                index++
+                (row.rhs + opposite.rhs).nextUp().takeIf { it >= 0.0 }?.let(::side)
+            }
+            slacks.add(ExactLpColumn(ExactLpBounds(ExactLpSide(zero), width), integral = false))
         }
-        val zero = ExactLpNumber.of(0L)
-        val slack = ExactLpColumn(ExactLpBounds(lower = ExactLpSide(zero)), integral = false)
-        val variables = List(count) { ExactLpColumn(ExactLpBounds(), integral = input.columns[it].integral) }
+        val variables = input.columns.map { column ->
+            val lower = if (column.integral) ceil(column.lower) else column.lower
+            val upper = if (column.integral) floor(column.upper) else column.upper
+            ExactLpColumn(ExactLpBounds(side(lower), side(upper)), integral = column.integral)
+        }
         val costs = input.objective.map(ExactLpNumber::ofIeee) + List(rhs.size) { zero }
-        return ExactLpModel(matrix, rhs, variables + List(rhs.size) { slack }, List(rhs.size) { ExactLpRow() },
+        return ExactLpModel(matrix, rhs, variables + slacks, List(rhs.size) { ExactLpRow() },
             ExactLpObjective(costs, externalConstant = ExactLpNumber.ofIeee(constant)))
     }
 
@@ -469,14 +491,22 @@ internal class NumericalMpsCuts(private val source: NumericalMpsCutSource) {
         }
         add(first.side, first.weight)
         if (second != null) add(second.side, second.weight)
+        var combinedRhs = Enclosure.point(first.side.rhs).scaled(first.weight)
+        if (second != null) combinedRhs += Enclosure.point(second.side.rhs).scaled(second.weight)
+        val entries = terms.entries.iterator()
+        while (entries.hasNext()) {
+            val (index, value) = entries.next()
+            val column = input.columns[index]
+            if (column.lower.isFinite() && column.lower == column.upper) {
+                combinedRhs += value.scaled(-column.lower)
+                entries.remove()
+            }
+        }
         val integerMagnitudes = terms.asSequence().filter { (column, _) -> input.columns[column].integral }
             .map { (_, value) -> abs(value.lower / 2.0 + value.upper / 2.0) }
             .filter { it > 0.0 && it.isFinite() }.toList()
         val largest = integerMagnitudes.maxOrNull() ?: return null
         val unit = integerMagnitudes.filter { it >= largest * UNIT_SCALE_FLOOR }.minOrNull() ?: return null
-        val firstRhs = Enclosure.point(first.side.rhs).scaled(first.weight)
-        val combinedRhs = if (second == null) firstRhs else
-            firstRhs + Enclosure.point(second.side.rhs).scaled(second.weight)
         var rhs = combinedRhs.dividedBy(unit).upper
         if (shift == ContinuousShift.NEAREST_MIR) {
             val rounded = mixedRound(input, terms, unit, rhs, point) ?: return null

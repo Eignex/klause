@@ -32,12 +32,36 @@ class NumericalCutTrialTest {
         assertFalse(prunes(0.75, sourceCuts = true))
     }
 
-    private fun prunes(cutoff: Double, sourceCuts: Boolean): Boolean {
+    @Test
+    fun `a retained float owner should use the current sibling interval`() {
+        val result = withNode(sourceCuts = true) { engine, session, sink ->
+            assertTrue(prunes(engine, session, sink, 0.65))
+            session.popLast()
+            session.pinInt(1, 1)
+
+            val sibling = prunes(engine, session, sink, 0.65)
+            assertTrue(sink.lp.snapshot().phases.any { (stage, stats) ->
+                stage.contains("FLOAT_UNCUT_OWNER") && "RETAINED" in stats.outcomes
+            })
+            sibling
+        }
+
+        assertFalse(result)
+    }
+
+    private fun prunes(cutoff: Double, sourceCuts: Boolean): Boolean = withNode(sourceCuts) { engine, session, sink ->
+        prunes(engine, session, sink, cutoff)
+    }
+
+    private fun prunes(engine: LpEngine, session: PropagationSession, sink: SolveStatsSink, cutoff: Double): Boolean =
+        engine.lpBoundAndFix(assertNotNull(engine.lpRelaxer), session, cutoff, sink, -1, true, ExecutionControl.Never).prune
+
+    private fun withNode(sourceCuts: Boolean, run: (LpEngine, PropagationSession, SolveStatsSink) -> Boolean): Boolean {
         val policy = SemanticOverrides(feasibilityTolerance = SourceTolerance(
             absolute = SemanticRational.of(BIG_ONE, bigIntOf(10L)),
         ))
         val mps = Mps.parse(
-            "ROWS\n N COST\n G R\nCOLUMNS\n M0 'MARKER' 'INTORG'\n X COST 1 R 1\n Z COST 0\n" +
+            "ROWS\n N COST\n G R\nCOLUMNS\n M0 'MARKER' 'INTORG'\n X COST 1 R 1\n Z R 0.4\n" +
                 " M1 'MARKER' 'INTEND'\n Y COST 3 R 1\nRHS\n RHS R 0.5\n" +
                 "BOUNDS\n BV B X\n BV B Z\n LO B Y 0\nENDATA", policy,
         )
@@ -53,8 +77,7 @@ class NumericalCutTrialTest {
         return LpEngine(view.model, objective, LpParams(lpConfig = lp), sink,
             solveContext = LpSolveContext.finite(numerical = true)).use { engine ->
             engine.cpAdapter.attach(session, feasibility = false)
-            engine.lpBoundAndFix(assertNotNull(engine.lpRelaxer), session, cutoff, sink, -1, true,
-                ExecutionControl.Never).prune
+            run(engine, session, sink)
         }
     }
 }

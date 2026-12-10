@@ -4,6 +4,7 @@ import com.eignex.klause.lp.cut.NumericalMpsCutSource
 import com.eignex.klause.lp.cut.NumericalMpsCuts
 import com.eignex.klause.lp.engine.Basis
 import com.eignex.klause.lp.engine.CutFamily
+import com.eignex.klause.lp.engine.DEFAULT_REFACTOR_UPDATE_LIMIT
 import com.eignex.klause.lp.engine.ExactLpBounds
 import com.eignex.klause.lp.engine.ExactLpColumn
 import com.eignex.klause.lp.engine.ExactLpNumber
@@ -15,9 +16,12 @@ import com.eignex.klause.lp.engine.FloatLpResult
 import com.eignex.klause.lp.engine.FloatNodeView
 import com.eignex.klause.lp.engine.LpClaim
 import com.eignex.klause.lp.engine.LpExactState
+import com.eignex.klause.lp.engine.LpFloatAllowance
 import com.eignex.klause.lp.engine.LpModel
 import com.eignex.klause.lp.engine.LpProjectionMeter
 import com.eignex.klause.lp.engine.LpScopedRow
+import com.eignex.klause.lp.engine.LpSolver
+import com.eignex.klause.lp.engine.PersistentLpSolver
 import com.eignex.klause.lp.engine.extended
 import com.eignex.klause.lp.relaxation.LpRelaxation
 import com.eignex.klause.propagation.PropagationSession
@@ -39,6 +43,7 @@ internal class NumericalCutTrial(source: NumericalMpsCutSource) {
     private var recordedProjectionDeclines = 0
     private var uncutBasis: Basis? = null
     private var uncutOptimal = false
+    private var uncutOwner: PersistentLpSolver? = null
     private var closestOpen: OpenReceipt? = null
 
     fun recordClosestOpen(engine: LpEngine) {
@@ -46,6 +51,8 @@ internal class NumericalCutTrial(source: NumericalMpsCutSource) {
         engine.sink.lp.cutLifecycle.event(receipt.family, "FLOAT_OPEN_RECEIPT", receipt.fields)
         closestOpen = null
     }
+
+    fun releaseOwner(): PersistentLpSolver? = uncutOwner.also { uncutOwner = null }
 
     @Suppress("ReturnCount", "LongMethod", "LongParameterList")
     fun prune(
@@ -115,32 +122,45 @@ internal class NumericalCutTrial(source: NumericalMpsCutSource) {
             meter.decline?.let { event(stage, it.name) }
             return model
         }
-        fun solve(model: LpModel, warm: Basis?, work: Long, stage: String): FloatLpResult? {
-            if (work <= 0L || cancellation() || lpWorkAllowanceSpent()) return null
-            return dualSimplex(model, cancellation, workLimit = work).use { solver ->
-                try {
-                    solver.solve(warm)?.also { observeCutFill(it.luMaxFill, model.m) }.also {
-                        solver.lastTermination?.let { outcome -> event(stage, outcome.name) }
-                    }
-                } finally {
-                    solveWork += solver.lastWorkOps
-                    sink.lp.observeSolve()
-                    observeSolveCost(sink, solver)
+        fun solveObserved(solver: LpSolver, model: LpModel, stage: String, solve: () -> FloatLpResult?): FloatLpResult? {
+            try {
+                return solve()?.also { observeCutFill(it.luMaxFill, model.m) }.also {
+                    solver.lastTermination?.let { outcome -> event(stage, outcome.name) }
                 }
+            } finally {
+                solveWork += solver.lastWorkOps
+                sink.lp.observeSolve()
+                observeSolveCost(sink, solver)
+                stats.observe(family, stage, LpPhaseStats(work = solver.lastWorkOps))
             }
         }
         val source = separator.sourceNode(session, scan(MAX_SCAN_WORK)) ?: run {
             event("FLOAT_RECEIVER", "SOURCE_DECLINED")
             return false
         }
-        val uncut = LpExactState(source.model)
+        val uncut = source.state
         val uncutModel = project(uncut, "FLOAT_UNCUT_PROJECTION") ?: run {
             projectionDeclined("UNCUT_PROJECTION_DECLINED")
             return false
         }
+        if (cancellation() || lpWorkAllowanceSpent() || available() <= 0L) return false
+        val previousOwner = uncutOwner?.takeIf { it.adopt(uncut, cancellation) }
+        if (previousOwner == null) releaseOwner()?.close()
+        val owner = previousOwner ?: solveContext.engineFactory.newPersistentSolver(uncutModel, cancellation,
+            DEFAULT_REFACTOR_UPDATE_LIMIT, nodePivotBudget(), 0L, adaptiveWork, pricingOptions).also { uncutOwner = it }
+        event("FLOAT_UNCUT_OWNER", if (previousOwner == null) "CREATED" else "RETAINED")
         val uncutWork = if (uncutOptimal) available() / 2L else available() * 2L / 3L
-        val point = solve(uncutModel, uncutBasis, uncutWork, "FLOAT_UNCUT_SOLVE") ?: run {
+        if (uncutWork <= 0L || cancellation() || lpWorkAllowanceSpent()) return false
+        val allowance = LpFloatAllowance(uncutWork, nodePivotBudget())
+        val point = solveObserved(owner, uncutModel, "FLOAT_UNCUT_SOLVE") {
+            if (previousOwner == null) owner.withFloatAllowance(allowance) { owner.solve(uncutBasis) }
+            else owner.resolveBounds(allowance)
+        } ?: run {
             event("FLOAT_RECEIVER", "UNCUT_NO_POINT")
+            return false
+        }
+        if (point.exactState !== uncut) {
+            event("FLOAT_RECEIVER", "UNCUT_STATE_MISMATCH")
             return false
         }
         uncutBasis = point.basis
@@ -175,7 +195,8 @@ internal class NumericalCutTrial(source: NumericalMpsCutSource) {
         val rows = cuts.mapIndexed { i, cut -> cut.scopedRow(uncut.rows.lastId + i + 1L) }
         charge(cuts.sumOf { it.columns.size.toLong() })
         val ids = uncut.rows.append(rows.map { it.id }, 0)
-        val installed = LpExactState(uncut.baseModel.appendScopedRows(emptyList(), rows), rows = ids)
+        val installed = LpExactState(uncut.baseModel.appendScopedRows(emptyList(), rows),
+            assertions = uncut.assertionView, rows = ids)
         val projected = project(installed, "FLOAT_PROJECTION") ?: run {
             projectionDeclined("PROJECTION_DECLINED", cuts)
             return false
@@ -187,13 +208,21 @@ internal class NumericalCutTrial(source: NumericalMpsCutSource) {
         val oldFamilies = stats.families
         stats.families = oldFamilies + family
         val result = try {
-            solve(projected, point.basis.extended(uncut.model, installed.model), available(), "FLOAT_SELECTED_SOLVE")
+            dualSimplex(projected, cancellation, workLimit = available()).use { solver ->
+                solveObserved(solver, projected, "FLOAT_SELECTED_SOLVE") {
+                    solver.solve(point.basis.extended(uncut.model, installed.model))
+                }
+            }
         } finally {
             event("RETIREMENT", "QUERY_COMPLETE")
             stats.families = oldFamilies
         }
         if (result == null || cancellation()) {
             event("FLOAT_RECEIVER", "NO_POINT")
+            return false
+        }
+        if (result.exactState !== installed) {
+            event("FLOAT_RECEIVER", "SELECTED_STATE_MISMATCH")
             return false
         }
         charge(projected.extent())
