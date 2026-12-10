@@ -621,7 +621,8 @@ internal class ResumableMinimize(
                 it.configureArithmeticLearning(params.arithmeticLearningWork, params.arithmeticLearningAllocationBytes)
                 it.configureIntegerRowAdmission(params.integerRowAdmission, params.integerRowReuse)
                 it.configureFirstIntegerRowSubtree(
-                    solver.scopeFirstIntegerRow && !rebindable && params.integerRowLearning && params.integerRowAdmission,
+                    solver.scopeFirstIntegerRow && !rebindable &&
+                        params.integerRowLearning && params.integerRowAdmission,
                 )
                 it.configureMixedIntegerBlockFastPath(solver.mixedIntegerBlockFastPath)
                 it.configureAttribution(params.propagationAttribution, params.historicalTableReasons,
