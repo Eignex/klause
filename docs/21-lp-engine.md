@@ -143,8 +143,14 @@ rows, source and derived, carry no tolerance of their own: the engine's feasibil
 tolerance on its own scaled rows is their row tolerance.
 Safeguards include small-pivot checks, refactor and
 recompute, logical repair, unscaled fallback and bounded Bland recovery on primal
-stalls. A dual-infeasible cold slack basis can try bounded dual phase I on a working
-copy; an artificial box never authorizes a source proof, ray or bound.
+stalls. A compact cold start checks whether its seated columns satisfy the reduced-cost
+signs. If the basis is dual-infeasible, dual simplex with a zero objective repairs
+feasibility on the original bounds before primal simplex prices the source objective.
+Both phases share the solve allowance. A feasibility iterate supplies no objective
+bound. A skipped small pivot cannot establish a refutation in that feasibility pass,
+and a compact primal recession direction must satisfy the scaled rows to rounding.
+An exact-state cold start can try bounded dual phase I with an artificial box, whose
+bounds and rays supply no source authority.
 
 [simplex.basis](../klause/src/commonMain/kotlin/com/eignex/klause/simplex/basis)
 owns sparse and small dense elimination, DFS reach, Forrest-Tomlin updates, logical
