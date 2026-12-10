@@ -19,6 +19,7 @@ internal class LpCheckedDirectionalHistory(
     private var optimalPoint: LpRelaxation? = null
     private var initializedParent: Any? = null
     private var probeWork = 0L
+    private var probesRetired = false
     private var scopeCutoff = Double.NaN
     private var cutoff = Double.NaN
     private var expectedFirst: SearchDecision? = null
@@ -90,7 +91,7 @@ internal class LpCheckedDirectionalHistory(
         val firstIsUp = side(variable, first, split) ?: return alternatives
         val secondIsUp = side(variable, second, split) ?: return alternatives
         if (firstIsUp == secondIsUp) return alternatives
-        if (current === optimalPoint && !history.estimate(variable, value).isFinite()) {
+        if (!probesRetired && current === optimalPoint && !history.estimate(variable, value).isFinite()) {
             initialize(engine, current, variable, value)
         }
         if (!history.hasValueHistory || !engine.ownsCheckedBranchPoint(current.model) ||
@@ -99,6 +100,10 @@ internal class LpCheckedDirectionalHistory(
         val preferUp = history.preferGainDirection(variable, value) ?: return alternatives
         report("SIDE_RELIABLE")
         if (preferUp == firstIsUp || engine.params.cancellation()) return alternatives
+        if (!probesRetired) {
+            probesRetired = true
+            report("PROBES_RETIRED")
+        }
         report("SIDE_PROPOSAL")
         expectedFirst = if (apply) second else first
         return if (apply) listOf(second, first) else alternatives
