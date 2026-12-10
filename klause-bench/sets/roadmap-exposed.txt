@@ -370,3 +370,12 @@ klause-generated-3843-v1/lineage-b
 # Protocol: https://github.com/Eignex/klause/issues/4652#issuecomment-7393107962
 klause-generated-4652-v1/harbor-slotting
 klause-generated-4652-v1/coolant-delivery
+
+# #4646 first use covers six exact real-difference sources and all related encodings.
+# Custody: https://github.com/Eignex/klause/issues/4695
+klause-generated-4646-v1/dock-24
+klause-generated-4646-v1/dock-80
+klause-generated-4646-v1/relay-40
+klause-generated-4646-v1/relay-144
+klause-generated-4646-v1/drift-72
+klause-generated-4646-v1/drift-256
