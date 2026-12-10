@@ -27,7 +27,7 @@ import kotlin.math.nextUp
 import kotlin.math.round
 import kotlin.math.sqrt
 
-internal class NumericalMpsCutSource(val model: LinearSourceProblem, columns: IntArray) {
+internal class NumericalMpsCutSource(val model: LinearSourceProblem, columns: IntArray, val fullMir: Boolean = true) {
     val columns = columns.copyOf()
 }
 
@@ -148,21 +148,29 @@ internal class NumericalMpsCuts(private val source: NumericalMpsCutSource) {
         if (objective.termValues.map { it.column }.distinct().size != objective.termValues.size) return null
         val matrix = List(count) { ArrayList<ExactLpEntry>() }
         val rhs = ArrayList<ExactLpNumber>(input.sides.size)
-        for ((i, row) in input.sides.withIndex()) {
+        val slacks = ArrayList<ExactLpColumn>(input.sides.size)
+        val zero = ExactLpNumber.of(0L)
+        var index = 0
+        while (index < input.sides.size) {
+            val row = input.sides[index++]
+            val opposite = input.sides.getOrNull(index)?.takeIf { it.id / 2 == row.id / 2 }
             stop.charge(1L + row.columns.size)
             if (stop()) return null
             if (row.columns.toSet().size != row.columns.size) return null
             for (k in row.columns.indices) {
                 val value = row.coefficients[k]
-                if (value != 0.0) matrix[row.columns[k]].add(ExactLpEntry(i, ExactLpNumber.ofIeee(value)))
+                if (value != 0.0) matrix[row.columns[k]].add(ExactLpEntry(rhs.size, ExactLpNumber.ofIeee(value)))
             }
             rhs.add(ExactLpNumber.ofIeee(row.rhs))
+            val width = if (opposite == null) null else {
+                index++
+                (row.rhs + opposite.rhs).nextUp().takeIf { it >= 0.0 }?.let(::side)
+            }
+            slacks.add(ExactLpColumn(ExactLpBounds(ExactLpSide(zero), width), integral = false))
         }
-        val zero = ExactLpNumber.of(0L)
-        val slack = ExactLpColumn(ExactLpBounds(lower = ExactLpSide(zero)), integral = false)
         val variables = List(count) { ExactLpColumn(ExactLpBounds(), integral = input.columns[it].integral) }
         val costs = input.objective.map(ExactLpNumber::ofIeee) + List(rhs.size) { zero }
-        return ExactLpModel(matrix, rhs, variables + List(rhs.size) { slack }, List(rhs.size) { ExactLpRow() },
+        return ExactLpModel(matrix, rhs, variables + slacks, List(rhs.size) { ExactLpRow() },
             ExactLpObjective(costs, externalConstant = ExactLpNumber.ofIeee(constant)))
     }
 
@@ -343,7 +351,7 @@ internal class NumericalMpsCuts(private val source: NumericalMpsCutSource) {
         var separating = 0L
         var mirSeparating = 0L
         fun measuredCosine(left: Selected, right: Selected): Double {
-            stop.charge(left.columns.size.toLong() + right.columns.size)
+            if (source.fullMir) stop.charge(left.columns.size.toLong() + right.columns.size)
             return cosine(left, right)
         }
         fun finish(outcome: String): List<Selected> {
@@ -357,16 +365,16 @@ internal class NumericalMpsCuts(private val source: NumericalMpsCutSource) {
             return selectNonparallelCuts(proposals, maximum, 0.96, cosine = ::measuredCosine)
         }
         fun offer(candidate: Selected) {
-            if (stop()) return
+            if (source.fullMir && stop()) return
             if (maximum == 1) {
                 val best = proposals.firstOrNull()
                 if (best == null) proposals.add(candidate)
                 else if (ORDER.compare(candidate, best) < 0) proposals[0] = candidate
                 return
             }
-            val parallel = proposals.indexOfFirst {
+            val parallel = if (source.fullMir) proposals.indexOfFirst {
                 it.sources.contentEquals(candidate.sources) && measuredCosine(it, candidate) > 0.995
-            }
+            } else -1
             if (parallel >= 0) {
                 if (ORDER.compare(candidate, proposals[parallel]) < 0) proposals[parallel] = candidate
                 return
@@ -389,7 +397,7 @@ internal class NumericalMpsCuts(private val source: NumericalMpsCutSource) {
             }
             proposal(ContinuousShift.KEEP_RESIDUALS)
             proposal(ContinuousShift.NEAREST_BOUND)
-            if (maximum > 1) proposal(ContinuousShift.NEAREST_MIR)
+            if (maximum > 1 && source.fullMir) proposal(ContinuousShift.NEAREST_MIR)
             if (second == null) return
             val retained = IntHashSet()
             for (side in listOf(first.side, second.side)) {

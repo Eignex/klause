@@ -116,6 +116,22 @@ class NumericalMpsCutsTest {
         assertTrue(assertNotNull(selected) > assertNotNull(uncut))
     }
 
+    @Test
+    fun `float root prices should bound an objective with unstated upper sides`() {
+        val mps = Mps.parse(
+            "ROWS\n N COST\n L U\n L V\nCOLUMNS\n M0 'MARKER' 'INTORG'\n Z COST 0\n" +
+                " M1 'MARKER' 'INTEND'\n X COST -1 U 1\n X V -0.5\n Y COST -1 U -0.5\n Y V 1\n" +
+                "RHS\n RHS U 1 V 1\nBOUNDS\n BV B Z\n LO B X 0\n LO B Y 0\nENDATA", tolerance(),
+        )
+        val source = assertNotNull(mps.toLinearSourceProblem())
+        val view = assertNotNull(lowerLinearSource(source, ProblemSettings(), true, ExecutionControl.Never))
+        val cutSource = NumericalMpsCutSource(source, view.columns)
+
+        val bound = numericalMpsRootBound(cutSource, false, ProductionLpEngineFactory, ExecutionControl.Never)
+
+        assertTrue(assertNotNull(bound) in -4.401..-4.4)
+    }
+
     private fun source(realUpper: String? = null, cost: String = ""): LinearSourceProblem {
         val bound = realUpper?.let { " UP B Y $it\n" }.orEmpty()
         val mps = Mps.parse(
