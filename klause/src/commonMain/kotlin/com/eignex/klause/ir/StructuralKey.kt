@@ -159,12 +159,21 @@ internal class StructuralKeyBuilder(expectedWords: Int = 0) {
 
     fun pairsByKey(keys: IntArray, valueOf: (Int) -> Long) {
         append(keys.size.toLong())
+        reserve(keys.size * 2)
+        var firstInversion = 1
+        while (firstInversion < keys.size && keys[firstInversion - 1] <= keys[firstInversion]) firstInversion++
+        if (firstInversion >= keys.size) {
+            for (i in keys.indices) {
+                buf[size++] = keys[i].toLong()
+                buf[size++] = valueOf(i)
+            }
+            return
+        }
         val order = if (keys.size <= INDEX_SORT_INSERTION_MAX) {
             IntArray(keys.size) { it }.also { sortIndicesByKey(it, keys) }
         } else {
             argsortByIntKey(keys.size) { keys[it] }
         }
-        reserve(keys.size * 2)
         for (i in order) {
             buf[size++] = keys[i].toLong()
             buf[size++] = valueOf(i)
