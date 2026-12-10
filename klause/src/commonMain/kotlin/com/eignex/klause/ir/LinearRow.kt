@@ -54,14 +54,14 @@ interface LinearRow {
 
         /** A row over Boolean literals with explicit weights. */
         fun ofBools(lits: IntArray, coeffs: LongArray, op: LinearOp, bound: Long): LinearRow =
-            BooleanLinearRow(lits, IntegerConstants(constsOf(coeffs), bound), op)
+            ofBools(lits, constsOf(coeffs), op, bound)
+
+        internal fun ofBools(lits: IntArray, coeffs: LongConstList, op: LinearOp, bound: Long): LinearRow =
+            BooleanLinearRow(lits, IntegerConstants(coeffs, bound), op)
 
         /** A row over Boolean literals with unit weights. */
-        fun ofBools(lits: IntArray, op: LinearOp, bound: Long): LinearRow = BooleanLinearRow(
-            lits,
-            IntegerConstants(UnitConsts(lits.size), bound),
-            op,
-        )
+        fun ofBools(lits: IntArray, op: LinearOp, bound: Long): LinearRow =
+            ofBools(lits, UnitConsts(lits.size), op, bound)
 
         /** A row over integer and real columns, with an optional reifying Boolean variable. */
         fun ofColumns(
@@ -73,6 +73,8 @@ interface LinearRow {
         ): LinearRow = ColumnLinearRow(ints, reals, constants, op, activator)
     }
 }
+
+internal val LinearRow.authoredSize: Int get() = (constants as? RealConstants)?.sourceSize ?: size
 
 private class ColumnLinearRow(
     private val ints: IntArray,

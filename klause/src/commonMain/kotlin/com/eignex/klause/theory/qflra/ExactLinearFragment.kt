@@ -5,7 +5,6 @@ import com.eignex.klause.ir.IntegralConstants
 import com.eignex.klause.ir.LinearForm
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.RealConstants
-import com.eignex.klause.ir.indices
 import com.eignex.klause.ir.linearRows
 
 /** Whether the exact pure-real lane decides every factor in this source model. */
@@ -22,9 +21,7 @@ internal val Factor.exactTheoryOwnable: Boolean
             is IntegralConstants -> true
 
             is RealConstants -> constants.bound.isFinite() &&
-                constants.intCoefficients.indices.all {
-                    val coefficient = constants.intCoefficients.at(it)
-                    coefficient.isFinite()
-                } && constants.realCoefficients.indices.all { constants.realCoefficients.at(it).isFinite() }
+                (0 until constants.intCoefficients.sourceSize).all { constants.intCoefficients.sourceAt(it).isFinite() } &&
+                (0 until constants.realCoefficients.sourceSize).all { constants.realCoefficients.sourceAt(it).isFinite() }
         }
     }

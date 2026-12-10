@@ -13,10 +13,8 @@ import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.model.PbOp
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.util.collections.IntArrayList
-import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.IntLongMap
 import com.eignex.util.collections.LongArrayList
-import com.eignex.util.collections.MutableIntIntMap
 import com.eignex.util.collections.MutableIntLongMap
 
 internal fun linearHolds(sum: Long, op: LinearOp, bound: Long): Boolean = when (op) {
@@ -52,50 +50,6 @@ internal inline fun reifiedDegree(aux: Boolean, holds: Boolean, violatedDegree: 
     aux == holds -> 0
     aux -> violatedDegree()
     else -> 1
-}
-
-internal class CoalescedTerms(val vars: IntArray, val coeffs: LongArray)
-
-internal fun coalesceLinearTerms(vars: IntArray, coeffs: IntArray): CoalescedTerms =
-    coalesceLinearTerms(vars, LongArray(coeffs.size) { coeffs[it].toLong() })
-
-// XCSP3 and direct-API callers can pass the same var twice; without coalescing the LS payload desyncs.
-internal fun coalesceLinearTerms(vars: IntArray, coeffs: LongArray): CoalescedTerms {
-    require(vars.size == coeffs.size) { "coeffs/vars length mismatch" }
-    val seen = IntHashSet(vars.size)
-    var hasDuplicate = false
-    for (v in vars) {
-        if (!seen.add(v)) {
-            hasDuplicate = true
-            break
-        }
-    }
-    if (!hasDuplicate) return CoalescedTerms(vars, coeffs)
-
-    // Coalesce in first-occurrence order with primitive maps: affine folding builds one coalesced row per
-    // eliminated-variable incidence, so boxing would dominate presolve on dense linear systems. A zero-sum
-    // term is kept (a variable that appears stays).
-    val order = IntArrayList(vars.size)
-    val slotOf = MutableIntIntMap(vars.size * 2)
-    val sums = LongArray(vars.size)
-    for (i in vars.indices) {
-        val v = vars[i]
-        var slot = slotOf.getOrDefault(v, -1)
-        if (slot < 0) {
-            slot = order.size
-            slotOf.put(v, slot)
-            order.add(v)
-        }
-        val previous = sums[slot]
-        val next = previous + coeffs[i]
-        require((previous xor next) and (coeffs[i] xor next) >= 0L) {
-            "linear coefficient sum overflows Long for variable $v"
-        }
-        sums[slot] = next
-    }
-    val outVars = order.toIntArray()
-    val outCoeffs = LongArray(outVars.size) { sums[it] }
-    return CoalescedTerms(outVars, outCoeffs)
 }
 
 internal fun linearResidual(sum: Long, op: LinearOp, bound: Long, softCap: Int): Int = when (op) {

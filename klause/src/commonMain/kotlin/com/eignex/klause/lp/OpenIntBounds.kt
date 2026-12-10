@@ -413,17 +413,19 @@ private fun propagateRealRow(
     val row = f.realConstants ?: return false
     val effBound = sign * row.bound
     if (!effBound.isFinite()) return false
-    val terms = f.vars.size + f.realVars.size
+    val ints = row.intCoefficients.sourceVariables(f.vars)
+    val reals = row.realCoefficients.sourceVariables(f.realVars)
+    val terms = ints.size + reals.size
     var act = 0.0
     var mag = 0.0
     var numInf = 0
     var infInt = -1
     var infReal = -1
-    for (k in f.vars.indices) {
-        val a = sign * row.intCoefficients.at(k)
+    for (k in ints.indices) {
+        val a = sign * row.intCoefficients.sourceAt(k)
         if (a == 0.0) continue
         if (!a.isFinite()) return false
-        val v = f.vars[k]
+        val v = ints[k]
         val open = if (a > 0.0) b.loOpen(v) else b.hiOpen(v)
         if (open) {
             numInf++
@@ -435,11 +437,11 @@ private fun propagateRealRow(
             mag += abs(m)
         }
     }
-    for (j in f.realVars.indices) {
-        val c = sign * row.realCoefficients.at(j)
+    for (j in reals.indices) {
+        val c = sign * row.realCoefficients.sourceAt(j)
         if (c == 0.0) continue
         if (!c.isFinite()) return false
-        val rv = f.realVars[j]
+        val rv = reals[j]
         val m = c * (if (c > 0.0) rLo[rv] else rUp[rv])
         if (m == Double.NEGATIVE_INFINITY || m.isNaN()) {
             numInf++
@@ -452,11 +454,11 @@ private fun propagateRealRow(
     }
     val margin = REAL_EPS * (mag + abs(effBound)) * (terms + 4)
     var changed = false
-    for (k in f.vars.indices) {
+    for (k in ints.indices) {
         if (b.crossed) break
-        val a = sign * row.intCoefficients.at(k)
+        val a = sign * row.intCoefficients.sourceAt(k)
         if (a == 0.0) continue
-        val v = f.vars[k]
+        val v = ints[k]
         val own = if (numInf == 0) {
             a * (if (a > 0.0) b.loVal(v) else b.hiVal(v)).toDouble()
         } else {
@@ -479,11 +481,11 @@ private fun propagateRealRow(
             }
         }
     }
-    for (j in f.realVars.indices) {
+    for (j in reals.indices) {
         if (b.crossed) break
-        val c = sign * row.realCoefficients.at(j)
+        val c = sign * row.realCoefficients.sourceAt(j)
         if (c == 0.0) continue
-        val rv = f.realVars[j]
+        val rv = reals[j]
         val own = if (numInf == 0) {
             c * (if (c > 0.0) rLo[rv] else rUp[rv])
         } else {

@@ -23,6 +23,7 @@ import com.eignex.klause.ir.RealConstants
 import com.eignex.klause.ir.RealVars
 import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.ir.Term
+import com.eignex.klause.ir.authoredSize
 import com.eignex.klause.ir.ToleranceRowScale
 import com.eignex.klause.ir.VarList
 import com.eignex.klause.ir.absoluteRowSlack
@@ -70,11 +71,7 @@ internal fun ExactComparison.withMargin(margin: BigFraction): ExactComparison {
 // The closed source row a strict [Linear] states under a positive [margin], over the same coordinates.
 internal fun Linear.marginRow(margin: BigFraction): ExactLinear {
     val constants = checkNotNull(realConstants) { "only a real row keeps a margin" }
-    val coefficients = List(size) { index ->
-        checkNotNull(BigFraction.ofDouble(if (index < constants.intCoefficients.size) {
-            constants.intCoefficients.at(index)
-        } else constants.realCoefficients.at(index - constants.intCoefficients.size)))
-    }
+    val coefficients = List(size) { index -> checkNotNull(constants.exactCoeff(index)) }
     val bound = checkNotNull(BigFraction.ofDouble(constants.bound))
     return ExactLinear.of(IntArray(size, ::ref), coefficients, LinearOp.LE, bound - margin)
 }
@@ -356,7 +353,7 @@ private class ToleranceWitness(
 
     // An unconditional strict row read as its closed margin row, exactly.
     fun margin(id: Int, row: Linear, margin: BigFraction): Verification<Nothing, Nothing>? {
-        cancellation.charge(row.size.toLong() + 1L)
+        cancellation.charge(row.authoredSize.toLong() + 1L)
         if (cancellation()) return Verification.Indeterminate("tolerance margin check cancelled")
         val holds = row.exactComparison(reals.size, true, exactPoint::truth).withMargin(margin).holdsAt(exactPoint)
         return if (holds) null else Verification.Rejected("real factor $id refutes its strict margin")
@@ -379,7 +376,7 @@ private class ToleranceWitness(
     private fun exponent(factor: Int, position: Int): Int = rowScale?.exponent(factor, position) ?: 0
 
     private fun holds(row: LinearRow, exponent: Int): Boolean {
-        cancellation.charge(row.size.toLong() + 1L)
+        cancellation.charge(row.authoredSize.toLong() + 1L)
         if (cancellation()) return false
         val active = row.activator == LinearRow.ALWAYS || exactPoint.truth(row.activator)
         if (active && row.readsSlack) {
@@ -592,14 +589,16 @@ private fun slackedRow(
     }
     var activity = BigFraction.ZERO
     var magnitude = BigFraction.ZERO
+    val real = constants as? RealConstants
     for (index in 0 until row.size) {
-        cancellation.charge(1)
+        val source = real?.coefficientsAt(index)
+        val position = real?.localIndex(index) ?: index
+        val sourceTerms = if (source == null) 1 else source.sourceStart(position + 1) - source.sourceStart(position)
+        cancellation.charge(sourceTerms.toLong())
         if (cancellation()) return null
         val coefficient = when (constants) {
             is IntegralConstants -> BigFraction.of(constants.exactCoeff(index), BIG_ONE)
-            is RealConstants -> BigFraction.ofDouble(if (index < constants.intCoefficients.size) {
-                constants.intCoefficients.at(index)
-            } else constants.realCoefficients.at(index - constants.intCoefficients.size)) ?: return null
+            is RealConstants -> constants.exactCoeff(index) ?: return null
         }
         val reference = row.ref(index)
         val value = when {
@@ -613,7 +612,12 @@ private fun slackedRow(
         }
         val term = coefficient * value
         activity += term
-        magnitude += term.magnitude()
+        magnitude += if (sourceTerms > 1 && source != null) {
+            val sourceMagnitude = source.exactMagnitudeAt(position) ?: return null
+            sourceMagnitude * value.magnitude()
+        } else {
+            term.magnitude()
+        }
     }
     val slack = capturedSourceSlack(policy, bound, magnitude, exponent)
     if (cancellation()) return null

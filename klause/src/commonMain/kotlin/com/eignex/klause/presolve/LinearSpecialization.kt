@@ -91,28 +91,33 @@ internal fun LinearRow.specializeLinear(truth: Boolean, fixed: Map<Int, Boolean>
             for (k in 0 until size) {
                 visit()
                 val reference = ref(k)
-                val coefficient = if (k < c.intCoefficients.size) {
-                    c.intCoefficients.at(k)
-                } else {
-                    c.realCoefficients.at(k - c.intCoefficients.size)
-                }
+                val coefficients = c.coefficientsAt(k)
+                val term = c.localIndex(k)
+                val start = coefficients.sourceStart(term)
+                val end = coefficients.sourceStart(term + 1)
                 when {
                     Term.isBool(reference) -> {
                         val literal = Term.lit(reference)
                         val value = fixed[Lit.variable(literal)] ?: return null
                         if (value == Lit.isPositive(literal)) {
-                            exactRhs -= BigFraction.ofDouble(coefficient) ?: return null
+                            exactRhs -= c.exactCoeff(k) ?: return null
                         }
                     }
 
                     Term.isInt(reference) -> {
-                        variables.add(Term.intVar(reference))
-                        intCoefficients.add(coefficient)
+                        for (position in start until end) {
+                            if (position != start) visit()
+                            variables.add(Term.intVar(reference))
+                            intCoefficients.add(coefficients.sourceAt(position))
+                        }
                     }
 
                     else -> {
-                        reals.add(Term.realVar(reference))
-                        realCoefficients.add(coefficient)
+                        for (position in start until end) {
+                            if (position != start) visit()
+                            reals.add(Term.realVar(reference))
+                            realCoefficients.add(coefficients.sourceAt(position))
+                        }
                     }
                 }
             }

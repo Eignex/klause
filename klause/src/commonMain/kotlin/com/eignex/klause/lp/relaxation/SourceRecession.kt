@@ -153,7 +153,7 @@ private fun keeps(factor: Factor, point: Sample, direction: List<BigFraction>): 
                 else -> LinearOp.LE
             }
             rowKeeps(
-                factor.vars, RealConsts(factor.intCoeffs), factor.realVars, RealConsts(factor.realCoeffs),
+                factor.vars, factor.constants.intCoefficients, factor.realVars, factor.constants.realCoefficients,
                 op, factor.bound, if (holds) factor.strict else !factor.strict, point, direction,
             )
         }
@@ -247,21 +247,26 @@ private fun rowKeeps(
     var slope = BigFraction.ZERO
     var magnitude = BigFraction.ZERO
     for (i in intVars.indices) {
-        val coefficient = BigFraction.ofDouble(intCoefficients.at(i)) ?: return false
+        val coefficient = intCoefficients.exactAt(i) ?: return false
         activity += coefficient * BigFraction.ofLong(point.intValue(intVars[i]))
     }
     for (j in realVars.indices) {
-        val coefficient = BigFraction.ofDouble(realCoefficients.at(j)) ?: return false
+        val coefficient = realCoefficients.exactAt(j) ?: return false
         val rate = coefficient * direction[realVars[j]]
         activity += coefficient * reals[realVars[j]]
         slope += rate
-        magnitude += rate.magnitude()
+        magnitude += if (realCoefficients.sourceSize != realCoefficients.size) {
+            val sourceMagnitude = realCoefficients.exactMagnitudeAt(j) ?: return false
+            sourceMagnitude * direction[realVars[j]].magnitude()
+        } else {
+            rate.magnitude()
+        }
     }
     val rhs = BigFraction.ofDouble(bound) ?: return false
     val side = activity.compareTo(rhs)
     // Unsided, a non-strict row is read for its movement alone; strict rows and disequalities hold exactly.
     val free = !sided && !strict
-    val sign = if (free) slope.roundedSign(magnitude, realVars.size) else slope.signum()
+    val sign = if (free) slope.roundedSign(magnitude, realCoefficients.sourceSize) else slope.signum()
     return when (op) {
         LinearOp.LE -> (free || (if (strict) side < 0 else side <= 0)) && sign <= 0
         LinearOp.GE -> (free || (if (strict) side > 0 else side >= 0)) && sign >= 0

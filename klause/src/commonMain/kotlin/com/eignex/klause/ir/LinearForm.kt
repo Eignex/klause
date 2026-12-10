@@ -6,7 +6,14 @@ sealed class LinearForm {
     abstract val rows: List<LinearRow>
 
     /** A conjunction equivalent to the whole factor. */
-    class Conjunction(override val rows: List<LinearRow>) : LinearForm()
+    class Conjunction internal constructor(
+        override val rows: List<LinearRow>,
+        private val authoredRows: (() -> List<LinearRow>)?,
+    ) : LinearForm() {
+        constructor(rows: List<LinearRow>) : this(rows, null)
+
+        internal fun rowsForTolerance(): List<LinearRow> = authoredRows?.invoke() ?: rows
+    }
 
     /** A disjunction equivalent to the whole factor; its rows are not individually implied. */
     class Disjunction(override val rows: List<LinearRow>) : LinearForm()

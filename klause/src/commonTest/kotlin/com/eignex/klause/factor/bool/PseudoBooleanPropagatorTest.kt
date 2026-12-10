@@ -6,6 +6,7 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.model.PbOp
 import com.eignex.klause.propagation.Assumptions
+import com.eignex.klause.propagation.PbAccumulator
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.factorAt
 import com.eignex.util.numbers.BIG_ZERO
@@ -19,6 +20,19 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class PseudoBooleanPropagatorTest {
+    @Test
+    fun `equality should select its reason by the signed weight of a mixed polarity pivot`() {
+        val positive = Lit.make(0, true)
+        val negative = Lit.negate(positive)
+        val factor = PseudoBoolean(longArrayOf(1, 3), intArrayOf(positive, negative), PbOp.EQ, 3)
+        val state = PropagationState(Problem(1, 0, emptyArray(), arrayOf(factor)), Assumptions.None)
+        val reason = PbAccumulator()
+
+        assertTrue((state.factorAt(0) as PseudoBooleanPropagator).loadReason(reason, negative, state))
+
+        assertEquals(bigIntOf(-2), reason.coefOf(0))
+    }
+
     @Test
     fun `signed word activity overflow should retain Boolean deductions`() {
         val factor = PseudoBoolean(longArrayOf(Long.MAX_VALUE, 1), IntArray(2) { Lit.make(it, true) },

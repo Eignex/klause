@@ -129,13 +129,13 @@ private fun sharedExactLiraSourceWithin(
                 is IntegralConstants -> Unit
                 is RealConstants -> {
                     if (!constants.bound.isFinite()) return null
-                    for (index in constants.intCoefficients.indices) {
+                    for (index in 0 until constants.intCoefficients.sourceSize) {
                         charge(1)
-                        if ( !constants.intCoefficients.at(index).isFinite()) return null
+                        if (!constants.intCoefficients.sourceAt(index).isFinite()) return null
                     }
-                    for (index in constants.realCoefficients.indices) {
+                    for (index in 0 until constants.realCoefficients.sourceSize) {
                         charge(1)
-                        if ( !constants.realCoefficients.at(index).isFinite()) return null
+                        if (!constants.realCoefficients.sourceAt(index).isFinite()) return null
                     }
                 }
             }
@@ -152,7 +152,7 @@ private fun sharedExactLiraSourceWithin(
                 }
             }
             // Exact rational conversion and its owned term buffers are one atomic row operation.
-            charge(4L * row.size + 4L)
+            charge(4L * ((row.constants as? RealConstants)?.sourceSize ?: row.size) + 4L)
             charge(row.size.toLong() + 1L)
             val exact = row.exactForm(model.numRealVars, terms)
             if (rows.due() && stop()) return null

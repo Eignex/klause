@@ -17,6 +17,7 @@ import com.eignex.klause.ir.LinearForm
 import com.eignex.klause.ir.LinearRow
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.ir.authoredSize
 import com.eignex.klause.lp.ExactWitness
 import com.eignex.klause.lp.exactComparison
 import com.eignex.klause.solver.Sample
@@ -202,7 +203,7 @@ private fun checkExactRealRows(
 }
 
 private fun ExactRealPoint.holdsExactly(row: LinearRow, cancellation: ExecutionControl): Boolean {
-    cancellation.charge(row.size.toLong() + 1L)
+    cancellation.charge(row.authoredSize.toLong() + 1L)
     if (cancellation()) return false
     return row.exactComparison(reals.size, row.activator == LinearRow.ALWAYS || truth(row.activator), ::truth)
         .holdsAt(this)

@@ -1,9 +1,16 @@
 package com.eignex.klause.factor.bool.internals
 
+import com.eignex.klause.factor.coalesceLongTerms
+import com.eignex.klause.factor.coalesceWideTerms
 import com.eignex.klause.ir.IntegerConstants
 import com.eignex.klause.ir.IntegralConstants
 import com.eignex.klause.ir.KeySink
+import com.eignex.klause.ir.LinearForm
+import com.eignex.klause.ir.LinearRow
+import com.eignex.klause.ir.TaggedLinearRow
+import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.UnitConsts
+import com.eignex.klause.ir.VarRemap
 import com.eignex.klause.ir.WideConstants
 import com.eignex.klause.ir.WideConsts
 import com.eignex.klause.ir.constsOf
@@ -11,26 +18,65 @@ import com.eignex.klause.model.PbOp
 import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.CheckedLongOverflowException
 import com.eignex.util.numbers.addExact
+import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.fitsLong
 import com.eignex.util.numbers.subExact
 import com.eignex.util.numbers.toLongExact
 
-internal fun exactPbConstants(weights: Array<BigInt>, bound: BigInt): IntegralConstants =
+internal class PseudoBooleanTerms(
+    val literals: IntArray,
+    val constants: IntegralConstants,
+    val sourceLiterals: IntArray = literals,
+    val sourceConstants: IntegralConstants = constants,
+) {
+    fun form(row: LinearRow): LinearForm.Conjunction {
+        val rows = listOf(row)
+        if (sourceLiterals === literals) return LinearForm.Conjunction(rows)
+        return LinearForm.Conjunction(rows) {
+            listOf(TaggedLinearRow(
+                IntArray(sourceLiterals.size) { Term.ofLit(sourceLiterals[it]) },
+                sourceConstants,
+                row.relation,
+                row.activator,
+            ))
+        }
+    }
+
+    fun remap(mapping: VarRemap, weights: LongArray?): PseudoBooleanTerms {
+        val mapped = mapping.lits(sourceLiterals)
+        return when (sourceConstants) {
+            is IntegerConstants -> {
+                val sourceWeights = if (sourceLiterals === literals) checkNotNull(weights) else sourceConstants.coeffs
+                coalescePbTerms(mapped, sourceWeights, sourceConstants.bound)
+            }
+
+            is WideConstants -> coalescePbTerms(mapped, sourceConstants.coefficients.toTypedArray(), sourceConstants.bound)
+        }
+    }
+}
+
+internal fun coalescePbTerms(literals: IntArray, weights: LongArray, bound: Long): PseudoBooleanTerms {
+    val terms = coalesceLongTerms(literals, weights)
+        ?: return coalescePbTerms(literals, Array(weights.size) { bigIntOf(weights[it]) }, bigIntOf(bound))
+    val ownedLiterals = if (terms.vars === literals) literals.copyOf() else terms.vars
+    val constants = IntegerConstants(constsOf(terms.coeffs), bound)
+    if (ownedLiterals.size == literals.size) return PseudoBooleanTerms(ownedLiterals, constants)
+    return PseudoBooleanTerms(ownedLiterals, constants, literals.copyOf(), IntegerConstants(constsOf(weights), bound))
+}
+
+internal fun coalescePbTerms(literals: IntArray, weights: Array<BigInt>, bound: BigInt): PseudoBooleanTerms {
+    val terms = coalesceWideTerms(literals, weights)
+    val constants = exactPbConstants(terms.coeffs, bound)
+    if (terms.vars.size == literals.size) return PseudoBooleanTerms(terms.vars, constants)
+    return PseudoBooleanTerms(terms.vars, constants, literals.copyOf(), exactPbConstants(weights.copyOf(), bound))
+}
+
+private fun exactPbConstants(weights: Array<BigInt>, bound: BigInt): IntegralConstants =
     if (bound.fitsLong() && weights.all { it.fitsLong() }) {
         IntegerConstants(constsOf(LongArray(weights.size) { weights[it].toLongExact() }), bound.toLongExact())
     } else {
-        WideConstants(WideConsts(weights.copyOf()), bound)
+        WideConstants(WideConsts(weights), bound)
     }
-
-internal fun validatePseudoBoolean(constants: IntegralConstants, literals: IntArray) {
-    val size = when (constants) {
-        is IntegerConstants -> constants.coefficients.size
-        is WideConstants -> constants.coefficients.size
-    }
-    require(size == literals.size) {
-        "pseudo-Boolean weights/literals length mismatch: $size weights for ${literals.size} literals"
-    }
-}
 
 internal fun pseudoBooleanKey(sink: KeySink, constants: IntegralConstants, literals: IntArray, op: PbOp) {
     sink.enum(op)
@@ -38,16 +84,18 @@ internal fun pseudoBooleanKey(sink: KeySink, constants: IntegralConstants, liter
     when (constants) {
         is IntegerConstants -> {
             sink.long(constants.bound)
-            sink.pairsByLitKey(literals) { constants.coeff(it) }
+            sink.int(literals.size)
+            for (index in literals.indices) {
+                sink.int(literals[index])
+                sink.long(constants.coeff(index))
+            }
         }
         is WideConstants -> {
             sink.constLongs(constants.keyDigits[0])
-            val order = literals.indices.sortedWith(compareBy<Int> { literals[it] }
-                .thenBy { constants.exactCoeff(it).toString() })
-            sink.int(order.size)
-            for (k in order) {
-                sink.boolLit(literals[k])
-                sink.constLongs(constants.keyDigits[k + 1])
+            sink.int(literals.size)
+            for (index in literals.indices) {
+                sink.int(literals[index])
+                sink.constLongs(constants.keyDigits[index + 1])
             }
         }
     }

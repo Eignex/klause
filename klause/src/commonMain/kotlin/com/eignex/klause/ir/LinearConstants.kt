@@ -1,5 +1,6 @@
 package com.eignex.klause.ir
 
+import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.bigIntOf
 
@@ -67,4 +68,13 @@ class RealConstants(
     val bound: Double,
     /** Whether the comparison excludes equality. */
     val strict: Boolean,
-) : LinearConstants
+) : LinearConstants {
+    internal fun coefficientsAt(index: Int): RealConsts =
+        if (index < intCoefficients.size) intCoefficients else realCoefficients
+
+    internal fun localIndex(index: Int): Int = if (index < intCoefficients.size) index else index - intCoefficients.size
+
+    internal val sourceSize: Int get() = intCoefficients.sourceSize + realCoefficients.sourceSize
+
+    internal fun exactCoeff(index: Int): BigFraction? = coefficientsAt(index).exactAt(localIndex(index))
+}

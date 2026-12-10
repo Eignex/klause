@@ -1,0 +1,74 @@
+package com.eignex.klause.factor.bool.internals
+
+import com.eignex.klause.factor.areStrictlyIncreasing
+import com.eignex.klause.factor.coalesceLinearTerms
+import com.eignex.klause.ir.KeySink
+import com.eignex.klause.ir.LongConstList
+import com.eignex.klause.ir.UnitConsts
+import com.eignex.klause.ir.VarRemap
+import com.eignex.klause.ir.constsOf
+import kotlin.concurrent.Volatile
+
+internal class CountedLiterals private constructor(
+    val distinct: IntArray,
+    val weights: LongConstList,
+    val count: Int,
+) {
+    @Volatile
+    private var expanded: IntArray? = null
+
+    fun withMultiplicity(): IntArray {
+        if (count == distinct.size) return distinct
+        expanded?.let { return it }
+        val result = IntArray(count)
+        var start = 0
+        for (index in distinct.indices) {
+            val end = start + weights.at(index).toInt()
+            result.fill(distinct[index], start, end)
+            start = end
+        }
+        expanded = result
+        return result
+    }
+
+    fun remap(mapping: VarRemap): CountedLiterals {
+        val mapped = mapping.lits(distinct)
+        if (count == distinct.size) return take(mapped)
+        val coalesced = coalesceLinearTerms(mapped, weights.toLongArray())
+        return CountedLiterals(coalesced.vars, constsOf(coalesced.coeffs), count)
+    }
+
+    // Keep the length-prefixed literal sequence used by cardinality keys without expanding it.
+    fun emitKey(sink: KeySink) {
+        sink.int(count)
+        for (index in distinct.indices) {
+            repeat(weights.at(index).toInt()) { sink.int(distinct[index]) }
+        }
+    }
+
+    companion object {
+        fun of(literals: IntArray): CountedLiterals = take(literals.copyOf())
+
+        private fun take(literals: IntArray): CountedLiterals {
+            if (literals.areStrictlyIncreasing()) return unweighted(literals)
+            literals.sort()
+            var firstRepeat = 1
+            while (firstRepeat < literals.size && literals[firstRepeat - 1] != literals[firstRepeat]) firstRepeat++
+            if (firstRepeat == literals.size) return unweighted(literals)
+
+            var size = firstRepeat
+            val counts = IntArray(literals.size) { 1 }
+            for (index in firstRepeat until literals.size) {
+                if (literals[size - 1] == literals[index]) {
+                    counts[size - 1]++
+                } else {
+                    literals[size++] = literals[index]
+                }
+            }
+            return CountedLiterals(literals.copyOf(size), constsOf(counts.copyOf(size)), literals.size)
+        }
+
+        private fun unweighted(literals: IntArray): CountedLiterals =
+            CountedLiterals(literals, UnitConsts(literals.size), literals.size)
+    }
+}

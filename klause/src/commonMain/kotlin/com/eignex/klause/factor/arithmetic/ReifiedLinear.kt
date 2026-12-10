@@ -1,8 +1,10 @@
 package com.eignex.klause.factor.arithmetic
 
+import com.eignex.klause.factor.CoalescedTerms
 import com.eignex.klause.factor.ReifiedFactor
-import com.eignex.klause.factor.bool.internals.CoalescedTerms
-import com.eignex.klause.factor.bool.internals.coalesceLinearTerms
+import com.eignex.klause.factor.WideTerms
+import com.eignex.klause.factor.coalesceLinearTerms
+import com.eignex.klause.factor.coalesceWideTerms
 import com.eignex.klause.factor.bool.internals.linearHolds
 import com.eignex.klause.factor.bool.internals.linearResidual
 import com.eignex.klause.ir.Factor
@@ -68,14 +70,16 @@ class ReifiedLinear private constructor(
     /** Wide form: `auxBoolVar ↔ (Σ wideCoeffs·vars ⟨op⟩ wideBound)` with coefficients or a bound beyond the
      *  64-bit range. Enforced exactly by [WideReifiedLinearPropagator]; kept out of the LP relaxation. */
     constructor(auxBoolVar: Int, vars: IntArray, wideCoeffs: Array<BigInt>, op: LinearOp, wideBound: BigInt) :
-        this(
-            auxBoolVar,
-            wideLinearTerms(vars, wideCoeffs),
-            op,
-            0L,
-            wideCoeffsIn = wideCoeffs.copyOf(),
-            wideBoundIn = wideBound,
-        )
+        this(auxBoolVar, coalesceWideTerms(vars, wideCoeffs), op, wideBound)
+
+    private constructor(auxBoolVar: Int, terms: WideTerms, op: LinearOp, bound: BigInt) : this(
+        auxBoolVar,
+        CoalescedTerms(terms.vars, longArrayOf()),
+        op,
+        0L,
+        wideCoeffsIn = terms.coeffs,
+        wideBoundIn = bound,
+    )
 
     override val linearForm: LinearForm = LinearForm.Conjunction(
         listOf(LinearRow.ofColumns(vars, intArrayOf(), constants, op, auxBoolVar)),
@@ -91,11 +95,8 @@ class ReifiedLinear private constructor(
         this(auxBoolVar, coalesceLinearTerms(vars, coeffs), op, bound)
 
     override fun remap(mapping: VarRemap): Factor = when (val c = constants) {
-        // A colouring map can collapse two vars onto one image, and the propagator needs one term per variable.
-        is WideConstants -> {
-            val (rv, rc) = coalesceWide(mapping.ints(vars), c.coefficients.toTypedArray())
-            ReifiedLinear(mapping.bool(auxBoolVar), rv, rc, op, c.bound)
-        }
+        is WideConstants ->
+            ReifiedLinear(mapping.bool(auxBoolVar), mapping.ints(vars), c.coefficients.toTypedArray(), op, c.bound)
 
         is IntegerConstants -> ReifiedLinear(mapping.bool(auxBoolVar), c.coeffs, mapping.ints(vars), op, c.bound)
     }
@@ -105,7 +106,8 @@ class ReifiedLinear private constructor(
     override fun structuralKey(): StructuralKey = materializeKey(FactorKind.REIFIED_LINEAR, ::buildKey)
 
     override fun remapStructuralHash(mapping: VarRemap): Int =
-        hashRemappedKey(FactorKind.REIFIED_LINEAR, mapping, ::buildKey)
+        if (wideConstants == null) hashRemappedKey(FactorKind.REIFIED_LINEAR, mapping, ::buildKey)
+        else remap(mapping).structuralKey().hashCode()
 
     private fun buildKey(sink: KeySink) {
         sink.boolVar(auxBoolVar)
@@ -124,7 +126,7 @@ class ReifiedLinear private constructor(
 
             is IntegerConstants -> {
                 sink.long(c.bound)
-                sink.pairsByVarKey(vars) { c.coeff(it) }
+                sink.pairsByVarKeyCoalescing(vars) { c.coeff(it) }
             }
         }
     }

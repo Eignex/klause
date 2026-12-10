@@ -17,6 +17,7 @@ import com.eignex.klause.ir.WideConsts
 import com.eignex.klause.ir.constsOf
 import com.eignex.klause.ir.hashRemappedKey
 import com.eignex.klause.ir.materializeKey
+import com.eignex.util.arrays.argsortByIntKey
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigFraction
@@ -78,16 +79,33 @@ class ExactLinear private constructor(
         Array(coefficients.size) { decimalDigits(coefficients[it]) }
     }
 
-    // Terms ordered by (real, image); terms a remap sends to one coordinate are summed, and a zero sum drops.
-    // The sink receives remapped images, so it emits them verbatim.
     private fun emitKey(sink: KeySink, mapping: VarRemap?) {
-        val n = references.size
+        sink.enum(relation)
+        sink.bool(strict)
+        sink.int(if (activator == LinearRow.ALWAYS || mapping == null) activator else mapping.bool(activator))
+        sink.constInts(rhsDigits)
+        if (mapping == null) {
+            sink.int(size)
+            for (index in references.indices) {
+                val reference = references[index]
+                sink.bool(Term.isReal(reference))
+                sink.int(reference shr 2)
+                sink.constInts(coefficientDigits[index])
+            }
+        } else {
+            emitMappedTerms(sink, mapping)
+        }
+    }
+
+    // A colouring can change order and identify variables. The sink receives their images verbatim.
+    private fun emitMappedTerms(sink: KeySink, mapping: VarRemap) {
+        val n = size
         val order = LongArray(n)
         for (index in 0 until n) {
             val reference = references[index]
             val real = Term.isReal(reference)
             val id = if (real) Term.realVar(reference) else Term.intVar(reference)
-            val image = if (mapping == null) id else if (real) mapping.real(id) else mapping.int(id)
+            val image = if (real) mapping.real(id) else mapping.int(id)
             // Bit 62 holds the namespace and bits 30..61 the image offset to unsigned, so ascending keys
             // are (real, image) order; the low 30 bits carry the term index.
             val coordinate = (if (real) 1L shl 32 else 0L) or (image.toLong() - Int.MIN_VALUE)
@@ -116,10 +134,6 @@ class ExactLinear private constructor(
             }
             start = end
         }
-        sink.enum(relation)
-        sink.bool(strict)
-        sink.int(if (activator == LinearRow.ALWAYS || mapping == null) activator else mapping.bool(activator))
-        sink.constInts(rhsDigits)
         sink.int(keptCount)
         for (t in 0 until keptCount) {
             val coordinate = kept[t]
@@ -137,6 +151,8 @@ class ExactLinear private constructor(
         private fun decimalDigits(value: BigInt): IntArray = value.toString().let { text ->
             IntArray(text.length) { text[it].code }
         }
+
+        private fun termOrder(reference: Int): Int = if (Term.isReal(reference)) reference else reference or Int.MIN_VALUE
 
         /**
          * Coalesce tagged coordinates and clear denominators without approximation. [strict] keeps an
@@ -158,16 +174,39 @@ class ExactLinear private constructor(
 
             require(refs.size == coefficients.size)
             require(refs.all { it >= 0 && (Term.isInt(it) || Term.isReal(it)) })
-            val terms = LinkedHashMap<Int, BigFraction>()
-            for (index in refs.indices) {
-                terms[refs[index]] = (terms[refs[index]] ?: BigFraction.ZERO) + coefficients[index]
+            var firstInversion = 1
+            while (firstInversion < refs.size && termOrder(refs[firstInversion - 1]) <= termOrder(refs[firstInversion])) {
+                firstInversion++
             }
-            val kept = terms.filterValues { !it.isZero }
-            val denominator = kept.values.fold(rhs.den) { scale, value -> scale / scale.gcd(value.den) * value.den }
+            val order = if (firstInversion < refs.size) argsortByIntKey(refs.size) { termOrder(refs[it]) } else null
+            val orderedRefs = IntArray(refs.size)
+            val terms = ArrayList<BigFraction>(refs.size)
+            var start = 0
+            var hasReal = false
+            var denominator = rhs.den
+            while (start < refs.size) {
+                val index = order?.get(start) ?: start
+                val reference = refs[index]
+                var sum = coefficients[index]
+                var end = start + 1
+                while (end < refs.size) {
+                    val next = order?.get(end) ?: end
+                    if (refs[next] != reference) break
+                    sum += coefficients[next]
+                    end++
+                }
+                if (!sum.isZero) {
+                    orderedRefs[terms.size] = reference
+                    terms.add(sum)
+                    hasReal = hasReal || Term.isReal(reference)
+                    denominator = denominator / denominator.gcd(sum.den) * sum.den
+                }
+                start = end
+            }
             val multiplier = BigFraction.of(if (relation == LinearOp.GE) -denominator else denominator, BIG_ONE)
-            val integerStrict = strict && kept.keys.none(Term::isReal)
+            val integerStrict = strict && !hasReal
             val bound = (rhs * multiplier).num - if (integerStrict) BIG_ONE else BIG_ZERO
-            return ExactLinear(kept.keys.toIntArray(), kept.values.map { (it * multiplier).num }.toTypedArray(),
+            return ExactLinear(orderedRefs.copyOf(terms.size), Array(terms.size) { (terms[it] * multiplier).num },
                 bound, if (relation == LinearOp.GE) LinearOp.LE else relation, strict && !integerStrict, activator)
         }
     }

@@ -2,24 +2,23 @@ package com.eignex.klause.factor.arithmetic
 
 import com.eignex.klause.factor.ReifiedFactor
 import com.eignex.klause.factor.bool.internals.ExactBooleanSum
-import com.eignex.klause.factor.bool.internals.exactPbConstants
+import com.eignex.klause.factor.bool.internals.PseudoBooleanTerms
+import com.eignex.klause.factor.bool.internals.coalescePbTerms
 import com.eignex.klause.factor.bool.internals.pseudoBooleanKey
-import com.eignex.klause.factor.bool.internals.validatePseudoBoolean
-import com.eignex.klause.factor.litVars
+import com.eignex.klause.factor.sortedLitVars
 import com.eignex.klause.ir.BoolVars
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.FactorKind
 import com.eignex.klause.ir.IntegerConstants
 import com.eignex.klause.ir.IntegralConstants
-import com.eignex.klause.ir.KeySink
 import com.eignex.klause.ir.LinearForm
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.LinearRow
+import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.StructuralKey
 import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.VarList
 import com.eignex.klause.ir.VarRemap
-import com.eignex.klause.ir.constsOf
 import com.eignex.klause.ir.hashRemappedKey
 import com.eignex.klause.ir.materializeKey
 import com.eignex.klause.localsearch.LocalSearchState
@@ -32,20 +31,16 @@ import com.eignex.util.numbers.BigInt
  */
 class ReifiedPseudoBoolean private constructor(
     override val auxBoolVar: Int,
-    override val constants: IntegralConstants,
-    literals: IntArray,
+    private val terms: PseudoBooleanTerms,
     /** Comparison of the weighted literal sum with its exact right-hand side. */
     val op: PbOp,
 ) : ReifiedFactor, LinearRow {
 
-    init {
-        require(literals.none { com.eignex.klause.ir.Lit.variable(it) == auxBoolVar }) {
-            "reified pseudo-Boolean auxiliary variable $auxBoolVar occurs in its body"
-        }
-    }
-
-    /** Weighted Boolean literals, retaining repetitions and polarity. */
-    val literals: IntArray = literals.copyOf()
+    /** Sorted Boolean literals with like polarities coalesced by summing weights. */
+    val literals: IntArray = terms.literals
+    override val constants: IntegralConstants = terms.constants
+    internal val sourceLiterals: IntArray get() = terms.sourceLiterals
+    internal val sourceConstants: IntegralConstants get() = terms.sourceConstants
     private val longWeights: LongArray? = (constants as? IntegerConstants)?.coeffs
     private val exactBody by lazy { ExactBooleanSum(constants, this.literals) }
 
@@ -61,14 +56,16 @@ class ReifiedPseudoBoolean private constructor(
 
     /** Retain a reified weighted-literal relation with signed-word constants. */
     constructor(auxBoolVar: Int, weights: LongArray, literals: IntArray, op: PbOp, bound: Long) :
-        this(auxBoolVar, IntegerConstants(constsOf(weights.copyOf()), bound), literals, op)
+        this(auxBoolVar, coalescePbTerms(literals, weights, bound), op)
 
     /** Retain a reified weighted-literal relation with arbitrary-width integral constants. */
     constructor(auxBoolVar: Int, weights: Array<BigInt>, literals: IntArray, op: PbOp, bound: BigInt) :
-        this(auxBoolVar, exactPbConstants(weights, bound), literals, op)
+        this(auxBoolVar, coalescePbTerms(literals, weights, bound), op)
 
     init {
-        validatePseudoBoolean(constants, this.literals)
+        require(literals.none { Lit.variable(it) == auxBoolVar }) {
+            "reified pseudo-Boolean auxiliary variable $auxBoolVar occurs in its body"
+        }
     }
 
     override val size: Int get() = literals.size
@@ -80,27 +77,26 @@ class ReifiedPseudoBoolean private constructor(
         PbOp.EQ -> LinearOp.EQ
     }
     override val isIntegerOnly: Boolean get() = false
-    override val linearForm: LinearForm = LinearForm.Conjunction(listOf(this))
+    override val linearForm: LinearForm = terms.form(this)
 
-    override val variables: VarList = BoolVars(literals.litVars(auxBoolVar))
+    override val variables: VarList = BoolVars(intArrayOf(auxBoolVar) + literals.sortedLitVars())
 
     override fun remap(mapping: VarRemap): Factor =
-        ReifiedPseudoBoolean(mapping.bool(auxBoolVar), constants, mapping.lits(literals), op)
+        ReifiedPseudoBoolean(mapping.bool(auxBoolVar), terms.remap(mapping, longWeights), op)
 
     /** `PseudoBoolean.structuralKey` plus the reifying [auxBoolVar]; the distinct factor kind keeps it
      *  disjoint from a bare pseudo-Boolean's key. */
-    override fun structuralKey(): StructuralKey = materializeKey(FactorKind.REIFIED_PSEUDO_BOOLEAN, ::buildKey)
-
-    override fun remapStructuralHash(mapping: VarRemap): Int =
-        if (integerConstants != null) hashRemappedKey(FactorKind.REIFIED_PSEUDO_BOOLEAN, mapping, ::buildKey)
-        else materializeKey(FactorKind.REIFIED_PSEUDO_BOOLEAN) { sink ->
-            sink.boolVar(mapping.bool(auxBoolVar))
-            pseudoBooleanKey(sink, constants, mapping.lits(literals), op)
-        }.hashCode()
-
-    private fun buildKey(sink: KeySink) {
+    override fun structuralKey(): StructuralKey = materializeKey(FactorKind.REIFIED_PSEUDO_BOOLEAN) { sink ->
         sink.boolVar(auxBoolVar)
         pseudoBooleanKey(sink, constants, literals, op)
+    }
+
+    override fun remapStructuralHash(mapping: VarRemap): Int {
+        val mapped = terms.remap(mapping, longWeights)
+        return hashRemappedKey(FactorKind.REIFIED_PSEUDO_BOOLEAN, mapping) { sink ->
+            sink.boolVar(auxBoolVar)
+            pseudoBooleanKey(sink, mapped.constants, mapped.literals, op)
+        }
     }
 
     override fun holdsNow(state: LocalSearchState, factorId: Int): Boolean =

@@ -52,7 +52,7 @@ class ClauseInvariantTest {
 
     @Test
     fun `duplicate literals should be folded before local search`() {
-        val input = intArrayOf(Lit.make(0, true), Lit.make(0, true), Lit.make(1, false))
+        val input = intArrayOf(Lit.make(1, false), Lit.make(0, true), Lit.make(0, true))
         val clause = Clause(input)
         input[0] = Lit.make(2, true)
 

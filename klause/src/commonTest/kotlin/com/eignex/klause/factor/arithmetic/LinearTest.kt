@@ -9,8 +9,11 @@ import com.eignex.klause.ir.WideConstants
 import com.eignex.klause.ir.linearRows
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
+import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
+import com.eignex.util.numbers.parseBigInt
 import kotlin.test.Test
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
@@ -142,15 +145,44 @@ class LinearTest {
     }
 
     @Test
-    fun `a wide row should require distinct variables`() {
-        val coefficient = BIG_ONE
+    fun `wide rows should coalesce and sort variables at construction`() {
+        val wide = parseBigInt("18446744073709551616")
+        val vars = intArrayOf(2, 0, 2)
+        val coefficients = arrayOf(wide, bigIntOf(3), wide)
 
-        assertFailsWith<IllegalArgumentException> {
-            Linear(intArrayOf(0, 0), arrayOf(coefficient, coefficient), LinearOp.LE, coefficient)
-        }
-        assertFailsWith<IllegalArgumentException> {
-            ReifiedLinear(0, intArrayOf(0, 0), arrayOf(coefficient, coefficient), LinearOp.LE, coefficient)
-        }
+        val row = Linear(vars, coefficients, LinearOp.LE, wide)
+        val reified = ReifiedLinear(0, vars, coefficients, LinearOp.LE, wide)
+
+        assertContentEquals(intArrayOf(0, 2), row.vars)
+        assertContentEquals(row.vars, reified.vars)
+        assertContentEquals(arrayOf(bigIntOf(3), parseBigInt("36893488147419103232")),
+            row.wideConstants!!.coefficients.toTypedArray())
+        assertContentEquals(row.wideConstants!!.coefficients.toTypedArray(),
+            reified.wideConstants!!.coefficients.toTypedArray())
+    }
+
+    @Test
+    fun `an integer row should reorder its paired terms after remapping`() {
+        val row = Linear(longArrayOf(7, -3, 5), intArrayOf(2, 0, 1), LinearOp.NE, 1)
+
+        val mapped = assertIs<Linear>(row.remap(VarRemap(intArrayOf(), intArrayOf(2, 0, 1))))
+
+        assertContentEquals(intArrayOf(0, 1, 2), mapped.vars)
+        assertContentEquals(longArrayOf(5, 7, -3), mapped.integerConstants!!.coeffs)
+    }
+
+    @Test
+    fun `coalescing real terms should preserve a contribution lost in binary64 addition`() {
+        val row = Linear(
+            intArrayOf(),
+            doubleArrayOf(),
+            intArrayOf(0, 0, 0),
+            doubleArrayOf(1e16, 1.0, -1e16),
+            LinearOp.EQ,
+            1.0,
+        )
+
+        assertEquals(BigFraction.ONE, row.realConstants!!.realCoefficients.exactAt(0))
     }
 
     @Test

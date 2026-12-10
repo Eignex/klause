@@ -1,6 +1,7 @@
 package com.eignex.klause.factor.bool
 
-import com.eignex.klause.factor.litVars
+import com.eignex.klause.factor.bool.internals.CountedLiterals
+import com.eignex.klause.factor.sortedLitVars
 import com.eignex.klause.ir.BoolVars
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.FactorKind
@@ -21,42 +22,49 @@ import com.eignex.klause.ir.materializeKey
 /**
  * `[min] ≤ (#true [literals]) ≤ [max]`. AtMostOne, AtLeastOne and ExactlyOne are special cases.
  */
-class Cardinality(literals: IntArray, val min: Int, val max: Int) : Factor {
+class Cardinality private constructor(private val terms: CountedLiterals, val min: Int, val max: Int) : Factor {
 
-    // Factors may outlive a frontend's scratch buffer.
-    val literals: IntArray = literals.copyOf()
+    /** The sorted input literals with multiplicity, for counting consumers. */
+    val literals: IntArray get() = terms.withMultiplicity()
+
+    constructor(literals: IntArray, min: Int, max: Int) : this(CountedLiterals.of(literals), min, max)
 
     init {
         require(min in 0..max) { "Cardinality bounds invalid: $min..$max" }
-        require(max <= literals.size) { "max ($max) exceeds literal count (${literals.size})" }
+        require(max <= terms.count) { "max ($max) exceeds literal count (${terms.count})" }
     }
 
-    override val variables: VarList = BoolVars(literals.litVars())
+    override val variables: VarList = BoolVars(terms.distinct.sortedLitVars())
 
-    override fun structuralKey(): StructuralKey = materializeKey(FactorKind.CARDINALITY, ::buildKey)
+    override fun structuralKey(): StructuralKey = materializeKey(FactorKind.CARDINALITY) { buildKey(it, terms) }
 
     override fun remapStructuralHash(mapping: VarRemap): Int =
-        hashRemappedKey(FactorKind.CARDINALITY, mapping, ::buildKey)
+        hashRemappedKey(FactorKind.CARDINALITY, mapping) { buildKey(it, terms.remap(mapping)) }
 
-    private fun buildKey(sink: KeySink) {
+    private fun buildKey(sink: KeySink, counted: CountedLiterals) {
         sink.int(min)
         sink.int(max)
-        sink.sortedBoolLits(literals)
+        counted.emitKey(sink)
     }
 
-    override fun remap(mapping: VarRemap): Factor = Cardinality(mapping.lits(literals), min, max)
+    override fun remap(mapping: VarRemap): Factor = Cardinality(terms.remap(mapping), min, max)
 
-    // `min == 0 && max == literals.size` accepts every assignment of the literals, so the factor drops.
     override fun structuralReduce(domains: Array<IntDomain>): FactorReduction =
-        if (min == 0 && max == literals.size) Rewrite(emptyList()) else Unchanged
+        if (min == 0 && max == terms.count) Rewrite(emptyList()) else Unchanged
 
-    /** Exact linear view: the bounds `min ≤ Σ literals ≤ max` over its Boolean literals (unit-weight views). */
-    override val linearForm: LinearForm = LinearForm.Conjunction(
-        listOf(
-            LinearRow.ofBools(literals, LinearOp.GE, min.toLong()),
-            LinearRow.ofBools(literals, LinearOp.LE, max.toLong()),
-        ),
-    )
+    /** Exact linear view of both sides, with the multiplicity as the coefficient of each distinct literal. */
+    override val linearForm: LinearForm = run {
+        val rows = listOf(
+            LinearRow.ofBools(terms.distinct, terms.weights, LinearOp.GE, min.toLong()),
+            LinearRow.ofBools(terms.distinct, terms.weights, LinearOp.LE, max.toLong()),
+        )
+        if (terms.distinct.size == terms.count) LinearForm.Conjunction(rows) else LinearForm.Conjunction(rows) {
+            listOf(
+                LinearRow.ofBools(literals, LinearOp.GE, min.toLong()),
+                LinearRow.ofBools(literals, LinearOp.LE, max.toLong()),
+            )
+        }
+    }
 
     /** Factory methods for this factor. */
     companion object {
