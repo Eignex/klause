@@ -515,7 +515,9 @@ internal class ResumableMinimize(
         if (params.lpPlan.branching) {
             LpHints(problem.numIntVars, problem.numBoolVars, params.lpDirectionalGains,
                 sink.lp::observeDirectionalBranch, charge = { lpEngine.noteNodeOverhead(it) },
-                applyAdvice = params.lpDirectionalAdvice)
+                applyAdvice = params.lpDirectionalAdvice,
+                numericalCheckedHistory = !params.lpDirectionalGains && solver.lpSolveContext.numericalDeductions &&
+                    problem.numRealVars > 0 && problem.numIntVars > 0)
         } else
             null
 
@@ -1781,6 +1783,9 @@ internal class ResumableMinimize(
             }
             return lpEngine.lpBranchPick(session, lpHints)
         }
+
+        override fun refineVariable(session: PropagationSession, baseline: VarRef): VarRef =
+            lpHints?.pickCheckedHistory(lpEngine, session, baseline) ?: baseline
 
         override fun orderValues(variable: VarRef, values: Sequence<Long>): Sequence<Long> {
             val rooted = if (!sourceValueObserved && variable is VarRef.IntVar && lpEngine.automaticSparseTrial &&

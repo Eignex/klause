@@ -1530,6 +1530,9 @@ internal class LpEngine(
 
     internal fun totalSolveWork(): Long = totalSolveOps
 
+    fun ownsCheckedBranchPoint(model: LpModel): Boolean =
+        numericalDeductions && propagator.ownsCheckedBranchPoint(model)
+
     internal fun pendingNodeSolveWork(): Long = pendingSolveOps
 
     internal fun noteRootOverhead(ops: Long) {

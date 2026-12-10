@@ -57,6 +57,8 @@ internal interface LpHintSink {
     // Advisory floating optimum in minimized working units; supplies no certified bound.
     fun recordObjective(relaxation: LpRelaxation, objective: Double) {}
 
+    fun recordNumericalObjectiveBound(relaxation: LpRelaxation, bound: Double) {}
+
     fun recordInfeasible() {}
 
     fun recordComponentValues(relaxation: LpRelaxation, primal: DoubleArray) {}

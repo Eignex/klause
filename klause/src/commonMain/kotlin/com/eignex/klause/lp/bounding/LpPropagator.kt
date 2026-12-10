@@ -111,6 +111,9 @@ internal class LpPropagator(
     override val branchKind: SearchBranchKind get() = SearchBranchKind.Arithmetic
 
     private var owner: LpScopedSolver? = null
+
+    fun ownsCheckedBranchPoint(model: LpModel): Boolean =
+        owner?.state?.let { it === model.exactState } == true
     internal fun accountPreparation(observer: (LpSolveMetrics) -> Unit) {
         check(owner == null)
         onPreparation = observer
