@@ -147,9 +147,9 @@ finite-box exhaustion, including exhaustion of nonempty root sets, claims UNSAT.
 
 With a finite peer, shared traversal can refute the source when every finite
 branch has a proof under its own conditions. An undecided nonlinear completion
-leaves that branch unresolved. When source acceptance reads feasibility slack,
-exact completions can supply witnesses and failed exact checks leave the source
-undecided.
+leaves that branch unresolved. Source execution admits this native search only
+under exact feasibility semantics. A positive-tolerance source whose open
+integer relations require this route returns `UNKNOWN`.
 
 #### Quadratic objectives
 

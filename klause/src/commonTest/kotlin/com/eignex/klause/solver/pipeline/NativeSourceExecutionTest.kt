@@ -1,9 +1,15 @@
 package com.eignex.klause.solver.pipeline
 
+import com.eignex.klause.RuntimeInitializedTest
 import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
+import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.NodeBudget
+import com.eignex.klause.formats.flatzinc.parseFlatZinc
+import com.eignex.klause.formats.flatzinc.sourceAttachment
 import com.eignex.klause.formats.smtlib.SmtLibPolynomial
 import com.eignex.klause.formats.smtlib.smtLibSemantics
+import com.eignex.klause.ir.BoundOverride
+import com.eignex.klause.ir.BoundsOverride
 import com.eignex.klause.ir.NonlinearIntegerProblem
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.PolynomialExpression
@@ -16,12 +22,16 @@ import com.eignex.klause.ir.QuadraticCoefficient
 import com.eignex.klause.ir.QuadraticObjectiveSpec
 import com.eignex.klause.ir.QuadraticObjectiveTerm
 import com.eignex.klause.ir.QuadraticVariable
+import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.klause.ir.SourceIntId
 import com.eignex.klause.ir.SourceRealId
+import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.ir.TranscendentalExpression
 import com.eignex.klause.ir.TranscendentalFormula
 import com.eignex.klause.ir.TranscendentalFunction
 import com.eignex.klause.ir.TranscendentalProblem
+import com.eignex.klause.lp.bounding.LpConfig
+import com.eignex.klause.lp.bounding.LpPlan
 import com.eignex.klause.solver.result.QuadraticOptimizationResult
 import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.util.ExecutionControl
@@ -37,7 +47,64 @@ import kotlin.test.assertSame
 import kotlin.test.assertTrue
 import kotlin.time.Duration
 
-class NativeSourceExecutionTest {
+class NativeSourceExecutionTest : RuntimeInitializedTest() {
+    @Test
+    fun `numerical FlatZinc should leave an unsupported open integer product undecided`() {
+        val request = openIntegerProductRequest(tolerance = null)
+
+        val result = SourceSetup.execute(request)
+
+        assertEquals(TerminationReason.Unsupported, assertIs<SourceExecutionResult.Declined>(result).reason)
+    }
+
+    @Test
+    fun `zero tolerance should retain the nonlinear integer peer refutation`() {
+        val request = openIntegerProductRequest(SourceTolerance())
+
+        val execution = assertIs<SourceExecutionResult.Polynomial>(SourceSetup.execute(request))
+
+        assertIs<OpenTheoryResult.Unsat>(execution.result.result)
+    }
+
+    private fun openIntegerProductRequest(tolerance: SourceTolerance?): SourceExecutionRequest {
+        val source = parseFlatZinc(
+            """
+            var int: x;
+            var int: y;
+            var -10..10: a;
+            var -10..10: b;
+            var -10..10: c;
+            constraint int_times(x, y, 6);
+            constraint nvalue(2, [a,b,c]);
+            constraint int_lin_le([1,1,1], [a,b,c], 0);
+            constraint int_lin_le([-1,-1,-1], [a,b,c], -1);
+            solve satisfy;
+            """.trimIndent(),
+            semanticOverrides = SemanticOverrides(
+                undeclaredIntegers = BoundsOverride(BoundOverride.Open, BoundOverride.Open),
+                feasibilityTolerance = tolerance,
+            ),
+        )
+        val invocation = SourceSetup.prepare(
+            SourceSetupRequest(
+                source.sourceAttachment(), ExecutionOperation.SATISFY, FiniteEngine.BACKTRACK,
+                boundCancellation = ExecutionControl { true },
+            ),
+        )
+        val backtrack = BacktrackParams(
+            randomSeed = 17,
+            maxDecisions = 25,
+            lpConfig = LpConfig.AGGRESSIVE,
+            lpPlan = LpPlan(bounding = true),
+        )
+        return SourceExecutionRequest(
+            invocation,
+            NonlinearIntegerTheoryParams(
+                polynomial = PolynomialTheoryParams(strategy = PolynomialStrategyParams(backtrack = backtrack)),
+            ),
+        )
+    }
+
     @Test
     fun `native polynomial execution should retain original source and captured preparation settings`() {
         val parsed = SmtLibPolynomial.parse(
