@@ -556,6 +556,12 @@ internal fun describeEvent(e: SearchEvent, t: Long, worker: String? = null): Str
             "${e.requirements} declines=${e.declines}"
         is SearchEvent.PortfolioDiagnostic -> "portfolio ${e.event}"
         is SearchEvent.CompanionComparison -> "companion $e"
+        is SearchEvent.OrdinaryIncidentFrame ->
+            "[$t ms] ordinary-incident-frame$who depth=${e.depth} cutoff=${e.cutoff}" +
+                " firstFloor=${e.firstFloor} secondFloor=${e.secondFloor}" +
+                " ordinary=${e.ordinary} deferred=${e.deferred}"
+        is SearchEvent.OrdinaryLpEntry ->
+            "[$t ms] ordinary-lp-entry$who depth=${e.depth} external=${e.externalBound} cutoff=${e.cutoff}"
     }
 }
 
