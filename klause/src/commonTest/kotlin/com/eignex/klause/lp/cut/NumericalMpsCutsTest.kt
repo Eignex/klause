@@ -26,7 +26,7 @@ import kotlin.test.assertTrue
 class NumericalMpsCutsTest {
     @Test
     fun `mixed rounding should preserve an accepted point on the source tolerance boundary`() {
-        val source = sourceWithOpenRealUpper()
+        val source = source(realUpper = "0.6")
         val view = assertNotNull(lowerLinearSource(source, ProblemSettings(), true, ExecutionControl.Never))
         val objective = assertNotNull(view.objective).toLinearObjective()
         val relaxation = CpToLpRelaxation(view.model, objective).build(PropagationSession(view.model))
@@ -38,7 +38,7 @@ class NumericalMpsCutsTest {
 
         val cut = assertNotNull(NumericalMpsCuts(NumericalMpsCutSource(source, view.columns)).select(
             relaxation, primal, ExecutionControl.Never,
-        ) {})
+        ) { _, _ -> })
         val activity = cut.columns.indices.fold(BigFraction.ZERO) { sum, index ->
             val coefficient = assertNotNull(BigFraction.ofDouble(cut.coefficients[index]))
             sum + coefficient * if (cut.columns[index] == real) boundary else BigFraction.ZERO
@@ -50,7 +50,7 @@ class NumericalMpsCutsTest {
 
     @Test
     fun `split real representatives should keep the missing source side open`() {
-        val source = sourceWithOpenRealUpper()
+        val source = source()
         val view = assertNotNull(lowerLinearSource(source, ProblemSettings(), true, ExecutionControl.Never))
         val objective = assertNotNull(view.objective).toLinearObjective()
         val relaxation = CpToLpRelaxation(view.model, objective).build(PropagationSession(view.model))
@@ -64,15 +64,37 @@ class NumericalMpsCutsTest {
         assertTrue(bounds[real.single { relaxation.colRealSign[it] < 0 }] >= 0.1)
     }
 
-    private fun sourceWithOpenRealUpper(): LinearSourceProblem {
-        val policy = SemanticOverrides(feasibilityTolerance = SourceTolerance(
-            absolute = SemanticRational.of(BIG_ONE, bigIntOf(10L)),
-        ))
+    @Test
+    fun `opposite source sides should cancel a free real before rounding`() {
+        val mps = Mps.parse(
+            "ROWS\n N COST\n L M\n L F\nCOLUMNS\n M0 'MARKER' 'INTORG'\n X COST 1 M -1\n" +
+                " M1 'MARKER' 'INTEND'\n Y M -1\n Z M 1 F -1\nRHS\n RHS M -0.5\n" +
+                "BOUNDS\n BV B X\n LO B Y 0\n FR B Z\nENDATA", tolerance(),
+        )
+        val source = assertNotNull(mps.toLinearSourceProblem())
+        val view = assertNotNull(lowerLinearSource(source, ProblemSettings(), true, ExecutionControl.Never))
+        val objective = assertNotNull(view.objective).toLinearObjective()
+        val relaxation = CpToLpRelaxation(view.model, objective).build(PropagationSession(view.model))
+        val point = DoubleArray(relaxation.model.n).also { it[relaxation.intColOf.single()] = 0.5 }
+
+        val cut = assertNotNull(NumericalMpsCuts(NumericalMpsCutSource(source, view.columns)).select(
+            relaxation, point, ExecutionControl.Never,
+        ) { _, _ -> })
+
+        assertTrue(cut.columns.none { relaxation.colRealId[it] == 1 })
+    }
+
+    private fun source(realUpper: String? = null): LinearSourceProblem {
+        val bound = realUpper?.let { " UP B Y $it\n" }.orEmpty()
         val mps = Mps.parse(
             "ROWS\n N COST\n G R\nCOLUMNS\n M0 'MARKER' 'INTORG'\n X COST 1 R 1\n" +
                 " M1 'MARKER' 'INTEND'\n Y R 1\nRHS\n RHS R 0.5\n" +
-                "BOUNDS\n BV B X\n LO B Y 0\nENDATA", policy,
+                "BOUNDS\n BV B X\n LO B Y 0\n${bound}ENDATA", tolerance(),
         )
         return assertNotNull(mps.toLinearSourceProblem())
     }
+
+    private fun tolerance() = SemanticOverrides(feasibilityTolerance = SourceTolerance(
+        absolute = SemanticRational.of(BIG_ONE, bigIntOf(10L)),
+    ))
 }

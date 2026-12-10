@@ -72,7 +72,9 @@ internal class NumericalCutTrial(source: NumericalMpsCutSource) {
         var representativeUpper: DoubleArray? = null
         val cut = try {
             stats.measure(family, "CONSTRUCTION") {
-                separator.select(base, baseline.primal, stop) { event("FLOAT_RECEIVER", it) }
+                separator.select(base, baseline.primal, stop) { outcome, count ->
+                    if (count > 0L) stats.event(family, "FLOAT_RECEIVER", outcome, count)
+                }
                     ?.also {
                         val selectionWork = scanWork
                         val geometryStop = ExecutionControl({ cancellation() ||
