@@ -360,8 +360,8 @@ private class OpenRangeProbe(private val problem: Problem,
 
     private fun process(h: Int) {
         if (!visit()) return
-        rowClauses[h]?.let { clause ->
-            propagateClause(clause.literals, rowCols[h])
+        if (rowClauses[h] != null) {
+            propagateClause(rowCoeffs[h], rowCols[h])
             return
         }
         val cols = rowCols[h]
@@ -383,13 +383,13 @@ private class OpenRangeProbe(private val problem: Problem,
         }
     }
 
-    private fun propagateClause(literals: IntArray, columns: IntArray) {
+    private fun propagateClause(coefficients: LongArray, columns: IntArray) {
         var unassigned = -1
-        for (index in literals.indices) {
+        for (index in columns.indices) {
             if (!visit()) return
             val column = columns[index]
             if (lo[column] == hi[column]) {
-                if ((lo[column] == 1L) == Lit.isPositive(literals[index])) return
+                if ((lo[column] == 1L) == (coefficients[index] > 0L)) return
             } else {
                 if (unassigned >= 0) return
                 unassigned = index
@@ -397,7 +397,7 @@ private class OpenRangeProbe(private val problem: Problem,
         }
         if (unassigned < 0) {
             conflict = true
-        } else if (Lit.isPositive(literals[unassigned])) {
+        } else if (coefficients[unassigned] > 0L) {
             setLo(columns[unassigned], 1L)
         } else {
             setHi(columns[unassigned], 0L)
