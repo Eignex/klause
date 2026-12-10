@@ -57,7 +57,10 @@ interface LinearRow {
             ofBools(lits, constsOf(coeffs), op, bound)
 
         internal fun ofBools(lits: IntArray, coeffs: LongConstList, op: LinearOp, bound: Long): LinearRow =
-            BooleanLinearRow(lits, IntegerConstants(coeffs, bound), op)
+            ofBools(lits, IntegerConstants(coeffs, bound), op, ALWAYS)
+
+        internal fun ofBools(lits: IntArray, constants: IntegralConstants, op: LinearOp, activator: Int): LinearRow =
+            BooleanLinearRow(lits, constants, op, activator)
 
         /** A row over Boolean literals with unit weights. */
         fun ofBools(lits: IntArray, op: LinearOp, bound: Long): LinearRow =
@@ -107,11 +110,17 @@ private class ColumnLinearRow(
 
 private class BooleanLinearRow(
     private val literals: IntArray,
-    override val constants: IntegerConstants,
+    override val constants: IntegralConstants,
     override val relation: LinearOp,
+    override val activator: Int,
 ) : LinearRow {
     init {
-        require(literals.size == constants.coefficients.size) { "row term and coefficient counts differ" }
+        val coefficients = when (constants) {
+            is IntegerConstants -> constants.coefficients
+            is WideConstants -> constants.coefficients
+        }
+        require(literals.size == coefficients.size) { "row term and coefficient counts differ" }
+        require(activator >= LinearRow.ALWAYS) { "invalid row activator" }
     }
 
     override val size: Int get() = literals.size
