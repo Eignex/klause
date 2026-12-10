@@ -100,8 +100,8 @@ class LinearTest {
         val huge = bigIntOf(Long.MAX_VALUE) * bigIntOf(4)
         val wide = Linear(intArrayOf(0), arrayOf(huge), LinearOp.LE, huge)
 
-        val realRow = strictReal.linearRows.single()
-        val wideRow = wide.linearRows.single()
+        val realRow = strictReal.linearForm.rows.single()
+        val wideRow = wide.linearForm.rows.single()
 
         assertTrue(realRow.strict)
         assertEquals(huge, assertIs<WideConstants>(wideRow.constants).exactCoeff(0))
