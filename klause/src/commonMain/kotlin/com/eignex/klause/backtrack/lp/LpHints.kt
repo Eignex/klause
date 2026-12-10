@@ -171,8 +171,11 @@ internal class LpHints(
                 !pruned -> LpChildBoundCensus.Outcome.OPEN
                 else -> null
             }
+            val recordedFloor = ordinaryBoxFloor
             history.observeChildBound(outcome) { attribution ->
-                if (ordinaryProofBound == "LINEAR" && session != null) attribution.classify(session) else null
+                if (ordinaryProofBound != "LINEAR" || session == null) null
+                else recordedFloor?.let { attribution.classify(session, it) }
+                    ?: LpChildBoxAttribution.Cause.UNRECONCILED
             }
         }
         history.finishNode()

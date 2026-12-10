@@ -18,17 +18,16 @@ internal class LpChildBoxAttribution private constructor(
     private val branchTerm: Int,
     private val target: Long,
 ) {
-    enum class Cause { DIRECT, BRANCH_ENDPOINT, SINGLE_OTHER_TERM, COMBINED_TERMS, BOX_INSUFFICIENT }
+    enum class Cause { DIRECT, BRANCH_ENDPOINT, SINGLE_OTHER_TERM, COMBINED_TERMS, UNRECONCILED }
 
-    fun classify(session: PropagationSession): Cause? = try {
-        classify(readTerms(session, objective))
+    fun classify(session: PropagationSession, recordedFloor: Long): Cause? = try {
+        classify(readTerms(session, objective), recordedFloor)
     } catch (_: CheckedLongOverflowException) {
         null
     }
 
-    private fun classify(childTerms: LongArray): Cause? {
-        if (directFloor >= target) return Cause.DIRECT
-        if (childTerms.size != parentTerms.size) return null
+    private fun classify(childTerms: LongArray, recordedFloor: Long): Cause? {
+        if (childTerms.size != parentTerms.size || recordedFloor < target) return null
         var fullFloor = parentFloor
         var greatestOtherIncrease = 0L
         var actualBranchIncrease = 0L
@@ -40,8 +39,9 @@ internal class LpChildBoxAttribution private constructor(
             else greatestOtherIncrease = maxOf(greatestOtherIncrease, increase)
         }
         val branchFloor = addExact(parentFloor, actualBranchIncrease)
-        if (fullFloor < target || branchFloor < directFloor) return Cause.BOX_INSUFFICIENT
+        if (fullFloor != recordedFloor || branchFloor < directFloor) return null
         return when {
+            directFloor >= target -> Cause.DIRECT
             branchFloor >= target -> Cause.BRANCH_ENDPOINT
             addExact(directFloor, greatestOtherIncrease) >= target -> Cause.SINGLE_OTHER_TERM
             else -> Cause.COMBINED_TERMS
@@ -57,6 +57,7 @@ internal class LpChildBoxAttribution private constructor(
             first: SearchDecision,
         ): LpChildBoxAttribution? {
             if (!cutoff.isFinite() || abs(cutoff) >= EXACT_LONG_DOUBLE) return null
+            if (objective.realCoefficientValues.any { it != 0.0 }) return null
             val direct = projectChildBox(session, objective, parentFloor, first) ?: return null
             val boolCount = minOf(session.problem.numBoolVars, objective.boolWeightValues.size)
             val index = when (first) {
@@ -66,8 +67,10 @@ internal class LpChildBoxAttribution private constructor(
                 else -> return null
             }
             return try {
-                LpChildBoxAttribution(objective, readTerms(session, objective), parentFloor,
-                    direct, index, ceil(cutoff).toLong())
+                val terms = readTerms(session, objective)
+                val sum = terms.fold(objective.constant) { total, term -> addExact(total, term) }
+                if (sum != parentFloor) return null
+                LpChildBoxAttribution(objective, terms, parentFloor, direct, index, ceil(cutoff).toLong())
             } catch (_: CheckedLongOverflowException) {
                 null
             }

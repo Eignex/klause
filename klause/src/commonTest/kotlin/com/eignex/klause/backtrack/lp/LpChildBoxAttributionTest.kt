@@ -10,6 +10,7 @@ import com.eignex.klause.solver.search.SearchDecision
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 
 class LpChildBoxAttributionTest {
     @Test
@@ -23,7 +24,7 @@ class LpChildBoxAttributionTest {
 
         session.pinIntAtLeast(0, 4)
 
-        assertEquals(LpChildBoxAttribution.Cause.SINGLE_OTHER_TERM, attribution.classify(session))
+        assertEquals(LpChildBoxAttribution.Cause.SINGLE_OTHER_TERM, attribution.classify(session, 28L))
     }
 
     @Test
@@ -32,12 +33,24 @@ class LpChildBoxAttributionTest {
             Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.LE, 0),
             Linear(intArrayOf(1, -1), intArrayOf(0, 2), LinearOp.LE, 0),
         )))
-        val objective = LinearObjective(intCoefficients = longArrayOf(0, 2, 3))
+        val objective = LinearObjective(intCoefficients = longArrayOf(2, 1, 1))
         val first = SearchDecision.IntAtLeast(0, 4)
-        val attribution = assertNotNull(LpChildBoxAttribution.capture(session, objective, 0, 20.0, first))
+        val attribution = assertNotNull(LpChildBoxAttribution.capture(session, objective, 0, 15.0, first))
 
         session.pinIntAtLeast(0, 4)
 
-        assertEquals(LpChildBoxAttribution.Cause.COMBINED_TERMS, attribution.classify(session))
+        assertEquals(LpChildBoxAttribution.Cause.COMBINED_TERMS, attribution.classify(session, 16L))
+    }
+
+    @Test
+    fun `a different recorded child floor supplies no attribution`() {
+        val session = PropagationSession(Problem(0, 1, arrayOf(IntDomain(0, 8)), emptyList()))
+        val objective = LinearObjective(intCoefficients = longArrayOf(2))
+        val first = SearchDecision.IntAtLeast(0, 4)
+        val attribution = assertNotNull(LpChildBoxAttribution.capture(session, objective, 0, 8.0, first))
+
+        session.pinIntAtLeast(0, 4)
+
+        assertNull(attribution.classify(session, 9L))
     }
 }

@@ -225,7 +225,7 @@ internal class LpDirectionalHistory(
         census?.forecast(frame, up, firstPrunes, secondPrunes)
         val current = forecastAfterFixing(first, second) ?: return
         census?.forecastAfterFixing(frame, up, current.first, current.second)
-        frame.attribution = attribution()
+        frame.attribution = attribution()?.also { observe("CHILD_BOX_ATTRIBUTION_CAPTURED") }
     }
 
     fun observeChildBound(
