@@ -276,7 +276,7 @@ class CliModeOptionsTest {
     @Test
     fun `engine params should reach the single-solver engines`() {
         val fzn = File.createTempFile("cli", ".fzn").apply {
-            writeText("var 1..3: x;\nconstraint int_lt(x, 3);\nsolve satisfy;\n")
+            writeText("var 1..3: x :: output_var;\nconstraint int_lt(x, 3);\nsolve satisfy;\n")
             deleteOnExit()
         }
         for (engineArgs in listOf(
@@ -293,7 +293,7 @@ class CliModeOptionsTest {
     @Test
     fun `ls bare recipe axes and strategy-base overrides should all be valid`() {
         val fzn = File.createTempFile("cli", ".fzn").apply {
-            writeText("var 1..3: x;\nconstraint int_lt(x, 3);\nsolve satisfy;\n")
+            writeText("var 1..3: x :: output_var;\nconstraint int_lt(x, 3);\nsolve satisfy;\n")
             deleteOnExit()
         }
         for (args in listOf(
@@ -416,7 +416,7 @@ class CliModeOptionsTest {
     @Test
     fun `ls arm should select exactly one curated arm in isolation`() {
         val fzn = File.createTempFile("cli", ".fzn").apply {
-            writeText("var 1..3: x;\nconstraint int_lt(x, 3);\nsolve satisfy;\n")
+            writeText("var 1..3: x :: output_var;\nconstraint int_lt(x, 3);\nsolve satisfy;\n")
             deleteOnExit()
         }
         val dry = captureStderr {
