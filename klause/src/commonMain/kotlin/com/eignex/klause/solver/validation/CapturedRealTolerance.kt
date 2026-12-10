@@ -5,11 +5,13 @@ import com.eignex.klause.factor.arithmetic.ExactLinear
 import com.eignex.klause.factor.arithmetic.ExactLinearInterval
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.LinearIndicator
+import com.eignex.klause.factor.arithmetic.LinearIntervalIndicator
 import com.eignex.klause.factor.arithmetic.Power
 import com.eignex.klause.factor.arithmetic.RealAbs
 import com.eignex.klause.factor.arithmetic.RealArrayMinMax
 import com.eignex.klause.factor.arithmetic.RealFiniteDomain
 import com.eignex.klause.factor.arithmetic.RealLinearInterval
+import com.eignex.klause.factor.arithmetic.indicatedLinearForm
 import com.eignex.klause.factor.arithmetic.RealProduct
 import com.eignex.klause.factor.global.Distinct
 import com.eignex.klause.factor.table.RealElement
@@ -51,7 +53,7 @@ import com.eignex.util.numbers.toLongExact
 
 internal fun Factor.hasCapturedLinearTolerance(): Boolean =
     this is Linear || this is ExactLinear || this is ExactLinearInterval || this is LinearIndicator ||
-        this is RealLinearInterval
+        this is RealLinearInterval || this is LinearIntervalIndicator
 
 private val STRICT_REAL_MARGIN = BigFraction.of(BIG_ONE, bigIntOf(1_000_000))
 
@@ -289,7 +291,7 @@ internal fun Factor.toleranceReading(): ToleranceReading? = when (this) {
     is RealFiniteDomain, is RealAbs, is RealArrayMinMax, is RealElement, is RealProduct, is ContinuousProduct ->
         ToleranceReading.COORDINATES
     is Power -> if (base is Power.Coordinate.Real) ToleranceReading.COORDINATES else null
-    is LinearIndicator -> ToleranceReading.ROWS
+    is LinearIndicator, is LinearIntervalIndicator -> ToleranceReading.ROWS
     else -> when (val form = linearForm) {
         is LinearForm.Conjunction -> ToleranceReading.ROWS
         is LinearForm.Disjunction ->
@@ -363,9 +365,10 @@ private class ToleranceWitness(
     }
 
     fun rows(id: Int, factor: Factor): Verification<Nothing, Nothing>? {
-        val valid = if (factor is LinearIndicator) {
-            point.exactIntValue(factor.indicator) != bigIntOf(if (factor.whenOne) 1L else 0L) ||
-                holds(factor.row, exponent(id, 0))
+        val indicator = factor.indicatedLinearForm
+        val valid = if (indicator != null) {
+            point.exactIntValue(indicator.indicator) != bigIntOf(indicator.trigger) ||
+                indicator.form.rows.withIndex().all { (index, row) -> holds(row, exponent(id, index)) }
         } else when (val form = factor.linearForm) {
             is LinearForm.Conjunction -> form.rows.withIndex().all { (index, row) -> holds(row, exponent(id, index)) }
             is LinearForm.Disjunction -> form.rows.withIndex().any { (index, row) -> holds(row, exponent(id, index)) }

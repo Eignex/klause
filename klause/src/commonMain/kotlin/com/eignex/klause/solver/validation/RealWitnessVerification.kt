@@ -3,7 +3,7 @@ package com.eignex.klause.solver.validation
 import com.eignex.klause.factor.arithmetic.Abs
 import com.eignex.klause.factor.arithmetic.AffineAbs
 import com.eignex.klause.factor.arithmetic.ContinuousProduct
-import com.eignex.klause.factor.arithmetic.LinearIndicator
+import com.eignex.klause.factor.arithmetic.indicatedLinearForm
 import com.eignex.klause.factor.arithmetic.Power
 import com.eignex.klause.factor.arithmetic.RealAbs
 import com.eignex.klause.factor.arithmetic.RealArrayMinMax
@@ -189,9 +189,10 @@ private fun checkExactRealRows(
     point: ExactRealPoint,
     cancellation: ExecutionControl,
 ): Verification<Nothing, Nothing>? {
-    val valid = if (factor is LinearIndicator) {
-        point.sample.exactIntValue(factor.indicator) != bigIntOf(if (factor.whenOne) 1L else 0L) ||
-            point.holdsExactly(factor.row, cancellation)
+    val indicator = factor.indicatedLinearForm
+    val valid = if (indicator != null) {
+        point.sample.exactIntValue(indicator.indicator) != bigIntOf(indicator.trigger) ||
+            indicator.form.rows.all { point.holdsExactly(it, cancellation) }
     } else when (val form = factor.linearForm) {
         is LinearForm.Conjunction -> form.rows.all { point.holdsExactly(it, cancellation) }
         is LinearForm.Disjunction -> form.rows.any { point.holdsExactly(it, cancellation) }

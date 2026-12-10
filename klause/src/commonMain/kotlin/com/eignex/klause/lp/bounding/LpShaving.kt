@@ -88,7 +88,9 @@ internal fun LpEngine.redundantConstraints(token: ExecutionControl): List<Int> {
     for (i in problem.factors.indices) {
         if (probes >= SHAVE_MAX_ITERS || token()) break
         val f = problem.factors[i]
-        if (f !is Linear || f.op == LinearOp.NE) continue
+        if (f !is Linear) continue
+        val relation = f.op
+        if (relation == LinearOp.NE) continue
         val row = f.integerConstants ?: continue
         probes++
         val kept = problem.factors.filterIndexed { idx, _ -> idx != i && !removed.contains(idx) }
@@ -98,7 +100,7 @@ internal fun LpEngine.redundantConstraints(token: ExecutionControl): List<Int> {
         val a = LongArray(problem.numIntVars)
         for (k in f.vars.indices) a[f.vars[k]] += row.coeff(k)
         val b = row.bound.toDouble()
-        val redundant = when (f.op) {
+        val redundant = when (relation) {
             LinearOp.LE -> safeMax(others, a, token)?.let { it <= b } ?: false
 
             LinearOp.GE -> safeMin(others, a, token)?.let { it >= b } ?: false

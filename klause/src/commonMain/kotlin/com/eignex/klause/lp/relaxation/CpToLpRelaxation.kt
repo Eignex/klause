@@ -3,7 +3,7 @@ package com.eignex.klause.lp.relaxation
 import com.eignex.klause.factor.arithmetic.ArrayMinMax
 import com.eignex.klause.factor.arithmetic.ContinuousProduct
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.factor.arithmetic.LinearIndicator
+import com.eignex.klause.factor.arithmetic.indicatedLinearForm
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.arithmetic.ReifiedCardinality
 import com.eignex.klause.factor.arithmetic.ReifiedLinear
@@ -256,7 +256,7 @@ internal class CpToLpRelaxation(
 
     private fun hasLiveDomainCoefficients(factor: Factor): Boolean =
         factor is ReifiedLinear || factor is ReifiedPseudoBoolean || factor is ReifiedCardinality ||
-            factor is ReifiedRealLinear || factor is RealElement || factor is LinearIndicator
+            factor is ReifiedRealLinear || factor is RealElement || factor.indicatedLinearForm != null
 
     private val cone: FactorConeProjection? by lazy {
         if (objectiveCone) FactorConeProjection(problem, objective) else null

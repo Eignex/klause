@@ -3,6 +3,8 @@ package com.eignex.klause.factor.arithmetic
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.FactorKind
 import com.eignex.klause.ir.GuardedLinearRow
+import com.eignex.klause.ir.GuardedLinearRows
+import com.eignex.klause.ir.LinearForm
 import com.eignex.klause.ir.LinearRow
 import com.eignex.klause.ir.MixedVars
 import com.eignex.klause.ir.StructuralKey
@@ -18,6 +20,7 @@ class LinearIndicator(
     val row: ExactLinear,
 ) : Factor, GuardedLinearRow {
     override val guardedRow: LinearRow get() = row
+    internal val indicatedForm = IndicatedLinearForm(indicator, whenOne, LinearForm.Conjunction(listOf(row)))
 
     init {
         require(indicator >= 0)
@@ -42,3 +45,38 @@ class LinearIndicator(
         ints(row.key(mapping).toString().map { it.code }.toIntArray())
     }
 }
+
+internal class LinearIntervalIndicator(val indicator: Int, val whenOne: Boolean, val row: ExactLinearInterval) :
+    Factor, GuardedLinearRows {
+    val indicatedForm = IndicatedLinearForm(indicator, whenOne, row.linearForm)
+    override val guardedRows: List<LinearRow> get() = row.linearForm.rows
+
+    init {
+        require(indicator >= 0)
+    }
+
+    override val variables = MixedVars(
+        boundInts = (row.intVars.toList() + indicator).distinct().toIntArray(),
+        reals = row.variables.reals,
+    )
+
+    override fun remap(mapping: VarRemap): Factor =
+        LinearIntervalIndicator(mapping.int(indicator), whenOne, row.remap(mapping))
+
+    override fun structuralKey(): StructuralKey = StructuralKey.of(FactorKind.LINEAR_INTERVAL_INDICATOR) {
+        int(indicator)
+        bool(whenOne)
+        ints(row.structuralKey().toString().map { it.code }.toIntArray())
+    }
+}
+
+internal class IndicatedLinearForm(val indicator: Int, whenOne: Boolean, val form: LinearForm.Conjunction) {
+    val trigger: Long = if (whenOne) 1L else 0L
+}
+
+internal val Factor.indicatedLinearForm: IndicatedLinearForm?
+    get() = when (this) {
+        is LinearIndicator -> indicatedForm
+        is LinearIntervalIndicator -> indicatedForm
+        else -> null
+    }

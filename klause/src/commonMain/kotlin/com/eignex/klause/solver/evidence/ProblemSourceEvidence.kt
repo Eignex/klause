@@ -1,7 +1,7 @@
 package com.eignex.klause.solver.evidence
 
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.factor.arithmetic.LinearIndicator
+import com.eignex.klause.factor.arithmetic.indicatedLinearForm
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.LinearRow
 import com.eignex.klause.ir.Lit
@@ -71,11 +71,11 @@ fun Problem.sourceProofContext(
         BigFraction.ofDouble(realUpper[id])?.let { bound("real/$id/upper", coordinate, it, true) }
     }
     for ((factorId, factor) in factors.withIndex()) {
-        val integerPins = if (factor is LinearIndicator) mapOf(
-            SourceCoordinate(SourceCoordinate.Kind.Integer, factor.indicator) to
-                if (factor.whenOne) BigFraction.ONE else BigFraction.ZERO,
+        val indicator = factor.indicatedLinearForm
+        val integerPins = if (indicator != null) mapOf(
+            SourceCoordinate(SourceCoordinate.Kind.Integer, indicator.indicator) to BigFraction.ofLong(indicator.trigger),
         ) else emptyMap()
-        val rows = if (factor is LinearIndicator) factor.row.impliedLinearRows else factor.impliedLinearRows
+        val rows = indicator?.form?.rows ?: factor.impliedLinearRows
         for ((rowId, row) in rows.withIndex()) {
             if (cancellation()) return null
             val booleans = linkedSetOf<Int>()

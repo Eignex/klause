@@ -1,6 +1,7 @@
 package com.eignex.klause.formats.mps
 
 import com.eignex.klause.factor.arithmetic.LinearIndicator
+import com.eignex.klause.factor.arithmetic.LinearIntervalIndicator
 import com.eignex.klause.ir.IntegralConstants
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.LinearRow
@@ -362,6 +363,22 @@ class MpsCompilerLoweringTest {
         )
 
         for (model in invalid) assertFailsWith<IllegalArgumentException> { model.toProblem() }
+    }
+
+    @Test
+    fun `a ranged source indicator should guard both sides of one factor`() {
+        val source = Mps.parse(
+            "ROWS\n L C\nCOLUMNS\n M0 'MARKER' 'INTORG'\n B C 0\n X C 1\n M1 'MARKER' 'INTEND'\n" +
+                "RHS\n RHS C 5\nRANGES\n RG C 2\nBOUNDS\n BV B B\n UP B X 7\nINDICATORS\n IF C B 1\nENDATA",
+        )
+
+        val guarded = source.toProblem().model.factors.filterIsInstance<LinearIntervalIndicator>().single()
+
+        assertEquals(1L, guarded.indicatedForm.trigger)
+        assertEquals(
+            mapOf(LinearOp.GE to "3", LinearOp.LE to "5"),
+            guarded.guardedRows.associate { it.relation to (it.constants as IntegralConstants).exactBound.toString() },
+        )
     }
 
     @Test

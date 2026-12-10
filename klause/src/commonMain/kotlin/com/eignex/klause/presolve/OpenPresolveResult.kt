@@ -2,6 +2,8 @@ package com.eignex.klause.presolve
 
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.LinearIndicator
+import com.eignex.klause.factor.arithmetic.LinearIntervalIndicator
+import com.eignex.klause.factor.arithmetic.indicatedLinearForm
 import com.eignex.klause.factor.arithmetic.internals.ceilDivLong
 import com.eignex.klause.factor.arithmetic.internals.floorDivLong
 import com.eignex.klause.ir.IntBounds
@@ -182,11 +184,18 @@ internal fun Problem.closeOpenBounds(
 }
 
 private fun Problem.openPresolveRows(): List<Linear> {
-    val activeIndicators = factors.filterIsInstance<LinearIndicator>().filter { indicator ->
+    val activeIndicators = factors.mapNotNull { factor ->
+        val indicator = factor.indicatedLinearForm ?: return@mapNotNull null
         val id = indicator.indicator
-        intBounds.hasLower(id) && intBounds.hasUpper(id) &&
-            intBounds.lower(id) == intBounds.upper(id) && intBounds.lower(id) == (if (indicator.whenOne) 1L else 0L)
-    }.map { it.row }
+        if (!intBounds.hasLower(id) || !intBounds.hasUpper(id) ||
+            intBounds.lower(id) != indicator.trigger || intBounds.upper(id) != indicator.trigger
+        ) return@mapNotNull null
+        when (factor) {
+            is LinearIndicator -> factor.row
+            is LinearIntervalIndicator -> factor.row
+            else -> null
+        }
+    }
     return presolveLinearRows(factors.asList() + activeIndicators).map(::roundIntegerRow)
 }
 

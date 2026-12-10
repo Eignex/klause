@@ -3,6 +3,8 @@ package com.eignex.klause.factor.arithmetic
 import com.eignex.klause.factor.compressViolation
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.IntegerConstants
+import com.eignex.klause.ir.IntegralConstants
+import com.eignex.klause.ir.LinearRowSet
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.LinearRow
 import com.eignex.klause.ir.Term
@@ -74,6 +76,21 @@ internal fun LinearIndicator.propagationView(): Propagator = if (variables.reals
         }
     }
 
+internal fun LinearIntervalIndicator.propagationView(): Propagator =
+    if (variables.reals.isNotEmpty()) NoPropagator else object : Propagator {
+        override fun propagate(state: PropagationState, factorId: Int): Boolean {
+            val domain = state.intDomains[indicator]
+            if (domain.min != domain.max || domain.min != indicatedForm.trigger ||
+                row.intVars.any { state.intDomains[it].min != state.intDomains[it].max }
+            ) return true
+            var activity = BIG_ZERO
+            for (index in 0 until row.size) {
+                activity += row.coefficient(index) * bigIntOf(state.intDomains[Term.intVar(row.ref(index))].min)
+            }
+            return intervalResidual(activity, row.interval) == BIG_ZERO
+        }
+    }
+
 internal fun ExactLinear.scoringView(domains: Array<IntDomain>? = null): Invariant {
     if (variables.reals.isNotEmpty()) return MixedExactLinearScore(this)
     val vars = IntArray(size) { Term.intVar(ref(it)) }
@@ -94,19 +111,27 @@ internal fun LinearIndicator.scoringView(): Invariant = if (row.variables.reals.
     IntegerIndicatorScore(row, indicator, whenOne)
 } else MixedExactLinearScore(row, indicator, whenOne)
 
+internal fun LinearIntervalIndicator.scoringView(): Invariant =
+    if (row.variables.reals.isEmpty()) {
+        IntegerIndicatorScore(row.linearForm.rows.last(), indicator, whenOne, row.interval)
+    } else MixedExactLinearScore(row.linearForm.rows.last(), indicator, whenOne, row.interval)
+
 private class IntegerIndicatorScore(
-    private val row: ExactLinear,
+    private val row: LinearRow,
     private val indicator: Int,
     private val whenOne: Boolean,
+    private val interval: LinearRowSet.Interval<BigInt>? = null,
 ) : Invariant {
     private fun score(state: LocalSearchState, changedInt: Int = -1, integer: Long = 0L): Int {
         fun intValue(id: Int): Long = if (id == changedInt) integer else state.assignment.intValue(id)
         if (intValue(indicator) != (if (whenOne) 1L else 0L)) return 0
+        val constants = row.constants as IntegralConstants
         var activity = BIG_ZERO
         for (k in 0 until row.size) {
-            activity += row.constants.exactCoeff(k) * bigIntOf(intValue(Term.intVar(row.ref(k))))
+            activity += constants.exactCoeff(k) * bigIntOf(intValue(Term.intVar(row.ref(k))))
         }
-        val residual = exactLinearResidual(activity - row.constants.exactBound, row.relation)
+        val residual = if (interval == null) exactLinearResidual(activity - constants.exactBound, row.relation)
+        else intervalResidual(activity, interval)
         val capped = if (residual > bigIntOf(Long.MAX_VALUE)) Long.MAX_VALUE else residual.toLongExact()
         return compressViolation(capped, state.violationSoftCap)
     }
@@ -117,6 +142,14 @@ private class IntegerIndicatorScore(
         score(state, intVar, newValue) - score(state)
     override fun applyIntSet(state: LocalSearchState, factorId: Int, intVar: Int, oldValue: Long): Int =
         score(state) - score(state, intVar, oldValue)
+}
+
+private fun intervalResidual(activity: BigInt, interval: LinearRowSet.Interval<BigInt>): BigInt {
+    val lower = interval.lower
+    val upper = interval.upper
+    if (lower != null && activity < lower) return lower - activity
+    if (upper != null && activity > upper) return activity - upper
+    return BIG_ZERO
 }
 
 private fun exactLinearResidual(difference: BigInt, relation: LinearOp): BigInt = when (relation) {

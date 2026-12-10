@@ -110,6 +110,7 @@ internal enum class FactorKind {
     ROOTED_TREE,
     LINEAR_INTERVAL,
     REAL_LINEAR_INTERVAL,
+    LINEAR_INTERVAL_INDICATOR,
 }
 
 // Payload builder for `StructuralKey.of`. Appends scalars and length-prefixed array segments into a

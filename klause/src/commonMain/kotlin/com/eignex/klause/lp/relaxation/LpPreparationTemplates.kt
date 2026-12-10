@@ -3,7 +3,7 @@ package com.eignex.klause.lp.relaxation
 import com.eignex.klause.factor.arithmetic.ExactLinear
 import com.eignex.klause.factor.arithmetic.ExactLinearInterval
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.factor.arithmetic.LinearIndicator
+import com.eignex.klause.factor.arithmetic.indicatedLinearForm
 import com.eignex.klause.factor.arithmetic.ReifiedPseudoBoolean
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntegerConstants
@@ -450,7 +450,7 @@ internal class LpPreparationTemplates private constructor(
                     } else {
                         if (!visit(factor.structuralKeyWeight.toLong())) return null
                         val declared = if (selection.capabilities(factorId).relaxation != RelaxationCapability.SOUND ||
-                            factor is LinearIndicator ||
+                            factor.indicatedLinearForm != null ||
                             factor is ReifiedPseudoBoolean
                         ) null else if (factor is ExactLinear) listOf(factor)
                         else factor.impliedLinearRows.takeIf { it.isNotEmpty() }

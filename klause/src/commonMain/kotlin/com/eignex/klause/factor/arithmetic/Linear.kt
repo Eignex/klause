@@ -25,7 +25,9 @@ import com.eignex.klause.ir.VarList
 import com.eignex.klause.ir.VarRemap
 import com.eignex.klause.ir.WideConstants
 import com.eignex.klause.ir.WideConsts
+import com.eignex.klause.ir.comparisonSet
 import com.eignex.klause.ir.constsOf
+import com.eignex.klause.ir.singleRelation
 import com.eignex.klause.ir.hashRemappedKey
 import com.eignex.klause.ir.indices
 import com.eignex.klause.ir.materializeKey
@@ -58,9 +60,6 @@ class Linear private constructor(
 ) : Factor,
     LinearRow {
 
-    // Inequalities canonicalise to ≤, the convention cut separators expect, so a ≥ row and its negated ≤
-    // form share a structural key.
-    val op: LinearOp = if (rawOp == LinearOp.GE) LinearOp.LE else rawOp
     val vars: IntArray = terms.vars
 
     /**
@@ -102,6 +101,10 @@ class Linear private constructor(
             }
         }
     }
+
+    // Separators read the upper-side orientation for one-sided bounds.
+    private val accepted = constants.comparisonSet(if (rawOp == LinearOp.GE) LinearOp.LE else rawOp)
+    val op: LinearOp get() = accepted.singleRelation
 
     /** The row's 64-bit integer constants, or `null` for a wide or real row. */
     val integerConstants: IntegerConstants? get() = constants as? IntegerConstants

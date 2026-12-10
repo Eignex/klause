@@ -53,7 +53,7 @@ internal class ExactLinearInterval private constructor(
 
     internal val coefficientStorage = constants(checkNotNull(interval.upper ?: interval.lower))
 
-    override val linearForm: LinearForm = LinearForm.Conjunction(buildList {
+    override val linearForm: LinearForm.Conjunction = LinearForm.Conjunction(buildList {
         val lower = interval.lower
         val upper = interval.upper
         if (lower != null && lower == upper) {

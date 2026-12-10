@@ -6,6 +6,7 @@ import com.eignex.klause.factor.arithmetic.ExactLinear
 import com.eignex.klause.factor.arithmetic.ExactLinearInterval
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.LinearIndicator
+import com.eignex.klause.factor.arithmetic.LinearIntervalIndicator
 import com.eignex.klause.factor.arithmetic.RealLinearInterval
 import com.eignex.klause.factor.arithmetic.ReifiedLinear
 import com.eignex.klause.factor.arithmetic.ReifiedRealLinear
@@ -86,6 +87,13 @@ internal class RealLinearIntervalPayload(
 
 @Serializable
 internal class LinearIndicatorPayload(val indicator: Int, val whenOne: Boolean, val row: ExactLinearPayload)
+
+@Serializable
+internal class LinearIntervalIndicatorPayload(
+    val indicator: Int,
+    val whenOne: Boolean,
+    val row: ExactLinearIntervalPayload,
+)
 
 @Serializable
 internal class ReifiedRealLinearPayload(
@@ -169,6 +177,17 @@ private fun ExactLinearPayload.toExactLinear(): ExactLinear {
     )
 }
 
+private fun ExactLinearInterval.payload() = ExactLinearIntervalPayload(
+    IntArray(size, ::ref), List(size, ::coefficient), interval.lower, interval.upper,
+)
+
+private fun ExactLinearIntervalPayload.toInterval(): ExactLinearInterval = ExactLinearInterval.of(
+    terms,
+    coefficients.map { BigFraction.of(it, BIG_ONE) },
+    lower?.let { BigFraction.of(it, BIG_ONE) },
+    upper?.let { BigFraction.of(it, BIG_ONE) },
+)
+
 internal fun linearFactorCodecs(): List<FactorCodec<*, *>> = listOf(
     factorCodec<Linear, LinearPayload>("linear", { it.payload() }, { it.toLinear() }),
     factorCodec<ReifiedLinear, ReifiedLinearPayload>(
@@ -190,18 +209,8 @@ internal fun linearFactorCodecs(): List<FactorCodec<*, *>> = listOf(
     factorCodec<ExactLinear, ExactLinearPayload>("exactLinear", { it.payload() }, { it.toExactLinear() }),
     factorCodec<ExactLinearInterval, ExactLinearIntervalPayload>(
         "exactLinearInterval",
-        { row -> ExactLinearIntervalPayload(
-            IntArray(row.size, row::ref),
-            List(row.size, row::coefficient),
-            row.interval.lower,
-            row.interval.upper,
-        ) },
-        { payload -> ExactLinearInterval.of(
-            payload.terms,
-            payload.coefficients.map { BigFraction.of(it, BIG_ONE) },
-            payload.lower?.let { BigFraction.of(it, BIG_ONE) },
-            payload.upper?.let { BigFraction.of(it, BIG_ONE) },
-        ) },
+        { it.payload() },
+        { it.toInterval() },
     ),
     factorCodec<RealLinearInterval, RealLinearIntervalPayload>(
         "realLinearInterval",
@@ -221,6 +230,11 @@ internal fun linearFactorCodecs(): List<FactorCodec<*, *>> = listOf(
         "linearIndicator",
         { LinearIndicatorPayload(it.indicator, it.whenOne, it.row.payload()) },
         { LinearIndicator(it.indicator, it.whenOne, it.row.toExactLinear()) },
+    ),
+    factorCodec<LinearIntervalIndicator, LinearIntervalIndicatorPayload>(
+        "linearIntervalIndicator",
+        { LinearIntervalIndicatorPayload(it.indicator, it.whenOne, it.row.payload()) },
+        { LinearIntervalIndicator(it.indicator, it.whenOne, it.row.toInterval()) },
     ),
     factorCodec<ReifiedRealLinear, ReifiedRealLinearPayload>(
         "reifiedRealLinear",

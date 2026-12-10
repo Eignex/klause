@@ -21,7 +21,9 @@ import com.eignex.klause.ir.VarList
 import com.eignex.klause.ir.VarRemap
 import com.eignex.klause.ir.WideConstants
 import com.eignex.klause.ir.WideConsts
+import com.eignex.klause.ir.comparisonSet
 import com.eignex.klause.ir.constsOf
+import com.eignex.klause.ir.singleRelation
 import com.eignex.klause.ir.hashRemappedKey
 import com.eignex.klause.ir.materializeKey
 import com.eignex.klause.localsearch.LocalSearchState
@@ -36,7 +38,7 @@ import com.eignex.util.numbers.BigInt
 class ReifiedLinear private constructor(
     override val auxBoolVar: Int,
     terms: CoalescedTerms,
-    val op: LinearOp,
+    rawOp: LinearOp,
     rawBound: Long,
     // Over-64-bit integer constants only.
     wideCoeffsIn: Array<BigInt>? = null,
@@ -54,6 +56,9 @@ class ReifiedLinear private constructor(
     } else {
         IntegerConstants(constsOf(terms.coeffs), rawBound)
     }
+
+    private val accepted = constants.comparisonSet(rawOp)
+    val op: LinearOp get() = accepted.singleRelation
 
     /** The row's 64-bit integer constants, or `null` when they are wider. */
     val integerConstants: IntegerConstants? get() = constants as? IntegerConstants

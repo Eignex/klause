@@ -7,6 +7,7 @@ import com.eignex.klause.factor.arithmetic.ExactLinear
 import com.eignex.klause.factor.arithmetic.ExactLinearInterval
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.LinearIndicator
+import com.eignex.klause.factor.arithmetic.LinearIntervalIndicator
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.arithmetic.ReifiedCardinality
 import com.eignex.klause.factor.arithmetic.ReifiedLinear
@@ -181,6 +182,11 @@ object LpAutoConfig {
                 is ExactLinearInterval -> {
                     lpEmittable = true
                     rows += f.linearForm.rows.size
+                }
+
+                is LinearIntervalIndicator -> {
+                    lpEmittable = true
+                    rows += f.guardedRows.size
                 }
 
                 is RealLinearInterval -> {

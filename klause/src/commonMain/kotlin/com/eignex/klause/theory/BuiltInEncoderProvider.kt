@@ -6,7 +6,7 @@ import com.eignex.klause.factor.arithmetic.ArrayMinMax
 import com.eignex.klause.factor.arithmetic.ContinuousProduct
 import com.eignex.klause.factor.arithmetic.DivMod
 import com.eignex.klause.factor.arithmetic.ExactRealEquality
-import com.eignex.klause.factor.arithmetic.LinearIndicator
+import com.eignex.klause.factor.arithmetic.indicatedLinearForm
 import com.eignex.klause.factor.arithmetic.Power
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.arithmetic.RealAbs
@@ -89,7 +89,7 @@ object BuiltInEncoderProvider : EncoderProvider {
             EncodingTarget.POLYNOMIAL -> DistinctEncoders.polynomial
             else -> unsupported
         }
-        factor is LinearIndicator -> when (target) {
+        factor.indicatedLinearForm != null -> when (target) {
             EncodingTarget.LINEAR -> LinearIndicatorEncoder.linear
             EncodingTarget.POLYNOMIAL -> LinearIndicatorEncoder.polynomial
             else -> unsupported

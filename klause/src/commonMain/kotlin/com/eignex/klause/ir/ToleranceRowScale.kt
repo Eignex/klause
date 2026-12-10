@@ -136,10 +136,15 @@ interface GuardedLinearRow {
     val guardedRow: LinearRow
 }
 
-// The rows a tolerance reads on [factor]: its linear form, or the one row a guard enables.
+internal interface GuardedLinearRows {
+    val guardedRows: List<LinearRow>
+}
+
+// An inactive guard consumes no allowance but maintains the same side indexes as an active one.
 internal val Factor.toleranceRows: List<LinearRow>
     get() = when (this) {
         is GuardedLinearRow -> listOf(guardedRow)
+        is GuardedLinearRows -> guardedRows
         else -> when (val form = linearForm) {
             is LinearForm.Conjunction -> form.rowsForTolerance()
             else -> form?.rows.orEmpty()
