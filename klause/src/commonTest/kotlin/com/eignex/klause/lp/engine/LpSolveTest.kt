@@ -69,6 +69,18 @@ class LpSolveTest {
     }
 
     @Test
+    fun `a numerical solve without point acceptance should leave the optimum undecided`() {
+        val model = LpBuilder().apply {
+            val x = addRealVar(0.0, 1.0, cost = 1.0)
+            addRealRow(intArrayOf(x), doubleArrayOf(3.0), Relation.EQ, 1.0)
+        }.build(Sense.MINIMIZE)
+
+        val result = solveAndCertify(model, context = LpSolveContext.finite(numerical = true))
+
+        assertEquals(LpVerdict.INDETERMINATE, result.verdict)
+    }
+
+    @Test
     fun `a numerical projected float optimum the engine declares optimal should be accepted on the projected solve`() {
         val model = LpBuilder().apply {
             val x = addRealVar(0.0, 10.0, cost = 1.0)

@@ -47,7 +47,7 @@ internal class LeafRealCompletion(
 
     private val encoders = problem.selectedFactorProjections()
     private val encoding = LinearCompletionEncoding(encoders)
-    private val exactChoices = !toleranceCheck.permitsToleranceOptimum()
+    private val exactChoices = !context.numericalDeductions && !toleranceCheck.permitsToleranceOptimum()
     private val absCompletion = if (exactChoices &&
         problem.factors.any { it is RealAbs || (it as? RealArrayMinMax)?.leafEnforced == true }
     ) AbsRealCompletion(problem) else null

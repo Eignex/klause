@@ -111,6 +111,7 @@ internal fun LpEngine.dualSimplex(
     requireOpen()
     if (params.lpPlan.componentOwnership) return newComponentTableauCutSolver(
         model, cancellation, iterationLimit, workLimit, adaptiveWork, solveContext.engineFactory, pricingOptions,
+        numericalDeductions = numericalDeductions,
     )
     return newTableauCutSolver(
         model,

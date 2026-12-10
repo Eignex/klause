@@ -18,6 +18,7 @@ internal class ComponentLpSolver(
     private var parts: List<LpNeighborhood>,
     private var solvers: List<LpSolver>,
     private val isolated: IntArray,
+    private val numericalDeductions: Boolean = false,
 ) : RetainedComponentLpSolverCapability,
     ResumableLpSolver,
     TableauCutSolver {
@@ -573,9 +574,22 @@ internal class ComponentLpSolver(
         blockResults = results
         var floatRay: DoubleArray? = null
         fun liftedRay(): DoubleArray = floatRay ?: DoubleArray(model.n).also { floatRay = it }
+        fun isolatedRay(): DoubleArray =
+            recessionDirection ?: DoubleArray(model.n).also { recessionDirection = it }
         for (j in isolated) {
             val c = model.costD(j)
-            val shifted = if (model.exactState == null) {
+            val shifted = if (numericalDeductions) {
+                val lower = if (model.hasFiniteLower(j)) model.lowerD(j) else Double.NEGATIVE_INFINITY
+                val upper = if (model.hasFiniteUpper(j)) model.upperD(j) else Double.POSITIVE_INFINITY
+                when {
+                    c < 0.0 && upper.isFinite() -> upper
+                    c > 0.0 && lower.isFinite() -> lower
+                    else -> {
+                        if (c != 0.0) isolatedRay()[j] = if (c < 0.0) 1.0 else -1.0
+                        (-model.loShiftD(j)).coerceIn(lower, upper)
+                    }
+                }
+            } else if (model.exactState == null) {
                 if (c < 0.0) {
                     if (model.hasFiniteUpper(j)) model.upperD(j) else 0.0.also { liftedRay()[j] = 1.0 }
                 } else {
@@ -583,8 +597,7 @@ internal class ComponentLpSolver(
                 }
             } else {
                 (isolatedValue(j) ?: run {
-                    val direction = recessionDirection ?: DoubleArray(model.n).also { recessionDirection = it }
-                    direction[j] = if (c < 0.0) 1.0 else -1.0
+                    isolatedRay()[j] = if (c < 0.0) 1.0 else -1.0
                     feasibleIsolatedValue(j)
                 }).toDouble()
             }
@@ -1046,7 +1059,8 @@ internal fun componentLpSolverOrNull(
     model: LpModel,
     cancellation: ExecutionControl,
     engine: (LpModel, ExecutionControl) -> LpSolver,
-): ComponentLpSolverCapability? = componentLpSolverOrNull(model, cancellation, engine, ::ComponentLpSolver)
+): ComponentLpSolverCapability? = componentLpSolverOrNull(model, cancellation, engine,
+    { parent, parts, solvers, isolated -> ComponentLpSolver(parent, parts, solvers, isolated) })
 
 internal fun <T : ComponentLpSolverCapability> componentLpSolverOrNull(
     model: LpModel,

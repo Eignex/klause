@@ -71,6 +71,26 @@ internal fun LpModel.safeVariableBound(
 ): Long? {
     if (!hasIntegralObjective()) return null
     val objMin = safeObjectiveLowerBound(this, result.duals, observer) ?: return null
+    return orientedVariableBound(objMin, objectiveCol, maximize, clamped)
+}
+
+internal fun LpModel.numericalVariableBound(
+    result: FloatLpResult,
+    objectiveCol: Int,
+    maximize: Boolean,
+    clamped: Boolean,
+    observer: LpCertificationObserver?,
+): Long? {
+    val bound = FloatDeductionCertificate.of(this, result.duals, observer)?.lowerBound ?: return null
+    return orientedVariableBound(bound, objectiveCol, maximize, clamped)
+}
+
+private fun LpModel.orientedVariableBound(
+    objMin: Double,
+    objectiveCol: Int,
+    maximize: Boolean,
+    clamped: Boolean?,
+): Long? {
     val ceilMin = ceil(objMin)
     if (!ceilMin.isFinite() || ceilMin < Long.MIN_VALUE.toDouble() || ceilMin >= Long.MAX_VALUE.toDouble()) {
         return null

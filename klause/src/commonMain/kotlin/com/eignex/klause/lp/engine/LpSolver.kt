@@ -395,6 +395,7 @@ internal fun newLpSolver(
     factory: LpEngineFactory = ProductionLpEngineFactory,
     pricing: LpPricingOptions = LpPricingOptions(),
     workLimit: Long = 0L,
+    numericalDeductions: Boolean = false,
 ): LpSolver {
     if (componentSplit) {
         componentLpSolverOrNull(
@@ -406,7 +407,9 @@ internal fun newLpSolver(
                     part, token, workLimit, pricing.componentShare(part.n, model.n, rowOnlyRows),
                 )
             },
-            factory::newComponentSolver,
+            { parent, parts, solvers, isolated ->
+                factory.newComponentSolver(parent, parts, solvers, isolated, numericalDeductions)
+            },
         )?.let { return it }
     }
     return factory.newGeneralSolver(model, cancellation, workLimit, pricing)
@@ -432,6 +435,7 @@ internal fun newComponentTableauCutSolver(
     trackDegeneracy: Boolean = false,
     factory: LpEngineFactory = ProductionLpEngineFactory,
     pricing: LpPricingOptions = LpPricingOptions(),
+    numericalDeductions: Boolean = false,
 ): TableauCutSolver = componentLpSolverOrNull(
     model, cancellation, null,
     { part, token, rowOnlyRows ->
@@ -441,7 +445,7 @@ internal fun newComponentTableauCutSolver(
         )
     },
     { parent, parts, children, isolated ->
-        ComponentLpSolver(parent, parts, children, isolated).apply {
+        ComponentLpSolver(parent, parts, children, isolated, numericalDeductions).apply {
             queryAllowance = LpFloatAllowance(workLimit, iterationLimit)
         }
     },
@@ -488,6 +492,7 @@ internal fun newRetainedLpSolver(
     factory: LpEngineFactory = ProductionLpEngineFactory,
     pricing: LpPricingOptions = LpPricingOptions(),
     workLimit: Long = 0L,
+    numericalDeductions: Boolean = false,
 ): RetainedLpSolver {
     require(model.exactState != null)
     if (componentSplit) {
@@ -504,7 +509,9 @@ internal fun newRetainedLpSolver(
                     workLimit = workLimit,
                 )
             },
-            factory::newRetainedComponentSolver,
+            { parent, parts, solvers, isolated ->
+                factory.newRetainedComponentSolver(parent, parts, solvers, isolated, numericalDeductions)
+            },
         )?.let { return it }
     }
     return newPersistentLpSolver(model, cancellation, factory = factory, pricing = pricing, workLimit = workLimit)

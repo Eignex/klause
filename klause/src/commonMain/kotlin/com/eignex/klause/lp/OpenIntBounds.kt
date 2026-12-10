@@ -2,6 +2,7 @@ package com.eignex.klause.lp
 
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.ir.LinearOp
+import com.eignex.klause.lp.engine.FloatLpResult
 import com.eignex.klause.lp.engine.LpBuilder
 import com.eignex.klause.lp.engine.LpCertificationObserver
 import com.eignex.klause.lp.engine.LpModel
@@ -10,6 +11,7 @@ import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.engine.Sense
 import com.eignex.klause.lp.engine.certifiedTightVariableBound
 import com.eignex.klause.lp.engine.columnNeighborhood
+import com.eignex.klause.lp.engine.numericalVariableBound
 import com.eignex.klause.lp.engine.rowIndex
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.arrays.emptyDoubleArray
@@ -98,13 +100,13 @@ internal fun tightenOpenIntBounds(
                     val (model, result) = probe
                     // Minimizing an open-below variable probes the growth of x⁻.
                     val probeCol = if (maximize || negCol[v] < 0) posCol[v] else negCol[v]
-                    val bound = model.certifiedTightVariableBound(
+                    val bound = model.probedVariableBound(
                         result,
                         v,
                         maximize,
                         base.probeClampedHi[probeCol],
                         observer,
-                        context.certificationPolicy,
+                        context,
                     )
                     if (maximize) newHi = bound else newLo = bound
                 }
@@ -146,13 +148,13 @@ private fun tightenByNeighborhoodProbes(
                 if (probe != null) {
                     val (model, result) = probe
                     val probeCol = if (maximize || q < 0) p else q
-                    val bound = model.certifiedTightVariableBound(
+                    val bound = model.probedVariableBound(
                         result,
                         p,
                         maximize,
                         nb.model.probeClampedHi[probeCol],
                         observer,
-                        context.certificationPolicy,
+                        context,
                     )
                     if (maximize) newHi = bound else newLo = bound
                 }
@@ -161,6 +163,19 @@ private fun tightenByNeighborhoodProbes(
         work[v] = probedBounds(cur, newLo, newHi)
     }
     return work
+}
+
+private fun LpModel.probedVariableBound(
+    result: FloatLpResult,
+    column: Int,
+    maximize: Boolean,
+    clamped: Boolean,
+    observer: LpCertificationObserver?,
+    context: LpSolveContext,
+): Long? = if (context.numericalDeductions) {
+    numericalVariableBound(result, column, maximize, clamped, observer)
+} else {
+    certifiedTightVariableBound(result, column, maximize, clamped, observer, context.certificationPolicy)
 }
 
 // A crossed pair would assert a refutation, and an LP probe is not the evidence for one, so a crossing

@@ -382,7 +382,8 @@ internal class ResumableMinimize(
 
     // Under a tolerance a leaf keeps what its float LP decides: the exact searches run only where acceptance reads the
     // source exactly.
-    private val exactLeafSearch: Boolean get() = !completionToleranceCheck().permitsToleranceOptimum()
+    private val exactLeafSearch: Boolean get() =
+        !solver.lpSolveContext.numericalDeductions && !completionToleranceCheck().permitsToleranceOptimum()
 
     private fun clearOptimization() {
         val pending = pendingOptimization

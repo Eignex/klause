@@ -121,9 +121,10 @@ private class ConsumerRecordingFactory : LpEngineFactory {
         parts: List<LpNeighborhood>,
         solvers: List<LpSolver>,
         isolated: IntArray,
+        numericalDeductions: Boolean,
     ): ComponentLpSolverCapability {
         calls += DeclineCall.COMPONENT
-        val delegate = ProductionLpEngineFactory.newComponentSolver(model, parts, solvers, isolated)
+        val delegate = ProductionLpEngineFactory.newComponentSolver(model, parts, solvers, isolated, numericalDeductions)
         return RecordingComponentSolver(delegate, calls)
     }
 
@@ -132,10 +133,11 @@ private class ConsumerRecordingFactory : LpEngineFactory {
         parts: List<LpNeighborhood>,
         solvers: List<LpSolver>,
         isolated: IntArray,
+        numericalDeductions: Boolean,
     ): RetainedComponentLpSolverCapability {
         calls += DeclineCall.COMPONENT
         return RecordingComponentSolver(
-            ProductionLpEngineFactory.newRetainedComponentSolver(model, parts, solvers, isolated),
+            ProductionLpEngineFactory.newRetainedComponentSolver(model, parts, solvers, isolated, numericalDeductions),
             calls,
         )
     }

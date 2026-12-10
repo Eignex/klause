@@ -151,6 +151,7 @@ accepted point satisfies every row and bound without slack, and
 withholds the point.
 
 A tolerance witness prints `c MPS source tolerance witness` and `c sourceViolation=`.
+A numerical witness with zero violation says so in its witness comment.
 When a row it misses by more than the absolute tolerance has a nonzero exponent, it
 also prints `c feasibilityRowScale=` with schema `mps-row-scale-v1`, base 2 and the
 nonzero exponents of exactly those rows, by row name, from

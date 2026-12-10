@@ -215,11 +215,13 @@ internal fun Problem.pipelineRoute(
     polynomialCancellation: ExecutionControl = preparationCancellation,
     onLpStats: ((LpStats) -> Unit)? = null,
     routePureRealToTheory: Boolean = true,
+    numericalLp: Boolean = semantics.effective.feasibilityTolerance?.isExact == false,
 ): SourceProblemRoute = pipelineRouteObserved(
     objective, maximize, routePureRealToTheory, boundCancellation, onLpStats,
     false,
     projections.providers, projections, polynomialCancellation = polynomialCancellation,
     preparationCancellation = preparationCancellation,
+    numericalLp = numericalLp,
 )
 
 internal fun Problem.pipelineRoute(
@@ -243,6 +245,7 @@ private fun Problem.pipelineRouteObserved(
     projectionCapture: PreparedFactorProjections? = null,
     polynomialCancellation: ExecutionControl = boundCancellation,
     preparationCancellation: ExecutionControl = boundCancellation,
+    numericalLp: Boolean = semantics.effective.feasibilityTolerance?.isExact == false,
 ): SourceProblemRoute {
     val selection = projectionCapture ?: providers.prepare(this)
     val exactSourceObjective = routeLinearToTheory || requiresExactObjectiveRoute(objective, preparationCancellation)
@@ -278,7 +281,7 @@ private fun Problem.pipelineRouteObserved(
     } else {
         boundCancellation or preparationCancellation
     }
-    val bounded = proveBounded(boundsStop, lpStats)
+    val bounded = proveBounded(boundsStop, lpStats, numericalLp)
     if (lpStats != null) onLpStats(lpStats.snapshot())
     val routed = when (bounded) {
         BoundedRouting.Refuted -> return SourceProblemRoute.Refuted
@@ -421,10 +424,16 @@ private fun Problem.withNumericalRealSemantics(control: ExecutionControl): Probl
 // A partial closure is kept too: [componentPlan] owns a column CP or THEORY by whether its sides are
 // stated, and an open column a CP-only factor reads refuses the model outright. Tightening only closes
 // sides, so keeping it can move a column to CP or admit a complete fragment, never the reverse.
-private fun Problem.proveBounded(cancellation: ExecutionControl, lpStats: LpStatsSink?): BoundedRouting {
+private fun Problem.proveBounded(
+    cancellation: ExecutionControl,
+    lpStats: LpStatsSink?,
+    numericalLp: Boolean,
+): BoundedRouting {
     if (hasFiniteIntegerRanges()) return BoundedRouting.Proved(this)
     // A refutation is an exact decision of the rows, which a source read within a slack does not admit.
-    val closed = when (val outcome = closeOpenBounds(cancellation, lpStats, refutes = !readsToleranceSlack())) {
+    val closed = when (val outcome = closeOpenBounds(cancellation, lpStats,
+        refutes = !readsToleranceSlack(), numericalLp = numericalLp)
+    ) {
         OpenPresolveResult.Refuted -> return BoundedRouting.Refuted
         is OpenPresolveResult.Tightened -> outcome
     }

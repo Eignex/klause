@@ -120,8 +120,9 @@ private class LifecycleFactory : LpEngineFactory {
         parts: List<LpNeighborhood>,
         solvers: List<LpSolver>,
         isolated: IntArray,
+        numericalDeductions: Boolean,
     ): ComponentLpSolverCapability {
-        val delegate = ProductionLpEngineFactory.newComponentSolver(model, parts, solvers, isolated)
+        val delegate = ProductionLpEngineFactory.newComponentSolver(model, parts, solvers, isolated, numericalDeductions)
         val record = record(LifecycleKind.COMPONENT)
         return object : ComponentLpSolverCapability, LpSolver by delegate {
             override fun exactBound(
@@ -144,8 +145,9 @@ private class LifecycleFactory : LpEngineFactory {
         parts: List<LpNeighborhood>,
         solvers: List<LpSolver>,
         isolated: IntArray,
+        numericalDeductions: Boolean,
     ): RetainedComponentLpSolverCapability {
-        val delegate = ProductionLpEngineFactory.newRetainedComponentSolver(model, parts, solvers, isolated)
+        val delegate = ProductionLpEngineFactory.newRetainedComponentSolver(model, parts, solvers, isolated, numericalDeductions)
         val record = record(LifecycleKind.COMPONENT)
         return object : RetainedComponentLpSolverCapability by delegate {
             override fun adopt(state: LpExactState, token: ExecutionControl): Boolean {

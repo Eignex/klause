@@ -44,9 +44,10 @@ internal class RecordingLpEngineFactory(private val delegate: LpEngineFactory = 
         parts: List<LpNeighborhood>,
         solvers: List<LpSolver>,
         isolated: IntArray,
+        numericalDeductions: Boolean,
     ): ComponentLpSolverCapability {
         calls += EngineConstructionCall(EngineConstruction.COMPONENT)
-        return delegate.newComponentSolver(model, parts, solvers, isolated)
+        return delegate.newComponentSolver(model, parts, solvers, isolated, numericalDeductions)
     }
 
     override fun newRetainedComponentSolver(
@@ -54,9 +55,10 @@ internal class RecordingLpEngineFactory(private val delegate: LpEngineFactory = 
         parts: List<LpNeighborhood>,
         solvers: List<LpSolver>,
         isolated: IntArray,
+        numericalDeductions: Boolean,
     ): RetainedComponentLpSolverCapability {
         calls += EngineConstructionCall(EngineConstruction.COMPONENT)
-        return delegate.newRetainedComponentSolver(model, parts, solvers, isolated)
+        return delegate.newRetainedComponentSolver(model, parts, solvers, isolated, numericalDeductions)
     }
 
     override fun newTableauSolver(
@@ -179,8 +181,9 @@ class LpSolverTest {
                 parts: List<LpNeighborhood>,
                 solvers: List<LpSolver>,
                 isolated: IntArray,
+                numericalDeductions: Boolean,
             ): ComponentLpSolverCapability {
-                val delegate = ProductionLpEngineFactory.newComponentSolver(model, parts, solvers, isolated)
+                val delegate = ProductionLpEngineFactory.newComponentSolver(model, parts, solvers, isolated, numericalDeductions)
                 return object : ComponentLpSolverCapability, LpSolver by delegate {
                     override fun exactBound(
                         observer: LpCertificationObserver?,

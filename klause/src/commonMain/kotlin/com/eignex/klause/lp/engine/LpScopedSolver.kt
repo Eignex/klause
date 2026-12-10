@@ -1110,7 +1110,9 @@ internal class LpScopedSolver(
                                 remaining, trackDegeneracy, context.engineFactory,
                                 componentPricing(part, working.n, rowOnlyRows))
                         },
-                        ::ComponentLpSolver,
+                        { parent, parts, solvers, isolated ->
+                            ComponentLpSolver(parent, parts, solvers, isolated, context.numericalDeductions)
+                        },
                         accept = componentAdmission?.let { admission ->
                             object : LpComponentAdmission {
                                 override val ownerMergeWork: Long get() = admission.ownerMergeWork

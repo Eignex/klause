@@ -260,8 +260,12 @@ class CapturedRealToleranceTest {
     }
 
     @Test
-    fun `a relation without a tolerance reading in every real component should leave completion exact`() {
-        assertNull(capturedRealAcceptance(source(unreadRelation(0, 1), reals = 2), ExecutionControl.Never))
+    fun `a numerical point should satisfy a relation without a tolerance reading exactly`() {
+        val accepts = assertNotNull(
+            capturedRealAcceptance(source(unreadRelation(0, 1), reals = 2), ExecutionControl.Never),
+        )
+
+        assertEquals(listOf(true, false), listOf(accepts(point(0.25, 0.25)), accepts(point(0.25, 0.3))))
     }
 
     @Test
@@ -354,8 +358,12 @@ class CapturedRealToleranceTest {
     }
 
     @Test
-    fun `a real in no relation should leave an otherwise exact source without acceptance`() {
-        assertNull(capturedRealAcceptance(source(unreadRelation(0, 1), reals = 3), ExecutionControl.Never))
+    fun `a numerical point may use declaration slack on an isolated real`() {
+        val accepts = assertNotNull(
+            capturedRealAcceptance(source(unreadRelation(0, 1), reals = 3), ExecutionControl.Never),
+        )
+
+        assertTrue(accepts(point(0.25, 0.25, -0.05)))
     }
 
     @Test

@@ -350,6 +350,9 @@ retain their objective form.
 Routing attempts bound closure before declining nonlinear composition. Proved bounds
 preserve declared holes and factor identities; surviving open sides remain
 arithmetic-owned and unrelated finite globals retain their finite owner.
+The LP can optimize an individual column while other sides stay open. Numerical
+routing rounds its floating dual bounds outward to integer endpoints. Exact routing
+certifies the bounds against the original rows.
 Invocation-local pins never become permanent source bounds.
 
 Optional passes and bound closing run under the presolve phase token, while required

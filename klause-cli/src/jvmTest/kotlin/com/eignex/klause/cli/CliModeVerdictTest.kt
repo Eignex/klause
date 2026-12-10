@@ -26,11 +26,20 @@ import com.eignex.util.numbers.parseBigInt
 import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 class CliModeVerdictTest {
+    @Test
+    fun `a bound only float objective should complete numerically`() {
+        val out = solveFlatZinc("var 0.0..1.0: x :: output_var; solve minimize x;", "-s", "--presolve", "off")
+
+        assertTrue("==========" in out.lines(), out)
+        assertFalse("lpPhase_EXACT_LADDER_" in out, out)
+    }
+
     @Test
     fun `local search should publish root refutations with presolve disabled`() {
         for (operation in listOf("satisfy", "minimize x")) {
