@@ -2,6 +2,7 @@ package com.eignex.klause.propagation
 
 import com.eignex.klause.factor.arithmetic.internals.linearLazyReason
 import com.eignex.klause.ir.Lit
+import com.eignex.util.collections.MutableLongIntMap
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.CheckedLongOverflowException
 import com.eignex.util.numbers.abs
@@ -13,6 +14,7 @@ internal class IntegerConflictLearner(private val state: PropagationState) {
     private val sources = GuardedIntegerSource(state, budget)
     private val normalized = mutableMapOf<Pair<Any, Boolean>, IntegerConflictRow?>()
     private val eagerMarkers = mutableMapOf<Pair<Int, Boolean>, IntArray?>()
+    private var endpointSupport: MutableLongIntMap? = null
 
     fun learn(
         factorId: Int,
@@ -124,7 +126,7 @@ internal class IntegerConflictLearner(private val state: PropagationState) {
             if (!state.hasIntegerArithmeticSource(factorId)) continue
             val trail = endpointTrail(variable, lower, factorId) ?: continue
             val key = variable to if (lower) trail else trail.inv()
-            if (key in used) continue
+            if (key in used || (endpointSupport?.getOrDefault(endpointKey(key), 0) ?: 0) < 0) continue
             val priorities = candidates ?: run {
                 budget.spend(bytes = row.variables.size.toLong() * Long.SIZE_BYTES)
                 LongArray(row.variables.size).also { candidates = it }
@@ -257,15 +259,9 @@ internal class IntegerConflictLearner(private val state: PropagationState) {
         val sourceRow = normalizedSource(source, useLo) ?: return null
         if ((sourceRow.coefficient(variable) > BIG_ZERO) == lower) return null
         state.arithmeticLearningTrace?.row("integer.endpoint-row", sourceRow, state, marker[2])
-        val proposed = sourceRow.boundFor(state, variable, marker[2], budget)
-        if (proposed == null) {
-            state.arithmeticLearningTrace?.record("integer.endpoint-decline.unavailable-bound")
-            return null
-        }
-        if (!state.rawIntegerEndpointSupported(variable, lower, proposed, marker[2])) {
-            val domain = state.intDomains[variable]
-            state.arithmeticLearningTrace?.record("integer.endpoint-decline.raw-endpoint-provenance", proposed,
-                domain.min, domain.max, marker[2].toLong())
+        val supportKey = endpointKey(key)
+        val supported = endpointSupport?.getOrDefault(supportKey, 0) ?: 0
+        if (supported < 0 || (supported == 0 && !proveEndpoint(sourceRow, variable, lower, marker[2], supportKey))) {
             return null
         }
         var combination = row.resolve(sourceRow, variable, budget) ?: run {
@@ -284,6 +280,40 @@ internal class IntegerConflictLearner(private val state: PropagationState) {
             marker[2].toLong(), if (roundedReason) 1L else 0L)
         return BoundEvent(sourceRow, marker[2], key, combination)
     }
+
+    // Each derivation reads one fixed trail. Only provenance is cached, since whether
+    // a source can form a conflicting combination depends on the evolving resolvent.
+    private fun proveEndpoint(
+        source: IntegerConflictRow,
+        variable: Int,
+        lower: Boolean,
+        trail: Int,
+        key: Long,
+    ): Boolean {
+        val proposed = source.boundFor(state, variable, trail, budget)
+        val supported = if (proposed == null) {
+            state.arithmeticLearningTrace?.record("integer.endpoint-decline.unavailable-bound")
+            false
+        } else {
+            state.rawIntegerEndpointSupported(variable, lower, proposed, trail).also { proved ->
+                if (!proved) {
+                    val domain = state.intDomains[variable]
+                    state.arithmeticLearningTrace?.record("integer.endpoint-decline.raw-endpoint-provenance", proposed,
+                        domain.min, domain.max, trail.toLong())
+                }
+            }
+        }
+        val checked = endpointSupport ?: run {
+            budget.spend(bytes = 512)
+            MutableLongIntMap().also { endpointSupport = it }
+        }
+        budget.spend(bytes = 64)
+        checked.put(key, if (supported) 1 else -1)
+        return supported
+    }
+
+    private fun endpointKey(endpoint: Pair<Int, Int>): Long =
+        (endpoint.first.toLong() shl Int.SIZE_BITS) or (endpoint.second.toLong() and 0xFFFF_FFFFL)
 
     private class BoundEvent(
         val row: IntegerConflictRow,
