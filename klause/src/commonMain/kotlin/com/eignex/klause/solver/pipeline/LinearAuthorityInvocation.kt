@@ -142,8 +142,11 @@ internal class LinearAuthorityInvocation(
     fun captureTo(journal: LinearAuthorityCapture) = component.captureTo(journal)
     val work: Long get() = state.work.spent.let { it + minOf(funding.spent / LP_WORK_PER_NODE, Long.MAX_VALUE - it) }
     val stats: SolveStats get() = SolveStats(
-        run = SolveStats.EMPTY.run.copy(backend = if (numericalSearch == null) "linear-authority" else "numerical-linear",
-            wallMs = started.elapsedNow().inWholeMilliseconds, timedOut = params.timeout()),
+        run = SolveStats.EMPTY.run.copy(
+            backend = if (numericalSearch == null) "linear-authority" else "numerical-linear",
+            wallMs = started.elapsedNow().inWholeMilliseconds,
+            timedOut = params.timeout(),
+        ),
         smt = state.smt.snapshot().let { snapshot ->
             snapshot.copy(
                 completeSearchStages = snapshot.completeSearchStages.orEmpty() + component.observations() +
@@ -295,8 +298,8 @@ internal class LinearAuthorityInvocation(
                         finish(null, TerminationReason.SearchExhausted)
                     event == SearchRunEvent.Exhausted && !funding.exhausted ->
                         finish(null, TerminationReason.SearchExhausted)
-                    event == SearchRunEvent.Paused && !stop() && !funding.exhausted && component.allocationStop == null ->
-                        null
+                    event == SearchRunEvent.Paused && !stop() && !funding.exhausted &&
+                        component.allocationStop == null -> null
                     event == SearchRunEvent.Indeterminate.Budget -> finish(null, TerminationReason.BudgetExhausted)
                     else -> finish(null, incompleteReason())
                 }

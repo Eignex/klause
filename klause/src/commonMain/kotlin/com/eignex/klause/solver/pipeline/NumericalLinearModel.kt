@@ -257,12 +257,14 @@ internal class NumericalLinearModel private constructor(
                 condition = SourceCondition(bools = freeBooleans),
                 objective = objective?.let { SourceObjective("$identity/objective", ObjectiveSense.MINIMIZE) })
             val costs = buildList {
-                for (id in 0 until real) add(BigFraction.ofDouble(
-                    objective?.realCoefficientValues?.getOrElse(id) { 0.0 } ?: 0.0,
-                ) ?: return null)
-                for (id in 0 until integers) add(BigFraction.ofLong(
-                    objective?.intCoefficientValues?.getOrElse(id) { 0L } ?: 0L,
-                ))
+                for (id in 0 until real) {
+                    val coefficient = objective?.realCoefficientValues?.getOrElse(id) { 0.0 } ?: 0.0
+                    add(BigFraction.ofDouble(coefficient) ?: return null)
+                }
+                for (id in 0 until integers) {
+                    val coefficient = objective?.intCoefficientValues?.getOrElse(id) { 0L } ?: 0L
+                    add(BigFraction.ofLong(coefficient))
+                }
             }
             fun side(value: BigFraction?) = value?.let { ExactLpSide(ExactLpNumber.of(it)) }
             val columns = buildList {

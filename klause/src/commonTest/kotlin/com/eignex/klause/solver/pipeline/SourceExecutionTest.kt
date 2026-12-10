@@ -706,7 +706,7 @@ class SourceExecutionTest {
          FR bnd x
          FR bnd y
         ENDATA
-        """.trimIndent()
+    """.trimIndent()
 
     private val theorySources: Map<String, (SemanticOverrides) -> SourceExecutionResult> = mapOf(
         "polynomial" to { overrides ->
@@ -792,14 +792,15 @@ class SourceExecutionTest {
 
     @Test
     fun `an open reified equality should take the numerical complement`() {
-        val result = assertIs<SourceExecutionResult.Linear>(executeFlatZinc("""
+        val source = """
             var float: x;
             var float: y;
             var bool: equal;
             constraint float_lin_eq_reif([1.0, -1.0], [x, y], 0.0, equal);
             constraint bool_eq(equal, false);
             solve satisfy;
-        """.trimIndent(), SemanticOverrides()))
+        """.trimIndent()
+        val result = assertIs<SourceExecutionResult.Linear>(executeFlatZinc(source, SemanticOverrides()))
         val verdict = assertIs<OpenTheoryResult.Sat>(assertIs<OpenTheoryExecution.Satisfy>(result.result).result)
         val point = assertIs<OpenTheoryAssignment.Sampled>(verdict.assignment).sample
 
@@ -818,7 +819,7 @@ class SourceExecutionTest {
 
     @Test
     fun `numerical integer search should retain restrictions from two successive splits`() {
-        val result = assertIs<SourceExecutionResult.Linear>(executeMps("""
+        val source = """
             NAME twice
             ROWS
              N obj
@@ -844,7 +845,8 @@ class SourceExecutionTest {
              FR bnd a
              FR bnd b
             ENDATA
-        """.trimIndent(), SemanticOverrides()))
+        """.trimIndent()
+        val result = assertIs<SourceExecutionResult.Linear>(executeMps(source, SemanticOverrides()))
         val native = assertIs<OpenTheoryExecution.Optimize>(result.result)
         val optimum = assertIs<OpenTheoryOptimum.Optimal>(native.result)
 
@@ -853,7 +855,7 @@ class SourceExecutionTest {
 
     @Test
     fun `numerical MPS should preserve the step of an improving open integer ray`() {
-        val result = assertIs<SourceExecutionResult.Linear>(executeMps("""
+        val source = """
             NAME ray
             ROWS
              N obj
@@ -867,7 +869,8 @@ class SourceExecutionTest {
              FR bnd x
              FR bnd y
             ENDATA
-        """.trimIndent(), SemanticOverrides()))
+        """.trimIndent()
+        val result = assertIs<SourceExecutionResult.Linear>(executeMps(source, SemanticOverrides()))
 
         assertEquals(LinearSourceConclusion.UNBOUNDED, result.linearSource?.conclusion)
     }
