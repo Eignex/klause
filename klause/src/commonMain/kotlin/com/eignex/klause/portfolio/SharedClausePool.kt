@@ -452,6 +452,7 @@ internal class PoolClauseExchange(
     // An arm learning under pins derives Farkas nogoods that are not globally valid.
     private val shareGlobalNogoods: Boolean = true,
     private val meter: SharingMeter? = null,
+    private val importOnRestart: Boolean = true,
 ) : ClauseExchange {
     private var cursor = 0L
     private val seen = LongHashSet()
@@ -504,6 +505,12 @@ internal class PoolClauseExchange(
 
     override fun onRestart(session: PropagationSession) = metered {
         retainSession(session)
+        if (!importOnRestart) {
+            countUses(session)
+            export(session, retiring = false)
+            observe(session)
+            return@metered
+        }
         val drained = if (pool.softLimitBytes == null) pool.drainSince(cursor) else pool.drainSinceFunded(
             cursor, { session.cancelRequested }, { session.chargeSharingWork(1L) },
         )

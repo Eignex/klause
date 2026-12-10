@@ -183,6 +183,7 @@ internal class BacktrackWorkerConfig(
             params = params.copy(
                 clauseExchange = PoolClauseExchange(
                     it, origin = index, tally = matchedPools.contributions, meter = meter,
+                    importOnRestart = recipe.label != BacktrackArm.LpLbTree.label,
                 ),
             )
             sharing += Contribution.Clause
