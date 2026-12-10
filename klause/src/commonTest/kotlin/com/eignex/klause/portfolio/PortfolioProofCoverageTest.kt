@@ -106,6 +106,26 @@ class PortfolioProofCoverageTest {
     }
 
     @Test
+    fun `retained proof coverage should increase only after an incumbent stalls`() {
+        val clock = TestTimeSource()
+        val visits = mutableListOf<Int>()
+        val workers = List(2) { arm ->
+            trackingWorker("worker$arm", arm, ScriptedSearch({ arm == 0 && it == 0 }) {
+                visits += arm
+                clock += 500.milliseconds
+            }).also { it.restartingSearch = arm == 0 }
+        }
+
+        Portfolio(workers, fixedBandit(2, 0), reseedStaleThreshold = 0).also {
+            it.runTimeSource = clock
+            it.prioritizeStagnantProof = true
+        }.use { it.minimize(ExecutionControl { visits.size >= 16 }) }
+
+        assertEquals(listOf(0, 1, 0, 0, 1, 0), visits.take(6))
+        assertEquals(10, visits.count { it == 1 })
+    }
+
+    @Test
     fun `silent retained traversal should prove before long rewarded segments consume the remaining time`() {
         val clock = TestTimeSource()
         val visits = IntArray(2)

@@ -197,6 +197,7 @@ class Portfolio(
             field = value
         }
     internal var includeRestartingProof: Boolean = false
+    internal var prioritizeStagnantProof: Boolean = false
 
     internal var evidenceVerification: PortfolioEvidence? = workers.firstNotNullOfOrNull { it.evidenceModel }?.let {
         val verifier = PortfolioEvidence(it, CandidateVerifier.trusting())
@@ -1393,9 +1394,15 @@ class Portfolio(
             if (free.isEmpty()) return null
             val elapsed = active.associateWith { (elapsedNanos(it) - baseline[it]).coerceAtLeast(0.0) }
             val total = elapsed.values.sum()
+            // Increase the rate only for time spent after the plateau begins. Each accepted improvement
+            // clears the extra debt, including when a worker's projected cutoff stays the same.
+            val extraProofTime = if (prioritizeStagnantProof && diagnostics == null) {
+                val plateau = (total - baseSliceMillis.milliseconds.inWholeNanoseconds).coerceAtLeast(0.0)
+                plateau * 0.25
+            } else 0.0
             val cutoffBaseline = cutoffElapsed ?: baseline
             if (cutoffBaseline === baseline) {
-                val owed = total * improvementProofShare / complete.size
+                val owed = (total * improvementProofShare + extraProofTime) / complete.size
                 return free.minBy { elapsed.getValue(it) }.takeIf { elapsed.getValue(it) < owed }
             }
             val cutoffTime = active.associateWith {
@@ -1408,7 +1415,7 @@ class Portfolio(
                 val boundOnly = workers[arm].canonicalIncumbentIsCutoff
                 val available = if (boundOnly) cutoffTotal else total
                 val spent = (if (boundOnly) cutoffTime else elapsed).getValue(arm)
-                available * improvementProofShare / complete.size - spent
+                (available * improvementProofShare + extraProofTime) / complete.size - spent
             }
             return free.maxBy { debt.getValue(it) }.takeIf { debt.getValue(it) > 0.0 }
         }
