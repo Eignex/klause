@@ -312,7 +312,7 @@ internal class LpEngine(
         val gated = gatedFilter?.simplex
         gatedFilter = null
         gatedResolved = false
-        for (solver in listOfNotNull(node, gated)) {
+        for (solver in listOfNotNull(node, gated, numericalCutTrial?.releaseOwner())) {
             try {
                 solver.close()
             } catch (closeFailure: Throwable) {

@@ -4,14 +4,18 @@ import com.eignex.klause.lp.cut.NumericalMpsCutSource
 import com.eignex.klause.lp.cut.NumericalMpsCuts
 import com.eignex.klause.lp.engine.Basis
 import com.eignex.klause.lp.engine.CutFamily
+import com.eignex.klause.lp.engine.DEFAULT_REFACTOR_UPDATE_LIMIT
 import com.eignex.klause.lp.engine.FLOAT_EVIDENCE_TOLERANCE
 import com.eignex.klause.lp.engine.FloatDeductionCertificate
 import com.eignex.klause.lp.engine.FloatLpResult
 import com.eignex.klause.lp.engine.FloatNodeView
 import com.eignex.klause.lp.engine.LpClaim
 import com.eignex.klause.lp.engine.LpExactState
+import com.eignex.klause.lp.engine.LpFloatAllowance
 import com.eignex.klause.lp.engine.LpModel
 import com.eignex.klause.lp.engine.LpProjectionMeter
+import com.eignex.klause.lp.engine.LpSolver
+import com.eignex.klause.lp.engine.PersistentLpSolver
 import com.eignex.klause.lp.engine.extended
 import com.eignex.klause.lp.relaxation.LpRelaxation
 import com.eignex.klause.propagation.PropagationSession
@@ -32,6 +36,9 @@ internal class NumericalCutTrial(source: NumericalMpsCutSource) {
     private var recorded = 0
     private var recordedProjectionDeclines = 0
     private var uncutBasis: Basis? = null
+    private var uncutOptimal = false
+    private var uncutOwner: PersistentLpSolver? = null
+    private var rootSeed = source.rootSeed
     private var closestOpen: OpenReceipt? = null
 
     fun recordClosestOpen(engine: LpEngine) {
@@ -40,25 +47,29 @@ internal class NumericalCutTrial(source: NumericalMpsCutSource) {
         closestOpen = null
     }
 
+    fun releaseOwner(): PersistentLpSolver? = uncutOwner.also { uncutOwner = null }
+
     @Suppress("ReturnCount", "LongMethod", "LongParameterList")
     fun prune(
         engine: LpEngine,
         session: PropagationSession,
         base: LpRelaxation,
-        baseline: FloatLpResult,
+        baseline: FloatLpResult?,
         ordinaryBound: BigFraction?,
         cutoff: BigFraction,
         searchCutoff: Double,
         cancellation: ExecutionControl,
     ): Boolean = with(engine) {
-        if (consultations >= MAX_CONSULTATIONS || !baseline.optimal || session.decisionLevel == 0 ||
+        if (consultations >= MAX_CONSULTATIONS || session.decisionLevel == 0 ||
             lpWorkAllowanceSpent() || cancellation()
         ) return false
         val grant = minOf(nodeQueryWorkBudget() ?: Long.MAX_VALUE, nodeWorkBudget().takeIf { it > 0L }
             ?: Long.MAX_VALUE, MAX_WORK)
         val threshold = cutoff.toDouble().nextDown()
-        val baselinePoint = upperObjective(baseline.objective + base.objectiveConstant.toDouble())
-        if (grant <= 0L || (ordinaryBound == null && !(baselinePoint < threshold))) return false
+        if (grant <= 0L) return false
+        if (ordinaryBound == null && baseline?.optimal == true &&
+            upperObjective(baseline.objective + base.objectiveConstant.toDouble()) >= threshold
+        ) return false
         consultations++
         val stats = sink.lp.cutLifecycle
         var family = FAMILY
@@ -66,6 +77,8 @@ internal class NumericalCutTrial(source: NumericalMpsCutSource) {
         val incumbent = fixingCutoff.takeIf { it.isFinite() } ?: searchCutoff
         event("FLOAT_RECEIVER", "OPEN_NODE")
         if (ordinaryBound == null) event("FLOAT_RECEIVER", "ORDINARY_BOUND_UNAVAILABLE")
+        if (baseline == null) event("FLOAT_RECEIVER", "ORDINARY_NO_POINT")
+        if (baseline?.optimal == false) event("FLOAT_RECEIVER", "ORDINARY_TRUNCATED")
         var overhead = 0L
         var solveWork = 0L
         fun available(): Long = (grant - overhead - solveWork).coerceAtLeast(0L)
@@ -104,46 +117,88 @@ internal class NumericalCutTrial(source: NumericalMpsCutSource) {
             meter.decline?.let { event(stage, it.name) }
             return model
         }
-        fun solve(model: LpModel, warm: Basis?, work: Long, stage: String): FloatLpResult? {
-            if (work <= 0L || cancellation() || lpWorkAllowanceSpent()) return null
-            return dualSimplex(model, cancellation, workLimit = work).use { solver ->
-                try {
-                    solver.solve(warm)?.also { observeCutFill(it.luMaxFill, model.m) }.also {
-                        solver.lastTermination?.let { outcome -> event(stage, outcome.name) }
-                    }
-                } finally {
-                    solveWork += solver.lastWorkOps
-                    sink.lp.observeSolve()
-                    observeSolveCost(sink, solver)
+        fun solveObserved(solver: LpSolver, model: LpModel, stage: String, solve: () -> FloatLpResult?): FloatLpResult? {
+            try {
+                return solve()?.also { observeCutFill(it.luMaxFill, model.m) }.also {
+                    solver.lastTermination?.let { outcome -> event(stage, outcome.name) }
                 }
+            } finally {
+                solveWork += solver.lastWorkOps
+                sink.lp.observeSolve()
+                observeSolveCost(sink, solver)
+                stats.observe(family, stage, LpPhaseStats(work = solver.lastWorkOps))
             }
         }
         val source = separator.sourceNode(session, scan(MAX_SCAN_WORK)) ?: run {
             event("FLOAT_RECEIVER", "SOURCE_DECLINED")
             return false
         }
-        val uncut = LpExactState(source.model)
+        val uncut = source.state
         val uncutModel = project(uncut, "FLOAT_UNCUT_PROJECTION") ?: run {
             projectionDeclined("UNCUT_PROJECTION_DECLINED")
             return false
         }
-        val point = solve(uncutModel, uncutBasis, available() / 2L, "FLOAT_UNCUT_SOLVE") ?: run {
+        if (cancellation() || lpWorkAllowanceSpent() || available() <= 0L) return false
+        val previousOwner = uncutOwner?.takeIf { it.adopt(uncut, cancellation) }
+        if (previousOwner == null) releaseOwner()?.close()
+        val owner = previousOwner ?: solveContext.engineFactory.newPersistentSolver(uncutModel, cancellation,
+            DEFAULT_REFACTOR_UPDATE_LIMIT, nodePivotBudget(), 0L, adaptiveWork, pricingOptions).also { uncutOwner = it }
+        event("FLOAT_UNCUT_OWNER", if (previousOwner == null) "CREATED" else "RETAINED")
+        val startingSeed = if (previousOwner == null && uncutBasis == null) rootSeed?.let { seed ->
+            rootSeed = null
+            charge(uncutModel.extent())
+            seed.takeIf { seed.layout.sameMatrix(uncut.baseModel) }
+        } else null
+        val uncutWork = if (uncutOptimal) available() / 2L else available() * 2L / 3L
+        if (uncutWork <= 0L || cancellation() || lpWorkAllowanceSpent()) return false
+        val allowance = LpFloatAllowance(uncutWork, nodePivotBudget())
+        val point = solveObserved(owner, uncutModel, "FLOAT_UNCUT_SOLVE") {
+            if (previousOwner != null) owner.resolveBounds(allowance) else {
+                if (startingSeed != null) event("FLOAT_UNCUT_OWNER", "ROOT_BASIS")
+                owner.withFloatAllowance(allowance) { owner.solve(uncutBasis ?: startingSeed?.basis) }.also {
+                    if (startingSeed != null && owner.lastMetrics.warmHits > 0) {
+                        event("FLOAT_UNCUT_OWNER", "ROOT_BASIS_ACCEPTED")
+                    }
+                }
+            }
+        } ?: run {
             event("FLOAT_RECEIVER", "UNCUT_NO_POINT")
             return false
         }
-        if (point.optimal) uncutBasis = point.basis
-        val sourcePoint = upperObjective(point.objective)
-        if (!point.optimal || !(sourcePoint < threshold) || cancellation() || lpWorkAllowanceSpent()) {
-            event("FLOAT_RECEIVER", if (point.optimal) "UNCUT_POINT_AT_CUTOFF" else "UNCUT_TRUNCATED")
+        if (point.exactState !== uncut) {
+            event("FLOAT_RECEIVER", "UNCUT_STATE_MISMATCH")
+            return false
+        }
+        uncutBasis = point.basis
+        uncutOptimal = point.optimal
+        val sourcePoint = if (point.optimal) upperObjective(point.objective) else {
+            event("FLOAT_RECEIVER", "UNCUT_TRUNCATED")
+            separator.checkedPointCeiling(source, point.primal, scan(minOf(available() / 8L, MAX_SCAN_WORK)))?.also {
+                event("FLOAT_RECEIVER", "UNCUT_TRUNCATED_POINT_CHECKED")
+            } ?: run {
+                event("FLOAT_RECEIVER", "UNCUT_TRUNCATED_POINT_DECLINED")
+                return false
+            }
+        }
+        if (!(sourcePoint < threshold) || cancellation() || lpWorkAllowanceSpent()) {
+            event("FLOAT_RECEIVER", "UNCUT_POINT_AT_CUTOFF")
             return false
         }
         charge(uncutModel.extent())
         fun openSide(stage: String): (Int, Boolean) -> Unit = { column, lower ->
             event(stage, "C${column}_${if (lower) "LOWER" else "UPPER"}")
         }
-        val uncutBound = FloatDeductionCertificate.of(uncutModel, point.duals,
-            node = FloatNodeView(uncutModel, null, openSide("FLOAT_UNCUT_OPEN_SIDE"), true))?.lowerBound
-            ?: run {
+        val uncutView = FloatNodeView(uncutModel, null, openSide("FLOAT_UNCUT_OPEN_SIDE"), true)
+        fun boxBound(): Double? {
+            val work = uncutModel.extent()
+            if (work > available() || cancellation()) return null
+            charge(work)
+            return FloatDeductionCertificate.of(uncutModel, DoubleArray(uncutModel.m), node = uncutView)?.lowerBound
+        }
+        val uncutBound = FloatDeductionCertificate.of(uncutModel, point.duals, node = uncutView)?.lowerBound
+            ?: boxBound()?.also {
+                event("FLOAT_RECEIVER", "UNCUT_BOX_BOUND")
+            } ?: run {
                 event("FLOAT_RECEIVER", "UNCUT_BOUND_DECLINED")
                 return false
             }
@@ -162,7 +217,8 @@ internal class NumericalCutTrial(source: NumericalMpsCutSource) {
         val rows = cuts.mapIndexed { i, cut -> cut.scopedRow(uncut.rows.lastId + i + 1L, global = false) }
         charge(cuts.sumOf { it.columns.size.toLong() })
         val ids = uncut.rows.append(rows.map { it.id }, 0)
-        val installed = LpExactState(uncut.baseModel.appendScopedRows(emptyList(), rows), rows = ids)
+        val installed = LpExactState(uncut.baseModel.appendScopedRows(emptyList(), rows),
+            assertions = uncut.assertionView, rows = ids)
         val projected = project(installed, "FLOAT_PROJECTION") ?: run {
             projectionDeclined("PROJECTION_DECLINED", cuts)
             return false
@@ -174,13 +230,21 @@ internal class NumericalCutTrial(source: NumericalMpsCutSource) {
         val oldFamilies = stats.families
         stats.families = oldFamilies + family
         val result = try {
-            solve(projected, point.basis.extended(uncut.model, installed.model), available(), "FLOAT_SELECTED_SOLVE")
+            dualSimplex(projected, cancellation, workLimit = available()).use { solver ->
+                solveObserved(solver, projected, "FLOAT_SELECTED_SOLVE") {
+                    solver.solve(point.basis.extended(uncut.model, installed.model))
+                }
+            }
         } finally {
             event("RETIREMENT", "QUERY_COMPLETE")
             stats.families = oldFamilies
         }
         if (result == null || cancellation()) {
             event("FLOAT_RECEIVER", "NO_POINT")
+            return false
+        }
+        if (result.exactState !== installed) {
+            event("FLOAT_RECEIVER", "SELECTED_STATE_MISMATCH")
             return false
         }
         charge(projected.extent())

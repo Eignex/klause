@@ -27,6 +27,7 @@ internal fun numericalMpsRootBound(
     factory: LpEngineFactory,
     cancellation: ExecutionControl,
     onWork: (LpPhaseStats) -> Unit = {},
+    onBasis: (NumericalMpsRootSeed) -> Unit = {},
 ): Double? {
     var work = 0L
     val phases = LinkedHashMap<String, Long>()
@@ -76,10 +77,11 @@ internal fun numericalMpsRootBound(
     return try {
         val separator = NumericalMpsCuts(source)
         val root = separator.sourceNode(null, stop) ?: return null
-        val uncut = LpExactState(root.model)
+        val uncut = root.state
         val uncutModel = project(uncut) ?: return null
         val box = certify(uncutModel, DoubleArray(uncutModel.m))?.lowerBound?.also { observe("BOX_CHECKED") }
         val point = solve(uncutModel, "UNCUT_SOLVE", work = remaining() / 2L) ?: return box
+        if (point.optimal && point.exactState === uncut) onBasis(NumericalMpsRootSeed(uncut.baseModel, point.basis))
         val priced = price(uncut, uncutModel, point, "UNCUT")?.lowerBound
         val ordinary = if (box == null) priced else maxOf(box, priced ?: box)
         if (!cuts || !point.optimal || stop()) return ordinary

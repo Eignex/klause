@@ -15,6 +15,7 @@ import com.eignex.klause.lp.bounding.LpRootPointObservation
 import com.eignex.klause.lp.bounding.LpTechnique
 import com.eignex.klause.lp.cut.NumericalMpsCutSource
 import com.eignex.klause.lp.cut.NumericalMpsCuts
+import com.eignex.klause.lp.cut.NumericalMpsRootSeed
 import com.eignex.klause.lp.cut.numericalMpsRootBound
 import com.eignex.klause.lp.engine.LpQueryObservation
 import com.eignex.klause.lp.engine.LpSolveContext
@@ -487,13 +488,15 @@ internal fun FinitePipeline.solve(
         linearSource?.view?.source?.semantics?.effective?.format == SourceFormat.MPS
     val finiteOptions = request.executionOptions.let {
         if (numericalMpsCutControls) {
-            it.without("source-cuts", "source-aggregate-cuts", "source-root-accepted-bound", "source-fractional-mir")
+            it.without("source-cuts", "source-aggregate-cuts", "source-root-accepted-bound", "source-fractional-mir",
+                "source-root-basis-reuse")
         } else it
     }
     val rootBoundStart = TimeSource.Monotonic.markNow()
     var acceptedRootPhase: LpPhaseStats? = null
+    var acceptedRootSeed: NumericalMpsRootSeed? = null
     val acceptedSourceRootBound = if (numericalMpsCutControls && request.shape.optimize) {
-        request.probeAcceptedMpsRoot(stop) { acceptedRootPhase = it }
+        request.probeAcceptedMpsRoot(stop, { acceptedRootPhase = it }, { acceptedRootSeed = it })
     } else null
     preparationElapsed += rootBoundStart.elapsedNow()
     val permitsToleranceOptimum = invocation?.let {
@@ -544,7 +547,7 @@ internal fun FinitePipeline.solve(
             ) finiteOptions else finiteOptions.withNumericalCompletion(),
             randomSeed = request.randomSeed,
             defaultArms = request.defaultArms,
-            lpConfig = request.lpConfigForNumericalMpsCuts(preparation, stop),
+            lpConfig = request.lpConfigForNumericalMpsCuts(preparation, stop, acceptedRootSeed),
             zeroObjectivePricing = request.zeroObjectivePricing,
             cancellation = stop,
             nodeBudget = request.nodeBudget,
@@ -798,6 +801,7 @@ private fun FiniteSolveRequest.interruptedReason(): TerminationReason = when {
 private fun FiniteSolveRequest.lpConfigForNumericalMpsCuts(
     preparation: FinitePipelinePreparation,
     cancellation: ExecutionControl,
+    rootSeed: NumericalMpsRootSeed?,
 ): LpConfig {
     if (!lpSolveContext.numericalDeductions || !shape.optimize || lpConfig.overrides[LpTechnique.CUTS] == false) {
         return lpConfig
@@ -825,13 +829,15 @@ private fun FiniteSolveRequest.lpConfigForNumericalMpsCuts(
         }
     }
     val fullMir = options[ExecutionOption.sourceFractionalMir] != false
-    return lpConfig.withNumericalMpsCutSource(NumericalMpsCutSource(source.source, columns, fullMir))
+    val seed = rootSeed?.takeIf { options[ExecutionOption.sourceRootBasisReuse] != false }
+    return lpConfig.withNumericalMpsCutSource(NumericalMpsCutSource(source.source, columns, fullMir, seed))
 }
 
 @Suppress("ReturnCount")
 private fun FiniteSolveRequest.probeAcceptedMpsRoot(
     stop: ExecutionControl,
     onWork: (LpPhaseStats) -> Unit,
+    onBasis: (NumericalMpsRootSeed) -> Unit,
 ): LinearSourceBound? {
     val options = executionOptions.reader()
     if (options[ExecutionOption.sourceRootAcceptedBound] == false) return null
@@ -847,7 +853,7 @@ private fun FiniteSolveRequest.probeAcceptedMpsRoot(
         (options[ExecutionOption.sourceAggregateCuts] ?: true)
     val fullMir = options[ExecutionOption.sourceFractionalMir] != false
     val model = NumericalMpsCutSource(source, view.columns, fullMir)
-    val bound = numericalMpsRootBound(model, cuts, lpSolveContext.engineFactory, stop, onWork)
+    val bound = numericalMpsRootBound(model, cuts, lpSolveContext.engineFactory, stop, onWork, onBasis)
         ?: return null
     val value = BigFraction.ofDouble(if (sense == ObjectiveSense.MAXIMIZE) -bound else bound) ?: return null
     return LinearSourceBound(value, sense, strict = false, toleranceEnvelope = true)
