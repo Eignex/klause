@@ -398,7 +398,7 @@ object LpAutoConfig {
                 queryWorkAllowance = minOf(sparseTrialQueryWork,
                     base.rootMaxWork.takeIf { it > 0L } ?: SPARSE_LP_MAX_WORK).also {
                     trace?.helperQueryWork = it
-                }).also {
+                }, lowOverlapOnly = automaticSparse && config.requiresLowOverlap).also {
                 trace?.disposition = if (it.admitted) LpRootAdmissionDisposition.ADMITTED
                 else LpRootAdmissionDisposition.ATTEMPTED_DECLINED
             }
@@ -429,6 +429,10 @@ object LpAutoConfig {
                 sparseTrialQueryWork, sparseTrialWork, plan, sparse?.metrics.orEmpty())))
         return plan
     }
+
+    // A compact integer source contributes at most one row per factor.
+    internal fun compactSourceExceedsBaseCap(problem: Problem): Boolean =
+        tableauCells(problem.factors.size.toLong(), problem.numIntVars.toLong()) > problem.settings.lpMaxTableauCells
 
     // Size proxy, not an allocation: m rows times n structural columns plus m slacks and the rhs.
     private fun tableauCells(rows: Long, cols: Long): Long = rows * (cols + rows + 1L)
