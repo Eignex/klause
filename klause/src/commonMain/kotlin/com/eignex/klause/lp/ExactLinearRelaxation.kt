@@ -1,7 +1,7 @@
 package com.eignex.klause.lp
 
 import com.eignex.klause.factor.arithmetic.ExactLinearInterval
-import com.eignex.klause.factor.arithmetic.LinearIndicator
+import com.eignex.klause.factor.arithmetic.IndicatedLinearForm
 import com.eignex.klause.ir.IntegralConstants
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.LinearRow
@@ -58,9 +58,8 @@ internal fun LinearRow.emitExactLpRelaxation(builder: RelaxationBuilder, indicat
     else builder.conditionedRow(columns, coefficients, relation, bound, indicator, value)
 }
 
-internal fun LinearIndicator.emitExactLpRelaxation(builder: RelaxationBuilder) {
-    val trigger = if (whenOne) 1L else 0L
+internal fun IndicatedLinearForm.emitExactLpRelaxation(builder: RelaxationBuilder) {
     val domain = builder.liveDomain(indicator)
     if (domain.min != trigger || domain.max != trigger) return
-    row.emitExactLpRelaxation(builder, indicator, trigger)
+    for (row in form.rows) row.emitExactLpRelaxation(builder, indicator, trigger)
 }

@@ -218,10 +218,16 @@ comparison in both directions. The numerical projection emits representable scal
 rows; a row it cannot represent weakens the relaxation and leaves enforcement to
 the selected exact linear or polynomial consumer.
 
-`LinearIndicator` retains one integer trigger, its polarity and an exact enabled
-row. It is a one-way implication: the disabled branch leaves the row unrestricted.
-Finite checks, numerical rows and source verification all read the same trigger,
-and live pins remain scoped premises.
+Linear comparisons keep optional lower and upper sides. A linear disequality
+excludes a point. Ranged MPS rows share one coefficient vector across both sides,
+while the source record retains the authored terms and endpoints for witness
+checking. Finite propagation computes an activity range once and records which
+side justified each inference.
+
+`LinearIndicator` and ranged indicators retain one integer trigger and the exact
+comparison it enables. The disabled branch leaves the terms unrestricted. Finite
+checks, numerical rows and source verification read the same trigger, and live
+pins remain scoped premises.
 
 ### Weighted Boolean relations
 

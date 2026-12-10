@@ -3,7 +3,7 @@ package com.eignex.klause.solver.pipeline
 import com.eignex.klause.factor.arithmetic.ContinuousProduct
 import com.eignex.klause.factor.arithmetic.ExactLinear
 import com.eignex.klause.factor.arithmetic.ExactLinearInterval
-import com.eignex.klause.factor.arithmetic.LinearIndicator
+import com.eignex.klause.factor.arithmetic.indicatedLinearForm
 import com.eignex.klause.factor.arithmetic.Power
 import com.eignex.klause.factor.arithmetic.RealAbs
 import com.eignex.klause.factor.arithmetic.RealArrayMinMax
@@ -80,7 +80,7 @@ internal fun Problem.finiteRealFactorSupported(index: Int, projections: Prepared
     if (factor.variables.reals.isEmpty()) return true
     if (factor is ExactLinear) return encoder.enforcesSource && factor.finiteRelaxationSupported()
     if (factor is ExactLinearInterval) return encoder.enforcesSource && factor.finiteRelaxationSupported()
-    if (factor is LinearIndicator) return encoder.enforcesSource && factor.row.finiteRelaxationSupported()
+    factor.indicatedLinearForm?.let { return encoder.enforcesSource && it.form.rows.all { row -> row.finiteRelaxationSupported() } }
     if (!encoder.enforcesSource && encoder.support != EncoderSupport.CONDITIONED) return false
     if (factor is RealProduct) return intBounds.hasLower(factor.intOperand) &&
         intBounds.hasUpper(factor.intOperand) &&

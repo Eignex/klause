@@ -5,6 +5,7 @@ import com.eignex.klause.factor.arithmetic.ExactLinear
 import com.eignex.klause.factor.arithmetic.ExactLinearInterval
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.LinearIndicator
+import com.eignex.klause.factor.arithmetic.LinearIntervalIndicator
 import com.eignex.klause.factor.arithmetic.ReifiedRealLinear
 import com.eignex.klause.factor.arithmetic.RealLinearInterval
 import com.eignex.klause.factor.bool.Cardinality
@@ -26,6 +27,7 @@ private fun Factor.extendsLpObjectiveCone(): Boolean = when (this) {
         (activator == LinearRow.ALWAYS || variables.reals.isNotEmpty() || strict)
     is ExactLinearInterval -> finiteRelaxationSupported()
     is LinearIndicator -> row.finiteRelaxationSupported()
+    is LinearIntervalIndicator -> row.finiteRelaxationSupported()
     is ReifiedRealLinear, is RealLinearInterval -> true
     else -> false
 }

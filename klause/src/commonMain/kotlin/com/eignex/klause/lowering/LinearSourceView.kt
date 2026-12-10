@@ -4,6 +4,7 @@ import com.eignex.klause.factor.arithmetic.ExactLinear
 import com.eignex.klause.factor.arithmetic.ExactLinearInterval
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.LinearIndicator
+import com.eignex.klause.factor.arithmetic.LinearIntervalIndicator
 import com.eignex.klause.factor.arithmetic.RealLinearInterval
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntBounds
@@ -139,9 +140,9 @@ internal fun lowerLinearSource(
         }
         if (original.lower != null && original.lower == original.upper) {
             add(original.lower.fraction(), LinearOp.EQ)
-        } else if (original.indicator == null && original.lower != null && original.upper != null) {
+        } else if (original.lower != null && original.upper != null) {
             val terms = original.termValues
-            factors += if (floating) RealLinearInterval.of(
+            val interval = if (floating && terms.isNotEmpty()) RealLinearInterval.of(
                 IntArray(terms.size) { Term.realVar(columns[terms[it].column]) },
                 DoubleArray(terms.size) { projected(terms[it].coefficient.fraction()) },
                 projected(original.lower.fraction()),
@@ -152,6 +153,10 @@ internal fun lowerLinearSource(
                 original.lower.fraction(),
                 original.upper.fraction(),
             )
+            val guard = original.indicator
+            factors += if (guard == null) interval else {
+                LinearIntervalIndicator(Term.intVar(columns[guard.column]), guard.whenOne, interval as ExactLinearInterval)
+            }
         } else {
             original.lower?.let { add(it.fraction(), LinearOp.GE) }
             original.upper?.let { add(it.fraction(), LinearOp.LE) }

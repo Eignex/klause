@@ -19,8 +19,10 @@ import com.eignex.klause.ir.StructuralKey
 import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.VarList
 import com.eignex.klause.ir.VarRemap
+import com.eignex.klause.ir.comparisonSet
 import com.eignex.klause.ir.hashRemappedKey
 import com.eignex.klause.ir.materializeKey
+import com.eignex.klause.ir.singleRelation
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.model.PbOp
 import com.eignex.util.numbers.BigInt
@@ -32,8 +34,7 @@ import com.eignex.util.numbers.BigInt
 class ReifiedPseudoBoolean private constructor(
     override val auxBoolVar: Int,
     private val terms: PseudoBooleanTerms,
-    /** Comparison of the weighted literal sum with its exact right-hand side. */
-    val op: PbOp,
+    op: PbOp,
 ) : ReifiedFactor, LinearRow {
 
     /** Sorted Boolean literals with like polarities coalesced by summing weights. */
@@ -71,10 +72,19 @@ class ReifiedPseudoBoolean private constructor(
     override val size: Int get() = literals.size
     override fun ref(k: Int): Int = Term.ofLit(literals[k])
     override val activator: Int get() = auxBoolVar
-    override val relation: LinearOp get() = when (op) {
+    private val accepted = constants.comparisonSet(when (op) {
         PbOp.LE -> LinearOp.LE
         PbOp.GE -> LinearOp.GE
         PbOp.EQ -> LinearOp.EQ
+    })
+    override val relation: LinearOp get() = accepted.singleRelation
+
+    /** Comparison of the weighted literal sum with its exact right-hand side. */
+    val op: PbOp get() = when (relation) {
+        LinearOp.LE -> PbOp.LE
+        LinearOp.GE -> PbOp.GE
+        LinearOp.EQ -> PbOp.EQ
+        LinearOp.NE -> error("a pseudo-Boolean row has no excluded point")
     }
     override val isIntegerOnly: Boolean get() = false
     override val linearForm: LinearForm = terms.form(this)

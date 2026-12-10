@@ -8,12 +8,16 @@ import com.eignex.klause.ir.KeySink
 import com.eignex.klause.ir.LinearForm
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.LinearRow
+import com.eignex.klause.ir.LinearRowSet
 import com.eignex.klause.ir.MixedVars
 import com.eignex.klause.ir.RealConstants
 import com.eignex.klause.ir.StructuralKey
 import com.eignex.klause.ir.VarList
 import com.eignex.klause.ir.VarRemap
 import com.eignex.klause.ir.materializeKey
+import com.eignex.klause.ir.singleBound
+import com.eignex.klause.ir.singleRelation
+import com.eignex.klause.ir.singleStrict
 
 /**
  * A reified real linear atom `aux ⟺ (Σ intCoeffs·vars + Σ realCoeffs·realVars ⟨op⟩ bound)`. [aux] is an
@@ -31,13 +35,21 @@ class ReifiedRealLinear private constructor(
     val aux: Int,
     private val intTerms: RealTerms,
     private val realTerms: RealTerms,
-    /** [LinearOp.LE] or [LinearOp.GE]. */
-    val op: LinearOp,
-    /** Right-hand side. */
-    val bound: Double,
-    /** Strict inequality (`<` / `>`); the complement of a non-strict atom is strict and vice versa. */
-    val strict: Boolean = false,
+    op: LinearOp,
+    bound: Double,
+    strict: Boolean = false,
 ) : Factor {
+
+    private val accepted = LinearRowSet.comparison(op, bound, strict)
+
+    /** [LinearOp.LE] or [LinearOp.GE]. */
+    val op: LinearOp get() = accepted.singleRelation
+
+    /** Right-hand side. */
+    val bound: Double get() = accepted.singleBound
+
+    /** Strict inequality (< or >). */
+    val strict: Boolean get() = accepted.singleStrict
 
     /** Integer CP variable ids of the row's integer terms. */
     val vars: IntArray get() = intTerms.vars

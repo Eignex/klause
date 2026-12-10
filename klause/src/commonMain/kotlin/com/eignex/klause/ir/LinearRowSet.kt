@@ -19,3 +19,31 @@ internal sealed interface LinearRowSet<T : Any> {
         }
     }
 }
+
+internal val LinearRowSet<*>.singleRelation: LinearOp
+    get() = when (this) {
+        is LinearRowSet.Excluded -> LinearOp.NE
+        is LinearRowSet.Interval -> when {
+            lower == null -> LinearOp.LE
+            upper == null -> LinearOp.GE
+            else -> {
+                check(lower === upper || lower == upper) { "a ranged interval has no single comparison" }
+                LinearOp.EQ
+            }
+        }
+    }
+
+internal val <T : Any> LinearRowSet<T>.singleBound: T
+    get() = when (this) {
+        is LinearRowSet.Excluded -> point
+        is LinearRowSet.Interval -> upper ?: checkNotNull(lower)
+    }
+
+internal val LinearRowSet<*>.singleStrict: Boolean
+    get() = this is LinearRowSet.Interval && (lowerStrict || upperStrict)
+
+internal fun LinearConstants.comparisonSet(relation: LinearOp): LinearRowSet<*> = when (this) {
+    is IntegerConstants -> LinearRowSet.comparison(relation, bound, strict = false)
+    is WideConstants -> LinearRowSet.comparison(relation, bound, strict = false)
+    is RealConstants -> LinearRowSet.comparison(relation, bound, strict)
+}

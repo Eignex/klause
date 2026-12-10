@@ -109,6 +109,8 @@ internal fun Factor.buildPropagatorProjection(preparation: FactorProjectionPrepa
 
     is LinearIndicator -> propagationView()
 
+    is LinearIntervalIndicator -> propagationView()
+
     is Linear -> when (val c = constants) {
         is RealConstants -> NoPropagator
         is WideConstants -> WideLinearPropagator(intVars, vars, c.coefficients.toTypedArray(), op, c.bound)

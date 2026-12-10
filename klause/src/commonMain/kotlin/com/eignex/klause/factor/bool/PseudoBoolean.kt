@@ -20,8 +20,10 @@ import com.eignex.klause.ir.StructuralKey
 import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.VarList
 import com.eignex.klause.ir.VarRemap
+import com.eignex.klause.ir.comparisonSet
 import com.eignex.klause.ir.hashRemappedKey
 import com.eignex.klause.ir.materializeKey
+import com.eignex.klause.ir.singleRelation
 import com.eignex.klause.model.PbOp
 import com.eignex.util.numbers.BigInt
 import kotlin.concurrent.Volatile
@@ -33,7 +35,7 @@ import kotlin.concurrent.Volatile
  */
 class PseudoBoolean private constructor(
     private val terms: PseudoBooleanTerms,
-    val op: PbOp,
+    op: PbOp,
 ) :
     Factor,
     LinearRow {
@@ -117,10 +119,19 @@ class PseudoBoolean private constructor(
 
     // The factor *is* its own exact linear row over its Boolean literals, read by presolve with no
     // allocation.
-    override val relation: LinearOp = when (op) {
+    private val accepted = constants.comparisonSet(when (op) {
         PbOp.LE -> LinearOp.LE
         PbOp.GE -> LinearOp.GE
         PbOp.EQ -> LinearOp.EQ
+    })
+    override val relation: LinearOp get() = accepted.singleRelation
+
+    /** Comparison of the weighted literal sum with its exact right-hand side. */
+    val op: PbOp get() = when (relation) {
+        LinearOp.LE -> PbOp.LE
+        LinearOp.GE -> PbOp.GE
+        LinearOp.EQ -> PbOp.EQ
+        LinearOp.NE -> error("a pseudo-Boolean row has no excluded point")
     }
     override val size: Int get() = literals.size
     override fun ref(k: Int): Int = Term.ofLit(literals[k])

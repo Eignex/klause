@@ -16,6 +16,9 @@ import com.eignex.klause.ir.VarRemap
 import com.eignex.klause.ir.WideConstants
 import com.eignex.klause.ir.WideConsts
 import com.eignex.klause.ir.constsOf
+import com.eignex.klause.ir.singleBound
+import com.eignex.klause.ir.singleRelation
+import com.eignex.klause.ir.singleStrict
 import com.eignex.klause.ir.hashRemappedKey
 import com.eignex.klause.ir.materializeKey
 import com.eignex.util.arrays.argsortByIntKey
@@ -39,22 +42,9 @@ class ExactLinear private constructor(
     private val accepted: LinearRowSet<BigInt>,
     override val activator: Int,
 ) : Factor, LinearRow {
-    private val rhs: BigInt get() = when (accepted) {
-        is LinearRowSet.Excluded -> accepted.point
-        is LinearRowSet.Interval -> accepted.upper ?: checkNotNull(accepted.lower)
-    }
-    override val relation: LinearOp get() = when (accepted) {
-        is LinearRowSet.Excluded -> LinearOp.NE
-        is LinearRowSet.Interval -> when {
-            accepted.lower == null -> LinearOp.LE
-            accepted.upper == null -> LinearOp.GE
-            else -> LinearOp.EQ
-        }
-    }
-    override val strict: Boolean get() = when (accepted) {
-        is LinearRowSet.Excluded -> false
-        is LinearRowSet.Interval -> accepted.lowerStrict || accepted.upperStrict
-    }
+    private val rhs: BigInt get() = accepted.singleBound
+    override val relation: LinearOp get() = accepted.singleRelation
+    override val strict: Boolean get() = accepted.singleStrict
     override val size: Int get() = references.size
     override fun ref(k: Int): Int = references[k]
     override val constants: IntegralConstants = if (rhs.fitsLong() && coefficients.all { it.fitsLong() }) {

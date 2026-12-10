@@ -4,7 +4,7 @@ import com.eignex.klause.factor.arithmetic.ContinuousProduct
 import com.eignex.klause.factor.arithmetic.ExactLinear
 import com.eignex.klause.factor.arithmetic.ExactLinearInterval
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.factor.arithmetic.LinearIndicator
+import com.eignex.klause.factor.arithmetic.indicatedLinearForm
 import com.eignex.klause.factor.arithmetic.Power
 import com.eignex.klause.factor.arithmetic.RealAbs
 import com.eignex.klause.factor.arithmetic.RealArrayMinMax
@@ -101,12 +101,14 @@ private fun Problem.descends(objective: LinearObjective, direction: List<BigFrac
 
 private fun keepsWithinTolerance(factor: Factor, point: Sample, direction: List<BigFraction>): Boolean {
     val reals = checkNotNull(point.exactReals)
+    factor.indicatedLinearForm?.let { indicator ->
+        return point.exactIntValue(indicator.indicator) != bigIntOf(indicator.trigger) ||
+            indicator.form.rows.all { it.keeps(point, direction, sided = false) }
+    }
     return when (factor) {
         is ExactLinear -> factor.keeps(point, direction, sided = false)
         is ExactLinearInterval -> factor.linearForm.rows.all { it.keeps(point, direction, sided = false) }
         is RealLinearInterval -> factor.keeps(point, direction, sided = false)
-        is LinearIndicator -> point.exactIntValue(factor.indicator) != bigIntOf(if (factor.whenOne) 1L else 0L) ||
-            factor.row.keeps(point, direction, sided = false)
         is Linear -> {
             val constants = factor.realConstants ?: return false
             rowKeeps(
@@ -137,13 +139,15 @@ private fun within(value: BigFraction, lower: Double, upper: Double): Boolean {
 
 private fun keeps(factor: Factor, point: Sample, direction: List<BigFraction>): Boolean {
     val reals = checkNotNull(point.exactReals)
+    factor.indicatedLinearForm?.let { indicator ->
+        return point.exactIntValue(indicator.indicator) != bigIntOf(indicator.trigger) ||
+            indicator.form.rows.all { it.keeps(point, direction) }
+    }
     return when (factor) {
         is Distinct -> factor.keeps(point, direction)
         is ExactLinear -> factor.keeps(point, direction)
         is ExactLinearInterval -> factor.linearForm.rows.all { it.keeps(point, direction) }
         is RealLinearInterval -> factor.keeps(point, direction, sided = true)
-        is LinearIndicator -> point.exactIntValue(factor.indicator) != bigIntOf(if (factor.whenOne) 1L else 0L) ||
-            factor.row.keeps(point, direction)
         is Linear -> {
             val constants = factor.realConstants ?: return false
             rowKeeps(

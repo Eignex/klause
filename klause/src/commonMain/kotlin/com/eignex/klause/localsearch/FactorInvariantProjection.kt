@@ -99,6 +99,8 @@ internal fun Factor.buildInvariantProjection(domains: Array<IntDomain>?): Invari
 
     is LinearIndicator -> scoringView()
 
+    is LinearIntervalIndicator -> scoringView()
+
     is Linear -> integralConstants?.let { integral ->
         val integer = integerConstants
         if (integer != null && (domains == null || !needsExactSum(integer, vars, domains))) {
