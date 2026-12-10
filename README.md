@@ -16,7 +16,7 @@
 
 [![License](https://img.shields.io/github/license/eignex/klause)](LICENSE)
 
-Klause is a constraint solver for satisfaction and optimization problems over Booleans, integers and reals. Compile a model once, then solve it under different assumptions. On supported models you can also enumerate solutions, sample alternatives, check assignments, and count possibilities exactly or estimate the count with a stated confidence level. Use Klause through the [modeling DSL](docs/03-input-semantics.md#schema-lowering) or run it as a CLI.
+Klause is a constraint solver for satisfaction and optimization problems over Booleans, integers and reals. Compile a model once, then solve it under different assumptions. On supported models you can also enumerate solutions, sample alternatives, check assignments, and count possibilities exactly or estimate the count with a stated confidence level.
 
 ## Install
 
@@ -32,7 +32,7 @@ Klause reads DIMACS, WCNF, OPB/WBO, XCSP3, MPS, SMT-LIB and FlatZinc, with an in
 
 Klause fits applications that keep a model and ask new questions as inputs change. A product configurator can check each new feature choice against the rules. A test generator can sample different valid inputs. A scheduler can replan assignments when people or equipment become unavailable.
 
-Embed Klause as a Kotlin Multiplatform library to run the solver in your application's process. Deploy it as a [Docker server](https://github.com/Eignex/eignex) when applications need to call it over HTTP.
+Embed Klause as a Kotlin Multiplatform library for in-process solving, with a [modeling DSL](docs/03-input-semantics.md#schema-lowering) for defining constraints in code. The CLI solves models from files. Deploy Klause as a [Docker server](https://github.com/Eignex/eignex) when applications need to call it over HTTP.
 
 ## How Klause solves a model
 
