@@ -44,6 +44,9 @@ internal class LearnedIntegerPropagator(
         var consistent = true
         try {
             consistent = propagateRow(state)
+            if (!consistent || state.propagations != propagationsBefore) {
+                state.selectorGrantTrace?.used(row, state, state.propagations - propagationsBefore, consistent)
+            }
             return consistent
         } finally {
             if (!initial && (!consistent || state.propagations != propagationsBefore)) {
