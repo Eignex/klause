@@ -1,5 +1,9 @@
 package com.eignex.klause.backtrack.lp
 
+import com.eignex.klause.factor.arithmetic.Linear
+import com.eignex.klause.ir.IntDomain
+import com.eignex.klause.ir.LinearOp
+import com.eignex.klause.ir.Problem
 import com.eignex.klause.lp.engine.ExactLpBounds
 import com.eignex.klause.lp.engine.ExactLpColumn
 import com.eignex.klause.lp.engine.ExactLpNumber
@@ -13,6 +17,8 @@ import com.eignex.klause.lp.engine.Sense
 import com.eignex.klause.lp.engine.authoritativeModel
 import com.eignex.klause.lp.relaxation.LpRelaxation
 import com.eignex.klause.lp.relaxation.withModel
+import com.eignex.klause.propagation.PropagationSession
+import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.solver.search.VarRef
 import com.eignex.klause.util.ExecutionControl
@@ -24,6 +30,44 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 class LpHintsTest {
+    @Test
+    fun `incident order works with the ordinary directional history disabled`() {
+        val builder = LpBuilder()
+        repeat(3) { builder.addVar(0, 8, cost = 1L) }
+        val trail = LpBoundTrail(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
+        val relaxation = LpRelaxation(assertNotNull(trail.state.ownerWorkingModel()), intArrayOf(0, 1, 2),
+            BooleanArray(3), 0L, intArrayOf(0, 1, 2), IntArray(0))
+        val session = PropagationSession(Problem(0, 3, Array(3) { IntDomain(0, 8) }, listOf(
+            Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.LE, 0),
+            Linear(intArrayOf(1, -1), intArrayOf(0, 2), LinearOp.LE, 0),
+        )))
+        val objective = LinearObjective(intCoefficients = longArrayOf(2, 1, 1))
+        val up = SearchDecision.IntAtLeast(0, 4)
+        val down = SearchDecision.IntAtMost(0, 3)
+        val costs = LongArray(2)
+        for ((index, apply) in listOf(false, true).withIndex()) {
+            val events = ArrayList<String>()
+            val hints = LpHints(3, 0, observe = events::add, charge = { costs[index] += it },
+                applyAdvice = apply, incidentOrdering = true)
+            hints.beginNode(0, 15.0)
+            hints.record(relaxation, doubleArrayOf(3.5, 3.5, 3.5), DoubleArray(0))
+            hints.recordObjective(relaxation, 14.0)
+            hints.finishNode(trail.state)
+            val variable = VarRef.IntVar(0)
+            hints.branch(variable)
+
+            val selected = hints.orderIncidentAlternatives(
+                variable, listOf(up, down), session, objective, ExecutionControl.Never,
+            ) { trail.state }
+            hints.commitIncidentOrder(selected.first(), ExecutionControl.Never) { trail.state }
+
+            assertEquals(if (apply) listOf(down, up) else listOf(up, down), selected)
+            val event = if (apply) "INCIDENT_CHILD_ORDER_COMMITTED" else "INCIDENT_CHILD_ORDER_WITHHELD"
+            assertEquals(1, events.count { it == event })
+        }
+        assertEquals(costs[0], costs[1])
+    }
+
     @Test
     fun `cancellation discards a reliable variable commitment`() {
         val builder = LpBuilder()
