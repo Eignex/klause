@@ -1,10 +1,13 @@
 package com.eignex.klause.backtrack.lp
 
+import com.eignex.klause.ir.Lit
 import com.eignex.klause.lp.bounding.LpHintSink
 import com.eignex.klause.lp.engine.ExactLpModel
 import com.eignex.klause.lp.engine.LpExactState
 import com.eignex.klause.lp.engine.LpScopedRows
 import com.eignex.klause.lp.relaxation.LpRelaxation
+import com.eignex.klause.propagation.PropagationSession
+import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.solver.search.VarRef
 import com.eignex.klause.util.ExecutionControl
@@ -22,6 +25,7 @@ internal class LpHints(
     private val observe: (String) -> Unit = {},
     private val charge: (Long) -> Unit = {},
     private val applyAdvice: Boolean = true,
+    incidentOrdering: Boolean = false,
 ) : LpHintSink {
     private val collect = directionalGains && numIntVars.toLong() + numBoolVars <= 8192L
     private val history = LpDirectionalHistory(observe, charge = charge)
@@ -30,6 +34,9 @@ internal class LpHints(
     private val passiveCollection = if (collect) LpPassiveCollection(observe, charge) else null
     private var passivePoint: LpRelaxation? = null
     private var passiveState: LpExactState? = null
+    private val incidentChoice = if (incidentOrdering) LpIncidentChildChoice(applyAdvice, observe, charge) else null
+    private var incidentPoint: LpRelaxation? = null
+    private var incidentState: LpExactState? = null
     private var freshRecord = false
     private var objectiveRecorded = false
     private var directionalChoice: VarRef? = null
@@ -54,6 +61,9 @@ internal class LpHints(
     }
 
     override fun recordObjective(relaxation: LpRelaxation, objective: Double) {
+        if (incidentPoint === relaxation) {
+            incidentState = if (objective.isFinite()) relaxation.model.exactState else null
+        }
         if (passiveChoice != null) {
             charge(2L)
             observe("PASSIVE_VARIABLE_OPTIMUM_CHECK")
@@ -144,6 +154,7 @@ internal class LpHints(
     }
 
     fun branch(variable: VarRef) {
+        incidentChoice?.clear()
         passiveValues?.clear()
         passiveCollection?.clear()
         passiveChoice?.branch(variable, if (passivePointCurrent()) solveStamp else -1)
@@ -289,6 +300,11 @@ internal class LpHints(
         passivePoint?.model?.exactState === passiveState
 
     private fun clearPassivePoint() {
+        if (incidentChoice != null) {
+            incidentChoice.clear()
+            incidentPoint = null
+            incidentState = null
+        }
         val choice = passiveChoice ?: return
         choice.clear()
         passiveValues?.clear()
@@ -325,6 +341,65 @@ internal class LpHints(
         }
         if (!collectReady || !current()) return alternatives
         return collection.select(variable, value(variable), alternatives, history, stamp, current)
+    }
+
+    fun orderIncidentAlternatives(
+        variable: VarRef,
+        alternatives: List<SearchDecision>,
+        session: PropagationSession,
+        objective: LinearObjective,
+        cancelled: ExecutionControl,
+        owner: () -> LpExactState?,
+    ): List<SearchDecision> {
+        val choice = incidentChoice ?: return alternatives
+        if (!choice.acceptsPoint) return alternatives
+        choice.clear()
+        if (passiveValues?.hasNomination == true || passiveCollection?.hasNomination == true ||
+            alternatives.size != 2 || !cutoff.isFinite()
+        ) return alternatives
+        val state = incidentState ?: return alternatives
+        val stamp = solveStamp
+        val current = {
+            !cancelled() && freshRecord && solveStamp == stamp &&
+                state === incidentState && state === incidentPoint?.model?.exactState && state === owner()
+        }
+        if (!current() || !incidentSplitMatches(variable, alternatives)) return alternatives
+        return choice.order(session, objective, alternatives, cutoff, state, stamp, current)
+    }
+
+    fun commitIncidentOrder(decision: SearchDecision, cancelled: ExecutionControl, owner: () -> LpExactState?) {
+        incidentChoice?.commit(decision, solveStamp, owner) {
+            !cancelled() && freshRecord && incidentState != null && incidentState === incidentPoint?.model?.exactState
+        }
+    }
+
+    fun retireIncidentOrder() {
+        incidentChoice?.retire()
+        incidentPoint = null
+        incidentState = null
+    }
+
+    private fun incidentSplitMatches(variable: VarRef, alternatives: List<SearchDecision>): Boolean {
+        val point = value(variable)
+        if (!point.isFinite() || abs(point) >= MAX_EXACT_DOUBLE_INTEGER) return false
+        val lower = floor(point)
+        val fraction = point - lower
+        if (fraction <= INT_TOL || fraction >= 1.0 - INT_TOL) return false
+        val down: SearchDecision
+        val up: SearchDecision
+        when (variable) {
+            is VarRef.Bool -> {
+                if (lower != 0.0) return false
+                down = SearchDecision.Bool(Lit.make(variable.varId, false))
+                up = SearchDecision.Bool(Lit.make(variable.varId, true))
+            }
+            is VarRef.IntVar -> {
+                down = SearchDecision.IntAtMost(variable.varId, lower.toLong())
+                up = SearchDecision.IntAtLeast(variable.varId, lower.toLong() + 1L)
+            }
+        }
+        return (alternatives[0] == down && alternatives[1] == up) ||
+            (alternatives[0] == up && alternatives[1] == down)
     }
 
     private fun value(variable: VarRef): Double = if (!freshRecord) Double.NaN else when (variable) {
@@ -403,6 +478,12 @@ internal class LpHints(
 
     override fun record(relaxation: LpRelaxation, primal: DoubleArray, duals: DoubleArray) {
         componentValues = null
+        if (incidentChoice?.acceptsPoint == true && cutoff.isFinite()) {
+            charge(1L)
+            incidentChoice.clear()
+            incidentState = null
+            incidentPoint = relaxation
+        }
         if (passiveChoice != null) {
             charge(2L)
             observe("PASSIVE_VARIABLE_POINT")

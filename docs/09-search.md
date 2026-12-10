@@ -459,6 +459,23 @@ the ordinary variable and value choices while retaining enabled directional obse
 nomination and comparison work; the corresponding backtrack setting is
 `BacktrackParams.lpDirectionalAdvice`.
 
+The default LP portfolio worker in pausable finite optimization with numerical
+LP deductions can order an adjacent split using the current fractional point and
+the discrete linear objective. For each alternative, rows incident to the split variable
+independently project finite domain endpoints from that alternative's parent
+box. The two projected objective floors are compared with the incumbent cutoff.
+When only the ordinary first child reaches the cutoff, the complementary child
+is visited first. The worker considers one such nomination before publishing
+its first local incumbent. The nomination allowance persists across restarts
+and slices, including when advice is withheld. Both alternatives remain in the
+traversal. The estimate adds no pruning authority or LP query and spends the
+existing node LP allowance.
+Root replay and nominated directional advice retain precedence. A missing or
+stale point, nonadjacent split, interrupted comparison or inconclusive projection
+retains the ordinary order. Advice withholding pays for the same forecast and
+keeps ordinary order. Attribution requires the matching decision to commit
+while the recorded floating solution's owner and stamp are current.
+
 Samples share one retained exact base model, active-row identity, objective mapping
 and incumbent cutoff. Read-only column maps shared by bound views compare by identity;
 replacement arrays are checked element by element. Scope capture borrows those arrays,

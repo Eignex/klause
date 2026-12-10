@@ -515,7 +515,9 @@ internal class ResumableMinimize(
         if (params.lpPlan.branching) {
             LpHints(problem.numIntVars, problem.numBoolVars, params.lpDirectionalGains,
                 sink.lp::observeDirectionalBranch, charge = { lpEngine.noteNodeOverhead(it) },
-                applyAdvice = params.lpDirectionalAdvice)
+                applyAdvice = params.lpDirectionalAdvice,
+                incidentOrdering = solver.incidentChildOrdering && pausable && !rebindable &&
+                    problem.numRealVars == 0 && solver.lpSolveContext.numericalDeductions && !params.lpPlan.lbTreeSearch)
         } else
             null
 
@@ -1312,6 +1314,7 @@ internal class ResumableMinimize(
         if (incumbents.offer(sample, score) !is Publication.Installed) return null
         singleObj?.let { objVarBest = sample.intValue(it.varId) }
         if (!startingWitness) {
+            lpHints?.retireIncidentOrder()
             brancher.onSolution(sample)
             params.improvedSolutionSink?.invoke(sample, score.display)
             params.onEvent?.invoke(SearchEvent.Incumbent(score.display))
@@ -1763,6 +1766,7 @@ internal class ResumableMinimize(
         override fun onCommit(decision: SearchDecision, depth: Int) {
             if (decision === sourceDecision) observeRootValueCommit(decision, depth)
             lpHints?.commit(decision, depth, params.cancellation)
+            lpHints?.commitIncidentOrder(decision, params.cancellation) { lpEngine.propagator.state }
         }
 
         override fun onRestart() {
@@ -1798,8 +1802,11 @@ internal class ResumableMinimize(
             if (sourcePreference != null) {
                 val first = ordered.firstOrNull()
                 if (first === alternatives.firstOrNull()) sourceDecision = first
+                return ordered
             }
-            return ordered
+            return lpHints?.orderIncidentAlternatives(
+                variable, ordered, session, objective, params.cancellation,
+            ) { lpEngine.propagator.state } ?: ordered
         }
 
         private fun observeRootValueCommit(decision: SearchDecision, depth: Int) {
