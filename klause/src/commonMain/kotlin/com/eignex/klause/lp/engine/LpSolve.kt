@@ -6,6 +6,8 @@ import com.eignex.klause.simplex.exact.ContinuationDecline
 import com.eignex.klause.simplex.exact.ExactContinuationLimits
 import com.eignex.klause.simplex.exact.ExactContinuationMetrics
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.PrimaryWorkerStage
+import com.eignex.klause.util.measurePrimaryWorkerCost
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.plus
@@ -519,7 +521,9 @@ private fun certifyLpResultWithin(
     ).also { capturedTarget = it }
     if (state != null) {
         if (stopped()) return CertifiedLpResult(null, null, null, null, null, false, { null })
-        certifyBoundConflict(state, cancellation, policy, observer, claim)?.let { return it }
+        measurePrimaryWorkerCost(PrimaryWorkerStage.LP_CERTIFY_BOUND_CONFLICT) {
+            certifyBoundConflict(state, cancellation, policy, observer, claim)
+        }?.let { return it }
         if (result != null && (solver.solvedExactState !== state || result.exactState !== state)) {
             (observer as? LpClaimObservation)?.refuse("UNSUPPORTED_SCOPE")
             return CertifiedLpResult(null, null, null, null, null, false, { null })
@@ -701,15 +705,17 @@ private fun certifyLpResultWithin(
         }
     }
     if (result != null && claim.needsMore(bound, witness) && !stopped()) {
-        reconstruction = reconstructCertificate(
-            model,
-            result.primal,
-            result.duals.takeUnless { claim == LpClaim.FEASIBLE_COMPLETION || claim == LpClaim.CONTRADICTION },
-            result.basis,
-            cancellation = cancellation,
-            claim = claim,
-            limits = reconstructionGrant(),
-        )
+        reconstruction = measurePrimaryWorkerCost(PrimaryWorkerStage.LP_RECONSTRUCT) {
+            reconstructCertificate(
+                model,
+                result.primal,
+                result.duals.takeUnless { claim == LpClaim.FEASIBLE_COMPLETION || claim == LpClaim.CONTRADICTION },
+                result.basis,
+                cancellation = cancellation,
+                claim = claim,
+                limits = reconstructionGrant(),
+            )
+        }
         observer?.observe(
             LpCertifier.RATIONAL,
             reconstruction.witness != null || reconstruction.bound != null,
