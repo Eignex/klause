@@ -483,7 +483,7 @@ internal fun FinitePipeline.solve(
     val numericalMpsCutControls = lpSolveContext.numericalDeductions &&
         linearSource?.view?.source?.semantics?.effective?.format == SourceFormat.MPS
     val finiteOptions = request.executionOptions.let {
-        if (numericalMpsCutControls) it.without("source-cuts", "source-aggregate-cuts") else it
+        if (numericalMpsCutControls) it.without("source-cuts", "source-aggregate-cuts", "source-cut-receipt-only") else it
     }
     val permitsToleranceOptimum = invocation?.let {
         it.source.semantics.effective.feasibilityTolerance?.isExact == false &&
@@ -810,5 +810,6 @@ private fun FiniteSolveRequest.lpConfigForNumericalMpsCuts(
             if (target >= 0) Term.ofIntVar(target) else NumericalMpsCuts.UNMAPPED_TERM
         }
     }
-    return lpConfig.withNumericalMpsCutSource(NumericalMpsCutSource(source.source, columns))
+    val receiptOnly = options[ExecutionOption.sourceCutReceiptOnly] == true
+    return lpConfig.withNumericalMpsCutSource(NumericalMpsCutSource(source.source, columns, receiptOnly))
 }

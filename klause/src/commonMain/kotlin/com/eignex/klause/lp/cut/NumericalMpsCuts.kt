@@ -26,7 +26,7 @@ import kotlin.math.nextUp
 import kotlin.math.round
 import kotlin.math.sqrt
 
-internal class NumericalMpsCutSource(val model: LinearSourceProblem, columns: IntArray) {
+internal class NumericalMpsCutSource(val model: LinearSourceProblem, columns: IntArray, val receiptOnly: Boolean = false) {
     val columns = columns.copyOf()
 }
 

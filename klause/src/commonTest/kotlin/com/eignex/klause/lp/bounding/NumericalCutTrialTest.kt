@@ -32,7 +32,12 @@ class NumericalCutTrialTest {
         assertFalse(prunes(0.75, sourceCuts = true))
     }
 
-    private fun prunes(cutoff: Double, sourceCuts: Boolean): Boolean {
+    @Test
+    fun `withholding a checked source cut bound should leave the committed node open`() {
+        assertFalse(prunes(0.65, sourceCuts = true, receiptOnly = true))
+    }
+
+    private fun prunes(cutoff: Double, sourceCuts: Boolean, receiptOnly: Boolean = false): Boolean {
         val policy = SemanticOverrides(feasibilityTolerance = SourceTolerance(
             absolute = SemanticRational.of(BIG_ONE, bigIntOf(10L)),
         ))
@@ -45,7 +50,7 @@ class NumericalCutTrialTest {
         val view = assertNotNull(lowerLinearSource(source, ProblemSettings(), true, ExecutionControl.Never))
         val objective = assertNotNull(view.objective).toLinearObjective()
         val lp = if (sourceCuts) {
-            LpConfig.AUTO.withNumericalMpsCutSource(NumericalMpsCutSource(source, view.columns))
+            LpConfig.AUTO.withNumericalMpsCutSource(NumericalMpsCutSource(source, view.columns, receiptOnly))
         } else LpConfig.AUTO
         val sink = SolveStatsSink("numerical-cut-trial")
         val session = PropagationSession(view.model)
@@ -53,8 +58,10 @@ class NumericalCutTrialTest {
         return LpEngine(view.model, objective, LpParams(lpConfig = lp), sink,
             solveContext = LpSolveContext.finite(numerical = true)).use { engine ->
             engine.cpAdapter.attach(session, feasibility = false)
-            engine.lpBoundAndFix(assertNotNull(engine.lpRelaxer), session, cutoff, sink, -1, true,
-                ExecutionControl.Never).prune
+            val result = engine.lpBoundAndFix(assertNotNull(engine.lpRelaxer), session, cutoff, sink, -1, true,
+                ExecutionControl.Never)
+            if (receiptOnly) assertTrue(sink.lp.snapshot().phases.values.any { "BOUND_WITHHELD" in it.outcomes })
+            result.prune
         }
     }
 }

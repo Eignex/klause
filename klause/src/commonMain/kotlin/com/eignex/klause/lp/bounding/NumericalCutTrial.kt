@@ -34,6 +34,7 @@ internal class NumericalCutTrial(source: NumericalMpsCutSource) {
     private class OpenReceipt(val shortfall: Double, val family: CutFamily, val fields: String)
 
     private val separator = NumericalMpsCuts(source)
+    private val receiptOnly = source.receiptOnly
     private var consultations = 0
     private var recorded = 0
     private var uncutBasis: Basis? = null
@@ -224,6 +225,10 @@ internal class NumericalCutTrial(source: NumericalMpsCutSource) {
         if (recorded < MAX_RECEIPTS) {
             recorded++
             event("FLOAT_RECEIPT", receipt())
+        }
+        if (receiptOnly) {
+            event("CHECKED_USE", "BOUND_WITHHELD")
+            return false
         }
         recordPruneBound(full)
         sink.lp.observePrune()
