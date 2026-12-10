@@ -444,6 +444,12 @@ internal class FlatZincCompiler(
         return id
     }
 
+    // A 0/1 column a lowering introduces, which the source cannot name.
+    internal fun newSelectorColumn(): Int {
+        intDomains.add(IntDomain(0, 1, settings.storage))
+        return intDomains.size - 1
+    }
+
     internal fun allocInt(name: String, lo: Long, hi: Long): Int {
         val id = intDomains.size
         intDomains.add(IntDomain(lo, hi, settings.storage))

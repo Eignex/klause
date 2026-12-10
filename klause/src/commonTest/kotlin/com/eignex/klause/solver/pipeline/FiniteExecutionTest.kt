@@ -348,17 +348,16 @@ class FiniteExecutionTest {
         solve $solve;
     """.trimIndent()
 
-    // Outcomes by default in the minimized frame of each extremum direction. The leaf LP certifies three directions;
-    // maximizing a maximum leaves its relaxation, so acceptance refuses its float point and the leaf stays undecided.
+    // Optima by default in the minimized frame of each extremum direction.
     private val extremumOutcomes = mapOf(
         ("float_max" to "minimize m") to (FiniteSolveVerdict.OPTIMAL to 0.0),
-        ("float_max" to "maximize m") to (FiniteSolveVerdict.UNKNOWN to null),
+        ("float_max" to "maximize m") to (FiniteSolveVerdict.OPTIMAL to -2.0),
         ("float_min" to "minimize m") to (FiniteSolveVerdict.OPTIMAL to 0.0),
         ("float_min" to "maximize m") to (FiniteSolveVerdict.OPTIMAL to -1.0),
     )
 
     @Test
-    fun `a real extremum objective should be proven only where the leaf LP settles it within tolerance`() {
+    fun `a real extremum objective should be proven optimal in every direction within tolerance`() {
         val reached = extremumOutcomes.keys.associateWith { (relation, solve) ->
             outcome(numerical, extremum(relation, solve))
         }

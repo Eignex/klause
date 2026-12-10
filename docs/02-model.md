@@ -193,7 +193,9 @@ available alongside arithmetic participation.
 inequalities form a relaxation, and complete encoders also require the selected
 equality. A finite view under a positive absolute tolerance marks each
 `RealArrayMinMax` leaf-enforced, which finite search leaves inert; without that mark it
-has no finite propagation.
+has no finite propagation. `lowering.lowerRealExtremum` states the same relation
+as linear rows and indicator rows over 0/1 selector columns, for a format whose search
+should choose the attaining operand.
 
 ### Exact linear source relations
 

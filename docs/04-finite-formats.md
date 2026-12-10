@@ -387,6 +387,14 @@ At zero feasibility tolerance, affine float images can also derive exact integer
 predicates. A positive tolerance keeps the real comparison without that substitution:
 the defining float rows admit slack, so their affine image need not be exact.
 
+`float_min`, `float_max` and the native `array_float_minimum` and `array_float_maximum`
+state one extremum over all their operands. A positive tolerance states it in selector
+form, through `lowering.lowerRealExtremum`, instead of as `RealArrayMinMax`. The result
+bounds every operand. One 0/1 selector column per operand picks the operand the result
+equals through a `LinearIndicator` row, and the selectors sum to one. Search branches on
+the selectors while the float LP enforces the rows, so no extremum is left for a leaf to
+settle. Zero tolerance keeps `RealArrayMinMax` for the exact routes.
+
 The [FlatZinc transcendental builtins](https://docs.minizinc.dev/en/stable/lib-flatzinc-float.html)
 `float_exp`, `float_ln`, `float_log2`, `float_log10`, `float_sin`, `float_cos`,
 `float_tan`, `float_asin`, `float_acos`, `float_atan`, `float_sinh`, `float_cosh`,
