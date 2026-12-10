@@ -18,7 +18,7 @@
 
 Klause is an embeddable constraint solver written in Kotlin Multiplatform. It solves satisfaction and optimization problems over Booleans, integers and reals. Compile a model once, then solve it under different assumptions. On supported models you can also enumerate solutions, sample alternatives, check assignments, and count possibilities exactly or estimate the count with a stated confidence level.
 
-Use Klause through the [Kotlin DSL](docs/03-input-semantics.md#schema-lowering), run it as a CLI, or deploy it as a [Docker server](https://github.com/Eignex/eignex).
+Use Klause through the [modeling DSL](docs/03-input-semantics.md#schema-lowering), run it as a CLI, or deploy it as a [Docker server](https://github.com/Eignex/eignex).
 
 ## Install
 
@@ -40,7 +40,7 @@ On supported optimization models, Klause can run searches side by side. One can 
 
 Klause uses linear programming (LP) to narrow the search. It builds a relaxation from linear constraints and selected global constraints. For example, a shared equipment limit can give the LP a lower bound on a schedule's finish time. The LP can tighten variable bounds, show that a branch cannot beat the best solution, and explain conflicts using the original constraints and current decisions. See [linear programming in Klause](docs/20-linear-programming.md).
 
-Klause's revised simplex is written in Kotlin. It can reuse its sparse LU factorization as search tightens bounds or backtracks. The engine can also deactivate rows in place to preserve the LP's layout. CP-SAT carries simplex state forward when it rebuilds the LP matrix after a change to the active rows. See the [CP-SAT LP implementation](https://github.com/google/or-tools/blob/stable/ortools/sat/linear_programming_constraint.cc#L2106-L2112).
+Klause's revised simplex can reuse its sparse LU factorization as search tightens bounds or backtracks. The engine can also deactivate rows in place to preserve the LP's layout. CP-SAT carries simplex state forward when it rebuilds the LP matrix after a change to the active rows. See the [CP-SAT LP implementation](https://github.com/google/or-tools/blob/stable/ortools/sat/linear_programming_constraint.cc#L2106-L2112).
 
 Klause runs simplex in floating point. In exact mode, it checks the results with exact arithmetic before using them to rule out choices or prove a result. Z3's linear real arithmetic solver performs the simplex steps directly in an exact tableau. See [Z3's arithmetic documentation](https://z3prover.github.io/papers/programmingz3.html).
 
