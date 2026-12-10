@@ -88,7 +88,7 @@ internal class NumericalMpsCuts(private val source: NumericalMpsCutSource) {
         val signs: IntArray,
     )
     private class WeightedSide(val side: Side, val weight: Double)
-    private enum class ContinuousShift { KEEP_RESIDUALS, NEAREST_BOUND, PROJECT_RESIDUALS }
+    private enum class ContinuousShift { KEEP_RESIDUALS, NEAREST_BOUND, PROJECT_RESIDUALS, NEAREST_MIR }
 
     internal class Selected(
         val sources: IntArray,
@@ -97,6 +97,7 @@ internal class NumericalMpsCuts(private val source: NumericalMpsCutSource) {
         val coefficients: DoubleArray,
         val rhs: Double,
         val score: Double,
+        val usesMir: Boolean,
     )
 
     private var prepared: Prepared? = null
@@ -333,16 +334,36 @@ internal class NumericalMpsCuts(private val source: NumericalMpsCutSource) {
         var pairAttempts = 0L
         var projectionAttempts = 0L
         var separating = 0L
+        var mirSeparating = 0L
+        fun measuredCosine(left: Selected, right: Selected): Double {
+            stop.charge(left.columns.size.toLong() + right.columns.size)
+            return cosine(left, right)
+        }
         fun finish(outcome: String): List<Selected> {
             observe("SINGLE_ATTEMPTS", singleAttempts)
             observe("PAIR_ATTEMPTS", pairAttempts)
             observe("SINGLE_RESIDUAL_ATTEMPTS", projectionAttempts)
             observe("SEPARATING", separating)
+            observe("MIR_SEPARATING", mirSeparating)
             observe(outcome, 1L)
             proposals.sortWith(ORDER)
-            return selectNonparallelCuts(proposals, maximum, 0.96, cosine = ::cosine)
+            return selectNonparallelCuts(proposals, maximum, 0.96, cosine = ::measuredCosine)
         }
         fun offer(candidate: Selected) {
+            if (stop()) return
+            if (maximum == 1) {
+                val best = proposals.firstOrNull()
+                if (best == null) proposals.add(candidate)
+                else if (ORDER.compare(candidate, best) < 0) proposals[0] = candidate
+                return
+            }
+            val parallel = proposals.indexOfFirst {
+                it.sources.contentEquals(candidate.sources) && measuredCosine(it, candidate) > 0.995
+            }
+            if (parallel >= 0) {
+                if (ORDER.compare(candidate, proposals[parallel]) < 0) proposals[parallel] = candidate
+                return
+            }
             if (proposals.size < SHORTLIST) {
                 proposals.add(candidate)
                 return
@@ -356,10 +377,12 @@ internal class NumericalMpsCuts(private val source: NumericalMpsCutSource) {
                 val candidate = round(input, first, second, cancelColumn, shift, retained,
                     coordinates, stop) ?: return
                 separating++
+                if (shift == ContinuousShift.NEAREST_MIR) mirSeparating++
                 offer(candidate)
             }
             proposal(ContinuousShift.KEEP_RESIDUALS)
             proposal(ContinuousShift.NEAREST_BOUND)
+            if (maximum > 1) proposal(ContinuousShift.NEAREST_MIR)
             if (second == null) return
             val retained = IntHashSet()
             for (side in listOf(first.side, second.side)) {
@@ -455,6 +478,10 @@ internal class NumericalMpsCuts(private val source: NumericalMpsCutSource) {
         val combinedRhs = if (second == null) firstRhs else
             firstRhs + Enclosure.point(second.side.rhs).scaled(second.weight)
         var rhs = combinedRhs.dividedBy(unit).upper
+        if (shift == ContinuousShift.NEAREST_MIR) {
+            val rounded = mixedRound(input, terms, unit, rhs, point) ?: return null
+            return score(input, first, second, rounded.first, rounded.second, coordinates, usesMir = true)
+        }
         val coefficients = LinkedHashMap<Int, Double>()
         val residual = ArrayList<Triple<Int, Double, Double>>()
         for ((index, combined) in terms) {
@@ -497,7 +524,78 @@ internal class NumericalMpsCuts(private val source: NumericalMpsCutSource) {
             coefficients[index] = grown
             rhs = (rhs + (grown * side).nextUp()).nextUp()
         }
-        val activity = coefficients.entries.sumOf { (index, coefficient) -> coefficient * point[index] }
+        return score(input, first, second, coefficients, rhs, coordinates)
+    }
+
+    private class Shifted(val column: Int, val lower: Boolean, val anchor: Double, val coefficient: Double)
+
+    // MIR on nonnegative steps from the chosen sides. The integer rounding function is monotone in
+    // its input coefficient, so each coefficient's lower enclosure yields a valid weakened cut.
+    @Suppress("ReturnCount")
+    private fun mixedRound(
+        input: Prepared,
+        terms: Map<Int, Enclosure>,
+        unit: Double,
+        rightHandSide: Double,
+        point: DoubleArray,
+    ): Pair<Map<Int, Double>, Double>? {
+        var rhs = rightHandSide
+        val shifted = ArrayList<Shifted>(terms.size)
+        for ((index, raw) in terms) {
+            val coefficient = raw.dividedBy(unit)
+            if (coefficient == Enclosure.ZERO) continue
+            val column = input.columns[index]
+            val low = column.lower
+            val high = column.upper
+            val useLower = low.isFinite() && (!high.isFinite() || abs(point[index] - low) <= abs(high - point[index]))
+            val side = if (useLower) low else high
+            if (!side.isFinite()) return null
+            rhs = (rhs - coefficient.scaled(side).lower).nextUp()
+            if (low != high) shifted.add(Shifted(index, useLower, side, if (useLower) coefficient.lower else -coefficient.upper))
+        }
+        if (!rhs.isFinite() || abs(rhs) >= EXACT_INTEGER_LIMIT || shifted.none { input.columns[it.column].integral }) {
+            return null
+        }
+        val integerRhs = floor(rhs)
+        val fraction = (rhs - integerRhs).nextUp()
+        if (!(fraction > 1e-8 && fraction < 1.0 - 1e-8)) return null
+        val step = 1.0 - fraction
+        rhs = integerRhs
+        val rounded = LinkedHashMap<Int, Double>()
+        for (term in shifted) {
+            val a = term.coefficient
+            if (!a.isFinite() || abs(a) >= EXACT_INTEGER_LIMIT) return null
+            val value = if (input.columns[term.column].integral) {
+                mirInteger(a, fraction, step.nextUp())
+            } else if (a < 0.0) {
+                (a / step.nextDown()).nextDown()
+            } else 0.0
+            if (value == 0.0) continue
+            val coefficient = if (term.lower) value else -value
+            rounded[term.column] = coefficient
+            rhs = (rhs + (coefficient * term.anchor).nextUp()).nextUp()
+        }
+        return rounded to rhs
+    }
+
+    // floor(a) + max(0, frac(a) - f)/(1 - f). A larger f weakens the fraction term.
+    private fun mirInteger(a: Double, fraction: Double, upperStep: Double): Double {
+        val integer = floor(a)
+        val excess = ((a - integer).nextDown() - fraction).nextDown()
+        if (excess <= 0.0) return integer
+        return maxOf(integer, (integer + (excess / upperStep).nextDown()).nextDown())
+    }
+
+    private fun score(
+        input: Prepared,
+        first: WeightedSide,
+        second: WeightedSide?,
+        coefficients: Map<Int, Double>,
+        rhs: Double,
+        coordinates: Coordinates,
+        usesMir: Boolean = false,
+    ): Selected? {
+        val activity = coefficients.entries.sumOf { (index, coefficient) -> coefficient * coordinates.point[index] }
         val norm = sqrt(coefficients.values.sumOf { it * it })
         val efficacy = (activity - rhs) / norm
         if (!rhs.isFinite() || !efficacy.isFinite() || efficacy < CutPool.MIN_EFFICACY) return null
@@ -516,7 +614,7 @@ internal class NumericalMpsCuts(private val source: NumericalMpsCutSource) {
         val weights = if (second == null) doubleArrayOf(first.weight) else doubleArrayOf(first.weight, second.weight)
         val ordered = mapped.entries.sortedBy { it.key }
         return Selected(ids, weights, ordered.map { it.key }.toIntArray(), ordered.map { it.value }.toDoubleArray(),
-            rhs, score)
+            rhs, score, usesMir)
     }
 
     private fun cosine(left: Selected, right: Selected): Double {

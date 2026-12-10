@@ -84,6 +84,25 @@ class NumericalMpsCutsTest {
         assertTrue(cut.columns.none { relaxation.colRealId[it] == 1 })
     }
 
+    @Test
+    fun `fractional integer slopes should separate a point under source tolerance`() {
+        val mps = Mps.parse(
+            "ROWS\n N COST\n L R\nCOLUMNS\n M0 'MARKER' 'INTORG'\n X R 1\n Y R 1.6\n" +
+                " M1 'MARKER' 'INTEND'\n W COST 1\nRHS\n RHS R 1.7\nBOUNDS\n BV B X\n BV B Y\n" +
+                " LO B W 0\n UP B W 2\nENDATA", tolerance(),
+        )
+        val source = assertNotNull(mps.toLinearSourceProblem())
+        val view = assertNotNull(lowerLinearSource(source, ProblemSettings(), true, ExecutionControl.Never))
+        val separator = NumericalMpsCuts(NumericalMpsCutSource(source, view.columns))
+        val point = doubleArrayOf(0.7, 0.625, 0.0)
+        val node = assertNotNull(separator.sourceNode(PropagationSession(view.model), ExecutionControl.Never))
+
+        val cuts = separator.selectInSourceCoordinates(point, node.lower, node.upper, ExecutionControl.Never) { _, _ -> }
+
+        val cut = cuts.single()
+        assertTrue(cut.columns.indices.sumOf { cut.coefficients[it] * point[cut.columns[it]] } > cut.rhs)
+    }
+
     private fun source(realUpper: String? = null): LinearSourceProblem {
         val bound = realUpper?.let { " UP B Y $it\n" }.orEmpty()
         val mps = Mps.parse(

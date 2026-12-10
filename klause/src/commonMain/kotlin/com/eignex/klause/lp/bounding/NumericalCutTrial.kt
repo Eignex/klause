@@ -36,6 +36,7 @@ internal class NumericalCutTrial(source: NumericalMpsCutSource) {
     private val separator = NumericalMpsCuts(source)
     private var consultations = 0
     private var recorded = 0
+    private var recordedProjectionDeclines = 0
     private var uncutBasis: Basis? = null
     private var closestOpen: OpenReceipt? = null
 
@@ -68,6 +69,7 @@ internal class NumericalCutTrial(source: NumericalMpsCutSource) {
         val stats = sink.lp.cutLifecycle
         var family = FAMILY
         fun event(stage: String, outcome: String, count: Long = 1L) = stats.event(family, stage, outcome, count)
+        val incumbent = fixingCutoff.takeIf { it.isFinite() } ?: searchCutoff
         event("FLOAT_RECEIVER", "OPEN_NODE")
         if (ordinaryBound == null) event("FLOAT_RECEIVER", "ORDINARY_BOUND_UNAVAILABLE")
         var overhead = 0L
@@ -76,6 +78,21 @@ internal class NumericalCutTrial(source: NumericalMpsCutSource) {
         fun charge(work: Long) {
             overhead += work
             noteNodeOverhead(work)
+        }
+        fun scope(): String {
+            charge(problem.numIntVars.toLong())
+            return (0 until problem.numIntVars).joinToString("_") { i ->
+                val domain = session.intDomain(i)
+                "${domain.min}-${domain.max}"
+            }
+        }
+        fun projectionDeclined(stage: String, cuts: List<NumericalMpsCuts.Selected> = emptyList()) {
+            event("FLOAT_RECEIVER", stage)
+            if (recordedProjectionDeclines >= MAX_RECEIPTS) return
+            recordedProjectionDeclines++
+            val premises = cuts.joinToString("_") { it.sources.joinToString("-") }
+            event("FLOAT_PROJECTION_FAILURE", "${stage}_D${session.decisionLevel}_I${bits(incumbent)}" +
+                "_T${bits(cutoff.toDouble())}_S${premises}_P${scope()}")
         }
         fun scan(limit: Long): ExecutionControl {
             val end = overhead + minOf(available(), limit)
@@ -113,7 +130,7 @@ internal class NumericalCutTrial(source: NumericalMpsCutSource) {
         }
         val uncut = LpExactState(source.model)
         val uncutModel = project(uncut, "FLOAT_UNCUT_PROJECTION") ?: run {
-            event("FLOAT_RECEIVER", "UNCUT_PROJECTION_DECLINED")
+            projectionDeclined("UNCUT_PROJECTION_DECLINED")
             return false
         }
         val point = solve(uncutModel, uncutBasis, available() / 2L, "FLOAT_UNCUT_SOLVE") ?: run {
@@ -153,12 +170,13 @@ internal class NumericalCutTrial(source: NumericalMpsCutSource) {
         val ids = uncut.rows.append(rows.map { it.id }, 0)
         val installed = LpExactState(uncut.baseModel.appendScopedRows(emptyList(), rows), rows = ids)
         val projected = project(installed, "FLOAT_PROJECTION") ?: run {
-            event("FLOAT_RECEIVER", "PROJECTION_DECLINED")
+            projectionDeclined("PROJECTION_DECLINED", cuts)
             return false
         }
         if (cancellation() || lpWorkAllowanceSpent() || available() <= 0L) return false
         val first = uncutModel.m
         event("OWNER_EDIT", "INSTALLED", cuts.size.toLong())
+        cuts.count { it.usesMir }.takeIf { it > 0 }?.let { event("OWNER_EDIT", "MIR_INSTALLED", it.toLong()) }
         val oldFamilies = stats.families
         stats.families = oldFamilies + family
         val result = try {
@@ -188,15 +206,11 @@ internal class NumericalCutTrial(source: NumericalMpsCutSource) {
             event("FLOAT_RECEIVER", "CUT_UNSUPPORTED")
             return false
         }
+        cited.count { cuts[it].usesMir }.takeIf { it > 0 }?.let { event("FLOAT_RECEIVER", "MIR_CITED", it.toLong()) }
         if (cited.all { cuts[it].sources.size == 1 }) family = CutFamily.SOURCE_MIXED_ROUNDING
         fun receipt(): String {
-            val incumbent = fixingCutoff.takeIf { it.isFinite() } ?: searchCutoff
-            charge(problem.numIntVars.toLong() + cuts.sumOf { it.columns.size.toLong() } + projected.extent())
+            charge(cuts.sumOf { it.columns.size.toLong() } + projected.extent())
             val gap = certificate.pricingGap(view, result.primal)
-            val scope = (0 until problem.numIntVars).joinToString("_") { i ->
-                val domain = session.intDomain(i)
-                "${domain.min}-${domain.max}"
-            }
             val operands = listOf(incumbent, cutoff.toDouble(), uncutBound, sourcePoint, full).joinToString("_", transform = ::bits)
             val ordinary = ordinaryBound?.toDouble()?.let(::bits) ?: "NA"
             val pricing = listOf(result.objective, gap.pointObjective, gap.reduced, gap.point, gap.endpoint, gap.loss,
@@ -206,11 +220,12 @@ internal class NumericalCutTrial(source: NumericalMpsCutSource) {
                 val row = first + i
                 val weights = cut.weights.joinToString("-", transform = ::bits)
                 val terms = cut.columns.indices.joinToString("_") { j -> "${cut.columns[j]}-${bits(cut.coefficients[j])}" }
-                "${row}-${ids.row(row).id}_M${bits(certificate.multiplier(row))}_S${cut.sources.joinToString("-")}" +
+                "${row}-${ids.row(row).id}_M${bits(certificate.multiplier(row))}_F${if (cut.usesMir) 1 else 0}" +
+                    "_S${cut.sources.joinToString("-")}" +
                     "_W${weights}_H${bits(cut.rhs)}_C$terms"
             }
             return "D${session.decisionLevel}_A${operands}_B${ordinary}_G${if (result.optimal) 1 else 0}-${gap.column}" +
-                "_X${pricing}_Q${batch}_P$scope"
+                "_X${pricing}_Q${batch}_P${scope()}"
         }
         val prune = exact(full) >= cutoff
         if (!prune) {
