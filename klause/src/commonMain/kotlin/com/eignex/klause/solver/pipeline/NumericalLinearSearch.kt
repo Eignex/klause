@@ -73,7 +73,7 @@ internal class NumericalLinearSearch(
 
     private fun retire(bound: BigFraction?): NumericalLinearStep {
         if (bound == null) retiredWithoutBound = true
-        else lowestRetiredBound = lowestRetiredBound?.let { minOf(it, bound) } ?: bound
+        else if (lowestRetiredBound?.let { bound < it } != false) lowestRetiredBound = bound
         return NumericalLinearStep.Closed
     }
 

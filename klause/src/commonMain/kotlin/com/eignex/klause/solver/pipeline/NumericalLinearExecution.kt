@@ -118,11 +118,14 @@ internal fun executeNumericalOpenLinear(
     }
 }
 
-private fun ExecutionControl.retainStop(): ExecutionControl = object : ExecutionControl(this) {
-    private var stopped = false
+private fun ExecutionControl.retainStop(): ExecutionControl {
+    val owner = this
+    return object : ExecutionControl(owner) {
+        private var stopped = false
 
-    override fun isCancelled(): Boolean {
-        if (!stopped) stopped = this@retainStop()
-        return stopped
+        override fun isCancelled(): Boolean {
+            if (!stopped) stopped = owner()
+            return stopped
+        }
     }
 }
