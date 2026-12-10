@@ -312,7 +312,7 @@ internal class LpScopedSolver(
             return null
         }
         if (state.conflict != null) discardFloatProgress()
-        val boundConflict = measurePrimaryWorkerCost(PrimaryWorkerStage.LP_CERTIFY) {
+        val boundConflict = measurePrimaryWorkerCost(PrimaryWorkerStage.LP_CERTIFY_BOUND_CONFLICT) {
             certifyBoundConflict(state, token, context.certificationPolicy, observer, claim)
         }
         boundConflict?.let {
@@ -325,7 +325,9 @@ internal class LpScopedSolver(
         val attempt = solveFloat(warm, token) ?: return null
         val certified = measurePrimaryWorkerCost(PrimaryWorkerStage.LP_CERTIFY) {
             certifyLpResult(
-                requireNotNull(state.ownerWorkingModel()),
+                measurePrimaryWorkerCost(PrimaryWorkerStage.LP_CERTIFY_MODEL) {
+                    requireNotNull(state.ownerWorkingModel())
+                },
                 attempt.first,
                 attempt.second,
                 token,
@@ -493,7 +495,10 @@ internal class LpScopedSolver(
         var solveStarted = false
         val result = try {
             try {
-                if (!measurePrimaryWorkerCost(PrimaryWorkerStage.LP_PREPARE) { adoptPrepared(current, state, token) }) {
+                if (!measurePrimaryWorkerCost(PrimaryWorkerStage.LP_PREPARE_ADOPTION) {
+                        adoptPrepared(current, state, token)
+                    }
+                ) {
                     return null
                 }
                 solveStarted = true
@@ -1098,50 +1103,57 @@ internal class LpScopedSolver(
             // Both routes need the same numerical projection and scaling bound.
             val projectionBudget = if (inspectComponents) maxOf(componentBudget, fallbackBudget) else fallbackBudget
             projection.setWorkLimit(projectionBudget)
-            val working = next.ownerWorkingModel(projection)?.also {
+            val working = measurePrimaryWorkerCost(PrimaryWorkerStage.LP_PREPARE_PROJECTION) {
+                next.ownerWorkingModel(projection)
+            } ?: return null
+            measurePrimaryWorkerCost(PrimaryWorkerStage.LP_PREPARE_RESERVATION) {
                 // The numerical owner refreshes its scaled vectors while adopting this state.
                 projection.reserveVectors(next.model)
                 // The reserved scaling bound competes with decomposition and numerical preparation.
-                val bound = LpScalingView.constructionWorkBound(it)
+                val bound = LpScalingView.constructionWorkBound(working)
                 projection.reserve(bound, 0L, matrix = true)
                 constructionBound = bound
-            } ?: return null
+            }
             if (projection.work >= projectionBudget) return null
             if (inspectComponents && projection.work < componentBudget) {
                 projection.restrictWork(componentBudget)
-                candidate = try {
-                    componentLpSolverOrNull(
-                        working, token, projection,
-                        { part, childToken, rowOnlyRows ->
-                            val remaining = if (componentBudget == Long.MAX_VALUE) 0L
-                            else componentBudget - projection.work
-                            if (componentBudget != Long.MAX_VALUE && remaining <= 0L) throw LpProjectionStop()
-                            constructionStarted = true
-                            newPersistentLpSolver(part, childToken, refactorUpdateLimit, iterationLimit,
-                                remaining, trackDegeneracy, context.engineFactory,
-                                componentPricing(part, working.n, rowOnlyRows))
-                        },
-                        { parent, parts, solvers, isolated ->
-                            ComponentLpSolver(parent, parts, solvers, isolated, context.numericalDeductions)
-                        },
-                        accept = componentAdmission?.let { admission ->
-                            object : LpComponentAdmission {
-                                override val ownerMergeWork: Long get() = admission.ownerMergeWork
+                candidate = measurePrimaryWorkerCost(PrimaryWorkerStage.LP_PREPARE_COMPONENTS) {
+                    try {
+                        componentLpSolverOrNull(
+                            working, token, projection,
+                            { part, childToken, rowOnlyRows ->
+                                val remaining = if (componentBudget == Long.MAX_VALUE) 0L
+                                else componentBudget - projection.work
+                                if (componentBudget != Long.MAX_VALUE && remaining <= 0L) throw LpProjectionStop()
+                                constructionStarted = true
+                                newPersistentLpSolver(part, childToken, refactorUpdateLimit, iterationLimit,
+                                    remaining, trackDegeneracy, context.engineFactory,
+                                    componentPricing(part, working.n, rowOnlyRows))
+                            },
+                            { parent, parts, solvers, isolated ->
+                                ComponentLpSolver(parent, parts, solvers, isolated, context.numericalDeductions)
+                            },
+                            accept = componentAdmission?.let { admission ->
+                                object : LpComponentAdmission {
+                                    override val ownerMergeWork: Long get() = admission.ownerMergeWork
 
-                                override fun inspect(columns: Int, rows: Int, entries: Int): Boolean =
-                                    admission.inspect(columns, rows, entries).also {
+                                    override fun inspect(columns: Int, rows: Int, entries: Int): Boolean =
+                                        admission.inspect(columns, rows, entries).also {
+                                            if (!it) declinedComponentMatrix = next.model
+                                        }
+
+                                    override fun accepts(shape: LpComponentShape): Boolean = admission.accepts(shape).also {
                                         if (!it) declinedComponentMatrix = next.model
                                     }
-
-                                override fun accepts(shape: LpComponentShape): Boolean = admission.accepts(shape).also {
-                                    if (!it) declinedComponentMatrix = next.model
                                 }
-                            }
-                        },
-                    )
-                } catch (_: LpProjectionStop) {
-                    if (monolithicPreparationWork == null || token() || token.admission?.exhausted == true) return null
-                    null
+                            },
+                        )
+                    } catch (_: LpProjectionStop) {
+                        if (monolithicPreparationWork == null || token() || token.admission?.exhausted == true) {
+                            return null
+                        }
+                        null
+                    }
                 }
             }
             val selectedBudget = if (candidate == null) fallbackBudget else componentBudget
@@ -1150,20 +1162,25 @@ internal class LpScopedSolver(
             if (candidate == null) {
                 if (token() || token.admission?.exhausted == true) return null
                 constructionStarted = true
-                candidate = newPersistentLpSolver(
-                    working,
-                    token,
-                    refactorUpdateLimit,
-                    iterationLimit,
-                    remainingWork,
-                    trackDegeneracy,
-                    context.engineFactory,
-                    pricing,
-                )
+                candidate = measurePrimaryWorkerCost(PrimaryWorkerStage.LP_PREPARE_CONSTRUCTION) {
+                    newPersistentLpSolver(
+                        working,
+                        token,
+                        refactorUpdateLimit,
+                        iterationLimit,
+                        remainingWork,
+                        trackDegeneracy,
+                        context.engineFactory,
+                        pricing,
+                    )
+                }
             }
             createdOwners++
             peakOwners = maxOf(peakOwners, createdOwners - closedOwners)
-            if (!candidate.adopt(next, token)) return null
+            val adopted = measurePrimaryWorkerCost(PrimaryWorkerStage.LP_PREPARE_ADOPTION) {
+                candidate.adopt(next, token)
+            }
+            if (!adopted) return null
             val basis = withLpPreparationReport(report = {
                 val reported = candidate.lastMetrics
                 preparationWork = saturatedAdd(preparationWork, reported.workOps)
@@ -1174,11 +1191,13 @@ internal class LpScopedSolver(
                 if (constructionReported) constructionWork = saturatedAdd(constructionWork, reported.preparationOps)
                 preparationRefactorizations += candidate.lastRefactorizations
             }) {
-                when (val current = candidate) {
-                    is PersistentLpSolver -> if (warm == null) current.prepareLogicals(token) else
-                        current.prepareBasis(warm, token)
-                    is ComponentLpSolver -> current.prepareLogicals(token, remainingWork)
-                    else -> null
+                measurePrimaryWorkerCost(PrimaryWorkerStage.LP_PREPARE_BASIS) {
+                    when (val current = candidate) {
+                        is PersistentLpSolver -> if (warm == null) current.prepareLogicals(token) else
+                            current.prepareBasis(warm, token)
+                        is ComponentLpSolver -> current.prepareLogicals(token, remainingWork)
+                        else -> null
+                    }
                 }
             } ?: return null
             if (!basis.validFor(next.model) || (warm == null &&

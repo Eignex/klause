@@ -181,9 +181,11 @@ internal class RevisedSimplex(
     private val numVars = model.numVars
     private val constructionState = model.exactState
     private var objectiveCostColumn: Int? = null
-    private var numerical = initialScaling?.also {
-        require(it.source === model && (!it.applied || !allowUnscaledFallback))
-    } ?: LpScalingView.create(model, scalingOptions)
+    private var numerical = measurePrimaryWorkerCost(PrimaryWorkerStage.LP_PREPARE_SCALING) {
+        initialScaling?.also {
+            require(it.source === model && (!it.applied || !allowUnscaledFallback))
+        } ?: LpScalingView.create(model, scalingOptions)
+    }
         set(value) {
             if (!field.sharesCostsWith(value)) objectiveCostColumn = null
             field = value
@@ -205,9 +207,11 @@ internal class RevisedSimplex(
     private val reconcileQueue = workspace.reconcileQueue
 
     // Logical columns explicit, so [basicVar] names exactly what the basis solver factorizes.
-    private var columns: SparseMatrix = initialMatrix?.also {
-        require(initialScaling != null && it.matches(numerical))
-    }?.columns ?: lpColumns(numerical)
+    private var columns: SparseMatrix = measurePrimaryWorkerCost(PrimaryWorkerStage.LP_PREPARE_COLUMNS) {
+        initialMatrix?.also {
+            require(initialScaling != null && it.matches(numerical))
+        }?.columns ?: lpColumns(numerical)
+    }
 
     // The CSC the seam holds, read for pricing rather than copied.
     private var colPtr: IntArray = initialMatrix?.colPtr ?: columns.copyColumnPointers()
@@ -516,9 +520,11 @@ internal class RevisedSimplex(
     }
 
     init {
-        if (initialMatrix == null) rebuildRowView() else {
-            rowCols = initialMatrix.rowCols
-            rowVals = initialMatrix.rowVals
+        measurePrimaryWorkerCost(PrimaryWorkerStage.LP_PREPARE_ROW_VIEW) {
+            if (initialMatrix == null) rebuildRowView() else {
+                rowCols = initialMatrix.rowCols
+                rowVals = initialMatrix.rowVals
+            }
         }
     }
 
