@@ -7,8 +7,6 @@ import com.eignex.klause.ir.IntegralConstants
 import com.eignex.klause.ir.KeySink
 import com.eignex.klause.ir.LinearForm
 import com.eignex.klause.ir.LinearRow
-import com.eignex.klause.ir.TaggedLinearRow
-import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.UnitConsts
 import com.eignex.klause.ir.VarRemap
 import com.eignex.klause.ir.WideConstants
@@ -33,12 +31,7 @@ internal class PseudoBooleanTerms(
         val rows = listOf(row)
         if (sourceLiterals === literals) return LinearForm.Conjunction(rows)
         return LinearForm.Conjunction(rows) {
-            listOf(TaggedLinearRow(
-                IntArray(sourceLiterals.size) { Term.ofLit(sourceLiterals[it]) },
-                sourceConstants,
-                row.relation,
-                row.activator,
-            ))
+            listOf(LinearRow.ofBools(sourceLiterals, sourceConstants, row.relation, row.activator))
         }
     }
 

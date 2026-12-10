@@ -381,6 +381,7 @@ private class ToleranceWitness(
         val active = row.activator == LinearRow.ALWAYS || exactPoint.truth(row.activator)
         if (active && row.readsSlack) {
             slackedRow(row, point, policy, cancellation, exponent)?.let { return it }
+            if (cancellation()) return false
         }
         return row.exactComparison(reals.size, active, exactPoint::truth).holdsAt(exactPoint)
     }
@@ -591,15 +592,8 @@ private fun slackedRow(
     var magnitude = BigFraction.ZERO
     val real = constants as? RealConstants
     for (index in 0 until row.size) {
-        val source = real?.coefficientsAt(index)
-        val position = real?.localIndex(index) ?: index
-        val sourceTerms = if (source == null) 1 else source.sourceStart(position + 1) - source.sourceStart(position)
-        cancellation.charge(sourceTerms.toLong())
+        cancellation.charge(1L)
         if (cancellation()) return null
-        val coefficient = when (constants) {
-            is IntegralConstants -> BigFraction.of(constants.exactCoeff(index), BIG_ONE)
-            is RealConstants -> constants.exactCoeff(index) ?: return null
-        }
         val reference = row.ref(index)
         val value = when {
             Term.isBool(reference) -> {
@@ -610,13 +604,25 @@ private fun slackedRow(
             Term.isInt(reference) -> BigFraction.of(sample.exactIntValue(Term.intVar(reference)), BIG_ONE)
             else -> requireNotNull(sample.exactReals)[Term.realVar(reference)]
         }
-        val term = coefficient * value
-        activity += term
-        magnitude += if (sourceTerms > 1 && source != null) {
-            val sourceMagnitude = source.exactMagnitudeAt(position) ?: return null
-            sourceMagnitude * value.magnitude()
+        if (real == null) {
+            val term = BigFraction.of((constants as IntegralConstants).exactCoeff(index), BIG_ONE) * value
+            activity += term
+            magnitude += term.magnitude()
         } else {
-            term.magnitude()
+            val source = real.coefficientsAt(index)
+            val local = real.localIndex(index)
+            val first = source.sourceStart(local)
+            val end = source.sourceStart(local + 1)
+            for (position in first until end) {
+                if (position != first) {
+                    cancellation.charge(1L)
+                    if (cancellation()) return null
+                }
+                val coefficient = BigFraction.ofDouble(source.sourceAt(position)) ?: return null
+                val term = coefficient * value
+                activity += term
+                magnitude += term.magnitude()
+            }
         }
     }
     val slack = capturedSourceSlack(policy, bound, magnitude, exponent)
