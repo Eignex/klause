@@ -3,6 +3,7 @@ package com.eignex.klause.solver
 import com.eignex.klause.arithmetic.difference.DifferenceEdge
 import com.eignex.klause.arithmetic.difference.DifferenceFragment
 import com.eignex.klause.factor.arithmetic.ExactLinear
+import com.eignex.klause.factor.arithmetic.ExactLinearInterval
 import com.eignex.klause.factor.table.RealElement
 import com.eignex.klause.ir.IntegerConstants
 import com.eignex.klause.ir.LinearOp
@@ -64,6 +65,7 @@ private class RealDifferenceFragment(
             if (!visit()) return null
             when (factor) {
                 is ExactLinear -> if (!append(factor)) return null
+                is ExactLinearInterval -> for (row in factor.linearForm.rows) if (!append(row)) return null
                 is RealElement -> if (!append(factor)) return null
                 is DifferenceSystem -> if (factor.privateVertices) return null
             }
@@ -93,7 +95,7 @@ private class RealDifferenceFragment(
         }
     }
 
-    private fun append(row: ExactLinear): Boolean {
+    private fun append(row: LinearRow): Boolean {
         if (!visit(row.size)) return false
         val constants = row.constants as? IntegerConstants ?: return true
         if (row.size !in 1..2 || (0 until row.size).any { !Term.isReal(row.ref(it)) }) return true

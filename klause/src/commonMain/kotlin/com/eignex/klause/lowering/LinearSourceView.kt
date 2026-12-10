@@ -1,8 +1,10 @@
 package com.eignex.klause.lowering
 
 import com.eignex.klause.factor.arithmetic.ExactLinear
+import com.eignex.klause.factor.arithmetic.ExactLinearInterval
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.LinearIndicator
+import com.eignex.klause.factor.arithmetic.RealLinearInterval
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.LinearObjectiveSpec
@@ -137,6 +139,19 @@ internal fun lowerLinearSource(
         }
         if (original.lower != null && original.lower == original.upper) {
             add(original.lower.fraction(), LinearOp.EQ)
+        } else if (original.indicator == null && original.lower != null && original.upper != null) {
+            val terms = original.termValues
+            factors += if (floating) RealLinearInterval.of(
+                IntArray(terms.size) { Term.realVar(columns[terms[it].column]) },
+                DoubleArray(terms.size) { projected(terms[it].coefficient.fraction()) },
+                projected(original.lower.fraction()),
+                projected(original.upper.fraction()),
+            ) else ExactLinearInterval.of(
+                IntArray(terms.size) { columns[terms[it].column] },
+                terms.map { it.coefficient.fraction() },
+                original.lower.fraction(),
+                original.upper.fraction(),
+            )
         } else {
             original.lower?.let { add(it.fraction(), LinearOp.GE) }
             original.upper?.let { add(it.fraction(), LinearOp.LE) }

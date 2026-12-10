@@ -1,6 +1,7 @@
 package com.eignex.klause.solver
 
 import com.eignex.klause.factor.arithmetic.ExactLinear
+import com.eignex.klause.factor.arithmetic.ExactLinearInterval
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.LinearIndicator
 import com.eignex.klause.factor.arithmetic.ReifiedLinear
@@ -80,6 +81,7 @@ data class ProblemProfile(
             return problem.factors.any {
                 (it is Linear && it.wideConstants != null) || (it is ReifiedLinear && it.wideConstants != null) ||
                     (it is ExactLinear && it.constants is WideConstants) ||
+                    (it is ExactLinearInterval && it.coefficientStorage is WideConstants) ||
                     (it is PseudoBoolean && it.constants is WideConstants) ||
                     (it is ReifiedPseudoBoolean && it.constants is WideConstants) ||
                     (it is LinearIndicator && it.row.constants is WideConstants)

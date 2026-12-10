@@ -2,21 +2,25 @@ package com.eignex.klause.lp.relaxation
 
 import com.eignex.klause.factor.arithmetic.ContinuousProduct
 import com.eignex.klause.factor.arithmetic.ExactLinear
+import com.eignex.klause.factor.arithmetic.ExactLinearInterval
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.LinearIndicator
 import com.eignex.klause.factor.arithmetic.Power
 import com.eignex.klause.factor.arithmetic.RealAbs
 import com.eignex.klause.factor.arithmetic.RealArrayMinMax
 import com.eignex.klause.factor.arithmetic.RealFiniteDomain
+import com.eignex.klause.factor.arithmetic.RealLinearInterval
 import com.eignex.klause.factor.arithmetic.RealProduct
 import com.eignex.klause.factor.arithmetic.ReifiedRealLinear
 import com.eignex.klause.factor.global.Distinct
 import com.eignex.klause.factor.table.RealElement
 import com.eignex.klause.ir.Factor
+import com.eignex.klause.ir.IntegralConstants
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.LinearRow
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.ir.RealConstants
 import com.eignex.klause.ir.RealConsts
 import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.ir.Term
@@ -99,6 +103,8 @@ private fun keepsWithinTolerance(factor: Factor, point: Sample, direction: List<
     val reals = checkNotNull(point.exactReals)
     return when (factor) {
         is ExactLinear -> factor.keeps(point, direction, sided = false)
+        is ExactLinearInterval -> factor.linearForm.rows.all { it.keeps(point, direction, sided = false) }
+        is RealLinearInterval -> factor.keeps(point, direction, sided = false)
         is LinearIndicator -> point.exactIntValue(factor.indicator) != bigIntOf(if (factor.whenOne) 1L else 0L) ||
             factor.row.keeps(point, direction, sided = false)
         is Linear -> {
@@ -134,6 +140,8 @@ private fun keeps(factor: Factor, point: Sample, direction: List<BigFraction>): 
     return when (factor) {
         is Distinct -> factor.keeps(point, direction)
         is ExactLinear -> factor.keeps(point, direction)
+        is ExactLinearInterval -> factor.linearForm.rows.all { it.keeps(point, direction) }
+        is RealLinearInterval -> factor.keeps(point, direction, sided = true)
         is LinearIndicator -> point.exactIntValue(factor.indicator) != bigIntOf(if (factor.whenOne) 1L else 0L) ||
             factor.row.keeps(point, direction)
         is Linear -> {
@@ -285,7 +293,17 @@ private fun BigFraction.roundedSign(magnitude: BigFraction, terms: Int): Int {
 
 private fun BigFraction.magnitude(): BigFraction = if (signum() < 0) negated() else this
 
-private fun ExactLinear.keeps(point: Sample, direction: List<BigFraction>, sided: Boolean = true): Boolean {
+private fun RealLinearInterval.keeps(point: Sample, direction: List<BigFraction>, sided: Boolean): Boolean =
+    linearForm.rows.all { row ->
+        val constants = row.constants as RealConstants
+        rowKeeps(
+            intArrayOf(), constants.intCoefficients, realVars, constants.realCoefficients,
+            row.relation, constants.bound, constants.strict, point, direction, sided,
+        )
+    }
+
+private fun LinearRow.keeps(point: Sample, direction: List<BigFraction>, sided: Boolean = true): Boolean {
+    val constants = constants as? IntegralConstants ?: return false
     var activity = BigFraction.ZERO
     var movement = BigFraction.ZERO
     var magnitude = BigFraction.ZERO

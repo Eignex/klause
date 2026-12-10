@@ -2,12 +2,14 @@ package com.eignex.klause.solver.validation
 
 import com.eignex.klause.factor.arithmetic.ContinuousProduct
 import com.eignex.klause.factor.arithmetic.ExactLinear
+import com.eignex.klause.factor.arithmetic.ExactLinearInterval
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.LinearIndicator
 import com.eignex.klause.factor.arithmetic.Power
 import com.eignex.klause.factor.arithmetic.RealAbs
 import com.eignex.klause.factor.arithmetic.RealArrayMinMax
 import com.eignex.klause.factor.arithmetic.RealFiniteDomain
+import com.eignex.klause.factor.arithmetic.RealLinearInterval
 import com.eignex.klause.factor.arithmetic.RealProduct
 import com.eignex.klause.factor.global.Distinct
 import com.eignex.klause.factor.table.RealElement
@@ -48,7 +50,8 @@ import com.eignex.util.numbers.times
 import com.eignex.util.numbers.toLongExact
 
 internal fun Factor.hasCapturedLinearTolerance(): Boolean =
-    this is Linear || this is ExactLinear || this is LinearIndicator
+    this is Linear || this is ExactLinear || this is ExactLinearInterval || this is LinearIndicator ||
+        this is RealLinearInterval
 
 private val STRICT_REAL_MARGIN = BigFraction.of(BIG_ONE, bigIntOf(1_000_000))
 

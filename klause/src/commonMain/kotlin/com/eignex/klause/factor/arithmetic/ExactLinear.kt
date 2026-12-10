@@ -8,6 +8,7 @@ import com.eignex.klause.ir.KeySink
 import com.eignex.klause.ir.LinearForm
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.LinearRow
+import com.eignex.klause.ir.LinearRowSet
 import com.eignex.klause.ir.MixedVars
 import com.eignex.klause.ir.StructuralKey
 import com.eignex.klause.ir.Term
@@ -35,11 +36,25 @@ import com.eignex.util.numbers.unaryMinus
 class ExactLinear private constructor(
     private val references: IntArray,
     private val coefficients: Array<BigInt>,
-    private val rhs: BigInt,
-    override val relation: LinearOp,
-    override val strict: Boolean,
+    private val accepted: LinearRowSet<BigInt>,
     override val activator: Int,
 ) : Factor, LinearRow {
+    private val rhs: BigInt get() = when (accepted) {
+        is LinearRowSet.Excluded -> accepted.point
+        is LinearRowSet.Interval -> accepted.upper ?: checkNotNull(accepted.lower)
+    }
+    override val relation: LinearOp get() = when (accepted) {
+        is LinearRowSet.Excluded -> LinearOp.NE
+        is LinearRowSet.Interval -> when {
+            accepted.lower == null -> LinearOp.LE
+            accepted.upper == null -> LinearOp.GE
+            else -> LinearOp.EQ
+        }
+    }
+    override val strict: Boolean get() = when (accepted) {
+        is LinearRowSet.Excluded -> false
+        is LinearRowSet.Interval -> accepted.lowerStrict || accepted.upperStrict
+    }
     override val size: Int get() = references.size
     override fun ref(k: Int): Int = references[k]
     override val constants: IntegralConstants = if (rhs.fitsLong() && coefficients.all { it.fitsLong() }) {
@@ -173,6 +188,28 @@ class ExactLinear private constructor(
             }
             require(activator >= LinearRow.ALWAYS) { "invalid row activator" }
 
+            val terms = normalizeTerms(refs, coefficients, rhs.den)
+            val multiplier = BigFraction.of(
+                if (relation == LinearOp.GE) -terms.denominator else terms.denominator, BIG_ONE,
+            )
+            val integerStrict = strict && !terms.hasReal
+            val bound = (rhs * multiplier).num - if (integerStrict) BIG_ONE else BIG_ZERO
+            val comparison = LinearRowSet.comparison(
+                if (relation == LinearOp.GE) LinearOp.LE else relation, bound, strict && !integerStrict,
+            )
+            return ExactLinear(
+                terms.references,
+                Array(terms.coefficients.size) { (terms.coefficients[it] * multiplier).num },
+                comparison,
+                activator,
+            )
+        }
+
+        internal fun normalizeTerms(
+            refs: IntArray,
+            coefficients: List<BigFraction>,
+            boundDenominator: BigInt,
+        ): ExactLinearTerms {
             require(refs.size == coefficients.size)
             require(refs.all { it >= 0 && (Term.isInt(it) || Term.isReal(it)) })
             var firstInversion = 1
@@ -186,7 +223,7 @@ class ExactLinear private constructor(
             val terms = ArrayList<BigFraction>(refs.size)
             var start = 0
             var hasReal = false
-            var denominator = rhs.den
+            var denominator = boundDenominator
             while (start < refs.size) {
                 val index = order?.get(start) ?: start
                 val reference = refs[index]
@@ -206,11 +243,14 @@ class ExactLinear private constructor(
                 }
                 start = end
             }
-            val multiplier = BigFraction.of(if (relation == LinearOp.GE) -denominator else denominator, BIG_ONE)
-            val integerStrict = strict && !hasReal
-            val bound = (rhs * multiplier).num - if (integerStrict) BIG_ONE else BIG_ZERO
-            return ExactLinear(orderedRefs.copyOf(terms.size), Array(terms.size) { (terms[it] * multiplier).num },
-                bound, if (relation == LinearOp.GE) LinearOp.LE else relation, strict && !integerStrict, activator)
+            return ExactLinearTerms(orderedRefs.copyOf(terms.size), terms, denominator, hasReal)
         }
     }
 }
+
+internal class ExactLinearTerms(
+    val references: IntArray,
+    val coefficients: List<BigFraction>,
+    val denominator: BigInt,
+    val hasReal: Boolean,
+)

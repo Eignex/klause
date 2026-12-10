@@ -49,6 +49,24 @@ class MpsCompilerLoweringTest {
     )
 
     @Test
+    fun `a ranged source row should share one factor across both sides`() {
+        val model = MpsModel(
+            "m",
+            ObjectiveSense.MINIMIZE,
+            MpsObjective("", IntArray(0), DoubleArray(0), 0.0),
+            twoFinite,
+            listOf(MpsConstraint("range", intArrayOf(0, 1), doubleArrayOf(0.5, 0.25), 0.75, 1.5)),
+        )
+        val compiled = model.toProblem()
+
+        val factor = compiled.model.factors.single { it.linearRows.any { side -> side.size == 2 } }
+        assertEquals(
+            mapOf(LinearOp.GE to "3", LinearOp.LE to "6"),
+            factor.linearRows.associate { it.relation to (it.constants as IntegralConstants).exactBound.toString() },
+        )
+    }
+
+    @Test
     fun `a fractional row should lower onto the least common denominator of its decimals`() {
         val row = lower(twoFinite, MpsConstraint("c", intArrayOf(0, 1), doubleArrayOf(0.5, 0.125), null, 1.0))
 

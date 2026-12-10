@@ -19,6 +19,7 @@ import com.eignex.klause.factor.tree.RootedTree
 import com.eignex.klause.factor.tree.RootedTreeInvariant
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
+import com.eignex.klause.ir.LinearOp
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntIntMap
 import com.eignex.util.collections.LongHashSet
@@ -88,6 +89,13 @@ internal fun Factor.buildInvariantProjection(domains: Array<IntDomain>?): Invari
     is Distinct -> scoringView()
 
     is ExactLinear -> scoringView(domains)
+
+    is ExactLinearInterval -> scoringView()
+
+    is RealLinearInterval -> RealRowInvariant(
+        intArrayOf(), doubleArrayOf(), realVars, realCoefficients.toDoubleArray(), LinearOp.EQ, 0.0, false,
+        interval = interval,
+    )
 
     is LinearIndicator -> scoringView()
 

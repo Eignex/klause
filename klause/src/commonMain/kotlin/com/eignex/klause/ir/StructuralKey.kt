@@ -108,6 +108,8 @@ internal enum class FactorKind {
     ALL_DIFFERENT_TUPLES,
     EXACT_REAL_EQUALITY,
     ROOTED_TREE,
+    LINEAR_INTERVAL,
+    REAL_LINEAR_INTERVAL,
 }
 
 // Payload builder for `StructuralKey.of`. Appends scalars and length-prefixed array segments into a

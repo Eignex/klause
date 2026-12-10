@@ -1,6 +1,7 @@
 package com.eignex.klause.lp.relaxation
 
 import com.eignex.klause.factor.arithmetic.ExactLinear
+import com.eignex.klause.factor.arithmetic.ExactLinearInterval
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.LinearIndicator
 import com.eignex.klause.factor.arithmetic.ReifiedPseudoBoolean
@@ -110,14 +111,18 @@ private class LpSourceBoundRow(val variable: Int, val relation: LinearOp, val th
 
 internal enum class LpSourceRowUse { REPLAYED, IMPLIED }
 
-internal class LpSourceRowTemplate(private val row: LinearRow, compileBoundRows: Boolean = false) {
-    private val compactExact = row is ExactLinear && !row.strict && row.activator == LinearRow.ALWAYS &&
+internal class LpSourceRowTemplate(
+    private val row: LinearRow,
+    compileBoundRows: Boolean = false,
+    private val exactSource: Boolean = row is ExactLinear,
+) {
+    private val compactExact = exactSource && !row.strict && row.activator == LinearRow.ALWAYS &&
         row.isIntegerOnly && row.constants.let {
             it is IntegerConstants && it.bound in -9_007_199_254_740_992L..9_007_199_254_740_992L &&
                 it.maxAbsCoeff <= 9_007_199_254_740_992L
         }
     private val integers = if (compactExact ||
-        (row !is ExactLinear && row.isLongUnconditional && row.isIntegerOnly)
+        (!exactSource && row.isLongUnconditional && row.isIntegerOnly)
     ) {
         when (row) {
             is ExactLinear -> row.intVars
@@ -165,7 +170,7 @@ internal class LpSourceRowTemplate(private val row: LinearRow, compileBoundRows:
             if (row.relation == LinearOp.NE) return LpSourceRowUse.REPLAYED
             val columns = IntArray(integers.size) { builder.intColumn(integers[it]) }
             builder.row(columns, requireNotNull(coefficients), row.relation, bound)
-        } else if (row is ExactLinear) row.emitExactLpRelaxation(builder)
+        } else if (exactSource) row.emitExactLpRelaxation(builder)
         else row.emitLpRelaxation(builder, projection)
         return LpSourceRowUse.REPLAYED
     }
@@ -451,7 +456,7 @@ internal class LpPreparationTemplates private constructor(
                         else factor.impliedLinearRows.takeIf { it.isNotEmpty() }
                         val rows = declared?.map { row ->
                             if (!visit(1L + row.size + if (compileBoundRows) 1L else 0L)) return null
-                            LpSourceRowTemplate(row, compileBoundRows)
+                            LpSourceRowTemplate(row, compileBoundRows, factor is ExactLinearInterval || row is ExactLinear)
                         }
                         LpFactorTemplate(factor, rows)
                     }

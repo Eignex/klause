@@ -86,7 +86,24 @@ internal fun wideEnforceRow(
     op: LinearOp,
     bound: BigInt,
     auxLit: Int?,
+): Boolean = wideEnforceInterval(
+    state, vars, coeffs,
+    lower = if (op == LinearOp.GE || op == LinearOp.EQ) bound else null,
+    upper = if (op == LinearOp.LE || op == LinearOp.EQ) bound else null,
+    excluded = bound.takeIf { op == LinearOp.NE },
+    auxLit,
+)
+
+internal fun wideEnforceInterval(
+    state: PropagationState,
+    vars: IntArray,
+    coeffs: Array<BigInt>,
+    lower: BigInt?,
+    upper: BigInt?,
+    excluded: BigInt? = null,
+    auxLit: Int? = null,
 ): Boolean {
+    if (lower != null && upper != null && lower > upper) return false
     val n = vars.size
     val termLo = Array(n) { BIG_ZERO }
     val termHi = Array(n) { BIG_ZERO }
@@ -104,7 +121,7 @@ internal fun wideEnforceRow(
         sumLo += lo
         sumHi += hi
     }
-    if (wideNeverHolds(op, sumLo, sumHi, bound)) return false
+    if ((upper != null && sumLo > upper) || (lower != null && sumHi < lower)) return false
     val rootFact = state.currentLevel == 0
     val includeAux = auxLit != null
 
@@ -115,13 +132,14 @@ internal fun wideEnforceRow(
     // A bound from the `≤` side reads the other terms' least contributions, from the `≥` side their greatest.
     fun sideAnt(i: Int, useLo: Boolean): IntArray? =
         if (rootFact && !includeAux) null else wideSideReason(state, vars, coeffs, useLo, i, auxLit)
-    if (op == LinearOp.NE) {
+    if (excluded != null) {
+        if (sumLo == excluded && sumHi == excluded) return false
         for (i in 0 until n) {
             val c = coeffs[i]
             if (c == BIG_ZERO) continue
             val other = sumLo - termLo[i]
             if (other != sumHi - termHi[i]) continue // actionable only when every other term is pinned
-            val rhs = bound - other
+            val rhs = excluded - other
             val forbidden = integralQuotientOrNull(rhs, c) ?: continue
             if (!state.excludeIntValue(vars[i], forbidden, ant(i))) return false
         }
@@ -131,9 +149,9 @@ internal fun wideEnforceRow(
         val c = coeffs[i]
         if (c == BIG_ZERO) continue
         val v = vars[i]
-        if (op == LinearOp.LE || op == LinearOp.EQ) {
+        if (upper != null) {
             val a = sideAnt(i, useLo = true)
-            val slack = bound - (sumLo - termLo[i]) // c·x ≤ bound − (Σ_lo without x)
+            val slack = upper - (sumLo - termLo[i])
             val ok = if (c > BIG_ZERO) {
                 tightenMaxIfFits(state, v, floorDiv(slack, c), a)
             } else {
@@ -141,9 +159,9 @@ internal fun wideEnforceRow(
             }
             if (!ok) return false
         }
-        if (op == LinearOp.GE || op == LinearOp.EQ) {
+        if (lower != null) {
             val a = sideAnt(i, useLo = false)
-            val needed = bound - (sumHi - termHi[i]) // c·x ≥ bound − (Σ_hi without x)
+            val needed = lower - (sumHi - termHi[i])
             val ok = if (c > BIG_ZERO) {
                 tightenMinIfFits(state, v, ceilDiv(needed, c), a)
             } else {

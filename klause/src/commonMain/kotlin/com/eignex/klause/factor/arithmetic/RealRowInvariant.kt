@@ -3,6 +3,7 @@ package com.eignex.klause.factor.arithmetic
 import com.eignex.klause.factor.bool.internals.reifiedDegree
 import com.eignex.klause.factor.compressViolation
 import com.eignex.klause.ir.LinearOp
+import com.eignex.klause.ir.LinearRowSet
 import com.eignex.klause.localsearch.Invariant
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.MoveSink
@@ -25,6 +26,7 @@ internal class RealRowInvariant(
     private val strict: Boolean,
     // -1 for a plain row.
     private val auxBoolVar: Int = -1,
+    private val interval: LinearRowSet.Interval<Double>? = null,
 ) : Invariant {
     private val intIndex = IntIntMap.build(intVars, IntArray(intVars.size) { it }, absent = -1)
     private val realIndex = IntIntMap.build(realVars, IntArray(realVars.size) { it }, absent = -1)
@@ -32,6 +34,8 @@ internal class RealRowInvariant(
     private val scale: Double = maxOf(
         1.0,
         abs(bound),
+        interval?.lower?.let(::abs) ?: 0.0,
+        interval?.upper?.let(::abs) ?: 0.0,
         intCoeffs.maxOfOrNull(::abs) ?: 0.0,
         realCoeffs.maxOfOrNull(::abs) ?: 0.0,
     )
@@ -47,6 +51,13 @@ internal class RealRowInvariant(
     private fun realCoeff(r: Int): Double = realIndex[r].let { if (it < 0) 0.0 else realCoeffs[it] }
 
     private fun shortfall(sum: Double): Double {
+        if (interval != null) {
+            val lower = interval.lower?.let { it - sum }
+            val upper = interval.upper?.let { sum - it }
+            val missingLower = lower?.let { sideShortfall(it, interval.lowerStrict) } ?: 0.0
+            val missingUpper = upper?.let { sideShortfall(it, interval.upperStrict) } ?: 0.0
+            return maxOf(missingLower, missingUpper)
+        }
         val r = sum - bound
         return when (op) {
             LinearOp.LE -> if (strict) {
@@ -70,6 +81,9 @@ internal class RealRowInvariant(
             LinearOp.NE -> if (abs(r) > tolerance) 0.0 else tolerance
         }
     }
+
+    private fun sideShortfall(residual: Double, strict: Boolean): Double =
+        if (strict) maxOf(0.0, residual + tolerance) else if (residual <= tolerance) 0.0 else residual
 
     private fun bodyDegree(sum: Double, softCap: Int): Int {
         val miss = shortfall(sum)
@@ -149,7 +163,7 @@ internal class RealRowInvariant(
         val want = auxBoolVar < 0 || aux(state)
         if ((shortfall(sum) == 0.0) == want) return
         if (auxBoolVar >= 0) sink.addBoolFlip(auxBoolVar)
-        val goal = goalSum(want) ?: return
+        val goal = goalSum(want, sum) ?: return
         for (i in realVars.indices) {
             val c = realCoeffs[i]
             if (c == 0.0) continue
@@ -174,8 +188,19 @@ internal class RealRowInvariant(
     }
 
     // Twice the tolerance to spare, so the proposed sum is not lost to rounding.
-    private fun goalSum(want: Boolean): Double? {
+    private fun goalSum(want: Boolean, sum: Double): Double? {
         val margin = 2 * tolerance
+        if (interval != null) {
+            val lower = interval.lower
+            val upper = interval.upper
+            return when {
+                lower != null && sideShortfall(lower - sum, interval.lowerStrict) > 0.0 ->
+                    lower + if (interval.lowerStrict) margin else 0.0
+                upper != null && sideShortfall(sum - upper, interval.upperStrict) > 0.0 ->
+                    upper - if (interval.upperStrict) margin else 0.0
+                else -> null
+            }
+        }
         return when (op) {
             LinearOp.LE -> if (want) bound - margin else bound + margin
             LinearOp.GE -> if (want) bound + margin else bound - margin

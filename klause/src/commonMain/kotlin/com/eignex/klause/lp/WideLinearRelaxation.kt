@@ -1,7 +1,8 @@
 package com.eignex.klause.lp
 
-import com.eignex.klause.factor.arithmetic.ExactLinear
+import com.eignex.klause.ir.IntegralConstants
 import com.eignex.klause.ir.LinearOp
+import com.eignex.klause.ir.LinearRow
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.abs
@@ -13,8 +14,9 @@ internal interface ExactRelaxationBuilder : RelaxationBuilder {
     fun exactRow(columns: IntArray, row: NumericalLinearRow, op: LinearOp, indicator: Int, value: Long)
 }
 
-internal fun ExactLinear.numericalRow(): NumericalLinearRow? {
+internal fun LinearRow.numericalRow(): NumericalLinearRow? {
     if (relation == LinearOp.NE) return null
+    val constants = constants as? IntegralConstants ?: return null
     var scale = constants.exactBound.abs()
     for (index in 0 until size) {
         val magnitude = constants.exactCoeff(index).abs()

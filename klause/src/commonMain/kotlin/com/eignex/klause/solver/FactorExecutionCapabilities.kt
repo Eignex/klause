@@ -154,7 +154,7 @@ private fun Factor.generalExecutionCapabilities(): FactorExecutionCapabilities? 
     is AffineAbs, is ArrayMinMax, is Product, is Increasing, is ReifiedLinear -> boundRelaxation
     is Distinct -> if (variables.reals.isEmpty()) finiteFiltering else
         realArithmetic.copy(relaxation = RelaxationCapability.NONE)
-    is ExactLinear -> if (variables.reals.isNotEmpty()) realArithmetic else boundRelaxation
+    is ExactLinear, is ExactLinearInterval -> if (variables.reals.isNotEmpty()) realArithmetic else boundRelaxation
     is LinearIndicator -> if (variables.reals.isNotEmpty()) realArithmetic else filteringRelaxation
     is Linear -> if (constants is RealConstants) realArithmetic else boundRelaxation
     is Circuit, is Cumulative, is Diffn -> filteringRelaxation
@@ -162,7 +162,7 @@ private fun Factor.generalExecutionCapabilities(): FactorExecutionCapabilities? 
     is RealElement -> realArithmetic.copy(propagation = PropagationCapability.BOUNDS_FILTERING, inertReason = null)
     is RealArrayMinMax -> if (leafEnforced) realArithmetic.copy(scoring = ScoringCapability.INERT) else
         realArithmetic.copy(propagation = PropagationCapability.UNSUPPORTED, inertReason = null)
-    is RealAbs, is RealProduct, is ReifiedRealLinear -> realArithmetic
+    is RealAbs, is RealProduct, is ReifiedRealLinear, is RealLinearInterval -> realArithmetic
     is RealFiniteDomain -> if (size == 0) realArithmetic.copy(
         propagation = PropagationCapability.SOUND_FILTERING,
         propagationCheck = AssignmentCheckCapability.EXACT,

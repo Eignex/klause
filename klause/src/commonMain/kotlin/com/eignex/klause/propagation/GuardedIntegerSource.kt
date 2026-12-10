@@ -1,7 +1,9 @@
 package com.eignex.klause.propagation
 
 import com.eignex.klause.factor.arithmetic.ExactLinear
+import com.eignex.klause.factor.arithmetic.ExactLinearInterval
 import com.eignex.klause.factor.arithmetic.Linear
+import com.eignex.klause.factor.arithmetic.LinearIntervalPropagator
 import com.eignex.klause.factor.arithmetic.LinearPropagator
 import com.eignex.klause.factor.arithmetic.ReifiedLinear
 import com.eignex.klause.factor.arithmetic.ReifiedLinearPropagator
@@ -24,7 +26,7 @@ import com.eignex.util.numbers.subExact
 internal fun PropagationState.hasIntegerArithmeticSource(factorId: Int): Boolean =
     factorId in 0 until totalFactorCount && when (val factor = factorAt(factorId)) {
         is LinearPropagator, is WideLinearPropagator, is ReifiedLinearPropagator,
-        is WideReifiedLinearPropagator, is ElementPropagator -> true
+        is WideReifiedLinearPropagator, is ElementPropagator, is LinearIntervalPropagator -> true
         is LearnedIntegerPropagator -> integerRowReuse && !factor.outsidePublicationSubtree
         else -> false
     }
@@ -33,18 +35,39 @@ internal class IntegerSourceRow private constructor(
     val linear: LinearPropagator?,
     private val retained: IntegerConflictRow?,
     private val wide: WideLinearPropagator?,
+    private val interval: LinearIntervalPropagator?,
     val guard: Int,
 ) {
-    constructor(linear: LinearPropagator, guard: Int = Lit.NONE) : this(linear, null, null, guard)
-    constructor(row: IntegerConflictRow) : this(null, row, null, row.guard)
-    constructor(wide: WideLinearPropagator, guard: Int = Lit.NONE) : this(null, null, wide, guard)
-    val identity: Any get() = linear ?: wide ?: checkNotNull(retained)
-    val op: LinearOp get() = linear?.op ?: wide?.op ?: LinearOp.LE
-    val variables: IntArray get() = linear?.vars ?: wide?.vars ?: checkNotNull(retained).variables
-    fun row(useLo: Boolean, budget: ArithmeticLearningBudget? = null): IntegerConflictRow? =
-        if (retained != null) retained.takeIf { useLo } else if (wide != null)
-            IntegerConflictRow.source(wide.vars, wide.coeffs, wide.bound, useLo, guard, budget) else
-            IntegerConflictRow.source(checkNotNull(linear), useLo, guard, budget)
+    constructor(linear: LinearPropagator, guard: Int = Lit.NONE) : this(linear, null, null, null, guard)
+    constructor(row: IntegerConflictRow) : this(null, row, null, null, row.guard)
+    constructor(wide: WideLinearPropagator, guard: Int = Lit.NONE) : this(null, null, wide, null, guard)
+    constructor(interval: LinearIntervalPropagator) : this(null, null, null, interval, Lit.NONE)
+
+    val identity: Any get() = linear ?: wide ?: interval ?: checkNotNull(retained)
+    private val op: LinearOp get() = linear?.op ?: wide?.op ?: LinearOp.LE
+    val hasUpper: Boolean get() = if (interval != null) interval.source.interval.upper != null else
+        op == LinearOp.LE || op == LinearOp.EQ
+    val hasLower: Boolean get() = if (interval != null) interval.source.interval.lower != null else
+        op == LinearOp.GE || op == LinearOp.EQ
+    val variables: IntArray get() = linear?.vars ?: wide?.vars ?: interval?.vars ?: checkNotNull(retained).variables
+
+    fun row(useLo: Boolean, budget: ArithmeticLearningBudget? = null): IntegerConflictRow? = when {
+        retained != null -> retained.takeIf { useLo }
+        wide != null -> IntegerConflictRow.source(wide.vars, wide.coeffs, wide.bound, useLo, guard, budget)
+        interval != null -> {
+            val source = interval.source
+            val bound = if (useLo) source.interval.upper else source.interval.lower
+            bound?.let {
+                budget?.spend(bytes = source.size.toLong() * 8)
+                val coefficients = Array(source.size) {
+                    budget?.spend()
+                    source.coefficient(it)
+                }
+                IntegerConflictRow.source(interval.vars, coefficients, bound, useLo, guard, budget)
+            }
+        }
+        else -> IntegerConflictRow.source(checkNotNull(linear), useLo, guard, budget)
+    }
 }
 
 internal class GuardedIntegerSource(
@@ -85,6 +108,13 @@ internal class GuardedIntegerSource(
         if (factorId !in 0 until state.baseFactorCount) return decline("not-original", factorId)
         budget.spend(state.factorIntVars(factorId).size.toLong() + 1)
         return when (val original = state.problem.factors[factorId]) {
+            is ExactLinearInterval -> {
+                val projection = state.factorAt(factorId) as? LinearIntervalPropagator
+                    ?: return decline("projection-kind", factorId)
+                if (projection.source !== original) return decline("projection-identity", factorId)
+                IntegerSourceRow(projection)
+            }
+
             is ExactLinear -> {
                 if (original.variables.reals.isNotEmpty() || original.variables.boolVars.isNotEmpty()) {
                     return decline("non-integer-coordinates", factorId)
