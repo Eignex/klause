@@ -395,6 +395,10 @@ stall heuristics only schedule work; they never authorize proofs.
 | Rational basis verification | Exact FTRAN gives basics; BTRAN gives duals or Farkas candidates. Singularity requests repair. |
 | Exact continuation | Import the numerical basis pivot by pivot, repairing unseatable basics with logicals, then run Bland feasibility. |
 
+Primal-only reconstruction checks the complete current region and retains its exact
+state identity. Reconstruction with dual or ray input also admits the premises
+needed to cite the supporting rows and bounds.
+
 Rational work escalates from `Frac128` to `BigFraction`. Fixed-width arithmetic
 reuses zero and unit operands, combines denominator-one numerators directly, and
 combines equal denominators without cross multiplication. Every result retains
