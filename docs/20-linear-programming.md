@@ -769,8 +769,10 @@ The MPS absolute-tolerance envelope prepares declarations and each stated row si
 widened by the captured absolute feasibility slack, on each row's equilibrated scale,
 before lowering and separation.
 It preserves missing sides, exact integrality, indicator activation and the original
-objective. Relative feasibility tolerance is unsupported. Its working model requires
-exact deductions and exact leaf completion, so no second band enlarges the accepted set.
+objective. Relative feasibility tolerance is unsupported. A requested envelope's working
+model requires exact deductions and exact leaf completion, so no second band enlarges the
+accepted set; the envelope binary64 integer MPS takes without a request uses numerical
+deductions.
 Ordinary backtracking uses the numerical source's declared objective gap over those exact working bounds.
 Source publication checks the captured source numbers. Bound metadata identifies
 the accepted-set envelope separately from nominal-source bounds; neither establishes

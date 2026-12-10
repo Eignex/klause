@@ -210,14 +210,19 @@ before returning a rebound or unchanged view.
 LP results. The mode follows the format: the finite pipeline sets it only when the source
 declares a positive feasibility tolerance, which MPS and FlatZinc do by default. SMT-LIB, the
 other formats, sources without a declared tolerance and `--exact`, which zeroes the
-tolerance, keep exact certification. Every finite search that solves an LP takes the
+tolerance, keep exact certification. Numerical mode never reverts to exact: no LP solve,
+route, companion or arm under a positive tolerance falls back to, retries in or re-checks
+with exact arithmetic, whatever the model's shape, and a question the float engine leaves
+undecided is answered `UNKNOWN`. Exact arithmetic runs under a positive tolerance only when
+the user requests it, through the absolute-tolerance envelope option. Every finite search that solves an LP takes the
 selected mode: the backtrack arms, the core-guided worker's queries, ALNS repair searches
 and the searches these open on reduced models. Real leaf completion reads it only when the
 caller also permits tolerance acceptance. Source LP optimization, the open theories, the
 polynomial and transcendental routes and model counting, which a source read within a
 slack does not reach, keep exact certification; leaf witnesses follow the source tolerance.
-An explicitly widened absolute MPS tolerance envelope uses exact deductions and
-completion throughout, because its working rows already state the accepted set.
+A requested absolute MPS tolerance envelope uses exact deductions and completion
+throughout, because its working rows already state the accepted set. The envelope that
+binary64 MPS with only integer columns takes without a request uses numerical deductions.
 Under numerical deductions a float optimum is the optimum when the engine declares its
 scaled model optimal; no dual check, exact basis duals or cleanup solve follows, and the
 caller's source acceptance alone decides its point. A point the caller refuses leaves that

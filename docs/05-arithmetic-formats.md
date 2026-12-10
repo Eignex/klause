@@ -58,8 +58,9 @@ execution of one source reads the same rows.
 MPS defaults to `SourceTolerance(absolute=1/10000000)`: an absolute slack with no
 relative component. Each component can be replaced independently. Zero in both requires
 exact checks and certificates, including exact finite LP certification. A positive
-component permits numerical finite LP deductions. An exact tolerance envelope
-certifies deductions over its widened model. MPS also declares
+component selects numerical finite LP deductions and never reverts to exact ones; what
+they leave undecided is `UNKNOWN`. A requested tolerance envelope certifies deductions
+exactly over its widened model. MPS also declares
 `OptimalityTolerance(absolute=1/10000000, relative=1/10000)`. Its absolute floor
 is a separate constant equal to the default absolute slack, the amount by which an
 accepted point is already uncertain; replacing the feasibility slack does not move
@@ -135,9 +136,10 @@ tolerance. On the LP side, acceptance of the LP's point is the only reader of th
 source's exponents.
 For binary64 MPS with only integer columns, source preparation widens the working
 rows and bounds before exact integer propagation when nominal equivalence cannot be
-established and relative tolerance is zero. The absolute-tolerance envelope can
-also be requested explicitly for MPS with continuous columns. It retains open sides
-and indicators, and uses exact completion without adding another slack.
+established and relative tolerance is zero, and solves the widened model in the
+numerical mode. The absolute-tolerance envelope can also be requested explicitly,
+also for MPS with continuous columns. A requested envelope retains open sides and
+indicators, is solved exactly and uses exact completion without adding another slack.
 Its native accepted-set bounds have scope `absolute-tolerance-envelope`; nominal
 source bounds keep their separate scope.
 Under the default policy both reduce to the scaled absolute slack, which follows a
