@@ -9,6 +9,7 @@ import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.lowering.lowerLinearSource
+import com.eignex.klause.lp.engine.ProductionLpEngineFactory
 import com.eignex.klause.lp.engine.authoritativeModel
 import com.eignex.klause.lp.relaxation.CpToLpRelaxation
 import com.eignex.klause.propagation.PropagationSession
@@ -103,11 +104,23 @@ class NumericalMpsCutsTest {
         assertTrue(cut.columns.indices.sumOf { cut.coefficients[it] * point[cut.columns[it]] } > cut.rhs)
     }
 
-    private fun source(realUpper: String? = null): LinearSourceProblem {
+    @Test
+    fun `selected cuts should strengthen the global accepted source bound`() {
+        val source = source(cost = " COST 3")
+        val view = assertNotNull(lowerLinearSource(source, ProblemSettings(), true, ExecutionControl.Never))
+        val cutSource = NumericalMpsCutSource(source, view.columns)
+
+        val uncut = numericalMpsRootBound(cutSource, false, ProductionLpEngineFactory, ExecutionControl.Never)
+        val selected = numericalMpsRootBound(cutSource, true, ProductionLpEngineFactory, ExecutionControl.Never)
+
+        assertTrue(assertNotNull(selected) > assertNotNull(uncut))
+    }
+
+    private fun source(realUpper: String? = null, cost: String = ""): LinearSourceProblem {
         val bound = realUpper?.let { " UP B Y $it\n" }.orEmpty()
         val mps = Mps.parse(
             "ROWS\n N COST\n G R\nCOLUMNS\n M0 'MARKER' 'INTORG'\n X COST 1 R 1\n" +
-                " M1 'MARKER' 'INTEND'\n Y R 1\nRHS\n RHS R 0.5\n" +
+                " M1 'MARKER' 'INTEND'\n Y R 1$cost\nRHS\n RHS R 0.5\n" +
                 "BOUNDS\n BV B X\n LO B Y 0\n${bound}ENDATA", tolerance(),
         )
         return assertNotNull(mps.toLinearSourceProblem())

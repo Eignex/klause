@@ -447,7 +447,7 @@ internal fun executeLinearSource(
     val bound = when (result) {
         is SourceExecutionResult.Linear -> (result.result as? OpenTheoryExecution.Optimize)?.result?.linearResult?.bound
             ?.let { prepared.qualifyBound(it, nativeClaimsUnrestricted) }
-        is SourceExecutionResult.Finite -> result.result.nativeObjectiveBound?.let {
+        is SourceExecutionResult.Finite -> result.result.acceptedSourceRootBound ?: result.result.nativeObjectiveBound?.let {
             prepared.qualifyBound(it.evidence, nativeClaimsUnrestricted, it)
         }
         else -> null

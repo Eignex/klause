@@ -12,6 +12,7 @@ import com.eignex.klause.lp.engine.ExactLpNumber
 import com.eignex.klause.lp.engine.ExactLpObjective
 import com.eignex.klause.lp.engine.ExactLpRow
 import com.eignex.klause.lp.engine.ExactLpSide
+import com.eignex.klause.lp.engine.LpScopedRow
 import com.eignex.klause.lp.relaxation.LpRelaxation
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.util.ExecutionControl
@@ -98,14 +99,20 @@ internal class NumericalMpsCuts(private val source: NumericalMpsCutSource) {
         val rhs: Double,
         val score: Double,
         val usesMir: Boolean,
-    )
+    ) {
+        fun scopedRow(id: Long, global: Boolean): LpScopedRow {
+            val terms = columns.indices.map { i -> columns[i] to ExactLpNumber.ofIeee(coefficients[i]) }
+            val slack = ExactLpColumn(ExactLpBounds(lower = ExactLpSide(ExactLpNumber.of(0L))), integral = false)
+            return LpScopedRow(id, terms, ExactLpNumber.ofIeee(rhs), slack, ExactLpRow(global = global))
+        }
+    }
 
     private var prepared: Prepared? = null
     private var acceptedModel: ExactLpModel? = null
 
     class SourceNode(val model: ExactLpModel, val lower: DoubleArray, val upper: DoubleArray)
 
-    fun sourceNode(session: PropagationSession, stop: ExecutionControl): SourceNode? {
+    fun sourceNode(session: PropagationSession?, stop: ExecutionControl): SourceNode? {
         val input = prepared ?: prepare(stop) ?: return null
         val base = acceptedModel ?: acceptedModel(input, stop)?.also { acceptedModel = it } ?: return null
         val lower = DoubleArray(base.n)
@@ -118,7 +125,7 @@ internal class NumericalMpsCuts(private val source: NumericalMpsCutSource) {
             val bound = input.columns[j]
             val reference = source.columns[j]
             val scoped = if (bound.integral && reference != UNMAPPED_TERM && Term.isInt(reference)) {
-                session.intDomain(Term.intVar(reference))
+                session?.intDomain(Term.intVar(reference))
             } else null
             val low = if (bound.integral) ceil(bound.lower) else bound.lower
             val high = if (bound.integral) floor(bound.upper) else bound.upper

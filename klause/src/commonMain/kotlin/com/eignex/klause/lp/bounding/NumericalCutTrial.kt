@@ -4,11 +4,6 @@ import com.eignex.klause.lp.cut.NumericalMpsCutSource
 import com.eignex.klause.lp.cut.NumericalMpsCuts
 import com.eignex.klause.lp.engine.Basis
 import com.eignex.klause.lp.engine.CutFamily
-import com.eignex.klause.lp.engine.ExactLpBounds
-import com.eignex.klause.lp.engine.ExactLpColumn
-import com.eignex.klause.lp.engine.ExactLpNumber
-import com.eignex.klause.lp.engine.ExactLpRow
-import com.eignex.klause.lp.engine.ExactLpSide
 import com.eignex.klause.lp.engine.FLOAT_EVIDENCE_TOLERANCE
 import com.eignex.klause.lp.engine.FloatDeductionCertificate
 import com.eignex.klause.lp.engine.FloatLpResult
@@ -17,7 +12,6 @@ import com.eignex.klause.lp.engine.LpClaim
 import com.eignex.klause.lp.engine.LpExactState
 import com.eignex.klause.lp.engine.LpModel
 import com.eignex.klause.lp.engine.LpProjectionMeter
-import com.eignex.klause.lp.engine.LpScopedRow
 import com.eignex.klause.lp.engine.extended
 import com.eignex.klause.lp.relaxation.LpRelaxation
 import com.eignex.klause.propagation.PropagationSession
@@ -165,7 +159,7 @@ internal class NumericalCutTrial(source: NumericalMpsCutSource) {
         stats.observe(FAMILY, "FLOAT_SCAN", LpPhaseStats(calls = 1L, work = overhead - start))
         if (cuts.isEmpty() || cancellation() || lpWorkAllowanceSpent()) return false
         if (cuts.all { it.sources.size == 1 }) family = CutFamily.SOURCE_MIXED_ROUNDING
-        val rows = cuts.mapIndexed { i, cut -> cut.scopedRow(uncut.rows.lastId + i + 1L) }
+        val rows = cuts.mapIndexed { i, cut -> cut.scopedRow(uncut.rows.lastId + i + 1L, global = false) }
         charge(cuts.sumOf { it.columns.size.toLong() })
         val ids = uncut.rows.append(rows.map { it.id }, 0)
         val installed = LpExactState(uncut.baseModel.appendScopedRows(emptyList(), rows), rows = ids)
@@ -245,12 +239,6 @@ internal class NumericalCutTrial(source: NumericalMpsCutSource) {
         event("CHECKED_USE", "BOUND_PRUNE")
         LpClaim.BOUND.consumed(sink.lp.certificationObserver(LpRoute.NODE))
         true
-    }
-
-    private fun NumericalMpsCuts.Selected.scopedRow(id: Long): LpScopedRow {
-        val terms = columns.indices.map { i -> columns[i] to ExactLpNumber.ofIeee(coefficients[i]) }
-        val slack = ExactLpColumn(ExactLpBounds(lower = ExactLpSide(ExactLpNumber.of(0L))), integral = false)
-        return LpScopedRow(id, terms, ExactLpNumber.ofIeee(rhs), slack, ExactLpRow(global = false))
     }
 
     private fun upperObjective(value: Double): Double =

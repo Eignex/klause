@@ -15,6 +15,7 @@ import com.eignex.klause.lp.bounding.LpRootPointObservation
 import com.eignex.klause.lp.bounding.LpTechnique
 import com.eignex.klause.lp.cut.NumericalMpsCutSource
 import com.eignex.klause.lp.cut.NumericalMpsCuts
+import com.eignex.klause.lp.cut.numericalMpsRootBound
 import com.eignex.klause.lp.engine.LpQueryObservation
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.engine.LpZeroObjectivePricing
@@ -239,6 +240,7 @@ class FiniteSolveResult(
     private var retainedSourceMinimum: MinimizeResult? = null
     internal val nativeSourceMinimum: MinimizeResult? get() = retainedSourceMinimum
     internal var nativeObjectiveBound: FiniteObjectiveBound? = null
+    internal var acceptedSourceRootBound: LinearSourceBound? = null
 
     internal constructor(
         preparation: FinitePipelinePreparation,
@@ -483,8 +485,13 @@ internal fun FinitePipeline.solve(
     val numericalMpsCutControls = lpSolveContext.numericalDeductions &&
         linearSource?.view?.source?.semantics?.effective?.format == SourceFormat.MPS
     val finiteOptions = request.executionOptions.let {
-        if (numericalMpsCutControls) it.without("source-cuts", "source-aggregate-cuts") else it
+        if (numericalMpsCutControls) it.without("source-cuts", "source-aggregate-cuts", "source-root-accepted-bound") else it
     }
+    val rootBoundStart = TimeSource.Monotonic.markNow()
+    val acceptedSourceRootBound = if (numericalMpsCutControls && request.shape.optimize) {
+        request.probeAcceptedMpsRoot(stop)
+    } else null
+    preparationElapsed += rootBoundStart.elapsedNow()
     val permitsToleranceOptimum = invocation?.let {
         it.source.semantics.effective.feasibilityTolerance?.isExact == false &&
             it.linearSource?.acceptedModelExact != true
@@ -595,7 +602,7 @@ internal fun FinitePipeline.solve(
         (execution as? FiniteExecutionResult.Completed)?.nativeSourceMinimum,
         (execution as? FiniteExecutionResult.Completed)?.completeSearchAdmitted,
         (execution as? FiniteExecutionResult.Completed)?.nativeObjectiveBound,
-    )
+    ).also { it.acceptedSourceRootBound = acceptedSourceRootBound }
 }
 
 // The source's optimality gap over the prepared objective: a working value reads in source units through the presolve
@@ -790,7 +797,8 @@ private fun FiniteSolveRequest.lpConfigForNumericalMpsCuts(
         return lpConfig
     }
     val options = executionOptions.reader()
-    if (options[ExecutionOption.sourceAggregateCuts] != true || options[ExecutionOption.sourceCuts] == false) {
+    val automatic = options[ExecutionOption.sourceRootAcceptedBound] == true
+    if (!(options[ExecutionOption.sourceAggregateCuts] ?: automatic) || options[ExecutionOption.sourceCuts] == false) {
         return lpConfig
     }
     val source = shape.sourceInvocation?.linearSource?.view ?: return lpConfig
@@ -811,4 +819,24 @@ private fun FiniteSolveRequest.lpConfigForNumericalMpsCuts(
         }
     }
     return lpConfig.withNumericalMpsCutSource(NumericalMpsCutSource(source.source, columns))
+}
+
+@Suppress("ReturnCount")
+private fun FiniteSolveRequest.probeAcceptedMpsRoot(stop: ExecutionControl): LinearSourceBound? {
+    val options = executionOptions.reader()
+    if (options[ExecutionOption.sourceRootAcceptedBound] != true) return null
+    val view = shape.sourceInvocation?.linearSource?.view ?: return null
+    val source = view.source
+    val semantics = source.semantics.effective
+    if (semantics.numericAuthority != NumericAuthority.BINARY64_LITERALS ||
+        semantics.feasibilityTolerance?.relative != SemanticRational.ZERO ||
+        view.sourceIntegerCoordinates.isEmpty() || view.sourceRealCoordinates.isEmpty()
+    ) return null
+    val sense = source.objective?.sense ?: return null
+    val cuts = lpConfig.overrides[LpTechnique.CUTS] != false && options[ExecutionOption.sourceCuts] != false &&
+        (options[ExecutionOption.sourceAggregateCuts] ?: true)
+    val bound = numericalMpsRootBound(NumericalMpsCutSource(source, view.columns), cuts, lpSolveContext.engineFactory, stop)
+        ?: return null
+    val value = BigFraction.ofDouble(if (sense == ObjectiveSense.MAXIMIZE) -bound else bound) ?: return null
+    return LinearSourceBound(value, sense, strict = false, toleranceEnvelope = true)
 }
