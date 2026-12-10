@@ -20,6 +20,7 @@ internal class LpChildBoundCensus(private val observe: (String) -> Unit, private
         var firstCommitted = false
         var attribution: LpChildBoxAttribution? = null
         var firstLinearCause: LpChildBoxAttribution.Cause? = null
+        var incidentFirstOnly = false
     }
 
     private data class Sample(val split: Split, val startedAt: Long, val endedAt: Long, val openUp: Boolean?)
@@ -85,6 +86,13 @@ internal class LpChildBoundCensus(private val observe: (String) -> Unit, private
         }
     }
 
+    fun incidentForecast(frame: Frame, forecast: Pair<Boolean, Boolean>) {
+        observe("CHILD_INCIDENT_FORECAST_EVALUATED")
+        val (first, second) = forecast
+        frame.incidentFirstOnly = first && !second
+        if (frame.incidentFirstOnly) observe("CHILD_INCIDENT_FORECAST_FIRST_ONLY")
+    }
+
     fun finish(
         frame: Frame,
         up: Boolean,
@@ -104,6 +112,9 @@ internal class LpChildBoundCensus(private val observe: (String) -> Unit, private
             frame.firstLinearCause = linearCause()
             frame.firstLinearCause?.let { observe("CHILD_BOX_ATTRIBUTION_FIRST_${it.name}") }
             frame.attribution = null
+            if (frame.incidentFirstOnly && outcome == Outcome.OPEN) {
+                observe("CHILD_INCIDENT_FORECAST_FIRST_OPEN")
+            }
         }
         observe(if (outcome == Outcome.PROVED) "CHILD_BOUND_PROVED" else "CHILD_BOUND_OPEN")
         if (outcome == Outcome.PROVED) {
@@ -128,6 +139,9 @@ internal class LpChildBoundCensus(private val observe: (String) -> Unit, private
         val upper = frame.upper ?: return
         if ((if (frame.direction == true) lower else upper) == Outcome.OPEN) {
             frame.firstLinearCause?.let { observe("CHILD_BOX_ATTRIBUTION_OPEN_SIBLING_${it.name}") }
+            if (frame.incidentFirstOnly && frame.firstLinearCause == LpChildBoxAttribution.Cause.COMBINED_TERMS) {
+                observe("CHILD_INCIDENT_FORECAST_CONFIRMED_COMBINED")
+            }
         }
         val openUp = if (lower == upper) null else upper == Outcome.OPEN
         samples[(stamp % samples.size).toInt()] = Sample(frame.split, frame.startedAt, stamp, openUp)

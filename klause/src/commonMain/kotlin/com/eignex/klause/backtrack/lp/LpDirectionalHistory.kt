@@ -214,6 +214,7 @@ internal class LpDirectionalHistory(
         forecast: (SearchDecision) -> Boolean?,
         forecastAfterFixing: (SearchDecision, SearchDecision) -> Pair<Boolean, Boolean>?,
         attribution: () -> LpChildBoxAttribution?,
+        incidentForecast: () -> Pair<Boolean, Boolean>?,
     ) {
         val parent = parents?.getOrNull(depth) ?: return
         val frame = parent.frame ?: return
@@ -226,6 +227,7 @@ internal class LpDirectionalHistory(
         val current = forecastAfterFixing(first, second) ?: return
         census?.forecastAfterFixing(frame, up, current.first, current.second)
         frame.attribution = attribution()?.also { observe("CHILD_BOX_ATTRIBUTION_CAPTURED") }
+        if (frame.attribution != null) incidentForecast()?.let { census?.incidentForecast(frame, it) }
     }
 
     fun observeChildBound(

@@ -225,7 +225,8 @@ internal class LpHints(
                 val secondPrunes = forecastChildBox(session, objective, finalFloor, cutoff, second)
                 if (firstPrunes == null || secondPrunes == null) null else firstPrunes to secondPrunes
             },
-            attribution = { LpChildBoxAttribution.capture(session, objective, finalFloor, cutoff, alternatives[0]) })
+            attribution = { LpChildBoxAttribution.capture(session, objective, finalFloor, cutoff, alternatives[0]) },
+            incidentForecast = { LpIncidentRowForecast(session, objective).order(alternatives[0], alternatives[1], cutoff) })
     }
 
     fun commit(decision: SearchDecision, depth: Int, cancelled: ExecutionControl = ExecutionControl.Never) {
