@@ -1,11 +1,14 @@
 package com.eignex.klause.solver.pipeline
 
 import com.eignex.klause.factor.arithmetic.Linear
+import com.eignex.klause.formats.mps.Mps
+import com.eignex.klause.formats.mps.toLinearSourceProblem
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.ir.ProblemSettings
 import com.eignex.klause.portfolio.EngineMix
 import com.eignex.klause.portfolio.Kind
 import com.eignex.klause.portfolio.PortfolioLifecycleKind
@@ -35,6 +38,20 @@ import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TestTimeSource
 
 class FiniteNumericalCompanionsTest {
+    @Test
+    fun `an integer MPS tolerance envelope taken without a request should seat no companions`() {
+        val source = assertNotNull(Mps.parse(
+            "ROWS\n N COST\n E BALANCE\nCOLUMNS\n M0 'MARKER' 'INTORG'\n" +
+                " X COST 1 BALANCE 1\n Y BALANCE -0.2\n M1 'MARKER' 'INTEND'\n" +
+                "BOUNDS\n UP B X 1\n UP B Y 5\nENDATA\n",
+        ).toLinearSourceProblem())
+
+        val invocation = SourceSetup.prepare(SourceSetupRequest(SourceAttachment(source, ProblemSettings()),
+            ExecutionOperation.OPTIMIZE, FiniteEngine.MIXED))
+
+        assertFalse(invocation.requestsFiniteNumericalCompanions)
+    }
+
     @Test
     fun `original source rejection should withhold exact pooled points from both companions`() {
         val model = Problem(0, 4, Array(4) { IntDomain(0, 1) }, arrayOf(

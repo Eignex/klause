@@ -2,10 +2,13 @@ package com.eignex.klause.solver.pipeline
 
 import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.factor.arithmetic.Linear
+import com.eignex.klause.formats.mps.Mps
+import com.eignex.klause.formats.mps.toLinearSourceProblem
 import com.eignex.klause.formats.smtlib.SmtLib
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.ir.ProblemSettings
 import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceFormat
 import com.eignex.klause.ir.SourceSemantics
@@ -188,6 +191,21 @@ class SourceExecutionPolicyTest {
     @Test
     fun `a positive source tolerance should select numerical LP deductions`() {
         val request = finiteRequest(SourceTolerance(absolute = SemanticRational.ONE))
+
+        assertTrue(request.lpSolveContext.numericalDeductions)
+    }
+
+    @Test
+    fun `an integer MPS tolerance envelope taken without a request should select numerical LP deductions`() {
+        val source = assertNotNull(Mps.parse(
+            "ROWS\n N COST\n E BALANCE\nCOLUMNS\n M0 'MARKER' 'INTORG'\n" +
+                " X COST 1 BALANCE 1\n Y BALANCE -0.2\n M1 'MARKER' 'INTEND'\n" +
+                "BOUNDS\n UP B X 1\n UP B Y 5\nENDATA\n",
+        ).toLinearSourceProblem())
+        val invocation = SourceSetup.prepare(SourceSetupRequest(SourceAttachment(source, ProblemSettings()),
+            ExecutionOperation.OPTIMIZE, FiniteEngine.BACKTRACK))
+
+        val request = SourceExecutionPolicy().finiteRequest(invocation.finiteShape(), FiniteEngine.BACKTRACK)
 
         assertTrue(request.lpSolveContext.numericalDeductions)
     }

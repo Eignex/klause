@@ -402,9 +402,9 @@ the arms it returns.
 ### Companion admission
 
 Companions decide their working model exactly, so they run only where that model is the
-source's accepted set: an exact linear source, or the exact absolute-tolerance envelope
-of a tolerance source. Over a plain lowering of a tolerance source they would turn an
-exact refutation into the tolerance verdict, and none is seated. Automatic admission appends both companions to curated
+source's accepted set and the user asked for exact solving: an exact linear source, or a
+requested absolute-tolerance envelope of a tolerance source. A tolerance source never seats
+them otherwise, including over the envelope binary64 integer MPS takes without a request. Automatic admission appends both companions to curated
 sequential mixed optimization with the default arm count over binary integers and continuous columns, with finite
 integer bounds, no Boolean columns, at most 4,096 numeric columns and 16,384 factors,
 and LP bounding enabled. Explicit recipes and arm counts (including an explicit

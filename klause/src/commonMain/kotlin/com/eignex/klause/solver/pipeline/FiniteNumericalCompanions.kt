@@ -40,8 +40,8 @@ import com.eignex.util.numbers.BigFraction
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TimeSource
 
-// Companions decide their working model exactly. That decides the source only when the source is exact or the working
-// model is its exact tolerance envelope; over a plain lowering a tolerance source would take their exact verdicts.
+// Companions decide their working model exactly, which a tolerance source admits only when the user requested its exact
+// tolerance envelope: numerical mode never reverts to exact.
 internal val PreparedSourceInvocation.requestsFiniteNumericalCompanions: Boolean
     get() = linearSource?.let {
         it.acceptedModelExact || source.semantics.effective.feasibilityTolerance?.isExact != false

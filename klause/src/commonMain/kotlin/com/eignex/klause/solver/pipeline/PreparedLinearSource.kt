@@ -27,7 +27,10 @@ internal class PreparedLinearSource(
     val claimsCoverTolerance: Boolean,
     val acceptedObjectiveBound: BigFraction?,
     val independentChecks: IndependentLinearSourceChecks? = null,
+    // A requested envelope is the exact model the solve decides. One the tolerance alone implies is a widening the
+    // numerical solve reads within its tolerances like any other working model.
     val acceptedModelExact: Boolean = false,
+    val toleranceEnvelope: Boolean = false,
 )
 
 internal class IndependentLinearSourceChecks(
@@ -92,7 +95,7 @@ internal fun prepareLinearSource(
     if (stop()) return interrupted()
     val prepared = PreparedLinearSource(view, objective, covers, acceptedBound,
         components?.takeIf { it.isNotEmpty() }?.let { IndependentLinearSourceChecks(requireNotNull(projections), it) },
-        acceptedModelExact = envelope && lowered.exact)
+        acceptedModelExact = envelope && explicitWorking != null && lowered.exact, toleranceEnvelope = envelope)
     if (!supported) {
         return SourceRouteSelection(request,
             SourceProblemRoute.NativeFormula(null,
