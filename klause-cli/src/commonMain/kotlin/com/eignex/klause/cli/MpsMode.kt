@@ -79,6 +79,7 @@ internal object MpsMode : CliMode {
                 sourceWitness = { state.sourceWitness },
                 effectiveDeclarations = state.effectiveDeclarations,
                 rowNames = state.rowNames,
+                exactEnvelope = common.sourceOptions.linearToleranceEnvelope,
             )
         }
     }
@@ -119,8 +120,16 @@ internal class MpsOutput(
     private val sourceWitness: () -> LinearSourceWitness? = { null },
     private val effectiveDeclarations: Boolean = false,
     private val rowNames: List<String> = emptyList(),
+    private val exactEnvelope: Boolean = false,
 ) : BufferedBestOutput() {
     private fun exactSourceWitness(): Boolean? = sourceWitness()?.exact
+
+    private fun witnessQualification(witness: LinearSourceWitness): String = when {
+        !witness.exact -> "MPS source tolerance witness"
+        !exactEnvelope && witness.source.semantics.effective.feasibilityTolerance?.isExact == false ->
+            "numerical $sourceScope MPS source witness with zero violation"
+        else -> "exact $sourceScope MPS source witness"
+    }
 
     private var bestObjective: Long? = null
     private var linearSource: LinearSourceOutcome? = null
@@ -157,7 +166,7 @@ internal class MpsOutput(
     // such row has one, so a reader checks every other row against the absolute tolerance as written.
     override fun arithmeticWitnessPreamble(): List<String> {
         val witness = sourceWitness() ?: return emptyList()
-        if (witness.exact) return listOf("c exact $sourceScope MPS source witness")
+        if (witness.exact) return listOf("c ${witnessQualification(witness)}")
         val violation = witness.violation.toDouble()
         val lines = mutableListOf("c MPS source tolerance witness", "c sourceViolation=$violation")
         val exponents = witness.scaledRowExponents
@@ -260,23 +269,17 @@ internal class MpsOutput(
     override fun verdictReason(verdict: Verdict): String? {
         val cause = super.verdictReason(verdict)
         linearSource?.let { return linearSourceReason(it, cause) }
-        val witnessQualification = when (exactSourceWitness()) {
-            true -> "exact $sourceScope MPS source witness"
-            false -> "MPS source tolerance witness"
-            null -> null
-        }
+        val witness = sourceWitness()?.let(::witnessQualification)
         val declarationQualification = if (effectiveDeclarations) {
             "MPS source scope=effective declaration defaults"
         } else null
-        return listOfNotNull(declarationQualification, witnessQualification, cause)
+        return listOfNotNull(declarationQualification, witness, cause)
             .joinToString("; ").ifEmpty { null }
     }
 
     private fun linearSourceReason(source: LinearSourceOutcome, cause: String?): String? {
         val declaration = if (effectiveDeclarations) "MPS source scope=effective declaration defaults" else null
-        val witness = source.incumbent?.let {
-            if (it.exact) "exact $sourceScope MPS source witness" else "MPS source tolerance witness"
-        }
+        val witness = source.incumbent?.let(::witnessQualification)
         val scope = when {
             !source.nativeClaimsUnrestricted -> "restricted-model"
             source.nominalSourceExact -> "nominal"

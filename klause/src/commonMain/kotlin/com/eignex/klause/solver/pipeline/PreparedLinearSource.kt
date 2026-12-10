@@ -107,7 +107,7 @@ internal fun prepareLinearSource(
     // Purely continuous rows keep the finite LP lane, whose certified tolerance owns their decimal claims.
     val route = view.model.pipelineRoute(requireNotNull(projections), objective,
         sense == ObjectiveSense.MAXIMIZE, request.boundCancellation or stop, stop, onLpStats = onLpStats,
-        routePureRealToTheory = false)
+        routePureRealToTheory = false, numericalLp = numerical && !prepared.acceptedModelExact)
     if (stop()) return interrupted()
     return SourceRouteSelection(request, prepared.bind(route), stop, prepared)
 }

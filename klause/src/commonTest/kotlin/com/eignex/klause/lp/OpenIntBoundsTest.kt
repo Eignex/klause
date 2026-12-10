@@ -1,13 +1,29 @@
 package com.eignex.klause.lp
 
+import com.eignex.klause.RuntimeInitializedTest
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.ir.LinearOp
+import com.eignex.klause.lp.engine.LpSolveContext
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-class OpenIntBoundsTest {
+class OpenIntBoundsTest : RuntimeInitializedTest() {
+
+    @Test
+    fun `numerical probing should leave a side open when a rounded coefficient hides its ray`() {
+        val large = 1L shl 54
+        val rows = listOf(
+            Linear(longArrayOf(1L, large, large + 1L), intArrayOf(0, 1, 2), LinearOp.EQ, 0L),
+            Linear(longArrayOf(large, large), intArrayOf(1, 2), LinearOp.EQ, 0L),
+        )
+
+        val out = tightenOpenIntBounds(Array(3) { OpenIntBounds(null, null) }, rows,
+            context = LpSolveContext.finite(numerical = true))
+
+        assertEquals(null to null, out.bounds[0].lo to out.bounds[0].hi)
+    }
 
     @Test
     fun `obbt should leave a side open when no constraint bounds it`() {

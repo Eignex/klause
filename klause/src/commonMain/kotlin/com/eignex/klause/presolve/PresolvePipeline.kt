@@ -233,7 +233,7 @@ object PresolvePipeline {
         ) { token, observation ->
             val selected = projections?.forEngineView(prebaked)
             val root = if (selected == null) prebaked.bake(token) else prebaked.bake(selected, token)
-            if (harvestPlan != null && presolveBudget != null &&
+            if (!numericalLp && harvestPlan != null && presolveBudget != null &&
                 (bakeConfig.probeIntBounds || bakeConfig.probeIntHoles) && root.baked is PropagationResult.Implied &&
                 root.admitsPresolveComponentProof()
             ) {

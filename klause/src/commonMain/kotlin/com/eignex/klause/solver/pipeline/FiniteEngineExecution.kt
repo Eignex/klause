@@ -193,7 +193,8 @@ private fun executeSourceFinite(
         is SourceFiniteControls.LocalSearch -> LocalSearchSolver(
             request.problem,
             completion = if (request.problem.numRealVars > 0) {
-                LeafRealCompletion(request.problem, null, request.toleranceCheck)
+                LeafRealCompletion(request.problem, null, request.toleranceCheck,
+                    numericalLp = request.lpSolveContext.numericalDeductions)
             } else null,
         ).solve(controls.params.copy(cancellation = controls.cancellation.includingStop( request.cancellation)))
     }
@@ -229,7 +230,8 @@ private fun executeSourceMinimum(
         is SourceFiniteControls.LocalSearch -> LocalSearchSolver(
             request.problem,
             completion = if (request.problem.numRealVars > 0) {
-                LeafRealCompletion(request.problem, objective, request.toleranceCheck)
+                LeafRealCompletion(request.problem, objective, request.toleranceCheck,
+                    numericalLp = request.lpSolveContext.numericalDeductions)
             } else null,
         ).minimize(objective, controls.params.copy(cancellation =
             controls.cancellation.includingStop( request.cancellation)))

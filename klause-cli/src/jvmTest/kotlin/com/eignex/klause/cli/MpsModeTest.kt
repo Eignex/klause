@@ -338,6 +338,26 @@ class MpsModeTest {
     }
 
     @Test
+    fun `numerical routing should close coupled open integer ranges with floating bounds`() {
+        val source = File.createTempFile("mps-coupled-open", ".mps").apply {
+            writeText(
+                "ROWS\n N COST\n L A\n L B\n L C\n L D\nCOLUMNS\n M0 'MARKER' 'INTORG'\n" +
+                    " X COST 1 A 1\n X B 1 C -1\n X D -1\n Y A 1 B -1\n Y C 1 D -1\n" +
+                    " M1 'MARKER' 'INTEND'\nRHS\n R A 4 B 4\n R C 4 D 4\n" +
+                    "BOUNDS\n FR BD X\n FR BD Y\nENDATA\n",
+            )
+            deleteOnExit()
+        }
+
+        val out = captureStdout {
+            assertEquals(0, runCli(arrayOf("-e", "cp", "-p", "1", "-s", "--presolve", "off", source.absolutePath)))
+        }
+
+        assertTrue("lpPhase_NODE_DEDUCTION_STANDALONE_FLOAT_COMPLETE=" in out, out)
+        assertTrue("s OPTIMUM FOUND" in out.lines() && "o -4" in out.lines(), out)
+    }
+
+    @Test
     fun `fixed MPS indicators should retain numerical bound closure under either certification policy`() {
         val source = File.createTempFile("mps-fixed-indicator", ".mps").apply {
             writeText(
@@ -471,7 +491,8 @@ class MpsModeTest {
 
         assertTrue("s OPTIMUM FOUND" in text.lines(), text)
         assertTrue("optimizationStatus=tolerance-optimum" in text, text)
-        assertTrue("exact original MPS source witness" in text, text)
+        assertTrue("numerical original MPS source witness with zero violation" in text, text)
+        assertFalse("exact original MPS source witness" in text, text)
     }
 
     @Test

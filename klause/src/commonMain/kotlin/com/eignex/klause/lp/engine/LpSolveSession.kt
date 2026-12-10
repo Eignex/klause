@@ -226,7 +226,8 @@ internal class LpSolveSession(
         solver = null
         previous?.close()
         if (cancellation()) return null
-        return newRetainedLpSolver(model, cancellation, componentSplit, context.engineFactory, pricing, workLimit)
+        return newRetainedLpSolver(model, cancellation, componentSplit, context.engineFactory, pricing, workLimit,
+            numericalDeductions = context.numericalDeductions)
             .also {
                 it.deferUnscaledSourceDiagnostics()
                 solver = it

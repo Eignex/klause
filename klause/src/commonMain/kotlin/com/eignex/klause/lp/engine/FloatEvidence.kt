@@ -504,7 +504,35 @@ internal class FloatEvidenceModel(val model: LpModel) {
             model.forEachInColumnD(column, action)
         }
     }
+
+    // Reboxing needs a finite bound on the original open range. Accept zero residual on a missing side only
+    // when the participating inputs and operations preserve it in binary64.
+    @Suppress("ReturnCount")
+    fun residualIsZeroWithoutRounding(column: Int, duals: DoubleArray, arithmetic: ExactDoubleArithmetic): Boolean {
+        val exact = source ?: return false
+        val cost = exact.objective.cost(column)
+        if (!cost.roundTripsThroughFloat()) return false
+        arithmetic.reset()
+        var residual = cost.approximation
+        if (column < n) {
+            for (entry in exact.columnEntries(column)) {
+                val dual = duals[entry.row]
+                if (dual == 0.0) continue
+                if (!entry.number.roundTripsThroughFloat()) return false
+                residual = arithmetic.sum(residual, -arithmetic.product(dual, entry.number.approximation))
+                if (arithmetic.rounded) return false
+            }
+        } else {
+            residual = arithmetic.sum(residual, -duals[column - n])
+        }
+        return residual == 0.0 && !arithmetic.rounded
+    }
 }
+
+private fun ExactLpNumber.roundTripsThroughFloat(): Boolean =
+    ieeeBits != null || exactLong()?.let { value ->
+        approximation < Long.MAX_VALUE.toDouble() && approximation.toLong() == value
+    } == true
 
 // Shared by the certificates priced against one node model.
 internal class FloatNodeView(val model: LpModel) {
@@ -571,16 +599,22 @@ internal class FloatDeductionCertificate private constructor(
             y: DoubleArray,
             observer: LpCertificationObserver? = null,
             node: FloatNodeView = FloatNodeView(model),
+            requireOpenSideSupport: Boolean = false,
         ): FloatDeductionCertificate? {
             val timer = LpPhaseTimer(observer, LpSolvePhase.NODE_DEDUCTION)
             val declined = arrayOf("INPUT")
-            return build(node, y, declined).also {
+            return build(node, y, declined, requireOpenSideSupport).also {
                 timer.finish(if (it != null) "FLOAT_COMPLETE" else "FLOAT_${declined[0]}")
             }
         }
 
         @Suppress("ReturnCount", "CyclomaticComplexMethod", "LongMethod")
-        private fun build(node: FloatNodeView, y: DoubleArray, declined: Array<String>): FloatDeductionCertificate? {
+        private fun build(
+            node: FloatNodeView,
+            y: DoubleArray,
+            declined: Array<String>,
+            requireOpenSideSupport: Boolean,
+        ): FloatDeductionCertificate? {
             val model = node.model
             if (y.size != model.m || !node.finite) return null
             val view = node.evidence
@@ -599,6 +633,8 @@ internal class FloatDeductionCertificate private constructor(
             val citedRows = BooleanArray(view.m)
             val rows = node.rows
             val cache = IntArray(2 * view.m) { NONE_CITED }
+            val openSideArithmetic = if (requireOpenSideSupport) ExactDoubleArithmetic() else null
+            val unsupported = if (requireOpenSideSupport) Double.NaN else 0.0
 
             // An open side is priced at the tightest bound one row implies; that row and each side the implied bound
             // reads are cited.
@@ -611,8 +647,8 @@ internal class FloatDeductionCertificate private constructor(
                 return implied.value
             }
             for (j in 0 until view.numVars) {
-                val (d, error) = reducedCost(view, duals, j)
-                if (d == 0.0 && error == 0.0) continue
+                val (d, error) = reducedCost(view, duals, j, trackUnderflow = requireOpenSideSupport)
+                if (d == 0.0 && error == 0.0 && openSideArithmetic == null) continue
                 val lower = view.lower(j)
                 val upper = view.upper(j)
                 if (abs(d) > error) {
@@ -625,10 +661,15 @@ internal class FloatDeductionCertificate private constructor(
                     if (boxed.isFinite()) reduced[j] = d / scale
                     continue
                 }
-                // A sign within rounding prices both sides, and the finite box sides are cited. A side no row bounds
-                // takes the reduced cost as the zero it equals within that rounding: the numerical acceptance.
-                val low = if (lower.isFinite()) lower else implied(j, true) ?: 0.0
-                val high = if (upper.isFinite()) upper else implied(j, false) ?: 0.0
+                // A sign within rounding prices both sides, and the finite box sides are cited. Source reboxing
+                // needs an open side's zero residual to survive rounding; node deductions read it within tolerance.
+                val low = if (lower.isFinite()) lower else implied(j, true) ?: unsupported
+                val high = if (upper.isFinite()) upper else implied(j, false) ?: unsupported
+                if (openSideArithmetic != null && (low.isNaN() || high.isNaN())) {
+                    if (view.residualIsZeroWithoutRounding(j, duals, openSideArithmetic)) continue
+                    declined[0] = "OPEN_SIDE_ROUNDING"
+                    return null
+                }
                 margin += (abs(d) + error) * max(abs(low), abs(high))
                 sides[j] = (sides[j].toInt() or finiteSides(view, j)).toByte()
             }
@@ -666,7 +707,12 @@ private fun repairedDuals(view: FloatEvidenceModel, y: DoubleArray): DoubleArray
 }
 
 // Column j's reduced cost under [y], with the rounding its summation can carry.
-private fun reducedCost(view: FloatEvidenceModel, y: DoubleArray, j: Int): Pair<Double, Double> {
+private fun reducedCost(
+    view: FloatEvidenceModel,
+    y: DoubleArray,
+    j: Int,
+    trackUnderflow: Boolean = false,
+): Pair<Double, Double> {
     var d = view.cost(j)
     var magnitude = abs(d)
     var terms = 1
@@ -681,7 +727,9 @@ private fun reducedCost(view: FloatEvidenceModel, y: DoubleArray, j: Int): Pair<
             terms++
         }
     }
-    return d to (terms + 4) * UNIT_ROUNDOFF * magnitude
+    val operations = terms + 4.0
+    val underflow = if (trackUnderflow) operations * Double.MIN_VALUE else 0.0
+    return d to (operations * UNIT_ROUNDOFF * magnitude + underflow)
 }
 
 // Numerical counterpart of [certifyLpFarkas]: in binary64, ρ·rhs > Σⱼ max(ρ·Aⱼ·zⱼ) by [FLOAT_EVIDENCE_TOLERANCE]

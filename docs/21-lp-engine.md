@@ -221,20 +221,19 @@ route, companion or arm under a positive tolerance falls back to, retries in or 
 with exact arithmetic, whatever the model's shape. A model the numerical paths cannot
 decide is answered `UNKNOWN`; the user reruns such a model with `--exact`. Exact
 arithmetic runs under a positive tolerance only when the user requests it, through the
-absolute-tolerance envelope option. Every finite search that solves an LP takes the
-selected mode: the backtrack arms, the core-guided worker's queries, ALNS repair searches
-and the searches these open on reduced models. Real leaf completion reads it only when the
-caller also permits tolerance acceptance. Source LP optimization, the open theories, the
-polynomial and transcendental routes and model counting, which a source read within a
-slack does not reach, keep exact certification; leaf witnesses follow the source tolerance.
+absolute-tolerance envelope option. Every finite worker that solves an LP uses the
+invocation's mode, including local search, core-guided queries and ALNS repair searches.
+A numerical real leaf publishes a point only when the caller accepts it in source
+coordinates, including leaves with only declared real bounds. Numerical open linear search
+uses float LP declarations under the same policy. Exact theory routes and model counting
+keep exact certification when their source policy admits that authority.
 A requested absolute MPS tolerance envelope uses exact deductions and completion
 throughout, because its working rows already state the accepted set. The envelope that
 binary64 MPS with only integer columns takes without a request uses numerical deductions.
 Under numerical deductions a float optimum is the optimum when the engine declares its
 scaled model optimal; no dual check, exact basis duals or cleanup solve follows, and the
-caller's source acceptance alone decides its point. A point the caller refuses leaves that
-LP solve undecided: neither the projected solve nor a certification session completes it
-through the exact ladder. Under exact deductions a float optimum also needs float or exact
+caller's source acceptance alone decides its point. A missing or refusing acceptance check
+leaves the point undecided. Under exact deductions a float optimum also needs float or exact
 basis duals that bound its objective.
 
 Numerical deductions compute no certificate. `FloatDeductionCertificate` sums the
@@ -268,7 +267,9 @@ bound is zero. `floatRecedes` checks that ray against the box alone: it moves no
 a finite bound and improves the objective beyond the rounding of its binary64 sum; the rows
 are the engine's. The iterate the ray leaves must pass the caller's source acceptance, as a
 float optimum does. A component solve completes every other block before it reports the
-stitched iterate and ray. Any other stop short of a verdict, such as a work, pivot or numerical
+stitched iterate and ray. It uses floating costs and endpoints for isolated columns
+in numerical mode. At zero cost it seats the column at the feasible value nearest zero.
+Any other stop short of a verdict, such as a work, pivot or numerical
 stop, leaves the LP undecided: neither the projected solve nor a certification session imports
 authority or runs the exact ladder for it.
 Optimality, infeasibility, unboundedness and bound claims resting on these deductions are

@@ -133,7 +133,9 @@ internal fun solveAndCertify(
     continuationLimits: ExactContinuationLimits = context.continuationLimits,
 ): CertifiedLpResult {
     val state = LpExactState(model)
-    certifyBoundConflict(state, cancellation, context.certificationPolicy, observer, claim)?.let { return it }
+    if (!context.numericalDeductions) {
+        certifyBoundConflict(state, cancellation, context.certificationPolicy, observer, claim)?.let { return it }
+    }
     val working = state.toWorkingModel()
     if (working == null || (warm != null && !warm.validFor(model))) {
         counterResults?.declineStorage()
@@ -303,6 +305,7 @@ private fun solveProjectedAndCertify(
     context.engineFactory,
     pricing,
     workLimit,
+    numericalDeductions = context.numericalDeductions,
 ).use { solver ->
     solver.deferUnscaledSourceDiagnostics()
     val result = try {
@@ -334,9 +337,11 @@ private fun solveProjectedAndCertify(
     }
     // Numerical deductions read this solve alone: an unbounded stop stands on its ray, and any other stop leaves the LP
     // undecided rather than importing authority for exact work.
-    if (context.numericalDeductions && acceptFloatInfeasibility) {
-        return@use numericalLpUnboundedness(model, solver, result, floatAccept, cancellation, observer)
-            ?: CertifiedLpResult(null, null, null, null, null, false, { null })
+    if (context.numericalDeductions) {
+        val unbounded = if (acceptFloatInfeasibility) {
+            numericalLpUnboundedness(model, solver, result, floatAccept, cancellation, observer)
+        } else null
+        return@use unbounded ?: CertifiedLpResult(null, null, null, null, null, false, { null })
     }
     if (cancellation()) return@use CertifiedLpResult(null, null, null, null, null, false, { null })
     val timer = LpPhaseTimer(observer, LpSolvePhase.AUTHORITATIVE_IMPORT)
@@ -381,6 +386,7 @@ private fun certifyAuthoritativeSolve(
     context.engineFactory,
     pricing,
     workLimit,
+    numericalDeductions = context.numericalDeductions,
 ).use { solver ->
     solver.deferUnscaledSourceDiagnostics()
     val result = try {

@@ -695,10 +695,17 @@ class ComponentLpSolverTest {
             var constructed = 0
 
             assertFailsWith<LpProjectionStop> {
-                componentLpSolverOrNull(model, ExecutionControl.Never, { part, token ->
-                    constructed++
-                    RevisedSimplex(part, token)
-                }, ::ComponentLpSolver, projection)
+                componentLpSolverOrNull(
+                    model, ExecutionControl.Never,
+                    engine = { part, token ->
+                        constructed++
+                        RevisedSimplex(part, token)
+                    },
+                    component = { parent, parts, solvers, isolated ->
+                        ComponentLpSolver(parent, parts, solvers, isolated)
+                    },
+                    projection = projection,
+                )
             }
 
             assertEquals(0, constructed)
@@ -895,6 +902,22 @@ class ComponentLpSolverTest {
 
             assertNull(rejected)
         }
+    }
+
+    @Test
+    fun `a numerical component solve should seat an isolated zero cost column at zero inside its box`() {
+        val builder = LpBuilder()
+        repeat(2) {
+            val column = builder.addRealVar(0.0, 3.0)
+            builder.addRealRow(intArrayOf(column), doubleArrayOf(1.0), Relation.GE, 1.0)
+        }
+        val isolated = builder.addRealVar(-1.0, 3.0)
+        val exact = assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel())
+        val model = assertNotNull(LpExactState(exact).ownerWorkingModel())
+
+        val result = newRetainedLpSolver(model, numericalDeductions = true).use { it.solve() }
+
+        assertEquals(0.0, assertNotNull(result).primal[isolated])
     }
 
     @Test

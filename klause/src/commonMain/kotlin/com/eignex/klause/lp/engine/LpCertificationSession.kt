@@ -79,14 +79,9 @@ internal class LpCertificationSession(private val context: LpSolveContext, priva
             acceptFloat(model, result, cancellation, observer, floatAccept, floatOffset)?.let { float ->
                 return CertifiedLpResult(float, null, null, null, null, false, { null }, floatOptimum = float)
             }
-            if (context.numericalDeductions) return CertifiedLpResult(null, null, null, null, null, false, { null })
         }
-        // Numerical deductions read the float stop alone: an unbounded stop stands on its ray, and any other stop that
-        // tolerance semantics would decide leaves the LP undecided rather than starting exact work.
-        if (context.numericalDeductions && acceptFloatInfeasibility && floatAccept != null &&
-            (claim == LpClaim.ATTAINED_OPTIMUM || claim == LpClaim.FEASIBLE_COMPLETION)
-        ) {
-            val unbounded = if (claim == LpClaim.ATTAINED_OPTIMUM) {
+        if (context.numericalDeductions) {
+            val unbounded = if (claim == LpClaim.ATTAINED_OPTIMUM && acceptFloatInfeasibility && floatAccept != null) {
                 numericalLpUnboundedness(model, solver, result, floatAccept, cancellation, observer)
             } else null
             return unbounded ?: CertifiedLpResult(null, null, null, null, null, false, { null })

@@ -35,6 +35,7 @@ internal interface LpEngineFactory {
         parts: List<LpNeighborhood>,
         solvers: List<LpSolver>,
         isolated: IntArray,
+        numericalDeductions: Boolean = false,
     ): ComponentLpSolverCapability
 
     fun newRetainedComponentSolver(
@@ -42,6 +43,7 @@ internal interface LpEngineFactory {
         parts: List<LpNeighborhood>,
         solvers: List<LpSolver>,
         isolated: IntArray,
+        numericalDeductions: Boolean = false,
     ): RetainedComponentLpSolverCapability
 
     fun newTableauSolver(
@@ -90,10 +92,16 @@ private class ScalingLpEngineFactory(private val scalingOptions: LpScalingOption
         parts: List<LpNeighborhood>,
         solvers: List<LpSolver>,
         isolated: IntArray,
-    ): ComponentLpSolverCapability = ComponentLpSolver(model, parts, solvers, isolated)
+        numericalDeductions: Boolean,
+    ): ComponentLpSolverCapability = ComponentLpSolver(model, parts, solvers, isolated, numericalDeductions)
 
-    override fun newRetainedComponentSolver(model: LpModel, parts: List<LpNeighborhood>, solvers: List<LpSolver>,
-        isolated: IntArray): RetainedComponentLpSolverCapability = ComponentLpSolver(model, parts, solvers, isolated)
+    override fun newRetainedComponentSolver(
+        model: LpModel,
+        parts: List<LpNeighborhood>,
+        solvers: List<LpSolver>,
+        isolated: IntArray,
+        numericalDeductions: Boolean,
+    ): RetainedComponentLpSolverCapability = ComponentLpSolver(model, parts, solvers, isolated, numericalDeductions)
 
     override fun newTableauSolver(
         model: LpModel,
@@ -141,8 +149,7 @@ internal data class LpSolveContext(
     val startArbitraryPrecision: Boolean = false,
     val preserveOverflowCheckpoint: Boolean = true,
     val onQuery: ((LpQueryObservation) -> Unit)? = null,
-    // Deductions consume float results within tolerances instead of exact certificates. Only the finite pipeline
-    // selects it from source semantics; open theories and source LP optimization keep exact certification.
+    // Deductions consume float results within tolerances. The finite pipeline selects this mode from source semantics.
     val numericalDeductions: Boolean = false,
     val refinementLimits: LpRefinementLimits = LpRefinementLimits(),
     val exactContinuationLimits: ExactContinuationLimits? = null,

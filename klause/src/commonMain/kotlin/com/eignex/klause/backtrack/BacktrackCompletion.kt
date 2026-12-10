@@ -179,7 +179,8 @@ private class ResidualRealComponent(
     // acceptance reads the source exactly.
     private val floatCompletion = toleranceCheck.permitsToleranceOptimum()
     private val choiceLeaf = problem.requiresRealCompletionSearch()
-    private val absCompletion = if (choiceLeaf && !floatCompletion) AbsRealCompletion(problem) else null
+    private val absCompletion = if (choiceLeaf && !floatCompletion && !solveContext.numericalDeductions)
+        AbsRealCompletion(problem) else null
     private val solveContext = solveContext
     private var absWork = 0L
     private val engine = LpEngine(

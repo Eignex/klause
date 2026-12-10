@@ -135,8 +135,7 @@ internal fun Problem.readsRealSlack(): Boolean {
 internal fun Problem.readsToleranceSlack(): Boolean =
     if (semantics.effective.floats == null) semantics.relaxesFeasibility else readsRealSlack()
 
-// Acceptance of real completions within the tolerance the source declares. It is null when that tolerance is
-// zero or absent, when there is no real coordinate, or when no real component reads the slack.
+// Acceptance of numerical real completions checks declarations even when no relation reads a real coordinate.
 //
 // Every relation over real coordinates has a tolerance reading, defined once in [RealToleranceScope]. Real
 // coordinates that share a relation form a component, and a component that contains a relation without one holds
@@ -146,7 +145,6 @@ internal fun capturedRealAcceptance(source: Problem, cancellation: ExecutionCont
     val policy = source.semantics.effective.feasibilityTolerance
     if (policy == null || policy.isExact || source.numRealVars == 0) return null
     val scope = RealToleranceScope.of(source)
-    if (!scope.readsSlack) return null
     return FiniteSourceAcceptance(
         { sample ->
             scope.verify(source, sample, policy, cancellation, integerRows = false) is Verification.Accepted

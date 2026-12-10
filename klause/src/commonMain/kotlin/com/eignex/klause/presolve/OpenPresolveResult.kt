@@ -8,6 +8,7 @@ import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.lp.OpenIntBounds
+import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.exactBoundsInfeasible
 import com.eignex.klause.lp.longOrNull
 import com.eignex.klause.lp.openLpInfeasible
@@ -116,6 +117,7 @@ internal fun Problem.closeOpenBounds(
     cancellation: ExecutionControl = ExecutionControl.Never,
     lpStats: LpStatsSink? = null,
     refutes: Boolean = true,
+    numericalLp: Boolean = semantics.effective.feasibilityTolerance?.isExact == false,
 ): OpenPresolveResult {
     val problem = this
     val unclosed = OpenPresolveResult.Tightened(problem, closedSides = 0)
@@ -134,9 +136,10 @@ internal fun Problem.closeOpenBounds(
     // `Double`. A coefficient times an open bound is the product that leaves 64 bits, so the systems
     // whose forced values are largest are the ones only this pass reaches.
     if (refutes && exactBoundsInfeasible(declared, intRows, cancellation)) return OpenPresolveResult.Refuted
-    // Then the relaxation over the same open ranges. A Farkas ray reaches the systems no bound ever
-    // crosses, which is what both the pass above and the tightening below need to conclude anything.
-    if (refutes && openLpInfeasible(declared, intRows, cancellation,
+    // The projected rows can merge distinct integer coefficients in binary64. Only exact mode certifies an LP
+    // refutation at source routing, before the open solve owns the terminal verdict.
+    val lpContext = LpSolveContext.finite(numericalLp)
+    if (refutes && !numericalLp && openLpInfeasible(declared, intRows, cancellation,
             lpStats?.certificationObserver(LpRoute.STANDALONE))
     ) {
         return OpenPresolveResult.Refuted
@@ -155,6 +158,7 @@ internal fun Problem.closeOpenBounds(
         realLower = problem.realLower,
         realUpper = problem.realUpper,
         observer = lpStats?.certificationObserver(LpRoute.STANDALONE),
+        context = lpContext,
     )
     if (tightened.refuted) return refuted
 

@@ -69,8 +69,9 @@ Participation and completeness are separate. A batch service can be sound and
 incomplete; `TheoryCheck.Cancelled` leaves the fragment undecided, and an
 indeterminate required leaf cannot justify source exhaustion.
 
-When an open factor source lacks a whole-source route, complete and mixed execution
-retain complete arithmetic checks for independent connected components. Connectivity
+When an exact open factor source lacks a whole-source route, complete and mixed
+execution retain complete arithmetic checks for independent connected components.
+An unsupported numerical route leaves the source undecided. Connectivity
 includes Boolean guards, encoder conditions, and integer and real coordinates. Each compact view
 keeps its source declarations and selected encoders under a fresh remapping scope.
 A component refutation proves the conjunction infeasible, including during

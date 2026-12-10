@@ -13,7 +13,10 @@ import com.eignex.klause.factor.bool.PseudoBoolean
 import com.eignex.klause.formats.smtlib.SmtLib
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.lp.OpenIntBounds
 import com.eignex.klause.lp.bounding.LpConfig
+import com.eignex.klause.lp.engine.LpSolveContext
+import com.eignex.klause.lp.tightenOpenIntBounds
 import com.eignex.klause.model.FloatSpec
 import com.eignex.klause.model.NamedConstraint
 import com.eignex.klause.model.PbOp
@@ -97,6 +100,15 @@ internal object SolverTestRuntime {
         check(BacktrackSolver(problem.bake()).minimize(
             LinearObjective(realCoefficients = doubleArrayOf(1.0)), params,
         ) is MinimizeResult.Optimal)
+
+        val columns = intArrayOf(0, 1)
+        val rows = listOf(
+            Linear(intArrayOf(1, 1), columns, LinearOp.LE, 4),
+            Linear(intArrayOf(1, -1), columns, LinearOp.LE, 4),
+        )
+        val tightened = tightenOpenIntBounds(Array(2) { OpenIntBounds(null, null) }, rows,
+            context = LpSolveContext.finite(numerical = true))
+        check(tightened.bounds[0].hi == 4L)
     }
 
     private fun initializeSmt() {

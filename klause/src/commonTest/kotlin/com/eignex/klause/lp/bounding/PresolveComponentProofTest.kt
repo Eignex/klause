@@ -1,5 +1,6 @@
 package com.eignex.klause.lp.bounding
 
+import com.eignex.klause.RuntimeInitializedTest
 import com.eignex.klause.factor.arithmetic.ExactLinear
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.ir.Factor
@@ -15,6 +16,7 @@ import com.eignex.klause.ir.Term
 import com.eignex.klause.lp.engine.LpZeroObjectivePricing
 import com.eignex.klause.presolve.PresolveBudget
 import com.eignex.klause.presolve.PresolveConfig
+import com.eignex.klause.presolve.PresolveOutcome
 import com.eignex.klause.presolve.PresolvePass
 import com.eignex.klause.presolve.PresolvePipeline
 import com.eignex.klause.propagation.bake
@@ -30,7 +32,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-class PresolveComponentProofTest {
+class PresolveComponentProofTest : RuntimeInitializedTest() {
     private val unitRow = { vars: IntArray, op: LinearOp, bound: Long ->
         Linear(LongArray(vars.size) { 1L }, vars, op, bound)
     }
@@ -57,13 +59,19 @@ class PresolveComponentProofTest {
         return Problem(0, columns, Array(columns) { IntDomain(0, 10) }, cover + unrelated)
     }
 
-    private fun refuteInPresolve(source: Problem, budget: PresolveBudget) = PresolvePipeline.run(
-        source,
-        LinearObjective(intCoefficients = LongArray(source.numIntVars) { 1L }),
-        PresolveConfig.parse("off,+probe-int-bounds,+lp-harvest"),
-        false,
-        presolveBudget = budget,
-    )
+    private fun refuteInPresolve(
+        source: Problem,
+        budget: PresolveBudget,
+        numericalLp: Boolean = false,
+    ): PresolveOutcome {
+        val objective = LinearObjective(intCoefficients = LongArray(source.numIntVars) { 1L })
+        val config = PresolveConfig.parse("off,+probe-int-bounds,+lp-harvest")
+        val prepared = PresolvePipeline.prepareSource(source, config, objective, presolveBudget = budget,
+            finiteLane = true)
+        return PresolvePipeline.run(
+            prepared, objective, config, solutionSetSensitive = false, numericalLp = numericalLp,
+        )
+    }
 
     @Test
     fun `a refuting component should stop presolve before integer bound probing`() {
@@ -86,6 +94,13 @@ class PresolveComponentProofTest {
         assertTrue(result.stats.componentProofRefuted)
         assertEquals(listOf("presolve-component-proof"), result.stats.passes)
         assertNull(result.stats.lpHarvest)
+    }
+
+    @Test
+    fun `numerical presolve should skip exact component proof in a zero tolerance working model`() {
+        val result = refuteInPresolve(coverSystem(exactUnitRow), PresolveBudget(64_000_000), numericalLp = true)
+
+        assertNull(result.stats.lpStats.phases["PRESOLVE_COMPONENT_PROOF_ROOT"])
     }
 
     @Test

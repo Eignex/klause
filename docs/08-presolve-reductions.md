@@ -324,6 +324,7 @@ first, and every accepted tightening requires an LP bound
 
 Numerical pre-bake LP checks and the root harvest take the engine's refutations and
 bounds under its own tolerance, as node and leaf LP reasoning does.
+The component proof before integer bound probing runs only in exact mode.
 
 ### Binary integer channels
 
@@ -350,6 +351,11 @@ retain their objective form.
 Routing attempts bound closure before declining nonlinear composition. Proved bounds
 preserve declared holes and factor identities; surviving open sides remain
 arithmetic-owned and unrelated finite globals retain their finite owner.
+The LP can optimize an individual column while other sides stay open. Numerical
+routing rounds a conservative floating dual bound on the integer lattice. If a
+reduced cost touches a side with no finite bound, its cancellation must be free of
+binary64 rounding before it can establish a finite range. Exact routing certifies
+the bounds against the original rows.
 Invocation-local pins never become permanent source bounds.
 
 Optional passes and bound closing run under the presolve phase token, while required

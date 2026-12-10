@@ -39,15 +39,15 @@ internal class LeafRealCompletion(
     private val problem: Problem,
     private val objective: LinearObjective?,
     private val toleranceCheck: ((Sample) -> Boolean)?,
-    private val context: LpSolveContext = LpSolveContext.finite(
-        problem.semantics.effective.feasibilityTolerance?.isExact == false,
-    ).copy(sparsePointRecovery = !toleranceCheck.permitsToleranceOptimum()),
+    numericalLp: Boolean = false,
+    private val context: LpSolveContext = LpSolveContext.finite(numericalLp || problem.semantics.relaxesFeasibility)
+        .copy(sparsePointRecovery = !toleranceCheck.permitsToleranceOptimum()),
 ) : CandidateCompletion {
     constructor(problem: Problem, objective: LinearObjective?) : this(problem, objective, null)
 
     private val encoders = problem.selectedFactorProjections()
     private val encoding = LinearCompletionEncoding(encoders)
-    private val exactChoices = !toleranceCheck.permitsToleranceOptimum()
+    private val exactChoices = !context.numericalDeductions && !toleranceCheck.permitsToleranceOptimum()
     private val absCompletion = if (exactChoices &&
         problem.factors.any { it is RealAbs || (it as? RealArrayMinMax)?.leafEnforced == true }
     ) AbsRealCompletion(problem) else null

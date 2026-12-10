@@ -23,14 +23,54 @@ import com.eignex.kumulant.stat.summary.SumResult
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.parseBigInt
+import org.junit.BeforeClass
 import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 class CliModeVerdictTest {
+    companion object {
+        private const val BOUND_ONLY_OBJECTIVE = "var 0.0..1.0: x :: output_var; solve minimize x;"
+
+        @JvmStatic
+        @BeforeClass
+        fun initializeFloatMinimization() {
+            CliModeVerdictTest().solveFlatZinc(BOUND_ONLY_OBJECTIVE, "-s", "--presolve", "off")
+        }
+    }
+
+    @Test
+    fun `a bound only float objective should complete numerically`() {
+        val out = solveFlatZinc(BOUND_ONLY_OBJECTIVE, "-s", "--presolve", "off")
+
+        assertTrue("==========" in out.lines(), out)
+        assertFalse("lpPhase_EXACT_LADDER_" in out, out)
+    }
+
+    @Test
+    fun `an unsupported numerical source should leave independent open arithmetic undecided`() {
+        val out = solveFlatZinc(
+            """
+            var int: u;
+            var int: v;
+            var int: x :: output_var;
+            var int: y :: output_var;
+            constraint cumulative([u,v],[1,1],[1,1],1);
+            constraint int_lin_le([2,3],[x,y],10);
+            constraint int_lin_le([-4,-1],[x,y],-3);
+            solve satisfy;
+            """.trimIndent(),
+            "-s", "--unbounded-int-lo", "open", "--unbounded-int-hi", "open", "--presolve", "off",
+        )
+
+        assertTrue("=====UNKNOWN=====" in out.lines(), out)
+        assertFalse("lpPhase_EXACT_LADDER_" in out, out)
+    }
+
     @Test
     fun `local search should publish root refutations with presolve disabled`() {
         for (operation in listOf("satisfy", "minimize x")) {
