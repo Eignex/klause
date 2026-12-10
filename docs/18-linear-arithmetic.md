@@ -151,6 +151,9 @@ disequality directions use the source activities cached for that owned point,
 with current Boolean constants and strictness. Failed checks flush pending source
 bounds before another LP query; successful reuse leaves them pending and supplies
 no conflict authority.
+Assignments and retraction track the Boolean differences from the last successful
+source check. Reuse revisits the affected rows in Boolean order, then commits the
+updated snapshot only after the check succeeds.
 An unresolved disequality requires ordinary source assertion and direction selection
 before the point can be reused, so search cannot repeat an already assigned split.
 For an unchanged point, the prepared Boolean-input index selects rows whose inputs

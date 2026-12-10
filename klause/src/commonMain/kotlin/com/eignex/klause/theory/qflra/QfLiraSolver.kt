@@ -81,6 +81,7 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.PollStride
 import com.eignex.klause.util.WorkMeter
 import com.eignex.util.collections.IntArrayList
+import com.eignex.util.collections.IntSwapSet
 import com.eignex.util.collections.MutableIntObjectMap
 import com.eignex.util.collections.removeKeysAbove
 import com.eignex.util.collections.valueAtMaxKey
@@ -229,7 +230,7 @@ class ExactLiraSearchComponent internal constructor(
     private var deferPartialNumericalChecks = false
     private var partialNumericalCheckDeferred = false
     private var sourceCheckedPoint: List<BigFraction>? = null
-    private var sourceCheckedBooleans: IntArray? = null
+    private var sourceCheckedBooleans: SourcePointBooleans? = null
     private var candidate: List<BigFraction>? = null
         set(value) {
             field = value
@@ -1347,7 +1348,7 @@ class ExactLiraSearchComponent internal constructor(
                     unassignedBooleans--
                     smtStats?.observeCompleteSearchBooleans(bools.size, unassignedBooleans)
                 }
-                bools[variable] = if (decision.literal and 1 == 0) LIRA_TRUE else FALSE
+                setSourceBoolean(variable, if (decision.literal and 1 == 0) LIRA_TRUE else FALSE)
                 boolLevels[variable] = context.decisionLevel
                 node = node.copy(
                     retainedReduction = null,
@@ -1867,11 +1868,14 @@ class ExactLiraSearchComponent internal constructor(
         ) return false
         val prior = sourceCheckedBooleans
         val dependencies = sourceRowsByBoolean
+        val changedBooleans = prior?.changes?.toIntArray() ?: intArrayOf()
         val selected = if (sourceCheckedPoint === point && prior != null && dependencies != null) {
             val changed = LinkedHashSet<Int>()
-            operationAccounting?.charge(bools.size.toLong() + 1L)
-            for (variable in bools.indices) {
-                if (prior[variable] == bools[variable]) continue
+            val count = changedBooleans.size
+            operationAccounting?.charge(1L + count.toLong() * (1L + Int.SIZE_BITS - count.countLeadingZeroBits()))
+            if (lpStop.poll()) return false
+            changedBooleans.sort()
+            for (variable in changedBooleans) {
                 val rows = dependencies[variable].orEmpty()
                 operationAccounting?.charge(rows.size.toLong() + 1L)
                 if (lpStop.poll()) return false
@@ -1902,13 +1906,37 @@ class ExactLiraSearchComponent internal constructor(
                 return false
             }
         }
-        operationAccounting?.charge(bools.size.toLong() + 1L)
+        operationAccounting?.charge((if (prior == null) bools.size else changedBooleans.size).toLong() + 1L)
         if (operationStop()) return false
         sourceCheckedPoint = point
-        if (prior == null) sourceCheckedBooleans = bools.copyOf() else bools.copyInto(prior)
+        if (prior == null) {
+            sourceCheckedBooleans = SourcePointBooleans(bools)
+        } else {
+            prior.commit(bools)
+        }
         observeCompleteStage("LP_SOURCE_POINT_ROWS", visited)
         observeCompleteStage("LP_SOURCE_POINT_ASSERTED_REUSE", asserted)
         return true
+    }
+
+    private fun setSourceBoolean(variable: Int, truth: Int) {
+        bools[variable] = truth
+        sourceCheckedBooleans?.record(variable, truth)
+    }
+
+    private class SourcePointBooleans(bools: IntArray) {
+        private val checked = bools.copyOf()
+        val changes = IntSwapSet(bools.size)
+
+        fun record(variable: Int, truth: Int) {
+            if (truth == checked[variable]) changes.remove(variable)
+            else changes.add(variable)
+        }
+
+        fun commit(bools: IntArray) {
+            changes.forEach { checked[it] = bools[it] }
+            changes.clear()
+        }
     }
 
     private fun observeCompleteStage(stage: String, count: Long = 1L) {
@@ -2262,7 +2290,7 @@ class ExactLiraSearchComponent internal constructor(
             if (boolLevels[variable] > decisionLevel) {
                 if (incrementalSourceRows) changedSourceBooleans += variable
                 if (completeTraversalObserved) unassignedBooleans++
-                bools[variable] = UNASSIGNED
+                setSourceBoolean(variable, UNASSIGNED)
                 boolLevels[variable] = -1
             }
         }
