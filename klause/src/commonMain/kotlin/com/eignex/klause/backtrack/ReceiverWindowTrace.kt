@@ -4,7 +4,10 @@ import com.eignex.klause.lp.engine.LpQueryObservation
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.incumbent.VerifiedIncumbent
 
-internal class ReceiverWindowTrace(private val emit: (String) -> Unit) {
+internal class ReceiverWindowTrace(
+    private val holdPooledGuidance: Boolean = false,
+    private val emit: (String) -> Unit,
+) {
     private val events = ArrayList<String>()
     private val owners = ArrayList<Any>()
     private var omitted = 0
@@ -29,6 +32,12 @@ internal class ReceiverWindowTrace(private val emit: (String) -> Unit) {
         for (x in witness.ints) hash = combine(hash, x)
         for (x in witness.bools) hash = combine(hash, if (x) 1L else 0L)
         record("read $slices ${value.version} ${value.objective} $hash")
+    }
+
+    fun allowPooledGuidance(site: String, version: Long, replay: Boolean): Boolean {
+        val delivered = !holdPooledGuidance
+        record("guidance $slices $site $version $replay $delivered")
+        return delivered
     }
 
     fun query(cutoff: Double?, query: LpQueryObservation) {

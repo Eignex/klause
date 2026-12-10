@@ -2035,7 +2035,9 @@ internal class ResumableMinimize(
             val local = incumbents.current()
             if (params.valueSelector is SolutionGuided && (local != null || lpEngine.params.lpPlan.bounding)) {
                 pooledIncumbents?.poll()?.takeIf { local == null || it.objective < local.objective.display }?.let {
-                    brancher.importPooledSolution(it.assignment, guideValues = true, replay = local == null)
+                    val replay = local == null
+                    if (solver.receiverTrace?.allowPooledGuidance("resume", it.version, replay) == false) return@let
+                    brancher.importPooledSolution(it.assignment, guideValues = true, replay = replay)
                     params.branchObserver.observeGuidance(PooledGuidanceKind.IMPORT) {
                         PooledGuidanceObservation(PooledGuidanceKind.IMPORT, local == null, "resume",
                             it.version, it.objective, local?.objective?.display,
@@ -2063,7 +2065,9 @@ internal class ResumableMinimize(
             if (simplified != SearchRunDisposition.Continue) return simplified
             // A restart is a root, so a pooled point replays from a consistent prefix when no local incumbent exists.
             pooledIncumbents?.poll()?.let {
-                brancher.importPooledSolution(it.assignment, replay = incumbents.current() == null)
+                val replay = incumbents.current() == null
+                if (solver.receiverTrace?.allowPooledGuidance("restart", it.version, replay) == false) return@let
+                brancher.importPooledSolution(it.assignment, replay = replay)
             }
             return SearchRunDisposition.Continue
         }
