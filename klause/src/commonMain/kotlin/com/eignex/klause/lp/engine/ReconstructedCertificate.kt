@@ -544,7 +544,9 @@ internal fun reconstructCertificate(
     duals?.let { values -> { meter -> reconstructIeee(values, meter) } },
     ray?.let { values -> { meter -> reconstructIeee(values, meter) } },
     basis, cancellation, limits,
-    capture = { ReconstructionAuthority(model, it) },
+    // A witness checks the complete current region and carries its authority identity. Only
+    // a dual or ray cites the premises that establish individual rows and sides.
+    capture = { ReconstructionAuthority(model, it, includePremises = duals != null || ray != null) },
     goal = if (claim == LpClaim.FEASIBLE_COMPLETION || claim == LpClaim.CONTRADICTION) {
         ReconstructionGoal.POINT
     } else ReconstructionGoal.ATTAINMENT,
@@ -570,7 +572,7 @@ internal fun reconstructRationalCertificate(
     duals?.let { values -> { meter -> values.map(meter::fraction) } },
     ray?.let { values -> { meter -> values.map(meter::fraction) } },
     basis, cancellation, limits,
-    capture = { ReconstructionAuthority(model, it) },
+    capture = { ReconstructionAuthority(model, it, includePremises = duals != null || ray != null) },
 )
 
 private fun reconstructIeee(values: DoubleArray, meter: ReconstructionMeter): List<BigFraction> = values.map {

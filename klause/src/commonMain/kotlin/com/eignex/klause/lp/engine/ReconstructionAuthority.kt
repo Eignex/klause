@@ -256,10 +256,12 @@ internal class ReconstructionAuthority private constructor(
     private val floating: LpModel?,
     val meter: ReconstructionMeter,
     private val probeMatrix: ProbeReconstructionMatrix?,
+    private val includePremises: Boolean,
 ) {
-    constructor(model: LpModel, meter: ReconstructionMeter) : this(model.exactState, model, meter, null)
+    constructor(model: LpModel, meter: ReconstructionMeter, includePremises: Boolean = true) :
+        this(model.exactState, model, meter, null, includePremises)
     constructor(state: LpExactState, meter: ReconstructionMeter, probeMatrix: ProbeReconstructionMatrix? = null) :
-        this(state, null, meter, probeMatrix)
+        this(state, null, meter, probeMatrix, probeMatrix == null)
 
     private val source = state?.model
     val n = source?.n ?: requireNotNull(floating).n
@@ -330,17 +332,17 @@ internal class ReconstructionAuthority private constructor(
                 if (j < n && (b.lower == null || b.upper == null)) openStructuralBounds = true
                 b.lower?.let { side ->
                     meter.fraction(side.number.value)
-                    if (probeMatrix == null) chargePremises(side.premises)
+                    if (includePremises) chargePremises(side.premises)
                 }
                 b.upper?.let { side ->
                     meter.fraction(side.number.value)
-                    if (probeMatrix == null) chargePremises(side.premises)
+                    if (includePremises) chargePremises(side.premises)
                 }
             }
         }
         meter.storage(8L)
         hasOpenStructuralBounds = openStructuralBounds
-        if (probeMatrix == null) for (i in 0 until m) {
+        if (includePremises) for (i in 0 until m) {
             meter.step()
             chargePremises(source?.row(i)?.premises)
         }
