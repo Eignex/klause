@@ -8,6 +8,8 @@ internal class SelectorGrantTrace(private val emit: (String) -> Unit) {
     private var lastCutoff: Double? = null
     private val analysisCharges = linkedMapOf<String, Long>()
     private val analysisAttempts = linkedMapOf<String, Int>()
+    private val proofRows = ArrayList<IntegerConflictRow>()
+    private val handoffs = ArrayList<String>()
 
     fun open(work: Long, offered: Long, state: PropagationState) {
         grants++
@@ -30,6 +32,7 @@ internal class SelectorGrantTrace(private val emit: (String) -> Unit) {
 
     fun admitted(row: IntegerConflictRow, state: PropagationState) {
         record("admit ${state.work} ${state.currentLevel} ${row.directionHash} ${row.bound} ${row.guard}")
+        handoff("admitted ${rowId(row)} ${state.currentLevel}")
     }
 
     fun used(row: IntegerConflictRow, state: PropagationState, deductions: Long, consistent: Boolean) {
@@ -52,6 +55,23 @@ internal class SelectorGrantTrace(private val emit: (String) -> Unit) {
         analysisAttempts[phase] = analysisAttempts.getOrElse(phase) { 0 } + 1
     }
 
+    fun attempt(factor: Int, level: Int, target: Int, cost: Long, outcome: String, row: IntegerConflictRow?) {
+        val ordinal = if (row == null) -1 else proofRows.size.also {
+            if (it < 1024) proofRows.add(row)
+        }
+        handoff("attempt $ordinal $factor $level $target $cost $outcome")
+    }
+
+    fun mapped(row: IntegerConflictRow, level: Int, target: Int, outcome: String) {
+        handoff("mapped ${rowId(row)} $level $target $outcome")
+    }
+
+    private fun rowId(row: IntegerConflictRow): Int = proofRows.indexOfFirst { it === row }
+
+    private fun handoff(data: String) {
+        if (handoffs.size < 1024) handoffs.add(data) else omitted++
+    }
+
     private fun snapshot(event: String, state: PropagationState) {
         record("$event ${state.work} ${state.integerRowsDerived} ${state.integerRowAnalysisWork} " +
             "${state.integerRowAttachmentWork} ${state.integerRowPropagationWork} " +
@@ -69,6 +89,9 @@ internal class SelectorGrantTrace(private val emit: (String) -> Unit) {
         for ((phase, charge) in analysisCharges) {
             emit("analysis $phase ${analysisAttempts.getValue(phase)} $charge")
         }
+        handoffs.forEach { emit("handoff $it") }
         events.clear()
+        handoffs.clear()
+        proofRows.clear()
     }
 }

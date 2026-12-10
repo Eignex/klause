@@ -12,6 +12,7 @@ internal class IntegerConflictLearner(private val state: PropagationState) {
     private val initialWork = state.work
     private val grantTrace = state.selectorGrantTrace
     private var disposition = "interrupted"
+    private var resultRow: IntegerConflictRow? = null
     private val sources = GuardedIntegerSource(state, budget)
     private val normalized = mutableMapOf<Pair<Any, Boolean>, IntegerConflictRow?>()
     private val eagerMarkers = mutableMapOf<Pair<Int, Boolean>, IntArray?>()
@@ -21,7 +22,12 @@ internal class IntegerConflictLearner(private val state: PropagationState) {
         currentLevel: Int,
         fallback: ConflictAnalyzer.AnalysisResult.Learned,
     ): ConflictAnalyzer.AnalysisResult.LearnedIntegerRow? = try {
-        derive(factorId, currentLevel, fallback).also { if (it != null) disposition = "derived" }
+        derive(factorId, currentLevel, fallback).also { result ->
+            if (result != null) {
+                disposition = "derived"
+                resultRow = result.row
+            }
+        }
     } catch (stop: ArithmeticLearningDeclined) {
         decline(stop.reason)
     } catch (_: CheckedLongOverflowException) {
@@ -31,6 +37,7 @@ internal class IntegerConflictLearner(private val state: PropagationState) {
     } finally {
         state.integerRowAnalysisWork += state.work - initialWork
         grantTrace?.analysis("outcome-$disposition", state.work - initialWork)
+        grantTrace?.attempt(factorId, currentLevel, fallback.backjumpLevel, state.work - initialWork, disposition, resultRow)
     }
 
     private fun decline(cause: String): Nothing? {

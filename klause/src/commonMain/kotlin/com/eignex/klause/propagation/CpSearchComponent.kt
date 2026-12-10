@@ -100,9 +100,14 @@ class CpSearchComponent(
     }
 
     private fun checkIntegerRow(learned: ConflictAnalyzer.AnalysisResult.LearnedIntegerRow): Boolean {
+        val trace = session.explanationState.selectorGrantTrace
+        var nativeTarget = sharedRootLevel
+        fun reject(reason: String): Boolean {
+            trace?.mapped(learned.row, session.decisionLevel, nativeTarget, reason)
+            return false
+        }
         try {
-            val context = sharedContext as? SearchSession ?: return false
-            var nativeTarget = sharedRootLevel
+            val context = sharedContext as? SearchSession ?: return reject("no-shared-context")
             for (level in minOf(nativeLevelBySharedLevel.size - 1, analysisSharedLevel - 1) downTo 0) {
                 if (nativeLevelBySharedLevel[level] <= learned.backjumpLevel) {
                     nativeTarget = nativeLevelBySharedLevel[level]
@@ -110,8 +115,8 @@ class CpSearchComponent(
                 }
             }
             val state = session.explanationState
-            val trail = state.integerLearningTrailAtLevel?.invoke(nativeTarget) ?: return false
-            if (!learned.row.assertsAt(state, trail)) return false
+            val trail = state.integerLearningTrailAtLevel?.invoke(nativeTarget) ?: return reject("target-unavailable")
+            if (!learned.row.assertsAt(state, trail)) return reject("assertion")
             if (learned.row.guard != Lit.NONE) {
                 val guard = learned.row.guard
                 val variable = Lit.variable(guard)
@@ -119,29 +124,31 @@ class CpSearchComponent(
                     SearchAtomPremise.Asserted(SearchDecision.Bool(guard))
                 } else {
                     val atom = state.atomIdOf(variable)
-                    if (!Lit.isPositive(guard) || state.atoms.kind[atom] != AtomKind.EQ) return false
+                    if (!Lit.isPositive(guard) || state.atoms.kind[atom] != AtomKind.EQ) return reject("guard-shape")
                     val source = sourceIntId(state.atoms.intVar[atom])
                     val value = state.atoms.threshold[atom]
-                    if (context.intLowerBound(source) != value || context.intUpperBound(source) != value) return false
+                    if (context.intLowerBound(source) != value || context.intUpperBound(source) != value) {
+                        return reject("guard-bounds")
+                    }
                     SearchAtomPremise.All(listOf(context.intLowerBoundPremise(source),
                         context.intUpperBoundPremise(source)))
                 }
-                if (!context.canExplainAtoms(premise, maxNodes = 128)) {
-                    return false
-                }
+                if (!context.canExplainAtoms(premise, maxNodes = 128)) return reject("guard-premise")
             }
             for (variable in learned.row.variables) {
-                if (context.cancelled()) return false
+                if (context.cancelled()) return reject("cancelled")
                 val source = sourceIntId(variable)
-                if (!context.canExplainAtoms(context.intLowerBoundPremise(source), maxNodes = 128)) return false
-                if (!context.canExplainAtoms(context.intUpperBoundPremise(source), maxNodes = 128)) return false
+                if (!context.canExplainAtoms(context.intLowerBoundPremise(source), maxNodes = 128)) return reject("lower-premise")
+                if (!context.canExplainAtoms(context.intUpperBoundPremise(source), maxNodes = 128)) return reject("upper-premise")
             }
-            return !context.cancelled()
+            if (context.cancelled()) return reject("cancelled")
+            trace?.mapped(learned.row, session.decisionLevel, nativeTarget, "accepted")
+            return true
         } catch (_: CheckedLongOverflowException) {
-            return false
+            return reject("overflow")
         } catch (_: FinitePropagationInterrupted) {
             session.explanationState.runCancelled = true
-            return false
+            return reject("interrupted")
         }
     }
 
