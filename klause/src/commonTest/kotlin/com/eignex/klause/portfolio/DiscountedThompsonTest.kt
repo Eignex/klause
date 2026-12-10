@@ -83,6 +83,21 @@ class DiscountedThompsonTest {
         repeat(16) { assertEquals(reference.choose(), bandit.choose()) }
     }
 
+    @Test
+    fun `a restored bandit should choose like the original`() {
+        val original = DiscountedThompson(4, Random(11), 4.0)
+        repeat(24) { step -> original.update(step % 4, (step % 5) / 4.0, (step % 3) / 2.0) }
+        original.fade(0.5)
+        val restored = DiscountedThompson(4, Random(11), 4.0)
+
+        restored.restoreState(original.exportState())
+
+        repeat(16) {
+            assertEquals(original.choose(), restored.choose())
+            assertEquals(original.chooseAmong(listOf(0, 2, 3)), restored.chooseAmong(listOf(0, 2, 3)))
+        }
+    }
+
     private fun choicesOf(bandit: DiscountedThompson, arm: Int, rounds: Int): Int =
         (0 until rounds).count { bandit.choose() == arm }
 

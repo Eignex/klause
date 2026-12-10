@@ -22,6 +22,8 @@ import com.eignex.klause.solver.result.SolveStats
 import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.kumulant.bandit.UnivariateBandit
+import com.eignex.kumulant.core.StatState
+import com.eignex.kumulant.core.StateList
 import kotlin.random.Random
 import kotlin.time.AbstractLongTimeSource
 import kotlin.time.Duration
@@ -160,6 +162,9 @@ internal fun fixedBandit(arms: Int, arm: Int): UnivariateBandit = object : Univa
     override fun choose() = arm
     override fun update(armIndex: Int, value: Double, weight: Double) = Unit
     override fun reset() = Unit
+    override fun exportState(): StatState = StateList(emptyList())
+    override fun validateState(state: StatState) = Unit
+    override fun restoreState(state: StatState) = Unit
 }
 
 internal fun trackingWorker(label: String, armId: Int, handle: ResumableSearch): PortfolioWorker = PortfolioWorker.of(

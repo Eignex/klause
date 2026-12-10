@@ -11,6 +11,8 @@ import com.eignex.klause.solver.result.SolveStats
 import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.kumulant.bandit.UnivariateBandit
+import com.eignex.kumulant.core.StatState
+import com.eignex.kumulant.core.StateList
 import com.eignex.kumulant.stat.summary.SumResult
 import kotlin.random.Random
 import kotlin.test.Test
@@ -194,6 +196,9 @@ class PortfolioSchedulingTest {
                 override fun choose() = 0
                 override fun update(armIndex: Int, value: Double, weight: Double) = Unit
                 override fun reset() = Unit
+                override fun exportState(): StatState = StateList(emptyList())
+                override fun validateState(state: StatState) = Unit
+                override fun restoreState(state: StatState) = Unit
             }
 
             Portfolio(workers, bandit).also { it.runTimeSource = TestTimeSource() }.use {
