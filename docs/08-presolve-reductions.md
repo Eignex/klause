@@ -324,6 +324,7 @@ first, and every accepted tightening requires an LP bound
 
 Numerical pre-bake LP checks and the root harvest take the engine's refutations and
 bounds under its own tolerance, as node and leaf LP reasoning does.
+The component proof before integer bound probing runs only in exact mode.
 
 ### Binary integer channels
 
