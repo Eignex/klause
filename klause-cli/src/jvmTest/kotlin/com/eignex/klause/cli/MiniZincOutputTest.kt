@@ -24,7 +24,7 @@ class MiniZincOutputTest(
         @Parameterized.Parameters(name = "case={index}, exact={1}, ozn={2}")
         fun cases(): List<Array<Any>> = listOf("minimize", "maximize").flatMap { direction ->
             listOf(false, true).flatMap { exact ->
-                val program = parseFlatZinc("var float: x; solve $direction x;", exactFloats = exact)
+                val program = parseFlatZinc("var float: x :: output_var; solve $direction x;", exactFloats = exact)
                 listOf(false, true).map { ozn -> arrayOf(program, exact, ozn) }
             }
         }

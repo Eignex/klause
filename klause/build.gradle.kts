@@ -47,16 +47,16 @@ kotlin {
 
     sourceSets {
         commonMain.dependencies {
-            api("com.eignex:util:0.0.1-ci.43969094073.1-20261116.222329-1")
+            api("com.eignex:util:0.0.1-ci.48545366173.1-20261210.122547-1")
             compileOnly("org.jetbrains.kotlinx:kotlinx-serialization-core:1.11.0")
             implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.11.0")
             api("com.eignex:skema:$skemaPin") {
                 version { strictly(skemaPin) }
             }
-            implementation("com.eignex:koblas:0.1.1-20261202.073020-358") {
-                version { strictly("0.1.1-20261202.073020-358") }
+            implementation("com.eignex:koblas:0.1.1-20261210.125626-363") {
+                version { strictly("0.1.1-20261210.125626-363") }
             }
-            implementation("com.eignex:kumulant:0.3.4-20261202.074542-150")
+            implementation("com.eignex:kumulant:0.3.4-20261210.131434-155")
             implementation("com.eignex:kpermute:1.3.1-20261116.152032-8")
         }
         commonTest.dependencies {

@@ -1643,23 +1643,28 @@ internal class RevisedSimplex(
         // start there is; a warm basis alone still pays for a factorization.
         observations.warmStarted = if (reset) kept else observations.warmStarted || kept
         // A warm basis can be singular; the slack cold start never is.
+        var coldDualFeasible = true
         if (!kept) {
             artificialBounds.clear()
-            if (warm == null) {
-                coldStart()
+            if (warm != null && tryWarmStart(warm)) {
+                observations.warmStarted = true
             } else {
-                if (!tryWarmStart(warm)) coldStart() else observations.warmStarted = true
+                coldDualFeasible = coldStart()
             }
-            if (refactorize(
-                    if (observations.warmStarted) LpRefactorReason.WARM_START else LpRefactorReason.INITIAL,
-                ) == SimplexBasisRefactor.FAILED
-            ) {
+            val initial = refactorize(
+                if (observations.warmStarted) LpRefactorReason.WARM_START else LpRefactorReason.INITIAL,
+            )
+            val factorization = if (initial == SimplexBasisRefactor.FAILED) {
                 if (repairStop != null || factorCopyFailed) return null
                 // The warm basis factorized singular, so the solve runs from the slack start after all.
-                coldStart()
+                coldDualFeasible = coldStart()
                 observations.warmStarted = false
-                if (refactorize(LpRefactorReason.SINGULAR_RECOVERY) == SimplexBasisRefactor.FAILED) return null
+                refactorize(LpRefactorReason.SINGULAR_RECOVERY)
+            } else {
+                initial
             }
+            if (factorization == SimplexBasisRefactor.FAILED) return null
+            coldDualFeasible = coldDualFeasible && factorization == SimplexBasisRefactor.UNCHANGED
         }
         val seeded = pendingProbeValues && hasImportedFactors
         if (seeded) kept = true
@@ -1676,8 +1681,10 @@ internal class RevisedSimplex(
 
                 IterationResult.FAILED -> {
                     if (repairStop != null) return null
-                    coldStart()
-                    if (refactorize(LpRefactorReason.RECONCILE_RECOVERY) == SimplexBasisRefactor.FAILED) return null
+                    coldDualFeasible = coldStart()
+                    val factorization = refactorize(LpRefactorReason.RECONCILE_RECOVERY)
+                    if (factorization == SimplexBasisRefactor.FAILED) return null
+                    coldDualFeasible = coldDualFeasible && factorization == SimplexBasisRefactor.UNCHANGED
                 }
             }
         }
@@ -1696,9 +1703,11 @@ internal class RevisedSimplex(
         }
         val sameObjective = before?.model?.objective == after?.model?.objective
         val sameSeats = basicValueCache.status?.contentEquals(status) == true
-        if ((observations.warmStarted || after != null) &&
+        val dualRepair = (observations.warmStarted || after != null || !coldDualFeasible || !reset) &&
             (!kept || !sameObjective || !sameSeats) && !dualFeasible()
-        ) {
+        // A zero objective keeps the real bounds and lets the dual phase prove infeasibility before primal pricing.
+        val feasibilityOnly = dualRepair && after == null && enforced == null
+        if (dualRepair && !feasibilityOnly) {
             val pivotsBeforeOpening = observations.pivots
             when (trySingletonStart(kept, progress)) {
                 IterationResult.CONTINUE -> Unit
@@ -1733,10 +1742,17 @@ internal class RevisedSimplex(
         hasImportedParentValues = seeded && useCached
         return when (dualPhase.run(
             model, numerical, enforced, progress, finite?.lower, finite?.upper, rowCols, rowVals, useCached,
-            objectiveCostColumn() == NO_OBJECTIVE_COST,
+            zeroObjective = feasibilityOnly || objectiveCostColumn() == NO_OBJECTIVE_COST,
+            feasibilityOnly = feasibilityOnly,
         )) {
-            DualPhaseResult.OPTIMAL -> if (progress.dualCarriedPricingUsed) finishCarriedDual(beta, progress)
-            else optimal(beta)
+            DualPhaseResult.OPTIMAL -> when {
+                feasibilityOnly -> {
+                    pauseNumerical(progress.iterations)
+                    solvePrimalCore(null, reuse = true, reset = false, progress = progress)
+                }
+                progress.dualCarriedPricingUsed -> finishCarriedDual(beta, progress)
+                else -> optimal(beta)
+            }
             DualPhaseResult.RESTART -> restartDual(enforced, progress)
             DualPhaseResult.PRIMAL_HANDOFF -> handArtificialBasisToPrimal(progress)
             DualPhaseResult.NUMERICAL_FAILURE -> {
@@ -1748,13 +1764,14 @@ internal class RevisedSimplex(
                 infeasibleBasis = Basis(basicVar.copyOf(), status.copyOf(), captureEligible = basisCaptureEligible)
                 infeasibleRow = dualPhase.infeasibleRow
                 infeasibleRay = DoubleArray(m) { numerical.sourceDual(it, pivotEtaVec[it]) }
-                basisLifecycle.kept = true
+                basisLifecycle.kept = !feasibilityOnly
                 basicValueCache.retain(model, numerical, status, beta)
                 solvedExactState = model.exactState
                 stopped(LpFloatTermination.INFEASIBLE_CANDIDATE)
             }
             DualPhaseResult.STOPPED -> stopped(
-                checkNotNull(dualPhase.termination), if (dualPhase.publishStoppedBound) boundOnly(beta) else null,
+                checkNotNull(dualPhase.termination),
+                if (!feasibilityOnly && dualPhase.publishStoppedBound) boundOnly(beta) else null,
             )
         }
     }
@@ -1909,12 +1926,10 @@ internal class RevisedSimplex(
         VarStatus.FREE, VarStatus.BASIC -> 0.0
     }
 
-    private fun defaultStatus(column: Int): VarStatus = when {
+    private fun defaultStatus(column: Int, columnCost: Double = cost(column)): VarStatus = when {
         model.exactState != null && model.fixed(column) -> VarStatus.FIXED
 
-        model.hasFiniteLower(
-            column,
-        ) && (cost(column) >= 0.0 || !model.hasFiniteUpper(column)) -> VarStatus.AT_LOWER
+        model.hasFiniteLower(column) && (columnCost >= 0.0 || !model.hasFiniteUpper(column)) -> VarStatus.AT_LOWER
 
         model.hasFiniteUpper(column) -> VarStatus.AT_UPPER
 
@@ -2755,18 +2770,24 @@ internal class RevisedSimplex(
         return true
     }
 
-    private fun coldStart() {
+    // Returns whether the all-logical start is dual-feasible by inspection.
+    private fun coldStart(): Boolean {
         exactBasisCache.clear()
+        var dualFeasible = true
         for (i in 0 until m) {
-            basicVar[i] = model.slackCol(i)
-            status[model.slackCol(i)] = VarStatus.BASIC
+            val logical = model.slackCol(i)
+            basicVar[i] = logical
+            status[logical] = VarStatus.BASIC
+            dualFeasible = dualFeasible && cost(logical) == 0.0
         }
+        // With zero-cost logicals, the reduced costs are the scaled structural costs.
         for (j in 0 until n) {
-            // A column with no finite upper has no upper seat to take, whatever its cost: seating it
-            // there reads an upper the model does not have — for a genuinely open column, the stale
-            // probe-derived slot — and starts the solve outside the feasible set.
-            status[j] = defaultStatus(j)
+            val columnCost = cost(j)
+            val seat = defaultStatus(j, columnCost)
+            status[j] = seat
+            dualFeasible = dualFeasible && seat.allowsReducedCost(columnCost, tolerance)
         }
+        return dualFeasible
     }
 
     // All slacks basic, structurals at lower: primal-feasible whenever each rhs(i) is within its slack's bounds.
@@ -2879,21 +2900,62 @@ internal class RevisedSimplex(
             if (!primalFeasible(beta)) return null // phase-1 could not reach feasibility
         }
         return when (primalPhases.optimize(model, numerical, progress, beta, primalPricingTolerance)) {
-            PrimalPhaseResult.COMPLETE -> optimal(beta)
-            PrimalPhaseResult.RESTART, PrimalPhaseResult.BASIS_CHANGED -> restartPrimal(progress)
-            PrimalPhaseResult.UNBOUNDED -> {
-                basisLifecycle.kept = true
-                basicValueCache.retain(model, numerical, status, beta, primalOnly = true)
-                solvedExactState = model.exactState
-                floatRecession = primalPhases.unboundedRay?.let { recession(beta, it) }
-                stopped(LpFloatTermination.UNBOUNDED_CANDIDATE)
+            PrimalPhaseResult.COMPLETE -> {
+                if (model.exactState == null && !primalFeasible(beta)) {
+                    numericalFailure = true
+                    null
+                } else {
+                    optimal(beta)
+                }
             }
+            PrimalPhaseResult.RESTART, PrimalPhaseResult.BASIS_CHANGED -> restartPrimal(progress)
+            PrimalPhaseResult.UNBOUNDED -> finishPrimalRecession(beta)
             PrimalPhaseResult.NUMERICAL_FAILURE -> {
                 numericalFailure = true
                 null
             }
             PrimalPhaseResult.FAILED, PrimalPhaseResult.INFEASIBLE -> null
         }
+    }
+
+    private suspend fun finishPrimalRecession(beta: DoubleArray): FloatLpResult? {
+        val ray = primalPhases.unboundedRay
+        if (model.exactState == null && ray != null) {
+            // Dropping tiny rates at finite sides can leave the direction outside the row nullspace.
+            if (!primalFeasible(beta) || !recessionFitsRows(ray)) {
+                if (cancellation()) return stopped(LpFloatTermination.CANCELLED)
+                if (solveControl.workExhausted()) return stopped(LpFloatTermination.WORK)
+                numericalFailure = true
+                return null
+            }
+        }
+        // Only an exact-state owner can mark its retained basis as primal-only for the next solve.
+        basisLifecycle.kept = model.exactState != null
+        basicValueCache.retain(model, numerical, status, beta, primalOnly = true)
+        solvedExactState = model.exactState
+        floatRecession = ray?.let { recession(beta, it) }
+        return stopped(LpFloatTermination.UNBOUNDED_CANDIDATE)
+    }
+
+    private suspend fun recessionFitsRows(ray: DoubleArray): Boolean {
+        for (i in 0 until m) {
+            val row = rowCols[i]
+            val coefficients = rowVals[i]
+            work.add(row.size.toLong())
+            if (i % CANCEL_POLL == 0 || solveControl.workExhausted()) {
+                pauseNumerical()
+                if (cancellation() || solveControl.workExhausted()) return false
+            }
+            var total = 0.0
+            var magnitude = 0.0
+            for (k in row.indices) {
+                val term = coefficients[k] * ray[row[k]]
+                total += term
+                magnitude += abs(term)
+            }
+            if (!magnitude.isFinite() || abs(total) > (row.size + 4.0) * UNIT_ROUNDOFF * magnitude) return false
+        }
+        return !cancellation()
     }
 
     private suspend fun restartPrimal(progress: SolveProgress): FloatLpResult? {

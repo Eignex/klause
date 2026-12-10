@@ -524,6 +524,10 @@ zero tolerance requires the exact defining relation and bound together.
 
 ### MiniZinc output rendering
 
+FlatZinc assignments come from the explicit output clause or the declarations
+marked `output_var` and `output_array`. A model with an empty output specification
+still emits a solution separator.
+
 Exact coordinates are emitted as `% klause-exact:` comments beside
 MiniZinc-compatible decimal assignments. Rational coordinates retain their fraction;
 irrational coordinates use `root(index;[c0,c1,...])`, naming the selected real root

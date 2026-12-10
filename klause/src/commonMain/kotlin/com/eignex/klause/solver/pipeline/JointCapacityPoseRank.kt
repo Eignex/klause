@@ -8,6 +8,7 @@ import com.eignex.klause.solver.evidence.SourceCoordinate
 import com.eignex.klause.solver.evidence.SourceProofContext
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
+import com.eignex.util.numbers.isZero
 
 internal data class JointCapacityPoseRank(
     val scope: SourceProofContext,
@@ -27,7 +28,7 @@ internal data class JointCapacityPoseRank(
             if (funding.availableWork <= work || !funding.reserveAllocation(bytes)) return null
             budget.observe(preparation = work)
             val costs = activationCosts(source) ?: return null
-            val active = BooleanArray(columns) { center.exactIntValue(it).signum() != 0 }
+            val active = BooleanArray(columns) { !center.exactIntValue(it).isZero() }
             val exchanges = mutableListOf<Exchange>()
             for (closing in 0 until columns) {
                 if (stop()) return null

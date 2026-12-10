@@ -5,6 +5,7 @@ import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.LinearRow
 import com.eignex.klause.ir.linearRows
 import com.eignex.util.numbers.BigInt
+import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.floorBigInt
 import com.eignex.util.numbers.magnitudeBitLength
 import com.eignex.util.numbers.toDouble
