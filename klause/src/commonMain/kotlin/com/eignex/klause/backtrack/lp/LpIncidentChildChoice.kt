@@ -51,14 +51,15 @@ internal class LpIncidentChildChoice(
         return if (applyAdvice) alternatives.asReversed() else alternatives
     }
 
-    fun commit(decision: SearchDecision, stamp: Int, state: () -> LpExactState?, current: () -> Boolean) {
-        val expected = nomination ?: return
+    fun commit(decision: SearchDecision, stamp: Int, state: () -> LpExactState?, current: () -> Boolean): Boolean {
+        val expected = nomination ?: return false
         clear()
         charge(1L)
         if (decision !== expected.decision || stamp != expected.stamp ||
             state() !== expected.state || !current()
-        ) return
+        ) return false
         observe(if (applyAdvice) "INCIDENT_CHILD_ORDER_COMMITTED" else "INCIDENT_CHILD_ORDER_WITHHELD")
+        return true
     }
 
     private fun LinearSplitBoxProjection.floor(decision: SearchDecision, cancelled: () -> Boolean): Long? =

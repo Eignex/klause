@@ -1750,6 +1750,7 @@ internal class ResumableMinimize(
         private var sourcePreference: Pair<RootPrimalTargets, Long>? = null
         private var sourceDecision: SearchDecision? = null
         private var sourceValueObserved = false
+        private var incidentTraces = 0
 
         override fun onBranch(variable: VarRef) {
             sourcePreference = null
@@ -1760,7 +1761,13 @@ internal class ResumableMinimize(
         override fun onCommit(decision: SearchDecision, depth: Int) {
             if (decision === sourceDecision) observeRootValueCommit(decision, depth)
             lpHints?.commit(decision, depth, params.cancellation)
-            lpHints?.commitIncidentOrder(decision, params.cancellation) { lpEngine.propagator.state }
+            val committed = lpHints?.commitIncidentOrder(decision, params.cancellation) { lpEngine.propagator.state }
+            if (committed == true && incidentTraces < 24) {
+                params.onEvent?.let { emit ->
+                    incidentTraces++
+                    emit(SearchEvent.FiniteIncidentOrder(depth, lpEngine.totalSolveWork(), decision))
+                }
+            }
         }
 
         override fun onRestart() {

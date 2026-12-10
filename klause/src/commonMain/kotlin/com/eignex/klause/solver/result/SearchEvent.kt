@@ -2,6 +2,7 @@ package com.eignex.klause.solver.result
 
 import com.eignex.klause.portfolio.PortfolioEvent
 import com.eignex.klause.solver.search.SearchComponentStop
+import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.solver.search.SearchStopCause
 
 /**
@@ -12,6 +13,9 @@ import com.eignex.klause.solver.search.SearchStopCause
  * thread: keep them cheap and non-blocking, and don't touch engine state from them.
  */
 sealed interface SearchEvent {
+    /** A finite incident forecast reached its committed decision, for diagnostic attribution. */
+    data class FiniteIncidentOrder(val depth: Int, val lpWork: Long, val decision: SearchDecision) : SearchEvent
+
     /** Retained component-terminal provenance; it supplies no completeness or retry authority. */
     data class BacktrackComponentStop(
         /** First component-terminal observation, retained across slice rearming. */

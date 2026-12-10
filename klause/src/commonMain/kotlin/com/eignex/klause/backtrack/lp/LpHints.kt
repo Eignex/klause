@@ -366,11 +366,14 @@ internal class LpHints(
         return choice.order(session, objective, alternatives, cutoff, state, stamp, current)
     }
 
-    fun commitIncidentOrder(decision: SearchDecision, cancelled: ExecutionControl, owner: () -> LpExactState?) {
+    fun commitIncidentOrder(
+        decision: SearchDecision,
+        cancelled: ExecutionControl,
+        owner: () -> LpExactState?,
+    ): Boolean =
         incidentChoice?.commit(decision, solveStamp, owner) {
             !cancelled() && freshRecord && incidentState != null && incidentState === incidentPoint?.model?.exactState
-        }
-    }
+        } == true
 
     private fun incidentSplitMatches(variable: VarRef, alternatives: List<SearchDecision>): Boolean {
         val point = value(variable)
