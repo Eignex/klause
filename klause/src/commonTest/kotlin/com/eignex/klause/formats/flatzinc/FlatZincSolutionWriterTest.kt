@@ -36,6 +36,22 @@ import kotlin.test.assertTrue
 
 class FlatZincSolutionWriterTest {
     @Test
+    fun `flat models without output items should write an empty solution block`() {
+        val source = "constraint float_min(5.5, 3.3, 3.3); solve satisfy;"
+        for (exactFloats in listOf(false, true)) {
+            val program = parseFlatZinc(source, exactFloats = exactFloats)
+            val problem = program.problem
+            val sample = Sample(BooleanArray(problem.numBoolVars), LongArray(problem.numIntVars),
+                problem.realLower.copyOf())
+
+            val output = writeFlatZincSolution(program, sample)
+
+            assertEquals(listOf("----------"), output.lineSequence().filter { it.isNotBlank() }
+                .filterNot { it.startsWith('%') }.toList())
+        }
+    }
+
+    @Test
     fun `valid decimal coordinates should need no adjustment allowance`() {
         val program = parseFlatZinc("var 0.0..2.0: x; solve satisfy;")
 
@@ -47,7 +63,7 @@ class FlatZincSolutionWriterTest {
 
     @Test
     fun `tolerance boundary coordinates should publish inside the bound`() {
-        val program = parseFlatZinc("var float: x; constraint float_le(2.0, x); solve minimize x;")
+        val program = parseFlatZinc("var float: x :: output_var; constraint float_le(2.0, x); solve minimize x;")
         val boundary = BigFraction.ofLong(2) - BigFraction.of(BIG_ONE, bigIntOf(10_000_000))
         val sample = Sample(BooleanArray(0), LongArray(0), doubleArrayOf(boundary.toDouble()), listOf(boundary))
 
@@ -64,7 +80,7 @@ class FlatZincSolutionWriterTest {
     @Test
     fun `coupled boundary coordinates should retain joint feasibility`() {
         val source = """
-            var float: x; var float: y;
+            var float: x :: output_var; var float: y :: output_var;
             constraint float_le(2.0, x);
             constraint float_le(2.0, y);
             constraint float_lin_eq([1000000000.0, -1000000000.0], [x, y], 0.0);
@@ -173,7 +189,7 @@ class FlatZincSolutionWriterTest {
 
     @Test
     fun `certified rational coordinates should accompany standard decimal assignments`() {
-        val program = parseFlatZinc("var float: x; solve minimize x;", exactFloats = true)
+        val program = parseFlatZinc("var float: x :: output_var; solve minimize x;", exactFloats = true)
         val third = BigFraction.of(bigIntOf(1), bigIntOf(3))
         val sample = Sample(BooleanArray(0), LongArray(0), doubleArrayOf(third.toDouble()), listOf(third))
 
@@ -243,7 +259,7 @@ class FlatZincSolutionWriterTest {
     @Test
     fun `solution writer should reconstruct set output from indicators`() {
         val src = """
-            var set of 1..3: s;
+            var set of 1..3: s :: output_var;
             constraint set_in(1, s);
             constraint set_in(3, s);
             constraint set_card(s, 2);
