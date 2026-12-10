@@ -414,15 +414,16 @@ The default screen requires ordering work within the factor cap and total pair
 incidence in rows and columns within eight times the nonzero count. The portfolio
 seats its workers using ordinary eligibility. Before materializing selected
 LP workers on integer-linear sources, it estimates the dense size from declared
-rows, counting each finite side of a ranged row that emits separately. If that
+rows, counting both sides declared by a ranged factor. If that
 estimate exceeds the base cap, it counts declared row pairs and nonzeros.
 The overlap screen can stop once even the most favorable remaining rows cannot
 bring total row pairs within the limit. The setting applies to the selected LP
 bounding recipes. Each owner applies funded checks when opened. Eligible
 owners check source column overlap before assembly and check the emitted layout
-and scalar width before numerical work. Zero coefficients consume source preparation
-work and contribute no incidence. Implied rows and
-unused columns can be absent from the layout. An explicit opt-in uses the component forecast
+and scalar width before numerical work. The assembled layout can omit implied rows
+and share a slack between compatible range sides. Zero coefficients consume source preparation
+work and contribute no incidence. Unused columns can be absent from the layout.
+An explicit opt-in uses the component forecast
 for factor funding and can admit higher-overlap layouts.
 The compact forecast pays for the initial factor attempt and full source pass.
 A default layout with exactly representable integer scalars can reserve the

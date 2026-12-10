@@ -106,7 +106,7 @@ class PortfolioBuilderTest {
     }
 
     @Test
-    fun `the default portfolio counts both emitted sides for sparse admission`() {
+    fun `the default portfolio counts both declared range sides in the dense size estimate`() {
         val range = ExactLinearInterval.of(intArrayOf(Term.ofIntVar(0), Term.ofIntVar(1)),
             listOf(BigFraction.ONE, BigFraction.ONE), BigFraction.ONE, BigFraction.ofLong(3))
         val problem = Problem(0, 2, Array(2) { IntDomain(0, 3) }, listOf(range),
