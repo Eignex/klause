@@ -294,6 +294,7 @@ class PropagationState private constructor(
     /** Mirror of [intMinReason] for the upper bound. */
     val intMaxReason: IntArray = prepared?.intMaxReason ?: (IntArray(problem.numIntVars) { -1 })
 
+    internal var selectorGrantTrace: SelectorGrantTrace? = null
     internal var integerRowLearning = false
     internal var integerRowAdmission = true
     internal var integerRowReuse = true

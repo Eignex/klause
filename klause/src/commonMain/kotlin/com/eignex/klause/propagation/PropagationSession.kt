@@ -1017,6 +1017,7 @@ class PropagationSession private constructor(
             val before = state.work
             try {
                 val factor = state.addLearnedIntegerRow(row, lbd)
+                state.selectorGrantTrace?.admitted(row, state)
                 if (scopeNextIntegerRow) {
                     scopeNextIntegerRow = false
                     if (decisionLevel > 0) {
