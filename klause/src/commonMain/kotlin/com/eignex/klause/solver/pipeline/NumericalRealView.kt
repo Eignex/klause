@@ -74,7 +74,11 @@ internal fun Problem.withNumericalRealSemantics(
             }
         }
         if (!changed || !scan.check()) return null
-        val mask = implied?.let { ids -> BooleanArray(rewritten.size).also { flags -> ids.forEach { flags[it] = true } } }
+        val mask = implied?.let { ids ->
+            BooleanArray(rewritten.size).also { flags ->
+                ids.forEach { flags[it] = true }
+            }
+        }
         val relations = rewritten.toTypedArray()
         val model = if (numIntVars == numColumns) {
             withFactors(relations, mask)

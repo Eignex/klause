@@ -66,9 +66,8 @@ internal fun Problem.provesUnboundedWithinTolerance(
     if (point.numIntVars != numIntVars || point.numBoolVars != numBoolVars) return false
     if (!descends(objective, direction)) return false
     val scope = RealToleranceScope.of(this)
-    if (scope.verify(this, located, SourceTolerance(policy.absolute), cancellation, integerRows = true)
-        !is Verification.Accepted
-    ) return false
+    val base = scope.verify(this, located, SourceTolerance(policy.absolute), cancellation, integerRows = true)
+    if (base !is Verification.Accepted) return false
     val slack = BigFraction.of(policy.absolute.numerator, policy.absolute.denominator)
     return factors.all { factor ->
         when {
