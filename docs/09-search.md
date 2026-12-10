@@ -350,7 +350,10 @@ fewer of them. Index construction is bounded and charged to the opening token; s
 [native arithmetic allowances](06-sessions.md#native-arithmetic-allowances).
 Solution-guided LP bounding may also replay a peer incumbent at resume, and an arm
 without a local incumbent replays a pooled incumbent after each restart, until a
-decision it led conflicts or the arm finds its own witness. Hints supply no incumbent, pruning or publication authority.
+decision it led conflicts or the arm finds its own witness. The LP-tree arm imports
+pooled values on resume and restart as selector or phase preferences, preserving
+ordinary alternative ordering for those imports.
+Hints supply no incumbent, pruning or publication authority.
 
 A non-restarting retained complete optimization worker with an external cutoff reads
 the current pooled assignment at its first root and adopts it as a local incumbent
