@@ -3,6 +3,7 @@ package com.eignex.klause.lp.relaxation
 import com.eignex.klause.factor.arithmetic.ExactLinear
 import com.eignex.klause.factor.arithmetic.ExactLinearInterval
 import com.eignex.klause.factor.arithmetic.Linear
+import com.eignex.klause.factor.arithmetic.RealLinearInterval
 import com.eignex.klause.factor.arithmetic.ReifiedPseudoBoolean
 import com.eignex.klause.factor.arithmetic.indicatedLinearForm
 import com.eignex.klause.ir.Factor
@@ -161,18 +162,26 @@ internal class LpSourceRowTemplate(
         return LpSourceBoundRow(integers[0], relation, -bound)
     }
 
+    fun implied(builder: RelaxationBuilder): Boolean {
+        val condition = boundCondition ?: return false
+        return (builder as? LpBoundRowBuilder)?.boundRowImplied(
+            condition.variable, condition.relation, condition.threshold,
+        ) == true
+    }
+
     fun emit(builder: RelaxationBuilder, projection: LinearLpProjection): LpSourceRowUse {
-        val condition = boundCondition
-        if (condition != null && (builder as? LpBoundRowBuilder)?.boundRowImplied(
-                condition.variable, condition.relation, condition.threshold) == true
-        ) return LpSourceRowUse.IMPLIED
+        if (implied(builder)) return LpSourceRowUse.IMPLIED
+        emitRequired(builder, projection)
+        return LpSourceRowUse.REPLAYED
+    }
+
+    fun emitRequired(builder: RelaxationBuilder, projection: LinearLpProjection) {
         if (integers != null) {
-            if (row.relation == LinearOp.NE) return LpSourceRowUse.REPLAYED
+            if (row.relation == LinearOp.NE) return
             val columns = IntArray(integers.size) { builder.intColumn(integers[it]) }
             builder.row(columns, requireNotNull(coefficients), row.relation, bound)
         } else if (exactSource) row.emitExactLpRelaxation(builder)
         else row.emitLpRelaxation(builder, projection)
-        return LpSourceRowUse.REPLAYED
     }
 }
 
@@ -299,7 +308,22 @@ internal class LpPreparationTemplates private constructor(
 
     fun emit(problem: Problem, factorId: Int, builder: RelaxationBuilder, projection: LinearLpProjection): Int {
         require(source === problem) { "LP templates belong to a different prepared source" }
+        val factor = factors[factorId].factor
         val rows = factors[factorId].rows ?: return -1
+        if (rows.size == 2 && (factor is ExactLinearInterval || factor is RealLinearInterval)) {
+            val lowerImplied = rows.first().implied(builder)
+            val upperImplied = rows.last().implied(builder)
+            if (!lowerImplied && !upperImplied) {
+                when (factor) {
+                    is ExactLinearInterval -> factor.emitExactLpRelaxation(builder)
+                    is RealLinearInterval -> factor.emitLpRelaxation(builder, projection)
+                }
+                return 0
+            }
+            if (!lowerImplied) rows.first().emitRequired(builder, projection)
+            if (!upperImplied) rows.last().emitRequired(builder, projection)
+            return if (lowerImplied && upperImplied) 2 else 1
+        }
         var omitted = 0
         for (row in rows) if (row.emit(builder, projection) == LpSourceRowUse.IMPLIED) omitted++
         return omitted
