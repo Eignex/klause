@@ -229,6 +229,21 @@ class FloatEvidenceTest {
     }
 
     @Test
+    fun `both floating child checks reuse the parent row intervals`() {
+        val state = LpExactState(assertNotNull(openColumnModel().authoritativeModel()))
+        val model = assertNotNull(state.ownerWorkingModel())
+        val meter = LpProjectionMeter(10_000L)
+        val checker = FloatDeductionCertificate.ChildBounds(model, meter)
+        val dual = doubleArrayOf(0.5)
+
+        assertNotNull(checker.lowerBound(dual, FloatChildSide(2, true, 50_000_000.0)))
+        val firstWork = meter.work
+        assertNotNull(checker.lowerBound(dual, FloatChildSide(2, false, 50_000_001.0)))
+
+        assertTrue(meter.work - firstWork < firstWork)
+    }
+
+    @Test
     fun `a reduced cost within rounding on a side no row bounds should count as zero`() {
         val model = LpBuilder().apply {
             addVar(0L, 10L, cost = 1L)
