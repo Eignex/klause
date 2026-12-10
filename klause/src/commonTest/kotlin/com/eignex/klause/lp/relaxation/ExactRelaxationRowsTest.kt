@@ -60,7 +60,8 @@ class ExactRelaxationRowsTest {
             numRealVars = 1, realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(2.0),
         )
 
-        val exact = assertNotNull(CpToLpRelaxation(problem, null).build(RootDomains(problem)).model.authoritativeModel())
+        val exact =
+            assertNotNull(CpToLpRelaxation(problem, null).build(RootDomains(problem)).model.authoritativeModel())
 
         assertEquals(1, exact.m)
         assertEquals(
