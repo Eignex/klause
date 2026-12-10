@@ -18,6 +18,20 @@ internal class LpNumericalChildCutoff(
     private val apply: Boolean,
     private val observe: (String) -> Unit,
 ) {
+    fun canPrepare(engine: LpEngine): Boolean {
+        observe("EARLY_OFFER")
+        val quote = 12L * parent.model.numVars + LpNodeOverhead.EDIT * parent.model.extent()
+        if (quote > engine.numericalBranchProbeAllowance()) {
+            observe("EARLY_FUNDING_DECLINED")
+            return false
+        }
+        if (!engine.ownsNumericalBranchPoint(parent.model)) {
+            observe("EARLY_OWNER_DECLINED")
+            return false
+        }
+        return true
+    }
+
     fun applyTo(engine: LpEngine, child: LpRelaxation, cutoff: Double, cancellation: ExecutionControl): Boolean {
         observe("LP_CHECK")
         if (!engine.numericalDeductions || !cutoff.isFinite() || cancellation()) return false

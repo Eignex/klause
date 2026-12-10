@@ -2155,6 +2155,25 @@ internal class LpEngine(
         }
     }
 
+    private fun pruneSkippedNumericalChild(
+        relaxer: CpToLpRelaxation, session: PropagationSession, effectiveBound: Double,
+    ): Boolean {
+        val checked = lpHints?.numericalChildCutoff() ?: return false
+        val cancellation = params.cancellation
+        if (cancellation() || !checked.canPrepare(this)) return false
+        val previousPendingWork = pendingSolveOps
+        return try {
+            val relaxation = nodeRelaxation(relaxer, session) ?: return false
+            checked.applyTo(this, relaxation, effectiveBound, cancellation)
+        } catch (_: CheckedLongOverflowException) {
+            false
+        } catch (_: LpAssemblyCancelled) {
+            false
+        } finally {
+            pendingSolveOps = previousPendingWork
+        }
+    }
+
     private inner class LpSimplexBound : RelaxationBound {
         override val applicable: Boolean get() = lpRelaxer != null
 
@@ -2190,7 +2209,7 @@ internal class LpEngine(
                         !lpLadder.shouldRun()
                     )
             ) {
-                return false
+                return pruneSkippedNumericalChild(lpRelaxerL, session, effectiveBound)
             }
             val cutsAllowed = lpLadder.cutsEnabled
             val depth = session.decisionLevel
