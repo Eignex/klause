@@ -73,6 +73,8 @@ internal class ExactLinearIntervalPayload(
     val coefficients: List<@Serializable(with = BigIntSerializer::class) BigInt>,
     @Serializable(with = BigIntSerializer::class) val lower: BigInt? = null,
     @Serializable(with = BigIntSerializer::class) val upper: BigInt? = null,
+    @Serializable(with = BigIntSerializer::class) val lowerDivisor: BigInt = BIG_ONE,
+    @Serializable(with = BigIntSerializer::class) val upperDivisor: BigInt = BIG_ONE,
 )
 
 @Serializable
@@ -178,7 +180,7 @@ private fun ExactLinearPayload.toExactLinear(): ExactLinear {
 }
 
 private fun ExactLinearInterval.payload() = ExactLinearIntervalPayload(
-    IntArray(size, ::ref), List(size, ::coefficient), interval.lower, interval.upper,
+    IntArray(size, ::ref), List(size, ::coefficient), interval.lower, interval.upper, lowerDivisor, upperDivisor,
 )
 
 private fun ExactLinearIntervalPayload.toInterval(): ExactLinearInterval = ExactLinearInterval.of(
@@ -186,6 +188,7 @@ private fun ExactLinearIntervalPayload.toInterval(): ExactLinearInterval = Exact
     coefficients.map { BigFraction.of(it, BIG_ONE) },
     lower?.let { BigFraction.of(it, BIG_ONE) },
     upper?.let { BigFraction.of(it, BIG_ONE) },
+    lowerDivisor to upperDivisor,
 )
 
 internal fun linearFactorCodecs(): List<FactorCodec<*, *>> = listOf(
@@ -224,7 +227,10 @@ internal fun linearFactorCodecs(): List<FactorCodec<*, *>> = listOf(
                 row.interval.upperStrict,
             )
         },
-        { RealLinearInterval.of(it.vars, it.coefficients, it.lower, it.upper, it.lowerStrict, it.upperStrict) },
+        {
+            require(!it.lowerStrict && !it.upperStrict) { "a real interval must have closed sides" }
+            RealLinearInterval.of(it.vars, it.coefficients, it.lower, it.upper)
+        },
     ),
     factorCodec<LinearIndicator, LinearIndicatorPayload>(
         "linearIndicator",

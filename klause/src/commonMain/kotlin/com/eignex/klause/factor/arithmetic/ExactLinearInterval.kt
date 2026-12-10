@@ -6,6 +6,7 @@ import com.eignex.klause.ir.IntegerConstants
 import com.eignex.klause.ir.IntegralConstants
 import com.eignex.klause.ir.LinearForm
 import com.eignex.klause.ir.LinearOp
+import com.eignex.klause.ir.LinearRow
 import com.eignex.klause.ir.LinearRowSet
 import com.eignex.klause.ir.MixedVars
 import com.eignex.klause.ir.StructuralKey
@@ -16,11 +17,14 @@ import com.eignex.klause.ir.WideConstants
 import com.eignex.klause.ir.WideConsts
 import com.eignex.klause.ir.constsOf
 import com.eignex.util.numbers.BIG_ONE
+import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
+import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.div
 import com.eignex.util.numbers.fitsLong
 import com.eignex.util.numbers.gcd
+import com.eignex.util.numbers.rem
 import com.eignex.util.numbers.times
 import com.eignex.util.numbers.toLongExact
 
@@ -28,6 +32,8 @@ internal class ExactLinearInterval private constructor(
     private val references: IntArray,
     coefficients: Array<BigInt>,
     val interval: LinearRowSet.Interval<BigInt>,
+    val lowerDivisor: BigInt,
+    val upperDivisor: BigInt,
 ) : Factor {
     private val compact = if (interval.lower?.fitsLong() != false && interval.upper?.fitsLong() != false &&
         coefficients.all { it.fitsLong() }
@@ -53,16 +59,40 @@ internal class ExactLinearInterval private constructor(
 
     internal val coefficientStorage = constants(checkNotNull(interval.upper ?: interval.lower))
 
-    override val linearForm: LinearForm.Conjunction = LinearForm.Conjunction(buildList {
+    override val linearForm: LinearForm.Conjunction = if (lowerDivisor == BIG_ONE && upperDivisor == BIG_ONE) {
+        LinearForm.Conjunction(sideRows())
+    } else {
+        val sourceSides = lazy { sideRows(tolerance = true) }
+        LinearForm.Conjunction(sideRows()) { sourceSides.value }
+    }
+
+    private fun sideRows(tolerance: Boolean = false): List<LinearRow> = buildList {
         val lower = interval.lower
         val upper = interval.upper
-        if (lower != null && lower == upper) {
-            add(TaggedLinearRow(references, coefficientStorage, LinearOp.EQ))
-        } else {
-            lower?.let { add(TaggedLinearRow(references, constants(it), LinearOp.GE)) }
-            upper?.let { add(TaggedLinearRow(references, coefficientStorage, LinearOp.LE)) }
+        fun row(op: LinearOp, bound: BigInt, divisor: BigInt) {
+            val storage = if (tolerance && divisor != BIG_ONE) sourceConstants(bound, divisor) else constants(bound)
+            add(TaggedLinearRow(references, storage, op))
         }
-    })
+        if (lower != null && lower == upper) {
+            row(LinearOp.EQ, lower, lowerDivisor)
+        } else {
+            lower?.let { row(LinearOp.GE, it, lowerDivisor) }
+            upper?.let { row(LinearOp.LE, it, upperDivisor) }
+        }
+    }
+
+    // Absolute slack is applied in the individual side's denominator-cleared scale.
+    private fun sourceConstants(bound: BigInt, divisor: BigInt): IntegralConstants {
+        val sourceBound = bound / divisor
+        val sourceCoefficients = Array(size) { coefficient(it) / divisor }
+        return if (sourceBound.fitsLong() && sourceCoefficients.all { it.fitsLong() }) {
+            IntegerConstants(
+                constsOf(LongArray(size) { sourceCoefficients[it].toLongExact() }), sourceBound.toLongExact(),
+            )
+        } else {
+            WideConstants(WideConsts(sourceCoefficients), sourceBound)
+        }
+    }
 
     override fun remap(mapping: VarRemap): ExactLinearInterval = of(
         IntArray(size) { index ->
@@ -73,6 +103,7 @@ internal class ExactLinearInterval private constructor(
         List(size) { BigFraction.of(coefficient(it), BIG_ONE) },
         interval.lower?.let { BigFraction.of(it, BIG_ONE) },
         interval.upper?.let { BigFraction.of(it, BIG_ONE) },
+        lowerDivisor to upperDivisor,
     )
 
     override fun structuralKey(): StructuralKey = StructuralKey.of(FactorKind.LINEAR_INTERVAL) {
@@ -85,6 +116,8 @@ internal class ExactLinearInterval private constructor(
         }
         scalar(interval.lower)
         scalar(interval.upper)
+        scalar(lowerDivisor)
+        scalar(upperDivisor)
         int(size)
         for (index in references.indices) {
             int(ref(index))
@@ -98,17 +131,36 @@ internal class ExactLinearInterval private constructor(
             coefficients: List<BigFraction>,
             lower: BigFraction?,
             upper: BigFraction?,
+            sourceDivisors: Pair<BigInt, BigInt>? = null,
         ): ExactLinearInterval {
             require(lower != null || upper != null) { "a linear interval must have a finite side" }
-            val divisor = if (lower == null) checkNotNull(upper).den else if (upper == null) lower.den
-            else lower.den / lower.den.gcd(upper.den) * upper.den
-            val terms = ExactLinear.normalizeTerms(refs, coefficients, divisor)
-            val scale = BigFraction.of(terms.denominator, BIG_ONE)
+            val terms = ExactLinear.normalizeTerms(refs, coefficients, BIG_ONE)
+            val lowerScale = lower?.let { lcm(terms.denominator, it.den) } ?: BIG_ONE
+            val upperScale = upper?.let { lcm(terms.denominator, it.den) } ?: BIG_ONE
+            val scale = lcm(lowerScale, upperScale)
+            val fraction = BigFraction.of(scale, BIG_ONE)
+            val scaled = Array(terms.coefficients.size) { (terms.coefficients[it] * fraction).num }
+            val low = lower?.let { (it * fraction).num }
+            val high = upper?.let { (it * fraction).num }
+            val lowDivisor = sourceDivisors?.first ?: if (low == null) BIG_ONE else scale / lowerScale
+            val highDivisor = sourceDivisors?.second ?: if (high == null) BIG_ONE else scale / upperScale
+            if (sourceDivisors != null) {
+                require(validSourceDivisor(low, scaled, lowDivisor) && validSourceDivisor(high, scaled, highDivisor)) {
+                    "source side scale must divide the interval coefficients and its bound"
+                }
+                require(low != high || lowDivisor == highDivisor) {
+                    "an equality must use the same scale on both sides"
+                }
+            }
             return ExactLinearInterval(
-                terms.references,
-                Array(terms.coefficients.size) { (terms.coefficients[it] * scale).num },
-                LinearRowSet.Interval(lower?.let { (it * scale).num }, upper?.let { (it * scale).num }),
+                terms.references, scaled, LinearRowSet.Interval(low, high), lowDivisor, highDivisor,
             )
         }
+
+        private fun validSourceDivisor(bound: BigInt?, values: Array<BigInt>, divisor: BigInt): Boolean =
+            divisor == BIG_ONE || (bound != null && divisor > BIG_ONE &&
+                bound % divisor == BIG_ZERO && values.all { it % divisor == BIG_ZERO })
+
+        private fun lcm(left: BigInt, right: BigInt): BigInt = left / left.gcd(right) * right
     }
 }

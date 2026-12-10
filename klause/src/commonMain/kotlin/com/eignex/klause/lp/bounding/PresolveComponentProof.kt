@@ -1,6 +1,7 @@
 package com.eignex.klause.lp.bounding
 
 import com.eignex.klause.factor.arithmetic.ExactLinear
+import com.eignex.klause.factor.arithmetic.ExactLinearInterval
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.LinearOp
@@ -111,11 +112,14 @@ private fun BakedProblem.hasCompactSourceBlock(token: ExecutionControl): Boolean
     val present = BooleanArray(numIntVars)
     val leaders = IntArray(numFactors) { -1 }
     var entries = 0L
+    var emittedRows = numFactors.toLong()
     for ((index, factor) in factors.withIndex()) {
         if (token()) return false
         val variables = factor.proofRowVariables(token) ?: return false
+        val sides = factor.proofRowCount()
+        emittedRows += sides - 1
         if (variables.isEmpty()) continue
-        entries += variables.size
+        entries += variables.size.toLong() * sides
         val first = variables[0]
         leaders[index] = first
         for (variable in variables) {
@@ -125,7 +129,9 @@ private fun BakedProblem.hasCompactSourceBlock(token: ExecutionControl): Boolean
     }
     val rows = IntArray(numIntVars)
     val columns = IntArray(numIntVars)
-    for (leader in leaders) if (leader >= 0) rows[connected.find(leader)]++
+    for ((index, leader) in leaders.withIndex()) {
+        if (leader >= 0) rows[connected.find(leader)] += factors[index].proofRowCount()
+    }
     for (column in present.indices) if (present[column]) columns[connected.find(column)]++
     var blocks = 0
     var compact = false
@@ -134,8 +140,7 @@ private fun BakedProblem.hasCompactSourceBlock(token: ExecutionControl): Boolean
         blocks++
         if (isCompactProofBlock(rows[root], columns[root])) compact = true
     }
-    // Each admitted factor emits at most one row over its integer terms. Assembly charges by batch.
-    val assemblyWork = LpNodeOverhead.BUILD * (numIntVars.toLong() + numFactors + entries)
+    val assemblyWork = LpNodeOverhead.BUILD * (numIntVars + emittedRows + entries)
     return blocks in 2..MAX_COMPONENTS && compact && token.canAffordProofWork(assemblyWork)
 }
 
@@ -147,8 +152,14 @@ private fun Factor.proofRowVariables(token: ExecutionControl): IntArray? = when 
         !strict && activator == LinearRow.ALWAYS && relation != LinearOp.NE &&
             token.reserveProofWork(4L * size) && compactRelaxationSupported()
     }
+    is ExactLinearInterval -> intVars.takeIf {
+        token.reserveProofWork(4L * size * proofRowCount()) && linearForm.rows.all { it.compactRelaxationSupported() }
+    }
     else -> null
 }
+
+private fun Factor.proofRowCount(): Int =
+    if (this is ExactLinearInterval) linearForm.rows.size else 1
 
 private fun prepareProofParent(problem: BakedProblem, token: ExecutionControl): LpModel {
     // The proof query owns no objective, template or mutable search state.

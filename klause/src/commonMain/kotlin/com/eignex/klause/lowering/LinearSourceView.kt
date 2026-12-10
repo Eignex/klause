@@ -155,7 +155,9 @@ internal fun lowerLinearSource(
             )
             val guard = original.indicator
             factors += if (guard == null) interval else {
-                LinearIntervalIndicator(Term.intVar(columns[guard.column]), guard.whenOne, interval as ExactLinearInterval)
+                LinearIntervalIndicator(
+                    Term.intVar(columns[guard.column]), guard.whenOne, interval as ExactLinearInterval,
+                )
             }
         } else {
             original.lower?.let { add(it.fraction(), LinearOp.GE) }

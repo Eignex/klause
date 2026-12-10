@@ -155,7 +155,8 @@ private fun Factor.generalExecutionCapabilities(): FactorExecutionCapabilities? 
     is Distinct -> if (variables.reals.isEmpty()) finiteFiltering else
         realArithmetic.copy(relaxation = RelaxationCapability.NONE)
     is ExactLinear, is ExactLinearInterval -> if (variables.reals.isNotEmpty()) realArithmetic else boundRelaxation
-    is LinearIndicator, is LinearIntervalIndicator -> if (variables.reals.isNotEmpty()) realArithmetic else filteringRelaxation
+    is LinearIndicator, is LinearIntervalIndicator ->
+        if (variables.reals.isNotEmpty()) realArithmetic else filteringRelaxation
     is Linear -> if (constants is RealConstants) realArithmetic else boundRelaxation
     is Circuit, is Cumulative, is Diffn -> filteringRelaxation
     is ComparisonClause, is Xor, is LexLess, is Sort, is AllDifferentTuples -> finiteFiltering

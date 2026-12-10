@@ -55,8 +55,12 @@ internal class LinearIntervalPropagator(val source: ExactLinearInterval) : Propa
         } else {
             val coefficients = checkNotNull(wide)
             val (lo, hi) = wideSumRange(state, vars, coefficients)
-            if (interval.upper?.let { lo > it } == true) return wideSideReason(state, vars, coefficients, true, -1, null)
-            if (interval.lower?.let { hi < it } == true) return wideSideReason(state, vars, coefficients, false, -1, null)
+            if (interval.upper?.let { lo > it } == true) {
+                return wideSideReason(state, vars, coefficients, true, -1, null)
+            }
+            if (interval.lower?.let { hi < it } == true) {
+                return wideSideReason(state, vars, coefficients, false, -1, null)
+            }
         }
         return collectLinearTightenAntecedents(state, vars, excludeIdx = -1, extraLit = 0)
     }
