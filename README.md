@@ -48,9 +48,7 @@ Klause uses its linear programming (LP) engine to guide constraint search and to
 
 Klause and CP-SAT both update LP bounds in place and reuse simplex state. Klause can turn a conditional row off on backtracking by relaxing its bounds in place. That keeps the matrix assembled and can preserve the sparse LU factors across compatible bound changes. CP-SAT's constraint manager can add cuts to tighten the relaxation and drop inactive rows to keep it smaller. When the selection of rows changes, CP-SAT rebuilds the matrix and warm-starts the solve from its saved basis.
 
-The LP engine itself uses floating-point revised simplex, the same algorithm family as GLOP, the LP solver used by CP-SAT. Both maintain a factorization of the simplex basis. Klause uses Forrest-Tomlin updates, and GLOP defaults to middle product form updates.
-
-In exact mode, Klause checks LP results with exact arithmetic and can continue the solve in exact arithmetic if a numerical result is inconclusive. CP-SAT can use exact integer arithmetic to check bounds and conflicts derived from GLOP. Z3's linear real arithmetic solver keeps an exact tableau as search asserts and retracts bounds, so it can derive conflicts directly from that tableau. Its pivots can become more expensive as the fractions grow.
+Klause's main LP engine uses floating-point revised simplex with Forrest-Tomlin basis updates. GLOP, the LP solver used by CP-SAT, also uses revised simplex. In exact mode, Klause checks results with exact arithmetic and can switch to an exact tableau for feasibility checks. Z3's linear real arithmetic solver maintains an exact tableau throughout search.
 
 SMT-LIB uses exact mode by default in Klause. MPS and FlatZinc default to numerical checks with small tolerances and also support exact mode. See the [LP engine documentation](docs/21-lp-engine.md#lp-certification).
 
