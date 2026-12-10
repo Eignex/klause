@@ -463,7 +463,9 @@ internal fun LpModel.floatProjectionAuthoritative(): Boolean {
         upper.indices.all { !hasUpper[it] || upper[it] in exactRange } && objConstant in exactRange
 }
 
-internal class FloatEvidenceModel(val model: LpModel) {
+internal class FloatChildSide(val column: Int, val upper: Boolean, val side: Double)
+
+internal class FloatEvidenceModel(val model: LpModel, private val child: FloatChildSide? = null) {
     private val source = model.exactState?.model
     val n: Int get() = model.n
     val m: Int get() = model.m
@@ -480,17 +482,24 @@ internal class FloatEvidenceModel(val model: LpModel) {
         ?: (model.rowGlobal.getOrElse(i) { false } || model.rowPremises.getOrNull(i) != null)
 
     // A probe endpoint stands in for an open side.
-    fun lower(column: Int): Double = if (model.hasFiniteLower(column) && !probeClamped(column, model.probeClampedLo)) {
-        model.lowerD(column)
-    } else {
-        Double.NEGATIVE_INFINITY
+    fun lower(column: Int): Double {
+        val sourceLower = if (model.hasFiniteLower(column) && !probeClamped(column, model.probeClampedLo)) {
+            model.lowerD(column)
+        } else Double.NEGATIVE_INFINITY
+        val side = child
+        return if (side != null && side.column == column && !side.upper) maxOf(sourceLower, side.side)
+        else sourceLower
     }
-    fun upper(column: Int): Double = source?.let {
-        it.column(column).bounds.upper?.number?.approximation ?: Double.POSITIVE_INFINITY
-    } ?: if (model.hasFiniteUpper(column) && !probeClamped(column, model.probeClampedHi)) {
-        model.upperD(column)
-    } else {
-        Double.POSITIVE_INFINITY
+
+    fun upper(column: Int): Double {
+        val sourceUpper = source?.let {
+            it.column(column).bounds.upper?.number?.approximation ?: Double.POSITIVE_INFINITY
+        } ?: if (model.hasFiniteUpper(column) && !probeClamped(column, model.probeClampedHi)) {
+            model.upperD(column)
+        } else Double.POSITIVE_INFINITY
+        val side = child
+        return if (side != null && side.column == column && side.upper) minOf(sourceUpper, side.side)
+        else sourceUpper
     }
 
     private fun probeClamped(column: Int, clamped: BooleanArray): Boolean =
@@ -564,6 +573,33 @@ internal class FloatDeductionCertificate private constructor(
         return if (steps < Long.MAX_VALUE.toDouble()) steps.toLong() else null
     }
 
+    internal class ChildBounds(private val model: LpModel, private val meter: LpProjectionMeter) {
+        private val entries = (model.doubleView?.colPtr ?: model.csc.colPtr)[model.n].toLong()
+
+        // A row-implied interval for the parent holds in both restricted children.
+        private val parentRows = lazy {
+            meter.reserve(8L * entries + 8L * model.numVars + 12L * model.m,
+                24L * entries + 48L * model.numVars + 72L * model.m, matrix = false)
+            RowView(FloatEvidenceModel(model))
+        }
+
+        fun lowerBound(y: DoubleArray, side: FloatChildSide): Double? {
+            if (model.exactState == null || !model.finiteExactInput() ||
+                side.column !in 0 until model.n || !side.side.isFinite()
+            ) return null
+            val view = FloatEvidenceModel(model, side)
+            if (view.lower(side.column) > view.upper(side.column)) return null
+            meter.reserve(4L * entries + 12L * model.numVars + 8L * model.m,
+                64L * model.numVars + 24L * model.m, matrix = false)
+            val rows = lazy {
+                meter.reserve(8L * entries + 4L * model.numVars + 4L * model.m,
+                    16L * model.numVars + 24L * model.m, matrix = false)
+                parentRows.value
+            }
+            return build(view, rows, y, arrayOf("INPUT"))?.lowerBound
+        }
+    }
+
     companion object {
         // Null when a reduced cost beyond its rounding meets a side no row bounds.
         fun of(
@@ -574,16 +610,18 @@ internal class FloatDeductionCertificate private constructor(
         ): FloatDeductionCertificate? {
             val timer = LpPhaseTimer(observer, LpSolvePhase.NODE_DEDUCTION)
             val declined = arrayOf("INPUT")
-            return build(node, y, declined).also {
+            return (if (y.size == node.model.m && node.finite) build(node.evidence, node.rows, y, declined)
+            else null).also {
                 timer.finish(if (it != null) "FLOAT_COMPLETE" else "FLOAT_${declined[0]}")
             }
         }
 
         @Suppress("ReturnCount", "CyclomaticComplexMethod", "LongMethod")
-        private fun build(node: FloatNodeView, y: DoubleArray, declined: Array<String>): FloatDeductionCertificate? {
-            val model = node.model
-            if (y.size != model.m || !node.finite) return null
-            val view = node.evidence
+        private fun build(
+            view: FloatEvidenceModel, rows: Lazy<RowView>, y: DoubleArray, declined: Array<String>,
+        ): FloatDeductionCertificate? {
+            val model = view.model
+            if (y.size != model.m) return null
             val scale = view.scale
             if (!(scale > 0.0) || !scale.isFinite()) return null
             val duals = repairedDuals(view, y) ?: return null
@@ -597,7 +635,6 @@ internal class FloatDeductionCertificate private constructor(
             val reduced = DoubleArray(view.numVars)
             val sides = ByteArray(view.numVars)
             val citedRows = BooleanArray(view.m)
-            val rows = node.rows
             val cache = IntArray(2 * view.m) { NONE_CITED }
 
             // An open side is priced at the tightest bound one row implies; that row and each side the implied bound
