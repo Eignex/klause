@@ -106,6 +106,43 @@ class PortfolioProofCoverageTest {
     }
 
     @Test
+    fun `a stalled incumbent should redirect heuristic turns to a retained proof worker`() {
+        val ordinary = retainedTurns(ArmFamily.LocalSearch, prioritizeStagnantProof = false)
+
+        val funded = retainedTurns(ArmFamily.LocalSearch, prioritizeStagnantProof = true)
+
+        assertTrue(funded > ordinary, "retained turns under ordinary and stagnation funding: $ordinary and $funded")
+    }
+
+    @Test
+    fun `a stalled incumbent should preserve discretionary complete worker turns`() {
+        val ordinary = retainedTurns(ArmFamily.Backtrack, prioritizeStagnantProof = false)
+
+        val funded = retainedTurns(ArmFamily.Backtrack, prioritizeStagnantProof = true)
+
+        assertEquals(ordinary, funded)
+    }
+
+    private fun retainedTurns(donor: ArmFamily, prioritizeStagnantProof: Boolean): Int {
+        val clock = TestTimeSource()
+        val visits = IntArray(3)
+        val workers = List(3) { arm ->
+            trackingWorker("worker$arm", arm, ScriptedSearch({ arm == 0 && it == 0 }) {
+                visits[arm]++
+                clock += 500.milliseconds
+            }).also {
+                if (arm == 0) it.family = donor
+                it.restartingSearch = arm != 1
+            }
+        }
+        Portfolio(workers, fixedBandit(3, 2), reseedStaleThreshold = 0).also {
+            it.runTimeSource = clock
+            it.prioritizeStagnantProof = prioritizeStagnantProof
+        }.use { it.minimize(ExecutionControl { visits.sum() >= 32 }) }
+        return visits[1]
+    }
+
+    @Test
     fun `silent retained traversal should prove before long rewarded segments consume the remaining time`() {
         val clock = TestTimeSource()
         val visits = IntArray(2)
