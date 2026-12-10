@@ -76,6 +76,7 @@ internal class IntegerConflictLearner(private val state: PropagationState) {
             }
             val duplicate = state.learned.integerRows?.any {
                 budget.spend()
+                if (it.outsidePublicationSubtree) return@any false
                 if (it.row.directionHash == row.directionHash) budget.spend(row.variables.size.toLong())
                 it.row.subsumes(row)
             } == true
