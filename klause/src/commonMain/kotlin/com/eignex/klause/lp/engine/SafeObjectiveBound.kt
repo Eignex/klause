@@ -81,6 +81,7 @@ internal fun LpModel.numericalVariableBound(
     clamped: Boolean,
     observer: LpCertificationObserver?,
 ): Long? {
+    if (!result.optimal || result.exactState !== exactState) return null
     val bound = FloatDeductionCertificate.of(this, result.duals, observer)?.lowerBound ?: return null
     return orientedVariableBound(bound, objectiveCol, maximize, clamped)
 }
