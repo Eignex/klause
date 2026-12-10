@@ -116,7 +116,9 @@ internal class AlnsWorkerConfig private constructor(
         onEvent: ((worker: String, event: SearchEvent) -> Unit)?,
         pools: SharedPools?,
     ): PortfolioWorker {
-        if (!numericalCompletion && problem.numRealVars > 0) problem.fixedDiscreteSample()?.let { fixed ->
+        val floatLp = numericalLp || problem.semantics.relaxesFeasibility
+        val residualCompletion = numericalCompletion || floatLp
+        if (!residualCompletion && problem.numRealVars > 0) problem.fixedDiscreteSample()?.let { fixed ->
             return finiteExactNeighborhoodWorker(problem, fixed, objective, nodeBudget, true, seed + index, armId)
         }
         val evidenceModel = ModelIdentity.of(problem, objective)
@@ -134,14 +136,14 @@ internal class AlnsWorkerConfig private constructor(
                 problem,
                 definitionalSweep = definitionalSweep,
                 perMoveInvariants = definitionalSweep != null,
-                completion = if (numericalCompletion && problem.numRealVars > 0)
-                    LeafRealCompletion(problem, objective, toleranceCheck) else null,
+                completion = if (residualCompletion && problem.numRealVars > 0)
+                    LeafRealCompletion(problem, objective, toleranceCheck, numericalLp = floatLp) else null,
             ).apply {
                 matchedPools?.localSearchProjection?.let { engine.projection = it }
                 matchedPools?.localSearchInvariants?.let { engine.invariantNetwork = it }
             },
             repairOperators = BacktrackRepair.Defaults,
-            backtrack = BacktrackSolver(problem, LpSolveContext.finite(numericalLp)),
+            backtrack = BacktrackSolver(problem, LpSolveContext.finite(floatLp)),
             backtrackParams = BacktrackParams(
                 randomSeed = seed + index,
                 clauseExchange = PoolClauseExchange(repairClauses, skipPermanent = true,

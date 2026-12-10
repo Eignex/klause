@@ -187,7 +187,7 @@ class LeafRealCompletionTest {
         val check: (Sample) -> Boolean = { linear.checkMpsWitness(values(it.ints, it.reals)) != null }
 
         val cp = leafRealFeasibility(source.model, objective, sample, context = context, toleranceCheck = check)
-        val completion = LeafRealCompletion(source.model, objective, check, context)
+        val completion = LeafRealCompletion(source.model, objective, check, context = context)
             .complete(sample, ExecutionControl.Never)
 
         assertEquals(LpVerdict.TOLERANCE_OPTIMUM, cp.verdict)
@@ -210,7 +210,7 @@ class LeafRealCompletionTest {
         val checks = listOf<((Sample) -> Boolean)?>(null, { false })
 
         for (check in checks) {
-            val completion = LeafRealCompletion(problem, objective, check, context)
+            val completion = LeafRealCompletion(problem, objective, check, context = context)
                 .complete(candidate(2, 0.4), ExecutionControl.Never)
 
             assertTrue(assertIs<Completion.Undecided>(completion).work > 0L)
@@ -262,8 +262,10 @@ class LeafRealCompletionTest {
             val objective = source.objective!!.toLinearObjective().negated()
             val check: (Sample) -> Boolean = { sample ->
                 linear.checkMpsWitness(source.columns.map {
-                    if (it.real) sample.exactReals?.get(it.id) ?: checkNotNull(BigFraction.ofDouble(sample.reals[it.id]))
-                    else BigFraction.ofLong(sample.ints[it.id])
+                    if (it.real) {
+                        sample.exactReals?.get(it.id)
+                            ?: checkNotNull(BigFraction.ofDouble(sample.approximateRealValue(it.id)))
+                    } else BigFraction.ofLong(sample.intValue(it.id))
                 }) != null
             }
             for (pin in listOf(0L, 1L, 0L)) {

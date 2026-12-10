@@ -317,12 +317,12 @@ check cannot establish global infeasibility. Complete workers retain proof autho
 heuristic workers retain witness authority. [Theory contracts](17-theories.md) define
 the completion routes and their invocation lifetimes.
 
-MPS finite invocations complete continuous columns through numerical residual LP
-completion, and the configured source tolerance callback reaches every worker kind. The
-pipeline's [LP deduction mode](21-lp-engine.md#numerical-and-exact-deductions) reaches
-every backtrack, core-guided and ALNS arm.
-Exact MPS invocations supply no tolerance callback, so a floating completion cannot
-acquire exact authority through sharing.
+Numerical finite invocations complete continuous columns through floating residual LP
+completion, and the configured source tolerance callback reaches every worker kind. Every
+worker uses the invocation's [LP deduction mode](21-lp-engine.md#numerical-and-exact-deductions),
+including when an automatic MPS tolerance envelope gives the working model zero tolerance.
+Exact MPS invocations check completed points against the original source and withhold
+float-optimum acceptance.
 
 ---
 
