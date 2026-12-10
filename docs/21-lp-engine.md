@@ -296,7 +296,9 @@ dependencies to the engine. `LpCertificationPolicy` is the immutable acceptance
 seam: certifiers always compute and report their observations, and the policy
 decides which results may be used. A source check grants no permission to accept a
 floating optimum. Finite deductions consult no certifier unless exact certification is
-selected ([numerical and exact deductions](#numerical-and-exact-deductions)); open theories always certify.
+selected ([numerical and exact deductions](#numerical-and-exact-deductions)).
+The [numerical open linear traversal](18-linear-arithmetic.md#numerical-open-linear-search)
+also consumes float LP declarations under positive tolerance.
 
 Model-facing solves state an explicit claim: bound, contradiction, feasible completion or
 attained optimum. Bound requests use dual-only reconstruction without primal recovery;

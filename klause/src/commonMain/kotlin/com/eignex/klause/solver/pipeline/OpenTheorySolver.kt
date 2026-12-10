@@ -221,9 +221,9 @@ sealed interface OpenTheoryResult {
         override val semantics: EffectiveSourceSemantics? = null,
     ) : OpenTheoryResult
 
-    /** An explicit budget or cancellation interrupted exact search. */
+    /** The search stopped before it could decide the model. */
     data class Unknown(
-        /** Reason exact search stopped. */
+        /** Reason search stopped. */
         val reason: TerminationReason,
         override val stats: SolveStats,
         override val semantics: EffectiveSourceSemantics? = null,

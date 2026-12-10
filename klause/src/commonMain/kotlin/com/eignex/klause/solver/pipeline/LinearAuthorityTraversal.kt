@@ -86,6 +86,7 @@ internal class LinearAuthorityTraversal(
     private val proofLearning: SourceProofLearning = SourceProofLearning.Disabled,
     private val reliabilityBranching: SourceReliabilityBranching = SourceReliabilityBranching.SourceOrder,
     private val probeCutoff: () -> BigFraction? = { incumbent()?.second },
+    private val numerical: NumericalLinearSearch? = null,
 ) : SearchBrancher, SearchBranchProposal, SearchNodePolicy, AutoCloseable {
     override val branchKind: SearchBranchKind get() = SearchBranchKind.Arithmetic
     private val booleanCoordinates = source.coordinates.asSequence()
@@ -185,6 +186,7 @@ internal class LinearAuthorityTraversal(
         refutations?.clear()
         frontierRefutations?.clear()
         if (ownsAuthority) authority.close()
+        numerical?.close()
     }
     private val root = CoverageNode(source.scope.condition)
     private val path = arrayListOf(0 to root)
@@ -467,6 +469,7 @@ internal class LinearAuthorityTraversal(
     override fun beforeBranch(context: SearchContext): SearchNodeDisposition {
         if (cancellation()) return SearchNodeDisposition.Indeterminate
         if (resourceStopped) return SearchNodeDisposition.Pause
+        numerical?.let { return beforeNumericalBranch(context, it) }
         if (gapEnabled) {
             updateGlobalBound()
             if (gapBound() != null && !cancellation()) return SearchNodeDisposition.Pause
@@ -760,6 +763,36 @@ internal class LinearAuthorityTraversal(
         return SearchNodeDisposition.Indeterminate
     }
 
+    private fun beforeNumericalBranch(context: SearchContext, search: NumericalLinearSearch): SearchNodeDisposition {
+        if (current.numericalClosed) return SearchNodeDisposition.Prune
+        if (current.split != null) return SearchNodeDisposition.Expand
+        if (search.rejectsBooleanPrefix(current.condition, cancellation)) {
+            current.numericalClosed = true
+            pending--
+            observe("numericalClosedLeaves")
+            return SearchNodeDisposition.Prune
+        }
+        if (booleanCoordinates.any { context.boolValue(it) == null }) return SearchNodeDisposition.Expand
+        if (!context.consumeCheck()) return SearchNodeDisposition.Indeterminate
+        observe("numericalChecks")
+        return when (val result = search.visit(current.condition, cancellation)) {
+            NumericalLinearStep.Closed -> {
+                current.numericalClosed = true
+                pending--
+                observe("numericalClosedLeaves")
+                if (search.satisfactionComplete || search.unbounded != null) SearchNodeDisposition.Pause
+                else SearchNodeDisposition.Prune
+            }
+            is NumericalLinearStep.Split -> {
+                if (!reserveSplit()) return SearchNodeDisposition.Pause
+                current.split = CoverageSplit.Integer(result.coordinate, result.threshold, current.condition)
+                observe("numericalFractionalSplits")
+                SearchNodeDisposition.Expand
+            }
+            is NumericalLinearStep.Stopped -> SearchNodeDisposition.Indeterminate
+        }
+    }
+
     private fun offerWitness(sample: Sample) {
         if (current.capacityClosures > 0) sample.capacityBranchWitness = true
         onIncumbent(sample)
@@ -941,6 +974,7 @@ private data class IntegerAlternative(
 private data class AggregateAlternative(val row: SourceInequality, val upper: Boolean) : SearchTheoryDecision
 
 private class CoverageNode(val condition: SourceCondition) {
+    var numericalClosed = false
     var frontierRefutationMiss = -1L
     var assertion: SearchDecision? = null
     var unit: RegisteredTheoryDecision? = null

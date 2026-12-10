@@ -109,9 +109,9 @@ excludes the auxiliary objective definition. A refutation settles the conjunctio
 while component satisfaction leaves the unavailable remainder undecided. Positive
 tolerance requires source-wide coverage for a refutation. An infeasible constant
 row stays an explicit contradiction.
-Under positive tolerance an MPS source takes no
-[open linear](18-linear-arithmetic.md#linear-integer-arithmetic) decision: one whose
-integer bounds routing cannot prove finite reports UNKNOWN as unsupported.
+Under positive tolerance, MPS takes
+[open linear branch-and-bound](18-linear-arithmetic.md#numerical-open-linear-search)
+when bound closure leaves an integer side open.
 
 ## Tolerance publication
 
@@ -190,8 +190,8 @@ source confirms it. Such a result prints `OPTIMUM FOUND`, `optimizationStatus=ga
 and the bound as `objectiveBoundDirection`, `objectiveBound` and
 `objectiveBoundStrict=false`; an unconfirmed native gap optimum prints its scoped
 native status as `gap-optimum`. A gap optimum states only what the run proved, so it
-may also be exact. The open linear, polynomial and quadratic routes close their
-bounds exactly.
+may also be exact. A numerical open linear solve can close the gap using its
+float LP bounds. Exact theories close their bounds with source certification.
 
 `optimizationStatus=tolerance-optimum` identifies numerical optimality. An exact
 point alone does not establish an exact optimum. `attained-optimum` requires an
@@ -231,16 +231,15 @@ completion, and numerical bound closure can prove missing integer sides. The
 prepared plan keeps original declarations and objective direction separate from
 derived bounds and the engine's minimized objective.
 
-Open integer declarations keep their missing sides and go to the exact linear
-theory. An optimization runs its LP authority first, with exhaustive integer
-splits: each fractional endpoint splits at its floor, and a branch optimum or
-refutation counts only once every sibling has certified coverage. A source-valid
-improving ray needs an integral feasible base and an integral recession step, so
-an unbounded relaxation alone never proves MIP unboundedness. Unresolved indicator
-triggers split into the regions below, at and above their integer value. When the
-authority declines, the theory keeps searching for checked incumbents but makes no
-terminal claim. Satisfaction goes to the theory directly. Explicit LS and ALNS use the open theory's exact-coordinate
-neighborhoods, publishing checked incumbents without global bounds or terminal claims.
+Open integer declarations keep their missing sides. At positive tolerance the
+linear traversal uses float LP bounds and infeasibility. At zero tolerance the
+exact linear theory supplies source certificates. Integer branching splits
+fractional coordinates at their floor and isolates unresolved indicator values
+when their rows are needed. Optimization needs coverage of every branch that
+can improve its source-checked incumbent. An unbounded result requires a
+source-checked base and an integrality-preserving improving ray.
+Explicit LS and ALNS under exact semantics publish checked incumbents from
+open neighborhoods.
 
 Every candidate is checked against original rows, bounds, indicators and
 integrality before publication, with its objective recomputed from original
