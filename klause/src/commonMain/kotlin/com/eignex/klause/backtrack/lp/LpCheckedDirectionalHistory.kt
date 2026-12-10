@@ -1,6 +1,7 @@
 package com.eignex.klause.backtrack.lp
 
 import com.eignex.klause.lp.bounding.LpEngine
+import com.eignex.klause.lp.engine.LpNumericalDirectionalBounds
 import com.eignex.klause.lp.engine.LpProbeDirections
 import com.eignex.klause.lp.relaxation.LpRelaxation
 import com.eignex.klause.propagation.PropagationSession
@@ -29,6 +30,7 @@ internal class LpCheckedDirectionalHistory(
     private var cutoff = Double.NaN
     private var expected: VarRef? = null
     private var expectedPoint = Double.NaN
+    private var expectedCheckedReference = false
 
     fun beginNode(depth: Int, bound: Double) {
         cutoff = bound
@@ -89,6 +91,7 @@ internal class LpCheckedDirectionalHistory(
         }
         if (committed != variable || cancelled()) return
         report(if (apply) "COMMIT_CHANGED" else "COMMIT_WITHHELD")
+        if (expectedCheckedReference) report(if (apply) "REFERENCE_COMMIT_CHANGED" else "REFERENCE_COMMIT_WITHHELD")
         val split = floor(expectedPoint)
         val adjacent = when (decision) {
             is SearchDecision.IntAtMost -> decision.upper.toDouble() == split
@@ -107,9 +110,11 @@ internal class LpCheckedDirectionalHistory(
             if (history.hasReliableHistory) report("STALE_POINT")
             return baseline
         }
+        expectedCheckedReference = false
         var best = bestReliable(engine, session, baseline, value)
-        if (best == baseline && current === optimalPoint && initialize(engine, session, current, baseline, value)) {
-            best = bestReliable(engine, session, baseline, value)
+        if (best == baseline && current === optimalPoint) {
+            val freshReference = initialize(engine, session, current, baseline, value)
+            if (freshReference != null) best = bestReliable(engine, session, baseline, value, freshReference)
         }
         if (best == baseline || engine.params.cancellation()) return baseline
         val result = if (apply) best else baseline
@@ -121,11 +126,14 @@ internal class LpCheckedDirectionalHistory(
 
     private fun bestReliable(
         engine: LpEngine, session: PropagationSession, baseline: VarRef, value: (VarRef) -> Double,
+        freshReference: Double = Double.NaN,
     ): VarRef {
         if (!history.hasReliableHistory) return baseline
         report("RELIABLE_POINT")
         charge(1L)
-        val ordinary = history.estimate(baseline, value(baseline))
+        val forecast = history.estimate(baseline, value(baseline))
+        val useFreshReference = !forecast.isFinite() && freshReference.isFinite()
+        val ordinary = if (useFreshReference) freshReference else forecast
         if (!ordinary.isFinite()) {
             report("BASELINE_UNRELIABLE")
             return baseline
@@ -145,32 +153,39 @@ internal class LpCheckedDirectionalHistory(
                 best = candidate
             }
         }
+        if (best != baseline && useFreshReference) {
+            expectedCheckedReference = true
+            report("REFERENCE_CHANGED")
+        }
         return best
     }
 
     private fun initialize(
         engine: LpEngine, session: PropagationSession, current: LpRelaxation,
         baseline: VarRef, value: (VarRef) -> Double,
-    ): Boolean {
-        val anchor = current.model.exactState?.boundSnapshotIdentity ?: return false
-        if (initializedParent === anchor || engine.params.cancellation()) return false
+    ): Double? {
+        val anchor = current.model.exactState?.boundSnapshotIdentity ?: return null
+        if (initializedParent === anchor || engine.params.cancellation()) return null
         val earned = ((engine.totalSolveWork() - probeWork) / WORK_SHARE - probeWork).coerceAtLeast(0L)
         val allowance = minOf(earned, engine.numericalBranchProbeAllowance(), MAX_WORK)
         val scan = 6L * current.colVarId.size
         if (allowance - scan < MIN_WORK) {
             report("PROBE_BUDGET")
-            return false
+            return null
         }
-        val ordinary = target(current, baseline, value(baseline), anchor) ?: return false
+        val ordinary = target(current, baseline, value(baseline), anchor) ?: return null
         initializedParent = anchor
         charge(scan)
         probeWork += scan
-        val challenger = challenger(engine, session, current, baseline, value, anchor) ?: return false
+        val challenger = challenger(engine, session, current, baseline, value, anchor) ?: return null
         val started = probeWork
-        if (ordinary.missing != null) probe(engine, current, ordinary, anchor, allowance - scan)
+        val reference = if (ordinary.missing != null) probe(engine, current, ordinary, anchor, allowance - scan) else null
         val remaining = allowance - scan - (probeWork - started)
         if (challenger.missing != null && remaining >= MIN_WORK) probe(engine, current, challenger, anchor, remaining)
-        return probeWork > started
+        if (probeWork == started) return null
+        val local = history.checkedReferenceScore(reference?.down, reference?.up, anchor)
+        if (local.isFinite()) report("REFERENCE_CHECKED")
+        return local
     }
 
     private fun challenger(
@@ -226,17 +241,20 @@ internal class LpCheckedDirectionalHistory(
         return Target(variable, column, value, fractionality, missing)
     }
 
-    private fun probe(engine: LpEngine, current: LpRelaxation, target: Target, anchor: Any, allowance: Long) {
-        val missing = target.missing ?: return
+    private fun probe(
+        engine: LpEngine, current: LpRelaxation, target: Target, anchor: Any, allowance: Long,
+    ): LpNumericalDirectionalBounds? {
+        val missing = target.missing ?: return null
         report("PROBE_OFFER_" + missing.name)
         val split = floor(target.value).toLong()
         val checked = engine.checkNumericalBranch(current.model, target.column, split, allowance, missing) { metrics ->
             probeWork += metrics.work
             metrics.decline?.let { report("PROBE_DECLINE_" + it.name) }
-        } ?: return
-        if (!engine.ownsCheckedBranchPoint(current.model) || engine.params.cancellation()) return
+        } ?: return null
+        if (!engine.ownsCheckedBranchPoint(current.model) || engine.params.cancellation()) return null
         checked.down?.let { history.recordProbe(target.variable, target.value, false, it, anchor) }
         checked.up?.let { history.recordProbe(target.variable, target.value, true, it, anchor) }
+        return checked
     }
 
     fun finishNode() = history.finishNode()

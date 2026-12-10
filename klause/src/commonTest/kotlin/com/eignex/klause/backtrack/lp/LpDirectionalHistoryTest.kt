@@ -11,6 +11,18 @@ import kotlin.test.assertTrue
 
 class LpDirectionalHistoryTest {
     @Test
+    fun `a checked reference needs both directions at its current parent`() {
+        val history = LpDirectionalHistory({})
+        val parent = Any()
+        history.beginNode(0)
+        history.record(5.0, parent)
+
+        assertTrue(history.checkedReferenceScore(9.0, null, parent).isNaN())
+        assertTrue(history.checkedReferenceScore(9.0, 14.0, Any()).isNaN())
+        assertEquals(6.0, history.checkedReferenceScore(9.0, 14.0, parent))
+    }
+
+    @Test
     fun `one parent cannot supply two reliability observations for a direction`() {
         val history = LpDirectionalHistory({})
         val variable = VarRef.IntVar(0)

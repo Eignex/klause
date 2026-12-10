@@ -118,6 +118,15 @@ internal class LpDirectionalHistory(
         recordGain(variable, up, gain, scope, probe = true)
     }
 
+    fun checkedReferenceScore(down: Double?, up: Double?, scope: Any): Double {
+        if (pointScope !== scope || down == null || up == null) return Double.NaN
+        val downGain = down - objective
+        val upGain = up - objective
+        if (!downGain.isFinite() || !upGain.isFinite() || downGain < 0.0 || upGain < 0.0) return Double.NaN
+        charge(2L)
+        return (sqrt(downGain) * sqrt(upGain)).takeIf { it.isFinite() } ?: Double.NaN
+    }
+
     private fun recordGain(variable: VarRef, up: Boolean, normalized: Double, scope: Any?, probe: Boolean) {
         val history = gains.getOrPut(variable) { Gains(variable) }
         expire(history.down)
