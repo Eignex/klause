@@ -76,12 +76,10 @@ internal class BacktrackBrancher(
     }
 
     override fun nextBranch(context: SearchContext): List<SearchDecision>? {
-        val baseline = branching.pick(session)
+        val variable = branching.pick(session)
             ?.takeIf(::isOpen)
             ?: variables.pick(session, rng)
             ?: return null
-        val variable = if (hint == null) branching.refineVariable(session, baseline).takeIf(::isOpen) ?: baseline
-        else baseline
         if (restart.phaseMode() != PhaseMode.UNMANAGED) phase.setManagedMode(restart.phaseMode())
         branching.onBranch(variable)
         val preferred = branching.orderValues(
@@ -239,8 +237,6 @@ internal interface BacktrackBranching {
     fun onRestart() {}
 
     fun pick(session: PropagationSession): VarRef? = null
-
-    fun refineVariable(session: PropagationSession, baseline: VarRef): VarRef = baseline
 
     fun orderValues(variable: VarRef, values: Sequence<Long>): Sequence<Long> = values
 

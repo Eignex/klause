@@ -1784,9 +1784,6 @@ internal class ResumableMinimize(
             return lpEngine.lpBranchPick(session, lpHints)
         }
 
-        override fun refineVariable(session: PropagationSession, baseline: VarRef): VarRef =
-            lpHints?.pickCheckedHistory(lpEngine, session, baseline) ?: baseline
-
         override fun orderValues(variable: VarRef, values: Sequence<Long>): Sequence<Long> {
             val rooted = if (!sourceValueObserved && variable is VarRef.IntVar && lpEngine.automaticSparseTrial &&
                 lpEngine.rootPrimalTargets?.let { !it.auxiliary && it.knownColumns == null } == true
@@ -1799,7 +1796,8 @@ internal class ResumableMinimize(
         }
 
         override fun orderAlternatives(variable: VarRef, alternatives: List<SearchDecision>): List<SearchDecision> {
-            val ordered = lpHints?.orderAlternatives(variable, alternatives, params.cancellation) ?: alternatives
+            val passive = lpHints?.orderAlternatives(variable, alternatives, params.cancellation) ?: alternatives
+            val ordered = lpHints?.orderCheckedHistory(lpEngine, variable, passive) ?: passive
             if (sourcePreference != null) {
                 val first = ordered.firstOrNull()
                 if (first === alternatives.firstOrNull()) sourceDecision = first
