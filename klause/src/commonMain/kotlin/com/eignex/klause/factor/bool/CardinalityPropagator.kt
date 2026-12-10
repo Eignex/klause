@@ -112,17 +112,14 @@ internal class CardinalityPropagator(
             }
         }
         val v = Lit.variable(forcedLit)
-        var occ = 0
-        var found = false
+        var coefficient = 0
         for (lit in literals) {
             if (Lit.variable(lit) == v) {
-                occ = lit
-                found = true
-                break
+                coefficient += if (Lit.isPositive(lit)) 1 else -1
             }
         }
-        if (!found) return false
-        return if (occ == forcedLit) loadAtLeast() else loadAtMost()
+        if (coefficient == 0) return false
+        return if ((coefficient > 0) == Lit.isPositive(forcedLit)) loadAtLeast() else loadAtMost()
     }
 
     // At-least pins are explained by the false literals, at-most pins by the negated true literals.

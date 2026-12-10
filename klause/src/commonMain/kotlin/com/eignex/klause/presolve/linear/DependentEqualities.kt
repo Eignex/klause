@@ -96,17 +96,15 @@ internal object DependentEqualities {
     }
 
     private fun exactRow(row: LinearRow, cancellation: PresolveScan): Pair<Map<Int, BigInt>, BigInt>? {
-        if (row.size > limits.maxRowEntries) return null
         val constants = row.constants
+        if (((constants as? RealConstants)?.sourceSize ?: row.size) > limits.maxRowEntries) return null
         val realValues = if (constants is RealConstants) {
             val values = ArrayList<BigFraction>(row.size + 1)
             values.add(BigFraction.ofDouble(constants.bound) ?: return null)
+            cancellation.charge(ROW_READ_WORK_WEIGHT * constants.sourceSize)
             for (k in 0 until row.size) {
-                cancellation.charge(ROW_READ_WORK_WEIGHT)
                 if (cancellation.poll()) return null
-                val value = if (k < constants.intCoefficients.size) constants.intCoefficients.at(k)
-                else constants.realCoefficients.at(k - constants.intCoefficients.size)
-                values.add(BigFraction.ofDouble(value) ?: return null)
+                values.add(constants.exactCoeff(k) ?: return null)
             }
             values
         } else null

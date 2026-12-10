@@ -77,38 +77,39 @@ private fun LinearRow.emitIntegerLpRelaxation(builder: RelaxationBuilder) {
 private fun LinearRow.emitPinnedLpRelaxation(builder: RelaxationBuilder) {
     // A reified row can use a live Boolean pin without inventing a bound for an open column.
     val truth = if (activator == LinearRow.ALWAYS) true else builder.liveBool(activator) ?: return
-    val columns = IntArray(size)
-    val coefficients = DoubleArray(size)
     val c = constants
+    val real = c as? RealConstants
+    val sourceSize = real?.sourceSize ?: size
+    val columns = IntArray(sourceSize)
+    val coefficients = DoubleArray(sourceSize)
     var exactRhs = when (c) {
         is IntegerConstants -> BigFraction.ofLong(c.bound)
         is RealConstants -> BigFraction.ofDouble(c.bound) ?: return
         is WideConstants -> return
     }
+    var next = 0
     for (k in 0 until size) {
         val reference = ref(k)
-        val coefficient = when (c) {
-            is IntegerConstants -> c.coeff(k).toDouble()
-
-            is RealConstants -> if (k < c.intCoefficients.size) {
-                c.intCoefficients.at(k)
-            } else {
-                c.realCoefficients.at(k - c.intCoefficients.size)
-            }
-
-            is WideConstants -> return
-        }
-        if (c is IntegerConstants && BigFraction.ofDouble(coefficient) != BigFraction.ofLong(c.coeff(k))) return
-        columns[k] = when {
+        val integerCoefficient = if (c is IntegerConstants) {
+            val value = c.coeff(k).toDouble()
+            if (BigFraction.ofDouble(value) != BigFraction.ofLong(c.coeff(k))) return
+            value
+        } else 0.0
+        val column = when {
             Term.isBool(reference) -> builder.boolColumn(Lit.variable(Term.lit(reference)))
             Term.isInt(reference) -> builder.intColumn(Term.intVar(reference))
             else -> builder.realColumn(Term.realVar(reference)).also { if (it < 0) return }
         }
-        if (Term.isBool(reference) && !Lit.isPositive(Term.lit(reference))) {
-            coefficients[k] = -coefficient
-            exactRhs -= BigFraction.ofDouble(coefficient) ?: return
-        } else {
-            coefficients[k] = coefficient
+        val complemented = Term.isBool(reference) && !Lit.isPositive(Term.lit(reference))
+        val source = real?.coefficientsAt(k)
+        val term = real?.localIndex(k) ?: k
+        val start = source?.sourceStart(term) ?: k
+        val end = source?.sourceStart(term + 1) ?: k + 1
+        for (position in start until end) {
+            val coefficient = source?.sourceAt(position) ?: integerCoefficient
+            columns[next] = column
+            coefficients[next++] = if (complemented) -coefficient else coefficient
+            if (complemented) exactRhs -= BigFraction.ofDouble(coefficient) ?: return
         }
     }
     val rhs = exactRhs.toDouble()

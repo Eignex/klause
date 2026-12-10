@@ -1,11 +1,11 @@
 package com.eignex.klause.factor.bool
 
-import com.eignex.klause.factor.litVars
+import com.eignex.klause.factor.areStrictlyIncreasing
+import com.eignex.klause.factor.sortedLitVars
 import com.eignex.klause.ir.BoolVars
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.FactorKind
 import com.eignex.klause.ir.IntegerConstants
-import com.eignex.klause.ir.KeySink
 import com.eignex.klause.ir.LinearForm
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.LinearRow
@@ -17,7 +17,6 @@ import com.eignex.klause.ir.VarList
 import com.eignex.klause.ir.VarRemap
 import com.eignex.klause.ir.hashRemappedKey
 import com.eignex.klause.ir.materializeKey
-import com.eignex.util.collections.IntHashSet
 import kotlin.concurrent.Volatile
 
 /**
@@ -34,7 +33,7 @@ class Clause(literals: IntArray) :
     LinearRow {
 
     // Factors may outlive a frontend's scratch buffer.
-    val literals: IntArray = distinctLiterals(literals)
+    val literals: IntArray = distinctLiterals(literals.copyOf())
 
     internal val tautological: Boolean = hasComplementaryLiterals(this.literals)
 
@@ -42,19 +41,15 @@ class Clause(literals: IntArray) :
         require(literals.isNotEmpty()) { "Clause must have at least one literal" }
     }
 
-    override fun structuralKey(): StructuralKey = materializeKey(FactorKind.CLAUSE, ::buildKey)
+    override fun structuralKey(): StructuralKey = materializeKey(FactorKind.CLAUSE) { it.boolLits(literals) }
 
-    // Allocation-free: symmetry refinement rebuilds this once per incident variable each round, so
-    // avoiding the remapped clause and its key matters.
-    override fun remapStructuralHash(mapping: VarRemap): Int = hashRemappedKey(FactorKind.CLAUSE, mapping, ::buildKey)
-
-    private fun buildKey(sink: KeySink) {
-        sink.sortedBoolLits(literals)
+    override fun remapStructuralHash(mapping: VarRemap): Int = hashRemappedKey(FactorKind.CLAUSE, mapping) {
+        it.constInts(distinctLiterals(mapping.lits(literals)))
     }
 
     override fun remap(mapping: VarRemap): Factor = Clause(mapping.lits(literals))
 
-    override val variables: VarList = BoolVars(literals.litVars())
+    override val variables: VarList = BoolVars(literals.sortedLitVars())
 
     // −1 unknown, 0 contains atom literals, 1 only Boolean variables. A pure-Boolean clause fires at the
     // current decision level, so dispatch can skip its level scan; atom literals may fire below it.
@@ -96,20 +91,18 @@ class Clause(literals: IntArray) :
 
     private companion object {
         fun distinctLiterals(literals: IntArray): IntArray {
-            val seen = IntHashSet(literals.size)
-            var size = 0
-            val copy = IntArray(literals.size)
-            for (literal in literals) {
-                if (seen.add(literal)) copy[size++] = literal
+            if (literals.areStrictlyIncreasing()) return literals
+            literals.sort()
+            var size = 1
+            for (index in 1 until literals.size) {
+                if (literals[index] != literals[size - 1]) literals[size++] = literals[index]
             }
-            return copy.copyOf(size)
+            return if (size == literals.size) literals else literals.copyOf(size)
         }
 
         fun hasComplementaryLiterals(literals: IntArray): Boolean {
-            val seen = IntHashSet(literals.size)
-            for (literal in literals) {
-                if (Lit.negate(literal) in seen) return true
-                seen.add(literal)
+            for (index in 1 until literals.size) {
+                if (Lit.negate(literals[index - 1]) == literals[index]) return true
             }
             return false
         }

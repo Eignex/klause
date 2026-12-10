@@ -17,7 +17,7 @@ import kotlin.test.assertTrue
 class PseudoBooleanTest {
 
     @Test
-    fun `remapping an identified pair should retain both terms`() {
+    fun `remapping an identified pair should combine its weights`() {
         val factor = PseudoBoolean(
             weights = longArrayOf(2, 3),
             literals = intArrayOf(Lit.make(0, true), Lit.make(1, true)),
@@ -26,9 +26,18 @@ class PseudoBooleanTest {
         )
         val mapped = factor.remap(VarRemap(intArrayOf(0, 0), intArrayOf())) as PseudoBoolean
 
-        assertContentEquals(longArrayOf(2, 3), mapped.weights)
-        assertContentEquals(intArrayOf(Lit.make(0, true), Lit.make(0, true)), mapped.literals)
+        assertContentEquals(longArrayOf(5), mapped.weights)
+        assertContentEquals(intArrayOf(Lit.make(0, true)), mapped.literals)
         assertEquals(4L, mapped.bound)
+    }
+
+    @Test
+    fun `coalescing weights beyond Long range should promote the sum`() {
+        val literal = Lit.make(0, true)
+
+        val factor = PseudoBoolean(longArrayOf(Long.MAX_VALUE, 1), intArrayOf(literal, literal), PbOp.LE, 0)
+
+        assertEquals(parseBigInt("9223372036854775808"), factor.constants.exactCoeff(0))
     }
 
     @Test

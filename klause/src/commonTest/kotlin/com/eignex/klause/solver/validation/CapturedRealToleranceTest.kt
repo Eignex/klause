@@ -7,6 +7,8 @@ import com.eignex.klause.factor.arithmetic.RealAbs
 import com.eignex.klause.factor.arithmetic.RealArrayMinMax
 import com.eignex.klause.factor.arithmetic.RealFiniteDomain
 import com.eignex.klause.factor.arithmetic.RealProduct
+import com.eignex.klause.factor.bool.Cardinality
+import com.eignex.klause.factor.bool.PseudoBoolean
 import com.eignex.klause.factor.table.RealElement
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.FloatSemantics
@@ -24,6 +26,7 @@ import com.eignex.klause.ir.SourceFormat
 import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.ir.SourceSemantics
 import com.eignex.klause.ir.SourceTolerance
+import com.eignex.klause.model.PbOp
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.util.ExecutionControl
@@ -75,6 +78,22 @@ class CapturedRealToleranceTest {
         )
 
         assertTrue(accepts(point(1.0 / 3.0)))
+    }
+
+    @Test
+    fun `repeated Boolean terms should keep their source scale in a mixed model`() {
+        val real = Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(4.0), LinearOp.LE, 0.0)
+        val tolerance = SourceTolerance(SemanticRational.of(bigIntOf(1), bigIntOf(20)))
+        val duplicates = IntArray(8) { Lit.make(0, true) }
+        val cardinality = Cardinality.atMostOne(duplicates)
+        val weighted = PseudoBoolean(LongArray(8) { 1L }, duplicates, PbOp.LE, 1)
+
+        for (factor in listOf(cardinality, weighted)) {
+            val problem = source(real, factor, tolerance = tolerance, bools = 1)
+            val accepts = assertNotNull(capturedRealAcceptance(problem, ExecutionControl.Never))
+
+            assertFalse(accepts(point(0.025, bools = booleanArrayOf(false))))
+        }
     }
 
     @Test

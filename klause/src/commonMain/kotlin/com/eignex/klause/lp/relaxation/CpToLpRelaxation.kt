@@ -994,17 +994,19 @@ internal class CpToLpRelaxation(
         // which of the pair its pins enforce. Premises stay the activating literal, so certificates cite
         // exactly as on the per-node build.
         private fun emitGatedReified(f: ReifiedRealLinear) {
-            val cols = IntArray(f.vars.size + f.realVars.size)
+            val intVars = f.constants.intCoefficients.sourceVariables(f.vars)
+            val realVars = f.constants.realCoefficients.sourceVariables(f.realVars)
+            val cols = IntArray(intVars.size + realVars.size)
             val coeffs = DoubleArray(cols.size)
-            for (i in f.vars.indices) {
-                cols[i] = intColumn(f.vars[i])
-                coeffs[i] = f.intCoeffs[i]
+            for (i in intVars.indices) {
+                cols[i] = intColumn(intVars[i])
+                coeffs[i] = f.constants.intCoefficients.sourceAt(i)
             }
-            for (j in f.realVars.indices) {
-                val c = realColumn(f.realVars[j])
+            for (j in realVars.indices) {
+                val c = realColumn(realVars[j])
                 if (c < 0) return // builder has no real-column backing (e.g. a presolve fake)
-                cols[f.vars.size + j] = c
-                coeffs[f.vars.size + j] = f.realCoeffs[j]
+                cols[intVars.size + j] = c
+                coeffs[intVars.size + j] = f.constants.realCoefficients.sourceAt(j)
             }
             // Columns (and any lazy split-pair rows) are allocated, so each realRow below lands as exactly
             // the row index recorded before it.

@@ -199,6 +199,12 @@ keeps the extremum leaf-enforced, so ties add no discrete assignments.
 
 ### Exact linear source relations
 
+`Linear`, `ReifiedLinear` and `ExactLinear` keep their terms in column order and
+sum repeated columns when constructing or remapping a row. Integer and real
+columns occupy separate namespaces. A binary64 coefficient retains its original
+contributions when they share a column, so exact arithmetic reads the rational
+sum and source-tolerance checks keep the authored coefficient magnitudes.
+
 `factor.arithmetic.Linear` canonicalizes integral greater-equal rows to less-equal
 by exact negation. A bound or coalesced coefficient at `Long.MIN_VALUE` promotes
 the constants to arbitrary precision before negation; representable negations
@@ -219,12 +225,14 @@ and live pins remain scoped premises.
 
 ### Weighted Boolean relations
 
-`Clause` retains a disjunction of source literals. Its polynomial encoder emits
+`Clause` retains a disjunction of distinct, sorted source literals. Its polynomial encoder emits
 that Boolean structure directly, without private numeric indicator coordinates.
 
 `PseudoBoolean` and `ReifiedPseudoBoolean` retain exact integral coefficients,
-literal polarity, repetitions, comparison and right-hand side; the reified form
-keeps both directions of equivalence. Both expose the relation as a tagged
+literal polarity, comparison and right-hand side. Repeated identical literals
+contribute one term with their combined weight. `Cardinality` represents each
+repeated literal by its multiplicity in the linear view. A reified relation
+keeps both directions of equivalence. Weighted Boolean rows expose a tagged
 `LinearRow` for exact theory installation. Native projections use `Long` arithmetic
 only when activities and residuals fit it, and exact coalesced sums otherwise.
 Presolve lifting, clique and knapsack bounds and LP rows admit only what they can

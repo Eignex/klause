@@ -138,7 +138,13 @@ interface GuardedLinearRow {
 
 // The rows a tolerance reads on [factor]: its linear form, or the one row a guard enables.
 internal val Factor.toleranceRows: List<LinearRow>
-    get() = (this as? GuardedLinearRow)?.let { listOf(it.guardedRow) } ?: linearRows
+    get() = when (this) {
+        is GuardedLinearRow -> listOf(guardedRow)
+        else -> when (val form = linearForm) {
+            is LinearForm.Conjunction -> form.rowsForTolerance()
+            else -> form?.rows.orEmpty()
+        }
+    }
 
 // One group per factor holding its [toleranceRows], over Boolean, then integer, then real columns; null once
 // [control] stops.
@@ -160,13 +166,16 @@ internal fun Problem.equilibratedRowScale(control: ExecutionControl): ToleranceR
                 Term.isInt(reference) -> numBoolVars + Term.intVar(reference)
                 else -> numBoolVars + numIntVars + Term.realVar(reference)
             }
-            val value = when (constants) {
-                is IntegralConstants -> constants.exactCoeff(index).toDouble()
-                is RealConstants -> if (index < constants.intCoefficients.size) {
-                    constants.intCoefficients.at(index)
-                } else constants.realCoefficients.at(index - constants.intCoefficients.size)
+            when (constants) {
+                is IntegralConstants -> entry(column, constants.exactCoeff(index).toDouble())
+                is RealConstants -> {
+                    val coefficients = constants.coefficientsAt(index)
+                    val term = constants.localIndex(index)
+                    for (position in coefficients.sourceStart(term) until coefficients.sourceStart(term + 1)) {
+                        entry(column, coefficients.sourceAt(position))
+                    }
+                }
             }
-            entry(column, value)
         }
     }
 }

@@ -110,7 +110,13 @@ internal class PseudoBooleanPropagator(
 
     private fun forcedByGeSide(forcedLit: Int): Boolean {
         val v = Lit.variable(forcedLit)
-        for (lit in literals) if (Lit.variable(lit) == v) return lit == forcedLit
-        return true
+        var coefficient = 0L
+        for (index in literals.indices) {
+            val literal = literals[index]
+            if (Lit.variable(literal) == v) {
+                coefficient += if (Lit.isPositive(literal)) weights[index] else -weights[index]
+            }
+        }
+        return (coefficient > 0) == Lit.isPositive(forcedLit)
     }
 }

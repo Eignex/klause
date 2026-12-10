@@ -7,6 +7,7 @@ import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.LinearRow
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.RealConstants
+import com.eignex.klause.ir.authoredSize
 import com.eignex.klause.ir.linearRows
 import com.eignex.klause.simplex.exact.ExactRationalInequality
 import com.eignex.klause.solver.result.SourceLpWorkStats
@@ -86,7 +87,7 @@ private fun Problem.admitsDirectionPreparation(token: ExecutionControl): Boolean
         if (linear.size > 128) return false
         for (row in linear) {
             rows++
-            terms += row.size
+            terms += row.authoredSize
             if (rows > 128L || terms > 512L) return false
             when (val constants = row.constants) {
                 is IntegralConstants -> {
@@ -105,12 +106,8 @@ private fun Problem.admitsDirectionPreparation(token: ExecutionControl): Boolean
                 is RealConstants -> {
                     if (!constants.bound.isFinite() || !admit(constants.bound.asFraction())) return false
                     for (index in 0 until row.size) {
-                        val coefficient = if (index < constants.intCoefficients.size) {
-                            constants.intCoefficients.at(index)
-                        } else {
-                            constants.realCoefficients.at(index - constants.intCoefficients.size)
-                        }
-                        if (!coefficient.isFinite() || !admit(coefficient.asFraction())) return false
+                        val coefficient = constants.exactCoeff(index) ?: return false
+                        if (!admit(coefficient)) return false
                     }
                 }
             }

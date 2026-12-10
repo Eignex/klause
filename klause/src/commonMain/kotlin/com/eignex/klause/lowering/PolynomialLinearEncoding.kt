@@ -32,10 +32,7 @@ internal fun polynomialRow(
         }
         val coefficient = when (val constants = row.constants) {
             is IntegralConstants -> BigFraction.of(constants.exactCoeff(index), BIG_ONE)
-            is RealConstants -> requireNotNull(BigFraction.ofDouble(
-                if (index < constants.intCoefficients.size) constants.intCoefficients.at(index)
-                else constants.realCoefficients.at(index - constants.intCoefficients.size),
-            ))
+            is RealConstants -> requireNotNull(constants.exactCoeff(index))
         }
         if (coefficient == BigFraction.ONE) value
         else PolynomialExpression.Product(listOf(constant(coefficient), value))

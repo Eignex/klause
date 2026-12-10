@@ -1,6 +1,8 @@
 package com.eignex.klause.ir
 
+import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
+import com.eignex.util.numbers.plus
 import com.eignex.util.numbers.unaryMinus
 
 /**
@@ -98,17 +100,66 @@ class WideConsts(private val values: Array<BigInt>) : ConstList {
 
 /** Continuous constants. Never narrows to [LongConstList]: a fractional coefficient has no integer
  *  reading, so a row carrying one is decided by the relaxation and the exact leaf. */
-class RealConsts(private val values: DoubleArray) : ConstList {
+class RealConsts private constructor(
+    private val values: DoubleArray,
+    private val source: RealCoefficientSources?,
+) : ConstList {
+    constructor(values: DoubleArray) : this(values, null)
+
+    internal constructor(values: DoubleArray, sources: DoubleArray, starts: IntArray) :
+        this(values, RealCoefficientSources(sources, starts))
+
     override val size: Int get() = values.size
 
-    /** The constant at [index]. */
+    /** Binary64 coefficient of term [index]. */
     fun at(index: Int): Double = values[index]
 
     /** A fresh array of every constant. */
     fun toDoubleArray(): DoubleArray = values.copyOf()
 
     /** The same constants with every sign flipped. */
-    fun negated(): RealConsts = RealConsts(DoubleArray(values.size) { -values[it] })
+    fun negated(): RealConsts = RealConsts(
+        DoubleArray(values.size) { -values[it] },
+        source?.negated(),
+    )
+
+    internal val sourceSize: Int get() = source?.values?.size ?: size
+
+    internal fun sourceStart(index: Int): Int = source?.starts?.get(index) ?: index
+
+    internal fun sourceAt(index: Int): Double = source?.values?.get(index) ?: values[index]
+
+    internal fun sourceCoefficients(): DoubleArray = (source?.values ?: values).copyOf()
+
+    internal fun sourceVariables(variables: IntArray): IntArray {
+        val starts = source?.starts ?: return variables
+        val result = IntArray(sourceSize)
+        for (index in variables.indices) result.fill(variables[index], starts[index], starts[index + 1])
+        return result
+    }
+
+    /** The exact rational sum of the input coefficients of term [index], or null for a nonfinite coefficient. */
+    fun exactAt(index: Int): BigFraction? =
+        if (source == null) BigFraction.ofDouble(values[index]) else source.exact[index]
+
+    internal fun exactMagnitudeAt(index: Int): BigFraction? =
+        if (source == null) BigFraction.ofDouble(kotlin.math.abs(values[index])) else source.magnitudes[index]
+}
+
+private class RealCoefficientSources(val values: DoubleArray, val starts: IntArray) {
+    val exact: Array<BigFraction?> by lazy { Array(starts.size - 1) { sum(it, absolute = false) } }
+    val magnitudes: Array<BigFraction?> by lazy { Array(starts.size - 1) { sum(it, absolute = true) } }
+
+    fun negated(): RealCoefficientSources = RealCoefficientSources(DoubleArray(values.size) { -values[it] }, starts)
+
+    private fun sum(index: Int, absolute: Boolean): BigFraction? {
+        var exact = BigFraction.ZERO
+        for (position in starts[index] until starts[index + 1]) {
+            val value = values[position]
+            exact += BigFraction.ofDouble(if (absolute) kotlin.math.abs(value) else value) ?: return null
+        }
+        return exact
+    }
 }
 
 /** The narrowest [LongConstList] holding [values]. */

@@ -54,38 +54,39 @@ internal fun openRelaxation(
     for (f in realConstraints) {
         val rel = relationOfLinear(f) ?: continue
         val row = f.realConstants ?: continue
+        val intVars = row.intCoefficients.sourceVariables(f.vars)
+        val realVars = row.realCoefficients.sourceVariables(f.realVars)
         var extra = 0
-        for (k in f.vars.indices) if (negCol[f.vars[k]] >= 0) extra++
-        for (j in f.realVars.indices) {
-            val rv = f.realVars[j]
+        for (v in intVars) if (negCol[v] >= 0) extra++
+        for (rv in realVars) {
             if (rv !in realPos) {
                 addRealColumns(builder, rv, realLower, realUpper, realPos, realNeg)
             }
             if (realNeg.containsKey(rv)) extra++
         }
-        val cols = IntArray(f.vars.size + f.realVars.size + extra)
+        val cols = IntArray(intVars.size + realVars.size + extra)
         val vals = DoubleArray(cols.size)
         var w = 0
-        for (k in f.vars.indices) {
-            val v = f.vars[k]
+        for (k in intVars.indices) {
+            val v = intVars[k]
             cols[w] = posCol[v]
-            vals[w] = row.intCoefficients.at(k)
+            vals[w] = row.intCoefficients.sourceAt(k)
             w++
             if (negCol[v] >= 0) {
                 cols[w] = negCol[v]
-                vals[w] = -row.intCoefficients.at(k)
+                vals[w] = -row.intCoefficients.sourceAt(k)
                 w++
             }
         }
-        for (j in f.realVars.indices) {
-            val rv = f.realVars[j]
+        for (j in realVars.indices) {
+            val rv = realVars[j]
             cols[w] = realPos.getValue(rv)
-            vals[w] = row.realCoefficients.at(j)
+            vals[w] = row.realCoefficients.sourceAt(j)
             w++
             val neg = realNeg[rv]
             if (neg != null) {
                 cols[w] = neg
-                vals[w] = -row.realCoefficients.at(j)
+                vals[w] = -row.realCoefficients.sourceAt(j)
                 w++
             }
         }

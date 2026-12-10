@@ -88,11 +88,11 @@ private fun Linear.payload(): LinearPayload = when (val c = constants) {
         vars, op, wideCoefficients = c.coefficients.toTypedArray().toList(), wideBound = c.bound,
     )
     is RealConstants -> LinearPayload(
-        vars,
+        c.intCoefficients.sourceVariables(vars),
         op,
-        realVars = realVars,
-        intCoefficients = c.intCoefficients.toDoubleArray(),
-        realCoefficients = c.realCoefficients.toDoubleArray(),
+        realVars = c.realCoefficients.sourceVariables(realVars),
+        intCoefficients = c.intCoefficients.sourceCoefficients(),
+        realCoefficients = c.realCoefficients.sourceCoefficients(),
         realBound = c.bound,
         strict = c.strict,
     )
@@ -175,9 +175,17 @@ internal fun linearFactorCodecs(): List<FactorCodec<*, *>> = listOf(
     ),
     factorCodec<ReifiedRealLinear, ReifiedRealLinearPayload>(
         "reifiedRealLinear",
-        {
+        { row ->
+            val c = row.constants
             ReifiedRealLinearPayload(
-                it.aux, it.vars, it.intCoeffs, it.realVars, it.realCoeffs, it.op, it.bound, it.strict,
+                row.aux,
+                c.intCoefficients.sourceVariables(row.vars),
+                c.intCoefficients.sourceCoefficients(),
+                c.realCoefficients.sourceVariables(row.realVars),
+                c.realCoefficients.sourceCoefficients(),
+                row.op,
+                row.bound,
+                row.strict,
             )
         },
         {

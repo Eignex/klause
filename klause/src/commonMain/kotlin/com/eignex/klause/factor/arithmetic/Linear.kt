@@ -1,7 +1,11 @@
 package com.eignex.klause.factor.arithmetic
 
-import com.eignex.klause.factor.bool.internals.CoalescedTerms
-import com.eignex.klause.factor.bool.internals.coalesceLinearTerms
+import com.eignex.klause.factor.CoalescedTerms
+import com.eignex.klause.factor.RealTerms
+import com.eignex.klause.factor.WideTerms
+import com.eignex.klause.factor.coalesceLinearTerms
+import com.eignex.klause.factor.coalesceRealTerms
+import com.eignex.klause.factor.coalesceWideTerms
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.FactorKind
 import com.eignex.klause.ir.IntVars
@@ -27,13 +31,10 @@ import com.eignex.klause.ir.indices
 import com.eignex.klause.ir.materializeKey
 import com.eignex.klause.localsearch.Invariant
 import com.eignex.klause.propagation.NoPropagator
-import com.eignex.util.arrays.emptyDoubleArray
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.arrays.emptyLongArray
-import com.eignex.util.collections.IntHashSet
 import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.bigIntOf
-import com.eignex.util.numbers.plus
 import com.eignex.util.numbers.unaryMinus
 
 /**
@@ -46,9 +47,9 @@ class Linear private constructor(
     rawOp: LinearOp,
     rawBound: Long,
     realVarsIn: IntArray = emptyIntArray(),
-    realCoeffsIn: DoubleArray = emptyDoubleArray(),
+    realCoeffsIn: RealConsts? = null,
     // LP-only rows only, whose integer-term coefficients and bound need not be integral.
-    intCoeffsRealIn: DoubleArray = emptyDoubleArray(),
+    intCoeffsRealIn: RealConsts? = null,
     realBoundIn: Double = 0.0,
     strictRealIn: Boolean = false,
     // Over-64-bit integer constants only.
@@ -75,8 +76,8 @@ class Linear private constructor(
             }
 
             realVarsIn.isNotEmpty() -> {
-                val intCoeffs = RealConsts(intCoeffsRealIn)
-                val realCoeffs = RealConsts(realCoeffsIn)
+                val intCoeffs = checkNotNull(intCoeffsRealIn)
+                val realCoeffs = checkNotNull(realCoeffsIn)
                 RealConstants(
                     intCoefficients = if (negate) intCoeffs.negated() else intCoeffs,
                     realCoefficients = if (negate) realCoeffs.negated() else realCoeffs,
@@ -127,10 +128,10 @@ class Linear private constructor(
         require(real == null || real.intCoefficients.size == vars.size) { "real int-coeff/var length mismatch" }
         require(real == null || realVars.isNotEmpty()) { "a real linear row needs at least one real variable" }
         require(real == null || real.bound.isFinite()) { "real linear bound must be finite" }
-        require(real == null || (0 until real.intCoefficients.size).all { real.intCoefficients.at(it).isFinite() }) {
+        require(real == null || (0 until real.intCoefficients.sourceSize).all { real.intCoefficients.sourceAt(it).isFinite() }) {
             "real linear integer coefficients must be finite"
         }
-        require(real == null || (0 until real.realCoefficients.size).all { real.realCoefficients.at(it).isFinite() }) {
+        require(real == null || (0 until real.realCoefficients.sourceSize).all { real.realCoefficients.sourceAt(it).isFinite() }) {
             "real linear coefficients must be finite"
         }
         require(real == null || !real.strict || op == LinearOp.LE) { "strictness needs an LP-only inequality row" }
@@ -158,20 +159,22 @@ class Linear private constructor(
 
     /**
      * Over-64-bit integer form: coefficients and/or bound beyond the [Long] range, carried exactly as
-     * [BigInt]. The row propagates via [WideLinearPropagator] and is excluded from the LP relaxation;
-     * [vars] must be distinct — this form does not coalesce duplicates.
+     * [BigInt]. The row propagates via [WideLinearPropagator] and is excluded from the LP relaxation.
      */
-    constructor(vars: IntArray, wideCoeffs: Array<BigInt>, op: LinearOp, wideBound: BigInt) : this(
-        wideLinearTerms(vars, wideCoeffs),
+    constructor(vars: IntArray, wideCoeffs: Array<BigInt>, op: LinearOp, wideBound: BigInt) :
+        this(coalesceWideTerms(vars, wideCoeffs), op, wideBound)
+
+    private constructor(terms: WideTerms, op: LinearOp, bound: BigInt) : this(
+        CoalescedTerms(terms.vars, emptyLongArray()),
         op,
         0L,
-        wideCoeffsIn = wideCoeffs.copyOf(),
-        wideBoundIn = wideBound,
+        wideCoeffsIn = terms.coeffs,
+        wideBoundIn = bound,
     )
 
     /**
      * LP-only mixed form with `Long` integer-side constants: `Σ intCoeffs(i)·intVars(i) +
-     * Σ realCoeffs(j)·realVars(j) ⟨op⟩ bound`. Terms keep their order; nothing is coalesced.
+     * Σ realCoeffs(j)·realVars(j) ⟨op⟩ bound`.
      */
     constructor(
         intCoeffs: LongArray,
@@ -181,18 +184,17 @@ class Linear private constructor(
         op: LinearOp,
         bound: Long,
     ) : this(
-        CoalescedTerms(intVars.copyOf(), emptyLongArray()),
-        op,
-        0L,
-        realVars.copyOf(),
-        realCoeffs.copyOf(),
+        intVars,
         DoubleArray(intCoeffs.size) { intCoeffs[it].toDouble() },
+        realVars,
+        realCoeffs,
+        op,
         bound.toDouble(),
     )
 
     /**
      * LP-only mixed form with fractional integer-side coefficients and bound: `Σ intCoeffs(i)·intVars(i) +
-     * Σ realCoeffs(j)·realVars(j) ⟨op⟩ bound`. [realVars] must be non-empty. Terms keep their order.
+     * Σ realCoeffs(j)·realVars(j) ⟨op⟩ bound`. [realVars] must be non-empty.
      */
     constructor(
         intVars: IntArray,
@@ -202,23 +204,25 @@ class Linear private constructor(
         op: LinearOp,
         bound: Double,
         strict: Boolean = false,
-    ) : this(
-        CoalescedTerms(intVars.copyOf(), emptyLongArray()),
+    ) : this(coalesceRealTerms(intVars, intCoeffs), coalesceRealTerms(realVars, realCoeffs), op, bound, strict)
+
+    private constructor(ints: RealTerms, reals: RealTerms, op: LinearOp, bound: Double, strict: Boolean) : this(
+        CoalescedTerms(ints.vars, emptyLongArray()),
         op,
         0L,
-        realVars.copyOf(),
-        realCoeffs.copyOf(),
-        intCoeffs.copyOf(),
+        reals.vars,
+        reals.coeffs,
+        ints.coeffs,
         bound,
         strict,
     )
 
     override fun structuralKey(): StructuralKey = materializeKey(FactorKind.LINEAR, ::buildKey)
 
-    // Allocation-free because symmetry refinement calls it per incident variable each round.
-    // `pairsByVarKeyCoalescing` reproduces remap's coalescing, so the hash equals
-    // `remap().structuralKey().hashCode()` even when the colouring map collapses two variables.
-    override fun remapStructuralHash(mapping: VarRemap): Int = hashRemappedKey(FactorKind.LINEAR, mapping, ::buildKey)
+    // The word-sized hash coalesces aliased column IDs without materializing a remapped factor.
+    override fun remapStructuralHash(mapping: VarRemap): Int =
+        if (integerConstants != null) hashRemappedKey(FactorKind.LINEAR, mapping, ::buildKey)
+        else remap(mapping).structuralKey().hashCode()
 
     private fun buildKey(sink: KeySink) {
         sink.enum(op)
@@ -226,14 +230,8 @@ class Linear private constructor(
             is RealConstants -> {
                 sink.long(if (c.strict) 1L else 0L)
                 sink.long(c.bound.toRawBits())
-                for (i in vars.indices) {
-                    sink.intVar(vars[i])
-                    sink.long(c.intCoefficients.at(i).toRawBits())
-                }
-                for (j in realVars.indices) {
-                    sink.realVar(realVars[j])
-                    sink.long(c.realCoefficients.at(j).toRawBits())
-                }
+                RealTerms(vars, c.intCoefficients).emitKey(sink)
+                RealTerms(realVars, c.realCoefficients).emitKey(sink)
             }
 
             is WideConstants -> {
@@ -257,20 +255,14 @@ class Linear private constructor(
 
     override fun remap(mapping: VarRemap): Factor = when (val c = constants) {
         is RealConstants -> Linear(
-            mapping.ints(vars),
-            c.intCoefficients.toDoubleArray(),
-            mapping.reals(realVars),
-            c.realCoefficients.toDoubleArray(),
+            RealTerms(vars, c.intCoefficients).remap(mapping.ints(vars)),
+            RealTerms(realVars, c.realCoefficients).remap(mapping.reals(realVars)),
             op,
             c.bound,
             c.strict,
         )
 
-        // A colouring map can collapse two vars onto one image, and the propagator needs one term per variable.
-        is WideConstants -> {
-            val (rv, rc) = coalesceWide(mapping.ints(vars), c.coefficients.toTypedArray())
-            Linear(rv, rc, op, c.bound)
-        }
+        is WideConstants -> Linear(mapping.ints(vars), c.coefficients.toTypedArray(), op, c.bound)
 
         is IntegerConstants -> Linear(c.coeffs, mapping.ints(vars), op, c.bound)
     }
@@ -303,29 +295,3 @@ internal fun fitsInt32(coeffs: LongArray, bound: Long): Boolean =
         coeffs.all { it in Int.MIN_VALUE.toLong()..Int.MAX_VALUE.toLong() }
 
 internal fun fitsInt32(values: LongArray): Boolean = values.all { it in Int.MIN_VALUE.toLong()..Int.MAX_VALUE.toLong() }
-
-// Wide coefficients are exact, so callers must not lose a duplicate term before construction.
-internal fun wideLinearTerms(vars: IntArray, coeffs: Array<BigInt>): CoalescedTerms {
-    require(vars.size == coeffs.size) { "wide coeffs/vars length mismatch" }
-    val seen = IntHashSet(vars.size)
-    for (variable in vars) require(seen.add(variable)) { "wide linear vars must be distinct" }
-    return CoalescedTerms(vars.copyOf(), emptyLongArray())
-}
-
-// Keep zero coefficients: a remap can cancel every nonzero term, but the factor stays representable.
-internal fun coalesceWide(vars: IntArray, coeffs: Array<BigInt>): Pair<IntArray, Array<BigInt>> {
-    require(vars.size == coeffs.size) { "wide coeffs/vars length mismatch" }
-    val order = ArrayList<Int>(vars.size)
-    val sum = HashMap<Int, BigInt>(vars.size)
-    for (i in vars.indices) {
-        val v = vars[i]
-        val prev = sum[v]
-        if (prev == null) {
-            order.add(v)
-            sum[v] = coeffs[i]
-        } else {
-            sum[v] = prev + coeffs[i]
-        }
-    }
-    return order.toIntArray() to Array(order.size) { sum.getValue(order[it]) }
-}

@@ -188,11 +188,7 @@ internal fun LinearRow.exactForm(realColumns: Int, pool: ExactRowTermPool? = nul
         val coefficient = when (c) {
             is IntegralConstants -> c.exactCoeff(k).asFraction()
 
-            is RealConstants -> if (k < c.intCoefficients.size) {
-                c.intCoefficients.at(k).asFraction()
-            } else {
-                c.realCoefficients.at(k - c.intCoefficients.size).asFraction()
-            }
+            is RealConstants -> checkNotNull(c.exactCoeff(k))
         }
         val reference = ref(k)
         when {
