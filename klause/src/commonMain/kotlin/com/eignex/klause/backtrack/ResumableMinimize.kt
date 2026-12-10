@@ -520,6 +520,7 @@ internal class ResumableMinimize(
 
     private lateinit var cp: CpSearchComponent
     private val session: PropagationSession get() = cp.session
+    private val firstFeasibilityTrace = solver.firstFeasibilityObservation?.let(::FirstFeasibilityTrace)
     private val restart = RestartSchedule.from(params)
     private var decisionLimit = minOf(params.maxDecisions, params.maxInstructions ?: Long.MAX_VALUE)
     private lateinit var brancher: BacktrackBrancher
@@ -617,6 +618,7 @@ internal class ResumableMinimize(
                 reasonPreflight = params.reasonPreflight,
                 cumulativeUnarySubsets = problem.numRealVars == 0 && params.useCumulativeUnarySubsets,
             )).also {
+                firstFeasibilityTrace?.attach(it)
                 if (params.integerRowLearning) it.enableIntegerRowLearning()
                 it.configureArithmeticLearning(params.arithmeticLearningWork, params.arithmeticLearningAllocationBytes)
                 it.configureIntegerRowAdmission(params.integerRowAdmission, params.integerRowReuse)
@@ -676,6 +678,7 @@ internal class ResumableMinimize(
             session, params, sink, restart, LpGuidedBranching(), nativeConflict = { cp.lastConflict },
             leafColumns = params.leafColumns(session, objective),
             preferCompactDiffnEnds = true,
+            firstFeasibilityTrace = firstFeasibilityTrace,
         ).also {
             cp.propagationObserver = it::onPropagation
             cp.cascadeConflictObserver = it::onCascadeConflict
@@ -1313,6 +1316,7 @@ internal class ResumableMinimize(
         if (!startingWitness) {
             brancher.onSolution(sample)
             params.improvedSolutionSink?.invoke(sample, score.display)
+            firstFeasibilityTrace?.finish(score.display)
             params.onEvent?.invoke(SearchEvent.Incumbent(score.display))
         }
         // A caller that stops consuming the stream holds only the last step it saw, so each incumbent carries the

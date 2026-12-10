@@ -12,6 +12,7 @@ private const val ATTACHMENT_JOURNAL_LIMIT = 4096
 internal class ArithmeticLearningTrace(
     private val maxEvents: Int = 128,
     private val maxWords: Int = 8192,
+    private val milestone: ((String, LongArray) -> Unit)? = null,
 ) {
     class Event(val kind: String, val data: LongArray)
 
@@ -127,6 +128,9 @@ internal class ArithmeticLearningTrace(
             truncated = true
             return
         }
+        if (kind == "integer.stored" || kind == "analysis.begin" || kind == "integer.native-target" ||
+            kind == "attachment.begin" || kind.startsWith("consumer.")
+        ) milestone?.invoke(kind, data)
         events.add(Event(kind, data.copyOf()))
         words += data.size
     }
