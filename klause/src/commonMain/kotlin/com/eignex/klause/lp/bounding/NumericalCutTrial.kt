@@ -183,7 +183,8 @@ internal class NumericalCutTrial(source: NumericalMpsCutSource) {
         }
         fun receipt(): String {
             val incumbent = fixingCutoff.takeIf { it.isFinite() } ?: searchCutoff
-            noteNodeOverhead(problem.numIntVars.toLong() + cut.columns.size + cut.sources.size)
+            noteNodeOverhead(problem.numIntVars.toLong() + cut.columns.size + cut.sources.size + projected.extent())
+            val gap = certificate.pricingGap(view, result.primal)
             val scope = (0 until problem.numIntVars).joinToString("_") { index ->
                 val domain = session.intDomain(index)
                 "${domain.min}-${domain.max}"
@@ -194,11 +195,14 @@ internal class NumericalCutTrial(source: NumericalMpsCutSource) {
                 "${cut.columns[index]}-${cut.coefficients[index].toBits().toString(16)}"
             }
             val oldBound = ordinary?.toDouble()?.toBits()?.toString(16) ?: "NA"
+            val pricing = listOf(result.objective, gap.pointObjective, gap.reduced, gap.point,
+                gap.endpoint, gap.loss, gap.total).joinToString("_") { it.toBits().toString(16) }
             return "D${session.decisionLevel}_I${incumbent.toBits().toString(16)}" +
                 "_T${cutoff.toDouble().toBits().toString(16)}_B${oldBound}_U${primalCeiling.toBits().toString(16)}" +
                 "_N${full.toDouble().toBits().toString(16)}_R${row}-${rowId}" +
                 "_M${multiplier.toBits().toString(16)}_S${ids}_W${weights}" +
-                "_H${cut.rhs.toBits().toString(16)}_C${terms}_P$scope"
+                "_H${cut.rhs.toBits().toString(16)}_G${if (result.optimal) 1 else 0}-${gap.column}_X${pricing}" +
+                "_C${terms}_P$scope"
         }
         if (full < cutoff) {
             val shortfall = (cutoff - full).toDouble() / maxOf(1.0, abs(cutoff.toDouble()))

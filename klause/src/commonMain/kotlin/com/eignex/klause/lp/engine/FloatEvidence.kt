@@ -540,6 +540,42 @@ internal class FloatDeductionCertificate private constructor(
 ) : LpDeductionCertificate {
     fun multiplier(row: Int): Double = duals[row]
 
+    class PricingGap(val pointObjective: Double, val column: Int, val reduced: Double, val point: Double,
+        val endpoint: Double, val loss: Double, val total: Double)
+
+    fun pricingGap(node: FloatNodeView, point: DoubleArray): PricingGap {
+        require(node.model === model)
+        val view = node.evidence
+        val values = DoubleArray(view.numVars) { j ->
+            if (j < view.n) point[j] - view.origin(j) else view.rhs(j - view.n)
+        }
+        for (j in 0 until view.n) view.forEachInColumn(j) { row, a -> values[view.n + row] -= a * values[j] }
+        var pointObjective = view.constant
+        var column = -1
+        var cost = 0.0
+        var endpoint = 0.0
+        var largest = 0.0
+        var total = 0.0
+        for (j in values.indices) {
+            pointObjective += view.cost(j) * values[j]
+            val (d, error) = reducedCost(view, duals, j)
+            if (abs(d) <= error) continue
+            val lower = d > 0.0
+            val boxed = if (lower) view.lower(j) else view.upper(j)
+            val side = if (boxed.isFinite()) boxed else node.rows.value.impliedBy(j, lower)?.value ?: continue
+            val loss = d * (values[j] - side) / view.scale
+            total += loss
+            if (loss > largest) {
+                largest = loss
+                column = j
+                cost = d / view.scale
+                endpoint = side
+            }
+        }
+        return PricingGap(model.objectiveD(pointObjective), column, cost, values.getOrElse(column) { 0.0 },
+            endpoint, largest, total)
+    }
+
     override fun extraCitedSides(col: Int): Int = sides[col].toInt()
     private val bound by lazy { checkNotNull(BigFraction.ofDouble(lowerBound)) }
 
