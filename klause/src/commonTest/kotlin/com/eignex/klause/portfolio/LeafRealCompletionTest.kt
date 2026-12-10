@@ -13,6 +13,7 @@ import com.eignex.klause.ir.FloatSemantics
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceFormat
 import com.eignex.klause.ir.SourceIntId
@@ -248,21 +249,23 @@ class LeafRealCompletionTest {
 
     @Test
     fun `indicator pins should retain original objective direction under exact and tolerance completion`() {
-        val parsed = Mps.parse(
-            "OBJSENSE\n MAX\nROWS\n N COST\n L R\nCOLUMNS\n M0 'MARKER' 'INTORG'\n" +
-                " I COST 0\n M1 'MARKER' 'INTEND'\n X COST 1 R 1\nRHS\n RHS R 0.2\n" +
-                "BOUNDS\n BV B I\n UP B X 1\nINDICATORS\n IF R I 1\nENDATA\n",
-        )
-        val source = parsed.toProblem()
-        val linear = assertNotNull(parsed.toLinearSourceProblem())
-        val objective = source.objective!!.toLinearObjective().negated()
-        val check: (Sample) -> Boolean = { sample ->
-            linear.checkMpsWitness(source.columns.mapNotNull {
-                if (it.real) BigFraction.ofDouble(sample.reals[it.id]) else BigFraction.ofLong(sample.ints[it.id])
-            }) != null
-        }
+        val text = "OBJSENSE\n MAX\nROWS\n N COST\n L R\nCOLUMNS\n M0 'MARKER' 'INTORG'\n" +
+            " I COST 0\n M1 'MARKER' 'INTEND'\n X COST 1 R 1\nRHS\n RHS R 0.2\n" +
+            "BOUNDS\n BV B I\n UP B X 1\nINDICATORS\n IF R I 1\nENDATA\n"
 
         for (tolerance in listOf(false, true)) {
+            val overrides = if (tolerance) SemanticOverrides()
+            else SemanticOverrides(feasibilityTolerance = SourceTolerance())
+            val parsed = Mps.parse(text, overrides)
+            val source = parsed.toProblem()
+            val linear = assertNotNull(parsed.toLinearSourceProblem())
+            val objective = source.objective!!.toLinearObjective().negated()
+            val check: (Sample) -> Boolean = { sample ->
+                linear.checkMpsWitness(source.columns.map {
+                    if (it.real) sample.exactReals?.get(it.id) ?: checkNotNull(BigFraction.ofDouble(sample.reals[it.id]))
+                    else BigFraction.ofLong(sample.ints[it.id])
+                }) != null
+            }
             for (pin in listOf(0L, 1L, 0L)) {
                 val sample = Sample(booleanArrayOf(), longArrayOf(pin), doubleArrayOf(0.5))
                 val completion = LeafRealCompletion(source.model, objective, check.takeIf { tolerance })
@@ -283,7 +286,7 @@ class LeafRealCompletionTest {
                         if (it.real) reals[it.id] else BigFraction.ofLong(witness.ints[it.id])
                     }
                     assertEquals(
-                        if (pin == 0L) BigFraction.ONE else assertNotNull(BigFraction.ofDouble(0.2)),
+                        if (pin == 0L) BigFraction.ONE else BigFraction.of(bigIntOf(1), bigIntOf(5)),
                         assertNotNull(linear.checkMpsWitness(values)).objective,
                     )
                 }

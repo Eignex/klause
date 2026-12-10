@@ -66,10 +66,18 @@ class LocalSearchEngineOptimizationCompletionTest {
             val source = parsed.toProblem()
             val linear = assertNotNull(parsed.toLinearSourceProblem(overrides))
             val objective = checkNotNull(source.objective).toLinearObjective()
+            val numerical = source.semantics.effective.feasibilityTolerance?.isExact == false
+            fun sourceValues(sample: Sample): List<BigFraction> = source.columns.map {
+                if (it.real) sample.exactReals?.get(it.id) ?: checkNotNull(BigFraction.ofDouble(sample.reals[it.id]))
+                else BigFraction.ofLong(sample.ints[it.id])
+            }
+            val check: ((Sample) -> Boolean)? = if (numerical) {
+                { sample -> linear.checkMpsWitness(sourceValues(sample)) != null }
+            } else null
             val search = LocalSearchEngine(
                 LocalSearchModel.of(source.model.bake()),
                 greedyRepairOnRestart = false,
-                completion = LeafRealCompletion(source.model, objective),
+                completion = LeafRealCompletion(source.model, objective, check),
             )
             val coordinates = DoubleArray(source.model.numRealVars) { if (it == 0) 1.0 else 10.0 }
             val initial = Sample(BooleanArray(0), longArrayOf(0), coordinates)
@@ -81,10 +89,7 @@ class LocalSearchEngineOptimizationCompletionTest {
             ).last()
 
             val best = assertIs<MinimizeResult.BestFound>(result)
-            val reals = assertNotNull(best.sample.exactReals)
-            val checked = assertNotNull(linear.checkMpsWitness(source.columns.map {
-                if (it.real) reals[it.id] else BigFraction.ofLong(best.sample.ints[it.id])
-            }))
+            val checked = assertNotNull(linear.checkMpsWitness(sourceValues(best.sample)))
             assertEquals(BigFraction.ofLong(10),
                 assertNotNull(linear.checkMpsWitness(listOf(BigFraction.ZERO, BigFraction.ONE))).objective)
             assertEquals(BigFraction.ONE, checked.objective)
