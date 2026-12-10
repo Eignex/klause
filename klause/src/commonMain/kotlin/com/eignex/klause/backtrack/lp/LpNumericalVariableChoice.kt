@@ -5,6 +5,7 @@ import com.eignex.klause.lp.engine.LpNumericalDirectionalBounds
 import com.eignex.klause.lp.relaxation.LpRelaxation
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.solver.search.SearchDecision
+import com.eignex.klause.solver.search.SearchSession
 import com.eignex.klause.solver.search.VarRef
 import com.eignex.klause.util.ExecutionControl
 import kotlin.math.abs
@@ -20,6 +21,12 @@ internal class LpNumericalVariableChoice(
         fun up() = SearchDecision.IntAtLeast(variable, endpoint + 1L)
     }
 
+    private class CommittedChild(val decision: SearchDecision, val depth: Int) {
+        var entered = false
+        var checked = false
+    }
+
+    private var committed: CommittedChild? = null
     private var point: LpRelaxation? = null
     private var cutoff = Double.NaN
     private var localObjective = Double.NaN
@@ -46,12 +53,39 @@ internal class LpNumericalVariableChoice(
         objectiveNoise = (abs(objective) + abs(full) + abs(cutoff) + 1.0) * OBJECTIVE_ROUNDING
     }
 
-    fun commit(decision: SearchDecision, cancelled: ExecutionControl) {
+    fun commit(decision: SearchDecision, depth: Int, cancelled: ExecutionControl) {
         val chosen = expected ?: return
         expected = null
         if (decision == chosen && point != null && !cancelled()) {
+            committed = CommittedChild(decision, depth)
             report(if (applyAdvice) "COMMIT_CHANGED" else "COMMIT_WITHHELD_CHANGED")
         }
+    }
+
+    fun enterChild(session: SearchSession) {
+        val child = committed ?: return
+        if (session.decisionLevel != child.depth ||
+            session.decisionPrefix(child.depth - 1).singleOrNull() !== child.decision
+        ) {
+            committed = null
+            report("COMMITTED_CHILD_LEFT_SCOPE")
+            return
+        }
+        if (!child.entered) report("COMMITTED_CHILD_ENTERED")
+        child.entered = true
+    }
+
+    fun checkChildBound() {
+        val child = committed ?: return
+        if (!child.entered || child.checked) return
+        child.checked = true
+        report("COMMITTED_CHILD_FLOAT_BOUND")
+    }
+
+    fun finishChild(outcome: String) {
+        if (committed?.entered != true) return
+        report("COMMITTED_CHILD_" + outcome)
+        committed = null
     }
 
     fun refine(
@@ -88,6 +122,9 @@ internal class LpNumericalVariableChoice(
         if (remaining <= 0L) return alternatives
         val rival = check(engine, relaxation, challenger, remaining, "CHALLENGER") ?: return alternatives
         report("CHECKED_COMPARISON")
+        val localCutoff = cutoff - relaxation.objectiveConstant.toDouble()
+        if (maxOf(baseline.down, baseline.up) - localCutoff > objectiveNoise) report("BASELINE_CHECKED_CUTOFF")
+        if (maxOf(rival.down, rival.up) - localCutoff > objectiveNoise) report("CHALLENGER_CHECKED_CUTOFF")
         if (!improves(baseline, rival) || engine.params.cancellation()) return alternatives
         val proposed = if (downFirst) listOf(challenger.down(), challenger.up())
         else listOf(challenger.up(), challenger.down())
