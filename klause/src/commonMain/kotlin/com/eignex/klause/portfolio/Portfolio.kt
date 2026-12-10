@@ -27,6 +27,7 @@ import com.eignex.klause.solver.resources.LS_INSTRUCTIONS_PER_WORK
 import com.eignex.klause.solver.result.BooleanProofStats
 import com.eignex.klause.solver.result.HeuristicStartStats
 import com.eignex.klause.solver.result.MinimizeResult
+import com.eignex.klause.solver.result.SharingChannel
 import com.eignex.klause.solver.result.SolveStats
 import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.solver.result.UnsoundnessException
@@ -576,12 +577,18 @@ class Portfolio(
             val evaluationStarted = runTimeSource.markNow()
             val arm = claim.arm
             val worker = workers[arm]
-            claim.hadIncumbent = incumbent.current() != null
+            val enteringIncumbent = incumbent.current()
+            claim.hadIncumbent = enteringIncumbent != null
+            claim.satTraceTurn?.incumbentVersion = enteringIncumbent?.version
             val opening = run.handles[arm] == null
             val armToken = segmentToken(worker, run.token, claim)
             val workerBound = {
                 val current = incumbent.current()
                 val cutoff = incumbents.bound(current)
+                claim.satTraceTurn?.let { turn ->
+                    turn.cutoffVersion = current?.version ?: 0L
+                    turn.cutoffBits = cutoff.toBits()
+                }
                 run.exits?.cutoff(arm, cutoff, current?.version ?: 0L)
                 observedCutoffs[arm] = cutoff.takeIf(Double::isFinite)
                 if (current != null) run.incumbentRead(arm, current.version)
@@ -898,6 +905,7 @@ class Portfolio(
         var initializationWork = 0L
         var selectedPhase = PortfolioPhase.FEASIBILITY
         var includesWorkRepayment = false
+        var satTraceTurn: SatTurnCapture.Turn? = null
 
         fun verified(verdict: Verification<*, *>?) {
             if (verdict != null && verificationWork < Long.MAX_VALUE) verificationWork++
@@ -942,6 +950,9 @@ class Portfolio(
         private var availability: ((Int) -> Boolean)? = null
         private val earlyCoreTrials = workers.indices.filter { workers[it].earlyCoreTrial }
         private val observedContinuations = if (onProgress == null) null else BooleanArray(workers.size)
+        private val satTrace = if (onProgress != null && lanes == 1 && diagnostics == null) {
+            workers.indexOfFirst { it.label == "bt/satOptimized" }.takeIf { it >= 0 }?.let(::SatTurnCapture)
+        } else null
         val exits = if (workerExitReporting) onProgress?.let { PortfolioExitObservations(workers.size) } else null
 
         @Suppress("LongParameterList")
@@ -951,8 +962,8 @@ class Portfolio(
         ) {
             val observer = onProgress ?: return
             val observed = checkNotNull(observedContinuations)
-            if (claim.selectedPhase != PortfolioPhase.IMPROVEMENT || observed[claim.arm]) return
-            observed[claim.arm] = true
+            if (claim.selectedPhase != PortfolioPhase.IMPROVEMENT) return
+            if (observed[claim.arm] && claim.satTraceTurn == null) return
             val repaid = (handle as? SliceWorkAccounting)?.repaidWork
             val outcome = when {
                 failure != null -> "failed"
@@ -961,6 +972,15 @@ class Portfolio(
                 terminal != null -> "terminal"
                 else -> "paused"
             }
+            claim.satTraceTurn?.let { turn ->
+                turn.retained = retained
+                turn.entryWork = handle?.let { it.work - work }
+                turn.offeredMillis = offeredMillis
+                turn.repaidWork = repaid
+                turn.outcome = outcome
+            }
+            if (observed[claim.arm]) return
+            observed[claim.arm] = true
             observer(PortfolioEvent.Continuation(claim.segment, claim.arm, workers[claim.arm].label,
                 retained, work, offeredMillis, claim.handleNodes, repaid, remainingMillis(token),
                 handle?.isDone, outcome))
@@ -1151,6 +1171,11 @@ class Portfolio(
                         }
                     }
                 }
+                satTrace?.let { trace ->
+                    workers[trace.satArm].sharingMeter?.onImport = { channel, cursor, count ->
+                        if (channel == SharingChannel.Clauses) trace.clauseImport(cursor, count)
+                    }
+                }
                 parallelRun(List(lanes) { index -> { lane(index, segment) } })
                 laneFailure?.let { throw it }
             }
@@ -1171,6 +1196,7 @@ class Portfolio(
             val notification = runCatching {
                 diagnostics?.onEvent?.invoke(finished)
                 onProgress?.invoke(finished)
+                satTrace?.events?.forEach { onProgress?.invoke(it) }
             }
             if (failure != null) {
                 notification.exceptionOrNull()?.takeUnless { it === failure }?.let(failure::addSuppressed)
@@ -1198,6 +1224,9 @@ class Portfolio(
                             armNanos[claim.arm] += spent
                             progressLog.active(claim.arm, spent)
                             totalNanos += spent
+                            claim.satTraceTurn?.let { turn ->
+                                satTrace?.settle(turn, spent, claim.closedProof)
+                            }
                         }
                     }
                 }
@@ -1241,6 +1270,7 @@ class Portfolio(
             }
             val owed = if (dedicated || earlyCore != null || probe != null) null
             else owedArm(eligible) ?: owedCompleteArm(eligible)
+            satTrace?.prepare(feasibilityComplete)
             val arm = when {
                 dedicated -> lane
 
@@ -1296,6 +1326,18 @@ class Portfolio(
             ).also { claim ->
                 claim.selectedPhase = if (feasibilityComplete) PortfolioPhase.IMPROVEMENT
                 else PortfolioPhase.FEASIBILITY
+                if (satTrace?.recording == true) {
+                    val reason = when {
+                        dedicated -> "dedicated"
+                        earlyCore != null -> "early-core"
+                        probe != null -> "initial-probe"
+                        owed != null -> "minimum-or-feasibility"
+                        revisit != null -> "preparation-revisit"
+                        else -> satTrace.reason
+                    }
+                    claim.satTraceTurn = satTrace.begin(claim.segment, arm, workers[arm].label,
+                        reason, claim.handleNodes, epoch.elapsedNow().inWholeNanoseconds)
+                }
                 diagnostics?.onEvent?.invoke(PortfolioEvent.Selected(claim.segment, arm, workers[arm].label,
                     claim.sliceWork))
             }
@@ -1341,31 +1383,36 @@ class Portfolio(
         // The free arm furthest below its owed share, else the policy's pick among free arms: a family first, so a
         // family's share does not grow with its arm count, then an arm of that family. An LNS bootstrap competes
         // within local search's feasibility share; a neighborhood needs an incumbent unless it is all that is left.
+        private fun tracePick(arm: Int, reason: String): Int {
+            if (satTrace?.recording == true) satTrace.reason = reason
+            return arm
+        }
+
         private fun policyPick(eligibleArms: List<Int>): Int {
-            owedArm(eligibleArms)?.let { return it }
-            owedCompleteArm(eligibleArms)?.let { return it }
+            owedArm(eligibleArms)?.let { return tracePick(it, "minimum-share") }
+            owedCompleteArm(eligibleArms)?.let { return tracePick(it, "feasibility-coverage") }
             val funded = fundedCore()
             if (funded != null && funded !in eligibleArms) {
                 eligibleArms.filter {
                     isCoreCoverageWorker(it) && !busy[it] && !retired[it]
-                }.minByOrNull { armWork[it] }?.let { return it }
+                }.minByOrNull { armWork[it] }?.let { return tracePick(it, "funded-sibling") }
             }
             eligibleArms.firstOrNull {
                 workers[it].auxiliaryProof && !busy[it] && !retired[it]
-            }?.let { return it }
+            }?.let { return tracePick(it, "auxiliary-proof") }
             if (improving) {
                 eligibleArms.firstOrNull {
                     it in incumbentProbeArms && trialStarted[it] && !productive[it] && !busy[it] && !retired[it]
-                }?.let { return it }
+                }?.let { return tracePick(it, "incumbent-trial") }
             }
-            owedProofArm(eligibleArms)?.let { return it }
+            owedProofArm(eligibleArms)?.let { return tracePick(it, "ordinary-proof-floor") }
             val preparing = continuingPreparation
             if (preparing >= 0 && !busy[preparing]) {
                 if (!retired[preparing] && preparing in eligibleArms &&
                     (handles[preparing] as? ReseedGuard)?.let {
                         it.canContinuePreparation || it.incumbentTrialPending
                     } == true
-                ) return preparing
+                ) return tracePick(preparing, "continuing-preparation")
                 continuingPreparation = -1
             }
             val free = eligibleArms.filter { !busy[it] && !retired[it] }
@@ -1377,7 +1424,9 @@ class Portfolio(
             // Complete-search progress can remain invisible until a leaf; shared deductions do not
             // establish which search will reach the first witness.
             if (!improving && !family.observable) return candidates.minBy { armWork[it] }
-            return armAmong(candidates)
+            val selected = armAmong(candidates)
+            satTrace?.ordinaryPick(family, workers[selected].label)
+            return selected
         }
 
         private fun owedProofArm(eligibleArms: List<Int>): Int? {
@@ -1508,6 +1557,10 @@ class Portfolio(
             val searchCharge = if (work > 0L || claim.includesWorkRepayment) work else claim.sliceWork
             val checking = if (diagnostics != null) claim.verificationWork else 0L
             val charge = searchCharge + minOf(checking, Long.MAX_VALUE - searchCharge)
+            claim.satTraceTurn?.let { turn ->
+                turn.work = work
+                turn.charge = charge
+            }
             armWork[arm] += charge
             chargedWork += minOf(charge, Long.MAX_VALUE - chargedWork)
             diagnostics?.onEvent?.invoke(PortfolioEvent.Charged(claim.segment, arm, work, checking, charge, failed))

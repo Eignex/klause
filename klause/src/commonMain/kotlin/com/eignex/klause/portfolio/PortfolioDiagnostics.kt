@@ -24,6 +24,32 @@ class PortfolioDiagnostics(
 
 /** Streamed portfolio events. Work-schedule events and physical lifecycle observations have separate sinks. */
 sealed interface PortfolioEvent {
+    /** Bounded physical observations following the first incumbent. */
+    data class SatTurnWindow(
+        val segment: Long,
+        val worker: String,
+        val satTurn: Int?,
+        val reason: String,
+        val ordinaryFamily: String?,
+        val ordinaryWorker: String?,
+        val sinceInvocationNanos: Long,
+        val offeredWork: Long,
+        val offeredMillis: Long?,
+        val retained: Boolean?,
+        val entryWork: Long?,
+        val work: Long?,
+        val charge: Long?,
+        val repaidWork: Long?,
+        val settledNanos: Long,
+        val incumbentVersion: Long?,
+        val cutoffVersion: Long?,
+        val cutoffBits: Long?,
+        val clauseCursor: Long?,
+        val clauses: Long?,
+        val outcome: String?,
+        val closedProof: Boolean,
+    ) : PortfolioEvent
+
     /** Physical worker removal; native observations confer no source proof authority. */
     data class WorkerExit(
         /** Stable worker slot. */
