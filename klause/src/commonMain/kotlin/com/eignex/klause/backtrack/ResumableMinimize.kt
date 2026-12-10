@@ -839,6 +839,7 @@ internal class ResumableMinimize(
         // where it polls, and the default cadence is tuned by elapsed time, so the pause would land on a
         // different node on a faster machine and every counter downstream would follow.
         run.fixedCancellationCadence = slice.workBounded
+        solver.receiverTrace?.opened(work, sliceNodes, session.decisionLevel)
         try {
             if (rebindable) externalCutoff()
             while (true) {
@@ -864,6 +865,8 @@ internal class ResumableMinimize(
         } catch (failure: Throwable) {
             closeAfter(failure)
             throw failure
+        } finally {
+            solver.receiverTrace?.settled(work, session.decisionLevel)
         }
     }
 
@@ -907,6 +910,7 @@ internal class ResumableMinimize(
         repairBinding = null
         lpHints?.resetScope()
         resources.close()
+        solver.receiverTrace?.flush()
     }
 
     // A lazy sequence can be abandoned while suspended, so it must not carry native factors across a yield.

@@ -93,4 +93,6 @@ sealed interface SearchEvent {
 
     /** A new best incumbent was committed during optimization, with its [objective]. */
     data class Incumbent(val objective: Double) : SearchEvent
+
+    data class ReceiverQueryObservation(val message: String) : SearchEvent
 }
