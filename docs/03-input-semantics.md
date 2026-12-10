@@ -50,9 +50,9 @@ using a slice of the preparation allowance; failure to close a bound never repla
 it with a guessed domain. `--param open-bound-proof=false` disables that proof for
 MPS, SMT-LIB and exact FlatZinc.
 A positive feasibility tolerance selects numerical branch-and-bound for admitted
-open linear MPS and FlatZinc models. A numerical bound proof can narrow open sides
-during route selection. The exact polynomial route declines sources whose
-acceptance reads a positive feasibility slack.
+open linear MPS and FlatZinc models and numerical spatial branch-and-bound for
+polynomial factor sources. A numerical bound proof can narrow open sides during
+route selection.
 
 A typed linear source with only integer declarations uses exact working rows and
 bounds widened by its absolute feasibility slack when the nominal model does not
@@ -83,7 +83,7 @@ The format chapters define source-specific admission and strategy limits.
 | [Linear integer arithmetic](18-linear-arithmetic.md#linear-integer-arithmetic) | Shared search, exact linear checks, integer reductions and branching | Open integer state stays theory-owned |
 | [Linear mixed arithmetic](18-linear-arithmetic.md#linear-mixed-arithmetic) | Exact linear checks with integer branching | Relaxation feasibility alone does not establish integrality |
 | [Nonlinear integer arithmetic](19-nonlinear-arithmetic.md) | Exact integer candidates and repairs; quadratic optimization by integer branching | Incomplete; exhausted allowances yield UNKNOWN |
-| [Polynomial real arithmetic](19-nonlinear-arithmetic.md#polynomial-real-arithmetic) | Exact conditioned completion with backtracking, local search, ALNS and portfolios | Finite factors and exact quadratic objectives compose |
+| [Polynomial real arithmetic](19-nonlinear-arithmetic.md#polynomial-real-arithmetic) | Exact conditioned completion or numerical spatial branch-and-bound | Finite factors and affine numerical objectives compose |
 | [Transcendental real arithmetic](19-nonlinear-arithmetic.md#transcendental-real-arithmetic) | Exact function completion beside native finite factors, shared traversal and LS/ALNS | Incomplete; traversal can improve rational-valued polynomial objectives; an undecided cutoff leaves best-found |
 | [Quadratic optimization](19-nonlinear-arithmetic.md#quadratic-objectives) | Checked convex bounds, objective-image completion and integer splits | Nonconvex or unresolved branches withhold global claims |
 

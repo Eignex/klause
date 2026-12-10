@@ -283,11 +283,20 @@ Rejected heuristic candidates never establish a global refutation.
 
 #### Tolerance sources
 
-The procedure decides exact formulas only. A factor source routed here whose
-acceptance reads a positive slack declines as unsupported and reports UNKNOWN, since
-its accepted set is not the exact formula's. SMT-LIB sources, zero tolerance and
-sources whose acceptance reads every relation exactly use the exact formula with
-presolve.
+SMT-LIB sources and zero-tolerance factor sources use exact completion with
+presolve. A polynomial factor source with positive feasibility tolerance uses
+numerical spatial branch-and-bound. Finite search pins the Boolean and integer
+coordinates first. Each remaining Boolean region
+uses the shared lifted monomials with binary64 square and McCormick envelopes.
+The float simplex decides regional infeasibility and supplies bounds for affine
+objectives. A proposed incumbent passes the original source tolerance check.
+
+The frontier tightens open sides by optimizing individual columns over the envelope.
+For a square, an upper bound on the lifted result also gives a radius for its operand.
+Each split covers its parent with two closed intervals and rebuilds the envelopes over
+the child boxes. An incumbent closes a box when its LP bound reaches the source
+optimality gap. A box that needs an open side the LP cannot close, or a stop that
+leaves boxes in the frontier, withholds the completed verdict.
 
 #### Conditioned theory service
 

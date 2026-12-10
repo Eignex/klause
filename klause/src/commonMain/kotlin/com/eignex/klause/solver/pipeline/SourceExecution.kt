@@ -29,7 +29,7 @@ enum class SourceExecutionKind {
     /** Complete linear arithmetic with the requested complete or heuristic strategy. */
     LINEAR,
 
-    /** Finite composition with exact polynomial completion. */
+    /** Finite composition with polynomial completion. */
     POLYNOMIAL,
 
     /** Source-checked witness search without an available complete arithmetic route. */
@@ -536,9 +536,9 @@ private fun executeCapturedSource(
     val kind = SourceSetup.executionKind(invocation)
     val engine = invocation.request.engine
     val route = invocation.engineRoute
-    if ((route is SourceProblemRoute.PolynomialTheory || route is SourceProblemRoute.UnsupportedOpen) &&
-        invocation.readsToleranceSlack
-    ) return SourceExecutionResult.Declined(invocation, TerminationReason.Unsupported)
+    if (route is SourceProblemRoute.UnsupportedOpen && invocation.readsToleranceSlack) {
+        return SourceExecutionResult.Declined(invocation, TerminationReason.Unsupported)
+    }
     return when (route) {
         is SourceProblemRoute.NativeFormula -> executeNativeSource(request, route, callbacks, validation)
 
@@ -608,6 +608,11 @@ private fun executeCapturedSource(
                 )
             }
             val params = request.polynomial.boundTo(invocation)
+            if (original.resolvedModel().source.semantics.relaxesFeasibility &&
+                invocation.linearSource?.toleranceEnvelope != true
+            ) {
+                return executeNumericalPolynomial(request, original, params, callbacks)
+            }
             val objective = invocation.workingLinearObjective
             val sense = if (invocation.maximizeSourceObjective) ObjectiveSense.MAXIMIZE else ObjectiveSense.MINIMIZE
             val source = original.prepareSource(

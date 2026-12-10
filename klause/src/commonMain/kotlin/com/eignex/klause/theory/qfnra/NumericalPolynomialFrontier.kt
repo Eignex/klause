@@ -1,0 +1,254 @@
+package com.eignex.klause.theory.qfnra
+
+import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
+import com.eignex.klause.lp.engine.LpCertificationObserver
+import com.eignex.klause.lp.engine.Relation
+import com.eignex.klause.lp.relaxation.NumericalEnvelopeInterval
+import com.eignex.klause.lp.relaxation.NumericalEnvelopeLp
+import com.eignex.klause.lp.relaxation.NumericalEnvelopeResult
+import com.eignex.klause.lp.relaxation.NumericalEnvelopeRow
+import com.eignex.klause.util.ExecutionControl
+import kotlin.math.abs
+import kotlin.math.nextDown
+import kotlin.math.nextUp
+import kotlin.math.sqrt
+
+internal enum class NumericalPolynomialCompletion {
+    EXHAUSTED,
+    WITNESS,
+    UNDECIDED,
+}
+
+// A child owns its envelopes. Splitting a closed interval covers the parent, including the split point.
+internal class NumericalPolynomialFrontier(
+    private val envelope: NumericalPolynomialEnvelope,
+    private val arithmetic: PolynomialArithmetic,
+    private val control: ExecutionControl,
+    private val observer: LpCertificationObserver?,
+    private val enterNode: () -> Boolean,
+    private val remainingWork: () -> Long?,
+) {
+    private class Child(val boxes: List<NumericalEnvelopeInterval>, val lowerBound: Double)
+
+    fun search(
+        root: List<NumericalEnvelopeInterval>,
+        costs: DoubleArray,
+        objectiveConstant: Double,
+        accept: (DoubleArray) -> Boolean,
+        canClose: (Double) -> Boolean,
+        objectiveGap: (Double) -> Double,
+    ): NumericalPolynomialCompletion {
+        val pending = ArrayDeque<Child>()
+        pending.addLast(Child(root, Double.NEGATIVE_INFINITY))
+        var undecidedBound = Double.POSITIVE_INFINITY
+        while (pending.isNotEmpty()) {
+            if (control()) return NumericalPolynomialCompletion.UNDECIDED
+            val child = pending.removeLast()
+            if (canClose(child.lowerBound)) continue
+            if (!enterNode()) return NumericalPolynomialCompletion.UNDECIDED
+            val node = envelope.node(child.boxes, arithmetic)
+            if (node == null) {
+                undecidedBound = minOf(undecidedBound, child.lowerBound)
+                continue
+            }
+            val result = solve(node, costs)
+            if (result == NumericalEnvelopeResult.Infeasible) continue
+            var point = result as? NumericalEnvelopeResult.Optimum
+            var active = node
+            if (point != null) {
+                val value = point.value + objectiveConstant
+                if (accept(point.point)) return NumericalPolynomialCompletion.WITNESS
+                if (canClose(value)) continue
+                val interior = interiorProposal(node, costs, point.value + objectiveGap(value) * 0.5)
+                if (interior != null && accept(interior)) return NumericalPolynomialCompletion.WITNESS
+                if (interior != null && canClose(value)) continue
+            }
+            if (openSplitColumns(active.bounds).isNotEmpty()) {
+                when (val tightened = tighten(active)) {
+                    Tightening.Infeasible -> continue
+                    Tightening.Unavailable -> {
+                        undecidedBound = minOf(undecidedBound, point.bound(objectiveConstant))
+                        continue
+                    }
+                    is Tightening.Box -> active = tightened.node
+                }
+                when (val tightened = solve(active, costs)) {
+                    NumericalEnvelopeResult.Infeasible -> continue
+                    is NumericalEnvelopeResult.Optimum -> {
+                        point = tightened
+                        if (accept(point.point)) return NumericalPolynomialCompletion.WITNESS
+                        if (canClose(point.bound(objectiveConstant))) continue
+                    }
+                    else -> point = null
+                }
+            }
+            if (point == null) {
+                undecidedBound = minOf(undecidedBound, child.lowerBound)
+                continue
+            }
+            val proposal = point.point
+            val tangentRows = envelope.products.mapNotNull { product ->
+                if (product.right != product.left) return@mapNotNull null
+                val at = proposal[product.left]
+                if (at * at <= proposal[product.result]) return@mapNotNull null
+                numericalSquareTangent(product, at).takeIf { it.rhs.isFinite() && it.coefficients[0].isFinite() }
+            }
+            if (tangentRows.isNotEmpty()) {
+                when (val refined = solve(NumericalPolynomialNode(active.bounds, active.rows + tangentRows), costs)) {
+                    NumericalEnvelopeResult.Infeasible -> continue
+                    is NumericalEnvelopeResult.Optimum -> {
+                        point = refined
+                        if (accept(refined.point)) return NumericalPolynomialCompletion.WITNESS
+                        if (canClose(refined.bound(objectiveConstant))) continue
+                    }
+                    else -> Unit
+                }
+            }
+            val bound = maxOf(child.lowerBound, point.bound(objectiveConstant))
+            val column = splitColumn(active.bounds, point.point)
+            if (column < 0) {
+                undecidedBound = minOf(undecidedBound, bound)
+                continue
+            }
+            val interval = active.bounds[column]
+            val middle = middle(interval)
+            arithmetic.matrixCells(1, (pending.size + 2L) * active.bounds.size)
+            val left = active.bounds.toMutableList()
+            val right = active.bounds.toMutableList()
+            left[column] = interval.copy(upper = middle)
+            right[column] = interval.copy(lower = middle)
+            if (point.point[column] <= middle) {
+                pending.addLast(Child(right, bound))
+                pending.addLast(Child(left, bound))
+            } else {
+                pending.addLast(Child(left, bound))
+                pending.addLast(Child(right, bound))
+            }
+        }
+        return if (!control() && (undecidedBound == Double.POSITIVE_INFINITY || canClose(undecidedBound))) {
+            NumericalPolynomialCompletion.EXHAUSTED
+        } else NumericalPolynomialCompletion.UNDECIDED
+    }
+
+    private fun NumericalEnvelopeResult.Optimum?.bound(constant: Double): Double =
+        this?.let { it.value + constant }?.takeIf { it.isFinite() } ?: Double.NEGATIVE_INFINITY
+
+    private sealed interface Tightening {
+        class Box(val node: NumericalPolynomialNode) : Tightening
+        data object Infeasible : Tightening
+        data object Unavailable : Tightening
+    }
+
+    private fun tighten(root: NumericalPolynomialNode): Tightening {
+        var node = root
+        while (!control()) {
+            val open = openSplitColumns(node.bounds)
+            if (open.isEmpty()) return Tightening.Box(node)
+            val tightened = node.bounds.toMutableList()
+            for (product in envelope.products.asReversed()) {
+                arithmetic.step()
+                if (product.left != product.right || tightened[product.left].bounded) continue
+                val upper = when (val query = endpoint(node, product.result, upper = true)) {
+                    NumericalEnvelopeResult.Infeasible -> return Tightening.Infeasible
+                    is NumericalEnvelopeResult.Optimum -> (-query.value).nextUp()
+                    else -> continue
+                }
+                val radius = sqrt(maxOf(0.0, upper)).nextUp()
+                if (radius.isFinite()) {
+                    val implied = NumericalEnvelopeInterval(-radius, radius)
+                    tightened[product.left] = tightened[product.left].intersect(implied)
+                }
+            }
+            for (column in open) {
+                val current = tightened[column]
+                var lo = current.lower
+                var hi = current.upper
+                if (!lo.isFinite()) when (val query = endpoint(node, column, upper = false)) {
+                    NumericalEnvelopeResult.Infeasible -> return Tightening.Infeasible
+                    is NumericalEnvelopeResult.Optimum -> lo = query.value.nextDown()
+                    else -> Unit
+                }
+                if (!hi.isFinite()) when (val query = endpoint(node, column, upper = true)) {
+                    NumericalEnvelopeResult.Infeasible -> return Tightening.Infeasible
+                    is NumericalEnvelopeResult.Optimum -> hi = (-query.value).nextUp()
+                    else -> Unit
+                }
+                tightened[column] = NumericalEnvelopeInterval(lo, hi)
+            }
+            if (tightened == node.bounds) return Tightening.Unavailable
+            node = envelope.node(tightened, arithmetic) ?: return Tightening.Unavailable
+        }
+        return Tightening.Unavailable
+    }
+
+    private fun openSplitColumns(bounds: List<NumericalEnvelopeInterval>): Set<Int> {
+        val open = LinkedHashSet<Int>()
+        for (product in envelope.products) {
+            arithmetic.step()
+            if (bounds[product.left].fixed || bounds[product.right].fixed) continue
+            for (column in product.variables) if (!bounds[column].bounded) open.add(column)
+        }
+        return open
+    }
+
+    private fun endpoint(node: NumericalPolynomialNode, column: Int, upper: Boolean): NumericalEnvelopeResult {
+        val costs = DoubleArray(envelope.columns)
+        costs[column] = if (upper) -1.0 else 1.0
+        return solve(node, costs)
+    }
+
+    private fun interiorProposal(node: NumericalPolynomialNode, objective: DoubleArray, cutoff: Double): DoubleArray? {
+        if (node.rows.none { it.strict }) return null
+        val margin = node.bounds.size
+        arithmetic.matrixCells(node.rows.size.toLong(), margin.toLong() + node.rows.size + 2)
+        val rows = node.rows.map { row ->
+            arithmetic.step()
+            if (!row.strict) row else NumericalEnvelopeRow(row.columns + margin,
+                row.coefficients + (if (row.relation == Relation.LE) 1.0 else -1.0), row.relation, row.rhs)
+        }
+        val bounds = node.bounds + NumericalEnvelopeInterval(0.0, 1.0)
+        val costs = DoubleArray(margin + 1)
+        costs[margin] = -1.0
+        fun interior(region: List<NumericalEnvelopeRow>): DoubleArray? =
+            (solve(NumericalPolynomialNode(bounds, region), costs) as? NumericalEnvelopeResult.Optimum)
+                ?.point?.takeIf { it[margin] > 0.0 }
+        val terms = objective.indices.filter { objective[it] != 0.0 }
+        // A zero gap asks for a point on the float optimum's face.
+        if (terms.isNotEmpty() && cutoff.isFinite()) {
+            val cutoffRow = NumericalEnvelopeRow(terms.toIntArray(),
+                DoubleArray(terms.size) { objective[terms[it]] }, Relation.LE, cutoff)
+            interior(rows + cutoffRow)?.let { return it }
+        }
+        return interior(rows)
+    }
+
+    private fun solve(node: NumericalPolynomialNode, costs: DoubleArray): NumericalEnvelopeResult =
+        arithmetic.execution.handoff {
+            NumericalEnvelopeLp(node.bounds, node.rows, control, observer, remainingWork).solve(costs)
+        }
+
+    private fun splitColumn(bounds: List<NumericalEnvelopeInterval>, point: DoubleArray): Int {
+        var selected = -1
+        var width = 0.0
+        for (product in envelope.products) {
+            arithmetic.step()
+            if (point[product.left] * point[product.right] == point[product.result]) continue
+            for (column in product.variables) {
+                arithmetic.step()
+                val interval = bounds[column]
+                if (!interval.bounded) continue
+                val middle = middle(interval)
+                if (middle <= interval.lower || middle >= interval.upper) continue
+                val span = interval.upper * 0.5 - interval.lower * 0.5
+                val scaled = span / maxOf(1.0, abs(middle))
+                if (scaled > width) {
+                    selected = column
+                    width = scaled
+                }
+            }
+        }
+        return selected
+    }
+
+    private fun middle(interval: NumericalEnvelopeInterval): Double = interval.lower * 0.5 + interval.upper * 0.5
+}

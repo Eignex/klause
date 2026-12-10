@@ -43,7 +43,7 @@ sealed interface SourceProblemRoute {
         val preparedPlan: PreparedSourcePlan? get() = execution?.preparedPlan
     }
 
-    /** Exact polynomial completion beside a finite projection of the shared source model. */
+    /** Polynomial completion beside a finite projection of the shared source model. */
     data class PolynomialTheory(
         /** Source decomposition and exact continuous constraints. */
         val request: PolynomialTheoryRequest,

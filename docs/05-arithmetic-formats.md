@@ -191,8 +191,8 @@ source confirms it. Such a result prints `OPTIMUM FOUND`, `optimizationStatus=ga
 and the bound as `objectiveBoundDirection`, `objectiveBound` and
 `objectiveBoundStrict=false`; an unconfirmed native gap optimum prints its scoped
 native status as `gap-optimum`. A gap optimum states only what the run proved, so it
-may also be exact. A numerical open linear solve can close the gap using its
-float LP bounds. Exact theories close their bounds with source certification.
+may also be exact. Numerical open linear and polynomial search use float LP bounds
+to close the gap. Exact theories close their bounds with source certification.
 
 `optimizationStatus=tolerance-optimum` identifies numerical optimality. An exact
 point alone does not establish an exact optimum. `attained-optimum` requires an

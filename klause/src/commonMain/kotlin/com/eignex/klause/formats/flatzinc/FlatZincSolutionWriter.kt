@@ -66,8 +66,13 @@ internal class FlatZincValues private constructor(
             }
         },
         exactRealValue = { id ->
-            (assignment as? OpenTheoryAssignment.Sampled)?.sample?.exactReals?.get(id)?.toString()
-                ?: assignment.realValue(id)
+            val sample = (assignment as? OpenTheoryAssignment.Sampled)?.sample
+            when {
+                sample == null -> assignment.realValue(id)
+                sample.exactReals != null -> sample.exactReals[id].toString()
+                sample.algebraicReals != null || sample.symbolicReals != null -> assignment.realValue(id)
+                else -> null
+            }
         },
         displayed = DisplayedReals(narrowing) { id ->
             if (assignment is OpenTheoryAssignment.Sampled && assignment.sample.exactReals != null) null
