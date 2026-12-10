@@ -235,7 +235,7 @@ object PresolvePipeline {
             val root = if (selected == null) prebaked.bake(token) else prebaked.bake(selected, token)
             if (!numericalLp && harvestPlan != null && presolveBudget != null &&
                 (bakeConfig.probeIntBounds || bakeConfig.probeIntHoles) && root.baked is PropagationResult.Implied &&
-                root.admitsPresolveComponentProof()
+                root.admitsPresolveComponentProof(token)
             ) {
                 val grant = minOf(MAX_PRE_PROBING_LP_WORK, presolveBudget.remaining() / 16L)
                 if (grant > 0L) {

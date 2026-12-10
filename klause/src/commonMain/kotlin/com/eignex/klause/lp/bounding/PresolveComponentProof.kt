@@ -32,15 +32,30 @@ private const val MIN_PARENT_CELLS = 4096L
 private const val MAX_COMPONENTS = 64
 private const val MAX_PROOF_DIMENSION = 16
 
-internal fun BakedProblem.admitsPresolveComponentProof(): Boolean {
+internal fun BakedProblem.admitsPresolveComponentProof(token: ExecutionControl = ExecutionControl.Never): Boolean {
     if (numRealVars != 0 || numBoolVars != 0 || intBounds.hasOpenSides ||
         factorProjections?.builtInRelaxation == false
     ) return false
     // Source validation can accept points outside the nominal integer relaxation.
     if (semantics.relaxesFeasibility) return false
     val columns = numIntVars.toLong()
-    val rows = numFactors.toLong()
-    return rows <= 4L * columns && rows * (columns + rows + 1L) >= MIN_PARENT_CELLS
+    val minimumRows = numFactors.toLong()
+    val maximumRows = 4L * columns
+    if (minimumRows > maximumRows) return false
+    fun largeEnough(rows: Long): Boolean =
+        rows > (MIN_PARENT_CELLS - 1L) / (columns + rows + 1L)
+
+    val upperEstimate = 2L * minimumRows
+    if (!largeEnough(upperEstimate)) return false
+    if (upperEstimate <= maximumRows && largeEnough(minimumRows)) return true
+    var emitted = 0L
+    for (factor in factors) {
+        token.charge(1L)
+        if (token()) return false
+        emitted += factor.proofRowCount()
+        if (emitted > maximumRows) return false
+    }
+    return largeEnough(emitted)
 }
 
 internal fun presolveComponentProof(
