@@ -504,14 +504,17 @@ internal class PoolClauseExchange(
 
     override fun onRestart(session: PropagationSession) = metered {
         retainSession(session)
+        val traceDrain = meter?.onClauseDrain
         val drained = if (pool.softLimitBytes == null) pool.drainSince(cursor) else pool.drainSinceFunded(
             cursor, { session.cancelRequested }, { session.chargeSharingWork(1L) },
         )
         if (drained == null) {
             meter?.clauseCount("drainPreparationDeclined", 1L)
+            traceDrain?.invoke(PortfolioEvent.ClauseDrain(cursor, 0, 0, "declined"))
             return@metered
         }
         cursor = drained.cursor
+        var fingerprint = 0xcbf29ce484222325UL
         var imported = 0
         var duplicates = 0
         val before = session.work
@@ -526,6 +529,10 @@ internal class PoolClauseExchange(
                 literalVisits += c.boolLits.size + c.atomQuads.size / SharedClause.QUAD
                 session.importClause(c, from)
                 imported++
+                if (traceDrain != null) {
+                    fingerprint = (fingerprint xor c.key.toULong()) * 0x100000001b3UL
+                    fingerprint = (fingerprint xor from.toULong()) * 0x100000001b3UL
+                }
             }
             if (admitted == false) duplicates++
         }
@@ -535,6 +542,8 @@ internal class PoolClauseExchange(
         meter?.clauseMemory(mapOf("drainReferenceSlots" to drained.clauses.size.toLong(),
             "drainOriginBytes" to drained.origins.size.toLong() * Int.SIZE_BYTES))
         meter?.imported(SharingChannel.Clauses, imported, drained.cursor)
+        traceDrain?.invoke(PortfolioEvent.ClauseDrain(drained.cursor, drained.clauses.size, imported,
+            fingerprint.toString(16)))
         meter?.duplicates(SharingChannel.Clauses, duplicates)
         countUses(session)
         export(session, retiring = false)
