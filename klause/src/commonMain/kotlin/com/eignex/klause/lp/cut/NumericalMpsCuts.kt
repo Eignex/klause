@@ -125,16 +125,20 @@ internal class NumericalMpsCuts(private val source: NumericalMpsCutSource) {
             observe("CAPTURE_COLUMN_${column}_${point[column].splitBits()}")
         }
         for (side in input.sides) {
-            stop.charge(1L + 3L * side.columns.size)
+            stop.charge(1L + 5L * side.columns.size)
             if (stop()) break
             val shared = side.columns.count { eligible[it] }
-            if (shared == 0) continue
+            val realTerms = side.columns.indices.filter { !input.columns[side.columns[it]].integral }
+            val packing = realTerms.isNotEmpty() && realTerms.all { side.coefficients[it] > 0.0 }
+            val activation = shared == 1 && side.columns.size == 2 && packing &&
+                side.columns.indices.any { eligible[side.columns[it]] && side.coefficients[it] < 0.0 }
+            if (shared == 0 && !packing) continue
             val activity = side.at(point)
             val magnitude = side.columns.indices.sumOf { abs(side.coefficients[it] * point[side.columns[it]]) }
             val slack = side.rhs - activity
             val active = slack.isFinite() && magnitude.isFinite() &&
                 abs(slack) <= 1e-6 * maxOf(1.0, abs(side.rhs), magnitude)
-            if (!active && shared < 2) continue
+            if (!active && shared < 2 && !activation) continue
             val terms = side.columns.indices.joinToString("_") { k ->
                 val j = side.columns[k]
                 val kind = if (eligible[j]) "B" else if (input.columns[j].integral) "I" else "R"
