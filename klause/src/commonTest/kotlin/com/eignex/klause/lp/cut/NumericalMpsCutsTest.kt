@@ -18,6 +18,7 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
+import kotlin.math.nextDown
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -130,6 +131,27 @@ class NumericalMpsCutsTest {
         val bound = numericalMpsRootBound(cutSource, false, ProductionLpEngineFactory, ExecutionControl.Never)
 
         assertTrue(assertNotNull(bound) in -4.401..-4.4)
+    }
+
+    @Test
+    fun `objective split should preserve accepted points on both binary faces`() {
+        val source = source(cost = " COST 3")
+        val view = assertNotNull(lowerLinearSource(source, ProblemSettings(), true, ExecutionControl.Never))
+        val node = assertNotNull(NumericalMpsCuts(NumericalMpsCutSource(source, view.columns))
+            .sourceNode(null, ExecutionControl.Never))
+        val low = BigFraction.of(bigIntOf(2L), bigIntOf(5L))
+        val high = BigFraction.of(bigIntOf(-1L), bigIntOf(10L))
+        val points = listOf(listOf(BigFraction.ZERO, low), listOf(BigFraction.ofLong(1L), high))
+        for (point in points) assertNotNull(source.checkMpsWitness(point))
+
+        val cut = assertNotNull(sourceObjectiveSplitRow(node.model, 0L, 0, 1.2.nextDown(), 0.7.nextDown()))
+
+        for (point in points) {
+            val activity = cut.coefficients().fold(BigFraction.ZERO) { sum, (column, coefficient) ->
+                sum + coefficient.value * point[column]
+            }
+            assertTrue(activity <= cut.rhs.value)
+        }
     }
 
     @Test

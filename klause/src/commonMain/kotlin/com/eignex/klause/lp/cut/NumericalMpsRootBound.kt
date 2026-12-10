@@ -1,8 +1,12 @@
 package com.eignex.klause.lp.cut
 
 import com.eignex.klause.lp.engine.Basis
+import com.eignex.klause.lp.engine.ExactLpBounds
+import com.eignex.klause.lp.engine.ExactLpColumn
 import com.eignex.klause.lp.engine.ExactLpModel
 import com.eignex.klause.lp.engine.ExactLpNumber
+import com.eignex.klause.lp.engine.ExactLpRow
+import com.eignex.klause.lp.engine.ExactLpSide
 import com.eignex.klause.lp.engine.FloatDeductionCertificate
 import com.eignex.klause.lp.engine.FloatLpResult
 import com.eignex.klause.lp.engine.FloatNodeView
@@ -10,6 +14,7 @@ import com.eignex.klause.lp.engine.LpEngineFactory
 import com.eignex.klause.lp.engine.LpExactState
 import com.eignex.klause.lp.engine.LpModel
 import com.eignex.klause.lp.engine.LpProjectionMeter
+import com.eignex.klause.lp.engine.LpScopedRow
 import com.eignex.klause.lp.engine.extended
 import com.eignex.klause.lp.engine.newLpSolver
 import com.eignex.klause.solver.result.LpPhaseStats
@@ -18,6 +23,8 @@ import com.eignex.klause.util.WorkMeter
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.floor
+import kotlin.math.nextDown
+import kotlin.math.nextUp
 
 // Original source coordinates and declarations are the only premises at the global root.
 @Suppress("ReturnCount", "LongMethod")
@@ -57,7 +64,13 @@ internal fun numericalMpsRootBound(
         stop.charge(charge)
         return FloatDeductionCertificate.of(model, y, node = FloatNodeView(model, null, openSide, true))
     }
-    fun price(state: LpExactState, model: LpModel, point: FloatLpResult, stage: String): FloatDeductionCertificate? {
+    fun price(
+        state: LpExactState,
+        model: LpModel,
+        point: FloatLpResult,
+        stage: String,
+        guideWork: Long = remaining() / 2L,
+    ): FloatDeductionCertificate? {
         var openSide = false
         val proof = certify(model, point.duals) { _, _ -> openSide = true }
         if (proof != null) {
@@ -70,8 +83,22 @@ internal fun numericalMpsRootBound(
         val guide = LpExactState(perturbed, rows = state.rows, objectiveRevision = 1L, previous = state)
         guide.inheritProjection(state)
         val projected = project(guide) ?: return null
-        val result = solve(projected, "${stage}_PRICE_GUIDE", point.basis, remaining() / 2L) ?: return null
+        val result = solve(projected, "${stage}_PRICE_GUIDE", point.basis, minOf(guideWork, remaining() / 2L)) ?: return null
         return certify(model, result.duals)?.also { observe("${stage}_GUIDED_CHECKED") }
+    }
+    fun splitBound(uncut: LpExactState, point: FloatLpResult, column: Int, endpoint: Long): Double? {
+        stop.charge(uncut.model.numVars.toLong())
+        val side = ExactLpSide(ExactLpNumber.of(endpoint))
+        val columns = List(uncut.model.numVars) { j ->
+            val original = uncut.model.column(j)
+            if (j == column) original.copy(bounds = ExactLpBounds(side, side)) else original
+        }
+        val face = LpExactState(uncut.model.withBoundColumns(columns), rows = uncut.rows, previous = uncut)
+        face.inheritProjection(uncut)
+        face.inheritScalars(uncut)
+        val projected = project(face) ?: return null
+        val pointOnFace = solve(projected, "SPLIT_FACE", point.basis, minOf(SPLIT_WORK, remaining() / 4L)) ?: return null
+        return price(face, projected, pointOnFace, "SPLIT_FACE", SPLIT_WORK)?.lowerBound
     }
     return try {
         val separator = NumericalMpsCuts(source)
@@ -109,21 +136,66 @@ internal fun numericalMpsRootBound(
         val chosen = separator.selectInSourceCoordinates(point.primal, lower, upper, scan) { name, count ->
             if (count > 0) phases["SEPARATION_$name"] = count
         }
-        if (chosen.isEmpty() || stop()) return ordinary
-        val rows = chosen.mapIndexed { i, cut -> cut.scopedRow(uncut.rows.lastId + i + 1L, global = true) }
-        stop.charge(chosen.sumOf { it.columns.size.toLong() })
+        val aggregates = chosen.mapIndexed { i, cut -> cut.scopedRow(uncut.rows.lastId + i + 1L, global = true) }
+        val rows = if (aggregates.isEmpty() && source.fullMir && ordinary != null) {
+            val candidates = (0 until uncut.model.n).filter { j ->
+                uncut.model.column(j).integral && lower[j] == 0.0 && upper[j] == 1.0 &&
+                    point.primal[j] > SPLIT_FRACTION && point.primal[j] < 1.0 - SPLIT_FRACTION
+            }.sortedBy { j -> abs(point.primal[j] - 0.5) }
+            val splits = ArrayList<LpScopedRow>()
+            for (column in candidates.take(SPLIT_COLUMNS)) {
+                if (remaining() < 4L * SPLIT_WORK || stop()) break
+                observe("SPLIT_ATTEMPTED")
+                val lo = splitBound(uncut, point, column, 0L) ?: continue
+                val hi = splitBound(uncut, point, column, 1L) ?: continue
+                observe("SPLIT_BOTH_CHECKED")
+                val atPoint = lo + (hi - lo) * point.primal[column]
+                if (atPoint <= point.objective + SPLIT_MARGIN) continue
+                val cut = sourceObjectiveSplitRow(uncut.model, uncut.rows.lastId + splits.size + 1L, column, lo, hi)
+                    ?: continue
+                splits.add(cut)
+                observe("SPLIT_SEPARATING")
+            }
+            splits
+        } else aggregates
+        if (rows.isEmpty() || stop()) return ordinary
+        stop.charge(rows.sumOf { it.coefficientCount.toLong() })
         val selected = LpExactState(uncut.baseModel.appendScopedRows(emptyList(), rows))
         val selectedModel = project(selected) ?: return ordinary
         observe("INSTALLED")
         val result = solve(selectedModel, "SELECTED_SOLVE", point.basis.extended(uncut.model, selected.model),
             remaining() * 2L / 3L) ?: return ordinary
         val proof = price(selected, selectedModel, result, "SELECTED") ?: return ordinary
-        val usesSelected = chosen.indices.any { proof.multiplier(uncutModel.m + it) < 0.0 }
+        val usesSelected = rows.indices.any { proof.multiplier(uncutModel.m + it) < 0.0 }
         if (usesSelected) observe("SELECTED_CITED")
+        if (usesSelected && aggregates.isEmpty()) observe("SPLIT_CITED")
         if (usesSelected && (ordinary == null || proof.lowerBound > ordinary)) proof.lowerBound else ordinary
     } finally {
         onWork(LpPhaseStats(calls = 1L, work = work, outcomes = phases))
     }
+}
+
+// On each binary face the objective is at least its checked lower bound. Interpolate the two
+// bounds and round the coefficient down since the original indicator is nonnegative.
+internal fun sourceObjectiveSplitRow(
+    model: ExactLpModel,
+    id: Long,
+    column: Int,
+    lowFaceBound: Double,
+    highFaceBound: Double,
+): LpScopedRow? {
+    val slope = (highFaceBound - lowFaceBound).nextDown()
+    val rhs = (model.objective.externalConstant.approximation - lowFaceBound).nextUp()
+    if (!slope.isFinite() || !rhs.isFinite()) return null
+    val terms = ArrayList<Pair<Int, ExactLpNumber>>()
+    for (j in 0 until model.n) {
+        val objective = model.objective.cost(j).approximation
+        val coefficient = if (j == column) (slope - objective).nextDown() else -objective
+        if (!coefficient.isFinite()) return null
+        if (coefficient != 0.0) terms.add(j to ExactLpNumber.ofIeee(coefficient))
+    }
+    val slack = ExactLpColumn(ExactLpBounds(lower = ExactLpSide(ExactLpNumber.of(0L))), integral = false)
+    return LpScopedRow(id, terms, ExactLpNumber.ofIeee(rhs), slack, ExactLpRow(global = true))
 }
 
 // Perturb one-sided objective prices toward their missing endpoints, and certify the original
@@ -152,3 +224,7 @@ private const val ROOT_WORK = 12_000_000L
 private const val ROOT_SCAN_WORK = 200_000L
 private const val ROOT_ALLOCATION = 16L * 1024 * 1024
 private const val OPEN_PRICE_MARGIN = 2e-6
+private const val SPLIT_WORK = 650_000L
+private const val SPLIT_COLUMNS = 8
+private const val SPLIT_FRACTION = 0.05
+private const val SPLIT_MARGIN = 1e-7
