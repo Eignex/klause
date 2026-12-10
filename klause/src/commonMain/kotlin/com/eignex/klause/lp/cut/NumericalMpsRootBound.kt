@@ -117,7 +117,9 @@ internal fun numericalMpsRootBound(
         val demandEnd = work + minOf(remaining() / 4L, ROOT_SCAN_WORK)
         val demand = if (source.fullMir) {
             separator.selectSourceDemandCovers(point.primal, lower, upper,
-                uncut.rows.lastId + chosen.size + flow.size + 1L, stop or ExecutionControl({ work >= demandEnd }))
+                uncut.rows.lastId + chosen.size + flow.size + 1L, stop or ExecutionControl({ work >= demandEnd })) { name, count ->
+                phases["DEMAND_$name"] = count
+            }
         } else emptyList()
         val rows = chosen.mapIndexed { i, cut -> cut.scopedRow(uncut.rows.lastId + i + 1L, global = true) } + flow + demand
         if (rows.isEmpty() || stop()) return ordinary

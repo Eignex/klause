@@ -417,6 +417,7 @@ internal class NumericalMpsCuts(private val source: NumericalMpsCutSource) {
         upper: DoubleArray,
         nextId: Long,
         stop: ExecutionControl,
+        observe: (String, Long) -> Unit = { _, _ -> },
     ): List<LpScopedRow> {
         val input = prepared ?: prepare(stop) ?: return emptyList()
         val links = flowLinks(input, lower, upper, stop) ?: return emptyList()
@@ -429,6 +430,8 @@ internal class NumericalMpsCuts(private val source: NumericalMpsCutSource) {
         }
         val next = periods.filter { it.incoming >= 0 }.groupBy { it.incoming }
         val proposals = ArrayList<FlowCover>()
+        var prefixes = 0L
+        observe("MATCHED_PERIODS", periods.size.toLong())
         for (begin in periods) {
             if (stop()) break
             if (begin.incoming >= 0) continue
@@ -448,10 +451,15 @@ internal class NumericalMpsCuts(private val source: NumericalMpsCutSource) {
                 val carryLower = if (period.outgoing < 0) 0.0 else lower[period.outgoing]
                 val prefix = (demand + carryLower).nextDown()
                 if (prefix.isFinite()) required = maxOf(required, prefix)
-                if (required > 0.0) demandCover(arcs, required, point, lower, stop)?.let(proposals::add)
+                if (required > 0.0) {
+                    prefixes++
+                    demandCover(arcs, required, point, lower, stop)?.let(proposals::add)
+                }
                 period = next[period.outgoing]?.singleOrNull()
             }
         }
+        observe("CHECKED_PREFIXES", prefixes)
+        observe("SEPARATING_PREFIXES", proposals.size.toLong())
         return rootRows(proposals, nextId)
     }
 
