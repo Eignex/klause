@@ -46,9 +46,9 @@ Local search changes values in a candidate assignment to reduce violations or im
 
 Klause uses linear programming (LP) to guide search and to solve for real variables in the original model. To guide search, it runs an LP relaxation alongside constraint propagation, as CP-SAT does for integer models. The relaxation combines linear constraints with simpler forms of selected global constraints. For example, a shared equipment limit can give a lower bound on a schedule's finish time. LP bounds can narrow variable domains or rule out branches, and LP conflicts feed into clause learning. See [linear programming in Klause](docs/20-linear-programming.md).
 
-When Klause backtracks, it can switch off rows in place and keep the same LP matrix. Its revised simplex can reuse the sparse LU factorization when only bounds change. CP-SAT rebuilds its LP matrix when the active set of rows changes and carries the saved simplex state forward to the next solve.
+Klause can reuse both the simplex basis and the assembled LP matrix when it backtracks. It can disable rows in place, saving the work of rebuilding the matrix for the next branch. For compatible bound changes it can reuse the sparse LU factors too. CP-SAT likewise reuses the simplex basis, carrying it forward as a warm start when it rebuilds the matrix for a new set of active rows.
 
-Klause's revised simplex performs its pivots in floating point. In exact mode, Klause verifies the resulting points, bounds, and conflicts with exact arithmetic before relying on them. Z3's linear real arithmetic solver maintains an exact tableau and performs the pivots themselves in exact arithmetic.
+Klause can use floating-point simplex pivots to find a result and exact arithmetic to check it. In exact mode, for example, a proposed bound can rule out a branch once it passes an exact check against the model. Z3's linear real arithmetic solver uses exact arithmetic during the solve itself, updating an exact tableau at every pivot.
 
 SMT-LIB uses exact mode by default in Klause. MPS and FlatZinc default to numerical checks with small tolerances and also support exact mode. See the [LP engine documentation](docs/21-lp-engine.md#lp-certification).
 
