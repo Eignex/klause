@@ -677,6 +677,7 @@ class PropagationSession private constructor(
         state.undoTo(requireNotNull(levelStates[0]))
         if (levelTop > 1) levelTruncateAfterRoot()
         clearPins()
+        state.selectorSiblingTrace?.backtrack(0)
         seededRestrictions = assumptions.deductions
 
         // Iterating the primitive arrays directly (vs. forEachBool / forEachInt) lets the first
@@ -1009,7 +1010,9 @@ class PropagationSession private constructor(
         registerAndPropagate(base = state.undoTop, attachmentStage = if (captureAttachment) "row" else null) {
             val before = state.work
             try {
-                state.addLearnedIntegerRow(row, lbd)
+                state.addLearnedIntegerRow(row, lbd).also { fid ->
+                    state.selectorSiblingTrace?.admit(fid, decisionLevel, row)
+                }
             } finally {
                 state.integerRowAttachmentWork += state.work - before
             }
@@ -1807,6 +1810,7 @@ class PropagationSession private constructor(
             levelPop()
         }
         state.undoTo(levelLast())
+        state.selectorSiblingTrace?.backtrack(level)
     }
 
     /** Pop until `v` of [kind] is no longer pinned. No-op if `v` is already unpinned. */

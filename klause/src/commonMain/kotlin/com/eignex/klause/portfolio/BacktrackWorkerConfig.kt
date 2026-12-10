@@ -20,6 +20,7 @@ import com.eignex.klause.lp.engine.LpZeroObjectivePricing
 import com.eignex.klause.meta.coreguided.CoreRefinementMode
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.PropagationSession
+import com.eignex.klause.propagation.SelectorSiblingTrace
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.StatelessSession
 import com.eignex.klause.solver.incumbent.CompletedEnginePublication
@@ -119,7 +120,14 @@ internal class BacktrackWorkerConfig(
         val matchedPools = pools?.takeIf { it.identity?.matches(evidenceModel) != false }
         val workerLabel = "bt/${recipe.label}"
         val workerEvent = onEvent?.let { sink -> { e: SearchEvent -> sink(workerLabel, e) } }
-        var params = recipe.build(seed + 1000L + index, workerEvent)
+        val tracedRecipe = if (onEvent != null && label == BacktrackArm.SelectorSwitch.label) {
+            withSessionObserver { _, session ->
+                session.explanationState.selectorSiblingTrace = SelectorSiblingTrace { message ->
+                    onEvent(workerLabel, SearchEvent.SelectorSiblingObservation(message))
+                }
+            }.recipe
+        } else recipe
+        var params = tracedRecipe.build(seed + 1000L + index, workerEvent)
         // The gap is in the portfolio's objective units, which only a worker on the pooled model shares.
         params = params.copy(zeroObjectivePricing = zeroObjectivePricing, toleranceCheck = toleranceCheck,
             optimalityGap = optimalityGap?.takeIf { objective != null && matchedPools?.identity != null })
