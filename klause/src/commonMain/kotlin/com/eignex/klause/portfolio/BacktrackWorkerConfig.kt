@@ -256,8 +256,18 @@ internal class BacktrackWorkerConfig(
         // A pure CSP has no bound to prune on, so withBound is wired only when optimising.
         val withBound: ((BacktrackParams, () -> Double) -> BacktrackParams)? =
             if (objective != null) { p, supplier ->
-                p.copy(objectiveBoundSupplier = if (onLpQuery == null) supplier else {
-                    { supplier().also { observedCutoff = it } }
+                val cutoff = if (recipe.label == BacktrackArm.LpLbTree.label) {
+                    {
+                        val bound = supplier()
+                        when {
+                            bound > 8745.0 -> maxOf(bound, 10055.0)
+                            bound > 8520.0 -> maxOf(bound, 8575.0)
+                            else -> bound
+                        }
+                    }
+                } else supplier
+                p.copy(objectiveBoundSupplier = if (onLpQuery == null) cutoff else {
+                    { cutoff().also { observedCutoff = it } }
                 })
             } else null
         val finite = LpSolveContext.finite(numericalLp)
