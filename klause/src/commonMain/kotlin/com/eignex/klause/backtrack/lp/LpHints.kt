@@ -7,7 +7,6 @@ import com.eignex.klause.lp.engine.ExactLpModel
 import com.eignex.klause.lp.engine.LpExactState
 import com.eignex.klause.lp.engine.LpScopedRows
 import com.eignex.klause.lp.relaxation.LpRelaxation
-import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.solver.search.SearchSession
 import com.eignex.klause.solver.search.VarRef
@@ -26,7 +25,7 @@ internal class LpHints(
     private val observe: (String) -> Unit = {},
     private val charge: (Long) -> Unit = {},
     private val applyAdvice: Boolean = true,
-    private val numericalVariableChoice: LpNumericalVariableChoice? = null,
+    private val numericalChildCutoffs: LpNumericalChildCutoffs? = null,
 ) : LpHintSink {
     private val collect = directionalGains && numIntVars.toLong() + numBoolVars <= 8192L
     private val history = LpDirectionalHistory(observe, charge = charge)
@@ -49,7 +48,7 @@ internal class LpHints(
     private var cutoff = Double.NaN
 
     fun beginNode(depth: Int, bound: Double) {
-        numericalVariableChoice?.beginNode(bound)
+        numericalChildCutoffs?.beginNode(bound)
         clearPassivePoint()
         if (scopeModel != null) charge(1L)
         cutoff = bound
@@ -60,7 +59,7 @@ internal class LpHints(
     }
 
     override fun recordObjective(relaxation: LpRelaxation, objective: Double) {
-        numericalVariableChoice?.record(relaxation, objective)
+        numericalChildCutoffs?.record(relaxation, objective)
         if (passiveChoice != null) {
             charge(2L)
             observe("PASSIVE_VARIABLE_OPTIMUM_CHECK")
@@ -129,7 +128,7 @@ internal class LpHints(
     }
 
     override fun recordInfeasible() {
-        numericalVariableChoice?.clearPoint()
+        numericalChildCutoffs?.clearPoint()
         clearPassivePoint()
         history.infeasible()
     }
@@ -336,28 +335,28 @@ internal class LpHints(
     }
 
     fun attemptNumericalChild(decision: SearchDecision, session: SearchSession) {
-        numericalVariableChoice?.attempt(decision, session)
+        numericalChildCutoffs?.attempt(decision, session)
     }
 
-    override fun numericalChildCutoff(): LpNumericalChildCutoff? = numericalVariableChoice?.cutoffForChild
+    override fun numericalChildCutoff(): LpNumericalChildCutoff? = numericalChildCutoffs?.current
 
     fun enterNumericalChild(session: SearchSession) {
-        numericalVariableChoice?.enterChild(session)
+        numericalChildCutoffs?.enterChild(session)
     }
 
     override fun recordNumericalObjectiveBound() {
-        numericalVariableChoice?.checkChildBound()
+        numericalChildCutoffs?.checkChildBound()
     }
 
     fun finishNumericalChild(outcome: String) {
-        numericalVariableChoice?.finishChild(outcome)
+        numericalChildCutoffs?.finishChild(outcome)
     }
 
-    fun refineNumericalAlternatives(
-        engine: LpEngine, session: PropagationSession, search: SearchSession,
-        variable: VarRef, alternatives: List<SearchDecision>,
-    ): List<SearchDecision> =
-        numericalVariableChoice?.refine(engine, session, search, variable, alternatives, ::intValue) ?: alternatives
+    fun captureNumericalCutoffs(
+        engine: LpEngine, search: SearchSession, variable: VarRef, alternatives: List<SearchDecision>,
+    ) {
+        numericalChildCutoffs?.capture(engine, search, variable, value(variable), alternatives)
+    }
 
     private fun value(variable: VarRef): Double = if (!freshRecord) Double.NaN else when (variable) {
         is VarRef.IntVar -> intValue(variable.varId)
@@ -396,7 +395,7 @@ internal class LpHints(
     }
 
     fun resetHistory() {
-        numericalVariableChoice?.clearPoint()
+        numericalChildCutoffs?.clearPoint()
         clearPassivePoint()
         if (scopeModel != null) {
             charge(2L)
@@ -430,7 +429,7 @@ internal class LpHints(
     }
 
     override fun recordComponentValues(relaxation: LpRelaxation, primal: DoubleArray) {
-        numericalVariableChoice?.clearPoint()
+        numericalChildCutoffs?.clearPoint()
         clearPassivePoint()
         freshRecord = false
         objectiveRecorded = false
@@ -438,7 +437,7 @@ internal class LpHints(
     }
 
     override fun record(relaxation: LpRelaxation, primal: DoubleArray, duals: DoubleArray) {
-        numericalVariableChoice?.clearPoint()
+        numericalChildCutoffs?.clearPoint()
         componentValues = null
         if (passiveChoice != null) {
             charge(2L)

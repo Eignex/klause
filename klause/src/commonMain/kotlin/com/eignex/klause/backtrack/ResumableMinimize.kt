@@ -1,7 +1,7 @@
 package com.eignex.klause.backtrack
 
 import com.eignex.klause.backtrack.lp.LpHints
-import com.eignex.klause.backtrack.lp.LpNumericalVariableChoice
+import com.eignex.klause.backtrack.lp.LpNumericalChildCutoffs
 import com.eignex.klause.backtrack.lp.lbTreeSearch
 import com.eignex.klause.backtrack.lp.lpBranchPick
 import com.eignex.klause.backtrack.lp.lpFeasibilityPump
@@ -517,9 +517,9 @@ internal class ResumableMinimize(
             LpHints(problem.numIntVars, problem.numBoolVars, params.lpDirectionalGains,
                 sink.lp::observeDirectionalBranch, charge = { lpEngine.noteNodeOverhead(it) },
                 applyAdvice = params.lpDirectionalAdvice,
-                numericalVariableChoice = if (!params.lpDirectionalGains && solver.lpSolveContext.numericalDeductions &&
+                numericalChildCutoffs = if (!params.lpDirectionalGains && solver.lpSolveContext.numericalDeductions &&
                     problem.numRealVars > 0 && problem.numIntVars > 0
-                ) LpNumericalVariableChoice(params.lpDirectionalAdvice, sink.lp::observeDirectionalBranch)
+                ) LpNumericalChildCutoffs(params.lpDirectionalAdvice, sink.lp::observeDirectionalBranch)
                 else null)
         } else
             null
@@ -1802,9 +1802,7 @@ internal class ResumableMinimize(
             return lpHints?.order(variable, rooted) ?: rooted
         }
 
-        override fun orderAlternatives(
-            session: PropagationSession, variable: VarRef, alternatives: List<SearchDecision>,
-        ): List<SearchDecision> {
+        override fun orderAlternatives(variable: VarRef, alternatives: List<SearchDecision>): List<SearchDecision> {
             val hints = lpHints
             val guided = hints?.orderAlternatives(variable, alternatives, params.cancellation) ?: alternatives
             if (sourcePreference != null) {
@@ -1812,7 +1810,8 @@ internal class ResumableMinimize(
                 if (first === alternatives.firstOrNull()) sourceDecision = first
                 return guided
             }
-            return hints?.refineNumericalAlternatives(lpEngine, session, searchSession, variable, guided) ?: guided
+            hints?.captureNumericalCutoffs(lpEngine, searchSession, variable, guided)
+            return guided
         }
 
         private fun observeRootValueCommit(decision: SearchDecision, depth: Int) {

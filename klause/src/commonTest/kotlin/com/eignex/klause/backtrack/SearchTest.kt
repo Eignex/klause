@@ -47,7 +47,6 @@ class SearchTest {
             val brancher = BacktrackBrancher(PropagationSession(problemOf(IntDomain(0, 10))), params,
                 sink = null, restart = RestartSchedule.from(params), branching = object : BacktrackBranching {
                     override fun orderAlternatives(
-                        session: PropagationSession,
                         variable: VarRef,
                         alternatives: List<SearchDecision>,
                     ): List<SearchDecision> = alternatives.reversed()

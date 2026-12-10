@@ -104,7 +104,7 @@ internal class BacktrackBrancher(
             session.probeCancelled = false
             context.requestCancellationPoll()
         }
-        return if (replayed == null) branching.orderAlternatives(session, variable, alternatives) else alternatives
+        return if (replayed == null) branching.orderAlternatives(variable, alternatives) else alternatives
     }
 
     private fun isOpen(variable: VarRef): Boolean = when (variable) {
@@ -243,9 +243,7 @@ internal interface BacktrackBranching {
 
     fun orderValues(variable: VarRef, values: Sequence<Long>): Sequence<Long> = values
 
-    fun orderAlternatives(
-        session: PropagationSession, variable: VarRef, alternatives: List<SearchDecision>,
-    ): List<SearchDecision> = alternatives
+    fun orderAlternatives(variable: VarRef, alternatives: List<SearchDecision>): List<SearchDecision> = alternatives
 
     data object Selectors : BacktrackBranching
 }
