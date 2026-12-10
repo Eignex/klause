@@ -7,6 +7,7 @@ import com.eignex.klause.backtrack.selector.IndomainMin
 import com.eignex.klause.backtrack.selector.InputOrder
 import com.eignex.klause.backtrack.selector.SolutionGuided
 import com.eignex.klause.backtrack.toBacktrackParams
+import com.eignex.klause.factor.arithmetic.ExactLinearInterval
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.bool.Clause
@@ -17,8 +18,10 @@ import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.ir.ProblemSettings
 import com.eignex.klause.ir.SearchGroup
 import com.eignex.klause.ir.SearchHints
+import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.VariableSelection
 import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.lp.bounding.LpPlan
@@ -43,6 +46,7 @@ import com.eignex.klause.solver.pipeline.PortfolioPlanRequest
 import com.eignex.klause.solver.pipeline.planPortfolio
 import com.eignex.klause.solver.result.MinimizeResult
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -53,6 +57,148 @@ import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class PortfolioBuilderTest {
+    @Test
+    fun `a seated LP worker consults a funded sparse root above the base cap`() {
+        val problem = Problem(0, 3, Array(3) { IntDomain(0, 1) }, listOf(
+            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 1),
+            Linear(intArrayOf(1, 1), intArrayOf(1, 2), LinearOp.GE, 1),
+            Linear(intArrayOf(1, 1), intArrayOf(0, 2), LinearOp.GE, 1),
+        ), settings = ProblemSettings(lpMaxTableauCells = 1L, lpCeilingTableauCells = 1_000L)).bake()
+        val objective = LinearObjective(intCoefficients = longArrayOf(1, 1, 1))
+        val scenario = PortfolioScenario.sequential(Kind.COP).copy(lpCeiling = LpConfig.AUTO)
+        val workers = PortfolioBuilder.build(problem, scenario, objective)
+
+        try {
+            val worker = workers.first { it.label == "bt/lp-default" }
+            val result = worker.improvements(
+                { Double.POSITIVE_INFINITY }, ExecutionControl.Never, maxInstructions = 256,
+            ).last()
+
+            assertEquals(1L, result.stats.lp.sparseTrial["Admitted"])
+        } finally {
+            workers.forEach { it.close() }
+        }
+    }
+
+    @Test
+    fun `the default portfolio consults sparse roots with zero coefficient padding`() {
+        val columns = 12
+        val factors = List(3) { row ->
+            Linear(IntArray(columns) { if (it == row || it == (row + 1) % 3) 1 else 0 },
+                IntArray(columns) { it }, LinearOp.LE, 1)
+        }
+        val problem = Problem(0, columns, Array(columns) { IntDomain(0, 1) }, factors,
+            settings = ProblemSettings(lpMaxTableauCells = 1L, lpCeilingTableauCells = 1_000L)).bake()
+        val objective = LinearObjective(intCoefficients = LongArray(columns) { -1L })
+        val scenario = PortfolioScenario.sequential(Kind.COP).copy(lpCeiling = LpConfig.AUTO)
+        val workers = PortfolioBuilder.build(problem, scenario, objective)
+
+        try {
+            val worker = workers.first { it.label == "bt/lp-default" }
+            val result = worker.improvements(
+                { Double.POSITIVE_INFINITY }, ExecutionControl.Never, maxInstructions = 256,
+            ).last()
+
+            assertEquals(1L, result.stats.lp.sparseTrial["Admitted"])
+        } finally {
+            workers.forEach { it.close() }
+        }
+    }
+
+    @Test
+    fun `the default portfolio counts both emitted sides for sparse admission`() {
+        val range = ExactLinearInterval.of(intArrayOf(Term.ofIntVar(0), Term.ofIntVar(1)),
+            listOf(BigFraction.ONE, BigFraction.ONE), BigFraction.ONE, BigFraction.ofLong(3))
+        val problem = Problem(0, 2, Array(2) { IntDomain(0, 3) }, listOf(range),
+            settings = ProblemSettings(lpMaxTableauCells = 4L, lpCeilingTableauCells = 1_000L)).bake()
+        val objective = LinearObjective(intCoefficients = longArrayOf(1, 1))
+        val workers = PortfolioBuilder.build(problem, PortfolioScenario.sequential(Kind.COP), objective)
+
+        try {
+            val worker = workers.first { it.label == "bt/lp-default" }
+            val result = worker.improvements(
+                { Double.POSITIVE_INFINITY }, ExecutionControl.Never, maxInstructions = 256,
+            ).last()
+
+            assertEquals(1L, result.stats.lp.sparseTrial["Admitted"])
+        } finally {
+            workers.forEach { it.close() }
+        }
+    }
+
+    @Test
+    fun `automatic sparse leaves the ordinary roster intact beyond the dense ceiling`() {
+        val problem = Problem(0, 3, Array(3) { IntDomain(0, 1) }, listOf(
+            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 1),
+            Linear(intArrayOf(1, 1), intArrayOf(1, 2), LinearOp.GE, 1),
+            Linear(intArrayOf(1, 1), intArrayOf(0, 2), LinearOp.GE, 1),
+        ), settings = ProblemSettings(lpMaxTableauCells = 1L, lpCeilingTableauCells = 1L)).bake()
+        val objective = LinearObjective(intCoefficients = longArrayOf(1, 1, 1))
+        val scenario = PortfolioScenario.sequential(Kind.COP)
+        val ordinary = PortfolioBuilder.build(
+            problem, scenario.copy(lpCeiling = LpConfig.parse("default,-automatic-sparse")), objective,
+        )
+        val automatic = PortfolioBuilder.build(problem, scenario.copy(lpCeiling = LpConfig.AUTO), objective)
+
+        try {
+            assertEquals(ordinary.map { it.label }, automatic.map { it.label })
+        } finally {
+            ordinary.forEach { it.close() }
+            automatic.forEach { it.close() }
+        }
+    }
+
+    @Test
+    fun `sources beyond the factor ordering cap keep the ordinary portfolio route`() {
+        val row = Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 1)
+        val problem = Problem(0, 2, Array(2) { IntDomain(0, 1) }, List(2_829) { row })
+        val objective = LinearObjective(intCoefficients = longArrayOf(1, 1))
+        val scenario = PortfolioScenario.sequential(Kind.COP).copy(lpCeiling = LpConfig.AUTO)
+
+        val eligible = with(PortfolioBuilder) {
+            scenario.permitsSparseRootDefault(problem, objective, problem.factors.size.toLong())
+        }
+
+        assertFalse(eligible)
+    }
+
+    @Test
+    fun `compact sources at the dense base cap keep the ordinary portfolio route`() {
+        val row = Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 1)
+        val problem = Problem(0, 2, Array(2) { IntDomain(0, 1) }, listOf(row),
+            settings = ProblemSettings(lpMaxTableauCells = 4L))
+        val objective = LinearObjective(intCoefficients = longArrayOf(1, 1))
+        val scenario = PortfolioScenario.sequential(Kind.COP).copy(lpCeiling = LpConfig.AUTO)
+
+        val eligible = with(PortfolioBuilder) {
+            scenario.permitsSparseRootDefault(problem, objective, problem.factors.size.toLong())
+        }
+
+        assertFalse(eligible)
+    }
+
+    @Test
+    fun `source row overlap should keep the ordinary portfolio without sparse preparation`() {
+        val columns = 10
+        val row = Linear(IntArray(columns) { 1 }, IntArray(columns) { it }, LinearOp.GE, 1)
+        val problem = Problem(0, columns, Array(columns) { IntDomain(0, 1) }, listOf(row),
+            settings = ProblemSettings(lpMaxTableauCells = 1L, lpCeilingTableauCells = 1_000L)).bake()
+        val objective = LinearObjective(intCoefficients = LongArray(columns) { 1L })
+        val scenario = PortfolioScenario.sequential(Kind.COP).copy(lpCeiling = LpConfig.AUTO)
+        val workers = PortfolioBuilder.build(problem, scenario, objective)
+
+        try {
+            val worker = workers.first { it.label == "bt/lp-default" }
+            val result = worker.improvements(
+                { Double.POSITIVE_INFINITY }, ExecutionControl.Never, maxInstructions = 256,
+            ).last()
+
+            assertTrue(result.stats.lp.sparseTrial.isEmpty())
+        } finally {
+            workers.forEach { it.close() }
+        }
+    }
+
     @Test
     fun `a native factory should guide its first descent from accepted canonical incumbents`() {
         val problem = Problem(8, 0, emptyArray(), arrayOf<Factor>(
