@@ -284,6 +284,7 @@ internal fun PropagationState.forgetLearnedClauses(
     work += selectedRetirements.remapWork
     selectedRetirements.remap(remap)
     arithmeticLearningTrace?.remap(baseFactorCount, remap)
+    selectorSiblingTrace?.remap(baseFactorCount, remap)
     for (i in 0 until n) {
         if (remap[i] < 0) {
             work++

@@ -679,6 +679,7 @@ class PropagationSession private constructor(
         state.undoTo(requireNotNull(levelStates[0]))
         if (levelTop > 1) levelTruncateAfterRoot()
         clearPins()
+        state.selectorSiblingTrace?.backtrack(0)
         expireIntegerRowBelow(0)
         seededRestrictions = assumptions.deductions
 
@@ -1016,7 +1017,9 @@ class PropagationSession private constructor(
         registerAndPropagate(base = state.undoTop, attachmentStage = if (captureAttachment) "row" else null) {
             val before = state.work
             try {
-                val factor = state.addLearnedIntegerRow(row, lbd)
+                val factor = state.addLearnedIntegerRow(row, lbd).also { fid ->
+                    state.selectorSiblingTrace?.admit(fid, decisionLevel, row)
+                }
                 if (scopeNextIntegerRow) {
                     scopeNextIntegerRow = false
                     if (decisionLevel > 0) {
@@ -1824,6 +1827,7 @@ class PropagationSession private constructor(
             levelPop()
         }
         state.undoTo(levelLast())
+        state.selectorSiblingTrace?.backtrack(level)
         expireIntegerRowBelow(level)
     }
 
