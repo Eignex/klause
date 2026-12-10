@@ -8,6 +8,7 @@ import com.eignex.klause.lp.engine.LpScopedRows
 import com.eignex.klause.lp.relaxation.LpRelaxation
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.solver.search.SearchDecision
+import com.eignex.klause.solver.search.SearchSession
 import com.eignex.klause.solver.search.VarRef
 import com.eignex.klause.util.ExecutionControl
 import kotlin.math.abs
@@ -163,7 +164,7 @@ internal class LpHints(
     }
 
     fun commit(decision: SearchDecision, depth: Int, cancelled: ExecutionControl = ExecutionControl.Never) {
-        numericalVariableChoice?.commit(decision, cancelled)
+        numericalVariableChoice?.commit(decision, depth, cancelled)
         if (passiveChoice?.nominatedVariable != null) {
             charge(2L)
             passiveChoice.commit(decision) { !cancelled() && passivePointCurrent() }
@@ -332,6 +333,18 @@ internal class LpHints(
         }
         if (!collectReady || !current()) return alternatives
         return collection.select(variable, value(variable), alternatives, history, stamp, current)
+    }
+
+    fun enterNumericalChild(session: SearchSession) {
+        numericalVariableChoice?.enterChild(session)
+    }
+
+    override fun recordNumericalObjectiveBound() {
+        numericalVariableChoice?.checkChildBound()
+    }
+
+    fun finishNumericalChild(outcome: String) {
+        numericalVariableChoice?.finishChild(outcome)
     }
 
     fun refineNumericalAlternatives(
