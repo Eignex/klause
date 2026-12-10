@@ -2,6 +2,7 @@ package com.eignex.klause.lp.bounding
 
 import com.eignex.klause.RuntimeInitializedTest
 import com.eignex.klause.factor.arithmetic.ExactLinear
+import com.eignex.klause.factor.arithmetic.ExactLinearInterval
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.FloatSemantics
@@ -116,6 +117,25 @@ class PresolveComponentProofTest : RuntimeInitializedTest() {
         assertEquals(1L, phase.outcomes["SOURCE_DECLINED"])
         assertEquals(0L, phase.steps)
         assertTrue(budget.remaining() > 0L)
+    }
+
+    @Test
+    fun `component proof admission should count both emitted sides of a range`() {
+        val columns = 24
+        val oneSided = Array<Factor>(2 * columns) { index ->
+            val variable = intArrayOf(index % columns)
+            if (index < columns) unitRow(variable, LinearOp.GE, 0)
+            else unitRow(variable, LinearOp.LE, 10)
+        }
+        val ranged = Array<Factor>(3) { variable ->
+            ExactLinearInterval.of(
+                intArrayOf(Term.ofIntVar(variable)), listOf(BigFraction.ONE),
+                BigFraction.ofLong(2L), BigFraction.ofLong(8L),
+            )
+        }
+        val problem = Problem(0, columns, Array(columns) { IntDomain(0, 10) }, oneSided + ranged).bake()
+
+        assertTrue(problem.admitsPresolveComponentProof())
     }
 
     @Test
