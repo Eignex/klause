@@ -41,6 +41,26 @@ class CliModeVerdictTest {
     }
 
     @Test
+    fun `an unsupported numerical source should leave independent open arithmetic undecided`() {
+        val out = solveFlatZinc(
+            """
+            var int: u;
+            var int: v;
+            var int: x :: output_var;
+            var int: y :: output_var;
+            constraint cumulative([u,v],[1,1],[1,1],1);
+            constraint int_lin_le([2,3],[x,y],10);
+            constraint int_lin_le([-4,-1],[x,y],-3);
+            solve satisfy;
+            """.trimIndent(),
+            "-s", "--unbounded-int-lo", "open", "--unbounded-int-hi", "open", "--presolve", "off",
+        )
+
+        assertTrue("=====UNKNOWN=====" in out.lines(), out)
+        assertFalse("lpPhase_EXACT_LADDER_" in out, out)
+    }
+
+    @Test
     fun `local search should publish root refutations with presolve disabled`() {
         for (operation in listOf("satisfy", "minimize x")) {
             val out = solveFlatZinc("var 0..1: x; constraint int_eq(x,0); constraint int_eq(x,1); solve $operation;",

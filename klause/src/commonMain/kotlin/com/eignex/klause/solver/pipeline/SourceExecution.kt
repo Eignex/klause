@@ -634,16 +634,21 @@ private fun executeCapturedSource(
             result.also { it.preparationStats = source.stats }
         }
 
-        is SourceProblemRoute.UnsupportedOpen -> SourceExecutionResult.Linear(
-            invocation,
-            executeSourceHeuristic(
+        is SourceProblemRoute.UnsupportedOpen -> {
+            if (invocation.source.semantics.relaxesFeasibility && invocation.linearSource?.acceptedModelExact != true) {
+                return SourceExecutionResult.Declined(invocation, TerminationReason.Unsupported)
+            }
+            SourceExecutionResult.Linear(
                 invocation,
-                route.preparedPlan.linearWorkingPlan(),
-                request.theory.boundTo(invocation),
-                request.cores,
-                callbacks,
-            ),
-        )
+                executeSourceHeuristic(
+                    invocation,
+                    route.preparedPlan.linearWorkingPlan(),
+                    request.theory.boundTo(invocation),
+                    request.cores,
+                    callbacks,
+                ),
+            )
+        }
 
         SourceProblemRoute.Refuted -> SourceExecutionResult.Refuted(invocation)
     }
