@@ -1,0 +1,215 @@
+package com.eignex.klause.solver.pipeline
+
+import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
+import com.eignex.klause.arithmetic.polynomial.PolynomialInterrupted
+import com.eignex.klause.arithmetic.polynomial.PolynomialLimits
+import com.eignex.klause.arithmetic.polynomial.PolynomialResourceLimit
+import com.eignex.klause.backtrack.BacktrackParams
+import com.eignex.klause.backtrack.CpSatisfactionTraversal
+import com.eignex.klause.backtrack.NodeBudget
+import com.eignex.klause.backtrack.SearchOutcome
+import com.eignex.klause.ir.OptimalityTolerance
+import com.eignex.klause.lp.engine.LpSolveContext
+import com.eignex.klause.lp.relaxation.NumericalEnvelopeInterval
+import com.eignex.klause.propagation.bake
+import com.eignex.klause.solver.Sample
+import com.eignex.klause.solver.evidence.SourceValue
+import com.eignex.klause.solver.incumbent.Candidate
+import com.eignex.klause.solver.incumbent.Verification
+import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.solver.result.LpRoute
+import com.eignex.klause.solver.result.SolveStatsSink
+import com.eignex.klause.solver.result.TerminationReason
+import com.eignex.klause.solver.validation.RealToleranceScope
+import com.eignex.klause.theory.qfnra.NumericalPolynomialCompletion
+import com.eignex.klause.theory.qfnra.NumericalPolynomialSearch
+import com.eignex.klause.util.ExecutionControl
+import com.eignex.util.numbers.BigFraction
+import kotlin.math.abs
+
+internal fun executeNumericalPolynomial(
+    request: SourceExecutionRequest,
+    polynomial: PolynomialTheoryRequest,
+    params: PolynomialTheoryParams,
+    callbacks: SourceExecutionCallbacks,
+): SourceExecutionResult {
+    val invocation = request.invocation
+    val objective = invocation.workingLinearObjective
+    if (invocation.request.engine in listOf(FiniteEngine.LOCAL_SEARCH, FiniteEngine.ALNS) ||
+        (invocation.operation == ExecutionOperation.OPTIMIZE && objective == null)
+    ) return SourceExecutionResult.Declined(invocation, TerminationReason.Unsupported)
+
+    val model = polynomial.resolvedModel()
+    val backtrack = params.strategy.backtrack.withAssumptions(params.strategy.assumptions)
+    val budget = request.nodeBudget ?: backtrack.nodeBudget
+    val native = QuadraticNativeScope(params, concurrent = false)
+    val stop = native.numerical or backtrack.cancellation
+    val sink = SolveStatsSink("numerical-polynomial", LpRoute.STANDALONE).apply { start() }
+    val publication = SourcePublicationObserver(callbacks.onLinearIncumbent)
+    val numerical = NumericalPolynomialExecution(invocation, objective, polynomial.gapTolerance, budget, stop,
+        model, sink, params, native, publication)
+    return publication.execute {
+        val spent = try {
+            numerical.traverse(backtrack.copy(nodeBudget = budget, cancellation = stop))
+        } catch (_: PolynomialInterrupted) {
+            false
+        } catch (failure: PolynomialResourceLimit) {
+            native.decline(failure.resource)
+            false
+        }
+        sink.timedOut = params.timeout() || stop.deadline()?.hasPassedNow() == true
+        sink.stop()
+        numerical.result(spent)
+    }
+}
+
+private class NumericalPolynomialExecution(
+    private val invocation: PreparedSourceInvocation,
+    private val objective: LinearObjective?,
+    tolerance: OptimalityTolerance?,
+    private val budget: NodeBudget?,
+    private val stop: ExecutionControl,
+    private val model: SharedPolynomialModel,
+    private val sink: SolveStatsSink,
+    private val params: PolynomialTheoryParams,
+    private val native: QuadraticNativeScope,
+    private val publication: SourcePublicationObserver,
+) {
+    private val sign = if (invocation.maximizeSourceObjective) -1.0 else 1.0
+    private val costs = objective?.realCoefficientValues?.let { values ->
+        DoubleArray(values.size) { sign * values[it] }
+    } ?: DoubleArray(0)
+    private val absoluteGap = tolerance?.absolute?.let {
+        BigFraction.of(it.numerator, it.denominator).toDouble()
+    } ?: 0.0
+    private val relativeGap = tolerance?.relative?.let {
+        BigFraction.of(it.numerator, it.denominator).toDouble()
+    } ?: 0.0
+    private val acceptance = RealToleranceScope.of(model.source)
+    private val feasibility = requireNotNull(model.source.semantics.effective.feasibilityTolerance)
+    private var incumbent: Sample? = null
+    private var value = Double.POSITIVE_INFINITY
+    private var closedBound = Double.POSITIVE_INFINITY
+
+    fun traverse(backtrack: BacktrackParams): Boolean {
+        if (stop() || budget?.exhausted() == true || costs.any { !it.isFinite() }) return false
+        val selected = invocation.preparedPlan?.finiteFactorProjections?.forEngineView(model.finite)
+        val baked = selected?.let { model.finite.bake(it, stop) } ?: model.finite.bake(stop)
+        val discrete = model.finitePointCheck(selected, stop)
+        val context = LpSolveContext(numericalDeductions = true)
+        val arithmetic = PolynomialArithmetic(native.polynomial or backtrack.cancellation,
+            PolynomialLimits(params.maximumDenseCoefficients, params.maximumMatrixCells))
+        val spatial = NumericalPolynomialSearch(model.service, arithmetic, stop,
+            sink.lp.certificationObserver(LpRoute.STANDALONE), ::enterNode,
+            remainingWork = { params.maximumWork?.let { (it - native.work).coerceAtLeast(0L) } })
+        var complete = true
+        try {
+            CpSatisfactionTraversal(baked, backtrack, sink, context).use { traversal ->
+                while (!stop()) {
+                    when (val next = traversal.next()) {
+                        is SearchOutcome.Exhausted -> return complete && !next.indeterminate
+                        is SearchOutcome.BudgetCapped -> return false
+                        is SearchOutcome.Found -> when (discrete.check(
+                            Candidate(next.sample, Unit), stop, backtrack.assumptions,
+                        )) {
+                            is Verification.Rejected -> Unit
+                            is Verification.Indeterminate -> complete = false
+                            is Verification.Accepted -> when (solveLeaf(spatial, next.sample)) {
+                                NumericalPolynomialCompletion.WITNESS -> return true
+                                NumericalPolynomialCompletion.EXHAUSTED -> Unit
+                                NumericalPolynomialCompletion.UNDECIDED -> complete = false
+                            }
+                        }
+                        null -> return false
+                    }
+                }
+            }
+        } finally {
+            arithmetic.execution.flush()
+        }
+        return false
+    }
+
+    private fun solveLeaf(search: NumericalPolynomialSearch, leaf: Sample): NumericalPolynomialCompletion {
+        val boxes = MutableList(model.service.realCount) { NumericalEnvelopeInterval() }
+        for (id in 0 until model.source.numRealVars) {
+            boxes[id] = NumericalEnvelopeInterval(model.source.realLower[id], model.source.realUpper[id])
+        }
+        for ((variable, column) in model.integerColumns) {
+            val integer = leaf.intValue(variable)
+            val coordinate = integer.toDouble()
+            // Conversion back to Long saturates at the positive endpoint.
+            if (coordinate >= Long.MAX_VALUE.toDouble() || coordinate.toLong() != integer) {
+                return NumericalPolynomialCompletion.UNDECIDED
+            }
+            boxes[column] = NumericalEnvelopeInterval(coordinate, coordinate)
+        }
+        val bools = (0 until leaf.numBoolVars).associateWith(leaf::boolValue)
+        val discreteCost = (objective?.evaluate(leaf) ?: 0.0) * sign
+        if (!discreteCost.isFinite()) return NumericalPolynomialCompletion.UNDECIDED
+        return search.search(bools, boxes, costs, discreteCost, { consider(leaf, it) }, ::closeBound, ::objectiveGap)
+    }
+
+    private fun enterNode(): Boolean {
+        if (stop() || budget?.exhausted() == true) return false
+        budget?.spend()
+        return true
+    }
+
+    private fun consider(leaf: Sample, point: DoubleArray): Boolean {
+        val sample = leaf.copy(reals = point.copyOf(model.source.numRealVars), exactReals = null)
+        val goal = (objective?.evaluate(sample) ?: 0.0) * sign
+        if (!goal.isFinite() || goal >= value) return false
+        if (acceptance.verify(model.source, sample, feasibility, stop, integerRows = false) !is Verification.Accepted) {
+            return false
+        }
+        incumbent = sample
+        value = goal
+        if (objective != null) {
+            publication.accepted(sample, SourceValue.Rational(requireNotNull(BigFraction.ofDouble(sign * goal))))
+        }
+        return objective == null
+    }
+
+    private fun closeBound(bound: Double): Boolean {
+        if (objective == null || !value.isFinite() || !bound.isFinite()) return false
+        if (bound < value - objectiveGap(value)) return false
+        closedBound = minOf(closedBound, bound)
+        return true
+    }
+
+    private fun objectiveGap(value: Double): Double = maxOf(absoluteGap, relativeGap * abs(value))
+
+    fun result(complete: Boolean): SourceExecutionResult {
+        val semantics = invocation.source.semantics
+        val stats = sink.snapshot()
+        val point = incumbent?.let { OpenTheoryAssignment.Sampled(it.withSourceSemantics(semantics)) }
+        val reason = when {
+            sink.timedOut -> TerminationReason.Timeout
+            native.stopped -> native.reason()
+            stop() -> TerminationReason.Cancelled
+            budget?.exhausted() == true -> TerminationReason.BudgetExhausted
+            else -> TerminationReason.RepresentationDeclined
+        }
+        if (objective == null) {
+            val result = when {
+                point != null -> OpenTheoryResult.Sat(point, stats, semantics)
+                complete -> OpenTheoryResult.Unsat(stats, semantics)
+                else -> OpenTheoryResult.Unknown(reason, stats, semantics)
+            }
+            return SourceExecutionResult.Polynomial(invocation,
+                PolynomialTheoryExecution(result, PolynomialTheoryStats(workSpent = native.work),
+                    nativeWorkScope = "numerical-polynomial"))
+        }
+        val goal = BigFraction.ofDouble(value)
+        val result = when {
+            complete && point != null && goal != null -> OpenTheoryOptimum.Optimal(point, goal, stats,
+                semantics = semantics, gapBound = closedBound.takeIf { it < value }?.let { BigFraction.ofDouble(it) })
+            complete && point == null -> OpenTheoryOptimum.Infeasible(stats, semantics = semantics)
+            else -> OpenTheoryOptimum.Bounded(point, goal, reason, stats, semantics = semantics)
+        }
+        return SourceExecutionResult.Linear(invocation, OpenTheoryExecution.Optimize(result).also {
+            it.retainPublication(publication.latest)
+        })
+    }
+}

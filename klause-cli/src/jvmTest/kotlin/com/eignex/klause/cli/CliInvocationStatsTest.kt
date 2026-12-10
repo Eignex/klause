@@ -1,5 +1,6 @@
 package com.eignex.klause.cli
 
+import com.eignex.klause.formats.flatzinc.parseFlatZinc
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.solver.pipeline.SourceProblemRoute
 import com.eignex.klause.solver.result.RunStats
@@ -66,6 +67,22 @@ class CliInvocationStatsTest {
         assertEquals("open-theory", pairs["solvePipeline"])
         assertEquals("exact_lra", pairs["declaredTheoryRoute"])
         assertEquals("mixed", pairs["reportedBackend"])
+    }
+
+    @Test
+    fun `a positive tolerance polynomial should declare a numerical theory route`() {
+        val source = """
+            var 0.0..1.0: x; var float: y;
+            constraint float_times(x, x, y);
+            solve satisfy;
+        """.trimIndent()
+        val model = parseFlatZinc(source).problem
+        val common = CommonOptions().apply { engine = "cp" }
+        val pipeline = sourceSolvable(model, null, false, common, { "" }, { "" }).rendering
+
+        val pairs = cliInvocationStats(CommonOptions(), pipeline).pairs(SolveStats.EMPTY).toMap()
+
+        assertEquals("numerical_nra", pairs["declaredTheoryRoute"])
     }
 
     @Test

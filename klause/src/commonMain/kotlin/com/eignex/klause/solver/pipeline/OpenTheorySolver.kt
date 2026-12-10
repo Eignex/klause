@@ -64,7 +64,7 @@ sealed interface OpenTheoryAssignment {
     fun intValue(id: Int): String
 
     /**
-     * Exact real value at source variable [id]. Rational routes retain rational or decimal text.
+     * Real value at source variable [id]. Numerical witnesses use decimal text.
      * An irrational coordinate uses `root(index;[c0,c1,...])`, with rational coefficients in
      * ascending exponent order and a one-based index among distinct ordered real roots.
      * High-degree definitions use `root(index;{degree:coefficient,...})` with nonzero terms.
@@ -83,7 +83,7 @@ sealed interface OpenTheoryAssignment {
             (if (id < sample.numRealVars) sample.approximateRealValue(id) else 0.0).toString()
     }
 
-    /** An assignment carried by the open portfolio, preserving its exact integer and real coordinates. */
+    /** An assignment carried by an open search, including any exact source coordinates it supplies. */
     data class Sampled(
         /** Checked witness. */
         val sample: Sample,
@@ -93,7 +93,7 @@ sealed interface OpenTheoryAssignment {
         override fun realValue(id: Int): String = sample.symbolicReals?.get(id)?.expression?.exactRealText()
             ?: sample.algebraicReals?.get(id)?.let { value ->
                 value.toExactString()
-            } ?: requireNotNull(sample.exactReals) { "a sampled witness carries certified real values" }[id].toString()
+            } ?: sample.exactReals?.get(id)?.toString() ?: sample.approximateRealValue(id).toString()
     }
 
     /** A rational real witness from exact QF_LRA. */

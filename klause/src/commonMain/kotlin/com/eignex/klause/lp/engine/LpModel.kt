@@ -464,6 +464,9 @@ internal class LpBuilder {
         return j
     }
 
+    fun addOpenAboveRealVar(lower: Double, cost: Double): Int =
+        addRealVar(lower, maxOf(lower, LP_UNBOUNDED_PROBE.toDouble()), cost).also { openAboveCols.add(it) }
+
     // Forces the model onto the double view.
     fun addRealRow(
         cols: IntArray,

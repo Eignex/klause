@@ -35,14 +35,18 @@ internal fun CommonOptions.resetInvocationStatistics() {
 }
 
 internal fun cliInvocationStats(common: CommonOptions, rendering: SourceRendering): CliInvocationStats {
-    val kind = (rendering as? SourceRendering.ExactSource)?.let { SourceSetup.executionKind(it.invocation) }
+    val invocation = (rendering as? SourceRendering.ExactSource)?.invocation
+    val kind = invocation?.let { SourceSetup.executionKind(it) }
+    val numericalPolynomial = invocation != null && invocation.route is SourceProblemRoute.PolynomialTheory &&
+        invocation.source.semantics.relaxesFeasibility
     return CliInvocationStats(
         common.loadElapsedMs,
         common.frontendRouting,
         when (rendering) {
             is SourceRendering.LinearSource -> "linear-source"
 
-            is SourceRendering.ExactSource -> rendering.nativePipelineName(requireNotNull(kind))
+            is SourceRendering.ExactSource ->
+                if (numericalPolynomial) "numerical-polynomial" else rendering.nativePipelineName(requireNotNull(kind))
 
             SourceRendering.FiniteCp -> "finite-cp"
 
@@ -57,6 +61,8 @@ internal fun cliInvocationStats(common: CommonOptions, rendering: SourceRenderin
                 kind in setOf(SourceExecutionKind.HEURISTIC, SourceExecutionKind.REFUTED) -> null
 
                 kind == SourceExecutionKind.FUNCTIONS -> "transcendental"
+
+                numericalPolynomial -> "numerical_nra"
 
                 rendering.invocation.operation == ExecutionOperation.OPTIMIZE -> "quadratic_optimization"
 

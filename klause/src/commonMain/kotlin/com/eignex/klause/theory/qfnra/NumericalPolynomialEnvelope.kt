@@ -1,0 +1,167 @@
+package com.eignex.klause.theory.qfnra
+
+import com.eignex.klause.arithmetic.polynomial.Monomial
+import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
+import com.eignex.klause.ir.PolynomialRelation
+import com.eignex.klause.lp.engine.Relation
+import com.eignex.klause.lp.relaxation.NumericalEnvelopeInterval
+import com.eignex.klause.lp.relaxation.NumericalEnvelopeRow
+import com.eignex.klause.lp.relaxation.forEachMcCormickPlane
+import kotlin.math.nextDown
+import kotlin.math.nextUp
+
+internal class NumericalPolynomialEnvelope private constructor(
+    private val sourceColumns: Int,
+    private val baseRows: List<NumericalEnvelopeRow>,
+    val products: List<PolynomialEnvelopeProduct>,
+) {
+    val columns: Int get() = sourceColumns + products.size
+
+    fun node(
+        scope: List<NumericalEnvelopeInterval>,
+        arithmetic: PolynomialArithmetic,
+    ): NumericalPolynomialNode? {
+        val bounds = scope.toMutableList()
+        val rows = baseRows.toMutableList()
+        arithmetic.matrixCells(rows.size.toLong() + 4L * products.size + 1L,
+            columns.toLong() + rows.size + 4L * products.size + 2L)
+        for (product in products) {
+            arithmetic.step()
+            val left = bounds[product.left]
+            val right = bounds[product.right]
+            val image = if (product.left == product.right) squareImage(left) else productImage(left, right)
+            if (product.result == bounds.size) bounds.add(image)
+            else bounds[product.result] = bounds[product.result].intersect(image)
+            if (product.left == product.right) appendSquare(rows, product, left)
+            else appendProduct(rows, product, left, right)
+        }
+        if (bounds.any { it.lower > it.upper } || rows.any { row ->
+                arithmetic.step()
+                !row.rhs.isFinite() || row.coefficients.any { !it.isFinite() }
+            }) return null
+        return NumericalPolynomialNode(bounds, rows)
+    }
+
+    companion object {
+        fun prepare(
+            atoms: List<PolynomialAtom>,
+            variables: Int,
+            arithmetic: PolynomialArithmetic,
+        ): NumericalPolynomialEnvelope? {
+            arithmetic.matrixCells(1, variables.toLong())
+            val products = ArrayList<PolynomialEnvelopeProduct>()
+            val rows = ArrayList<NumericalEnvelopeRow>()
+            val lifts = PolynomialEnvelopeColumns(variables, arithmetic) { left, right, monomial ->
+                val result = variables + products.size
+                products.add(PolynomialEnvelopeProduct(left, right, result, monomial.variables))
+                result
+            }
+            for (atom in atoms) {
+                arithmetic.step()
+                val columns = IntArray(atom.polynomial.terms.size)
+                val coefficients = DoubleArray(columns.size)
+                var rhs = 0.0
+                var used = 0
+                for ((monomial, coefficient) in atom.polynomial.terms) {
+                    arithmetic.step()
+                    val value = coefficient.toDouble()
+                    if (!value.isFinite() || (value == 0.0 && !coefficient.isZero)) return null
+                    if (monomial == Monomial.ONE) {
+                        rhs = -value
+                    } else {
+                        columns[used] = lifts.column(monomial)
+                        coefficients[used++] = value
+                    }
+                }
+                val relation = when (atom.relation) {
+                    PolynomialRelation.LE, PolynomialRelation.LT -> Relation.LE
+                    PolynomialRelation.GE, PolynomialRelation.GT -> Relation.GE
+                    PolynomialRelation.EQ -> Relation.EQ
+                    PolynomialRelation.NE -> error("disequalities require separate spatial regions")
+                }
+                val strict = atom.relation == PolynomialRelation.LT || atom.relation == PolynomialRelation.GT
+                rows.add(NumericalEnvelopeRow(columns.copyOf(used), coefficients.copyOf(used), relation, rhs, strict))
+            }
+            return NumericalPolynomialEnvelope(variables, rows, products)
+        }
+    }
+}
+
+internal class NumericalPolynomialNode(
+    val bounds: List<NumericalEnvelopeInterval>,
+    val rows: List<NumericalEnvelopeRow>,
+)
+
+private fun squareImage(interval: NumericalEnvelopeInterval): NumericalEnvelopeInterval {
+    val lo = interval.lower
+    val hi = interval.upper
+    val nearest = when {
+        lo > 0.0 -> lo
+        hi < 0.0 -> hi
+        else -> 0.0
+    }
+    val lower = (nearest * nearest).nextDown().coerceAtLeast(0.0)
+    val upper = maxOf(lo * lo, hi * hi).nextUp()
+    return NumericalEnvelopeInterval(lower, upper)
+}
+
+private fun productImage(
+    left: NumericalEnvelopeInterval,
+    right: NumericalEnvelopeInterval,
+): NumericalEnvelopeInterval {
+    if ((left.fixed && left.lower == 0.0) || (right.fixed && right.lower == 0.0)) {
+        return NumericalEnvelopeInterval(0.0, 0.0)
+    }
+    if (!left.bounded || !right.bounded) return NumericalEnvelopeInterval()
+    val corners = doubleArrayOf(left.lower * right.lower, left.lower * right.upper,
+        left.upper * right.lower, left.upper * right.upper)
+    return NumericalEnvelopeInterval(corners.min().nextDown(), corners.max().nextUp())
+}
+
+internal fun numericalSquareTangent(product: PolynomialEnvelopeProduct, at: Double): NumericalEnvelopeRow =
+    NumericalEnvelopeRow(intArrayOf(product.left, product.result), doubleArrayOf(2.0 * at, -1.0),
+        Relation.LE, (at * at).nextUp())
+
+private fun appendSquare(
+    rows: MutableList<NumericalEnvelopeRow>,
+    product: PolynomialEnvelopeProduct,
+    interval: NumericalEnvelopeInterval,
+) {
+    val lo = interval.lower
+    val hi = interval.upper
+    rows += numericalSquareTangent(product, 0.0)
+    if (lo.isFinite() && lo != 0.0) rows += numericalSquareTangent(product, lo)
+    if (hi.isFinite() && hi != 0.0 && hi != lo) rows += numericalSquareTangent(product, hi)
+    if (!interval.bounded) return
+    val slope = lo + hi
+
+    // x² - slope*x is convex, so the two endpoints bound it even when the secant slope rounds.
+    fun outward(at: Double): Double {
+        val diff = at - slope
+        val rounded = if (at >= 0.0) diff.nextUp() else diff.nextDown()
+        return (at * rounded).nextUp()
+    }
+    rows += NumericalEnvelopeRow(intArrayOf(product.left, product.result), doubleArrayOf(-slope, 1.0),
+        Relation.LE, maxOf(outward(lo), outward(hi)))
+}
+
+private fun appendProduct(
+    rows: MutableList<NumericalEnvelopeRow>,
+    product: PolynomialEnvelopeProduct,
+    left: NumericalEnvelopeInterval,
+    right: NumericalEnvelopeInterval,
+) {
+    if (left.fixed || right.fixed) {
+        val other = if (left.fixed) product.right else product.left
+        val value = if (left.fixed) left.lower else right.lower
+        rows += NumericalEnvelopeRow(intArrayOf(product.result, other), doubleArrayOf(1.0, -value),
+            Relation.EQ, 0.0)
+        return
+    }
+    if (!left.bounded || !right.bounded) return
+    forEachMcCormickPlane(left.lower, left.upper, right.lower, right.upper) { a, b, upper ->
+        val sign = if (upper) -1.0 else 1.0
+        rows += NumericalEnvelopeRow(intArrayOf(product.left, product.right, product.result),
+            doubleArrayOf(sign * b, sign * a, -sign), Relation.LE, (sign * (a * b)).nextUp())
+    }
+}

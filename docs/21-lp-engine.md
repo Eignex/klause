@@ -224,9 +224,9 @@ arithmetic runs under a positive tolerance only when the user requests it, throu
 absolute-tolerance envelope option. Every finite worker that solves an LP uses the
 invocation's mode, including local search, core-guided queries and ALNS repair searches.
 A numerical real leaf publishes a point only when the caller accepts it in source
-coordinates, including leaves with only declared real bounds. Numerical open linear search
-uses float LP declarations under the same policy. Exact theory routes and model counting
-keep exact certification when their source policy admits that authority.
+coordinates, including leaves with only declared real bounds. Numerical open linear and
+spatial polynomial searches use float LP declarations under the same policy. Exact theory
+routes and model counting keep exact certification when their source policy admits that authority.
 A requested absolute MPS tolerance envelope uses exact deductions and completion
 throughout, because its working rows already state the accepted set. The envelope that
 binary64 MPS with only integer columns takes without a request uses numerical deductions.
@@ -299,7 +299,8 @@ decides which results may be used. A source check grants no permission to accept
 floating optimum. Finite deductions consult no certifier unless exact certification is
 selected ([numerical and exact deductions](#numerical-and-exact-deductions)).
 The [numerical open linear traversal](18-linear-arithmetic.md#numerical-open-linear-search)
-also consumes float LP declarations under positive tolerance.
+and the [numerical spatial frontier](19-nonlinear-arithmetic.md#tolerance-sources)
+consume float LP declarations under positive tolerance.
 
 Model-facing solves state an explicit claim: bound, contradiction, feasible completion or
 attained optimum. Bound requests use dual-only reconstruction without primal recovery;

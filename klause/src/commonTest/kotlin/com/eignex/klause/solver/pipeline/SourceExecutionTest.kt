@@ -1,6 +1,7 @@
 package com.eignex.klause.solver.pipeline
 
 import com.eignex.klause.backtrack.BacktrackParams
+import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.backtrack.PooledGuidanceKind
 import com.eignex.klause.factor.arithmetic.ContinuousProduct
 import com.eignex.klause.factor.arithmetic.Linear
@@ -766,18 +767,13 @@ class SourceExecutionTest {
             theory = theory))
     }
 
-    private fun executeFlatZinc(source: String, overrides: SemanticOverrides): SourceExecutionResult {
+    private fun executeFlatZinc(
+        source: String, overrides: SemanticOverrides, nodeBudget: NodeBudget? = null,
+    ): SourceExecutionResult {
         val program = parseFlatZinc(source, semanticOverrides = overrides)
         val invocation = program.prepareSourceExecution(SourceSetupRequest(program.sourceAttachment(),
             ExecutionOperation.SATISFY, FiniteEngine.BACKTRACK))
-        return SourceSetup.execute(SourceExecutionRequest(invocation))
-    }
-
-    @Test
-    fun `a numerical polynomial source should decline an exact theory route`() {
-        val result = theorySources.getValue("polynomial")(SemanticOverrides())
-
-        assertEquals(TerminationReason.Unsupported, assertIs<SourceExecutionResult.Declined>(result).reason)
+        return SourceSetup.execute(SourceExecutionRequest(invocation, theory = TheoryParams(nodeBudget = nodeBudget)))
     }
 
     @Test
@@ -903,6 +899,98 @@ class SourceExecutionTest {
         )
 
         assertEquals(TerminationReason.Cancelled, cancelled.reason)
+    }
+
+    @Test
+    fun `a numerical product should publish a source checked float witness`() {
+        val defaultMode = theorySources.getValue("polynomial")(SemanticOverrides())
+        val execution = assertIs<SourceExecutionResult.Polynomial>(defaultMode)
+
+        val result = assertIs<OpenTheoryResult.Sat>(execution.result.result)
+        val point = assertIs<OpenTheoryAssignment.Sampled>(result.assignment).sample
+        assertNull(point.exactReals)
+        assertNull(point.algebraicReals)
+    }
+
+    @Test
+    fun `a numerical product envelope should refute an incompatible result`() {
+        val source = """
+            var 1.0..2.0: x; var 1.0..2.0: y; var 0.0..0.0: p;
+            constraint float_times(x, y, p);
+            solve satisfy;
+        """.trimIndent()
+
+        val execution = executeFlatZinc(source, SemanticOverrides())
+        assertIs<OpenTheoryResult.Unsat>(assertIs<SourceExecutionResult.Polynomial>(execution).result.result)
+    }
+
+    @Test
+    fun `a numerical product region should try a point off a disequality boundary`() {
+        val source = """
+            var 0.0..1.0: x; var 0.0..1.0: u; var 0.0..1.0: v; var float: p;
+            constraint float_ne(x, 0.0);
+            constraint float_times(u, v, p);
+            solve satisfy;
+        """.trimIndent()
+
+        val execution = executeFlatZinc(source, SemanticOverrides(), NodeBudget(16))
+        val sat = assertIs<OpenTheoryResult.Sat>(assertIs<SourceExecutionResult.Polynomial>(execution).result.result)
+        val x = assertIs<OpenTheoryAssignment.Sampled>(sat.assignment).sample.approximateRealValue(0)
+        assertTrue(x > 0.0)
+    }
+
+    private val openSquare = """
+        var float: x; var 2.0..2.0: p;
+        constraint float_times(x, x, p);
+        solve satisfy;
+    """.trimIndent()
+
+    @Test
+    fun `a numerical square should tighten an undeclared range before bisection`() {
+        val execution = executeFlatZinc(openSquare, SemanticOverrides(), NodeBudget(128))
+
+        val sat = assertIs<OpenTheoryResult.Sat>(assertIs<SourceExecutionResult.Polynomial>(execution).result.result)
+        val x = assertIs<OpenTheoryAssignment.Sampled>(sat.assignment).sample.approximateRealValue(0)
+        assertEquals(2.0, x * x, 1e-7)
+    }
+
+    @Test
+    fun `a numerical product whose operands remain open should stay undecided`() {
+        val source = """
+            var float: x; var float: y; var 1.0..1.0: p;
+            constraint float_times(x, y, p);
+            solve satisfy;
+        """.trimIndent()
+
+        val execution = executeFlatZinc(source, SemanticOverrides(), NodeBudget(32))
+        assertIs<OpenTheoryResult.Unknown>(assertIs<SourceExecutionResult.Polynomial>(execution).result.result)
+    }
+
+    @Test
+    fun `a numerical square should compose with a representable large integer`() {
+        val source = """
+            var 9007199254740994..9007199254740994: n;
+            var float: t;
+            var 1.0..2.0: x; var 2.0..2.0: p;
+            constraint int2float(n,t);
+            constraint float_times(x,x,p);
+            solve satisfy;
+        """.trimIndent()
+
+        val execution = executeFlatZinc(source, SemanticOverrides(), NodeBudget(128))
+
+        val sat = assertIs<OpenTheoryResult.Sat>(assertIs<SourceExecutionResult.Polynomial>(execution).result.result)
+        val point = assertIs<OpenTheoryAssignment.Sampled>(sat.assignment).sample
+        assertEquals(9007199254740994.0, point.approximateRealValue(0))
+    }
+
+    @Test
+    fun `a numerical square should stop at the spatial node limit`() {
+        val execution = executeFlatZinc(openSquare, SemanticOverrides(), NodeBudget(0))
+
+        val routed = assertIs<SourceExecutionResult.Polynomial>(execution)
+        val unknown = assertIs<OpenTheoryResult.Unknown>(routed.result.result)
+        assertEquals(TerminationReason.BudgetExhausted, unknown.reason)
     }
 
     @Test

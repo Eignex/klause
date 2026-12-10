@@ -187,7 +187,7 @@ internal class PolynomialLpRelaxation private constructor(
 
 internal class PolynomialLpTightening(val changed: Boolean, val infeasible: Boolean = false)
 
-private class PolynomialEnvelopeProduct(val left: Int, val right: Int, val result: Int, val variables: List<Int>)
+internal class PolynomialEnvelopeProduct(val left: Int, val right: Int, val result: Int, val variables: List<Int>)
 
 private class PolynomialEnvelopeBuilder(
     private val atoms: List<PolynomialAtom>,
@@ -199,7 +199,7 @@ private class PolynomialEnvelopeBuilder(
     val rows = ArrayList<ExactRationalInequality>()
     val squares = ArrayList<Pair<Int, Int>>()
     val products = ArrayList<PolynomialEnvelopeProduct>()
-    private val columns = HashMap<Monomial, Int>()
+    private val columns by lazy { PolynomialEnvelopeColumns(variables, arithmetic, ::addProduct) }
 
     fun prepare(requireProducts: Boolean): Boolean {
         if (requireProducts && atoms.none { atom ->
@@ -213,7 +213,6 @@ private class PolynomialEnvelopeBuilder(
         repeat(variables) { variable ->
             arithmetic.step()
             bounds += EnvelopeInterval()
-            columns[Monomial.of(mapOf(variable to 1))] = variable
         }
         for (atom in atoms) collectBound(atom)
         for ((variable, window) in windows) {
@@ -233,7 +232,7 @@ private class PolynomialEnvelopeBuilder(
             for ((monomial, coefficient) in atom.polynomial.terms) {
                 arithmetic.step()
                 if (monomial == Monomial.ONE) constant = coefficient
-                else terms += column(monomial) to coefficient
+                else terms += columns.column(monomial) to coefficient
             }
             when (atom.relation) {
                 PolynomialRelation.LE, PolynomialRelation.LT ->
@@ -247,7 +246,7 @@ private class PolynomialEnvelopeBuilder(
                 PolynomialRelation.NE -> Unit
             }
         }
-        return !requireProducts || columns.size > variables
+        return !requireProducts || products.isNotEmpty()
     }
 
     private fun collectBound(atom: PolynomialAtom) {
@@ -270,7 +269,38 @@ private class PolynomialEnvelopeBuilder(
         )
     }
 
-    private fun column(monomial: Monomial): Int {
+    private fun addProduct(left: Int, right: Int, monomial: Monomial): Int {
+        val result = bounds.size
+        arithmetic.step()
+        arithmetic.matrixCells(rows.size.toLong() + 4, bounds.size.toLong() + rows.size + 6)
+        if (left == right) {
+            bounds += bounds[left].square()
+            rows += squareEnvelopes(left, result, bounds[left])
+            squares += left to result
+        } else {
+            bounds += bounds[left].product(bounds[right])
+            rows += productEnvelopes(left, right, result, bounds[left], bounds[right])
+        }
+        products += PolynomialEnvelopeProduct(left, right, result, monomial.variables)
+        return result
+    }
+}
+
+internal class PolynomialEnvelopeColumns(
+    variables: Int,
+    private val arithmetic: PolynomialArithmetic,
+    private val lift: (Int, Int, Monomial) -> Int,
+) {
+    private val columns = HashMap<Monomial, Int>()
+
+    init {
+        for (variable in 0 until variables) {
+            arithmetic.step()
+            columns[Monomial.of(mapOf(variable to 1))] = variable
+        }
+    }
+
+    fun column(monomial: Monomial): Int {
         arithmetic.step()
         columns[monomial]?.let { return it }
         val powers = monomial.variables.associateWith {
@@ -284,19 +314,6 @@ private class PolynomialEnvelopeBuilder(
         val rightMonomial = checkNotNull(monomial.quotient(leftMonomial))
         val left = column(leftMonomial)
         val right = column(rightMonomial)
-        val result = bounds.size
-        arithmetic.step()
-        arithmetic.matrixCells(rows.size.toLong() + 4, bounds.size.toLong() + rows.size + 6)
-        if (left == right) {
-            bounds += bounds[left].square()
-            rows += squareEnvelopes(left, result, bounds[left])
-            squares += left to result
-        } else {
-            bounds += bounds[left].product(bounds[right])
-            rows += productEnvelopes(left, right, result, bounds[left], bounds[right])
-        }
-        products += PolynomialEnvelopeProduct(left, right, result, monomial.variables)
-        columns[monomial] = result
-        return result
+        return lift(left, right, monomial).also { columns[monomial] = it }
     }
 }

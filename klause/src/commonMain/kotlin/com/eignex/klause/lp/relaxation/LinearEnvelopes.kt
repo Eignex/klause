@@ -97,5 +97,18 @@ internal fun productEnvelopes(
         envelopeRow(listOf(left to b, right to a, result to BigFraction.MINUS_ONE), a * b)
     fun upper(a: BigFraction, b: BigFraction) =
         envelopeRow(listOf(left to b.negated(), right to a.negated(), result to BigFraction.ONE), (a * b).negated())
-    return listOf(lower(lo, otherLo), lower(hi, otherHi), upper(hi, otherLo), upper(lo, otherHi))
+    val rows = ArrayList<ExactRationalInequality>(4)
+    forEachMcCormickPlane(lo, hi, otherLo, otherHi) { a, b, isUpper ->
+        rows += if (isUpper) upper(a, b) else lower(a, b)
+    }
+    return rows
+}
+
+internal inline fun <T> forEachMcCormickPlane(
+    lo: T, hi: T, otherLo: T, otherHi: T, emit: (T, T, Boolean) -> Unit,
+) {
+    emit(lo, otherLo, false)
+    emit(hi, otherHi, false)
+    emit(hi, otherLo, true)
+    emit(lo, otherHi, true)
 }

@@ -254,7 +254,7 @@ class CliModeVerdictTest {
     fun `the exact flag should accept a strict row gap below the fixed margin beside a product`() {
         val terminals = strictGapTerminals("$strictGapRows constraint float_times(x,y,p); solve satisfy;")
 
-        assertEquals(mapOf("default" to "=====UNKNOWN=====", "exact" to "=========="), terminals)
+        assertEquals(mapOf("default" to "=====UNSATISFIABLE=====", "exact" to "=========="), terminals)
     }
 
     @Test
@@ -319,6 +319,37 @@ class CliModeVerdictTest {
             "constraint float_le(x,0.5); solve satisfy;", "-e", "localsearch")
 
         assertTrue("=====UNSATISFIABLE=====" in out.lines(), out)
+    }
+
+    @Test
+    fun `the numerical product frontier should maximize over a bilinear relaxation gap`() {
+        val source = """
+            var 0.0..1.0: x; var 0.0..1.0: y; var float: z :: output_var;
+            constraint float_lin_eq([1.0, 1.0], [x, y], 1.0);
+            constraint float_times(x, y, z);
+            solve maximize z;
+        """.trimIndent()
+
+        val output = solveFlatZinc(source, "--param", "node-limit=64")
+        val value = output.lines().last { it.startsWith("z = ") }.removePrefix("z = ").removeSuffix(";").toDouble()
+        assertTrue("==========" in output.lines(), output)
+        assertEquals(0.25, value, 1e-4)
+    }
+
+    @Test
+    fun `numerical optimization should preserve the bound when trying an interior point`() {
+        val source = """
+            var 0.0..1.0: t; var 0.0..1.0: u; var 0.0..1.0: v; var float: p;
+            var 0.0..1.0: w :: output_var;
+            constraint float_ne(t, 0.0);
+            constraint float_times(u, v, p);
+            solve maximize w;
+        """.trimIndent()
+
+        val output = solveFlatZinc(source, "--param", "node-limit=64")
+        val value = output.lines().last { it.startsWith("w = ") }.removePrefix("w = ").removeSuffix(";").toDouble()
+        assertTrue("==========" in output.lines(), output)
+        assertEquals(1.0, value, 1e-4)
     }
 
     @Test

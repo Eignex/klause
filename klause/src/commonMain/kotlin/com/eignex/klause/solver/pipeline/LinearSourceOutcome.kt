@@ -173,6 +173,7 @@ internal fun executeLinearSource(
 ): SourceExecutionResult {
     val invocation = request.invocation
     val prepared = requireNotNull(invocation.linearSource)
+    val polynomialRoute = invocation.engineRoute is SourceProblemRoute.PolynomialTheory
     var stop = invocation.cancellation or request.theory.cancellation or request.theory.timeout or
         request.polynomial.cancellation or request.polynomial.timeout
     var incumbent: LinearSourceWitness? = null
@@ -328,7 +329,9 @@ internal fun executeLinearSource(
                     when (optimum) {
                         is OpenTheoryOptimum.Optimal -> {
                             nativeOptimum = assignment(optimum.assignment)
-                            nativeOptimalValue = optimum.value
+                            nativeOptimalValue = if (polynomialRoute && invocation.maximizeSourceObjective) {
+                                optimum.value.negated()
+                            } else optimum.value
                             nativeGapBound = optimum.gapBound?.let { it * prepared.view.objectiveScale.reciprocal() }
                             native = LinearSourceConclusion.OPTIMAL
                         }
@@ -402,9 +405,9 @@ internal fun executeLinearSource(
             error("linear source selected function execution")
     }
     val strategy = request.polynomial.strategy
-    val nativeClaimsUnrestricted = finiteUnrestricted && if (result is SourceExecutionResult.Polynomial ||
-        result is SourceExecutionResult.Quadratic
-    ) {
+    val polynomialScope =
+        polynomialRoute || result is SourceExecutionResult.Polynomial || result is SourceExecutionResult.Quadratic
+    val nativeClaimsUnrestricted = finiteUnrestricted && if (polynomialScope) {
         listOf(strategy.assumptions, strategy.backtrack.assumptions, strategy.localSearch.assumptions)
             .all { it.isEmpty && it.deductions.isEmpty }
     } else {

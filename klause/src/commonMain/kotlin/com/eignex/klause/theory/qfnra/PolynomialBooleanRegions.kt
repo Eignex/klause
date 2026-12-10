@@ -19,12 +19,13 @@ internal class PolynomialBooleanRegions(
     private val onPartialCheck: ((Any, List<PolynomialAtom>) -> Unit)? = null,
     private val coupled: PolynomialCoupledSections? = null,
     private val onCoupledConflict: ((List<PolynomialAtom>) -> Unit)? = null,
+    private val arithmeticPruning: Boolean = true,
 ) {
     private val state = PolynomialBooleanPropagation(nodes, root, arithmetic,
         skipConfirmedParents = true, trackWitnesses = true)
     private val exclusions = ArrayList<Exclusion>()
     private val signs = PolynomialBooleanSigns(nodes, atoms, state, arithmetic)
-    private var partialAvailable = true
+    private var partialAvailable = arithmeticPruning
     private var partialSigns: PolynomialSignPropagation? = null
     private val partialValues = HashMap<Int, Int>()
     private var coupledChanges = -1L
@@ -32,7 +33,7 @@ internal class PolynomialBooleanRegions(
 
     fun prepare(): Iterator<PolynomialBooleanRegion?> = sequence<PolynomialBooleanRegion?> {
         if (!initialize()) return@sequence
-        for (ready in signs.prepare()) {
+        if (arithmeticPruning) for (ready in signs.prepare()) {
             if (ready == false) return@sequence
             if (ready == null) yield(null)
         }
@@ -69,6 +70,7 @@ internal class PolynomialBooleanRegions(
 
     private fun initialize(): Boolean {
         if (!state.initialize()) return false
+        if (!arithmeticPruning) return true
         // Constant predicates have the same truth in every cell of this conditioned query.
         for ((index, node) in nodes.withIndex()) {
             arithmetic.step()
@@ -280,7 +282,7 @@ internal class PolynomialBooleanRegions(
                 else -> Unit
             }
         }
-        signs.expand(visited)
+        if (arithmeticPruning) signs.expand(visited)
         val atoms = LinkedHashMap<Int, Boolean>()
         val bools = LinkedHashMap<Int, Boolean>()
         val literals = ArrayList<Literal>()

@@ -44,9 +44,10 @@ internal class PolynomialFormula private constructor(
         onPartialCheck: ((Any, List<PolynomialAtom>) -> Unit)? = null,
         coupled: PolynomialCoupledSections? = null,
         onCoupledConflict: ((List<PolynomialAtom>) -> Unit)? = null,
+        arithmeticPruning: Boolean = true,
         onConflict: ((List<PolynomialAtom>) -> Unit)? = null,
     ): Iterator<PolynomialBooleanRegion?> = PolynomialBooleanRegions(nodes, root, atoms, arithmetic, progress,
-        onConflict, onPartialCheck, coupled, onCoupledConflict).prepare()
+        onConflict, onPartialCheck, coupled, onCoupledConflict, arithmeticPruning).prepare()
 
     fun withAtoms(replacements: List<PolynomialAtom>, arithmetic: PolynomialArithmetic): PolynomialFormula {
         require(replacements.size == atoms.size)
@@ -238,6 +239,7 @@ internal class PolynomialFormula private constructor(
             formula: PolynomialRealFormula,
             arithmetic: PolynomialArithmetic,
             fixed: Map<Int, BigFraction> = emptyMap(),
+            sharePredicates: Boolean = true,
         ): PolynomialFormula {
             val expressions = PolynomialNormalizer(arithmetic, fixed)
             val indices = HashMap<PolynomialRealFormula, Int>()
@@ -305,7 +307,8 @@ internal class PolynomialFormula private constructor(
                 arithmetic.step()
                 left.compareTo(right)
             })
-            return PolynomialFormula(nodes, indices.getValue(formula), atoms, variables).sharePredicates(arithmetic)
+            val normalized = PolynomialFormula(nodes, indices.getValue(formula), atoms, variables)
+            return if (sharePredicates) normalized.sharePredicates(arithmetic) else normalized
         }
     }
 }
