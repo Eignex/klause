@@ -43,6 +43,7 @@ internal class ProblemFacts(
     val binaryIntegers: Boolean = false,
     val continuousObjective: Boolean = false,
     val integerLinear: Boolean = false,
+    val integerLinearRows: Long = 0L,
     val booleanObjective: Boolean = false,
     val binaryEqualityObjective: Boolean = false,
     val extensionalSupports: Boolean = false,
@@ -82,6 +83,19 @@ internal class ProblemFacts(
             val binary = problem.binaryIntegers
             val binarySource = objective?.binaryIntegerSource
             val binaryView = binarySource != null
+            var integerLinearRows = problem.factors.size.toLong()
+            val integerLinear = problem.factors.any { it !is SymmetryHandling } && problem.factors.all {
+                if (it is SymmetryHandling || (binaryView && it is DifferenceSystem)) return@all true
+                if (binaryView && it.binaryChannelLiteral() != Lit.NONE) {
+                    val domain = problem.rootIntDomain(it.intVars.single())
+                    if (domain.min >= 0L && domain.max <= 1L) return@all true
+                }
+                val form = it.linearForm as? LinearForm.Conjunction ?: return@all false
+                val rows = form.rows
+                if (rows.isEmpty()) return@all false
+                if (rows.size > 1) integerLinearRows += rows.size - 1
+                rows.all { row -> row.isLongUnconditional && (row.isIntegerOnly || binaryView) }
+            }
             return ProblemFacts(
                 profile,
                 construction = WorkerConstructionCost(problem.numBoolVars.toLong() + problem.numIntVars +
@@ -93,17 +107,8 @@ internal class ProblemFacts(
                         it.problem.binaryIntegers && it.problem.hasBinaryEqualityObjective(it.objective)
                     } == true,
                 continuousObjective = objective?.realCoefficientValues?.any { it != 0.0 } == true,
-                integerLinear = problem.factors.any { it !is SymmetryHandling } && problem.factors.all {
-                    if (it is SymmetryHandling || (binaryView && it is DifferenceSystem)) return@all true
-                    if (binaryView && it.binaryChannelLiteral() != Lit.NONE) {
-                        val domain = problem.rootIntDomain(it.intVars.single())
-                        if (domain.min >= 0L && domain.max <= 1L) return@all true
-                    }
-                    val form = it.linearForm as? LinearForm.Conjunction ?: return@all false
-                    form.rows.isNotEmpty() && form.rows.all { row ->
-                        row.isLongUnconditional && (row.isIntegerOnly || binaryView)
-                    }
-                },
+                integerLinear = integerLinear,
+                integerLinearRows = integerLinearRows,
                 booleanObjective = objective?.let {
                     CoreGuidedSearch.eligible(problem, it) &&
                         it.boolWeightValues.any { weight -> weight != 0L }
