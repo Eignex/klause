@@ -109,17 +109,24 @@ internal fun numericalMpsRootBound(
         val chosen = separator.selectInSourceCoordinates(point.primal, lower, upper, scan) { name, count ->
             if (count > 0) phases["SEPARATION_$name"] = count
         }
-        if (chosen.isEmpty() || stop()) return ordinary
-        val rows = chosen.mapIndexed { i, cut -> cut.scopedRow(uncut.rows.lastId + i + 1L, global = true) }
-        stop.charge(chosen.sumOf { it.columns.size.toLong() })
+        val flowEnd = work + minOf(remaining() / 4L, ROOT_SCAN_WORK)
+        val flow = if (source.fullMir) {
+            separator.selectSourceFlowCovers(point.primal, lower, upper, uncut.rows.lastId + chosen.size + 1L,
+                stop or ExecutionControl({ work >= flowEnd }))
+        } else emptyList()
+        if ((chosen.isEmpty() && flow.isEmpty()) || stop()) return ordinary
+        val rows = chosen.mapIndexed { i, cut -> cut.scopedRow(uncut.rows.lastId + i + 1L, global = true) } + flow
+        stop.charge(rows.sumOf { it.coefficientCount.toLong() })
         val selected = LpExactState(uncut.baseModel.appendScopedRows(emptyList(), rows))
         val selectedModel = project(selected) ?: return ordinary
         observe("INSTALLED")
+        if (flow.isNotEmpty()) observe("FLOW_COVER_INSTALLED")
         val result = solve(selectedModel, "SELECTED_SOLVE", point.basis.extended(uncut.model, selected.model),
             remaining() * 2L / 3L) ?: return ordinary
         val proof = price(selected, selectedModel, result, "SELECTED") ?: return ordinary
-        val usesSelected = chosen.indices.any { proof.multiplier(uncutModel.m + it) < 0.0 }
+        val usesSelected = rows.indices.any { proof.multiplier(uncutModel.m + it) < 0.0 }
         if (usesSelected) observe("SELECTED_CITED")
+        if (flow.indices.any { proof.multiplier(uncutModel.m + chosen.size + it) < 0.0 }) observe("FLOW_COVER_CITED")
         if (usesSelected && (ordinary == null || proof.lowerBound > ordinary)) proof.lowerBound else ordinary
     } finally {
         onWork(LpPhaseStats(calls = 1L, work = work, outcomes = phases))

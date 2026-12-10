@@ -9,6 +9,7 @@ import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.lowering.lowerLinearSource
+import com.eignex.klause.lp.engine.LpScopedRow
 import com.eignex.klause.lp.engine.ProductionLpEngineFactory
 import com.eignex.klause.lp.engine.authoritativeModel
 import com.eignex.klause.lp.relaxation.CpToLpRelaxation
@@ -147,6 +148,41 @@ class NumericalMpsCutsTest {
         val selected = numericalMpsRootBound(cutSource, true, ProductionLpEngineFactory, ExecutionControl.Never)
 
         assertTrue(assertNotNull(selected) > assertNotNull(uncut) + 0.2)
+    }
+
+    @Test
+    fun `a tolerated flow cover should separate two fractionally open arcs`() {
+        val (_, cover) = sourceFlowCover()
+        val point = doubleArrayOf(0.6, 0.6, 4.9, 4.9)
+
+        assertTrue(cover.coefficients().sumOf { (j, a) -> a.approximation * point[j] } > cover.rhs.approximation)
+    }
+
+    @Test
+    fun `a tolerated flow cover should preserve accepted flow on a closed arc`() {
+        val (source, cover) = sourceFlowCover()
+        val point = listOf(BigFraction.ZERO, BigFraction.ONE, BigFraction.of(bigIntOf(3L), bigIntOf(4L)),
+            BigFraction.of(bigIntOf(31L), bigIntOf(4L)))
+        assertNotNull(source.checkMpsWitness(point))
+
+        val flow = cover.coefficients().fold(BigFraction.ZERO) { sum, (j, a) -> sum + a.value * point[j] }
+
+        assertTrue(flow <= cover.rhs.value)
+    }
+
+    private fun sourceFlowCover(): Pair<LinearSourceProblem, LpScopedRow> {
+        val mps = Mps.parse(
+            "ROWS\n N COST\n L U\n L V\n L CAP\nCOLUMNS\n M0 'MARKER' 'INTORG'\n X1 COST 1 U -7\n" +
+                " X2 COST 1 V -7\n M1 'MARKER' 'INTEND'\n F1 U 1 CAP 1\n F2 V 1 CAP 1\n" +
+                "RHS\n RHS CAP 10\nBOUNDS\n BV B X1\n BV B X2\n LO B F1 0\n LO B F2 0\nENDATA", tolerance(),
+        )
+        val source = assertNotNull(mps.toLinearSourceProblem())
+        val view = assertNotNull(lowerLinearSource(source, ProblemSettings(), true, ExecutionControl.Never))
+        val separator = NumericalMpsCuts(NumericalMpsCutSource(source, view.columns))
+        val node = assertNotNull(separator.sourceNode(null, ExecutionControl.Never))
+        val point = doubleArrayOf(0.6, 0.6, 4.9, 4.9)
+        val cover = separator.selectSourceFlowCovers(point, node.lower, node.upper, 3L, ExecutionControl.Never).single()
+        return source to cover
     }
 
     private fun source(realUpper: String? = null, cost: String = ""): LinearSourceProblem {
