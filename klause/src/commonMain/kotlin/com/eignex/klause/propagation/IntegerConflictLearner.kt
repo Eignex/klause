@@ -10,6 +10,8 @@ import com.eignex.util.numbers.compareTo
 internal class IntegerConflictLearner(private val state: PropagationState) {
     private val budget = ArithmeticLearningBudget(state)
     private val initialWork = state.work
+    private val grantTrace = state.selectorGrantTrace
+    private var disposition = "interrupted"
     private val sources = GuardedIntegerSource(state, budget)
     private val normalized = mutableMapOf<Pair<Any, Boolean>, IntegerConflictRow?>()
     private val eagerMarkers = mutableMapOf<Pair<Int, Boolean>, IntArray?>()
@@ -19,19 +21,32 @@ internal class IntegerConflictLearner(private val state: PropagationState) {
         currentLevel: Int,
         fallback: ConflictAnalyzer.AnalysisResult.Learned,
     ): ConflictAnalyzer.AnalysisResult.LearnedIntegerRow? = try {
-        derive(factorId, currentLevel, fallback)
+        derive(factorId, currentLevel, fallback).also { if (it != null) disposition = "derived" }
     } catch (stop: ArithmeticLearningDeclined) {
         decline(stop.reason)
     } catch (_: CheckedLongOverflowException) {
+        disposition = "overflow"
         state.arithmeticLearningTrace?.record("integer.decline.overflow")
         null
     } finally {
         state.integerRowAnalysisWork += state.work - initialWork
+        grantTrace?.analysis("outcome-$disposition", state.work - initialWork)
     }
 
     private fun decline(cause: String): Nothing? {
+        disposition = cause
         state.arithmeticLearningTrace?.record("integer.decline.$cause")
         return null
+    }
+
+    private inline fun <T> measure(phase: String, operation: () -> T): T {
+        val trace = grantTrace ?: return operation()
+        val work = state.work
+        try {
+            return operation()
+        } finally {
+            trace.analysis(phase, state.work - work)
+        }
     }
 
     private fun derive(
@@ -46,41 +61,48 @@ internal class IntegerConflictLearner(private val state: PropagationState) {
         val target = fallback.backjumpLevel
         val trail = state.integerLearningTrailAtLevel?.invoke(target) ?: return decline("assertion-unavailable")
         state.arithmeticLearningTrace?.record("integer.fallback-target", target.toLong(), trail.toLong())
-        val source = sourceFactor(factorId) ?: return decline("seed-source")
-        var row = when {
-            source.hasUpper && source.hasLower -> {
-                val upper = normalizedSource(source, useLo = true) ?: return decline("seed-normalization")
-                if (upper.minimum(state, budget = budget) > upper.bound) upper
-                else normalizedSource(source, useLo = false)
-            }
-            source.hasUpper -> normalizedSource(source, useLo = true)
-            source.hasLower -> normalizedSource(source, useLo = false)
-            else -> null
-        } ?: return decline("seed-normalization")
-        state.arithmeticLearningTrace?.row("integer.seed-row", row, state)
-        if (row.minimum(state, budget = budget) <= row.bound) return decline("seed-not-conflicting")
+        var row = measure("seed") {
+            val source = sourceFactor(factorId) ?: return decline("seed-source")
+            val seed = when {
+                source.hasUpper && source.hasLower -> {
+                    val upper = normalizedSource(source, useLo = true) ?: return decline("seed-normalization")
+                    if (upper.minimum(state, budget = budget) > upper.bound) upper
+                    else normalizedSource(source, useLo = false)
+                }
+                source.hasUpper -> normalizedSource(source, useLo = true)
+                source.hasLower -> normalizedSource(source, useLo = false)
+                else -> null
+            } ?: return decline("seed-normalization")
+            state.arithmeticLearningTrace?.row("integer.seed-row", seed, state)
+            if (seed.minimum(state, budget = budget) <= seed.bound) return decline("seed-not-conflicting")
+            seed
+        }
         if (factorId >= state.baseFactorCount) state.integerRowRetainedSeedUses++
         val used = mutableSetOf<Pair<Int, Int>>()
         while (true) {
             budget.spend()
-            val event = reason(row, used) ?: return decline("no-qualified-endpoint")
+            val event = measure("endpoint-discovery") { reason(row, used) } ?: return decline("no-qualified-endpoint")
             budget.spend(bytes = 48)
             used.add(event.key)
             state.arithmeticLearningTrace?.row("integer.pivot-row", event.row, state, event.trail)
             val combination = event.combination
-            row = combination.reduced(state, budget = budget) ?: combination
-            // The endpoint check certifies this combination on the same live bounds.
-            if (row !== combination && row.minimum(state, budget = budget) <= row.bound) {
-                return decline("combination-lost-conflict")
+            measure("reduction") {
+                row = combination.reduced(state, budget = budget) ?: combination
+                // The endpoint check certifies this combination on the same live bounds.
+                if (row !== combination && row.minimum(state, budget = budget) <= row.bound) {
+                    return decline("combination-lost-conflict")
+                }
             }
-            val duplicate = state.learned.integerRows?.any {
-                budget.spend()
-                if (it.outsidePublicationSubtree) return@any false
-                if (it.row.directionHash == row.directionHash) budget.spend(row.variables.size.toLong())
-                it.row.subsumes(row)
-            } == true
+            val duplicate = measure("duplicate") {
+                state.learned.integerRows?.any {
+                    budget.spend()
+                    if (it.outsidePublicationSubtree) return@any false
+                    if (it.row.directionHash == row.directionHash) budget.spend(row.variables.size.toLong())
+                    it.row.subsumes(row)
+                } == true
+            }
             if (duplicate) continue
-            val asserts = row.assertsAt(state, trail, budget)
+            val asserts = measure("assertion") { row.assertsAt(state, trail, budget) }
             state.arithmeticLearningTrace?.record("integer.assertion", target.toLong(), trail.toLong(),
                 if (asserts) 1 else 0)
             if (!asserts) continue
