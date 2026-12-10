@@ -7,6 +7,8 @@ import com.eignex.util.numbers.CheckedLongOverflowException
 import com.eignex.util.numbers.abs
 import com.eignex.util.numbers.compareTo
 
+private const val NO_ENDPOINT_PRIORITY = Long.MIN_VALUE
+
 internal class IntegerConflictLearner(private val state: PropagationState) {
     private val budget = ArithmeticLearningBudget(state)
     private val initialWork = state.work
@@ -114,23 +116,46 @@ internal class IntegerConflictLearner(private val state: PropagationState) {
     ): IntegerSourceRow? = sources.source(factorId, trail, forBoundReason)
 
     private fun reason(row: IntegerConflictRow, used: Set<Pair<Int, Int>>): BoundEvent? {
+        var latest = NO_ENDPOINT_PRIORITY
+        for (index in row.variables.indices) {
+            val priority = endpointPriority(row, index, used)
+            if (priority == NO_ENDPOINT_PRIORITY) continue
+            if (latest != NO_ENDPOINT_PRIORITY) budget.spend()
+            if (priority > latest) latest = priority
+        }
+        if (latest == NO_ENDPOINT_PRIORITY) return null
+        qualifiedReasonAtPriority(row, latest)?.let { return it }
+        return earlierReasons(row, used, latest)
+    }
+
+    private fun endpointPriority(row: IntegerConflictRow, index: Int, used: Set<Pair<Int, Int>>): Long {
+        budget.spend()
+        val variable = row.variables[index]
+        val lower = row.coefficients[index] > BIG_ZERO
+        val factorId = if (lower) state.intMinReason[variable] else state.intMaxReason[variable]
+        if (!state.hasIntegerArithmeticSource(factorId)) return NO_ENDPOINT_PRIORITY
+        val trail = endpointTrail(variable, lower, factorId) ?: return NO_ENDPOINT_PRIORITY
+        val key = variable to if (lower) trail else trail.inv()
+        if (key in used) return NO_ENDPOINT_PRIORITY
+        // Signed high words order trails; complemented low words prefer the earlier coordinate on ties.
+        return (trail.toLong() shl Int.SIZE_BITS) or (index.toLong().inv() and 0xFFFF_FFFFL)
+    }
+
+    private fun earlierReasons(
+        row: IntegerConflictRow,
+        used: Set<Pair<Int, Int>>,
+        latest: Long,
+    ): BoundEvent? {
         var candidates: LongArray? = null
         var count = 0
         for (index in row.variables.indices) {
-            budget.spend()
-            val variable = row.variables[index]
-            val lower = row.coefficients[index] > BIG_ZERO
-            val factorId = if (lower) state.intMinReason[variable] else state.intMaxReason[variable]
-            if (!state.hasIntegerArithmeticSource(factorId)) continue
-            val trail = endpointTrail(variable, lower, factorId) ?: continue
-            val key = variable to if (lower) trail else trail.inv()
-            if (key in used) continue
+            val priority = endpointPriority(row, index, used)
+            if (priority == NO_ENDPOINT_PRIORITY || priority >= latest) continue
             val priorities = candidates ?: run {
                 budget.spend(bytes = row.variables.size.toLong() * Long.SIZE_BYTES)
                 LongArray(row.variables.size).also { candidates = it }
             }
-            // Signed high words order trails; complemented low words prefer the earlier coordinate on ties.
-            priorities[count++] = (trail.toLong() shl Int.SIZE_BITS) or (index.toLong().inv() and 0xFFFF_FFFFL)
+            priorities[count++] = priority
         }
         val priorities = candidates ?: return null
         fun later(left: Long, right: Long): Boolean {
@@ -154,14 +179,17 @@ internal class IntegerConflictLearner(private val state: PropagationState) {
         var remaining = count
         while (remaining > 0) {
             val priority = priorities[0]
-            val index = priority.toInt().inv()
             remaining--
             priorities[0] = priorities[remaining]
             sift(0, remaining)
-            budget.spend()
-            qualifiedReason(row, index, (priority shr Int.SIZE_BITS).toInt())?.let { return it }
+            qualifiedReasonAtPriority(row, priority)?.let { return it }
         }
         return null
+    }
+
+    private fun qualifiedReasonAtPriority(row: IntegerConflictRow, priority: Long): BoundEvent? {
+        budget.spend()
+        return qualifiedReason(row, priority.toInt().inv(), (priority shr Int.SIZE_BITS).toInt())
     }
 
     private fun endpointTrail(variable: Int, lower: Boolean, factorId: Int): Int? {
