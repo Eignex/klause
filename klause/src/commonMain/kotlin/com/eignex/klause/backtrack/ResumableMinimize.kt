@@ -1765,6 +1765,10 @@ internal class ResumableMinimize(
             lpHints?.branch(variable)
         }
 
+        override fun onAttempt(decision: SearchDecision) {
+            lpHints?.attemptNumericalChild(decision, searchSession)
+        }
+
         override fun onCommit(decision: SearchDecision, depth: Int) {
             if (decision === sourceDecision) observeRootValueCommit(decision, depth)
             lpHints?.commit(decision, depth, params.cancellation)
@@ -1808,7 +1812,7 @@ internal class ResumableMinimize(
                 if (first === alternatives.firstOrNull()) sourceDecision = first
                 return guided
             }
-            return hints?.refineNumericalAlternatives(lpEngine, session, variable, guided) ?: guided
+            return hints?.refineNumericalAlternatives(lpEngine, session, searchSession, variable, guided) ?: guided
         }
 
         private fun observeRootValueCommit(decision: SearchDecision, depth: Int) {
