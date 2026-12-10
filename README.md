@@ -24,7 +24,9 @@ TODO
 
 ## Model support
 
-Boolean models can express required rules with SAT and add weighted preferences with MaxSAT. For constraint programming, Klause provides built-in constraints for distinct assignments, tables of allowed combinations, and shared resource limits. Linear optimization can mix integer decisions with continuous quantities. The SMT-LIB frontend supports quantifier-free formulas over Booleans, integers, reals, and fixed-size bitvectors.
+Boolean models can express required rules with SAT and add weighted preferences with MaxSAT. Linear optimization can mix integer decisions with continuous quantities. The SMT-LIB frontend supports quantifier-free formulas over Booleans, integers, reals, and fixed-size bitvectors.
+
+Klause's global constraints include scheduling with variable job durations and resource demands, packing rectangles without overlap, and routing with optional stops. Weighted automata can enforce sequence rules and assign costs to valid sequences. See the [modeling vocabulary](docs/03-input-semantics.md#schema-json).
 
 Klause reads DIMACS, WCNF, OPB/WBO, XCSP3, MPS, SMT-LIB and FlatZinc, with an integration for [MiniZinc](klause-mzn-lib/README.md). You can use the same solving API across formats because Klause converts their models to a [shared representation](docs/03-input-semantics.md).
 
@@ -36,7 +38,7 @@ Embed Klause as a Kotlin Multiplatform library for in-process solving, with a [m
 
 ## How Klause solves a model
 
-Klause combines CP-SAT-style constraint search with satisfiability modulo theories (SMT), the approach used by Z3. Its finite-domain search uses lazy clause generation (LCG), as in Chuffed. Propagators explain why they narrow a variable's domain. When a branch hits a conflict, Klause uses those explanations to learn a clause that rules out the conflicting combination of decisions.
+Klause combines CP-SAT-style constraint search with satisfiability modulo theories (SMT), the approach used by Z3. Its finite-domain search uses lazy clause generation (LCG), an approach Chuffed helped pioneer. Propagators explain why they narrow a variable's domain. When a branch hits a conflict, Klause uses those explanations to learn a clause that rules out the conflicting combination of decisions.
 
 In SMT, theory solvers check whether the constraints are consistent with the current search decisions. Klause uses finite-domain propagation for Boolean and bounded integer choices, and arithmetic theories for unbounded integers and reals. For example, choosing to run a job can activate both a linear budget constraint and a nonlinear energy equation. The arithmetic check considers both constraints together and can fill in missing values or report a conflict to the search. See [how theories work together](docs/17-theories.md#shared-composition-contract).
 
