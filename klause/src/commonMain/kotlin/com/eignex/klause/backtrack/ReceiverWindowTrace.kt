@@ -31,6 +31,10 @@ internal class ReceiverWindowTrace(private val emit: (String) -> Unit) {
         record("read $slices ${value.version} ${value.objective} $hash")
     }
 
+    fun pooledGuidance(site: String, version: Long, replay: Boolean) {
+        record("guidance $slices $site $version $replay true")
+    }
+
     fun query(cutoff: Double?, query: LpQueryObservation) {
         queries++
         if (queries > 256) {
