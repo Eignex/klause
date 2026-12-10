@@ -335,6 +335,7 @@ internal class LpEngine(
     override fun close() {
         if (closed) return
         closed = true
+        numericalCutTrial?.recordClosestOpen(this)
         try {
             if (rootPointObservationEnabled) {
                 observeRootPoint(LpRootPointStage.CLOSE_BEGIN, LpRootPointDisposition.BEGIN,

@@ -32,9 +32,18 @@ import kotlin.math.nextDown
 import kotlin.math.nextUp
 
 internal class NumericalCutTrial(source: NumericalMpsCutSource) {
+    private class OpenReceipt(val shortfall: Double, val family: CutFamily, val fields: String)
+
     private val separator = NumericalMpsCuts(source)
     private var consultations = 0
     private var recorded = 0
+    private var closestOpen: OpenReceipt? = null
+
+    fun recordClosestOpen(engine: LpEngine) {
+        val receipt = closestOpen ?: return
+        engine.sink.lp.cutLifecycle.event(receipt.family, "FLOAT_OPEN_RECEIPT", receipt.fields)
+        closestOpen = null
+    }
 
     @Suppress("ReturnCount", "LongMethod", "LongParameterList")
     fun prune(
@@ -172,13 +181,9 @@ internal class NumericalCutTrial(source: NumericalMpsCutSource) {
             event("FLOAT_RECEIVER", "CUT_UNSUPPORTED")
             return false
         }
-        if (full < cutoff) {
-            event("FLOAT_RECEIVER", "STRONGER_NODE_OPEN")
-            return false
-        }
-        if (recorded < MAX_RECEIPTS) {
-            recorded++
+        fun receipt(): String {
             val incumbent = fixingCutoff.takeIf { it.isFinite() } ?: searchCutoff
+            noteNodeOverhead(problem.numIntVars.toLong() + cut.columns.size + cut.sources.size)
             val scope = (0 until problem.numIntVars).joinToString("_") { index ->
                 val domain = session.intDomain(index)
                 "${domain.min}-${domain.max}"
@@ -189,11 +194,23 @@ internal class NumericalCutTrial(source: NumericalMpsCutSource) {
                 "${cut.columns[index]}-${cut.coefficients[index].toBits().toString(16)}"
             }
             val oldBound = ordinary?.toDouble()?.toBits()?.toString(16) ?: "NA"
-            event("FLOAT_RECEIPT", "D${session.decisionLevel}_I${incumbent.toBits().toString(16)}" +
+            return "D${session.decisionLevel}_I${incumbent.toBits().toString(16)}" +
                 "_T${cutoff.toDouble().toBits().toString(16)}_B${oldBound}_U${primalCeiling.toBits().toString(16)}" +
                 "_N${full.toDouble().toBits().toString(16)}_R${row}-${rowId}" +
                 "_M${multiplier.toBits().toString(16)}_S${ids}_W${weights}" +
-                "_H${cut.rhs.toBits().toString(16)}_C${terms}_P$scope")
+                "_H${cut.rhs.toBits().toString(16)}_C${terms}_P$scope"
+        }
+        if (full < cutoff) {
+            val shortfall = (cutoff - full).toDouble() / maxOf(1.0, abs(cutoff.toDouble()))
+            if (shortfall < (closestOpen?.shortfall ?: Double.POSITIVE_INFINITY)) {
+                closestOpen = OpenReceipt(shortfall, family, receipt())
+            }
+            event("FLOAT_RECEIVER", "STRONGER_NODE_OPEN")
+            return false
+        }
+        if (recorded < MAX_RECEIPTS) {
+            recorded++
+            event("FLOAT_RECEIPT", receipt())
         }
         recordPruneBound(full.floorDouble())
         sink.lp.observePrune()
@@ -234,7 +251,7 @@ internal class NumericalCutTrial(source: NumericalMpsCutSource) {
         checkNotNull(BigFraction.ofDouble(value)) + BigFraction.ofLong(base.objectiveConstant)
 
     companion object {
-        private const val MAX_CONSULTATIONS = 32
+        private const val MAX_CONSULTATIONS = 64
         private const val MAX_RECEIPTS = 4
         private const val MAX_WORK = 500_000L
         private const val MAX_SCAN_WORK = 60_000L

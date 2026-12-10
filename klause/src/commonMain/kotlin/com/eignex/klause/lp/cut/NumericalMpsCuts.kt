@@ -1,12 +1,14 @@
 package com.eignex.klause.lp.cut
 
 import com.eignex.klause.ir.LinearSourceProblem
+import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.Term
 import com.eignex.klause.lp.engine.ExactLpModel
 import com.eignex.klause.lp.relaxation.LpRelaxation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.IntArrayList
+import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.LongHashSet
 import kotlin.math.abs
 import kotlin.math.floor
@@ -67,8 +69,11 @@ internal class NumericalMpsCuts(private val source: NumericalMpsCutSource) {
     }
 
     private class Column(val integral: Boolean, val lower: Double, val upper: Double)
-    private class Prepared(val columns: List<Column>, val sides: List<Side>)
+    private class Prepared(val columns: List<Column>, val sides: List<Side>, val objective: DoubleArray) {
+        val objectiveNorm = sqrt(objective.sumOf { it * it })
+    }
     private class WeightedSide(val side: Side, val weight: Double)
+    private enum class ContinuousShift { KEEP_RESIDUALS, NEAREST_BOUND, PROJECT_RESIDUALS }
 
     internal class Selected(
         val sources: IntArray,
@@ -144,6 +149,15 @@ internal class NumericalMpsCuts(private val source: NumericalMpsCutSource) {
                 it.upper?.let { value -> (value.toDouble().nextUp() + slack.upper).nextUp() }
                     ?: Double.POSITIVE_INFINITY)
         }
+        val objective = DoubleArray(columns.size)
+        model.objective?.let { sourceObjective ->
+            val sign = if (sourceObjective.sense == ObjectiveSense.MAXIMIZE) -1.0 else 1.0
+            for (term in sourceObjective.termValues) {
+                stop.charge(1L)
+                if (stop()) return null
+                objective[term.column] += sign * term.coefficient.toDouble()
+            }
+        }
         val sides = ArrayList<Side>()
         for ((index, row) in model.rowValues.withIndex()) {
             stop.charge(1L + row.termValues.size)
@@ -161,7 +175,7 @@ internal class NumericalMpsCuts(private val source: NumericalMpsCutSource) {
             addSide(row.upper, 1.0, 0)
             addSide(row.lower, -1.0, 1)
         }
-        return Prepared(columns, sides).also { prepared = it }
+        return Prepared(columns, sides, objective).also { prepared = it }
     }
 
     @Suppress("ReturnCount", "CyclomaticComplexMethod", "LongMethod")
@@ -204,25 +218,41 @@ internal class NumericalMpsCuts(private val source: NumericalMpsCutSource) {
         var best: Selected? = null
         var singleAttempts = 0L
         var pairAttempts = 0L
+        var projectionAttempts = 0L
         var separating = 0L
         fun finish(outcome: String): Selected? {
             observe("SINGLE_ATTEMPTS", singleAttempts)
             observe("PAIR_ATTEMPTS", pairAttempts)
+            observe("SINGLE_RESIDUAL_ATTEMPTS", projectionAttempts)
             observe("SEPARATING", separating)
             observe(outcome, 1L)
             return best
         }
         fun consider(first: WeightedSide, second: WeightedSide?, cancelColumn: Int) {
             if (second == null) singleAttempts++ else pairAttempts++
-            for (preferResidual in listOf(true, false)) {
-                val candidate = round(input, first, second, cancelColumn, preferResidual,
-                    point, positions, secondPositions, relaxation, stop)
-                if (candidate == null) continue
+            fun proposal(shift: ContinuousShift, retained: Int = -1) {
+                val candidate = round(input, first, second, cancelColumn, shift, retained,
+                    point, positions, secondPositions, relaxation, stop) ?: return
                 separating++
                 val previous = best
                 if (previous == null || candidate.sources.size > previous.sources.size ||
                     (candidate.sources.size == previous.sources.size && candidate.score > previous.score)
                 ) best = candidate
+            }
+            proposal(ContinuousShift.KEEP_RESIDUALS)
+            proposal(ContinuousShift.NEAREST_BOUND)
+            if (second == null) return
+            val retained = IntHashSet()
+            for (side in listOf(first.side, second.side)) {
+                for (column in side.columns) {
+                    val band = input.columns[column]
+                    if (column == cancelColumn || band.integral || !band.lower.isFinite() ||
+                        !band.upper.isFinite() || !retained.add(column)
+                    ) continue
+                    if (stop()) return
+                    projectionAttempts++
+                    proposal(ContinuousShift.PROJECT_RESIDUALS, column)
+                }
             }
         }
         // Prefer near-active rows in the incidence lists. A loose original side can still separate
@@ -278,7 +308,8 @@ internal class NumericalMpsCuts(private val source: NumericalMpsCutSource) {
         first: WeightedSide,
         second: WeightedSide?,
         cancelColumn: Int,
-        preferResidual: Boolean,
+        shift: ContinuousShift,
+        retained: Int,
         point: DoubleArray,
         positions: IntArray,
         secondPositions: IntArray,
@@ -322,10 +353,12 @@ internal class NumericalMpsCuts(private val source: NumericalMpsCutSource) {
                 }
                 if (integer != 0.0) coefficients[index] = integer
             } else {
+                val negative = coeff.lower / 2.0 + coeff.upper / 2.0 <= 0.0
                 val useLower = when {
                     !column.lower.isFinite() -> false
                     !column.upper.isFinite() -> true
-                    preferResidual -> coeff.lower / 2.0 + coeff.upper / 2.0 <= 0.0
+                    shift == ContinuousShift.KEEP_RESIDUALS -> negative
+                    shift == ContinuousShift.PROJECT_RESIDUALS -> if (index == retained) negative else !negative
                     else -> abs(point[index] - column.lower) <= abs(point[index] - column.upper)
                 }
                 val side = if (useLower) column.lower else column.upper
@@ -349,8 +382,11 @@ internal class NumericalMpsCuts(private val source: NumericalMpsCutSource) {
         }
         val activity = coefficients.entries.sumOf { (index, coefficient) -> coefficient * point[index] }
         val norm = sqrt(coefficients.values.sumOf { it * it })
-        val score = (activity - rhs) / norm
-        if (!rhs.isFinite() || !score.isFinite() || score < CutPool.MIN_EFFICACY) return null
+        val efficacy = (activity - rhs) / norm
+        if (!rhs.isFinite() || !efficacy.isFinite() || efficacy < CutPool.MIN_EFFICACY) return null
+        val alignment = -coefficients.entries.sumOf { (index, coefficient) -> coefficient * input.objective[index] } /
+            (norm * input.objectiveNorm)
+        val score = efficacy + (alignment.takeIf { it.isFinite() }?.coerceIn(0.0, 1.0) ?: 0.0)
         val mapped = LinkedHashMap<Int, Double>()
         for ((source, coefficient) in coefficients) {
             val first = positions[source]
