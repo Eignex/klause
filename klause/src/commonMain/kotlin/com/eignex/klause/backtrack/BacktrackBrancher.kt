@@ -123,6 +123,7 @@ internal class BacktrackBrancher(
     }
 
     override fun onAttempt(decision: SearchDecision, context: SearchContext) {
+        branching.onAttempt(decision)
         branchObserver?.onAttempt(decision, context)
         branchObserver.observeGuidance(PooledGuidanceKind.ATTEMPT) {
             PooledGuidanceObservation(PooledGuidanceKind.ATTEMPT, hint != null,
@@ -230,6 +231,8 @@ internal fun splitIntAlternatives(
 
 // Search-only branch guidance layered over the configured selectors.
 internal interface BacktrackBranching {
+    fun onAttempt(decision: SearchDecision) {}
+
     fun onBranch(variable: VarRef) {}
 
     fun onCommit(decision: SearchDecision, depth: Int) {}

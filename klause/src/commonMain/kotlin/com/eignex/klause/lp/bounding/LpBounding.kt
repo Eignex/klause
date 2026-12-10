@@ -424,6 +424,9 @@ internal fun LpEngine.sparseSafePrune(
     if (cancellation.pollStop()) return LpNodeOutcome(false, null)
     if (relaxation.model.n == 0 && relaxation.model.m == 0 && cutPool.size == 0) return LpNodeOutcome(false, null)
     val model = relaxation.model
+    if (hints?.numericalChildCutoff()?.applyTo(this, relaxation, bound, cancellation) == true) {
+        return LpNodeOutcome(true, null)
+    }
     if (session.decisionLevel == 0 &&
         deferSettledRetainedRoot(session, model, bound, objectiveVar, objectiveAscending)
     ) {

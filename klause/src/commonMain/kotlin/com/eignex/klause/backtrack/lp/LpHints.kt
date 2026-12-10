@@ -2,6 +2,7 @@ package com.eignex.klause.backtrack.lp
 
 import com.eignex.klause.lp.bounding.LpEngine
 import com.eignex.klause.lp.bounding.LpHintSink
+import com.eignex.klause.lp.bounding.LpNumericalChildCutoff
 import com.eignex.klause.lp.engine.ExactLpModel
 import com.eignex.klause.lp.engine.LpExactState
 import com.eignex.klause.lp.engine.LpScopedRows
@@ -164,7 +165,6 @@ internal class LpHints(
     }
 
     fun commit(decision: SearchDecision, depth: Int, cancelled: ExecutionControl = ExecutionControl.Never) {
-        numericalVariableChoice?.commit(decision, depth, cancelled)
         if (passiveChoice?.nominatedVariable != null) {
             charge(2L)
             passiveChoice.commit(decision) { !cancelled() && passivePointCurrent() }
@@ -335,6 +335,12 @@ internal class LpHints(
         return collection.select(variable, value(variable), alternatives, history, stamp, current)
     }
 
+    fun attemptNumericalChild(decision: SearchDecision, session: SearchSession) {
+        numericalVariableChoice?.attempt(decision, session)
+    }
+
+    override fun numericalChildCutoff(): LpNumericalChildCutoff? = numericalVariableChoice?.cutoffForChild
+
     fun enterNumericalChild(session: SearchSession) {
         numericalVariableChoice?.enterChild(session)
     }
@@ -348,9 +354,10 @@ internal class LpHints(
     }
 
     fun refineNumericalAlternatives(
-        engine: LpEngine, session: PropagationSession, variable: VarRef, alternatives: List<SearchDecision>,
+        engine: LpEngine, session: PropagationSession, search: SearchSession,
+        variable: VarRef, alternatives: List<SearchDecision>,
     ): List<SearchDecision> =
-        numericalVariableChoice?.refine(engine, session, variable, alternatives, ::intValue) ?: alternatives
+        numericalVariableChoice?.refine(engine, session, search, variable, alternatives, ::intValue) ?: alternatives
 
     private fun value(variable: VarRef): Double = if (!freshRecord) Double.NaN else when (variable) {
         is VarRef.IntVar -> intValue(variable.varId)

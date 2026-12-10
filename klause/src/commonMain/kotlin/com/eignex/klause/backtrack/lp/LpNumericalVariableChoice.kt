@@ -1,6 +1,7 @@
 package com.eignex.klause.backtrack.lp
 
 import com.eignex.klause.lp.bounding.LpEngine
+import com.eignex.klause.lp.bounding.LpNumericalChildCutoff
 import com.eignex.klause.lp.engine.LpNumericalDirectionalBounds
 import com.eignex.klause.lp.relaxation.LpRelaxation
 import com.eignex.klause.propagation.PropagationSession
@@ -21,19 +22,23 @@ internal class LpNumericalVariableChoice(
         fun up() = SearchDecision.IntAtLeast(variable, endpoint + 1L)
     }
 
-    private class CommittedChild(val decision: SearchDecision, val depth: Int) {
-        var entered = false
-        var checked = false
-    }
+    private class CutoffSide(
+        val decision: SearchDecision,
+        val parentTrail: List<SearchDecision>,
+        val bound: LpNumericalChildCutoff,
+    )
 
-    private var committed: CommittedChild? = null
+    private val cutoffSides = ArrayList<CutoffSide>()
+    private var attemptedCutoff: CutoffSide? = null
+    var cutoffForChild: LpNumericalChildCutoff? = null
+        private set
+
     private var point: LpRelaxation? = null
     private var cutoff = Double.NaN
     private var localObjective = Double.NaN
     private var objectiveNoise = Double.NaN
     private var attempts = 0
     private var work = 0L
-    private var expected: SearchDecision? = null
 
     fun beginNode(bound: Double) {
         clearPoint()
@@ -42,7 +47,6 @@ internal class LpNumericalVariableChoice(
 
     fun clearPoint() {
         point = null
-        expected = null
     }
 
     fun record(relaxation: LpRelaxation, objective: Double) {
@@ -53,44 +57,48 @@ internal class LpNumericalVariableChoice(
         objectiveNoise = (abs(objective) + abs(full) + abs(cutoff) + 1.0) * OBJECTIVE_ROUNDING
     }
 
-    fun commit(decision: SearchDecision, depth: Int, cancelled: ExecutionControl) {
-        val chosen = expected ?: return
-        expected = null
-        if (decision == chosen && point != null && !cancelled()) {
-            committed = CommittedChild(decision, depth)
-            report(if (applyAdvice) "COMMIT_CHANGED" else "COMMIT_WITHHELD_CHANGED")
+    fun attempt(decision: SearchDecision, session: SearchSession) {
+        val side = cutoffSides.firstOrNull { it.decision === decision }
+        attemptedCutoff = side?.takeIf {
+            if (session.decisionLevel != it.parentTrail.size) {
+                false
+            } else {
+                val trail = session.decisionPrefix(0)
+                trail.indices.all { index -> trail[index] === it.parentTrail[index] }
+            }
         }
+        if (attemptedCutoff != null) report("CUTOFF_SIDE_ATTEMPTED")
     }
 
     fun enterChild(session: SearchSession) {
-        val child = committed ?: return
-        if (session.decisionLevel != child.depth ||
-            session.decisionPrefix(child.depth - 1).singleOrNull() !== child.decision
+        val side = attemptedCutoff
+        if (side != null && session.decisionLevel == side.parentTrail.size + 1 &&
+            session.decisionPrefix(side.parentTrail.size).singleOrNull() === side.decision
         ) {
-            committed = null
-            report("COMMITTED_CHILD_LEFT_SCOPE")
-            return
+            if (cutoffForChild == null) report("CUTOFF_SIDE_ENTERED")
+            cutoffForChild = side.bound
+        } else {
+            cutoffForChild = null
         }
-        if (!child.entered) report("COMMITTED_CHILD_ENTERED")
-        child.entered = true
     }
 
     fun checkChildBound() {
-        val child = committed ?: return
-        if (!child.entered || child.checked) return
-        child.checked = true
-        report("COMMITTED_CHILD_FLOAT_BOUND")
+        if (cutoffForChild != null) report("CUTOFF_SIDE_FLOAT_BOUND")
     }
 
     fun finishChild(outcome: String) {
-        if (committed?.entered != true) return
-        report("COMMITTED_CHILD_" + outcome)
-        committed = null
+        if (cutoffForChild != null) {
+            report("CUTOFF_SIDE_" + outcome)
+            attemptedCutoff?.let(cutoffSides::remove)
+            attemptedCutoff = null
+            cutoffForChild = null
+        }
     }
 
     fun refine(
         engine: LpEngine,
         session: PropagationSession,
+        search: SearchSession,
         variable: VarRef,
         alternatives: List<SearchDecision>,
         value: (Int) -> Double,
@@ -118,19 +126,41 @@ internal class LpNumericalVariableChoice(
         attempts++
         val started = work
         val baseline = check(engine, relaxation, source, allowance - scan, "BASELINE") ?: return alternatives
+        val localCutoff = cutoff - relaxation.objectiveConstant.toDouble()
+        retainCutoffSides(engine, relaxation, source, baseline, localCutoff, alternatives, search,
+            allowance - scan - (work - started))
         val remaining = allowance - scan - (work - started)
         if (remaining <= 0L) return alternatives
         val rival = check(engine, relaxation, challenger, remaining, "CHALLENGER") ?: return alternatives
         report("CHECKED_COMPARISON")
-        val localCutoff = cutoff - relaxation.objectiveConstant.toDouble()
         if (maxOf(baseline.down, baseline.up) - localCutoff > objectiveNoise) report("BASELINE_CHECKED_CUTOFF")
         if (maxOf(rival.down, rival.up) - localCutoff > objectiveNoise) report("CHALLENGER_CHECKED_CUTOFF")
         if (!improves(baseline, rival) || engine.params.cancellation()) return alternatives
-        val proposed = if (downFirst) listOf(challenger.down(), challenger.up())
-        else listOf(challenger.up(), challenger.down())
         report("PROPOSAL_CHANGED")
-        expected = if (applyAdvice) proposed[0] else alternatives[0]
-        return if (applyAdvice) proposed else alternatives
+        return alternatives
+    }
+
+    private fun retainCutoffSides(
+        engine: LpEngine, point: LpRelaxation, split: Split,
+        checked: LpNumericalDirectionalBounds, localCutoff: Double,
+        alternatives: List<SearchDecision>, search: SearchSession, remaining: Long,
+    ) {
+        if (maxOf(checked.down, checked.up) - localCutoff <= objectiveNoise) return
+        val quote = 4L + search.decisionLevel
+        if (quote > remaining || quote > engine.numericalBranchProbeAllowance()) return
+        engine.noteNodeOverhead(quote)
+        work += quote
+        val trail = search.decisionPrefix(0)
+        for (decision in alternatives) {
+            val upper = decision is SearchDecision.IntAtMost
+            val bound = if (upper) checked.down else checked.up
+            if (bound - localCutoff <= objectiveNoise) continue
+            val cutoff = LpNumericalChildCutoff(
+                point, split.column, upper, if (upper) split.endpoint else split.endpoint + 1L, bound, applyAdvice,
+            ) { outcome -> report("CUTOFF_SIDE_" + outcome) }
+            cutoffSides.add(CutoffSide(decision, trail, cutoff))
+            report(if (decision === alternatives[0]) "CUTOFF_FIRST_RETAINED" else "CUTOFF_SECOND_RETAINED")
+        }
     }
 
     private fun split(session: PropagationSession, relaxation: LpRelaxation, id: Int, value: Double): Split? {

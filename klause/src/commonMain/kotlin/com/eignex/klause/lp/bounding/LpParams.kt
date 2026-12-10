@@ -59,6 +59,8 @@ internal interface LpHintSink {
 
     fun recordNumericalObjectiveBound() {}
 
+    fun numericalChildCutoff(): LpNumericalChildCutoff? = null
+
     fun recordInfeasible() {}
 
     fun recordComponentValues(relaxation: LpRelaxation, primal: DoubleArray) {}
