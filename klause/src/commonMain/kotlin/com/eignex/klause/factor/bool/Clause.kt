@@ -1,7 +1,7 @@
 package com.eignex.klause.factor.bool
 
 import com.eignex.klause.factor.areStrictlyIncreasing
-import com.eignex.klause.factor.sortedLitVars
+import com.eignex.klause.factor.litVars
 import com.eignex.klause.ir.BoolVars
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.FactorKind
@@ -32,46 +32,27 @@ class Clause(literals: IntArray) :
     Factor,
     LinearRow {
 
-    // Watch selection is a propagation preference. Structural readers only need the canonical literals.
-    private val firstWatch = literals.firstOrNull() ?: Lit.NONE
-    private val secondWatch = literals.firstOrNull { it != firstWatch } ?: Lit.NONE
+    // Structural rows borrow the canonical array. Search can still traverse first occurrences in source order.
+    private val canonical = distinctLiterals(literals.copyOf())
 
-    // Factors may outlive a frontend's scratch buffer.
-    val literals: IntArray = distinctLiterals(literals.copyOf())
+    /** Distinct literals in the order used to seed and traverse watches. */
+    val literals: IntArray = inSourceOrder(literals, canonical)
 
-    internal val tautological: Boolean = hasComplementaryLiterals(this.literals)
+    internal val tautological: Boolean = hasComplementaryLiterals(canonical)
 
     init {
         require(literals.isNotEmpty()) { "Clause must have at least one literal" }
     }
 
-    override fun structuralKey(): StructuralKey = materializeKey(FactorKind.CLAUSE) { it.boolLits(literals) }
+    override fun structuralKey(): StructuralKey = materializeKey(FactorKind.CLAUSE) { it.boolLits(canonical) }
 
     override fun remapStructuralHash(mapping: VarRemap): Int = hashRemappedKey(FactorKind.CLAUSE, mapping) {
-        it.constInts(distinctLiterals(mapping.lits(literals)))
+        it.constInts(distinctLiterals(mapping.lits(canonical)))
     }
 
-    internal fun propagationLiterals(): IntArray {
-        if (literals.size < 2 || (literals[0] == firstWatch && literals[1] == secondWatch)) return literals
-        return IntArray(literals.size).also { copyPropagationLiterals(it, 0) }
-    }
+    override fun remap(mapping: VarRemap): Factor = Clause(mapping.lits(literals))
 
-    internal fun copyPropagationLiterals(destination: IntArray, offset: Int) {
-        if (literals.size < 2 || (literals[0] == firstWatch && literals[1] == secondWatch)) {
-            literals.copyInto(destination, offset)
-            return
-        }
-        destination[offset] = firstWatch
-        destination[offset + 1] = secondWatch
-        var next = offset + 2
-        for (lit in literals) {
-            if (lit != firstWatch && lit != secondWatch) destination[next++] = lit
-        }
-    }
-
-    override fun remap(mapping: VarRemap): Factor = Clause(mapping.lits(propagationLiterals()))
-
-    override val variables: VarList = BoolVars(literals.sortedLitVars())
+    override val variables: VarList = BoolVars(literals.litVars())
 
     // −1 unknown, 0 contains atom literals, 1 only Boolean variables. A pure-Boolean clause fires at the
     // current decision level, so dispatch can skip its level scan; atom literals may fire below it.
@@ -95,8 +76,8 @@ class Clause(literals: IntArray) :
     // The clause *is* its own exact linear row `Σ literals ≥ 1`, read by presolve with no allocation.
     override val relation: LinearOp get() = LinearOp.GE
     override val bound: Long get() = 1L
-    override val size: Int get() = literals.size
-    override fun ref(k: Int): Int = Term.ofLit(literals[k])
+    override val size: Int get() = canonical.size
+    override fun ref(k: Int): Int = Term.ofLit(canonical[k])
     override fun coeff(k: Int): Long = 1L
     override val isIntegerOnly: Boolean get() = false
 
@@ -112,6 +93,22 @@ class Clause(literals: IntArray) :
         get() = cachedForm ?: LinearForm.Conjunction(listOf(this)).also { cachedForm = it }
 
     private companion object {
+        fun inSourceOrder(source: IntArray, canonical: IntArray): IntArray {
+            if (source.size == canonical.size) {
+                return if (source.contentEquals(canonical)) canonical else source.copyOf()
+            }
+            val used = BooleanArray(canonical.size)
+            val ordered = IntArray(canonical.size)
+            var size = 0
+            for (literal in source) {
+                val index = canonical.binarySearch(literal)
+                if (used[index]) continue
+                used[index] = true
+                ordered[size++] = literal
+            }
+            return if (ordered.contentEquals(canonical)) canonical else ordered
+        }
+
         fun distinctLiterals(literals: IntArray): IntArray {
             if (literals.areStrictlyIncreasing()) return literals
             literals.sort()

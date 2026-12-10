@@ -62,7 +62,7 @@ class BlockedClauseEliminationTest {
         val scans = listOf(
             listOf(Clause((0..300).map(::pos).toIntArray())) to (0..300).toSet(),
             listOf(Clause((0..300).map(::pos).toIntArray()), clause(neg(0), neg(300))) to (1..300).toSet(),
-            listOf(clause(pos(0), pos(300)), Clause(intArrayOf(neg(0)) + (1..299).map(::pos) + neg(300))) to
+            listOf(clause(pos(0), pos(1)), Clause(intArrayOf(neg(0)) + (2..300).map(::pos) + neg(1))) to
                 (1..300).toSet(),
             (listOf(clause(pos(0), pos(1))) + List(300) { clause(neg(0), neg(1)) }) to (1..300).toSet(),
         )

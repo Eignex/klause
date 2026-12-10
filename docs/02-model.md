@@ -225,9 +225,9 @@ and live pins remain scoped premises.
 
 ### Weighted Boolean relations
 
-`Clause` retains a disjunction of distinct, sorted source literals. Its polynomial encoder emits
-that Boolean structure directly, without private numeric indicator coordinates.
-Propagation keeps the first two distinct source literals as its initial watches.
+`Clause` keeps sorted distinct literals in its structural row and retains the
+first-occurrence order for watch traversal and search. Its polynomial encoder emits
+the Boolean disjunction directly, without private numeric indicator coordinates.
 
 `PseudoBoolean` and `ReifiedPseudoBoolean` retain exact integral coefficients,
 literal polarity, comparison and right-hand side. Repeated identical literals
