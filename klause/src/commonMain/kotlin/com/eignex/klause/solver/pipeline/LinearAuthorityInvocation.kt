@@ -37,6 +37,7 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
+import com.eignex.util.numbers.isZero
 import kotlin.time.ComparableTimeMark
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TimeSource
@@ -438,7 +439,7 @@ internal class LinearAuthorityInvocation(
         var saving = false
         links.topology.forEachLinked(closing) { opening ->
             val openingCost = links.costs[opening] ?: BigFraction.ZERO
-            if (!saving && seed.exactIntValue(opening).signum() == 0 && cost > openingCost) {
+            if (!saving && seed.exactIntValue(opening).isZero() && cost > openingCost) {
                 saving = true
             }
         }
@@ -456,7 +457,7 @@ internal class LinearAuthorityInvocation(
             if (!chargeAutomaticCapacityPreparation(1L + seed.numIntVars, 0L)) return false
             var linkedOpening = false
             links.topology.forEachLinked(coordinate.id) {
-                if (!linkedOpening && seed.exactIntValue(it).signum() == 0) linkedOpening = true
+                if (!linkedOpening && seed.exactIntValue(it).isZero()) linkedOpening = true
             }
             if (!linkedOpening) return false
             consumeImport(seed)

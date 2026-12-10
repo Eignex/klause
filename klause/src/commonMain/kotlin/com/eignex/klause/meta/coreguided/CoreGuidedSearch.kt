@@ -415,7 +415,9 @@ internal class CoreGuidedSearch(
             original.size in 3..16 -> {
                 // Removing a cheaper member can increase the exact payment for this core.
                 recordPreparation(original.size.toLong())
-                val candidates = original.sortedBy { requireNotNull(weights[it]) }.take(2).toIntArray()
+                val candidates = original.sortedWith { first, second ->
+                    requireNotNull(weights[first]).compareTo(requireNotNull(weights[second]))
+                }.take(2).toIntArray()
                 CoreRefinement.refine(
                     model, original, params.assumptions, preparationToken, candidates, workLimit = 2_048L,
                     onProbe = { refinementProbes++ }, charge = ::recordRefinement,
