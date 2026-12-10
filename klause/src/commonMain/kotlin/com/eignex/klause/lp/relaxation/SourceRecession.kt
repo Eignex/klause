@@ -25,7 +25,7 @@ import com.eignex.klause.lp.engine.UNIT_ROUNDOFF
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.solver.objective.LinearObjective
-import com.eignex.klause.solver.validation.verifyCapturedRealTolerance
+import com.eignex.klause.solver.validation.RealToleranceScope
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
@@ -65,10 +65,19 @@ internal fun Problem.provesUnboundedWithinTolerance(
     if (reals.size != numRealVars || direction.size != numRealVars) return false
     if (point.numIntVars != numIntVars || point.numBoolVars != numBoolVars) return false
     if (!descends(objective, direction)) return false
-    val absolute = SourceTolerance(policy.absolute)
-    if (verifyCapturedRealTolerance(this, located, absolute, cancellation) !is Verification.Accepted) return false
+    val scope = RealToleranceScope.of(this)
+    if (scope.verify(this, located, SourceTolerance(policy.absolute), cancellation, integerRows = true)
+        !is Verification.Accepted
+    ) return false
+    val slack = BigFraction.of(policy.absolute.numerator, policy.absolute.denominator)
     return factors.all { factor ->
-        factor.variables.reals.all { direction[it].isZero } || keepsWithinTolerance(factor, located, direction)
+        when {
+            factor.variables.reals.all { direction[it].isZero } -> true
+            factor is RealArrayMinMax -> factor.keepsExtremum(
+                reals, direction, if (scope.isExact(factor.result)) BigFraction.ZERO else slack,
+            )
+            else -> keepsWithinTolerance(factor, located, direction)
+        }
     }
 }
 
@@ -189,14 +198,7 @@ private fun keeps(factor: Factor, point: Sample, direction: List<BigFraction>): 
                 direction[factor.result] == k * direction[factor.realOperand]
         }
 
-        is RealArrayMinMax -> {
-            val value = reals[factor.result]
-            val slope = direction[factor.result]
-            factor.xs.all { operand ->
-                if (factor.max) value >= reals[operand] && slope >= direction[operand]
-                else value <= reals[operand] && slope <= direction[operand]
-            } && factor.xs.any { reals[it] == value && direction[it] == slope }
-        }
+        is RealArrayMinMax -> factor.keepsExtremum(reals, direction, BigFraction.ZERO)
 
         is RealElement -> {
             val position = factor.position(point.intValue(factor.idx)) ?: return false
@@ -208,6 +210,25 @@ private fun keeps(factor: Factor, point: Sample, direction: List<BigFraction>): 
 
         else -> false
     }
+}
+
+// Every operand stays on the envelope side within the slack, and one keeps the same slope as the result.
+private fun RealArrayMinMax.keepsExtremum(
+    reals: List<BigFraction>,
+    direction: List<BigFraction>,
+    slack: BigFraction,
+): Boolean {
+    val value = reals[result]
+    val slope = direction[result]
+    val lowerSlack = slack.negated()
+    var attaining = false
+    for (operand in xs) {
+        val offset = if (max) value - reals[operand] else reals[operand] - value
+        val rate = if (max) slope.compareTo(direction[operand]) else direction[operand].compareTo(slope)
+        if (rate < 0 || offset < lowerSlack) return false
+        if (rate == 0 && offset <= slack) attaining = true
+    }
+    return attaining
 }
 
 private fun rowKeeps(

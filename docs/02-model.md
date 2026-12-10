@@ -191,11 +191,11 @@ available alongside arithmetic participation.
 
 `RealArrayMinMax` and `RealElement` are the real-valued counterparts: their implied
 inequalities form a relaxation, and complete encoders also require the selected
-equality. A finite view under a positive absolute tolerance marks each
-`RealArrayMinMax` leaf-enforced, which finite search leaves inert; without that mark it
-has no finite propagation. `lowering.lowerRealExtremum` states the same relation
-as linear rows and indicator rows over 0/1 selector columns, for a format whose search
-should choose the attaining operand.
+equality. With a positive feasibility tolerance, finite satisfaction and optimization
+use `lowering.lowerRealExtremum` to state each extremum as linear rows and indicator
+rows over 0/1 selectors. The float LP enforces those rows as search chooses an
+attaining operand. Numerical enumeration over the original discrete coordinates
+keeps the extremum leaf-enforced, so ties add no discrete assignments.
 
 ### Exact linear source relations
 

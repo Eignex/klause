@@ -182,6 +182,7 @@ object SourceSetup {
             onLpStats = onLpStats,
             routePureRealToTheory = problem.semantics.effective.feasibilityTolerance?.isExact != false ||
                 request.operation == ExecutionOperation.ENUMERATE || problem.statesOpenRealComparison(),
+            allowExtremumSelectors = request.operation in sourceOperations,
         )
         return SourceRouteSelection(request, route, stop)
     }

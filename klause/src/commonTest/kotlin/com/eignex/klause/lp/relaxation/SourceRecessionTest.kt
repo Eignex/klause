@@ -256,4 +256,20 @@ class SourceRecessionTest {
 
         assertEquals(mapOf("slope only rounding leaves" to true, "slope beyond rounding" to false), cases)
     }
+
+    @Test
+    fun `a numerical extremum ray should preserve its selected operand within the slack`() {
+        val minimum = RealArrayMinMax(0, intArrayOf(1), max = false)
+        val origin = listOf(BigFraction.ZERO, BigFraction.ofLong(20).reciprocal())
+
+        assertEquals(true, provesWithinTenth(listOf(minimum), origin, listOf(-1L, -1L)))
+    }
+
+    @Test
+    fun `a numerical extremum ray should reject a growing selection residual`() {
+        val minimum = RealArrayMinMax(0, intArrayOf(1), max = false)
+        val origin = listOf(BigFraction.ZERO, BigFraction.ZERO)
+
+        assertEquals(false, provesWithinTenth(listOf(minimum), origin, listOf(-1L, 0L)))
+    }
 }
