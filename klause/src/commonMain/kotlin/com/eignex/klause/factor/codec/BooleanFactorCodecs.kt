@@ -77,7 +77,9 @@ internal fun booleanFactorCodecs(): List<FactorCodec<*, *>> = listOf(
         "pseudoBoolean",
         { pb ->
             val c = pb.sourceConstants
-            PseudoBooleanPayload(pb.sourceLiterals, pb.op, c.longCoefficients, c.longBound, c.wideCoefficients, c.wideBound)
+            PseudoBooleanPayload(
+                pb.sourceLiterals, pb.op, c.longCoefficients, c.longBound, c.wideCoefficients, c.wideBound,
+            )
         },
         { p ->
             integralRow(
@@ -97,7 +99,8 @@ internal fun booleanFactorCodecs(): List<FactorCodec<*, *>> = listOf(
         { pb ->
             val c = pb.sourceConstants
             ReifiedPseudoBooleanPayload(
-                pb.auxBoolVar, pb.sourceLiterals, pb.op, c.longCoefficients, c.longBound, c.wideCoefficients, c.wideBound,
+                pb.auxBoolVar, pb.sourceLiterals, pb.op,
+                c.longCoefficients, c.longBound, c.wideCoefficients, c.wideBound,
             )
         },
         { p ->

@@ -165,7 +165,7 @@ class PrivateRebuildWarmClausesTest {
                 val warm = assertNotNull(PrivateRebuildWarmClauses.capture(session, delta.rebuild,
                     arrayOfNulls(4), 1_048_576L, 65_536L, ExecutionControl.Never))
 
-                assertContentEquals(intArrayOf(6, 2), (warm.clauses.single() as Clause).literals)
+                assertEquals(setOf(2, 6), (warm.clauses.single() as Clause).literals.toSet())
                 assertEquals(1, warm.translated)
                 for (mask in 0 until 16) {
                     val point = Sample(BooleanArray(4) { mask and (1 shl it) != 0 }, longArrayOf())

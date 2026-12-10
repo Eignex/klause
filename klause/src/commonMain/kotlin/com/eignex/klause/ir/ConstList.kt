@@ -138,8 +138,7 @@ class RealConsts private constructor(
         return result
     }
 
-    /** The exact rational sum of the input coefficients of term [index], or null for a nonfinite coefficient. */
-    fun exactAt(index: Int): BigFraction? =
+    internal fun exactAt(index: Int): BigFraction? =
         if (source == null) BigFraction.ofDouble(values[index]) else source.exact[index]
 
     internal fun exactMagnitudeAt(index: Int): BigFraction? =

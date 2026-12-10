@@ -31,7 +31,6 @@ class CardinalityPropagatorTest {
         assertEquals(bigIntOf(-2), reason.coefOf(0))
     }
 
-
     @Test
     fun `remapping a cardinality should preserve collapsed Boolean variables`() {
         val factor = Cardinality(intArrayOf(Lit.make(0, true), Lit.make(1, true)), min = 0, max = 1)

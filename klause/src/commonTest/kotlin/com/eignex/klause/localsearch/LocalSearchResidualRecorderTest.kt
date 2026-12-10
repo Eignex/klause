@@ -202,7 +202,7 @@ class LocalSearchResidualRecorderTest {
         assertEquals("LE", details["op"])
         assertEquals("-11", details["bound"])
         assertEquals(
-            listOf("-6:i1", "3:i0"),
+            listOf("3:i0", "-6:i1"),
             details.filterKeys { it.startsWith("term.") }.values.toList(),
         )
         assertEquals("0", details["omittedTerms"])

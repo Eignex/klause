@@ -3,10 +3,10 @@ package com.eignex.klause.factor.arithmetic
 import com.eignex.klause.factor.CoalescedTerms
 import com.eignex.klause.factor.ReifiedFactor
 import com.eignex.klause.factor.WideTerms
-import com.eignex.klause.factor.coalesceLinearTerms
-import com.eignex.klause.factor.coalesceWideTerms
 import com.eignex.klause.factor.bool.internals.linearHolds
 import com.eignex.klause.factor.bool.internals.linearResidual
+import com.eignex.klause.factor.coalesceLinearTerms
+import com.eignex.klause.factor.coalesceWideTerms
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.FactorKind
 import com.eignex.klause.ir.IntegerConstants

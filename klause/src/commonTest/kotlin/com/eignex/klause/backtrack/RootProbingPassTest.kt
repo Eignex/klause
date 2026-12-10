@@ -447,14 +447,14 @@ class RootProbingPassTest {
     fun `a short learned neighborhood should reach a failed literal within one funded probe`() {
         for (native in listOf(false, true)) {
             val source = Problem(8, 0, emptyArray(), arrayOf<Factor>(
-                Clause(intArrayOf(14, 2)), Clause(intArrayOf(14, 3)),
+                Clause(intArrayOf(12, 2)), Clause(intArrayOf(12, 3)),
             ))
             val session = PropagationSession(source.bake(), nativeSat = native)
-            session.addLearnedClause(Clause(intArrayOf(14, 12)), 2)
+            session.addLearnedClause(Clause(intArrayOf(12, 14)), 2)
 
             RootProbingPass().run(session, BacktrackParams(rootProbeBatch = 1), null)
 
-            assertEquals(true, session.boolValue(7))
+            assertEquals(true, session.boolValue(6))
             assertEquals(0, session.decisionLevel)
         }
     }
@@ -638,16 +638,16 @@ class RootProbingPassTest {
     fun `logical retirement should preserve probe progress toward a useful learned suffix`() {
         for (native in listOf(false, true)) {
             val session = PropagationSession(
-                rootProblem(intArrayOf(6, 0), intArrayOf(6, 1)).bake(), nativeSat = native,
+                rootProblem(intArrayOf(4, 0), intArrayOf(4, 1)).bake(), nativeSat = native,
             )
             assertEquals(native, session.usesNativeSat)
-            session.addLearnedClause(Clause(intArrayOf(2, 4)), 2)
-            session.addLearnedClause(Clause(intArrayOf(6, 2)), 2)
-            session.addLearnedClause(Clause(intArrayOf(0, 2, 4)), 3)
+            session.addLearnedClause(Clause(intArrayOf(2, 6)), 2)
+            session.addLearnedClause(Clause(intArrayOf(4, 6)), 2)
+            session.addLearnedClause(Clause(intArrayOf(0, 2, 6)), 3)
             val pass = RootProbingPass()
             val params = BacktrackParams(rootProbeBatch = 1)
             repeat(4) { pass.run(session, params, null) }
-            assertNull(session.boolValue(3))
+            assertNull(session.boolValue(2))
             val count = session.learnedClauseCount
             val retired = session.maintainCapWindow(0, 65_536L, 1_048_576L, { false }) { it != 2 }
             assertEquals(1, retired)
@@ -655,7 +655,7 @@ class RootProbingPassTest {
 
             pass.run(session, params, null)
 
-            assertEquals(true, session.boolValue(3))
+            assertEquals(true, session.boolValue(2))
             assertEquals(0, session.decisionLevel)
         }
     }
@@ -664,22 +664,22 @@ class RootProbingPassTest {
     fun `physical compaction should invalidate probe positions before a useful learned survivor`() {
         for (native in listOf(false, true)) {
             val session = PropagationSession(
-                rootProblem(intArrayOf(6, 0), intArrayOf(6, 1)).bake(), nativeSat = native,
+                rootProblem(intArrayOf(4, 0), intArrayOf(4, 1)).bake(), nativeSat = native,
             )
             assertEquals(native, session.usesNativeSat)
-            session.addLearnedClause(Clause(intArrayOf(2, 4)), 2)
-            session.addLearnedClause(Clause(intArrayOf(6, 2)), 2)
-            session.addLearnedClause(Clause(intArrayOf(0, 2, 4)), 3)
+            session.addLearnedClause(Clause(intArrayOf(2, 6)), 2)
+            session.addLearnedClause(Clause(intArrayOf(4, 6)), 2)
+            session.addLearnedClause(Clause(intArrayOf(0, 2, 6)), 3)
             val pass = RootProbingPass()
             val params = BacktrackParams(rootProbeBatch = 1)
             repeat(4) { pass.run(session, params, null) }
-            assertNull(session.boolValue(3))
+            assertNull(session.boolValue(2))
             session.forgetLearnedClauses { index, _ -> index != 0 }
             assertEquals(2, session.learnedClauseCount)
 
             pass.run(session, params, null)
 
-            assertEquals(true, session.boolValue(3))
+            assertEquals(true, session.boolValue(2))
             assertEquals(0, session.decisionLevel)
         }
     }

@@ -152,7 +152,8 @@ class ExactLinear private constructor(
             IntArray(text.length) { text[it].code }
         }
 
-        private fun termOrder(reference: Int): Int = if (Term.isReal(reference)) reference else reference or Int.MIN_VALUE
+        private fun termOrder(reference: Int): Int =
+            if (Term.isReal(reference)) reference else reference or Int.MIN_VALUE
 
         /**
          * Coalesce tagged coordinates and clear denominators without approximation. [strict] keeps an
@@ -175,7 +176,9 @@ class ExactLinear private constructor(
             require(refs.size == coefficients.size)
             require(refs.all { it >= 0 && (Term.isInt(it) || Term.isReal(it)) })
             var firstInversion = 1
-            while (firstInversion < refs.size && termOrder(refs[firstInversion - 1]) <= termOrder(refs[firstInversion])) {
+            while (firstInversion < refs.size &&
+                termOrder(refs[firstInversion - 1]) <= termOrder(refs[firstInversion])
+            ) {
                 firstInversion++
             }
             val order = if (firstInversion < refs.size) argsortByIntKey(refs.size) { termOrder(refs[it]) } else null
