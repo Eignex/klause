@@ -2,6 +2,7 @@ package com.eignex.klause.factor.bool
 
 import com.eignex.klause.factor.areStrictlyIncreasing
 import com.eignex.klause.factor.litVars
+import com.eignex.klause.factor.sortedLitVars
 import com.eignex.klause.ir.BoolVars
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.FactorKind
@@ -17,6 +18,7 @@ import com.eignex.klause.ir.VarList
 import com.eignex.klause.ir.VarRemap
 import com.eignex.klause.ir.hashRemappedKey
 import com.eignex.klause.ir.materializeKey
+import com.eignex.util.arrays.binarySearchInt
 import kotlin.concurrent.Volatile
 
 /**
@@ -52,7 +54,9 @@ class Clause(literals: IntArray) :
 
     override fun remap(mapping: VarRemap): Factor = Clause(mapping.lits(literals))
 
-    override val variables: VarList = BoolVars(literals.litVars())
+    override val variables: VarList = BoolVars(
+        if (literals === canonical) canonical.sortedLitVars() else literals.litVars(),
+    )
 
     // −1 unknown, 0 contains atom literals, 1 only Boolean variables. A pure-Boolean clause fires at the
     // current decision level, so dispatch can skip its level scan; atom literals may fire below it.
@@ -101,7 +105,7 @@ class Clause(literals: IntArray) :
             val ordered = IntArray(canonical.size)
             var size = 0
             for (literal in source) {
-                val index = canonical.binarySearch(literal)
+                val index = canonical.binarySearchInt(literal)
                 if (used[index]) continue
                 used[index] = true
                 ordered[size++] = literal
