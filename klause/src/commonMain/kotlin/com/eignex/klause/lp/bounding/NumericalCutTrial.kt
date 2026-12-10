@@ -53,7 +53,7 @@ internal class NumericalCutTrial(source: NumericalMpsCutSource) {
         if (grant <= 0L) return false
         consultations++
         val stats = sink.lp.cutLifecycle
-        val family = CutFamily.SOURCE_AGGREGATION
+        var family = CutFamily.SOURCE_AGGREGATION
         fun event(stage: String, outcome: String) = stats.event(family, stage, outcome)
         event("FLOAT_RECEIVER", "OPEN_NODE")
         var scanWork = 0L
@@ -75,6 +75,7 @@ internal class NumericalCutTrial(source: NumericalMpsCutSource) {
             return false
         }
         if (cancellation() || lpWorkAllowanceSpent()) return false
+        if (cut.sources.size == 1) family = CutFamily.SOURCE_MIXED_ROUNDING
         event("SELECTION", "SELECTED")
         val projection = LpProjectionMeter(grant - scanWork, ALLOCATION, cancellation)
         val projected = stats.measure(family, "ASSEMBLY") {
@@ -85,6 +86,7 @@ internal class NumericalCutTrial(source: NumericalMpsCutSource) {
             outcomes = mapOf("MODELED_BYTES" to projection.allocation)))
         if (projected == null || cancellation() || lpWorkAllowanceSpent()) {
             event("FLOAT_RECEIVER", "PROJECTION_DECLINED")
+            projection.decline?.let { event("FLOAT_PROJECTION", it.name) }
             return false
         }
         val budget = grant - scanWork - projection.work
@@ -165,6 +167,7 @@ internal class NumericalCutTrial(source: NumericalMpsCutSource) {
         cut: NumericalMpsCuts.Selected,
         meter: LpProjectionMeter,
     ): LpModel? {
+        if (before.rows.lastId == Long.MAX_VALUE) return null
         var rhs = cut.rhs
         val terms = cut.columns.indices.sortedBy { cut.columns[it] }.map { index ->
             val col = cut.columns[index]
@@ -181,8 +184,8 @@ internal class NumericalCutTrial(source: NumericalMpsCutSource) {
         val zero = ExactLpSide(ExactLpNumber.of(0L))
         val row = LpScopedRow(before.rows.lastId + 1L, terms, number(rhs),
             ExactLpColumn(ExactLpBounds(lower = zero), integral = false), ExactLpRow(global = false))
-        return LpExactState(before.model.appendScopedRow(row), rows = before.rows.append(row.id, depth = null))
-            .ownerWorkingModel(meter)
+        return LpExactState(before.baseModel.appendScopedRow(row), assertions = before.assertionView,
+            scopes = before.scopes, rows = before.rows.append(row.id, before.depth)).ownerWorkingModel(meter)
     }
 
     private fun number(value: Double): ExactLpNumber = ExactLpNumber.of(checkNotNull(BigFraction.ofDouble(value)))
