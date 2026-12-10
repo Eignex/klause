@@ -1017,6 +1017,9 @@ class PropagationSession private constructor(
             val before = state.work
             try {
                 val factor = state.addLearnedIntegerRow(row, lbd)
+                state.firstFeasibilityRowWitness?.invoke(
+                    "row-admit $factor $decisionLevel ${row.directionHash} ${row.bound} ${row.variables.size}",
+                )
                 if (scopeNextIntegerRow) {
                     scopeNextIntegerRow = false
                     if (decisionLevel > 0) {

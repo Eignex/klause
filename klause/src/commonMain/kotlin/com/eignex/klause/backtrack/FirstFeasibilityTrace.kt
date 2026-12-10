@@ -1,14 +1,18 @@
 package com.eignex.klause.backtrack
 
 import com.eignex.klause.propagation.ArithmeticLearningTrace
+import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.solver.search.SearchContext
 import com.eignex.klause.solver.search.SearchDecision
+import com.eignex.klause.solver.search.VarRef
 
 internal class FirstFeasibilityTrace(private val emit: (String) -> Unit) {
     private var native: PropagationSession? = null
     private val decisions = ArrayList<String>()
     private val milestones = ArrayList<String>()
+    private val history = ArrayList<String>()
+    private var omittedHistory = 0
     private var attempts = 0
     private var finished = false
     private var omittedMilestones = 0
@@ -24,6 +28,7 @@ internal class FirstFeasibilityTrace(private val emit: (String) -> Unit) {
         arithmetic.captureFirstInteger = true
         arithmetic.captureFirstIntegerAttachment = true
         session.explanationState.arithmeticLearningTrace = arithmetic
+        session.explanationState.firstFeasibilityRowWitness = ::observe
     }
 
     fun attempt(decision: SearchDecision, context: SearchContext) {
@@ -40,16 +45,42 @@ internal class FirstFeasibilityTrace(private val emit: (String) -> Unit) {
         decisions.add("branch $index ${context.decisionLevel} ${state.undoTop} $fingerprint $decision")
     }
 
+    private fun observe(details: String) {
+        if (native == null) return
+        if (history.size < 4096) history.add("history $attempts $details")
+        else omittedHistory++
+    }
+
+    fun picked(variable: VarRef, guided: Boolean, level: Int) {
+        if (native != null) observe("pick $level ${if (guided) "guided" else "selector"} $variable")
+    }
+
+    fun conflicted(variable: VarRef?, result: PropagationResult.Unsat?) {
+        if (native == null) return
+        val type = result?.learnedClause?.let { it::class.simpleName } ?: "none"
+        observe("conflict $variable $type bool=${result?.conflictBools?.joinToString(",").orEmpty()} " +
+            "int=${result?.conflictInts?.joinToString(",").orEmpty()} " +
+            "factors=${result?.conflictFactors?.joinToString(",").orEmpty()}")
+    }
+
+    fun restarted(decisions: Long) {
+        if (native != null) observe("restart $decisions")
+    }
+
     fun finish(objective: Double) {
         val session = native ?: return
         finished = true
         native = null
         session.explanationState.arithmeticLearningTrace = null
+        session.explanationState.firstFeasibilityRowWitness = null
         emit("end objective=$objective attempts=$attempts retained=${decisions.size} " +
             "truncated=${arithmetic.truncated} omittedPayloads=${arithmetic.omittedPayloads} " +
-            "omittedMilestones=$omittedMilestones focusedInteger=${arithmetic.focusedIntegerId}")
+            "omittedMilestones=$omittedMilestones omittedHistory=$omittedHistory " +
+            "focusedInteger=${arithmetic.focusedIntegerId}")
         decisions.forEach(emit)
         milestones.forEach(emit)
+        history.forEach(emit)
+        history.clear()
         for (event in arithmetic.events) emit("proof ${event.kind} ${event.data.joinToString(",")}")
         decisions.clear()
         milestones.clear()

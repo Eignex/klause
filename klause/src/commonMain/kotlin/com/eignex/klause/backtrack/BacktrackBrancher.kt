@@ -77,10 +77,9 @@ internal class BacktrackBrancher(
     }
 
     override fun nextBranch(context: SearchContext): List<SearchDecision>? {
-        val variable = branching.pick(session)
-            ?.takeIf(::isOpen)
-            ?: variables.pick(session, rng)
-            ?: return null
+        val guided = branching.pick(session)?.takeIf(::isOpen)
+        val variable = guided ?: variables.pick(session, rng) ?: return null
+        firstFeasibilityTrace?.picked(variable, guided != null, context.decisionLevel)
         if (restart.phaseMode() != PhaseMode.UNMANAGED) phase.setManagedMode(restart.phaseMode())
         branching.onBranch(variable)
         val preferred = branching.orderValues(
@@ -153,12 +152,14 @@ internal class BacktrackBrancher(
         if (decision == null || decision in hinted) clearHint()
         val (variable, value) = decision?.asSelectorDecision() ?: return
         val conflict = nativeConflict()
+        firstFeasibilityTrace?.conflicted(variable, conflict)
         if (conflict == null) variables.onConflict(variable) else variables.onConflict(variable, conflict)
         values.onConflict(variable, value)
         phase.onConflictTick()
     }
 
     fun onCascadeConflict(conflict: PropagationResult.Unsat) {
+        firstFeasibilityTrace?.conflicted(null, conflict)
         sink?.search?.observeFail()
         clearHint()
         variables.onConflict(null, BranchingConflict(conflict.conflictBools, conflict.conflictInts))
@@ -177,6 +178,7 @@ internal class BacktrackBrancher(
     }
 
     override fun onRestart(decisions: Long) {
+        firstFeasibilityTrace?.restarted(decisions)
         branching.onRestart()
         variables.onRestart()
         values.onRestart()

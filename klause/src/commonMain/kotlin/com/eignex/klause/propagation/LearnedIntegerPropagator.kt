@@ -50,6 +50,12 @@ internal class LearnedIntegerPropagator(
                 state.integerRowPostInitialUsefulFires++
             }
             state.integerRowPropagationWork += state.work - workBefore
+            if (!consistent || state.propagations != propagationsBefore) {
+                state.firstFeasibilityRowWitness?.invoke(
+                    "row-use $factorId ${state.currentLevel} ${row.directionHash} " +
+                        "${state.propagations - propagationsBefore} $consistent",
+                )
+            }
         }
     }
 

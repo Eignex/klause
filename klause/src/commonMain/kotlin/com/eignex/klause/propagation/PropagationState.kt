@@ -321,6 +321,7 @@ class PropagationState private constructor(
     internal var historicalTableReason: HistoricalTableReason? = null
     internal var arithmeticLearningTrace: ArithmeticLearningTrace? = null
         get() = field?.takeIf { it.accepting || it.collectDeclines }
+    internal var firstFeasibilityRowWitness: ((String) -> Unit)? = null
     internal var integerLearningTrailAtLevel: ((Int) -> Int?)? = null
 
     // -1 between factor invocations, so decisions and seed pins record reason -1.
