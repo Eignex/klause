@@ -663,6 +663,7 @@ private fun executePortfolio(
         incumbentCompletionCheck = request.incumbentCompletionCheck(incumbentReuse.automatic),
         improvementProofShare = proofShare ?: 0.5,
         deferLpProbes = deferLpProbes,
+        prioritizeStagnantProof = scenario.numericalLp && !proofCoverageConfigured,
         includeRestartingProof = includeRestartingProof,
         probePolicy = probePolicy,
         booleanProofTasks = booleanProofTasks,
