@@ -84,6 +84,10 @@ internal fun FlatZincCompiler.processConstraint(c: FznConstraint) = when (c.name
 
     "float_max" -> emitFloatMinMax(c, max = true)
 
+    "array_float_maximum", "fzn_array_float_maximum" -> emitRealArrayMinMax(c, max = true)
+
+    "array_float_minimum", "fzn_array_float_minimum" -> emitRealArrayMinMax(c, max = false)
+
     "float_times" -> emitFloatTimes(c)
 
     "float_pow", "klause_float_pow" -> emitFloatPower(c)
