@@ -516,6 +516,7 @@ internal class FloatNodeView(
     val model: LpModel,
     structuralUpper: DoubleArray?,
     val openSide: ((Int, Boolean) -> Unit)? = null,
+    val requireBoundedRounding: Boolean = false,
 ) {
     constructor(model: LpModel) : this(model, null)
 
@@ -679,9 +680,14 @@ internal class FloatDeductionCertificate private constructor(
                 }
                 // A sign within rounding prices both sides, and the finite box sides are cited. A side no row bounds
                 // takes the reduced cost as the zero it equals within that rounding: the numerical acceptance.
-                val low = if (lower.isFinite()) lower else implied(j, true) ?: 0.0
-                val high = if (upper.isFinite()) upper else implied(j, false) ?: 0.0
-                margin += (abs(d) + error) * max(abs(low), abs(high))
+                val low = lower.takeIf(Double::isFinite) ?: implied(j, true)
+                val high = upper.takeIf(Double::isFinite) ?: implied(j, false)
+                if (node.requireBoundedRounding && j < view.n && (low == null || high == null)) {
+                    node.openSide?.invoke(j, low == null)
+                    declined[0] = "OPEN_COLUMN_ROUNDING"
+                    return null
+                }
+                margin += (abs(d) + error) * max(abs(low ?: 0.0), abs(high ?: 0.0))
                 sides[j] = (sides[j].toInt() or finiteSides(view, j)).toByte()
             }
             margin += (view.numVars + view.m + 4) * UNIT_ROUNDOFF * magnitude

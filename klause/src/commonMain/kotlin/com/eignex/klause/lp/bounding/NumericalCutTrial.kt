@@ -2,6 +2,7 @@ package com.eignex.klause.lp.bounding
 
 import com.eignex.klause.lp.cut.NumericalMpsCutSource
 import com.eignex.klause.lp.cut.NumericalMpsCuts
+import com.eignex.klause.lp.engine.Basis
 import com.eignex.klause.lp.engine.CutFamily
 import com.eignex.klause.lp.engine.ExactLpBounds
 import com.eignex.klause.lp.engine.ExactLpColumn
@@ -17,11 +18,9 @@ import com.eignex.klause.lp.engine.LpExactState
 import com.eignex.klause.lp.engine.LpModel
 import com.eignex.klause.lp.engine.LpProjectionMeter
 import com.eignex.klause.lp.engine.LpScopedRow
-import com.eignex.klause.lp.engine.appendScopedRow
 import com.eignex.klause.lp.engine.extended
 import com.eignex.klause.lp.relaxation.LpRelaxation
 import com.eignex.klause.propagation.PropagationSession
-import com.eignex.klause.solver.objective.floorDouble
 import com.eignex.klause.solver.result.LpPhaseStats
 import com.eignex.klause.solver.result.LpRoute
 import com.eignex.klause.util.ExecutionControl
@@ -37,6 +36,7 @@ internal class NumericalCutTrial(source: NumericalMpsCutSource) {
     private val separator = NumericalMpsCuts(source)
     private var consultations = 0
     private var recorded = 0
+    private var uncutBasis: Basis? = null
     private var closestOpen: OpenReceipt? = null
 
     fun recordClosestOpen(engine: LpEngine) {
@@ -59,102 +59,110 @@ internal class NumericalCutTrial(source: NumericalMpsCutSource) {
         if (consultations >= MAX_CONSULTATIONS || !baseline.optimal || session.decisionLevel == 0 ||
             lpWorkAllowanceSpent() || cancellation()
         ) return false
-        val state = base.model.exactState ?: return false
         val grant = minOf(nodeQueryWorkBudget() ?: Long.MAX_VALUE, nodeWorkBudget().takeIf { it > 0L }
             ?: Long.MAX_VALUE, MAX_WORK)
-        if (grant <= 0L) return false
-        val value = baseline.objective + base.objectiveConstant.toDouble()
-        val primalCeiling = (value + FLOAT_EVIDENCE_TOLERANCE * maxOf(1.0, abs(value))).nextUp()
-        if (ordinaryBound == null && !(primalCeiling < cutoff.toDouble().nextDown())) return false
+        val threshold = cutoff.toDouble().nextDown()
+        val baselinePoint = upperObjective(baseline.objective + base.objectiveConstant.toDouble())
+        if (grant <= 0L || (ordinaryBound == null && !(baselinePoint < threshold))) return false
         consultations++
         val stats = sink.lp.cutLifecycle
-        var family = CutFamily.SOURCE_AGGREGATION
-        fun event(stage: String, outcome: String) = stats.event(family, stage, outcome)
+        var family = FAMILY
+        fun event(stage: String, outcome: String, count: Long = 1L) = stats.event(family, stage, outcome, count)
         event("FLOAT_RECEIVER", "OPEN_NODE")
         if (ordinaryBound == null) event("FLOAT_RECEIVER", "ORDINARY_BOUND_UNAVAILABLE")
-        var scanWork = 0L
-        val meter = WorkMeter { work ->
-            scanWork += work
-            cancellation.charge(work)
+        var overhead = 0L
+        var solveWork = 0L
+        fun available(): Long = (grant - overhead - solveWork).coerceAtLeast(0L)
+        fun charge(work: Long) {
+            overhead += work
+            noteNodeOverhead(work)
         }
-        val stop = ExecutionControl({ cancellation() || scanWork >= minOf(grant / 4, MAX_SCAN_WORK) }, meter)
-        var representativeUpper: DoubleArray? = null
-        val cut = try {
-            stats.measure(family, "CONSTRUCTION") {
-                separator.select(base, baseline.primal, stop) { outcome, count ->
-                    if (count > 0L) stats.event(family, "FLOAT_RECEIVER", outcome, count)
-                }
-                    ?.also {
-                        val selectionWork = scanWork
-                        val geometryStop = ExecutionControl({ cancellation() ||
-                            scanWork - selectionWork >= minOf(grant / 12, MAX_GEOMETRY_WORK) }, meter)
-                        representativeUpper = separator.representativeUpper(base, state.model, geometryStop)
-                    }
-            }
-        } finally {
-            noteNodeOverhead(scanWork)
-            stats.observe(family, "FLOAT_SCAN", LpPhaseStats(calls = 1L, work = scanWork))
+        fun scan(limit: Long): ExecutionControl {
+            val end = overhead + minOf(available(), limit)
+            return ExecutionControl({ cancellation() || overhead >= end }, WorkMeter { work ->
+                charge(work)
+                cancellation.charge(work)
+            })
         }
-        if (cut == null) {
-            if (stop()) event("FLOAT_RECEIVER", "SCAN_LIMIT")
-            return false
+        fun project(state: LpExactState, stage: String): LpModel? {
+            val meter = LpProjectionMeter(available(), ALLOCATION, cancellation)
+            val model = state.ownerWorkingModel(meter)
+            charge(meter.work)
+            stats.observe(FAMILY, stage, LpPhaseStats(calls = 1L, work = meter.work,
+                outcomes = mapOf("MODELED_BYTES" to meter.allocation)))
+            meter.decline?.let { event(stage, it.name) }
+            return model
         }
-        if (cancellation() || lpWorkAllowanceSpent()) return false
-        if (cut.sources.size == 1) family = CutFamily.SOURCE_MIXED_ROUNDING
-        var proofWork = base.model.extent()
-        val ordinary = if (representativeUpper != null) {
-            fun unavailable(column: Int, lower: Boolean) {
-                event("FLOAT_ORDINARY_OPEN_SIDE", "C${column}_${if (lower) "LOWER" else "UPPER"}")
-            }
-            val caps = requireNotNull(representativeUpper)
-            stats.observe(family, "FLOAT_REPRESENTATIVE", LpPhaseStats(calls = 1L,
-                outcomes = mapOf("FINITE_SIDES" to caps.count(Double::isFinite).toLong())))
-            proofWork += base.model.extent()
-            val recovered = FloatDeductionCertificate.of(base.model, baseline.duals, node =
-                FloatNodeView(base.model, caps, ::unavailable))?.lowerBound?.let { fullBound(base, it) }
-            if (recovered != null && ordinaryBound == null) event("FLOAT_RECEIVER", "ORDINARY_BOX_RECOVERED")
-            if (ordinaryBound != null && (recovered == null || ordinaryBound >= recovered)) ordinaryBound else recovered
-        } else ordinaryBound
-        if (ordinary != null && ordinary >= cutoff) {
-            noteNodeOverhead(proofWork - base.model.extent())
-            event("FLOAT_RECEIVER", "ORDINARY_BOX_ALREADY_PRUNES")
-            return false
-        }
-        noteNodeOverhead(proofWork)
-        if (proofWork >= grant - scanWork || cancellation() || lpWorkAllowanceSpent()) return false
-        event("SELECTION", "SELECTED")
-        val projection = LpProjectionMeter(grant - scanWork - proofWork, ALLOCATION, cancellation)
-        val projected = stats.measure(family, "ASSEMBLY") {
-            sibling(state, cut, projection)
-        }
-        noteNodeOverhead(projection.work)
-        stats.observe(family, "FLOAT_PROJECTION", LpPhaseStats(calls = 1L, work = projection.work,
-            outcomes = mapOf("MODELED_BYTES" to projection.allocation)))
-        if (projected == null || cancellation() || lpWorkAllowanceSpent()) {
-            event("FLOAT_RECEIVER", "PROJECTION_DECLINED")
-            projection.decline?.let { event("FLOAT_PROJECTION", it.name) }
-            return false
-        }
-        val budget = grant - scanWork - proofWork - projection.work
-        if (budget <= 0L) return false
-        val oldFamilies = stats.families
-        stats.families = oldFamilies + family
-        val row = state.model.m
-        val installed = requireNotNull(projected.exactState)
-        check(installed.rows.size == row + 1 && installed.rows.row(row).active)
-        val rowId = installed.rows.row(row).id
-        event("OWNER_EDIT", "INSTALLED")
-        val result = try {
-            dualSimplex(projected, cancellation, workLimit = budget).use { solver ->
+        fun solve(model: LpModel, warm: Basis?, work: Long, stage: String): FloatLpResult? {
+            if (work <= 0L || cancellation() || lpWorkAllowanceSpent()) return null
+            return dualSimplex(model, cancellation, workLimit = work).use { solver ->
                 try {
-                    solver.solve(baseline.basis.extended(state.model, installed.model))?.also {
-                        observeCutFill(it.luMaxFill, projected.m)
+                    solver.solve(warm)?.also { observeCutFill(it.luMaxFill, model.m) }.also {
+                        solver.lastTermination?.let { outcome -> event(stage, outcome.name) }
                     }
                 } finally {
+                    solveWork += solver.lastWorkOps
                     sink.lp.observeSolve()
                     observeSolveCost(sink, solver)
                 }
             }
+        }
+        val source = separator.sourceNode(session, scan(MAX_SCAN_WORK)) ?: run {
+            event("FLOAT_RECEIVER", "SOURCE_DECLINED")
+            return false
+        }
+        val uncut = LpExactState(source.model)
+        val uncutModel = project(uncut, "FLOAT_UNCUT_PROJECTION") ?: run {
+            event("FLOAT_RECEIVER", "UNCUT_PROJECTION_DECLINED")
+            return false
+        }
+        val point = solve(uncutModel, uncutBasis, available() / 2L, "FLOAT_UNCUT_SOLVE") ?: run {
+            event("FLOAT_RECEIVER", "UNCUT_NO_POINT")
+            return false
+        }
+        if (point.optimal) uncutBasis = point.basis
+        val sourcePoint = upperObjective(point.objective)
+        if (!point.optimal || !(sourcePoint < threshold) || cancellation() || lpWorkAllowanceSpent()) {
+            event("FLOAT_RECEIVER", if (point.optimal) "UNCUT_POINT_AT_CUTOFF" else "UNCUT_TRUNCATED")
+            return false
+        }
+        charge(uncutModel.extent())
+        fun openSide(stage: String): (Int, Boolean) -> Unit = { column, lower ->
+            event(stage, "C${column}_${if (lower) "LOWER" else "UPPER"}")
+        }
+        val uncutBound = FloatDeductionCertificate.of(uncutModel, point.duals,
+            node = FloatNodeView(uncutModel, null, openSide("FLOAT_UNCUT_OPEN_SIDE"), true))?.lowerBound
+            ?: run {
+                event("FLOAT_RECEIVER", "UNCUT_BOUND_DECLINED")
+                return false
+            }
+        if (uncutBound >= threshold) {
+            event("FLOAT_RECEIVER", "UNCUT_BOUND_AT_CUTOFF")
+            return false
+        }
+        val start = overhead
+        val cuts = separator.selectInSourceCoordinates(point.primal, source.lower, source.upper,
+            scan(minOf(MAX_SCAN_WORK, available() / 3))) { outcome, count ->
+            if (count > 0L) event("FLOAT_RECEIVER", outcome, count)
+        }
+        stats.observe(FAMILY, "FLOAT_SCAN", LpPhaseStats(calls = 1L, work = overhead - start))
+        if (cuts.isEmpty() || cancellation() || lpWorkAllowanceSpent()) return false
+        if (cuts.all { it.sources.size == 1 }) family = CutFamily.SOURCE_MIXED_ROUNDING
+        val rows = cuts.mapIndexed { i, cut -> cut.scopedRow(uncut.rows.lastId + i + 1L) }
+        charge(cuts.sumOf { it.columns.size.toLong() })
+        val ids = uncut.rows.append(rows.map { it.id }, 0)
+        val installed = LpExactState(uncut.baseModel.appendScopedRows(emptyList(), rows), rows = ids)
+        val projected = project(installed, "FLOAT_PROJECTION") ?: run {
+            event("FLOAT_RECEIVER", "PROJECTION_DECLINED")
+            return false
+        }
+        if (cancellation() || lpWorkAllowanceSpent() || available() <= 0L) return false
+        val first = uncutModel.m
+        event("OWNER_EDIT", "INSTALLED", cuts.size.toLong())
+        val oldFamilies = stats.families
+        stats.families = oldFamilies + family
+        val result = try {
+            solve(projected, point.basis.extended(uncut.model, installed.model), available(), "FLOAT_SELECTED_SOLVE")
         } finally {
             event("RETIREMENT", "QUERY_COMPLETE")
             stats.families = oldFamilies
@@ -163,49 +171,50 @@ internal class NumericalCutTrial(source: NumericalMpsCutSource) {
             event("FLOAT_RECEIVER", "NO_POINT")
             return false
         }
-        val view = FloatNodeView(projected, representativeUpper) { column, lower ->
-            event("FLOAT_SELECTED_OPEN_SIDE", "C${column}_${if (lower) "LOWER" else "UPPER"}")
-        }
+        charge(projected.extent())
+        val view = FloatNodeView(projected, null, openSide("FLOAT_SELECTED_OPEN_SIDE"), true)
         val certificate = FloatDeductionCertificate.of(projected, result.duals,
             sink.lp.certificationObserver(LpRoute.NODE), view) ?: run {
             event("FLOAT_RECEIVER", "BOUND_DECLINED")
             return false
         }
-        val full = fullBound(base, certificate.lowerBound)
-        if (cancellation() || (ordinary != null && full <= ordinary)) {
+        val full = certificate.lowerBound
+        if (cancellation() || full <= uncutBound || ordinaryBound?.let { it >= exact(full) } == true) {
             event("FLOAT_RECEIVER", "BOUND_NOT_STRONGER")
             return false
         }
-        val multiplier = certificate.multiplier(row)
-        if (!(multiplier < 0.0)) {
+        val cited = cuts.indices.filter { certificate.multiplier(first + it) < 0.0 }
+        if (cited.isEmpty()) {
             event("FLOAT_RECEIVER", "CUT_UNSUPPORTED")
             return false
         }
+        if (cited.all { cuts[it].sources.size == 1 }) family = CutFamily.SOURCE_MIXED_ROUNDING
         fun receipt(): String {
             val incumbent = fixingCutoff.takeIf { it.isFinite() } ?: searchCutoff
-            noteNodeOverhead(problem.numIntVars.toLong() + cut.columns.size + cut.sources.size + projected.extent())
+            charge(problem.numIntVars.toLong() + cuts.sumOf { it.columns.size.toLong() } + projected.extent())
             val gap = certificate.pricingGap(view, result.primal)
-            val scope = (0 until problem.numIntVars).joinToString("_") { index ->
-                val domain = session.intDomain(index)
+            val scope = (0 until problem.numIntVars).joinToString("_") { i ->
+                val domain = session.intDomain(i)
                 "${domain.min}-${domain.max}"
             }
-            val ids = cut.sources.joinToString("-")
-            val weights = cut.weights.joinToString("-") { it.toBits().toString(16) }
-            val terms = cut.columns.indices.joinToString("_") { index ->
-                "${cut.columns[index]}-${cut.coefficients[index].toBits().toString(16)}"
+            val operands = listOf(incumbent, cutoff.toDouble(), uncutBound, sourcePoint, full).joinToString("_", transform = ::bits)
+            val ordinary = ordinaryBound?.toDouble()?.let(::bits) ?: "NA"
+            val pricing = listOf(result.objective, gap.pointObjective, gap.reduced, gap.point, gap.endpoint, gap.loss,
+                gap.total).joinToString("_", transform = ::bits)
+            val batch = cuts.indices.joinToString("_Q") { i ->
+                val cut = cuts[i]
+                val row = first + i
+                val weights = cut.weights.joinToString("-", transform = ::bits)
+                val terms = cut.columns.indices.joinToString("_") { j -> "${cut.columns[j]}-${bits(cut.coefficients[j])}" }
+                "${row}-${ids.row(row).id}_M${bits(certificate.multiplier(row))}_S${cut.sources.joinToString("-")}" +
+                    "_W${weights}_H${bits(cut.rhs)}_C$terms"
             }
-            val oldBound = ordinary?.toDouble()?.toBits()?.toString(16) ?: "NA"
-            val pricing = listOf(result.objective, gap.pointObjective, gap.reduced, gap.point,
-                gap.endpoint, gap.loss, gap.total).joinToString("_") { it.toBits().toString(16) }
-            return "D${session.decisionLevel}_I${incumbent.toBits().toString(16)}" +
-                "_T${cutoff.toDouble().toBits().toString(16)}_B${oldBound}_U${primalCeiling.toBits().toString(16)}" +
-                "_N${full.toDouble().toBits().toString(16)}_R${row}-${rowId}" +
-                "_M${multiplier.toBits().toString(16)}_S${ids}_W${weights}" +
-                "_H${cut.rhs.toBits().toString(16)}_G${if (result.optimal) 1 else 0}-${gap.column}_X${pricing}" +
-                "_C${terms}_P$scope"
+            return "D${session.decisionLevel}_A${operands}_B${ordinary}_G${if (result.optimal) 1 else 0}-${gap.column}" +
+                "_X${pricing}_Q${batch}_P$scope"
         }
-        if (full < cutoff) {
-            val shortfall = (cutoff - full).toDouble() / maxOf(1.0, abs(cutoff.toDouble()))
+        val prune = exact(full) >= cutoff
+        if (!prune) {
+            val shortfall = (cutoff.toDouble() - full) / maxOf(1.0, abs(cutoff.toDouble()))
             if (shortfall < (closestOpen?.shortfall ?: Double.POSITIVE_INFINITY)) {
                 closestOpen = OpenReceipt(shortfall, family, receipt())
             }
@@ -216,50 +225,31 @@ internal class NumericalCutTrial(source: NumericalMpsCutSource) {
             recorded++
             event("FLOAT_RECEIPT", receipt())
         }
-        recordPruneBound(full.floorDouble())
+        recordPruneBound(full)
         sink.lp.observePrune()
         event("CHECKED_USE", "BOUND_PRUNE")
         LpClaim.BOUND.consumed(sink.lp.certificationObserver(LpRoute.NODE))
         true
     }
 
-    private fun sibling(
-        before: LpExactState,
-        cut: NumericalMpsCuts.Selected,
-        meter: LpProjectionMeter,
-    ): LpModel? {
-        if (before.rows.lastId == Long.MAX_VALUE) return null
-        var rhs = cut.rhs
-        val terms = cut.columns.indices.sortedBy { cut.columns[it] }.map { index ->
-            val col = cut.columns[index]
-            val coefficient = cut.coefficients[index]
-            val origin = before.model.column(col).origin.value
-            if (!origin.isZero) {
-                val projected = origin.toDouble()
-                val endpoint = if (coefficient < 0.0) projected.nextUp() else projected.nextDown()
-                rhs = (rhs - (coefficient * endpoint).nextDown()).nextUp()
-            }
-            col to number(coefficient)
-        }
-        if (!rhs.isFinite()) return null
-        val zero = ExactLpSide(ExactLpNumber.of(0L))
-        val row = LpScopedRow(before.rows.lastId + 1L, terms, number(rhs),
-            ExactLpColumn(ExactLpBounds(lower = zero), integral = false), ExactLpRow(global = false))
-        return LpExactState(before.baseModel.appendScopedRow(row), assertions = before.assertionView,
-            scopes = before.scopes, rows = before.rows.append(row.id, before.depth)).ownerWorkingModel(meter)
+    private fun NumericalMpsCuts.Selected.scopedRow(id: Long): LpScopedRow {
+        val terms = columns.indices.map { i -> columns[i] to ExactLpNumber.ofIeee(coefficients[i]) }
+        val slack = ExactLpColumn(ExactLpBounds(lower = ExactLpSide(ExactLpNumber.of(0L))), integral = false)
+        return LpScopedRow(id, terms, ExactLpNumber.ofIeee(rhs), slack, ExactLpRow(global = false))
     }
 
-    private fun number(value: Double): ExactLpNumber = ExactLpNumber.of(checkNotNull(BigFraction.ofDouble(value)))
+    private fun upperObjective(value: Double): Double =
+        (value + FLOAT_EVIDENCE_TOLERANCE * maxOf(1.0, abs(value))).nextUp()
 
-    private fun fullBound(base: LpRelaxation, value: Double): BigFraction =
-        checkNotNull(BigFraction.ofDouble(value)) + BigFraction.ofLong(base.objectiveConstant)
+    private fun exact(value: Double): BigFraction = checkNotNull(BigFraction.ofDouble(value))
+    private fun bits(value: Double): String = value.toBits().toString(16)
 
     companion object {
+        private val FAMILY = CutFamily.SOURCE_AGGREGATION
         private const val MAX_CONSULTATIONS = 64
         private const val MAX_RECEIPTS = 4
-        private const val MAX_WORK = 500_000L
+        private const val MAX_WORK = 750_000L
         private const val MAX_SCAN_WORK = 60_000L
-        private const val MAX_GEOMETRY_WORK = 20_000L
         private const val ALLOCATION = 8L * 1024 * 1024
     }
 }

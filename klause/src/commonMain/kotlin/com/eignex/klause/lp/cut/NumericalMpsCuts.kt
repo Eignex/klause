@@ -4,13 +4,22 @@ import com.eignex.klause.ir.LinearSourceProblem
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.Term
+import com.eignex.klause.lp.engine.ExactLpBounds
+import com.eignex.klause.lp.engine.ExactLpColumn
+import com.eignex.klause.lp.engine.ExactLpEntry
 import com.eignex.klause.lp.engine.ExactLpModel
+import com.eignex.klause.lp.engine.ExactLpNumber
+import com.eignex.klause.lp.engine.ExactLpObjective
+import com.eignex.klause.lp.engine.ExactLpRow
+import com.eignex.klause.lp.engine.ExactLpSide
 import com.eignex.klause.lp.relaxation.LpRelaxation
+import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.LongHashSet
 import kotlin.math.abs
+import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.nextDown
 import kotlin.math.nextUp
@@ -72,6 +81,12 @@ internal class NumericalMpsCuts(private val source: NumericalMpsCutSource) {
     private class Prepared(val columns: List<Column>, val sides: List<Side>, val objective: DoubleArray) {
         val objectiveNorm = sqrt(objective.sumOf { it * it })
     }
+    private class Coordinates(
+        val point: DoubleArray,
+        val first: IntArray,
+        val second: IntArray,
+        val signs: IntArray,
+    )
     private class WeightedSide(val side: Side, val weight: Double)
     private enum class ContinuousShift { KEEP_RESIDUALS, NEAREST_BOUND, PROJECT_RESIDUALS }
 
@@ -85,6 +100,76 @@ internal class NumericalMpsCuts(private val source: NumericalMpsCutSource) {
     )
 
     private var prepared: Prepared? = null
+    private var acceptedModel: ExactLpModel? = null
+
+    class SourceNode(val model: ExactLpModel, val lower: DoubleArray, val upper: DoubleArray)
+
+    fun sourceNode(session: PropagationSession, stop: ExecutionControl): SourceNode? {
+        val input = prepared ?: prepare(stop) ?: return null
+        val base = acceptedModel ?: acceptedModel(input, stop)?.also { acceptedModel = it } ?: return null
+        val lower = DoubleArray(base.n)
+        val upper = DoubleArray(base.n)
+        val columns = List(base.numVars) { j ->
+            stop.charge(1L)
+            if (stop()) return null
+            val original = base.column(j)
+            if (j >= base.n) return@List original
+            val bound = input.columns[j]
+            val reference = source.columns[j]
+            val scoped = if (bound.integral && reference != UNMAPPED_TERM && Term.isInt(reference)) {
+                session.intDomain(Term.intVar(reference))
+            } else null
+            val low = if (bound.integral) ceil(bound.lower) else bound.lower
+            val high = if (bound.integral) floor(bound.upper) else bound.upper
+            lower[j] = maxOf(low, scoped?.let { outwardLong(it.min, lower = true) } ?: Double.NEGATIVE_INFINITY)
+            upper[j] = minOf(high, scoped?.let { outwardLong(it.max, lower = false) } ?: Double.POSITIVE_INFINITY)
+            if (lower[j] > upper[j]) return null
+            original.copy(bounds = ExactLpBounds(side(lower[j]), side(upper[j])))
+        }
+        return SourceNode(base.withBoundColumns(columns), lower, upper)
+    }
+
+    // Pricing the original objective avoids the split objective column and nominal-only working rows.
+    // Discarding an unsupported source row can only relax the source set.
+    private fun acceptedModel(input: Prepared, stop: ExecutionControl): ExactLpModel? {
+        val objective = source.model.objective ?: return null
+        val sign = if (objective.sense == ObjectiveSense.MAXIMIZE) -1.0 else 1.0
+        val constant = sign * objective.constant.toDouble()
+        val count = input.columns.size
+        if (!constant.isFinite() || input.objective.any { !it.isFinite() }) return null
+        if (objective.termValues.map { it.column }.distinct().size != objective.termValues.size) return null
+        val matrix = List(count) { ArrayList<ExactLpEntry>() }
+        val rhs = ArrayList<ExactLpNumber>(input.sides.size)
+        for ((i, row) in input.sides.withIndex()) {
+            stop.charge(1L + row.columns.size)
+            if (stop()) return null
+            if (row.columns.toSet().size != row.columns.size) return null
+            for (k in row.columns.indices) {
+                val value = row.coefficients[k]
+                if (value != 0.0) matrix[row.columns[k]].add(ExactLpEntry(i, ExactLpNumber.ofIeee(value)))
+            }
+            rhs.add(ExactLpNumber.ofIeee(row.rhs))
+        }
+        val zero = ExactLpNumber.of(0L)
+        val slack = ExactLpColumn(ExactLpBounds(lower = ExactLpSide(zero)), integral = false)
+        val variables = List(count) { ExactLpColumn(ExactLpBounds(), integral = input.columns[it].integral) }
+        val costs = input.objective.map(ExactLpNumber::ofIeee) + List(rhs.size) { zero }
+        return ExactLpModel(matrix, rhs, variables + List(rhs.size) { slack }, List(rhs.size) { ExactLpRow() },
+            ExactLpObjective(costs, externalConstant = ExactLpNumber.ofIeee(constant)))
+    }
+
+    private fun side(value: Double): ExactLpSide? = if (value.isFinite()) {
+        ExactLpSide(ExactLpNumber.ofIeee(value))
+    } else null
+
+    private fun outwardLong(value: Long, lower: Boolean): Double {
+        val projected = value.toDouble()
+        return when {
+            value in -(1L shl 53)..(1L shl 53) -> projected
+            lower -> projected.nextDown()
+            else -> projected.nextUp()
+        }
+    }
 
     // Both mirrored columns can be reduced by their minimum. Every row and the objective keep the
     // same value, and one part reaches zero. The source endpoints bound the remaining part.
@@ -215,29 +300,63 @@ internal class NumericalMpsCuts(private val source: NumericalMpsCutSource) {
                     if (second < 0) 0.0 else primal[second] * relaxation.colRealSign[second]
             }
         }
-        var best: Selected? = null
+        return select(input, Coordinates(point, positions, secondPositions, relaxation.colRealSign), 1,
+            stop, observe).firstOrNull()
+    }
+
+    fun selectInSourceCoordinates(
+        primal: DoubleArray,
+        lower: DoubleArray,
+        upper: DoubleArray,
+        stop: ExecutionControl,
+        observe: (String, Long) -> Unit,
+    ): List<Selected> {
+        val input = prepared ?: prepare(stop) ?: return emptyList()
+        val scoped = Prepared(input.columns.mapIndexed { index, column ->
+            Column(column.integral, lower[index], upper[index])
+        }, input.sides, input.objective)
+        val size = primal.size
+        return select(scoped, Coordinates(primal, IntArray(size) { it }, IntArray(size) { -1 }, IntArray(size) { 1 }),
+            SOURCE_BATCH, stop, observe)
+    }
+
+    @Suppress("ReturnCount", "CyclomaticComplexMethod", "LongMethod")
+    private fun select(
+        input: Prepared,
+        coordinates: Coordinates,
+        maximum: Int,
+        stop: ExecutionControl,
+        observe: (String, Long) -> Unit,
+    ): List<Selected> {
+        val proposals = ArrayList<Selected>()
         var singleAttempts = 0L
         var pairAttempts = 0L
         var projectionAttempts = 0L
         var separating = 0L
-        fun finish(outcome: String): Selected? {
+        fun finish(outcome: String): List<Selected> {
             observe("SINGLE_ATTEMPTS", singleAttempts)
             observe("PAIR_ATTEMPTS", pairAttempts)
             observe("SINGLE_RESIDUAL_ATTEMPTS", projectionAttempts)
             observe("SEPARATING", separating)
             observe(outcome, 1L)
-            return best
+            proposals.sortWith(ORDER)
+            return selectNonparallelCuts(proposals, maximum, 0.96, cosine = ::cosine)
+        }
+        fun offer(candidate: Selected) {
+            if (proposals.size < SHORTLIST) {
+                proposals.add(candidate)
+                return
+            }
+            val worst = proposals.indices.maxWithOrNull(compareBy(ORDER) { proposals[it] }) ?: return
+            if (ORDER.compare(candidate, proposals[worst]) < 0) proposals[worst] = candidate
         }
         fun consider(first: WeightedSide, second: WeightedSide?, cancelColumn: Int) {
             if (second == null) singleAttempts++ else pairAttempts++
             fun proposal(shift: ContinuousShift, retained: Int = -1) {
                 val candidate = round(input, first, second, cancelColumn, shift, retained,
-                    point, positions, secondPositions, relaxation, stop) ?: return
+                    coordinates, stop) ?: return
                 separating++
-                val previous = best
-                if (previous == null || candidate.sources.size > previous.sources.size ||
-                    (candidate.sources.size == previous.sources.size && candidate.score > previous.score)
-                ) best = candidate
+                offer(candidate)
             }
             proposal(ContinuousShift.KEEP_RESIDUALS)
             proposal(ContinuousShift.NEAREST_BOUND)
@@ -261,7 +380,7 @@ internal class NumericalMpsCuts(private val source: NumericalMpsCutSource) {
         for (row in input.sides) {
             stop.charge(1L + row.columns.size)
             if (stop()) return finish("SCAN_LIMIT")
-            val activity = row.at(point)
+            val activity = row.at(coordinates.point)
             if (!activity.isFinite()) continue
             val size = maxOf(1.0, abs(row.rhs), abs(activity))
             usable.add(row to ((row.rhs - activity) / size))
@@ -299,7 +418,7 @@ internal class NumericalMpsCuts(private val source: NumericalMpsCutSource) {
                 consider(WeightedSide(a, left), WeightedSide(b, right), column)
             }
         }
-        return finish(if (best == null) "NO_SEPARATING_CUT" else "CANDIDATE")
+        return finish(if (proposals.isEmpty()) "NO_SEPARATING_CUT" else "CANDIDATE")
     }
 
     @Suppress("ReturnCount", "LongMethod", "LongParameterList")
@@ -310,12 +429,10 @@ internal class NumericalMpsCuts(private val source: NumericalMpsCutSource) {
         cancelColumn: Int,
         shift: ContinuousShift,
         retained: Int,
-        point: DoubleArray,
-        positions: IntArray,
-        secondPositions: IntArray,
-        relaxation: LpRelaxation,
+        coordinates: Coordinates,
         stop: ExecutionControl,
     ): Selected? {
+        val point = coordinates.point
         stop.charge(1L + first.side.columns.size + (second?.side?.columns?.size ?: 0))
         if (stop()) return null
         val terms = LinkedHashMap<Int, Enclosure>()
@@ -389,21 +506,42 @@ internal class NumericalMpsCuts(private val source: NumericalMpsCutSource) {
         val score = efficacy + (alignment.takeIf { it.isFinite() }?.coerceIn(0.0, 1.0) ?: 0.0)
         val mapped = LinkedHashMap<Int, Double>()
         for ((source, coefficient) in coefficients) {
-            val first = positions[source]
+            val first = coordinates.first[source]
             if (first < 0) return null
-            mapped[first] = coefficient * relaxation.colRealSign[first]
-            val second = secondPositions[source]
-            if (second >= 0) mapped[second] = coefficient * relaxation.colRealSign[second]
+            mapped[first] = coefficient * coordinates.signs[first]
+            val second = coordinates.second[source]
+            if (second >= 0) mapped[second] = coefficient * coordinates.signs[second]
         }
         val ids = if (second == null) intArrayOf(first.side.id) else intArrayOf(first.side.id, second.side.id)
         val weights = if (second == null) doubleArrayOf(first.weight) else doubleArrayOf(first.weight, second.weight)
-        return Selected(ids, weights, mapped.keys.toIntArray(), mapped.values.toDoubleArray(), rhs, score)
+        val ordered = mapped.entries.sortedBy { it.key }
+        return Selected(ids, weights, ordered.map { it.key }.toIntArray(), ordered.map { it.value }.toDoubleArray(),
+            rhs, score)
+    }
+
+    private fun cosine(left: Selected, right: Selected): Double {
+        var a = 0
+        var b = 0
+        var dot = 0.0
+        while (a < left.columns.size && b < right.columns.size) {
+            val i = left.columns[a]
+            val j = right.columns[b]
+            if (i == j) dot += left.coefficients[a] * right.coefficients[b]
+            if (i <= j) a++
+            if (i >= j) b++
+        }
+        val leftSquared = left.coefficients.sumOf { it * it }
+        val rightSquared = right.coefficients.sumOf { it * it }
+        return dot / sqrt(leftSquared) / sqrt(rightSquared)
     }
 
     companion object {
         const val UNMAPPED_TERM = -1
         private const val EXACT_INTEGER_LIMIT = 4_503_599_627_370_496.0
         private const val UNIT_SCALE_FLOOR = 1e-10
+        private const val SOURCE_BATCH = 6
+        private const val SHORTLIST = 24
+        private val ORDER = compareByDescending<Selected> { it.sources.size }.thenByDescending { it.score }
         private fun pow2(exponent: Int): Double = when {
             exponent > 1023 -> Double.POSITIVE_INFINITY
             exponent >= -1022 -> Double.fromBits((exponent + 1023L) shl 52)

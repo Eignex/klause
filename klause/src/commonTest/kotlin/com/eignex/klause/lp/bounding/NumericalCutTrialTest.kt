@@ -23,6 +23,16 @@ import kotlin.test.assertTrue
 class NumericalCutTrialTest {
     @Test
     fun `a widened source cut should close an open committed float node`() {
+        assertFalse(prunes(0.65, sourceCuts = false))
+        assertTrue(prunes(0.65, sourceCuts = true))
+    }
+
+    @Test
+    fun `a float cut bound should admit a point using declaration tolerance`() {
+        assertFalse(prunes(0.75, sourceCuts = true))
+    }
+
+    private fun prunes(cutoff: Double, sourceCuts: Boolean): Boolean {
         val policy = SemanticOverrides(feasibilityTolerance = SourceTolerance(
             absolute = SemanticRational.of(BIG_ONE, bigIntOf(10L)),
         ))
@@ -34,22 +44,17 @@ class NumericalCutTrialTest {
         val source = assertNotNull(mps.toLinearSourceProblem())
         val view = assertNotNull(lowerLinearSource(source, ProblemSettings(), true, ExecutionControl.Never))
         val objective = assertNotNull(view.objective).toLinearObjective()
-        fun prunes(lp: LpConfig): Boolean {
-            val sink = SolveStatsSink("numerical-cut-trial")
-            val session = PropagationSession(view.model)
-            session.pinInt(1, 0)
-            return LpEngine(view.model, objective, LpParams(lpConfig = lp), sink,
-                solveContext = LpSolveContext.finite(numerical = true)).use { engine ->
-                engine.cpAdapter.attach(session, feasibility = false)
-                engine.lpBoundAndFix(assertNotNull(engine.lpRelaxer), session, 0.7, sink, -1, true,
-                    ExecutionControl.Never).prune
-            }
+        val lp = if (sourceCuts) {
+            LpConfig.AUTO.withNumericalMpsCutSource(NumericalMpsCutSource(source, view.columns))
+        } else LpConfig.AUTO
+        val sink = SolveStatsSink("numerical-cut-trial")
+        val session = PropagationSession(view.model)
+        session.pinInt(1, 0)
+        return LpEngine(view.model, objective, LpParams(lpConfig = lp), sink,
+            solveContext = LpSolveContext.finite(numerical = true)).use { engine ->
+            engine.cpAdapter.attach(session, feasibility = false)
+            engine.lpBoundAndFix(assertNotNull(engine.lpRelaxer), session, cutoff, sink, -1, true,
+                ExecutionControl.Never).prune
         }
-
-        val ordinary = prunes(LpConfig.AUTO)
-        val selected = prunes(LpConfig.AUTO.withNumericalMpsCutSource(NumericalMpsCutSource(source, view.columns)))
-
-        assertFalse(ordinary)
-        assertTrue(selected)
     }
 }

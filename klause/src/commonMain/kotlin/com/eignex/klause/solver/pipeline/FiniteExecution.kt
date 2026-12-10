@@ -797,6 +797,7 @@ private fun FiniteSolveRequest.lpConfigForNumericalMpsCuts(
     val semantics = source.source.semantics.effective
     if (semantics.format != SourceFormat.MPS || semantics.numericAuthority != NumericAuthority.BINARY64_LITERALS ||
         semantics.feasibilityTolerance?.relative != SemanticRational.ZERO ||
+        source.objectiveScale != BigFraction.ONE ||
         source.sourceIntegerCoordinates.isEmpty() || source.sourceRealCoordinates.isEmpty()
     ) return lpConfig
     val mapping = preparation.sourceMapping ?: return lpConfig
