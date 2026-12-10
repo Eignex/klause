@@ -88,6 +88,9 @@ class Vsids(private val decay: Double = 0.95, private val rescaleThreshold: Doub
         }
     }
 
+    internal fun integerActivity(variable: Int): Double? =
+        if (variable in 0 until numIntCached) heap?.keyOf(numBoolCached + variable) else null
+
     override fun onUnassign(varRef: VarRef) {
         val h = heap ?: return
         val id = when (varRef) {

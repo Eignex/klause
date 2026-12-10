@@ -906,6 +906,7 @@ internal class ResumableMinimize(
         installation = null
         repairBinding = null
         lpHints?.resetScope()
+        firstFeasibilityTrace?.flush()
         resources.close()
     }
 

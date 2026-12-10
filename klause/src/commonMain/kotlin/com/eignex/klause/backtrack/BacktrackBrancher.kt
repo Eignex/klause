@@ -4,6 +4,7 @@ import com.eignex.klause.backtrack.selector.IndomainCompactDiffnEnds
 import com.eignex.klause.backtrack.selector.IndomainRandom
 import com.eignex.klause.backtrack.selector.SolutionGuided
 import com.eignex.klause.backtrack.selector.boundsMidpoint
+import com.eignex.klause.backtrack.selector.vsidsIntegerActivity
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.values
 import com.eignex.klause.propagation.LeafColumns
@@ -79,6 +80,10 @@ internal class BacktrackBrancher(
     override fun nextBranch(context: SearchContext): List<SearchDecision>? {
         val guided = branching.pick(session)?.takeIf(::isOpen)
         val variable = guided ?: variables.pick(session, rng) ?: return null
+        if (firstFeasibilityTrace?.atAttempt(83) == true && guided == null && variable is VarRef.IntVar) {
+            firstFeasibilityTrace.tie(context.decisionLevel, variable, variables.vsidsIntegerActivity(variable.varId),
+                variables.vsidsIntegerActivity(14), session.needsIntDecision(14))
+        }
         firstFeasibilityTrace?.picked(variable, guided != null, context.decisionLevel)
         if (restart.phaseMode() != PhaseMode.UNMANAGED) phase.setManagedMode(restart.phaseMode())
         branching.onBranch(variable)

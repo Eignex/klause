@@ -15,6 +15,7 @@ internal class FirstFeasibilityTrace(private val emit: (String) -> Unit) {
     private var omittedHistory = 0
     private var attempts = 0
     private var finished = false
+    private var summary: String? = null
     private var omittedMilestones = 0
     private val arithmetic = ArithmeticLearningTrace(1024, 65536) { kind, data ->
         if (milestones.size < 1024) milestones.add("mark $attempts $kind ${data.joinToString(",")}")
@@ -63,6 +64,12 @@ internal class FirstFeasibilityTrace(private val emit: (String) -> Unit) {
             "factors=${result?.conflictFactors?.joinToString(",").orEmpty()}")
     }
 
+    fun atAttempt(index: Int): Boolean = native != null && attempts == index
+
+    fun tie(level: Int, variable: VarRef, selectedActivity: Double?, otherActivity: Double?, otherOpen: Boolean) {
+        observe("tie $level $variable $selectedActivity $otherActivity $otherOpen")
+    }
+
     fun restarted(decisions: Long) {
         if (native != null) observe("restart $decisions")
     }
@@ -73,10 +80,16 @@ internal class FirstFeasibilityTrace(private val emit: (String) -> Unit) {
         native = null
         session.explanationState.arithmeticLearningTrace = null
         session.explanationState.firstFeasibilityRowWitness = null
-        emit("end objective=$objective attempts=$attempts retained=${decisions.size} " +
+        summary = "end objective=$objective attempts=$attempts retained=${decisions.size} " +
             "truncated=${arithmetic.truncated} omittedPayloads=${arithmetic.omittedPayloads} " +
             "omittedMilestones=$omittedMilestones omittedHistory=$omittedHistory " +
-            "focusedInteger=${arithmetic.focusedIntegerId}")
+            "focusedInteger=${arithmetic.focusedIntegerId}"
+    }
+
+    fun flush() {
+        val completed = summary ?: return
+        summary = null
+        emit(completed)
         decisions.forEach(emit)
         milestones.forEach(emit)
         history.forEach(emit)

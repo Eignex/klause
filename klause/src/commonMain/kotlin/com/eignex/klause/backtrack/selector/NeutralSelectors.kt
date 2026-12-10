@@ -22,6 +22,9 @@ fun VariableBranching<BranchingState>.asSelector(): VariableSelector = NeutralVa
 fun Vsids(decay: Double = 0.95, rescaleThreshold: Double = 1e100): VariableSelector =
     NeutralVsids(decay, rescaleThreshold).asSelector()
 
+internal fun VariableSelector.vsidsIntegerActivity(variable: Int): Double? =
+    (this as? NeutralVariableSelector)?.integerActivity(variable)
+
 private class CpBranchingState(private val session: PropagationSession) : BranchingState {
     override val numBoolVars: Int get() = session.problem.numBoolVars
 
@@ -39,6 +42,8 @@ private class NeutralVariableSelector(private val branching: VariableBranching<B
     private var viewOf: PropagationSession? = null
 
     override fun pick(session: PropagationSession, rng: Random): VarRef? = branching.pick(viewFor(session), rng)
+
+    fun integerActivity(variable: Int): Double? = (branching as? NeutralVsids)?.integerActivity(variable)
 
     override fun fresh(): VariableSelector = NeutralVariableSelector(branching.fresh())
 
