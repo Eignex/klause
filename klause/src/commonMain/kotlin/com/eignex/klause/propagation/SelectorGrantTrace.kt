@@ -6,6 +6,8 @@ internal class SelectorGrantTrace(private val emit: (String) -> Unit) {
     private var omitted = 0
     private var lastPoolVersion = 0L
     private var lastCutoff: Double? = null
+    private val analysisCharges = linkedMapOf<String, Long>()
+    private val analysisAttempts = linkedMapOf<String, Int>()
 
     fun open(work: Long, offered: Long, state: PropagationState) {
         grants++
@@ -45,6 +47,11 @@ internal class SelectorGrantTrace(private val emit: (String) -> Unit) {
         snapshot("settle $work", state)
     }
 
+    fun analysis(phase: String, work: Long) {
+        analysisCharges[phase] = analysisCharges.getOrElse(phase) { 0L } + work
+        analysisAttempts[phase] = analysisAttempts.getOrElse(phase) { 0 } + 1
+    }
+
     private fun snapshot(event: String, state: PropagationState) {
         record("$event ${state.work} ${state.integerRowsDerived} ${state.integerRowAnalysisWork} " +
             "${state.integerRowAttachmentWork} ${state.integerRowPropagationWork} " +
@@ -59,6 +66,9 @@ internal class SelectorGrantTrace(private val emit: (String) -> Unit) {
     fun flush() {
         emit("end $grants $omitted")
         events.forEach(emit)
+        for ((phase, charge) in analysisCharges) {
+            emit("analysis $phase ${analysisAttempts.getValue(phase)} $charge")
+        }
         events.clear()
     }
 }
