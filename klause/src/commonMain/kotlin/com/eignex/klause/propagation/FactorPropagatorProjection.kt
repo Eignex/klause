@@ -58,7 +58,7 @@ internal fun Factor.buildPropagatorProjection(preparation: FactorProjectionPrepa
 
     is Circuit -> if (subcircuit) SubcircuitPropagator(succ, n) else CircuitPropagator(succ, n)
 
-    is Clause -> ClausePropagator(boolVars, intVars, propagationLiterals())
+    is Clause -> ClausePropagator(boolVars, intVars, literals)
 
     is ComparisonClause -> ComparisonClausePropagator(vars, ops, consts)
 

@@ -15,6 +15,7 @@ import com.eignex.klause.solver.pipeline.sourceRoute
 import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.parseBigInt
 import kotlin.test.Test
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 
@@ -35,7 +36,7 @@ class CnfLoweringTest {
         sink.tseitinAnd(listOf(Lit.make(1, true), Lit.make(2, false)), Lit.make(0, true))
 
         val clause = sink.factors.last() as Clause
-        assertEquals(setOf(Lit.make(0, true), Lit.make(1, false), Lit.make(2, true)), clause.literals.toSet())
+        assertContentEquals(intArrayOf(Lit.make(1, false), Lit.make(2, true), Lit.make(0, true)), clause.literals)
     }
 
     @Test
@@ -44,7 +45,7 @@ class CnfLoweringTest {
         sink.tseitinOr(listOf(Lit.make(1, true), Lit.make(2, false)), Lit.make(0, true))
 
         val clause = sink.factors.first() as Clause
-        assertEquals(setOf(Lit.make(0, false), Lit.make(1, true), Lit.make(2, false)), clause.literals.toSet())
+        assertContentEquals(intArrayOf(Lit.make(1, true), Lit.make(2, false), Lit.make(0, false)), clause.literals)
     }
 
     @Test
