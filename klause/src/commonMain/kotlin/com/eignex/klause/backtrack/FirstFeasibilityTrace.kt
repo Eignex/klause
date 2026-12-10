@@ -24,6 +24,7 @@ internal class FirstFeasibilityTrace(private val emit: (String) -> Unit) {
         arithmetic.captureFirstInteger = true
         arithmetic.captureFirstIntegerAttachment = true
         session.explanationState.arithmeticLearningTrace = arithmetic
+        session.withholdFirstTracedIntegerAttachment = true
     }
 
     fun attempt(decision: SearchDecision, context: SearchContext) {
@@ -45,6 +46,7 @@ internal class FirstFeasibilityTrace(private val emit: (String) -> Unit) {
         finished = true
         native = null
         session.explanationState.arithmeticLearningTrace = null
+        session.withholdFirstTracedIntegerAttachment = false
         emit("end objective=$objective attempts=$attempts retained=${decisions.size} " +
             "truncated=${arithmetic.truncated} omittedPayloads=${arithmetic.omittedPayloads} " +
             "omittedMilestones=$omittedMilestones focusedInteger=${arithmetic.focusedIntegerId}")

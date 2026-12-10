@@ -186,6 +186,7 @@ class PropagationSession private constructor(
     private var seededRestrictions: DeducedRestrictions = DeducedRestrictions.None
     private var scopedLearnedAssertion = false
     private var scopeNextIntegerRow = false
+    internal var withholdFirstTracedIntegerAttachment = false
     private var integerRowPublicationLevel = 0
     internal val canProjectTreeConflict: Boolean get() = !scopedLearnedAssertion && !fixpointCancelled
     private var simplifiedRootSources: MutableSet<Int>? = null
@@ -1033,7 +1034,10 @@ class PropagationSession private constructor(
     internal fun addLearnedIntegerRow(learned: ConflictAnalyzer.AnalysisResult.LearnedIntegerRow): PropagationResult {
         val publicationBase = state.undoTop
         val capture = state.arithmeticLearningTrace?.beginIntegerAttachment(state, decisionLevel) == true
-        if (state.integerRowAdmission) {
+        val withhold = withholdFirstTracedIntegerAttachment
+        withholdFirstTracedIntegerAttachment = false
+        if (withhold) state.arithmeticLearningTrace?.record("attachment.first-withheld")
+        if (state.integerRowAdmission && !withhold) {
             val result = addLearnedIntegerRow(learned.row, learned.lbd, capture)
             if (result is PropagationResult.Unsat || fixpointCancelled) return result
         } else {
