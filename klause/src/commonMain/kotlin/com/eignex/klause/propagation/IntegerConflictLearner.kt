@@ -1,7 +1,6 @@
 package com.eignex.klause.propagation
 
 import com.eignex.klause.factor.arithmetic.internals.linearLazyReason
-import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.CheckedLongOverflowException
@@ -48,15 +47,14 @@ internal class IntegerConflictLearner(private val state: PropagationState) {
         val trail = state.integerLearningTrailAtLevel?.invoke(target) ?: return decline("assertion-unavailable")
         state.arithmeticLearningTrace?.record("integer.fallback-target", target.toLong(), trail.toLong())
         val source = sourceFactor(factorId) ?: return decline("seed-source")
-        var row = when (source.op) {
-            LinearOp.LE -> normalizedSource(source, useLo = true)
-            LinearOp.GE -> normalizedSource(source, useLo = false)
-            LinearOp.EQ -> {
-                val lower = normalizedSource(source, useLo = true) ?: return decline("seed-normalization")
-                if (lower.minimum(state, budget = budget) > lower.bound) lower else
-                    normalizedSource(source, useLo = false)
+        var row = when {
+            source.hasUpper && source.hasLower -> {
+                val upper = normalizedSource(source, useLo = true) ?: return decline("seed-normalization")
+                if (upper.minimum(state, budget = budget) > upper.bound) upper else normalizedSource(source, useLo = false)
             }
-            LinearOp.NE -> null
+            source.hasUpper -> normalizedSource(source, useLo = true)
+            source.hasLower -> normalizedSource(source, useLo = false)
+            else -> null
         } ?: return decline("seed-normalization")
         state.arithmeticLearningTrace?.row("integer.seed-row", row, state)
         if (row.minimum(state, budget = budget) <= row.bound) return decline("seed-not-conflicting")
@@ -218,8 +216,8 @@ internal class IntegerConflictLearner(private val state: PropagationState) {
         budget.spend(source.variables.size.toLong())
         val position = source.variables.indexOf(variable)
         if (position < 0) return null
-        val positive = normalizedSource(source, source.op != LinearOp.GE)?.coefficient(variable) ?: return null
-        val useLo = if (source.op == LinearOp.GE) false else (positive > BIG_ZERO) != lower
+        val positive = normalizedSource(source, source.hasUpper)?.coefficient(variable) ?: return null
+        val useLo = source.hasUpper && (positive > BIG_ZERO) != lower
         return linearLazyReason(state, factorId, position, useLo, 0,
             source.guard xor 1, source.guard != Lit.NONE).also {
             it[2] = trail
@@ -254,7 +252,7 @@ internal class IntegerConflictLearner(private val state: PropagationState) {
             return null
         }
         val useLo = marker[LAZY_PAYLOAD + 1] == 1
-        if ((source.op == LinearOp.LE && !useLo) || (source.op == LinearOp.GE && useLo)) return null
+        if (useLo && !source.hasUpper || !useLo && !source.hasLower) return null
         val sourceRow = normalizedSource(source, useLo) ?: return null
         if ((sourceRow.coefficient(variable) > BIG_ZERO) == lower) return null
         state.arithmeticLearningTrace?.row("integer.endpoint-row", sourceRow, state, marker[2])

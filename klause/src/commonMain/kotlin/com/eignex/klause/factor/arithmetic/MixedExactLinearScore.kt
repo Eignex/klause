@@ -2,13 +2,16 @@ package com.eignex.klause.factor.arithmetic
 
 import com.eignex.klause.factor.bool.internals.reifiedDegree
 import com.eignex.klause.factor.compressViolation
+import com.eignex.klause.ir.IntegralConstants
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.LinearRow
+import com.eignex.klause.ir.LinearRowSet
 import com.eignex.klause.ir.Term
 import com.eignex.klause.localsearch.Invariant
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.util.collections.IntIntMap
 import com.eignex.util.numbers.BigFraction
+import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.abs
 import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.compareTo
@@ -16,22 +19,30 @@ import kotlin.math.abs
 import kotlin.math.ceil
 
 internal class MixedExactLinearScore(
-    private val row: ExactLinear,
+    private val row: LinearRow,
     private val indicator: Int = -1,
     private val whenOne: Boolean = true,
+    interval: LinearRowSet.Interval<BigInt>? = null,
 ) : Invariant {
+    private val constants = row.constants as IntegralConstants
     private val scale = run {
         var maximum = bigIntOf(1)
-        val bound = row.constants.exactBound.abs()
+        val bound = constants.exactBound.abs()
         if (bound > maximum) maximum = bound
+        val lower = interval?.lower?.abs()
+        val upper = interval?.upper?.abs()
+        if (lower != null && lower > maximum) maximum = lower
+        if (upper != null && upper > maximum) maximum = upper
         for (index in 0 until row.size) {
-            val magnitude = row.constants.exactCoeff(index).abs()
+            val magnitude = constants.exactCoeff(index).abs()
             if (magnitude > maximum) maximum = magnitude
         }
         maximum
     }
-    private val coefficients = DoubleArray(row.size) { BigFraction.of(row.constants.exactCoeff(it), scale).toDouble() }
-    private val bound = BigFraction.of(row.constants.exactBound, scale).toDouble()
+    private val coefficients = DoubleArray(row.size) { BigFraction.of(constants.exactCoeff(it), scale).toDouble() }
+    private val bound = BigFraction.of(constants.exactBound, scale).toDouble()
+    private val lower = interval?.lower?.let { BigFraction.of(it, scale).toDouble() }
+    private val upper = interval?.upper?.let { BigFraction.of(it, scale).toDouble() }
     private val index = IntIntMap.build(IntArray(row.size) { row.ref(it) }, IntArray(row.size) { it }, absent = -1)
     private val leaves = run {
         var size = 1
@@ -88,6 +99,15 @@ internal class MixedExactLinearScore(
         if (indicator >= 0) {
             val value = if (indicator == changedInt) integer else state.assignment.intValue(indicator)
             if (value != (if (whenOne) 1L else 0L)) return 0
+        }
+        if (lower != null || upper != null) {
+            val residual = when {
+                lower != null && activity < lower -> lower - activity
+                upper != null && activity > upper -> activity - upper
+                activity.isFinite() -> return 0
+                else -> return state.violationSoftCap
+            }
+            return maxOf(1, compressViolation(ceil(residual * 1_000_000.0).toLong(), state.violationSoftCap))
         }
         val difference = activity - bound
         if (!difference.isFinite()) return state.violationSoftCap

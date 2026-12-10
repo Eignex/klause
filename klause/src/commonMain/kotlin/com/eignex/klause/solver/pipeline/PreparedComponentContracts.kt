@@ -2,11 +2,13 @@ package com.eignex.klause.solver.pipeline
 
 import com.eignex.klause.factor.arithmetic.ContinuousProduct
 import com.eignex.klause.factor.arithmetic.ExactLinear
+import com.eignex.klause.factor.arithmetic.ExactLinearInterval
 import com.eignex.klause.factor.arithmetic.LinearIndicator
 import com.eignex.klause.factor.arithmetic.Power
 import com.eignex.klause.factor.arithmetic.RealAbs
 import com.eignex.klause.factor.arithmetic.RealArrayMinMax
 import com.eignex.klause.factor.arithmetic.RealFiniteDomain
+import com.eignex.klause.factor.arithmetic.RealLinearInterval
 import com.eignex.klause.factor.arithmetic.RealProduct
 import com.eignex.klause.factor.scheduling.Cumulative
 import com.eignex.klause.factor.table.RealElement
@@ -77,13 +79,14 @@ internal fun Problem.finiteRealFactorSupported(index: Int, projections: Prepared
     if (projections.capabilities(index).propagation == PropagationCapability.UNSUPPORTED) return false
     if (factor.variables.reals.isEmpty()) return true
     if (factor is ExactLinear) return encoder.enforcesSource && factor.finiteRelaxationSupported()
+    if (factor is ExactLinearInterval) return encoder.enforcesSource && factor.finiteRelaxationSupported()
     if (factor is LinearIndicator) return encoder.enforcesSource && factor.row.finiteRelaxationSupported()
     if (!encoder.enforcesSource && encoder.support != EncoderSupport.CONDITIONED) return false
     if (factor is RealProduct) return intBounds.hasLower(factor.intOperand) &&
         intBounds.hasUpper(factor.intOperand) &&
         intBounds.lower(factor.intOperand) >= -9007199254740992L &&
         intBounds.upper(factor.intOperand) <= 9007199254740992L
-    return factor is RealAbs || factor is RealElement || factor is RealFiniteDomain ||
+    return factor is RealAbs || factor is RealElement || factor is RealFiniteDomain || factor is RealLinearInterval ||
         (factor is RealArrayMinMax && factor.leafEnforced) ||
         (factor is ContinuousProduct &&
             (factor.hasCompleteLpCompletion() || factor.finiteChoices?.hasGuards == false)) ||

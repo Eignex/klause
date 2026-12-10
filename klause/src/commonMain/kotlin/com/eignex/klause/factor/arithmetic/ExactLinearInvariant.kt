@@ -6,6 +6,7 @@ import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.IntegerConstants
 import com.eignex.klause.ir.IntegralConstants
 import com.eignex.klause.ir.LinearOp
+import com.eignex.klause.ir.LinearRowSet
 import com.eignex.klause.localsearch.Invariant
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.MoveSink
@@ -43,6 +44,7 @@ internal class ExactLinearInvariant(
     private val op: LinearOp,
     // -1 for a plain row.
     private val auxBoolVar: Int = -1,
+    private val interval: LinearRowSet.Interval<BigInt>? = null,
 ) : Invariant {
     private val coeffs: Array<BigInt> = Array(vars.size) { constants.exactCoeff(it) }
     private val bound: BigInt = constants.exactBound
@@ -51,6 +53,8 @@ internal class ExactLinearInvariant(
     private val longCoeffs: LongArray? =
         (constants as? IntegerConstants)?.let { c -> LongArray(vars.size) { c.coeff(it) } }
     private val longBound: Long = (constants as? IntegerConstants)?.bound ?: 0L
+    private val lowerWord = if (longCoeffs == null) null else interval?.lower?.toLong()
+    private val upperWord = if (longCoeffs == null) null else interval?.upper?.toLong()
 
     // Read only.
     private val wideBound: Int128 = Int128().apply { addLong(longBound) }
@@ -117,6 +121,14 @@ internal class ExactLinearInvariant(
     }
 
     private fun degree(sum: BigInt, aux: Boolean, softCap: Int): Int {
+        interval?.let { bounds ->
+            val distance = when {
+                bounds.lower != null && sum < bounds.lower -> bounds.lower - sum
+                bounds.upper != null && sum > bounds.upper -> sum - bounds.upper
+                else -> return 0
+            }
+            return compressViolation(saturatedMagnitude(distance), softCap)
+        }
         val residual = sum - bound
         return degreeOf(residual.signum(), saturatedMagnitude(residual), aux, softCap)
     }
@@ -129,6 +141,9 @@ internal class ExactLinearInvariant(
     }
 
     private fun currentDegree(sum: Sum, aux: Boolean, softCap: Int): Int {
+        if (interval != null) {
+            return if (sum.form == LONG) intervalDegree(sum.long, softCap) else degree(exact(sum), aux, softCap)
+        }
         when (sum.form) {
             LONG -> {
                 val residual = sum.long - longBound
@@ -148,6 +163,15 @@ internal class ExactLinearInvariant(
 
             else -> return degree(sum.big, aux, softCap)
         }
+    }
+
+    private fun intervalDegree(value: Long, softCap: Int): Int {
+        val distance = when {
+            lowerWord != null && value < lowerWord -> lowerWord - value
+            upperWord != null && value > upperWord -> value - upperWord
+            else -> return 0
+        }
+        return compressViolation(if (distance < 0L) Long.MAX_VALUE else distance, softCap)
     }
 
     // Leave in [Sum.candidate] the sum after [intVar] moves from [old] to [new]; false when that leaves 128 bits.
@@ -186,6 +210,7 @@ internal class ExactLinearInvariant(
         val degree = when {
             sum.form == LONG && longStep(sum.long, c, old, newValue) -> {
                 val next = sum.long + c * (newValue - old)
+                if (interval != null) return intervalDegree(next, softCap) - state.factorDegree[factorId]
                 val residual = next - longBound
                 if (subOverflows(next, longBound, residual)) {
                     sum.candidate.clear()
@@ -196,7 +221,9 @@ internal class ExactLinearInvariant(
                 }
             }
 
-            sum.form != BIG && stepWide(sum, intVar, old, newValue) -> degreeOfWide(sum.candidate, aux, softCap)
+            sum.form != BIG && stepWide(sum, intVar, old, newValue) ->
+                if (interval == null) degreeOfWide(sum.candidate, aux, softCap)
+                else degree(toBigInt(sum.candidate), aux, softCap)
 
             else -> {
                 val step = bigIntOf(newValue) - bigIntOf(old)
@@ -249,6 +276,10 @@ internal class ExactLinearInvariant(
 
     override fun proposeRepairMoves(state: LocalSearchState, factorId: Int, sink: MoveSink) {
         val sum = sumOf(state, factorId)
+        if (interval != null) {
+            proposeIntervalRepairs(state, sum, sink)
+            return
+        }
         val aux = aux(state)
         val want = auxBoolVar < 0 || aux
         if (holdsSign(residualSign(sum)) == want) return
@@ -277,6 +308,27 @@ internal class ExactLinearInvariant(
                 d.clamp(proposedTarget(sum, checkNotNull(longCoeffs)[i], cur, want) ?: return@repeat)
             }
             if (clamped != cur) sink.addChannelingIntSet(state, v, clamped)
+        }
+    }
+
+    private fun proposeIntervalRepairs(state: LocalSearchState, sum: Sum, sink: MoveSink) {
+        val bounds = checkNotNull(interval)
+        val activity = exact(sum)
+        val below = bounds.lower?.let { activity < it } == true
+        val endpoint = if (below) bounds.lower else bounds.upper?.takeIf { activity > it }
+        if (endpoint == null) return
+        val sampled = vars.size > REPAIR_SAMPLE_CAP
+        repeat(if (sampled) REPAIR_SAMPLE_CAP else vars.size) { position ->
+            val index = if (sampled) state.rng.nextInt(vars.size) else position
+            val coefficient = coeffs[index]
+            if (coefficient == BIG_ZERO) return@repeat
+            val variable = vars[index]
+            val current = state.assignment.intValue(variable)
+            val residual = endpoint - activity + coefficient * bigIntOf(current)
+            val target = if (below == (coefficient > BIG_ZERO)) ceilDiv(residual, coefficient)
+            else floorDiv(residual, coefficient)
+            val clamped = clampExact(state.rootDomains[variable], target)
+            if (clamped != current) sink.addChannelingIntSet(state, variable, clamped)
         }
     }
 

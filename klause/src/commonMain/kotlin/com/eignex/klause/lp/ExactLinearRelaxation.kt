@@ -1,29 +1,36 @@
 package com.eignex.klause.lp
 
-import com.eignex.klause.factor.arithmetic.ExactLinear
+import com.eignex.klause.factor.arithmetic.ExactLinearInterval
 import com.eignex.klause.factor.arithmetic.LinearIndicator
+import com.eignex.klause.ir.IntegralConstants
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.LinearRow
 import com.eignex.klause.ir.Term
 import com.eignex.util.numbers.fitsLong
 import com.eignex.util.numbers.toLongExact
 
-internal fun ExactLinear.finiteRelaxationSupported(): Boolean = relation != LinearOp.NE &&
+internal fun ExactLinearInterval.finiteRelaxationSupported(): Boolean =
+    linearForm.rows.all { it.finiteRelaxationSupported() }
+
+internal fun LinearRow.finiteRelaxationSupported(): Boolean = relation != LinearOp.NE &&
     ((compactRelaxationSupported() && (activator == LinearRow.ALWAYS || relation != LinearOp.EQ)) ||
         (!strict && activator == LinearRow.ALWAYS && numericalRow() != null))
 
-internal fun ExactLinear.compactRelaxationSupported(): Boolean =
-    constants.exactBound.fitsLong() &&
+internal fun LinearRow.compactRelaxationSupported(): Boolean {
+    val constants = constants as? IntegralConstants ?: return false
+    return constants.exactBound.fitsLong() &&
         constants.exactBound.toLongExact() in -9007199254740992L..9007199254740992L &&
         (0 until size).all {
             constants.exactCoeff(it).fitsLong() &&
                 constants.exactCoeff(it).toLongExact() in -9007199254740992L..9007199254740992L
         }
+}
 
-internal fun ExactLinear.emitExactLpRelaxation(builder: RelaxationBuilder, indicator: Int = -1, value: Long = 0L) {
+internal fun LinearRow.emitExactLpRelaxation(builder: RelaxationBuilder, indicator: Int = -1, value: Long = 0L) {
     if (relation == LinearOp.NE) return
+    val constants = constants as? IntegralConstants ?: return
     if (strict || activator != LinearRow.ALWAYS) {
-        if (compactRelaxationSupported() && indicator < 0) (this as LinearRow).emitLpRelaxation(builder)
+        if (compactRelaxationSupported() && indicator < 0) emitLpRelaxation(builder)
         return
     }
     if (!compactRelaxationSupported()) {
@@ -37,7 +44,7 @@ internal fun ExactLinear.emitExactLpRelaxation(builder: RelaxationBuilder, indic
             builder.exactRow(columns, row, relation, indicator, value)
             return
         }
-        if (indicator < 0 && variables.reals.isEmpty()) emitWideLpRelaxation(builder)
+        if (indicator < 0 && isIntegerOnly) emitWideLpRelaxation(builder)
         return
     }
     val columns = IntArray(size) { index ->

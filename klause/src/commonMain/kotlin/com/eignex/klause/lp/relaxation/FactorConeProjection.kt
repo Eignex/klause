@@ -2,9 +2,11 @@ package com.eignex.klause.lp.relaxation
 
 import com.eignex.klause.factor.arithmetic.ArrayMinMax
 import com.eignex.klause.factor.arithmetic.ExactLinear
+import com.eignex.klause.factor.arithmetic.ExactLinearInterval
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.LinearIndicator
 import com.eignex.klause.factor.arithmetic.ReifiedRealLinear
+import com.eignex.klause.factor.arithmetic.RealLinearInterval
 import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.bool.PseudoBoolean
@@ -22,8 +24,9 @@ private fun Factor.extendsLpObjectiveCone(): Boolean = when (this) {
     is Linear -> relation != LinearOp.NE
     is ExactLinear -> finiteRelaxationSupported() &&
         (activator == LinearRow.ALWAYS || variables.reals.isNotEmpty() || strict)
+    is ExactLinearInterval -> finiteRelaxationSupported()
     is LinearIndicator -> row.finiteRelaxationSupported()
-    is ReifiedRealLinear -> true
+    is ReifiedRealLinear, is RealLinearInterval -> true
     else -> false
 }
 

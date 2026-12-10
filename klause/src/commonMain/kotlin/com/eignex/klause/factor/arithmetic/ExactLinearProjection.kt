@@ -43,7 +43,7 @@ internal fun ExactLinear.propagationView(): Propagator {
     }
 }
 
-private fun IntegerConstants.permitsCompactPropagation(reified: Boolean): Boolean {
+internal fun IntegerConstants.permitsCompactPropagation(reified: Boolean): Boolean {
     // Endpoint complements can escape Long, and a widened interval cannot certify either endpoint.
     if (reified && (bound == Long.MIN_VALUE || bound == Long.MAX_VALUE)) return false
     // This coefficient budget keeps activity and residuals inside signed 128 bits even on full Long domains.
@@ -82,6 +82,12 @@ internal fun ExactLinear.scoringView(domains: Array<IntDomain>? = null): Invaria
         if (activator == LinearRow.ALWAYS) LinearInvariant(integer.coeffs, vars, relation, integer.bound)
         else ReifiedLinearInvariant(activator, integer.coeffs, vars, relation, integer.bound)
     } else ExactLinearInvariant(constants, vars, relation, activator)
+}
+
+internal fun ExactLinearInterval.scoringView(): Invariant = if (variables.reals.isEmpty()) {
+    ExactLinearInvariant(coefficientStorage, intVars, LinearOp.EQ, interval = interval)
+} else {
+    MixedExactLinearScore(linearForm.rows.last(), interval = interval)
 }
 
 internal fun LinearIndicator.scoringView(): Invariant = if (row.variables.reals.isEmpty()) {

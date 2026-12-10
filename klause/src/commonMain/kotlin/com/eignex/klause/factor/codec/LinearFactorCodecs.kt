@@ -3,8 +3,10 @@ package com.eignex.klause.factor.codec
 import com.eignex.klause.arithmetic.json.BigIntSerializer
 import com.eignex.klause.factor.arithmetic.ComparisonClause
 import com.eignex.klause.factor.arithmetic.ExactLinear
+import com.eignex.klause.factor.arithmetic.ExactLinearInterval
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.LinearIndicator
+import com.eignex.klause.factor.arithmetic.RealLinearInterval
 import com.eignex.klause.factor.arithmetic.ReifiedLinear
 import com.eignex.klause.factor.arithmetic.ReifiedRealLinear
 import com.eignex.klause.ir.IntegerConstants
@@ -62,6 +64,24 @@ internal class ExactLinearPayload(
     val op: LinearOp,
     val strict: Boolean = false,
     val activator: Int? = null,
+)
+
+@Serializable
+internal class ExactLinearIntervalPayload(
+    val terms: IntArray,
+    val coefficients: List<@Serializable(with = BigIntSerializer::class) BigInt>,
+    @Serializable(with = BigIntSerializer::class) val lower: BigInt? = null,
+    @Serializable(with = BigIntSerializer::class) val upper: BigInt? = null,
+)
+
+@Serializable
+internal class RealLinearIntervalPayload(
+    val vars: IntArray,
+    val coefficients: DoubleArray,
+    val lower: Double? = null,
+    val upper: Double? = null,
+    val lowerStrict: Boolean = false,
+    val upperStrict: Boolean = false,
 )
 
 @Serializable
@@ -168,6 +188,35 @@ internal fun linearFactorCodecs(): List<FactorCodec<*, *>> = listOf(
         },
     ),
     factorCodec<ExactLinear, ExactLinearPayload>("exactLinear", { it.payload() }, { it.toExactLinear() }),
+    factorCodec<ExactLinearInterval, ExactLinearIntervalPayload>(
+        "exactLinearInterval",
+        { row -> ExactLinearIntervalPayload(
+            IntArray(row.size, row::ref),
+            List(row.size, row::coefficient),
+            row.interval.lower,
+            row.interval.upper,
+        ) },
+        { payload -> ExactLinearInterval.of(
+            payload.terms,
+            payload.coefficients.map { BigFraction.of(it, BIG_ONE) },
+            payload.lower?.let { BigFraction.of(it, BIG_ONE) },
+            payload.upper?.let { BigFraction.of(it, BIG_ONE) },
+        ) },
+    ),
+    factorCodec<RealLinearInterval, RealLinearIntervalPayload>(
+        "realLinearInterval",
+        { row ->
+            RealLinearIntervalPayload(
+                row.realCoefficients.sourceVariables(row.realVars),
+                row.realCoefficients.sourceCoefficients(),
+                row.interval.lower,
+                row.interval.upper,
+                row.interval.lowerStrict,
+                row.interval.upperStrict,
+            )
+        },
+        { RealLinearInterval.of(it.vars, it.coefficients, it.lower, it.upper, it.lowerStrict, it.upperStrict) },
+    ),
     factorCodec<LinearIndicator, LinearIndicatorPayload>(
         "linearIndicator",
         { LinearIndicatorPayload(it.indicator, it.whenOne, it.row.payload()) },

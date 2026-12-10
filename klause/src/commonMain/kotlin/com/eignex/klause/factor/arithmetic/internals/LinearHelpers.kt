@@ -399,8 +399,11 @@ private fun linearFeasible128(
     state: PropagationState,
     coeffs: LongArray,
     vars: IntArray,
-    op: LinearOp,
-    bound: Long,
+    lower: Long,
+    upper: Long,
+    hasLower: Boolean,
+    hasUpper: Boolean,
+    excludesPoint: Boolean,
 ): Boolean {
     val lo = Int128()
     val hi = Int128()
@@ -416,17 +419,13 @@ private fun linearFeasible128(
             hi.addProduct(c, d.min)
         }
     }
-    lo.addProduct(-1L, bound)
-    hi.addProduct(-1L, bound)
+    if (hasUpper) lo.addProduct(-1L, upper)
+    if (hasLower) hi.addProduct(-1L, lower)
     if (lo.overflow || hi.overflow) return true
     val signLo = int128Sign(lo)
     val signHi = int128Sign(hi)
-    return when (op) {
-        LinearOp.LE -> signLo <= 0
-        LinearOp.GE -> signHi >= 0
-        LinearOp.EQ -> signLo <= 0 && signHi >= 0
-        LinearOp.NE -> !(signLo == 0 && signHi == 0)
-    }
+    return if (excludesPoint) signLo != 0 || signHi != 0
+    else (!hasUpper || signLo <= 0) && (!hasLower || signHi >= 0)
 }
 
 private fun int128Sign(v: Int128): Int = when {
@@ -472,7 +471,29 @@ internal fun propagateLinearBounds(
     extraLit: Int = 0,
     includeExtraLit: Boolean = false,
     factorId: Int = -1,
+): Boolean = propagateLinearInterval(
+    state, coeffs, vars, bound, bound,
+    hasLower = op != LinearOp.LE,
+    hasUpper = op != LinearOp.GE,
+    excludesPoint = op == LinearOp.NE,
+    extraLit, includeExtraLit, factorId,
+)
+
+@Suppress("LongParameterList")
+internal fun propagateLinearInterval(
+    state: PropagationState,
+    coeffs: LongArray,
+    vars: IntArray,
+    lower: Long,
+    upper: Long,
+    hasLower: Boolean,
+    hasUpper: Boolean,
+    excludesPoint: Boolean = false,
+    extraLit: Int = 0,
+    includeExtraLit: Boolean = false,
+    factorId: Int = -1,
 ): Boolean {
+    if (hasLower && hasUpper && lower > upper) return false
     val n = vars.size
     var sumLo = 0L
     var sumHi = 0L
@@ -489,7 +510,7 @@ internal fun propagateLinearBounds(
         // Signed 32-bit operands fit both endpoint products in a word.
         val productBits = (c xor (c shr 63)) or (min xor (min shr 63)) or (max xor (max shr 63))
         if (productBits ushr 31 != 0L && (mulOverflows(c, min) || mulOverflows(c, max))) {
-            return linearFeasible128(state, coeffs, vars, op, bound)
+            return linearFeasible128(state, coeffs, vars, lower, upper, hasLower, hasUpper, excludesPoint)
         }
         val a = c * min
         val b = c * max
@@ -506,26 +527,22 @@ internal fun propagateLinearBounds(
     }
     if (loOverflow || hiOverflow) {
         // Re-check exactly so a violated row is still rejected, in particular at a fully pinned leaf.
-        if (!linearFeasible128(state, coeffs, vars, op, bound)) return false
-    }
-    when (op) {
-        LinearOp.LE -> if (!loOverflow && sumLo > bound) return false
-        LinearOp.GE -> if (!hiOverflow && sumHi < bound) return false
-        LinearOp.EQ -> if ((!loOverflow && sumLo > bound) || (!hiOverflow && sumHi < bound)) return false
-        LinearOp.NE -> if (!loOverflow && !hiOverflow && sumLo == bound && sumHi == bound) return false
+        if (!linearFeasible128(state, coeffs, vars, lower, upper, hasLower, hasUpper, excludesPoint)) return false
     }
     // Conflict analysis never reads a root reason. Building one is costly: on a wide domain a slow-converging
     // bound narrows about one value per round, each citing a fresh order atom, O(span²) overall.
     val rootFact = state.currentLevel == 0
-    if (op == LinearOp.NE) {
+    if (excludesPoint) {
         if (loOverflow || hiOverflow) return true
-        return excludeNotEqualValues(state, coeffs, vars, bound, sumLo, sumHi, extraLit, includeExtraLit, rootFact)
+        if (sumLo == upper && sumHi == lower) return false
+        return excludeNotEqualValues(state, coeffs, vars, upper, sumLo, sumHi, extraLit, includeExtraLit, rootFact)
     }
+    if ((hasUpper && !loOverflow && sumLo > upper) || (hasLower && !hiOverflow && sumHi < lower)) return false
     if (!loOverflow && !hiOverflow && !termWidthOverflow) {
-        val loSlackCoversTerms = op == LinearOp.GE ||
-            (!subOverflows(bound, sumLo) && bound - sumLo >= maxTermWidth)
-        val hiSlackCoversTerms = op == LinearOp.LE ||
-            (!subOverflows(sumHi, bound) && sumHi - bound >= maxTermWidth)
+        val loSlackCoversTerms = !hasUpper ||
+            (!subOverflows(upper, sumLo) && upper - sumLo >= maxTermWidth)
+        val hiSlackCoversTerms = !hasLower ||
+            (!subOverflows(sumHi, lower) && sumHi - lower >= maxTermWidth)
         // Every term can span its full activity range without tightening. Retain the pass's visit debits.
         if (loSlackCoversTerms && hiSlackCoversTerms) {
             for (i in vars.indices) state.work++
@@ -536,8 +553,10 @@ internal fun propagateLinearBounds(
         state,
         coeffs,
         vars,
-        op,
-        bound,
+        lower,
+        upper,
+        hasLower,
+        hasUpper,
         sumLo,
         sumHi,
         loOverflow,
@@ -574,7 +593,8 @@ internal fun propagateWordSafeLinearUpperBound(
         return true
     }
     return tightenLinearTerms(
-        state, coeffs, vars, LinearOp.LE, bound, minimum, sumHi = 0L, loOverflow = false, hiOverflow = false,
+        state, coeffs, vars, lower = 0L, upper = bound, hasLower = false, hasUpper = true,
+        sumLo = minimum, sumHi = 0L, loOverflow = false, hiOverflow = false,
         extraLit = extraLit, includeExtraLit = includeExtraLit, factorId = -1,
     )
 }
@@ -625,8 +645,10 @@ private fun tightenLinearTerms(
     state: PropagationState,
     coeffs: LongArray,
     vars: IntArray,
-    op: LinearOp,
-    bound: Long,
+    lower: Long,
+    upper: Long,
+    hasLower: Boolean,
+    hasUpper: Boolean,
     sumLo: Long,
     sumHi: Long,
     loOverflow: Boolean,
@@ -668,10 +690,9 @@ private fun tightenLinearTerms(
         val b = c * d.max
         val loTerm = if (a <= b) a else b
         val hiTerm = if (a <= b) b else a
-        if ((op == LinearOp.LE || op == LinearOp.EQ) &&
-            !loOverflow && !subOverflows(sumLo, loTerm) && !subOverflows(bound, sumLo - loTerm)
+        if (hasUpper && !loOverflow && !subOverflows(sumLo, loTerm) && !subOverflows(upper, sumLo - loTerm)
         ) {
-            val slack0 = bound - (sumLo - loTerm)
+            val slack0 = upper - (sumLo - loTerm)
             if (c > 0) {
                 val t = floorDivLong(slack0, c)
                 if (!tightenLinearMax(state, v, t) { loReason(i, liftBudget(c, t, -slack0)) }) return false
@@ -680,10 +701,9 @@ private fun tightenLinearTerms(
                 if (!tightenLinearMin(state, v, t) { loReason(i, liftBudget(c, t, -slack0)) }) return false
             }
         }
-        if ((op == LinearOp.GE || op == LinearOp.EQ) &&
-            !hiOverflow && !subOverflows(sumHi, hiTerm) && !subOverflows(bound, sumHi - hiTerm)
+        if (hasLower && !hiOverflow && !subOverflows(sumHi, hiTerm) && !subOverflows(lower, sumHi - hiTerm)
         ) {
-            val needed = bound - (sumHi - hiTerm)
+            val needed = lower - (sumHi - hiTerm)
             // MIN_VALUE / -1 gives an upper bound above every Long value.
             if (c == -1L && needed == Long.MIN_VALUE) continue
             if (c > 0) {
