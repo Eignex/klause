@@ -70,7 +70,10 @@ internal class ExactLinearPayload(
 @Serializable
 internal class ExactLinearIntervalPayload(
     val terms: IntArray,
-    val coefficients: List<@Serializable(with = BigIntSerializer::class) BigInt>,
+    val coefficients: List<
+        @Serializable(with = BigIntSerializer::class)
+        BigInt,
+        >,
     @Serializable(with = BigIntSerializer::class) val lower: BigInt? = null,
     @Serializable(with = BigIntSerializer::class) val upper: BigInt? = null,
     @Serializable(with = BigIntSerializer::class) val lowerDivisor: BigInt = BIG_ONE,

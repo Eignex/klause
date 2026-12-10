@@ -10,13 +10,16 @@ import com.eignex.klause.factor.arithmetic.DivMod
 import com.eignex.klause.factor.arithmetic.DivModExpression
 import com.eignex.klause.factor.arithmetic.DivisionConvention
 import com.eignex.klause.factor.arithmetic.ExactLinear
+import com.eignex.klause.factor.arithmetic.ExactLinearInterval
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.LinearIndicator
+import com.eignex.klause.factor.arithmetic.LinearIntervalIndicator
 import com.eignex.klause.factor.arithmetic.Power
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.arithmetic.RealAbs
 import com.eignex.klause.factor.arithmetic.RealArrayMinMax
 import com.eignex.klause.factor.arithmetic.RealFiniteDomain
+import com.eignex.klause.factor.arithmetic.RealLinearInterval
 import com.eignex.klause.factor.arithmetic.RealProduct
 import com.eignex.klause.factor.arithmetic.ReifiedCardinality
 import com.eignex.klause.factor.arithmetic.ReifiedLinear
@@ -98,10 +101,24 @@ internal fun factorCodecSamples(): List<Pair<String, Factor>> = listOf(
         strict = true,
         activator = 3,
     ),
+    "exactLinearInterval" to ExactLinearInterval.of(
+        intArrayOf(Term.ofRealVar(1), Term.ofIntVar(0)),
+        listOf(BigFraction.ONE, ratio(1, 3)),
+        ratio(1, 2),
+        ratio(5, 2),
+    ),
+    "realLinearInterval" to RealLinearInterval.of(
+        intArrayOf(2, 0, 2), doubleArrayOf(0.5, -1.25, 0.125), -2.0, 3.0,
+    ),
     "linearIndicator" to LinearIndicator(
         2,
         true,
         ExactLinear.of(intArrayOf(Term.ofIntVar(1)), listOf(BigFraction.ONE), LinearOp.LE, BigFraction.ofLong(4)),
+    ),
+    "linearIntervalIndicator" to LinearIntervalIndicator(
+        2,
+        false,
+        ExactLinearInterval.of(intArrayOf(Term.ofIntVar(1)), listOf(BigFraction.ONE), ratio(1, 3), ratio(3, 2)),
     ),
     "reifiedRealLinear" to ReifiedRealLinear(
         1, intArrayOf(0), doubleArrayOf(1.5), intArrayOf(0), doubleArrayOf(-0.25), LinearOp.LE, 3.75, true,
