@@ -132,6 +132,23 @@ class NumericalMpsCutsTest {
         assertTrue(assertNotNull(bound) in -4.401..-4.4)
     }
 
+    @Test
+    fun `a source row implied upper side should strengthen a mixed cut`() {
+        val mps = Mps.parse(
+            "ROWS\n N COST\n L LINK\n L CAP\nCOLUMNS\n M0 'MARKER' 'INTORG'\n X COST 1 LINK -4\n" +
+                " M1 'MARKER' 'INTEND'\n Y COST -1 LINK 1\n Y CAP 1\nRHS\n RHS CAP 1.5\n" +
+                "BOUNDS\n BV B X\n LO B Y 0\nENDATA", tolerance(),
+        )
+        val source = assertNotNull(mps.toLinearSourceProblem())
+        val view = assertNotNull(lowerLinearSource(source, ProblemSettings(), true, ExecutionControl.Never))
+        val cutSource = NumericalMpsCutSource(source, view.columns)
+
+        val uncut = numericalMpsRootBound(cutSource, false, ProductionLpEngineFactory, ExecutionControl.Never)
+        val selected = numericalMpsRootBound(cutSource, true, ProductionLpEngineFactory, ExecutionControl.Never)
+
+        assertTrue(assertNotNull(selected) > assertNotNull(uncut) + 0.2)
+    }
+
     private fun source(realUpper: String? = null, cost: String = ""): LinearSourceProblem {
         val bound = realUpper?.let { " UP B Y $it\n" }.orEmpty()
         val mps = Mps.parse(

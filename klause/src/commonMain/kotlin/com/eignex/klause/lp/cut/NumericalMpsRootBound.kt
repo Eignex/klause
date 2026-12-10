@@ -16,6 +16,8 @@ import com.eignex.klause.solver.result.LpPhaseStats
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
 import kotlin.math.abs
+import kotlin.math.ceil
+import kotlin.math.floor
 
 // Original source coordinates and declarations are the only premises at the global root.
 @Suppress("ReturnCount", "LongMethod")
@@ -81,9 +83,32 @@ internal fun numericalMpsRootBound(
         val priced = price(uncut, uncutModel, point, "UNCUT")?.lowerBound
         val ordinary = if (box == null) priced else maxOf(box, priced ?: box)
         if (!cuts || !point.optimal || stop()) return ordinary
+        val lower = root.lower.copyOf()
+        val upper = root.upper.copyOf()
+        if (source.fullMir) {
+            val charge = 2L * (uncutModel.numVars + uncutModel.m +
+                (uncutModel.doubleView?.colVal?.size ?: uncutModel.csc.rowIdx.size))
+            if (charge > remaining()) return ordinary
+            stop.charge(charge)
+            val rows = FloatNodeView(uncutModel, null).rows.value
+            for (j in lower.indices) {
+                if (stop()) return ordinary
+                val (low, high) = rows.impliedBounds(j)
+                val integral = uncut.model.column(j).integral
+                val boundedLow = maxOf(lower[j], if (integral) ceil(low) else low)
+                val boundedHigh = minOf(upper[j], if (integral) floor(high) else high)
+                if (boundedLow > boundedHigh) continue
+                if (boundedLow > lower[j]) observe("IMPLIED_LOWER")
+                if (boundedHigh < upper[j]) observe("IMPLIED_UPPER")
+                lower[j] = boundedLow
+                upper[j] = boundedHigh
+            }
+        }
         val endScan = work + minOf(remaining() / 4L, ROOT_SCAN_WORK)
         val scan = stop or ExecutionControl({ work >= endScan })
-        val chosen = separator.selectInSourceCoordinates(point.primal, root.lower, root.upper, scan) { _, _ -> }
+        val chosen = separator.selectInSourceCoordinates(point.primal, lower, upper, scan) { name, count ->
+            if (count > 0) phases["SEPARATION_$name"] = count
+        }
         if (chosen.isEmpty() || stop()) return ordinary
         val rows = chosen.mapIndexed { i, cut -> cut.scopedRow(uncut.rows.lastId + i + 1L, global = true) }
         stop.charge(chosen.sumOf { it.columns.size.toLong() })
