@@ -49,12 +49,16 @@ internal fun executeNumericalOpenLinear(
     }
     fun originalDirection(direction: List<BigFraction>): List<BigFraction> =
         checkNotNull(linear).view.columns.map { reference ->
-            direction[if (Term.isReal(reference)) Term.realVar(reference) else problem.numRealVars + Term.intVar(reference)]
+            val column = if (Term.isReal(reference)) Term.realVar(reference)
+            else problem.numRealVars + Term.intVar(reference)
+            direction[column]
         }
     fun checkedRay(sample: Sample, direction: List<BigFraction>, checking: ExecutionControl): Boolean =
         if (linear != null) {
             val base = (linear.check(sample, checking) as? LinearSourceCheck.Accepted)?.witness
-            base != null && checkLinearSourceRecession(base, originalDirection(direction), checking, withinRounding = true)
+            base != null && checkLinearSourceRecession(
+                base, originalDirection(direction), checking, withinRounding = true,
+            )
         } else {
             direction.subList(problem.numRealVars, direction.size).all { it.isZero } &&
                 request.minimizedObjective?.let {
@@ -105,8 +109,10 @@ internal fun executeNumericalOpenLinear(
                 complete && value != null && numerical.covers(value) ->
                     OpenTheoryOptimum.Optimal(checkNotNull(assignment), value, stats,
                         semantics = semantics, gapBound = numerical.gapBound(value))
-                else -> OpenTheoryOptimum.Bounded(assignment, value,
-                    if (complete) TerminationReason.RepresentationDeclined else result.reason, stats, semantics = semantics)
+                else -> OpenTheoryOptimum.Bounded(
+                    assignment, value, if (complete) TerminationReason.RepresentationDeclined else result.reason,
+                    stats, semantics = semantics,
+                )
             }
             OpenTheoryExecution.Optimize(optimum).also {
                 it.retainPublication(publication.latest)

@@ -137,7 +137,8 @@ internal class NumericalLinearLp(
                 val termination = owner.lastFloatTermination
                 when (termination) {
                     LpFloatTermination.INFEASIBLE_CANDIDATE -> NumericalLinearLpResult.Infeasible
-                    LpFloatTermination.OPTIMAL_CANDIDATE -> solved?.second?.takeIf { it.optimal && it.objective.isFinite() }
+                    LpFloatTermination.OPTIMAL_CANDIDATE -> solved?.second
+                        ?.takeIf { it.optimal && it.objective.isFinite() }
                         ?.let { NumericalLinearLpResult.Optimal(it.objective, it.primal) }
                     LpFloatTermination.UNBOUNDED_CANDIDATE -> solved?.first?.floatRecession
                         ?.let { NumericalLinearLpResult.Unbounded(it.point.primal, it.direction) }
