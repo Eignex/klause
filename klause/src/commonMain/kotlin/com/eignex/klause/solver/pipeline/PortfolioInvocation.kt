@@ -44,6 +44,7 @@ internal data class PortfolioInvocationControls(
     val rewardPolicy: PortfolioRewardPolicy? = null,
     val onProgress: ((PortfolioEvent) -> Unit)? = null,
     val improvementProofShare: Double = 0.5,
+    val prioritizeStagnantProof: Boolean = false,
     val includeRestartingProof: Boolean = false,
     val booleanProofTasks: Boolean? = false,
 )
@@ -141,6 +142,7 @@ internal class PortfolioInvocation(
             it.initialHeuristicArms = selected.initialHeuristics
             it.initialHeuristicTargets = selected.heuristicTargets
             it.improvementProofShare = controls.improvementProofShare
+            it.prioritizeStagnantProof = controls.prioritizeStagnantProof
             it.includeRestartingProof = controls.includeRestartingProof
             val automatic = controls.booleanProofTasks == null && controls.parallelism == 1 && objective == null &&
                 selected.profile?.let { profile ->

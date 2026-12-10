@@ -183,6 +183,13 @@ incumbent trials keep their separate policies. Heuristics remain under reward
 selection, as do restarting workers in the default scope. Scheduling grants no proof
 authority and does not change incumbent validation or terminal admission.
 
+In ordinary curated single-core numerical finite optimization, the schedule can
+redirect a discretionary heuristic turn to a retained proof worker once the
+incumbent stays unchanged for one base elapsed allowance. Each additional unit of
+active time in that window accrues up to another quarter for proof coverage. An
+improvement ends the extra coverage window. The work diagnostic schedule and
+explicit coverage controls use their configured shares throughout.
+
 `portfolio-proof-share=S` sets the share from 0.5 through 1 (default 0.5), and
 `portfolio-proof-workers=complete` also covers complete sessions with internal
 restarts (default `retained`). Both scopes require source proof authority and a
