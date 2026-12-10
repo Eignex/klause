@@ -1398,10 +1398,13 @@ class Portfolio(
             if (free.isEmpty()) return null
             val elapsed = active.associateWith { (elapsedNanos(it) - baseline[it]).coerceAtLeast(0.0) }
             val total = elapsed.values.sum()
-            // Increase the rate only for time spent after the plateau begins. Each accepted improvement
+            // Worker retirement leaves its paid time in the incumbent epoch. An accepted improvement
             // clears the extra debt, including when a worker's projected cutoff stays the same.
             val extraProofTime = if (includeStagnationAllowance) {
-                val plateau = (total - baseSliceMillis.milliseconds.inWholeNanoseconds).coerceAtLeast(0.0)
+                val epochTime = workers.indices.sumOf { arm ->
+                    if (workers[arm].auxiliaryProof) 0.0 else (elapsedNanos(arm) - baseline[arm]).coerceAtLeast(0.0)
+                }
+                val plateau = (epochTime - baseSliceMillis.milliseconds.inWholeNanoseconds).coerceAtLeast(0.0)
                 plateau * 0.25
             } else 0.0
             val cutoffBaseline = cutoffElapsed ?: baseline

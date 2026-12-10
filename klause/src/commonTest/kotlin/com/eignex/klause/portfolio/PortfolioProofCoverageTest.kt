@@ -123,23 +123,33 @@ class PortfolioProofCoverageTest {
         assertEquals(ordinary, funded)
     }
 
-    private fun retainedTurns(donor: ArmFamily, prioritizeStagnantProof: Boolean): Int {
+    @Test
+    fun `retiring a worker should preserve elapsed incumbent stagnation`() {
         val clock = TestTimeSource()
-        val visits = IntArray(3)
-        val workers = List(3) { arm ->
-            trackingWorker("worker$arm", arm, ScriptedSearch({ arm == 0 && it == 0 }) {
-                visits[arm]++
-                clock += 500.milliseconds
-            }).also {
-                if (arm == 0) it.family = donor
-                it.restartingSearch = arm != 1
-            }
-        }
-        Portfolio(workers, fixedBandit(3, 2), reseedStaleThreshold = 0).also {
+        var visits = 0
+        var retainedVisits = 0
+        val finished = TrackingResumableSearch(MinimizeResult.Unknown(TerminationReason.BudgetExhausted), onRun = {
+            clock += 8_000.milliseconds
+        })
+        val workers = listOf(
+            trackingWorker("finder", 0, ScriptedSearch({ it == 0 }) {
+                visits++
+                clock += 100.milliseconds
+            }).also { it.family = ArmFamily.LocalSearch },
+            trackingWorker("finished", 1, finished),
+            trackingWorker("retained", 2, ScriptedSearch({ false }) {
+                visits++
+                retainedVisits++
+                clock += 100.milliseconds
+            }),
+        )
+
+        Portfolio(workers, fixedBandit(3, 0), reseedStaleThreshold = 0).also {
             it.runTimeSource = clock
-            it.prioritizeStagnantProof = prioritizeStagnantProof
-        }.use { it.minimize(ExecutionControl { visits.sum() >= 32 }) }
-        return visits[1]
+            it.prioritizeStagnantProof = true
+        }.use { it.minimize(ExecutionControl { visits >= 12 }) }
+
+        assertEquals(11, retainedVisits)
     }
 
     @Test
@@ -304,5 +314,24 @@ class PortfolioProofCoverageTest {
 
         assertEquals(1, finished.closes)
         assertTrue(elapsed[2] >= (elapsed[0] - 500L + elapsed[2]) / 2 - 500L)
+    }
+
+    private fun retainedTurns(donor: ArmFamily, prioritizeStagnantProof: Boolean): Int {
+        val clock = TestTimeSource()
+        val visits = IntArray(3)
+        val workers = List(3) { arm ->
+            trackingWorker("worker$arm", arm, ScriptedSearch({ arm == 0 && it == 0 }) {
+                visits[arm]++
+                clock += 500.milliseconds
+            }).also {
+                if (arm == 0) it.family = donor
+                it.restartingSearch = arm != 1
+            }
+        }
+        Portfolio(workers, fixedBandit(3, 2), reseedStaleThreshold = 0).also {
+            it.runTimeSource = clock
+            it.prioritizeStagnantProof = prioritizeStagnantProof
+        }.use { it.minimize(ExecutionControl { visits.sum() >= 32 }) }
+        return visits[1]
     }
 }

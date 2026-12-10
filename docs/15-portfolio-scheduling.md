@@ -186,7 +186,8 @@ authority and does not change incumbent validation or terminal admission.
 In ordinary curated single-core numerical finite optimization, the schedule can
 redirect a discretionary heuristic turn to a retained proof worker once the
 incumbent stays unchanged for one base elapsed allowance. Each additional unit of
-active time in that window accrues up to another quarter for proof coverage. An
+active time in that window accrues up to another quarter for proof coverage.
+Time spent by a retired worker still counts toward the window. An
 improvement ends the extra coverage window. The work diagnostic schedule and
 explicit coverage controls use their configured shares throughout.
 
