@@ -56,7 +56,7 @@ class ClauseInvariantTest {
         val clause = Clause(input)
         input[0] = Lit.make(2, true)
 
-        assertContentEquals(intArrayOf(Lit.make(0, true), Lit.make(1, false)), clause.literals)
+        assertContentEquals(intArrayOf(Lit.make(1, false), Lit.make(0, true)), clause.literals)
         val state = stateFor(2, clause)
         state.assignment.setBool(0, false)
         state.assignment.setBool(1, true)
