@@ -7,6 +7,7 @@ import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.backtrack.PooledGuidanceKind
 import com.eignex.klause.backtrack.PooledGuidanceObservation
 import com.eignex.klause.backtrack.PooledGuidanceObserver
+import com.eignex.klause.backtrack.ReceiverWindowTrace
 import com.eignex.klause.backtrack.selector.VariableSelector
 import com.eignex.klause.localsearch.DefinitionalSweep
 import com.eignex.klause.lp.bounding.LpConfig
@@ -24,6 +25,7 @@ import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.StatelessSession
 import com.eignex.klause.solver.incumbent.CompletedEnginePublication
 import com.eignex.klause.solver.incumbent.EvidenceCertificate
+import com.eignex.klause.solver.incumbent.IncumbentSource
 import com.eignex.klause.solver.incumbent.ModelIdentity
 import com.eignex.klause.solver.objective.IncrementalObjective
 import com.eignex.klause.solver.objective.LinearObjective
@@ -120,6 +122,9 @@ internal class BacktrackWorkerConfig(
         lateinit var worker: PortfolioWorker
         val matchedPools = pools?.takeIf { it.identity?.matches(evidenceModel) != false }
         val workerLabel = "bt/${recipe.label}"
+        val receiver = if (onEvent != null && objective != null &&
+            (label == BacktrackArm.LpLbTree.label || label == BacktrackArm.LpDefault.label)
+        ) ReceiverWindowTrace { onEvent(workerLabel, SearchEvent.ReceiverQueryObservation(it)) } else null
         val workerEvent = onEvent?.let { sink -> { e: SearchEvent -> sink(workerLabel, e) } }
         var params = recipe.build(seed + 1000L + index, workerEvent)
         // The gap is in the portfolio's objective units, which only a worker on the pooled model shares.
@@ -250,24 +255,30 @@ internal class BacktrackWorkerConfig(
             }
             // One exchange supplies the version sequence used by this worker's subscription.
             (matchedPools?.acceptedIncumbents ?: matchedPools?.solutions)?.let { source ->
-                params = params.copy(pooledIncumbents = source.metered(meter), solutionPhasing = true)
+                val metered = source.metered(meter)
+                val observed = if (receiver == null) metered else IncumbentSource {
+                    metered.current()?.also(receiver::incumbent)
+                }
+                params = params.copy(pooledIncumbents = observed, solutionPhasing = true)
             }
         }
         // A pure CSP has no bound to prune on, so withBound is wired only when optimising.
         val withBound: ((BacktrackParams, () -> Double) -> BacktrackParams)? =
             if (objective != null) { p, supplier ->
-                p.copy(objectiveBoundSupplier = if (onLpQuery == null) supplier else {
+                p.copy(objectiveBoundSupplier = if (onLpQuery == null && receiver == null) supplier else {
                     { supplier().also { observedCutoff = it } }
                 })
             } else null
         val finite = LpSolveContext.finite(numericalLp)
-        val context = onLpQuery?.let { observer ->
-            finite.copy(onQuery = { observer(workerLabel, observedCutoff, it) })
-        } ?: finite
+        val context = if (onLpQuery == null && receiver == null) finite else finite.copy(onQuery = {
+            onLpQuery?.invoke(workerLabel, observedCutoff, it)
+            receiver?.query(observedCutoff, it)
+        })
         val mixedIntegerBlockFastPath = objective != null &&
             (label == BacktrackArm.SatOptimized.label || label == BacktrackArm.SelectorSwitch.label)
         val solver = BacktrackSolver(
             problem, context, matchedPools?.nativeProjection, mixedIntegerBlockFastPath, scopeFirstIntegerRow,
+            receiverTrace = receiver,
         )
         val session = StatelessSession(solver)
         worker = PortfolioWorker.of(

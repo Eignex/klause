@@ -1,0 +1,82 @@
+package com.eignex.klause.backtrack
+
+import com.eignex.klause.lp.engine.LpQueryObservation
+import com.eignex.klause.solver.Sample
+import com.eignex.klause.solver.incumbent.VerifiedIncumbent
+
+internal class ReceiverWindowTrace(private val emit: (String) -> Unit) {
+    private val events = ArrayList<String>()
+    private val owners = ArrayList<Any>()
+    private var omitted = 0
+    private var slices = 0
+    private var queries = 0
+    private var seenVersion = 0L
+
+    fun opened(work: Long, offered: Long, level: Int) {
+        slices++
+        record("open $slices $work $offered $level")
+    }
+
+    fun settled(work: Long, level: Int) {
+        record("settled $slices $work $level")
+    }
+
+    fun incumbent(value: VerifiedIncumbent<Sample, Double>) {
+        if (value.version == seenVersion) return
+        seenVersion = value.version
+        val witness = value.assignment
+        var hash = 1L
+        for (x in witness.ints) hash = combine(hash, x)
+        for (x in witness.bools) hash = combine(hash, if (x) 1L else 0L)
+        record("read $slices ${value.version} ${value.objective} $hash")
+    }
+
+    fun query(cutoff: Double?, query: LpQueryObservation) {
+        queries++
+        if (queries > 256) {
+            omitted++
+            return
+        }
+        val owner = owners.indexOfFirst { it === query.owner }.let { index ->
+            if (index >= 0) index else owners.size.also { owners.add(query.owner) }
+        }
+        val model = query.model
+        val doubles = model.doubleView
+        var objective = combine(1L, model.objConstantD.toBits())
+        var columns = 1L
+        var rows = 1L
+        var matrix = 1L
+        for (index in 0 until model.n) {
+            objective = combine(objective, model.costD(index).toBits())
+            columns = combine(columns, model.loShiftD(index).toBits())
+            val finiteUpper = doubles?.hasUpper?.get(index) ?: model.hasUpper[index]
+            columns = combine(columns, if (finiteUpper) model.upperD(index).toBits() else Long.MIN_VALUE)
+            matrix = combine(matrix, index.toLong())
+            model.forEachInColumnD(index) { row, value ->
+                matrix = combine(combine(matrix, row.toLong()), value.toBits())
+            }
+        }
+        for (index in 0 until model.m) rows = combine(rows, model.rhsD(index).toBits())
+        val basis = query.captureBasis()?.let { value ->
+            var hash = 1L
+            for (id in value.basicVars) hash = combine(hash, id.toLong())
+            for (status in value.status) hash = combine(hash, status.ordinal.toLong())
+            hash
+        }
+        record("query $slices $owner ${query.sequence} ${query.route} ${query.retained} ${query.workLimit} " +
+            "$cutoff $seenVersion ${model.n} ${model.m} $matrix $columns $rows $objective $basis")
+    }
+
+    private fun record(event: String) {
+        if (events.size < 1024) events.add(event) else omitted++
+    }
+
+    private fun combine(previous: Long, value: Long): Long = (previous xor value) * 1099511628211L
+
+    fun flush() {
+        emit("end $slices $queries $omitted")
+        events.forEach(emit)
+        events.clear()
+        owners.clear()
+    }
+}
