@@ -124,7 +124,9 @@ private class ConsumerRecordingFactory : LpEngineFactory {
         numericalDeductions: Boolean,
     ): ComponentLpSolverCapability {
         calls += DeclineCall.COMPONENT
-        val delegate = ProductionLpEngineFactory.newComponentSolver(model, parts, solvers, isolated, numericalDeductions)
+        val delegate = ProductionLpEngineFactory.newComponentSolver(
+            model, parts, solvers, isolated, numericalDeductions,
+        )
         return RecordingComponentSolver(delegate, calls)
     }
 

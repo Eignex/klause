@@ -183,7 +183,9 @@ class LpSolverTest {
                 isolated: IntArray,
                 numericalDeductions: Boolean,
             ): ComponentLpSolverCapability {
-                val delegate = ProductionLpEngineFactory.newComponentSolver(model, parts, solvers, isolated, numericalDeductions)
+                val delegate = ProductionLpEngineFactory.newComponentSolver(
+                    model, parts, solvers, isolated, numericalDeductions,
+                )
                 return object : ComponentLpSolverCapability, LpSolver by delegate {
                     override fun exactBound(
                         observer: LpCertificationObserver?,

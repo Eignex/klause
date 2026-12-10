@@ -695,11 +695,17 @@ class ComponentLpSolverTest {
             var constructed = 0
 
             assertFailsWith<LpProjectionStop> {
-                componentLpSolverOrNull(model, ExecutionControl.Never, { part, token ->
-                    constructed++
-                    RevisedSimplex(part, token)
-                }, { parent, parts, solvers, isolated -> ComponentLpSolver(parent, parts, solvers, isolated) },
-                projection)
+                componentLpSolverOrNull(
+                    model, ExecutionControl.Never,
+                    engine = { part, token ->
+                        constructed++
+                        RevisedSimplex(part, token)
+                    },
+                    component = { parent, parts, solvers, isolated ->
+                        ComponentLpSolver(parent, parts, solvers, isolated)
+                    },
+                    projection = projection,
+                )
             }
 
             assertEquals(0, constructed)

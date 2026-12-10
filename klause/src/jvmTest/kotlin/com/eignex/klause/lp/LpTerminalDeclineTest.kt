@@ -89,7 +89,9 @@ private class TerminalRecordingFactory : LpEngineFactory {
         solvers: List<LpSolver>,
         isolated: IntArray,
         numericalDeductions: Boolean,
-    ): ComponentLpSolverCapability = ProductionLpEngineFactory.newComponentSolver(model, parts, solvers, isolated, numericalDeductions)
+    ): ComponentLpSolverCapability = ProductionLpEngineFactory.newComponentSolver(
+        model, parts, solvers, isolated, numericalDeductions,
+    )
 
     override fun newRetainedComponentSolver(
         model: LpModel,
