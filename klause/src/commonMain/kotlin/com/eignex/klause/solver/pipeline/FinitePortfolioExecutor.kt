@@ -91,6 +91,7 @@ internal fun FinitePipeline.portfolioExecutor(
     improvementProofShare: Double = 0.5,
     deferLpProbes: Boolean = false,
     bufferedPublications: Boolean = false,
+    prioritizeStagnantProof: Boolean = false,
     includeRestartingProof: Boolean = false,
     probePolicy: InitialProbePolicy = InitialProbePolicy.ORDINARY,
     booleanProofTasks: Boolean? = false,
@@ -181,6 +182,8 @@ internal fun FinitePipeline.portfolioExecutor(
             reseedStaleThreshold = scenario.reseedStaleThreshold,
             rewardPolicy = scenario.rewardPolicy,
             improvementProofShare = improvementProofShare,
+            prioritizeStagnantProof = prioritizeStagnantProof && curatedPortfolio &&
+                probePolicy == InitialProbePolicy.ORDINARY && !deferLpProbes && !bufferedPublications,
             includeRestartingProof = includeRestartingProof,
             booleanProofTasks = booleanProofTasks,
             onProgress = if (scenario.reportPortfolioProgress) { event ->
