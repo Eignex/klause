@@ -83,6 +83,7 @@ private fun separatedProductMembers(members: Set<Double>, tolerance: SourceToler
     val relative = BigFraction.of(tolerance.relative.numerator, tolerance.relative.denominator)
     if (relative >= BigFraction.ONE) return false
     val relativeRadius = relative * (BigFraction.ONE - relative).reciprocal()
+
     // A selected constant c permits |x-c| <= max(absTol, relTol*max(|x|, |c|)).
     // Bounding |x| by |c| + |x-c| gives a conservative interval shared by the element and product checks.
     fun radius(value: BigFraction): BigFraction {
