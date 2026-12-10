@@ -11,6 +11,22 @@ import kotlin.test.assertTrue
 
 class LpDirectionalHistoryTest {
     @Test
+    fun `one parent cannot supply two reliability observations for a direction`() {
+        val history = LpDirectionalHistory({})
+        val variable = VarRef.IntVar(0)
+        val parent = Any()
+        history.beginNode(0)
+        history.record(0.0, parent)
+
+        repeat(2) {
+            history.recordProbe(variable, 0.5, false, 1.0, parent)
+            history.recordProbe(variable, 0.5, true, 1.0, parent)
+        }
+
+        assertTrue(history.score(variable, 0.5).isNaN())
+    }
+
+    @Test
     fun `candidate visits include each mature positive variable once`() {
         val history = LpDirectionalHistory({})
         val variables = (0 until 20).map { VarRef.Bool(it) }

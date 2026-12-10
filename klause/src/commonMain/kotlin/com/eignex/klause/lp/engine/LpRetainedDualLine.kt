@@ -3,6 +3,7 @@ package com.eignex.klause.lp.engine
 import com.eignex.klause.simplex.basis.IndexedVector
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.arrays.argsortBy
+import com.eignex.util.numbers.subExact
 import kotlin.math.abs
 
 internal fun hasZeroLogicalGain(
@@ -90,7 +91,7 @@ internal class LpRetainedDualLine(
     }
 
     // Finite bound flips consume part of the violation before a breakpoint stops the dual step.
-    fun proposal(upper: Boolean, violation: Double): Proposal? {
+    fun proposal(upper: Boolean, violation: Double, fundSort: ((Int) -> Boolean)? = null): Proposal? {
         val direction = if (upper) 1.0 else -1.0
         var count = 0
         for (column in effects.indices) {
@@ -98,7 +99,7 @@ internal class LpRetainedDualLine(
                 (basis.status[column] == VarStatus.FREE && effects[column] != 0.0)
             ) columns[count++] = column
         }
-        if (count == 0) return null
+        if (count == 0 || fundSort?.invoke(count) == false) return null
         val sorted = argsortBy(count, order, sortScratch) { left, right ->
             ratio[columns[left]].compareTo(ratio[columns[right]])
         }
@@ -177,4 +178,43 @@ internal fun certifyRetainedDualPair(
     val below = check(down, split, upper = true) ?: return null
     val above = check(up, split + 1L, upper = false) ?: return null
     return LpDirectionalBounds(below, above)
+}
+
+internal fun checkNumericalDualPair(
+    model: LpModel, column: Int, split: Long,
+    down: LpRetainedDualLine.Proposal?, up: LpRetainedDualLine.Proposal?, allowance: Long,
+    cancellation: ExecutionControl, observe: (LpProbeMetrics) -> Unit,
+): LpNumericalDirectionalBounds? {
+    val origin = model.exactState?.model?.column(column)?.origin?.exactLong() ?: return null
+    val relative = subExact(split, origin)
+    val exactLimit = 1L shl 53
+    if (relative !in -exactLimit until exactLimit) return null
+    val meter = LpProjectionMeter(allowance, minOf(allowance, Long.MAX_VALUE / 16L) * 16L, cancellation)
+    val checker = FloatDeductionCertificate.ChildBounds(model, meter)
+
+    fun child(dual: DoubleArray, endpoint: Long, upper: Boolean): Double? {
+        if (cancellation()) {
+            observe(LpProbeMetrics(0L, 0L, 0, LpProbeDecline.CANCELLED))
+            return null
+        }
+        val workBefore = meter.work
+        val bytesBefore = meter.allocation
+        val bound = try {
+            checker.lowerBound(dual, FloatChildSide(column, upper, endpoint.toDouble()))
+        } catch (_: LpProjectionStop) {
+            null
+        }
+        val decline = when {
+            cancellation() -> LpProbeDecline.CANCELLED
+            meter.decline != null -> LpProbeDecline.ALLOWANCE
+            bound == null -> LpProbeDecline.CERTIFICATE
+            else -> null
+        }
+        observe(LpProbeMetrics(0L, 0L, if (decline == null) 1 else 0, decline,
+            certificateWork = meter.work - workBefore, certificateAllocation = meter.allocation - bytesBefore))
+        return bound.takeIf { decline == null }
+    }
+    val below = down?.let { child(it.duals, relative, upper = true) }
+    val above = up?.takeIf { meter.decline == null }?.let { child(it.duals, relative + 1L, upper = false) }
+    return if (below == null && above == null) null else LpNumericalDirectionalBounds(below, above)
 }

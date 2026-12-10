@@ -2532,8 +2532,35 @@ internal class RevisedSimplex(
         source: LpProbeSource, column: Int, split: Long, allowance: Long, minimumGain: Double?,
         limits: ReconstructionLimits, policy: LpCertificationPolicy, token: ExecutionControl,
         observe: (LpProbeMetrics) -> Unit,
-    ): LpDirectionalBounds? {
-        fun decline(reason: LpProbeDecline): LpDirectionalBounds? {
+    ): LpDirectionalBounds? =
+        directionalBoundProposals(source, column, split, allowance, minimumGain, limits.maxAllocation > 0L,
+            token, observe) { state, down, up, work ->
+            certifyRetainedDualPair(state, column, split, checkNotNull(down), checkNotNull(up),
+                LpCertificationGrant(work, limits.maxAllocation), limits, policy, token, observe)
+        }
+
+    override fun numericalDirectionalBounds(
+        point: LpModel, column: Int, split: Long, allowance: Long, minimumGain: Double?,
+        token: ExecutionControl, directions: LpProbeDirections, observe: (LpProbeMetrics) -> Unit,
+    ): LpNumericalDirectionalBounds? {
+        val basis = optimalBasis ?: run {
+            observe(LpProbeMetrics(0L, 0L, 0, LpProbeDecline.NO_OPTIMUM))
+            return null
+        }
+        return directionalBoundProposals(LpProbeSource(point, basis), column, split, allowance, minimumGain, true,
+            token, observe, meterSorts = true, directions = directions) { _, down, up, work ->
+            checkNumericalDualPair(point, column, split, down, up, work, token, observe)
+        }
+    }
+
+    private fun <T> directionalBoundProposals(
+        source: LpProbeSource, column: Int, split: Long, allowance: Long, minimumGain: Double?,
+        hasAllocation: Boolean, token: ExecutionControl, observe: (LpProbeMetrics) -> Unit,
+        meterSorts: Boolean = false,
+        directions: LpProbeDirections = LpProbeDirections.BOTH,
+        check: (LpExactState, LpRetainedDualLine.Proposal?, LpRetainedDualLine.Proposal?, Long) -> T?,
+    ): T? {
+        fun decline(reason: LpProbeDecline): T? {
             observe(LpProbeMetrics(0L, 0L, 0, reason))
             return null
         }
@@ -2554,9 +2581,10 @@ internal class RevisedSimplex(
         }
         val sortPasses = Int.SIZE_BITS - numVars.countLeadingZeroBits()
         val transposeWork = 8L * m + maxOf(nnzB, factors.nnz).toLong() + factors.updateCount.toLong() * m
-        val pricingWork = 2L * colVal.size + (16L + 4L * sortPasses) * numVars
+        val sortWork = if (meterSorts) 0L else 4L * sortPasses * numVars
+        val pricingWork = 2L * colVal.size + 16L * numVars + sortWork
         val charge = transposeWork + pricingWork
-        if (charge >= allowance || limits.maxAllocation == 0L) return decline(LpProbeDecline.ALLOWANCE)
+        if (charge >= allowance || !hasAllocation) return decline(LpProbeDecline.ALLOWANCE)
         observe(LpProbeMetrics(transposeWork, 0L, 0))
         return try {
             val row = IndexedVector(m)
@@ -2578,20 +2606,34 @@ internal class RevisedSimplex(
             observe(LpProbeMetrics(pricingWork, 0L, 0))
             val line = LpRetainedDualLine(numerical, basis, dualValues, row, slot, tolerance, token)
             if (!line.price()) return decline(if (token()) LpProbeDecline.CANCELLED else LpProbeDecline.NO_OPTIMUM)
-            val down = line.proposal(upper = true, downViolation)
-                ?: return decline(LpProbeDecline.CERTIFICATE)
-            val up = line.proposal(upper = false, upViolation)
-                ?: return decline(LpProbeDecline.CERTIFICATE)
+            // Most columns do not enter either breakpoint list.
+            var certificateWork = allowance - charge - if (screen) screeningWork else 0L
+            var sortDeclined = false
+            val fundSort: ((Int) -> Boolean)? = if (meterSorts) { count ->
+                val passes = Int.SIZE_BITS - (count - 1).countLeadingZeroBits()
+                val work = 2L * count * passes
+                sortDeclined = work > certificateWork
+                if (!sortDeclined && work > 0L) {
+                    certificateWork -= work
+                    observe(LpProbeMetrics(work, 0L, 0))
+                }
+                !sortDeclined
+            } else null
+            fun proposalDecline(): LpProbeDecline =
+                if (sortDeclined) LpProbeDecline.ALLOWANCE else LpProbeDecline.CERTIFICATE
+            val down = if (directions == LpProbeDirections.UP) null else line.proposal(true, downViolation, fundSort)
+            if (down == null && !meterSorts) return decline(proposalDecline())
+            val up = if (directions == LpProbeDirections.DOWN) null else line.proposal(false, upViolation, fundSort)
+            if (up == null && !meterSorts || down == null && up == null) return decline(proposalDecline())
             if (minimumGain != null) {
                 val objectiveScale = state.model.objective.scale.approximation
-                if (!objectiveScale.isFinite() || objectiveScale <= 0.0 || minOf(down.gain, up.gain) <= 0.0 ||
-                    maxOf(down.gain, up.gain) / objectiveScale < minimumGain
+                val downGain = down?.gain ?: up?.gain ?: return decline(LpProbeDecline.GAIN)
+                val upGain = up?.gain ?: downGain
+                if (!objectiveScale.isFinite() || objectiveScale <= 0.0 || minOf(downGain, upGain) <= 0.0 ||
+                    maxOf(downGain, upGain) / objectiveScale < minimumGain
                 ) return decline(LpProbeDecline.GAIN)
             }
-            val certificateWork = allowance - charge - if (screen) screeningWork else 0L
-            certifyRetainedDualPair(state, column, split, down, up,
-                LpCertificationGrant(certificateWork, limits.maxAllocation), limits, policy, token,
-                observe)
+            check(state, down, up, certificateWork)
         } catch (_: ArithmeticException) {
             decline(LpProbeDecline.CHILD)
         }
