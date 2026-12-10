@@ -78,6 +78,7 @@ internal class FlatZincCompiler(
     internal val realLo = ArrayList<Double>()
     internal val realHi = ArrayList<Double>()
     internal val finiteFloatChoices = HashMap<Int, DoubleArray>()
+    internal val finiteFloatElements = HashMap<Int, FiniteFloatDomain>()
     internal val floatValueLiterals = HashMap<Pair<Int, Double>, Int>()
     internal val integerFloatSources = HashMap<Int, Int>()
 

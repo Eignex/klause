@@ -444,9 +444,10 @@ or non-optimal float point leaves the leaf undecided, and a search that ends wit
 undecided leaves and no answer reports unknown. An infeasible leaf LP refutes the leaf and keeps its lemma; a
 numerical refutation is the engine's, under its own scaled tolerance
 ([numerical deductions](21-lp-engine.md#numerical-and-exact-deductions)). The LP states
-only the envelope of an absolute value, an extremum, a finite membership or a choice
-product, and the closure of a disjunction, disequality or strict row, so a leaf whose
-float point lies off such a relation stays undecided. Minimization completes its leaves
+the envelope of an absolute value or finite membership and the closure of a disjunction,
+disequality or strict row. A declared singleton or a constant-array element selected by
+the leaf's integer index supplies an affine product row. Source acceptance checks the
+complete point. Minimization completes its leaves
 the same way when the objective reads no real coordinate. At zero tolerance a leaf with
 an absolute value, finite membership or choice product that the leaf LP leaves undecided
 is completed by an exact search over the linear encodings of the source relations at the

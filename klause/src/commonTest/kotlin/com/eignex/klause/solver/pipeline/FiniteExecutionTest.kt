@@ -303,6 +303,50 @@ class FiniteExecutionTest {
         "maximize y" to (FiniteSolveVerdict.UNKNOWN to null), "minimize x" to (FiniteSolveVerdict.OPTIMAL to -2.0),
         "maximize x" to (FiniteSolveVerdict.OPTIMAL to -3.0))
 
+    @Test
+    fun `a real product of indexed choices should reach its numerical optimum`() {
+        val source = """
+            var 1..3: a; var 1..3: b;
+            var 0.0..2.0: p; var 0.0..2.0: q; var float: z;
+            constraint array_float_element(a, [0.9, 1.1, 1.3], p);
+            constraint array_float_element(b, [0.9, 1.1, 1.3], q);
+            constraint int_ne(a, b);
+            constraint float_times(p, q, z);
+            solve maximize z;
+        """.trimIndent()
+
+        val reached = outcome(numerical, source)
+
+        assertEquals(FiniteSolveVerdict.OPTIMAL, reached.first)
+        assertEquals(-1.43, requireNotNull(reached.second), 1e-12)
+    }
+
+    @Test
+    fun `a real product with its result as an operand should keep the selected affine equality`() {
+        val source = """
+            var 1..2: i; var 0.0..1.0: p; var -2.0..2.0: z;
+            constraint array_float_element(i, [0.125, 0.25], p);
+            constraint float_times(p, z, z);
+            solve minimize z;
+        """.trimIndent()
+
+        assertEquals(FiniteSolveVerdict.OPTIMAL to 0.0, outcome(numerical, source))
+    }
+
+    @Test
+    fun `overlapping float choices should leave the numerical leaf undecided`() {
+        val source = """
+            var 1..2: i; var 0.0..2.0: p; var 90000.0..110000.0: q; var 100000.005..100000.005: z;
+            constraint int_eq(i, 1);
+            constraint array_float_element(i, [1.0, 1.00000005], p);
+            constraint float_eq(q, 100000.0);
+            constraint float_times(p, q, z);
+            solve satisfy;
+        """.trimIndent()
+
+        assertEquals(FiniteSolveVerdict.UNKNOWN, outcome(numerical, source).first)
+    }
+
     private val numerical = SemanticOverrides()
     private val exact = SemanticOverrides(feasibilityTolerance = SourceTolerance())
 
