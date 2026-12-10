@@ -836,11 +836,16 @@ internal class ResumableMinimize(
         // where it polls, and the default cadence is tuned by elapsed time, so the pause would land on a
         // different node on a faster machine and every counter downstream would follow.
         run.fixedCancellationCadence = slice.workBounded
+        val trace = solver.selectorGrantTrace
+        trace?.open(work, sliceNodes, session.explanationState)
         try {
             if (rebindable) externalCutoff()
             while (true) {
                 when (val e = runUntilEvent()) {
-                    is StepEvent.Incumbent -> onIncumbent(e.result)
+                    is StepEvent.Incumbent -> {
+                        trace?.publication(e.result.objective, work, session.explanationState)
+                        onIncumbent(e.result)
+                    }
 
                     is StepEvent.Terminal -> return e.result
 
@@ -861,6 +866,8 @@ internal class ResumableMinimize(
         } catch (failure: Throwable) {
             closeAfter(failure)
             throw failure
+        } finally {
+            if (!closed) trace?.settle(work, session.explanationState)
         }
     }
 
@@ -899,6 +906,7 @@ internal class ResumableMinimize(
 
     override fun close() {
         if (closed) return
+        solver.selectorGrantTrace?.flush()
         closed = true
         installation = null
         repairBinding = null
