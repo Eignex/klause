@@ -113,7 +113,7 @@ class SearchRun internal constructor(
     private fun blockRetryModel(model: AssembledSearchModel): SearchRunEvent? {
         stopBeforeModelBlock()?.let { return it }
         pendingRetryBlock = null
-        return when (session.blockModelAtRoot(model)) {
+        return when (blockModelAtRoot(model)) {
             ComponentResult.Consistent -> {
                 checkNotNull(leafRetries).restartSelected()
                 consumedModel = true
@@ -243,7 +243,7 @@ class SearchRun internal constructor(
             when (modelContinuation) {
                 SearchModelContinuation.Chronological -> if (!backtrack()) return stopAfterBacktrack()
 
-                SearchModelContinuation.BlockAtRoot -> when (session.blockModelAtRoot(checkNotNull(lastModel))) {
+                SearchModelContinuation.BlockAtRoot -> when (blockModelAtRoot(checkNotNull(lastModel))) {
                     ComponentResult.Consistent -> {
                         frames.clear()
                         consumedModel = true
@@ -440,9 +440,7 @@ class SearchRun internal constructor(
                         return stopAfterBacktrack()
                     }
 
-                    SearchModelContinuation.BlockAtRoot -> when (
-                        session.blockModelAtRoot(checkNotNull(lastModel))
-                    ) {
+                    SearchModelContinuation.BlockAtRoot -> when (blockModelAtRoot(checkNotNull(lastModel))) {
                         ComponentResult.Consistent -> {
                             frames.clear()
                             consumedModel = true
@@ -460,6 +458,11 @@ class SearchRun internal constructor(
             }
         }
         return null
+    }
+
+    private fun blockModelAtRoot(model: AssembledSearchModel): ComponentResult {
+        retractionObserver?.onRetraction(0, chronological = false)
+        return session.blockModelAtRoot(model)
     }
 
     private fun skipModel(): SearchRunEvent? {

@@ -104,6 +104,33 @@ class SearchRunTest {
     }
 
     @Test
+    fun `blocking a model at root reports nonchronological retraction`() {
+        val cp = CpSearchComponent(PropagationSession(Problem(1, 0, emptyArray(), emptyArray()).bake()),
+            branching = CpBranching.None)
+        val session = SearchSession(listOf(cp))
+        session.initialize()
+        val retractions = mutableListOf<Pair<Int, Boolean>>()
+        val observer = object : SearchRunObserver, SearchRetractionObserver {
+            override fun onRetraction(level: Int, chronological: Boolean) {
+                retractions += level to chronological
+            }
+        }
+        val run = session.openRun(1, observer = observer, modelContinuation = SearchModelContinuation.BlockAtRoot,
+            modelPolicy = object : SearchModelPolicy {
+                override fun onModel(model: AssembledSearchModel, context: SearchContext): SearchModelDisposition =
+                    SearchModelDisposition.Continue
+            },
+            lifecycle = object : SearchRunLifecycle {
+                override fun onModelBlocked(context: SearchContext): SearchRunDisposition =
+                    SearchRunDisposition.Pause
+            })
+
+        assertEquals(SearchRunEvent.Paused, run.next())
+
+        assertEquals(listOf(0 to false), retractions)
+    }
+
+    @Test
     fun `resolved retries should block models shared by overlapping retained prefixes`() {
         var declined = 0
         var requestRestart = false
