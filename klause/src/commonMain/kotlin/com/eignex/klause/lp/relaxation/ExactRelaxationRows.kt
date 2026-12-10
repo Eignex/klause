@@ -48,8 +48,10 @@ internal class ExactRelaxationRows {
         premises: LpRowPremises?,
     ) {
         rows[builder.rowCount] = Row(columns.copyOf(), coefficients.toList(), upper, upper - lower)
-        builder.addRealRange(columns, coefficients.map { it.toDouble() }.toDoubleArray(), lower.toDouble(),
-            upper.toDouble(), premises)
+        builder.addRealRange(
+            columns, coefficients.map { it.toDouble() }.toDoubleArray(), lower.toDouble(), upper.toDouble(),
+            premises, preserveFloatSides = false,
+        )
     }
 
     fun project(model: LpModel, cancellation: ExecutionControl): LpModel? {
