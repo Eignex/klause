@@ -36,9 +36,13 @@ A single Klause model can choose which jobs to run, keep shared equipment within
 
 ## The LP engine
 
-Klause has its own linear programming (LP) engine, written in Kotlin. It can reuse earlier calculations as the search progresses, helping it spot dead ends and skip choices that cannot improve on the best solution so far.
+Klause has its own linear programming (LP) engine, written in Kotlin. It uses a floating-point revised simplex with sparse LU factorization. The engine can reuse its basis as search tightens variable bounds and restores them on backtracking.
 
-For formats such as SMT-LIB, Klause checks LP results with exact arithmetic before using them to rule out choices or prove a result. MPS and FlatZinc use numerical checks with small tolerances by default. Pass `--exact` to require [exact checks](docs/21-lp-engine.md#lp-certification).
+Klause builds the LP from linear constraints and selected global constraints. For example, an equipment capacity limit can give the LP a lower bound on when a schedule can finish. The LP can tighten variable bounds, rule out branches that cannot improve the best solution, and explain conflicts using the original constraints and search decisions. Propagation and search enforce the full model. See [linear programming in Klause](docs/20-linear-programming.md).
+
+In exact mode, Klause checks LP results with exact arithmetic before using them to rule out choices or prove a result. SMT-LIB uses this mode by default. MPS and FlatZinc use numerical checks with small tolerances by default and also support exact mode. See the [LP engine documentation](docs/21-lp-engine.md#lp-certification).
+
+Z3's linear real arithmetic solver maintains an exact simplex tableau as search asserts bounds. CP-SAT reuses simplex state and rebuilds the LP matrix when the active set of rows changes. Klause's scoped LP can leave an inactive row in place, keeping the matrix layout when it backtracks. See [Z3's arithmetic documentation](https://z3prover.github.io/papers/programmingz3.html) and the [CP-SAT LP implementation](https://github.com/google/or-tools/blob/stable/ortools/sat/linear_programming_constraint.cc#L2106-L2112).
 
 ## Documentation
 
