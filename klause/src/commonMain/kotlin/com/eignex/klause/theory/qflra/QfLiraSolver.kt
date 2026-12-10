@@ -26,6 +26,7 @@ import com.eignex.klause.lp.engine.ExactLpNumber
 import com.eignex.klause.lp.engine.ExactLpSide
 import com.eignex.klause.lp.engine.LpBoundBatchResult
 import com.eignex.klause.lp.engine.LpCertificationObserver
+import com.eignex.klause.lp.engine.CertifiedLpResult
 import com.eignex.klause.lp.engine.LpCertifier
 import com.eignex.klause.lp.engine.LpCertifierCost
 import com.eignex.klause.lp.engine.LpClaim
@@ -222,6 +223,11 @@ class ExactLiraSearchComponent internal constructor(
     private var outcome: ComponentCheck? = null
     private var unconsumedLpPoint: List<BigFraction>? = null
     private var retainedLpPoint: List<BigFraction>? = null
+    private val pointUses = ArrayList<ExactLpPointUse>()
+    private var activePointUse: ExactLpPointUse? = null
+    private var candidateUse: ExactLpPointUse? = null
+    private var retainedPointUse: ExactLpPointUse? = null
+    private var hintPointUse: ExactLpPointUse? = null
     private var useSourcePolarityAtOpening = false
     private var crashViolatedLogicalsAtOpening = false
     private var firstNumericalQuery = true
@@ -234,6 +240,7 @@ class ExactLiraSearchComponent internal constructor(
         set(value) {
             field = value
             unconsumedLpPoint = null
+            candidateUse = null
             gmiAttempted = false
         }
     private var retainedGmiBasis: SmtGmiBasis? = null
@@ -324,6 +331,7 @@ class ExactLiraSearchComponent internal constructor(
                     primaryLpObserver?.observeSolve(metrics, component)
                 }
                 override fun observePhase(metrics: LpPhaseMetrics) {
+                    activePointUse?.recordClaim(metrics)
                     primaryLpObserver?.observePhase(metrics)
                 }
                 override fun observeBasisVerification(metrics: ExactBasisMetrics) {
@@ -463,6 +471,7 @@ class ExactLiraSearchComponent internal constructor(
                     else -> null
                 }
                 observeCompleteStage(if (preference == null) "POINT_HINT_NO_PREFERENCE" else "POINT_HINT_PREFERRED")
+                if (preference != null) hintPointUse?.usedHint()
                 preference
             }
         }
@@ -752,6 +761,7 @@ class ExactLiraSearchComponent internal constructor(
             if (hintStop() || operationStop() || pointHintStop()) return
             pointHintLevel = context.decisionLevel
             pointHintValues = retained
+            recordHintPoint(point)
             smtStats?.observePointHintCapture()
             observeCompleteStage("POINT_HINT_REUSE")
             return
@@ -813,8 +823,14 @@ class ExactLiraSearchComponent internal constructor(
         if (hintStop() || operationStop() || pointHintStop()) return
         pointHintLevel = context.decisionLevel
         pointHintValues = values
+        recordHintPoint(point)
         smtStats?.observePointHintCapture()
         observeCompleteStage("POINT_HINT_LP_CAPTURE")
+    }
+
+    private fun recordHintPoint(point: List<BigFraction>) {
+        hintPointUse = candidateUse.takeIf { point === candidate }
+        hintPointUse?.builtHints()
     }
 
     private fun hintTruth(
@@ -1065,6 +1081,8 @@ class ExactLiraSearchComponent internal constructor(
         lp.onRestart(context)
     }
     override fun close() {
+        for (use in pointUses) use.report(hashCode())
+        pointUses.clear()
         integerDifference?.close()
         integerDifference = null
         floatCandidate = null
@@ -1686,6 +1704,8 @@ class ExactLiraSearchComponent internal constructor(
         if (completeTraversalObserved && acceptsRetainedSourcePoint()) {
             if (!context.consumeCheck()) return ComponentResult.Indeterminate
             candidate = checkNotNull(retainedLpPoint).take(model.numRealVars)
+            candidateUse = retainedPointUse
+            candidateUse?.reusedOnSource()
             dirty = false
             observeCompleteStage("LP_SOURCE_POINT_RECHECK")
             if (unassignedBooleans > 0) capturePointHints(checkNotNull(candidate), context)
@@ -1716,6 +1736,8 @@ class ExactLiraSearchComponent internal constructor(
             system.acceptsPoint(retained, lpStop)
         ) {
             candidate = retained.take(model.numRealVars + model.numIntVars)
+            candidateUse = retainedPointUse
+            candidateUse?.reusedInLp()
             dirty = false
             observeCompleteStage("LP_POINT_RECHECK")
             if (bools.any { it == UNASSIGNED }) capturePointHints(checkNotNull(candidate), context)
@@ -1743,16 +1765,22 @@ class ExactLiraSearchComponent internal constructor(
         var result = measurePartialLinearPhase({ partialLinearNumericalNs += it }) {
             solvePrimaryLp(LpClaim.FEASIBLE_COMPLETION)
         }
+        var resultUse = pointUses.last()
         var projectedWitness: ExactLiraAssignment? = null
         if (result != null && result.verdict != LpVerdict.INFEASIBLE && system.usesStrictMargin &&
             !system.hasPositiveMargin(result.exactPrimal) && !operationStop()
         ) {
+            if (result.exactPrimal != null) resultUse.positiveMargin = false
             // The auxiliary margin can be zero at a point that satisfies every original strict row.
             if (complete && solveContext.certificationPolicy === ProductionLpCertificationPolicy) {
                 projectedWitness = checkedCompleteWitness(result.exactPrimal?.take(model.numRealVars))
             }
             if (projectedWitness == null) {
-                result = solvePrimaryLp(LpClaim.BOUND) ?: result
+                val bounded = solvePrimaryLp(LpClaim.BOUND)
+                if (bounded != null) {
+                    result = bounded
+                    resultUse = pointUses.last()
+                }
             }
         }
         if (complete) {
@@ -1783,18 +1811,24 @@ class ExactLiraSearchComponent internal constructor(
             outcome = ComponentCheck.Feasible
             observeCompleteStage("PROJECTED_SOURCE_POINT_ACCEPTED")
             smtStats?.observeCompleteSearchLinearPoint()
+            resultUse.completedWitness()
             LpClaim.FEASIBLE_COMPLETION.consumed(primaryLpObserver)
             return ComponentResult.Consistent
         }
-        candidate = result.exactPrimal?.takeIf(system::hasPositiveMargin)
+        candidate = result.exactPrimal?.takeIf { point ->
+            system.hasPositiveMargin(point).also { resultUse.positiveMargin = it }
+        }
             ?.take(model.numRealVars + model.numIntVars)
         if (candidate != null) {
+            candidateUse = resultUse
+            retainedPointUse = resultUse
             retainedLpPoint = system.retainCertifiedPoint(checkNotNull(result.witness))
             useSourcePolarityForRetainedPoint = sourcePolarity
         }
         unconsumedLpPoint = candidate
         val marginConflict = system.usesStrictMargin && result.lowerBound?.let { it >= BigFraction.ZERO } == true
         if (result.verdict == LpVerdict.INFEASIBLE || marginConflict) {
+            resultUse.publishedConflict()
             val support = if (marginConflict) result.bound?.support else result.conflictSupport
             val explanation = lp.explainConflict(support, context)
             smtStats?.observeConflict(explanation)
@@ -1821,10 +1855,20 @@ class ExactLiraSearchComponent internal constructor(
         return ComponentResult.Consistent
     }
 
-    private fun solvePrimaryLp(claim: LpClaim) =
-        lp.solve(sparsePointRecovery = true, claim = claim).also {
-            primaryLpObserver?.observeDualLeavingPricing(lp.lastMetrics)
+    private fun solvePrimaryLp(claim: LpClaim): CertifiedLpResult? {
+        val use = ExactLpPointUse(pointUses.size + 1, claim, context?.decisionLevel ?: -1, unassignedBooleans)
+        pointUses += use
+        activePointUse = use
+        val started = TimeSource.Monotonic.markNow()
+        return try {
+            lp.solve(sparsePointRecovery = true, claim = claim).also {
+                use.finish(it, started.elapsedNow().inWholeNanoseconds)
+                primaryLpObserver?.observeDualLeavingPricing(lp.lastMetrics)
+            }
+        } finally {
+            activePointUse = null
         }
+    }
 
     private fun tryIntegerDifference(context: SearchContext): ComponentResult? {
         val difference = integerDifference ?: return null
@@ -2199,6 +2243,7 @@ class ExactLiraSearchComponent internal constructor(
     private fun captureCompleteWitness(point: List<BigFraction>?) {
         assignment = checkedCompleteWitness(point) ?: return
         outcome = ComponentCheck.Feasible
+        if (point === candidate) candidateUse?.completedWitness()
         if (point === unconsumedLpPoint) {
             unconsumedLpPoint = null
             LpClaim.FEASIBLE_COMPLETION.consumed(primaryLpObserver)
