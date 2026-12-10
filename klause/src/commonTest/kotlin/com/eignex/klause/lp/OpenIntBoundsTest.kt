@@ -1,5 +1,6 @@
 package com.eignex.klause.lp
 
+import com.eignex.klause.RuntimeInitializedTest
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.lp.engine.LpSolveContext
@@ -8,7 +9,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-class OpenIntBoundsTest {
+class OpenIntBoundsTest : RuntimeInitializedTest() {
 
     @Test
     fun `numerical probing should leave a side open when a rounded coefficient hides its ray`() {

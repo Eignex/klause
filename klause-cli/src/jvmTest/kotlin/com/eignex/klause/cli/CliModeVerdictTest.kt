@@ -23,6 +23,7 @@ import com.eignex.kumulant.stat.summary.SumResult
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.parseBigInt
+import org.junit.BeforeClass
 import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -32,9 +33,19 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 class CliModeVerdictTest {
+    companion object {
+        private const val BOUND_ONLY_OBJECTIVE = "var 0.0..1.0: x :: output_var; solve minimize x;"
+
+        @JvmStatic
+        @BeforeClass
+        fun initializeFloatMinimization() {
+            CliModeVerdictTest().solveFlatZinc(BOUND_ONLY_OBJECTIVE, "-s", "--presolve", "off")
+        }
+    }
+
     @Test
     fun `a bound only float objective should complete numerically`() {
-        val out = solveFlatZinc("var 0.0..1.0: x :: output_var; solve minimize x;", "-s", "--presolve", "off")
+        val out = solveFlatZinc(BOUND_ONLY_OBJECTIVE, "-s", "--presolve", "off")
 
         assertTrue("==========" in out.lines(), out)
         assertFalse("lpPhase_EXACT_LADDER_" in out, out)
