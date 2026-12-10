@@ -1,5 +1,6 @@
 package com.eignex.klause.lp.bounding
 
+import com.eignex.klause.ir.Term
 import com.eignex.klause.lp.cut.NumericalMpsCutSource
 import com.eignex.klause.lp.cut.NumericalMpsCuts
 import com.eignex.klause.lp.engine.Basis
@@ -21,16 +22,32 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
 import com.eignex.util.numbers.BigFraction
 import kotlin.math.abs
+import kotlin.math.ceil
+import kotlin.math.floor
 import kotlin.math.nextDown
 import kotlin.math.nextUp
 
-internal class NumericalCutTrial(source: NumericalMpsCutSource) {
+internal class NumericalCutTrial(private val source: NumericalMpsCutSource) {
     private class OpenReceipt(val shortfall: Double, val family: CutFamily, val fields: String)
 
+    private class ScopedBound(
+        val bound: Double,
+        val cutFreeUpper: Double,
+        val scope: LongArray,
+        val family: CutFamily,
+        val receipt: String,
+    )
+
     private val separator = NumericalMpsCuts(source)
+    private val sourceIntColumns = source.columns.indices.filter { j ->
+        val term = source.columns[j]
+        term != NumericalMpsCuts.UNMAPPED_TERM && Term.isInt(term)
+    }.toIntArray()
+    private val retained = ArrayList<ScopedBound>()
     private var consultations = 0
     private var recorded = 0
     private var recordedProjectionDeclines = 0
+    private var recordedInherited = 0
     private var uncutBasis: Basis? = null
     private var closestOpen: OpenReceipt? = null
 
@@ -51,12 +68,40 @@ internal class NumericalCutTrial(source: NumericalMpsCutSource) {
         searchCutoff: Double,
         cancellation: ExecutionControl,
     ): Boolean = with(engine) {
-        if (consultations >= MAX_CONSULTATIONS || !baseline.optimal || session.decisionLevel == 0 ||
-            lpWorkAllowanceSpent() || cancellation()
-        ) return false
+        if (session.decisionLevel == 0 || lpWorkAllowanceSpent() || cancellation()) return false
+        val threshold = cutoff.toDouble().nextDown()
+        val inherited = retained.firstOrNull {
+            it.bound >= threshold && it.cutFreeUpper < threshold && exact(it.bound) >= cutoff &&
+                covers(this, session, it, cancellation)
+        }
+        if (inherited != null && !cancellation() && !lpWorkAllowanceSpent()) {
+            val incumbent = fixingCutoff.takeIf { it.isFinite() } ?: searchCutoff
+            val stats = sink.lp.cutLifecycle
+            if (recordedInherited < MAX_RECEIPTS) {
+                recordedInherited++
+                val current = sourceIntColumns.joinToString("_") { j ->
+                    val d = session.intDomain(Term.intVar(source.columns[j]))
+                    "${d.min}-${d.max}"
+                }
+                noteNodeOverhead(sourceIntColumns.size.toLong() + inherited.receipt.length)
+                stats.event(inherited.family, "FLOAT_INHERITED_RECEIPT",
+                    "D${session.decisionLevel}_A${bits(incumbent)}_${bits(cutoff.toDouble())}" +
+                        "_P${current}_FROM${inherited.receipt}")
+            }
+            if (source.inheritedCutReceiptOnly) {
+                stats.event(inherited.family, "FLOAT_RECEIVER", "INHERITED_WITHHELD")
+                return false
+            }
+            if (cancellation() || lpWorkAllowanceSpent()) return false
+            recordPruneBound(inherited.bound)
+            sink.lp.observePrune()
+            stats.event(inherited.family, "CHECKED_USE", "INHERITED_BOUND_PRUNE")
+            LpClaim.BOUND.consumed(sink.lp.certificationObserver(LpRoute.NODE))
+            return true
+        }
+        if (consultations >= MAX_CONSULTATIONS || !baseline.optimal) return false
         val grant = minOf(nodeQueryWorkBudget() ?: Long.MAX_VALUE, nodeWorkBudget().takeIf { it > 0L }
             ?: Long.MAX_VALUE, MAX_WORK)
-        val threshold = cutoff.toDouble().nextDown()
         val baselinePoint = upperObjective(baseline.objective + base.objectiveConstant.toDouble())
         if (grant <= 0L || (ordinaryBound == null && !(baselinePoint < threshold))) return false
         consultations++
@@ -226,8 +271,15 @@ internal class NumericalCutTrial(source: NumericalMpsCutSource) {
         val prune = exact(full) >= cutoff
         if (!prune) {
             val shortfall = (cutoff.toDouble() - full) / maxOf(1.0, abs(cutoff.toDouble()))
+            val keep = sourcePoint < full &&
+                (retained.size < MAX_RETAINED || (retained.lastOrNull()?.bound ?: Double.POSITIVE_INFINITY) < full)
+            var fields: String? = null
             if (shortfall < (closestOpen?.shortfall ?: Double.POSITIVE_INFINITY)) {
-                closestOpen = OpenReceipt(shortfall, family, receipt())
+                fields = receipt()
+                closestOpen = OpenReceipt(shortfall, family, fields)
+            }
+            if (keep && !cancellation() && !lpWorkAllowanceSpent()) {
+                retain(this, session, point.primal, full, sourcePoint, family, fields ?: receipt())
             }
             event("FLOAT_RECEIVER", "STRONGER_NODE_OPEN")
             return false
@@ -243,6 +295,60 @@ internal class NumericalCutTrial(source: NumericalMpsCutSource) {
         true
     }
 
+    // Both the saved proof's interval box and a cut-free point must survive. A tighter
+    // interval may invalidate the cut-free point even while preserving the proof.
+    private fun covers(
+        engine: LpEngine,
+        session: PropagationSession,
+        bound: ScopedBound,
+        stop: ExecutionControl,
+    ): Boolean {
+        engine.noteNodeOverhead(sourceIntColumns.size.toLong())
+        for (i in sourceIntColumns.indices) {
+            if (stop()) return false
+            val domain = session.intDomain(Term.intVar(source.columns[sourceIntColumns[i]]))
+            val offset = 4 * i
+            if (domain.min < bound.scope[offset] || domain.max > bound.scope[offset + 1] ||
+                domain.min > bound.scope[offset + 2] || domain.max < bound.scope[offset + 3]
+            ) return false
+        }
+        return true
+    }
+
+    @Suppress("LongParameterList", "ReturnCount")
+    private fun retain(
+        engine: LpEngine,
+        session: PropagationSession,
+        point: DoubleArray,
+        lower: Double,
+        cutFreeUpper: Double,
+        family: CutFamily,
+        receipt: String,
+    ) {
+        if (4L * Long.SIZE_BYTES * sourceIntColumns.size + 2L * receipt.length > MAX_RECEIPT_BYTES) return
+        engine.noteNodeOverhead(4L * sourceIntColumns.size * (1L + retained.size))
+        val scope = LongArray(4 * sourceIntColumns.size)
+        for (i in sourceIntColumns.indices) {
+            val j = sourceIntColumns[i]
+            val domain = session.intDomain(Term.intVar(source.columns[j]))
+            val value = point[j]
+            if (!value.isFinite() || value < Long.MIN_VALUE.toDouble() || value >= Long.MAX_VALUE.toDouble()) return
+            scope[4 * i] = domain.min
+            scope[4 * i + 1] = domain.max
+            scope[4 * i + 2] = floor(value).toLong()
+            scope[4 * i + 3] = ceil(value).toLong()
+        }
+        val duplicate = retained.indexOfFirst { existing -> existing.scope.contentEquals(scope) }
+        if (duplicate >= 0) {
+            if (retained[duplicate].bound >= lower) return
+            retained.removeAt(duplicate)
+        }
+        retained.add(ScopedBound(lower, cutFreeUpper, scope, family, receipt))
+        retained.sortByDescending { it.bound }
+        if (retained.size > MAX_RETAINED) retained.removeAt(retained.lastIndex)
+        engine.sink.lp.cutLifecycle.event(family, "FLOAT_RECEIVER", "INHERITED_RETAINED")
+    }
+
     private fun upperObjective(value: Double): Double =
         (value + FLOAT_EVIDENCE_TOLERANCE * maxOf(1.0, abs(value))).nextUp()
 
@@ -253,6 +359,8 @@ internal class NumericalCutTrial(source: NumericalMpsCutSource) {
         private val FAMILY = CutFamily.SOURCE_AGGREGATION
         private const val MAX_CONSULTATIONS = 64
         private const val MAX_RECEIPTS = 4
+        private const val MAX_RETAINED = 8
+        private const val MAX_RECEIPT_BYTES = 16L * 1024L
         private const val MAX_WORK = 750_000L
         private const val MAX_SCAN_WORK = 60_000L
         private const val ALLOCATION = 8L * 1024 * 1024

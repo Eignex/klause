@@ -16,6 +16,7 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.bigIntOf
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
@@ -32,7 +33,42 @@ class NumericalCutTrialTest {
         assertFalse(prunes(0.75, sourceCuts = true))
     }
 
-    private fun prunes(cutoff: Double, sourceCuts: Boolean): Boolean {
+    @Test
+    fun `a stronger incumbent should consume a cut bound on its committed scope`() {
+        withWorker(sourceCuts = true) { engine, session, sink ->
+            assertFalse(query(engine, session, sink, 0.75))
+
+            assertTrue(query(engine, session, sink, 0.65))
+
+            assertEquals(1L, inheritedPrunes(sink))
+        }
+    }
+
+    @Test
+    fun `releasing a committed premise should prevent inherited pruning`() {
+        withWorker(sourceCuts = true) { engine, session, sink ->
+            assertFalse(query(engine, session, sink, 0.75))
+            session.popLast()
+            session.pinInt(1, 1)
+
+            query(engine, session, sink, 0.65)
+
+            assertEquals(0L, inheritedPrunes(sink))
+        }
+    }
+
+    private fun inheritedPrunes(sink: SolveStatsSink): Long =
+        sink.lp.snapshot().phases.values.sumOf { it.outcomes["INHERITED_BOUND_PRUNE"] ?: 0L }
+
+    private fun prunes(cutoff: Double, sourceCuts: Boolean): Boolean = withWorker(sourceCuts) { engine, session, sink ->
+        query(engine, session, sink, cutoff)
+    }
+
+    private fun query(engine: LpEngine, session: PropagationSession, sink: SolveStatsSink, cutoff: Double): Boolean =
+        engine.lpBoundAndFix(assertNotNull(engine.lpRelaxer), session, cutoff, sink, -1, true,
+            ExecutionControl.Never).prune
+
+    private fun <T> withWorker(sourceCuts: Boolean, run: (LpEngine, PropagationSession, SolveStatsSink) -> T): T {
         val policy = SemanticOverrides(feasibilityTolerance = SourceTolerance(
             absolute = SemanticRational.of(BIG_ONE, bigIntOf(10L)),
         ))
@@ -53,8 +89,7 @@ class NumericalCutTrialTest {
         return LpEngine(view.model, objective, LpParams(lpConfig = lp), sink,
             solveContext = LpSolveContext.finite(numerical = true)).use { engine ->
             engine.cpAdapter.attach(session, feasibility = false)
-            engine.lpBoundAndFix(assertNotNull(engine.lpRelaxer), session, cutoff, sink, -1, true,
-                ExecutionControl.Never).prune
+            run(engine, session, sink)
         }
     }
 }

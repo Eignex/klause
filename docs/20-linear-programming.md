@@ -787,6 +787,11 @@ prunes when its checked float multipliers cite an installed row, it strengthens
 the available comparisons and it closes the live incumbent cutoff. The worker
 releases the sibling at the end of the query.
 
+A checked open bound can stay with the ordinary worker. A later LP consultation
+reuses it only when the committed integer intervals imply its saved scope,
+the cut-free point remains in those intervals, and the bound crosses the
+live cutoff while the cut-free point remains below it.
+
 The root query uses the same source relaxation without committed restrictions
 and can publish an accepted-set bound. When the aggregate selector finds no row,
 it can check an objective lower bound on each face of a fractional source
