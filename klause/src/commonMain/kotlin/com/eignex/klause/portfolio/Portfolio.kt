@@ -27,6 +27,7 @@ import com.eignex.klause.solver.resources.LS_INSTRUCTIONS_PER_WORK
 import com.eignex.klause.solver.result.BooleanProofStats
 import com.eignex.klause.solver.result.HeuristicStartStats
 import com.eignex.klause.solver.result.MinimizeResult
+import com.eignex.klause.solver.result.SharingChannel
 import com.eignex.klause.solver.result.SolveStats
 import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.solver.result.UnsoundnessException
@@ -477,7 +478,7 @@ class Portfolio(
         terminalCheck: PortfolioTerminalCheck?,
         onAccepted: ((AcceptedPortfolioIncumbent<V>) -> Unit)?,
     ): MinimizeResult {
-        val run = Schedule(cancellation, arrayOfNulls<ResumableSearch>(workers.size))
+        val run = Schedule(cancellation, arrayOfNulls<ResumableSearch>(workers.size), traceProofSlices = true)
         val incumbent = incumbents.exchange
         if (incumbent.current() != null) {
             run.endFeasibilityCoverage()
@@ -549,7 +550,19 @@ class Portfolio(
             val r = candidate.assignment
             if (claim.fault != null || !incumbents.isImproving(candidate.objective)) return
             val started = runTimeSource.markNow()
+            val capture = claim.proofSlice
+            if (capture != null && capture.drainsAtFirstCheck == null) {
+                capture.drainsAtFirstCheck = capture.drainCount
+                capture.workAtFirstCheck = run.handles[claim.arm]?.work
+            }
             val verification = verifyWitness(workers[claim.arm], r.sample, r.objective)
+            if (capture != null && capture.firstCheck == null) {
+                capture.firstCheck = when (verification) {
+                    is Verification.Accepted -> "accepted"
+                    is Verification.Rejected -> "rejected"
+                    is Verification.Indeterminate -> "indeterminate"
+                }
+            }
             claim.verified(verification)
             claim.checkingNanos += started.elapsedNow().inWholeNanoseconds
             if (verification !is Verification.Accepted) return
@@ -726,6 +739,11 @@ class Portfolio(
                 claim.checkingNanos += checkingStarted.elapsedNow().inWholeNanoseconds
             }
             claim.trialTime = evaluationStarted.elapsedNow()
+            claim.proofSlice?.let { slice ->
+                slice.offeredMillis = offeredMillis
+                slice.repaidWork = (handle as? SliceWorkAccounting)?.repaidWork
+                slice.workAtEnd = handle?.work
+            }
             run.locked {
                 run.observeContinuation(claim, handle, !opening, work, offeredMillis, terminal, failure)
                 val checkingStarted = runTimeSource.markNow()
@@ -872,6 +890,30 @@ class Portfolio(
         return if (reason == null) Verification.Accepted(Candidate(sample, value)) else Verification.Rejected(reason)
     }
 
+    private class ProofSliceCapture(val ordinal: Int, val workAtStart: Long?) {
+        val imports = ArrayList<PortfolioEvent.ClauseDrain>()
+        val otherImports = ArrayList<PortfolioEvent.SliceImport>()
+        var drainCount = 0
+        var otherImportCount = 0
+        var offeredMillis: Long? = null
+        var repaidWork: Long? = null
+        var workAtEnd: Long? = null
+        var drainsAtFirstCheck: Int? = null
+        var workAtFirstCheck: Long? = null
+        var firstCheck: String? = null
+
+        fun recordDrain(drain: PortfolioEvent.ClauseDrain) {
+            drainCount++
+            if (imports.size < 64) imports.add(drain)
+        }
+
+        fun recordOtherImport(channel: SharingChannel, revision: Long, count: Int) {
+            if (channel == SharingChannel.Clauses) return
+            otherImportCount++
+            if (otherImports.size < 64) otherImports.add(PortfolioEvent.SliceImport(channel, revision, count))
+        }
+    }
+
     // A whole segment is the arm's share of the entire solve, run on a lane of its own until the run ends.
     private inner class Claim(
         val arm: Int,
@@ -898,6 +940,7 @@ class Portfolio(
         var initializationWork = 0L
         var selectedPhase = PortfolioPhase.FEASIBILITY
         var includesWorkRepayment = false
+        var proofSlice: ProofSliceCapture? = null
 
         fun verified(verdict: Verification<*, *>?) {
             if (verdict != null && verificationWork < Long.MAX_VALUE) verificationWork++
@@ -931,7 +974,16 @@ class Portfolio(
     // locked; a handle is advanced only by the lane holding its arm; preparation hints are read only while the arm
     // is idle.
     @Suppress("TooGenericExceptionCaught")
-    private inner class Schedule<H : AutoCloseable>(cancellation: ExecutionControl, val handles: Array<H?>) {
+    private inner class Schedule<H : AutoCloseable>(
+        cancellation: ExecutionControl,
+        val handles: Array<H?>,
+        traceProofSlices: Boolean = false,
+    ) {
+        private val tracedProofArm =
+            if (traceProofSlices && lanes == 1 && diagnostics == null && onProgress != null) {
+                workers.indexOfFirst { it.label == "bt/lp-aggressive" }
+            } else -1
+        private val proofSlices = if (tracedProofArm >= 0) ArrayList<PortfolioEvent.ProofSlice>(5) else null
         private val scopedReward = if (rewardPolicy is SourceRateReward)
             rewardPolicy.fresh(workers.map { it.family }) else rewardPolicy
         val pricesAcceptedGains: Boolean get() = scopedReward is SourceRateReward
@@ -1171,6 +1223,7 @@ class Portfolio(
             val notification = runCatching {
                 diagnostics?.onEvent?.invoke(finished)
                 onProgress?.invoke(finished)
+                proofSlices?.forEach { onProgress?.invoke(it) }
             }
             if (failure != null) {
                 notification.exceptionOrNull()?.takeUnless { it === failure }?.let(failure::addSuppressed)
@@ -1188,9 +1241,22 @@ class Portfolio(
                 while (!token() && (diagnostics == null || chargedWork < diagnostics.workLimit)) {
                     val claim = claim(index) ?: break
                     val started = runTimeSource.markNow()
+                    val slices = proofSlices
+                    val tracedMeter = if (slices != null && claim.arm == tracedProofArm && slices.size < 5 &&
+                        claim.selectedPhase == PortfolioPhase.FEASIBILITY
+                    ) {
+                        val capture = ProofSliceCapture(slices.size + 1, handles[claim.arm]?.work)
+                        claim.proofSlice = capture
+                        workers[claim.arm].sharingMeter?.also { meter ->
+                            meter.onClauseDrain = capture::recordDrain
+                            meter.onImport = capture::recordOtherImport
+                        }
+                    } else null
                     try {
                         segment(claim)
                     } finally {
+                        tracedMeter?.onClauseDrain = null
+                        tracedMeter?.onImport = null
                         val spent = started.elapsedNow().inWholeNanoseconds
                         locked {
                             busy[claim.arm] = false
@@ -1539,6 +1605,14 @@ class Portfolio(
             recorded[arm] = true
             progressLog.record(settled, claim.checkingNanos)
             onProgress?.invoke(PortfolioEvent.Progressed(settled))
+            claim.proofSlice?.let { slice ->
+                proofSlices?.add(PortfolioEvent.ProofSlice(
+                    slice.ordinal, claim.segment, claim.handleNodes, slice.offeredMillis, slice.repaidWork,
+                    work, claim.trialTime.inWholeMilliseconds, claim.verificationWork, claim.improved,
+                    slice.workAtStart, slice.workAtEnd, slice.drainsAtFirstCheck, slice.workAtFirstCheck,
+                    slice.firstCheck, slice.drainCount, slice.imports, slice.otherImportCount, slice.otherImports,
+                ))
+            }
             val reward = if (failed || claim.fault != null) {
                 (scopedReward as? SourceRateReward)?.reward(settled)
                 0.0
