@@ -21,6 +21,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class NumericalMpsCutsTest {
@@ -101,6 +102,20 @@ class NumericalMpsCutsTest {
 
         val cut = cuts.single()
         assertTrue(cut.columns.indices.sumOf { cut.coefficients[it] * point[cut.columns[it]] } > cut.rhs)
+    }
+
+    @Test
+    fun `checking a float point should enforce the committed integer interval`() {
+        val source = source()
+        val view = assertNotNull(lowerLinearSource(source, ProblemSettings(), true, ExecutionControl.Never))
+        val separator = NumericalMpsCuts(NumericalMpsCutSource(source, view.columns))
+        val session = PropagationSession(view.model)
+        session.pinInt(0, 0)
+        val node = assertNotNull(separator.sourceNode(session, ExecutionControl.Never))
+
+        val ceiling = separator.checkedPointCeiling(node, doubleArrayOf(0.5, 0.2), ExecutionControl.Never)
+
+        assertNull(ceiling)
     }
 
     private fun source(realUpper: String? = null): LinearSourceProblem {

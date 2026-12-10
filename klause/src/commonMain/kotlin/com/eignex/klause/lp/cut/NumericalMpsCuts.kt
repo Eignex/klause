@@ -343,6 +343,30 @@ internal class NumericalMpsCuts(private val source: NumericalMpsCutSource) {
             SOURCE_BATCH, stop, observe)
     }
 
+    @Suppress("ReturnCount")
+    fun checkedPointCeiling(node: SourceNode, point: DoubleArray, stop: ExecutionControl): Double? {
+        val input = prepared ?: return null
+        if (point.size != input.columns.size) return null
+        val objective = source.model.objective ?: return null
+        val sign = if (objective.sense == ObjectiveSense.MAXIMIZE) -1.0 else 1.0
+        var value = Enclosure.point(sign * objective.constant.toDouble())
+        for (j in point.indices) {
+            stop.charge(1L)
+            if (stop() || !point[j].isFinite() || point[j] < node.lower[j] || point[j] > node.upper[j]) return null
+            value += Enclosure.point(input.objective[j]).scaled(point[j])
+        }
+        for (side in input.sides) {
+            stop.charge(1L + side.columns.size)
+            if (stop()) return null
+            var activity = Enclosure.ZERO
+            for (j in side.columns.indices) {
+                activity += Enclosure.point(side.coefficients[j]).scaled(point[side.columns[j]])
+            }
+            if (!(activity.upper <= side.rhs)) return null
+        }
+        return value.upper.takeIf(Double::isFinite)
+    }
+
     @Suppress("ReturnCount", "CyclomaticComplexMethod", "LongMethod")
     private fun select(
         input: Prepared,

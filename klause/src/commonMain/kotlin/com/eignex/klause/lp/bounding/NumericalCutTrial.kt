@@ -165,18 +165,34 @@ internal class NumericalCutTrial(source: NumericalMpsCutSource) {
         }
         uncutBasis = point.basis
         uncutOptimal = point.optimal
-        val sourcePoint = upperObjective(point.objective)
-        if (!point.optimal || !(sourcePoint < threshold) || cancellation() || lpWorkAllowanceSpent()) {
-            event("FLOAT_RECEIVER", if (point.optimal) "UNCUT_POINT_AT_CUTOFF" else "UNCUT_TRUNCATED")
+        val sourcePoint = if (point.optimal) upperObjective(point.objective) else {
+            event("FLOAT_RECEIVER", "UNCUT_TRUNCATED")
+            separator.checkedPointCeiling(source, point.primal, scan(minOf(available() / 8L, MAX_SCAN_WORK)))?.also {
+                event("FLOAT_RECEIVER", "UNCUT_TRUNCATED_POINT_CHECKED")
+            } ?: run {
+                event("FLOAT_RECEIVER", "UNCUT_TRUNCATED_POINT_DECLINED")
+                return false
+            }
+        }
+        if (!(sourcePoint < threshold) || cancellation() || lpWorkAllowanceSpent()) {
+            event("FLOAT_RECEIVER", "UNCUT_POINT_AT_CUTOFF")
             return false
         }
         charge(uncutModel.extent())
         fun openSide(stage: String): (Int, Boolean) -> Unit = { column, lower ->
             event(stage, "C${column}_${if (lower) "LOWER" else "UPPER"}")
         }
-        val uncutBound = FloatDeductionCertificate.of(uncutModel, point.duals,
-            node = FloatNodeView(uncutModel, null, openSide("FLOAT_UNCUT_OPEN_SIDE"), true))?.lowerBound
-            ?: run {
+        val uncutView = FloatNodeView(uncutModel, null, openSide("FLOAT_UNCUT_OPEN_SIDE"), true)
+        fun boxBound(): Double? {
+            val work = uncutModel.extent()
+            if (work > available() || cancellation()) return null
+            charge(work)
+            return FloatDeductionCertificate.of(uncutModel, DoubleArray(uncutModel.m), node = uncutView)?.lowerBound
+        }
+        val uncutBound = FloatDeductionCertificate.of(uncutModel, point.duals, node = uncutView)?.lowerBound
+            ?: boxBound()?.also {
+                event("FLOAT_RECEIVER", "UNCUT_BOX_BOUND")
+            } ?: run {
                 event("FLOAT_RECEIVER", "UNCUT_BOUND_DECLINED")
                 return false
             }
