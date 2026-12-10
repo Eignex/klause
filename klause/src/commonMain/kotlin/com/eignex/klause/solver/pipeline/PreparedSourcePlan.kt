@@ -11,6 +11,7 @@ import com.eignex.klause.ir.ProblemSettings
 import com.eignex.klause.ir.QuadraticObjectiveSpec
 import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.TranscendentalProblem
+import com.eignex.klause.presolve.SourceMapping
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.solver.FactorProjectionProviders
 import com.eignex.klause.solver.PreparedFactorProjections
@@ -123,6 +124,7 @@ enum class PreparedPlanDecline {
 class PreparedSourcePlan private constructor(
     private val preparation: PreparedSourceStructure,
     private val operation: PreparedOperationBinding,
+    internal val finiteSourceMapping: SourceMapping? = null,
 ) {
     internal constructor(
         originalSource: Any,
@@ -190,7 +192,11 @@ class PreparedSourcePlan private constructor(
             quadraticSense,
             objective,
         ),
+        finiteSourceMapping,
     )
+
+    internal fun withFiniteSourceMapping(mapping: SourceMapping?): PreparedSourcePlan =
+        if (mapping == null) this else PreparedSourcePlan(preparation, operation, mapping)
 
     /** Direction of [objective]. */
     val maximize: Boolean get() = operation.maximize
@@ -248,7 +254,7 @@ class PreparedSourcePlan private constructor(
     /** Bind an immutable linear objective without reselecting source ownership. */
     fun withObjective(objective: LinearObjective, maximize: Boolean = false): PreparedSourcePlan {
         require(originalSource !is LinearSourceProblem) { "a linear source retains its embedded original objective" }
-        return PreparedSourcePlan(preparation, PreparedOperationBinding(objective, maximize))
+        return PreparedSourcePlan(preparation, PreparedOperationBinding(objective, maximize), finiteSourceMapping)
     }
 
     /** Bind an exact quadratic objective while preserving source coordinate mappings and completion. */

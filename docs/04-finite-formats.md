@@ -493,10 +493,8 @@ whose false side is a strict complement, or a strict row at zero tolerance),
 since leaf completion attains no supremum, and when all solutions are requested. The
 finite lane, for sources with integer columns too, states each unconditional strict row
 as its closed row, so every engine on the original source decides the row acceptance
-reads. An optimum against it is attained. It also leaves each real minimum and
-maximum inert during search and enforces it at the leaf: acceptance reads it at the
-float point under a tolerance, and the exact completion chooses the selected operand at
-zero tolerance. In a source with
+reads. An optimum against it is attained. With a positive tolerance, selector rows
+enforce each real minimum and maximum during search. In a source with
 integer columns, a reified non-strict row takes the finite lane and its false side
 holds exactly there. A source the finite lane cannot complete, such as one with an open
 integer or, under `--exact`, an extremum, routes to the linear theory. A real product

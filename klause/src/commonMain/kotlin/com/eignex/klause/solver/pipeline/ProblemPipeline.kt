@@ -1,7 +1,5 @@
 package com.eignex.klause.solver.pipeline
 
-import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.factor.arithmetic.RealArrayMinMax
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.presolve.OpenPresolveResult
 import com.eignex.klause.presolve.closeOpenBounds
@@ -14,10 +12,7 @@ import com.eignex.klause.solver.pipeline.componentPlan
 import com.eignex.klause.solver.result.LpRoute
 import com.eignex.klause.solver.result.LpStats
 import com.eignex.klause.solver.result.LpStatsSink
-import com.eignex.klause.solver.validation.marginRow
 import com.eignex.klause.solver.validation.readsToleranceSlack
-import com.eignex.klause.solver.validation.statesStrictMargin
-import com.eignex.klause.solver.validation.strictMargin
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.ScanMeter
 
@@ -215,11 +210,13 @@ internal fun Problem.pipelineRoute(
     polynomialCancellation: ExecutionControl = preparationCancellation,
     onLpStats: ((LpStats) -> Unit)? = null,
     routePureRealToTheory: Boolean = true,
+    allowExtremumSelectors: Boolean = true,
 ): SourceProblemRoute = pipelineRouteObserved(
     objective, maximize, routePureRealToTheory, boundCancellation, onLpStats,
     false,
     projections.providers, projections, polynomialCancellation = polynomialCancellation,
     preparationCancellation = preparationCancellation,
+    allowExtremumSelectors = allowExtremumSelectors,
 )
 
 internal fun Problem.pipelineRoute(
@@ -243,6 +240,7 @@ private fun Problem.pipelineRouteObserved(
     projectionCapture: PreparedFactorProjections? = null,
     polynomialCancellation: ExecutionControl = boundCancellation,
     preparationCancellation: ExecutionControl = boundCancellation,
+    allowExtremumSelectors: Boolean = true,
 ): SourceProblemRoute {
     val selection = projectionCapture ?: providers.prepare(this)
     val exactSourceObjective = routeLinearToTheory || requiresExactObjectiveRoute(objective, preparationCancellation)
@@ -295,12 +293,17 @@ private fun Problem.pipelineRouteObserved(
     val preparationStop = if (stopped) ExecutionControl { true } or preparationCancellation else preparationCancellation
     val nativeFiniteAfterBounds = !exactObjective &&
         routed.nativeFiniteSource(projections, preparationStop)
-    // The finite lane states each unconditional strict real row as the closed margin row acceptance and the tolerance
-    // search read, so every engine decides the same row, and leaves each real extremum inert for leaf completion to
-    // enforce within the slack. At zero tolerance it states the source relations. The view is built only when
-    // the finite lane is considered.
-    val finite by lazy { routed.withNumericalRealSemantics(preparationStop) ?: routed }
-    val finiteProjections by lazy { if (finite === routed) projections else selection.forEngineView(finite) }
+    val numericalView by lazy {
+        routed.withNumericalRealSemantics(preparationStop, lowerExtrema = finiteIntegerRanges && allowExtremumSelectors)
+    }
+    val finite by lazy { numericalView?.problem ?: routed }
+    val finiteProjections by lazy {
+        when {
+            finite === routed -> projections
+            numericalView?.loweredExtrema == true -> selection.forProblem(finite)
+            else -> selection.forEngineView(finite)
+        }
+    }
     val finiteCompletion = nativeFiniteAfterBounds || (
         finiteIntegerRanges &&
             objective?.realCoefficientValues?.any { it != 0.0 } != true &&
@@ -368,7 +371,8 @@ private fun Problem.pipelineRouteObserved(
     }
     val plan = selected.ownership
     if (plan.theoryPipeline == ProblemPipeline.FINITE_CP) {
-        return SourceProblemRoute.Finite(engineProblem, plan, prepared)
+        val rewrite = if (engineProblem !== routed) numericalView?.sourceMapping(this) else null
+        return SourceProblemRoute.Finite(engineProblem, plan, prepared.withFiniteSourceMapping(rewrite))
     }
     val request = OpenTheoryRequest(engineProblem, objective, maximize, plan, preparedPlan = prepared)
     return if (request.route == ProblemPipeline.UNSUPPORTED_OPEN || request.route == ProblemPipeline.FINITE_CP) {
@@ -389,28 +393,6 @@ private fun Problem.nativeFiniteSource(projections: PreparedFactorProjections, s
         }
         return scan.check()
     }
-}
-
-// This model with each unconditional strict real row replaced by its closed margin row and each real extremum
-// marked leaf-enforced, or null when it states neither or the tolerance is zero. Each factor read charges [control].
-private fun Problem.withNumericalRealSemantics(control: ExecutionControl): Problem? {
-    val margin = semantics.effective.feasibilityTolerance.strictMargin()
-    if (margin.isZero) return null
-    var margined = false
-    val rewritten = Array(factors.size) { index ->
-        val factor = factors[index]
-        control.charge(1)
-        if (factor.statesStrictMargin(margin)) {
-            margined = true
-            val row = factor as Linear
-            control.charge(row.size.toLong())
-            row.marginRow(margin)
-        } else if (factor is RealArrayMinMax) {
-            margined = true
-            factor.leafEnforcedCopy()
-        } else factor
-    }
-    return if (margined) withFactors(rewritten, impliedFactorMask?.copyOf()) else null
 }
 
 // Replaces every open integer side by a bound optimization-based tightening proves.

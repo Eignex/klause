@@ -175,16 +175,18 @@ object FinitePipeline {
         } else {
             request.preparedPlan
         }
+        val sourceMapping = request.preparedPlan.finiteSourceMapping
         if (sourcePlan.decline == PreparedPlanDecline.RESOURCE) {
+            val mapping = sourceMapping?.then(prepared.mapping) ?: prepared.mapping
             return FinitePipelinePreparation(
                 prepared.problem,
                 prepared.objective ?: request.objective,
-                { prepared.mapping.reconstructFrom(prepared.problem, it) },
+                { mapping.reconstructFrom(prepared.problem, it) },
                 prepared.stats.copy(
                     effort = config.effortStats(request.presolveBudget, start.elapsedNow()),
                 ),
             ).also {
-                it.sourceMapping = prepared.mapping
+                it.sourceMapping = mapping
                 it.executionPlan = sourcePlan
             }
         }
@@ -231,9 +233,17 @@ object FinitePipeline {
                 }
             }
         } else bakedModel
-        val mapping = if (finiteModel === bakedModel) outcome.mapping else outcome.mapping.then(
-            SourceMapping(outcome.mapping.target, finiteModel, TransformationGuarantees.IDENTITY),
-        )
+        val sourceToPresolved = sourceMapping?.then(outcome.mapping) ?: outcome.mapping
+        // A no-op presolve retains the unbaked model. A source rewrite still needs to lift the engine's witness.
+        val rebindMapping = finiteModel !== bakedModel ||
+            (sourceMapping != null && sourceToPresolved.target !== finiteModel)
+        val mapping = if (rebindMapping) {
+            sourceToPresolved.then(
+                SourceMapping(sourceToPresolved.target, finiteModel, TransformationGuarantees.IDENTITY),
+            )
+        } else {
+            sourceToPresolved
+        }
         val sameCoordinatesAndFactors = finiteModel.numBoolVars == request.problem.numBoolVars &&
             finiteModel.numIntVars == request.problem.numIntVars &&
             finiteModel.numRealVars == request.problem.numRealVars &&

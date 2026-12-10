@@ -8,12 +8,14 @@ import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.compile.compile
 import com.eignex.klause.factor.arithmetic.ContinuousProduct
 import com.eignex.klause.factor.arithmetic.Linear
+import com.eignex.klause.factor.arithmetic.RealArrayMinMax
 import com.eignex.klause.factor.arithmetic.RealProduct
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.factor.scheduling.Cumulative
 import com.eignex.klause.factor.table.Table
 import com.eignex.klause.formats.flatzinc.parseFlatZinc
+import com.eignex.klause.formats.json.ProblemJson
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearForm
@@ -21,6 +23,9 @@ import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.ir.SourceFormat
+import com.eignex.klause.ir.SourceSemantics
+import com.eignex.klause.ir.numericalSourceTolerance
 import com.eignex.klause.localsearch.Invariant
 import com.eignex.klause.localsearch.LocalSearchParams
 import com.eignex.klause.localsearch.LocalSearchSolver
@@ -288,6 +293,73 @@ class SourceStrategyTest {
         }
 
         assertEquals(executions.mapValues { BigFraction.of(bigIntOf(-1), bigIntOf(2)) }, values)
+    }
+
+    @Test
+    fun `a numerical real maximum should reach its source optimum`() {
+        val source = Problem.of(
+            numBoolVars = 0,
+            numIntVars = 1,
+            intDomains = arrayOf(IntDomain(5, 5)),
+            factors = listOf(RealArrayMinMax(2, intArrayOf(0, 1), max = true)),
+            numRealVars = 3,
+            realLower = doubleArrayOf(0.0, 0.0, 0.0),
+            realUpper = doubleArrayOf(1.0, 2.0, 3.0),
+            semantics = SourceSemantics(SourceFormat.IR, feasibilityTolerance = numericalSourceTolerance).resolve(),
+        )
+        val objective = LinearObjective(realCoefficients = doubleArrayOf(0.0, 0.0, 1.0))
+
+        val execution = BacktrackSolver.source(source).optimizeOpen(objective, sense = ObjectiveSense.MAXIMIZE)
+
+        val optimum = assertIs<OpenTheoryOptimum.Optimal>(assertIs<OpenTheoryExecution.Optimize>(execution).result)
+        assertEquals(BigFraction.ofLong(-2), optimum.value)
+        val sample = assertIs<OpenTheoryAssignment.Sampled>(optimum.assignment).sample
+        assertEquals(listOf(5L), sample.ints.toList())
+        assertEquals(maxOf(sample.reals[0], sample.reals[1]), sample.reals[2])
+    }
+
+    @Test
+    fun `a numerical real maximum should find an attaining operand for a fixed result`() {
+        val source = Problem.of(
+            numBoolVars = 0,
+            numIntVars = 0,
+            intDomains = emptyArray(),
+            factors = listOf(RealArrayMinMax(2, intArrayOf(0, 1), max = true)),
+            numRealVars = 3,
+            realLower = doubleArrayOf(0.0, 0.0, 1.0),
+            realUpper = doubleArrayOf(1.0, 1.0, 1.0),
+            semantics = SourceSemantics(SourceFormat.IR, feasibilityTolerance = numericalSourceTolerance).resolve(),
+        )
+
+        val result = BacktrackSolver.source(source).solve(BacktrackParams(randomSeed = 17))
+
+        val sample = assertIs<OpenTheoryAssignment.Sampled>(assertIs<OpenTheoryResult.Sat>(result).assignment).sample
+        assertEquals(0, sample.numIntVars)
+        assertEquals(1.0, maxOf(sample.approximateRealValue(0), sample.approximateRealValue(1)))
+    }
+
+    @Test
+    fun `a numerical real minimum from JSON should reach its source optimum`() {
+        val codec = ProblemJson.default
+        val source = codec.decodeFromString(codec.encodeToString(Problem.of(
+            numBoolVars = 0,
+            numIntVars = 0,
+            intDomains = emptyArray(),
+            factors = listOf(RealArrayMinMax(2, intArrayOf(0, 1), max = false)),
+            numRealVars = 3,
+            realLower = doubleArrayOf(1.0, 2.0, 0.0),
+            realUpper = doubleArrayOf(4.0, 5.0, 6.0),
+            semantics = SourceSemantics(SourceFormat.IR, feasibilityTolerance = numericalSourceTolerance).resolve(),
+        )))
+        val objective = LinearObjective(realCoefficients = doubleArrayOf(0.0, 0.0, 1.0))
+
+        val execution = BacktrackSolver.source(source).optimizeOpen(objective)
+
+        val optimum = assertIs<OpenTheoryOptimum.Optimal>(assertIs<OpenTheoryExecution.Optimize>(execution).result)
+        assertEquals(BigFraction.ONE, optimum.value)
+        val sample = assertIs<OpenTheoryAssignment.Sampled>(optimum.assignment).sample
+        assertEquals(0, sample.numIntVars)
+        assertEquals(minOf(sample.reals[0], sample.reals[1]), sample.reals[2])
     }
 
     @Test

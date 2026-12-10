@@ -576,7 +576,11 @@ internal fun FinitePipeline.solve(
     return result(
         preparation,
         preparationElapsed,
-        execution.reconstructed(preparation.reconstruct, request.shape.finiteProblem, request.shape.linearObjective)
+        execution.reconstructed(
+            preparation.reconstruct,
+            request.shape.preparedPlan.finiteSourceMapping?.source ?: request.shape.finiteProblem,
+            request.shape.linearObjective,
+        )
             .toSolveOutcome(preparation.sourceMapping?.objectiveAdjustment).withPresolve(preparation.presolve),
         (execution as? FiniteExecutionResult.Completed)?.nativeSourceResult,
         (execution as? FiniteExecutionResult.Completed)?.nativeSourceMinimum,
@@ -713,10 +717,9 @@ private fun FiniteExecutionResult.reconstructed(
         val point = bestSample?.let(reconstruct)
         val direction = if (verdict == FiniteExecutionVerdict.UNBOUNDED && point != null && objective != null) {
             liftedDirection(reconstruct, point)?.takeIf { direction ->
-                problem.provesUnbounded(objective, point, direction) ||
-                    problem.semantics.effective.feasibilityTolerance?.let { policy ->
-                        problem.provesUnboundedWithinTolerance(objective, point, direction, policy)
-                    } == true
+                val policy = problem.semantics.effective.feasibilityTolerance
+                if (policy == null || policy.isExact) problem.provesUnbounded(objective, point, direction)
+                else problem.provesUnboundedWithinTolerance(objective, point, direction, policy)
             }
         } else {
             null
