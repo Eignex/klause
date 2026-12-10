@@ -515,8 +515,8 @@ internal class ResumableMinimize(
             LpHints(problem.numIntVars, problem.numBoolVars, params.lpDirectionalGains,
                 sink.lp::observeDirectionalBranch, charge = { lpEngine.noteNodeOverhead(it) },
                 applyAdvice = params.lpDirectionalAdvice,
-                incidentOrdering = pausable && !rebindable && problem.numRealVars == 0 &&
-                    solver.lpSolveContext.numericalDeductions && !params.lpPlan.lbTreeSearch)
+                incidentOrdering = solver.incidentChildOrdering && pausable && !rebindable &&
+                    problem.numRealVars == 0 && solver.lpSolveContext.numericalDeductions && !params.lpPlan.lbTreeSearch)
         } else
             null
 

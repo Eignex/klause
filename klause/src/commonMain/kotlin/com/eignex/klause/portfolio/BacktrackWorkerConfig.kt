@@ -264,7 +264,10 @@ internal class BacktrackWorkerConfig(
         } ?: finite
         val mixedIntegerBlockFastPath = objective != null &&
             (label == BacktrackArm.SatOptimized.label || label == BacktrackArm.SelectorSwitch.label)
-        val solver = BacktrackSolver(problem, context, matchedPools?.nativeProjection, mixedIntegerBlockFastPath)
+        val solver = BacktrackSolver(
+            problem, context, matchedPools?.nativeProjection, mixedIntegerBlockFastPath,
+            incidentChildOrdering = objective != null && label == BacktrackArm.LpDefault.label,
+        )
         val session = StatelessSession(solver)
         worker = PortfolioWorker.of(
             workerLabel,

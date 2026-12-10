@@ -459,9 +459,9 @@ the ordinary variable and value choices while retaining enabled directional obse
 nomination and comparison work; the corresponding backtrack setting is
 `BacktrackParams.lpDirectionalAdvice`.
 
-The pausable finite optimization route with numerical LP deductions can order
-an ordinary adjacent split using the current fractional point and the discrete
-linear objective. For each alternative, rows incident to the split variable
+The default LP portfolio worker in pausable finite optimization with numerical
+LP deductions can order an adjacent split using the current fractional point and
+the discrete linear objective. For each alternative, rows incident to the split variable
 independently project finite domain endpoints from that alternative's parent
 box. The two projected objective floors are compared with the incumbent cutoff.
 When only the ordinary first child reaches the cutoff, the complementary child
