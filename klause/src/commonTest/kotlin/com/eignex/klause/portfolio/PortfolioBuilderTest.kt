@@ -112,7 +112,8 @@ class PortfolioBuilderTest {
         val problem = Problem(0, 2, Array(2) { IntDomain(0, 3) }, listOf(range),
             settings = ProblemSettings(lpMaxTableauCells = 4L, lpCeilingTableauCells = 1_000L)).bake()
         val objective = LinearObjective(intCoefficients = longArrayOf(1, 1))
-        val workers = PortfolioBuilder.build(problem, PortfolioScenario.sequential(Kind.COP), objective)
+        val scenario = PortfolioScenario.sequential(Kind.COP).copy(lpCeiling = LpConfig.AUTO)
+        val workers = PortfolioBuilder.build(problem, scenario, objective)
 
         try {
             val worker = workers.first { it.label == "bt/lp-default" }
