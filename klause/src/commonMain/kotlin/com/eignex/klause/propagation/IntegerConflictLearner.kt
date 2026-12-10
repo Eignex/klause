@@ -50,7 +50,8 @@ internal class IntegerConflictLearner(private val state: PropagationState) {
         var row = when {
             source.hasUpper && source.hasLower -> {
                 val upper = normalizedSource(source, useLo = true) ?: return decline("seed-normalization")
-                if (upper.minimum(state, budget = budget) > upper.bound) upper else normalizedSource(source, useLo = false)
+                if (upper.minimum(state, budget = budget) > upper.bound) upper
+                else normalizedSource(source, useLo = false)
             }
             source.hasUpper -> normalizedSource(source, useLo = true)
             source.hasLower -> normalizedSource(source, useLo = false)

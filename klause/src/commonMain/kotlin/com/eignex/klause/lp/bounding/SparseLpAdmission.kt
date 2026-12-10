@@ -1,6 +1,7 @@
 package com.eignex.klause.lp.bounding
 
 import com.eignex.klause.factor.arithmetic.ExactLinear
+import com.eignex.klause.factor.arithmetic.ExactLinearInterval
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.symmetry.SymmetryHandling
 import com.eignex.klause.ir.IntegerConstants
@@ -57,7 +58,7 @@ internal suspend fun SequenceScope<Unit>.prepareSparseLpAdmission(
     queryWorkAllowance: Long = workAllowance,
 ): SparseLpAdmission {
     val columns = problem.numIntVars.toLong() + problem.numBoolVars + problem.numRealVars
-    val rows = problem.factors.size.toLong()
+    var rows = problem.factors.size.toLong()
     var entries = 0L
     var inspected = 0L
     var assemblyWork = 0L
@@ -106,16 +107,21 @@ internal suspend fun SequenceScope<Unit>.prepareSparseLpAdmission(
         if (cancellation()) return decline("Cancelled")
         inspected++
         if (factor is ExactLinear && factor.strict) return decline("StrictRow")
+        val sides = if (factor is ExactLinearInterval) factor.linearForm.rows.size else 1
         val size = when (factor) {
             is Linear -> if (factor.integerConstants != null && factor.op != LinearOp.NE) factor.vars.size
             else return decline("Source")
             is ExactLinear -> if (factor.constants is IntegerConstants && factor.activator == LinearRow.ALWAYS &&
                 factor.relation != LinearOp.NE) factor.size else return decline("Source")
+            is ExactLinearInterval -> if (factor.coefficientStorage is IntegerConstants) factor.size
+            else return decline("Source")
             is SymmetryHandling -> 0
             else -> return decline("Source")
         }
-        entries += size
-        sourceFillRisk += size.toLong() * maxOf(0, size - 1)
+        rows += sides - 1
+        if (columns + rows > MAX_DIMENSION) return decline("Shape")
+        entries += sides.toLong() * size
+        sourceFillRisk += sides.toLong() * size * maxOf(0, size - 1)
         if (automatic && sourceFillRisk > MAX_AUTOMATIC_FILL_RISK) return decline("FillRisk")
         if (entries > MAX_ENTRIES || 32L * (entries + columns + rows) > preparationAllowance) {
             return decline("PreparationWork")

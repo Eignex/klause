@@ -73,7 +73,8 @@ fun Problem.sourceProofContext(
     for ((factorId, factor) in factors.withIndex()) {
         val indicator = factor.indicatedLinearForm
         val integerPins = if (indicator != null) mapOf(
-            SourceCoordinate(SourceCoordinate.Kind.Integer, indicator.indicator) to BigFraction.ofLong(indicator.trigger),
+            SourceCoordinate(SourceCoordinate.Kind.Integer, indicator.indicator) to
+                BigFraction.ofLong(indicator.trigger),
         ) else emptyMap()
         val rows = indicator?.form?.rows ?: factor.impliedLinearRows
         for ((rowId, row) in rows.withIndex()) {

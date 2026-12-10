@@ -60,15 +60,14 @@ internal class RealLinearInterval private constructor(
             coefficients: DoubleArray,
             lower: Double?,
             upper: Double?,
-            lowerStrict: Boolean = false,
-            upperStrict: Boolean = false,
         ): RealLinearInterval {
+            require(variables.isNotEmpty()) { "a real interval must have a real column" }
             require(lower != null || upper != null) { "a linear interval must have a finite side" }
             require(lower?.isFinite() != false && upper?.isFinite() != false)
             require(coefficients.all { it.isFinite() })
             return RealLinearInterval(
                 coalesceRealTerms(variables, coefficients),
-                LinearRowSet.Interval(lower, upper, lowerStrict, upperStrict),
+                LinearRowSet.Interval(lower, upper),
             )
         }
     }

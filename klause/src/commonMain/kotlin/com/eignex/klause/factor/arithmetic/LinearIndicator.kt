@@ -49,7 +49,8 @@ class LinearIndicator(
 internal class LinearIntervalIndicator(val indicator: Int, val whenOne: Boolean, val row: ExactLinearInterval) :
     Factor, GuardedLinearRows {
     val indicatedForm = IndicatedLinearForm(indicator, whenOne, row.linearForm)
-    override val guardedRows: List<LinearRow> get() = row.linearForm.rows
+    val guardedRows: List<LinearRow> get() = row.linearForm.rows
+    override val guardedToleranceRows: List<LinearRow> get() = row.linearForm.rowsForTolerance()
 
     init {
         require(indicator >= 0)

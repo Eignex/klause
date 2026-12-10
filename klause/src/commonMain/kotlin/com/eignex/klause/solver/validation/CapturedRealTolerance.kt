@@ -31,6 +31,7 @@ import com.eignex.klause.ir.ToleranceRowScale
 import com.eignex.klause.ir.VarList
 import com.eignex.klause.ir.absoluteRowSlack
 import com.eignex.klause.ir.authoredSize
+import com.eignex.klause.ir.toleranceRows
 import com.eignex.klause.lp.ExactComparison
 import com.eignex.klause.lp.exactComparison
 import com.eignex.klause.solver.Sample
@@ -368,9 +369,12 @@ private class ToleranceWitness(
         val indicator = factor.indicatedLinearForm
         val valid = if (indicator != null) {
             point.exactIntValue(indicator.indicator) != bigIntOf(indicator.trigger) ||
-                indicator.form.rows.withIndex().all { (index, row) -> holds(row, exponent(id, index)) }
+                factor.toleranceRows.withIndex().all { (index, row) -> holds(row, exponent(id, index)) }
         } else when (val form = factor.linearForm) {
-            is LinearForm.Conjunction -> form.rows.withIndex().all { (index, row) -> holds(row, exponent(id, index)) }
+            is LinearForm.Conjunction -> {
+                val rows = if (factor is ExactLinearInterval) form.rowsForTolerance() else form.rows
+                rows.withIndex().all { (index, row) -> holds(row, exponent(id, index)) }
+            }
             is LinearForm.Disjunction -> form.rows.withIndex().any { (index, row) -> holds(row, exponent(id, index)) }
             is LinearForm.Relaxation, null ->
                 return Verification.Indeterminate("real factor $id has no complete witness checker")

@@ -80,7 +80,9 @@ internal fun Problem.finiteRealFactorSupported(index: Int, projections: Prepared
     if (factor.variables.reals.isEmpty()) return true
     if (factor is ExactLinear) return encoder.enforcesSource && factor.finiteRelaxationSupported()
     if (factor is ExactLinearInterval) return encoder.enforcesSource && factor.finiteRelaxationSupported()
-    factor.indicatedLinearForm?.let { return encoder.enforcesSource && it.form.rows.all { row -> row.finiteRelaxationSupported() } }
+    factor.indicatedLinearForm?.let { indicator ->
+        return encoder.enforcesSource && indicator.form.rows.all { it.finiteRelaxationSupported() }
+    }
     if (!encoder.enforcesSource && encoder.support != EncoderSupport.CONDITIONED) return false
     if (factor is RealProduct) return intBounds.hasLower(factor.intOperand) &&
         intBounds.hasUpper(factor.intOperand) &&

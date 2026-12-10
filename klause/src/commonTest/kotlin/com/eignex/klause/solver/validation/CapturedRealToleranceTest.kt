@@ -1,7 +1,9 @@
 package com.eignex.klause.solver.validation
 
 import com.eignex.klause.factor.arithmetic.ContinuousProduct
+import com.eignex.klause.factor.arithmetic.ExactLinearInterval
 import com.eignex.klause.factor.arithmetic.Linear
+import com.eignex.klause.factor.arithmetic.LinearIntervalIndicator
 import com.eignex.klause.factor.arithmetic.Power
 import com.eignex.klause.factor.arithmetic.RealAbs
 import com.eignex.klause.factor.arithmetic.RealArrayMinMax
@@ -26,6 +28,7 @@ import com.eignex.klause.ir.SourceFormat
 import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.ir.SourceSemantics
 import com.eignex.klause.ir.SourceTolerance
+import com.eignex.klause.ir.Term
 import com.eignex.klause.model.PbOp
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.incumbent.Verification
@@ -93,6 +96,24 @@ class CapturedRealToleranceTest {
             val accepts = assertNotNull(capturedRealAcceptance(problem, ExecutionControl.Never))
 
             assertFalse(accepts(point(0.025, bools = booleanArrayOf(false))))
+        }
+    }
+
+    @Test
+    fun `a ranged row should check tolerance on the scale of its upper side`() {
+        val interval = ExactLinearInterval.of(
+            intArrayOf(Term.ofRealVar(0)),
+            listOf(BigFraction.ONE),
+            BigFraction.of(bigIntOf(1), bigIntOf(4)),
+            BigFraction.of(bigIntOf(1), bigIntOf(2)),
+        )
+        val tolerance = SourceTolerance(SemanticRational.of(bigIntOf(1), bigIntOf(100)))
+
+        for (factor in listOf(interval, LinearIntervalIndicator(0, true, interval))) {
+            val model = source(factor, tolerance = tolerance, ints = 1)
+            val accepts = assertNotNull(capturedRealAcceptance(model, ExecutionControl.Never))
+
+            assertTrue(accepts(point(0.503, ints = longArrayOf(1))))
         }
     }
 

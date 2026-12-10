@@ -456,7 +456,9 @@ internal class LpPreparationTemplates private constructor(
                         else factor.impliedLinearRows.takeIf { it.isNotEmpty() }
                         val rows = declared?.map { row ->
                             if (!visit(1L + row.size + if (compileBoundRows) 1L else 0L)) return null
-                            LpSourceRowTemplate(row, compileBoundRows, factor is ExactLinearInterval || row is ExactLinear)
+                            LpSourceRowTemplate(
+                                row, compileBoundRows, factor is ExactLinearInterval || row is ExactLinear,
+                            )
                         }
                         LpFactorTemplate(factor, rows)
                     }
