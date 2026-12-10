@@ -53,6 +53,7 @@ import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -685,6 +686,28 @@ class SourceExecutionTest {
         assertSame(source.semantics, result.semantics)
     }
 
+    private val fractionalOpenMps = """
+        NAME openint
+        ROWS
+         N obj
+         G r1
+         L r2
+        COLUMNS
+         M1 MARKER INTORG
+         x obj 1 r1 3
+         x r2 1
+         M2 MARKER INTEND
+         y obj 1 r1 1
+         y r2 -1
+        RHS
+         rhs r1 1.5
+         rhs r2 7
+        BOUNDS
+         FR bnd x
+         FR bnd y
+        ENDATA
+        """.trimIndent()
+
     private val theorySources: Map<String, (SemanticOverrides) -> SourceExecutionResult> = mapOf(
         "polynomial" to { overrides ->
             executeFlatZinc("""
@@ -706,29 +729,7 @@ class SourceExecutionTest {
                 solve satisfy;
             """.trimIndent(), overrides)
         },
-        "open integers" to { overrides ->
-            executeMps("""
-                NAME openint
-                ROWS
-                 N obj
-                 G r1
-                 L r2
-                COLUMNS
-                 M1 MARKER INTORG
-                 x obj 1 r1 3
-                 x r2 1
-                 M2 MARKER INTEND
-                 y obj 1 r1 1
-                 y r2 -1
-                RHS
-                 rhs r1 1.5
-                 rhs r2 7
-                BOUNDS
-                 FR bnd x
-                 FR bnd y
-                ENDATA
-            """.trimIndent(), overrides)
-        },
+        "open integers" to { overrides -> executeMps(fractionalOpenMps, overrides) },
         "infeasible open integers" to { overrides ->
             executeMps("""
                 NAME crossed
@@ -754,10 +755,15 @@ class SourceExecutionTest {
         },
     )
 
-    private fun executeMps(source: String, overrides: SemanticOverrides): SourceExecutionResult {
+    private fun executeMps(
+        source: String,
+        overrides: SemanticOverrides,
+        theory: TheoryParams = TheoryParams(),
+    ): SourceExecutionResult {
         val captured = assertNotNull(Mps.parse(source, overrides).toLinearSourceProblem())
         return SourceSetup.execute(SourceExecutionRequest(SourceSetup.prepare(SourceSetupRequest(
-            SourceAttachment(captured, ProblemSettings()), ExecutionOperation.OPTIMIZE, FiniteEngine.BACKTRACK))))
+            SourceAttachment(captured, ProblemSettings()), ExecutionOperation.OPTIMIZE, FiniteEngine.BACKTRACK)),
+            theory = theory))
     }
 
     private fun executeFlatZinc(source: String, overrides: SemanticOverrides): SourceExecutionResult {
@@ -768,12 +774,119 @@ class SourceExecutionTest {
     }
 
     @Test
-    fun `a source read within a slack should decline the exact theory routes`() {
-        val reasons = theorySources.mapValues { (_, execute) ->
-            (execute(SemanticOverrides()) as? SourceExecutionResult.Declined)?.reason
-        }
+    fun `a numerical polynomial source should decline an exact theory route`() {
+        val result = theorySources.getValue("polynomial")(SemanticOverrides())
 
-        assertEquals(theorySources.mapValues { TerminationReason.Unsupported }, reasons)
+        assertEquals(TerminationReason.Unsupported, assertIs<SourceExecutionResult.Declined>(result).reason)
+    }
+
+    @Test
+    fun `an open linear disequality should have a numerical witness`() {
+        val result = assertIs<SourceExecutionResult.Linear>(
+            theorySources.getValue("open reals")(SemanticOverrides()),
+        )
+        val verdict = assertIs<OpenTheoryExecution.Satisfy>(result.result)
+
+        assertIs<OpenTheoryResult.Sat>(verdict.result)
+    }
+
+    @Test
+    fun `an open reified equality should take the numerical complement`() {
+        val result = assertIs<SourceExecutionResult.Linear>(executeFlatZinc("""
+            var float: x;
+            var float: y;
+            var bool: equal;
+            constraint float_lin_eq_reif([1.0, -1.0], [x, y], 0.0, equal);
+            constraint bool_eq(equal, false);
+            solve satisfy;
+        """.trimIndent(), SemanticOverrides()))
+        val verdict = assertIs<OpenTheoryResult.Sat>(assertIs<OpenTheoryExecution.Satisfy>(result.result).result)
+        val point = assertIs<OpenTheoryAssignment.Sampled>(verdict.assignment).sample
+
+        assertFalse(point.boolValue(0))
+    }
+
+    @Test
+    fun `an open integer MPS source should optimize with numerical branching`() {
+        val result = assertIs<SourceExecutionResult.Linear>(
+            theorySources.getValue("open integers")(SemanticOverrides()),
+        )
+
+        assertEquals(LinearSourceConclusion.OPTIMAL, result.linearSource?.conclusion)
+    }
+
+    @Test
+    fun `numerical integer search should retain restrictions from two successive splits`() {
+        val result = assertIs<SourceExecutionResult.Linear>(executeMps("""
+            NAME twice
+            ROWS
+             N obj
+             G a1
+             G a2
+             G b1
+             G b2
+            COLUMNS
+             M1 MARKER INTORG
+             x a1 1 a2 -1
+             z b1 1 b2 -1
+             M2 MARKER INTEND
+             a obj 1 a1 1
+             a a2 1
+             b obj 1 b1 1
+             b b2 1
+            RHS
+             rhs a1 0.25 a2 -0.25
+             rhs b1 0.25 b2 -0.25
+            BOUNDS
+             FR bnd x
+             FR bnd z
+             FR bnd a
+             FR bnd b
+            ENDATA
+        """.trimIndent(), SemanticOverrides()))
+        val native = assertIs<OpenTheoryExecution.Optimize>(result.result)
+        val optimum = assertIs<OpenTheoryOptimum.Optimal>(native.result)
+
+        assertEquals(BigFraction.ofDouble(0.5), optimum.value)
+    }
+
+    @Test
+    fun `numerical MPS should preserve the step of an improving open integer ray`() {
+        val result = assertIs<SourceExecutionResult.Linear>(executeMps("""
+            NAME ray
+            ROWS
+             N obj
+             E balance
+            COLUMNS
+             M1 MARKER INTORG
+             x obj -1 balance 1
+             M2 MARKER INTEND
+             y balance -2
+            BOUNDS
+             FR bnd x
+             FR bnd y
+            ENDATA
+        """.trimIndent(), SemanticOverrides()))
+
+        assertEquals(LinearSourceConclusion.UNBOUNDED, result.linearSource?.conclusion)
+    }
+
+    @Test
+    fun `a crossed open integer MPS source should be numerically infeasible`() {
+        val result = assertIs<SourceExecutionResult.Linear>(
+            theorySources.getValue("infeasible open integers")(SemanticOverrides()),
+        )
+
+        assertEquals(LinearSourceConclusion.UNSATISFIABLE, result.linearSource?.conclusion)
+    }
+
+    @Test
+    fun `an open integer relaxation needing a split should stay unknown at zero decisions`() {
+        val result = assertIs<SourceExecutionResult.Linear>(executeMps(
+            fractionalOpenMps, SemanticOverrides(), TheoryParams(maxDecisions = 0)))
+        val limit = assertIs<OpenTheoryOptimum.Bounded>(assertIs<OpenTheoryExecution.Optimize>(result.result).result)
+
+        assertEquals(TerminationReason.BudgetExhausted, limit.reason)
     }
 
     @Test

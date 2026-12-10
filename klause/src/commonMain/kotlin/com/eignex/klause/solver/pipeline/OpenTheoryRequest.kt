@@ -22,6 +22,7 @@ import com.eignex.klause.solver.result.hasActivity
 import com.eignex.klause.theory.EncoderDecline
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.includingStop
+import com.eignex.util.numbers.BigFraction
 import kotlin.time.TimeSource
 
 /**
@@ -146,6 +147,7 @@ sealed interface OpenTheoryExecution {
         override val semantics: EffectiveSourceSemantics? = result.semantics,
     ) : OpenTheoryExecution {
         private var retainedPublication: SourceIncumbentPublication? = null
+        internal var numericalRecessionDirection: List<BigFraction>? = null
 
         /** Latest accepted source point and exact value, separate from a terminal's private witness. */
         val acceptedIncumbent: SourceIncumbentPublication? get() = retainedPublication

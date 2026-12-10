@@ -58,7 +58,7 @@ sealed interface OpenTheoryOptimum {
     /** Checked original-source linear authority, when this invocation used the affine adapter. */
     val linearResult: LinearOptimizationResult? get() = null
 
-    /** An assignment with exact bound closure, or a declared-gap completion carrying [gapBound]. */
+    /** An assignment with a closed objective bound, or a declared-gap completion carrying [gapBound]. */
     data class Optimal(
         /** The accepted assignment. */
         val assignment: OpenTheoryAssignment,

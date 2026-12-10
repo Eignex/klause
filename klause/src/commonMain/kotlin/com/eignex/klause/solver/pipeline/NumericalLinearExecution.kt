@@ -1,0 +1,116 @@
+package com.eignex.klause.solver.pipeline
+
+import com.eignex.klause.ir.Term
+import com.eignex.klause.lp.SourceLpFunding
+import com.eignex.klause.lp.relaxation.provesUnboundedWithinTolerance
+import com.eignex.klause.solver.Sample
+import com.eignex.klause.solver.evidence.SourceValue
+import com.eignex.klause.solver.incumbent.Verification
+import com.eignex.klause.solver.result.TerminationReason
+import com.eignex.klause.solver.validation.checkLinearSourceRecession
+import com.eignex.klause.solver.validation.verifyCapturedRealTolerance
+import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.includingStop
+import com.eignex.util.numbers.BigFraction
+
+internal fun executeNumericalOpenLinear(
+    invocation: PreparedSourceInvocation,
+    request: OpenTheoryRequest,
+    params: TheoryParams,
+    onAccepted: ((SourceIncumbentPublication) -> Unit)?,
+): OpenTheoryExecution {
+    val semantics = invocation.source.semantics
+    val policy = checkNotNull(semantics.effective.feasibilityTolerance)
+    val stop = params.cancellation.includingStop(params.timeout)
+    val funding = SourceLpFunding(params.sourceLpWorkLimit, params.sourceLpAllocationLimit)
+    funding.grant(funding.remainingWork)
+    val linear = invocation.linearSource
+    val problem = linear?.view?.model ?: request.preparedPlan.sourceModel ?: request.model
+    fun incomplete(reason: TerminationReason) =
+        incompleteOpenExecution(request.objective, reason).withSourceSemantics(semantics)
+    if (invocation.request.engine == FiniteEngine.LOCAL_SEARCH || invocation.request.engine == FiniteEngine.ALNS) {
+        return incomplete(TerminationReason.Unsupported)
+    }
+    val source = NumericalLinearModel.capture(request, problem, funding, stop) ?: return incomplete(when {
+        params.timeout() -> TerminationReason.Timeout
+        stop() -> TerminationReason.Cancelled
+        funding.exhausted -> TerminationReason.BudgetExhausted
+        else -> TerminationReason.Unsupported
+    })
+    val tolerance = linear?.workingGapTolerance() ?: request.gapTolerance
+    fun accepted(sample: Sample, checking: ExecutionControl): Boolean = if (linear != null) {
+        linear.check(sample, checking) is LinearSourceCheck.Accepted
+    } else {
+        source.checksDiscreteRows(sample, checking) &&
+            verifyCapturedRealTolerance(problem, sample, policy, checking, integerRows = false) is Verification.Accepted
+    }
+    fun originalDirection(direction: List<BigFraction>): List<BigFraction> =
+        checkNotNull(linear).view.columns.map { reference ->
+            direction[if (Term.isReal(reference)) Term.realVar(reference) else problem.numRealVars + Term.intVar(reference)]
+        }
+    fun checkedRay(sample: Sample, direction: List<BigFraction>, checking: ExecutionControl): Boolean =
+        if (linear != null) {
+            val base = (linear.check(sample, checking) as? LinearSourceCheck.Accepted)?.witness
+            base != null && checkLinearSourceRecession(base, originalDirection(direction), checking, withinRounding = true)
+        } else {
+            direction.subList(problem.numRealVars, direction.size).all { it.isZero } &&
+                request.minimizedObjective?.let {
+                    problem.provesUnboundedWithinTolerance(it, sample, direction.take(problem.numRealVars), policy,
+                        checking)
+                } == true
+        }
+
+    val publication = SourcePublicationObserver(onAccepted)
+    val controls = params.copy(sourceIncumbentCompletion = false, sourceRefutationReuse = false,
+        sourceRefutationPropagation = false)
+    return publication.execute {
+        LinearAuthorityInvocation(source.context, controls, funding = funding, guideIncumbent = false,
+            gapTolerance = tolerance, useSourceGap = false, numerical = { budget, publish ->
+                NumericalLinearSearch(source, budget, tolerance, ::accepted, ::checkedRay, publish)
+            }).use { search ->
+            val result = search.run { sample, workingValue ->
+                if (request.objective != null) {
+                    val value = if (request.maximize) workingValue.negated() else workingValue
+                    publication.accepted(sample.withSourceSemantics(semantics), SourceValue.Rational(value))
+                }
+            }
+            val numerical = checkNotNull(search.numericalSearch)
+            val complete = result.reason == TerminationReason.SearchExhausted
+            val stats = search.stats
+            val assignment = result.incumbent?.let {
+                OpenTheoryAssignment.Sampled(it.withSourceSemantics(semantics))
+            }
+            if (request.objective == null) {
+                val verdict = when {
+                    assignment != null -> OpenTheoryResult.Sat(assignment, stats, semantics)
+                    complete && !numerical.hasUnresolvedLeaves -> OpenTheoryResult.Unsat(stats, semantics)
+                    else -> OpenTheoryResult.Unknown(
+                        if (complete) TerminationReason.RepresentationDeclined else result.reason, stats, semantics)
+                }
+                return@use OpenTheoryExecution.Satisfy(verdict)
+            }
+
+            val value = result.value
+            val recession = numerical.unbounded?.takeIf { complete }
+            val optimum = when {
+                recession != null -> OpenTheoryOptimum.Unbounded(
+                    OpenTheoryAssignment.Sampled(recession.first.withSourceSemantics(semantics)),
+                    checkNotNull(source.context.linearValue(recession.first, ExecutionControl.Never)), stats,
+                    semantics = semantics)
+                complete && value == null && !numerical.hasUnresolvedLeaves ->
+                    OpenTheoryOptimum.Infeasible(stats, semantics = semantics)
+                complete && value != null && numerical.covers(value) ->
+                    OpenTheoryOptimum.Optimal(checkNotNull(assignment), value, stats,
+                        semantics = semantics, gapBound = numerical.gapBound(value))
+                else -> OpenTheoryOptimum.Bounded(assignment, value,
+                    if (complete) TerminationReason.RepresentationDeclined else result.reason, stats, semantics = semantics)
+            }
+            OpenTheoryExecution.Optimize(optimum).also {
+                it.retainPublication(publication.latest)
+                if (recession != null && linear != null) {
+                    it.numericalRecessionDirection = originalDirection(recession.second)
+                }
+            }
+        }
+    }
+}

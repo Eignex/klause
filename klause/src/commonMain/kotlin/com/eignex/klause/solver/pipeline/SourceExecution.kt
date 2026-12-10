@@ -355,7 +355,7 @@ sealed class SourceExecutionResult protected constructor(
         linearSource: LinearSourceOutcome? = null,
     ) : SourceExecutionResult(invocation, linearSource)
 
-    /** Exact linear or source-checked heuristic result, including values, limits and rays. */
+    /** Linear search or source-checked heuristic result, including values, limits and rays. */
     class Linear internal constructor(
         invocation: PreparedSourceInvocation,
         /** Unmodified native result. */
@@ -411,7 +411,9 @@ sealed class SourceExecutionResult protected constructor(
 
 /** Inspect the selected execution family without allocating a worker or changing the source plan. */
 fun SourceSetup.executionKind(invocation: PreparedSourceInvocation): SourceExecutionKind =
-    executionKind(invocation.engineRoute, invocation.source)
+    if (invocation.engineRoute is SourceProblemRoute.OpenTheory && invocation.usesNumericalOpenLinear) {
+        SourceExecutionKind.LINEAR
+    } else executionKind(invocation.engineRoute, invocation.source)
 
 internal fun SourceSetup.executionKind(route: SourceProblemRoute, source: SourceAttachment): SourceExecutionKind =
     when (route) {
@@ -534,8 +536,8 @@ private fun executeCapturedSource(
     val kind = SourceSetup.executionKind(invocation)
     val engine = invocation.request.engine
     val route = invocation.engineRoute
-    if ((route is SourceProblemRoute.OpenTheory || route is SourceProblemRoute.PolynomialTheory ||
-            route is SourceProblemRoute.UnsupportedOpen) && invocation.readsToleranceSlack
+    if ((route is SourceProblemRoute.PolynomialTheory || route is SourceProblemRoute.UnsupportedOpen) &&
+        invocation.readsToleranceSlack
     ) return SourceExecutionResult.Declined(invocation, TerminationReason.Unsupported)
     return when (route) {
         is SourceProblemRoute.NativeFormula -> executeNativeSource(request, route, callbacks, validation)
@@ -563,6 +565,12 @@ private fun executeCapturedSource(
 
         is SourceProblemRoute.OpenTheory -> {
             val params = request.theory.boundTo(invocation)
+            if (invocation.usesNumericalOpenLinear) {
+                val result = executeNumericalOpenLinear(invocation, route.request, params, callbacks.onLinearIncumbent)
+                return SourceExecutionResult.Linear(invocation, result)
+            }
+            if (invocation.readsToleranceSlack) return SourceExecutionResult.Declined(invocation,
+                TerminationReason.Unsupported)
             // Native workers own the lowered view; the linear source stays with the invocation to qualify claims.
             val native = if (invocation.linearSource == null) route.request else
                 route.request.withPreparedPlan(route.preparedPlan.linearWorkingPlan(),

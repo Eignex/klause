@@ -499,12 +499,12 @@ integer columns, a reified non-strict row takes the finite lane and its false si
 holds exactly there. A source the finite lane cannot complete, such as one with an open
 integer or, under `--exact`, an extremum, routes to the linear theory. A real product
 without finite choices or a power above one routes to the polynomial theory, which
-states each unconditional strict row as its closed row. Both theories decide the exact
-source, strict rows included, so under a positive tolerance that acceptance reads, a
-source routed to either reports UNKNOWN as unsupported. Routing still proves open
-integer bounds that send a source to the finite lane, but it refutes nothing under
-such a tolerance. Completed finite search reports its optimum or refutation under this
-numerical policy.
+states each unconditional strict row as its closed row. With positive tolerance,
+open affine sources use [numerical branch-and-bound](18-linear-arithmetic.md#numerical-open-linear-search);
+the Boolean traversal selects reified rows and both sides of disequalities.
+The float LP decides node bounds and infeasibility. A point still has to pass the
+FlatZinc source check. A resource stop or unresolved search returns an incomplete
+result. The exact polynomial route declines when acceptance reads a positive slack.
 
 `--exact` zeroes the tolerance, so completion and LP certification are exact. It
 preserves continuous variables and open bounds, routes linear

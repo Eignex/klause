@@ -602,6 +602,28 @@ implement witness recovery.
 [ComponentPlan](../klause/src/commonMain/kotlin/com/eignex/klause/solver/pipeline/ComponentPlan.kt)
 owns finite/theory decomposition; the open route is `EXACT_LIRA`.
 
+## Numerical open linear search
+
+MPS and FlatZinc with positive feasibility tolerance can take the shared linear
+traversal. An LP at a selected Boolean branch contains the active affine rows
+and original column bounds. A missing side stays infinite. Disequalities select
+one of their two sides, and integer indicator rows enter the relaxation when
+their pins are established. Fractional integer points supply complementary
+floor and successor branches. A retained sparse LP can reuse its matrix and
+factors across integer branches.
+
+The float engine's completed infeasible and optimal results decide node
+infeasibility and objective bounds under its scaled tolerances. An optimum needs
+a source-checked point and coverage of the remaining branches. A second float
+query can maximize a common slack to find a point inside strict rows. A failed
+witness check, an unresolved strict boundary or an exhausted allowance can leave
+an incomplete result, with any accepted incumbent retained.
+
+[LinearAuthorityTraversal](../klause/src/commonMain/kotlin/com/eignex/klause/solver/pipeline/LinearAuthorityTraversal.kt)
+owns the shared traversal and
+[NumericalLinearLp](../klause/src/commonMain/kotlin/com/eignex/klause/lp/optimization/NumericalLinearLp.kt)
+owns the scoped float LPs.
+
 ---
 
 Previous: [17. Theory services and difference logic](17-theories.md) · [Contents](README.md) · Next: [19. Nonlinear arithmetic](19-nonlinear-arithmetic.md)
