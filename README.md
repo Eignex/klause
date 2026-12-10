@@ -51,7 +51,7 @@ Klause uses its linear programming (LP) engine across its arithmetic theories, i
 Klause also uses LP relaxations for constraint propagation. These relaxations combine linear constraints with simpler forms of selected global constraints. For example, a shared equipment limit can give a lower bound on a schedule's finish time. LP bounds can narrow variable domains or rule out branches, and LP conflicts feed into clause learning. See [linear programming in Klause](docs/20-linear-programming.md).
 
 - **Klause** combines CP-SAT-style LP propagation with Z3-style arithmetic theory checks in one search. Both roles share Klause's main LP engine, a floating-point revised simplex with Forrest-Tomlin basis updates.
-- **CP-SAT** uses LP relaxations to guide integer search. Klause also uses LP to solve for real values in the original model. CP-SAT can add cuts to tighten the relaxation or drop inactive rows to keep the LP smaller, then warm-start the rebuilt LP. Klause can turn conditional rows off on backtracking and keep the matrix assembled.
+- **CP-SAT** has more extensively tuned LP machinery for integer optimization, including cut generation and row selection. Klause also uses its LP engine to solve for real values in the original model.
 - **Z3** uses an exact tableau throughout linear real arithmetic search. Klause's revised simplex can propose results in floating point even in exact mode. Klause checks those results with exact arithmetic and can switch to an exact tableau for feasibility checks.
 
 SMT-LIB uses exact mode by default in Klause. MPS and FlatZinc default to numerical checks with small tolerances and also support exact mode. See the [LP engine documentation](docs/21-lp-engine.md#lp-certification).
