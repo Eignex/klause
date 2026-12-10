@@ -1245,7 +1245,8 @@ class Portfolio(
                     val tracedMeter = if (slices != null && claim.arm == tracedProofArm && slices.size < 5 &&
                         claim.selectedPhase == PortfolioPhase.FEASIBILITY
                     ) {
-                        val capture = ProofSliceCapture(slices.size + 1, handles[claim.arm]?.work)
+                        val retained = handles[claim.arm] as? ResumableSearch
+                        val capture = ProofSliceCapture(slices.size + 1, retained?.work)
                         claim.proofSlice = capture
                         workers[claim.arm].sharingMeter?.also { meter ->
                             meter.onClauseDrain = capture::recordDrain
