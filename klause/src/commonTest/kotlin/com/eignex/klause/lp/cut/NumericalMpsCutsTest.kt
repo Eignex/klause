@@ -185,6 +185,24 @@ class NumericalMpsCutsTest {
     }
 
     @Test
+    fun `fractional binaries should pair through a shared active capacity`() {
+        val mps = Mps.parse(
+            "ROWS\n N COST\n L U\n L V\n L CAP\nCOLUMNS\n M0 'MARKER' 'INTORG'\n X U -2\n Y V -2\n" +
+                " Z COST 1\n M1 'MARKER' 'INTEND'\n F U 1 CAP 1\n G V 1 CAP 1\n" +
+                "RHS\n RHS CAP 1.5\nBOUNDS\n BV B X\n BV B Y\n BV B Z\nENDATA", tolerance(),
+        )
+        val source = assertNotNull(mps.toLinearSourceProblem())
+        val separator = NumericalMpsCuts(NumericalMpsCutSource(source,
+            IntArray(source.variables.size) { NumericalMpsCuts.UNMAPPED_TERM }))
+        val node = assertNotNull(separator.sourceNode(null, ExecutionControl.Never))
+        val point = doubleArrayOf(0.4, 0.4, 0.5, 0.8, 0.8)
+
+        val pairs = separator.capacitySplitPairs(point, listOf(2, 0, 1), node.lower, 1, ExecutionControl.Never)
+
+        assertEquals(listOf(0 to 1), pairs)
+    }
+
+    @Test
     fun `a source row implied upper side should strengthen a mixed cut`() {
         val mps = Mps.parse(
             "ROWS\n N COST\n L LINK\n L CAP\nCOLUMNS\n M0 'MARKER' 'INTORG'\n X COST 1 LINK -4\n" +

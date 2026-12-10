@@ -79,6 +79,8 @@ internal class NumericalMpsCuts(private val source: NumericalMpsCutSource) {
     }
 
     private class Column(val integral: Boolean, val lower: Double, val upper: Double)
+    private class Activation(val binary: Int, val slope: Double, val openUpper: Double)
+    private class CapacityPair(val columns: Pair<Int, Int>, val score: Double)
     private class Prepared(val columns: List<Column>, val sides: List<Side>, val objective: DoubleArray) {
         val objectiveNorm = sqrt(objective.sumOf { it * it })
     }
@@ -112,6 +114,80 @@ internal class NumericalMpsCuts(private val source: NumericalMpsCutSource) {
 
     class SourceNode(val model: ExactLpModel, val lower: DoubleArray, val upper: DoubleArray)
 
+    // Rank pairs by the smaller contribution they can make to the same active packing
+    // side. An activation row contributes incidence only; the fixed-face checks prove the cut.
+    fun capacitySplitPairs(
+        point: DoubleArray,
+        candidates: List<Int>,
+        lower: DoubleArray,
+        limit: Int,
+        stop: ExecutionControl,
+    ): List<Pair<Int, Int>> {
+        val input = prepared ?: return emptyList()
+        val eligible = BooleanArray(input.columns.size)
+        val activations = arrayOfNulls<Activation>(input.columns.size)
+        for (column in candidates) eligible[column] = true
+        for (side in input.sides) {
+            stop.charge(1L)
+            if (stop()) return emptyList()
+            if (side.columns.size != 2) continue
+            val flowTerm = if (side.coefficients[0] > 0.0) 0 else 1
+            val flow = side.columns[flowTerm]
+            val binary = side.columns[1 - flowTerm]
+            val a = side.coefficients[flowTerm]
+            val b = side.coefficients[1 - flowTerm]
+            if (a <= 0.0 || b >= 0.0 || input.columns[flow].integral || !eligible[binary] || !lower[flow].isFinite()) {
+                continue
+            }
+            val slope = -b / a
+            val upper = (side.rhs - b) / a
+            if (slope.isFinite() && upper.isFinite() &&
+                upper < (activations[flow]?.openUpper ?: Double.POSITIVE_INFINITY)
+            ) activations[flow] = Activation(binary, slope, upper)
+        }
+        val best = ArrayList<CapacityPair>()
+        val order = compareByDescending<CapacityPair> { it.score }.thenBy { it.columns.first }.thenBy { it.columns.second }
+        fun offer(a: Map.Entry<Int, Double>, b: Map.Entry<Int, Double>, scale: Double) {
+            val first = minOf(a.key, b.key)
+            val second = maxOf(a.key, b.key)
+            val uncertainty = minOf(point[first], 1.0 - point[first], point[second], 1.0 - point[second])
+            val score = minOf(a.value, b.value) / scale * uncertainty
+            if (!(score > 0.0) || !score.isFinite()) return
+            val pair = first to second
+            val index = best.indexOfFirst { it.columns == pair }
+            if (index >= 0 && best[index].score >= score) return
+            if (index >= 0) best.removeAt(index)
+            best.add(CapacityPair(pair, score))
+            best.sortWith(order)
+            if (best.size > limit) best.removeAt(best.lastIndex)
+        }
+        for (side in input.sides) {
+            stop.charge(1L + 4L * side.columns.size)
+            if (stop()) break
+            if (side.coefficients.any { it <= 0.0 }) continue
+            val activity = side.at(point)
+            val scale = side.activityScale(point)
+            if (!side.activeAt(activity, scale)) continue
+            val impacts = LinkedHashMap<Int, Double>()
+            for (k in side.columns.indices) {
+                val column = side.columns[k]
+                val link = activations[column]
+                val binary = if (eligible[column]) column else link?.binary ?: continue
+                val impact = side.coefficients[k] * (link?.slope ?: 1.0)
+                impacts[binary] = (impacts[binary] ?: 0.0) + impact
+            }
+            val members = impacts.entries.toList()
+            for (i in members.indices) {
+                for (j in 0 until i) {
+                    stop.charge(1L)
+                    if (stop()) return best.map { it.columns }
+                    offer(members[j], members[i], scale)
+                }
+            }
+        }
+        return best.map { it.columns }
+    }
+
     fun captureSplitRows(
         point: DoubleArray,
         candidates: List<Int>,
@@ -134,10 +210,7 @@ internal class NumericalMpsCuts(private val source: NumericalMpsCutSource) {
                 side.columns.indices.any { eligible[side.columns[it]] && side.coefficients[it] < 0.0 }
             if (shared == 0 && !packing) continue
             val activity = side.at(point)
-            val magnitude = side.columns.indices.sumOf { abs(side.coefficients[it] * point[side.columns[it]]) }
-            val slack = side.rhs - activity
-            val active = slack.isFinite() && magnitude.isFinite() &&
-                abs(slack) <= 1e-6 * maxOf(1.0, abs(side.rhs), magnitude)
+            val active = side.activeAt(activity, side.activityScale(point))
             if (!active && shared < 2 && !activation) continue
             val terms = side.columns.indices.joinToString("_") { k ->
                 val j = side.columns[k]
@@ -148,6 +221,12 @@ internal class NumericalMpsCuts(private val source: NumericalMpsCutSource) {
             observe("CAPTURE_ROW_${status}_${side.id}_${side.rhs.splitBits()}_${activity.splitBits()}_$terms")
         }
     }
+
+    private fun Side.activityScale(point: DoubleArray): Double =
+        maxOf(1.0, abs(rhs), columns.indices.sumOf { abs(coefficients[it] * point[columns[it]]) })
+
+    private fun Side.activeAt(activity: Double, scale: Double): Boolean =
+        activity.isFinite() && scale.isFinite() && abs(rhs - activity) <= 1e-6 * scale
 
     fun sourceNode(session: PropagationSession?, stop: ExecutionControl): SourceNode? {
         val input = prepared ?: prepare(stop) ?: return null

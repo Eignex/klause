@@ -15,6 +15,7 @@ import com.eignex.klause.lp.bounding.LpRootPointObservation
 import com.eignex.klause.lp.bounding.LpTechnique
 import com.eignex.klause.lp.cut.NumericalMpsCutSource
 import com.eignex.klause.lp.cut.NumericalMpsCuts
+import com.eignex.klause.lp.cut.SourceJointSplitMode
 import com.eignex.klause.lp.cut.numericalMpsRootBound
 import com.eignex.klause.lp.engine.LpQueryObservation
 import com.eignex.klause.lp.engine.LpSolveContext
@@ -488,7 +489,7 @@ internal fun FinitePipeline.solve(
     val finiteOptions = request.executionOptions.let {
         if (numericalMpsCutControls) {
             it.without("source-cuts", "source-aggregate-cuts", "source-root-accepted-bound", "source-fractional-mir",
-                "source-split-capture")
+                "source-split-capture", "source-joint-split-mode")
         } else it
     }
     val rootBoundStart = TimeSource.Monotonic.markNow()
@@ -851,7 +852,13 @@ private fun FiniteSolveRequest.probeAcceptedMpsRoot(
         (options[ExecutionOption.sourceAggregateCuts] ?: true)
     val fullMir = options[ExecutionOption.sourceFractionalMir] != false
     val model = NumericalMpsCutSource(source, view.columns, fullMir)
-    val bound = numericalMpsRootBound(model, cuts, lpSolveContext.engineFactory, stop,
+    val jointMode = when (options[ExecutionOption.sourceJointSplitMode]) {
+        "unary" -> SourceJointSplitMode.UNARY
+        "capacity" -> SourceJointSplitMode.CAPACITY
+        null, "fractional" -> SourceJointSplitMode.FRACTIONAL
+        else -> error("source-joint-split-mode must be unary, capacity or fractional")
+    }
+    val bound = numericalMpsRootBound(model, cuts, lpSolveContext.engineFactory, stop, jointMode,
         captureSplits = options[ExecutionOption.sourceSplitCapture] == true, onWork = onWork)
         ?: return null
     val value = BigFraction.ofDouble(if (sense == ObjectiveSense.MAXIMIZE) -bound else bound) ?: return null

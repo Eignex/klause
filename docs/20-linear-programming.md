@@ -794,6 +794,11 @@ binary. The two face bounds define one interpolated objective cut. The
 augmented root query rechecks the original objective in source units before
 publishing any stronger bound.
 
+The joint split can select two fractional binaries that contribute to an
+active source capacity side, directly or through activation rows. Capacity
+contributions guide selection. Checked objective lower bounds on all four
+fixed faces establish the interpolated cut.
+
 Point selection admits at most one additional checked cut per usable point and
 waits for its completed query before scanning again. Only a strictly stronger
 checked bound, a checked incumbent or terminal evidence enables the next scan

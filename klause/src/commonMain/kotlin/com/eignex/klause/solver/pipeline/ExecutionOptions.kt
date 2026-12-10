@@ -182,6 +182,9 @@ class ExecutionOption<T> private constructor(internal val id: String, private va
         internal val sourceSplitCapture: ExecutionOption<Boolean> =
             ExecutionOption("source-split-capture", ValueKind.BOOLEAN)
 
+        internal val sourceJointSplitMode: ExecutionOption<String> =
+            ExecutionOption("source-joint-split-mode", ValueKind.STRING)
+
         /** Bounded advisory incumbent completion under the exact companion's existing allowance. */
         val sourceIncumbentCompletion: ExecutionOption<Boolean> =
             ExecutionOption("source-incumbent-completion", ValueKind.BOOLEAN)
@@ -675,7 +678,7 @@ class ExecutionOption<T> private constructor(internal val id: String, private va
                 presolveProbePerVar, presolveProbeTotal,
                 nodeLimit, openWorkLimit, sourceLpWorkLimit, sourceLpAllocationLimit, sourceLpOperations, sourceCuts,
                 sourcePointCuts, sourceCutBranching, sourceProofLearning, sourceReliabilityBranching,
-                sourceAggregateCuts, sourceRootAcceptedBound, sourceFractionalMir, sourceSplitCapture,
+                sourceAggregateCuts, sourceRootAcceptedBound, sourceFractionalMir, sourceSplitCapture, sourceJointSplitMode,
                 sourceIncumbentCompletion,
                 sourceRefutationCenterStep,
                 sourceRefutationReuse,

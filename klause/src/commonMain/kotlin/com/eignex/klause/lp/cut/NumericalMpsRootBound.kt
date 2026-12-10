@@ -26,6 +26,8 @@ import kotlin.math.floor
 import kotlin.math.nextDown
 import kotlin.math.nextUp
 
+internal enum class SourceJointSplitMode { UNARY, FRACTIONAL, CAPACITY }
+
 // Original source coordinates and declarations are the only premises at the global root.
 @Suppress("ReturnCount", "LongMethod")
 internal fun numericalMpsRootBound(
@@ -33,6 +35,7 @@ internal fun numericalMpsRootBound(
     cuts: Boolean,
     factory: LpEngineFactory,
     cancellation: ExecutionControl,
+    jointMode: SourceJointSplitMode = SourceJointSplitMode.FRACTIONAL,
     captureSplits: Boolean = false,
     onWork: (LpPhaseStats) -> Unit = {},
 ): Double? {
@@ -190,9 +193,17 @@ internal fun numericalMpsRootBound(
                 retain(cut, minOf(lo, hi))
                 observe("SPLIT_SEPARATING")
             }
-            val shortlist = candidates.take(SPLIT_COLUMNS)
-            val pairs = shortlist.flatMapIndexed { i, first -> shortlist.drop(i + 1).map { first to it } }
-                .sortedBy { (first, second) -> abs(point.primal[first] - 0.5) + abs(point.primal[second] - 0.5) }
+            val pairs = when (jointMode) {
+                SourceJointSplitMode.UNARY -> emptyList()
+                SourceJointSplitMode.FRACTIONAL -> fractionalPairs(candidates, point.primal)
+                SourceJointSplitMode.CAPACITY -> {
+                    val capacityEnd = work + minOf(remaining() / 8L, ROOT_SCAN_WORK)
+                    separator.capacitySplitPairs(point.primal, candidates, lower, JOINT_SPLITS,
+                        stop or ExecutionControl({ work >= capacityEnd })).also {
+                        phases["CAPACITY_PAIRS"] = it.size.toLong()
+                    }
+                }
+            }
             val jointEnd = work + remaining() / 2L
             for ((first, second) in pairs.take(JOINT_SPLITS)) {
                 if (jointEnd - work < SPLIT_WORK / 2L || stop()) break
@@ -247,6 +258,13 @@ internal fun numericalMpsRootBound(
     } finally {
         onWork(LpPhaseStats(calls = 1L, work = work, outcomes = phases))
     }
+}
+
+private fun fractionalPairs(candidates: List<Int>, point: DoubleArray): List<Pair<Int, Int>> {
+    val shortlist = candidates.take(SPLIT_COLUMNS)
+    return shortlist.flatMapIndexed { i, first -> shortlist.drop(i + 1).map { first to it } }
+        .sortedBy { (first, second) -> abs(point[first] - 0.5) + abs(point[second] - 0.5) }
+        .take(JOINT_SPLITS)
 }
 
 // On each binary face the objective is at least its checked lower bound. Interpolate the two
