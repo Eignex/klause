@@ -197,8 +197,10 @@ internal fun PropagationState.addLearnedClause(
 ): Int {
     // The native-SAT lane keeps learned clauses in its own arena-backed store with its own watches
     // and policy columns, not the general learned database.
-    nativeEngine?.let { return it.addLearned(clause.literals, lbd, permanent, origin, ownedLiterals) }
-    val literals = if (ownedLiterals) clause.literals else clause.literals.copyOf()
+    val preferred = clause.propagationLiterals()
+    val owned = ownedLiterals || preferred !== clause.literals
+    nativeEngine?.let { return it.addLearned(preferred, lbd, permanent, origin, owned) }
+    val literals = if (owned) preferred else preferred.copyOf()
     return addLearnedClause(ClausePropagator(literals.litVars(), emptyIntArray(), literals), lbd, permanent, origin)
 }
 

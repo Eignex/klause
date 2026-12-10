@@ -34,9 +34,9 @@ internal class ClauseArena private constructor(
             var off = 0
             for (c in factors.indices) {
                 starts[c] = off
-                val clauseLits = (factors[c] as Clause).literals
-                clauseLits.copyInto(lits, off)
-                off += clauseLits.size
+                val clause = factors[c] as Clause
+                clause.copyPropagationLiterals(lits, off)
+                off += clause.literals.size
             }
             starts[factors.size] = off
             return ClauseArena(lits, starts, problem.numBoolVars)
