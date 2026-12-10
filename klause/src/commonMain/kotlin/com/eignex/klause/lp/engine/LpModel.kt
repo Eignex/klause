@@ -553,15 +553,18 @@ internal class LpBuilder {
         rowEntries += cols.size
     }
 
-    // A real range with a nonrepresentable width keeps both endpoint rows.
+    // The logical slack must carry both endpoints after the variable origins have shifted the rows.
     fun addRealRange(
         cols: IntArray,
         vals: DoubleArray,
         lower: Double,
         upper: Double,
         validity: LpRowPremises? = null,
+        preserveFloatSides: Boolean = true,
     ) {
-        if (lower <= upper && (upper - lower).isFinite()) {
+        if (lower <= upper && (upper - lower).isFinite() &&
+            (!preserveFloatSides || keepsFloatRange(cols, lower, upper) { vals[it] })
+        ) {
             addRealRow(cols, vals, Relation.LE, upper, validity = validity, lower = lower)
         } else {
             addRealRow(cols, vals, Relation.GE, lower, validity = validity)
@@ -578,10 +581,37 @@ internal class LpBuilder {
         premises: LpRowPremises? = null,
     ): Boolean {
         require(cols.size == vals.size) { "row columns and coefficients must align" }
-        if (lower > upper || subExactOrNull(upper, lower) == null) return false
+        if (lower > upper || subExactOrNull(upper, lower) == null || lower.roundsInBinary64() ||
+            upper.roundsInBinary64() || vals.any { it.roundsInBinary64() } ||
+            !keepsFloatRange(cols, lower.toDouble(), upper.toDouble()) { vals[it].toDouble() }
+        ) return false
         rows.add(RawRow(cols.copyOf(), vals.copyOf(), Relation.LE, upper, premises == null, premises, lower = lower))
         rowEntries += cols.size
         return true
+    }
+
+    private inline fun keepsFloatRange(
+        cols: IntArray,
+        lower: Double,
+        upper: Double,
+        coefficient: (Int) -> Double,
+    ): Boolean {
+        val arithmetic = ExactDoubleArithmetic()
+        val width = arithmetic.sum(upper, -lower)
+        if (arithmetic.rounded) return false
+        var shiftedLower = lower
+        var shiftedUpper = upper
+        for (index in cols.indices) {
+            val column = cols[index]
+            if (column !in continuousCols && lo[column].roundsInBinary64()) return false
+            val origin = contLo.getOrDefault(column, lo[column].toDouble())
+            val shift = arithmetic.product(coefficient(index), origin)
+            shiftedLower = arithmetic.sum(shiftedLower, -shift)
+            shiftedUpper = arithmetic.sum(shiftedUpper, -shift)
+            if (arithmetic.rounded) return false
+        }
+        val checkedLower = arithmetic.sum(shiftedUpper, -width)
+        return !arithmetic.rounded && checkedLower == shiftedLower
     }
 
     // Repeated columns are summed; the arrays are copied. Pass [global] false for rows built from branch-tightened

@@ -1238,6 +1238,7 @@ internal class CpToLpRelaxation(
             trigger: Long,
         ): Boolean {
             checkCancellation()
+            if (problem.semantics.relaxesFeasibility) return false
             val premises = rangePremises(indicator, trigger)
             if (indicator >= 0 && premises == null) return true
             val mirrored = columns.indices.filter { realNegOf.containsKey(columns[it]) }
@@ -1252,6 +1253,7 @@ internal class CpToLpRelaxation(
             columns: IntArray, row: NumericalLinearRange, indicator: Int, trigger: Long,
         ): Boolean {
             checkCancellation()
+            if (problem.semantics.relaxesFeasibility) return false
             val premises = rangePremises(indicator, trigger)
             if (indicator >= 0 && premises == null) return true
             val mirrored = columns.indices.filter { realNegOf.containsKey(columns[it]) }
