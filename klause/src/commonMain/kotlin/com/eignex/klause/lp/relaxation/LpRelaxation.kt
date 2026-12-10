@@ -17,7 +17,7 @@ import com.eignex.klause.lp.engine.LpPricingOptions
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.engine.LpVerdict
 import com.eignex.klause.lp.engine.solveAndCertify
-import com.eignex.klause.lp.hasCompleteGuardedLpCompletion
+import com.eignex.klause.lp.hasCompleteLpCompletion
 import com.eignex.klause.lp.rootDomainOf
 import com.eignex.klause.propagation.CpIntId
 import com.eignex.klause.propagation.PropagationSession
@@ -316,14 +316,11 @@ internal fun LpRelaxation.leafResult(
     sink: LpStatsSink?,
 ): LeafRealResult {
     certified.float?.let { sink?.observeComponentSplit(it.blocks) }
-    if (problem.factors.any { it is ContinuousProduct && it.finiteChoices?.hasGuards != true } &&
+    if (problem.factors.any { it is ContinuousProduct && !it.hasCompleteLpCompletion() } &&
         certified.verdict != LpVerdict.INFEASIBLE) {
         return LeafRealResult(LpVerdict.INDETERMINATE, emptyDoubleArray())
     }
     certified.floatOptimum?.let { float ->
-        if (problem.factors.any { it is ContinuousProduct && !it.hasCompleteGuardedLpCompletion() }) {
-            return LeafRealResult(LpVerdict.INDETERMINATE, emptyDoubleArray())
-        }
         return LeafRealResult(LpVerdict.TOLERANCE_OPTIMUM, floatReals(float.primal, problem))
     }
     certified.floatUnboundedness?.let { return toleranceUnboundedLeaf(it, problem, objective, sample) }

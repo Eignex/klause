@@ -334,7 +334,7 @@ class FiniteExecutionTest {
     }
 
     @Test
-    fun `overlapping float choices should leave the numerical leaf undecided`() {
+    fun `overlapping float choices should keep a tolerated alternate member`() {
         val source = """
             var 1..2: i; var 0.0..2.0: p; var 90000.0..110000.0: q; var 100000.005..100000.005: z;
             constraint int_eq(i, 1);
@@ -344,7 +344,7 @@ class FiniteExecutionTest {
             solve satisfy;
         """.trimIndent()
 
-        assertEquals(FiniteSolveVerdict.UNKNOWN, outcome(numerical, source).first)
+        assertEquals(FiniteSolveVerdict.SAT, outcome(numerical, source).first)
     }
 
     private val numerical = SemanticOverrides()
