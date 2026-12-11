@@ -53,6 +53,7 @@ import com.eignex.klause.solver.lifetimeCancellation
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.SingleIntObjective
 import com.eignex.klause.solver.result.LpRoute
+import com.eignex.klause.solver.result.NumericalBranchLeafScope
 import com.eignex.klause.solver.result.MinimizeResult
 import com.eignex.klause.solver.result.SearchEvent
 import com.eignex.klause.solver.result.SolveStats
@@ -314,6 +315,57 @@ internal class ResumableMinimize(
     private var pendingRealResult: LeafRealResult? = null
     private val rootLpDutyCycle = RootLpDutyCycle()
     private var rootLayoutPending = false
+
+    private class TracedBranch(val parent: List<SearchDecision>, val first: SearchDecision)
+
+    private val traceNumericalLeafWork = !rebindable && params.lpPlan.branching &&
+        solver.lpSolveContext.numericalDeductions && problem.numRealVars > 0
+    private val tracedNumericalBranches = ArrayList<TracedBranch>()
+    private var sawTracedBranch = false
+
+    private fun recordChargedNumericalBranch(decision: SearchDecision) {
+        val level = searchSession.decisionLevel
+        if (!traceNumericalLeafWork || searchSession.decisionAt(level) !== decision) return
+        sawTracedBranch = true
+        if (tracedNumericalBranches.size == 64) {
+            tracedNumericalBranches.removeAt(0)
+            sink.lp.observeDirectionalBranch("BRANCH_LEAF_TRACE_TRUNCATED")
+        }
+        tracedNumericalBranches += TracedBranch(searchSession.decisionPrefix(0).dropLast(1), decision)
+    }
+
+    private inline fun <T> observeLeafCompletion(complete: () -> T): T {
+        if (!traceNumericalLeafWork) return complete()
+        val baseline = sink.lp.standaloneWork
+        return complete().also {
+            val work = sink.lp.standaloneWork - baseline
+            if (work > 0L) sink.lp.observeBranchLeafWork(numericalLeafScope(), work)
+        }
+    }
+
+    private fun numericalLeafScope(): NumericalBranchLeafScope {
+        if (!sawTracedBranch) return NumericalBranchLeafScope.BEFORE_ADVICE
+        for (index in tracedNumericalBranches.indices.reversed()) {
+            val branch = tracedNumericalBranches[index]
+            val child = searchSession.decisionAt(branch.parent.size + 1) ?: continue
+            val scope = when {
+                child === branch.first -> NumericalBranchLeafScope.ENTERED_CHILD
+                complementaryLeafDecisions(branch.first, child) -> NumericalBranchLeafScope.COMPLEMENTARY_CHILD
+                else -> continue
+            }
+            if (branch.parent.indices.all { searchSession.decisionAt(it + 1) === branch.parent[it] }) return scope
+        }
+        return NumericalBranchLeafScope.ELSEWHERE
+    }
+
+    private fun complementaryLeafDecisions(first: SearchDecision, second: SearchDecision): Boolean = when (first) {
+        is SearchDecision.IntAtMost -> second is SearchDecision.IntAtLeast &&
+            first.variable == second.variable && first.upper + 1 == second.lower
+        is SearchDecision.IntAtLeast -> second is SearchDecision.IntAtMost &&
+            first.variable == second.variable && second.upper + 1 == first.lower
+        is SearchDecision.Bool -> second is SearchDecision.Bool && first.literal xor 1 == second.literal
+        else -> false
+    }
 
     private fun completeLeaf(
         sample: Sample,
@@ -739,7 +791,9 @@ internal class ResumableMinimize(
         if (!deferredInstallation) checkInitialization()
         run = searchSession.openRun(problem.numBoolVars, traversal).also {
             it.recordComponentStops = params.onEvent != null
-            it.onChargedDecision = lpHints?.chargedDecisionReceipt(params.cancellation)
+            it.onChargedDecision = lpHints?.chargedDecisionReceipt(params.cancellation)?.let { receipt ->
+                { decision -> if (receipt(decision)) recordChargedNumericalBranch(decision) }
+            }
         }
         initialWork = slice.spent()
     }.iterator()
@@ -1769,6 +1823,7 @@ internal class ResumableMinimize(
         }
 
         override fun onRestart() {
+            tracedNumericalBranches.clear()
             lpHints?.resetHistory()
             restartRootTargetsPending = incumbents.current() == null &&
                 lpEngine.rootPrimalTargets?.components?.offered == true
@@ -1915,9 +1970,10 @@ internal class ResumableMinimize(
             val incumbent = if (problem.numRealVars == 0) {
                 recordIfImproving(sample, objective.evaluate(sample))
             } else {
-                val real = searchedLeaf(sample, if (pausable) {
-                    advanceRealLeaf(sample) ?: return SearchModelDisposition.Pause
-                } else completeLeaf(sample, runEndToken())) ?: return SearchModelDisposition.Pause
+                val completion = observeLeafCompletion {
+                    if (pausable) advanceRealLeaf(sample) else completeLeaf(sample, runEndToken())
+                } ?: return SearchModelDisposition.Pause
+                val real = searchedLeaf(sample, completion) ?: return SearchModelDisposition.Pause
                 resourceStopped = real === stoppedOptimizationLeaf
                 real.unattainedInfimum?.let { return infimumLeaf(sample, real, it) }
                 when (real.verdict) {

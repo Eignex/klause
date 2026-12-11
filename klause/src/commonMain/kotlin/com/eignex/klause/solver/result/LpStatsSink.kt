@@ -15,6 +15,8 @@ import com.eignex.util.numbers.saturatedAdd
 import kotlin.time.TimeMark
 import kotlin.time.TimeSource.Monotonic
 
+internal enum class NumericalBranchLeafScope { BEFORE_ADVICE, ENTERED_CHILD, COMPLEMENTARY_CHILD, ELSEWHERE }
+
 internal class LpStatsSink(private val probeRoute: LpRoute = LpRoute.NODE) {
     var sparseTrial: Map<String, Long> = emptyMap()
     private val phases = LinkedHashMap<String, LpPhaseStats>()
@@ -113,10 +115,17 @@ internal class LpStatsSink(private val probeRoute: LpRoute = LpRoute.NODE) {
     private fun phaseSnapshot(): Map<String, LpPhaseStats> {
         val componentEvents = componentDeferredBeforePreparation + componentDeferredAfterPreparation +
             componentQueryFundingRestored
-        if (!templatePreparationSeen && !templateAssemblySeen && directionalCalls == 0L && componentEvents == 0L) {
+        if (!templatePreparationSeen && !templateAssemblySeen && directionalCalls == 0L && componentEvents == 0L &&
+            branchLeafWork.all { it == 0L }
+        ) {
             return phases.toMap()
         }
         return phases.toMutableMap().apply {
+            for (scope in NumericalBranchLeafScope.entries) {
+                val work = branchLeafWork[scope.ordinal]
+                if (work != 0L) put("BRANCH_LEAF_${scope.name}_STANDALONE",
+                    LpPhaseStats(calls = branchLeafSteps[scope.ordinal], work = work))
+            }
             if (componentEvents != 0L) put("COMPONENT_QUERY_${probeRoute.name}", LpPhaseStats(
                 calls = componentEvents,
                 outcomes = mapOf(
@@ -173,6 +182,14 @@ internal class LpStatsSink(private val probeRoute: LpRoute = LpRoute.NODE) {
     }
 
     fun directionalBranchCount(outcome: String): Long = directionalOutcomes[outcome] ?: 0L
+
+    private val branchLeafWork = LongArray(NumericalBranchLeafScope.entries.size)
+    private val branchLeafSteps = LongArray(NumericalBranchLeafScope.entries.size)
+
+    fun observeBranchLeafWork(scope: NumericalBranchLeafScope, work: Long) {
+        branchLeafWork[scope.ordinal] += work
+        branchLeafSteps[scope.ordinal]++
+    }
 
     fun observeDirectionalBranch(outcome: String) {
         if (directionalCalls == 0L) phases.getOrPut("DIRECTIONAL_BRANCH_NODE") { LpPhaseStats() }

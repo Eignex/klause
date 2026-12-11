@@ -80,17 +80,19 @@ internal class LpCheckedDirectionalHistory(
         if (scope != null) history.commit(decision, depth)
     }
 
-    fun recordChargedDecision(decision: SearchDecision, cancelled: ExecutionControl) {
+    fun recordChargedDecision(decision: SearchDecision, cancelled: ExecutionControl): Boolean {
         val expected = expectedFirst
         val variable = expectedVariable
-        if (expected == null && variable == null) return
+        if (expected == null && variable == null) return false
         expectedFirst = null
         expectedVariable = null
-        if (cancelled()) return
+        if (cancelled()) return false
         if (decision === expected) report(if (apply) "SIDE_COMMIT_CHANGED" else "SIDE_COMMIT_WITHHELD")
         if (variable != null && side(variable.variable, decision, variable.split) != null) {
             report(if (apply && APPLY_VARIABLE) "VARIABLE_COMMIT_CHANGED" else "VARIABLE_COMMIT_WITHHELD")
+            return true
         }
+        return false
     }
 
     fun pick(

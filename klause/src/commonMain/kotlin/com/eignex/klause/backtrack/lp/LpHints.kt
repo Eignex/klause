@@ -70,7 +70,7 @@ internal class LpHints(
         engine: LpEngine, variable: VarRef, alternatives: List<SearchDecision>,
     ): List<SearchDecision> = checkedHistory?.order(engine, variable, value(variable), alternatives) ?: alternatives
 
-    fun chargedDecisionReceipt(cancelled: ExecutionControl): ((SearchDecision) -> Unit)? =
+    fun chargedDecisionReceipt(cancelled: ExecutionControl): ((SearchDecision) -> Boolean)? =
         checkedHistory?.let { history -> { decision -> history.recordChargedDecision(decision, cancelled) } }
 
     override fun recordObjective(relaxation: LpRelaxation, objective: Double) {
