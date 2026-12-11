@@ -176,6 +176,7 @@ internal class ResumableMinimize(
     private var provedRootBound = Double.NEGATIVE_INFINITY
     private var rootBoundHandoffBaseline: Double? = null
     private var rootBoundHandoffFloorCaptured = false
+    private val slicePauseObserver = params0.branchObserver as? SlicePauseObserver
 
     // Whether a prune relied on an optimality-gap cutoff below the incumbent's own, and the least such cutoff: every
     // point the search left unseen, and every fact it derived from such a prune, holds only below that cutoff.
@@ -832,7 +833,10 @@ internal class ResumableMinimize(
         if (!rootIsExhausted) {
             val admitted = slice.begin(sliceMillis, sliceNodes)
             repaidWork = slice.repaidWork
-            if (!admitted) return null
+            if (!admitted) {
+                slicePauseObserver?.onSlicePause(SliceLimit.UNADMITTED)
+                return null
+            }
             if (scopedSearch && sliceNodes >= 0L) {
                 // Repeated optional LP passes must leave traversal work in the private grant.
                 val lpNodes = (sliceNodes / 2L).coerceAtMost(Long.MAX_VALUE / LP_WORK_PER_NODE)
@@ -854,6 +858,7 @@ internal class ResumableMinimize(
                     is StepEvent.Terminal -> return e.result
 
                     StepEvent.Paused -> {
+                        slicePauseObserver?.onSlicePause(slice.firstLimit)
                         if (!clauseExchangeEnded) {
                             if (sliceCancelled())
                                 params.clauseExchange?.onSearchEnd(session)

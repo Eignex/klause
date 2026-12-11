@@ -133,6 +133,7 @@ object PortfolioBuilder {
         } else plan.arms
         val defaultSparse = facts.integerLinear &&
             ordinary.any { it is BacktrackWorkerConfig && it.label in sparseRootWorkers } &&
+            !scenario.bypassSparseDefaultGuard &&
             scenario.permitsSparseRootDefault(problem, objective)
         val selected = if (defaultSparse) ordinary.map { config ->
             if (config is BacktrackWorkerConfig && config.label in sparseRootWorkers) {
