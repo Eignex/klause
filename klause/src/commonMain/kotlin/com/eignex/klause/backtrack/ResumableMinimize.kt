@@ -1,5 +1,6 @@
 package com.eignex.klause.backtrack
 
+import com.eignex.klause.backtrack.lp.LpChildCompletionOrder
 import com.eignex.klause.backtrack.lp.LpHints
 import com.eignex.klause.backtrack.lp.lbTreeSearch
 import com.eignex.klause.backtrack.lp.lpBranchPick
@@ -672,6 +673,16 @@ internal class ResumableMinimize(
             ),
         )
         lpEngine.preparation().forEach { yield(Unit) }
+        val plan = lpEngine.params.lpPlan
+        if (solver.lpChildCompletionOrder && !params.lpDirectionalGains && pausable && !rebindable &&
+            problem.numRealVars == 0 && solver.lpSolveContext.numericalDeductions &&
+            plan.bounding && plan.branching && !plan.lbTreeSearch
+        ) {
+            lpHints?.installChildCompletion(LpChildCompletionOrder(
+                {}, { slice.spent() }, { searchSession.decisionAt(it) },
+                observeRestart = sink.lp::observeDirectionalBranch,
+            ) { lpEngine.propagator.state })
+        }
         lpEngine.lpHints = lpHints
         lpEngine.hasComponentHintIncumbent = { incumbents.current() != null }
         yield(Unit)
@@ -739,7 +750,7 @@ internal class ResumableMinimize(
         if (!deferredInstallation) checkInitialization()
         run = searchSession.openRun(problem.numBoolVars, traversal).also {
             it.recordComponentStops = params.onEvent != null
-            it.onChargedDecision = lpHints?.chargedDecisionReceipt(params.cancellation)
+            it.onChargedDecision = lpHints?.chargedDecisionReceipt(params.cancellation) { session.decisionLevel }
         }
         initialWork = slice.spent()
     }.iterator()
@@ -822,6 +833,7 @@ internal class ResumableMinimize(
         done?.let { return it }
         check(!closed) { "search is closed" }
         globalToken = ( baseCancellation.lifetimeCancellation() or global).bindStopControl()
+        lpHints?.restartCompletionSlice()
         if (!run.learnedPropagationPending) guideByClausePrimalCandidate()
         if (!rootIsExhausted) {
             val admitted = slice.begin(sliceMillis, sliceNodes)
@@ -1313,6 +1325,7 @@ internal class ResumableMinimize(
             return null
         }
         if (incumbents.offer(sample, score) !is Publication.Installed) return null
+        lpHints?.resetCompletion()
         singleObj?.let { objVarBest = sample.intValue(it.varId) }
         if (!startingWitness) {
             brancher.onSolution(sample)
@@ -1768,8 +1781,12 @@ internal class ResumableMinimize(
             lpHints?.commit(decision, depth, params.cancellation)
         }
 
+        override fun onRetraction(level: Int, chronological: Boolean) {
+            lpHints?.retractCompletion(level, chronological)
+        }
+
         override fun onRestart() {
-            lpHints?.resetHistory()
+            lpHints?.resetHistory(atRestart = true)
             restartRootTargetsPending = incumbents.current() == null &&
                 lpEngine.rootPrimalTargets?.components?.offered == true
             lpEngine.restartRootPrimalTargets()
@@ -1800,7 +1817,10 @@ internal class ResumableMinimize(
         }
 
         override fun orderAlternatives(variable: VarRef, alternatives: List<SearchDecision>): List<SearchDecision> {
-            val passive = lpHints?.orderAlternatives(variable, alternatives, params.cancellation) ?: alternatives
+            val passive = lpHints?.orderAlternatives(
+                variable, alternatives, params.cancellation, session.decisionLevel + 1,
+                allowCompletion = sourcePreference == null,
+            ) ?: alternatives
             val ordered = lpHints?.orderCheckedHistory(lpEngine, variable, passive) ?: passive
             if (sourcePreference != null) {
                 val first = ordered.firstOrNull()
@@ -1876,7 +1896,7 @@ internal class ResumableMinimize(
             val pruned = lpEngine.pruneNode(session, lpBound, singleObj?.varId ?: -1,
                 singleObj?.ascending ?: true, deferSimplex = deferSimplex)
             lpEngine.fixingCutoff = Double.NaN
-            lpHints?.finishNode(lpEngine.cpAdapter.currentModel?.exactState)
+            lpHints?.finishNode(lpEngine.cpAdapter.currentModel?.exactState, params.cancellation)
             // Fixings read the incumbent's own cutoff, so only a prune whose bound stays below that cutoff relies on
             // the gap; it and everything learned from it hold only for points below the recorded bound.
             val gap = params.optimalityGap

@@ -59,9 +59,16 @@ internal interface LpHintSink {
 
     fun recordNumericalObjectiveBound(relaxation: LpRelaxation, bound: Double) {}
 
+    fun recordOrdinaryLinearPrune() {}
+
     fun recordInfeasible() {}
 
     fun recordComponentValues(relaxation: LpRelaxation, primal: DoubleArray) {}
 
     fun record(relaxation: LpRelaxation, primal: DoubleArray, duals: DoubleArray)
+
+    fun recordOptimal(relaxation: LpRelaxation, primal: DoubleArray, duals: DoubleArray, objective: Double) {
+        record(relaxation, primal, duals)
+        recordObjective(relaxation, objective)
+    }
 }

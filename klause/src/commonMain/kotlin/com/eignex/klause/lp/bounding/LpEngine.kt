@@ -2058,7 +2058,10 @@ internal class LpEngine(
         lastPruneBound = effectiveBound
         for (b in bounds) {
             if (deferSimplex && b is LpSimplexBound) continue
-            if (b.applicable && b.prune(session, effectiveBound, objectiveVar, objectiveAscending)) return true
+            if (b.applicable && b.prune(session, effectiveBound, objectiveVar, objectiveAscending)) {
+                if (b is LinearBound) lpHints?.recordOrdinaryLinearPrune()
+                return true
+            }
         }
         return false
     }
