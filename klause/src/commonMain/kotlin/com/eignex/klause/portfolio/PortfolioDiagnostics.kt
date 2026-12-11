@@ -24,7 +24,7 @@ class PortfolioDiagnostics(
 
 /** Streamed portfolio events. Work-schedule events and physical lifecycle observations have separate sinks. */
 sealed interface PortfolioEvent {
-    /** Observed LP-aggressive feasibility slice with granted work and sharing inputs. */
+    /** Observed SAT feasibility slice with granted work and sharing inputs. */
     data class ProofSlice(
         val ordinal: Int,
         val segment: Long,
@@ -44,10 +44,22 @@ sealed interface PortfolioEvent {
         val clauseImports: List<ClauseDrain>,
         val otherImportCount: Int,
         val otherImports: List<SliceImport>,
+        val modelProbeAvailable: Boolean,
+        val modelCount: Int,
+        val locallyAcceptedModels: Int,
+        val firstModelWork: Long?,
+        val firstModelLocallyAccepted: Boolean?,
+        val drainsAtFirstModel: Int?,
     ) : PortfolioEvent
 
     /** One shared-clause drain and the ordered fingerprint of clauses sent to the receiving session. */
-    data class ClauseDrain(val cursor: Long, val inspected: Int, val imported: Int, val fingerprint: String)
+    data class ClauseDrain(
+        val cursor: Long,
+        val inspected: Int,
+        val imported: Int,
+        val fingerprint: String,
+        val importedKeyPrefix: List<String> = emptyList(),
+    )
 
     /** One observed version of a non-clause sharing channel. */
     data class SliceImport(val channel: SharingChannel, val revision: Long, val count: Int)
