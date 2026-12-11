@@ -8,6 +8,7 @@ import com.eignex.klause.lp.engine.LpScopedRows
 import com.eignex.klause.lp.relaxation.LpRelaxation
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.solver.result.SearchEvent
 import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.solver.search.VarRef
 import com.eignex.klause.util.ExecutionControl
@@ -28,6 +29,7 @@ internal class LpHints(
     numericalCheckedHistory: Boolean = false,
     finiteChildOrderAllowance: ((Long) -> Boolean)? = null,
     nearestChildOrderAllowance: ((Long) -> Boolean)? = null,
+    reportNearestCommit: ((SearchEvent.FiniteNearestChildCommit) -> Unit)? = null,
 ) : LpHintSink {
     private val collect = directionalGains && numIntVars.toLong() + numBoolVars <= 8192L
     private val history = LpDirectionalHistory(observe, charge = charge)
@@ -37,7 +39,7 @@ internal class LpHints(
         LpRelativeObjectiveChildOrder(applyAdvice, observe, charge, it, ::currentIntValue)
     }
     private val nearestChild = nearestChildOrderAllowance?.let {
-        LpNearestChildOrder(applyAdvice, observe, charge, it)
+        LpNearestChildOrder(applyAdvice, observe, charge, it, reportNearestCommit)
     }
     private val passiveChoice = if (collect) LpPassiveVariableChoice(applyAdvice, observe, charge) else null
     private val passiveValues = if (collect) LpPassiveValueChoice(applyAdvice, observe, charge) else null

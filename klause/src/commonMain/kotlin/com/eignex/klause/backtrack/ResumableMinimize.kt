@@ -529,7 +529,8 @@ internal class ResumableMinimize(
                 numericalCheckedHistory = !params.lpDirectionalGains && solver.lpSolveContext.numericalDeductions &&
                     problem.numRealVars > 0 && (problem.numIntVars > 0 || problem.numBoolVars > 0),
                 finiteChildOrderAllowance = if (ordersFiniteLpChild) ::canChargeFiniteChild else null,
-                nearestChildOrderAllowance = if (ordersNearestLpChild) ::canChargeFiniteChild else null)
+                nearestChildOrderAllowance = if (ordersNearestLpChild) ::canChargeFiniteChild else null,
+                reportNearestCommit = params.onEvent)
         } else
             null
 

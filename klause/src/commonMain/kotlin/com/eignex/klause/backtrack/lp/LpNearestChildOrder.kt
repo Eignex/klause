@@ -2,6 +2,7 @@ package com.eignex.klause.backtrack.lp
 
 import com.eignex.klause.lp.engine.LpExactState
 import com.eignex.klause.lp.relaxation.LpRelaxation
+import com.eignex.klause.solver.result.SearchEvent
 import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.solver.search.VarRef
 import com.eignex.klause.util.ExecutionControl
@@ -12,10 +13,12 @@ internal class LpNearestChildOrder(
     private val observe: (String) -> Unit,
     private val charge: (Long) -> Unit,
     private val canCharge: (Long) -> Boolean,
+    private val reportCommit: ((SearchEvent.FiniteNearestChildCommit) -> Unit)? = null,
 ) {
     private class Offer(
         val decision: SearchDecision,
         val owner: LpExactState,
+        val event: SearchEvent.FiniteNearestChildCommit?,
     )
 
     private var recorded: LpRelaxation? = null
@@ -71,7 +74,10 @@ internal class LpNearestChildOrder(
 
         observe("NEAREST_CHILD_PROPOSED")
         val decision = if (apply) upper else lower
-        offer = Offer(decision, owner)
+        val event = reportCommit?.let {
+            SearchEvent.FiniteNearestChildCommit(apply, variable.varId, lower.upper, point, cutoff)
+        }
+        offer = Offer(decision, owner, event)
         return if (apply) listOf(upper, lower) else alternatives
     }
 
@@ -86,6 +92,7 @@ internal class LpNearestChildOrder(
             proposed.owner !== activeOwner() || cancelled()
         ) return
         observe(if (apply) "NEAREST_CHILD_APPLIED" else "NEAREST_CHILD_WITHHELD")
+        proposed.event?.let { reportCommit?.invoke(it) }
     }
 
     private companion object {
