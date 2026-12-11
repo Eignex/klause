@@ -11,6 +11,37 @@ import kotlin.test.assertTrue
 
 class CrashBasisTest {
     @Test
+    fun `forward repair should keep another column available when pivot rows tie`() {
+        fun exact(value: Long) = ExactLpNumber.of(value)
+        fun column(lower: Long, upper: Long) = ExactLpColumn(
+            ExactLpBounds(ExactLpSide(exact(lower)), ExactLpSide(exact(upper))),
+        )
+        val one = exact(1L)
+        val model = ExactLpModel(
+            listOf(
+                listOf(ExactLpEntry(0, one), ExactLpEntry(1, one)),
+                listOf(ExactLpEntry(0, one), ExactLpEntry(2, one), ExactLpEntry(3, one)),
+            ),
+            listOf(1L, 1L, 1L, 0L).map(::exact),
+            listOf(column(0L, 2L), column(0L, 2L), column(-1L, 0L), column(0L, 0L), column(0L, 0L), column(-2L, 2L)),
+            List(4) { ExactLpRow() },
+            ExactLpObjective(List(6) { exact(0L) }),
+        )
+        val working = assertNotNull(LpExactState(model).toWorkingModel())
+        val view = LpScalingView.create(working, LpScalingOptions(enabled = false))
+        val seats = Array(working.numVars) { if (it < working.n) VarStatus.AT_LOWER else VarStatus.BASIC }
+
+        val basis = assertNotNull(forwardFeasibilityCrashBasis(
+            view, seats, DoubleArray(working.m, view::rhsD), 1e-6, ExecutionControl.Never, 10_000L,
+        ) { rhs, delta, structural ->
+            view.forEachInColumn(structural) { row, value -> rhs[row] += delta * value }
+        }.basis)
+        val witness = assertNotNull(verifyExactBasis(working, basis).witness)
+
+        assertEquals(listOf(BigFraction.ONE, BigFraction.ONE), witness.primal)
+    }
+
+    @Test
     fun `forward repair should retain a finite move when another projection overflows`() {
         val zero = ExactLpNumber.of(0L)
         val zeroSide = ExactLpSide(zero)

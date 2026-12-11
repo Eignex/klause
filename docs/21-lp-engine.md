@@ -105,8 +105,10 @@ one structural objective column. A feasible start or a violation set that fits
 the packed dual leaving index keeps the logical basis. Zero-cost structural
 columns can repair violated logical rows in scaled coordinates. Each accepted
 move reduces the projected violation count and seats the displaced logical at
-its bound. Later columns have zero coefficients in the selected pivot rows,
-forming a triangular structural block. The ordinary triangular proposal remains
+its bound. When the reduction and pivot magnitude tie, the proposal prefers
+the row touched by fewer unvisited eligible columns. Later selected columns have
+zero coefficients in earlier pivot rows, forming a triangular structural block.
+The ordinary triangular proposal remains
 available if forward repair declines under the same allowance. Rows outside the
 selected block keep their logical columns. The usual refactor and dual feasibility checks admit the
 proposal within the solve allowance. Source claims still require exact certification.

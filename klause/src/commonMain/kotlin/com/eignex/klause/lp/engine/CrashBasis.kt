@@ -224,7 +224,7 @@ internal fun forwardFeasibilityCrashBasis(
     if (cancellation()) return result(decline = CrashBasisDecline.CANCELLED)
     if (model.m == 0 || model.n == 0) return result(decline = CrashBasisDecline.NO_STRUCTURAL_BASIS)
     val sortWork = model.n.toLong() * (1L + Int.SIZE_BITS - model.n.countLeadingZeroBits())
-    if (!charge(sortWork + 3L * model.numVars + 4L * model.m)) {
+    if (!charge(sortWork + 3L * model.numVars + 5L * model.m)) {
         return result(decline = CrashBasisDecline.RESOURCE_LIMIT)
     }
     if (initialRhs.any { !it.isFinite() }) return result(decline = CrashBasisDecline.NO_STRUCTURAL_BASIS)
@@ -244,6 +244,8 @@ internal fun forwardFeasibilityCrashBasis(
     val eligible = BooleanArray(model.n)
     val structuralSeat = DoubleArray(model.n)
     val columnPointers = view.colPtr
+    val rows = view.rowIdx
+    val remainingIncidence = IntArray(model.m)
     for (column in 0 until model.n) {
         if (cancellation()) return result(decline = CrashBasisDecline.CANCELLED)
         val sign = model.exactCost(column).signum()
@@ -261,13 +263,18 @@ internal fun forwardFeasibilityCrashBasis(
             VarStatus.BASIC -> null
         } ?: return result(decline = CrashBasisDecline.INVALID_NONBASIC_SEAT)
         eligible[column] = sign == 0 && seat != VarStatus.FIXED && columnPointers[column + 1] > columnPointers[column]
-        if (eligible[column]) candidates++
+        if (eligible[column]) {
+            val start = columnPointers[column]
+            val end = columnPointers[column + 1]
+            if (!charge((end - start).toLong())) return result(decline = CrashBasisDecline.RESOURCE_LIMIT)
+            for (entry in start until end) remainingIncidence[rows[entry]]++
+            candidates++
+        }
     }
 
     val projected = initialRhs.copyOf()
     val locked = BooleanArray(model.m)
     val order = argsortByIntKey(model.n) { columnPointers[it + 1] - columnPointers[it] }
-    val rows = view.rowIdx
     val values = view.colVal
     fun violated(row: Int, value: Double): Boolean =
         value < lower[row] - tolerance || value > upper[row] + tolerance
@@ -278,7 +285,8 @@ internal fun forwardFeasibilityCrashBasis(
         val start = columnPointers[column]
         val end = columnPointers[column + 1]
         val degree = end - start
-        if (!charge(2L * degree + 1L)) break
+        if (!charge(3L * degree + 1L)) break
+        for (entry in start until end) remainingIncidence[rows[entry]]--
         var largest = 0.0
         var originalViolations = 0
         for (entry in start until end) {
@@ -315,7 +323,9 @@ internal fun forwardFeasibilityCrashBasis(
                 if (!next.isFinite()) continue@moves
                 if (violated(affectedRow, next)) gain--
             }
-            if (gain > bestGain || (gain > 0 && gain == bestGain && magnitude > bestMagnitude)) {
+            val preferredPivot = magnitude > bestMagnitude ||
+                (magnitude == bestMagnitude && bestRow >= 0 && remainingIncidence[row] < remainingIncidence[bestRow])
+            if (gain > bestGain || (gain > 0 && gain == bestGain && preferredPivot)) {
                 bestRow = row
                 bestGain = gain
                 bestMagnitude = magnitude
