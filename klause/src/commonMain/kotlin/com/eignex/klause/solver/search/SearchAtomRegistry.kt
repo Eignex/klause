@@ -133,9 +133,13 @@ fun SearchContext.explainAtoms(
 internal fun SearchContext.canExplainAtoms(premise: SearchAtomPremise, maxNodes: Int = 4096): Boolean =
     visitAtomPremises(premise, maxNodes) {}
 
+internal fun SearchContext.canExplainAllAtoms(premises: List<SearchAtomPremise>, maxNodes: Int): Boolean =
+    visitAtomPremises(SearchAtomPremise.All(premises), maxNodes, checkCancellation = true) {}
+
 private inline fun SearchContext.visitAtomPremises(
     premise: SearchAtomPremise,
     maxNodes: Int,
+    checkCancellation: Boolean = false,
     literal: (Int) -> Unit,
 ): Boolean {
     if (maxNodes <= 0) return false
@@ -155,6 +159,7 @@ private inline fun SearchContext.visitAtomPremises(
     val expanded = HashSet<SearchAtomPremise.All>()
     var remaining = maxNodes
     while (pending.isNotEmpty()) {
+        if (checkCancellation && (remaining and 127) == 0 && cancelled()) return false
         if (remaining-- <= 0) return false
         when (val current = pending.removeLast()) {
             is SearchAtomPremise.Asserted -> {
