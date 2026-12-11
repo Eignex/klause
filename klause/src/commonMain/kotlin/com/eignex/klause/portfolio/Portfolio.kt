@@ -1077,6 +1077,10 @@ class Portfolio(
         private val activeSince = arrayOfNulls<TimeMark>(workers.size)
         private val armWork = DoubleArray(workers.size)
         private val siblingWork = LongArray(workers.size)
+        private val fixedAlnsArm = if (lanes == 1) workers.indexOfFirst { it.label == "alns/balanced" } else -1
+        private val fixedLpArm = if (fixedAlnsArm >= 0) workers.indexOfFirst { it.label == "bt/lp-default" } else -1
+        private var fixedAlnsContinuation = 0
+        private val fixedAlnsTrace = StringBuilder()
 
         // The bounded early trial needs initial coverage once, across incumbent and proof-slice accounting resets.
         private val initialCoreCoverage = LongArray(workers.size)
@@ -1177,6 +1181,7 @@ class Portfolio(
             val notification = runCatching {
                 diagnostics?.onEvent?.invoke(finished)
                 onProgress?.invoke(finished)
+                if (fixedAlnsTrace.isNotEmpty()) print(fixedAlnsTrace.toString())
             }
             if (failure != null) {
                 notification.exceptionOrNull()?.takeUnless { it === failure }?.let(failure::addSuppressed)
@@ -1225,7 +1230,13 @@ class Portfolio(
                 it.startAfterIncumbent || it.startAfterAcceptedImprovement
             }
             val available = eligibleArms().let { arms -> availability?.let { arms.filter(it) } ?: arms }
-            val eligible = initialHeuristicEligibility(available)
+            val scopedAlns = fixedLpArm >= 0 && fixedAlnsArm in available && probed[fixedAlnsArm]
+            val nextAlnsWork = baseSliceWork * 2.0 + fixedAlnsContinuation * maxSliceWork.toDouble()
+            val forceAlns = scopedAlns && improving && fixedAlnsContinuation < 4 &&
+                armWork[fixedLpArm] >= nextAlnsWork && !retired[fixedAlnsArm] && !busy[fixedAlnsArm]
+            val eligible = initialHeuristicEligibility(available).let {
+                if (scopedAlns) it.filter { arm -> arm != fixedAlnsArm } else it
+            }
             val earlyCore = if (dedicated) null else earlyCoreTrials.firstOrNull {
                 it in eligible && !busy[it] && !retired[it]
             }
@@ -1248,6 +1259,8 @@ class Portfolio(
             val owed = if (dedicated || earlyCore != null || probe != null) null
             else owedArm(eligible) ?: owedCompleteArm(eligible)
             val arm = when {
+                forceAlns -> fixedAlnsArm
+
                 dedicated -> lane
 
                 earlyCore != null -> earlyCore
@@ -1281,13 +1294,25 @@ class Portfolio(
             val twiceBase = saturatedAdd(baseSliceWork, baseSliceWork)
             val continuationWork = minOf(maxSliceWork, saturatedAdd(twiceBase, twiceBase))
             val ordinaryAllowance = when {
+                forceAlns -> maxSliceWork
                 continuingCore -> maxOf(sliceWork, continuationWork)
                 baseAllowance -> baseSliceWork
                 else -> sliceWork
             }
             val allowance = if (diagnostics == null) ordinaryAllowance else
                 minOf(ordinaryAllowance, diagnostics.workLimit - chargedWork)
-            val time = if (baseAllowance && !continuingCore) baseSliceMillis else slice
+            val time = when {
+                forceAlns -> 30_000L
+                baseAllowance && !continuingCore -> baseSliceMillis
+                else -> slice
+            }
+            if (forceAlns) {
+                fixedAlnsContinuation++
+                fixedAlnsTrace.append(
+                    "c fixed-alns grant=$fixedAlnsContinuation milestone=${nextAlnsWork.toLong()}" +
+                        " lpWork=${armWork[fixedLpArm].toLong()} work=$allowance millis=$time\n",
+                )
+            }
             val remainingTime = if ((handles[arm] as? ResumableSearch)?.preparationPending != false) {
                 preparationTimeLimit - trialPreparationTime[arm]
             } else trialTimeLimit - trialSearchTime[arm]
