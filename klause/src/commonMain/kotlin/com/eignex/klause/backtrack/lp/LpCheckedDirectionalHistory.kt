@@ -32,7 +32,7 @@ internal class LpCheckedDirectionalHistory(
     private var paidPair = false
     private var reliabilitySeen = false
     private var unproductiveRestarts = 0
-    private var coldProbePause = false
+    private var coldProbePause = 0
 
     fun beginNode(depth: Int, bound: Double) {
         cutoff = bound
@@ -61,8 +61,8 @@ internal class LpCheckedDirectionalHistory(
         point = relaxation
         if (history.record(bound, state.boundSnapshotIdentity)) {
             ordinaryObservation = true
-            if (coldProbePause) {
-                coldProbePause = false
+            if (coldProbePause > 0) {
+                coldProbePause = 0
                 unproductiveRestarts = 0
                 report("COLD_PROBE_RESUMED")
             }
@@ -275,7 +275,7 @@ internal class LpCheckedDirectionalHistory(
             report("PROBE_BUDGET")
             return
         }
-        if (retainDeductions && coldProbePause) {
+        if (retainDeductions && coldProbePause > 0) {
             report("COLD_PROBE_SKIPPED")
             return
         }
@@ -328,14 +328,22 @@ internal class LpCheckedDirectionalHistory(
 
     fun clear(searchRestart: Boolean = false) {
         if (searchRestart) {
-            val unproductive = paidPair && !ordinaryObservation && !reliabilitySeen && !coldProbePause
-            unproductiveRestarts = if (unproductive) unproductiveRestarts + 1 else 0
-            coldProbePause = unproductiveRestarts >= COLD_PROBE_RESTARTS
-            if (coldProbePause) report("COLD_PROBE_PAUSED")
+            if (ordinaryObservation || reliabilitySeen) {
+                unproductiveRestarts = 0
+                coldProbePause = 0
+            } else if (coldProbePause > 0) {
+                coldProbePause--
+            } else if (paidPair) {
+                unproductiveRestarts = minOf(unproductiveRestarts + 1, COLD_PROBE_RESTARTS + MAX_PAUSE_SHIFT)
+                if (unproductiveRestarts >= COLD_PROBE_RESTARTS) {
+                    coldProbePause = 1 shl (unproductiveRestarts - COLD_PROBE_RESTARTS)
+                    report("COLD_PROBE_PAUSED")
+                }
+            }
         } else {
             reliabilitySeen = false
             unproductiveRestarts = 0
-            coldProbePause = false
+            coldProbePause = 0
         }
         ordinaryObservation = false
         paidPair = false
@@ -359,5 +367,6 @@ internal class LpCheckedDirectionalHistory(
         const val MIN_WORK = 16_384L
         const val MAX_WORK = 125_000L
         const val COLD_PROBE_RESTARTS = 2
+        const val MAX_PAUSE_SHIFT = 3
     }
 }

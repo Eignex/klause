@@ -497,10 +497,12 @@ latest compatible gains bound the score any additional check can support, and
 the highest eligible prospect receives the query.
 The same allowance funds initialization of the ordinary variable's missing
 directions until the first actionable child-order recommendation. If two
-consecutive search periods between restarts each pay for a pair without
-recording an ordinary checked sample or reliable history, the next period
-pauses this initialization until an ordinary sample arrives or search
-restarts. The lower predicted gain leads the adjacent pair around the LP point. The search runner
+search periods between restarts each pay for a pair without recording
+an ordinary checked sample or reliable history, cold initialization
+pauses for one restart window. Further sterile attempts double the pause
+up to eight windows. An ordinary checked observation resumes initialization
+and clears the backoff. The lower predicted gain leads the adjacent pair
+around the LP point. The search runner
 keeps both alternatives and records a changed choice with the first charged
 decision. Pooled point replay keeps precedence. `lp-directional-advice=false`
 pays for the same advice while keeping ordinary choices.
