@@ -1,6 +1,8 @@
 package com.eignex.klause.backtrack.lp
 
 import com.eignex.klause.lp.bounding.LpEngine
+import com.eignex.klause.lp.engine.ExactLpModel
+import com.eignex.klause.lp.engine.ExactLpSide
 import com.eignex.klause.lp.engine.LpProbeDirections
 import com.eignex.klause.lp.relaxation.LpRelaxation
 import com.eignex.klause.propagation.PropagationSession
@@ -14,7 +16,11 @@ internal class LpCheckedDirectionalHistory(
     private val observe: (String) -> Unit,
     private val charge: (Long) -> Unit,
 ) {
+    private class WorkstopParent(val model: ExactLpModel, val node: Long)
+
     private val history = LpDirectionalHistory(::report, charge = charge)
+    private val lastWorkstopParents = HashMap<VarRef, WorkstopParent>()
+    private var nodeClock = 0L
     private var scope: LpRelaxation? = null
     private var point: LpRelaxation? = null
     private var optimalPoint: LpRelaxation? = null
@@ -31,6 +37,7 @@ internal class LpCheckedDirectionalHistory(
     private var expectedVariableAlternatives: List<SearchDecision>? = null
 
     fun beginNode(depth: Int, bound: Double) {
+        nodeClock++
         cutoff = bound
         expectedFirst = null
         proposedVariable = null
@@ -51,6 +58,7 @@ internal class LpCheckedDirectionalHistory(
         val previous = scope
         if (previous == null || !compatible(previous, relaxation)) {
             if (cutoff == Double.POSITIVE_INFINITY) uncappedEpoch++
+            lastWorkstopParents.clear()
             if (previous != null) traceUncapped("SCOPE_CHANGED")
             history.clear(report = previous != null)
             scope = relaxation
@@ -247,6 +255,7 @@ internal class LpCheckedDirectionalHistory(
                 traceUncapped("WORKSTOP_NODE_CHARGED_${engine.pendingNodeSolveWork()}")
                 val kind = if (variable is VarRef.Bool) "BOOL" else "INT"
                 traceUncapped("WORKSTOP_VARIABLE_${uncappedEpoch}_${kind}_${variable.varId}")
+                current.model.exactState?.model?.let { traceWorkstopParent(variable, it) }
             }
         }
         if (!probesRetired && current === optimalPoint && !history.estimate(variable, value).isFinite()) {
@@ -337,6 +346,7 @@ internal class LpCheckedDirectionalHistory(
     }
 
     fun clear() {
+        lastWorkstopParents.clear()
         if (scope != null) {
             traceUncapped("SCOPE_CLEARED")
             history.clear()
@@ -356,6 +366,20 @@ internal class LpCheckedDirectionalHistory(
     private fun traceUncapped(stage: String) {
         if (cutoff == Double.POSITIVE_INFINITY) report("UNCAPPED_$stage")
     }
+
+    private fun traceWorkstopParent(variable: VarRef, model: ExactLpModel) {
+        val previous = lastWorkstopParents.put(variable, WorkstopParent(model, nodeClock)) ?: return
+        val equal = previous.model === model || (previous.model.n == model.n && (0 until model.n).all {
+            val old = previous.model.column(it).bounds
+            val current = model.column(it).bounds
+            sameSide(old.lower, current.lower) && sameSide(old.upper, current.upper)
+        })
+        val location = if (equal) "EQUAL" else "DISTINCT"
+        traceUncapped("WORKSTOP_PARENT_${location}_VAR_${variable.varId}_GAP_${nodeClock - previous.node}")
+    }
+
+    private fun sameSide(left: ExactLpSide?, right: ExactLpSide?): Boolean =
+        left?.number?.value == right?.number?.value && left?.strict == right?.strict
 
     private companion object {
         const val APPLY_VARIABLE = true
