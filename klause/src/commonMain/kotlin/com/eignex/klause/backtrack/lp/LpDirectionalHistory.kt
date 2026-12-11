@@ -266,6 +266,22 @@ internal class LpDirectionalHistory(
     fun score(variable: VarRef, value: Double): Double = estimate(variable, value)
         .takeIf { it > 0.0 } ?: Double.NaN
 
+    fun referenceTrace(variable: VarRef, value: Double): String {
+        val history = gains[variable]
+        fun fresh(direction: Direction): Boolean =
+            direction.stable && stamp - direction.stamp <= maxAge && stamp - direction.previousStamp <= maxAge
+        val fraction = value - floor(value)
+        val score = if (history != null && fresh(history.down) && fresh(history.up) &&
+            fraction > DISTANCE_TOL && fraction < 1.0 - DISTANCE_TOL &&
+            (variable !is VarRef.Bool || value in 0.0..1.0)
+        ) projectedScore(history.down.gain, history.up.gain, value) else Double.NaN
+        fun describe(direction: Direction?): String = if (direction == null) "-" else
+            "${direction.count}/${fresh(direction)}/${direction.latest}/${direction.previous}/" +
+                "${stamp - direction.stamp}/${stamp - direction.previousStamp}"
+        return "stamp=$stamp parentBound=$objective down=${describe(history?.down)} " +
+            "up=${describe(history?.up)} score=$score"
+    }
+
     fun estimate(variable: VarRef, value: Double): Double {
         val history = reliable(variable, value) ?: return Double.NaN
         val downGain = history.down.gain
