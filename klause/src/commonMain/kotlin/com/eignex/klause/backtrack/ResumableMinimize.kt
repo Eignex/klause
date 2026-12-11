@@ -1789,7 +1789,7 @@ internal class ResumableMinimize(
         trail.add(IncidentTrailFrame(index, depth, decision, frame.deferred, owner))
         params.onEvent?.invoke(SearchEvent.OrdinaryIncidentFrame(
             index, depth, frame.cutoff, frame.firstFloor, frame.secondFloor, frame.firstPriced, frame.secondPriced,
-            frame.ordinary, frame.deferred,
+            frame.ordinary, frame.deferred, frame.rivals,
         ))
     }
 
