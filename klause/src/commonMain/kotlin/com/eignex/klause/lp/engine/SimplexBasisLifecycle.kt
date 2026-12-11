@@ -6,6 +6,7 @@ import com.eignex.klause.simplex.basis.BasisSource
 import com.eignex.klause.simplex.basis.KotlinBasisSolver
 import com.eignex.klause.simplex.basis.LuPivotPolicy
 import com.eignex.klause.simplex.basis.SymbolicLu
+import com.eignex.klause.util.observeBasisAcquisition
 import com.eignex.koblas.SparseMatrix
 
 internal class SimplexBasisLifecycle(m: Int, numVars: Int) {
@@ -30,11 +31,13 @@ internal class SimplexBasisLifecycle(m: Int, numVars: Int) {
         workLimit: Long,
         initialOrder: SymbolicLu? = null,
         cancelled: () -> Boolean,
-    ): BasisSolver = current ?: (factory?.invoke(matrix) ?: KotlinBasisSolver(
-        BasisSource.borrowImmutable(matrix, pointers, rows),
-        policy = LuPivotPolicy(maxEntries = entryLimit, maxWork = workLimit, cancelled = cancelled),
-        initialOrder = initialOrder,
-    )).also { current = it }
+    ): BasisSolver = current ?: observeBasisAcquisition(matrix.rows, matrix.cols, matrix.values.size) {
+        factory?.invoke(matrix) ?: KotlinBasisSolver(
+            BasisSource.borrowImmutable(matrix, pointers, rows),
+            policy = LuPivotPolicy(maxEntries = entryLimit, maxWork = workLimit, cancelled = cancelled),
+            initialOrder = initialOrder,
+        )
+    }.also { current = it }
 
     fun installCopy(solver: BasisSolver, columns: IntArray, unitRows: IntArray) {
         check(current == null)
