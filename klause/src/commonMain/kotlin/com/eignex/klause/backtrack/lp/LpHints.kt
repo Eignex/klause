@@ -3,6 +3,7 @@ package com.eignex.klause.backtrack.lp
 import com.eignex.klause.lp.bounding.LpEngine
 import com.eignex.klause.lp.bounding.LpHintSink
 import com.eignex.klause.lp.engine.ExactLpModel
+import com.eignex.klause.lp.engine.FloatDeductionCertificate
 import com.eignex.klause.lp.engine.LpExactState
 import com.eignex.klause.lp.engine.LpScopedRows
 import com.eignex.klause.lp.relaxation.LpRelaxation
@@ -59,8 +60,8 @@ internal class LpHints(
         if (collect) history.beginNode(depth)
     }
 
-    override fun recordNumericalObjectiveBound(relaxation: LpRelaxation, bound: Double) {
-        checkedHistory?.record(relaxation, bound)
+    override fun recordNumericalObjectiveBound(relaxation: LpRelaxation, certificate: FloatDeductionCertificate) {
+        checkedHistory?.record(relaxation, certificate.lowerBound, certificate)
     }
 
     fun pickCheckedHistory(engine: LpEngine, session: PropagationSession, baseline: VarRef): VarRef =

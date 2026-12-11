@@ -3,6 +3,8 @@ package com.eignex.klause.backtrack.lp
 import com.eignex.klause.lp.bounding.LpEngine
 import com.eignex.klause.lp.engine.ExactLpModel
 import com.eignex.klause.lp.engine.ExactLpSide
+import com.eignex.klause.lp.engine.FloatDeductionCertificate
+import com.eignex.klause.lp.engine.LpModel
 import com.eignex.klause.lp.engine.LpProbeDirections
 import com.eignex.klause.lp.relaxation.LpRelaxation
 import com.eignex.klause.propagation.PropagationSession
@@ -16,13 +18,14 @@ internal class LpCheckedDirectionalHistory(
     private val observe: (String) -> Unit,
     private val charge: (Long) -> Unit,
 ) {
-    private class WorkstopParent(val model: ExactLpModel, val node: Long)
+    private class WorkstopParent(val model: ExactLpModel, val node: Long, val split: Double, val costSign: Int)
 
     private val history = LpDirectionalHistory(::report, charge = charge)
     private val lastWorkstopParents = HashMap<VarRef, WorkstopParent>()
     private var nodeClock = 0L
     private var scope: LpRelaxation? = null
     private var point: LpRelaxation? = null
+    private var pointCertificate: FloatDeductionCertificate? = null
     private var optimalPoint: LpRelaxation? = null
     private var initializedParent: Any? = null
     private var probeWork = 0L
@@ -43,6 +46,7 @@ internal class LpCheckedDirectionalHistory(
         proposedVariable = null
         expectedVariableAlternatives = null
         point = null
+        pointCertificate = null
         optimalPoint = null
         history.beginNode(depth)
     }
@@ -51,7 +55,7 @@ internal class LpCheckedDirectionalHistory(
         optimalPoint = relaxation
     }
 
-    fun record(relaxation: LpRelaxation, bound: Double) {
+    fun record(relaxation: LpRelaxation, bound: Double, certificate: FloatDeductionCertificate? = null) {
         val state = relaxation.model.exactState ?: return
         if (!bound.isFinite() || cutoff.isNaN() || cutoff == Double.NEGATIVE_INFINITY) return
         charge(4L)
@@ -66,6 +70,7 @@ internal class LpCheckedDirectionalHistory(
         }
         traceUncapped(if (relaxation === optimalPoint) "CHECKED_OPTIMUM" else "CHECKED_WITHOUT_OPTIMUM")
         point = relaxation
+        pointCertificate = certificate.takeIf { cutoff == Double.POSITIVE_INFINITY }
         history.record(bound, state.boundSnapshotIdentity)
     }
 
@@ -255,7 +260,7 @@ internal class LpCheckedDirectionalHistory(
                 traceUncapped("WORKSTOP_NODE_CHARGED_${engine.pendingNodeSolveWork()}")
                 val kind = if (variable is VarRef.Bool) "BOOL" else "INT"
                 traceUncapped("WORKSTOP_VARIABLE_${uncappedEpoch}_${kind}_${variable.varId}")
-                current.model.exactState?.model?.let { traceWorkstopParent(variable, it) }
+                traceWorkstopParent(variable, current.model, column, split)
             }
         }
         if (!probesRetired && current === optimalPoint && !history.estimate(variable, value).isFinite()) {
@@ -341,6 +346,7 @@ internal class LpCheckedDirectionalHistory(
 
     fun infeasible() {
         point = null
+        pointCertificate = null
         optimalPoint = null
         history.infeasible()
     }
@@ -353,6 +359,7 @@ internal class LpCheckedDirectionalHistory(
         }
         scope = null
         point = null
+        pointCertificate = null
         optimalPoint = null
         initializedParent = null
         variableCensusParent = null
@@ -367,8 +374,20 @@ internal class LpCheckedDirectionalHistory(
         if (cutoff == Double.POSITIVE_INFINITY) report("UNCAPPED_$stage")
     }
 
-    private fun traceWorkstopParent(variable: VarRef, model: ExactLpModel) {
-        val previous = lastWorkstopParents.put(variable, WorkstopParent(model, nodeClock)) ?: return
+    private fun traceWorkstopParent(variable: VarRef, pointModel: LpModel, column: Int, split: Double) {
+        val model = pointModel.exactState?.model ?: return
+        val sign = pointCertificate?.reducedCostSign(column) ?: 0
+        val previous = lastWorkstopParents.put(variable, WorkstopParent(model, nodeClock, split, sign))
+        val entries = (pointModel.doubleView?.colPtr ?: pointModel.csc.colPtr)[pointModel.n].toLong()
+        val rows = pointModel.m.toLong()
+        val width = pointModel.numVars.toLong()
+        // Even a lean child check reserves this scan before resolving open sides or retaining citations.
+        val child = 4L * entries + 10L * width + 8L * rows
+        val pricing = 16L * width + 8L * rows
+        charge(4L)
+        traceUncapped("WORKSTOP_FLOOR_CHILD_${child}_PAIR_${2L * child}_PRICING_MIN_${pricing}")
+        traceUncapped("WORKSTOP_REUSED_COST_SIGN_$sign")
+        if (previous == null) return
         val equal = previous.model === model || (previous.model.n == model.n && (0 until model.n).all {
             val old = previous.model.column(it).bounds
             val current = model.column(it).bounds
@@ -376,6 +395,8 @@ internal class LpCheckedDirectionalHistory(
         })
         val location = if (equal) "EQUAL" else "DISTINCT"
         traceUncapped("WORKSTOP_PARENT_${location}_VAR_${variable.varId}_GAP_${nodeClock - previous.node}")
+        val splitMatch = if (split == previous.split) "SAME" else "DIFFERENT"
+        traceUncapped("WORKSTOP_REPEAT_VAR_${variable.varId}_SPLIT_${splitMatch}_SIGNS_${previous.costSign}_$sign")
     }
 
     private fun sameSide(left: ExactLpSide?, right: ExactLpSide?): Boolean =
