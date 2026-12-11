@@ -502,7 +502,9 @@ internal class PoolClauseExchange(
         return added
     }
 
-    override fun onRestart(session: PropagationSession) = metered {
+    override fun onRestart(session: PropagationSession) = exchangeAtRoot(session, restart = true)
+
+    private fun exchangeAtRoot(session: PropagationSession, restart: Boolean) = metered {
         retainSession(session)
         val drained = if (pool.softLimitBytes == null) pool.drainSince(cursor) else pool.drainSinceFunded(
             cursor, { session.cancelRequested }, { session.chargeSharingWork(1L) },
@@ -515,6 +517,8 @@ internal class PoolClauseExchange(
         var imported = 0
         var duplicates = 0
         val before = session.work
+        val trace = meter?.selectorImportTrace
+        trace?.beginDrain(session, drained.cursor, before)
         session.chargeSharingWork(drained.clauses.size.toLong())
         var literalVisits = 0L
         for (i in drained.clauses.indices) {
@@ -525,6 +529,7 @@ internal class PoolClauseExchange(
             if (admitted == true) {
                 literalVisits += c.boolLits.size + c.atomQuads.size / SharedClause.QUAD
                 session.importClause(c, from)
+                trace?.imported(c, from, restart)
                 imported++
             }
             if (admitted == false) duplicates++
@@ -550,7 +555,7 @@ internal class PoolClauseExchange(
             sessionIdentity = session.sharingIdentity
             meter?.clauseCount("sessions", 1L)
         }
-        onRestart(session)
+        exchangeAtRoot(session, restart = false)
     }
 
     override fun onSearchPause(session: PropagationSession) = metered {
