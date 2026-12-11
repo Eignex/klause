@@ -28,6 +28,11 @@ internal class LpCheckedDirectionalHistory(
     private var expectedFirst: SearchDecision? = null
     private var proposedVariable: VarRef? = null
     private var expectedVariableAlternatives: List<SearchDecision>? = null
+    private var ordinaryObservation = false
+    private var paidPair = false
+    private var reliabilitySeen = false
+    private var unproductiveRestarts = 0
+    private var coldProbePause = false
 
     fun beginNode(depth: Int, bound: Double) {
         cutoff = bound
@@ -54,7 +59,15 @@ internal class LpCheckedDirectionalHistory(
             scopeCutoff = cutoff
         }
         point = relaxation
-        history.record(bound, state.boundSnapshotIdentity)
+        if (history.record(bound, state.boundSnapshotIdentity)) {
+            ordinaryObservation = true
+            if (coldProbePause) {
+                coldProbePause = false
+                unproductiveRestarts = 0
+                report("COLD_PROBE_RESUMED")
+            }
+        }
+        if (history.hasReliableHistory) reliabilitySeen = true
     }
 
     private fun compatible(previous: LpRelaxation, next: LpRelaxation): Boolean {
@@ -262,6 +275,10 @@ internal class LpCheckedDirectionalHistory(
             report("PROBE_BUDGET")
             return
         }
+        if (retainDeductions && coldProbePause) {
+            report("COLD_PROBE_SKIPPED")
+            return
+        }
         charge(TARGET_WORK)
         probeWork += TARGET_WORK
         if (variable is VarRef.Bool && value !in 0.0..1.0) return
@@ -292,6 +309,8 @@ internal class LpCheckedDirectionalHistory(
         if (!engine.ownsCheckedBranchPoint(current.model) || engine.params.cancellation()) return
         checked.down?.let { history.recordProbe(variable, value, false, it, anchor) }
         checked.up?.let { history.recordProbe(variable, value, true, it, anchor) }
+        if (retainDeductions && checked.down != null && checked.up != null) paidPair = true
+        if (history.hasReliableHistory) reliabilitySeen = true
     }
 
     private fun probeAllowance(engine: LpEngine): Long {
@@ -307,7 +326,19 @@ internal class LpCheckedDirectionalHistory(
         history.infeasible()
     }
 
-    fun clear() {
+    fun clear(searchRestart: Boolean = false) {
+        if (searchRestart) {
+            val unproductive = paidPair && !ordinaryObservation && !reliabilitySeen && !coldProbePause
+            unproductiveRestarts = if (unproductive) unproductiveRestarts + 1 else 0
+            coldProbePause = unproductiveRestarts >= COLD_PROBE_RESTARTS
+            if (coldProbePause) report("COLD_PROBE_PAUSED")
+        } else {
+            reliabilitySeen = false
+            unproductiveRestarts = 0
+            coldProbePause = false
+        }
+        ordinaryObservation = false
+        paidPair = false
         if (scope != null) history.clear()
         scope = null
         point = null
@@ -327,5 +358,6 @@ internal class LpCheckedDirectionalHistory(
         const val TARGET_WORK = 8L
         const val MIN_WORK = 16_384L
         const val MAX_WORK = 125_000L
+        const val COLD_PROBE_RESTARTS = 2
     }
 }

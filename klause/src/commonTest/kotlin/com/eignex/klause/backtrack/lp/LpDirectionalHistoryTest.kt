@@ -11,6 +11,21 @@ import kotlin.test.assertTrue
 
 class LpDirectionalHistoryTest {
     @Test
+    fun `a paid duplicate does not count as an ordinary sample`() {
+        val history = LpDirectionalHistory({})
+        val variable = VarRef.IntVar(0)
+        val parent = Any()
+        history.beginNode(0)
+        history.record(10.0, parent)
+        history.recordProbe(variable, 2.5, false, 11.0, parent)
+        history.branch(variable, 2.5)
+        history.commit(SearchDecision.IntAtMost(0, 2), 1)
+        history.beginNode(1)
+
+        assertFalse(history.record(11.0, Any()))
+    }
+
+    @Test
     fun `a challenger prospect uses the latest checked gains`() {
         val history = LpDirectionalHistory({})
         val variable = VarRef.IntVar(0)
