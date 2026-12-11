@@ -10,27 +10,40 @@ internal data class LpRowIdentity(
 internal class LpScopedRows(entries: List<LpRowIdentity>, val lastId: Long) {
     private val identities = entries.toList()
     private val indices by lazy { identities.withIndex().associate { it.value.id to it.index } }
-    private val deepestRetraction = identities.maxOfOrNull { row ->
-        if (row.active) row.depth ?: 0 else row.suspendedAt ?: 0
-    } ?: 0
+    private val deepestRetraction: Int
     private var weightedStorage: LpLayoutStorage? = null
     private var layoutWeight: LpLayoutWeight? = null
     val size: Int get() = identities.size
-    val activeCount: Int = identities.count { it.active }
-    val retainedCount: Int = identities.count { it.active || it.suspendedAt != null }
+    val activeCount: Int
+    val retainedCount: Int
     val retiredCount: Int get() = size - retainedCount
-    fun hasStableActivityAt(depth: Int): Boolean = retiredCount == 0 && deepestRetraction <= depth
+    fun fitsDepth(depth: Int): Boolean = deepestRetraction <= depth
+    fun hasStableActivityAt(depth: Int): Boolean = retiredCount == 0 && fitsDepth(depth)
 
     init {
         require(lastId >= -1L)
-        require(identities.all { it.id in 0..lastId && (it.depth == null || it.depth >= 0) })
-        require(
-            identities.all {
-                it.suspendedAt == null ||
-                    (!it.active && it.suspendedAt > 0 && it.suspendedAt >= (it.depth ?: 0))
-            },
-        )
-        require(identities.zipWithNext().all { (a, b) -> a.id < b.id })
+        var previousId = -1L
+        var deepest = 0
+        var active = 0
+        var retained = 0
+        for (row in identities) {
+            val depth = row.depth ?: 0
+            val suspendedAt = row.suspendedAt
+            require(row.id > previousId && row.id <= lastId && depth >= 0)
+            require(suspendedAt == null || (!row.active && suspendedAt > 0 && suspendedAt >= depth))
+            if (row.active) {
+                active++
+                retained++
+                deepest = maxOf(deepest, depth)
+            } else if (suspendedAt != null) {
+                retained++
+                deepest = maxOf(deepest, suspendedAt)
+            }
+            previousId = row.id
+        }
+        deepestRetraction = deepest
+        activeCount = active
+        retainedCount = retained
     }
 
     fun row(index: Int): LpRowIdentity = identities[index]
