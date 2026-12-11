@@ -131,6 +131,7 @@ internal class ReconstructionMeter(
     var basisWork = 0L
     var basisDualRejection: ReconstructionDualRejection? = null
     val spentWork: Long get() = work
+    val spentBits: Int get() = maxBits
 
     @JvmField var work = 0L
     private var allocation = 0L
@@ -227,6 +228,19 @@ internal class ReconstructionMeter(
         maxBits = maxOf(maxBits, bits)
         if (bits > limits.maxBits) throw ReconstructionStop(ReconstructionDecline.BITS)
         storage(48L)
+    }
+
+    fun useCheckedFixedComparison(bits: Int) {
+        step(2L)
+        maxBits = maxOf(maxBits, bits)
+    }
+
+    fun retainPointChecks(): Boolean {
+        val bytes = 64L
+        if (work == workLimit || bytes > limits.maxAllocation - allocation) return false
+        work++
+        allocation += bytes
+        return true
     }
 
     fun recordIntegralActivity(product: Long, activity: Long) {

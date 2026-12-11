@@ -413,9 +413,12 @@ stall heuristics only schedule work; they never authorize proofs.
 Primal-only reconstruction checks the complete current region and retains its exact
 state identity. Fixed-width point-only checks establish nonbasic seat matches
 from the exact bound comparisons. They charge admitted logical coordinates
-without materializing signed-word logical integers for export. Reconstruction with
-dual or ray input also admits the premises needed to cite the supporting rows
-and bounds.
+without materializing signed-word logical integers for export. A scoped owner can
+reuse a comparison from its last checked point when the matrix, right-hand side,
+coordinate, endpoint and strictness match and the previous precision fits the
+current allowance. It checks each changed side and builds the witness against
+the current authority. Reconstruction with dual or ray input also admits the
+premises needed to cite the supporting rows and bounds.
 
 Rational work escalates from `Frac128` to `BigFraction`. Fixed-width arithmetic
 reuses zero and unit operands, combines denominator-one numerators directly, and
