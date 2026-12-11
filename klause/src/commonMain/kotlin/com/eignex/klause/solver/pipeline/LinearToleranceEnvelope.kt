@@ -69,23 +69,25 @@ internal fun LinearSourceProblem.withAbsoluteToleranceOnIntegers(stop: Execution
         for ((index, row) in rowValues.withIndex()) {
             stop.charge(1L)
             if (stop()) return null
-            var denominator = BIG_ONE
-            val realTerms = mutableMapOf<Int, BigFraction>()
+            val terms = mutableMapOf<Int, BigFraction>()
             for (term in row.termValues) {
                 stop.charge(1L)
                 if (stop()) return null
                 val coefficient = term.coefficient
-                if (variableValues[term.column].integer) {
-                    val divisor = coefficient.denominator
-                    denominator = denominator / denominator.gcd(divisor) * divisor
-                } else if (coefficient != SemanticRational.ZERO) {
-                    val value = BigFraction.of(coefficient.numerator, coefficient.denominator)
-                    realTerms[term.column] = (realTerms[term.column] ?: BigFraction.ZERO) + value
-                }
+                if (coefficient == SemanticRational.ZERO) continue
+                val value = BigFraction.of(coefficient.numerator, coefficient.denominator)
+                val sum = (terms[term.column] ?: BigFraction.ZERO) + value
+                if (sum.isZero) terms.remove(term.column) else terms[term.column] = sum
             }
-            if (realTerms.values.any { !it.isZero }) {
+            if (terms.isEmpty() || terms.keys.any { !variableValues[it].integer }) {
                 add(row)
                 continue
+            }
+            var denominator = BIG_ONE
+            for (coefficient in terms.values) {
+                stop.charge(1L)
+                if (stop()) return null
+                denominator = denominator / denominator.gcd(coefficient.den) * coefficient.den
             }
             val slack = scale.absoluteSlack(absolute, scale.exponent(index))
             val lower = row.lower?.withDiscreteSlack(slack, denominator, upper = false)
