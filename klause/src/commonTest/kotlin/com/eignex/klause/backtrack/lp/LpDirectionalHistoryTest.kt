@@ -11,6 +11,43 @@ import kotlin.test.assertTrue
 
 class LpDirectionalHistoryTest {
     @Test
+    fun `a carried seed still needs a distinct parent`() {
+        val history = LpDirectionalHistory({}, sameParent = { a, b -> a == b })
+        val variable = VarRef.IntVar(0)
+        val parent = listOf(1)
+        history.beginNode(0)
+        history.record(0.0, parent)
+        history.recordProbe(variable, 0.5, false, 1.0, parent)
+        history.recordProbe(variable, 0.5, true, 2.0, parent)
+        history.preserveSeedsAcrossRestart { true }
+
+        for (next in listOf(listOf(1), listOf(2))) {
+            history.beginNode(0)
+            history.record(0.0, next)
+            history.recordProbe(variable, 0.5, false, 1.0, next)
+            history.recordProbe(variable, 0.5, true, 2.0, next)
+            assertEquals(next != parent, history.hasReliableHistory)
+        }
+    }
+
+    @Test
+    fun `a restart keeps seeds without inheriting reliable scores`() {
+        val history = LpDirectionalHistory({})
+        val variable = VarRef.IntVar(0)
+        repeat(2) {
+            val parent = Any()
+            history.beginNode(0)
+            history.record(0.0, parent)
+            history.recordProbe(variable, 0.5, false, 1.0, parent)
+            history.recordProbe(variable, 0.5, true, 2.0, parent)
+        }
+        assertTrue(history.hasReliableHistory)
+        history.preserveSeedsAcrossRestart { true }
+
+        assertTrue(history.score(variable, 0.5).isNaN())
+    }
+
+    @Test
     fun `a challenger prospect uses the latest checked gains`() {
         val history = LpDirectionalHistory({})
         val variable = VarRef.IntVar(0)

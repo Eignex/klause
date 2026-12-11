@@ -1,6 +1,7 @@
 package com.eignex.klause.backtrack.lp
 
 import com.eignex.klause.lp.bounding.LpEngine
+import com.eignex.klause.lp.engine.LpExactState
 import com.eignex.klause.lp.engine.LpProbeDirections
 import com.eignex.klause.lp.relaxation.LpRelaxation
 import com.eignex.klause.propagation.PropagationSession
@@ -14,9 +15,14 @@ internal class LpCheckedDirectionalHistory(
     private val observe: (String) -> Unit,
     private val charge: (Long) -> Unit,
 ) {
-    private val history = LpDirectionalHistory(::report, charge = charge)
+    private val restartWindow = LpCheckedRestartWindow()
+    private val history = LpDirectionalHistory(
+        ::report, charge = charge, remainsFresh = restartWindow::fresh, sameParent = ::sameParent,
+    )
     private var scope: LpRelaxation? = null
+    private var restartScope: LpRelaxation? = null
     private var point: LpRelaxation? = null
+    private var parent: CheckedParent? = null
     private var optimalPoint: LpRelaxation? = null
     private var initializedParent: Any? = null
     private var probeWork = 0L
@@ -30,11 +36,13 @@ internal class LpCheckedDirectionalHistory(
     private var expectedVariableAlternatives: List<SearchDecision>? = null
 
     fun beginNode(depth: Int, bound: Double) {
+        restartWindow.beginNode()
         cutoff = bound
         expectedFirst = null
         proposedVariable = null
         expectedVariableAlternatives = null
         point = null
+        parent = null
         optimalPoint = null
         history.beginNode(depth)
     }
@@ -46,15 +54,24 @@ internal class LpCheckedDirectionalHistory(
     fun record(relaxation: LpRelaxation, bound: Double) {
         val state = relaxation.model.exactState ?: return
         if (!bound.isFinite() || !cutoff.isFinite()) return
-        charge(4L)
+        charge(12L)
         val previous = scope
-        if (previous == null || !compatible(previous, relaxation)) {
-            history.clear(report = previous != null)
+        val restart = restartScope
+        restartScope = null
+        if (restart != null && compatible(restart, relaxation)) {
+            report("RESTART_MATCHED")
+            scope = relaxation
+        } else if (previous == null || !compatible(previous, relaxation)) {
+            history.clear(report = previous != null || restart != null)
+            restartWindow.clearPoints()
             scope = relaxation
             scopeCutoff = cutoff
         }
+        restartWindow.checkedPoint()
         point = relaxation
-        history.record(bound, state.boundSnapshotIdentity)
+        val frame = CheckedParent(state.boundSnapshotIdentity, restartWindow.epoch)
+        parent = frame
+        history.record(bound, frame)
     }
 
     private fun compatible(previous: LpRelaxation, next: LpRelaxation): Boolean {
@@ -73,6 +90,8 @@ internal class LpCheckedDirectionalHistory(
     }
 
     fun branch(variable: VarRef, value: Double) {
+        val fraction = value - floor(value)
+        if (fraction.isFinite() && minOf(fraction, 1.0 - fraction) > 1e-6) captureParentBounds()
         if (scope != null) history.branch(variable, if (point != null) value else Double.NaN)
     }
 
@@ -155,6 +174,7 @@ internal class LpCheckedDirectionalHistory(
             report("VARIABLE_INIT_BUDGET")
             return null
         }
+        val parent = captureParentBounds() ?: return null
         charge(scan)
         probeWork += scan
         var fractional = false
@@ -179,7 +199,7 @@ internal class LpCheckedDirectionalHistory(
             if (!prospect.isFinite()) continue
             observed = true
             if (prospect <= bestProspect) continue
-            if (!history.needsProbe(candidate, false, anchor) && !history.needsProbe(candidate, true, anchor)) continue
+            if (!history.needsProbe(candidate, false, parent) && !history.needsProbe(candidate, true, parent)) continue
             chosen = candidate
             bestProspect = prospect
         }
@@ -272,8 +292,9 @@ internal class LpCheckedDirectionalHistory(
             is VarRef.Bool -> current.boolColOf.getOrElse(variable.varId) { -1 }
         }
         if (column < 0) return
-        val down = history.needsProbe(variable, false, anchor)
-        val up = history.needsProbe(variable, true, anchor)
+        val parent = captureParentBounds() ?: return
+        val down = history.needsProbe(variable, false, parent)
+        val up = history.needsProbe(variable, true, parent)
         val missing = when {
             down && up -> LpProbeDirections.BOTH
             down -> LpProbeDirections.DOWN
@@ -290,8 +311,38 @@ internal class LpCheckedDirectionalHistory(
             metrics.decline?.let { report("PROBE_DECLINE_" + it.name) }
         } ?: return
         if (!engine.ownsCheckedBranchPoint(current.model) || engine.params.cancellation()) return
-        checked.down?.let { history.recordProbe(variable, value, false, it, anchor) }
-        checked.up?.let { history.recordProbe(variable, value, true, it, anchor) }
+        checked.down?.let { history.recordProbe(variable, value, false, it, parent) }
+        checked.up?.let { history.recordProbe(variable, value, true, it, parent) }
+    }
+
+    private fun captureParentBounds(): CheckedParent? {
+        val frame = parent ?: return null
+        val state = point?.model?.exactState ?: return null
+        if (frame.bounds == null) frame.bounds = boundsFingerprint(state)
+        return frame
+    }
+
+    private fun boundsFingerprint(state: LpExactState): Int {
+        val model = state.model
+        charge(12L * model.n)
+        var result = 0
+        for (index in 0 until model.n) {
+            val bounds = model.column(index).bounds
+            val lower = bounds.lower
+            val upper = bounds.upper
+            result = 31 * result + (lower?.number?.value?.hashCode() ?: 0)
+            result = 31 * result + (upper?.number?.value?.hashCode() ?: 0)
+            result = 31 * result + (if (lower?.strict == true) 1 else 0) + (if (upper?.strict == true) 2 else 0)
+        }
+        return result
+    }
+
+    private fun sameParent(a: Any, b: Any): Boolean {
+        val first = a as CheckedParent
+        val second = b as CheckedParent
+        if (first.snapshot === second.snapshot) return true
+        if (first.epoch == second.epoch) return false
+        return first.bounds == null || second.bounds == null || first.bounds == second.bounds
     }
 
     private fun probeAllowance(engine: LpEngine): Long {
@@ -303,14 +354,25 @@ internal class LpCheckedDirectionalHistory(
 
     fun infeasible() {
         point = null
+        parent = null
         optimalPoint = null
         history.infeasible()
     }
 
-    fun clear() {
-        if (scope != null) history.clear()
+    fun clear(searchRestart: Boolean = false) {
+        if (searchRestart) restartWindow.restart()
+        val current = scope
+        if (searchRestart && current != null) {
+            restartScope = current
+            history.preserveSeedsAcrossRestart(restartWindow::canCarry)
+        } else {
+            if (current != null || restartScope != null) history.clear()
+            restartScope = null
+            restartWindow.clearPoints()
+        }
         scope = null
         point = null
+        parent = null
         optimalPoint = null
         initializedParent = null
         variableCensusParent = null
@@ -320,6 +382,10 @@ internal class LpCheckedDirectionalHistory(
     }
 
     private fun report(stage: String) = observe("NUMERICAL_CHECKED_HISTORY_" + stage)
+
+    private class CheckedParent(val snapshot: Any, val epoch: Int) {
+        var bounds: Int? = null
+    }
 
     private companion object {
         const val APPLY_VARIABLE = true
