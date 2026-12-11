@@ -52,6 +52,10 @@ internal class FloatLpResult(
 // Updates folded into the basis before it is rebuilt; bounds fill and rounding drift.
 internal const val DEFAULT_REFACTOR_UPDATE_LIMIT: Int = 64
 
+internal fun interface LpPivotObserver {
+    fun onPivot(row: Int, entering: Int, leaving: Int, leavingStatus: Int, work: Long)
+}
+
 // Bounded-variable dual simplex in revised form: a [BasisSolver] owns the factors and updates, and the columns stay
 // in sparse CSC. May return null (non-convergence, dual unboundedness, singular basis); candidates need independent
 // certification against the source. A basis is named by index into `columns`, fixed for the solver's lifetime, so a
@@ -94,6 +98,7 @@ internal class RevisedSimplex(
     LpDirectionalValueSolver {
     private var activeSolve: LpSolveCursor<FloatLpResult?>? = null
     private var solveStarted = false
+    internal var diagnosticOpeningPivots: LpPivotObserver? = null
     private var preparedCrashAttempted = false
     override val currentWork: Long get() = work.ops
     internal val lastDevexWeightCorrections: Int get() = observations.lastDevexWeightCorrections
@@ -937,6 +942,7 @@ internal class RevisedSimplex(
     // [basicVar] must already name the new basis, since a rebuild here factorizes it. [withPivotEta] offers
     // [pivotEtaVec], which a dual pivot has in hand and a primal one does not.
     private fun foldPivot(r: Int, q: Int, leaving: Int, withPivotEta: Boolean): PivotFold {
+        diagnosticOpeningPivots?.onPivot(r, q, leaving, status[leaving].ordinal, work.ops)
         work.add(m)
         nnzB += columnNnz(q) - columnNnz(leaving)
         val solver = solver()

@@ -16,6 +16,7 @@ import com.eignex.klause.lp.bounding.LpEngine
 import com.eignex.klause.lp.bounding.LpRootPointDisposition
 import com.eignex.klause.lp.bounding.LpRootPointObserver
 import com.eignex.klause.lp.bounding.LpRootPointStage
+import com.eignex.klause.lp.bounding.RootOpeningLpObserver
 import com.eignex.klause.lp.bounding.LpRootValueCommit
 import com.eignex.klause.lp.bounding.RootPrimalTargets
 import com.eignex.klause.lp.bounding.harvestRootRelaxation
@@ -177,6 +178,7 @@ internal class ResumableMinimize(
     private var rootBoundHandoffBaseline: Double? = null
     private var rootBoundHandoffFloorCaptured = false
     private val slicePauseObserver = params0.branchObserver as? SlicePauseObserver
+    private val openingLpTrace = (params0.branchObserver as? RootOpeningLpObserver)?.openingLpTrace
 
     // Whether a prune relied on an optimality-gap cutoff below the incumbent's own, and the least such cutoff: every
     // point the search left unseen, and every fact it derived from such a prune, holds only below that cutoff.
@@ -664,6 +666,7 @@ internal class ResumableMinimize(
             LpEngine(
                 problem, objective, lpParams, sink, solver.lpSolveContext, deferred = true,
                 rootPointObserver = params.branchObserver as? LpRootPointObserver,
+                openingLpTrace = openingLpTrace,
                 scopedSearch = scopedSearch,
                 nodeWorkAllowance = {
                     if (scopedSearch) {
@@ -1722,20 +1725,26 @@ internal class ResumableMinimize(
         val budgetMillis = if (remaining != null) minOf((remaining * fraction).toLong(), cap) else cap
         // Work first, clock second: a time-bounded harvest keeps a different set of cuts on every run, while a
         // work bound makes it a property of the model. The deadline is the backstop for cost the meter cannot see.
-        return rootLpPreparationBudget() or
-            if (params.cancellation.workScheduled())
-                ExecutionControl.Never else
-                ExecutionControl.after(budgetMillis.coerceAtLeast(0).milliseconds)
+        val preparation = rootLpPreparationBudget()
+        if (params.cancellation.workScheduled()) return preparation
+        val millis = budgetMillis.coerceAtLeast(0)
+        val clock = ExecutionControl.after(millis.milliseconds)
+        return preparation or (openingLpTrace?.observeClock(clock, millis) ?: clock)
     }
 
     private fun rootLpPreparationBudget(): ExecutionControl {
         if (params.lpPlan.rootBudgetFraction <= 0.0) return params.cancellation
         val opsBudget = lpEngine.params.lpPlan.rootMaxWork
-        return params.cancellation or
-            ExecutionControl {
-                lpEngine.workSpentExceeds(opsBudget, sink.lp.standaloneWork) ||
-                    lpEngine.lpWorkAllowanceSpent(sink.lp.standaloneWork)
+        return params.cancellation or ExecutionControl {
+            if (lpEngine.workSpentExceeds(opsBudget, sink.lp.standaloneWork)) {
+                openingLpTrace?.observeStop(2L)
+                true
+            } else {
+                val sharedSpent = lpEngine.lpWorkAllowanceSpent(sink.lp.standaloneWork)
+                if (sharedSpent) openingLpTrace?.observeStop(3L)
+                sharedSpent
             }
+        }
     }
 
     // The armed slice end on the pausable path, else solveBudgetMillis minus the time since startMark.

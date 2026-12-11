@@ -426,10 +426,12 @@ internal fun LpEngine.rootLpObjective(
         Double.NaN
     } else {
         val simplex = dualSimplex(relaxation.model, cancellation)
+        val trace = openingLpTrace?.takeIf { it.begin(simplex) }
         val result = try {
             simplex.solve()
         } finally {
             try {
+                trace?.finish(relaxation.model, simplex)
                 observeRootSolve(simplex)
             } finally {
                 simplex.close()
