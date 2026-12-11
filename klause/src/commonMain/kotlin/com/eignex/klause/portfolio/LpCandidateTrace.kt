@@ -3,6 +3,8 @@ package com.eignex.klause.portfolio
 import com.eignex.klause.backtrack.SliceCandidateOrigin
 import com.eignex.klause.backtrack.SliceLimit
 import com.eignex.klause.backtrack.SlicePauseObserver
+import com.eignex.klause.lp.bounding.RootOpeningLpObserver
+import com.eignex.klause.lp.bounding.RootOpeningLpTrace
 import com.eignex.klause.propagation.SharedClause
 import com.eignex.klause.solver.search.AssembledSearchModel
 import com.eignex.klause.solver.search.SearchBranchAttemptObserver
@@ -10,7 +12,8 @@ import com.eignex.klause.solver.search.SearchContext
 import com.eignex.klause.solver.search.SearchDecision
 
 // Experimental LP-aggressive trace. Keep references to immutable portable clauses and encode them after the run.
-internal class LpCandidateTrace : SearchBranchAttemptObserver, SlicePauseObserver {
+internal class LpCandidateTrace : SearchBranchAttemptObserver, SlicePauseObserver, RootOpeningLpObserver {
+    override val openingLpTrace = RootOpeningLpTrace()
     private val slices = ArrayList<Slice>(SLICE_LIMIT)
     private val imports = ArrayList<Import>(CLAUSE_LIMIT)
     private var active: Slice? = null
@@ -117,6 +120,7 @@ internal class LpCandidateTrace : SearchBranchAttemptObserver, SlicePauseObserve
     }
 
     fun stats(): Map<String, Long> = buildMap {
+        openingLpTrace.record(this)
         put("lpCandidateTraceSlices", slices.size.toLong())
         put("lpCandidateTracePayloads", imports.size.toLong())
         put("lpCandidateTraceSkipped", skippedClauses)

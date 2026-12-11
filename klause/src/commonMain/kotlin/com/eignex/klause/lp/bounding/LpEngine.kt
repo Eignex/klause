@@ -177,6 +177,7 @@ internal class LpEngine(
     private val eagerSourcePreparation: Boolean = false,
     rootPointObserver: LpRootPointObserver? = null,
     private val scopedSearch: Boolean = false,
+    internal val openingLpTrace: RootOpeningLpTrace? = null,
 ) : AutoCloseable {
     init {
         projections?.requireSource(problem)
