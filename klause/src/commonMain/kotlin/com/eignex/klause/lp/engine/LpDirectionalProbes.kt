@@ -11,7 +11,7 @@ internal data class LpDirectionalBounds(val down: CertifiedLpBound, val up: Cert
 
 internal data class LpNumericalDirectionalBounds(val down: Double?, val up: Double?)
 
-internal enum class LpProbeDirections { DOWN, UP, BOTH }
+internal enum class LpProbeDirections { DOWN, UP, BOTH, PRICING_CENSUS }
 
 internal data class LpProbeSource(val model: LpModel, val basis: Basis)
 
@@ -74,12 +74,22 @@ internal data class LpProbeMetrics(
     val certificateAllocation: Long = 0L,
     val certificateBasisWork: Long = 0L,
     val certificateRestarts: Int = 0,
+    val sparsePricing: LpSparsePricingCensus? = null,
 ) {
     val work: Long get() {
         val numericalWork = preparationWork + minOf(solveWork, Long.MAX_VALUE - preparationWork)
         return numericalWork + minOf(certificateWork, Long.MAX_VALUE - numericalWork)
     }
 }
+
+internal data class LpSparsePricingCensus(
+    val transpose: Long,
+    val rows: Int,
+    val rowEntries: Long,
+    val affectedColumns: Int,
+    val reducedCostEntries: Long,
+    val childFloor: Long,
+)
 
 internal interface LpDirectionalProbeSolver {
     fun directionalGains(

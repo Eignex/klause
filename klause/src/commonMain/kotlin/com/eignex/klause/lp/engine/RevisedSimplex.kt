@@ -2594,12 +2594,19 @@ internal class RevisedSimplex(
         val sortWork = if (meterSorts) 0L else 4L * sortPasses * numVars
         val pricingWork = 2L * colVal.size + 16L * numVars + sortWork
         val charge = transposeWork + pricingWork
-        if (charge >= allowance || !hasAllocation) return decline(LpProbeDecline.ALLOWANCE)
+        val census = meterSorts && directions == LpProbeDirections.PRICING_CENSUS
+        if ((if (census) transposeWork else charge) >= allowance || !hasAllocation) {
+            return decline(LpProbeDecline.ALLOWANCE)
+        }
         observe(LpProbeMetrics(transposeWork, 0L, 0))
         return try {
             val row = IndexedVector(m)
             row.unit(slot)
             factors.btran(row, expectedDensity = 1.0)
+            if (census) {
+                observeSparsePricing(source.model, basis, row, transposeWork, allowance, token, observe)
+                return null
+            }
             val scale = numerical.sourceCoordinate(column, 1.0)
             val downViolation = (value - split.toDouble()) / scale
             val upViolation = ((split + 1L).toDouble() - value) / scale
@@ -2650,6 +2657,45 @@ internal class RevisedSimplex(
         } catch (_: ArithmeticException) {
             decline(LpProbeDecline.CHILD)
         }
+    }
+
+    private fun observeSparsePricing(
+        pointModel: LpModel, basis: Basis, row: IndexedVector, transposeWork: Long, allowance: Long,
+        token: ExecutionControl, observe: (LpProbeMetrics) -> Unit,
+    ) {
+        val countWork = row.count.toLong()
+        if (countWork > allowance - transposeWork || token()) return
+        observe(LpProbeMetrics(countWork, 0L, 0))
+        var entries = 0L
+        row.forEachStored { index, _ -> entries += rowCols[index].size }
+        val visitWork = 2L * entries + 3L * numVars + m
+        if (visitWork > allowance - transposeWork - countWork || token()) return
+        observe(LpProbeMetrics(visitWork, 0L, 0))
+        val coefficient = DoubleArray(numVars)
+        // Visit rows in CSC dot product order so cancellation of opposite terms is observed the same way.
+        for (index in 0 until m) {
+            val factor = row[index]
+            if (factor == 0.0) continue
+            if (token()) return
+            coefficient[n + index] = factor
+            val columns = rowCols[index]
+            val values = rowVals[index]
+            for (offset in columns.indices) coefficient[columns[offset]] += factor * values[offset]
+        }
+        var touched = 0
+        var priced = 0L
+        for (column in 0 until numVars) {
+            if (column % 256 == 0 && token()) return
+            if (basis.status[column] == VarStatus.BASIC || basis.status[column] == VarStatus.FIXED ||
+                abs(coefficient[column]) <= tolerance
+            ) continue
+            touched++
+            priced += if (column < n) colPtr[column + 1] - colPtr[column] else 1
+        }
+        val modelEntries = (pointModel.doubleView?.colPtr ?: pointModel.csc.colPtr)[pointModel.n].toLong()
+        val childFloor = 4L * modelEntries + 12L * numVars + 8L * m
+        observe(LpProbeMetrics(0L, 0L, 0,
+            sparsePricing = LpSparsePricingCensus(transposeWork, row.count, entries, touched, priced, childFloor)))
     }
 
     private fun probeBasisDecline(source: LpProbeSource, token: ExecutionControl): LpProbeDecline? {

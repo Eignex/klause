@@ -21,6 +21,7 @@ internal class LpCheckedDirectionalHistory(
     private var initializedParent: Any? = null
     private var probeWork = 0L
     private var probesRetired = false
+    private var pricingCensusAttempted = false
     private var variableProbeAttempted = false
     private var variableCensusParent: Any? = null
     private var scopeCutoff = Double.NaN
@@ -261,6 +262,9 @@ internal class LpCheckedDirectionalHistory(
         if (allowance < MIN_WORK) {
             report("PROBE_BUDGET")
             traceFundingDecline(engine, current, allowance, retainDeductions)
+            if (retainDeductions && allowance > 0L && !pricingCensusAttempted) {
+                traceSparsePricing(engine, current, variable, value, allowance)
+            }
             return
         }
         charge(TARGET_WORK)
@@ -312,6 +316,29 @@ internal class LpCheckedDirectionalHistory(
             engine.numericalBranchProbeLimit()
         } else "EARNED"
         report("BUDGET_TRACE_${limiter}_GRANT_${allowance.coerceAtLeast(0L)}_FLOOR_$quote")
+    }
+
+    private fun traceSparsePricing(
+        engine: LpEngine, current: LpRelaxation, variable: VarRef, value: Double, allowance: Long,
+    ) {
+        val column = when (variable) {
+            is VarRef.IntVar -> current.intColOf.getOrElse(variable.varId) { -1 }
+            is VarRef.Bool -> current.boolColOf.getOrElse(variable.varId) { -1 }
+        }
+        if (column < 0 || !value.isFinite()) return
+        pricingCensusAttempted = true
+        report("SPARSE_PRICING_OFFER_$allowance")
+        engine.checkNumericalBranch(
+            current.model, column, floor(value).toLong(), allowance, LpProbeDirections.PRICING_CENSUS,
+            retainDeductions = true,
+        ) { metrics ->
+            probeWork += metrics.work
+            metrics.decline?.let { report("SPARSE_PRICING_DECLINE_${it.name}") }
+            metrics.sparsePricing?.let {
+                report("SPARSE_PRICING_${it.transpose}_${it.rows}_${it.rowEntries}_" +
+                    "${it.affectedColumns}_${it.reducedCostEntries}_${it.childFloor}")
+            }
+        }
     }
 
     fun finishNode() = history.finishNode()
