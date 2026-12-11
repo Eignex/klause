@@ -10,6 +10,7 @@ import kotlin.time.TimeSource
 internal enum class SharedProofInterval {
     Push, DirectAssert, PendingDelivery, PendingAssert, SharedRetraction, ComponentRetraction,
     ConflictResolution, ExplainedConflict, LearnedApply,
+    DecisionName, DecisionTrail, PushPendingDelivery, PushPendingAssert, PushComponentRound, PushClauseRound,
 }
 
 /**
@@ -30,6 +31,7 @@ class SearchSession(
     ClauseWatchHost {
     private val intervalCalls = LongArray(SharedProofInterval.entries.size)
     private val intervalNanos = LongArray(SharedProofInterval.entries.size)
+    private var profilingPush = false
 
     internal inline fun <T> measureProofInterval(interval: SharedProofInterval, action: () -> T): T {
         val start = TimeSource.Monotonic.markNow()
@@ -330,7 +332,13 @@ class SearchSession(
     /** Assert [decision], then run a shared propagation round. */
     fun push(decision: SearchDecision): ComponentResult {
         lastPushCreatedLevel = false
-        return measureProofInterval(SharedProofInterval.Push) { recordAndDispatch(decision, source = null) }
+        val previous = profilingPush
+        profilingPush = true
+        return try {
+            measureProofInterval(SharedProofInterval.Push) { recordAndDispatch(decision, source = null) }
+        } finally {
+            profilingPush = previous
+        }
     }
 
     internal fun pushAfterModelBlock(decision: SearchDecision): ComponentResult {
@@ -352,16 +360,44 @@ class SearchSession(
         conflictResolver = null
         conflictOwner = null
         if (atoms != null) {
-            val bound = SearchIntegerBound.of(decision)
-            if (bound != null) {
-                val atom = registerAtom(bound, bound.complement()) ?: return ComponentResult.Indeterminate
-                return recordAndDispatch(SearchDecision.Theory(atom.positive), source)
+            val named = measureProofInterval(SharedProofInterval.DecisionName) {
+                val bound = SearchIntegerBound.of(decision)
+                if (bound != null) {
+                    val atom = registerAtom(bound, bound.complement()) ?: return ComponentResult.Indeterminate
+                    SearchDecision.Theory(atom.positive)
+                } else {
+                    null
+                }
             }
+            if (named != null) return recordAndDispatch(named, source)
         }
         if (decision is SearchDecision.Theory && decision.decision is RegisteredTheoryDecision) {
-            val literal = atomLiteral(decision) ?: return ComponentResult.Indeterminate
+            val literal = measureProofInterval(SharedProofInterval.DecisionName) { atomLiteral(decision) }
+                ?: return ComponentResult.Indeterminate
             return recordAndDispatch(SearchDecision.Bool(literal), source)
         }
+        measureProofInterval(SharedProofInterval.DecisionTrail) { recordDecision(decision, source)?.let { return it } }
+        if (singleComponent != null) {
+            val component = singleComponent
+            if (component !== source) {
+                activeComponent = component
+                val result = measureProofInterval(SharedProofInterval.DirectAssert) { component.assert(decision, this) }
+                activeComponent = null
+                if (result !is ComponentResult.Consistent) return recordConflict(component, result)
+            }
+        } else {
+            for (component in components) {
+                if (component === source) continue
+                activeComponent = component
+                val result = measureProofInterval(SharedProofInterval.DirectAssert) { component.assert(decision, this) }
+                activeComponent = null
+                if (result !is ComponentResult.Consistent) return recordConflict(component, result)
+            }
+        }
+        return propagate()
+    }
+
+    private fun recordDecision(decision: SearchDecision, source: SearchComponent?): ComponentResult? {
         if (decision is SearchDecision.Bool) {
             if (!acceptsLiteral(decision.literal)) return ComponentResult.Indeterminate
             val variable = decision.literal ushr 1
@@ -410,24 +446,7 @@ class SearchSession(
 
             is SearchDecision.Theory -> Unit
         }
-        if (singleComponent != null) {
-            val component = singleComponent
-            if (component !== source) {
-                activeComponent = component
-                val result = measureProofInterval(SharedProofInterval.DirectAssert) { component.assert(decision, this) }
-                activeComponent = null
-                if (result !is ComponentResult.Consistent) return recordConflict(component, result)
-            }
-        } else {
-            for (component in components) {
-                if (component === source) continue
-                activeComponent = component
-                val result = measureProofInterval(SharedProofInterval.DirectAssert) { component.assert(decision, this) }
-                activeComponent = null
-                if (result !is ComponentResult.Consistent) return recordConflict(component, result)
-            }
-        }
-        return propagate()
+        return null
     }
 
     internal fun observeUnassignments(listener: SearchUnassignListener?) {
@@ -455,12 +474,21 @@ class SearchSession(
         while (true) {
             selfPublicationsPending = false
             if (trail.pendingAssertions.isNotEmpty()) {
-                val result = measureProofInterval(SharedProofInterval.PendingDelivery) { deliverPendingAssertions() }
+                val interval = if (profilingPush) SharedProofInterval.PushPendingDelivery else SharedProofInterval.PendingDelivery
+                val result = measureProofInterval(interval) { deliverPendingAssertions() }
                 if (result !is ComponentResult.Consistent) return result
             }
-            val result = runComponents { it.propagate(this) }
+            val result = if (profilingPush) {
+                measureProofInterval(SharedProofInterval.PushComponentRound) { runComponents { it.propagate(this) } }
+            } else {
+                runComponents { it.propagate(this) }
+            }
             if (result !is ComponentResult.Consistent) return result
-            val learned = propagateLearnedClauses()
+            val learned = if (profilingPush) {
+                measureProofInterval(SharedProofInterval.PushClauseRound) { propagateLearnedClauses() }
+            } else {
+                propagateLearnedClauses()
+            }
             if (learned !is ComponentResult.Consistent) return learned
             if (trail.pendingAssertions.isEmpty() && !selfPublicationsPending) return ComponentResult.Consistent
         }
@@ -483,9 +511,8 @@ class SearchSession(
                 val component = components[pending.nextComponent]
                 if (component !== pending.source) {
                     activeComponent = component
-                    val result = measureProofInterval(SharedProofInterval.PendingAssert) {
-                        component.assert(asserted, this)
-                    }
+                    val interval = if (profilingPush) SharedProofInterval.PushPendingAssert else SharedProofInterval.PendingAssert
+                    val result = measureProofInterval(interval) { component.assert(asserted, this) }
                     activeComponent = null
                     if (result !is ComponentResult.Consistent) {
                         if (result is ComponentResult.Conflict) trail.pendingAssertions.removeFirst()
