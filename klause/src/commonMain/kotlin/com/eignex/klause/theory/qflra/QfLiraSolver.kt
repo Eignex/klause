@@ -1875,29 +1875,36 @@ class ExactLiraSearchComponent internal constructor(
             override val accounting: WorkMeter? get() = null
             override val admission: ArithmeticWorkSource? get() = null
         }
-        val limit = minOf(1_000_000L, operationStop.admission?.quotaAvailable?.div(4) ?: Long.MAX_VALUE)
-        val budget = ArithmeticBudget(token, limit)
+        val available = operationStop.admission?.quotaAvailable?.div(4) ?: Long.MAX_VALUE
+        val setupLimit = minOf(8_000_000L, available)
+        val limit = minOf(1_000_000L, available)
+        val setupBudget = ArithmeticBudget(token, setupLimit)
+        val queryBudget = ArithmeticBudget(token, limit)
+        var stageBudget = setupBudget
         ExactLiraSearchComponent(preparedSource, null).use { proof ->
-            proof.useSolveStop(budget)
+            proof.useSolveStop(token)
+            proof.useOperationAllowance { stageBudget }
             proof.observeCompleteTraversal()
             proof.useViolatedLogicalCrashAtOpening()
-            val session = SearchSession(listOf(proof), cancellation = budget)
+            val session = SearchSession(listOf(proof), cancellation = token)
             for (index in opening.indices) {
                 val value = opening[index]
                 if (value != UNASSIGNED) session.publish(Lit.make(index, value == LIRA_TRUE))
             }
             val before = TimeSource.Monotonic.markNow()
             val setup = session.initialize()
-            val setupWork = budget.spent
             val setupMs = before.elapsedNow().inWholeMicroseconds / 1000.0
+            stageBudget = queryBudget
             val start = TimeSource.Monotonic.markNow()
             val result = if (setup == ComponentResult.Consistent) session.push(SearchDecision.Bool(assumed)) else setup
             val clause = (result as? ComponentResult.Conflict)?.explanation?.literals
             val sameUnit = clause?.contentEquals(intArrayOf(unit)) == true
             println(
                 "UNIT_REPLAY_END unit=$unit setup=${setup::class.simpleName} result=${result::class.simpleName} " +
-                    "sameUnit=$sameUnit clause=${clause?.joinToString(",")} limit=$limit limitReached=${budget.limitReached} " +
-                    "setupWork=$setupWork setupMs=$setupMs queryWork=${budget.spent - setupWork} " +
+                    "sameUnit=$sameUnit clause=${clause?.joinToString(",")} limit=$limit " +
+                    "limitReached=${queryBudget.limitReached} setupLimit=$setupLimit " +
+                    "setupLimitReached=${setupBudget.limitReached} setupWork=${setupBudget.spent} setupMs=$setupMs " +
+                    "queryWork=${queryBudget.spent} " +
                     "queryMs=${start.elapsedNow().inWholeMicroseconds / 1000.0} " +
                     "lastLpWork=${proof.lp.lastMetrics.workOps}",
             )
