@@ -680,6 +680,7 @@ internal class ResumableMinimize(
         ) {
             lpHints?.installChildCompletion(LpChildCompletionOrder(
                 { lpEngine.noteNodeOverhead(it) }, { slice.spent() }, { searchSession.decisionAt(it) },
+                observeRestart = sink.lp::observeDirectionalBranch,
             ) { lpEngine.propagator.state })
         }
         lpEngine.lpHints = lpHints
@@ -1785,7 +1786,7 @@ internal class ResumableMinimize(
         }
 
         override fun onRestart() {
-            lpHints?.resetHistory()
+            lpHints?.resetHistory(atRestart = true)
             restartRootTargetsPending = incumbents.current() == null &&
                 lpEngine.rootPrimalTargets?.components?.offered == true
             lpEngine.restartRootPrimalTargets()

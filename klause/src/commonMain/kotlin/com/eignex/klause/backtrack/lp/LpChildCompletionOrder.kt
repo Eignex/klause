@@ -9,6 +9,7 @@ internal class LpChildCompletionOrder(
     private val charge: (Long) -> Unit,
     private val spent: () -> Long,
     private val decisionAt: (Int) -> SearchDecision?,
+    private val observeRestart: ((String) -> Unit)? = null,
     private val liveOwner: () -> LpExactState? = { null },
 ) {
     class Scope(
@@ -49,6 +50,7 @@ internal class LpChildCompletionOrder(
         var lowerWork = -1L
         var upperWork = -1L
         var visit: Visit? = null
+        var restartOpportunity = false
     }
 
     private class Visit(val upper: Boolean, val decision: SearchDecision, val startWork: Long) {
@@ -60,15 +62,66 @@ internal class LpChildCompletionOrder(
         val split = frame.lower.upper
         val stamp = frame.stamp
         val scope = frame.scope
+        val startWork = frame.startWork
         val lowerWork = frame.lowerWork
         val upperWork = frame.upperWork
     }
 
     private class History(var latest: Sample, var previous: Sample? = null)
 
+    private class RestartSample(val pair: Sample, val epoch: Int)
+
+    private class RestartEvidence {
+        private val retained = arrayOfNulls<RestartSample>(MAX_AGE + 1)
+        private var epoch = 0
+
+        fun restart() {
+            epoch++
+        }
+
+        fun clear() {
+            retained.fill(null)
+            epoch = 0
+        }
+
+        fun forget(variable: Int) {
+            for (index in retained.indices) {
+                if (retained[index]?.pair?.variable == variable) retained[index] = null
+            }
+        }
+
+        fun save(sample: Sample) {
+            retained[sample.stamp.mod(retained.size)] = RestartSample(sample, epoch)
+        }
+
+        fun wouldReorder(frame: Frame): Boolean {
+            if (epoch == 0) return false
+            var latest: RestartSample? = null
+            for (age in 1..minOf(frame.stamp, MAX_AGE)) {
+                val stamp = frame.stamp - age
+                val entry = retained[stamp.mod(retained.size)] ?: continue
+                val earlier = entry.pair
+                if (earlier.stamp != stamp || earlier.variable != frame.lower.variable) continue
+                val recent = latest
+                if (recent == null) {
+                    latest = entry
+                    continue
+                }
+                val later = recent.pair
+                return (entry.epoch != epoch || recent.epoch != epoch) &&
+                    earlier.split == frame.lower.upper && later.split == earlier.split &&
+                    earlier.endWork <= later.startWork && later.endWork <= frame.startWork &&
+                    frame.scope.matches(earlier.scope) {} && frame.scope.matches(later.scope) {} &&
+                    maxOf(earlier.upperWork, later.upperWork) < minOf(earlier.lowerWork, later.lowerWork)
+            }
+            return false
+        }
+    }
+
     private val active = ArrayList<Frame>()
     private val samples = MutableIntObjectMap<History>()
     private val expiry = arrayOfNulls<Sample>(MAX_AGE + 1)
+    private val restartEvidence = observeRestart?.let { RestartEvidence() }
     private var currentStamp = 0
     private var querying: Frame? = null
     val needsChildPoint: Boolean get() = querying?.visit?.compatible == false
@@ -94,7 +147,14 @@ internal class LpChildCompletionOrder(
     ): Boolean {
         charge(5L)
         discardFrom(depth)
-        active.add(Frame(lower, upper, depth, stamp, scope, spent()))
+        val frame = Frame(lower, upper, depth, stamp, scope, spent())
+        active.add(frame)
+        val recommends = recommendsUpper(lower, scope)
+        frame.restartOpportunity = !recommends && restartEvidence?.wouldReorder(frame) == true
+        return recommends
+    }
+
+    private fun recommendsUpper(lower: SearchDecision.IntAtMost, scope: Scope): Boolean {
         val history = samples[lower.variable] ?: return false
         val previous = history.previous ?: return false
         val latest = history.latest
@@ -119,6 +179,10 @@ internal class LpChildCompletionOrder(
         }
         val trail = decisionAt(depth) ?: return
         frame.visit = Visit(upper, trail, spent())
+        if (!upper && frame.restartOpportunity) {
+            observeRestart?.invoke("PASSIVE_COMPLETION_RESTART_ONLY_COMMIT")
+            observeRestart?.invoke("PASSIVE_COMPLETION_RESTART_SPLIT_${frame.lower.variable}_${frame.lower.upper}")
+        }
     }
 
     fun beginNode(depth: Int, cutoff: Double) {
@@ -166,17 +230,22 @@ internal class LpChildCompletionOrder(
         discardFrom(0)
     }
 
-    fun reset() {
+    fun reset(atRestart: Boolean = false) {
         newSlice()
-        if (samples.size > 0) charge(samples.size.toLong())
+        if (samples.size > 0) {
+            charge(samples.size.toLong())
+            if (atRestart) observeRestart?.invoke("PASSIVE_COMPLETION_RESTART_WITH_SAMPLE")
+        }
         samples.clear()
         expiry.fill(null)
+        if (atRestart) restartEvidence?.restart() else restartEvidence?.clear()
     }
 
     private fun save(frame: Frame) {
         charge(5L)
         if (currentStamp - frame.stamp !in 0..MAX_AGE) {
             samples.remove(frame.lower.variable)
+            restartEvidence?.forget(frame.lower.variable)
             return
         }
         val slot = frame.stamp.mod(expiry.size)
@@ -184,6 +253,8 @@ internal class LpChildCompletionOrder(
         val history = samples[frame.lower.variable]
         val current = Sample(frame, spent())
         expiry[slot] = current
+        restartEvidence?.save(current)
+        observeRestart?.invoke("PASSIVE_COMPLETION_DIAGNOSTIC_PAIR")
         if (history == null) {
             samples.put(frame.lower.variable, History(current))
             return

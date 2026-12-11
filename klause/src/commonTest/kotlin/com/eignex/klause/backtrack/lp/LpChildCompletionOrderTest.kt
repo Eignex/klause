@@ -7,6 +7,7 @@ import com.eignex.klause.lp.engine.authoritativeModel
 import com.eignex.klause.lp.relaxation.LpRelaxation
 import com.eignex.klause.solver.search.SearchDecision
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
@@ -52,14 +53,30 @@ class LpChildCompletionOrderTest {
         assertFalse(search.observe(258))
     }
 
-    private class Fixture {
+    @Test
+    fun `restart observations report a committed opportunity without changing order`() {
+        val outcomes = mutableListOf<String>()
+        val search = Fixture { outcomes += it }
+        search.recordPair(1, lowerWork = 34, upperWork = 5)
+        search.restart()
+        search.recordPair(2, lowerWork = 20, upperWork = 9)
+        search.restart()
+
+        assertFalse(search.observe(3))
+        search.visit(search.lower, 10, chronological = true)
+
+        assertEquals(1, outcomes.count { it == "PASSIVE_COMPLETION_RESTART_ONLY_COMMIT" })
+        assertEquals(1, outcomes.count { it == "PASSIVE_COMPLETION_RESTART_SPLIT_0_2" })
+    }
+
+    private class Fixture(observeRestart: ((String) -> Unit)? = null) {
         private val relaxation: LpRelaxation
         private val trail: LpBoundTrail
         val lower = SearchDecision.IntAtMost(0, 2)
         val upper = SearchDecision.IntAtLeast(0, 3)
         private var work = 0L
         private var active: SearchDecision? = null
-        private val order = LpChildCompletionOrder({}, { work }, { active })
+        private val order = LpChildCompletionOrder({}, { work }, { active }, observeRestart)
 
         init {
             val builder = LpBuilder()
@@ -70,6 +87,8 @@ class LpChildCompletionOrderTest {
         }
 
         fun advance(stamp: Int) = order.advance(stamp)
+
+        fun restart() = order.reset(atRestart = true)
 
         fun observe(stamp: Int, cutoff: Double = 20.0): Boolean {
             advance(stamp)

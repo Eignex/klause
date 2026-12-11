@@ -354,9 +354,9 @@ internal class LpHints(
         childCompletionOrder?.newSlice()
     }
 
-    fun resetCompletion() {
+    fun resetCompletion(atRestart: Boolean = false) {
         clearCompletionPoint()
-        childCompletionOrder?.reset()
+        childCompletionOrder?.reset(atRestart)
     }
 
     fun retractCompletion(level: Int, chronological: Boolean) {
@@ -464,10 +464,10 @@ internal class LpHints(
         }
     }
 
-    fun resetHistory() {
+    fun resetHistory(atRestart: Boolean = false) {
         checkedHistory?.clear()
         clearPassivePoint()
-        resetCompletion()
+        resetCompletion(atRestart)
         if (scopeModel != null) {
             charge(2L)
             history.clear()
