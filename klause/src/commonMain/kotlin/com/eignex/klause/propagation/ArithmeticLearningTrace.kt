@@ -27,6 +27,7 @@ internal class ArithmeticLearningTrace(
     var captureFirstInteger = false
     var captureFirstPb = false
     var captureFirstIntegerAttachment = false
+    var onIntegerAdmission: ((IntegerConflictRow, Int, PropagationState, ArithmeticLearningTrace) -> Unit)? = null
     private var capturedIntegerAttachment = false
     val payloadTermLimit: Int get() = if (captureFirstPb) minOf(1024, maxWords / 6) else 64
     var collectDeclines = false
@@ -67,7 +68,7 @@ internal class ArithmeticLearningTrace(
     }
 
     fun beginConflict(factorId: Int, level: Int, trail: Int) {
-        if ((captureFirstInteger || captureFirstPb || captureFirstIntegerAttachment) &&
+        if ((captureFirstInteger || captureFirstPb || captureFirstIntegerAttachment || onIntegerAdmission != null) &&
             !capturedIntegerAttachment && focusedArithmeticId == null && events.isNotEmpty()
         ) {
             discardedWindows++

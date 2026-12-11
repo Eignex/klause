@@ -842,6 +842,7 @@ internal class ResumableMinimize(
         // different node on a faster machine and every counter downstream would follow.
         run.fixedCancellationCadence = slice.workBounded
         solver.receiverTrace?.opened(work, sliceNodes, session.decisionLevel)
+        solver.receiverTrace?.observeProofs(session)
         try {
             if (rebindable) externalCutoff()
             while (true) {

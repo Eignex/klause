@@ -181,7 +181,10 @@ internal fun PropagationState.addLearnedIntegerRow(row: IntegerConflictRow, lbd:
     }
     work += rows.admissionWork
     rows.admit(propagator)
-    arithmeticLearningTrace?.stored(factor, "integer")
+    arithmeticLearningTrace?.let { trace ->
+        trace.stored(factor, "integer")
+        trace.onIntegerAdmission?.invoke(row, factor, this, trace)
+    }
 
     for (variable in row.variables) work += intEvents.subscribeMidlifeBounds(variable, factor)
     if (row.guard != Lit.NONE) installLitWatch(row.guard xor 1, factor)

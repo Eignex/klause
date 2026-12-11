@@ -7,6 +7,9 @@ import com.eignex.klause.lp.engine.LpFloatTermination
 import com.eignex.klause.lp.engine.LpColumnId
 import com.eignex.klause.lp.engine.LpQueryObservation
 import com.eignex.klause.lp.relaxation.LpRelaxation
+import com.eignex.klause.propagation.ArithmeticLearningTrace
+import com.eignex.klause.propagation.IntegerConflictRow
+import com.eignex.klause.propagation.LearnedIntegerPropagator
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.factorAt
 import com.eignex.klause.propagation.isLazyReason
@@ -32,6 +35,45 @@ internal class ReceiverWindowTrace(
     private var detailedOwner: Any? = null
     private var detailedSequence = 0L
     private var boundSnapshots = 0
+    private var proofTrace: ArithmeticLearningTrace? = null
+    private val retainedProofs = ArrayList<RowProof>()
+    private var selectedProof: RowProof? = null
+    private var selectedProofFactor: Int? = null
+    private var proofOmissions = 0
+
+    private class RowProof(
+        val row: IntegerConflictRow,
+        val admittedFactor: Int,
+        val admissionLevel: Int,
+        val admissionUndo: Int,
+        val slice: Int,
+        val query: Int,
+        val events: List<ArithmeticLearningTrace.Event>,
+        val truncation: String?,
+        val omissions: Int,
+    )
+
+    fun observeProofs(session: PropagationSession) {
+        if (!detailed) return
+        val state = session.explanationState
+        if (slices > 2) {
+            if (state.arithmeticLearningTrace === proofTrace) state.arithmeticLearningTrace = null
+            return
+        }
+        if (state.arithmeticLearningTrace != null) return
+        val trace = proofTrace ?: ArithmeticLearningTrace(1024, 65536).also {
+            it.onIntegerAdmission = { row, factor, current, journal ->
+                if (71 in row.variables) {
+                    if (retainedProofs.size < 16) retainedProofs.add(
+                        RowProof(row, factor, current.currentLevel, current.undo.size, slices, sliceQueries,
+                            journal.events.toList(), journal.truncationCause, journal.omittedPayloads),
+                    ) else proofOmissions++
+                }
+            }
+            proofTrace = it
+        }
+        state.arithmeticLearningTrace = trace
+    }
 
     fun opened(work: Long, offered: Long, level: Int) {
         slices++
@@ -157,6 +199,10 @@ internal class ReceiverWindowTrace(
             val reason = state.intMaxReason[variable]
             val antecedents = state.intMaxAntecedents[variable]
             val factor = if (reason in 0 until state.totalFactorCount) state.factorAt(reason) else null
+            if (variable == 71 && selectedProof == null && factor is LearnedIntegerPropagator && domain.max == 0L) {
+                selectedProof = retainedProofs.firstOrNull { it.row === factor.row }
+                if (selectedProof != null) selectedProofFactor = reason
+            }
             val kind = when {
                 reason < 0 -> "Premiseless"
                 factor == null -> "Retired"
@@ -194,7 +240,17 @@ internal class ReceiverWindowTrace(
     fun flush() {
         emit("end $slices $queries $omitted")
         events.forEach(emit)
+        selectedProof?.let { proof ->
+            val row = proof.row
+            emit("proof-row ${proof.admittedFactor} $selectedProofFactor ${proof.admissionLevel} " +
+                "${proof.admissionUndo} ${proof.slice} ${proof.query} ${row.bound} ${row.guard} " +
+                "${proof.truncation} ${proof.omissions} $proofOmissions")
+            emit("proof-terms " + row.variables.indices.joinToString(",") { "${row.variables[it]}:${row.coefficients[it]}" })
+            proof.events.forEach { emit("proof-event ${it.kind} ${it.data.joinToString(",")}") }
+        }
         events.clear()
         owners.clear()
+        retainedProofs.clear()
+        selectedProof = null
     }
 }
