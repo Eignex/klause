@@ -14,6 +14,37 @@ import kotlin.test.assertTrue
 
 class LpDirectionalProbeFundingTest {
     @Test
+    fun `a certified guard refutation should preserve the retained parent basis`() {
+        val builder = LpBuilder()
+        val guard = builder.addVar(0, 2, cost = 1L)
+        builder.addRow(intArrayOf(guard), longArrayOf(1L), Relation.GE, 1L)
+        val model = assertNotNull(LpExactState(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
+            .ownerWorkingModel())
+        val root = assertNotNull(model.exactState)
+        RevisedSimplex(model).use { solver ->
+            val point = assertNotNull(solver.solve())
+            val parentMetrics = solver.lastMetrics
+            var work = 0L
+            var copied = false
+            val side = LpGuardSide(guard, upper = true, ExactLpSide(ExactLpNumber.of(0L)))
+
+            val conflict = assertNotNull(solver.preparedGuardProbe(
+                root, listOf(side), 20_000L, ExecutionControl.Never, ProductionLpCertificationPolicy,
+            ) {
+                work += it.work
+                copied = copied || it.numerical?.factorCopy == true
+            })
+
+            assertEquals(LpVerdict.INFEASIBLE, conflict.verdict)
+            assertTrue(copied)
+            assertTrue(work in 1L..20_000L)
+            assertEquals(parentMetrics, solver.lastMetrics)
+            assertEquals(root, solver.solvedExactState)
+            assertEquals(point.objective, assertNotNull(solver.resolveBounds()).objective, 1e-7)
+        }
+    }
+
+    @Test
     fun `retained directional bounds price past a finite bound flip`() {
         val (model, split) = finiteBoundFlip()
         RevisedSimplex(model).use { solver ->

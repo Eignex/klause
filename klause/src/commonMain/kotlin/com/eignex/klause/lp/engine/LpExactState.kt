@@ -174,6 +174,39 @@ internal class LpExactState internal constructor(
             .takeIf { it.conflict == null }
     }
 
+    internal fun probeGuard(bounds: List<LpGuardSide>, meter: LpProjectionMeter): LpExactState? {
+        if (bounds.isEmpty() || boundRevision == Long.MAX_VALUE ||
+            assertionWitnessCeiling > Long.MAX_VALUE - bounds.size || bounds.any { it.column !in 0 until model.n }
+        ) return null
+        meter.reserve((activeAssertions.size.toLong() + 4L) * bounds.size, 0L, matrix = false)
+        var bits = Long.SIZE_BITS
+        fun include(number: ExactLpNumber?) {
+            if (number != null) {
+                bits = maxOf(bits, number.value.num.magnitudeBitLength(), number.value.den.magnitudeBitLength())
+            }
+        }
+        for (bound in bounds) {
+            include(bound.side.number)
+            val base = baseModel.column(bound.column).bounds
+            include(base.lower?.number)
+            include(base.upper?.number)
+            for (assertion in activeAssertions) if (assertion.column == bound.column) include(assertion.side.number)
+        }
+        val words = (bits.toLong() + Long.SIZE_BITS - 1L) / Long.SIZE_BITS
+        val entries = model.numVars.toLong() + activeAssertions.size + scopeMarks.size + bounds.size
+        val comparisons = 8L * (activeAssertions.size.toLong() + bounds.size + 4L)
+        val square = words * words
+        val construction = 8L * entries - 2L * model.numVars + 64L
+        if (square > (Long.MAX_VALUE - construction) / comparisons) throw LpProjectionStop()
+        meter.reserve(construction + comparisons * square, 128L * entries + 1024L + 64L * words, matrix = false)
+        val childAssertions = activeAssertions + bounds.mapIndexed { index, bound ->
+            LpBoundAssertion(bound.column, bound.upper, bound.side, assertionWitnessCeiling + index + 1L, depth)
+        }
+        return LpExactState(baseModel, childAssertions, scopeMarks, matrixRevision, boundRevision + 1L,
+            objectiveRevision, popRevision, bounds.map { it.column }, rows, rowRevision, previous = this)
+            .also { it.inheritProjection(this) }
+    }
+
     init {
         require(listOf(matrixRevision, boundRevision, objectiveRevision, popRevision, rowRevision).all { it >= 0L })
         require(rows.size == baseModel.m)

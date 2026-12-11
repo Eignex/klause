@@ -23,6 +23,7 @@ import com.eignex.klause.lp.engine.LpNumericalDirectionalBounds
 import com.eignex.klause.lp.engine.LpPricingOptions
 import com.eignex.klause.lp.engine.LpPrimalGuidance
 import com.eignex.klause.lp.engine.LpProbeDirections
+import com.eignex.klause.lp.engine.LpGuardSide
 import com.eignex.klause.lp.engine.LpProbeMetrics
 import com.eignex.klause.lp.engine.LpScopedMetrics
 import com.eignex.klause.lp.engine.LpScopedRow
@@ -126,6 +127,12 @@ internal class LpPropagator(
         owner?.numericalDirectionalBounds(
             model, column, split, allowance, null, token, directions, retainDeductions, observe,
         )
+
+    fun preparedGuardProbe(
+        bounds: List<LpPremisedBound>, allowance: Long, token: ExecutionControl, observe: (LpProbeMetrics) -> Unit,
+    ): CertifiedLpResult? = owner?.preparedGuardProbe(
+        bounds.map { LpGuardSide(it.column, it.upper, it.side) }, allowance, token, observe,
+    )
     internal fun accountPreparation(observer: (LpSolveMetrics) -> Unit) {
         check(owner == null)
         onPreparation = observer

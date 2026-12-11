@@ -1,6 +1,7 @@
 package com.eignex.klause.lp.engine
 
 import com.eignex.klause.simplex.basis.BasisArithmeticException
+import com.eignex.klause.simplex.exact.ExactContinuationMetrics
 import com.eignex.klause.util.ExecutionControl
 
 internal data class LpDirectionalGain(val down: Double, val up: Double)
@@ -14,6 +15,8 @@ internal data class LpNumericalDirectionalBounds(val down: Double?, val up: Doub
 internal enum class LpProbeDirections { DOWN, UP, BOTH }
 
 internal data class LpProbeSource(val model: LpModel, val basis: Basis)
+
+internal data class LpGuardSide(val column: Int, val upper: Boolean, val side: ExactLpSide)
 
 internal enum class LpProbeDecline {
     CANCELLED,
@@ -161,6 +164,80 @@ internal class LpDirectionalProbes(
     ): List<LpDirectionalValues>? = query(columns, splits, allowance, token, observe,
         ResultMapping(value = { objective -> objective.takeIf { it.isFinite() } }, pair = ::LpDirectionalValues))
 
+    fun runGuard(
+        bounds: List<LpGuardSide>,
+        allowance: Long,
+        token: ExecutionControl,
+        policy: LpCertificationPolicy,
+        observe: (LpProbeMetrics) -> Unit,
+    ): CertifiedLpResult? {
+        val budget = ProbeSession(allowance, 1)
+        try {
+            budget.use {
+                if (allowance <= 0L || token()) return budget.stop(
+                    if (token()) LpProbeDecline.CANCELLED else LpProbeDecline.ALLOWANCE,
+                )
+                val projection = LpProjectionMeter(allowance, probeBytes(allowance), token)
+                val childState = try {
+                    state.probeGuard(bounds, projection)
+                } finally {
+                    budget.prepare(projection.work)
+                } ?: return budget.stop(LpProbeDecline.CHILD)
+                if (childState.conflict != null) {
+                    val certified = certifyBoundConflict(childState, token, policy, null, LpClaim.ATTAINED_OPTIMUM)
+                    if (certified?.verdict == LpVerdict.INFEASIBLE) budget.completed++
+                    return certified
+                }
+                val before = projection.work
+                val child = try {
+                    childState.ownerWorkingModel(projection)
+                } finally {
+                    budget.prepare(projection.work - before)
+                } ?: return budget.stop(LpProbeDecline.CHILD)
+                return solveProjectedChild(child, budget, token) { solver, result, record ->
+                    record()
+                    certifyGuardChild(child, solver, result, budget, token, policy)
+                }
+            }
+        } catch (_: LpProjectionStop) {
+            return budget.stop(if (token()) LpProbeDecline.CANCELLED else LpProbeDecline.ALLOWANCE)
+        } catch (_: BasisArithmeticException) {
+            return budget.stop(LpProbeDecline.CHILD)
+        } catch (_: ArithmeticException) {
+            return budget.stop(LpProbeDecline.CHILD)
+        } finally {
+            budget.publish(observe)
+        }
+    }
+
+    private fun certifyGuardChild(
+        child: LpModel,
+        solver: RevisedSimplex,
+        result: FloatLpResult?,
+        budget: ProbeSession,
+        token: ExecutionControl,
+        policy: LpCertificationPolicy,
+    ): CertifiedLpResult? {
+        if (token() || budget.remaining() <= 0L || solver.lastTermination == LpFloatTermination.WORK) {
+            return budget.stop(if (token()) LpProbeDecline.CANCELLED else LpProbeDecline.ALLOWANCE)
+        }
+        val proofLimit = budget.remaining()
+        val proof = GuardProofWork(proofLimit, probeBytes(proofLimit))
+        val certified = try {
+            certifyLpResult(child, solver, result, token, observer = proof, policy = policy,
+                fullContinuation = false, sparsePointRecovery = true, certificationGrant = proof::grant)
+        } finally {
+            budget.proofWork = proof.work
+            budget.proofAllocation = proof.allocation
+        }
+        if (token() || budget.overspent() || proof.allocationOverspent()) {
+            return budget.stop(if (token()) LpProbeDecline.CANCELLED else LpProbeDecline.ALLOWANCE)
+        }
+        if (certified.verdict == LpVerdict.INDETERMINATE) return budget.stop(LpProbeDecline.CERTIFICATE)
+        budget.completed++
+        return certified
+    }
+
     private class ResultMapping<T>(val value: (Double) -> Double?, val pair: (Double, Double) -> T)
 
     private fun <T> query(
@@ -236,6 +313,35 @@ internal class LpDirectionalProbes(
             budget.prepare(projection.work)
         }
         child ?: return budget.stop(LpProbeDecline.CHILD)
+        return solveProjectedChild(child, budget, token) { solver, result, record ->
+            if (result == null || !result.optimal || token()) {
+                return@solveProjectedChild budget.stop(when {
+                    token() -> LpProbeDecline.CANCELLED
+                    solver.lastTermination == LpFloatTermination.WORK -> LpProbeDecline.ALLOWANCE
+                    else -> LpProbeDecline.CHILD
+                })
+            }
+            record()
+            val scan = 2L * child.numVars + child.m + 1L
+            if (scan > budget.remaining()) return@solveProjectedChild budget.stop(LpProbeDecline.ALLOWANCE)
+            budget.prepare(scan)
+            val objective = solver.probeObjective(token) ?: return@solveProjectedChild budget.stop(
+                if (token()) LpProbeDecline.CANCELLED else LpProbeDecline.CHILD,
+            )
+            if (budget.overspent()) return@solveProjectedChild budget.stop(LpProbeDecline.ALLOWANCE)
+            if (token()) return@solveProjectedChild budget.stop(LpProbeDecline.CANCELLED)
+            val estimate = value(objective) ?: return@solveProjectedChild budget.stop(LpProbeDecline.CHILD)
+            budget.completed++
+            estimate
+        }
+    }
+
+    private fun <T> solveProjectedChild(
+        child: LpModel,
+        budget: ProbeSession,
+        token: ExecutionControl,
+        finish: (RevisedSimplex, FloatLpResult?, () -> Unit) -> T?,
+    ): T? {
         val reusable = sourceView != null
         val existing = budget.owner
         val matrixEntries = (child.doubleView?.colPtr ?: child.csc.colPtr)[child.n].toLong() + child.m
@@ -302,26 +408,10 @@ internal class LpDirectionalProbes(
             try {
                 val result = if (existing == null) solver.solve(warm)
                 else solver.resolveBounds(LpFloatAllowance(solveGrant, 0))
-                if (result == null || !result.optimal || token()) {
-                    return budget.stop(when {
-                        token() -> LpProbeDecline.CANCELLED
-                        solver.lastTermination == LpFloatTermination.WORK -> LpProbeDecline.ALLOWANCE
-                        else -> LpProbeDecline.CHILD
-                    })
+                return finish(solver, result) {
+                    budget.record(solver, scaling, entries, solveGrant, existing == null)
+                    recorded = true
                 }
-                budget.record(solver, scaling, entries, solveGrant, existing == null)
-                recorded = true
-                val scan = 2L * child.numVars + child.m + 1L
-                if (scan > budget.remaining()) return budget.stop(LpProbeDecline.ALLOWANCE)
-                budget.prepare(scan)
-                val objective = solver.probeObjective(token) ?: return budget.stop(
-                    if (token()) LpProbeDecline.CANCELLED else LpProbeDecline.CHILD,
-                )
-                if (budget.overspent()) return budget.stop(LpProbeDecline.ALLOWANCE)
-                if (token()) return budget.stop(LpProbeDecline.CANCELLED)
-                val estimate = value(objective) ?: return budget.stop(LpProbeDecline.CHILD)
-                budget.completed++
-                return estimate
             } finally {
                 if (!recorded) budget.record(solver, scaling, entries, solveGrant, existing == null)
             }
@@ -342,12 +432,15 @@ internal class LpDirectionalProbes(
         var decline: LpProbeDecline? = null
         var preflight: LpProbePreflight? = null
         var numerical: LpProbeNumerical? = null
+        var proofWork = 0L
+        var proofAllocation = 0L
         val remainingChildren: Int get() = queries - completed
 
         fun remaining(): Long = if (preparation >= allowance || solving >= allowance - preparation) 0L
         else allowance - preparation - solving
 
-        fun overspent(): Boolean = preparation > allowance || solving > allowance - preparation
+        fun overspent(): Boolean = preparation > allowance || solving > allowance - preparation ||
+            proofWork > allowance - preparation - solving
 
         fun prepare(work: Long) {
             preparation += minOf(work, Long.MAX_VALUE - preparation)
@@ -368,14 +461,15 @@ internal class LpDirectionalProbes(
             solving += minOf(metrics.workOps, Long.MAX_VALUE - solving)
         }
 
-        fun stop(reason: LpProbeDecline): Double? {
+        fun <T> stop(reason: LpProbeDecline): T? {
             decline = reason
             return null
         }
 
         fun publish(observe: (LpProbeMetrics) -> Unit) {
             val metrics = LpProbeMetrics(preparation - reportedPreparation, solving - reportedSolving,
-                completed - reportedCompleted, decline, preflight, numerical)
+                completed - reportedCompleted, decline, preflight, numerical,
+                certificateWork = proofWork, certificateAllocation = proofAllocation)
             preflight = null
             numerical = null
             reportedPreparation = preparation
@@ -390,4 +484,33 @@ internal class LpDirectionalProbes(
             held?.close()
         }
     }
+
+    private class GuardProofWork(private val workLimit: Long, private val allocationLimit: Long) : LpCertificationObserver {
+        var work = 0L
+            private set
+        var allocation = 0L
+            private set
+
+        fun grant() = LpCertificationGrant((workLimit - work).coerceAtLeast(0L), (allocationLimit - allocation).coerceAtLeast(0L))
+        fun allocationOverspent(): Boolean = allocation > allocationLimit
+
+        override fun observe(certifier: LpCertifier, success: Boolean, cost: LpCertifierCost) {
+            if (cost is LpCertifierCost.Metered) record(cost.work, cost.allocation)
+        }
+
+        override fun observeExactInput(accepted: Boolean) = Unit
+
+        override fun observeSolve(metrics: LpSolveMetrics, component: Boolean) = Unit
+
+        override fun observeBasisVerification(metrics: ExactBasisMetrics) = record(metrics.work, metrics.allocation)
+
+        override fun observeContinuation(metrics: ExactContinuationMetrics) = record(metrics.work, metrics.allocation)
+
+        private fun record(units: Long, bytes: Long) {
+            work += minOf(units, Long.MAX_VALUE - work)
+            allocation += minOf(bytes, Long.MAX_VALUE - allocation)
+        }
+    }
+
+    private fun probeBytes(work: Long): Long = if (work > Long.MAX_VALUE / 16L) Long.MAX_VALUE else work * 16L
 }

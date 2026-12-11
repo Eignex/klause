@@ -434,6 +434,7 @@ class OpenTheoryEngine internal constructor(
                     it.deferAlternatePartialNumericalChecks()
                     it.useSourcePolarityForOpeningPoint()
                     it.useViolatedLogicalCrashAtOpening()
+                    it.usePrivateRootGuardProbe(model.factors)
                 }
             }
             planned.session.bindOpenTheoryWork(work)

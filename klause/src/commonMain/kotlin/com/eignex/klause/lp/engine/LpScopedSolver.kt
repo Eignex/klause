@@ -425,6 +425,23 @@ internal class LpScopedSolver(
         return (solver as? LpDirectionalCostSolver)?.directionalCosts(pointModel, columns, allowance, token, charge)
     }
 
+    fun preparedGuardProbe(
+        bounds: List<LpGuardSide>, allowance: Long, token: ExecutionControl, observe: (LpProbeMetrics) -> Unit,
+    ): CertifiedLpResult? {
+        val current = solver as? RevisedSimplex
+        val decline = when {
+            token() -> LpProbeDecline.CANCELLED
+            closed || current == null || context.numericalDeductions -> LpProbeDecline.OWNER
+            workingActive || pendingFloat != null -> LpProbeDecline.BUSY
+            else -> null
+        }
+        if (decline != null) {
+            observe(LpProbeMetrics(0L, 0L, 0, decline))
+            return null
+        }
+        return checkNotNull(current).preparedGuardProbe(state, bounds, allowance, token, proofPolicy, observe)
+    }
+
     fun directionalBounds(
         source: LpProbeSource, column: Int, split: Long, allowance: Long, minimumGain: Double?,
         limits: ReconstructionLimits, token: ExecutionControl,

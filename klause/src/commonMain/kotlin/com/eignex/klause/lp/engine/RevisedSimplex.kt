@@ -2499,11 +2499,51 @@ internal class RevisedSimplex(
         observe(LpProbeMetrics(scan, 0L, 0))
         if (token()) return decline(LpProbeDecline.CANCELLED)
         probeBasisDecline(source, token)?.let { return decline(it) }
-        val probeMatrix = matrixView()
         val copy = factorCopy?.takeIf { pointBasis.basicVars.contentEquals(basicVar) }
+        val valueWork = if (copy != null) probeValueWork(pointModel, pointBasis, columns) else 0L
+        return privateDirectionalProbe(state, source, copy, valueWork, token)
+            .runValues(columns, splits, allowance - scan, token, observe)
+    }
+
+    internal fun preparedGuardProbe(
+        state: LpExactState,
+        bounds: List<LpGuardSide>,
+        allowance: Long,
+        token: ExecutionControl,
+        policy: LpCertificationPolicy,
+        observe: (LpProbeMetrics) -> Unit,
+    ): CertifiedLpResult? {
+        fun decline(reason: LpProbeDecline): CertifiedLpResult? {
+            observe(LpProbeMetrics(0L, 0L, 0, reason))
+            return null
+        }
+        if (token()) return decline(LpProbeDecline.CANCELLED)
+        if (activeSolve != null) return decline(LpProbeDecline.BUSY)
+        if (model.exactState !== state || solvedExactState !== state) return decline(LpProbeDecline.STALE_POINT)
+        val basis = optimalBasis ?: return decline(LpProbeDecline.NO_OPTIMUM)
+        val copy = probeFactorCopy() ?: return decline(LpProbeDecline.OWNER)
+        val scan = 3L * numVars + 3L * m + 1L
+        if (scan >= allowance) return decline(LpProbeDecline.ALLOWANCE)
+        observe(LpProbeMetrics(scan, 0L, 0))
+        val source = LpProbeSource(model, basis)
+        probeBasisDecline(source, token)?.let { return decline(it) }
+        if (!basis.basicVars.contentEquals(basicVar)) return decline(LpProbeDecline.STALE_POINT)
+        return privateDirectionalProbe(state, source, copy, 0L, token)
+            .runGuard(bounds, allowance - scan, token, policy, observe)
+    }
+
+    private fun privateDirectionalProbe(
+        state: LpExactState,
+        source: LpProbeSource,
+        copy: BasisFactorCopy?,
+        valueWork: Long,
+        token: ExecutionControl,
+    ): LpDirectionalProbes {
+        val pointBasis = source.basis
+        val pointModel = source.model
+        val probeMatrix = matrixView()
         val orderWork = if (copy == null) probeOrderWork() else 0L
         val copyWork = copy?.let { it.additionalWork + 6L * m + 64L } ?: 0L
-        val valueWork = if (copy != null) probeValueWork(pointModel, pointBasis, columns) else 0L
         val sourceNumerical = numerical
         return LpDirectionalProbes(state, pointBasis, sourceView = sourceNumerical, orderPreparation = orderWork,
             factorPreparation = copyWork, factorEntries = copy?.entries ?: 0L,
@@ -2525,7 +2565,7 @@ internal class RevisedSimplex(
                     reuseProbeValues = reuseProbeValues).also {
                     if (valueWork > 0L) it.seedProbeValues(this@RevisedSimplex, pointModel, sourceNumerical, pointBasis)
                 }
-            }).runValues(columns, splits, allowance - scan, token, observe)
+            })
     }
 
     override fun directionalBounds(
