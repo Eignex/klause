@@ -571,8 +571,8 @@ internal class RevisedSimplex(
         return columnProductValues
     }
 
-    private fun solver(): BasisSolver = basisLifecycle.solver(columns, basisSolverFactory,
-        pricing.basisEntryLimit, pricing.basisWorkLimit, initialOrder) { cancellation() }
+    private fun solver(order: SymbolicLu? = initialOrder): BasisSolver = basisLifecycle.solver(columns, basisSolverFactory,
+        pricing.basisEntryLimit, pricing.basisWorkLimit, order) { cancellation() }
 
     internal val hasInitialOrder: Boolean get() = initialOrder != null
 
@@ -625,7 +625,10 @@ internal class RevisedSimplex(
 
     // A singular factorization goes to basis repair; [SimplexBasisRefactor.FAILED] leaves this engine unable to solve
     // until a later call succeeds.
-    private fun refactorize(reason: LpRefactorReason): SimplexBasisRefactor = profiled(SimplexProfilePhase.REFACTOR) {
+    private fun refactorize(
+        reason: LpRefactorReason,
+        order: SymbolicLu? = initialOrder,
+    ): SimplexBasisRefactor = profiled(SimplexProfilePhase.REFACTOR) {
         if (repairStop != null) {
             observations.termination = repairTermination()
             return@profiled SimplexBasisRefactor.FAILED
@@ -666,7 +669,7 @@ internal class RevisedSimplex(
         for (t in 0 until m) nnzB += columnNnz(basicVar[t])
         // The entries the elimination reads, not the fill it produces.
         work.add(nnzB)
-        val solver = solver()
+        val solver = solver(order)
         val buildBefore = operationWork(solver)
         try {
             basisLifecycle.factorized = try {
@@ -1203,7 +1206,8 @@ internal class RevisedSimplex(
             val imported = warm != null && tryWarmStart(warm)
             if (!imported) coldStart()
             if (deferFactor && pricing.crashViolatedLogicals && m > 0 && model.exactState?.depth == 0 &&
-                basisLifecycle.current == null && initialFactorCopy == null && objectiveCostColumn() in 0 until n &&
+                basisLifecycle.current == null && basisSolverFactory == null && initialOrder == null &&
+                initialFactorCopy == null && objectiveCostColumn() in 0 until n &&
                 pricing.basisEntryLimit == Long.MAX_VALUE && pricing.basisWorkLimit == Long.MAX_VALUE
             ) {
                 if (token()) return null
@@ -1652,7 +1656,7 @@ internal class RevisedSimplex(
             basicVar.indices.all { basicVar[it] == model.slackCol(it) }
         ) {
             preparedCrashAttempted = true
-            kept = tryPreparedCrashStart(progress)
+            kept = tryPreparedCrashStart(progress, deferredLogicals)
             if (!resourcesRemain(progress) || repairStop != null) return null
         }
         if (kept && deferredLogicals && !basisLifecycle.factorized &&
@@ -1797,7 +1801,7 @@ internal class RevisedSimplex(
         }
     }
 
-    private fun tryPreparedCrashStart(progress: SolveProgress): Boolean {
+    private fun tryPreparedCrashStart(progress: SolveProgress, deferredLogicals: Boolean): Boolean {
         if (!resourcesRemain(progress)) return true
         val before = work.ops
         val ceiling = solveControl.effectiveWorkLimit
@@ -1837,7 +1841,12 @@ internal class RevisedSimplex(
             basisCaptureEligible = captureEligible
             return true
         }
-        if (refactorize(LpRefactorReason.WARM_START) != SimplexBasisRefactor.FAILED) return true
+        // The aligned singleton columns would have installed the identity pivot proposal.
+        val order = if (deferredLogicals) {
+            val slots = IntArray(m) { it }
+            SymbolicLu(slots, slots)
+        } else initialOrder
+        if (refactorize(LpRefactorReason.WARM_START, order) != SimplexBasisRefactor.FAILED) return true
         basisCaptureEligible = captureEligible
         return false
     }

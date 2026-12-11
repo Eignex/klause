@@ -663,6 +663,27 @@ class RevisedSimplexTest {
     }
 
     @Test
+    fun `a deferred logical opening should preserve its pivot order for the structural factor`() {
+        val source = LpBuilder().apply {
+            repeat(8) {
+                val x = addVar(0L, 10L)
+                addRow(intArrayOf(x), longArrayOf(1L), Relation.GE, 1L)
+            }
+            addVar(0L, 4L, cost = 1L)
+        }.build(Sense.MINIMIZE)
+
+        val state = LpExactState(assertNotNull(source.authoritativeModel()))
+        val working = assertNotNull(state.ownerWorkingModel())
+        RevisedSimplex(working, pricing = LpPricingOptions(crashViolatedLogicals = true)).use { solver ->
+            assertNotNull(solver.prepareLogicalOpening(ExecutionControl.Never))
+
+            assertTrue(assertNotNull(solver.resolveBounds()).optimal)
+
+            assertEquals(1L, assertNotNull(solver.probeBasisBuild()).reusedOrders)
+        }
+    }
+
+    @Test
     fun `singular and malformed hints should fall back to a valid cold basis`() {
         val builder = LpBuilder()
         val x = builder.addVar(0L, 3L, cost = 1L)
