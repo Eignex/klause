@@ -1473,6 +1473,8 @@ class PropagationSession private constructor(
             "learningIntegerPostInitialUsefulFires" to it.integerRowPostInitialUsefulFires,
             "learningIntegerFirstSubtreeExits" to it.integerRowFirstSubtreeExits,
             "learningIntegerFirstSiblingWakeSkips" to it.integerRowFirstSiblingWakeSkips,
+            "learningIntegerSelectorProbeWakes" to it.selectorProbeWakes,
+            "learningIntegerSelectorProbeWithheld" to it.selectorProbeWithheld,
         ) else counts
     } ?: retiredLifecycle
 

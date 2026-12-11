@@ -100,6 +100,7 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.bindStopControl
 import com.eignex.klause.util.workScheduled
 import com.eignex.util.numbers.BigFraction
+import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.saturatedAdd
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.math.ceil
@@ -545,6 +546,7 @@ internal class ResumableMinimize(
 
     private var done: MinimizeResult? = null
     private var pendingIncumbent: MinimizeResult.WithSample? = null
+    private var selectorProbeSawLocalIncumbent = false
 
     // A leaf whose reals descend without limit, as its completion and checked ray; it ends the run.
     private var unboundedLeaf: Pair<Sample, List<BigFraction>>? = null
@@ -1316,12 +1318,28 @@ internal class ResumableMinimize(
         singleObj?.let { objVarBest = sample.intValue(it.varId) }
         if (!startingWitness) {
             brancher.onSolution(sample)
+            if (solver.scopeFirstIntegerRow) probeSelectorPublication(score.display)
             params.improvedSolutionSink?.invoke(sample, score.display)
             params.onEvent?.invoke(SearchEvent.Incumbent(score.display))
         }
         // A caller that stops consuming the stream holds only the last step it saw, so each incumbent carries the
         // counters as they stand.
         return MinimizeResult.BestFound(sample, score.display, TerminationReason.BudgetExhausted, sink.snapshot())
+    }
+
+    private fun probeSelectorPublication(value: Double) {
+        val state = session.explanationState
+        state.selectorProbeRow = null
+        if (selectorProbeSawLocalIncumbent) return
+        selectorProbeSawLocalIncumbent = true
+        if (value != 8745.0) return
+        val row = state.learned.integerRows?.singleOrNull {
+            !it.outsidePublicationSubtree && it.row.directionHash == -1370535236 &&
+                it.row.guard == -1 && it.row.bound == bigIntOf(1L)
+        } ?: return
+        state.selectorProbeRow = row
+        println("c selector-probe-row ${row.row.variables.joinToString(",")} " +
+            "${row.row.coefficients.joinToString(",")} ${row.row.bound} ${row.row.guard}")
     }
 
     private fun guideByClausePrimalCandidate() {

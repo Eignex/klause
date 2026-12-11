@@ -17,6 +17,8 @@ import com.eignex.util.numbers.times
 import com.eignex.util.numbers.toLongExact
 import kotlin.math.abs
 
+private const val WITHHOLD_SELECTOR_PROBE_ROW = false
+
 internal class LearnedIntegerPropagator(
     val row: IntegerConflictRow,
     admissionState: PropagationState? = null,
@@ -36,6 +38,13 @@ internal class LearnedIntegerPropagator(
 
     override fun propagate(state: PropagationState, factorId: Int): Boolean {
         if (outsidePublicationSubtree) return true
+        if (state.selectorProbeRow === this) {
+            state.selectorProbeWakes++
+            if (WITHHOLD_SELECTOR_PROBE_ROW) {
+                state.selectorProbeWithheld++
+                return true
+            }
+        }
         val initial = !fired
         fired = true
         if (!initial) state.integerRowPostInitialFires++
