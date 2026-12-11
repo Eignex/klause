@@ -64,7 +64,8 @@ internal class BacktrackWorkerConfig(
 
     override fun withNodeBudget(budget: NodeBudget): WorkerConfig =
         BacktrackWorkerConfig(recipe.spending(budget), zeroObjectivePricing, toleranceCheck, coreRefinement,
-            onLpQuery, onGuidance, numericalLp, optimalityGap, onRootPoint, scopeFirstIntegerRow, portfolioSparseDefault)
+            onLpQuery, onGuidance, numericalLp, optimalityGap, onRootPoint, scopeFirstIntegerRow,
+            portfolioSparseDefault)
 
     override fun withCoreRefinement(mode: CoreRefinementMode): BacktrackWorkerConfig =
         BacktrackWorkerConfig(recipe, zeroObjectivePricing, toleranceCheck, mode, onLpQuery, onGuidance, numericalLp,
