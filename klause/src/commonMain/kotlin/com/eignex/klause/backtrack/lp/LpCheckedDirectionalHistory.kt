@@ -1,6 +1,7 @@
 package com.eignex.klause.backtrack.lp
 
 import com.eignex.klause.lp.bounding.LpEngine
+import com.eignex.klause.lp.engine.LpNumericalDirectionalBounds
 import com.eignex.klause.lp.engine.LpProbeDirections
 import com.eignex.klause.lp.relaxation.LpRelaxation
 import com.eignex.klause.propagation.PropagationSession
@@ -14,9 +15,22 @@ internal class LpCheckedDirectionalHistory(
     private val observe: (String) -> Unit,
     private val charge: (Long) -> Unit,
 ) {
+    private class OrdinaryChildTrial(
+        val parent: LpRelaxation,
+        val decision: SearchDecision,
+        val depth: Int,
+        val parentBound: Double,
+        val paidBound: Double,
+    ) {
+        var entered = false
+    }
+
     private val history = LpDirectionalHistory(::report, charge = charge)
+    private var ordinaryChildTrial: OrdinaryChildTrial? = null
+    private var depth = 0
     private var scope: LpRelaxation? = null
     private var point: LpRelaxation? = null
+    private var pointBound = Double.NaN
     private var optimalPoint: LpRelaxation? = null
     private var initializedParent: Any? = null
     private var probeWork = 0L
@@ -30,11 +44,16 @@ internal class LpCheckedDirectionalHistory(
     private var expectedVariableAlternatives: List<SearchDecision>? = null
 
     fun beginNode(depth: Int, bound: Double) {
+        ordinaryChildTrial?.let {
+            if (!it.entered || it.depth != depth) finishTrial("NOT_ENTERED")
+        }
+        this.depth = depth
         cutoff = bound
         expectedFirst = null
         proposedVariable = null
         expectedVariableAlternatives = null
         point = null
+        pointBound = Double.NaN
         optimalPoint = null
         history.beginNode(depth)
     }
@@ -47,6 +66,11 @@ internal class LpCheckedDirectionalHistory(
         val state = relaxation.model.exactState ?: return
         if (!bound.isFinite() || !cutoff.isFinite()) return
         charge(4L)
+        ordinaryChildTrial?.let { trial ->
+            if (trial.entered && trial.depth == depth) {
+                finishTrial(if (compatible(trial.parent, relaxation)) compareBounds(trial, bound) else "SCOPE")
+            }
+        }
         val previous = scope
         if (previous == null || !compatible(previous, relaxation)) {
             history.clear(report = previous != null)
@@ -54,6 +78,7 @@ internal class LpCheckedDirectionalHistory(
             scopeCutoff = cutoff
         }
         point = relaxation
+        pointBound = bound
         history.record(bound, state.boundSnapshotIdentity)
     }
 
@@ -78,6 +103,12 @@ internal class LpCheckedDirectionalHistory(
 
     fun commit(decision: SearchDecision, depth: Int) {
         if (scope != null) history.commit(decision, depth)
+        ordinaryChildTrial?.let {
+            if (!it.entered) {
+                if (depth == it.depth && decision === it.decision) it.entered = true
+                else finishTrial("NOT_ENTERED")
+            }
+        }
     }
 
     fun recordChargedDecision(decision: SearchDecision, cancelled: ExecutionControl) {
@@ -221,7 +252,14 @@ internal class LpCheckedDirectionalHistory(
         val secondIsUp = side(variable, second, split) ?: return alternatives
         if (firstIsUp == secondIsUp) return alternatives
         if (!probesRetired && current === optimalPoint && !history.estimate(variable, value).isFinite()) {
-            initialize(engine, current, variable, value)
+            val firstCanTrain = !history.hasSample(variable, firstIsUp)
+            val checked = initialize(engine, current, variable, value)
+            if (firstCanTrain && checked?.down != null && checked.up != null) {
+                val paidBound = if (firstIsUp) checked.up else checked.down
+                charge(4L)
+                ordinaryChildTrial = OrdinaryChildTrial(current, first, depth + 1, pointBound, paidBound)
+                report("ORDINARY_CHILD_OFFER")
+            }
         }
         if (!history.hasValueHistory || !engine.ownsCheckedBranchPoint(current.model) ||
             engine.params.cancellation()
@@ -254,31 +292,31 @@ internal class LpCheckedDirectionalHistory(
 
     private fun initialize(
         engine: LpEngine, current: LpRelaxation, variable: VarRef, value: Double, retainDeductions: Boolean = true,
-    ) {
-        val anchor = current.model.exactState?.boundSnapshotIdentity ?: return
-        if (initializedParent === anchor || engine.params.cancellation()) return
+    ): LpNumericalDirectionalBounds? {
+        val anchor = current.model.exactState?.boundSnapshotIdentity ?: return null
+        if (initializedParent === anchor || engine.params.cancellation()) return null
         val allowance = probeAllowance(engine) - TARGET_WORK
         if (allowance < MIN_WORK) {
             report("PROBE_BUDGET")
-            return
+            return null
         }
         charge(TARGET_WORK)
         probeWork += TARGET_WORK
-        if (variable is VarRef.Bool && value !in 0.0..1.0) return
+        if (variable is VarRef.Bool && value !in 0.0..1.0) return null
         val fraction = value - floor(value)
-        if (minOf(fraction, 1.0 - fraction) <= 1e-6) return
+        if (minOf(fraction, 1.0 - fraction) <= 1e-6) return null
         val column = when (variable) {
             is VarRef.IntVar -> current.intColOf.getOrElse(variable.varId) { -1 }
             is VarRef.Bool -> current.boolColOf.getOrElse(variable.varId) { -1 }
         }
-        if (column < 0) return
+        if (column < 0) return null
         val down = history.needsProbe(variable, false, anchor)
         val up = history.needsProbe(variable, true, anchor)
         val missing = when {
             down && up -> LpProbeDirections.BOTH
             down -> LpProbeDirections.DOWN
             up -> LpProbeDirections.UP
-            else -> return
+            else -> return null
         }
         initializedParent = anchor
         report("PROBE_OFFER_" + missing.name)
@@ -288,10 +326,11 @@ internal class LpCheckedDirectionalHistory(
         ) { metrics ->
             probeWork += metrics.work
             metrics.decline?.let { report("PROBE_DECLINE_" + it.name) }
-        } ?: return
-        if (!engine.ownsCheckedBranchPoint(current.model) || engine.params.cancellation()) return
+        } ?: return null
+        if (!engine.ownsCheckedBranchPoint(current.model) || engine.params.cancellation()) return null
         checked.down?.let { history.recordProbe(variable, value, false, it, anchor) }
         checked.up?.let { history.recordProbe(variable, value, true, it, anchor) }
+        return checked
     }
 
     private fun probeAllowance(engine: LpEngine): Long {
@@ -299,15 +338,20 @@ internal class LpCheckedDirectionalHistory(
         return minOf(earned, engine.numericalBranchProbeAllowance(), MAX_WORK)
     }
 
-    fun finishNode() = history.finishNode()
+    fun finishNode() {
+        if (ordinaryChildTrial?.entered == true) finishTrial("MISSING")
+        history.finishNode()
+    }
 
     fun infeasible() {
         point = null
         optimalPoint = null
+        if (ordinaryChildTrial?.entered == true) finishTrial("INFEASIBLE")
         history.infeasible()
     }
 
     fun clear() {
+        finishTrial("RESET")
         if (scope != null) history.clear()
         scope = null
         point = null
@@ -320,6 +364,21 @@ internal class LpCheckedDirectionalHistory(
     }
 
     private fun report(stage: String) = observe("NUMERICAL_CHECKED_HISTORY_" + stage)
+
+    private fun finishTrial(outcome: String) {
+        if (ordinaryChildTrial == null) return
+        ordinaryChildTrial = null
+        report("ORDINARY_CHILD_$outcome")
+    }
+
+    private fun compareBounds(trial: OrdinaryChildTrial, bound: Double): String {
+        val paidGain = trial.paidBound - trial.parentBound
+        val ordinaryGain = bound - trial.parentBound
+        if (!paidGain.isFinite() || !ordinaryGain.isFinite() || minOf(paidGain, ordinaryGain) < 0.0) return "UNUSABLE"
+        if (paidGain == 0.0 && ordinaryGain == 0.0) return "AGREE_ZERO"
+        return if (maxOf(paidGain, ordinaryGain) <= 2.0 * minOf(paidGain, ordinaryGain)) "AGREE_POSITIVE"
+        else "DISAGREE"
+    }
 
     private companion object {
         const val APPLY_VARIABLE = true

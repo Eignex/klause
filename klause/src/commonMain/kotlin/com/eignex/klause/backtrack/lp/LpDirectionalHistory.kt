@@ -108,6 +108,13 @@ internal class LpDirectionalHistory(
         return !direction.stable && !direction.saw(scope)
     }
 
+    fun hasSample(variable: VarRef, up: Boolean): Boolean {
+        val history = gains[variable] ?: return false
+        val direction = if (up) history.up else history.down
+        expire(direction)
+        return direction.count > 0
+    }
+
     fun prospectiveScore(variable: VarRef, value: Double): Double {
         val history = gains[variable] ?: return Double.NaN
         expire(history.down)
