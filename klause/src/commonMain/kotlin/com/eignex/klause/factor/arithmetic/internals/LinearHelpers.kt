@@ -588,10 +588,7 @@ internal fun propagateWordSafeLinearUpperBound(
         widestTerm = maxOf(widestTerm, maxOf(first, second) - lower)
     }
     if (minimum > bound) return false
-    if (!subOverflows(bound, minimum) && bound - minimum >= widestTerm) {
-        state.work += vars.size
-        return true
-    }
+    if (!subOverflows(bound, minimum) && bound - minimum >= widestTerm) return true
     return tightenLinearTerms(
         state, coeffs, vars, lower = 0L, upper = bound, hasLower = false, hasUpper = true,
         sumLo = minimum, sumHi = 0L, loOverflow = false, hiOverflow = false,
