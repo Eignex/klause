@@ -18,6 +18,22 @@ import kotlin.test.assertTrue
 
 class FloatEvidenceTest {
     @Test
+    fun `a child box raises the parent floor through other priced coordinates`() {
+        val builder = LpBuilder()
+        builder.addVar(0, 1)
+        builder.addVar(2, 6, cost = 3L)
+        builder.addVar(0, 4, cost = -2L)
+        val model = builder.build(Sense.MINIMIZE)
+        val certificate = assertNotNull(FloatDeductionCertificate.of(model, DoubleArray(0), retainBoxPrices = true))
+
+        val bound = assertNotNull(certificate.projectedBoxBound(
+            doubleArrayOf(1.0, 3.0, 0.0), doubleArrayOf(1.0, 6.0, 2.0),
+        ) { false })
+
+        assertTrue(bound in 4.99999..5.0)
+    }
+
+    @Test
     fun `a float deduction bound should not exceed the LP optimum and should stay within tolerance of it`() {
         val model = LpBuilder().apply {
             val x = addVar(0L, 9L, cost = 1L)
