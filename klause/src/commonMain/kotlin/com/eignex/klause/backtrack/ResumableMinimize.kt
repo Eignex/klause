@@ -157,7 +157,7 @@ internal class ResumableMinimize(
     override val canReseed: Boolean
         get() = !preparationPending && clausePrimal?.isDone != false && !rootRoundingPending && !rootLayoutPending &&
             pendingRealLeaf == null && pendingRealResult == null && pendingOptimization == null &&
-            (!::run.isInitialized || !run.learnedPropagationPending)
+            (!::run.isInitialized || !(run.learnedPropagationPending || traversal.restartImports.pending))
     override val canContinuePreparation: Boolean get() = clausePrimal?.isDone == false
     private var initialCandidate = initialCandidate
     private var initialPoolVersion = 0L
@@ -637,6 +637,7 @@ internal class ResumableMinimize(
             it.conflictStats = sink.ca
             resources.own(AutoCloseable {
                 if (this@ResumableMinimize::run.isInitialized) run.releasePendingPropagation()
+                traversal.restartImports.release()
                 inprocessing?.reset()
                 if (::searchSession.isInitialized) searchSession.releaseLearning()
                 it.releaseRetainedState()
@@ -823,7 +824,7 @@ internal class ResumableMinimize(
         done?.let { return it }
         check(!closed) { "search is closed" }
         globalToken = ( baseCancellation.lifetimeCancellation() or global).bindStopControl()
-        if (!run.learnedPropagationPending) guideByClausePrimalCandidate()
+        if (!(run.learnedPropagationPending || traversal.restartImports.pending)) guideByClausePrimalCandidate()
         if (!rootIsExhausted) {
             val admitted = slice.begin(sliceMillis, sliceNodes)
             repaidWork = slice.repaidWork
@@ -1003,6 +1004,7 @@ internal class ResumableMinimize(
         pendingRealResult = null
         clearOptimization()
         pending?.close()
+        traversal.restartImports.abandon()
         searchSession.popTo(0)
     }
 
@@ -1062,7 +1064,7 @@ internal class ResumableMinimize(
             check(!closed) { "search is closed" }
             if (rootIsExhausted) return terminal(terminalExhausted(rootExhausted))
             if (leafPending) return traversalEvent()
-            if (run.learnedPropagationPending) {
+            if (run.learnedPropagationPending || traversal.restartImports.pending) {
                 if (treeBudgetExhausted) return terminal(terminalBudget())
                 return traversalEvent()
             }
@@ -2007,6 +2009,8 @@ internal class ResumableMinimize(
     private inner class OptimizationTraversalPolicy :
         SearchTraversalPolicy,
         SearchRunLifecycle {
+        val restartImports = RestartClauseImports(cp)
+
         override val solveParams: SearchSolveParams
             get() = SearchSolveParams(
                 maxDecisions = params.nodeBudget?.allowance?.decisionsLeft() ?: Long.MAX_VALUE, restart = restart,
@@ -2039,6 +2043,7 @@ internal class ResumableMinimize(
         private val replayPooledIncumbent: Boolean get() = !lpEngine.params.lpPlan.lbTreeSearch
 
         override fun onResume(context: SearchContext): SearchRunDisposition {
+            if (restartImports.pending) return finishRestart(context)
             val simplified = simplify(context, false)
             if (simplified != SearchRunDisposition.Continue) return simplified
             if (leafPending) return SearchRunDisposition.Continue
@@ -2063,7 +2068,13 @@ internal class ResumableMinimize(
 
         override fun onRestart(context: SearchContext): SearchRunDisposition {
             if (drainLpNogoods()) return SearchRunDisposition.Exhausted
-            params.clauseExchange?.onRestart(session)
+            params.clauseExchange?.let { restartImports.exchange(it, context) }
+            return finishRestart(context)
+        }
+
+        private fun finishRestart(context: SearchContext): SearchRunDisposition {
+            val imports = restartImports.advance(context, pausable)
+            if (imports != SearchRunDisposition.Continue) return imports
             params.cutExchange?.let { lpEngine.exchangeCuts(it) }
             val bound = applyObjectiveBound()
             if (bound != SearchRunDisposition.Continue) return bound

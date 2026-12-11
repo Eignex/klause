@@ -891,7 +891,7 @@ class PropagationState private constructor(
         try {
             return drainFixpoint(allFactors, initialFactor, initialFactors, cancellation, skipExpensiveBake)
         } finally {
-            while (propQueue.isNotEmpty()) deferLearnedAttachment(propQueue.removeFirst())
+            deferUnfiredAttachments()
             propagationNanos += monotonicNanos() - start
         }
     }
@@ -927,8 +927,8 @@ class PropagationState private constructor(
         }
     }.iterator()
 
-    internal fun beginSeedFixpoint(): Iterator<Unit> = sequence {
-        check(nativeEngine == null && rootPreparationStarted)
+    internal fun beginSeedFixpoint(includeLearned: Boolean = false): Iterator<Unit> = sequence {
+        check(nativeEngine == null)
         check(!incremental)
         conflictSeedFactors.clear()
         flushPendingChanneling()
@@ -983,14 +983,15 @@ class PropagationState private constructor(
             if (fid in 0 until totalFactorCount) propEnq(fid)
             if (++visits % PROPAGATION_PREPARATION_BATCH_SIZE == 0) yield(Unit)
         }
+        if (includeLearned) enqueueLearnedAttachments()
     }.iterator()
 
-    internal val rootFixpointPending: Boolean get() = propQueue.isNotEmpty()
+    internal val rootFixpointPending: Boolean get() = propQueue.isNotEmpty() || pendingFiniteMutation != null
 
     internal val rootFixpointStarted: Boolean get() = rootPreparationStarted
 
     internal fun advanceRootFixpoint(cancellation: ExecutionControl): IntArray? {
-        check(rootPreparationStarted)
+        check(nativeEngine == null)
         val start = monotonicNanos()
         finiteWork.cancellation = cancellation
         try {
@@ -1039,6 +1040,15 @@ class PropagationState private constructor(
         // the fire floor, so a small fixpoint and resumable slicing are never cut mid-propagation.
         val floor = if (allFactors) 0 else cancelFloor
         seedQueue(allFactors, factorCount, initialFactor, initialFactors)
+        enqueueLearnedAttachments()
+        return fireQueue(pollable, floor, cancellation, skipExpensiveBake)
+    }
+
+    internal fun deferUnfiredAttachments() {
+        while (propQueue.isNotEmpty()) deferLearnedAttachment(propQueue.removeFirst())
+    }
+
+    private fun enqueueLearnedAttachments() {
         for (i in 0 until learned.pendingAttach.size) {
             val fid = learned.pendingAttach[i]
             learned.store[fid - baseFactorCount, GeneralLearnedRows.STAGES] =
@@ -1050,7 +1060,6 @@ class PropagationState private constructor(
             for (i in 0 until learned.units.size) propEnq(learned.units[i])
             learned.unitsPending = false
         }
-        return fireQueue(pollable, floor, cancellation, skipExpensiveBake)
     }
 
     private fun seedQueue(allFactors: Boolean, factorCount: Int, initialFactor: Int, initialFactors: IntArray) {
