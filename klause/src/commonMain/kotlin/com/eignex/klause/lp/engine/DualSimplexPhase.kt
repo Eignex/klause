@@ -72,8 +72,7 @@ internal class DualSimplexPhase(
         progress: SolveProgress,
         finiteLower: BooleanArray?,
         finiteUpper: BooleanArray?,
-        rowCols: Array<IntArray>,
-        rowVals: Array<DoubleArray>,
+        rowView: SimplexRowView,
         cachedValues: Boolean,
         zeroObjective: Boolean,
         feasibilityOnly: Boolean,
@@ -217,7 +216,7 @@ internal class DualSimplexPhase(
                 SimplexBasisRefactor.FAILED -> return DualPhaseResult.FAILED
             }
             epoch++
-            val touchedCount = formPivotRow(epoch, pivotRow, rowCols, rowVals)
+            val touchedCount = formPivotRow(epoch, pivotRow, rowView)
             if (!collectEligibleEntering(model, numerical, touchedCount, belowLower, enforced, feasibilityOnly)) {
                 if (!reducedPricing.carried) return DualPhaseResult.NUMERICAL_FAILURE
                 reducedPricing.clear()
@@ -408,17 +407,16 @@ internal class DualSimplexPhase(
     private fun formPivotRow(
         epoch: Int,
         pivotRow: IndexedVector,
-        rowCols: Array<IntArray>,
-        rowVals: Array<DoubleArray>,
+        rowView: SimplexRowView,
     ): Int = profiled(SimplexProfilePhase.PRICING) {
         var touchedCount = 0
         pivotRow.forEachStored { i, rhoI ->
-            val cols = rowCols[i]
-            val vals = rowVals[i]
-            work.add(cols.size)
-            observations.dualPivotRowEntries += cols.size
+            val start = rowView.offsets[i]
+            val count = rowView.offsets[i + 1] - start
+            work.add(count)
+            observations.dualPivotRowEntries += count
             touchedCount = SparseSlices.scatterAxpy(
-                rhoI, cols, 0, vals, 0, cols.size,
+                rhoI, rowView.columnIndices, start, rowView.values, start, count,
                 pivotRowEntries, columnEpochs, epoch, touchedColumns, 0, touchedCount,
             )
         }

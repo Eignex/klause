@@ -216,8 +216,7 @@ internal class RevisedSimplex(
     private val columnProductsVector = DenseVector.wrap(columnProductValues)
 
     // `columns` by row, so the pivot row from a hypersparse ρ = B⁻ᵀeᵣ costs only the rows it touches.
-    private lateinit var rowCols: Array<IntArray>
-    private lateinit var rowVals: Array<DoubleArray>
+    private var rowView: SimplexRowView
 
     private val basisLifecycle = SimplexBasisLifecycle(m, numVars)
     private val basicVar = basisLifecycle.basicVar
@@ -514,31 +513,11 @@ internal class RevisedSimplex(
     }
 
     init {
-        if (initialMatrix == null) rebuildRowView() else {
-            rowCols = initialMatrix.rowCols
-            rowVals = initialMatrix.rowVals
-        }
+        rowView = initialMatrix?.rowView ?: SimplexRowView(columns)
     }
 
     private fun matrixView(): SimplexMatrixView =
-        SimplexMatrixView(numerical, columns, colPtr, rowIdx, colVal, rowCols, rowVals)
-
-    private fun rebuildRowView() {
-        // Counting-sort the column view by row for hypersparse pivotal-row assembly.
-        val counts = IntArray(m)
-        for (k in rowIdx.indices) counts[rowIdx[k]]++
-        rowCols = Array(m) { IntArray(counts[it]) }
-        rowVals = Array(m) { DoubleArray(counts[it]) }
-        val cursor = IntArray(m)
-        for (j in 0 until numVars) {
-            for (k in colPtr[j] until colPtr[j + 1]) {
-                val i = rowIdx[k]
-                val at = cursor[i]++
-                rowCols[i][at] = j
-                rowVals[i][at] = colVal[k]
-            }
-        }
-    }
+        SimplexMatrixView(numerical, columns, colPtr, rowIdx, colVal, rowView)
 
     private fun columnNnz(j: Int): Int = colPtr[j + 1] - colPtr[j]
 
@@ -1294,7 +1273,7 @@ internal class RevisedSimplex(
         rowIdx = columns.copyRowIndices()
         colVal = columns.values
         columnViews = ColumnViews(columns)
-        rebuildRowView()
+        rowView = SimplexRowView(columns)
         refactorPolicy = RefactorPolicy(
             RefactorPolicyConfig(
                 hardUpdateCap = refactorUpdateLimit,
@@ -1741,7 +1720,7 @@ internal class RevisedSimplex(
         )
         hasImportedParentValues = seeded && useCached
         return when (dualPhase.run(
-            model, numerical, enforced, progress, finite?.lower, finite?.upper, rowCols, rowVals, useCached,
+            model, numerical, enforced, progress, finite?.lower, finite?.upper, rowView, useCached,
             zeroObjective = feasibilityOnly || objectiveCostColumn() == NO_OBJECTIVE_COST,
             feasibilityOnly = feasibilityOnly,
         )) {
@@ -2984,21 +2963,22 @@ internal class RevisedSimplex(
 
     private suspend fun recessionFitsRows(ray: DoubleArray): Boolean {
         for (i in 0 until m) {
-            val row = rowCols[i]
-            val coefficients = rowVals[i]
-            work.add(row.size.toLong())
+            val start = rowView.offsets[i]
+            val end = rowView.offsets[i + 1]
+            val count = end - start
+            work.add(count.toLong())
             if (i % CANCEL_POLL == 0 || solveControl.workExhausted()) {
                 pauseNumerical()
                 if (cancellation() || solveControl.workExhausted()) return false
             }
             var total = 0.0
             var magnitude = 0.0
-            for (k in row.indices) {
-                val term = coefficients[k] * ray[row[k]]
+            for (k in start until end) {
+                val term = rowView.values[k] * ray[rowView.columnIndices[k]]
                 total += term
                 magnitude += abs(term)
             }
-            if (!magnitude.isFinite() || abs(total) > (row.size + 4.0) * UNIT_ROUNDOFF * magnitude) return false
+            if (!magnitude.isFinite() || abs(total) > (count + 4.0) * UNIT_ROUNDOFF * magnitude) return false
         }
         return !cancellation()
     }

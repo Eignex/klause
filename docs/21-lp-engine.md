@@ -66,7 +66,7 @@ before each row.
 Explicit directional probes compare the floating objective increase at the two
 adjacent integer bounds of at most two structural columns. Each child is an immutable
 bound-state fork of the parent; one private owner adopts the siblings in turn,
-starting from the parent basis and sharing its immutable CSC and row views, and
+starting from the parent basis and sharing the immutable CSC matrix and its packed transpose. It
 declines unsafe refreshes instead of rebuilding the shared matrix. The parent state,
 optimum and factors stay untouched. Every direction needs a complete optimal solve
 and a finite nonnegative gain, or the whole comparison is withheld. These estimates
