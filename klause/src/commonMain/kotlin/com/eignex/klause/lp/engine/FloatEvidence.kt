@@ -645,20 +645,20 @@ internal class FloatDeductionCertificate private constructor(
     internal class ChildBounds(
         private val model: LpModel,
         private val meter: LpProjectionMeter,
-        private val retainDeductions: Boolean = true,
+        private val fullQuote: Boolean = true,
     ) {
         private val entries = (model.doubleView?.colPtr ?: model.csc.colPtr)[model.n].toLong()
 
         // A row-implied interval for the parent holds in both restricted children.
         private val parentRows = lazy {
-            if (retainDeductions) {
+            if (fullQuote) {
                 meter.reserve(8L * entries + 8L * model.numVars + 12L * model.m,
                     24L * entries + 48L * model.numVars + 72L * model.m, matrix = false)
             } else {
                 meter.reserve(7L * entries + 8L * model.numVars + 11L * model.m,
                     20L * entries + 48L * model.numVars + 48L * model.m, matrix = false)
             }
-            RowView(FloatEvidenceModel(model), keepMembers = retainDeductions)
+            RowView(FloatEvidenceModel(model), keepMembers = false)
         }
 
         fun lowerBound(y: DoubleArray, side: FloatChildSide): Double? {
@@ -667,7 +667,7 @@ internal class FloatDeductionCertificate private constructor(
             ) return null
             val view = FloatEvidenceModel(model, side)
             if (view.lower(side.column) > view.upper(side.column)) return null
-            if (retainDeductions) {
+            if (fullQuote) {
                 meter.reserve(4L * entries + 12L * model.numVars + 8L * model.m,
                     64L * model.numVars + 24L * model.m, matrix = false)
             } else {
@@ -679,8 +679,9 @@ internal class FloatDeductionCertificate private constructor(
                     16L * model.numVars + 24L * model.m, matrix = false)
                 parentRows.value
             }
+            // A scalar proposal cannot transport row or bound citations.
             return build(
-                view, rows, y, arrayOf("INPUT"), requireOpenSideSupport = false, retainDeductions = retainDeductions,
+                view, rows, y, arrayOf("INPUT"), requireOpenSideSupport = false, retainDeductions = false,
             ) { _, _, _, _, _, lowerBound -> lowerBound }
         }
     }
