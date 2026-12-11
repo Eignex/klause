@@ -6,8 +6,8 @@ import com.eignex.klause.solver.search.SearchBranchAttemptObserver
 import com.eignex.klause.solver.search.SearchContext
 import com.eignex.klause.solver.search.SearchDecision
 
-// Experimental finite SAT trace. Keep references to immutable portable clauses and encode them after the run.
-internal class SatImportTrace : SearchBranchAttemptObserver {
+// Experimental selector-switch trace. Keep references to immutable portable clauses and encode them after the run.
+internal class SelectorImportTrace : SearchBranchAttemptObserver {
     private val slices = ArrayList<Slice>(SLICE_LIMIT)
     private val imports = ArrayList<Import>(CLAUSE_LIMIT)
     private var active: Slice? = null
@@ -34,6 +34,7 @@ internal class SatImportTrace : SearchBranchAttemptObserver {
         val slice = active ?: return
         drain++
         slice.drains = drain
+        slice.drainHash = mix(mix(slice.drainHash, nextCursor), sessionWork)
         cursor = nextCursor
         drainWork = sessionWork
     }
@@ -41,6 +42,12 @@ internal class SatImportTrace : SearchBranchAttemptObserver {
     fun imported(clause: SharedClause, origin: Int) {
         val slice = active ?: return
         slice.imported++
+        var digest = mix(mix(mix(slice.importHash, origin.toLong()), clause.key), clause.lbd.toLong())
+        digest = mix(digest, clause.boolLits.size.toLong())
+        for (lit in clause.boolLits) digest = mix(digest, lit.toLong())
+        digest = mix(digest, clause.atomQuads.size.toLong())
+        for (word in clause.atomQuads) digest = mix(digest, word)
+        slice.importHash = digest
         if (slices.size > PAYLOAD_SLICES) return
         val words = clause.boolLits.size + clause.atomQuads.size
         if (imports.size == CLAUSE_LIMIT || words > PAYLOAD_WORD_LIMIT - payloadWords) {
@@ -65,7 +72,13 @@ internal class SatImportTrace : SearchBranchAttemptObserver {
     }
 
     override fun onModel(model: AssembledSearchModel) {
-        active?.let { it.models++ }
+        val slice = active ?: return
+        if (slice.models++ == 0L) {
+            slice.firstModelAttempts = attempts
+            slice.firstModelCommits = commits
+            slice.firstModelAttemptHash = attemptHash
+            slice.firstModelCommitHash = commitHash
+        }
     }
 
     fun checked(work: Long, accepted: Boolean) {
@@ -87,12 +100,12 @@ internal class SatImportTrace : SearchBranchAttemptObserver {
     }
 
     fun stats(): Map<String, Long> = buildMap {
-        put("satTraceSlices", slices.size.toLong())
-        put("satTracePayloads", imports.size.toLong())
-        put("satTraceSkipped", skippedClauses)
-        put("satTraceTheoryDecisions", theoryDecisions)
+        put("selectorTraceSlices", slices.size.toLong())
+        put("selectorTracePayloads", imports.size.toLong())
+        put("selectorTraceSkipped", skippedClauses)
+        put("selectorTraceTheoryDecisions", theoryDecisions)
         for ((index, slice) in slices.withIndex()) {
-            val key = "satTraceSlice${index + 1}"
+            val key = "selectorTraceSlice${index + 1}"
             put(key + "Segment", slice.segment)
             put(key + "Offer", slice.offer)
             put(key + "Before", slice.before)
@@ -108,14 +121,20 @@ internal class SatImportTrace : SearchBranchAttemptObserver {
             put(key + "AttemptEndHash", slice.attemptEndHash)
             put(key + "CommitEndHash", slice.commitEndHash)
             put(key + "Drains", slice.drains)
+            put(key + "DrainHash", slice.drainHash)
             put(key + "Imports", slice.imported)
+            put(key + "ImportHash", slice.importHash)
             put(key + "Models", slice.models)
+            put(key + "FirstModelAttempts", slice.firstModelAttempts)
+            put(key + "FirstModelCommits", slice.firstModelCommits)
+            put(key + "FirstModelAttemptHash", slice.firstModelAttemptHash)
+            put(key + "FirstModelCommitHash", slice.firstModelCommitHash)
             put(key + "Checks", slice.checks)
             put(key + "FirstCheckWork", slice.firstCheckWork)
             put(key + "AcceptedChecks", slice.acceptedChecks)
         }
         for ((index, entry) in imports.withIndex()) {
-            val key = "satTracePayload$index"
+            val key = "selectorTracePayload$index"
             put(key + "Slice", entry.slice.toLong())
             put(key + "Drain", entry.drain)
             put(key + "Cursor", entry.cursor)
@@ -167,8 +186,14 @@ internal class SatImportTrace : SearchBranchAttemptObserver {
         var attemptEndHash = 0L
         var commitEndHash = 0L
         var drains = 0L
+        var drainHash = 1L
         var imported = 0L
+        var importHash = 1L
         var models = 0L
+        var firstModelAttempts = -1L
+        var firstModelCommits = -1L
+        var firstModelAttemptHash = 0L
+        var firstModelCommitHash = 0L
         var checks = 0L
         var firstCheckWork = -1L
         var acceptedChecks = 0L
@@ -188,7 +213,7 @@ internal class SatImportTrace : SearchBranchAttemptObserver {
     )
 
     private companion object {
-        const val SLICE_LIMIT = 6
+        const val SLICE_LIMIT = 10
         const val PAYLOAD_SLICES = 3
         const val CLAUSE_LIMIT = 64
         const val PAYLOAD_WORD_LIMIT = 2_048
