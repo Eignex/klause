@@ -47,6 +47,7 @@ import com.eignex.klause.solver.ResumableSearch
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.SearchInitializationCancelled
 import com.eignex.klause.solver.SliceWorkAccounting
+import com.eignex.klause.solver.TraceCandidateKind
 import com.eignex.klause.solver.incumbent.IncumbentSubscription
 import com.eignex.klause.solver.incumbent.Publication
 import com.eignex.klause.solver.incumbent.Verification
@@ -143,10 +144,10 @@ internal class ResumableMinimize(
     private val sink: SolveStatsSink = SolveStatsSink(backend = "backtrack"),
     private val deferredInstallation: Boolean = false,
 ) : ResumableSearch, ReseedGuard, SliceWorkAccounting, GapBoundedSearch, FiniteModelTraceSearch {
-    private var onFiniteModel: ((Long, Boolean) -> Unit)? = null
+    private var onCandidate: ((Long, Boolean, TraceCandidateKind) -> Unit)? = null
 
-    override fun installFiniteModelObserver(observer: ((Long, Boolean) -> Unit)?): Boolean {
-        onFiniteModel = observer
+    override fun installFiniteModelObserver(observer: ((Long, Boolean, TraceCandidateKind) -> Unit)?): Boolean {
+        onCandidate = observer
         return true
     }
 
@@ -1306,6 +1307,17 @@ internal class ResumableMinimize(
         sample: Sample,
         o: Double,
         startingWitness: Boolean = false,
+        kind: TraceCandidateKind = TraceCandidateKind.OTHER,
+    ): MinimizeResult.WithSample? {
+        val observe = onCandidate ?: return recordImprovement(sample, o, startingWitness)
+        val entryWork = work
+        return recordImprovement(sample, o, startingWitness).also { observe(entryWork, it != null, kind) }
+    }
+
+    private fun recordImprovement(
+        sample: Sample,
+        o: Double,
+        startingWitness: Boolean,
     ): MinimizeResult.WithSample? {
         val exact = exactSourceObjective(objective, sample, params.toleranceCheck)
         if (rebindable && exact == null) {
@@ -1367,7 +1379,8 @@ internal class ResumableMinimize(
             params.cancellation or ExecutionControl.after(LP_VERIFY_BUDGET)
         // A pooled point this run cannot adopt still guides its first dive.
         val accepted = engineLeaf(sample, token) ?: return null.also { if (!token()) guideBy(sample) }
-        return recordIfImproving(accepted, objective.evaluate(accepted), startingWitness = !rebindable)
+        return recordIfImproving(accepted, objective.evaluate(accepted), startingWitness = !rebindable,
+            kind = TraceCandidateKind.STARTING_SAMPLE)
     }
 
     // A sample whose discrete part an engine already propagated outside this run's assumptions: only those pins and
@@ -1473,7 +1486,8 @@ internal class ResumableMinimize(
                 complete = ::completeLeaf, nodeBudget = params.nodeBudget)
             treeBudgetExhausted = lpEngine.primalSearchWork > before && params.nodeBudget?.exhausted() == true
             if (seed != null && !params.cancellation()) {
-                recordIfImproving(seed.sample, objective.evaluate(seed.sample))?.let { return it }
+                recordIfImproving(seed.sample, objective.evaluate(seed.sample), kind = TraceCandidateKind.LP_TREE)
+                    ?.let { return it }
             }
         }
         return null
@@ -1515,7 +1529,7 @@ internal class ResumableMinimize(
             var outcome = "IMPROVING"
             try {
                 val leaf = engineLeaf(proposal, rootToken) { outcome = it } ?: return null
-                installed = recordIfImproving(leaf, objective.evaluate(leaf))
+                installed = recordIfImproving(leaf, objective.evaluate(leaf), kind = TraceCandidateKind.ROOT_ROUNDING)
                 if (installed == null) outcome = if (rootToken()) "CANCELLED" else "NON_IMPROVING"
                 return leaf.takeIf { installed != null }
             } finally {
@@ -1924,9 +1938,7 @@ internal class ResumableMinimize(
             var incomplete = false
             var resourceStopped = false
             val incumbent = if (problem.numRealVars == 0) {
-                val observe = onFiniteModel
-                val entryWork = if (observe != null) work else 0L
-                recordIfImproving(sample, objective.evaluate(sample)).also { observe?.invoke(entryWork, it != null) }
+                recordIfImproving(sample, objective.evaluate(sample), kind = TraceCandidateKind.FINITE_MODEL)
             } else {
                 val real = searchedLeaf(sample, if (pausable) {
                     advanceRealLeaf(sample) ?: return SearchModelDisposition.Pause

@@ -8,6 +8,7 @@ import com.eignex.klause.solver.GapBoundedSearch
 import com.eignex.klause.solver.ReseedGuard
 import com.eignex.klause.solver.ResumableSearch
 import com.eignex.klause.solver.SliceWorkAccounting
+import com.eignex.klause.solver.TraceCandidateKind
 import com.eignex.klause.solver.lifetimeCancellation
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.result.MinimizeResult
@@ -25,9 +26,9 @@ internal class PreparingMinimize(
     private val objective: LinearObjective,
     private val params: BacktrackParams,
 ) : ResumableSearch, ReseedGuard, SliceWorkAccounting, GapBoundedSearch, FiniteModelTraceSearch {
-    private var finiteModelObserver: ((Long, Boolean) -> Unit)? = null
+    private var finiteModelObserver: ((Long, Boolean, TraceCandidateKind) -> Unit)? = null
 
-    override fun installFiniteModelObserver(observer: ((Long, Boolean) -> Unit)?): Boolean {
+    override fun installFiniteModelObserver(observer: ((Long, Boolean, TraceCandidateKind) -> Unit)?): Boolean {
         finiteModelObserver = observer
         (search ?: installing)?.installFiniteModelObserver(observer)
         return true
