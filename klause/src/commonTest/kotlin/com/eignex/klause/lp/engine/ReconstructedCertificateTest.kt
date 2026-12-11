@@ -94,6 +94,22 @@ class ReconstructedCertificateTest {
     }
 
     @Test
+    fun `a point should not validate a basis with duplicate headings`() {
+        val model = LpBuilder().apply {
+            addVar(0L, 1L)
+            addRow(intArrayOf(0), longArrayOf(1L), Relation.LE, 0L)
+            addRow(intArrayOf(0), longArrayOf(2L), Relation.LE, 0L)
+        }.build(Sense.MINIMIZE)
+        val basis = Basis(intArrayOf(1, 1), arrayOf(VarStatus.AT_LOWER, VarStatus.BASIC, VarStatus.AT_LOWER))
+
+        val result = reconstructCertificate(model, doubleArrayOf(0.0), basis = basis,
+            claim = LpClaim.FEASIBLE_COMPLETION)
+
+        assertNotNull(result.witness)
+        assertFalse(result.nonbasicStatusesMatch)
+    }
+
+    @Test
     fun `bad rationals should not satisfy an exact equality`() {
         val model = LpBuilder().apply {
             addVar(0L, 1L)
