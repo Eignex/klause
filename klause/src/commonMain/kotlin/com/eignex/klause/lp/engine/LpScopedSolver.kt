@@ -135,8 +135,9 @@ internal class LpScopedSolver(
         if (workAllowance != null && workAllowance <= 0L) return false
         val componentBudget = preparationCeiling(workLimit, workAllowance)
         val ordinaryBudget = preparationCeiling(monolithicPreparationWork ?: workLimit, workAllowance)
-        solver = prepared(state, token, workBudget = componentBudget, ordinaryBudget = ordinaryBudget)?.first
-            ?: return false
+        solver = recordExactLpStage("owner-preparation", state.depth) {
+            prepared(state, token, workBudget = componentBudget, ordinaryBudget = ordinaryBudget)?.first
+        } ?: return false
         return true
     }
 
