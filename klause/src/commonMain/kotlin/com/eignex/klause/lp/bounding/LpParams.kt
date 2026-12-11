@@ -1,6 +1,7 @@
 package com.eignex.klause.lp.bounding
 
 import com.eignex.klause.lp.engine.LpZeroObjectivePricing
+import com.eignex.klause.lp.engine.VarStatus
 import com.eignex.klause.lp.relaxation.LpRelaxation
 import com.eignex.klause.util.ExecutionControl
 
@@ -53,6 +54,12 @@ class LpParams private constructor(
 // Lets the engine record LP points for branching hints without depending on the search layer's `LpHints`.
 internal interface LpHintSink {
     fun clear()
+
+    val observesOptimalBasis: Boolean get() = false
+
+    fun recordOptimalBasis(
+        relaxation: LpRelaxation, primal: DoubleArray, duals: DoubleArray, status: Array<VarStatus>,
+    ) {}
 
     // Advisory floating optimum in minimized working units; supplies no certified bound.
     fun recordObjective(relaxation: LpRelaxation, objective: Double) {}

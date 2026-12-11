@@ -517,7 +517,10 @@ internal class ResumableMinimize(
                 sink.lp::observeDirectionalBranch, charge = { lpEngine.noteNodeOverhead(it) },
                 applyAdvice = params.lpDirectionalAdvice,
                 numericalCheckedHistory = !params.lpDirectionalGains && solver.lpSolveContext.numericalDeductions &&
-                    problem.numRealVars > 0 && (problem.numIntVars > 0 || problem.numBoolVars > 0))
+                    problem.numRealVars > 0 && (problem.numIntVars > 0 || problem.numBoolVars > 0),
+                observeUpwardPrices = solver.lpUpwardPriceCensus && !params.lpDirectionalGains && pausable &&
+                    !rebindable && solver.lpSolveContext.numericalDeductions && problem.numRealVars == 0,
+            )
         } else
             null
 
@@ -739,7 +742,7 @@ internal class ResumableMinimize(
         if (!deferredInstallation) checkInitialization()
         run = searchSession.openRun(problem.numBoolVars, traversal).also {
             it.recordComponentStops = params.onEvent != null
-            it.onChargedDecision = lpHints?.chargedDecisionReceipt(params.cancellation)
+            it.onChargedDecision = lpHints?.chargedDecisionReceipt(params.cancellation, lpEngine::ownsCheckedBranchPoint)
         }
         initialWork = slice.spent()
     }.iterator()
@@ -1802,6 +1805,16 @@ internal class ResumableMinimize(
             if (sourcePreference != null) {
                 val first = ordered.firstOrNull()
                 if (first === alternatives.firstOrNull()) sourceDecision = first
+            } else if (lpHints?.observesOptimalBasis == true && !lpEngine.params.lpPlan.lbTreeSearch) {
+                lpHints.observeUpwardOrder(variable, ordered, params.cancellation, available = { rival, lower ->
+                    when (rival) {
+                        is VarRef.Bool -> lower == 0L && session.needsBoolDecision(rival.varId)
+                        is VarRef.IntVar -> {
+                            val domain = session.intDomain(rival.varId)
+                            domain.min == lower && domain.max == lower + 1 && session.needsIntDecision(rival.varId)
+                        }
+                    }
+                }, owns = lpEngine::ownsCheckedBranchPoint)
             }
             return ordered
         }
