@@ -7,6 +7,7 @@ import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.backtrack.PooledGuidanceKind
 import com.eignex.klause.backtrack.PooledGuidanceObservation
 import com.eignex.klause.backtrack.PooledGuidanceObserver
+import com.eignex.klause.backtrack.lp.LpRelativeObjectiveChildOrder
 import com.eignex.klause.backtrack.selector.VariableSelector
 import com.eignex.klause.localsearch.DefinitionalSweep
 import com.eignex.klause.lp.bounding.LpConfig
@@ -268,6 +269,8 @@ internal class BacktrackWorkerConfig(
             (label == BacktrackArm.SatOptimized.label || label == BacktrackArm.SelectorSwitch.label)
         val solver = BacktrackSolver(
             problem, context, matchedPools?.nativeProjection, mixedIntegerBlockFastPath, scopeFirstIntegerRow,
+            finiteLpChildOrder = numericalLp && objective != null && problem.numRealVars == 0 &&
+                label == BacktrackArm.LpDefault.label && LpRelativeObjectiveChildOrder.supports(objective),
         )
         val session = StatelessSession(solver)
         worker = PortfolioWorker.of(
