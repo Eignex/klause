@@ -1,5 +1,6 @@
 package com.eignex.klause.theory.qflra
 
+import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.LinearForm
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.LinearRow
@@ -77,6 +78,7 @@ import com.eignex.klause.solver.snapshotValues
 import com.eignex.klause.theory.EncodingTarget
 import com.eignex.klause.theory.encodingSourceRealCount
 import com.eignex.klause.theory.linearTheoryModel
+import com.eignex.klause.util.ArithmeticBudget
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.PollStride
 import com.eignex.klause.util.WorkMeter
@@ -225,6 +227,8 @@ class ExactLiraSearchComponent internal constructor(
     private var useSourcePolarityAtOpening = false
     private var crashViolatedLogicalsAtOpening = false
     private var firstNumericalQuery = true
+    private var preparedRootGuardFactors: Array<Factor>? = null
+    private var openingGuardRank: IntArray? = null
     private var useSourcePolarityForRetainedPoint = false
     private var deferPartialNumericalChecks = false
     private var partialNumericalCheckDeferred = false
@@ -411,6 +415,11 @@ class ExactLiraSearchComponent internal constructor(
     internal fun useSourcePolarityForOpeningPoint() {
         check(context == null && completeTraversalObserved && model.numIntVars == 0)
         useSourcePolarityAtOpening = true
+    }
+
+    internal fun usePreparedRootGuardProbe(factors: Array<Factor>) {
+        check(context == null)
+        preparedRootGuardFactors = factors
     }
 
     internal fun useViolatedLogicalCrashAtOpening() {
@@ -1808,12 +1817,22 @@ class ExactLiraSearchComponent internal constructor(
         if (candidate != null) {
             retainedLpPoint = system.retainCertifiedPoint(checkNotNull(result.witness))
             useSourcePolarityForRetainedPoint = sourcePolarity
+            if (sourcePolarity && !observePreparedRootGuard(checkNotNull(retainedLpPoint))) {
+                return ComponentResult.Indeterminate
+            }
         }
         unconsumedLpPoint = candidate
         val marginConflict = system.usesStrictMargin && result.lowerBound?.let { it >= BigFraction.ZERO } == true
         if (result.verdict == LpVerdict.INFEASIBLE || marginConflict) {
             val support = if (marginConflict) result.bound?.support else result.conflictSupport
             val explanation = lp.explainConflict(support, context)
+            val ranking = openingGuardRank
+            val unit = explanation?.literals?.singleOrNull()
+            if (ranking != null && unit != null) {
+                val rank = ranking.indexOf(Lit.negate(unit)).let { if (it >= 0) it + 1 else null }
+                println("ROOT_GUARD_LATER unit=$unit level=${context.decisionLevel} prospectiveRank=$rank")
+                openingGuardRank = null
+            }
             smtStats?.observeConflict(explanation)
             outcome = ComponentCheck.Infeasible(explanation)
             LpClaim.CONTRADICTION.consumed(primaryLpObserver)
@@ -1842,6 +1861,70 @@ class ExactLiraSearchComponent internal constructor(
         lp.solve(sparsePointRecovery = true, claim = claim).also {
             primaryLpObserver?.observeDualLeavingPricing(lp.lastMetrics)
         }
+
+    private fun observePreparedRootGuard(point: List<BigFraction>): Boolean {
+        val factors = preparedRootGuardFactors ?: return true
+        val root = lp.state?.takeIf { it.depth == 0 } ?: return true
+        val parent = operationStop
+        val cap = minOf(250_000L, parent.admission?.quotaAvailable?.div(4) ?: Long.MAX_VALUE)
+        if (cap <= 0L || parent()) return true
+        val funding = ArithmeticBudget(parent, cap)
+        val orderStart = TimeSource.Monotonic.markNow()
+        val rows = partialLinearCandidateRows() ?: return true
+        val order = preparedRootGuardOrder(factors, rows, bools, point, funding)
+        val rankMs = orderStart.elapsedNow().inWholeMicroseconds / 1000.0
+        openingGuardRank = order.map { it.assumption }.toIntArray()
+        val selected = order.firstOrNull() ?: return true
+        val literal = selected.assumption
+        val rankWork = funding.spent
+        println("ROOT_GUARD_ORDER size=${order.size} assumed=$literal reaches=${selected.reaches} gap=${selected.gap} rankWork=$rankWork rankMs=$rankMs")
+        val premise = SearchAtomPremise.Asserted(SearchDecision.Bool(literal))
+        val entering = TimeSource.Monotonic.markNow()
+        val bounds = system.preparedGuardBounds(selected.comparison, premise) ?: return true
+        if (funding() || !lp.atLevel(1, parent)) return lp.state?.depth == 0
+        val enterMs = entering.elapsedNow().inWholeMicroseconds / 1000.0
+        val ordinaryObserver = primaryLpObserver
+        var outcome = "DECLINED"
+        val started = TimeSource.Monotonic.markNow()
+        var queryMs = 0.0
+        var restoreMs = 0.0
+        var restored = false
+        try {
+            operationStop = funding
+            primaryLpObserver = null
+            if (lp.assertBounds(bounds) !is LpBoundBatchResult.Declined && !funding()) {
+                val result = lp.solve(sparsePointRecovery = true, claim = LpClaim.FEASIBLE_COMPLETION)
+                val bound = if (result != null && result.verdict != LpVerdict.INFEASIBLE &&
+                    !system.hasPositiveMargin(result.exactPrimal) && !funding()
+                ) lp.solve(claim = LpClaim.BOUND) else result
+                val current = lp.state
+                outcome = when {
+                    bound?.verdict == LpVerdict.INFEASIBLE && current != null &&
+                        bound.conflictSupport?.state === current -> "CONFLICT"
+                    bound?.bound?.support?.state === current && bound?.lowerBound?.let { it >= BigFraction.ZERO } == true ->
+                        "STRICT_CONFLICT"
+                    bound?.exactPrimal != null && system.hasPositiveMargin(bound.exactPrimal) -> "POINT"
+                    else -> "UNDECIDED"
+                }
+            }
+        } finally {
+            operationStop = parent
+            primaryLpObserver = ordinaryObserver
+            queryMs = started.elapsedNow().inWholeMicroseconds / 1000.0
+            val restoring = TimeSource.Monotonic.markNow()
+            restored = lp.atLevel(0, parent)
+            restoreMs = restoring.elapsedNow().inWholeMicroseconds / 1000.0
+        }
+        val after = lp.state
+        val scopeValid = restored && after != null && after.depth == 0 && after.sameMatrix(root) &&
+            after.assertionView == root.assertionView && after.model.objective == root.model.objective
+        val verifying = TimeSource.Monotonic.markNow()
+        val pointValid = scopeValid && system.acceptsPoint(point, lpStop)
+        val verifyMs = verifying.elapsedNow().inWholeMicroseconds / 1000.0
+        println("ROOT_GUARD_PROBE assumed=$literal outcome=$outcome queryWork=${funding.spent - rankWork} " +
+            "enterMs=$enterMs queryMs=$queryMs restoreMs=$restoreMs verifyMs=$verifyMs restored=$scopeValid pointValid=$pointValid")
+        return scopeValid && pointValid
+    }
 
     private fun tryIntegerDifference(context: SearchContext): ComponentResult? {
         val difference = integerDifference ?: return null

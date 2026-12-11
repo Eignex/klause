@@ -410,6 +410,20 @@ internal class LiveQfLraSystem(
         return true
     }
 
+    fun preparedGuardBounds(comparison: ExactComparison, premise: SearchAtomPremise): List<LpPremisedBound>? {
+        if (comparison.op == LinearOp.NE) return null
+        val keys = preparedTerms[comparison.ordered] ?: return null
+        val rows = ArrayList<ExactRationalInequality>(2)
+        comparison.rowsInto(rows)
+        val bounds = ArrayList<LpPremisedBound>()
+        for ((index, row) in rows.withIndex()) {
+            val negated = comparison.op == LinearOp.GE || (comparison.op == LinearOp.EQ && index == 1)
+            val key = if (negated) keys.negative else keys.positive
+            bounds += prepareBounds(key, true, row.rhs, row.strict, premise) { false } ?: return null
+        }
+        return bounds.takeIf { it.isNotEmpty() }
+    }
+
     fun assertComparisons(
         comparisons: List<PremisedSmtComparison>,
         stop: ExecutionControl,
