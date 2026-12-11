@@ -32,11 +32,19 @@ internal class Basis(
     val captureEligible: Boolean = true,
 )
 
+internal fun basisHeadingsMatch(headings: IntArray, status: Array<VarStatus>): Boolean {
+    if (headings.size != status.count { it == VarStatus.BASIC }) return false
+    if (headings.isEmpty()) return true
+    val seen = BooleanArray(status.size)
+    for (column in headings) {
+        if (column !in status.indices || status[column] != VarStatus.BASIC || seen[column]) return false
+        seen[column] = true
+    }
+    return true
+}
+
 internal fun Basis.validFor(model: ExactLpModel): Boolean {
-    if (basicVars.size != model.m || status.size != model.numVars || basicVars.distinct().size != model.m ||
-        status.count { it == VarStatus.BASIC } != model.m ||
-        basicVars.any { it !in status.indices || status[it] != VarStatus.BASIC }
-    ) {
+    if (basicVars.size != model.m || status.size != model.numVars || !basisHeadingsMatch(basicVars, status)) {
         return false
     }
     return status.indices.all { column ->
@@ -55,9 +63,7 @@ internal fun Basis.validFor(model: ExactLpModel): Boolean {
 // triangular basis.
 internal fun Basis.extended(previous: ExactLpModel, next: ExactLpModel): Basis? {
     if (basicVars.size != previous.m || status.size != previous.numVars || next.n < previous.n ||
-        next.m < previous.m || basicVars.distinct().size != previous.m ||
-        status.count { it == VarStatus.BASIC } != previous.m ||
-        basicVars.any { it !in status.indices || status[it] != VarStatus.BASIC }
+        next.m < previous.m || !basisHeadingsMatch(basicVars, status)
     ) {
         return null
     }
