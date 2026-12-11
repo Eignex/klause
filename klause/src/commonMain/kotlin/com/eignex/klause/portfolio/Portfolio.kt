@@ -26,6 +26,7 @@ import com.eignex.klause.solver.objective.OptimalityGap
 import com.eignex.klause.solver.resources.LS_INSTRUCTIONS_PER_WORK
 import com.eignex.klause.solver.result.BooleanProofStats
 import com.eignex.klause.solver.result.HeuristicStartStats
+import com.eignex.klause.solver.result.LpPhaseStats
 import com.eignex.klause.solver.result.MinimizeResult
 import com.eignex.klause.solver.result.SolveStats
 import com.eignex.klause.solver.result.TerminationReason
@@ -1083,6 +1084,11 @@ class Portfolio(
         private var totalNanos = 0L
         private var chargedWork = 0L
         private var segmentIndex = 0L
+        private var numericalContinuationArm: Int? = null
+        private var numericalContinuationEligibleAt = Long.MAX_VALUE
+        private var numericalContinuationQueued = false
+        private var numericalContinuationOffered = false
+        private var numericalContinuationSatisfiedOrdinarily = false
         private var slice = baseSliceMillis
         private var sliceWork = baseSliceWork
         private val families = FamilyPolicy(bandit.random, profile?.let(FamilyPrior::of) ?: FamilyPrior.UNIFORM)
@@ -1255,6 +1261,10 @@ class Portfolio(
                 else -> policyPick(eligible)
             }
             if (arm < 0 || retired[arm] || busy[arm]) return@locked null
+            if (arm == numericalContinuationArm) {
+                numericalContinuationArm = null
+                numericalContinuationSatisfiedOrdinarily = !numericalContinuationOffered
+            }
             val initialProbe = !dedicated && !probed[arm]
             if (initialProbe) probed[arm] = true
             val revisiting = !dedicated && !improving && earlyCore == null && probe == null && preparationRevisits[arm]
@@ -1367,6 +1377,13 @@ class Portfolio(
                     } == true
                 ) return preparing
                 continuingPreparation = -1
+            }
+            val continuation = numericalContinuationArm
+            if (continuation != null && segmentIndex >= numericalContinuationEligibleAt &&
+                continuation in eligibleArms && !busy[continuation] && !retired[continuation]
+            ) {
+                numericalContinuationOffered = true
+                return continuation
             }
             val free = eligibleArms.filter { !busy[it] && !retired[it] }
             if (free.isEmpty()) return -1
@@ -1520,6 +1537,19 @@ class Portfolio(
                     completedStats[arm] = (completedStats[arm] ?: SolveStats.EMPTY).mergedWith(stats)
                 }
                 observer.observe(account, arm, stats)
+                if (!numericalContinuationQueued && lanes == 1 && diagnostics == null &&
+                    workers[arm].label == "bt/lp-default" && !failed && claim.fault == null
+                ) {
+                    val advice = stats.lp.phases["DIRECTIONAL_BRANCH_NODE"]?.outcomes.orEmpty()
+                    if (advice.getOrElse("NUMERICAL_CHECKED_HISTORY_VARIABLE_COMMIT_CHANGED") { 0L } > 0L ||
+                        advice.getOrElse("NUMERICAL_CHECKED_HISTORY_VARIABLE_COMMIT_WITHHELD") { 0L } > 0L
+                    ) {
+                        numericalContinuationQueued = true
+                        numericalContinuationArm = arm
+                        // Give peers a chance to consume the slice's shared evidence.
+                        numericalContinuationEligibleAt = claim.segment + 2
+                    }
+                }
             }
             contributions?.drain { kind, origin, amount ->
                 if (origin in workers.indices) ledgerFor(origin).credit(origin, kind.signal, amount)
@@ -1640,7 +1670,14 @@ class Portfolio(
         fun folded(): SolveStats {
             val stats = (completedStats.filterNotNull() + liveStats.filterNotNull())
                 .fold(SolveStats.EMPTY) { acc, snapshot -> acc.mergedWith(snapshot) }
+            val lp = if (!numericalContinuationQueued) stats.lp else stats.lp.copy(
+                phases = stats.lp.phases + ("BRANCH_CONTINUATION_NODE" to LpPhaseStats(outcomes = mapOf(
+                    "QUEUED" to 1L, "OFFERED" to if (numericalContinuationOffered) 1L else 0L,
+                    "SATISFIED_ORDINARILY" to if (numericalContinuationSatisfiedOrdinarily) 1L else 0L,
+                ))),
+            )
             return stats.copy(
+                lp = lp,
                 run = stats.run.copy(wallMs = started.elapsedNow().inWholeMilliseconds),
                 portfolio = log.stats(ledger, proofLedger ?: ledger).copy(
                     profile = profile, reseedStaleThreshold = reseedStaleThreshold,

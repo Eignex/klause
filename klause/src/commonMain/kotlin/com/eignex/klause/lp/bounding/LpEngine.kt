@@ -1545,14 +1545,16 @@ internal class LpEngine(
 
     fun checkNumericalBranch(
         model: LpModel, column: Int, split: Long, allowance: Long, directions: LpProbeDirections,
-        observe: (LpProbeMetrics) -> Unit,
+        retainDeductions: Boolean, observe: (LpProbeMetrics) -> Unit,
     ): LpNumericalDirectionalBounds? {
         if (!ownsCheckedBranchPoint(model)) return null
         val work = minOf(allowance, numericalBranchProbeAllowance())
         if (work <= 0L) return null
         val stop = params.cancellation or ExecutionControl { lpWorkAllowanceSpent() }
         val report = sink.lp.certificationObserver(LpRoute.NODE)
-        return propagator.numericalDirectionalBounds(model, column, split, work, directions, stop) { metrics ->
+        return propagator.numericalDirectionalBounds(
+            model, column, split, work, directions, stop, retainDeductions,
+        ) { metrics ->
             noteNodeOverhead(metrics.work)
             report.observePhase(LpPhaseMetrics(LpSolvePhase.NODE_DEDUCTION, "NUMERICAL_BRANCH_BOUND", 0L,
                 work = metrics.work, steps = metrics.completed))

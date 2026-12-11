@@ -3,6 +3,7 @@ package com.eignex.klause.backtrack.lp
 import com.eignex.klause.lp.bounding.LpEngine
 import com.eignex.klause.lp.engine.LpProbeDirections
 import com.eignex.klause.lp.relaxation.LpRelaxation
+import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.solver.search.VarRef
 import com.eignex.klause.util.ExecutionControl
@@ -20,13 +21,19 @@ internal class LpCheckedDirectionalHistory(
     private var initializedParent: Any? = null
     private var probeWork = 0L
     private var probesRetired = false
+    private var variableProbeAttempted = false
+    private var variableCensusParent: Any? = null
     private var scopeCutoff = Double.NaN
     private var cutoff = Double.NaN
     private var expectedFirst: SearchDecision? = null
+    private var proposedVariable: VarRef? = null
+    private var expectedVariableAlternatives: List<SearchDecision>? = null
 
     fun beginNode(depth: Int, bound: Double) {
         cutoff = bound
         expectedFirst = null
+        proposedVariable = null
+        expectedVariableAlternatives = null
         point = null
         optimalPoint = null
         history.beginNode(depth)
@@ -74,12 +81,132 @@ internal class LpCheckedDirectionalHistory(
     }
 
     fun recordChargedDecision(decision: SearchDecision, cancelled: ExecutionControl) {
-        val expected = expectedFirst ?: return
+        val expected = expectedFirst
+        val variableAlternatives = expectedVariableAlternatives
+        if (expected == null && variableAlternatives == null) return
         expectedFirst = null
-        if (decision === expected && !cancelled()) report(if (apply) "SIDE_COMMIT_CHANGED" else "SIDE_COMMIT_WITHHELD")
+        proposedVariable = null
+        expectedVariableAlternatives = null
+        if (cancelled()) return
+        if (decision === expected) report(if (apply) "SIDE_COMMIT_CHANGED" else "SIDE_COMMIT_WITHHELD")
+        if (variableAlternatives?.any { decision === it } == true) {
+            report(if (apply && APPLY_VARIABLE) "VARIABLE_COMMIT_CHANGED" else "VARIABLE_COMMIT_WITHHELD")
+        }
+    }
+
+    fun pick(
+        engine: LpEngine, session: PropagationSession, baseline: VarRef, value: (VarRef) -> Double,
+    ): VarRef {
+        val current = point ?: return baseline
+        if (!history.hasReliableHistory || !engine.ownsCheckedBranchPoint(current.model) ||
+            engine.params.cancellation()
+        ) return baseline
+        charge(2L)
+        var bestScore = history.estimate(baseline, value(baseline))
+        if (!bestScore.isFinite()) {
+            report("VARIABLE_REFERENCE_MISSING")
+            return baseline
+        }
+        report("VARIABLE_READY")
+        var best = baseline
+        var available = false
+        history.forEachCandidate({ !engine.params.cancellation() }) { candidate ->
+            if (candidate == baseline) return@forEachCandidate
+            val open = when (candidate) {
+                is VarRef.Bool -> session.needsBoolDecision(candidate.varId)
+                is VarRef.IntVar -> session.needsIntDecision(candidate.varId)
+            }
+            if (!open) return@forEachCandidate
+            val score = history.score(candidate, value(candidate))
+            if (!score.isFinite()) return@forEachCandidate
+            available = true
+            if (score > bestScore) {
+                bestScore = score
+                best = candidate
+            }
+        }
+        if (available) report("VARIABLE_CANDIDATE")
+        if (!available && !variableProbeAttempted) {
+            val challenger = initializeChallenger(engine, session, current, baseline, bestScore, value)
+            if (challenger != null && history.score(challenger, value(challenger)) > bestScore) best = challenger
+        }
+        if (best == baseline || engine.params.cancellation() || !engine.ownsCheckedBranchPoint(current.model)) {
+            return baseline
+        }
+        val selected = if (apply && APPLY_VARIABLE) best else baseline
+        proposedVariable = selected
+        report("VARIABLE_PROPOSAL")
+        return selected
+    }
+
+    private fun initializeChallenger(
+        engine: LpEngine, session: PropagationSession, current: LpRelaxation,
+        baseline: VarRef, referenceScore: Double, value: (VarRef) -> Double,
+    ): VarRef? {
+        val anchor = current.model.exactState?.boundSnapshotIdentity ?: return null
+        if (anchor === variableCensusParent || engine.params.cancellation()) return null
+        variableCensusParent = anchor
+        if (current !== optimalPoint || initializedParent === anchor) {
+            report("VARIABLE_INIT_POINT")
+            return null
+        }
+        val scan = 8L * current.colVarId.size
+        if (probeAllowance(engine) - scan < MIN_WORK + TARGET_WORK) {
+            report("VARIABLE_INIT_BUDGET")
+            return null
+        }
+        charge(scan)
+        probeWork += scan
+        var fractional = false
+        var observed = false
+        var chosen: VarRef? = null
+        var bestProspect = referenceScore
+        for (column in current.colVarId.indices) {
+            if (column % 128 == 0 && engine.params.cancellation()) return null
+            val id = current.colVarId[column]
+            if (id < 0) continue
+            val bool = current.colIsBool[column]
+            val candidate = if (bool) VarRef.Bool(id) else VarRef.IntVar(id)
+            if (candidate == baseline) continue
+            val open = if (bool) session.needsBoolDecision(id) else session.needsIntDecision(id)
+            if (!open) continue
+            val point = value(candidate)
+            val offset = point - floor(point)
+            val fraction = minOf(offset, 1.0 - offset)
+            if (!fraction.isFinite() || fraction <= 1e-6 || (bool && point !in 0.0..1.0)) continue
+            fractional = true
+            val prospect = history.prospectiveScore(candidate, point)
+            if (!prospect.isFinite()) continue
+            observed = true
+            if (prospect <= bestProspect) continue
+            if (!history.needsProbe(candidate, false, anchor) && !history.needsProbe(candidate, true, anchor)) continue
+            chosen = candidate
+            bestProspect = prospect
+        }
+        if (chosen == null) {
+            report(when {
+                observed -> "VARIABLE_INIT_NO_STRONGER_PROSPECT"
+                fractional -> "VARIABLE_INIT_NO_HISTORY"
+                else -> "VARIABLE_INIT_NO_RIVAL"
+            })
+            return null
+        }
+        variableProbeAttempted = true
+        report("VARIABLE_INIT_OFFER")
+        initialize(engine, current, chosen, value(chosen), retainDeductions = false)
+        return chosen
     }
 
     fun order(
+        engine: LpEngine, variable: VarRef, value: Double, alternatives: List<SearchDecision>,
+    ): List<SearchDecision> {
+        val ordered = orderChildren(engine, variable, value, alternatives)
+        if (proposedVariable == variable && ordered.isNotEmpty()) expectedVariableAlternatives = ordered
+        proposedVariable = null
+        return ordered
+    }
+
+    private fun orderChildren(
         engine: LpEngine, variable: VarRef, value: Double, alternatives: List<SearchDecision>,
     ): List<SearchDecision> {
         val current = point ?: return alternatives
@@ -126,12 +253,11 @@ internal class LpCheckedDirectionalHistory(
         }
 
     private fun initialize(
-        engine: LpEngine, current: LpRelaxation, variable: VarRef, value: Double,
+        engine: LpEngine, current: LpRelaxation, variable: VarRef, value: Double, retainDeductions: Boolean = true,
     ) {
         val anchor = current.model.exactState?.boundSnapshotIdentity ?: return
         if (initializedParent === anchor || engine.params.cancellation()) return
-        val earned = ((engine.totalSolveWork() - probeWork) / WORK_SHARE - probeWork).coerceAtLeast(0L)
-        val allowance = minOf(earned, engine.numericalBranchProbeAllowance(), MAX_WORK) - TARGET_WORK
+        val allowance = probeAllowance(engine) - TARGET_WORK
         if (allowance < MIN_WORK) {
             report("PROBE_BUDGET")
             return
@@ -157,13 +283,20 @@ internal class LpCheckedDirectionalHistory(
         initializedParent = anchor
         report("PROBE_OFFER_" + missing.name)
         val split = floor(value).toLong()
-        val checked = engine.checkNumericalBranch(current.model, column, split, allowance, missing) { metrics ->
+        val checked = engine.checkNumericalBranch(
+            current.model, column, split, allowance, missing, retainDeductions,
+        ) { metrics ->
             probeWork += metrics.work
             metrics.decline?.let { report("PROBE_DECLINE_" + it.name) }
         } ?: return
         if (!engine.ownsCheckedBranchPoint(current.model) || engine.params.cancellation()) return
         checked.down?.let { history.recordProbe(variable, value, false, it, anchor) }
         checked.up?.let { history.recordProbe(variable, value, true, it, anchor) }
+    }
+
+    private fun probeAllowance(engine: LpEngine): Long {
+        val earned = ((engine.totalSolveWork() - probeWork) / WORK_SHARE - probeWork).coerceAtLeast(0L)
+        return minOf(earned, engine.numericalBranchProbeAllowance(), MAX_WORK)
     }
 
     fun finishNode() = history.finishNode()
@@ -180,12 +313,16 @@ internal class LpCheckedDirectionalHistory(
         point = null
         optimalPoint = null
         initializedParent = null
+        variableCensusParent = null
         expectedFirst = null
+        proposedVariable = null
+        expectedVariableAlternatives = null
     }
 
     private fun report(stage: String) = observe("NUMERICAL_CHECKED_HISTORY_" + stage)
 
     private companion object {
+        const val APPLY_VARIABLE = true
         const val WORK_SHARE = 32L
         const val TARGET_WORK = 8L
         const val MIN_WORK = 16_384L
