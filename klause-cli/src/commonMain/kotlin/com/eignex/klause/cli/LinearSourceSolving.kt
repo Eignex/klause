@@ -37,7 +37,13 @@ internal fun solveLinearSource(
         lastPoint = point
         val value = point.objective
         lastAccepted = if (value != null) {
-            publication.publish(rendering.render(point), SourceValue.Rational(value))
+            publication.publish(rendering.render(point), SourceValue.Rational(value)).also { published ->
+                if (published) {
+                    benchmarkProcessCpuNanos()?.let { cpu ->
+                        println("c benchIncumbentCpuNs=$cpu objective=$value")
+                    }
+                }
+            }
         } else {
             output.onSolution(rendering.render(point), null)
             points++
@@ -85,6 +91,7 @@ internal fun solveLinearSource(
         return
     }
     val incumbentAccepted = qualified.incumbent?.let(::publish) == true
+    benchmarkProcessCpuNanos()?.let { cpu -> println("c benchTerminalCpuNs=$cpu") }
     output.onLinearSourceResult(result)
     val nativeStats = result.linearSourceStats()
     val stats = nativeStats.copy(presolve = result.preparationStats ?: nativeStats.presolve)
