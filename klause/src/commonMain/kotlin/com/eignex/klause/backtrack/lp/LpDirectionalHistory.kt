@@ -349,10 +349,12 @@ internal class LpDirectionalHistory(
             ) continue
             val point = value(variable)
             val fraction = point - floor(point)
-            val eligible = open(variable) && fraction > DISTANCE_TOL && fraction < 1.0 - DISTANCE_TOL &&
+            val undecided = open(variable)
+            val eligible = undecided && fraction > DISTANCE_TOL && fraction < 1.0 - DISTANCE_TOL &&
                 (variable !is VarRef.Bool || point in 0.0..1.0)
             traceFlow("corroboration") {
-                "baseline=$baseline var=$variable eligible=$eligible point=$point downAge=$downAge upAge=$upAge " +
+                "baseline=$baseline var=$variable eligible=$eligible open=$undecided point=$point " +
+                    "allowance=$allowance work=$work downAge=$downAge upAge=$upAge " +
                     "downParent=${record.down.parentNode} upParent=${record.up.parentNode} " +
                     "downGain=${record.down.latest} upGain=${record.up.latest}"
             }
