@@ -510,6 +510,9 @@ internal class ResumableMinimize(
             LeafRealResult(LpVerdict.INDETERMINATE, doubleArrayOf())
     }
 
+    private val trialsNearestChild = solver.nearestChildTrial && pausable && !rebindable &&
+        !params.lpDirectionalGains && problem.numRealVars == 0 && params.onEvent != null
+
     // The engine records each node's LP solution here; the descent reads it for variable and value order.
     private val lpHints: LpHints? =
         if (params.lpPlan.branching) {
@@ -517,7 +520,10 @@ internal class ResumableMinimize(
                 sink.lp::observeDirectionalBranch, charge = { lpEngine.noteNodeOverhead(it) },
                 applyAdvice = params.lpDirectionalAdvice,
                 numericalCheckedHistory = !params.lpDirectionalGains && solver.lpSolveContext.numericalDeductions &&
-                    problem.numRealVars > 0 && (problem.numIntVars > 0 || problem.numBoolVars > 0))
+                    problem.numRealVars > 0 && (problem.numIntVars > 0 || problem.numBoolVars > 0),
+                nearestChildAllowance = if (trialsNearestChild) {
+                    { work -> !lpEngine.lpWorkAllowanceSpent(work) }
+                } else null)
         } else
             null
 
@@ -739,7 +745,8 @@ internal class ResumableMinimize(
         if (!deferredInstallation) checkInitialization()
         run = searchSession.openRun(problem.numBoolVars, traversal).also {
             it.recordComponentStops = params.onEvent != null
-            it.onChargedDecision = lpHints?.chargedDecisionReceipt(params.cancellation)
+            it.onChargedDecision = if (trialsNearestChild) ::commitNearestChild
+            else lpHints?.chargedDecisionReceipt(params.cancellation)
         }
         initialWork = slice.spent()
     }.iterator()
@@ -1751,6 +1758,11 @@ internal class ResumableMinimize(
         session.decisionLevel == 0 && lpEngine.automaticSparseTrial && !lpEngine.params.lpPlan.componentOwnership &&
             lpEngine.rootPrimalTargets?.let { !it.auxiliary && it.knownColumns == null } == true
 
+    private fun commitNearestChild(decision: SearchDecision) {
+        val event = lpHints?.commitNearestChild(decision, params.cancellation, lpEngine.propagator.state) ?: return
+        params.onEvent?.invoke(event)
+    }
+
     // LP guidance affects only branch order; the shared runner still owns every frame and retraction.
     private inner class LpGuidedBranching : BacktrackBranching {
         private var sourcePreference: Pair<RootPrimalTargets, Long>? = null
@@ -1805,6 +1817,10 @@ internal class ResumableMinimize(
             if (sourcePreference != null) {
                 val first = ordered.firstOrNull()
                 if (first === alternatives.firstOrNull()) sourceDecision = first
+            } else if (trialsNearestChild && ordered === alternatives) {
+                lpHints?.observeNearestChild(variable, ordered, params.cancellation) {
+                    lpEngine.propagator.state
+                }
             }
             return ordered
         }
