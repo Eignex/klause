@@ -10,6 +10,7 @@ import com.eignex.klause.backtrack.lp.pickRootComponent
 import com.eignex.klause.backtrack.lp.prepareRootComponentOrder
 import com.eignex.klause.backtrack.lp.prepareRootComponentTrial
 import com.eignex.klause.backtrack.selector.IndomainBest
+import com.eignex.klause.backtrack.selector.InputOrder
 import com.eignex.klause.backtrack.selector.SolutionGuided
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.lp.bounding.LpEngine
@@ -103,6 +104,7 @@ import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.saturatedAdd
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.math.ceil
+import kotlin.random.Random
 import kotlin.time.ComparableTimeMark
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TimeSource
@@ -1753,6 +1755,8 @@ internal class ResumableMinimize(
 
     // LP guidance affects only branch order; the shared runner still owns every frame and retraction.
     private inner class LpGuidedBranching : BacktrackBranching {
+        private val declarationOrder = !rebindable && solver.lpSolveContext.numericalDeductions &&
+            problem.numRealVars > 0 && problem.numIntVars > 0
         private var sourcePreference: Pair<RootPrimalTargets, Long>? = null
         private var sourceDecision: SearchDecision? = null
         private var sourceValueObserved = false
@@ -1776,6 +1780,7 @@ internal class ResumableMinimize(
         }
 
         override fun pick(session: PropagationSession): VarRef? {
+            if (declarationOrder) return InputOrder.pick(session, Random.Default)
             if (incumbents.current() == null && !preferFullRootValue(session)) {
                 lpEngine.pickRootComponent(session, params.cancellation)?.let {
                     lpHints?.selected(null)
