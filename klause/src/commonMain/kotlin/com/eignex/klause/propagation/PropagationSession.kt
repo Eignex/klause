@@ -1303,6 +1303,27 @@ class PropagationSession private constructor(
     /** Unified truth of a bool or atom literal — null when undetermined. */
     fun litTruth(lit: Int): Boolean? = state.litTruth(lit)
 
+    // Virtual bound atoms with the same truth on a live two-point domain share one graph coordinate.
+    internal fun twoEndpointLiteral(literal: Int): Int? {
+        val variable = Lit.variable(literal)
+        val boolCount = problem.numBoolVars
+        if (variable < boolCount) return literal.takeIf { needsBoolDecision(variable) }
+        val atom = variable - boolCount
+        val integer = state.atoms.intVar[atom]
+        if (!needsIntDecision(integer)) return null
+        val domain = intDomain(integer)
+        if (domain.min == Long.MAX_VALUE || domain.max != domain.min + 1L) return null
+        val threshold = state.atoms.threshold[atom]
+        fun holds(value: Long): Boolean = when (state.atoms.kind[atom]) {
+            AtomKind.GE -> value >= threshold
+            AtomKind.LE -> value <= threshold
+            AtomKind.EQ -> value == threshold
+        }
+        val upperTruth = holds(domain.max)
+        if (holds(domain.min) == upperTruth) return null
+        return Lit.make(boolCount + integer, Lit.evaluate(literal, upperTruth))
+    }
+
     /**
      * The clause that forced the current pin of Boolean variable [v], as `pinned ∨ antecedents`, or null for a
      * decision or a factor that records no antecedents. Lets a shared analyzer resolve through a CP-implied

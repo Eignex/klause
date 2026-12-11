@@ -3,6 +3,7 @@ package com.eignex.klause.lp.bounding
 import com.eignex.klause.lp.engine.FloatDeductionCertificate
 import com.eignex.klause.lp.engine.LpZeroObjectivePricing
 import com.eignex.klause.lp.relaxation.LpRelaxation
+import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.util.ExecutionControl
 
 /**
@@ -64,7 +65,7 @@ internal interface LpHintSink {
 
     fun recordProjectedBoxPrices(relaxation: LpRelaxation, certificate: FloatDeductionCertificate) {}
 
-    fun recordCitableFloatRay(relaxation: LpRelaxation, ray: LongArray) {}
+    fun recordCitableFloatConflict(session: PropagationSession, clause: IntArray) {}
 
     fun recordInfeasible() {}
 

@@ -39,7 +39,7 @@ internal class LpHints(
     private var passivePoint: LpRelaxation? = null
     private var passiveState: LpExactState? = null
     private val incidentTrace = if (traceIncidentChoices) OrdinaryIncidentForecast() else null
-    private val farkasCensus = if (traceIncidentChoices) OrdinaryFarkasCensus() else null
+    private val clauseCensus = if (traceIncidentChoices) OrdinaryClauseCensus() else null
     private var incidentPoint: LpRelaxation? = null
     private var incidentOwner: LpExactState? = null
     private var incidentCertificate: FloatDeductionCertificate? = null
@@ -52,8 +52,8 @@ internal class LpHints(
         }
     }
 
-    override fun recordCitableFloatRay(relaxation: LpRelaxation, ray: LongArray) {
-        farkasCensus?.record(relaxation, ray)
+    override fun recordCitableFloatConflict(session: PropagationSession, clause: IntArray) {
+        clauseCensus?.record(session, clause)
     }
     private var freshRecord = false
     private var objectiveRecorded = false
@@ -70,7 +70,7 @@ internal class LpHints(
 
     fun beginNode(depth: Int, bound: Double) {
         checkedHistory?.beginNode(depth, bound)
-        farkasCensus?.beginNode(bound)
+        clauseCensus?.beginNode(bound)
         clearPassivePoint()
         if (scopeModel != null) charge(1L)
         cutoff = bound
@@ -96,7 +96,6 @@ internal class LpHints(
 
     override fun recordObjective(relaxation: LpRelaxation, objective: Double) {
         checkedHistory?.recordOptimum(relaxation)
-        farkasCensus?.observeScope(relaxation)
         if (incidentPoint === relaxation) {
             incidentOwner = if (objective.isFinite()) relaxation.model.exactState else null
         }
@@ -397,7 +396,7 @@ internal class LpHints(
         val relaxation = incidentPoint ?: return
         val stamp = solveStamp
         trace.observe(variable, value(variable), alternatives, session, objective, cutoff, state, stamp,
-            relaxation, incidentCertificate, farkasCensus, ::value) {
+            relaxation, incidentCertificate, clauseCensus, ::value) {
             !cancelled() && freshRecord && solveStamp == stamp &&
                 state === incidentOwner && state === incidentPoint?.model?.exactState && state === owner()
         }
@@ -447,7 +446,7 @@ internal class LpHints(
 
     fun resetHistory() {
         checkedHistory?.clear()
-        farkasCensus?.clear()
+        clauseCensus?.clear()
         clearPassivePoint()
         if (scopeModel != null) {
             charge(2L)
