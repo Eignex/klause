@@ -2319,7 +2319,7 @@ internal class LpEngine(
 
     private fun sparseAdmissionQueryWork(config: LpConfig): Long {
         val cumulative = retainedRootCumulativeWork()
-        if (!config.permitsAutomaticSparse() || sparseTrialRequested ||
+        if (!config.permitsAutomaticSparse(params.portfolioSparseDefault) || sparseTrialRequested ||
             params.lpPlan.lpWorkBudgetFraction <= 0.0) return cumulative
         val remainingMillis = params.cancellation.deadline()?.let {
             (-it.elapsedNow()).inWholeMilliseconds.coerceAtLeast(0L)
@@ -2353,6 +2353,7 @@ internal class LpEngine(
                     sparseTrialAllowed = projectionAllowed,
                     sparseTrialWork = preparationWork, sparseTrialQueryWork = queryWork,
                     sourcePreparation = sourcePreparation, allowAutomaticSparse = true,
+                    portfolioSparseDefault = params.portfolioSparseDefault,
                     captureSparseAdmission = rootPointObservationEnabled) { admission ->
                     elementIndexes = admission.elementIndexes
                     admission.sparseTrial?.let { trial ->
