@@ -49,10 +49,12 @@ internal class LpCheckedDirectionalHistory(
         charge(4L)
         val previous = scope
         if (previous == null || !compatible(previous, relaxation)) {
+            if (previous != null) traceUncapped("SCOPE_CHANGED")
             history.clear(report = previous != null)
             scope = relaxation
             scopeCutoff = cutoff
         }
+        traceUncapped(if (relaxation === optimalPoint) "CHECKED_OPTIMUM" else "CHECKED_WITHOUT_OPTIMUM")
         point = relaxation
         history.record(bound, state.boundSnapshotIdentity)
     }
@@ -73,6 +75,7 @@ internal class LpCheckedDirectionalHistory(
     }
 
     fun branch(variable: VarRef, value: Double) {
+        if (point != null) traceUncapped(if (value.isFinite()) "BRANCH_VALUE" else "BRANCH_NO_VALUE")
         if (scope != null) history.branch(variable, if (point != null) value else Double.NaN)
     }
 
@@ -210,16 +213,25 @@ internal class LpCheckedDirectionalHistory(
         engine: LpEngine, variable: VarRef, value: Double, alternatives: List<SearchDecision>,
     ): List<SearchDecision> {
         val current = point ?: return alternatives
-        if (alternatives.size != 2 || !value.isFinite() || engine.params.cancellation() ||
-            !engine.ownsCheckedBranchPoint(current.model)
-        ) return alternatives
+        val decline = when {
+            alternatives.size != 2 -> "ORDER_ALTERNATIVE_COUNT"
+            !value.isFinite() -> "ORDER_NO_VALUE"
+            engine.params.cancellation() -> "ORDER_CANCELLED"
+            !engine.ownsCheckedBranchPoint(current.model) -> "ORDER_FOREIGN_POINT"
+            else -> null
+        }
+        if (decline != null) {
+            traceUncapped(decline)
+            return alternatives
+        }
         charge(4L)
         val first = alternatives[0]
         val second = alternatives[1]
         val split = floor(value)
-        val firstIsUp = side(variable, first, split) ?: return alternatives
-        val secondIsUp = side(variable, second, split) ?: return alternatives
-        if (firstIsUp == secondIsUp) return alternatives
+        val firstIsUp = side(variable, first, split) ?: return alternatives.also { traceUncapped("ORDER_NONADJACENT") }
+        val secondIsUp = side(variable, second, split) ?: return alternatives.also { traceUncapped("ORDER_NONADJACENT") }
+        if (firstIsUp == secondIsUp) return alternatives.also { traceUncapped("ORDER_NONADJACENT") }
+        traceUncapped(if (current === optimalPoint) "ORDER_ADJACENT_OPTIMUM" else "ORDER_ADJACENT_WITHOUT_OPTIMUM")
         if (!probesRetired && current === optimalPoint && !history.estimate(variable, value).isFinite()) {
             initialize(engine, current, variable, value)
         }
@@ -308,7 +320,10 @@ internal class LpCheckedDirectionalHistory(
     }
 
     fun clear() {
-        if (scope != null) history.clear()
+        if (scope != null) {
+            traceUncapped("SCOPE_CLEARED")
+            history.clear()
+        }
         scope = null
         point = null
         optimalPoint = null
@@ -320,6 +335,10 @@ internal class LpCheckedDirectionalHistory(
     }
 
     private fun report(stage: String) = observe("NUMERICAL_CHECKED_HISTORY_" + stage)
+
+    private fun traceUncapped(stage: String) {
+        if (cutoff == Double.POSITIVE_INFINITY) report("UNCAPPED_$stage")
+    }
 
     private companion object {
         const val APPLY_VARIABLE = true
