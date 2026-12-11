@@ -379,3 +379,10 @@ klause-generated-4646-v1/relay-40
 klause-generated-4646-v1/relay-144
 klause-generated-4646-v1/drift-72
 klause-generated-4646-v1/drift-256
+
+# #4652 first use covers two independent numerical branching lineages and their related encodings.
+# Reservation: https://github.com/Eignex/klause/pull/5153
+# Execution freeze SHA-256: 48cc18251ebb1185df573125267547088b3a120c1629e55d8d022b1a80b38e05
+# Authenticated publication receipt SHA-256: 6cd5cc935f7f46533080b68b5ddbb1b23739281eb7e421530df64573f562466a
+klause-generated-4652-v3/lineage-a
+klause-generated-4652-v3/lineage-b
