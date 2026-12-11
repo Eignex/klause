@@ -33,6 +33,7 @@ import com.eignex.klause.solver.result.LpStats
 import com.eignex.klause.solver.result.PresolveStats
 import com.eignex.klause.solver.result.SearchEvent
 import com.eignex.klause.solver.result.SolveStats
+import com.eignex.klause.solver.search.VarRef
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.process.printErrorLine
@@ -560,7 +561,11 @@ internal fun describeEvent(e: SearchEvent, t: Long, worker: String? = null): Str
             "[$t ms] ordinary-incident-frame$who index=${e.index} depth=${e.depth} cutoff=${e.cutoff}" +
                 " firstFloor=${e.firstFloor} secondFloor=${e.secondFloor}" +
                 " firstPriced=${e.firstPriced} secondPriced=${e.secondPriced}" +
-                " ordinary=${e.ordinary} deferred=${e.deferred}"
+                " ordinary=${e.ordinary} deferred=${e.deferred}" +
+                " rivals=" + e.rivals.joinToString(",") { floor ->
+                    val kind = if (floor.variable is VarRef.Bool) "b" else "i"
+                    "$kind:${floor.variable.varId}:${floor.split}:${floor.low}:${floor.high}"
+                }.ifEmpty { "-" }
         is SearchEvent.OrdinaryIncidentChild ->
             "[$t ms] ordinary-incident-child$who index=${e.index} ordinary=${e.ordinary} cutoff=${e.cutoff}" +
                 " pruned=${e.pruned} compatible=${e.compatible}"
