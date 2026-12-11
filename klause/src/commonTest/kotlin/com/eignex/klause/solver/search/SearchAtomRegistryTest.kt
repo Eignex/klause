@@ -216,6 +216,16 @@ class SearchAtomRegistryTest {
     }
 
     @Test
+    fun `checking several premises should pay once for shared descendants`() {
+        val session = SearchSession(emptyList(), atoms = SearchAtomRegistry(1))
+        session.push(SearchDecision.Bool(0))
+        val shared = SearchAtomPremise.All(listOf(SearchAtomPremise.Asserted(SearchDecision.Bool(0))))
+        val premises = List(2) { SearchAtomPremise.All(listOf(shared)) }
+
+        assertTrue(session.canExplainAllAtoms(premises, maxNodes = 6))
+    }
+
+    @Test
     fun `a shared premise graph with an unavailable leaf should decline its whole explanation`() {
         val session = SearchSession(emptyList(), atoms = SearchAtomRegistry(1))
         session.push(SearchDecision.Bool(0))
