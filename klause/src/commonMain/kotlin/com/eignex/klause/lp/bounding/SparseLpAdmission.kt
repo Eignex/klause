@@ -53,6 +53,10 @@ internal class SparseLpAdmission(val metrics: Map<String, Long>, val sourceLayou
     val work: Long get() = metrics["PreparationWork"] ?: 0L
 }
 
+internal fun LpConfig.permitsAutomaticSparse(portfolioDefault: Boolean): Boolean =
+    permitsAutomaticSparse() || (portfolioDefault && LpTechnique.AUTOMATIC_SPARSE !in overrides &&
+        LpTechnique.SPARSE_TRIAL.timing in emphasis.timings && overrides[LpTechnique.SPARSE_TRIAL] != false)
+
 internal fun permitsDefaultSparseShape(problem: Problem, rows: Long): Boolean =
     problem.numBoolVars == 0 && problem.numRealVars == 0 && sparseShapeFits(rows, problem.numIntVars.toLong()) &&
         rows * rows <= SPARSE_LP_MAX_FACTOR_WORK
