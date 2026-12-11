@@ -108,6 +108,13 @@ internal class LpDirectionalHistory(
         return !direction.stable && !direction.saw(scope)
     }
 
+    fun hasPairedSamples(variable: VarRef): Boolean {
+        val history = gains[variable] ?: return false
+        expire(history.down)
+        expire(history.up)
+        return history.down.count > 0 && history.up.count > 0
+    }
+
     fun recordProbe(variable: VarRef, point: Double, up: Boolean, bound: Double, scope: Any) {
         if (pointScope !== scope || !point.isFinite()) return
         val fraction = point - floor(point)
