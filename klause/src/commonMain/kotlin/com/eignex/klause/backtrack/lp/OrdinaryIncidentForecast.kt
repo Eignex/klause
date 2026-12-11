@@ -64,17 +64,19 @@ internal class OrdinaryIncidentForecast {
         val secondFloor = secondBox?.let(projection::floor)
         val firstPriced = firstBox?.let { priced(it, session, relaxation, certificate, cancelled) }
         val secondPriced = secondBox?.let { priced(it, session, relaxation, certificate, cancelled) }
-        val rivals = rivalFloors(variable, session, relaxation, projection, value, cancelled)
+        val rivals = rivalFloors(variable, session, relaxation, projection, certificate, value, cancelled)
         if (!current()) return
         pending = Pending(Frame(ordinary, deferred, cutoff, firstFloor, secondFloor, firstPriced, secondPriced, rivals),
             owner, stamp)
     }
 
+    @Suppress("LongParameterList")
     private fun rivalFloors(
         ordinary: VarRef,
         session: PropagationSession,
         relaxation: LpRelaxation,
         projection: LinearSplitBoxProjection,
+        certificate: FloatDeductionCertificate?,
         value: (VarRef) -> Double,
         cancelled: () -> Boolean,
     ): List<SearchEvent.IncidentSplitFloor> = buildList {
@@ -89,9 +91,13 @@ internal class OrdinaryIncidentForecast {
             if (variable == ordinary) continue
             val split = fractionalFloor(value(variable)) ?: continue
             val alternatives = liveAlternatives(session, variable, split) ?: continue
-            val low = projection.child(alternatives[0], cancelled)?.let(projection::floor)
-            val high = projection.child(alternatives[1], cancelled)?.let(projection::floor)
-            add(SearchEvent.IncidentSplitFloor(variable, split, low, high))
+            val low = projection.child(alternatives[0], cancelled)
+            val high = projection.child(alternatives[1], cancelled)
+            add(SearchEvent.IncidentSplitFloor(
+                variable, split, low?.let(projection::floor), high?.let(projection::floor),
+                low?.let { priced(it, session, relaxation, certificate, cancelled) },
+                high?.let { priced(it, session, relaxation, certificate, cancelled) },
+            ))
         }
     }
 

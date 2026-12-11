@@ -564,7 +564,8 @@ internal fun describeEvent(e: SearchEvent, t: Long, worker: String? = null): Str
                 " ordinary=${e.ordinary} deferred=${e.deferred}" +
                 " rivals=" + e.rivals.joinToString(",") { floor ->
                     val kind = if (floor.variable is VarRef.Bool) "b" else "i"
-                    "$kind:${floor.variable.varId}:${floor.split}:${floor.low}:${floor.high}"
+                    "$kind:${floor.variable.varId}:${floor.split}:${floor.low}:${floor.high}:" +
+                        "${floor.pricedLow}:${floor.pricedHigh}"
                 }.ifEmpty { "-" }
         is SearchEvent.OrdinaryIncidentChild ->
             "[$t ms] ordinary-incident-child$who index=${e.index} ordinary=${e.ordinary} cutoff=${e.cutoff}" +
