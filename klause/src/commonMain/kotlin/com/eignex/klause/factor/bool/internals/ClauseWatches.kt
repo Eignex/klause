@@ -4,9 +4,6 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.propagation.PropagationState
 
-internal fun litTrueInPropState(state: PropagationState, literals: IntArray, idx: Int): Boolean =
-    state.litTrue(literals[idx])
-
 internal fun litFalseInPropState(state: PropagationState, literals: IntArray, idx: Int): Boolean =
     state.litFalse(literals[idx])
 
