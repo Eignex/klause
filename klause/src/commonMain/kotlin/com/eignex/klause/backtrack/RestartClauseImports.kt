@@ -20,7 +20,7 @@ internal class RestartClauseImports(private val cp: CpSearchComponent) {
         }
     }
 
-    fun advance(context: SearchContext, pausable: Boolean): SearchRunDisposition {
+    fun advance(context: SearchContext): SearchRunDisposition {
         val root = fixpoint ?: return SearchRunDisposition.Continue
         while (!context.cancelled()) {
             val result = root.next() ?: continue
@@ -31,7 +31,7 @@ internal class RestartClauseImports(private val cp: CpSearchComponent) {
                 ComponentResult.Indeterminate -> SearchRunDisposition.Indeterminate
             }
         }
-        return if (pausable) SearchRunDisposition.Pause else SearchRunDisposition.Indeterminate
+        return SearchRunDisposition.Pause
     }
 
     fun abandon() {
