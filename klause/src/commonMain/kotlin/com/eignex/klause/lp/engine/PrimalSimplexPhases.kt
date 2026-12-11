@@ -6,7 +6,7 @@ import kotlin.math.abs
 
 internal class PrimalSimplexPhases(
     basis: SimplexBasisLifecycle,
-    workspace: SimplexWorkspace,
+    private val workspace: SimplexWorkspace,
     private val control: SimplexSolveControl,
     private val observations: SimplexObservations,
     private val operations: PrimalBasisOperations,
@@ -14,9 +14,6 @@ internal class PrimalSimplexPhases(
 ) {
     private val basicVar = basis.basicVar
     private val status = basis.status
-    private val phaseOneBeta = workspace.phaseOneBeta
-    private val phaseOneGradient = workspace.phaseOneGradient
-    private val phaseOneDuals = workspace.phaseOneDuals
     private val alphaValues = workspace.alphaValues
     private val work = control.work
     private val progressTrace: SimplexProgressTrace? get() = monitor.trace
@@ -59,13 +56,14 @@ internal class PrimalSimplexPhases(
     ): PrimalPhaseResult {
         val m = model.m
         val numVars = model.numVars
-        val beta = operations.basicValues(phaseOneBeta)
+        val phaseOne = workspace.phaseOne
+        val beta = operations.basicValues(phaseOne.beta)
         if (control.workExhausted()) {
             observations.termination = LpFloatTermination.WORK
             return PrimalPhaseResult.FAILED
         }
-        val gamma = phaseOneGradient
-        val pi = phaseOneDuals
+        val gamma = phaseOne.gradient
+        val pi = phaseOne.duals
         val alphaBuf = alphaValues
         var valueUpdates = 0
         while (control.iterationsRemain(progress)) {

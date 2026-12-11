@@ -2869,10 +2869,11 @@ internal class RevisedSimplex(
                 PrimalPhaseResult.BASIS_CHANGED -> IterationResult.BASIS_CHANGED
                 PrimalPhaseResult.INFEASIBLE -> {
                     if (model.exactState != null) {
-                        infeasibleRay = DoubleArray(m) { numerical.sourceDual(it, workspace.phaseOneDuals[it]) }
+                        val duals = workspace.phaseOne.duals
+                        infeasibleRay = DoubleArray(m) { numerical.sourceDual(it, duals[it]) }
                         solvedExactState = model.exactState
                         basisLifecycle.kept = true
-                        basicValueCache.retain(model, numerical, status, workspace.phaseOneBeta)
+                        basicValueCache.retain(model, numerical, status, workspace.phaseOne.beta)
                     }
                     IterationResult.FAILED
                 }

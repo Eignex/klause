@@ -11,9 +11,7 @@ internal class SimplexWorkspace(m: Int, numVars: Int) {
     val boundChange = DoubleArray(m)
     val dualBeta = DoubleArray(m)
     val primalBeta = DoubleArray(m)
-    val phaseOneBeta = DoubleArray(m)
-    val phaseOneGradient = DoubleArray(m)
-    val phaseOneDuals = DoubleArray(m)
+    val phaseOne by lazy(LazyThreadSafetyMode.NONE) { PhaseOne(m) }
     val alphaValues = DoubleArray(m)
     val pivotRowEntries = DoubleArray(numVars)
     val enteringRatios = DoubleArray(numVars)
@@ -34,6 +32,12 @@ internal class SimplexWorkspace(m: Int, numVars: Int) {
 
     fun beginDualPass() {
         columnEpochs.fill(0)
+    }
+
+    class PhaseOne(rows: Int) {
+        val beta = DoubleArray(rows)
+        val gradient = DoubleArray(rows)
+        val duals = DoubleArray(rows)
     }
 }
 
