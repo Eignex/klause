@@ -1355,7 +1355,8 @@ internal class ResumableMinimize(
             for (frame in checkNotNull(incidentTrail)) {
                 val retained = prefix.getOrNull(frame.depth - 1)
                 if (retained !== frame.ordinary && retained !== frame.deferred) continue
-                put(frame.index, buildString(frame.rivals.size) {
+                put(frame.index, buildString(frame.rivals.size + 1) {
+                    append(if (retained === frame.ordinary) 'o' else 'd')
                     for (rival in frame.rivals) {
                         val lower = when (val variable = rival.variable) {
                             is VarRef.Bool -> !sample.boolValue(variable.varId)
