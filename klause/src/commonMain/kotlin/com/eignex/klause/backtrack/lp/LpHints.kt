@@ -26,13 +26,13 @@ internal class LpHints(
     private val charge: (Long) -> Unit = {},
     private val applyAdvice: Boolean = true,
     numericalCheckedHistory: Boolean = false,
-    nearestChildTrial: Boolean = false,
+    nearestChildTrial: ((Long) -> Boolean)? = null,
 ) : LpHintSink {
     private val collect = directionalGains && numIntVars.toLong() + numBoolVars <= 8192L
     private val history = LpDirectionalHistory(observe, charge = charge)
     private val checkedHistory = if (numericalCheckedHistory) LpCheckedDirectionalHistory(applyAdvice, observe, charge)
     else null
-    private val nearestChild = if (nearestChildTrial) LpNearestChildTrial(applyAdvice, observe, charge) else null
+    private val nearestChild = nearestChildTrial?.let { LpNearestChildTrial(applyAdvice, observe, charge, it) }
     private val passiveChoice = if (collect) LpPassiveVariableChoice(applyAdvice, observe, charge) else null
     private val passiveValues = if (collect) LpPassiveValueChoice(applyAdvice, observe, charge) else null
     private val passiveCollection = if (collect) LpPassiveCollection(observe, charge) else null
@@ -360,11 +360,12 @@ internal class LpHints(
 
     fun orderNearestChild(
         variable: VarRef,
+        depth: Int,
         alternatives: List<SearchDecision>,
         cancelled: ExecutionControl,
         owner: () -> LpExactState?,
     ): List<SearchDecision> =
-        nearestChild?.order(variable, value(variable), cutoff, alternatives, cancelled, owner) ?: alternatives
+        nearestChild?.order(variable, value(variable), cutoff, depth, alternatives, cancelled, owner) ?: alternatives
 
     fun commitNearestChild(
         decision: SearchDecision,
@@ -408,6 +409,7 @@ internal class LpHints(
 
     fun resetHistory() {
         checkedHistory?.clear()
+        nearestChild?.clearHistory()
         clearPassivePoint()
         if (scopeModel != null) {
             charge(2L)
