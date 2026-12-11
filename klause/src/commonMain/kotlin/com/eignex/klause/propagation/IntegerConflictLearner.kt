@@ -2,6 +2,8 @@ package com.eignex.klause.propagation
 
 import com.eignex.klause.factor.arithmetic.internals.linearLazyReason
 import com.eignex.klause.ir.Lit
+import com.eignex.util.collections.LongArrayList
+import com.eignex.util.collections.LongHashSet
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.CheckedLongOverflowException
 import com.eignex.util.numbers.abs
@@ -61,11 +63,28 @@ internal class IntegerConflictLearner(private val state: PropagationState) {
         if (row.minimum(state, budget = budget) <= row.bound) return decline("seed-not-conflicting")
         if (factorId >= state.baseFactorCount) state.integerRowRetainedSeedUses++
         val used = mutableSetOf<Pair<Int, Int>>()
+        var precedingPremise: IntegerConflictRow? = null
+        var ranking: EndpointRanking? = null
         while (true) {
             budget.spend()
-            val event = reason(row, used) ?: return decline("no-qualified-endpoint")
+            val premise = precedingPremise
+            val event = when {
+                premise == null -> reason(row, used)
+                ranking == null -> {
+                    budget.spend(bytes = 512)
+                    val activeRanking = EndpointRanking()
+                    activeRanking.register(row, used)
+                    ranking = activeRanking
+                    activeRanking.bestReason(row)
+                }
+                else -> {
+                    ranking.register(premise, used)
+                    ranking.bestReason(row)
+                }
+            } ?: return decline("no-qualified-endpoint")
             budget.spend(bytes = 48)
             used.add(event.key)
+            precedingPremise = event.row
             state.arithmeticLearningTrace?.row("integer.pivot-row", event.row, state, event.trail)
             val combination = event.combination
             row = combination.reduced(state, budget = budget) ?: combination
@@ -162,6 +181,82 @@ internal class IntegerConflictLearner(private val state: PropagationState) {
             qualifiedReason(row, index, (priority shr Int.SIZE_BITS).toInt())?.let { return it }
         }
         return null
+    }
+
+    private inner class EndpointRanking {
+        private val registered = LongHashSet()
+        private val heap = LongArrayList()
+        private val deferred = LongArrayList()
+
+        fun register(source: IntegerConflictRow, used: Set<Pair<Int, Int>>) {
+            // Positive combinations can introduce a signed coordinate only from the incoming premise.
+            for (index in source.variables.indices) {
+                budget.spend()
+                val variable = source.variables[index]
+                val lower = source.coefficients[index] > BIG_ZERO
+                val coordinate = (variable.toLong() shl 1) or if (lower) 1L else 0L
+                if (coordinate in registered) continue
+                budget.spend(bytes = 80)
+                registered.add(coordinate)
+                val factorId = if (lower) state.intMinReason[variable] else state.intMaxReason[variable]
+                if (!state.hasIntegerArithmeticSource(factorId)) continue
+                val trail = endpointTrail(variable, lower, factorId) ?: continue
+                if ((variable to if (lower) trail else trail.inv()) in used) continue
+                val priority = (trail.toLong() shl Int.SIZE_BITS) or (coordinate.inv() and 0xFFFF_FFFFL)
+                add(priority)
+            }
+        }
+
+        fun bestReason(row: IntegerConflictRow): BoundEvent? {
+            for (index in 0 until deferred.size) add(deferred[index])
+            deferred.clear()
+            while (heap.size > 0) {
+                val priority = removeHighest()
+                val coordinate = priority.toInt().inv()
+                val variable = coordinate ushr 1
+                budget.spend(Int.SIZE_BITS.toLong() - row.variables.size.countLeadingZeroBits())
+                val index = row.variables.binarySearch(variable)
+                val lower = (coordinate and 1) != 0
+                if (index >= 0 && (row.coefficients[index] > BIG_ZERO) == lower) {
+                    val trail = (priority shr Int.SIZE_BITS).toInt()
+                    qualifiedReason(row, index, trail)?.let { return it }
+                }
+                // Absence or a failed combination applies to this resolvent only.
+                deferred.add(priority)
+            }
+            return null
+        }
+
+        private fun add(priority: Long) {
+            budget.spend()
+            var child = heap.size
+            heap.add(priority)
+            while (child > 0) {
+                budget.spend()
+                val parent = (child - 1) ushr 1
+                if (heap[parent] >= priority) break
+                heap[child] = heap[parent]
+                child = parent
+            }
+            heap[child] = priority
+        }
+
+        private fun removeHighest(): Long {
+            val highest = heap[0]
+            val last = heap.last()
+            heap.truncateTo(heap.size - 1)
+            var index = 0
+            while (index < heap.size / 2) {
+                budget.spend()
+                var child = index * 2 + 1
+                if (child + 1 < heap.size && heap[child + 1] > heap[child]) child++
+                if (heap[child] <= last) break
+                heap[index] = heap[child]
+                index = child
+            }
+            if (heap.size > 0) heap[index] = last
+            return highest
+        }
     }
 
     private fun endpointTrail(variable: Int, lower: Boolean, factorId: Int): Int? {
