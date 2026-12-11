@@ -1,7 +1,7 @@
 package com.eignex.klause.lp.engine
 
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.util.arrays.argsortByIntKey
+import com.eignex.util.arrays.argsortBy
 import kotlin.math.abs
 
 internal enum class CrashBasisDecline {
@@ -55,20 +55,25 @@ internal fun triangularCrashBasis(
 
     val supportRows = Array(model.n) { IntArray(0) }
     val supportValues = Array(model.n) { DoubleArray(0) }
+    val violatedSupport = violatedRows?.let { IntArray(model.n) }
     val eligible = BooleanArray(model.n)
     for (column in 0 until model.n) {
         if (cancellation()) return result(decline = CrashBasisDecline.CANCELLED)
         val rows = ArrayList<Int>()
         val values = ArrayList<Double>()
+        var violations = 0
         model.forEachInColumnD(column) { row, value ->
             if (value != 0.0) {
                 rows += row
                 values += value
+                if (violatedRows?.get(row) == true) violations++
             }
         }
-        if (!charge(rows.size.toLong() + 1L)) return result(decline = CrashBasisDecline.RESOURCE_LIMIT)
+        val supportWork = if (violatedSupport == null) rows.size.toLong() else 2L * rows.size
+        if (!charge(supportWork + 1L)) return result(decline = CrashBasisDecline.RESOURCE_LIMIT)
         supportRows[column] = rows.toIntArray()
         supportValues[column] = values.toDoubleArray()
+        if (violatedSupport != null) violatedSupport[column] = violations
         eligible[column] = model.exactCost(column).isZero && rows.isNotEmpty()
         if (eligible[column]) candidates++
     }
@@ -78,12 +83,16 @@ internal fun triangularCrashBasis(
     val headings = IntArray(model.m) { model.slackCol(it) }
     if (violatedRows != null) {
         passes++
-        val sortWork = model.n.toLong() * (1L + Int.SIZE_BITS - model.n.countLeadingZeroBits())
+        val violations = checkNotNull(violatedSupport)
+        val sortWork = 2L * model.n * (1L + Int.SIZE_BITS - model.n.countLeadingZeroBits())
         if (workLimit > 0L && sortWork > workLimit - work) {
             return result(decline = CrashBasisDecline.RESOURCE_LIMIT)
         }
         charge(sortWork)
-        val order = argsortByIntKey(model.n) { supportRows[it].size }
+        val order = argsortBy(model.n) { left, right ->
+            val violated = violations[left].compareTo(violations[right])
+            if (violated != 0) violated else supportRows[left].size.compareTo(supportRows[right].size)
+        }
         for (column in order) {
             if (!eligible[column]) continue
             if (cancellation()) return result(decline = CrashBasisDecline.CANCELLED)

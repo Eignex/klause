@@ -43,6 +43,25 @@ class CrashBasisTest {
     }
 
     @Test
+    fun `a column covering fewer violated rows should leave another opening pivot`() {
+        val builder = LpBuilder()
+        val wideActive = builder.addVar(0L, 10L)
+        val narrowActive = builder.addVar(0L, 10L)
+        builder.addRow(intArrayOf(wideActive, narrowActive), longArrayOf(1L, 1L), Relation.GE, 1L)
+        builder.addRow(intArrayOf(wideActive), longArrayOf(1L), Relation.GE, 1L)
+        builder.addRow(intArrayOf(narrowActive), longArrayOf(1L), Relation.GE, 0L)
+        builder.addRow(intArrayOf(narrowActive), longArrayOf(1L), Relation.GE, 0L)
+        val model = builder.build(Sense.MINIMIZE)
+
+        val attempt = triangularCrashBasis(model, violatedRows = booleanArrayOf(true, true, false, false))
+
+        assertContentEquals(
+            intArrayOf(narrowActive, wideActive, model.slackCol(2), model.slackCol(3)),
+            assertNotNull(attempt.basis).basicVars,
+        )
+    }
+
+    @Test
     fun `nonbasic seats should follow exact reduced cost signs`() {
         val builder = LpBuilder()
         val basic = builder.addVar(0L, 10L)
