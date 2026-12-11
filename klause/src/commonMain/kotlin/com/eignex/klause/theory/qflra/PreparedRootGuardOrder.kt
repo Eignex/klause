@@ -66,11 +66,12 @@ internal fun preparedRootGuardOrder(
         stop.charge(row.row.size.toLong() + 1L)
         if (stop()) return emptyList()
         val variable = row.row.activator
-        if (variable < 0 || booleans[variable] >= 0) continue
+        if (variable < 0 || booleans[variable] >= 0 || row.booleans.any { it != variable && booleans[it] < 0 }) continue
         for (positive in listOf(true, false)) {
             val literal = Lit.make(variable, positive)
             if (reach[literal] == 0) continue
             val comparison = row.form.comparison(positive) { booleans[it] == LIRA_TRUE }
+            if (comparison.op == LinearOp.NE) continue
             val gap = violationAt(comparison, approximate)
             if (gap > 0.0 && gap.isFinite()) proposals += RootGuardChoice(literal, comparison, reach[literal], gap)
         }
