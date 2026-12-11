@@ -22,6 +22,7 @@ import com.eignex.klause.solver.search.SearchModel
 import com.eignex.klause.solver.search.SearchModelBlocker
 import com.eignex.klause.solver.search.SearchModelKey
 import com.eignex.klause.solver.search.SearchSession
+import com.eignex.klause.solver.search.canExplainAllAtoms
 import com.eignex.klause.solver.search.canExplainAtoms
 import com.eignex.klause.solver.search.explainAtoms
 import com.eignex.util.collections.IntArrayList
@@ -32,6 +33,8 @@ import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.maxOf
 import com.eignex.util.numbers.minus
 import com.eignex.util.numbers.plus
+
+private const val INTEGER_PREMISE_WORK_PER_ENDPOINT = 128
 
 /**
  * The finite-domain participant in a shared search session.
@@ -126,17 +129,21 @@ class CpSearchComponent(
                     SearchAtomPremise.All(listOf(context.intLowerBoundPremise(source),
                         context.intUpperBoundPremise(source)))
                 }
-                if (!context.canExplainAtoms(premise, maxNodes = 128)) {
+                if (!context.canExplainAtoms(premise, maxNodes = INTEGER_PREMISE_WORK_PER_ENDPOINT)) {
                     return false
                 }
             }
+            val premises = ArrayList<SearchAtomPremise>()
             for (variable in learned.row.variables) {
                 if (context.cancelled()) return false
                 val source = sourceIntId(variable)
-                if (!context.canExplainAtoms(context.intLowerBoundPremise(source), maxNodes = 128)) return false
-                if (!context.canExplainAtoms(context.intUpperBoundPremise(source), maxNodes = 128)) return false
+                premises.add(context.intLowerBoundPremise(source))
+                premises.add(context.intUpperBoundPremise(source))
             }
-            return !context.cancelled()
+            // Both bounds can share subproofs. Fund one traversal with their combined reference allowance.
+            val maxNodes = (1L + premises.size.toLong() * INTEGER_PREMISE_WORK_PER_ENDPOINT)
+                .coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+            return context.canExplainAllAtoms(premises, maxNodes) && !context.cancelled()
         } catch (_: CheckedLongOverflowException) {
             return false
         } catch (_: FinitePropagationInterrupted) {
