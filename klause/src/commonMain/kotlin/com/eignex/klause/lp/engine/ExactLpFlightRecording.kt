@@ -10,3 +10,6 @@ internal inline fun <T> recordExactLpStage(stage: String, depth: Int, detail: St
         finish()
     }
 }
+
+internal inline fun <T> recordExactLpRootStage(stage: String, depth: Int, detail: String = "", action: () -> T): T =
+    if (depth == 0) recordExactLpStage(stage, depth, detail, action) else action()
