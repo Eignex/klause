@@ -179,6 +179,12 @@ class ExecutionOption<T> private constructor(internal val id: String, private va
         internal val sourceFractionalMir: ExecutionOption<Boolean> =
             ExecutionOption("source-fractional-mir", ValueKind.BOOLEAN)
 
+        internal val sourceCutReceiptOnly: ExecutionOption<Boolean> =
+            ExecutionOption("source-cut-receipt-only", ValueKind.BOOLEAN)
+
+        internal val sourceCutScopeTrace: ExecutionOption<Boolean> =
+            ExecutionOption("source-cut-scope-trace", ValueKind.BOOLEAN)
+
         /** Bounded advisory incumbent completion under the exact companion's existing allowance. */
         val sourceIncumbentCompletion: ExecutionOption<Boolean> =
             ExecutionOption("source-incumbent-completion", ValueKind.BOOLEAN)
@@ -672,7 +678,8 @@ class ExecutionOption<T> private constructor(internal val id: String, private va
                 presolveProbePerVar, presolveProbeTotal,
                 nodeLimit, openWorkLimit, sourceLpWorkLimit, sourceLpAllocationLimit, sourceLpOperations, sourceCuts,
                 sourcePointCuts, sourceCutBranching, sourceProofLearning, sourceReliabilityBranching,
-                sourceAggregateCuts, sourceRootAcceptedBound, sourceFractionalMir, sourceIncumbentCompletion,
+                sourceAggregateCuts, sourceRootAcceptedBound, sourceFractionalMir, sourceCutReceiptOnly,
+                sourceCutScopeTrace, sourceIncumbentCompletion,
                 sourceRefutationCenterStep,
                 sourceRefutationReuse,
                 sourceRefutationPropagation,
