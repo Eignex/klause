@@ -101,7 +101,8 @@ internal class LpCheckedDirectionalHistory(
             engine.params.cancellation()
         ) return baseline
         charge(2L)
-        var bestScore = history.estimate(baseline, value(baseline))
+        val baselinePoint = value(baseline)
+        var bestScore = history.estimate(baseline, baselinePoint)
         if (!bestScore.isFinite()) {
             report("VARIABLE_REFERENCE_MISSING")
             return baseline
@@ -126,8 +127,11 @@ internal class LpCheckedDirectionalHistory(
         }
         if (available) report("VARIABLE_CANDIDATE")
         if (!available && !variableProbeAttempted) {
-            val challenger = initializeChallenger(engine, session, current, baseline, value)
-            if (challenger != null && history.score(challenger, value(challenger)) > bestScore) best = challenger
+            val reference = history.bestObservedScore(baseline, baselinePoint)
+            if (reference.isFinite()) {
+                val challenger = initializeChallenger(engine, session, current, baseline, reference, value)
+                if (challenger != null && history.score(challenger, value(challenger)) > bestScore) best = challenger
+            }
         }
         if (best == baseline || engine.params.cancellation() || !engine.ownsCheckedBranchPoint(current.model)) {
             return baseline
@@ -140,7 +144,7 @@ internal class LpCheckedDirectionalHistory(
 
     private fun initializeChallenger(
         engine: LpEngine, session: PropagationSession, current: LpRelaxation,
-        baseline: VarRef, value: (VarRef) -> Double,
+        baseline: VarRef, referenceScore: Double, value: (VarRef) -> Double,
     ): VarRef? {
         val anchor = current.model.exactState?.boundSnapshotIdentity ?: return null
         if (anchor === variableCensusParent || engine.params.cancellation()) return null
@@ -157,6 +161,7 @@ internal class LpCheckedDirectionalHistory(
         charge(scan)
         probeWork += scan
         var fractional = false
+        var observed = false
         var chosen: VarRef? = null
         var bestFraction = 1e-6
         for (column in current.colVarId.indices) {
@@ -173,13 +178,21 @@ internal class LpCheckedDirectionalHistory(
             val fraction = minOf(offset, 1.0 - offset)
             if (!fraction.isFinite() || fraction <= 1e-6 || bool && point !in 0.0..1.0) continue
             fractional = true
-            if (fraction <= bestFraction || !history.hasPairedSamples(candidate)) continue
+            if (fraction <= bestFraction) continue
+            val observedScore = history.bestObservedScore(candidate, point)
+            if (!observedScore.isFinite()) continue
+            observed = true
+            if (observedScore <= referenceScore) continue
             if (!history.needsProbe(candidate, false, anchor) && !history.needsProbe(candidate, true, anchor)) continue
             chosen = candidate
             bestFraction = fraction
         }
         if (chosen == null) {
-            report(if (fractional) "VARIABLE_INIT_NO_HISTORY" else "VARIABLE_INIT_NO_RIVAL")
+            report(when {
+                observed -> "VARIABLE_INIT_NO_ELIGIBLE_HISTORY"
+                fractional -> "VARIABLE_INIT_NO_HISTORY"
+                else -> "VARIABLE_INIT_NO_RIVAL"
+            })
             return null
         }
         variableProbeAttempted = true
