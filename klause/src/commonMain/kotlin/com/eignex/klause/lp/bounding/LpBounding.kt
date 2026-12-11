@@ -626,11 +626,18 @@ internal fun LpEngine.sparseSafePrune(
     numerical?.let { hints?.recordNumericalObjectiveBound(boundRel, it.lowerBound) }
     val cert = if (numericalDeductions) {
         // The objective box and half the LP duals fix columns the LP duals leave free, as the exact alternatives do.
+        var half: FloatDeductionCertificate? = null
         if (canFix) for (share in doubleArrayOf(0.0, 0.5)) {
             val duals = DoubleArray(boundRes.duals.size) { boundRes.duals[it] * share }
             val node = checkNotNull(nodeView)
-            FloatDeductionCertificate.of(boundRel.model, duals, node = node)
-                ?.let(additionalCertificates::add)
+            val alternative = FloatDeductionCertificate.of(boundRel.model, duals, node = node) ?: continue
+            additionalCertificates.add(alternative)
+            if (share == 0.5) half = alternative
+        }
+        if (hints?.observesParentPrices == true && numerical != null && !boundRes.optimal && boundRes.blocks == 1 &&
+            boundRes.exactState === boundRel.model.exactState
+        ) {
+            hints.recordParentPrices(boundRel, numerical, half)
         }
         numerical
     } else if ((learn && canPropagate) || canFix) {
