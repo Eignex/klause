@@ -1,11 +1,13 @@
 package com.eignex.klause.simplex.basis
 
 import com.eignex.klause.util.SparseSlices
+import com.eignex.klause.util.luThreadAllocatedBytes
 import com.eignex.koblas.SparseMatrix
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.MutableIntDoubleMap
 import kotlin.math.abs
+import kotlin.time.TimeSource
 
 internal data class LuPivotPolicy(
     val absoluteTolerance: Double = 1e-10,
@@ -124,12 +126,29 @@ internal class BasisFactors private constructor(private val ownedSource: BasisSo
             buildDiagonal(columns, units, policy.absoluteTolerance)?.let { return it }
         }
         fun attempt(order: SymbolicLu?): LuAttemptResult {
+            val beforeBuild = luThreadAllocatedBytes()
+            val buildStart = TimeSource.Monotonic.markNow()
+            val reused = buffers.incidence != null
             val incidence = buffers.incidence ?: LuIncidence(dimension)
             buffers.incidence = null
             val result = LuConstruction(source, columns, units, policy, order, incidence, buffers).build()
+            val buildNanos = buildStart.elapsedNow().inWholeNanoseconds
+            val beforeTrim = luThreadAllocatedBytes()
+            val trimStart = TimeSource.Monotonic.markNow()
             if (unlimited) {
                 incidence.clearToInitialCapacity()
                 buffers.incidence = incidence
+            }
+            val trimNanos = trimStart.elapsedNow().inWholeNanoseconds
+            val afterTrim = luThreadAllocatedBytes()
+            if (beforeBuild >= 0L && beforeTrim >= beforeBuild && afterTrim >= beforeTrim) {
+                println(
+                    "LP_LU_INCIDENCE rows=$dimension reused=$reused proposed=${order != null} unlimited=$unlimited " +
+                        "built=${result is LuAttemptResult.Built} pivots=${result.work.pivots} " +
+                        "buildBytes=${beforeTrim - beforeBuild} buildNanos=$buildNanos " +
+                        "trimBytes=${if (unlimited) afterTrim - beforeTrim else 0L} " +
+                        "trimNanos=${if (unlimited) trimNanos else 0L}",
+                )
             }
             return result
         }
