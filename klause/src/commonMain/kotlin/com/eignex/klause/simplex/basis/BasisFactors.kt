@@ -1,6 +1,7 @@
 package com.eignex.klause.simplex.basis
 
 import com.eignex.klause.util.SparseSlices
+import com.eignex.klause.util.sparseBuildAllocationCounter
 import com.eignex.koblas.SparseMatrix
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
@@ -117,7 +118,19 @@ internal class BasisFactors private constructor(private val ownedSource: BasisSo
         if (proposedOrder == null && policy.maxEntries == Long.MAX_VALUE && policy.maxWork == Long.MAX_VALUE) {
             buildDiagonal(columns, units, policy.absoluteTolerance)?.let { return it }
         }
-        fun attempt(order: SymbolicLu?) = LuConstruction(source, columns, units, policy, order, buffers).build()
+        fun attempt(order: SymbolicLu?): LuAttemptResult {
+            val trace = sparseBuildAllocationCounter()?.let(::SparseBuildTrace)
+            val result = LuConstruction(source, columns, units, policy, order, buffers).build(trace)
+            if (trace != null) {
+                val outcome = when (result) {
+                    is LuAttemptResult.Built -> "BUILT"
+                    is LuAttemptResult.Rejected -> result.reason.name
+                }
+                val limited = policy.maxEntries != Long.MAX_VALUE || policy.maxWork != Long.MAX_VALUE
+                trace.report(dimension, order != null, limited, outcome, result.work)
+            }
+            return result
+        }
 
         val proposal = proposedOrder?.let { copyOrderProposal(it, dimension) }
         if (proposal != null) {
@@ -301,35 +314,44 @@ private class LuConstruction(
         return true
     }
 
-    fun build(): LuAttemptResult {
-        if (!load()) return rejected(stopReason(LuBuildRejection.NONFINITE_INPUT))
+    fun build(trace: SparseBuildTrace?): LuAttemptResult {
+        trace?.mark(SparseBuildStage.SETUP)
+        val loaded = load()
+        trace?.mark(SparseBuildStage.LOAD)
+        if (!loaded) return rejected(stopReason(LuBuildRejection.NONFINITE_INPUT))
         var inKernel = false
-        while (pivots < n) {
-            if (!permitted()) return rejected(stopReason(LuBuildRejection.WORK))
-            val proposed = proposedOrder?.let {
-                LuPivot(it.rowOrder[pivots], it.columnOrder[pivots]).takeIf { pivot ->
-                    acceptable(pivot.row, pivot.column)
-                } ?: return rejected(stopReason(LuBuildRejection.NO_USABLE_PIVOT))
+        try {
+            while (pivots < n) {
+                if (!permitted()) return rejected(stopReason(LuBuildRejection.WORK))
+                val proposed = proposedOrder?.let {
+                    LuPivot(it.rowOrder[pivots], it.columnOrder[pivots]).takeIf { pivot ->
+                        acceptable(pivot.row, pivot.column)
+                    } ?: return rejected(stopReason(LuBuildRejection.NO_USABLE_PIVOT))
+                }
+                val singleton = if (proposed == null) singleton() else null
+                if (proposed == null && singleton == null && !inKernel) {
+                    inKernel = true
+                    kernelDimension = n - pivots
+                }
+                val pivot = proposed ?: singleton ?: markowitz()
+                    ?: return rejected(stopReason(LuBuildRejection.NO_USABLE_PIVOT))
+                if (!eliminate(pivot)) return rejected(stopReason(LuBuildRejection.ARITHMETIC_BREAKDOWN))
+                if (singleton != null) singletonPivots++
+                rowOrder[pivots] = pivot.row
+                columnOrder[pivots] = pivot.column
+                pivots++
             }
-            val singleton = if (proposed == null) singleton() else null
-            if (proposed == null && singleton == null && !inKernel) {
-                inKernel = true
-                kernelDimension = n - pivots
-            }
-            val pivot = proposed ?: singleton ?: markowitz()
-                ?: return rejected(stopReason(LuBuildRejection.NO_USABLE_PIVOT))
-            if (!eliminate(pivot)) return rejected(stopReason(LuBuildRejection.ARITHMETIC_BREAKDOWN))
-            if (singleton != null) singletonPivots++
-            rowOrder[pivots] = pivot.row
-            columnOrder[pivots] = pivot.column
-            pivots++
+        } finally {
+            trace?.mark(SparseBuildStage.ELIMINATE)
         }
         val symbolic = SymbolicLu(rowOrder, columnOrder)
         val l = lower.matrix(n, symbolic.rowPosition, null)
         val u = upper.matrix(n, null, symbolic.columnPosition)
         val lt = lower.matrix(n, symbolic.rowPosition, null, transpose = true)
         val ut = upper.matrix(n, null, symbolic.columnPosition, transpose = true)
-        return LuAttemptResult.Built(LuFactors(basisColumns, unitRows, symbolic, l, u, lt, ut), work())
+        val result = LuAttemptResult.Built(LuFactors(basisColumns, unitRows, symbolic, l, u, lt, ut), work())
+        trace?.mark(SparseBuildStage.EMIT)
+        return result
     }
 
     private fun load(): Boolean {
