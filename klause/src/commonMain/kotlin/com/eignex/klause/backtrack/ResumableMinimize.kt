@@ -1293,11 +1293,14 @@ internal class ResumableMinimize(
         ) is PropagationResult.Unsat
     }
 
+    private enum class WitnessOrigin { OTHER, FINITE_MODEL, INITIAL, ROOT_PROPOSAL, LP_TREE }
+
     // Returns the incumbent to surface when this call installed it, else null. Admission is sampleAdmission's.
     private fun recordIfImproving(
         sample: Sample,
         o: Double,
         startingWitness: Boolean = false,
+        origin: WitnessOrigin = WitnessOrigin.OTHER,
     ): MinimizeResult.WithSample? {
         val exact = exactSourceObjective(objective, sample, params.toleranceCheck)
         if (rebindable && exact == null) {
@@ -1324,7 +1327,11 @@ internal class ResumableMinimize(
         }
         // A caller that stops consuming the stream holds only the last step it saw, so each incumbent carries the
         // counters as they stand.
-        return MinimizeResult.BestFound(sample, score.display, TerminationReason.BudgetExhausted, sink.snapshot())
+        val stats = sink.snapshot()
+        val tagged = if (origin == WitnessOrigin.OTHER) stats else stats.copy(
+            search = stats.search.copy(learning = stats.search.learning + ("quietWitnessOrigin" to origin.ordinal.toLong())),
+        )
+        return MinimizeResult.BestFound(sample, score.display, TerminationReason.BudgetExhausted, tagged)
     }
 
     private fun guideByClausePrimalCandidate() {
@@ -1359,7 +1366,8 @@ internal class ResumableMinimize(
             params.cancellation or ExecutionControl.after(LP_VERIFY_BUDGET)
         // A pooled point this run cannot adopt still guides its first dive.
         val accepted = engineLeaf(sample, token) ?: return null.also { if (!token()) guideBy(sample) }
-        return recordIfImproving(accepted, objective.evaluate(accepted), startingWitness = !rebindable)
+        return recordIfImproving(accepted, objective.evaluate(accepted), startingWitness = !rebindable,
+            origin = WitnessOrigin.INITIAL)
     }
 
     // A sample whose discrete part an engine already propagated outside this run's assumptions: only those pins and
@@ -1465,7 +1473,8 @@ internal class ResumableMinimize(
                 complete = ::completeLeaf, nodeBudget = params.nodeBudget)
             treeBudgetExhausted = lpEngine.primalSearchWork > before && params.nodeBudget?.exhausted() == true
             if (seed != null && !params.cancellation()) {
-                recordIfImproving(seed.sample, objective.evaluate(seed.sample))?.let { return it }
+                recordIfImproving(seed.sample, objective.evaluate(seed.sample), origin = WitnessOrigin.LP_TREE)
+                    ?.let { return it }
             }
         }
         return null
@@ -1507,7 +1516,7 @@ internal class ResumableMinimize(
             var outcome = "IMPROVING"
             try {
                 val leaf = engineLeaf(proposal, rootToken) { outcome = it } ?: return null
-                installed = recordIfImproving(leaf, objective.evaluate(leaf))
+                installed = recordIfImproving(leaf, objective.evaluate(leaf), origin = WitnessOrigin.ROOT_PROPOSAL)
                 if (installed == null) outcome = if (rootToken()) "CANCELLED" else "NON_IMPROVING"
                 return leaf.takeIf { installed != null }
             } finally {
@@ -1916,7 +1925,7 @@ internal class ResumableMinimize(
             var incomplete = false
             var resourceStopped = false
             val incumbent = if (problem.numRealVars == 0) {
-                recordIfImproving(sample, objective.evaluate(sample))
+                recordIfImproving(sample, objective.evaluate(sample), origin = WitnessOrigin.FINITE_MODEL)
             } else {
                 val real = searchedLeaf(sample, if (pausable) {
                     advanceRealLeaf(sample) ?: return SearchModelDisposition.Pause

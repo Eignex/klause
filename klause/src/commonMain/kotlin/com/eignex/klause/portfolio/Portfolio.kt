@@ -478,7 +478,7 @@ class Portfolio(
         terminalCheck: PortfolioTerminalCheck?,
         onAccepted: ((AcceptedPortfolioIncumbent<V>) -> Unit)?,
     ): MinimizeResult {
-        val run = Schedule(cancellation, arrayOfNulls<ResumableSearch>(workers.size))
+        val run = Schedule(cancellation, arrayOfNulls<ResumableSearch>(workers.size), trackFirstPublication = true)
         val incumbent = incumbents.exchange
         if (incumbent.current() != null) {
             run.endFeasibilityCoverage()
@@ -509,6 +509,11 @@ class Portfolio(
             if (!incumbents.isImproving(candidate.objective)) return
             val worker = workers[claim.arm]
             if (incumbent.offer(r.sample, candidate.objective) !is Publication.Installed) return
+            if (before == null) run.firstPublicationProbe?.accepted(
+                claim,
+                run.handles[claim.arm]?.work,
+                r.stats.search.learning["quietWitnessOrigin"],
+            )
             claim.acceptedIncumbents++
             run.endFeasibilityCoverage()
             val cutoffChanged = if (finiteCutoffConsumers && before != null) {
@@ -928,11 +933,70 @@ class Portfolio(
         }
     }
 
+    private inner class FirstPublicationProbe {
+        private val segments = LongArray(64)
+        private val arms = LongArray(64)
+        private val workOffers = LongArray(64)
+        private val timeOffers = LongArray(64)
+        private val charges = LongArray(64)
+        private val checks = LongArray(64)
+        private var size = 0
+        private var publishedSegment = -1L
+        private var publishedArm = -1L
+        private var publishedWork = -1L
+        private var publishedOrigin = 0L
+
+        fun accepted(claim: Claim, work: Long?, origin: Long?) {
+            publishedSegment = claim.segment
+            publishedArm = claim.arm.toLong()
+            publishedWork = work ?: -1L
+            publishedOrigin = origin ?: 0L
+        }
+
+        fun record(claim: Claim, work: Long) {
+            if (size == segments.size || claim.selectedPhase != PortfolioPhase.FEASIBILITY ||
+                (publishedSegment >= 0L && claim.segment > publishedSegment)
+            ) return
+            segments[size] = claim.segment
+            arms[size] = claim.arm.toLong()
+            workOffers[size] = claim.handleNodes
+            timeOffers[size] = claim.sliceMillis
+            charges[size] = work
+            checks[size] = claim.verificationWork
+            size++
+        }
+
+        fun stats(): Map<String, Long> = buildMap {
+            put("quietPrefixSize", size.toLong())
+            put("quietLpDefaultArm", workers.indexOfFirst { it.label == "bt/lp-default" }.toLong())
+            put("quietPublishedSegment", publishedSegment)
+            put("quietPublishedArm", publishedArm)
+            put("quietPublishedWork", publishedWork)
+            put("quietPublishedOrigin", publishedOrigin)
+            for (index in 0 until size) {
+                val key = "quietSlice$index"
+                put(key + "Segment", segments[index])
+                put(key + "Arm", arms[index])
+                put(key + "WorkOffer", workOffers[index])
+                put(key + "TimeOffer", timeOffers[index])
+                put(key + "Work", charges[index])
+                put(key + "Checks", checks[index])
+            }
+        }
+    }
+
     // The state one `solve` or `minimize` call shares across its lanes. Everything but the handles is touched under
     // locked; a handle is advanced only by the lane holding its arm; preparation hints are read only while the arm
     // is idle.
     @Suppress("TooGenericExceptionCaught")
-    private inner class Schedule<H : AutoCloseable>(cancellation: ExecutionControl, val handles: Array<H?>) {
+    private inner class Schedule<H : AutoCloseable>(
+        cancellation: ExecutionControl,
+        val handles: Array<H?>,
+        trackFirstPublication: Boolean = false,
+    ) {
+        val firstPublicationProbe = if (trackFirstPublication && lanes == 1 && diagnostics == null) {
+            FirstPublicationProbe()
+        } else null
         private val scopedReward = if (rewardPolicy is SourceRateReward)
             rewardPolicy.fresh(workers.map { it.family }) else rewardPolicy
         val pricesAcceptedGains: Boolean get() = scopedReward is SourceRateReward
@@ -1568,6 +1632,7 @@ class Portfolio(
                 preparing = claim.preparing)
             recorded[arm] = true
             progressLog.record(settled, claim.checkingNanos)
+            firstPublicationProbe?.record(claim, work)
             onProgress?.invoke(PortfolioEvent.Progressed(settled))
             val reward = if (failed || claim.fault != null) {
                 (scopedReward as? SourceRateReward)?.reward(settled)
@@ -1678,6 +1743,8 @@ class Portfolio(
             )
             return stats.copy(
                 lp = lp,
+                search = firstPublicationProbe?.let { stats.search.copy(learning = stats.search.learning + it.stats()) }
+                    ?: stats.search,
                 run = stats.run.copy(wallMs = started.elapsedNow().inWholeMilliseconds),
                 portfolio = log.stats(ledger, proofLedger ?: ledger).copy(
                     profile = profile, reseedStaleThreshold = reseedStaleThreshold,
