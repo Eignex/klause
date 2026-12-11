@@ -17,6 +17,8 @@ import com.eignex.util.numbers.times
 import com.eignex.util.numbers.toLongExact
 import kotlin.math.abs
 
+internal enum class SelectorAmoWindow { BeforeIncumbent, BetweenIncumbents, AfterIncumbents }
+
 internal class LearnedIntegerPropagator(
     val row: IntegerConflictRow,
     admissionState: PropagationState? = null,
@@ -30,12 +32,20 @@ internal class LearnedIntegerPropagator(
     override val intVars: IntArray = row.variables
     internal val compact: LinearPropagator? = compactRow()
     private val wordSafe = admissionState != null && compact != null && wordActivityFits(compact, admissionState)
+    private val eligibleForSelectorDeferral = admissionState != null &&
+        admissionState.selectorAmoWindow == SelectorAmoWindow.BeforeIncumbent &&
+        compact != null && compact.bound == 1L && row.guard == Lit.NONE &&
+        isBinaryAtMostOne(compact, admissionState)
     override val initialIntEventWatches: IntArray = compact?.initialIntEventWatches ?: IntArray(intVars.size * 2) {
         IntEvent.pack(intVars[it / 2], if (it % 2 == 0) IntEvent.LB_RAISED else IntEvent.UB_LOWERED)
     }
 
     override fun propagate(state: PropagationState, factorId: Int): Boolean {
         if (outsidePublicationSubtree) return true
+        if (eligibleForSelectorDeferral && state.selectorAmoWindow == SelectorAmoWindow.BetweenIncumbents) {
+            state.selectorAmoDeferredWakes++
+            return true
+        }
         val initial = !fired
         fired = true
         if (!initial) state.integerRowPostInitialFires++
@@ -52,6 +62,13 @@ internal class LearnedIntegerPropagator(
             state.integerRowPropagationWork += state.work - workBefore
         }
     }
+
+    private fun isBinaryAtMostOne(linear: LinearPropagator, state: PropagationState): Boolean =
+        intVars.indices.all { index ->
+            state.work++
+            val domain = state.rootDomains[intVars[index]]
+            linear.coeffs[index] == 1L && domain.min == 0L && domain.max == 1L
+        }
 
     private fun propagateRow(state: PropagationState): Boolean {
         if (!state.integerGuardTrueAt(row.guard)) return true
