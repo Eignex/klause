@@ -6,6 +6,7 @@ import com.eignex.klause.lp.engine.ExactLpModel
 import com.eignex.klause.lp.engine.LpExactState
 import com.eignex.klause.lp.engine.LpScopedRows
 import com.eignex.klause.lp.relaxation.LpRelaxation
+import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.solver.search.VarRef
 import com.eignex.klause.util.ExecutionControl
@@ -61,6 +62,9 @@ internal class LpHints(
     override fun recordNumericalObjectiveBound(relaxation: LpRelaxation, bound: Double) {
         checkedHistory?.record(relaxation, bound)
     }
+
+    fun pickCheckedHistory(engine: LpEngine, session: PropagationSession, baseline: VarRef): VarRef =
+        checkedHistory?.pick(engine, session, baseline, ::value) ?: baseline
 
     fun orderCheckedHistory(
         engine: LpEngine, variable: VarRef, alternatives: List<SearchDecision>,

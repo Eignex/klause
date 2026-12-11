@@ -3,6 +3,7 @@ package com.eignex.klause.backtrack.lp
 import com.eignex.klause.lp.bounding.LpEngine
 import com.eignex.klause.lp.engine.LpProbeDirections
 import com.eignex.klause.lp.relaxation.LpRelaxation
+import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.solver.search.VarRef
 import com.eignex.klause.util.ExecutionControl
@@ -13,6 +14,8 @@ internal class LpCheckedDirectionalHistory(
     private val observe: (String) -> Unit,
     private val charge: (Long) -> Unit,
 ) {
+    private class VariableOffer(val variable: VarRef, val split: Double)
+
     private val history = LpDirectionalHistory(::report, charge = charge)
     private var scope: LpRelaxation? = null
     private var point: LpRelaxation? = null
@@ -23,10 +26,12 @@ internal class LpCheckedDirectionalHistory(
     private var scopeCutoff = Double.NaN
     private var cutoff = Double.NaN
     private var expectedFirst: SearchDecision? = null
+    private var expectedVariable: VariableOffer? = null
 
     fun beginNode(depth: Int, bound: Double) {
         cutoff = bound
         expectedFirst = null
+        expectedVariable = null
         point = null
         optimalPoint = null
         history.beginNode(depth)
@@ -74,9 +79,57 @@ internal class LpCheckedDirectionalHistory(
     }
 
     fun recordChargedDecision(decision: SearchDecision, cancelled: ExecutionControl) {
-        val expected = expectedFirst ?: return
+        val expected = expectedFirst
+        val variable = expectedVariable
+        if (expected == null && variable == null) return
         expectedFirst = null
-        if (decision === expected && !cancelled()) report(if (apply) "SIDE_COMMIT_CHANGED" else "SIDE_COMMIT_WITHHELD")
+        expectedVariable = null
+        if (cancelled()) return
+        if (decision === expected) report(if (apply) "SIDE_COMMIT_CHANGED" else "SIDE_COMMIT_WITHHELD")
+        if (variable != null && side(variable.variable, decision, variable.split) != null) {
+            report(if (apply && APPLY_VARIABLE) "VARIABLE_COMMIT_CHANGED" else "VARIABLE_COMMIT_WITHHELD")
+        }
+    }
+
+    fun pick(
+        engine: LpEngine, session: PropagationSession, baseline: VarRef, value: (VarRef) -> Double,
+    ): VarRef {
+        val current = point ?: return baseline
+        if (!history.hasReliableHistory || !engine.ownsCheckedBranchPoint(current.model) ||
+            engine.params.cancellation()
+        ) return baseline
+        charge(2L)
+        var bestScore = history.estimate(baseline, value(baseline))
+        if (!bestScore.isFinite()) {
+            report("VARIABLE_REFERENCE_MISSING")
+            return baseline
+        }
+        report("VARIABLE_READY")
+        var best = baseline
+        var available = false
+        history.forEachCandidate({ !engine.params.cancellation() }) { candidate ->
+            if (candidate == baseline) return@forEachCandidate
+            val open = when (candidate) {
+                is VarRef.Bool -> session.needsBoolDecision(candidate.varId)
+                is VarRef.IntVar -> session.needsIntDecision(candidate.varId)
+            }
+            if (!open) return@forEachCandidate
+            val score = history.score(candidate, value(candidate))
+            if (!score.isFinite()) return@forEachCandidate
+            available = true
+            if (score > bestScore) {
+                bestScore = score
+                best = candidate
+            }
+        }
+        if (available) report("VARIABLE_CANDIDATE")
+        if (best == baseline || engine.params.cancellation() || !engine.ownsCheckedBranchPoint(current.model)) {
+            return baseline
+        }
+        val selected = if (apply && APPLY_VARIABLE) best else baseline
+        expectedVariable = VariableOffer(selected, floor(value(selected)))
+        report("VARIABLE_PROPOSAL")
+        return selected
     }
 
     fun order(
@@ -181,11 +234,13 @@ internal class LpCheckedDirectionalHistory(
         optimalPoint = null
         initializedParent = null
         expectedFirst = null
+        expectedVariable = null
     }
 
     private fun report(stage: String) = observe("NUMERICAL_CHECKED_HISTORY_" + stage)
 
     private companion object {
+        const val APPLY_VARIABLE = true
         const val WORK_SHARE = 32L
         const val TARGET_WORK = 8L
         const val MIN_WORK = 16_384L
