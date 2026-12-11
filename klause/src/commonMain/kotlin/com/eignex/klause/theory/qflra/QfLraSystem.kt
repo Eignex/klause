@@ -37,6 +37,8 @@ import com.eignex.klause.solver.search.SearchIntValue
 import com.eignex.klause.solver.search.SearchRealValue
 import com.eignex.klause.solver.search.SourceBoundAtom
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.PrimaryWorkerStage
+import com.eignex.klause.util.measurePrimaryWorkerCost
 import com.eignex.klause.util.pollStop
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.MutableIntObjectMap
@@ -588,7 +590,7 @@ internal class LiveQfLraSystem(
                 assertionCost.boundCalls++
                 assertionCost.boundSides += bounds.size
             }
-            lp.assertBounds(bounds)
+            measurePrimaryWorkerCost(PrimaryWorkerStage.BOUND_COMMIT) { lp.assertBounds(bounds) }
         }
 
     private fun prepareBound(
@@ -598,6 +600,17 @@ internal class LiveQfLraSystem(
         strict: Boolean,
         premise: SearchAtomPremise,
         beforeDefinition: () -> Boolean = { true },
+    ): LpPremisedBound? = measurePrimaryWorkerCost(PrimaryWorkerStage.TERM_PREPARE) {
+        buildBound(key, upper, threshold, strict, premise, beforeDefinition)
+    }
+
+    private fun buildBound(
+        key: SmtTermKey,
+        upper: Boolean,
+        threshold: BigFraction,
+        strict: Boolean,
+        premise: SearchAtomPremise,
+        beforeDefinition: () -> Boolean,
     ): LpPremisedBound? {
         val fixed = rootFixedColumns(key.columns)
         val slot = if (fixed.isEmpty()) {
@@ -642,15 +655,17 @@ internal class LiveQfLraSystem(
             val next = state.model.numVars
             val appended = measureAssertion({ assertionCost.definitionNs += it }) {
                 if (observeAssertionCost) assertionCost.definitionAppends++
-                lp.append(
-                    LpScopedRow(
-                        id,
-                        coefficients.map { it.key to ExactLpNumber.of(it.value.negated()) },
-                        ExactLpNumber.of(0L),
-                        ExactLpColumn(ExactLpBounds(), integral = false),
-                    ),
-                    scoped = false,
-                )
+                measurePrimaryWorkerCost(PrimaryWorkerStage.DEFINITION_APPEND) {
+                    lp.append(
+                        LpScopedRow(
+                            id,
+                            coefficients.map { it.key to ExactLpNumber.of(it.value.negated()) },
+                            ExactLpNumber.of(0L),
+                            ExactLpColumn(ExactLpBounds(), integral = false),
+                        ),
+                        scoped = false,
+                    )
+                }
             }
             if (!appended) return null
             appendedDefinitions[next] = coefficients
