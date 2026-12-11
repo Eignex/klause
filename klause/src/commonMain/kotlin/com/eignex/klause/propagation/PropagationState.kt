@@ -356,6 +356,8 @@ class PropagationState private constructor(
 
     internal val conflictFactorScratch = ConflictFactorScratch()
 
+    internal var sharedCpPremiseStack: SharedCpPremiseStack? = null
+
     // Reused: a wide pseudo-Boolean factor rebuilds the same antecedent set for each literal it pins, and a
     // per-call set would dominate its root bake.
     internal val pbAntecedentSeen: IntHashSet = IntHashSet()

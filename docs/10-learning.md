@@ -512,6 +512,8 @@ named assertions can share bounded proof subgraphs, and conjunctions retain ever
 child; an unavailable, unnameable or inactive leaf withholds reuse, and the memo
 ends with the publication callback. Fixpoint facts already implied by shared
 integer endpoints keep the shared premise without reconstructing a native proof.
+The CP state reuses cleared traversal buffers between reconstructions. A pending
+frontier wider than the traversal budget is released after the reconstruction.
 
 Rows share the learned store and integer bounds propagation. A successful row
 assertion also keeps its first-UIP clause in the native store; the two constraints
