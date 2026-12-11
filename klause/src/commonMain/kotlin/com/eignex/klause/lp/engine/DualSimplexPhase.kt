@@ -83,6 +83,7 @@ internal class DualSimplexPhase(
         termination = null
         var useCached = cachedValues
         var valueUpdates = 0
+        val depth = model.exactState?.depth ?: -1
         val carryValues = model.exactState != null && !artificialBounds.active
         leavingPricing.begin(carryValues)
         reducedPricing.clear()
@@ -145,7 +146,7 @@ internal class DualSimplexPhase(
             var pivotRow: IndexedVector
             var pivotRowNorm: Double
             while (true) {
-                r = recordExactLpStage("dual-leaving-price", model.exactState?.depth ?: -1) {
+                r = recordExactLpStage("dual-leaving-price", depth) {
                     profiled(SimplexProfilePhase.PRICING) {
                         leavingPricing.select(numerical, beta, enforced, finiteLower, finiteUpper, refreshLeaving)
                     }
@@ -185,8 +186,8 @@ internal class DualSimplexPhase(
                 }
                 // Pivot row ρ = e_r^T B⁻¹ = B⁻ᵀ e_r, kept indexed: it is the hypersparse vector of a
                 // simplex iteration, and its true norm verifies the chosen Devex weight at no extra solve.
-                pivotRow = operations.pivotalRow(r)
-                pivotRowNorm = pivotRow.nrm2()
+                pivotRow = recordExactLpRootStage("dual-pivotal-transpose", depth) { operations.pivotalRow(r) }
+                pivotRowNorm = recordExactLpRootStage("dual-pivotal-norm", depth) { pivotRow.nrm2() }
                 val trueWeight = pivotRowNorm * pivotRowNorm
                 if (!(gamma[r] < DEVEX_WEIGHT_THRESHOLD * trueWeight)) break
                 pricingState.correctWeight(r, trueWeight)
@@ -203,7 +204,11 @@ internal class DualSimplexPhase(
                 }
             }
 
-            if (!feasibilityOnly) reducedPricing.prepare(carryPricing && !artificialBounds.active)
+            if (!feasibilityOnly) {
+                recordExactLpRootStage("dual-reduced-prepare", depth) {
+                    reducedPricing.prepare(carryPricing && !artificialBounds.active)
+                }
+            }
             when (operations.refactorAtSafePoint()) {
                 null -> Unit
 
@@ -219,7 +224,6 @@ internal class DualSimplexPhase(
                 SimplexBasisRefactor.FAILED -> return DualPhaseResult.FAILED
             }
             epoch++
-            val depth = model.exactState?.depth ?: -1
             val touchedCount = recordExactLpStage("dual-pivot-row", depth) {
                 formPivotRow(epoch, pivotRow, rowCols, rowVals)
             }
@@ -235,19 +239,12 @@ internal class DualSimplexPhase(
             val entering = if (elig.isEmpty()) {
                 EnteringChoice.Selected(null)
             } else {
-                chooseEntering(
-                    elig,
-                    eligOrdered,
-                    theoryCandidates,
-                    ratioBuf,
-                    pivotRowEntry,
-                    worst,
-                    r,
-                    enforced,
-                    model,
-                    numerical,
-                    zeroObjective,
-                )
+                recordExactLpRootStage("dual-entering-ratio", depth) {
+                    chooseEntering(
+                        elig, eligOrdered, theoryCandidates, ratioBuf, pivotRowEntry, worst, r,
+                        enforced, model, numerical, zeroObjective,
+                    )
+                }
             }
             if (entering == EnteringChoice.ResourceStopped) {
                 observations.lastTheoryPricingResourceStops++
@@ -310,7 +307,7 @@ internal class DualSimplexPhase(
                 return DualPhaseResult.INFEASIBLE
             }
 
-            val spike = operations.spike(q) // spike η = B⁻¹ A_q in the pre-pivot factorization
+            val spike = recordExactLpRootStage("dual-entering-forward", depth) { operations.spike(q) }
             val spikePivot = spike[r]
             if (!spikePivot.isFinite() || abs(spikePivot) < tolerance) {
                 if (valueUpdates > 0 || reducedPricing.carried) {
@@ -326,29 +323,34 @@ internal class DualSimplexPhase(
             val leaving = basicVar[r]
             if (reducedPricing.carried) progress.dualCarriedPricingUsed = true
             if (choice.flipCount == 0) {
-                profiled(SimplexProfilePhase.PRICING) {
-                    reducedPricing.advance(pivotRow, pivotRowNorm, epoch, touchedCount, q, leaving, spikePivot)
+                recordExactLpRootStage("dual-reduced-advance", depth) {
+                    profiled(SimplexProfilePhase.PRICING) {
+                        reducedPricing.advance(pivotRow, pivotRowNorm, epoch, touchedCount, q, leaving, spikePivot)
+                    }
                 }
             } else {
                 reducedPricing.clear()
             }
             flipPassedBreakpoints(elig, choice.flipCount)
             if (choice.ministep) observations.lastHarrisMinistepSelections++
-            pricingState.update(spike, r)
+            recordExactLpRootStage("dual-devex-update", depth) { pricingState.update(spike, r) }
             progressTrace?.step(if (!artificialBounds.active) SimplexPhase.DUAL else SimplexPhase.BOXED_DUAL,
                 ratioBuf[q], tolerance)
             val enteringSeat = if (carryValues && choice.flipCount == 0 &&
                 valueUpdates < DUAL_VALUE_REFRESH_INTERVAL - 1
             ) seat(numerical, status[q], q) else Double.NaN
             val leavingSide = sideStatus(model, leaving, upper = !belowLower)
-            val carried = enteringSeat.isFinite() &&
+            val carried = enteringSeat.isFinite() && recordExactLpRootStage("dual-carry-values", depth) {
                 carryPivotValues(beta, spike, r, seat(numerical, leavingSide, leaving), enteringSeat)
+            }
             status[leaving] = leavingSide
             basicVar[r] = q
             status[q] = VarStatus.BASIC
             if (carried) {
-                profiled(SimplexProfilePhase.PRICING) {
-                    leavingPricing.update(spike, numerical, beta, enforced, finiteLower, finiteUpper)
+                recordExactLpRootStage("dual-violation-update", depth) {
+                    profiled(SimplexProfilePhase.PRICING) {
+                        leavingPricing.update(spike, numerical, beta, enforced, finiteLower, finiteUpper)
+                    }
                 }
             }
             observations.pivots++

@@ -667,11 +667,12 @@ internal class RevisedSimplex(
         for (t in 0 until m) nnzB += columnNnz(basicVar[t])
         // The entries the elimination reads, not the fill it produces.
         work.add(nnzB)
-        val solver = solver()
+        val depth = model.exactState?.depth ?: -1
+        val solver = recordExactLpRootStage("refactor-owner-acquisition", depth, reason.name) { solver() }
         val buildBefore = operationWork(solver)
         try {
             basisLifecycle.factorized = try {
-                solver.refactorize(basicVar)
+                recordExactLpRootStage("refactor-backend-build", depth, reason.name) { solver.refactorize(basicVar) }
             } catch (_: BasisArithmeticException) {
                 false
             } catch (_: ArithmeticException) {
@@ -720,7 +721,9 @@ internal class RevisedSimplex(
             }
             basisLifecycle.columns = basicVar.copyOf()
             basisLifecycle.unitRows = IntArray(m) { -1 }
-            recordFactorization(solver, basisChanged = false)
+            recordExactLpRootStage("refactor-accounting", depth, reason.name) {
+                recordFactorization(solver, basisChanged = false)
+            }
             return@profiled SimplexBasisRefactor.UNCHANGED
         } finally {
             val buildAfter = operationWork(solver)
@@ -1697,7 +1700,8 @@ internal class RevisedSimplex(
                 }
             }
         }
-        if (model.exactState != null) repairNonbasicStatuses()
+        val depth = model.exactState?.depth ?: -1
+        if (depth >= 0) recordExactLpRootStage("dual-reseat-nonbasics", depth) { repairNonbasicStatuses() }
         val before = basicValueCache.model?.exactState
         val after = model.exactState
         val objectiveOnly = kept && before != null && after != null && before.sameMatrix(after) &&
@@ -1740,7 +1744,11 @@ internal class RevisedSimplex(
         resetGamma()
         // Bounds stay fixed for this solve; the leaving scan otherwise reads every basic column from the
         // exact model on every iteration. Artificial sides count as finite until they are dropped.
-        val finite = if (m > 0 && model.exactState != null) dualBoundPresence.capture(model, artificialBounds) else null
+        val finite = if (m > 0 && depth >= 0) {
+            recordExactLpRootStage("dual-finite-bound-flags", depth) {
+                dualBoundPresence.capture(model, artificialBounds)
+            }
+        } else null
         val beta = dualBeta
         // Cached basic values were seated on the real bounds, which an artificial seat does not match.
         val useCached = kept && model.exactState != null && !artificialBounds.active && basicValueCache.restore(
@@ -1759,8 +1767,10 @@ internal class RevisedSimplex(
                     pauseNumerical(progress.iterations)
                     solvePrimalCore(null, reuse = true, reset = false, progress = progress)
                 }
-                progress.dualCarriedPricingUsed -> finishCarriedDual(beta, progress)
-                else -> optimal(beta)
+                progress.dualCarriedPricingUsed -> recordExactLpRootStage("dual-terminal-price", depth) {
+                    finishCarriedDual(beta, progress)
+                }
+                else -> recordExactLpRootStage("dual-result", depth) { optimal(beta) }
             }
             DualPhaseResult.RESTART -> restartDual(enforced, progress)
             DualPhaseResult.PRIMAL_HANDOFF -> handArtificialBasisToPrimal(progress)
