@@ -1,6 +1,7 @@
 package com.eignex.klause.propagation
 
 import com.eignex.klause.ir.Lit
+import com.eignex.klause.solver.search.HistoricalPremiseReplay
 import com.eignex.klause.solver.search.SearchAtomPremise
 import com.eignex.klause.solver.search.SearchContext
 import com.eignex.klause.solver.search.SearchDecision
@@ -94,7 +95,31 @@ private fun PropagationState.sharedBoundPremise(
         val premise = sharedPremise(IntArray(antecedents.size) { antecedents[it] xor 1 }, context, sourceIntId, rootLevel,
             memo)
         if (demand != null && premise is SearchAtomPremise.All && premise.premises.isNotEmpty()) {
-            demand.built(premise, work - before, requireNotNull(started).elapsedNow().inWholeNanoseconds)
+            val buildNanos = requireNotNull(started).elapsedNow().inWholeNanoseconds
+            val publicationUndo = undoTop
+            val publicationLevel = context.decisionLevel
+            val lower = !upper
+            val value = if (lower) intDomains[variable].min else intDomains[variable].max
+            val establishingLevel = endpointLevel(variable, upper)
+            val originalReason = antecedents.copyOf()
+            demand.built(premise, work - before, buildNanos) {
+                val currentUndo = undoTop
+                if (currentUndo < publicationUndo || context.decisionLevel < publicationLevel ||
+                    boundAt(variable, lower, publicationUndo) != value
+                ) {
+                    HistoricalPremiseReplay.Unavailable
+                } else {
+                    val establishment = boundEstablishment(variable, value, lower)
+                    when {
+                        establishment == null -> HistoricalPremiseReplay.Unavailable
+                        establishment.level != establishingLevel ||
+                            establishment.reason?.contentEquals(originalReason) != true -> HistoricalPremiseReplay.DifferentReason
+                        currentUndo == publicationUndo && context.decisionLevel == publicationLevel ->
+                            HistoricalPremiseReplay.PublicationPoint
+                        else -> HistoricalPremiseReplay.AdvancedPrefix
+                    }
+                }
+            }
         }
         return premise
     }

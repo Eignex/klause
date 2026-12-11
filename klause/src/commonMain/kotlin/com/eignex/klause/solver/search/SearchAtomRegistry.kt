@@ -110,6 +110,13 @@ sealed interface SearchAtomPremise {
     data object Unavailable : SearchAtomPremise
 }
 
+internal enum class HistoricalPremiseReplay {
+    PublicationPoint,
+    AdvancedPrefix,
+    Unavailable,
+    DifferentReason,
+}
+
 internal class SearchPremiseDemand {
     var built = 0L
     var buildWork = 0L
@@ -119,23 +126,36 @@ internal class SearchPremiseDemand {
     var readBuildNanos = 0L
     var sharedReads = 0L
     var validationReads = 0L
+    val historicalReplays = LongArray(HistoricalPremiseReplay.entries.size)
 
-    fun built(premise: SearchAtomPremise.All, work: Long, nanos: Long) {
+    fun built(
+        premise: SearchAtomPremise.All,
+        work: Long,
+        nanos: Long,
+        replay: () -> HistoricalPremiseReplay,
+    ) {
         built++
         buildWork += work
         buildNanos += nanos
-        premise.demand = Read(work, nanos)
+        premise.demand = Read(work, nanos, replay)
     }
 
-    inner class Read(private val work: Long, private val nanos: Long) {
+    inner class Read(
+        private val work: Long,
+        private val nanos: Long,
+        private var replay: (() -> HistoricalPremiseReplay)?,
+    ) {
         private var shared = false
         private var validation = false
 
         fun observe(sharedReader: Boolean) {
-            if (!shared && !validation) {
+            val check = replay
+            if (check != null) {
+                replay = null
                 read++
                 readBuildWork += work
                 readBuildNanos += nanos
+                historicalReplays[check().ordinal]++
             }
             if (sharedReader && !shared) {
                 shared = true
