@@ -1,5 +1,6 @@
 package com.eignex.klause.backtrack.lp
 
+import com.eignex.klause.backtrack.splitIntAlternatives
 import com.eignex.klause.bound.LinearSplitBoxProjection
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.lp.engine.FloatDeductionCertificate
@@ -7,6 +8,7 @@ import com.eignex.klause.lp.engine.LpExactState
 import com.eignex.klause.lp.relaxation.LpRelaxation
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.solver.result.SearchEvent
 import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.solver.search.VarRef
 import kotlin.math.abs
@@ -22,6 +24,7 @@ internal class OrdinaryIncidentForecast {
         val secondFloor: Long?,
         val firstPriced: Double?,
         val secondPriced: Double?,
+        val rivals: List<SearchEvent.IncidentSplitFloor>,
     )
 
     private class Pending(val frame: Frame, val owner: LpExactState, val stamp: Int)
@@ -44,6 +47,7 @@ internal class OrdinaryIncidentForecast {
         stamp: Int,
         relaxation: LpRelaxation,
         certificate: FloatDeductionCertificate?,
+        value: (VarRef) -> Double,
         current: () -> Boolean,
     ) {
         clear()
@@ -60,9 +64,52 @@ internal class OrdinaryIncidentForecast {
         val secondFloor = secondBox?.let(projection::floor)
         val firstPriced = firstBox?.let { priced(it, session, relaxation, certificate, cancelled) }
         val secondPriced = secondBox?.let { priced(it, session, relaxation, certificate, cancelled) }
+        val rivals = rivalFloors(variable, session, relaxation, projection, value, cancelled)
         if (!current()) return
-        pending = Pending(Frame(ordinary, deferred, cutoff, firstFloor, secondFloor, firstPriced, secondPriced),
+        pending = Pending(Frame(ordinary, deferred, cutoff, firstFloor, secondFloor, firstPriced, secondPriced, rivals),
             owner, stamp)
+    }
+
+    private fun rivalFloors(
+        ordinary: VarRef,
+        session: PropagationSession,
+        relaxation: LpRelaxation,
+        projection: LinearSplitBoxProjection,
+        value: (VarRef) -> Double,
+        cancelled: () -> Boolean,
+    ): List<SearchEvent.IncidentSplitFloor> = buildList {
+        for (column in 0 until relaxation.model.n) {
+            if (cancelled()) return@buildList
+            val id = relaxation.colVarId[column]
+            if (id < 0) continue
+            val boolean = relaxation.colIsBool[column]
+            val mapped = if (boolean) relaxation.boolColOf else relaxation.intColOf
+            if (mapped.getOrNull(id) != column) continue
+            val variable = if (boolean) VarRef.Bool(id) else VarRef.IntVar(id)
+            if (variable == ordinary) continue
+            val split = fractionalFloor(value(variable)) ?: continue
+            val alternatives = liveAlternatives(session, variable, split) ?: continue
+            val low = projection.child(alternatives[0], cancelled)?.let(projection::floor)
+            val high = projection.child(alternatives[1], cancelled)?.let(projection::floor)
+            add(SearchEvent.IncidentSplitFloor(variable, split, low, high))
+        }
+    }
+
+    private fun liveAlternatives(
+        session: PropagationSession,
+        variable: VarRef,
+        split: Long,
+    ): List<SearchDecision>? = when (variable) {
+        is VarRef.Bool -> if (split == 0L && session.needsBoolDecision(variable.varId)) {
+            listOf(SearchDecision.Bool(Lit.make(variable.varId, false)), SearchDecision.Bool(Lit.make(variable.varId, true)))
+        } else null
+        is VarRef.IntVar -> if (session.needsIntDecision(variable.varId)) {
+            val domain = session.intDomain(variable.varId)
+            if (split < domain.min || split >= domain.max) null
+            else splitIntAlternatives(session, variable, split).takeIf {
+                it[0] == SearchDecision.IntAtMost(variable.varId, split)
+            }
+        } else null
     }
 
     private fun priced(
@@ -102,25 +149,30 @@ internal class OrdinaryIncidentForecast {
     }
 
     private fun matchesSplit(variable: VarRef, point: Double, alternatives: List<SearchDecision>): Boolean {
-        if (alternatives.size != 2 || !point.isFinite() || abs(point) >= DOUBLE_INTEGER_LIMIT) return false
-        val lower = floor(point)
-        val fraction = point - lower
-        if (fraction <= FRACTION_TOLERANCE || fraction >= 1.0 - FRACTION_TOLERANCE) return false
+        if (alternatives.size != 2) return false
+        val lower = fractionalFloor(point) ?: return false
         val down: SearchDecision
         val up: SearchDecision
         when (variable) {
             is VarRef.Bool -> {
-                if (lower != 0.0) return false
+                if (lower != 0L) return false
                 down = SearchDecision.Bool(Lit.make(variable.varId, false))
                 up = SearchDecision.Bool(Lit.make(variable.varId, true))
             }
             is VarRef.IntVar -> {
-                down = SearchDecision.IntAtMost(variable.varId, lower.toLong())
-                up = SearchDecision.IntAtLeast(variable.varId, lower.toLong() + 1L)
+                down = SearchDecision.IntAtMost(variable.varId, lower)
+                up = SearchDecision.IntAtLeast(variable.varId, lower + 1L)
             }
         }
         return (alternatives[0] == down && alternatives[1] == up) ||
             (alternatives[0] == up && alternatives[1] == down)
+    }
+
+    private fun fractionalFloor(point: Double): Long? {
+        if (!point.isFinite() || abs(point) >= DOUBLE_INTEGER_LIMIT) return null
+        val low = floor(point)
+        val fraction = point - low
+        return low.toLong().takeIf { fraction > FRACTION_TOLERANCE && fraction < 1.0 - FRACTION_TOLERANCE }
     }
 
     private fun LinearSplitBoxProjection.child(decision: SearchDecision, cancelled: () -> Boolean):
