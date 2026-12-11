@@ -216,7 +216,10 @@ internal class LiveQfLraSystem(
                     if (preparationStop.pollStop()) return@buildList
                     val interior = key.withMargin(marginColumn, true)
                     val slot = normalized.getOrPut(interior) {
-                        SmtTermSlot(intern(interior.expression(), declaredFixed))
+                        val term = normalized[keys.positive]?.term?.withMargin(
+                            marginColumn, reversed = key !== keys.positive,
+                        )
+                        SmtTermSlot(term?.let(::intern) ?: intern(interior.expression(), declaredFixed))
                     }
                     interior.slot = slot
                     add(slot.term.coefficients)
@@ -668,10 +671,11 @@ internal class LiveQfLraSystem(
         }
     }
 
-    private fun intern(expression: Map<Int, BigFraction>, fixed: Map<Int, FixedSmtColumn>): NormalizedSmtTerm {
-        val term = normalizeSmtTerm(expression, fixed)
-        return term.copy(coefficients = canonicalTerms.getOrPut(term.coefficients) { term.coefficients })
-    }
+    private fun intern(expression: Map<Int, BigFraction>, fixed: Map<Int, FixedSmtColumn>): NormalizedSmtTerm =
+        intern(normalizeSmtTerm(expression, fixed))
+
+    private fun intern(term: NormalizedSmtTerm): NormalizedSmtTerm =
+        term.copy(coefficients = canonicalTerms.getOrPut(term.coefficients) { term.coefficients })
 
     private fun rootFixedColumns(columns: IntArray): Map<Int, FixedSmtColumn> {
         val state = lp.state ?: return emptyMap()

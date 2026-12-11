@@ -66,6 +66,8 @@ The automatic single-lane real route can use a triangular numerical basis for
 violated logical rows during its opening query.
 Source rows with the same coefficient vector share its prepared keys and
 normalization; strict-margin definitions are prepared once per oriented term.
+Appending the private margin to a prepared term keeps its normalized source
+coefficients and applies the row's orientation to its fixed substitutions.
 Thresholds and premises belong to each asserted source side.
 Prepared source forms share identical exact coefficient maps and ordered arrays
 within one preparation. Each row retains its own threshold, relation, strictness
