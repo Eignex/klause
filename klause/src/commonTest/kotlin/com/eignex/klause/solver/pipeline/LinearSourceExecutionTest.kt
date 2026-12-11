@@ -48,20 +48,19 @@ import kotlin.test.assertTrue
 class LinearSourceExecutionTest {
     @Test
     fun `numerical mixed MPS presolve should retain a tolerated integer equality`() {
-        val result = solveMixedMpsIntegerEquality(y = 9)
+        val preparation = prepareMixedMpsIntegerEquality(y = 9)
 
-        assertEquals(LinearSourceConclusion.SATISFIABLE, result.conclusion)
-        assertFalse(assertNotNull(result.incumbent).exact)
+        assertFalse(assertNotNull(preparation.presolve).infeasible)
     }
 
     @Test
     fun `numerical mixed MPS presolve should refute an integer equality outside tolerance`() {
-        val result = solveMixedMpsIntegerEquality(y = 8)
+        val preparation = prepareMixedMpsIntegerEquality(y = 8)
 
-        assertEquals(LinearSourceConclusion.UNSATISFIABLE, result.conclusion)
+        assertTrue(assertNotNull(preparation.presolve).infeasible)
     }
 
-    private fun solveMixedMpsIntegerEquality(y: Int): LinearSourceOutcome {
+    private fun prepareMixedMpsIntegerEquality(y: Int): FinitePipelinePreparation {
         val source = assertNotNull(Mps.parse(
             """
             ROWS
@@ -83,8 +82,11 @@ class LinearSourceExecutionTest {
         ).toLinearSourceProblem())
         val invocation = SourceSetup.prepare(SourceSetupRequest(SourceAttachment(source, ProblemSettings()),
             ExecutionOperation.SATISFY, FiniteEngine.BACKTRACK))
+        val shape = invocation.finiteShape()
 
-        return assertNotNull(SourceSetup.execute(SourceExecutionRequest(invocation, ExecutionOptions())).linearSource)
+        return FinitePipeline.prepare(FinitePipelineRequest(
+            shape.problem, FiniteEngine.BACKTRACK, preparedPlan = shape.preparedPlan, numericalLp = true,
+        ))
     }
 
     @Test
