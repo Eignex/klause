@@ -703,6 +703,9 @@ internal class ResumableMinimize(
             learnedDb = params.sharedLearnedDb(),
             atoms = if (params.integerRowLearning) SearchAtomRegistry(problem.numBoolVars) else null,
         )
+        if (params.integerRowLearning) {
+            searchSession.useDirectNamedBounds(cp) { cp.prepareNamedBound(it, searchSession) }
+        }
         if (params.clauseExchange != null || params.learnedMemoryBytes != null) {
             session.sharedLearningMemory = searchSession::retainedLearningMemory
             session.sharedLearningPosition = searchSession::retainedLearningPosition

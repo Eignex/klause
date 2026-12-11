@@ -234,13 +234,23 @@ internal class SearchAssertionQueue : Iterable<PendingSearchAssertion> {
     val capacity: Int get() = data.size
     fun isEmpty(): Boolean = size == 0
     fun isNotEmpty(): Boolean = size > 0
-    fun addLast(assertion: PendingSearchAssertion) {
+    private fun ensureCapacity() {
         if (size == data.size) {
             val replacement = arrayOfNulls<PendingSearchAssertion>(data.size * 2)
             for (index in 0 until size) replacement[index] = data[(head + index) % data.size]
             data = replacement
             head = 0
         }
+    }
+    fun addFirst(assertion: PendingSearchAssertion) {
+        ensureCapacity()
+        head = if (head == 0) data.lastIndex else head - 1
+        data[head] = assertion
+        size++
+        ownershipRevision++
+    }
+    fun addLast(assertion: PendingSearchAssertion) {
+        ensureCapacity()
         data[(head + size++) % data.size] = assertion
         ownershipRevision++
     }

@@ -345,6 +345,14 @@ class SearchSession(
                 UNASSIGNED -> Unit
                 else -> return ComponentResult.Conflict()
             }
+            val prepareBound = prepareDirectNamedBound
+            if (prepareBound != null && source == null && trail.pendingAssertions.isEmpty()) {
+                val assertion = atoms?.assertion(decision.literal)
+                val bound = (assertion?.payload as? SearchIntegerBound)?.decision()
+                if (assertion != null && bound != null) {
+                    return dispatchNamedBound(decision, assertion, bound, prepareBound)
+                }
+            }
         }
         trail.enter(decision)
         lastPushCreatedLevel = true
@@ -404,6 +412,52 @@ class SearchSession(
         return propagate()
     }
 
+    private var prepareDirectNamedBound: ((SearchDecision.Bool) -> ComponentResult)? = null
+
+    internal fun useDirectNamedBounds(
+        component: SearchComponent,
+        prepare: (SearchDecision.Bool) -> ComponentResult,
+    ) {
+        check(!initializationStarted)
+        if (singleComponent === component) prepareDirectNamedBound = prepare
+    }
+
+    private fun dispatchNamedBound(
+        name: SearchDecision.Bool,
+        assertion: RegisteredTheoryDecision,
+        bound: SearchDecision,
+        prepare: (SearchDecision.Bool) -> ComponentResult,
+    ): ComponentResult {
+        val component = checkNotNull(singleComponent)
+        trail.enter(name)
+        lastPushCreatedLevel = true
+        trail.assignBool(name.literal ushr 1, if (name.literal and 1 == 0) TRUE else FALSE, null, null)
+        val registered = SearchDecision.Theory(assertion)
+        val checked = prepare(name)
+        if (checked !is ComponentResult.Consistent) {
+            trail.pendingAssertions.addFirst(PendingSearchAssertion(registered, null))
+            return recordConflict(component, checked)
+        }
+        selfPublicationsPending = false
+        val updated = updateIntFact(bound, SearchAtomPremise.Asserted(registered))
+        if (updated !is ComponentResult.Consistent) {
+            if (updated !is ComponentResult.Conflict) {
+                trail.pendingAssertions.addFirst(PendingSearchAssertion(registered, null))
+            }
+            return updated
+        }
+        activeComponent = component
+        val asserted = component.assert(bound, this)
+        activeComponent = null
+        if (asserted !is ComponentResult.Consistent) {
+            if (asserted !is ComponentResult.Conflict) {
+                trail.pendingAssertions.addFirst(PendingSearchAssertion(registered, null))
+            }
+            return recordConflict(component, asserted)
+        }
+        return propagateCurrentAssertions()
+    }
+
     internal fun observeUnassignments(listener: SearchUnassignListener?) {
         unassignListener = listener
     }
@@ -422,8 +476,12 @@ class SearchSession(
 
     /** Run all components until each has observed the current shared state once. */
     fun propagate(): ComponentResult {
+        selfPublicationsPending = false
+        return propagateCurrentAssertions()
+    }
+
+    private fun propagateCurrentAssertions(): ComponentResult {
         while (true) {
-            selfPublicationsPending = false
             while (trail.pendingAssertions.isNotEmpty()) {
                 val pending = trail.pendingAssertions.first()
                 val registered = (pending.decision as? SearchDecision.Theory)?.decision as? RegisteredTheoryDecision
@@ -456,6 +514,7 @@ class SearchSession(
             val learned = propagateLearnedClauses()
             if (learned !is ComponentResult.Consistent) return learned
             if (trail.pendingAssertions.isEmpty() && !selfPublicationsPending) return ComponentResult.Consistent
+            selfPublicationsPending = false
         }
     }
 

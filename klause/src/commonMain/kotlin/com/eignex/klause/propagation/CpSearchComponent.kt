@@ -288,13 +288,29 @@ class CpSearchComponent(
         }
     }
 
+    private fun beginAssertion(context: com.eignex.klause.solver.search.SearchContext) {
+        sharedContext = context
+        lastResult = null
+        analysisSharedLevel = context.decisionLevel
+    }
+
+    internal fun prepareNamedBound(
+        decision: SearchDecision.Bool,
+        context: com.eignex.klause.solver.search.SearchContext,
+    ): ComponentResult {
+        beginAssertion(context)
+        return if (!session.fixpointCancelled && context.atomLiteral(decision) != null) {
+            ComponentResult.Consistent
+        } else {
+            ComponentResult.Indeterminate
+        }
+    }
+
     private fun assertDecision(
         decision: SearchDecision,
         context: com.eignex.klause.solver.search.SearchContext,
     ): ComponentResult {
-        sharedContext = context
-        lastResult = null
-        analysisSharedLevel = context.decisionLevel
+        beginAssertion(context)
         if (session.fixpointCancelled) return ComponentResult.Indeterminate
         if (decision is SearchDecision.Bool && Lit.variable(decision.literal) >= session.problem.numBoolVars) {
             return if (context.atomLiteral(decision) != null) {
