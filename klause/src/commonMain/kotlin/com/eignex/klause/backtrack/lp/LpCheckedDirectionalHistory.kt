@@ -3,6 +3,7 @@ package com.eignex.klause.backtrack.lp
 import com.eignex.klause.lp.bounding.LpEngine
 import com.eignex.klause.lp.engine.LpNumericalDirectionalBounds
 import com.eignex.klause.lp.engine.LpProbeDirections
+import com.eignex.klause.lp.engine.LpProbeMetrics
 import com.eignex.klause.lp.relaxation.LpRelaxation
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.solver.search.SearchDecision
@@ -21,6 +22,7 @@ internal class LpCheckedDirectionalHistory(
         val depth: Int,
         val parentBound: Double,
         val paidBound: Double,
+        val credit: String,
     ) {
         var entered = false
     }
@@ -253,12 +255,24 @@ internal class LpCheckedDirectionalHistory(
         if (firstIsUp == secondIsUp) return alternatives
         if (!probesRetired && current === optimalPoint && !history.estimate(variable, value).isFinite()) {
             val firstCanTrain = !history.hasSample(variable, firstIsUp)
-            val checked = initialize(engine, current, variable, value)
+            val firstCheckIndex = if (firstIsUp) 1 else 0
+            var successfulChecks = 0
+            var savedCertificateWork = 0L
+            val checked = initialize(engine, current, variable, value) { metrics ->
+                if (metrics.completed == 1) {
+                    if (successfulChecks == firstCheckIndex) {
+                        savedCertificateWork = metrics.certificateWork
+                    }
+                    successfulChecks++
+                }
+            }
             if (firstCanTrain && checked?.down != null && checked.up != null) {
                 val paidBound = if (firstIsUp) checked.up else checked.down
                 charge(4L)
-                ordinaryChildTrial = OrdinaryChildTrial(current, first, depth + 1, pointBound, paidBound)
+                val credit = engine.numericalImmediateChildCredit(savedCertificateWork)
+                ordinaryChildTrial = OrdinaryChildTrial(current, first, depth + 1, pointBound, paidBound, credit)
                 report("ORDINARY_CHILD_OFFER")
+                report("ORDINARY_CHILD_CREDIT_OFFER_${credit}_SAVE_$savedCertificateWork")
             }
         }
         if (!history.hasValueHistory || !engine.ownsCheckedBranchPoint(current.model) ||
@@ -292,6 +306,7 @@ internal class LpCheckedDirectionalHistory(
 
     private fun initialize(
         engine: LpEngine, current: LpRelaxation, variable: VarRef, value: Double, retainDeductions: Boolean = true,
+        onCheck: ((LpProbeMetrics) -> Unit)? = null,
     ): LpNumericalDirectionalBounds? {
         val anchor = current.model.exactState?.boundSnapshotIdentity ?: return null
         if (initializedParent === anchor || engine.params.cancellation()) return null
@@ -326,6 +341,7 @@ internal class LpCheckedDirectionalHistory(
         ) { metrics ->
             probeWork += metrics.work
             metrics.decline?.let { report("PROBE_DECLINE_" + it.name) }
+            onCheck?.invoke(metrics)
         } ?: return null
         if (!engine.ownsCheckedBranchPoint(current.model) || engine.params.cancellation()) return null
         checked.down?.let { history.recordProbe(variable, value, false, it, anchor) }
@@ -338,8 +354,10 @@ internal class LpCheckedDirectionalHistory(
         return minOf(earned, engine.numericalBranchProbeAllowance(), MAX_WORK)
     }
 
-    fun finishNode() {
-        if (ordinaryChildTrial?.entered == true) finishTrial("MISSING")
+    fun finishNode(queryDeniedForDebt: Boolean) {
+        if (ordinaryChildTrial?.entered == true) {
+            finishTrial("MISSING", if (queryDeniedForDebt) "DEBT" else "OTHER")
+        }
         history.finishNode()
     }
 
@@ -365,10 +383,11 @@ internal class LpCheckedDirectionalHistory(
 
     private fun report(stage: String) = observe("NUMERICAL_CHECKED_HISTORY_" + stage)
 
-    private fun finishTrial(outcome: String) {
-        if (ordinaryChildTrial == null) return
+    private fun finishTrial(outcome: String, reason: String? = null) {
+        val trial = ordinaryChildTrial ?: return
         ordinaryChildTrial = null
         report("ORDINARY_CHILD_$outcome")
+        report("ORDINARY_CHILD_CREDIT_${trial.credit}_$outcome" + if (reason != null) "_$reason" else "")
     }
 
     private fun compareBounds(trial: OrdinaryChildTrial, bound: Double): String {

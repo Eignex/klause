@@ -1219,6 +1219,8 @@ internal class LpEngine(
     private val componentOffers = LpComponentOfferBudget { sink.lp.observeComponentDeferredWork(it) }
     internal var nodeQueryDeferred = false
         private set
+    internal var nodeQueryDeclinedForDebt = false
+        private set
     private val admitNodeQuery: (Boolean) -> Boolean = { retained ->
         val usesStartupCredit = retained && componentCreditApplies() && componentStartupCreditAvailable()
         if (usesStartupCredit && initialRootOverdrawn) {
@@ -1551,6 +1553,13 @@ internal class LpEngine(
     fun numericalBranchProbeAllowance(): Long =
         minOf(nodeQueryWorkBudget() ?: Long.MAX_VALUE, nodeWorkAllowance() ?: Long.MAX_VALUE,
             lpEffortGovernor.remainingWork() ?: Long.MAX_VALUE)
+
+    internal fun numericalImmediateChildCredit(savedCertificateWork: Long): String {
+        if (params.lpPlan.realResidual || sparseTrialActive) return "UNTRACKED"
+        if (nodeQueryFunding.wouldFundNextNode(totalSolveOps)) return "FUNDED"
+        val reducedWork = totalSolveOps - minOf(totalSolveOps, savedCertificateWork)
+        return if (nodeQueryFunding.wouldFundNextNode(reducedWork)) "REOPENED" else "OVERDRAWN"
+    }
 
     fun checkNumericalBranch(
         model: LpModel, column: Int, split: Long, allowance: Long, directions: LpProbeDirections,
@@ -2065,6 +2074,7 @@ internal class LpEngine(
         if (automaticOrdinaryNodes) sparseRootWork = session.decisionLevel == 0
         lpBackjump = null
         lastPruneBound = effectiveBound
+        nodeQueryDeclinedForDebt = false
         for (b in bounds) {
             if (deferSimplex && b is LpSimplexBound) continue
             if (b.applicable && b.prune(session, effectiveBound, objectiveVar, objectiveAscending)) return true
@@ -2167,6 +2177,12 @@ internal class LpEngine(
     private inner class LpSimplexBound : RelaxationBound {
         override val applicable: Boolean get() = lpRelaxer != null
 
+        private fun blockedByDebt(usesNodeCredit: Boolean, rootCredit: Boolean): Boolean {
+            nodeQueryDeclinedForDebt = usesNodeCredit && !nodeQueryFunding.available &&
+                !(rootCredit && componentStartupCreditAvailable())
+            return nodeQueryDeclinedForDebt
+        }
+
         override fun prune(
             session: PropagationSession,
             effectiveBound: Double,
@@ -2193,8 +2209,7 @@ internal class LpEngine(
             if (!params.lpPlan.realResidual && (
                     session.decisionLevel > params.lpPlan.boundMaxDepth ||
                         ++lpCheckCounter % params.lpPlan.boundEvery != 0 ||
-                        (usesNodeCredit && !nodeQueryFunding.available &&
-                            !(rootCredit && componentStartupCreditAvailable())) ||
+                        blockedByDebt(usesNodeCredit, rootCredit) ||
                         !shouldRunComponentNode(session, effectiveBound) ||
                         !lpLadder.shouldRun()
                     )

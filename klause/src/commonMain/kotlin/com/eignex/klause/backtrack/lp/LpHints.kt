@@ -148,8 +148,8 @@ internal class LpHints(
         history.infeasible()
     }
 
-    fun finishNode(state: LpExactState? = null) {
-        checkedHistory?.finishNode()
+    fun finishNode(state: LpExactState? = null, queryDeniedForDebt: Boolean = false) {
+        checkedHistory?.finishNode(queryDeniedForDebt)
         passiveChoice?.clear()
         passiveValues?.clear()
         passiveCollection?.clear()
