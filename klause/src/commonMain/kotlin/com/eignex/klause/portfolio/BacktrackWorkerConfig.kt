@@ -271,6 +271,8 @@ internal class BacktrackWorkerConfig(
             problem, context, matchedPools?.nativeProjection, mixedIntegerBlockFastPath, scopeFirstIntegerRow,
             finiteLpChildOrder = numericalLp && objective != null && problem.numRealVars == 0 &&
                 label == BacktrackArm.LpDefault.label && LpRelativeObjectiveChildOrder.supports(objective),
+            nearestFiniteLpChildOrder = numericalLp && objective != null && problem.numRealVars == 0 &&
+                label == BacktrackArm.LpAggressive.label,
         )
         val session = StatelessSession(solver)
         worker = PortfolioWorker.of(

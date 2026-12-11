@@ -62,6 +62,7 @@ class BacktrackSolver internal constructor(
     internal val mixedIntegerBlockFastPath: Boolean,
     internal val scopeFirstIntegerRow: Boolean = false,
     internal val finiteLpChildOrder: Boolean = false,
+    internal val nearestFiniteLpChildOrder: Boolean = false,
 ) : Solver<BacktrackParams>,
     Optimizer<BacktrackParams>,
     ResumableOptimizer<BacktrackParams>,

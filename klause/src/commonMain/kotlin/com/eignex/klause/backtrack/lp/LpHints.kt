@@ -27,6 +27,7 @@ internal class LpHints(
     private val applyAdvice: Boolean = true,
     numericalCheckedHistory: Boolean = false,
     finiteChildOrderAllowance: ((Long) -> Boolean)? = null,
+    nearestChildOrderAllowance: ((Long) -> Boolean)? = null,
 ) : LpHintSink {
     private val collect = directionalGains && numIntVars.toLong() + numBoolVars <= 8192L
     private val history = LpDirectionalHistory(observe, charge = charge)
@@ -34,6 +35,9 @@ internal class LpHints(
     else null
     private val relativeChild = finiteChildOrderAllowance?.let {
         LpRelativeObjectiveChildOrder(applyAdvice, observe, charge, it)
+    }
+    private val nearestChild = nearestChildOrderAllowance?.let {
+        LpNearestChildOrder(applyAdvice, observe, charge, it)
     }
     private val passiveChoice = if (collect) LpPassiveVariableChoice(applyAdvice, observe, charge) else null
     private val passiveValues = if (collect) LpPassiveValueChoice(applyAdvice, observe, charge) else null
@@ -81,6 +85,7 @@ internal class LpHints(
     override fun recordObjective(relaxation: LpRelaxation, objective: Double) {
         checkedHistory?.recordOptimum(relaxation)
         relativeChild?.optimum(relaxation, objective)
+        nearestChild?.optimum(relaxation, objective)
         if (passiveChoice != null) {
             charge(2L)
             observe("PASSIVE_VARIABLE_OPTIMUM_CHECK")
@@ -175,6 +180,7 @@ internal class LpHints(
     fun branch(variable: VarRef) {
         checkedHistory?.branch(variable, value(variable))
         relativeChild?.clearOffer()
+        nearestChild?.clearOffer()
         passiveValues?.clear()
         passiveCollection?.clear()
         passiveChoice?.branch(variable, if (passivePointCurrent()) solveStamp else -1)
@@ -322,6 +328,7 @@ internal class LpHints(
 
     private fun clearPassivePoint() {
         relativeChild?.clear()
+        nearestChild?.clear()
         val choice = passiveChoice ?: return
         choice.clear()
         passiveValues?.clear()
@@ -375,6 +382,21 @@ internal class LpHints(
         cancelled: ExecutionControl,
         owner: () -> LpExactState?,
     ): ((SearchDecision) -> Unit)? = relativeChild?.let { order ->
+        { decision -> order.commit(decision, cancelled, owner()) }
+    }
+
+    fun orderNearestChild(
+        variable: VarRef,
+        alternatives: List<SearchDecision>,
+        cancelled: ExecutionControl,
+        owner: () -> LpExactState?,
+    ): List<SearchDecision> =
+        nearestChild?.order(variable, value(variable), cutoff, alternatives, cancelled, owner) ?: alternatives
+
+    fun chargedNearestChildReceipt(
+        cancelled: ExecutionControl,
+        owner: () -> LpExactState?,
+    ): ((SearchDecision) -> Unit)? = nearestChild?.let { order ->
         { decision -> order.commit(decision, cancelled, owner()) }
     }
 
@@ -459,6 +481,7 @@ internal class LpHints(
     override fun record(relaxation: LpRelaxation, primal: DoubleArray, duals: DoubleArray) {
         componentValues = null
         relativeChild?.record(relaxation)
+        nearestChild?.record(relaxation)
         if (passiveChoice != null) {
             charge(2L)
             observe("PASSIVE_VARIABLE_POINT")
