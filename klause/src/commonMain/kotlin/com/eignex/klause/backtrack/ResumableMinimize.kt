@@ -523,7 +523,8 @@ internal class ResumableMinimize(
                     problem.numRealVars > 0 && (problem.numIntVars > 0 || problem.numBoolVars > 0),
                 nearestChildTrial = if (trialsNearestChild) {
                     { work -> !lpEngine.lpWorkAllowanceSpent(work) }
-                } else null)
+                } else null,
+                observeNearestFrame = if (trialsNearestChild) params.onEvent else null)
         } else
             null
 

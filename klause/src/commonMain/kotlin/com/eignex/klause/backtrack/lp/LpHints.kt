@@ -27,12 +27,15 @@ internal class LpHints(
     private val applyAdvice: Boolean = true,
     numericalCheckedHistory: Boolean = false,
     nearestChildTrial: ((Long) -> Boolean)? = null,
+    observeNearestFrame: ((SearchEvent.FiniteNearestFrame) -> Unit)? = null,
 ) : LpHintSink {
     private val collect = directionalGains && numIntVars.toLong() + numBoolVars <= 8192L
     private val history = LpDirectionalHistory(observe, charge = charge)
     private val checkedHistory = if (numericalCheckedHistory) LpCheckedDirectionalHistory(applyAdvice, observe, charge)
     else null
-    private val nearestChild = nearestChildTrial?.let { LpNearestChildTrial(applyAdvice, observe, charge, it) }
+    private val nearestChild = nearestChildTrial?.let {
+        LpNearestChildTrial(applyAdvice, observe, charge, it, observeNearestFrame)
+    }
     private val passiveChoice = if (collect) LpPassiveVariableChoice(applyAdvice, observe, charge) else null
     private val passiveValues = if (collect) LpPassiveValueChoice(applyAdvice, observe, charge) else null
     private val passiveCollection = if (collect) LpPassiveCollection(observe, charge) else null

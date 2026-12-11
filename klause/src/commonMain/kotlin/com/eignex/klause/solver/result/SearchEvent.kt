@@ -12,6 +12,18 @@ import com.eignex.klause.solver.search.SearchStopCause
  * thread: keep them cheap and non-blocking, and don't touch engine state from them.
  */
 sealed interface SearchEvent {
+    /** Eligibility at an admitted finite child comparison. */
+    data class FiniteNearestFrame(
+        val variable: Int,
+        val point: Double,
+        val cutoff: Double,
+        val depth: Int,
+        val previousDepth: Int?,
+        val previousCutoff: Double?,
+        val sameLpModel: Boolean?,
+        val disposition: String,
+    ) : SearchEvent
+
     /** A paid finite child-order proposal reached the charged decision boundary. */
     data class FiniteNearestChild(
         val applied: Boolean,

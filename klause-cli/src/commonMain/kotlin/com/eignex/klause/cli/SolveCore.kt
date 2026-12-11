@@ -542,6 +542,10 @@ internal object SolveCore {
 internal fun describeEvent(e: SearchEvent, t: Long, worker: String? = null): String {
     val who = worker?.let { " $it" }.orEmpty()
     return when (e) {
+        is SearchEvent.FiniteNearestFrame ->
+            "[$t ms] finite-nearest-frame$who variable=${e.variable} point=${e.point} cutoff=${e.cutoff}" +
+                " depth=${e.depth} previousDepth=${e.previousDepth} previousCutoff=${e.previousCutoff}" +
+                " sameLpModel=${e.sameLpModel} disposition=${e.disposition}"
         is SearchEvent.FiniteNearestChild ->
             "[$t ms] finite-nearest-child$who applied=${e.applied} variable=${e.variable} split=${e.split}" +
                 " point=${e.point} cutoff=${e.cutoff} previousDepth=${e.previousDepth} depth=${e.depth}"

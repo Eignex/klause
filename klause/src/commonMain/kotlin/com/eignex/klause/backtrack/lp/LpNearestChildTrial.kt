@@ -14,6 +14,7 @@ internal class LpNearestChildTrial(
     private val observe: (String) -> Unit,
     private val charge: (Long) -> Unit,
     private val canCharge: (Long) -> Boolean,
+    private val observeFrame: ((SearchEvent.FiniteNearestFrame) -> Unit)?,
 ) {
     private class Frame(val depth: Int, val cutoff: Double, val model: ExactLpModel)
 
@@ -81,12 +82,22 @@ internal class LpNearestChildTrial(
         }
         charge(COMPARISON_WORK)
         observe("NEAREST_CHILD_CHECK")
-        if (cancelled() || owner !== activeOwner()) return alternatives
-
         val previous = lastCommitted
-        val returnedAbove = previous != null && previous.depth > depth && previous.cutoff == cutoff &&
-            previous.model === owner.baseModel
-        val event = if (returnedAbove && offset > 0.5 + SIDE_TOLERANCE) {
+        val disposition = when {
+            cancelled() -> "cancelled"
+            owner !== activeOwner() -> "owner-changed"
+            previous == null -> "no-prior-frame"
+            previous.depth <= depth -> "no-retraction"
+            previous.cutoff != cutoff -> "cutoff-changed"
+            offset <= 0.5 + SIDE_TOLERANCE -> "ordinary-nearer"
+            else -> "proposed"
+        }
+        observeFrame?.invoke(SearchEvent.FiniteNearestFrame(
+            variable.varId, point, cutoff, depth, previous?.depth, previous?.cutoff,
+            previous?.let { it.model === owner.baseModel }, disposition,
+        ))
+        if (disposition == "cancelled" || disposition == "owner-changed") return alternatives
+        val event = if (disposition == "proposed") {
             observe("NEAREST_CHILD_PROPOSED")
             SearchEvent.FiniteNearestChild(apply, variable.varId, lower.upper, point, cutoff,
                 checkNotNull(previous).depth, depth)
@@ -105,8 +116,12 @@ internal class LpNearestChildTrial(
         clearOffer()
         if (proposed.decision !== decision || proposed.owner !== optimalOwner ||
             proposed.owner !== activeOwner || cancelled()
-        ) return null
+        ) {
+            observe("NEAREST_CHILD_COMMIT_DECLINED")
+            return null
+        }
         lastCommitted = proposed.frame
+        observe("NEAREST_CHILD_FRAME_RECORDED")
         val event = proposed.event ?: return null
         observe(if (apply) "NEAREST_CHILD_APPLIED" else "NEAREST_CHILD_WITHHELD")
         return event
