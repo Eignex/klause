@@ -177,8 +177,11 @@ internal class LpExactState internal constructor(
     init {
         require(listOf(matrixRevision, boundRevision, objectiveRevision, popRevision, rowRevision).all { it >= 0L })
         require(rows.size == baseModel.m)
-        require(scopeMarks.all { it in 0..activeAssertions.size })
-        require(scopeMarks.zipWithNext().all { (a, b) -> a <= b })
+        var previousMark = 0
+        for (mark in scopeMarks) {
+            require(mark in previousMark..activeAssertions.size)
+            previousMark = mark
+        }
         require(changed.all { it in 0 until baseModel.numVars } && changed.distinct().size == changed.size)
         val source = previous?.takeIf { it.baseModel.sharesRegion(baseModel) && it.rows === rows }
         boundPredecessor = source?.scalarIdentity
@@ -278,7 +281,13 @@ internal class LpExactState internal constructor(
                 assertion.column < baseModel.n ||
                     assertion.depth >= (rows.row(assertion.column - baseModel.n).depth ?: 0),
             )
-            require(assertion.depth == scopeMarks.count { it <= index })
+            val assertionDepth = assertion.depth
+            // Equal markers represent empty nested scopes, all of which count at the assertion index.
+            require(
+                assertionDepth in 0..scopeMarks.size &&
+                    (assertionDepth == 0 || scopeMarks[assertionDepth - 1] <= index) &&
+                    (assertionDepth == scopeMarks.size || index < scopeMarks[assertionDepth]),
+            )
             require(witnesses.add(assertion.witness))
             ceiling = maxOf(ceiling, assertion.witness)
             overlapsPrefix = overlapsPrefix || assertion.witness <= prefixWitnessCeiling
