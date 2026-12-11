@@ -16,6 +16,8 @@ import com.eignex.klause.simplex.basis.IndexedVector
 import com.eignex.klause.simplex.basis.RationalBasisOrder
 import com.eignex.klause.simplex.basis.SymbolicLu
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.PrimaryWorkerStage
+import com.eignex.klause.util.measurePrimaryWorkerCost
 import com.eignex.klause.util.pollStop
 import com.eignex.koblas.DenseVector
 import com.eignex.koblas.SparseMatrix
@@ -179,9 +181,11 @@ internal class RevisedSimplex(
     private val numVars = model.numVars
     private val constructionState = model.exactState
     private var objectiveCostColumn: Int? = null
-    private var numerical = initialScaling?.also {
-        require(it.source === model && (!it.applied || !allowUnscaledFallback))
-    } ?: LpScalingView.create(model, scalingOptions)
+    private var numerical = measurePrimaryWorkerCost(PrimaryWorkerStage.LP_PREPARE_SCALING) {
+        initialScaling?.also {
+            require(it.source === model && (!it.applied || !allowUnscaledFallback))
+        } ?: LpScalingView.create(model, scalingOptions)
+    }
         set(value) {
             if (!field.sharesCostsWith(value)) objectiveCostColumn = null
             field = value
@@ -203,9 +207,11 @@ internal class RevisedSimplex(
     private val reconcileQueue = workspace.reconcileQueue
 
     // Logical columns explicit, so [basicVar] names exactly what the basis solver factorizes.
-    private var columns: SparseMatrix = initialMatrix?.also {
-        require(initialScaling != null && it.matches(numerical))
-    }?.columns ?: lpColumns(numerical)
+    private var columns: SparseMatrix = measurePrimaryWorkerCost(PrimaryWorkerStage.LP_PREPARE_COLUMNS) {
+        initialMatrix?.also {
+            require(initialScaling != null && it.matches(numerical))
+        }?.columns ?: lpColumns(numerical)
+    }
 
     // The CSC the seam holds, read for pricing rather than copied.
     private var colPtr: IntArray = initialMatrix?.colPtr ?: columns.copyColumnPointers()
@@ -514,9 +520,11 @@ internal class RevisedSimplex(
     }
 
     init {
-        if (initialMatrix == null) rebuildRowView() else {
-            rowCols = initialMatrix.rowCols
-            rowVals = initialMatrix.rowVals
+        measurePrimaryWorkerCost(PrimaryWorkerStage.LP_PREPARE_ROW_VIEW) {
+            if (initialMatrix == null) rebuildRowView() else {
+                rowCols = initialMatrix.rowCols
+                rowVals = initialMatrix.rowVals
+            }
         }
     }
 
@@ -623,7 +631,21 @@ internal class RevisedSimplex(
 
     // A singular factorization goes to basis repair; [SimplexBasisRefactor.FAILED] leaves this engine unable to solve
     // until a later call succeeds.
-    private fun refactorize(reason: LpRefactorReason): SimplexBasisRefactor = profiled(SimplexProfilePhase.REFACTOR) {
+    private fun refactorize(reason: LpRefactorReason): SimplexBasisRefactor {
+        val stage = when (reason) {
+            LpRefactorReason.INITIAL -> PrimaryWorkerStage.LP_REFACTOR_INITIAL
+            LpRefactorReason.WARM_START -> PrimaryWorkerStage.LP_REFACTOR_WARM_START
+            LpRefactorReason.SINGULAR_RECOVERY -> PrimaryWorkerStage.LP_REFACTOR_SINGULAR_RECOVERY
+            LpRefactorReason.UPDATE_LIMIT -> PrimaryWorkerStage.LP_REFACTOR_UPDATE_LIMIT
+            LpRefactorReason.BACKEND_REQUESTED -> PrimaryWorkerStage.LP_REFACTOR_BACKEND_REQUESTED
+            LpRefactorReason.RECONCILE_RECOVERY -> PrimaryWorkerStage.LP_REFACTOR_RECONCILE_RECOVERY
+            LpRefactorReason.NUMERICAL_RECOVERY -> PrimaryWorkerStage.LP_REFACTOR_NUMERICAL_RECOVERY
+            LpRefactorReason.PRIMAL -> PrimaryWorkerStage.LP_REFACTOR_PRIMAL
+        }
+        return measurePrimaryWorkerCost(stage) { refactorizeWithin(reason) }
+    }
+
+    private fun refactorizeWithin(reason: LpRefactorReason): SimplexBasisRefactor = profiled(SimplexProfilePhase.REFACTOR) {
         if (repairStop != null) {
             observations.termination = repairTermination()
             return@profiled SimplexBasisRefactor.FAILED
@@ -1229,11 +1251,13 @@ internal class RevisedSimplex(
             return true
         }
         if (!current.sameMatrix(state) || token.pollStop()) return false
-        val next = state.ownerWorkingModel(LpProjectionMeter(cancellation = token)) ?: return false
+        val next = measurePrimaryWorkerCost(PrimaryWorkerStage.LP_ADOPT_PROJECTION) {
+            state.ownerWorkingModel(LpProjectionMeter(cancellation = token))
+        } ?: return false
         if (token.pollStop()) return false
         continuationAvailable = false
         stoppedContinuationBasis = null
-        refreshNumerical(next)
+        measurePrimaryWorkerCost(PrimaryWorkerStage.LP_ADOPT_SCALARS) { refreshNumerical(next) }
         solveControl.stopToken = token
         solvedExactState = null
         optimalBasis = null
@@ -1636,7 +1660,7 @@ internal class RevisedSimplex(
             basicVar.indices.all { basicVar[it] == model.slackCol(it) }
         ) {
             preparedCrashAttempted = true
-            kept = tryPreparedCrashStart(progress)
+            kept = measurePrimaryWorkerCost(PrimaryWorkerStage.LP_OPENING) { tryPreparedCrashStart(progress) }
             if (!resourcesRemain(progress) || repairStop != null) return null
         }
         // A kept factorization implies the basis it factorizes is still seated, so that is the warmest
@@ -1740,11 +1764,14 @@ internal class RevisedSimplex(
             solve = { rhs, change -> ftranDense(rhs, change, rhsVec, boundUpdateFtran = true) },
         )
         hasImportedParentValues = seeded && useCached
-        return when (dualPhase.run(
-            model, numerical, enforced, progress, finite?.lower, finite?.upper, rowCols, rowVals, useCached,
-            zeroObjective = feasibilityOnly || objectiveCostColumn() == NO_OBJECTIVE_COST,
-            feasibilityOnly = feasibilityOnly,
-        )) {
+        val result = measurePrimaryWorkerCost(PrimaryWorkerStage.LP_DUAL_PHASE) {
+            dualPhase.run(
+                model, numerical, enforced, progress, finite?.lower, finite?.upper, rowCols, rowVals, useCached,
+                zeroObjective = feasibilityOnly || objectiveCostColumn() == NO_OBJECTIVE_COST,
+                feasibilityOnly = feasibilityOnly,
+            )
+        }
+        return when (result) {
             DualPhaseResult.OPTIMAL -> when {
                 feasibilityOnly -> {
                     pauseNumerical(progress.iterations)
@@ -1784,21 +1811,25 @@ internal class RevisedSimplex(
         // The adjusted RHS visits all statuses, but only structural columns can be nonbasic.
         val scanWork = 2L * (m + colPtr[n].toLong()) + numVars
         if (scanWork >= offered) return true
-        adjustedRhs(basicRhs)
-        work.add(m.toLong() + numVars)
         var violations = 0
-        val violatedRows = BooleanArray(m) { row ->
-            val logical = model.slackCol(row)
-            val value = basicRhs[row]
-            val below = model.hasFiniteLower(logical) && value < numerical.lowerD(logical) - feasibilityTolerance
-            val violated = below ||
-                (model.hasFiniteUpper(logical) && value > numerical.upperD(logical) + feasibilityTolerance)
-            if (violated) violations++
-            violated
+        val violatedRows = measurePrimaryWorkerCost(PrimaryWorkerStage.LP_OPENING_RHS) {
+            adjustedRhs(basicRhs)
+            work.add(m.toLong() + numVars)
+            BooleanArray(m) { row ->
+                val logical = model.slackCol(row)
+                val value = basicRhs[row]
+                val below = model.hasFiniteLower(logical) && value < numerical.lowerD(logical) - feasibilityTolerance
+                val violated = below ||
+                    (model.hasFiniteUpper(logical) && value > numerical.upperD(logical) + feasibilityTolerance)
+                if (violated) violations++
+                violated
+            }
         }
         // A sparse leaving set already lets the dual phase price carried values without scanning the basis.
         if (violations == 0 || DualLeavingPricing.admitsIndex(m, violations)) return true
-        val attempt = triangularCrashBasis(model, cancellation, offered - (work.ops - before), violatedRows)
+        val attempt = measurePrimaryWorkerCost(PrimaryWorkerStage.LP_OPENING_TRIANGULAR) {
+            triangularCrashBasis(model, cancellation, offered - (work.ops - before), violatedRows)
+        }
         work.add(attempt.metrics.workOps)
         val basis = attempt.basis ?: return true
         if (!resourcesRemain(progress)) return true
