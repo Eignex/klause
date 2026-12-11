@@ -125,7 +125,10 @@ private class FixedReconstructionVerifier(
             else value = plus(value, times(from(a.costs[j]), x[j]))
         }
         val sourceObjective = plus(times(value, reciprocal(from(a.scale))), from(a.external))
-        val coordinates = x.map { big(it) }
+        // The fixed conversion preserves the structural coordinates exactly.
+        val coordinates = List(x.size) { column ->
+            if (column < primal.size) meter.fraction(primal[column]) else big(x[column])
+        }
         val sourcePrimal = List(a.n) {
             if (a.origins[it].isZero) {
                 meter.step()
