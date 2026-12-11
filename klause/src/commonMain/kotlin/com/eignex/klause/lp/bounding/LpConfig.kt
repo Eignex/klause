@@ -1,5 +1,6 @@
 package com.eignex.klause.lp.bounding
 
+import com.eignex.klause.lp.cut.NumericalMpsCutSource
 import com.eignex.klause.lp.relaxation.LpSourcePreparation
 
 /**
@@ -181,11 +182,20 @@ enum class LpEmphasis(
  * @property overrides per-technique force-on/off that wins over the emphasis.
  * @property sourcePreparation source-template policy override, or null to preserve the resolved plan.
  */
-class LpConfig(
-    val emphasis: LpEmphasis = LpEmphasis.DEFAULT,
-    val overrides: Map<LpTechnique, Boolean> = emptyMap(),
-    val sourcePreparation: LpSourcePreparation? = null,
+class LpConfig private constructor(
+    val emphasis: LpEmphasis,
+    val overrides: Map<LpTechnique, Boolean>,
+    val sourcePreparation: LpSourcePreparation?,
+    internal val numericalMpsCutSource: NumericalMpsCutSource?,
 ) {
+    constructor(
+        emphasis: LpEmphasis = LpEmphasis.DEFAULT,
+        overrides: Map<LpTechnique, Boolean> = emptyMap(),
+        sourcePreparation: LpSourcePreparation? = null,
+    ) : this(emphasis, overrides, sourcePreparation, null)
+
+    internal fun withNumericalMpsCutSource(source: NumericalMpsCutSource): LpConfig =
+        LpConfig(emphasis, overrides, sourcePreparation, source)
 
     /** Whether [technique] is permitted: an explicit override wins, else its tier must be in the emphasis.
      *  Sparse techniques need an override. */
@@ -200,7 +210,8 @@ class LpConfig(
      *  overrides and source preparation winning over the arm's own. */
     fun cappedUnder(ceiling: LpConfig): LpConfig {
         val capped = if (emphasis.ordinal <= ceiling.emphasis.ordinal) emphasis else ceiling.emphasis
-        return LpConfig(capped, overrides + ceiling.overrides, ceiling.sourcePreparation ?: sourcePreparation)
+        return LpConfig(capped, overrides + ceiling.overrides, ceiling.sourcePreparation ?: sourcePreparation,
+            ceiling.numericalMpsCutSource ?: numericalMpsCutSource)
     }
 
     /** Predefined configs and the spec-string [parse]r. */
