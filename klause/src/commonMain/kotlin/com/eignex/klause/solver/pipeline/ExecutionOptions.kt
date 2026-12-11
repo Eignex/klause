@@ -173,6 +173,12 @@ class ExecutionOption<T> private constructor(internal val id: String, private va
         /** Bounded numerical source-bound aggregation control. */
         val sourceAggregateCuts: ExecutionOption<Boolean> = ExecutionOption("source-aggregate-cuts", ValueKind.BOOLEAN)
 
+        internal val sourceRootAggregateCuts: ExecutionOption<Boolean> =
+            ExecutionOption("source-root-aggregate-cuts", ValueKind.BOOLEAN)
+
+        internal val sourceNodeAggregateCuts: ExecutionOption<Boolean> =
+            ExecutionOption("source-node-aggregate-cuts", ValueKind.BOOLEAN)
+
         internal val sourceRootAcceptedBound: ExecutionOption<Boolean> =
             ExecutionOption("source-root-accepted-bound", ValueKind.BOOLEAN)
 
@@ -678,7 +684,8 @@ class ExecutionOption<T> private constructor(internal val id: String, private va
                 presolveProbePerVar, presolveProbeTotal,
                 nodeLimit, openWorkLimit, sourceLpWorkLimit, sourceLpAllocationLimit, sourceLpOperations, sourceCuts,
                 sourcePointCuts, sourceCutBranching, sourceProofLearning, sourceReliabilityBranching,
-                sourceAggregateCuts, sourceRootAcceptedBound, sourceFractionalMir, sourceCutReceiptOnly,
+                sourceAggregateCuts, sourceRootAggregateCuts, sourceNodeAggregateCuts, sourceRootAcceptedBound,
+                sourceFractionalMir, sourceCutReceiptOnly,
                 sourceCutScopeTrace, sourceIncumbentCompletion,
                 sourceRefutationCenterStep,
                 sourceRefutationReuse,

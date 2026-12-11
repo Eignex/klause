@@ -488,7 +488,8 @@ internal fun FinitePipeline.solve(
     val finiteOptions = request.executionOptions.let {
         if (numericalMpsCutControls) {
             it.without("source-cuts", "source-aggregate-cuts", "source-root-accepted-bound", "source-fractional-mir",
-                "source-cut-receipt-only", "source-cut-scope-trace")
+                "source-cut-receipt-only", "source-cut-scope-trace", "source-root-aggregate-cuts",
+                "source-node-aggregate-cuts")
         } else it
     }
     val rootBoundStart = TimeSource.Monotonic.markNow()
@@ -808,7 +809,8 @@ private fun FiniteSolveRequest.lpConfigForNumericalMpsCuts(
     }
     val options = executionOptions.reader()
     val automatic = options[ExecutionOption.sourceRootAcceptedBound] != false
-    if (!(options[ExecutionOption.sourceAggregateCuts] ?: automatic) || options[ExecutionOption.sourceCuts] == false) {
+    val nodeCuts = options[ExecutionOption.sourceNodeAggregateCuts] ?: options[ExecutionOption.sourceAggregateCuts]
+    if (!(nodeCuts ?: automatic) || options[ExecutionOption.sourceCuts] == false) {
         return lpConfig
     }
     val source = shape.sourceInvocation?.linearSource?.view ?: return lpConfig
@@ -849,8 +851,9 @@ private fun FiniteSolveRequest.probeAcceptedMpsRoot(
         view.sourceIntegerCoordinates.isEmpty() || view.sourceRealCoordinates.isEmpty()
     ) return null
     val sense = source.objective?.sense ?: return null
+    val rootCuts = options[ExecutionOption.sourceRootAggregateCuts] ?: options[ExecutionOption.sourceAggregateCuts]
     val cuts = lpConfig.overrides[LpTechnique.CUTS] != false && options[ExecutionOption.sourceCuts] != false &&
-        (options[ExecutionOption.sourceAggregateCuts] ?: true)
+        rootCuts != false
     val fullMir = options[ExecutionOption.sourceFractionalMir] != false
     val model = NumericalMpsCutSource(source, view.columns, fullMir)
     val bound = numericalMpsRootBound(model, cuts, lpSolveContext.engineFactory, stop, onWork)
