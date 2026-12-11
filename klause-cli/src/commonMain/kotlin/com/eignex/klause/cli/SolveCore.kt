@@ -557,7 +557,7 @@ internal fun describeEvent(e: SearchEvent, t: Long, worker: String? = null): Str
         is SearchEvent.PortfolioDiagnostic -> "portfolio ${e.event}"
         is SearchEvent.RelativeChildScan -> "[$t ms]$who relative-child-scan variable=${e.variable} " +
             "fraction=${e.fraction} coefficient=${e.coefficient} cutoff=${e.cutoff} outcome=${e.outcome} " +
-            "rival=${e.rival} rivalCoefficient=${e.rivalCoefficient} expensive=${e.expensive}"
+            "rival=${e.rival} rivalCoefficient=${e.rivalCoefficient} expensive=${e.expensive} zero=${e.zero}"
         is SearchEvent.CompanionComparison -> "companion $e"
     }
 }

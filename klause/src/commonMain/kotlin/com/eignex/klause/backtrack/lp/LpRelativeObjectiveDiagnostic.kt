@@ -90,6 +90,9 @@ internal class LpRelativeObjectiveDiagnostic(private val canCharge: (Long) -> Bo
     ): SearchEvent.RelativeChildScan? {
         val maxComparableCost = 2L * event.coefficient
         var rivals = 0
+        var zero = 0
+        var comparableId: Int? = null
+        var comparableWeight: Long? = null
         for (id in relaxation.intColOf.indices) {
             if (cancelled()) return null
             if (id == event.variable || relaxation.intColOf[id] < 0 || !session.needsIntDecision(id)) continue
@@ -98,12 +101,24 @@ internal class LpRelativeObjectiveDiagnostic(private val canCharge: (Long) -> Bo
             val offset = point(id) - domain.min.toDouble()
             if (!(offset > SIDE_TOLERANCE && offset < 1.0 - SIDE_TOLERANCE)) continue
             val weight = objective.intCoefficientValues.getOrElse(id) { 0L }
-            if (weight in -maxComparableCost..maxComparableCost) {
-                return event.copy(outcome = "comparable-rival", rival = id, rivalCoefficient = weight, expensive = rivals)
+            when {
+                weight == 0L -> zero++
+                weight in -maxComparableCost..maxComparableCost -> if (comparableId == null) {
+                    comparableId = id
+                    comparableWeight = weight
+                }
+                else -> rivals++
             }
-            rivals++
         }
-        return event.copy(outcome = if (rivals >= 2) "separated" else "too-few-rivals", expensive = rivals)
+        val outcome = when {
+            comparableId != null -> "nonzero-comparable-rival"
+            rivals >= 2 -> "separated"
+            else -> "too-few-rivals"
+        }
+        return event.copy(
+            outcome = outcome, rival = comparableId, rivalCoefficient = comparableWeight,
+            expensive = rivals, zero = zero,
+        )
     }
 
     fun commit(

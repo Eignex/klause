@@ -94,6 +94,7 @@ sealed interface SearchEvent {
         val rival: Int? = null,
         val rivalCoefficient: Long? = null,
         val expensive: Int = 0,
+        val zero: Int = 0,
     ) : SearchEvent
 
     /** The backtrack engine completed a restart. [index] counts restarts from 1 within the solve;
