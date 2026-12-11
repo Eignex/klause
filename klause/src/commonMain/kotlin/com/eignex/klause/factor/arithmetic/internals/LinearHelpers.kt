@@ -503,7 +503,6 @@ internal fun propagateLinearInterval(
     var maxTermWidth = 0L
     var termWidthOverflow = false
     for (i in 0 until n) {
-        state.work++
         val d = state.intDomains[vars[i]]
         val c = coeffs[i]
         val min = d.min
@@ -511,6 +510,7 @@ internal fun propagateLinearInterval(
         // Signed 32-bit operands fit both endpoint products in a word.
         val productBits = (c xor (c shr 63)) or (min xor (min shr 63)) or (max xor (max shr 63))
         if (productBits ushr 31 != 0L && (mulOverflows(c, min) || mulOverflows(c, max))) {
+            state.work += i + 1
             return linearFeasible128(state, coeffs, vars, lower, upper, hasLower, hasUpper, excludesPoint)
         }
         val a = c * min
@@ -526,6 +526,7 @@ internal fun propagateLinearInterval(
         sumLo += lo
         sumHi += hi
     }
+    state.work += n
     if (loOverflow || hiOverflow) {
         // Re-check exactly so a violated row is still rejected, in particular at a fully pinned leaf.
         if (!linearFeasible128(state, coeffs, vars, lower, upper, hasLower, hasUpper, excludesPoint)) return false
@@ -546,7 +547,7 @@ internal fun propagateLinearInterval(
             (!subOverflows(sumHi, lower) && sumHi - lower >= maxTermWidth)
         // Every term can span its full activity range without tightening. Retain the pass's visit debits.
         if (loSlackCoversTerms && hiSlackCoversTerms) {
-            for (i in vars.indices) state.work++
+            state.work += n
             return true
         }
     }
