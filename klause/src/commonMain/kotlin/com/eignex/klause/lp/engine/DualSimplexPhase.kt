@@ -1,7 +1,9 @@
 package com.eignex.klause.lp.engine
 
 import com.eignex.klause.simplex.basis.IndexedVector
+import com.eignex.klause.util.PrimaryWorkerStage
 import com.eignex.klause.util.SparseSlices
+import com.eignex.klause.util.measurePrimaryWorkerCost
 import com.eignex.util.arrays.argsortBy
 import com.eignex.util.collections.IntArrayList
 import kotlin.math.abs
@@ -47,7 +49,8 @@ internal class DualSimplexPhase(
     var termination: LpFloatTermination? = null
         private set
 
-    private inline fun <T> profiled(phase: SimplexProfilePhase, block: () -> T): T = monitor.profiled(phase, block)
+    private inline fun <T> profiled(stage: PrimaryWorkerStage, block: () -> T): T =
+        monitor.profiled(SimplexProfilePhase.PRICING, stage, block)
 
     private fun stop(reason: LpFloatTermination, publishBound: Boolean = false): DualPhaseResult {
         termination = reason
@@ -145,7 +148,7 @@ internal class DualSimplexPhase(
             var pivotRow: IndexedVector
             var pivotRowNorm: Double
             while (true) {
-                r = profiled(SimplexProfilePhase.PRICING) {
+                r = profiled(PrimaryWorkerStage.LP_DUAL_LEAVING) {
                     leavingPricing.select(numerical, beta, enforced, finiteLower, finiteUpper, refreshLeaving)
                 }
                 refreshLeaving = false
@@ -188,7 +191,7 @@ internal class DualSimplexPhase(
                 val trueWeight = pivotRowNorm * pivotRowNorm
                 if (!(gamma[r] < DEVEX_WEIGHT_THRESHOLD * trueWeight)) break
                 pricingState.correctWeight(r, trueWeight)
-                profiled(SimplexProfilePhase.PRICING) { leavingPricing.correctWeight(r) }
+                profiled(PrimaryWorkerStage.LP_DUAL_LEAVING) { leavingPricing.correctWeight(r) }
                 observations.lastDevexWeightCorrections++
                 if (cancellation()) {
                     return stop(
@@ -201,7 +204,9 @@ internal class DualSimplexPhase(
                 }
             }
 
-            if (!feasibilityOnly) reducedPricing.prepare(carryPricing && !artificialBounds.active)
+            if (!feasibilityOnly) measurePrimaryWorkerCost(PrimaryWorkerStage.LP_DUAL_REFRESH) {
+                reducedPricing.prepare(carryPricing && !artificialBounds.active)
+            }
             when (operations.refactorAtSafePoint()) {
                 null -> Unit
 
@@ -318,7 +323,7 @@ internal class DualSimplexPhase(
             val leaving = basicVar[r]
             if (reducedPricing.carried) progress.dualCarriedPricingUsed = true
             if (choice.flipCount == 0) {
-                profiled(SimplexProfilePhase.PRICING) {
+                profiled(PrimaryWorkerStage.LP_DUAL_REFRESH) {
                     reducedPricing.advance(pivotRow, pivotRowNorm, epoch, touchedCount, q, leaving, spikePivot)
                 }
             } else {
@@ -339,7 +344,7 @@ internal class DualSimplexPhase(
             basicVar[r] = q
             status[q] = VarStatus.BASIC
             if (carried) {
-                profiled(SimplexProfilePhase.PRICING) {
+                profiled(PrimaryWorkerStage.LP_DUAL_LEAVING) {
                     leavingPricing.update(spike, numerical, beta, enforced, finiteLower, finiteUpper)
                 }
             }
@@ -410,7 +415,7 @@ internal class DualSimplexPhase(
         pivotRow: IndexedVector,
         rowCols: Array<IntArray>,
         rowVals: Array<DoubleArray>,
-    ): Int = profiled(SimplexProfilePhase.PRICING) {
+    ): Int = profiled(PrimaryWorkerStage.LP_DUAL_ROW) {
         var touchedCount = 0
         pivotRow.forEachStored { i, rhoI ->
             val cols = rowCols[i]
@@ -434,7 +439,7 @@ internal class DualSimplexPhase(
         belowLower: Boolean,
         enforced: BooleanArray?,
         feasibilityOnly: Boolean,
-    ): Boolean = profiled(SimplexProfilePhase.PRICING) {
+    ): Boolean = profiled(PrimaryWorkerStage.LP_DUAL_ENTERING) {
         eligibleColumns.clear()
         smallFeasibilityPivot = false
         for (t in 0 until touchedCount) {
@@ -495,7 +500,7 @@ internal class DualSimplexPhase(
         model: LpModel,
         numerical: LpScalingView,
         zeroObjective: Boolean,
-    ): EnteringChoice = profiled(SimplexProfilePhase.PRICING) {
+    ): EnteringChoice = profiled(PrimaryWorkerStage.LP_DUAL_ENTERING) {
         sortByRatio(elig, ordered, ratioBuf)
         var acc = 0.0
         var flipCount = 0

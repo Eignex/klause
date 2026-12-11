@@ -567,10 +567,11 @@ internal class RevisedSimplex(
 
     // One transposed pass gives each column the bits [columnDot] would; a logical's unit entry makes it yᵢ.
     // It also prices basic columns, which costs less than one validated dot call per priced column.
-    private fun columnProducts(y: DoubleArray): DoubleArray {
-        koblas.gemv(1.0, columns, DenseVector.wrap(y), 0.0, columnProductsVector, transpose = true)
-        return columnProductValues
-    }
+    private fun columnProducts(y: DoubleArray): DoubleArray =
+        measurePrimaryWorkerCost(PrimaryWorkerStage.LP_COLUMN_PRODUCTS) {
+            koblas.gemv(1.0, columns, DenseVector.wrap(y), 0.0, columnProductsVector, transpose = true)
+            columnProductValues
+        }
 
     private fun solver(): BasisSolver = basisLifecycle.solver(columns, basisSolverFactory,
         pricing.basisEntryLimit, pricing.basisWorkLimit, initialOrder) { cancellation() }
@@ -860,7 +861,7 @@ internal class RevisedSimplex(
         out: DoubleArray,
         carrier: IndexedVector,
         boundUpdateFtran: Boolean = false,
-    ): DoubleArray {
+    ): DoubleArray = measurePrimaryWorkerCost(PrimaryWorkerStage.LP_BASIS_SOLVE_ADAPTER) {
         requireFiniteRhs(b)
         carrier.scatter(b)
         chargeSolve(carrier, SimplexBasisOperation.DENSE_FTRAN)
@@ -872,7 +873,7 @@ internal class RevisedSimplex(
             boundUpdateFtran,
         )
         sampleSolveQuality(solver, b, carrier, transpose = false)
-        return carrier.gather(out)
+        carrier.gather(out)
     }
 
     private fun requireFiniteRhs(b: DoubleArray) {
@@ -889,7 +890,7 @@ internal class RevisedSimplex(
 
     private fun btranPrepared(
         b: DoubleArray, out: DoubleArray, carrier: IndexedVector, objective: Boolean,
-    ): DoubleArray {
+    ): DoubleArray = measurePrimaryWorkerCost(PrimaryWorkerStage.LP_BASIS_SOLVE_ADAPTER) {
         chargeSolve(carrier, SimplexBasisOperation.DENSE_BTRAN)
         val solver = solver()
         val before = operationWork(solver)
@@ -897,11 +898,11 @@ internal class RevisedSimplex(
         profiled(SimplexProfilePhase.BTRAN) { solver.btran(carrier, expectedDensity = 1.0) }
         refactorPolicy.recordBasisSolve(operationDelta(before, operationWork(solver)) { it.btran })
         sampleSolveQuality(solver, b, carrier, transpose = true)
-        return carrier.gather(out)
+        carrier.gather(out)
     }
 
     // Left exactly as the solver filled it, so [foldPivot] can hand it back without another solve.
-    private fun spike(q: Int) {
+    private fun spike(q: Int) = measurePrimaryWorkerCost(PrimaryWorkerStage.LP_BASIS_SOLVE_ADAPTER) {
         scatterColumn(q, spikeVec)
         chargeSolve(spikeVec, SimplexBasisOperation.ENTERING_FTRAN)
         val solver = solver()
@@ -922,7 +923,7 @@ internal class RevisedSimplex(
     }
 
     // ρ = B⁻ᵀeᵣ, left as the solver filled it.
-    private fun pivotalRow(r: Int) {
+    private fun pivotalRow(r: Int) = measurePrimaryWorkerCost(PrimaryWorkerStage.LP_BASIS_SOLVE_ADAPTER) {
         pivotEtaVec.unit(r)
         chargeSolve(pivotEtaVec, SimplexBasisOperation.PIVOTAL_BTRAN)
         val solver = solver()
@@ -941,7 +942,10 @@ internal class RevisedSimplex(
 
     // [basicVar] must already name the new basis, since a rebuild here factorizes it. [withPivotEta] offers
     // [pivotEtaVec], which a dual pivot has in hand and a primal one does not.
-    private fun foldPivot(r: Int, q: Int, leaving: Int, withPivotEta: Boolean): PivotFold {
+    private fun foldPivot(r: Int, q: Int, leaving: Int, withPivotEta: Boolean): PivotFold =
+        measurePrimaryWorkerCost(PrimaryWorkerStage.LP_BASIS_FOLD) { foldPivotWithin(r, q, leaving, withPivotEta) }
+
+    private fun foldPivotWithin(r: Int, q: Int, leaving: Int, withPivotEta: Boolean): PivotFold {
         work.add(m)
         nnzB += columnNnz(q) - columnNnz(leaving)
         val solver = solver()
@@ -1899,7 +1903,7 @@ internal class RevisedSimplex(
         }
 
     // b − Σ_{j nonbasic at upper} A_j·u_j.
-    private fun adjustedRhs(out: DoubleArray) {
+    private fun adjustedRhs(out: DoubleArray) = measurePrimaryWorkerCost(PrimaryWorkerStage.LP_RHS_SEATS) {
         work.add(m)
         for (i in 0 until m) out[i] = numerical.rhsD(i)
         for (j in 0 until numVars) {
@@ -1955,8 +1959,9 @@ internal class RevisedSimplex(
         }
     }
 
-    private fun dualFeasible(): Boolean =
+    private fun dualFeasible(): Boolean = measurePrimaryWorkerCost(PrimaryWorkerStage.LP_DUAL_FEASIBILITY) {
         checkDualFeasibility(columnProducts(duals()), 0, numVars, terminalPricing = false)
+    }
 
     private fun checkDualFeasibility(products: DoubleArray, start: Int, end: Int, terminalPricing: Boolean): Boolean {
         for (j in start until end) {
