@@ -219,9 +219,10 @@ internal class LpCheckedDirectionalHistory(
     }
 
     fun order(
-        engine: LpEngine, variable: VarRef, value: Double, alternatives: List<SearchDecision>,
+        engine: LpEngine, session: PropagationSession, variable: VarRef, alternatives: List<SearchDecision>,
+        value: (VarRef) -> Double,
     ): List<SearchDecision> {
-        val ordered = orderChildren(engine, variable, value, alternatives)
+        val ordered = orderChildren(engine, session, variable, value(variable), alternatives, value)
         if (proposedVariable == variable && ordered.isNotEmpty()) {
             expectedVariableAlternatives = ordered
             expectedConfirmation = proposedConfirmation
@@ -232,7 +233,8 @@ internal class LpCheckedDirectionalHistory(
     }
 
     private fun orderChildren(
-        engine: LpEngine, variable: VarRef, value: Double, alternatives: List<SearchDecision>,
+        engine: LpEngine, session: PropagationSession, variable: VarRef, value: Double, alternatives: List<SearchDecision>,
+        valueOf: (VarRef) -> Double,
     ): List<SearchDecision> {
         val current = point ?: return alternatives
         if (alternatives.size != 2 || !value.isFinite() || engine.params.cancellation() ||
@@ -246,7 +248,11 @@ internal class LpCheckedDirectionalHistory(
         val secondIsUp = side(variable, second, split) ?: return alternatives
         if (firstIsUp == secondIsUp) return alternatives
         if (!probesRetired && current === optimalPoint && !history.estimate(variable, value).isFinite()) {
-            initialize(engine, current, variable, value)
+            val seed = if (trainBeforeRanking && pendingConfirmation == null) {
+                alternativeSeed(engine, session, current, variable, valueOf)
+            } else null
+            if (seed == null) initialize(engine, current, variable, value)
+            else initialize(engine, current, seed, valueOf(seed), retainDeductions = false, seedAlternative = true)
         }
         if (!history.hasValueHistory || !engine.ownsCheckedBranchPoint(current.model) ||
             engine.params.cancellation()
@@ -282,6 +288,37 @@ internal class LpCheckedDirectionalHistory(
         is VarRef.IntVar -> session.needsIntDecision(variable.varId)
     }
 
+    private fun alternativeSeed(
+        engine: LpEngine, session: PropagationSession, current: LpRelaxation, ordinary: VarRef,
+        value: (VarRef) -> Double,
+    ): VarRef? {
+        val anchor = current.model.exactState?.boundSnapshotIdentity ?: return null
+        if (initializedParent === anchor || engine.params.cancellation()) return null
+        val scan = 8L * current.colVarId.size
+        if (probeAllowance(engine) - scan - TARGET_WORK < MIN_WORK) return null
+        charge(scan)
+        probeWork += scan
+        var target: VarRef? = null
+        var bestDistance = 1e-6
+        for (index in current.colVarId.indices) {
+            if (index % 128 == 0 && engine.params.cancellation()) return null
+            val id = current.colVarId[index]
+            if (id < 0) continue
+            val candidate = if (current.colIsBool[index]) VarRef.Bool(id) else VarRef.IntVar(id)
+            if (candidate == ordinary || !open(session, candidate)) continue
+            val point = value(candidate)
+            if (!splittable(session, candidate, point)) continue
+            val fraction = point - floor(point)
+            val distance = minOf(fraction, 1.0 - fraction)
+            if (distance > bestDistance) {
+                bestDistance = distance
+                target = candidate
+            }
+        }
+        return target.takeIf { point === current && engine.ownsCheckedBranchPoint(current.model) &&
+            !engine.params.cancellation() }
+    }
+
     private fun confirmPending(
         engine: LpEngine, session: PropagationSession, current: LpRelaxation, ordinary: VarRef,
         value: (VarRef) -> Double,
@@ -291,15 +328,21 @@ internal class LpCheckedDirectionalHistory(
         if (candidate == ordinary || initializedParent === anchor || engine.params.cancellation()) return
         charge(8L)
         probeWork += 8L
-        if (point !== current || !open(session, candidate) || history.hasUnconfirmedPair(ordinary) ||
-            !history.hasUnconfirmedPair(candidate, anchor)
-        ) return
+        if (point !== current) return
+        if (!open(session, candidate)) {
+            report("CONFIRM_CLOSED")
+            return
+        }
+        if (!history.hasUnconfirmedPair(candidate, anchor)) {
+            if (!history.hasUnconfirmedPair(candidate)) pendingConfirmation = null
+            report("CONFIRM_HISTORY_UNAVAILABLE")
+            return
+        }
+        if (history.hasUnconfirmedPair(ordinary)) return
         val point = value(candidate)
-        if (!fractional(candidate, point) || column(current, candidate) < 0) return
-        if (candidate is VarRef.IntVar) {
-            val domain = session.intDomain(candidate.varId)
-            val split = floor(point).toLong()
-            if (domain.min > split || domain.max <= split) return
+        if (!splittable(session, candidate, point) || column(current, candidate) < 0) {
+            report("CONFIRM_SPLIT_UNAVAILABLE")
+            return
         }
         if (probeAllowance(engine) - TARGET_WORK < MIN_WORK || engine.params.cancellation()) return
         initialize(engine, current, candidate, point, retainDeductions = false, confirming = true)
@@ -311,6 +354,14 @@ internal class LpCheckedDirectionalHistory(
         return minOf(fraction, 1.0 - fraction) > 1e-6
     }
 
+    private fun splittable(session: PropagationSession, variable: VarRef, value: Double): Boolean {
+        if (!fractional(variable, value)) return false
+        if (variable !is VarRef.IntVar) return true
+        val domain = session.intDomain(variable.varId)
+        val split = floor(value).toLong()
+        return domain.min <= split && domain.max > split
+    }
+
     private fun column(current: LpRelaxation, variable: VarRef): Int = when (variable) {
         is VarRef.IntVar -> current.intColOf.getOrElse(variable.varId) { -1 }
         is VarRef.Bool -> current.boolColOf.getOrElse(variable.varId) { -1 }
@@ -318,7 +369,7 @@ internal class LpCheckedDirectionalHistory(
 
     private fun initialize(
         engine: LpEngine, current: LpRelaxation, variable: VarRef, value: Double, retainDeductions: Boolean = true,
-        confirming: Boolean = false,
+        confirming: Boolean = false, seedAlternative: Boolean = false,
     ) {
         val anchor = current.model.exactState?.boundSnapshotIdentity ?: return
         if (initializedParent === anchor || engine.params.cancellation()) return
@@ -345,6 +396,7 @@ internal class LpCheckedDirectionalHistory(
             pendingConfirmation = null
             report("CONFIRM_OFFER")
         }
+        if (seedAlternative) report("CONFIRM_ALTERNATIVE_OFFER")
         report("PROBE_OFFER_" + missing.name)
         val split = floor(value).toLong()
         val checked = engine.checkNumericalBranch(
@@ -365,14 +417,15 @@ internal class LpCheckedDirectionalHistory(
                     confirmedVariable = variable
                     report("CONFIRM_RELIABLE")
                 }
-            } else if (retainDeductions) {
+            } else if (retainDeductions || seedAlternative) {
                 paidPairSinceRestart = true
-                if (trainBeforeRanking) {
+                if (trainBeforeRanking && pendingConfirmation == null) {
                     charge(2L)
                     probeWork += 2L
                     if (history.hasUnconfirmedPair(variable)) {
                         pendingConfirmation = variable
                         report("CONFIRM_SEEDED")
+                        if (seedAlternative) report("CONFIRM_ALTERNATIVE_SEEDED")
                     }
                 }
             }
