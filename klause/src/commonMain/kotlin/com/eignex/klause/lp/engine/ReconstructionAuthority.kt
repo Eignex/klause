@@ -176,13 +176,24 @@ internal class ReconstructionMeter(
     fun integerBits(value: BigInt): Int {
         step()
         val bits = value.magnitudeBitLength()
+        admitIntegerBits(bits)
+        return bits
+    }
+
+    private fun admitIntegerBits(bits: Int) {
         maxBits = maxOf(maxBits, bits)
         if (bits > limits.maxBits) throw ReconstructionStop(ReconstructionDecline.BITS)
         if (bits > 128) {
             admittedUntil -= bits.toLong() / Long.SIZE_BITS
         }
         storage(32L + (bits.toLong() + 7L) / 8L)
-        return bits
+    }
+
+    fun accountExportedInteger(value: Long) {
+        step()
+        admitIntegerBits(signedMagnitudeBits(value))
+        step()
+        admitIntegerBits(1)
     }
 
     fun fraction(value: BigFraction): BigFraction {
