@@ -815,7 +815,8 @@ seats support ordering on an admitted Table model, dom/wdeg on other satisfactio
 models and the selector bandit on optimization.
 
 The satisfaction backtrack palette includes conservative LP after default and
-aggressive LP; applicability, model class and LP ceilings order and filter it. Root
+aggressive LP; applicability, model class and LP ceilings order and filter it.
+Recipes with the same emphasis under the ceiling share a source eligibility check. Root
 variable shaving and hull pruning remain explicit plan options, and curated
 satisfaction workers harvest root cuts only with an explicit `lp-root-cuts=true`.
 

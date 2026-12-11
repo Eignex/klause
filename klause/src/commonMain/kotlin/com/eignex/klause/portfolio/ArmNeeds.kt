@@ -37,7 +37,7 @@ internal sealed interface ArmNeed {
     data class Relaxation(val emphasis: LpEmphasis) : ArmNeed
 }
 
-// Each relaxation fact is computed at most once, and only when some arm asks for it.
+// Recipes sharing an effective LP emphasis share one eligibility scan of the source.
 internal class ProblemFacts(
     val profile: ProblemProfile,
     val binaryIntegers: Boolean = false,
@@ -48,6 +48,7 @@ internal class ProblemFacts(
     val extensionalSupports: Boolean = false,
     val construction: WorkerConstructionCost = WorkerConstructionCost(0, 0),
     private val observer: ((String, WorkerEligibility) -> Unit)? = null,
+    private val lpEmphasisCeiling: LpEmphasis = LpEmphasis.AGGRESSIVE,
     private val relaxation: (LpEmphasis) -> Boolean,
 ) {
     private val relaxations = HashMap<LpEmphasis, Boolean>()
@@ -58,7 +59,10 @@ internal class ProblemFacts(
         ArmNeed.BooleanObjective -> booleanObjective
         ArmNeed.ExtensionalSupports -> extensionalSupports && !profile.optimizing &&
             profile.problemClass == ProblemClass.FiniteCp
-        is ArmNeed.Relaxation -> relaxations.getOrPut(need.emphasis) { relaxation(need.emphasis) }
+        is ArmNeed.Relaxation -> {
+            val emphasis = minOf(need.emphasis, lpEmphasisCeiling)
+            relaxations.getOrPut(emphasis) { relaxation(emphasis) }
+        }
     }
 
     fun offersAll(needs: Collection<ArmNeed>): Boolean = needs.all(::offers)
@@ -113,6 +117,7 @@ internal class ProblemFacts(
                         factor is Table && factor.hi == null && factor.arity in 2..32 && factor.numTuples <= 65_536 &&
                             factor.xs.all { problem.rootIntDomain(it).spanOrNull(32L) != null }
                     },
+                lpEmphasisCeiling = lpCeiling.emphasis,
                 relaxation = { emphasis ->
                     LpAutoConfig.resolve(
                         problem, LpConfig(emphasis).cappedUnder(lpCeiling), LpPlan(), objective,

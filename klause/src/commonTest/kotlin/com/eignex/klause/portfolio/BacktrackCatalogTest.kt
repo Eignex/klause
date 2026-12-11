@@ -1,6 +1,7 @@
 package com.eignex.klause.portfolio
 
 import com.eignex.klause.backtrack.selector.MaxSd
+import com.eignex.klause.lp.bounding.LpEmphasis
 import com.eignex.klause.solver.ProblemClass
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -9,6 +10,21 @@ import kotlin.test.assertFalse
 import kotlin.test.assertIs
 
 class BacktrackCatalogTest {
+    @Test
+    fun `recipes sharing a capped LP emphasis should share an eligibility check`() {
+        val checked = mutableListOf<LpEmphasis>()
+        val facts = ProblemFacts(ProblemFacts.assumed(Kind.COP).profile, lpEmphasisCeiling = LpEmphasis.DEFAULT) {
+            checked += it
+            it == LpEmphasis.DEFAULT
+        }
+
+        val recipes = BacktrackCatalog.ranked(Kind.COP, facts)
+
+        assertEquals(listOf(LpEmphasis.DEFAULT, LpEmphasis.CONSERVATIVE), checked)
+        assertEquals(listOf("lp-default", "lp-aggressive", "lp-lbtree"), recipes.map { it.label }
+            .filter { it.startsWith("lp-") })
+    }
+
     @Test
     fun `small table satisfaction should admit support ordering beside ordinary recipes`() {
         val facts = ProblemFacts(ProblemFacts.assumed(Kind.CSP).profile, extensionalSupports = true) { false }
