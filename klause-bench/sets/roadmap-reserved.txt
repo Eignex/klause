@@ -22,3 +22,9 @@ klause-generated-4651-v1/thermal-duty
 # #3828 owns these generated source families and their related encodings.
 klause-generated-3828-v1/folio-lines
 klause-generated-3828-v1/district-spectrum
+
+# #3843 holds these independent integer-learning confirmation lineages and their related encodings.
+# Scope: https://github.com/Eignex/klause/issues/4695#issuecomment-7619703637
+# Local custody claim SHA-256: 46b6b650bf30dad044cfb0c348c6b48311389c0279bd382fb3654d0d945e61be
+klause-generated-3843-v2/lineage-a
+klause-generated-3843-v2/lineage-b
