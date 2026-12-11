@@ -60,10 +60,10 @@ internal class ClausePropagator(
             w
         }
         val firstLit = literals[watches[0]]
-        val firstTruth = state.readWatchTruth(firstLit)
+        val firstTruth = state.watchedLitTruth(firstLit)
         if (firstTruth == true) return true
         val secondLit = literals[watches[1]]
-        val secondTruth = state.readWatchTruth(secondLit)
+        val secondTruth = state.watchedLitTruth(secondLit)
         if (secondTruth == true) return true
 
         // Moving a watch changes only subscriptions, so truth stays valid for unchanged watches.
@@ -110,13 +110,8 @@ internal class ClausePropagator(
 private fun PropagationState.watchPredicateWork(lit: Int): Long =
     if (Lit.variable(lit) < problem.numBoolVars) 1L else 2L
 
-private fun PropagationState.readWatchTruth(lit: Int): Boolean? {
-    work += watchPredicateWork(lit) - 1L
-    return litTruth(lit)
-}
-
 private fun PropagationState.watchTruthAfterMove(lit: Int, previousLit: Int, truth: Boolean?): Boolean? {
-    if (lit != previousLit) return readWatchTruth(lit)
+    if (lit != previousLit) return watchedLitTruth(lit)
     work += watchPredicateWork(lit)
     return truth
 }
