@@ -19,7 +19,7 @@ class LpDirectionalHistoryTest {
         history.record(0.0, parent)
         history.recordProbe(variable, 0.5, false, 1.0, parent)
         history.recordProbe(variable, 0.5, true, 2.0, parent)
-        history.preserveSeedsAcrossRestart { true }
+        history.preserveSeedsAcrossRestart { _, _ -> true }
 
         for (next in listOf(listOf(1), listOf(2))) {
             history.beginNode(0)
@@ -42,7 +42,7 @@ class LpDirectionalHistoryTest {
             history.recordProbe(variable, 0.5, true, 2.0, parent)
         }
         assertTrue(history.hasReliableHistory)
-        history.preserveSeedsAcrossRestart { true }
+        history.preserveSeedsAcrossRestart { _, _ -> true }
 
         assertTrue(history.score(variable, 0.5).isNaN())
     }

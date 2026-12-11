@@ -21,6 +21,7 @@ internal class LpDirectionalHistory(
         var previousStamp = 0L
         var latestScope: Any? = null
         var previousScope: Any? = null
+        var latestProbe = false
 
         fun saw(scope: Any, sameParent: (Any, Any) -> Boolean): Boolean {
             val current = latestScope
@@ -96,7 +97,7 @@ internal class LpDirectionalHistory(
         if (report) observe("RESET")
     }
 
-    fun preserveSeedsAcrossRestart(keep: (Long) -> Boolean) {
+    fun preserveSeedsAcrossRestart(keep: (Long, Any?) -> Boolean) {
         val version = ++generation
         val retainedCandidates = candidateCount
         candidates = null
@@ -106,8 +107,10 @@ internal class LpDirectionalHistory(
         val entries = gains.values.iterator()
         while (entries.hasNext()) {
             val history = entries.next()
-            history.down.keepLatest(keep(history.down.stamp))
-            history.up.keepLatest(keep(history.up.stamp))
+            val down = history.down
+            val up = history.up
+            down.keepLatest(down.latestProbe && keep(down.stamp, down.latestScope))
+            up.keepLatest(up.latestProbe && keep(up.stamp, up.latestScope))
             history.indexed = false
             if (history.down.count == 0 && history.up.count == 0) entries.remove()
         }
@@ -180,6 +183,7 @@ internal class LpDirectionalHistory(
         direction.previous = direction.latest
         direction.previousStamp = direction.stamp
         direction.latest = normalized
+        direction.latestProbe = probe
         direction.count = minOf(direction.count + 1, RELIABILITY)
         direction.stamp = stamp
         observed = true

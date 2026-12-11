@@ -488,10 +488,11 @@ gains from checked numerical LP bounds at the parent and its immediate children.
 The history is scoped to the retained model, active rows, objective, cutoff and
 column mapping. Each directional estimate draws its two observations from
 separate parent snapshots.
-An ordinary restart can carry one seed per direction to the next checked point
-under the same scope. The carried sample expires with the checked-point window,
-the search-node lifetime, or another restart. Matching parent bounds decline
-corroboration even when the re-entered parent's snapshot has a new identity.
+Successive sparse LP restart windows can carry one paid seed per direction to
+the next checked point under the same scope. The carried sample expires with
+the checked-point window, the search-node lifetime, or another restart.
+Matching parent bounds decline corroboration even when the re-entered
+parent's snapshot has a new identity.
 
 The ordinary variable supplies the reference score when both directions are
 reliable. An open candidate can replace it when its checked directional history

@@ -6,8 +6,11 @@ internal class LpCheckedRestartWindow {
     private var node = 0L
     private var latestRestart = -1L
     private var previousRestart = -1L
+    private var pointsInEpoch = 0
+    private var previousSparse = false
     var epoch: Int = 0
         private set
+    val collectsSeeds: Boolean get() = previousSparse && pointsInEpoch <= CHECKED_POINTS
 
     fun beginNode() {
         node++
@@ -17,12 +20,18 @@ internal class LpCheckedRestartWindow {
         if (checked[(next + CHECKED_POINTS - 1) % CHECKED_POINTS] == node) return
         checked[next] = node
         next = (next + 1) % CHECKED_POINTS
+        pointsInEpoch++
     }
 
-    fun restart() {
+    fun restart(): Boolean {
+        val sparse = node - latestRestart > ORDINARY_NODE_AGE && pointsInEpoch in 1..CHECKED_POINTS
+        val retain = previousSparse && sparse
+        if (pointsInEpoch > 0) previousSparse = sparse
+        pointsInEpoch = 0
         previousRestart = latestRestart
         latestRestart = node
         epoch++
+        return retain
     }
 
     fun clearPoints() {
@@ -38,6 +47,7 @@ internal class LpCheckedRestartWindow {
 
     private companion object {
         const val CHECKED_POINTS = 4
+        const val ORDINARY_NODE_AGE = 256L
         const val MAX_NODE_GAP = 2_048L
     }
 }

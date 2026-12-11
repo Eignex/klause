@@ -6,6 +6,23 @@ import kotlin.test.assertTrue
 
 class LpCheckedRestartWindowTest {
     @Test
+    fun `a dense restart window drops sparse retention`() {
+        val window = LpCheckedRestartWindow()
+        repeat(260) { window.beginNode() }
+        window.checkedPoint()
+        window.restart()
+        assertTrue(window.collectsSeeds)
+        repeat(5) {
+            window.beginNode()
+            window.checkedPoint()
+        }
+        repeat(260) { window.beginNode() }
+
+        assertFalse(window.restart())
+        assertFalse(window.collectsSeeds)
+    }
+
+    @Test
     fun `unchecked nodes do not spend the checked point allowance`() {
         val window = LpCheckedRestartWindow()
         window.beginNode()
