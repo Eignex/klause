@@ -674,6 +674,7 @@ class Portfolio(
                 }.exceptionOrNull()
                 work = countedWork(claim, terminal?.stats)
             }
+            if (run.firstPublicationProbe != null) claim.quietOfferedMillis = offeredMillis ?: -1L
             run.exits?.minimized(arm, terminal, failure)
             callbackFailure?.let { throw it }
             val failed = failure != null && failure !is SearchInitializationCancelled
@@ -896,6 +897,7 @@ class Portfolio(
 
         var indeterminate = false
         var verificationWork = 0L
+        var quietOfferedMillis = -1L
             private set
         var checkingNanos = 0L
         var closedProof = false
@@ -940,6 +942,16 @@ class Portfolio(
         private val timeOffers = LongArray(64)
         private val charges = LongArray(64)
         private val checks = LongArray(64)
+        private val effectiveMillis = LongArray(64)
+        private val decisions = LongArray(64)
+        private val rootPivots = LongArray(64)
+        private val nodePivots = LongArray(64)
+        private val nodePasses = LongArray(64)
+        private val clauses = LongArray(64)
+        private val cuts = LongArray(64)
+        private val bounds = LongArray(64)
+        private val lpDefault = workers.indexOfFirst { it.label == "bt/lp-default" }
+        private val lpAggressive = workers.indexOfFirst { it.label == "bt/lp-aggressive" }
         private var recordedSlices = 0
         private var publishedSegment = -1L
         private var publishedArm = -1L
@@ -953,7 +965,7 @@ class Portfolio(
             publishedOrigin = origin ?: 0L
         }
 
-        fun record(claim: Claim, work: Long) {
+        fun record(claim: Claim, work: Long, stats: SolveStats?) {
             if (recordedSlices == segments.size || claim.selectedPhase != PortfolioPhase.FEASIBILITY ||
                 (publishedSegment >= 0L && claim.segment > publishedSegment)
             ) return
@@ -963,13 +975,24 @@ class Portfolio(
             timeOffers[recordedSlices] = claim.sliceMillis
             charges[recordedSlices] = work
             checks[recordedSlices] = claim.verificationWork
+            if (claim.arm == lpDefault || claim.arm == lpAggressive) {
+                effectiveMillis[recordedSlices] = claim.quietOfferedMillis
+                decisions[recordedSlices] = stats?.search?.nodes?.sum?.toLong() ?: -1L
+                rootPivots[recordedSlices] = stats?.lp?.rootPivots?.sum?.toLong() ?: -1L
+                nodePivots[recordedSlices] = stats?.lp?.pivots?.sum?.toLong() ?: -1L
+                nodePasses[recordedSlices] = stats?.lp?.nodePasses?.sum?.toLong() ?: -1L
+                val meter = workers[claim.arm].sharingMeter
+                clauses[recordedSlices] = meter?.importedCount(SharingChannel.Clauses) ?: 0L
+                cuts[recordedSlices] = meter?.importedCount(SharingChannel.Cuts) ?: 0L
+                bounds[recordedSlices] = meter?.importedCount(SharingChannel.Bounds) ?: 0L
+            }
             recordedSlices++
         }
 
         fun stats(): Map<String, Long> = buildMap {
             put("quietPrefixSize", recordedSlices.toLong())
-            put("quietLpDefaultArm", workers.indexOfFirst { it.label == "bt/lp-default" }.toLong())
-            put("quietLpAggressiveArm", workers.indexOfFirst { it.label == "bt/lp-aggressive" }.toLong())
+            put("quietLpDefaultArm", lpDefault.toLong())
+            put("quietLpAggressiveArm", lpAggressive.toLong())
             put("quietPublishedSegment", publishedSegment)
             put("quietPublishedArm", publishedArm)
             put("quietPublishedWork", publishedWork)
@@ -982,6 +1005,16 @@ class Portfolio(
                 put(key + "TimeOffer", timeOffers[index])
                 put(key + "Work", charges[index])
                 put(key + "Checks", checks[index])
+                if (arms[index] == lpDefault.toLong() || arms[index] == lpAggressive.toLong()) {
+                    put(key + "EffectiveMillis", effectiveMillis[index])
+                    put(key + "Decisions", decisions[index])
+                    put(key + "RootPivots", rootPivots[index])
+                    put(key + "NodePivots", nodePivots[index])
+                    put(key + "NodePasses", nodePasses[index])
+                    put(key + "Clauses", clauses[index])
+                    put(key + "Cuts", cuts[index])
+                    put(key + "Bounds", bounds[index])
+                }
             }
         }
     }
@@ -1633,7 +1666,7 @@ class Portfolio(
                 preparing = claim.preparing)
             recorded[arm] = true
             progressLog.record(settled, claim.checkingNanos)
-            firstPublicationProbe?.record(claim, work)
+            firstPublicationProbe?.record(claim, work, stats)
             onProgress?.invoke(PortfolioEvent.Progressed(settled))
             val reward = if (failed || claim.fault != null) {
                 (scopedReward as? SourceRateReward)?.reward(settled)

@@ -80,6 +80,8 @@ internal class SharingMeter {
         onImport?.invoke(channel, cursor, count)
     }
 
+    internal fun importedCount(channel: SharingChannel): Long = imported[channel.ordinal]
+
     fun duplicates(channel: SharingChannel, count: Int) {
         duplicates[channel.ordinal] += count.toLong()
     }
