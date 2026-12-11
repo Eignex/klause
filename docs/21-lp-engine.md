@@ -79,10 +79,10 @@ An exact directional bound query prices the path of dual multipliers along one
 retained basis transpose row. Finite bound flips consume part of the displacement
 to the split endpoint. A zero-price logical column that absorbs the split
 violation in either direction can decline a positive-gain query before structural
-pricing. A priced step proposes multipliers and basis headings for the
-corresponding immutable child. The bound-only reconstruction reads the child's
-exact state and checks each proposal with the remaining shared work and
-certificate allocation. The child checks share coefficient admission and a common
+pricing. A priced step proposes multipliers and retains the selected breakpoint.
+The bound-only reconstruction creates the corresponding child basis and reads
+the child's exact state. It checks each proposal with the remaining shared work
+and certificate allocation. The child checks share coefficient admission and a common
 denominator for the exact scaled residuals. Both bounds return checked dual
 multipliers for original-source verification.
 
