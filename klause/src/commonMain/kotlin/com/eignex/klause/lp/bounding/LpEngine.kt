@@ -46,9 +46,13 @@ import com.eignex.klause.lp.engine.LpClaim
 import com.eignex.klause.lp.engine.LpCounterResults
 import com.eignex.klause.lp.engine.LpFloatTermination
 import com.eignex.klause.lp.engine.LpModel
+import com.eignex.klause.lp.engine.LpNumericalDirectionalBounds
+import com.eignex.klause.lp.engine.LpPhaseMetrics
 import com.eignex.klause.lp.engine.LpPhaseTimer
 import com.eignex.klause.lp.engine.LpPricingOptions
 import com.eignex.klause.lp.engine.LpPrimalGuidance
+import com.eignex.klause.lp.engine.LpProbeDirections
+import com.eignex.klause.lp.engine.LpProbeMetrics
 import com.eignex.klause.lp.engine.LpScopedRows
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.engine.LpSolveCursor
@@ -1530,7 +1534,31 @@ internal class LpEngine(
 
     internal fun totalSolveWork(): Long = totalSolveOps
 
+    fun ownsCheckedBranchPoint(model: LpModel): Boolean =
+        numericalDeductions && propagator.ownsCheckedBranchPoint(model)
+
     internal fun pendingNodeSolveWork(): Long = pendingSolveOps
+
+    fun numericalBranchProbeAllowance(): Long =
+        minOf(nodeQueryWorkBudget() ?: Long.MAX_VALUE, nodeWorkAllowance() ?: Long.MAX_VALUE,
+            lpEffortGovernor.remainingWork() ?: Long.MAX_VALUE)
+
+    fun checkNumericalBranch(
+        model: LpModel, column: Int, split: Long, allowance: Long, directions: LpProbeDirections,
+        observe: (LpProbeMetrics) -> Unit,
+    ): LpNumericalDirectionalBounds? {
+        if (!ownsCheckedBranchPoint(model)) return null
+        val work = minOf(allowance, numericalBranchProbeAllowance())
+        if (work <= 0L) return null
+        val stop = params.cancellation or ExecutionControl { lpWorkAllowanceSpent() }
+        val report = sink.lp.certificationObserver(LpRoute.NODE)
+        return propagator.numericalDirectionalBounds(model, column, split, work, directions, stop) { metrics ->
+            noteNodeOverhead(metrics.work)
+            report.observePhase(LpPhaseMetrics(LpSolvePhase.NODE_DEDUCTION, "NUMERICAL_BRANCH_BOUND", 0L,
+                work = metrics.work, steps = metrics.completed))
+            observe(metrics)
+        }
+    }
 
     internal fun noteRootOverhead(ops: Long) {
         chargeWork(ops)

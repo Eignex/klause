@@ -515,7 +515,9 @@ internal class ResumableMinimize(
         if (params.lpPlan.branching) {
             LpHints(problem.numIntVars, problem.numBoolVars, params.lpDirectionalGains,
                 sink.lp::observeDirectionalBranch, charge = { lpEngine.noteNodeOverhead(it) },
-                applyAdvice = params.lpDirectionalAdvice)
+                applyAdvice = params.lpDirectionalAdvice,
+                numericalCheckedHistory = !params.lpDirectionalGains && solver.lpSolveContext.numericalDeductions &&
+                    problem.numRealVars > 0 && (problem.numIntVars > 0 || problem.numBoolVars > 0))
         } else
             null
 
@@ -737,6 +739,7 @@ internal class ResumableMinimize(
         if (!deferredInstallation) checkInitialization()
         run = searchSession.openRun(problem.numBoolVars, traversal).also {
             it.recordComponentStops = params.onEvent != null
+            it.onChargedDecision = lpHints?.chargedDecisionReceipt(params.cancellation)
         }
         initialWork = slice.spent()
     }.iterator()
@@ -1794,7 +1797,8 @@ internal class ResumableMinimize(
         }
 
         override fun orderAlternatives(variable: VarRef, alternatives: List<SearchDecision>): List<SearchDecision> {
-            val ordered = lpHints?.orderAlternatives(variable, alternatives, params.cancellation) ?: alternatives
+            val passive = lpHints?.orderAlternatives(variable, alternatives, params.cancellation) ?: alternatives
+            val ordered = lpHints?.orderCheckedHistory(lpEngine, variable, passive) ?: passive
             if (sourcePreference != null) {
                 val first = ordered.firstOrNull()
                 if (first === alternatives.firstOrNull()) sourceDecision = first

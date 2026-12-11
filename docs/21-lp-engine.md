@@ -86,6 +86,12 @@ certificate allocation. The child checks share coefficient admission and a commo
 denominator for the exact scaled residuals. Both bounds return checked dual
 multipliers for original-source verification.
 
+A numerical directional query prices only the requested sides from the retained
+floating optimum. The binary64 checker applies each proposed split bound to the
+parent model's view and shares any row-implied parent intervals. Pricing, sorting
+and bound checks share one positive work allowance. An allowance stop can preserve
+a completed side while the retained point still matches the parent scope.
+
 A prepared all-logical native basis can seat a dual-infeasible free singleton
 in place of its fixed logical column. The columns are scalar multiples, so the
 opening preserves nonsingularity and the exact region. Repricing seats the other

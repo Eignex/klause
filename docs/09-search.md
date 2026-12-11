@@ -422,8 +422,8 @@ the actual variable and matching
 adjacent split committed by search; replacement, retraction and retirement discard
 an unconsumed nomination. Variable commitment rechecks cancellation and current
 LP state after charging its work and before attributing advice, using the existing LP allowance.
-Disabled directional gains collect no history or retained model scope and charge no
-history bookkeeping. Ordinary LP value preferences and reduced-cost scores remain available.
+The optional directional policy collects history and charges its bookkeeping only
+when enabled. Ordinary LP value preferences and reduced-cost scores remain available.
 The bounded selector reads reduced-cost scores by primitive variable ID and kind.
 The ordinary variable is selected before directional candidates are visited. Missing
 reliable reference measurements skip that visit. A bounded source-scoped index reuses
@@ -480,6 +480,22 @@ slots allocated on the first usable split; allocation is charged once and trimmi
 charges the visited slots rather than unused ancestor capacity. Trimming clears removed references and
 counts only live records. Bookkeeping charges the existing LP work allowance and
 creates no extra LP query. Invocation close releases the scope.
+
+### Numerical first-child order
+
+Ordinary finite optimization with real and discrete columns can learn directional
+gains from checked numerical LP bounds at the parent and its immediate children.
+The history is scoped to the retained model, active rows, objective, cutoff and
+column mapping. Each directional estimate draws its two observations from
+separate parent snapshots.
+
+At a retained optimum, the allowance can fund a floating directional query for
+the ordinary variable's missing directions. The first actionable recommendation
+retires further initialization for the invocation. Once both directions have
+reliable estimates, the lower predicted gain leads the existing adjacent pair
+around the LP point. The estimates guide search order only. Pooled point replay
+keeps precedence. `lp-directional-advice=false` pays for the same recommendation
+while keeping ordinary order.
 
 ### Leaf-completed columns
 

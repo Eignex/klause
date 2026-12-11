@@ -18,8 +18,12 @@ import com.eignex.klause.lp.engine.LpExactState
 import com.eignex.klause.lp.engine.LpExactSupport
 import com.eignex.klause.lp.engine.LpFloatAllowance
 import com.eignex.klause.lp.engine.LpLayoutRemap
+import com.eignex.klause.lp.engine.LpModel
+import com.eignex.klause.lp.engine.LpNumericalDirectionalBounds
 import com.eignex.klause.lp.engine.LpPricingOptions
 import com.eignex.klause.lp.engine.LpPrimalGuidance
+import com.eignex.klause.lp.engine.LpProbeDirections
+import com.eignex.klause.lp.engine.LpProbeMetrics
 import com.eignex.klause.lp.engine.LpScopedMetrics
 import com.eignex.klause.lp.engine.LpScopedRow
 import com.eignex.klause.lp.engine.LpScopedSolver
@@ -111,6 +115,15 @@ internal class LpPropagator(
     override val branchKind: SearchBranchKind get() = SearchBranchKind.Arithmetic
 
     private var owner: LpScopedSolver? = null
+
+    fun ownsCheckedBranchPoint(model: LpModel): Boolean =
+        owner?.state?.let { it === model.exactState } == true
+
+    fun numericalDirectionalBounds(
+        model: LpModel, column: Int, split: Long, allowance: Long, directions: LpProbeDirections,
+        token: ExecutionControl, observe: (LpProbeMetrics) -> Unit,
+    ): LpNumericalDirectionalBounds? =
+        owner?.numericalDirectionalBounds(model, column, split, allowance, null, token, directions, observe)
     internal fun accountPreparation(observer: (LpSolveMetrics) -> Unit) {
         check(owner == null)
         onPreparation = observer

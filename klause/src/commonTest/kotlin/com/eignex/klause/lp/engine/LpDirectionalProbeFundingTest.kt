@@ -15,14 +15,7 @@ import kotlin.test.assertTrue
 class LpDirectionalProbeFundingTest {
     @Test
     fun `retained directional bounds price past a finite bound flip`() {
-        val builder = LpBuilder()
-        val split = builder.addVar(0, 2)
-        val short = builder.addVar(0, 1, cost = 1L)
-        val down = builder.addVar(0, 1, cost = 8L)
-        val up = builder.addVar(0, 1, cost = 10L)
-        builder.addRow(intArrayOf(split, short, down, up), longArrayOf(4, 1, 4, -4), Relation.EQ, 2L)
-        val state = LpExactState(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
-        val model = assertNotNull(state.ownerWorkingModel())
+        val (model, split) = finiteBoundFlip()
         RevisedSimplex(model).use { solver ->
             val point = assertNotNull(solver.solve())
 
@@ -34,6 +27,54 @@ class LpDirectionalProbeFundingTest {
             assertEquals(BigFraction.ofLong(3L), pair.down.value)
             assertEquals(BigFraction.ofLong(5L), pair.up.value)
         }
+    }
+
+    @Test
+    fun `sparse child prices leave room for both bounds`() {
+        val (model, split) = finiteBoundFlip(origin = 7L)
+        RevisedSimplex(model).use { solver ->
+            assertNotNull(solver.solve())
+            val allowance = 320L
+            var work = 0L
+            val bounds = solver.numericalDirectionalBounds(
+                model, split, 7L, allowance, 1.0, ExecutionControl.Never,
+            ) { work += it.work }
+
+            val pair = assertNotNull(bounds)
+            assertTrue(assertNotNull(pair.down) in 3.0 - 2e-6..3.0)
+            assertTrue(assertNotNull(pair.up) in 5.0 - 2e-6..5.0)
+            assertTrue(work <= allowance)
+        }
+    }
+
+    @Test
+    fun `one missing direction checks only its child`() {
+        val (model, split) = finiteBoundFlip(origin = 7L)
+        RevisedSimplex(model).use { solver ->
+            assertNotNull(solver.solve())
+            var completed = 0
+
+            val bounds = solver.numericalDirectionalBounds(
+                model, split, 7L, 320L, null, ExecutionControl.Never, LpProbeDirections.UP,
+            ) { completed += it.completed }
+
+            val checked = assertNotNull(bounds)
+            assertNull(checked.down)
+            assertEquals(5.0, assertNotNull(checked.up), 2e-6)
+            assertEquals(1, completed)
+        }
+    }
+
+    private fun finiteBoundFlip(origin: Long = 0L): Pair<LpModel, Int> {
+        val builder = LpBuilder()
+        val split = builder.addVar(origin, origin + 2L)
+        val short = builder.addVar(0, 1, cost = 1L)
+        val down = builder.addVar(0, 1, cost = 8L)
+        val up = builder.addVar(0, 1, cost = 10L)
+        builder.addRow(intArrayOf(split, short, down, up), longArrayOf(4, 1, 4, -4), Relation.EQ,
+            4L * origin + 2L)
+        val state = LpExactState(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
+        return assertNotNull(state.ownerWorkingModel()) to split
     }
 
     @Test

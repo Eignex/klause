@@ -1,5 +1,6 @@
 package com.eignex.klause.backtrack.lp
 
+import com.eignex.klause.lp.bounding.LpEngine
 import com.eignex.klause.lp.bounding.LpHintSink
 import com.eignex.klause.lp.engine.ExactLpModel
 import com.eignex.klause.lp.engine.LpExactState
@@ -22,9 +23,12 @@ internal class LpHints(
     private val observe: (String) -> Unit = {},
     private val charge: (Long) -> Unit = {},
     private val applyAdvice: Boolean = true,
+    numericalCheckedHistory: Boolean = false,
 ) : LpHintSink {
     private val collect = directionalGains && numIntVars.toLong() + numBoolVars <= 8192L
     private val history = LpDirectionalHistory(observe, charge = charge)
+    private val checkedHistory = if (numericalCheckedHistory) LpCheckedDirectionalHistory(applyAdvice, observe, charge)
+    else null
     private val passiveChoice = if (collect) LpPassiveVariableChoice(applyAdvice, observe, charge) else null
     private val passiveValues = if (collect) LpPassiveValueChoice(applyAdvice, observe, charge) else null
     private val passiveCollection = if (collect) LpPassiveCollection(observe, charge) else null
@@ -44,6 +48,7 @@ internal class LpHints(
     private var cutoff = Double.NaN
 
     fun beginNode(depth: Int, bound: Double) {
+        checkedHistory?.beginNode(depth, bound)
         clearPassivePoint()
         if (scopeModel != null) charge(1L)
         cutoff = bound
@@ -53,7 +58,19 @@ internal class LpHints(
         if (collect) history.beginNode(depth)
     }
 
+    override fun recordNumericalObjectiveBound(relaxation: LpRelaxation, bound: Double) {
+        checkedHistory?.record(relaxation, bound)
+    }
+
+    fun orderCheckedHistory(
+        engine: LpEngine, variable: VarRef, alternatives: List<SearchDecision>,
+    ): List<SearchDecision> = checkedHistory?.order(engine, variable, value(variable), alternatives) ?: alternatives
+
+    fun chargedDecisionReceipt(cancelled: ExecutionControl): ((SearchDecision) -> Unit)? =
+        checkedHistory?.let { history -> { decision -> history.recordChargedDecision(decision, cancelled) } }
+
     override fun recordObjective(relaxation: LpRelaxation, objective: Double) {
+        checkedHistory?.recordOptimum(relaxation)
         if (passiveChoice != null) {
             charge(2L)
             observe("PASSIVE_VARIABLE_OPTIMUM_CHECK")
@@ -122,11 +139,13 @@ internal class LpHints(
     }
 
     override fun recordInfeasible() {
+        checkedHistory?.infeasible()
         clearPassivePoint()
         history.infeasible()
     }
 
     fun finishNode(state: LpExactState? = null) {
+        checkedHistory?.finishNode()
         passiveChoice?.clear()
         passiveValues?.clear()
         passiveCollection?.clear()
@@ -144,6 +163,7 @@ internal class LpHints(
     }
 
     fun branch(variable: VarRef) {
+        checkedHistory?.branch(variable, value(variable))
         passiveValues?.clear()
         passiveCollection?.clear()
         passiveChoice?.branch(variable, if (passivePointCurrent()) solveStamp else -1)
@@ -157,6 +177,7 @@ internal class LpHints(
     }
 
     fun commit(decision: SearchDecision, depth: Int, cancelled: ExecutionControl = ExecutionControl.Never) {
+        checkedHistory?.commit(decision, depth)
         if (passiveChoice?.nominatedVariable != null) {
             charge(2L)
             passiveChoice.commit(decision) { !cancelled() && passivePointCurrent() }
@@ -362,6 +383,7 @@ internal class LpHints(
     }
 
     fun resetHistory() {
+        checkedHistory?.clear()
         clearPassivePoint()
         if (scopeModel != null) {
             charge(2L)
