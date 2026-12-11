@@ -479,12 +479,18 @@ private class LuConstruction(
         val i = pivot.row
         val j = pivot.column
         val diagonal = columns[j].getOrDefault(i, 0.0)
+        if (columns[j].size == 1 && rows[i].size == 1) {
+            retirePivot(i, j)
+            if (!reserveEntry()) return false
+            upper.add(pivots, j, diagonal)
+            columns[j].clear()
+            rows[i].clear()
+            return true
+        }
         val affectedRowCount = collectAffectedRows(i, j)
         val affectedColumnCount = collectAffectedColumns(i)
         if (!recordMultipliers(j, diagonal, affectedRowCount)) return false
-        rowBuckets.remove(i)
-        activeRows[i] = false
-        columnBuckets.remove(j)
+        retirePivot(i, j)
         for (position in 0 until affectedColumnCount) {
             val column = affectedColumns[position]
             val top = columns[column].getOrDefault(i, 0.0)
@@ -501,6 +507,12 @@ private class LuConstruction(
         columns[j].clear()
         rows[i].clear()
         return true
+    }
+
+    private fun retirePivot(row: Int, column: Int) {
+        rowBuckets.remove(row)
+        activeRows[row] = false
+        columnBuckets.remove(column)
     }
 
     private fun collectAffectedRows(i: Int, j: Int): Int {
