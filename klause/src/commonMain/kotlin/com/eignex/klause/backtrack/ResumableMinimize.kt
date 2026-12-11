@@ -1785,6 +1785,9 @@ internal class ResumableMinimize(
             return lpEngine.lpBranchPick(session, lpHints)
         }
 
+        override fun refineVariable(session: PropagationSession, baseline: VarRef): VarRef =
+            lpHints?.pickCheckedHistory(lpEngine, session, baseline) ?: baseline
+
         override fun orderValues(variable: VarRef, values: Sequence<Long>): Sequence<Long> {
             val rooted = if (!sourceValueObserved && variable is VarRef.IntVar && lpEngine.automaticSparseTrial &&
                 lpEngine.rootPrimalTargets?.let { !it.auxiliary && it.knownColumns == null } == true
