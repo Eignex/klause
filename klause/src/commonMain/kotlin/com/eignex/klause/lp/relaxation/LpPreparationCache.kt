@@ -39,14 +39,15 @@ internal class LpPreparationCache private constructor(
         objective: LinearObjective,
         preparationAllowance: Long,
         queryAllowance: Long,
+        lowOverlapOnly: Boolean,
     ): LpSparseRootLayout? = sparseRootSlot.load()?.takeIf {
-        it.matches(problem, objective) && it.preparationWork <= preparationAllowance &&
+        it.matches(problem, objective, lowOverlapOnly) && it.preparationWork <= preparationAllowance &&
             it.sourceQueryWork <= queryAllowance
     }
 
     fun retainSparseRoot(layout: LpSparseRootLayout) {
         val previous = sparseRootSlot.load()
-        if (previous?.matches(layout.problem, layout.objective) != true) {
+        if (previous?.matches(layout.problem, layout.objective, layout.lowOverlapOnly) != true) {
             sparseRootSlot.compareAndSet(previous, layout)
         }
     }
@@ -136,8 +137,10 @@ internal class LpSparseRootLayout(
     val metrics: Map<String, Long>,
     val preparationWork: Long,
     val sourceQueryWork: Long,
+    val lowOverlapOnly: Boolean,
 ) {
-    fun matches(source: Problem, target: LinearObjective): Boolean = source === problem && target === objective
+    fun matches(source: Problem, target: LinearObjective, requireLowOverlap: Boolean): Boolean =
+        source === problem && target === objective && lowOverlapOnly == requireLowOverlap
 }
 
 internal fun PreparedFactorProjections.prepareLpTemplates(

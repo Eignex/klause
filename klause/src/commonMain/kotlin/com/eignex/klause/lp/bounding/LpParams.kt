@@ -24,6 +24,7 @@ class LpParams private constructor(
     /** Entering-column policy for exactly zero-objective LP solves. */
     val zeroObjectivePricing: LpZeroObjectivePricing,
     internal val componentReuseWorkHorizon: Long?,
+    internal val portfolioSparseDefault: Boolean,
 ) {
     /** Create LP runtime parameters. */
     constructor(
@@ -33,21 +34,26 @@ class LpParams private constructor(
         solveBudgetMillis: Long? = null,
         randomSeed: Long? = null,
         zeroObjectivePricing: LpZeroObjectivePricing = LpZeroObjectivePricing.MIN_BOUND_SUPPORT,
-    ) : this(lpPlan, lpConfig, cancellation, solveBudgetMillis, randomSeed, zeroObjectivePricing, null)
+    ) : this(lpPlan, lpConfig, cancellation, solveBudgetMillis, randomSeed, zeroObjectivePricing, null, false)
 
     /** Create default LP runtime parameters. */
     constructor() : this(LpPlan(), null, ExecutionControl.Never, null, null,
-        LpZeroObjectivePricing.MIN_BOUND_SUPPORT, null)
+        LpZeroObjectivePricing.MIN_BOUND_SUPPORT, null, false)
 
     internal fun withComponentReuseWorkHorizon(work: Long?): LpParams {
         require(work == null || work >= 0L)
-        return LpParams(lpPlan, lpConfig, cancellation, solveBudgetMillis, randomSeed, zeroObjectivePricing, work)
+        return LpParams(lpPlan, lpConfig, cancellation, solveBudgetMillis, randomSeed, zeroObjectivePricing, work,
+            portfolioSparseDefault)
     }
+
+    internal fun withPortfolioSparseDefault(): LpParams =
+        LpParams(lpPlan, lpConfig, cancellation, solveBudgetMillis, randomSeed, zeroObjectivePricing,
+            componentReuseWorkHorizon, true)
 
     /** These params with [lpPlan] replaced. */
     fun copy(lpPlan: LpPlan = this.lpPlan): LpParams =
         LpParams(lpPlan, lpConfig, cancellation, solveBudgetMillis, randomSeed, zeroObjectivePricing,
-            componentReuseWorkHorizon)
+            componentReuseWorkHorizon, portfolioSparseDefault)
 }
 
 // Lets the engine record LP points for branching hints without depending on the search layer's `LpHints`.

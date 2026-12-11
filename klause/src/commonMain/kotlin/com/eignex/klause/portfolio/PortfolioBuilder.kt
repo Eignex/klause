@@ -2,11 +2,15 @@ package com.eignex.klause.portfolio
 
 import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.backtrack.PooledGuidanceObservation
+import com.eignex.klause.ir.Problem
 import com.eignex.klause.localsearch.DefinitionalSweep
 import com.eignex.klause.localsearch.InvariantNetworkPreparation
 import com.eignex.klause.localsearch.LocalSearchModel
 import com.eignex.klause.localsearch.LocalSearchPreparation
+import com.eignex.klause.lp.bounding.LpEmphasis
 import com.eignex.klause.lp.bounding.LpRootPointObservation
+import com.eignex.klause.lp.bounding.LpTechnique
+import com.eignex.klause.lp.bounding.permitsDefaultSparseSource
 import com.eignex.klause.lp.engine.LpQueryObservation
 import com.eignex.klause.meta.coreguided.CoreGuidedSearch
 import com.eignex.klause.propagation.Assumptions
@@ -36,6 +40,9 @@ import com.eignex.util.concurrent.Mutex
 object PortfolioBuilder {
     private val integerRowOptimizationWorkers = setOf(
         BacktrackArm.SatOptimized.label, BacktrackArm.SelectorSwitch.label, BacktrackArm.LpDefault.label,
+    )
+    private val sparseRootWorkers = setOf(
+        BacktrackArm.LpDefault.label, BacktrackArm.LpAggressive.label, BacktrackArm.LpConservative.label,
     )
 
     /**
@@ -119,11 +126,19 @@ object PortfolioBuilder {
                     "Integer costs require exact feasibility and closed source bounds.",
             )
         }
-        val selected = if (automaticIntegerRows) plan.arms.map { config ->
+        val ordinary = if (automaticIntegerRows) plan.arms.map { config ->
             if (config is BacktrackWorkerConfig && config.label in integerRowOptimizationWorkers) {
                 config.withIntegerRowLearning(scopeFirstRow = config.label == BacktrackArm.SelectorSwitch.label)
             } else config
         } else plan.arms
+        val defaultSparse = facts.integerLinear &&
+            ordinary.any { it is BacktrackWorkerConfig && it.label in sparseRootWorkers } &&
+            scenario.permitsSparseRootDefault(problem, objective)
+        val selected = if (defaultSparse) ordinary.map { config ->
+            if (config is BacktrackWorkerConfig && config.label in sparseRootWorkers) {
+                config.withDefaultSparseAdmission()
+            } else config
+        } else ordinary
         val residuals = if (scenario.reportLsResiduals) selected.map { it.withLsResiduals() } else selected
         val timed = if (scenario.reportLsPhaseTimes) residuals.map { it.withLsPhaseTimes() } else residuals
         val configs = if (bufferedPublications) timed.map {
@@ -227,6 +242,20 @@ object PortfolioBuilder {
                 worker
             }
         }
+    }
+
+    internal fun PortfolioScenario.permitsSparseRootDefault(
+        problem: Problem,
+        objective: LinearObjective?,
+    ): Boolean {
+        if (cores != 1 || engine != EngineMix.MIXED || kind != Kind.COP) return false
+        if (btPool != null || lsPool != null || objective == null) return false
+        if (lpCeiling.emphasis != LpEmphasis.DEFAULT ||
+            LpTechnique.AUTOMATIC_SPARSE in lpCeiling.overrides ||
+            lpCeiling.overrides[LpTechnique.SPARSE_TRIAL] == false ||
+            !lpCeiling.resolved(LpTechnique.BOUNDING)
+        ) return false
+        return permitsDefaultSparseSource(problem)
     }
 
     /**
