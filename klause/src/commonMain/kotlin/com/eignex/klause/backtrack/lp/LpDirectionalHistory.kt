@@ -10,6 +10,8 @@ internal class LpDirectionalHistory(
     private val observe: (String) -> Unit,
     private val maxAge: Long = 256L,
     private val charge: (Long) -> Unit = {},
+    private val remainsFresh: (Long, Boolean) -> Boolean = { _, recent -> recent },
+    private val sameParent: (Any, Any) -> Boolean = { a, b -> a === b },
 ) {
     private class Direction {
         var count = 0
@@ -20,8 +22,22 @@ internal class LpDirectionalHistory(
         var latestScope: Any? = null
         var previousScope: Any? = null
 
-        fun saw(scope: Any): Boolean =
-            (count > 0 && latestScope === scope) || (count >= RELIABILITY && previousScope === scope)
+        fun saw(scope: Any, sameParent: (Any, Any) -> Boolean): Boolean {
+            val current = latestScope
+            val prior = previousScope
+            return (count > 0 && current != null && sameParent(current, scope)) ||
+                (count >= RELIABILITY && prior != null && sameParent(prior, scope))
+        }
+
+        fun keepLatest(keep: Boolean) {
+            count = if (keep && count > 0) 1 else 0
+            previousScope = null
+            previous = 0.0
+            if (count == 0) {
+                latestScope = null
+                latest = 0.0
+            }
+        }
 
         val gain: Double get() = if (count >= RELIABILITY) minOf(latest, previous) else latest
 
@@ -61,11 +77,11 @@ internal class LpDirectionalHistory(
 
     val retainedEntries: Int get() = gains.size + parentCount
 
-    val hasReliableHistory: Boolean get() = reliableStamp >= 0L && stamp - reliableStamp <= maxAge
+    val hasReliableHistory: Boolean get() = reliableStamp >= 0L && fresh(reliableStamp)
 
-    val hasValueHistory: Boolean get() = valueStamp >= 0L && stamp - valueStamp <= maxAge
+    val hasValueHistory: Boolean get() = valueStamp >= 0L && fresh(valueStamp)
 
-    val hasCollectionHistory: Boolean get() = collectionStamp >= 0L && stamp - collectionStamp <= maxAge
+    val hasCollectionHistory: Boolean get() = collectionStamp >= 0L && fresh(collectionStamp)
 
     val hasObservations: Boolean get() = observed
 
@@ -76,6 +92,30 @@ internal class LpDirectionalHistory(
         candidateCount = 0
         charge(gains.size.toLong() + retainedCandidates)
         gains.clear()
+        clearPath()
+        if (report) observe("RESET")
+    }
+
+    fun preserveSeedsAcrossRestart(keep: (Long) -> Boolean) {
+        val version = ++generation
+        val retainedCandidates = candidateCount
+        candidates = null
+        candidateCount = 0
+        charge(11L * gains.size + retainedCandidates)
+        if (version != generation) return
+        val entries = gains.values.iterator()
+        while (entries.hasNext()) {
+            val history = entries.next()
+            history.down.keepLatest(keep(history.down.stamp))
+            history.up.keepLatest(keep(history.up.stamp))
+            history.indexed = false
+            if (history.down.count == 0 && history.up.count == 0) entries.remove()
+        }
+        clearPath()
+        observe("RESTART_SEEDS")
+    }
+
+    private fun clearPath() {
         trimParents(0)
         pending = null
         objective = Double.NaN
@@ -84,7 +124,6 @@ internal class LpDirectionalHistory(
         valueStamp = -1L
         collectionStamp = -1L
         observed = false
-        if (report) observe("RESET")
     }
 
     fun record(value: Double, scope: Any? = null) {
@@ -105,7 +144,7 @@ internal class LpDirectionalHistory(
         val history = gains[variable] ?: return true
         val direction = if (up) history.up else history.down
         expire(direction)
-        return !direction.stable && !direction.saw(scope)
+        return !direction.stable && !direction.saw(scope, sameParent)
     }
 
     fun prospectiveScore(variable: VarRef, value: Double): Double {
@@ -132,7 +171,7 @@ internal class LpDirectionalHistory(
         expire(history.down)
         expire(history.up)
         val direction = if (up) history.up else history.down
-        if (scope != null && direction.saw(scope)) {
+        if (scope != null && direction.saw(scope, sameParent)) {
             observe("SAME_PARENT")
             return
         }
@@ -158,6 +197,7 @@ internal class LpDirectionalHistory(
                 if (history.down.gain > 0.0 && history.up.gain > 0.0) {
                     reliableStamp = maxOf(reliableStamp, pairStamp)
                     index(history)
+                    if (remainsFresh(pairStamp, false)) observe("RESTART_CONFIRMED")
                 }
             } else observe("UNSTABLE")
         }
@@ -326,20 +366,16 @@ internal class LpDirectionalHistory(
     }
 
     private fun expire(direction: Direction) {
-        if (direction.count > 0 && stamp - direction.stamp > maxAge) {
-            direction.count = 0
-            direction.latestScope = null
-            direction.previousScope = null
-            direction.latest = 0.0
-            direction.previous = 0.0
+        if (direction.count > 0 && !fresh(direction.stamp)) {
+            direction.keepLatest(false)
             observe("EXPIRED")
-        } else if (direction.count >= RELIABILITY && stamp - direction.previousStamp > maxAge) {
-            direction.count = 1
-            direction.previousScope = null
-            direction.previous = 0.0
+        } else if (direction.count >= RELIABILITY && !fresh(direction.previousStamp)) {
+            direction.keepLatest(true)
             observe("EXPIRED")
         }
     }
+
+    private fun fresh(stamp: Long): Boolean = remainsFresh(stamp, this.stamp - stamp <= maxAge)
 
     private companion object {
         const val MAX_DEPTH = 128
