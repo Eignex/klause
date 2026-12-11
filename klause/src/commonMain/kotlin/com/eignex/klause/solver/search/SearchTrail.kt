@@ -87,6 +87,20 @@ internal class SearchTrail {
     fun upperPremise(variable: Int): SearchAtomPremise =
         intFacts[variable]?.upperPremise ?: SearchAtomPremise.Unavailable
 
+    fun boundProofAt(variable: Int, upper: Boolean, level: Int): Pair<Long?, SearchAtomPremise> {
+        require(level in 0..decisionLevel)
+        var fact = intFacts[variable]
+        for (current in decisionLevel downTo level + 1) {
+            val prior = priorIntFactsAtLevel[current]
+            if (prior.containsKey(variable)) fact = prior[variable]
+        }
+        return if (upper) {
+            fact?.upper to (fact?.upperPremise ?: SearchAtomPremise.Unavailable)
+        } else {
+            fact?.lower to (fact?.lowerPremise ?: SearchAtomPremise.Unavailable)
+        }
+    }
+
     fun enter(decision: SearchDecision) {
         decisions.add(decision)
         trailStartAtLevel.add(boolTrail.size)

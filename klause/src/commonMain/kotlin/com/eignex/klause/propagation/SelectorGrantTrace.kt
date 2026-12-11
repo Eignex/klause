@@ -66,6 +66,11 @@ internal class SelectorGrantTrace(private val emit: (String) -> Unit) {
         handoff("mapped ${rowId(row)} $level $target $outcome")
     }
 
+    fun premise(row: IntegerConflictRow, level: Int, target: Int, variable: Int, upper: Boolean,
+        cause: String, allAtTarget: Boolean, signedAtTarget: Boolean) {
+        handoff("premise ${rowId(row)} $level $target $variable $upper $cause $allAtTarget $signedAtTarget")
+    }
+
     private fun rowId(row: IntegerConflictRow): Int = proofRows.indexOfFirst { it === row }
 
     private fun handoff(data: String) {

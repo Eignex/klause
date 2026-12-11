@@ -108,9 +108,11 @@ class CpSearchComponent(
         }
         try {
             val context = sharedContext as? SearchSession ?: return reject("no-shared-context")
+            var sharedTarget = 0
             for (level in minOf(nativeLevelBySharedLevel.size - 1, analysisSharedLevel - 1) downTo 0) {
                 if (nativeLevelBySharedLevel[level] <= learned.backjumpLevel) {
                     nativeTarget = nativeLevelBySharedLevel[level]
+                    sharedTarget = level
                     break
                 }
             }
@@ -138,8 +140,18 @@ class CpSearchComponent(
             for (variable in learned.row.variables) {
                 if (context.cancelled()) return reject("cancelled")
                 val source = sourceIntId(variable)
-                if (!context.canExplainAtoms(context.intLowerBoundPremise(source), maxNodes = 128)) return reject("lower-premise")
-                if (!context.canExplainAtoms(context.intUpperBoundPremise(source), maxNodes = 128)) return reject("upper-premise")
+                val lower = context.intLowerBoundPremise(source)
+                if (!context.canExplainAtoms(lower, maxNodes = 128)) {
+                    if (trace != null) traceRejectedPremise(trace, context, learned.row, trail, sharedTarget,
+                        nativeTarget, variable, upper = false, lower)
+                    return reject("lower-premise")
+                }
+                val upper = context.intUpperBoundPremise(source)
+                if (!context.canExplainAtoms(upper, maxNodes = 128)) {
+                    if (trace != null) traceRejectedPremise(trace, context, learned.row, trail, sharedTarget,
+                        nativeTarget, variable, upper = true, upper)
+                    return reject("upper-premise")
+                }
             }
             if (context.cancelled()) return reject("cancelled")
             trace?.mapped(learned.row, session.decisionLevel, nativeTarget, "accepted")
@@ -150,6 +162,28 @@ class CpSearchComponent(
             session.explanationState.runCancelled = true
             return reject("interrupted")
         }
+    }
+
+    private fun traceRejectedPremise(trace: SelectorGrantTrace, context: SearchSession, row: IntegerConflictRow,
+        trail: Int, sharedTarget: Int, nativeTarget: Int, failed: Int, upper: Boolean, premise: SearchAtomPremise) {
+        val cause = when {
+            premise === SearchAtomPremise.Unavailable -> "unavailable"
+            context.canExplainAtoms(premise, maxNodes = 4096) -> "larger-budget"
+            else -> "unavailable-leaf-or-limit"
+        }
+        val state = session.explanationState
+        var all = true
+        var signed = true
+        for (index in row.variables.indices) {
+            val variable = row.variables[index]
+            val source = sourceIntId(variable)
+            val domain = state.domainAt(variable, trail)
+            val lower = context.explainsBoundAt(source, false, domain.min, sharedTarget)
+            val higher = context.explainsBoundAt(source, true, domain.max, sharedTarget)
+            all = all && lower && higher
+            signed = signed && if (row.coefficients[index] > BIG_ZERO) lower else higher
+        }
+        trace.premise(row, session.decisionLevel, nativeTarget, failed, upper, cause, all, signed)
     }
 
     private fun usableMixedPb(learned: ConflictAnalyzer.AnalysisResult.LearnedPb): Boolean {

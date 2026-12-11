@@ -113,6 +113,12 @@ class SearchSession(
     override fun intUpperBound(variable: Int): Long? = trail.upper(variable)
 
     override fun intLowerBoundPremise(variable: Int): SearchAtomPremise = trail.lowerPremise(variable)
+    internal fun explainsBoundAt(variable: Int, upper: Boolean, value: Long, level: Int): Boolean {
+        val (bound, premise) = trail.boundProofAt(variable, upper, level)
+        if (bound == null || if (upper) bound > value else bound < value) return false
+        val explanation = explainAtoms(premise, maxNodes = 128) ?: return false
+        return explanation.literals.all { trail.levelOf(it) <= level }
+    }
 
     override fun intUpperBoundPremise(variable: Int): SearchAtomPremise = trail.upperPremise(variable)
 
