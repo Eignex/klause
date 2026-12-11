@@ -1,7 +1,10 @@
 package com.eignex.klause.propagation
 
+import com.eignex.klause.factor.arithmetic.Linear
+import com.eignex.klause.factor.arithmetic.internals.linearLazyReason
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
+import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.util.ExecutionControl
@@ -124,6 +127,27 @@ class MutatorsTest {
             setOf(Lit.make(decided, false), Lit.make(s.atomVarEq(0, 3), true)),
             s.atomAntecedentsDerived(landed - s.problem.numBoolVars)?.toSet(),
         )
+    }
+
+    @Test
+    fun `a bound across many holes should defer work until its reason is requested`() {
+        val source = Problem(0, 2, Array(2) { IntDomain(0, 5000) },
+            arrayOf(Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.GE, 0)))
+        val state = PropagationState(source, Assumptions.None)
+        state.undoLogging = true
+        check(state.excludeInteriorIntValues(0, LongArray(4097) { it.toLong() + 1 }) { null })
+        check(state.setIntMinAsDecision(1, 1))
+        state.currentFactor = 0
+        val reason = linearLazyReason(state, 0, excludeIdx = 0, useLo = false, slack = 0,
+            extraLit = Lit.NONE, includeExtraLit = false)
+        check(state.tightenIntMin(0, 1, reason))
+        val beforeExplanation = state.work
+
+        val antecedents = state.reasonOf(state.intMinAntecedents[0])
+
+        assertEquals(4098L, state.intDomains[0].min)
+        assertTrue(state.work > beforeExplanation)
+        assertEquals(setOf(Lit.make(state.atomVarGe(1, 1), false)), antecedents?.toSet())
     }
 
     @Test

@@ -153,7 +153,6 @@ private const val MAX_HOLE_CITATIONS = 4096
 
 private fun PropagationState.decisionCutAntecedents(base: IntArray?): IntArray {
     val lits = IntArrayList()
-    reasonOf(base)?.forEach { lits.add(it) }
     val numBools = problem.numBoolVars
     for (i in 0 until levelToDecisionVar.size) {
         val dv = levelToDecisionVar[i]
@@ -167,7 +166,7 @@ private fun PropagationState.decisionCutAntecedents(base: IntArray?): IntArray {
             if (d.max < root.max) lits.add(Lit.make(atomVarLe(iv, d.max), false))
         }
     }
-    return lits.toIntArray()
+    return extendReason(base, lits.toIntArray()) ?: emptyIntArray()
 }
 
 // The supplied reason justifies only the requested bound. Each crossed value in the root domain was carved during
