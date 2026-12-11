@@ -99,7 +99,7 @@ internal class DualSimplexPhase(
         // back its bound. The buffer is reused, and holds the last iterate the loop completed.
         var haveBeta = false
         iterations@ while (control.iterationsRemain(progress)) {
-            monitor.checkpoint(progress)
+            monitor.measureCold(ColdLpBucket.CHECKPOINT) { monitor.checkpoint(progress) }
             val iteration = progress.dualIterations++
             // Cooperative deadline, phased off the first iteration so a spent budget never starts.
             if (iteration % CANCEL_POLL == 0 && cancellation()) {
@@ -115,7 +115,7 @@ internal class DualSimplexPhase(
             // β = B⁻¹ (b − Σ_{j nonbasic at upper} A_j·u_j)
             var refreshLeaving = !useCached || valueUpdates == 0
             if (!useCached) {
-                operations.basicValues(beta)
+                monitor.measureCold(ColdLpBucket.RHS) { operations.basicValues(beta) }
                 valueUpdates = 0
             }
             useCached = false
@@ -145,8 +145,10 @@ internal class DualSimplexPhase(
             var pivotRow: IndexedVector
             var pivotRowNorm: Double
             while (true) {
-                r = profiled(SimplexProfilePhase.PRICING) {
-                    leavingPricing.select(numerical, beta, enforced, finiteLower, finiteUpper, refreshLeaving)
+                r = monitor.measureCold(ColdLpBucket.LEAVING) {
+                    profiled(SimplexProfilePhase.PRICING) {
+                        leavingPricing.select(numerical, beta, enforced, finiteLower, finiteUpper, refreshLeaving)
+                    }
                 }
                 refreshLeaving = false
                 if (r == -1 && valueUpdates > 0) {
@@ -188,7 +190,9 @@ internal class DualSimplexPhase(
                 val trueWeight = pivotRowNorm * pivotRowNorm
                 if (!(gamma[r] < DEVEX_WEIGHT_THRESHOLD * trueWeight)) break
                 pricingState.correctWeight(r, trueWeight)
-                profiled(SimplexProfilePhase.PRICING) { leavingPricing.correctWeight(r) }
+                monitor.measureCold(ColdLpBucket.LEAVING) {
+                    profiled(SimplexProfilePhase.PRICING) { leavingPricing.correctWeight(r) }
+                }
                 observations.lastDevexWeightCorrections++
                 if (cancellation()) {
                     return stop(
@@ -201,7 +205,9 @@ internal class DualSimplexPhase(
                 }
             }
 
-            if (!feasibilityOnly) reducedPricing.prepare(carryPricing && !artificialBounds.active)
+            if (!feasibilityOnly) monitor.measureCold(ColdLpBucket.ENTERING) {
+                reducedPricing.prepare(carryPricing && !artificialBounds.active)
+            }
             when (operations.refactorAtSafePoint()) {
                 null -> Unit
 
@@ -217,8 +223,13 @@ internal class DualSimplexPhase(
                 SimplexBasisRefactor.FAILED -> return DualPhaseResult.FAILED
             }
             epoch++
-            val touchedCount = formPivotRow(epoch, pivotRow, rowCols, rowVals)
-            if (!collectEligibleEntering(model, numerical, touchedCount, belowLower, enforced, feasibilityOnly)) {
+            val touchedCount = monitor.measureCold(ColdLpBucket.ROW_PRODUCTS) {
+                formPivotRow(epoch, pivotRow, rowCols, rowVals)
+            }
+            val eligible = monitor.measureCold(ColdLpBucket.ENTERING) {
+                collectEligibleEntering(model, numerical, touchedCount, belowLower, enforced, feasibilityOnly)
+            }
+            if (!eligible) {
                 if (!reducedPricing.carried) return DualPhaseResult.NUMERICAL_FAILURE
                 reducedPricing.clear()
                 progress.dualIterations--
@@ -227,19 +238,21 @@ internal class DualSimplexPhase(
             val entering = if (elig.isEmpty()) {
                 EnteringChoice.Selected(null)
             } else {
-                chooseEntering(
-                    elig,
-                    eligOrdered,
-                    theoryCandidates,
-                    ratioBuf,
-                    pivotRowEntry,
-                    worst,
-                    r,
-                    enforced,
-                    model,
-                    numerical,
-                    zeroObjective,
-                )
+                monitor.measureCold(ColdLpBucket.ENTERING) {
+                    chooseEntering(
+                        elig,
+                        eligOrdered,
+                        theoryCandidates,
+                        ratioBuf,
+                        pivotRowEntry,
+                        worst,
+                        r,
+                        enforced,
+                        model,
+                        numerical,
+                        zeroObjective,
+                    )
+                }
             }
             if (entering == EnteringChoice.ResourceStopped) {
                 observations.lastTheoryPricingResourceStops++
@@ -318,8 +331,10 @@ internal class DualSimplexPhase(
             val leaving = basicVar[r]
             if (reducedPricing.carried) progress.dualCarriedPricingUsed = true
             if (choice.flipCount == 0) {
-                profiled(SimplexProfilePhase.PRICING) {
-                    reducedPricing.advance(pivotRow, pivotRowNorm, epoch, touchedCount, q, leaving, spikePivot)
+                monitor.measureCold(ColdLpBucket.ENTERING) {
+                    profiled(SimplexProfilePhase.PRICING) {
+                        reducedPricing.advance(pivotRow, pivotRowNorm, epoch, touchedCount, q, leaving, spikePivot)
+                    }
                 }
             } else {
                 reducedPricing.clear()
@@ -339,8 +354,10 @@ internal class DualSimplexPhase(
             basicVar[r] = q
             status[q] = VarStatus.BASIC
             if (carried) {
-                profiled(SimplexProfilePhase.PRICING) {
-                    leavingPricing.update(spike, numerical, beta, enforced, finiteLower, finiteUpper)
+                monitor.measureCold(ColdLpBucket.LEAVING) {
+                    profiled(SimplexProfilePhase.PRICING) {
+                        leavingPricing.update(spike, numerical, beta, enforced, finiteLower, finiteUpper)
+                    }
                 }
             }
             observations.pivots++
@@ -361,6 +378,7 @@ internal class DualSimplexPhase(
                 PivotFold.BASIS_CHANGED -> return DualPhaseResult.RESTART
                 PivotFold.FAILED -> return DualPhaseResult.FAILED
             }
+            monitor.coldProbe?.pivotCompleted(observations.pivots)
         }
         // The completed iterate still bounds, so hand it back rather than discarding the work.
         return stop(LpFloatTermination.PIVOTS, haveBeta)

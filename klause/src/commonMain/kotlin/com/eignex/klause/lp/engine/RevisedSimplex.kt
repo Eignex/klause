@@ -16,6 +16,7 @@ import com.eignex.klause.simplex.basis.IndexedVector
 import com.eignex.klause.simplex.basis.RationalBasisOrder
 import com.eignex.klause.simplex.basis.SymbolicLu
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.firstLpOwnerAllocationCounter
 import com.eignex.klause.util.pollStop
 import com.eignex.koblas.DenseVector
 import com.eignex.koblas.SparseMatrix
@@ -92,6 +93,7 @@ internal class RevisedSimplex(
     LpDirectionalCostSolver,
     LpDirectionalProbeSolver,
     LpDirectionalValueSolver {
+    private val coldProbe = if (model.exactState == null) null else firstLpOwnerAllocationCounter()?.let(::ColdLpProbe)
     private var activeSolve: LpSolveCursor<FloatLpResult?>? = null
     private var solveStarted = false
     private var preparedCrashAttempted = false
@@ -179,6 +181,9 @@ internal class RevisedSimplex(
     private val numVars = model.numVars
     private val constructionState = model.exactState
     private var objectiveCostColumn: Int? = null
+    init {
+        coldProbe?.transition(ColdLpBucket.SCALING)
+    }
     private var numerical = initialScaling?.also {
         require(it.source === model && (!it.applied || !allowUnscaledFallback))
     } ?: LpScalingView.create(model, scalingOptions)
@@ -189,6 +194,9 @@ internal class RevisedSimplex(
     private var continuationAvailable = false
     private var stoppedContinuationBasis: Basis? = null
 
+    init {
+        coldProbe?.transition(ColdLpBucket.SCRATCH)
+    }
     private val pricingState = SimplexPricingState(m, numVars)
     private val workspace = SimplexWorkspace(m, numVars)
     private val dualBoundPresence = SimplexDualBoundPresence()
@@ -202,6 +210,9 @@ internal class RevisedSimplex(
     private val alphaValues = workspace.alphaValues
     private val reconcileQueue = workspace.reconcileQueue
 
+    init {
+        coldProbe?.transition(ColdLpBucket.COLUMNS)
+    }
     // Logical columns explicit, so [basicVar] names exactly what the basis solver factorizes.
     private var columns: SparseMatrix = initialMatrix?.also {
         require(initialScaling != null && it.matches(numerical))
@@ -219,6 +230,9 @@ internal class RevisedSimplex(
     private lateinit var rowCols: Array<IntArray>
     private lateinit var rowVals: Array<DoubleArray>
 
+    init {
+        coldProbe?.transition(ColdLpBucket.BASIS_PHASES)
+    }
     private val basisLifecycle = SimplexBasisLifecycle(m, numVars)
     private val basicVar = basisLifecycle.basicVar
     private val status = basisLifecycle.status
@@ -514,10 +528,12 @@ internal class RevisedSimplex(
     }
 
     init {
+        coldProbe?.transition(ColdLpBucket.ROW_VIEW)
         if (initialMatrix == null) rebuildRowView() else {
             rowCols = initialMatrix.rowCols
             rowVals = initialMatrix.rowVals
         }
+        coldProbe?.finishOwner(m, numVars, initialMatrix != null)
     }
 
     private fun matrixView(): SimplexMatrixView =
@@ -1740,11 +1756,19 @@ internal class RevisedSimplex(
             solve = { rhs, change -> ftranDense(rhs, change, rhsVec, boundUpdateFtran = true) },
         )
         hasImportedParentValues = seeded && useCached
-        return when (dualPhase.run(
-            model, numerical, enforced, progress, finite?.lower, finite?.upper, rowCols, rowVals, useCached,
-            zeroObjective = feasibilityOnly || objectiveCostColumn() == NO_OBJECTIVE_COST,
-            feasibilityOnly = feasibilityOnly,
-        )) {
+        val opening = coldProbe?.takeIf { activeSolve == null && it.beginBlock(observations.pivots) }
+        phaseMonitor.coldProbe = opening
+        val result = try {
+            dualPhase.run(
+                model, numerical, enforced, progress, finite?.lower, finite?.upper, rowCols, rowVals, useCached,
+                zeroObjective = feasibilityOnly || objectiveCostColumn() == NO_OBJECTIVE_COST,
+                feasibilityOnly = feasibilityOnly,
+            )
+        } finally {
+            phaseMonitor.coldProbe = null
+            opening?.finishBlock(observations.pivots)
+        }
+        return when (result) {
             DualPhaseResult.OPTIMAL -> when {
                 feasibilityOnly -> {
                     pauseNumerical(progress.iterations)
