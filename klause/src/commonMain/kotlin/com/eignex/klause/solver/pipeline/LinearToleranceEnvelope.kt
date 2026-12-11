@@ -11,6 +11,7 @@ import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.div
 import com.eignex.util.numbers.gcd
+import com.eignex.util.numbers.times
 import com.eignex.util.numbers.unaryMinus
 
 // The source with every side moved outward by the slack acceptance gives it: a bound by the absolute tolerance, and
