@@ -510,6 +510,9 @@ internal class ResumableMinimize(
             LeafRealResult(LpVerdict.INDETERMINATE, doubleArrayOf())
     }
 
+    private val ordersFiniteLpChild = solver.finiteLpChildOrder && pausable && !rebindable &&
+        !params.lpDirectionalGains && problem.numRealVars == 0
+
     // The engine records each node's LP solution here; the descent reads it for variable and value order.
     private val lpHints: LpHints? =
         if (params.lpPlan.branching) {
@@ -517,7 +520,8 @@ internal class ResumableMinimize(
                 sink.lp::observeDirectionalBranch, charge = { lpEngine.noteNodeOverhead(it) },
                 applyAdvice = params.lpDirectionalAdvice,
                 numericalCheckedHistory = !params.lpDirectionalGains && solver.lpSolveContext.numericalDeductions &&
-                    problem.numRealVars > 0 && (problem.numIntVars > 0 || problem.numBoolVars > 0))
+                    problem.numRealVars > 0 && (problem.numIntVars > 0 || problem.numBoolVars > 0),
+                finiteLpChildOrder = ordersFiniteLpChild)
         } else
             null
 
@@ -739,7 +743,9 @@ internal class ResumableMinimize(
         if (!deferredInstallation) checkInitialization()
         run = searchSession.openRun(problem.numBoolVars, traversal).also {
             it.recordComponentStops = params.onEvent != null
-            it.onChargedDecision = lpHints?.chargedDecisionReceipt(params.cancellation)
+            it.onChargedDecision = if (ordersFiniteLpChild) {
+                lpHints?.chargedNearestChildReceipt(params.cancellation) { lpEngine.propagator.state }
+            } else lpHints?.chargedDecisionReceipt(params.cancellation)
         }
         initialWork = slice.spent()
     }.iterator()
@@ -1805,6 +1811,10 @@ internal class ResumableMinimize(
             if (sourcePreference != null) {
                 val first = ordered.firstOrNull()
                 if (first === alternatives.firstOrNull()) sourceDecision = first
+            } else if (ordersFiniteLpChild && ordered === alternatives) {
+                return lpHints?.orderNearestChild(variable, ordered, params.cancellation) {
+                    lpEngine.propagator.state
+                } ?: ordered
             }
             return ordered
         }
