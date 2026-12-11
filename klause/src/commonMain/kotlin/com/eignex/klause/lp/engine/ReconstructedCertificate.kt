@@ -103,8 +103,8 @@ private class FixedReconstructionVerifier(
 
     fun point(primal: List<BigFraction>): ReconstructedPoint? {
         meter.storage(a.size.toLong() * 32L)
-        val x = primal.map { from(it) }.toMutableList()
-        x.addAll(activities(x))
+        val x = primal.mapTo(ArrayList<Frac128>(a.size)) { from(it) }
+        appendActivities(x)
         clock?.enter(WitnessStage.BOUNDS)
         var value = from(a.constant)
         for (j in x.indices) {
@@ -138,10 +138,11 @@ private class FixedReconstructionVerifier(
         return ReconstructedPoint(a.witness(sourcePrimal, big(sourceObjective)), coordinates)
     }
 
-    private fun activities(point: List<Frac128>): List<Frac128> {
+    private fun appendActivities(point: MutableList<Frac128>) {
         clock?.enter(WitnessStage.RHS)
-        val slack = a.rhs.map { from(it) }.toMutableList()
+        val slack = Array<Frac128?>(a.m) { from(a.rhs[it]) }
         clock?.enter(WitnessStage.ACTIVITIES)
+        var words: LongArray? = null
         val useWords = meter.limits.maxBits >= Long.SIZE_BITS
         for (column in point.indices) {
             val value = point[column]
@@ -152,33 +153,49 @@ private class FixedReconstructionVerifier(
             }
             val coordinate = if (useWords && value.isSignedWord()) value.nLo else null
             for ((row, coefficient) in entries) {
-                val current = slack[row]
-                val integral = if (coordinate != null && current.isSignedWord()) {
-                    integralActivity(current.nLo, coefficient, coordinate)
-                } else null
-                slack[row] = integral ?: minus(current, times(from(coefficient), value))
+                val stored = slack[row]
+                if (coordinate != null && (stored == null || stored.isSignedWord())) {
+                    val current = stored?.nLo ?: checkNotNull(words)[row]
+                    val updated = integralActivity(current, coefficient, coordinate) { activity ->
+                        val storage = words ?: LongArray(a.m).also { words = it }
+                        storage[row] = activity
+                        slack[row] = null
+                    }
+                    if (updated) continue
+                }
+                val current = stored ?: ops.ofLong(checkNotNull(words)[row])
+                slack[row] = minus(current, times(from(coefficient), value))
             }
         }
-        return slack
+        for (row in slack.indices) point.add(slack[row] ?: ops.ofLong(checkNotNull(words)[row]))
     }
 
-    private fun integralActivity(current: Long, coefficient: BigFraction, coordinate: Long): Frac128? {
+    private inline fun integralActivity(
+        current: Long,
+        coefficient: BigFraction,
+        coordinate: Long,
+        save: (Long) -> Unit,
+    ): Boolean {
         val product = when {
             coefficient === BigFraction.ONE -> coordinate
             coefficient === BigFraction.MINUS_ONE -> {
-                if (coordinate == Long.MIN_VALUE) return null
+                if (coordinate == Long.MIN_VALUE) return false
                 -coordinate
             }
 
             else -> {
-                if (coefficient.den != BIG_ONE || !coefficient.num.fitsLong()) return null
-                mulExactOrNull(coefficient.num.toLongExact(), coordinate) ?: return null
+                if (coefficient.den != BIG_ONE || !coefficient.num.fitsLong()) return false
+                mulExactOrNull(coefficient.num.toLongExact(), coordinate) ?: return false
             }
         }
-        val activity = subExactOrNull(current, product) ?: return null
+        val activity = subExactOrNull(current, product) ?: return false
         meter.step(2L)
         meter.recordIntegralActivity(product, activity)
-        return checked(ops.ofLong(activity))
+        if (ops.overflowed()) throw ReconstructionOverflow()
+        // The signed result's numerator has been recorded. Its implicit denominator is one.
+        meter.admitFixedBits(1)
+        save(activity)
+        return true
     }
 
     private fun Frac128.isSignedWord(): Boolean = dHi == 0L && dLo == 1L && nHi == (nLo shr 63)
