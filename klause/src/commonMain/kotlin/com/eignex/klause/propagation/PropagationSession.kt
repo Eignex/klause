@@ -1809,6 +1809,7 @@ class PropagationSession private constructor(
         require(level in 0..trail.size) {
             "popToLevel($level): out of range [0, ${trail.size}]"
         }
+        if (level < trail.size) beforeTracePop?.invoke(level)
         while (trail.size > level) {
             val e = trail[trail.size - 1]
             trail.removeAtSwap(trail.size - 1)
@@ -1826,6 +1827,8 @@ class PropagationSession private constructor(
         state.undoTo(levelLast())
         expireIntegerRowBelow(level)
     }
+
+    internal var beforeTracePop: ((Int) -> Unit)? = null
 
     private fun expireIntegerRowBelow(level: Int) {
         val index = state.subtreeIntegerRowIndex

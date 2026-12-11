@@ -282,7 +282,17 @@ internal class ResumableMinimize(
             }
             lastExternalCutoff = bound
         }
+        traceIncumbentRead(bound)
         return bound
+    }
+
+    private fun traceIncumbentRead(external: Double) {
+        if (!::lpEngine.isInitialized || !::cp.isInitialized) return
+        val trace = lpEngine.numericalCutTrial?.scopeTrace ?: return
+        val local = bestObj
+        val effective = minOf(local, external)
+        val cutoff = if (rebindable) external else params.optimalityGap?.cutoff(effective) ?: effective
+        trace.incumbentRead(lpEngine, session, local, external, cutoff)
     }
 
     private fun beatsCutoff(exact: BigFraction, cutoff: Double): Boolean {
@@ -1313,6 +1323,7 @@ internal class ResumableMinimize(
             return null
         }
         if (incumbents.offer(sample, score) !is Publication.Installed) return null
+        traceIncumbentRead(cutoff)
         singleObj?.let { objVarBest = sample.intValue(it.varId) }
         if (!startingWitness) {
             brancher.onSolution(sample)
@@ -1858,6 +1869,7 @@ internal class ResumableMinimize(
             // bound lies within the optimality gap of the incumbent holds no point the search must still find.
             val lpBound = if (rebindable) externalBound
             else params.optimalityGap?.cutoff(effectiveBound) ?: effectiveBound
+            lpEngine.numericalCutTrial?.scopeTrace?.beforeNode(lpEngine, session, bestObj, externalBound, lpBound)
             val gapCutoff = lpBound < effectiveBound
             lpEngine.fixingCutoff = if (gapCutoff) effectiveBound else Double.NaN
             lpHints?.beginNode(context.decisionLevel, lpBound)
@@ -1908,6 +1920,7 @@ internal class ResumableMinimize(
             model: com.eignex.klause.solver.search.AssembledSearchModel,
             context: SearchContext,
         ): SearchModelDisposition {
+            lpEngine.numericalCutTrial?.scopeTrace?.observeModel()
             val sample = model.valueOf(completedSearchSample) ?: checkNotNull(model.valueOf(cp.assignmentKey))
             var unresolved = false
             var incomplete = false
