@@ -218,6 +218,8 @@ internal class ReconstructionMeter(
         storage(48L)
     }
 
+    fun admitSignedWord(value: Long) = admitFixedBits(maxOf(1, signedMagnitudeBits(value)))
+
     fun recordIntegralActivity(product: Long, activity: Long) {
         val bits = maxOf(signedMagnitudeBits(product), signedMagnitudeBits(activity))
         maxBits = maxOf(maxBits, bits)

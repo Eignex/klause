@@ -540,6 +540,26 @@ class ReconstructedCertificateTest {
     }
 
     @Test
+    fun `integer bound comparison should charge the width of its difference`() {
+        val source = ExactLpModel(
+            listOf(emptyList()),
+            emptyList(),
+            listOf(ExactLpColumn(ExactLpBounds(ExactLpSide(ExactLpNumber.of(-(1L shl 23)))))),
+            emptyList(),
+            ExactLpObjective(listOf(ExactLpNumber.of(0L))),
+        )
+
+        val result = reconstructCertificate(
+            assertNotNull(LpExactState(source).toWorkingModel()),
+            doubleArrayOf((1L shl 23).toDouble()),
+            limits = ReconstructionLimits(maxBits = 24),
+            claim = LpClaim.FEASIBLE_COMPLETION,
+        )
+
+        assertEquals(ReconstructionDecline.BITS, result.metrics.decline)
+    }
+
+    @Test
     fun `strict equality should be a bound but never a feasible point`() {
         val zero = ExactLpNumber.of(0L)
         val source = ExactLpModel(

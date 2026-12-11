@@ -98,7 +98,18 @@ private class FixedReconstructionVerifier(
         meter.step()
         return ops.signum(x)
     }
-    private fun compare(x: Frac128, y: Frac128): Int = sign(minus(x, y))
+    private fun compare(x: Frac128, y: Frac128): Int {
+        if (x.isSignedWord() && y.isSignedWord()) {
+            val difference = subExactOrNull(x.nLo, y.nLo)
+            if (difference != null) {
+                if (ops.overflowed()) throw ReconstructionOverflow()
+                meter.admitSignedWord(difference)
+                meter.step()
+                return difference.compareTo(0L)
+            }
+        }
+        return sign(minus(x, y))
+    }
 
     fun point(primal: List<BigFraction>): ReconstructedPoint? {
         meter.storage(a.size.toLong() * 32L)
