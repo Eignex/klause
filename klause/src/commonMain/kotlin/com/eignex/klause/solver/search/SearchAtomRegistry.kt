@@ -103,10 +103,50 @@ sealed interface SearchAtomPremise {
     /** All premises of an independently justified intermediate deduction. Empty means a root axiom. */
     class All(premises: List<SearchAtomPremise>) : SearchAtomPremise {
         internal val premises = premises.toList()
+        internal var demand: SearchPremiseDemand.Read? = null
     }
 
     /** A missing witness invalidates the entire explanation. */
     data object Unavailable : SearchAtomPremise
+}
+
+internal class SearchPremiseDemand {
+    var built = 0L
+    var buildWork = 0L
+    var buildNanos = 0L
+    var read = 0L
+    var readBuildWork = 0L
+    var readBuildNanos = 0L
+    var sharedReads = 0L
+    var validationReads = 0L
+
+    fun built(premise: SearchAtomPremise.All, work: Long, nanos: Long) {
+        built++
+        buildWork += work
+        buildNanos += nanos
+        premise.demand = Read(work, nanos)
+    }
+
+    inner class Read(private val work: Long, private val nanos: Long) {
+        private var shared = false
+        private var validation = false
+
+        fun observe(sharedReader: Boolean) {
+            if (!shared && !validation) {
+                read++
+                readBuildWork += work
+                readBuildNanos += nanos
+            }
+            if (sharedReader && !shared) {
+                shared = true
+                sharedReads++
+            }
+            if (!sharedReader && !validation) {
+                validation = true
+                validationReads++
+            }
+        }
+    }
 }
 
 /**
@@ -165,6 +205,7 @@ private inline fun SearchContext.visitAtomPremises(
 
             is SearchAtomPremise.All -> {
                 if (!expanded.add(current)) continue
+                current.demand?.observe(sharedReader = true)
                 if (current.premises.size > remaining - pending.size) return false
                 pending.addAll(current.premises)
             }

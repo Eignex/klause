@@ -358,6 +358,8 @@ class PropagationState private constructor(
 
     internal var sharedCpPremiseStack: SharedCpPremiseStack? = null
 
+    internal val sharedPremiseDemand = com.eignex.klause.solver.search.SearchPremiseDemand()
+
     internal var linearBoundReasonScratch: LinearBoundReasonScratch? = null
 
     // Reused: a wide pseudo-Boolean factor rebuilds the same antecedent set for each literal it pins, and a

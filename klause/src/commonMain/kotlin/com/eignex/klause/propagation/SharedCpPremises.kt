@@ -7,6 +7,7 @@ import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.MutableIntObjectMap
+import kotlin.time.TimeSource
 
 private const val SHARED_PREMISE_VISIT_LIMIT = 4096
 
@@ -86,9 +87,16 @@ private fun PropagationState.sharedBoundPremise(
 ): SearchAtomPremise {
     if (runCancelled) return SearchAtomPremise.Unavailable
     if (endpointLevel(variable, upper) <= rootLevel) return SearchAtomPremise.All(emptyList())
+    val demand = if (memo != null && integerRowLearning) sharedPremiseDemand else null
+    val before = work
+    val started = if (demand != null) TimeSource.Monotonic.markNow() else null
     endpointReason(variable, upper)?.let { antecedents ->
-        return sharedPremise(IntArray(antecedents.size) { antecedents[it] xor 1 }, context, sourceIntId, rootLevel,
+        val premise = sharedPremise(IntArray(antecedents.size) { antecedents[it] xor 1 }, context, sourceIntId, rootLevel,
             memo)
+        if (demand != null && premise is SearchAtomPremise.All && premise.premises.isNotEmpty()) {
+            demand.built(premise, work - before, requireNotNull(started).elapsedNow().inWholeNanoseconds)
+        }
+        return premise
     }
     if (runCancelled) return SearchAtomPremise.Unavailable
     val domain = intDomains[variable]
@@ -210,6 +218,7 @@ private fun PropagationState.namedIntegerLeaf(premise: SearchAtomPremise, contex
             }
             is SearchAtomPremise.All -> {
                 if (expanded?.add(next) != false) {
+                    next.demand?.observe(sharedReader = false)
                     val children = next.premises
                     if (children.size > remaining - (pending?.size ?: 0)) return false
                     if (children.size == 1) {

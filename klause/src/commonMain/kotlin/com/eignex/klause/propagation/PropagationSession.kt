@@ -1456,6 +1456,14 @@ class PropagationSession private constructor(
             else mapOf("coreQueryLearningConsumed" to it.learned.retainedQueryUses)
         if (it.integerRowLearning) counts + mapOf(
             "learningIntegerSessions" to 1L,
+            "learningIntegerDemandBuilt" to it.sharedPremiseDemand.built,
+            "learningIntegerDemandBuildWork" to it.sharedPremiseDemand.buildWork,
+            "learningIntegerDemandBuildNanos" to it.sharedPremiseDemand.buildNanos,
+            "learningIntegerDemandRead" to it.sharedPremiseDemand.read,
+            "learningIntegerDemandReadBuildWork" to it.sharedPremiseDemand.readBuildWork,
+            "learningIntegerDemandReadBuildNanos" to it.sharedPremiseDemand.readBuildNanos,
+            "learningIntegerDemandSharedReads" to it.sharedPremiseDemand.sharedReads,
+            "learningIntegerDemandValidationReads" to it.sharedPremiseDemand.validationReads,
             "learningIntegerDerived" to it.integerRowsDerived,
             "learningIntegerModelBlockSkips" to it.integerRowModelBlockSkips,
             "learningIntegerMixedModelBlockSkips" to it.integerRowMixedModelBlockSkips,
