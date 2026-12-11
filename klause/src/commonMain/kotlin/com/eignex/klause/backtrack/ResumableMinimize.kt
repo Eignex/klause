@@ -1316,6 +1316,7 @@ internal class ResumableMinimize(
         o: Double,
         startingWitness: Boolean = false,
         fromSearchLeaf: Boolean = false,
+        rootOrigin: SearchEvent.OrdinaryIncidentWitness.Origin? = null,
     ): MinimizeResult.WithSample? {
         val exact = exactSourceObjective(objective, sample, params.toleranceCheck)
         if (rebindable && exact == null) {
@@ -1337,7 +1338,14 @@ internal class ResumableMinimize(
         if (incumbents.offer(sample, score) !is Publication.Installed) return null
         if (traceWitness) {
             val sides = if (fromSearchLeaf) incidentWitnessSides(sample) else emptyMap()
-            params.onEvent?.invoke(SearchEvent.OrdinaryIncidentWitness(score.display, fromSearchLeaf, sides))
+            val origin = rootOrigin ?: when {
+                startingWitness -> SearchEvent.OrdinaryIncidentWitness.Origin.StartingWitness
+                fromSearchLeaf -> SearchEvent.OrdinaryIncidentWitness.Origin.FiniteLeaf
+                else -> SearchEvent.OrdinaryIncidentWitness.Origin.Other
+            }
+            params.onEvent?.invoke(SearchEvent.OrdinaryIncidentWitness(
+                score.display, fromSearchLeaf, origin, slice.spent(), sides,
+            ))
         }
         singleObj?.let { objVarBest = sample.intValue(it.varId) }
         if (!startingWitness) {
@@ -1508,7 +1516,8 @@ internal class ResumableMinimize(
                 complete = ::completeLeaf, nodeBudget = params.nodeBudget)
             treeBudgetExhausted = lpEngine.primalSearchWork > before && params.nodeBudget?.exhausted() == true
             if (seed != null && !params.cancellation()) {
-                recordIfImproving(seed.sample, objective.evaluate(seed.sample))?.let { return it }
+                recordIfImproving(seed.sample, objective.evaluate(seed.sample),
+                    rootOrigin = SearchEvent.OrdinaryIncidentWitness.Origin.RootTree)?.let { return it }
             }
         }
         return null
@@ -1550,7 +1559,8 @@ internal class ResumableMinimize(
             var outcome = "IMPROVING"
             try {
                 val leaf = engineLeaf(proposal, rootToken) { outcome = it } ?: return null
-                installed = recordIfImproving(leaf, objective.evaluate(leaf))
+                installed = recordIfImproving(leaf, objective.evaluate(leaf),
+                    rootOrigin = SearchEvent.OrdinaryIncidentWitness.Origin.RootPrimal)
                 if (installed == null) outcome = if (rootToken()) "CANCELLED" else "NON_IMPROVING"
                 return leaf.takeIf { installed != null }
             } finally {
