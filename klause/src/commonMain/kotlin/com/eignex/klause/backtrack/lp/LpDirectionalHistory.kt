@@ -2,6 +2,7 @@ package com.eignex.klause.backtrack.lp
 
 import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.solver.search.VarRef
+import com.eignex.klause.util.ExecutionControl
 import kotlin.math.abs
 import kotlin.math.floor
 import kotlin.math.sqrt
@@ -314,6 +315,41 @@ internal class LpDirectionalHistory(
     fun traceRank(variable: VarRef, value: Double, score: Double) = traceFlow("rank") {
         val record = gains[variable]
         "var=$variable value=$value score=$score down=${record?.down?.count} up=${record?.up?.count}"
+    }
+
+    fun traceCorroboration(
+        baseline: VarRef, anchor: Any, allowance: Long, value: (VarRef) -> Double,
+        cancellation: ExecutionControl, open: (VarRef) -> Boolean,
+    ): Long {
+        if (trace == null || gains.isEmpty() || cancellation()) return 0L
+        val work = 12L * gains.size
+        if (work > allowance) {
+            traceFlow("corroboration-unfunded") { "baseline=$baseline allowance=$allowance work=$work" }
+            return 0L
+        }
+        val version = generation
+        charge(work)
+        if (version != generation) return work
+        for ((variable, record) in gains) {
+            if (cancellation()) break
+            if (variable == baseline) continue
+            val downAge = stamp - record.down.stamp
+            val upAge = stamp - record.up.stamp
+            if (record.down.count == 0 || record.up.count == 0 || downAge > maxAge || upAge > maxAge ||
+                record.down.latest <= 0.0 || record.up.latest <= 0.0 ||
+                record.down.saw(anchor) || record.up.saw(anchor)
+            ) continue
+            val point = value(variable)
+            val fraction = point - floor(point)
+            val eligible = open(variable) && fraction > DISTANCE_TOL && fraction < 1.0 - DISTANCE_TOL &&
+                (variable !is VarRef.Bool || point in 0.0..1.0)
+            traceFlow("corroboration") {
+                "baseline=$baseline var=$variable eligible=$eligible point=$point downAge=$downAge upAge=$upAge " +
+                    "downParent=${record.down.parentNode} upParent=${record.up.parentNode} " +
+                    "downGain=${record.down.latest} upGain=${record.up.latest}"
+            }
+        }
+        return work
     }
 
     private inline fun traceFlow(event: String, fields: () -> String) {

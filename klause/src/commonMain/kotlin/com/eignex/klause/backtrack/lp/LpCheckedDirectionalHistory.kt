@@ -210,9 +210,17 @@ internal class LpCheckedDirectionalHistory(
     }
 
     fun order(
-        engine: LpEngine, variable: VarRef, value: Double, alternatives: List<SearchDecision>,
+        engine: LpEngine, session: PropagationSession, variable: VarRef, value: (VarRef) -> Double,
+        alternatives: List<SearchDecision>,
     ): List<SearchDecision> {
-        val ordered = orderChildren(engine, variable, value, alternatives)
+        val ordered = orderChildren(engine, variable, value(variable), alternatives) { anchor, allowance ->
+            history.traceCorroboration(variable, anchor, allowance, value, engine.params.cancellation) {
+                when (it) {
+                    is VarRef.Bool -> session.needsBoolDecision(it.varId)
+                    is VarRef.IntVar -> session.needsIntDecision(it.varId)
+                }
+            }
+        }
         if (proposedVariable == variable && ordered.isNotEmpty()) expectedVariableAlternatives = ordered
         proposedVariable = null
         return ordered
@@ -220,6 +228,7 @@ internal class LpCheckedDirectionalHistory(
 
     private fun orderChildren(
         engine: LpEngine, variable: VarRef, value: Double, alternatives: List<SearchDecision>,
+        traceFollowUp: (Any, Long) -> Long,
     ): List<SearchDecision> {
         val current = point ?: return alternatives
         if (alternatives.size != 2 || !value.isFinite() || engine.params.cancellation() ||
@@ -233,7 +242,7 @@ internal class LpCheckedDirectionalHistory(
         val secondIsUp = side(variable, second, split) ?: return alternatives
         if (firstIsUp == secondIsUp) return alternatives
         if (!probesRetired && current === optimalPoint && !history.estimate(variable, value).isFinite()) {
-            initialize(engine, current, variable, value)
+            initialize(engine, current, variable, value, traceFollowUp = traceFollowUp)
         }
         if (!history.hasValueHistory || !engine.ownsCheckedBranchPoint(current.model) ||
             engine.params.cancellation()
@@ -266,6 +275,7 @@ internal class LpCheckedDirectionalHistory(
 
     private fun initialize(
         engine: LpEngine, current: LpRelaxation, variable: VarRef, value: Double, retainDeductions: Boolean = true,
+        traceFollowUp: ((Any, Long) -> Long)? = null,
     ) {
         val anchor = current.model.exactState?.boundSnapshotIdentity ?: return
         if (initializedParent === anchor || engine.params.cancellation()) return
@@ -310,6 +320,9 @@ internal class LpCheckedDirectionalHistory(
         if (!engine.ownsCheckedBranchPoint(current.model) || engine.params.cancellation()) {
             history.traceBoundIgnored("probe-authority-or-cancellation")
             return
+        }
+        if (traceFollowUp != null) {
+            probeWork += traceFollowUp(anchor, allowance - (probeWork - beforeCheck))
         }
         checked.down?.let { history.recordProbe(variable, value, false, it, anchor) }
         checked.up?.let { history.recordProbe(variable, value, true, it, anchor) }
