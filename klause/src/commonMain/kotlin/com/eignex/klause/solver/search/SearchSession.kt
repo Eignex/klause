@@ -5,6 +5,12 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.SharingMemoryObservation
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.MutableIntIntMap
+import kotlin.time.TimeSource
+
+internal enum class SharedProofInterval {
+    Push, DirectAssert, PendingDelivery, PendingAssert, SharedRetraction, ComponentRetraction,
+    ConflictResolution, ExplainedConflict, LearnedApply,
+}
 
 /**
  * Shared trailed coordination for finite-domain and theory components. Finite CP participates through a
@@ -22,6 +28,26 @@ class SearchSession(
     proposals: List<SearchBranchProposal>,
 ) : SearchContext,
     ClauseWatchHost {
+    private val intervalCalls = LongArray(SharedProofInterval.entries.size)
+    private val intervalNanos = LongArray(SharedProofInterval.entries.size)
+
+    internal inline fun <T> measureProofInterval(interval: SharedProofInterval, action: () -> T): T {
+        val start = TimeSource.Monotonic.markNow()
+        try {
+            return action()
+        } finally {
+            intervalCalls[interval.ordinal]++
+            intervalNanos[interval.ordinal] += start.elapsedNow().inWholeNanoseconds
+        }
+    }
+
+    internal fun proofIntervalStatistics(): Map<String, Long> = buildMap {
+        for (interval in SharedProofInterval.entries) {
+            put("learningSharedProfile${interval.name}Calls", intervalCalls[interval.ordinal])
+            put("learningSharedProfile${interval.name}Nanos", intervalNanos[interval.ordinal])
+        }
+    }
+
     /** Open a session with cancellation-only controls and no separate branch proposals. */
     constructor(
         components: List<SearchComponent>,
@@ -304,7 +330,7 @@ class SearchSession(
     /** Assert [decision], then run a shared propagation round. */
     fun push(decision: SearchDecision): ComponentResult {
         lastPushCreatedLevel = false
-        return recordAndDispatch(decision, source = null)
+        return measureProofInterval(SharedProofInterval.Push) { recordAndDispatch(decision, source = null) }
     }
 
     internal fun pushAfterModelBlock(decision: SearchDecision): ComponentResult {
@@ -388,7 +414,7 @@ class SearchSession(
             val component = singleComponent
             if (component !== source) {
                 activeComponent = component
-                val result = component.assert(decision, this)
+                val result = measureProofInterval(SharedProofInterval.DirectAssert) { component.assert(decision, this) }
                 activeComponent = null
                 if (result !is ComponentResult.Consistent) return recordConflict(component, result)
             }
@@ -396,7 +422,7 @@ class SearchSession(
             for (component in components) {
                 if (component === source) continue
                 activeComponent = component
-                val result = component.assert(decision, this)
+                val result = measureProofInterval(SharedProofInterval.DirectAssert) { component.assert(decision, this) }
                 activeComponent = null
                 if (result !is ComponentResult.Consistent) return recordConflict(component, result)
             }
@@ -415,41 +441,22 @@ class SearchSession(
 
     private fun retractTo(decisionLevel: Int) {
         if (decisionLevel == this.decisionLevel) return
-        trail.retractTo(decisionLevel, if (learning.hasReasons) learnedUnassignments else unassignListener)
-        learning.onRetraction(trail.boolTrail.size)
-        singleComponent?.retract(decisionLevel) ?: components.forEach { it.retract(decisionLevel) }
+        measureProofInterval(SharedProofInterval.SharedRetraction) {
+            trail.retractTo(decisionLevel, if (learning.hasReasons) learnedUnassignments else unassignListener)
+            learning.onRetraction(trail.boolTrail.size)
+        }
+        measureProofInterval(SharedProofInterval.ComponentRetraction) {
+            singleComponent?.retract(decisionLevel) ?: components.forEach { it.retract(decisionLevel) }
+        }
     }
 
     /** Run all components until each has observed the current shared state once. */
     fun propagate(): ComponentResult {
         while (true) {
             selfPublicationsPending = false
-            while (trail.pendingAssertions.isNotEmpty()) {
-                val pending = trail.pendingAssertions.first()
-                val registered = (pending.decision as? SearchDecision.Theory)?.decision as? RegisteredTheoryDecision
-                val integer = (registered?.payload as? SearchIntegerBound)?.decision()
-                val asserted = integer ?: pending.decision
-                if (integer != null) {
-                    val result = updateIntFact(integer, SearchAtomPremise.Asserted(pending.decision))
-                    if (result !is ComponentResult.Consistent) {
-                        if (result is ComponentResult.Conflict) trail.pendingAssertions.removeFirst()
-                        return result
-                    }
-                }
-                while (pending.nextComponent < components.size) {
-                    val component = components[pending.nextComponent]
-                    if (component !== pending.source) {
-                        activeComponent = component
-                        val result = component.assert(asserted, this)
-                        activeComponent = null
-                        if (result !is ComponentResult.Consistent) {
-                            if (result is ComponentResult.Conflict) trail.pendingAssertions.removeFirst()
-                            return recordConflict(component, result)
-                        }
-                    }
-                    pending.nextComponent++
-                }
-                trail.pendingAssertions.removeFirst()
+            if (trail.pendingAssertions.isNotEmpty()) {
+                val result = measureProofInterval(SharedProofInterval.PendingDelivery) { deliverPendingAssertions() }
+                if (result !is ComponentResult.Consistent) return result
             }
             val result = runComponents { it.propagate(this) }
             if (result !is ComponentResult.Consistent) return result
@@ -457,6 +464,39 @@ class SearchSession(
             if (learned !is ComponentResult.Consistent) return learned
             if (trail.pendingAssertions.isEmpty() && !selfPublicationsPending) return ComponentResult.Consistent
         }
+    }
+
+    private fun deliverPendingAssertions(): ComponentResult {
+        while (trail.pendingAssertions.isNotEmpty()) {
+            val pending = trail.pendingAssertions.first()
+            val registered = (pending.decision as? SearchDecision.Theory)?.decision as? RegisteredTheoryDecision
+            val integer = (registered?.payload as? SearchIntegerBound)?.decision()
+            val asserted = integer ?: pending.decision
+            if (integer != null) {
+                val result = updateIntFact(integer, SearchAtomPremise.Asserted(pending.decision))
+                if (result !is ComponentResult.Consistent) {
+                    if (result is ComponentResult.Conflict) trail.pendingAssertions.removeFirst()
+                    return result
+                }
+            }
+            while (pending.nextComponent < components.size) {
+                val component = components[pending.nextComponent]
+                if (component !== pending.source) {
+                    activeComponent = component
+                    val result = measureProofInterval(SharedProofInterval.PendingAssert) {
+                        component.assert(asserted, this)
+                    }
+                    activeComponent = null
+                    if (result !is ComponentResult.Consistent) {
+                        if (result is ComponentResult.Conflict) trail.pendingAssertions.removeFirst()
+                        return recordConflict(component, result)
+                    }
+                }
+                pending.nextComponent++
+            }
+            trail.pendingAssertions.removeFirst()
+        }
+        return ComponentResult.Consistent
     }
 
     /** Complete the candidate leaf, preserving unknown rather than treating it as infeasible. */
@@ -484,7 +524,7 @@ class SearchSession(
         val resolver = conflictResolver ?: return null
         conflictResolver = null
         conflictOwner = null
-        return resolver to resolver.resolveConflict(this)
+        return resolver to measureProofInterval(SharedProofInterval.ConflictResolution) { resolver.resolveConflict(this) }
     }
 
     internal val hasNativeConflictResolver: Boolean

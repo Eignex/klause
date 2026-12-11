@@ -649,7 +649,10 @@ internal class ResumableMinimize(
                 }
             })
             sink.search.propagationWork = { it.session.work }
-            sink.search.learning = { it.session.learnedLifecycle() + it.session.preparationStatistics() }
+            sink.search.learning = {
+                it.session.learnedLifecycle() + it.session.preparationStatistics() +
+                    if (::searchSession.isInitialized) searchSession.proofIntervalStatistics() else emptyMap()
+            }
             sink.search.valueOrdering = { it.session.valueOrdering.snapshot() }
             sink.search.rootPropagationWork = { it.session.rootWork }
             sink.search.propagationNanos = { it.session.propagationNanos }
