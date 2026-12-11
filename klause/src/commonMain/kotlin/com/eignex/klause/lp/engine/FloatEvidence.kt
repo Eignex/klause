@@ -15,6 +15,7 @@ import com.eignex.util.numbers.toLong
 import kotlin.math.abs
 import kotlin.math.floor
 import kotlin.math.max
+import kotlin.math.nextDown
 import kotlin.math.nextUp
 import kotlin.math.sign
 
@@ -563,6 +564,7 @@ internal class FloatDeductionCertificate private constructor(
     private val sides: ByteArray,
     private val rows: BooleanArray,
     val lowerBound: Double,
+    private val boxPrices: DoubleArray?,
 ) : LpDeductionCertificate {
     override fun extraCitedSides(col: Int): Int = sides[col].toInt()
     private val bound by lazy { checkNotNull(BigFraction.ofDouble(lowerBound)) }
@@ -574,6 +576,34 @@ internal class FloatDeductionCertificate private constructor(
     override fun exactObjectiveBound(): BigFraction = bound
     override fun dualNonzeroRow(row: Int): Boolean = duals[row] != 0.0 || rows[row]
     override fun reducedCostSign(col: Int): Int = sign(reduced[col]).toInt()
+
+    // The parent minimum prices one endpoint per coordinate. Moving any of those endpoints inward raises
+    // that same dual bound independently, including on coordinates tightened indirectly by the split.
+    fun projectedBoxBound(lower: DoubleArray, upper: DoubleArray, cancellation: () -> Boolean): Double? {
+        val prices = boxPrices ?: return null
+        if (lower.size != model.n || upper.size != model.n) return null
+        val view = FloatEvidenceModel(model)
+        var gain = 0.0
+        for (j in prices.indices) {
+            if (cancellation()) return null
+            val price = prices[j]
+            if (price == 0.0) continue
+            val endpoint = if (price > 0.0) lower[j] else upper[j]
+            if (!endpoint.isFinite()) continue
+            val origin = view.origin(j)
+            val movement = if (price > 0.0) {
+                (endpoint - (origin + view.lower(j)).nextUp()).nextDown()
+            } else {
+                ((origin + view.upper(j)).nextDown() - endpoint).nextDown()
+            }
+            if (movement > 0.0) {
+                val contribution = (abs(price) * movement).nextDown()
+                if (!contribution.isFinite()) return null
+                if (contribution > 0.0) gain = (gain + contribution).nextDown()
+            }
+        }
+        return (if (gain > 0.0) (lowerBound + gain).nextDown() else lowerBound).takeIf { it.isFinite() }
+    }
     override fun objectiveBoundCeil(extraConstant: Long): Long? = (bound + BigFraction.ofLong(extraConstant)).ceilLong()
     override fun improvingGapNonNegative(improvingMax: Long, sourceConstant: Long): Boolean =
         gap(improvingMax.toDouble(), sourceConstant) >= 0.0
@@ -640,7 +670,7 @@ internal class FloatDeductionCertificate private constructor(
             }
             return build(
                 view, rows, y, arrayOf("INPUT"), requireOpenSideSupport = false, retainDeductions = retainDeductions,
-            ) { _, _, _, _, _, lowerBound -> lowerBound }
+            ) { _, _, _, _, _, lowerBound, _ -> lowerBound }
         }
     }
 
@@ -652,15 +682,17 @@ internal class FloatDeductionCertificate private constructor(
             observer: LpCertificationObserver? = null,
             node: FloatNodeView = FloatNodeView(model),
             requireOpenSideSupport: Boolean = false,
+            retainBoxPrices: Boolean = false,
         ): FloatDeductionCertificate? {
             val timer = LpPhaseTimer(observer, LpSolvePhase.NODE_DEDUCTION)
             val declined = arrayOf("INPUT")
             val certificate = if (node.finite) {
                 build(
                     node.evidence, node.rows, y, declined, requireOpenSideSupport, retainDeductions = true,
-                ) { checkedModel, duals, reduced, sides, citedRows, lowerBound ->
+                    retainBoxPrices = retainBoxPrices,
+                ) { checkedModel, duals, reduced, sides, citedRows, lowerBound, boxPrices ->
                     FloatDeductionCertificate(checkedModel, duals, checkNotNull(reduced), checkNotNull(sides),
-                        checkNotNull(citedRows), lowerBound)
+                        checkNotNull(citedRows), lowerBound, boxPrices)
                 }
             } else null
             return certificate.also {
@@ -672,7 +704,8 @@ internal class FloatDeductionCertificate private constructor(
         private fun <T> build(
             view: FloatEvidenceModel, rows: Lazy<RowView>, y: DoubleArray, declined: Array<String>,
             requireOpenSideSupport: Boolean, retainDeductions: Boolean,
-            finish: (LpModel, DoubleArray, DoubleArray?, ByteArray?, BooleanArray?, Double) -> T,
+            retainBoxPrices: Boolean = false,
+            finish: (LpModel, DoubleArray, DoubleArray?, ByteArray?, BooleanArray?, Double, DoubleArray?) -> T,
         ): T? {
             val model = view.model
             if (y.size != model.m) return null
@@ -687,6 +720,7 @@ internal class FloatDeductionCertificate private constructor(
             }
             var margin = 0.0
             val reduced = if (retainDeductions) DoubleArray(view.numVars) else null
+            val boxPrices = if (retainBoxPrices) DoubleArray(view.n) else null
             val sides = if (retainDeductions) ByteArray(view.numVars) else null
             val citedRows = if (retainDeductions) BooleanArray(view.m) else null
             val cache = if (retainDeductions) IntArray(2 * view.m) { NONE_CITED } else null
@@ -717,7 +751,13 @@ internal class FloatDeductionCertificate private constructor(
                     value += d * side
                     magnitude += abs(d * side)
                     margin += error * abs(side)
-                    if (boxed.isFinite()) reduced?.set(j, d / scale)
+                    if (boxed.isFinite()) {
+                        reduced?.set(j, d / scale)
+                        if (boxPrices != null && j < view.n) {
+                            val price = ((abs(d) - error).nextDown() / scale.nextUp()).nextDown()
+                            if (price > 0.0 && price.isFinite()) boxPrices[j] = if (d > 0.0) price else -price
+                        }
+                    }
                     continue
                 }
                 // A sign within rounding prices both sides, and the finite box sides are cited. Source reboxing
@@ -738,7 +778,7 @@ internal class FloatDeductionCertificate private constructor(
                 INTEGRAL_SLACK - INTEGRAL_SLACK_RELATIVE * abs(source)
             declined[0] = "NONFINITE"
             if (!lowerBound.isFinite()) return null
-            return finish(model, duals, reduced, sides, citedRows, lowerBound)
+            return finish(model, duals, reduced, sides, citedRows, lowerBound, boxPrices)
         }
     }
 }
