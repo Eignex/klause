@@ -76,12 +76,18 @@ internal fun prepareLinearSource(
     val integerEnvelope = !covers && tolerance.relative == SemanticRational.ZERO &&
         (source.hasTypedIntegerRows || (binary64Mps && source.variableValues.all { it.integer }))
     val envelope = numerical && (explicitWorking != null || integerEnvelope)
-    val working = explicitWorking ?: if (integerEnvelope) {
-        source.absoluteToleranceEnvelope(stop) ?: return interrupted()
-    } else source
-    val lowered = lowerLinearSource(working, request.source.settings, numerical && !envelope, stop)
-        ?: return interrupted()
-    val view = if (!envelope) lowered else LinearSourceView(source, lowered.model, lowered.objective,
+    val working = when {
+        explicitWorking != null -> explicitWorking
+        integerEnvelope -> source.absoluteToleranceEnvelope(stop) ?: return interrupted()
+        binary64Mps && numerical && !covers && tolerance.relative == SemanticRational.ZERO ->
+            source.withAbsoluteToleranceOnIntegers(stop) ?: return interrupted()
+        else -> source
+    }
+    val lowered = lowerLinearSource(
+        working, request.source.settings, numerical && !envelope, stop,
+        allowIntegralRealBounds = !binary64Mps || covers || envelope,
+    ) ?: return interrupted()
+    val view = if (working === source) lowered else LinearSourceView(source, lowered.model, lowered.objective,
         lowered.columns, lowered.sourceIntegerCoordinates, lowered.sourceRealCoordinates, false, false,
         lowered.objectiveScale, lowered.constraintFactorCount)
     val objective = view.objective?.toLinearObjective()

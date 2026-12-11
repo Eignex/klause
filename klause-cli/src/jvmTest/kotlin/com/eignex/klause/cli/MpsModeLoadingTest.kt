@@ -345,7 +345,7 @@ class MpsModeLoadingTest {
     }
 
     @Test
-    fun `integral real definitions should retain original coordinates beside finite integer backing`() {
+    fun `integral real definitions should retain original coordinates under either tolerance mode`() {
         for ((realFirst, exact) in listOf(false to false, false to true, true to false, true to true)) {
             val integer = " M0 'MARKER' 'INTORG'\n X DEF -3\n M1 'MARKER' 'INTEND'\n"
             val real = " Z COST 1 DEF 1\n"
@@ -367,11 +367,13 @@ class MpsModeLoadingTest {
             ))
 
             assertEquals(listOf(realFirst, !realFirst), original.variables.map { !it.integer })
-            assertEquals(2, backing.numIntVars)
-            assertEquals(0, backing.numRealVars)
-            assertEquals(setOf(0L to 1L, 2L to 5L), (0 until backing.numIntVars).map {
+            assertEquals(if (exact) 2 else 1, backing.numIntVars)
+            // The numerical objective has an auxiliary real coordinate as well as Z.
+            assertEquals(if (exact) 0 else 2, backing.numRealVars)
+            val bounds = (0 until backing.numIntVars).map {
                 backing.intBounds.lower(it) to backing.intBounds.upper(it)
-            }.toSet())
+            }.toSet()
+            assertEquals(if (exact) setOf(0L to 1L, 2L to 5L) else setOf(0L to 1L), bounds)
             assertEquals(BigFraction.ofLong(5), point.objective)
             assertEquals(if (realFirst) "v Z=5 X=1" else "v X=1 Z=5", pipeline.render(point))
         }

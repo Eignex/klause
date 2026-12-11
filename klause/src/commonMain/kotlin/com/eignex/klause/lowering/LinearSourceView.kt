@@ -48,10 +48,13 @@ internal fun lowerLinearSource(
     settings: ProblemSettings,
     numerical: Boolean,
     stop: ExecutionControl,
+    allowIntegralRealBounds: Boolean = true,
     negativeZeroBound: ((index: Int, upper: Boolean) -> Boolean)? = null,
 ): LinearSourceView? {
     if (stop()) return null
-    val integralBounds = source.integralRealBounds(stop) ?: return null
+    val integralBounds = if (allowIntegralRealBounds) {
+        source.integralRealBounds(stop) ?: return null
+    } else arrayOfNulls(source.variableValues.size)
     val floating = numerical && source.variableValues.none { it.integer } && integralBounds.all { it == null } &&
         source.canProjectToDouble(stop)
     if (stop()) return null

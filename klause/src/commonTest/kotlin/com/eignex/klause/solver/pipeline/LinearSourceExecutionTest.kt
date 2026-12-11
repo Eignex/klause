@@ -2,6 +2,7 @@ package com.eignex.klause.solver.pipeline
 
 import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.formats.mps.Mps
+import com.eignex.klause.formats.mps.mpsMagnitudes
 import com.eignex.klause.formats.mps.toLinearSourceProblem
 import com.eignex.klause.ir.FloatSemantics
 import com.eignex.klause.ir.LinearSourceIndicator
@@ -45,6 +46,47 @@ import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class LinearSourceExecutionTest {
+    @Test
+    fun `numerical mixed MPS presolve should retain a tolerated integer equality`() {
+        val result = solveMixedMpsIntegerEquality(y = 9)
+
+        assertEquals(LinearSourceConclusion.SATISFIABLE, result.conclusion)
+        assertFalse(assertNotNull(result.incumbent).exact)
+    }
+
+    @Test
+    fun `numerical mixed MPS presolve should refute an integer equality outside tolerance`() {
+        val result = solveMixedMpsIntegerEquality(y = 8)
+
+        assertEquals(LinearSourceConclusion.UNSATISFIABLE, result.conclusion)
+    }
+
+    private fun solveMixedMpsIntegerEquality(y: Int): LinearSourceOutcome {
+        val source = assertNotNull(Mps.parse(
+            """
+            ROWS
+             E BALANCE
+             G FLOOR
+            COLUMNS
+             M0 'MARKER' 'INTORG'
+             X BALANCE 0.9
+             Y BALANCE -1
+             M1 'MARKER' 'INTEND'
+             R FLOOR 1 BALANCE 0
+            BOUNDS
+             FX B X 10
+             FX B Y $y
+             UP B R 1
+            ENDATA
+            """.trimIndent(),
+            SemanticOverrides(magnitudes = mpsMagnitudes.copy(smallCoefficient = SemanticRational.ZERO)),
+        ).toLinearSourceProblem())
+        val invocation = SourceSetup.prepare(SourceSetupRequest(SourceAttachment(source, ProblemSettings()),
+            ExecutionOperation.SATISFY, FiniteEngine.BACKTRACK))
+
+        return assertNotNull(SourceSetup.execute(SourceExecutionRequest(invocation, ExecutionOptions())).linearSource)
+    }
+
     @Test
     fun `ordinary presolve should find a witness for scaled integer rows within absolute tolerance`() {
         fun tenth(numerator: Long) = SemanticRational.of(bigIntOf(numerator), bigIntOf(10))
