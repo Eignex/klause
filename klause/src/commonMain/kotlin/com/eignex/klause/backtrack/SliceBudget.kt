@@ -6,6 +6,12 @@ import com.eignex.util.numbers.saturatedAdd
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TimeSource
 
+internal enum class SliceLimit { WORK, ELAPSED, UNADMITTED }
+
+internal interface SlicePauseObserver {
+    fun onSlicePause(limit: SliceLimit?)
+}
+
 // Where a pausable search's current slice ends: after a number of work units or at a wall-clock deadline,
 // whichever comes first. A work budget makes the pause point a property of the search rather than of machine load.
 // A unit is one search node; LP work costs LP_WORK_PER_NODE and propagation work PROPAGATION_WORK_PER_NODE per unit.
@@ -23,6 +29,8 @@ internal class SliceBudget(
     private var timeExpired: Cancellation = Cancellation.Never
 
     var workBounded: Boolean = false
+        private set
+    var firstLimit: SliceLimit? = null
         private set
 
     // Relative counters avoid overflowing an absolute node end for a large offered allowance.
@@ -52,6 +60,7 @@ internal class SliceBudget(
     // False when debt from earlier slices consumes the whole allowance, so the caller pauses without searching.
     fun begin(sliceMillis: Long, sliceNodes: Long): Boolean {
         repaidWork = 0L
+        firstLimit = null
         val end = TimeSource.Monotonic.markNow() + sliceMillis.milliseconds
         deadline = end
         timeExpired = Cancellation.until(end)
@@ -96,7 +105,13 @@ internal class SliceBudget(
 
     fun expired(): Boolean {
         charge()
-        return workExpired() || timeExpired()
+        val limit = when {
+            workExpired() -> SliceLimit.WORK
+            timeExpired() -> SliceLimit.ELAPSED
+            else -> return false
+        }
+        if (firstLimit == null) firstLimit = limit
+        return true
     }
 
     fun workExpired(): Boolean = workBounded && sliceSpent() >= nodeAllowance

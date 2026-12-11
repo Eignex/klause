@@ -128,7 +128,7 @@ object PortfolioBuilder {
                     "Integer costs require exact feasibility and closed source bounds.",
             )
         }
-        val defaultSparse = facts.integerLinear &&
+        val defaultSparse = !scenario.bypassSparseDefaultGuard && facts.integerLinear &&
             scenario.permitsSparseRootDefault(problem, objective, facts.integerLinearRows) &&
             plan.arms.any { it is BacktrackWorkerConfig && it.label in sparseRootWorkers } &&
             permitsDefaultSparseSourceRows(problem, facts.integerLinearRows)
