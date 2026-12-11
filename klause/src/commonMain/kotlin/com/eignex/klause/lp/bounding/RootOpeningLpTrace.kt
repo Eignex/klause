@@ -9,7 +9,7 @@ import com.eignex.klause.util.ExecutionControl
 import kotlin.time.TimeSource
 
 internal interface RootOpeningLpObserver {
-    val openingLpTrace: RootOpeningLpTrace
+    val openingLpTrace: RootOpeningLpTrace?
 }
 
 internal class RootOpeningLpTrace : LpPivotObserver {
@@ -33,8 +33,12 @@ internal class RootOpeningLpTrace : LpPivotObserver {
     private var objectiveHash = 0L
     private var finalWork = -1L
     private var finalPivots = -1L
+    private var basisHash = 0L
     private var pivotCount = 0
     private var pivotHash = 1L
+    private var openingSolver: RevisedSimplex? = null
+    private var replayReached = false
+    private var stopWork = -1L
 
     fun observeClock(clock: ExecutionControl, millis: Long): ExecutionControl {
         if (completed) return clock
@@ -42,9 +46,16 @@ internal class RootOpeningLpTrace : LpPivotObserver {
         return object : ExecutionControl() {
             override fun deadline() = clock.deadline()
             override fun isCancelled(): Boolean {
-                val stopped = clock()
-                if (stopped) observeStop(1L)
-                return stopped
+                if (replayReached) return true
+                if (clock()) {
+                    observeStop(1L)
+                    return true
+                }
+                val work = openingSolver?.currentWork ?: return false
+                if (work < WITNESS_OPENING_WORK) return false
+                observeStop(4L)
+                replayReached = true
+                return true
             }
         }
     }
@@ -53,6 +64,7 @@ internal class RootOpeningLpTrace : LpPivotObserver {
         if (!completed && stop == 0L) {
             stop = reason
             stopInQuery = opened
+            stopWork = openingSolver?.currentWork ?: -1L
         }
     }
 
@@ -63,6 +75,7 @@ internal class RootOpeningLpTrace : LpPivotObserver {
         if (solver is RevisedSimplex) {
             instrumented = true
             solver.diagnosticOpeningPivots = this
+            openingSolver = solver
         }
         started = TimeSource.Monotonic.markNow()
         return true
@@ -78,6 +91,7 @@ internal class RootOpeningLpTrace : LpPivotObserver {
 
     fun finish(model: LpModel, solver: TableauCutSolver, result: FloatLpResult?) {
         completed = true
+        openingSolver = null
         queryNanos = started?.elapsedNow()?.inWholeNanoseconds ?: -1L
         returned = result != null
         optimal = result?.optimal == true
@@ -86,6 +100,11 @@ internal class RootOpeningLpTrace : LpPivotObserver {
         val metrics = solver.lastMetrics
         finalWork = metrics.workOps
         finalPivots = metrics.pivots.toLong()
+        if (result != null) {
+            basisHash = 1L
+            for (variable in result.basis.basicVars) basisHash = mix(basisHash, variable.toLong())
+            for (status in result.basis.status) basisHash = mix(basisHash, status.ordinal.toLong())
+        }
         columns = model.n.toLong()
         rows = model.m.toLong()
         matrixHash = mix(columns, rows)
@@ -119,6 +138,7 @@ internal class RootOpeningLpTrace : LpPivotObserver {
         output["rootOpeningOptimal"] = if (optimal) 1L else 0L
         output["rootOpeningStop"] = stop
         output["rootOpeningStopInQuery"] = if (stopInQuery) 1L else 0L
+        output["rootOpeningStopWork"] = stopWork
         output["rootOpeningTermination"] = termination
         output["rootOpeningColumns"] = columns
         output["rootOpeningRows"] = rows
@@ -127,6 +147,7 @@ internal class RootOpeningLpTrace : LpPivotObserver {
         output["rootOpeningObjectiveHash"] = objectiveHash
         output["rootOpeningFinalWork"] = finalWork
         output["rootOpeningFinalPivots"] = finalPivots
+        output["rootOpeningBasisHash"] = basisHash
         output["rootOpeningPivotEvents"] = pivotCount.toLong()
         output["rootOpeningPivotHash"] = pivotHash
         output["rootOpeningSamples"] = samples.size.toLong()
@@ -141,4 +162,8 @@ internal class RootOpeningLpTrace : LpPivotObserver {
     private fun mix(hash: Long, value: Long): Long = (hash xor value) * 1_099_511_628_211L
 
     private data class PivotSample(val ordinal: Int, val hash: Long, val work: Long)
+
+    private companion object {
+        const val WITNESS_OPENING_WORK = 85_539_151L
+    }
 }

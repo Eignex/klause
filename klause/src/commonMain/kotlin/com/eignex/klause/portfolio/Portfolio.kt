@@ -860,9 +860,13 @@ class Portfolio(
             }
         }
         val folded = run.folded()
-        val importTrace = workers.firstNotNullOfOrNull { it.sharingMeter?.lpCandidateTrace }
-        val stats = if (importTrace == null) folded else {
-            folded.copy(search = folded.search.copy(learning = folded.search.learning + importTrace.stats()))
+        val importObservations = buildMap {
+            workers.forEach { worker ->
+                worker.sharingMeter?.lpCandidateTrace?.let { putAll(it.stats()) }
+            }
+        }
+        val stats = if (importObservations.isEmpty()) folded else {
+            folded.copy(search = folded.search.copy(learning = folded.search.learning + importObservations))
         }
         unbounded?.let { return it.copy(stats = stats) }
         // ExecutionControl or retirement stopped a still-open search: keep the incumbent (BestFound) or report Unknown.

@@ -11,10 +11,14 @@ import com.eignex.klause.solver.search.SearchBranchAttemptObserver
 import com.eignex.klause.solver.search.SearchContext
 import com.eignex.klause.solver.search.SearchDecision
 
-// Experimental LP-aggressive trace. Keep references to immutable portable clauses and encode them after the run.
-internal class LpCandidateTrace : SearchBranchAttemptObserver, SlicePauseObserver, RootOpeningLpObserver {
-    override val openingLpTrace = RootOpeningLpTrace()
-    private val slices = ArrayList<Slice>(SLICE_LIMIT)
+// Keep references to immutable portable clauses and encode them after the run.
+internal class LpCandidateTrace(
+    private val prefix: String,
+    private val sliceLimit: Int,
+    captureOpening: Boolean = false,
+) : SearchBranchAttemptObserver, SlicePauseObserver, RootOpeningLpObserver {
+    override val openingLpTrace = if (captureOpening) RootOpeningLpTrace() else null
+    private val slices = ArrayList<Slice>(sliceLimit)
     private val imports = ArrayList<Import>(CLAUSE_LIMIT)
     private var active: Slice? = null
     private var drain = 0L
@@ -29,7 +33,7 @@ internal class LpCandidateTrace : SearchBranchAttemptObserver, SlicePauseObserve
     private var theoryDecisions = 0L
 
     fun begin(segment: Long, offer: Long, work: Long) {
-        if (slices.size == SLICE_LIMIT) return
+        if (slices.size == sliceLimit) return
         val slice = Slice(segment, offer, work, attempts, commits, attemptHash, commitHash)
         slices.add(slice)
         active = slice
@@ -120,13 +124,13 @@ internal class LpCandidateTrace : SearchBranchAttemptObserver, SlicePauseObserve
     }
 
     fun stats(): Map<String, Long> = buildMap {
-        openingLpTrace.record(this)
-        put("lpCandidateTraceSlices", slices.size.toLong())
-        put("lpCandidateTracePayloads", imports.size.toLong())
-        put("lpCandidateTraceSkipped", skippedClauses)
-        put("lpCandidateTraceTheoryDecisions", theoryDecisions)
+        openingLpTrace?.record(this)
+        put(prefix + "Slices", slices.size.toLong())
+        put(prefix + "Payloads", imports.size.toLong())
+        put(prefix + "Skipped", skippedClauses)
+        put(prefix + "TheoryDecisions", theoryDecisions)
         for ((index, slice) in slices.withIndex()) {
-            val key = "lpCandidateTraceSlice${index + 1}"
+            val key = prefix + "Slice${index + 1}"
             put(key + "Segment", slice.segment)
             put(key + "Offer", slice.offer)
             put(key + "Before", slice.before)
@@ -158,7 +162,7 @@ internal class LpCandidateTrace : SearchBranchAttemptObserver, SlicePauseObserve
             put(key + "AcceptedChecks", slice.acceptedChecks)
         }
         for ((index, entry) in imports.withIndex()) {
-            val key = "lpCandidateTracePayload$index"
+            val key = prefix + "Payload$index"
             put(key + "Slice", entry.slice.toLong())
             put(key + "Drain", entry.drain)
             put(key + "Cursor", entry.cursor)
@@ -240,7 +244,6 @@ internal class LpCandidateTrace : SearchBranchAttemptObserver, SlicePauseObserve
     )
 
     private companion object {
-        const val SLICE_LIMIT = 8
         const val PAYLOAD_SLICES = 3
         const val CLAUSE_LIMIT = 64
         const val PAYLOAD_WORD_LIMIT = 2_048
