@@ -81,6 +81,25 @@ class LpDirectionalProbeFundingTest {
         }
     }
 
+    @Test
+    fun `an unaffordable breakpoint sort leaves room to check the other child`() {
+        val (model, split) = finiteBoundFlip(origin = 7L)
+        RevisedSimplex(model).use { solver ->
+            assertNotNull(solver.solve())
+            var work = 0L
+            val allowance = 184L
+
+            val bounds = solver.numericalDirectionalBounds(
+                model, split, 7L, allowance, null, ExecutionControl.Never,
+            ) { work += it.work }
+
+            val checked = assertNotNull(bounds)
+            assertNull(checked.down)
+            assertEquals(5.0, assertNotNull(checked.up), 2e-6)
+            assertEquals(allowance, work)
+        }
+    }
+
     private fun finiteBoundFlip(origin: Long = 0L): Pair<LpModel, Int> {
         val builder = LpBuilder()
         val split = builder.addVar(origin, origin + 2L)

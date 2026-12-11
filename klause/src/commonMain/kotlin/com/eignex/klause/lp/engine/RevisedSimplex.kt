@@ -2618,7 +2618,7 @@ internal class RevisedSimplex(
             val fundSort: ((Int) -> Boolean)? = if (meterSorts) { count ->
                 val passes = Int.SIZE_BITS - (count - 1).countLeadingZeroBits()
                 val work = 2L * count * passes
-                val funded = work <= certificateWork
+                val funded = work <= certificateWork - minimumCertificateWork
                 if (!funded) {
                     sortDeclined = true
                 } else if (work > 0L) {

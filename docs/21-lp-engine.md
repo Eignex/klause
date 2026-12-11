@@ -91,9 +91,9 @@ floating optimum. The binary64 checker applies each proposed split bound to the
 parent model's view and shares any row-implied parent intervals. A funded
 objective-only check can omit deduction rows and side citations.
 Pricing, sorting and bound checks share one positive work allowance. Pricing
-requires enough remaining work for at least one child check after its own
-charge. An allowance stop can preserve a completed side while the retained point
-still matches the parent scope.
+and each breakpoint sort leave at least the minimum work for one child check.
+An allowance stop can preserve a completed side while the retained point still
+matches the parent scope.
 
 A prepared all-logical native basis can seat a dual-infeasible free singleton
 in place of its fixed logical column. The columns are scalar multiples, so the
