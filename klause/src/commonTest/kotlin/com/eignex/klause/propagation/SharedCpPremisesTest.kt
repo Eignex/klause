@@ -66,7 +66,7 @@ class SharedCpPremisesTest {
         val premise = shared.intLowerBoundPremise(1)
         val before = native.work
 
-        assertNull(shared.explainAtoms(premise, maxNodes = 1))
+        assertNull(shared.explainAtoms(premise, maxNodes = 2))
 
         assertEquals(before, native.work)
         assertNotNull(shared.explainAtoms(premise))

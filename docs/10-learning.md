@@ -484,11 +484,13 @@ earlier membership, and a historical hole cannot supply a raw bound assertion.
 For a sole finite component with named integer decisions, shared bound publications
 can retain the establishment position and the shared decision prefix until a reader
 needs the proof. Only the live owning component can resolve the native checkpoint,
-scoped root and assertion revision. Replay and premise traversal spend the same
-allowance. Inherited publications must precede the proof that cites them, and named
-facts must have been active at publication. A missing historical reason or retracted
-prefix leaves the shared premise unavailable. Other component configurations freeze
-the proof at publication.
+scoped root and assertion revision. Native graph visits and shared premise visits
+spend one proof allowance. Native reason construction follows the propagation work
+and cancellation limits. Inherited publications must precede the proof that cites
+them, and named facts must have been active at publication. The shared walk caches
+the reconstructed terms after validating the complete proof. A missing historical
+reason or retracted prefix leaves the shared premise unavailable. Other component
+configurations freeze the proof at publication.
 
 Foreign unavailable bound premises keep clause analysis. A retained row suppresses a
 new consequence only with identical normalized coefficients, a stronger bound and an
