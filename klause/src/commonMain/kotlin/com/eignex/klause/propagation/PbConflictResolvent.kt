@@ -17,6 +17,8 @@ import com.eignex.util.numbers.maxOf
 import com.eignex.util.numbers.minus
 import com.eignex.util.numbers.plus
 
+private const val REPLAY_FRONTIER_VISIT_DEBIT = true
+
 // Resolves pseudo-Boolean conflicts with coefficient-carrying reasons. If a sound PB derivation is not
 // available, [failed] sends the conflict through [ClauseResolvent].
 internal class PbConflictResolvent(private val state: PropagationState, private val graph: ReasonGraph) :
@@ -54,9 +56,19 @@ internal class PbConflictResolvent(private val state: PropagationState, private 
         reason.clear()
     }
 
-    fun resourceDecline(reason: String) = decline("resource-$reason")
+    fun resourceDecline(reason: String) {
+        when (reason) {
+            "work" -> {
+                state.pbDebitWorkDeclines++
+                if (state.pbDebitWorkDeclines == 1L) state.pbDebitFirstWorkDecline = state.pbDebitProofs
+            }
+            "allocation" -> state.pbDebitAllocationDeclines++
+        }
+        decline("resource-$reason")
+    }
 
     override fun reset(universe: Int) {
+        state.pbDebitProofs++
         budget = ArithmeticLearningBudget(state)
         acc.budget = budget
         reason.budget = budget
@@ -76,7 +88,16 @@ internal class PbConflictResolvent(private val state: PropagationState, private 
 
     override val liveAtCurrentLevel: Int
         get() {
-            if (!acc.isEmpty()) budget.spend()
+            state.pbDebitFrontierChecks++
+            if (!REPLAY_FRONTIER_VISIT_DEBIT && !acc.isEmpty()) budget.spend()
+            var scan = 0
+            acc.forEachVar(chargeVisit = REPLAY_FRONTIER_VISIT_DEBIT) { variable ->
+                if (isFrontier(variable) && graph.levelOf(variable) == conflictLevel) scan++
+            }
+            check(scan == liveFrontierCount) {
+                "PB frontier counted ${liveFrontierCount}, scan found $scan"
+            }
+            state.pbDebitFrontierVerified++
             return liveFrontierCount
         }
 

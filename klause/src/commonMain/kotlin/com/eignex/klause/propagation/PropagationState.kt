@@ -312,6 +312,12 @@ class PropagationState private constructor(
     internal var integerRowPostInitialUsefulFires = 0L
     internal var integerRowFirstSubtreeExits = 0L
     internal var integerRowFirstSiblingWakeSkips = 0L
+    internal var pbDebitProofs = 0L
+    internal var pbDebitFrontierChecks = 0L
+    internal var pbDebitFrontierVerified = 0L
+    internal var pbDebitWorkDeclines = 0L
+    internal var pbDebitAllocationDeclines = 0L
+    internal var pbDebitFirstWorkDecline = 0L
     internal var subtreeIntegerRowIndex = -1
     internal var expiredSubtreeIntegerRowIndex = -1
     internal var arithmeticLearningLimits = ArithmeticLearningLimits()

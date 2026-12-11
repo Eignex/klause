@@ -22,9 +22,9 @@ internal class PbAccumulator {
     var budget: ArithmeticLearningBudget? = null
     private var rhs = BIG_ZERO
 
-    fun forEachVar(action: (Int) -> Unit) {
+    fun forEachVar(chargeVisit: Boolean = true, action: (Int) -> Unit) {
         for (variable in coefficients.keys) {
-            budget?.spend()
+            if (chargeVisit) budget?.spend()
             action(variable)
         }
     }

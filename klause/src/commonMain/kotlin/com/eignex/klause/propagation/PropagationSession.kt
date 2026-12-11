@@ -1449,7 +1449,15 @@ class PropagationSession private constructor(
     }
 
     internal fun learnedLifecycle(): Map<String, Long> = retainedState?.let {
-        val counts = it.learned.lifecycle.snapshot() +
+        val pbDebit = if (it.pbLearning) mapOf(
+            "learningPbDebitProofs" to it.pbDebitProofs,
+            "learningPbDebitFrontierChecks" to it.pbDebitFrontierChecks,
+            "learningPbDebitFrontierVerified" to it.pbDebitFrontierVerified,
+            "learningPbDebitWorkDeclines" to it.pbDebitWorkDeclines,
+            "learningPbDebitAllocationDeclines" to it.pbDebitAllocationDeclines,
+            "learningPbDebitSessionFirstDeclineOrdinalSum" to it.pbDebitFirstWorkDecline,
+        ) else emptyMap()
+        val counts = pbDebit + it.learned.lifecycle.snapshot() +
             (it.nativeEngine?.capWindowStatistics() ?: it.learned.capWindowStatistics()) +
             (it.factorAttribution?.snapshot() ?: emptyMap()) + (it.propagationSchedule?.snapshot() ?: emptyMap()) +
             if (it.learned.retainedQueryUses == 0L) emptyMap()
