@@ -601,14 +601,23 @@ internal class FloatDeductionCertificate private constructor(
         return if (steps < Long.MAX_VALUE.toDouble()) steps.toLong() else null
     }
 
-    internal class ChildBounds(private val model: LpModel, private val meter: LpProjectionMeter) {
+    internal class ChildBounds(
+        private val model: LpModel,
+        private val meter: LpProjectionMeter,
+        private val retainDeductions: Boolean = true,
+    ) {
         private val entries = (model.doubleView?.colPtr ?: model.csc.colPtr)[model.n].toLong()
 
         // A row-implied interval for the parent holds in both restricted children.
         private val parentRows = lazy {
-            meter.reserve(7L * entries + 8L * model.numVars + 11L * model.m,
-                20L * entries + 48L * model.numVars + 48L * model.m, matrix = false)
-            RowView(FloatEvidenceModel(model), keepMembers = false)
+            if (retainDeductions) {
+                meter.reserve(8L * entries + 8L * model.numVars + 12L * model.m,
+                    24L * entries + 48L * model.numVars + 72L * model.m, matrix = false)
+            } else {
+                meter.reserve(7L * entries + 8L * model.numVars + 11L * model.m,
+                    20L * entries + 48L * model.numVars + 48L * model.m, matrix = false)
+            }
+            RowView(FloatEvidenceModel(model), keepMembers = retainDeductions)
         }
 
         fun lowerBound(y: DoubleArray, side: FloatChildSide): Double? {
@@ -617,16 +626,20 @@ internal class FloatDeductionCertificate private constructor(
             ) return null
             val view = FloatEvidenceModel(model, side)
             if (view.lower(side.column) > view.upper(side.column)) return null
-            // A branch score reads the bound without keeping reduced-cost and citation arrays.
-            meter.reserve(4L * entries + 10L * model.numVars + 8L * model.m,
-                55L * model.numVars + 15L * model.m, matrix = false)
+            if (retainDeductions) {
+                meter.reserve(4L * entries + 12L * model.numVars + 8L * model.m,
+                    64L * model.numVars + 24L * model.m, matrix = false)
+            } else {
+                meter.reserve(4L * entries + 10L * model.numVars + 8L * model.m,
+                    55L * model.numVars + 15L * model.m, matrix = false)
+            }
             val rows = lazy {
                 meter.reserve(8L * entries + 4L * model.numVars + 4L * model.m,
                     16L * model.numVars + 24L * model.m, matrix = false)
                 parentRows.value
             }
             return build(
-                view, rows, y, arrayOf("INPUT"), requireOpenSideSupport = false, retainDeductions = false,
+                view, rows, y, arrayOf("INPUT"), requireOpenSideSupport = false, retainDeductions = retainDeductions,
             ) { _, _, _, _, _, lowerBound -> lowerBound }
         }
     }

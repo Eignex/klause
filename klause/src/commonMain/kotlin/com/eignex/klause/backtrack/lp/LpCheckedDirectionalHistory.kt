@@ -185,7 +185,7 @@ internal class LpCheckedDirectionalHistory(
         }
         variableProbeAttempted = true
         report("VARIABLE_INIT_OFFER")
-        initialize(engine, current, chosen, value(chosen))
+        initialize(engine, current, chosen, value(chosen), retainDeductions = false)
         return chosen
     }
 
@@ -245,7 +245,7 @@ internal class LpCheckedDirectionalHistory(
         }
 
     private fun initialize(
-        engine: LpEngine, current: LpRelaxation, variable: VarRef, value: Double,
+        engine: LpEngine, current: LpRelaxation, variable: VarRef, value: Double, retainDeductions: Boolean = true,
     ) {
         val anchor = current.model.exactState?.boundSnapshotIdentity ?: return
         if (initializedParent === anchor || engine.params.cancellation()) return
@@ -275,7 +275,9 @@ internal class LpCheckedDirectionalHistory(
         initializedParent = anchor
         report("PROBE_OFFER_" + missing.name)
         val split = floor(value).toLong()
-        val checked = engine.checkNumericalBranch(current.model, column, split, allowance, missing) { metrics ->
+        val checked = engine.checkNumericalBranch(
+            current.model, column, split, allowance, missing, retainDeductions,
+        ) { metrics ->
             probeWork += metrics.work
             metrics.decline?.let { report("PROBE_DECLINE_" + it.name) }
         } ?: return
