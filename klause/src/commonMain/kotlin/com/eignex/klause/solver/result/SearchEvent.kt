@@ -29,7 +29,14 @@ sealed interface SearchEvent {
     ) : SearchEvent
 
     /** Objective floors for the two adjacent boxes of another live fractional variable. */
-    data class IncidentSplitFloor(val variable: VarRef, val split: Long, val low: Long?, val high: Long?)
+    data class IncidentSplitFloor(
+        val variable: VarRef,
+        val split: Long,
+        val low: Long?,
+        val high: Long?,
+        val pricedLow: Double?,
+        val pricedHigh: Double?,
+    )
 
     /** The ordinary node-bound result on an actual charged child of an observed split. */
     data class OrdinaryIncidentChild(
