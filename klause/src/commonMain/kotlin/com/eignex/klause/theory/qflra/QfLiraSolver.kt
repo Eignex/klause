@@ -229,6 +229,9 @@ class ExactLiraSearchComponent internal constructor(
     private var firstNumericalQuery = true
     private var preparedRootGuardFactors: Array<Factor>? = null
     private var openingGuardRank: IntArray? = null
+    private var openingGuardPoint: List<BigFraction>? = null
+    private var openingGuardBooleans: IntArray? = null
+    private var guardToReplay = Lit.NONE
     private var useSourcePolarityForRetainedPoint = false
     private var deferPartialNumericalChecks = false
     private var partialNumericalCheckDeferred = false
@@ -1831,6 +1834,7 @@ class ExactLiraSearchComponent internal constructor(
             if (ranking != null && unit != null) {
                 val rank = ranking.indexOf(Lit.negate(unit)).let { if (it >= 0) it + 1 else null }
                 println("ROOT_GUARD_LATER unit=$unit level=${context.decisionLevel} prospectiveRank=$rank")
+                guardToReplay = Lit.negate(unit)
                 openingGuardRank = null
             }
             smtStats?.observeConflict(explanation)
@@ -1864,26 +1868,43 @@ class ExactLiraSearchComponent internal constructor(
 
     private fun observePreparedRootGuard(point: List<BigFraction>): Boolean {
         val factors = preparedRootGuardFactors ?: return true
-        val root = lp.state?.takeIf { it.depth == 0 } ?: return true
-        val parent = operationStop
-        val cap = minOf(250_000L, parent.admission?.quotaAvailable?.div(4) ?: Long.MAX_VALUE)
-        if (cap <= 0L || parent()) return true
-        val funding = ArithmeticBudget(parent, cap)
+        val funding = rootGuardFunding() ?: return true
         val orderStart = TimeSource.Monotonic.markNow()
         val rows = partialLinearCandidateRows() ?: return true
         val order = preparedRootGuardOrder(factors, rows, bools, point, funding)
         val rankMs = orderStart.elapsedNow().inWholeMicroseconds / 1000.0
         openingGuardRank = order.map { it.assumption }.toIntArray()
+        openingGuardPoint = point
+        openingGuardBooleans = bools.copyOf()
         val selected = order.firstOrNull() ?: return true
         val literal = selected.assumption
         val rankWork = funding.spent
         println("ROOT_GUARD_ORDER size=${order.size} assumed=$literal reaches=${selected.reaches} gap=${selected.gap} rankWork=$rankWork rankMs=$rankMs")
+        return probePreparedRootGuard(literal, selected.comparison, point, funding, "prospective")
+    }
+
+    private fun rootGuardFunding(): ArithmeticBudget? {
+        val parent = operationStop
+        val cap = minOf(250_000L, parent.admission?.quotaAvailable?.div(4) ?: Long.MAX_VALUE)
+        return if (cap > 0L && !parent()) ArithmeticBudget(parent, cap) else null
+    }
+
+    private fun probePreparedRootGuard(
+        literal: Int,
+        comparison: ExactComparison,
+        point: List<BigFraction>,
+        funding: ArithmeticBudget,
+        kind: String,
+    ): Boolean {
+        val root = lp.state?.takeIf { it.depth == 0 } ?: return true
+        val parent = operationStop
         val premise = SearchAtomPremise.Asserted(SearchDecision.Bool(literal))
         val entering = TimeSource.Monotonic.markNow()
-        val bounds = system.preparedGuardBounds(selected.comparison, premise) ?: return true
+        val bounds = system.preparedGuardBounds(comparison, premise) ?: return true
         if (funding() || !lp.atLevel(1, parent)) return lp.state?.depth == 0
         val enterMs = entering.elapsedNow().inWholeMicroseconds / 1000.0
         val ordinaryObserver = primaryLpObserver
+        val workBefore = funding.spent
         var outcome = "DECLINED"
         val started = TimeSource.Monotonic.markNow()
         var queryMs = 0.0
@@ -1891,6 +1912,7 @@ class ExactLiraSearchComponent internal constructor(
         var restored = false
         try {
             operationStop = funding
+            lpStop.begin()
             primaryLpObserver = null
             if (lp.assertBounds(bounds) !is LpBoundBatchResult.Declined && !funding()) {
                 val result = lp.solve(sparsePointRecovery = true, claim = LpClaim.FEASIBLE_COMPLETION)
@@ -1909,10 +1931,11 @@ class ExactLiraSearchComponent internal constructor(
             }
         } finally {
             operationStop = parent
+            lpStop.begin()
             primaryLpObserver = ordinaryObserver
             queryMs = started.elapsedNow().inWholeMicroseconds / 1000.0
             val restoring = TimeSource.Monotonic.markNow()
-            restored = lp.atLevel(0, parent)
+            restored = lp.atLevel(0, ExecutionControl.Never)
             restoreMs = restoring.elapsedNow().inWholeMicroseconds / 1000.0
         }
         val after = lp.state
@@ -1921,9 +1944,35 @@ class ExactLiraSearchComponent internal constructor(
         val verifying = TimeSource.Monotonic.markNow()
         val pointValid = scopeValid && system.acceptsPoint(point, lpStop)
         val verifyMs = verifying.elapsedNow().inWholeMicroseconds / 1000.0
-        println("ROOT_GUARD_PROBE assumed=$literal outcome=$outcome queryWork=${funding.spent - rankWork} " +
+        println("ROOT_GUARD_PROBE kind=$kind assumed=$literal outcome=$outcome queryWork=${funding.spent - workBefore} " +
             "enterMs=$enterMs queryMs=$queryMs restoreMs=$restoreMs verifyMs=$verifyMs restored=$scopeValid pointValid=$pointValid")
         return scopeValid && pointValid
+    }
+
+    private fun replayKnownRootGuard(context: SearchContext) {
+        val literal = guardToReplay
+        if (literal == Lit.NONE || context.cancelled()) return
+        guardToReplay = Lit.NONE
+        val point = openingGuardPoint ?: return
+        openingGuardPoint = null
+        val opening = openingGuardBooleans ?: return
+        openingGuardBooleans = null
+        if (!bools.contentEquals(opening)) return
+        val variable = Lit.variable(literal)
+        if (bools.getOrNull(variable) != UNASSIGNED) return
+        beginOperation()
+        try {
+            val funding = rootGuardFunding() ?: return
+            val row = partialLinearCandidateRows()?.firstOrNull {
+                funding.charge(1L)
+                if (funding()) return
+                it.row.activator == variable && it.booleans.all { input -> input == variable || bools[input] != UNASSIGNED }
+            } ?: return
+            val comparison = row.form.comparison(Lit.isPositive(literal)) { bools[it] == LIRA_TRUE }
+            probePreparedRootGuard(literal, comparison, point, funding, "known")
+        } finally {
+            endOperation(context)
+        }
     }
 
     private fun tryIntegerDifference(context: SearchContext): ComponentResult? {
@@ -2374,6 +2423,7 @@ class ExactLiraSearchComponent internal constructor(
         floatCandidate = null
         pointHintValues = null
         dirty = true
+        if (decisionLevel == 0) context?.let(::replayKnownRootGuard)
     }
 
     /** Owned exact mixed assignment contributed by this component. */
