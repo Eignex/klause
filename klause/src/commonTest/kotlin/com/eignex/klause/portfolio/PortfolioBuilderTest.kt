@@ -157,7 +157,7 @@ class PortfolioBuilderTest {
         val scenario = PortfolioScenario.sequential(Kind.COP).copy(lpCeiling = LpConfig.AUTO)
 
         val eligible = with(PortfolioBuilder) {
-            scenario.permitsSparseRootDefault(problem, objective)
+            scenario.permitsSparseRootDefault(problem, objective, problem.numFactors.toLong())
         }
 
         assertFalse(eligible)
@@ -172,7 +172,7 @@ class PortfolioBuilderTest {
         val scenario = PortfolioScenario.sequential(Kind.COP).copy(lpCeiling = LpConfig.AUTO)
 
         val eligible = with(PortfolioBuilder) {
-            scenario.permitsSparseRootDefault(problem, objective)
+            scenario.permitsSparseRootDefault(problem, objective, problem.numFactors.toLong())
         }
 
         assertFalse(eligible)

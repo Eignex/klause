@@ -413,8 +413,9 @@ guards, including preparation and query allowances at the producer and helper.
 The default screen requires ordering work within the factor cap and total pair
 incidence in rows and columns within eight times the nonzero count. The portfolio
 seats its workers before evaluating the sparse source screen. On integer-linear
-sources with a seated LP worker, the screen bounds the shape by the factor count,
-then estimates the dense size from declared rows, counting both sides of a range.
+sources with a seated LP worker, the screen bounds the shape and estimates the dense
+size from the declared row-side count gathered during ordinary worker classification.
+A range contributes both sides when it declares distinct lower and upper bounds.
 If the estimate exceeds the base cap and the declarations are closed, it counts
 declared row pairs and nonzeros.
 The overlap screen can stop once even the most favorable remaining rows cannot
