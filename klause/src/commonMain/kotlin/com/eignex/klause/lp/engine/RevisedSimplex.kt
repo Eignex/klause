@@ -2649,7 +2649,7 @@ internal class RevisedSimplex(
             val matrix = ProbeReconstructionMatrix(reuseRetainedAdmission = true, observeInput = true)
             certifyRetainedBound(hint, grant, ReconstructionLimits(), policy, token, matrix,
                 { meter -> state.probeGuardBound(column, upper, side, meter) }, LpBoundCheck.SCALED_SUPPORT,
-                observe = observe)
+                preferBasis = false, requireNonnegativeBound = true, observe = observe)
         }
     }
 
