@@ -390,7 +390,7 @@ internal class LpHints(
         val relaxation = incidentPoint ?: return
         val stamp = solveStamp
         trace.observe(variable, value(variable), alternatives, session, objective, cutoff, state, stamp,
-            relaxation, incidentCertificate) {
+            relaxation, incidentCertificate, ::value) {
             !cancelled() && freshRecord && solveStamp == stamp &&
                 state === incidentOwner && state === incidentPoint?.model?.exactState && state === owner()
         }
