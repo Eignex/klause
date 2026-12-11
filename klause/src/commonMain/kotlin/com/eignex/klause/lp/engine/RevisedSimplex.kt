@@ -197,6 +197,15 @@ internal class RevisedSimplex(
     private val qualityRhs = workspace.qualityRhs
     private val qualityRhsVector = DenseVector.wrap(qualityRhs)
     private val basicRhs = workspace.basicRhs
+
+    private class OpeningRhsObservation(
+        val state: LpExactState?,
+        val headings: IntArray,
+        val seats: Array<VarStatus>,
+        val rhs: DoubleArray,
+    )
+
+    private var openingRhsObservation: OpeningRhsObservation? = null
     private val dualBeta = workspace.dualBeta
     private val primalBeta = workspace.primalBeta
     private val alphaValues = workspace.alphaValues
@@ -1605,6 +1614,7 @@ internal class RevisedSimplex(
         infeasibleRow = -1
         infeasibleRay = null
         floatRecession = null
+        openingRhsObservation = null
         observations.reset(warmAttempted)
         solveControl.resetWork()
         observations.lastPreparationOps = takePendingPreparationWork()
@@ -1784,7 +1794,12 @@ internal class RevisedSimplex(
         // The adjusted RHS visits all statuses, but only structural columns can be nonbasic.
         val scanWork = 2L * (m + colPtr[n].toLong()) + numVars
         if (scanWork >= offered) return true
+        val adjustedStarted = TimeSource.Monotonic.markNow()
         adjustedRhs(basicRhs)
+        val adjustedNanos = adjustedStarted.elapsedNow().inWholeNanoseconds
+        val adjustedWork = work.ops - before
+        openingRhsObservation = OpeningRhsObservation(model.exactState, basicVar.copyOf(), status.copyOf(), basicRhs.copyOf())
+        val scanStarted = TimeSource.Monotonic.markNow()
         work.add(m.toLong() + numVars)
         var violations = 0
         val violatedRows = BooleanArray(m) { row ->
@@ -1796,9 +1811,15 @@ internal class RevisedSimplex(
             if (violated) violations++
             violated
         }
+        val keepLogical = violations == 0 || DualLeavingPricing.admitsIndex(m, violations)
+        println("OPENING_RHS stage=scan rows=$m violations=$violations keepLogical=$keepLogical " +
+            "adjustedNanos=$adjustedNanos adjustedWork=$adjustedWork scanNanos=${scanStarted.elapsedNow().inWholeNanoseconds}")
         // A sparse leaving set already lets the dual phase price carried values without scanning the basis.
-        if (violations == 0 || DualLeavingPricing.admitsIndex(m, violations)) return true
+        if (keepLogical) return true
+        val triangleStarted = TimeSource.Monotonic.markNow()
         val attempt = triangularCrashBasis(model, cancellation, offered - (work.ops - before), violatedRows)
+        println("OPENING_RHS stage=triangle rows=$m admitted=${attempt.basis != null} " +
+            "nanos=${triangleStarted.elapsedNow().inWholeNanoseconds} work=${attempt.metrics.workOps}")
         work.add(attempt.metrics.workOps)
         val basis = attempt.basis ?: return true
         if (!resourcesRemain(progress)) return true
@@ -2847,6 +2868,19 @@ internal class RevisedSimplex(
     }
 
     private fun basicValues(out: DoubleArray): DoubleArray {
+        val opening = openingRhsObservation
+        if (opening != null) {
+            openingRhsObservation = null
+            val before = work.ops
+            val started = TimeSource.Monotonic.markNow()
+            adjustedRhs(basicRhs)
+            val elapsed = started.elapsedNow().inWholeNanoseconds
+            println("OPENING_RHS stage=firstBasic rows=$m sameState=${opening.state === model.exactState} " +
+                "sameHeadings=${opening.headings.contentEquals(basicVar)} sameSeats=${opening.seats.contentEquals(status)} " +
+                "sameRhs=${opening.rhs.contentEquals(basicRhs)} artificial=${artificialBounds.active} " +
+                "adjustedNanos=$elapsed adjustedWork=${work.ops - before}")
+            return ftranDense(basicRhs, out, rhsVec)
+        }
         adjustedRhs(basicRhs)
         return ftranDense(basicRhs, out, rhsVec)
     }
