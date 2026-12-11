@@ -124,7 +124,9 @@ internal class BacktrackWorkerConfig(
         val workerLabel = "bt/${recipe.label}"
         val receiver = if (onEvent != null && objective != null &&
             (label == BacktrackArm.LpLbTree.label || label == BacktrackArm.LpDefault.label)
-        ) ReceiverWindowTrace { onEvent(workerLabel, SearchEvent.ReceiverQueryObservation(it)) } else null
+        ) ReceiverWindowTrace(label == BacktrackArm.LpDefault.label) {
+            onEvent(workerLabel, SearchEvent.ReceiverQueryObservation(it))
+        } else null
         val workerEvent = onEvent?.let { sink -> { e: SearchEvent -> sink(workerLabel, e) } }
         var params = recipe.build(seed + 1000L + index, workerEvent)
         // The gap is in the portfolio's objective units, which only a worker on the pooled model shares.

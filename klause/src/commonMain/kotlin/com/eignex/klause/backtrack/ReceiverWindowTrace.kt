@@ -4,13 +4,18 @@ import com.eignex.klause.lp.engine.LpQueryObservation
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.incumbent.VerifiedIncumbent
 
-internal class ReceiverWindowTrace(private val emit: (String) -> Unit) {
+internal class ReceiverWindowTrace(
+    private val suppressOpeningReplay: Boolean,
+    private val emit: (String) -> Unit,
+) {
     private val events = ArrayList<String>()
     private val owners = ArrayList<Any>()
     private var omitted = 0
     private var slices = 0
     private var queries = 0
     private var seenVersion = 0L
+
+    val openingReplayAllowed: Boolean get() = !suppressOpeningReplay || slices != 1
 
     fun opened(work: Long, offered: Long, level: Int) {
         slices++

@@ -2042,7 +2042,8 @@ internal class ResumableMinimize(
             val local = incumbents.current()
             if (params.valueSelector is SolutionGuided && (local != null || lpEngine.params.lpPlan.bounding)) {
                 pooledIncumbents?.poll()?.takeIf { local == null || it.objective < local.objective.display }?.let {
-                    val replay = local == null && replayPooledIncumbent
+                    val replay = local == null && replayPooledIncumbent &&
+                        solver.receiverTrace?.openingReplayAllowed != false
                     brancher.importPooledSolution(it.assignment, guideValues = true, replay = replay)
                     solver.receiverTrace?.pooledGuidance("resume", it.version, replay)
                     params.branchObserver.observeGuidance(PooledGuidanceKind.IMPORT) {
