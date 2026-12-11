@@ -1,5 +1,6 @@
 package com.eignex.klause.bench.profile
 
+import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.bench.catalog.Category
 import com.eignex.klause.bench.catalog.Expected
 import com.eignex.klause.bench.catalog.Format
@@ -47,6 +48,7 @@ import kotlin.time.Duration.Companion.milliseconds
 
 internal object PortfolioArithmeticLearningCapture {
     private const val MODEL_BYTE_LIMIT = 262_144
+    private val scopedWorkers = setOf("bt/satOptimized", "bt/selector-switch", "bt/lp-default")
     private val sourceCodec = ProblemJson()
     private val nativeDiagnostics by lazy {
         val owner = "com.eignex.klause.propagation.difference.DifferenceSystemDiagnosticCodecKt"
@@ -94,11 +96,12 @@ internal object PortfolioArithmeticLearningCapture {
         val seed = (options["seed"] ?: "1").toLong()
         val kind = options["learning"] ?: "integer"
         val traceMode = options["trace"] ?: "first-integer"
-        val attachment = traceMode == "first-integer-attachment"
+        val automaticAttachment = traceMode == "automatic-integer-attachment"
+        val attachment = automaticAttachment || traceMode == "first-integer-attachment"
         val cpu = ManagementFactory.getOperatingSystemMXBean() as? OperatingSystemMXBean
         out.resolve("ordinary-learning.jsonl").bufferedWriter().use { records ->
             for (learning in listOf(false, true)) {
-                val typed = learning || attachment
+                val typed = learning || (attachment && !automaticAttachment)
                 val admit = learning || !attachment
                 val opened = System.nanoTime()
                 val cpuBefore = cpu?.processCpuTime
@@ -127,14 +130,20 @@ internal object PortfolioArithmeticLearningCapture {
                 var omitted = 0
                 var attachmentNs = 0L
                 val snapshotDeclines = ArrayList<String>()
-                val pairs = listOf("integer-row-learning=${typed && kind != "pb"}",
+                val pairs = if (automaticAttachment) buildList {
+                    add("portfolio-progress=false")
+                    add("arithmetic-learning-work=262144")
+                    add("arithmetic-learning-allocation-bytes=8388608")
+                    if (!learning) add("integer-row-learning=false")
+                } else listOf("integer-row-learning=${typed && kind != "pb"}",
                     "pb-learning=${typed && kind != "integer"}", "portfolio-progress=false") +
                     if (attachment) listOf("integer-row-admission=$admit") else emptyList()
                 val policy = if (options["lp"] == "off") {
                     SourceExecutionPolicy(lpCeiling = LpConfig.OFF, portfolioLpCeiling = LpConfig.OFF)
                 } else SourceExecutionPolicy()
+                val nodeBudget = if (automaticAttachment) NodeBudget(options.getValue("nodes").toLong()) else null
                 val request = SourceExecutionRequest(invocation, policy, ExecutionOptions.parse(pairs),
-                    cores = 1, randomSeed = seed, timeout = stop, cancellation = stop)
+                    cores = 1, randomSeed = seed, nodeBudget = nodeBudget, timeout = stop, cancellation = stop)
                 val finiteRoute = SourceSetup.executionKind(invocation) == SourceExecutionKind.FINITE
                 val originalSnapshot = if (finiteRoute) snapshot(invocation.finiteShape().problem)
                 else Snapshot(null, "finite route unavailable")
@@ -142,6 +151,7 @@ internal object PortfolioArithmeticLearningCapture {
                 var observed = request
                 if (finiteRoute) {
                     val observer: (String, PropagationSession) -> Unit = observer@{ worker, native ->
+                        if (automaticAttachment && worker !in scopedWorkers) return@observer
                         callbacks++
                         if (sessions.containsKey(native)) return@observer
                         if (sessions.size >= 4 || callbacks > 16) {
@@ -183,6 +193,7 @@ internal object PortfolioArithmeticLearningCapture {
                 val finite = (result as? SourceExecutionResult.Finite)?.result
                 val completed = finite?.outcome as? FiniteSolveOutcome.Completed
                 val label = when {
+                    automaticAttachment -> if (learning) "ordinary" else "production-off"
                     attachment -> if (admit) "retained" else "derive"
                     learning -> kind
                     else -> "clause"
@@ -230,6 +241,13 @@ internal object PortfolioArithmeticLearningCapture {
                     put("executionKind", result::class.simpleName)
                     put("sourceSemantics", invocation.source.semantics.toString())
                     put("verdict", completed?.verdict?.name)
+                    if (automaticAttachment) {
+                        val objective = result.linearSource?.incumbent?.objective
+                        put("chargedNodes", nodeBudget?.spent)
+                        put("sourceConclusion", result.linearSource?.conclusion?.name)
+                        put("exactObjectiveNumerator", objective?.num?.toString())
+                        put("exactObjectiveDenominator", objective?.den?.toString())
+                    }
                     put("stats", completed?.stats?.toString())
                     put("nativeSessionCallbacks", callbacks)
                     put("capturedSessions", sessions.size)
