@@ -25,6 +25,10 @@ Both adaptive schedules block a restart while the trail is well above its averag
 since the search is then driving deep toward a model. Learned constraints, activities
 and saved phases survive every restart.
 
+Finite-domain restart exchange settles newly imported clauses at the current
+search root and publishes the resulting facts before branching. The fixpoint can
+pause under the worker's existing work allowance and resume from its pending queue.
+
 Open-theory traversals give the shared engine a `SearchRestartPolicy` directly: no
 restarts by default, or a fixed decision interval set by `shared-restart`. Complete
 pure-real search can instead restart once into conflict-activity order; see
