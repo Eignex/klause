@@ -1800,7 +1800,8 @@ internal class RevisedSimplex(
         if (violations == 0 || DualLeavingPricing.admitsIndex(m, violations)) return true
         val attempt = triangularCrashBasis(model, cancellation, offered - (work.ops - before), violatedRows)
         work.add(attempt.metrics.workOps)
-        val basis = attempt.basis ?: return true
+        val original = attempt.basis ?: return true
+        val basis = betterPreparedCrash(attempt, violatedRows, offered - (work.ops - before)) ?: original
         if (!resourcesRemain(progress)) return true
         val captureEligible = basisCaptureEligible
         if (!tryWarmStart(basis)) {
@@ -1810,6 +1811,34 @@ internal class RevisedSimplex(
         if (refactorize(LpRefactorReason.WARM_START) != SimplexBasisRefactor.FAILED) return true
         basisCaptureEligible = captureEligible
         return false
+    }
+
+    @Suppress("ReturnCount")
+    private fun betterPreparedCrash(original: CrashBasisAttempt, violatedRows: BooleanArray, allowance: Long): Basis? {
+        val sourceEntries = model.doubleView?.colPtr?.get(n) ?: model.csc.colPtr[n]
+        val sortWork = n.toLong() * (1L + Int.SIZE_BITS - n.countLeadingZeroBits())
+        val alternateBound = sortWork + 3L * n + 4L * sourceEntries + numVars
+        if (allowance < alternateBound || cancellation()) return null
+        val before = work.ops
+        val alternate = triangularCrashBasis(model, cancellation, alternateBound, violatedRows, prioritizeViolatedSupport = true)
+        work.add(alternate.metrics.workOps)
+        val basis = alternate.basis ?: return null
+        if (basis.basicVars.contentEquals(checkNotNull(original.basis).basicVars)) return null
+
+        val values = DoubleArray(m)
+        fun charge(amount: Long): Boolean {
+            if (amount > allowance - (work.ops - before)) return false
+            work.add(amount)
+            return true
+        }
+
+        fun quality(attempt: CrashBasisAttempt): OpeningCrashQuality? = OpeningCrashQuality.project(
+            numerical, status, basicRhs, attempt, values, feasibilityTolerance, cancellation, ::charge, ::sparseAxpy,
+        )
+
+        val originalQuality = quality(original) ?: return null
+        val alternateQuality = quality(alternate) ?: return null
+        return basis.takeIf { alternateQuality.betterThan(originalQuality) }
     }
 
     @Suppress("ReturnCount")

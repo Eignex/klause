@@ -1,6 +1,7 @@
 package com.eignex.klause.lp.engine
 
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.util.arrays.argsortBy
 import com.eignex.util.arrays.argsortByIntKey
 import kotlin.math.abs
 
@@ -20,7 +21,11 @@ internal data class CrashBasisMetrics(
     val decline: CrashBasisDecline? = null,
 )
 
-internal class CrashBasisAttempt(val basis: Basis?, val metrics: CrashBasisMetrics)
+internal class CrashBasisAttempt(
+    val basis: Basis?,
+    val metrics: CrashBasisMetrics,
+    val pivotRows: IntArray = IntArray(0),
+)
 
 // Triangular crash basis after Bixby, "Implementing the simplex method: the initial basis", ORSA J. Comput. 1992,
 // https://doi.org/10.1287/ijoc.4.3.267. Only a proposal: [RevisedSimplex] factorizes it and checks reduced-cost signs.
@@ -32,6 +37,7 @@ internal fun triangularCrashBasis(
     cancellation: ExecutionControl = ExecutionControl.Never,
     workLimit: Long = 0L,
     violatedRows: BooleanArray? = null,
+    prioritizeViolatedSupport: Boolean = false,
 ): CrashBasisAttempt {
     require(workLimit >= 0L)
     require(violatedRows == null || violatedRows.size == model.m)
@@ -39,10 +45,12 @@ internal fun triangularCrashBasis(
     var candidates = 0
     var selectedCount = 0
     var passes = 0
+    val pivotRows = if (violatedRows == null) IntArray(0) else IntArray(model.m)
 
     fun result(basis: Basis? = null, decline: CrashBasisDecline? = null) = CrashBasisAttempt(
         basis,
         CrashBasisMetrics(work, candidates, selectedCount, passes, decline),
+        if (basis == null || violatedRows == null) IntArray(0) else pivotRows.copyOf(selectedCount),
     )
 
     fun charge(amount: Long): Boolean {
@@ -83,7 +91,20 @@ internal fun triangularCrashBasis(
             return result(decline = CrashBasisDecline.RESOURCE_LIMIT)
         }
         charge(sortWork)
-        val order = argsortByIntKey(model.n) { supportRows[it].size }
+        val order = if (prioritizeViolatedSupport) {
+            if (!charge(model.n.toLong())) return result(decline = CrashBasisDecline.RESOURCE_LIMIT)
+            val active = IntArray(model.n) { column ->
+                val rows = supportRows[column]
+                if (!charge(rows.size.toLong())) return result(decline = CrashBasisDecline.RESOURCE_LIMIT)
+                rows.count { violatedRows[it] }
+            }
+            argsortBy(model.n) { left, right ->
+                val coverage = active[right].compareTo(active[left])
+                if (coverage != 0) coverage else supportRows[left].size.compareTo(supportRows[right].size)
+            }
+        } else {
+            argsortByIntKey(model.n) { supportRows[it].size }
+        }
         for (column in order) {
             if (!eligible[column]) continue
             if (cancellation()) return result(decline = CrashBasisDecline.CANCELLED)
@@ -108,6 +129,7 @@ internal fun triangularCrashBasis(
             // Later structural rows must have zero entries in this column. The other rows keep their logicals.
             for (row in rows) uncovered[row] = false
             headings[pivotRow] = column
+            pivotRows[selectedCount] = pivotRow
             selectedCount++
         }
     }

@@ -105,8 +105,12 @@ one structural objective column. A feasible start or a violation set that fits
 the packed dual leaving index keeps the logical basis. Zero-cost structural
 columns compete for rows whose logical bounds are violated. Once a column takes
 a row, later pivot rows must be outside its support. The remaining rows keep
-their logical columns. The usual refactor and dual feasibility checks admit the
-proposal within the solve allowance. Source claims still require exact certification.
+their logical columns. With sufficient opening allowance, a second construction
+visits columns that touch more violated rows first. Reverse substitution through
+each complete proposal estimates the count and total gap of remaining basic bound
+violations in the scaled model. The alternative wins when it reduces the count
+or improves the gap at the same count. The usual refactor and dual feasibility
+checks admit the selected proposal. Source claims still require exact certification.
 
 Primal feasibility repair minimizes the convex sum of basic-bound violations
 along an entering edge. It passes bound crossings while the directional slope
