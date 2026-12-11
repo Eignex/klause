@@ -4,6 +4,9 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.solver.search.SearchAtomPremise
 import com.eignex.klause.solver.search.SearchContext
 import com.eignex.klause.solver.search.SearchDecision
+import com.eignex.klause.solver.search.SearchSession
+import com.eignex.klause.solver.search.SearchTrail
+import com.eignex.klause.solver.search.explainAtoms
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.MutableIntObjectMap
@@ -37,6 +40,7 @@ internal class CpPublicationPremises(
     private val context: SearchContext,
     private val sourceIntId: (Int) -> Int,
     private val rootLevel: Int,
+    private val owner: CpSearchComponent? = null,
 ) {
     private val memo = MutableIntObjectMap<SearchAtomPremise>()
     private var nativePosition = session.explanationState.undo.size
@@ -49,8 +53,68 @@ internal class CpPublicationPremises(
         if (!state.undoLogging || position != nativePosition || level != sharedLevel) memo.clear()
         nativePosition = position
         sharedLevel = level
+        deferredBound(variable, upper)?.let { return it }
         return state.sharedBoundPremise(variable, upper, context, sourceIntId, rootLevel,
             if (state.undoLogging) memo else null)
+    }
+
+    private fun deferredBound(variable: Int, upper: Boolean): SearchAtomPremise? {
+        val state = session.explanationState
+        if (!state.integerRowLearning || state.problem.numBoolVars != 0 || state.runCancelled) return null
+        val shared = context as? SearchSession ?: return null
+        val level = state.endpointLevel(variable, upper)
+        if (level <= rootLevel) return null
+        val reason = if (upper) state.intMaxAntecedents[variable] else state.intMinAntecedents[variable]
+        if (reason == null) return null
+        val origin = session.premiseOrigin(rootLevel) ?: return null
+        val prefix = shared.premisePrefix(owner ?: return null) ?: return null
+        val value = if (upper) state.intDomains[variable].max else state.intDomains[variable].min
+        val native = session
+        val source = sourceIntId
+        val root = rootLevel
+        return SearchAtomPremise.All.deferred {
+            replayPublicationBound(native, shared, prefix, origin, variable, upper, value, level, source, root)
+        }
+    }
+}
+
+private fun replayPublicationBound(
+    native: PropagationSession,
+    shared: SearchSession,
+    prefix: SearchTrail.PremisePrefix,
+    origin: PropagationSession.PremiseOrigin,
+    variable: Int,
+    upper: Boolean,
+    value: Long,
+    level: Int,
+    sourceIntId: (Int) -> Int,
+    rootLevel: Int,
+): SearchAtomPremise {
+    val state = origin.nativeState
+    if (!native.retainsPremiseOrigin(origin) || !shared.retainsPremisePrefix(prefix) ||
+        state.runCancelled || shared.cancelled()
+    ) return SearchAtomPremise.Unavailable
+    return try {
+        state.checkFiniteWork()
+        if (state.boundAt(variable, lower = !upper, atTrail = origin.position) != value) {
+            return SearchAtomPremise.Unavailable
+        }
+        // Read the active journal so any retained factor ids use the current store's numbering.
+        val endpoint = state.boundEstablishment(variable, value, lower = !upper)
+        if (endpoint?.level != level || state.runCancelled) return SearchAtomPremise.Unavailable
+        val reason = endpoint.reason ?: return SearchAtomPremise.Unavailable
+        val asserted = IntArray(reason.size) { reason[it] xor 1 }
+        val premise = state.sharedPremise(asserted, shared, sourceIntId, rootLevel)
+        val named = shared.explainAtoms(premise) ?: return SearchAtomPremise.Unavailable
+        state.checkFiniteWork()
+        if (native.retainsPremiseOrigin(origin) && shared.canCiteFrom(prefix, named) && !shared.cancelled()) {
+            premise
+        } else {
+            SearchAtomPremise.Unavailable
+        }
+    } catch (_: FinitePropagationInterrupted) {
+        state.runCancelled = true
+        SearchAtomPremise.Unavailable
     }
 }
 

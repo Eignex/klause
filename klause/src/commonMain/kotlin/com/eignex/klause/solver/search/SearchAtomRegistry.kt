@@ -101,8 +101,31 @@ sealed interface SearchAtomPremise {
     ) : SearchAtomPremise
 
     /** All premises of an independently justified intermediate deduction. Empty means a root axiom. */
-    class All(premises: List<SearchAtomPremise>) : SearchAtomPremise {
-        internal val premises = premises.toList()
+    class All private constructor(premises: List<SearchAtomPremise>, copy: Boolean) : SearchAtomPremise {
+        constructor(premises: List<SearchAtomPremise>) : this(premises, copy = true)
+
+        internal val premises = if (copy) premises.toList() else premises
+
+        internal companion object {
+            fun deferred(resolve: () -> SearchAtomPremise): All = All(DeferredPremises(resolve), copy = false)
+        }
+
+        private class DeferredPremises(
+            private var resolve: (() -> SearchAtomPremise)?,
+        ) : AbstractList<SearchAtomPremise>() {
+            private var resolved = listOf<SearchAtomPremise>(Unavailable)
+            override val size: Int get() = read().size
+            override fun get(index: Int): SearchAtomPremise = read()[index]
+
+            private fun read(): List<SearchAtomPremise> {
+                val build = resolve ?: return resolved
+                // An inherited proof may visit this bound while its own premise is being resolved.
+                resolve = null
+                val premise = build()
+                resolved = if (premise is All) premise.premises else listOf(premise)
+                return resolved
+            }
+        }
     }
 
     /** A missing witness invalidates the entire explanation. */

@@ -25,6 +25,28 @@ internal class SearchTrail {
     private val trailStartAtLevel = IntArrayList().apply { add(0) }
     val decisionLevel: Int get() = decisions.size
     fun decisionPrefix(root: Int): List<SearchDecision> = decisions.subList(root, decisions.size).toList()
+
+    internal class PremisePrefix(val level: Int, val pins: Int, val levelOwner: Any)
+
+    fun premisePrefix(): PremisePrefix = PremisePrefix(decisionLevel, boolTrail.size, priorIntFactsAtLevel.last())
+
+    fun retains(prefix: PremisePrefix): Boolean =
+        priorIntFactsAtLevel.getOrNull(prefix.level) === prefix.levelOwner && boolTrail.size >= prefix.pins
+
+    fun canCiteFrom(prefix: PremisePrefix, negatedPremises: IntArray): Boolean {
+        if (!retains(prefix)) return false
+        return negatedPremises.all { negated ->
+            val literal = negated xor 1
+            val variable = literal ushr 1
+            if (boolValue(variable) != (literal and 1 == 0)) return@all false
+            val level = boolLevels.getOrDefault(variable, -1)
+            when {
+                level in 0 until prefix.level -> true
+                level == prefix.level -> (trailStartAtLevel[level] until prefix.pins).any { boolTrail[it] == literal }
+                else -> false
+            }
+        }
+    }
     val rootFixedCount: Int get() = valuesAtLevel[0].size
     val booleanCount: Int get() = boolValues.size
     fun rawBoolValue(variable: Int): Int = boolValues.getOrDefault(variable, -1)
