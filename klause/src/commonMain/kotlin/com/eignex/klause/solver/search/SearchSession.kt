@@ -95,10 +95,11 @@ class SearchSession(
     internal fun premisePrefix(owner: SearchComponent): SearchTrail.PremisePrefix? =
         if (singleComponent === owner && atoms != null) trail.premisePrefix() else null
 
-    internal fun retainsPremisePrefix(prefix: SearchTrail.PremisePrefix): Boolean = trail.retains(prefix)
+    internal fun premiseOwner(prefix: SearchTrail.PremisePrefix): SearchComponent? =
+        singleComponent?.takeIf { trail.retains(prefix) }
 
-    internal fun canCiteFrom(prefix: SearchTrail.PremisePrefix, explanation: SearchExplanation): Boolean =
-        trail.canCiteFrom(prefix, explanation.literals)
+    internal fun canCiteFrom(prefix: SearchTrail.PremisePrefix, literal: Int): Boolean =
+        trail.canCiteFrom(prefix, literal)
 
     override fun boolValue(variable: Int): Boolean? = trail.boolValue(variable)
 
