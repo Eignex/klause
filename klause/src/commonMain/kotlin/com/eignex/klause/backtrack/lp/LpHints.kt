@@ -67,8 +67,8 @@ internal class LpHints(
         checkedHistory?.pick(engine, session, baseline, ::value) ?: baseline
 
     fun orderCheckedHistory(
-        engine: LpEngine, variable: VarRef, alternatives: List<SearchDecision>,
-    ): List<SearchDecision> = checkedHistory?.order(engine, variable, value(variable), alternatives) ?: alternatives
+        engine: LpEngine, session: PropagationSession, variable: VarRef, alternatives: List<SearchDecision>,
+    ): List<SearchDecision> = checkedHistory?.order(engine, session, variable, ::value, alternatives) ?: alternatives
 
     fun chargedDecisionReceipt(cancelled: ExecutionControl): ((SearchDecision) -> Unit)? =
         checkedHistory?.let { history -> { decision -> history.recordChargedDecision(decision, cancelled) } }
