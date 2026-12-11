@@ -1,5 +1,6 @@
 package com.eignex.klause.lp.bounding
 
+import com.eignex.klause.lp.engine.FloatLpResult
 import com.eignex.klause.lp.engine.LpModel
 import com.eignex.klause.lp.engine.LpPivotObserver
 import com.eignex.klause.lp.engine.RevisedSimplex
@@ -21,6 +22,9 @@ internal class RootOpeningLpTrace : LpPivotObserver {
     private var stopInQuery = false
     private var started: TimeSource.Monotonic.ValueTimeMark? = null
     private var queryNanos = -1L
+    private var workLimit = -1L
+    private var returned = false
+    private var optimal = false
     private var termination = -1L
     private var columns = -1L
     private var rows = -1L
@@ -52,9 +56,10 @@ internal class RootOpeningLpTrace : LpPivotObserver {
         }
     }
 
-    fun begin(solver: TableauCutSolver): Boolean {
+    fun begin(solver: TableauCutSolver, workLimit: Long): Boolean {
         if (opened) return false
         opened = true
+        this.workLimit = workLimit
         if (solver is RevisedSimplex) {
             instrumented = true
             solver.diagnosticOpeningPivots = this
@@ -71,9 +76,11 @@ internal class RootOpeningLpTrace : LpPivotObserver {
         }
     }
 
-    fun finish(model: LpModel, solver: TableauCutSolver) {
+    fun finish(model: LpModel, solver: TableauCutSolver, result: FloatLpResult?) {
         completed = true
         queryNanos = started?.elapsedNow()?.inWholeNanoseconds ?: -1L
+        returned = result != null
+        optimal = result?.optimal == true
         (solver as? RevisedSimplex)?.diagnosticOpeningPivots = null
         termination = solver.lastTermination?.ordinal?.toLong() ?: -1L
         val metrics = solver.lastMetrics
@@ -107,6 +114,9 @@ internal class RootOpeningLpTrace : LpPivotObserver {
         output["rootOpeningPivotObserver"] = if (instrumented) 1L else 0L
         output["rootOpeningMillis"] = clockMillis
         output["rootOpeningQueryNanos"] = queryNanos
+        output["rootOpeningWorkLimit"] = workLimit
+        output["rootOpeningReturned"] = if (returned) 1L else 0L
+        output["rootOpeningOptimal"] = if (optimal) 1L else 0L
         output["rootOpeningStop"] = stop
         output["rootOpeningStopInQuery"] = if (stopInQuery) 1L else 0L
         output["rootOpeningTermination"] = termination

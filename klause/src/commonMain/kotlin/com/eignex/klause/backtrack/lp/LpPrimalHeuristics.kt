@@ -757,12 +757,15 @@ private fun LpEngine.solvePrimalRelaxation(
     }
     if (ownsRootPrimalModel(model)) return solveRetainedPrimalRelaxation(model, cancellation, observeResult)
     val started = TimeSource.Monotonic.markNow()
+    val workLimit = rootPrimalWorkBudget()
     val simplex = newTableauCutSolver(model, cancellation,
-        workLimit = rootPrimalWorkBudget(), factory = solveContext.engineFactory, pricing = pricingOptions)
+        workLimit = workLimit, factory = solveContext.engineFactory, pricing = pricingOptions)
+    val trace = if (primal) null else openingLpTrace?.takeIf { it.begin(simplex, workLimit) }
     var outcome = "FAILED"
     try {
         beginRootPointQuery(model)
         val result = if (primal) simplex.solvePrimal(warm) else simplex.solve(warm)
+        trace?.finish(model, simplex, result)
         endRootPointQuery(model, result)
         outcome = if (result?.optimal == true) "OPTIMAL" else {
             val reason = simplex.lastTermination?.name ?: "OTHER"
