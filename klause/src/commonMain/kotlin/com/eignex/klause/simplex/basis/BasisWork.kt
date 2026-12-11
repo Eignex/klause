@@ -83,19 +83,21 @@ private val BasisPhaseWork.saturated: Boolean
 internal class BasisOperationMeter {
     private val phases = Array(BasisOperationKind.entries.size) { MutableBasisPhase() }
     private var complete = true
+    private var report: BasisOperationWork? = null
 
     fun attempt(kind: BasisOperationKind) {
-        phases[kind.ordinal].attempts = saturatedAdd(phases[kind.ordinal].attempts, 1)
+        val phase = edit(kind)
+        phase.attempts = saturatedAdd(phase.attempts, 1)
     }
 
     fun success(kind: BasisOperationKind, units: Long) {
-        val phase = phases[kind.ordinal]
+        val phase = edit(kind)
         phase.successes = saturatedAdd(phase.successes, 1)
         phase.units = saturatedAdd(phase.units, units)
     }
 
     fun decline(kind: BasisOperationKind, units: Long) {
-        val phase = phases[kind.ordinal]
+        val phase = edit(kind)
         phase.declines = saturatedAdd(phase.declines, 1)
         phase.units = saturatedAdd(phase.units, units)
     }
@@ -105,18 +107,21 @@ internal class BasisOperationMeter {
         complete = false
     }
 
-    fun snapshot(): BasisOperationWork = BasisOperationWork(
+    fun snapshot(): BasisOperationWork = report ?: BasisOperationWork(
         phase(BasisOperationKind.REFACTORIZATION),
         phase(BasisOperationKind.REPAIR),
         phase(BasisOperationKind.FTRAN),
         phase(BasisOperationKind.BTRAN),
         phase(BasisOperationKind.UPDATE),
         complete,
-    )
+    ).also { report = it }
 
-    private fun phase(kind: BasisOperationKind): BasisPhaseWork = phases[kind.ordinal].let {
-        BasisPhaseWork(it.attempts, it.successes, it.units, it.declines)
+    private fun edit(kind: BasisOperationKind): MutableBasisPhase {
+        report = null
+        return phases[kind.ordinal].also { it.report = null }
     }
+
+    private fun phase(kind: BasisOperationKind): BasisPhaseWork = phases[kind.ordinal].snapshot()
 }
 
 internal enum class BasisOperationKind {
@@ -132,7 +137,11 @@ private class MutableBasisPhase(
     var successes: Long = 0,
     var declines: Long = 0,
     var units: Long = 0,
-)
+) {
+    var report: BasisPhaseWork? = null
+
+    fun snapshot(): BasisPhaseWork = report ?: BasisPhaseWork(attempts, successes, units, declines).also { report = it }
+}
 
 internal class BasisWorkMeter {
     private var build: BasisBuildWork? = null
