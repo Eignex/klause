@@ -322,19 +322,20 @@ class SearchSession(
 
     internal fun lastPushCreatedLevel(): Boolean = lastPushCreatedLevel
 
-    private fun recordAndDispatch(decision: SearchDecision, source: SearchComponent?): ComponentResult {
+    private fun recordAndDispatch(input: SearchDecision, source: SearchComponent?): ComponentResult {
         conflictResolver = null
         conflictOwner = null
-        if (atoms != null) {
-            val bound = SearchIntegerBound.of(decision)
-            if (bound != null) {
-                val atom = registerAtom(bound, bound.complement()) ?: return ComponentResult.Indeterminate
-                return recordAndDispatch(SearchDecision.Theory(atom.positive), source)
+        val bound = if (atoms == null) null else SearchIntegerBound.of(input)
+        val decision = when {
+            bound != null -> {
+                if (cancelled()) return ComponentResult.Indeterminate
+                atoms?.registerBound(bound) ?: return ComponentResult.Indeterminate
             }
-        }
-        if (decision is SearchDecision.Theory && decision.decision is RegisteredTheoryDecision) {
-            val literal = atomLiteral(decision) ?: return ComponentResult.Indeterminate
-            return recordAndDispatch(SearchDecision.Bool(literal), source)
+            input is SearchDecision.Theory && input.decision is RegisteredTheoryDecision -> {
+                if (input.decision.owner !== atoms) return ComponentResult.Indeterminate
+                input.decision.booleanName
+            }
+            else -> input
         }
         if (decision is SearchDecision.Bool) {
             if (!acceptsLiteral(decision.literal)) return ComponentResult.Indeterminate
