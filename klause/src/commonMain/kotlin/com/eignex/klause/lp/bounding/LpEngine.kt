@@ -185,6 +185,10 @@ internal class LpEngine(
     }
 
     private var rootPointObserver = rootPointObserver
+    internal val numericalCutTrial = params0.lpConfig?.numericalMpsCutSource
+        ?.takeIf { solveContext.numericalDeductions }?.let(::NumericalCutTrial)?.also {
+            sink.lp.cutLifecycle.event(CutFamily.SOURCE_AGGREGATION, "FLOAT_RECEIVER", "BOUND_TO_WORKER")
+        }
     private val rootPointOwner = rootPointObserver?.let { Any() }
     private var rootPointSequence = 0L
     private var rootPointQuery = 0L
@@ -335,6 +339,7 @@ internal class LpEngine(
     override fun close() {
         if (closed) return
         closed = true
+        numericalCutTrial?.recordClosestOpen(this)
         try {
             if (rootPointObservationEnabled) {
                 observeRootPoint(LpRootPointStage.CLOSE_BEGIN, LpRootPointDisposition.BEGIN,

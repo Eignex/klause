@@ -1,0 +1,249 @@
+package com.eignex.klause.lp.cut
+
+import com.eignex.klause.lp.engine.Basis
+import com.eignex.klause.lp.engine.ExactLpBounds
+import com.eignex.klause.lp.engine.ExactLpColumn
+import com.eignex.klause.lp.engine.ExactLpModel
+import com.eignex.klause.lp.engine.ExactLpNumber
+import com.eignex.klause.lp.engine.ExactLpRow
+import com.eignex.klause.lp.engine.ExactLpSide
+import com.eignex.klause.lp.engine.FloatDeductionCertificate
+import com.eignex.klause.lp.engine.FloatLpResult
+import com.eignex.klause.lp.engine.FloatNodeView
+import com.eignex.klause.lp.engine.LpEngineFactory
+import com.eignex.klause.lp.engine.LpExactState
+import com.eignex.klause.lp.engine.LpModel
+import com.eignex.klause.lp.engine.LpProjectionMeter
+import com.eignex.klause.lp.engine.LpScopedRow
+import com.eignex.klause.lp.engine.extended
+import com.eignex.klause.lp.engine.newLpSolver
+import com.eignex.klause.solver.result.LpPhaseStats
+import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.WorkMeter
+import kotlin.math.abs
+import kotlin.math.ceil
+import kotlin.math.floor
+import kotlin.math.nextDown
+import kotlin.math.nextUp
+
+// Original source coordinates and declarations are the only premises at the global root.
+@Suppress("ReturnCount", "LongMethod")
+internal fun numericalMpsRootBound(
+    source: NumericalMpsCutSource,
+    cuts: Boolean,
+    factory: LpEngineFactory,
+    cancellation: ExecutionControl,
+    onWork: (LpPhaseStats) -> Unit = {},
+): Double? {
+    var work = 0L
+    val phases = LinkedHashMap<String, Long>()
+    fun observe(stage: String) {
+        phases[stage] = (phases[stage] ?: 0L) + 1L
+    }
+    val meter = WorkMeter { amount ->
+        work += amount
+        cancellation.charge(amount)
+    }
+    val stop = (cancellation or ExecutionControl({ work >= ROOT_WORK })).withAccounting(ExecutionControl(accounting = meter))
+    fun remaining() = (ROOT_WORK - work).coerceAtLeast(0L)
+    fun project(state: LpExactState): LpModel? =
+        state.ownerWorkingModel(LpProjectionMeter(remaining(), ROOT_ALLOCATION, stop)).also {
+            if (it == null) observe("PROJECTION_DECLINED")
+        }
+    fun solve(model: LpModel, stage: String, warm: Basis? = null, work: Long = remaining()): FloatLpResult? {
+        if (work <= 0L || stop()) return null
+        return newLpSolver(model, stop, workLimit = work, factory = factory).use { solver ->
+            solver.solve(warm).also { result ->
+                observe("${stage}_${solver.lastTermination?.name ?: if (result == null) "NO_POINT" else "RETURNED"}")
+            }
+        }
+    }
+    fun certify(model: LpModel, y: DoubleArray, openSide: ((Int, Boolean) -> Unit)? = null): FloatDeductionCertificate? {
+        val charge = model.numVars.toLong() + model.m + (model.doubleView?.colVal?.size ?: model.csc.rowIdx.size)
+        if (charge > remaining() || stop()) return null
+        stop.charge(charge)
+        return FloatDeductionCertificate.of(
+            model, y, node = FloatNodeView(model, openSide), requireOpenSideSupport = true,
+        )
+    }
+    fun price(
+        state: LpExactState,
+        model: LpModel,
+        point: FloatLpResult,
+        stage: String,
+        guideWork: Long = remaining() / 2L,
+    ): FloatDeductionCertificate? {
+        var openSide = false
+        val proof = certify(model, point.duals) { _, _ -> openSide = true }
+        if (proof != null) {
+            observe("${stage}_CHECKED")
+            return proof
+        }
+        observe(if (openSide) "${stage}_OPEN_SIDE" else "${stage}_BOUND_DECLINED")
+        if (!openSide || stop()) return null
+        val perturbed = state.baseModel.openPriceGuide() ?: return null
+        val guide = LpExactState(perturbed, rows = state.rows, objectiveRevision = 1L, previous = state)
+        guide.inheritProjection(state)
+        val projected = project(guide) ?: return null
+        val result = solve(projected, "${stage}_PRICE_GUIDE", point.basis, minOf(guideWork, remaining() / 2L)) ?: return null
+        return certify(model, result.duals)?.also { observe("${stage}_GUIDED_CHECKED") }
+    }
+    fun splitBound(uncut: LpExactState, point: FloatLpResult, column: Int, endpoint: Long): Double? {
+        stop.charge(uncut.model.numVars.toLong())
+        val side = ExactLpSide(ExactLpNumber.of(endpoint))
+        val columns = List(uncut.model.numVars) { j ->
+            val original = uncut.model.column(j)
+            if (j == column) original.copy(bounds = ExactLpBounds(side, side)) else original
+        }
+        val face = LpExactState(uncut.model.withBoundColumns(columns), rows = uncut.rows, previous = uncut)
+        face.inheritProjection(uncut)
+        face.inheritScalars(uncut)
+        val projected = project(face) ?: return null
+        val pointOnFace = solve(projected, "SPLIT_FACE", point.basis, minOf(SPLIT_WORK, remaining() / 4L)) ?: return null
+        return price(face, projected, pointOnFace, "SPLIT_FACE", SPLIT_WORK)?.lowerBound
+    }
+    return try {
+        val separator = NumericalMpsCuts(source)
+        val root = separator.sourceNode(null, stop) ?: return null
+        val uncut = LpExactState(root.model)
+        val uncutModel = project(uncut) ?: return null
+        val box = certify(uncutModel, DoubleArray(uncutModel.m))?.lowerBound?.also { observe("BOX_CHECKED") }
+        val point = solve(uncutModel, "UNCUT_SOLVE", work = remaining() / 2L) ?: return box
+        val priced = price(uncut, uncutModel, point, "UNCUT")?.lowerBound
+        val ordinary = if (box == null) priced else maxOf(box, priced ?: box)
+        if (!cuts || !point.optimal || stop()) return ordinary
+        val lower = root.lower.copyOf()
+        val upper = root.upper.copyOf()
+        if (source.fullMir) {
+            val charge = 2L * (uncutModel.numVars + uncutModel.m +
+                (uncutModel.doubleView?.colVal?.size ?: uncutModel.csc.rowIdx.size))
+            if (charge > remaining()) return ordinary
+            stop.charge(charge)
+            val rows = FloatNodeView(uncutModel).rows.value
+            for (j in lower.indices) {
+                if (stop()) return ordinary
+                val (low, high) = rows.impliedBounds(j)
+                val integral = uncut.model.column(j).integral
+                val boundedLow = maxOf(lower[j], if (integral) ceil(low) else low)
+                val boundedHigh = minOf(upper[j], if (integral) floor(high) else high)
+                if (boundedLow > boundedHigh) continue
+                if (boundedLow > lower[j]) observe("IMPLIED_LOWER")
+                if (boundedHigh < upper[j]) observe("IMPLIED_UPPER")
+                lower[j] = boundedLow
+                upper[j] = boundedHigh
+            }
+        }
+        val endScan = work + minOf(remaining() / 4L, ROOT_SCAN_WORK)
+        val scan = stop or ExecutionControl({ work >= endScan })
+        val chosen = separator.selectInSourceCoordinates(point.primal, lower, upper, scan) { name, count ->
+            if (count > 0) phases["SEPARATION_$name"] = count
+        }
+        val aggregates = chosen.mapIndexed { i, cut -> cut.scopedRow(uncut.rows.lastId + i + 1L, global = true) }
+        var strongestSplit = -1
+        var splitFloor = Double.NEGATIVE_INFINITY
+        val rows = if (aggregates.isEmpty() && source.fullMir && ordinary != null) {
+            val candidates = (0 until uncut.model.n).filter { j ->
+                uncut.model.column(j).integral && lower[j] == 0.0 && upper[j] == 1.0 &&
+                    point.primal[j] > SPLIT_FRACTION && point.primal[j] < 1.0 - SPLIT_FRACTION
+            }.sortedBy { j -> abs(point.primal[j] - 0.5) }
+            val splits = ArrayList<LpScopedRow>()
+            for (column in candidates.take(SPLIT_COLUMNS)) {
+                if (remaining() < 4L * SPLIT_WORK || stop()) break
+                observe("SPLIT_ATTEMPTED")
+                val lo = splitBound(uncut, point, column, 0L) ?: continue
+                val hi = splitBound(uncut, point, column, 1L) ?: continue
+                observe("SPLIT_BOTH_CHECKED")
+                val atPoint = lo + (hi - lo) * point.primal[column]
+                if (atPoint <= point.objective + SPLIT_MARGIN) continue
+                val cut = sourceObjectiveSplitRow(uncut.model, uncut.rows.lastId + splits.size + 1L, column, lo, hi)
+                    ?: continue
+                val floor = minOf(lo, hi)
+                if (floor > splitFloor) {
+                    strongestSplit = splits.size
+                    splitFloor = floor
+                }
+                splits.add(cut)
+                observe("SPLIT_SEPARATING")
+            }
+            splits
+        } else aggregates
+        if (rows.isEmpty() || stop()) return ordinary
+        stop.charge(rows.sumOf { it.coefficientCount.toLong() })
+        val selected = LpExactState(uncut.baseModel.appendScopedRows(emptyList(), rows))
+        val selectedModel = project(selected) ?: return ordinary
+        observe("INSTALLED")
+        val result = solve(selectedModel, "SELECTED_SOLVE", point.basis.extended(uncut.model, selected.model),
+            remaining() * 2L / 3L) ?: return ordinary
+        val selectedProof = price(selected, selectedModel, result, "SELECTED")
+        val directProof = if (strongestSplit >= 0 && splitFloor > (selectedProof?.lowerBound ?: ordinary
+                ?: Double.NEGATIVE_INFINITY)
+        ) {
+            val multipliers = DoubleArray(selectedModel.m)
+            multipliers[uncutModel.m + strongestSplit] = -1.0
+            certify(selectedModel, multipliers)?.also { observe("SPLIT_DIRECT_CHECKED") }
+        } else null
+        val proof = if (directProof == null) selectedProof
+        else if (selectedProof == null || directProof.lowerBound > selectedProof.lowerBound) directProof else selectedProof
+        if (proof == null) return ordinary
+        val usesSelected = rows.indices.any { proof.multiplier(uncutModel.m + it) < 0.0 }
+        if (usesSelected) observe("SELECTED_CITED")
+        if (usesSelected && aggregates.isEmpty()) observe("SPLIT_CITED")
+        if (usesSelected && (ordinary == null || proof.lowerBound > ordinary)) proof.lowerBound else ordinary
+    } finally {
+        onWork(LpPhaseStats(calls = 1L, work = work, outcomes = phases))
+    }
+}
+
+// On each binary face the objective is at least its checked lower bound. Interpolate the two
+// bounds and round the coefficient down since the original indicator is nonnegative.
+internal fun sourceObjectiveSplitRow(
+    model: ExactLpModel,
+    id: Long,
+    column: Int,
+    lowFaceBound: Double,
+    highFaceBound: Double,
+): LpScopedRow? {
+    val slope = if (highFaceBound == lowFaceBound) 0.0 else (highFaceBound - lowFaceBound).nextDown()
+    val rhs = (model.objective.externalConstant.approximation - lowFaceBound).nextUp()
+    if (!slope.isFinite() || !rhs.isFinite()) return null
+    val terms = ArrayList<Pair<Int, ExactLpNumber>>()
+    for (j in 0 until model.n) {
+        val objective = model.objective.cost(j).approximation
+        val coefficient = if (j == column && slope != 0.0) (slope - objective).nextDown() else -objective
+        if (!coefficient.isFinite()) return null
+        if (coefficient != 0.0) terms.add(j to ExactLpNumber.ofIeee(coefficient))
+    }
+    val slack = ExactLpColumn(ExactLpBounds(lower = ExactLpSide(ExactLpNumber.of(0L))), integral = false)
+    return LpScopedRow(id, terms, ExactLpNumber.ofIeee(rhs), slack, ExactLpRow(global = true))
+}
+
+// Perturb one-sided objective prices toward their missing endpoints, and certify the original
+// objective with the returned multipliers. This can price an open side without inventing an endpoint.
+private fun ExactLpModel.openPriceGuide(): ExactLpModel? {
+    var changed = false
+    val costs = List(numVars) { j ->
+        val old = objective.cost(j)
+        if (j >= n) return@List old
+        val bounds = column(j).bounds
+        val direction = when {
+            bounds.lower == null && bounds.upper != null -> 1.0
+            bounds.upper == null && bounds.lower != null -> -1.0
+            else -> return@List old
+        }
+        val cost = old.approximation
+        val candidate = cost + direction * OPEN_PRICE_MARGIN * maxOf(1.0, abs(cost))
+        if (!candidate.isFinite() || candidate == cost) return@List old
+        changed = true
+        ExactLpNumber.ofIeee(candidate)
+    }
+    return if (changed) withObjective(objective.withCosts(costs)) else null
+}
+
+private const val ROOT_WORK = 12_000_000L
+private const val ROOT_SCAN_WORK = 200_000L
+private const val ROOT_ALLOCATION = 16L * 1024 * 1024
+private const val OPEN_PRICE_MARGIN = 2e-6
+private const val SPLIT_WORK = 650_000L
+private const val SPLIT_COLUMNS = 8
+private const val SPLIT_FRACTION = 0.05
+private const val SPLIT_MARGIN = 1e-7
