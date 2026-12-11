@@ -19,6 +19,7 @@ internal class IntegerConflictLearner(private val state: PropagationState) {
         currentLevel: Int,
         fallback: ConflictAnalyzer.AnalysisResult.Learned,
     ): ConflictAnalyzer.AnalysisResult.LearnedIntegerRow? = try {
+        state.selectorGrantTrace?.beginCombinations(factorId)
         derive(factorId, currentLevel, fallback)
     } catch (stop: ArithmeticLearningDeclined) {
         decline(stop.reason)
@@ -268,7 +269,7 @@ internal class IntegerConflictLearner(private val state: PropagationState) {
                 domain.min, domain.max, marker[2].toLong())
             return null
         }
-        var resolution = row.resolveConflict(sourceRow, variable, state, budget) ?: run {
+        var resolution = resolveReason(row, sourceRow, variable, "raw") ?: run {
             state.arithmeticLearningTrace?.record("integer.endpoint-decline.combination-shape-or-guard")
             return null
         }
@@ -276,13 +277,31 @@ internal class IntegerConflictLearner(private val state: PropagationState) {
         if (roundedReason) {
             val reduced = sourceRow.reduced(state, sourceRow.coefficient(variable).abs(), budget) ?: return null
             if (reduced === sourceRow) return null
-            resolution = row.resolveConflict(reduced, variable, state, budget) ?: return null
+            resolution = resolveReason(row, reduced, variable, "rounded") ?: return null
         }
         val combination = (resolution as? IntegerConflictRow.ConflictCombination.Violated)?.row ?: return null
         if (factorId >= state.baseFactorCount) state.integerRowRetainedEndpointUses++
         state.arithmeticLearningTrace?.record("integer.eliminate", variable.toLong(), factorId.toLong(),
             marker[2].toLong(), if (roundedReason) 1L else 0L)
         return BoundEvent(sourceRow, marker[2], key, combination)
+    }
+
+    private fun resolveReason(row: IntegerConflictRow, premise: IntegerConflictRow, variable: Int, stage: String):
+        IntegerConflictRow.ConflictCombination? {
+        val trace = state.selectorGrantTrace ?: return row.resolveConflict(premise, variable, state, budget)
+        val before = state.work
+        var outcome = "interrupted"
+        try {
+            val result = row.resolveConflict(premise, variable, state, budget)
+            outcome = when (result) {
+                null -> "invalid"
+                IntegerConflictRow.ConflictCombination.Nonconflicting -> "nonconflicting"
+                is IntegerConflictRow.ConflictCombination.Violated -> "violated"
+            }
+            return result
+        } finally {
+            trace.combination(stage, outcome, row, premise, state.work - before)
+        }
     }
 
     private class BoundEvent(
