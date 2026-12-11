@@ -40,6 +40,8 @@ import com.eignex.util.numbers.saturatedAdd
 import kotlin.random.Random
 import kotlin.time.ComparableTimeMark
 
+internal enum class IntegerRowAttachment { Ordinary, FirstRowSubtree, AfterFirstIncumbent }
+
 /**
  * Complete depth-first search over a `Problem`'s assignment space, driven by propagation
  * via [PropagationSession]. Variable selection and value selection are plug-in heuristics
@@ -60,7 +62,7 @@ class BacktrackSolver internal constructor(
     internal val lpSolveContext: LpSolveContext,
     private val nativeProjection: PropagationProblem?,
     internal val mixedIntegerBlockFastPath: Boolean,
-    internal val scopeFirstIntegerRow: Boolean = false,
+    internal val integerRowAttachment: IntegerRowAttachment = IntegerRowAttachment.Ordinary,
 ) : Solver<BacktrackParams>,
     Optimizer<BacktrackParams>,
     ResumableOptimizer<BacktrackParams>,

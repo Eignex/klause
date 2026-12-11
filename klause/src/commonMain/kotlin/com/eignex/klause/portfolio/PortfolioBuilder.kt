@@ -1,5 +1,6 @@
 package com.eignex.klause.portfolio
 
+import com.eignex.klause.backtrack.IntegerRowAttachment
 import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.backtrack.PooledGuidanceObservation
 import com.eignex.klause.localsearch.DefinitionalSweep
@@ -121,7 +122,12 @@ object PortfolioBuilder {
         }
         val selected = if (automaticIntegerRows) plan.arms.map { config ->
             if (config is BacktrackWorkerConfig && config.label in integerRowOptimizationWorkers) {
-                config.withIntegerRowLearning(scopeFirstRow = config.label == BacktrackArm.SelectorSwitch.label)
+                val attachment = when (config.label) {
+                    BacktrackArm.SatOptimized.label -> IntegerRowAttachment.AfterFirstIncumbent
+                    BacktrackArm.SelectorSwitch.label -> IntegerRowAttachment.FirstRowSubtree
+                    else -> IntegerRowAttachment.Ordinary
+                }
+                config.withIntegerRowLearning(attachment)
             } else config
         } else plan.arms
         val residuals = if (scenario.reportLsResiduals) selected.map { it.withLsResiduals() } else selected

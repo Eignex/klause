@@ -154,6 +154,8 @@ internal class ResumableMinimize(
         }
     }
     private val hasPreparation = preparationBudget != null
+    private val waitsForIntegerRowIncumbent =
+        !rebindable && solver.integerRowAttachment == IntegerRowAttachment.AfterFirstIncumbent
     override val canReseed: Boolean
         get() = !preparationPending && clausePrimal?.isDone != false && !rootRoundingPending && !rootLayoutPending &&
             pendingRealLeaf == null && pendingRealResult == null && pendingOptimization == null &&
@@ -622,9 +624,12 @@ internal class ResumableMinimize(
             )).also {
                 if (params.integerRowLearning) it.enableIntegerRowLearning()
                 it.configureArithmeticLearning(params.arithmeticLearningWork, params.arithmeticLearningAllocationBytes)
-                it.configureIntegerRowAdmission(params.integerRowAdmission, params.integerRowReuse)
+                it.configureIntegerRowAdmission(
+                    params.integerRowAdmission && (!waitsForIntegerRowIncumbent || incumbents.current() != null),
+                    params.integerRowReuse,
+                )
                 it.configureFirstIntegerRowSubtree(
-                    solver.scopeFirstIntegerRow && !rebindable &&
+                    solver.integerRowAttachment == IntegerRowAttachment.FirstRowSubtree && !rebindable &&
                         params.integerRowLearning && params.integerRowAdmission,
                 )
                 it.configureMixedIntegerBlockFastPath(solver.mixedIntegerBlockFastPath)
@@ -1312,7 +1317,11 @@ internal class ResumableMinimize(
             sawIndeterminateLeaf = true
             return null
         }
+        val enablesIntegerRows = waitsForIntegerRowIncumbent && incumbents.current() == null
         if (incumbents.offer(sample, score) !is Publication.Installed) return null
+        if (enablesIntegerRows && ::cp.isInitialized) {
+            cp.session.configureIntegerRowAdmission(params.integerRowAdmission, params.integerRowReuse)
+        }
         singleObj?.let { objVarBest = sample.intValue(it.varId) }
         if (!startingWitness) {
             brancher.onSolution(sample)

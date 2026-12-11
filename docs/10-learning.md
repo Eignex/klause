@@ -365,6 +365,11 @@ backtrack-only (`cp`) optimization portfolio enables it on `satOptimized`, `sele
 rows and integer columns. An explicit integer-learning control, recipe pool, arm
 count or source search annotation uses the configured learning mode.
 
+The automatic `satOptimized` worker starts with integer decision names and
+arithmetic derivation available. The first verified incumbent enables retained
+integer row attachment in that session. Before then, conflicts use the clausal
+fallback.
+
 On the automatic `selector-switch` route, the first admitted nonroot row acts
 through its native publication subtree. After a pop below its publication level,
 it stops contributing propagation, arithmetic reasons and duplicate suppression.
