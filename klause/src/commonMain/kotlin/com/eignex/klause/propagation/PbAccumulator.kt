@@ -98,9 +98,11 @@ internal class PbAccumulator {
 
     fun addScaled(other: PbAccumulator, mulSelf: BigInt, mulOther: BigInt): Boolean {
         require(mulSelf > BIG_ZERO && mulOther > BIG_ZERO)
-        for ((variable, coefficient) in coefficients) {
-            budget?.scalar(coefficient, mulSelf)
-            coefficients[variable] = coefficient * mulSelf
+        if (mulSelf != BIG_ONE) {
+            for ((variable, coefficient) in coefficients) {
+                budget?.scalar(coefficient, mulSelf)
+                coefficients[variable] = coefficient * mulSelf
+            }
         }
         budget?.scalar(rhs, mulSelf)
         budget?.scalar(other.rhs, mulOther)
