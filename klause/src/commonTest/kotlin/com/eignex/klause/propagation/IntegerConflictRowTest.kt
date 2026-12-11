@@ -241,6 +241,22 @@ class IntegerConflictRowTest {
     }
 
     @Test
+    fun `conflict resolution should retain violation after word activity overflows`() {
+        val left = requireNotNull(IntegerConflictRow.source(intArrayOf(0, 1),
+            arrayOf(bigIntOf(1), bigIntOf(2)), bigIntOf(Long.MAX_VALUE), useLo = true))
+        val right = requireNotNull(IntegerConflictRow.source(intArrayOf(0, 2),
+            arrayOf(bigIntOf(-1), bigIntOf(1)), bigIntOf(Long.MAX_VALUE - 2), useLo = true))
+        val state = PropagationState(Problem(0, 3,
+            arrayOf(IntDomain(0, 1), IntDomain(Long.MAX_VALUE, Long.MAX_VALUE), IntDomain(-1, -1)),
+            emptyArray()), Assumptions.None)
+
+        val result = left.resolveConflict(right, 0, state)
+
+        assertTrue(result is IntegerConflictRow.ConflictCombination.Violated)
+        assertEquals(result.row.bound + bigIntOf(1), result.row.minimum(state))
+    }
+
+    @Test
     fun `large coefficient arithmetic should observe cancellation before its primitive`() {
         val row = requireNotNull(IntegerConflictRow.source(intArrayOf(0, 1),
             arrayOf(bigIntOf(1) shl 4096, bigIntOf(1)), bigIntOf(0), useLo = true))

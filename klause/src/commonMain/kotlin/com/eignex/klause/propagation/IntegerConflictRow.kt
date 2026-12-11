@@ -143,21 +143,37 @@ internal class IntegerConflictRow private constructor(
 
     fun resolve(other: IntegerConflictRow, variable: Int,
         budget: ArithmeticLearningBudget? = null): IntegerConflictRow? =
-        combine(other, variable, budget) { variables, coefficients, size, bound, guard ->
+        combine(other, variable, budget, term = { _, _ -> }) { variables, coefficients, size, bound, guard ->
             normalizedSorted(variables, coefficients, size, bound, guard, budget)
         }
 
     fun resolveConflict(other: IntegerConflictRow, variable: Int, state: PropagationState,
-        budget: ArithmeticLearningBudget? = null): ConflictCombination? =
-        combine(other, variable, budget) { variables, coefficients, size, bound, guard ->
+        budget: ArithmeticLearningBudget? = null): ConflictCombination? {
+        var narrow = 0L
+        var wide: BigInt? = null
+        return combine(other, variable, budget, term = term@{ coordinate, coefficient ->
+            if (budget == null) state.checkFiniteWork()
+            val domain = state.intDomains[coordinate]
+            val endpoint = if (coefficient > BIG_ZERO) domain.min else domain.max
+            if (wide == null) {
+                val next = addWordActivity(state, budget, narrow, coefficient, endpoint)
+                if (next != null) {
+                    narrow = next
+                    return@term
+                }
+            }
+            wide = addWideActivity(state, budget, wide ?: bigIntOf(narrow), coefficient, endpoint)
+        }) { variables, coefficients, size, bound, guard ->
             // The integer activity is a multiple of the divisor, so flooring the normalized bound preserves violation.
-            if (activity(variables, coefficients, size, state, null, maximum = false, budget) <= bound) {
+            if (wide == null) budget?.spend(bytes = 48)
+            if ((wide ?: bigIntOf(narrow)) <= bound) {
                 ConflictCombination.Nonconflicting
             } else {
                 val row = requireNotNull(normalizedSorted(variables, coefficients, size, bound, guard, budget))
                 ConflictCombination.Violated(row)
             }
         }
+    }
 
     sealed interface ConflictCombination {
         data object Nonconflicting : ConflictCombination
@@ -165,6 +181,7 @@ internal class IntegerConflictRow private constructor(
     }
 
     private inline fun <T> combine(other: IntegerConflictRow, variable: Int, budget: ArithmeticLearningBudget?,
+        term: (Int, BigInt) -> Unit,
         finish: (IntArray, Array<BigInt>, Int, BigInt, Int) -> T): T? {
         if (guard != Lit.NONE && other.guard != Lit.NONE && guard != other.guard) return null
         val a = coefficient(variable)
@@ -210,6 +227,7 @@ internal class IntegerConflictRow private constructor(
             if (coefficient != BIG_ZERO) {
                 mergedVariables[size] = nextVariable
                 mergedCoefficients[size++] = coefficient
+                term(nextVariable, coefficient)
             }
         }
         budget?.scalar(bound, left)
@@ -326,23 +344,34 @@ internal class IntegerConflictRow private constructor(
                 val domain = domain(state, variables[i], trail)
                 val coefficient = coefficients[i]
                 val endpoint = if ((coefficient > BIG_ZERO) != maximum) domain.min else domain.max
-                if (wide == null && coefficient.fitsLong()) {
-                    state.checkIntegerWordWork(budget)
-                    val contribution = mulExactOrNull(coefficient.toLongExact(), endpoint)
-                    val next = contribution?.let { addExactOrNull(narrow, it) }
+                if (wide == null) {
+                    val next = addWordActivity(state, budget, narrow, coefficient, endpoint)
                     if (next != null) {
                         narrow = next
                         continue
                     }
                 }
-                val sum = wide ?: bigIntOf(narrow)
-                scalar(state, budget, coefficient, bigIntOf(endpoint))
-                val contribution = coefficient * bigIntOf(endpoint)
-                scalar(state, budget, sum, contribution)
-                wide = sum + contribution
+                wide = addWideActivity(state, budget, wide ?: bigIntOf(narrow), coefficient, endpoint)
             }
             if (wide == null) budget?.spend(bytes = 48)
             return wide ?: bigIntOf(narrow)
+        }
+
+        private fun addWordActivity(state: PropagationState, budget: ArithmeticLearningBudget?, sum: Long,
+            coefficient: BigInt, endpoint: Long): Long? {
+            if (!coefficient.fitsLong()) return null
+            state.checkIntegerWordWork(budget)
+            val contribution = mulExactOrNull(coefficient.toLongExact(), endpoint) ?: return null
+            return addExactOrNull(sum, contribution)
+        }
+
+        private fun addWideActivity(state: PropagationState, budget: ArithmeticLearningBudget?, sum: BigInt,
+            coefficient: BigInt, endpoint: Long): BigInt {
+            val bound = bigIntOf(endpoint)
+            scalar(state, budget, coefficient, bound)
+            val contribution = coefficient * bound
+            scalar(state, budget, sum, contribution)
+            return sum + contribution
         }
 
         private fun domain(state: PropagationState, variable: Int, trail: Int?): IntDomain =
