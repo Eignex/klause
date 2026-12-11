@@ -237,7 +237,7 @@ internal class RevisedSimplex(
         }
     }
 
-    private fun primalOperations(): PrimalBasisOperations = object : PrimalBasisOperations {
+    private fun createPrimalOperations(): PrimalBasisOperations = object : PrimalBasisOperations {
         override fun basicValues(out: DoubleArray): DoubleArray = this@RevisedSimplex.basicValues(out)
         override fun transposeGradient(gradient: DoubleArray, out: DoubleArray) {
             btranDense(gradient, out, dualVec)
@@ -263,8 +263,9 @@ internal class RevisedSimplex(
             SimplexBasisRefactor.FAILED -> PrimalPhaseRefactor.FAILED
         }
     }
+    private val primalOperations by lazy(LazyThreadSafetyMode.NONE) { createPrimalOperations() }
     private val primalPhases by lazy(LazyThreadSafetyMode.NONE) {
-        PrimalSimplexPhases(basisLifecycle, workspace, solveControl, observations, primalOperations(), phaseMonitor)
+        PrimalSimplexPhases(basisLifecycle, workspace, solveControl, observations, primalOperations, phaseMonitor)
     }
 
     private val artificialBounds = SimplexArtificialBounds(status, observations)
