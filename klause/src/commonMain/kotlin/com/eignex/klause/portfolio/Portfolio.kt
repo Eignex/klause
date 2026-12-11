@@ -757,6 +757,8 @@ class Portfolio(
                     work = work,
                     failed = failed,
                     failure = failure,
+                    traceMillis = offeredMillis,
+                    traceRepaid = (handle as? SliceWorkAccounting)?.repaidWork,
                     phase = when {
                         openingFailure != null -> "opening"
                         handle != null -> "slice"
@@ -861,6 +863,7 @@ class Portfolio(
         }
         val folded = run.folded()
         val importObservations = buildMap {
+            run.ordinaryClaimTrace?.record(this)
             workers.forEach { worker ->
                 worker.sharingMeter?.lpCandidateTrace?.let { putAll(it.stats()) }
             }
@@ -1102,6 +1105,9 @@ class Portfolio(
         private var totalNanos = 0L
         private var chargedWork = 0L
         private var segmentIndex = 0L
+        val ordinaryClaimTrace = if (lanes == 1 && diagnostics == null &&
+            workers.any { it.sharingMeter?.lpCandidateTrace != null }
+        ) OrdinaryClaimTrace(workers) else null
         private var numericalContinuationArm: Int? = null
         private var numericalContinuationEligibleAt = Long.MAX_VALUE
         private var numericalContinuationQueued = false
@@ -1222,6 +1228,7 @@ class Portfolio(
                             armNanos[claim.arm] += spent
                             progressLog.active(claim.arm, spent)
                             totalNanos += spent
+                            ordinaryClaimTrace?.elapsed(claim.segment, spent)
                         }
                     }
                 }
@@ -1239,6 +1246,7 @@ class Portfolio(
                 for (arm in firstWitnessArms) if (!busy[arm]) retire(arm, "first-witness")
             }
             if (remaining == 0) return@locked null
+            ordinaryClaimTrace?.reset(segmentIndex)
             val dedicated = diagnostics == null && lanes == workers.size && workers.none {
                 it.startAfterIncumbent || it.startAfterAcceptedImprovement
             }
@@ -1264,21 +1272,30 @@ class Portfolio(
                     .minByOrNull { (it - nextPreparationArm + workers.size) % workers.size }
             }
             val owed = if (dedicated || earlyCore != null || probe != null) null
-            else owedArm(eligible) ?: owedCompleteArm(eligible)
+            else owedArm(eligible)?.let { notedPick(OrdinaryClaimTrace.Reason.MINIMUM_SHARE, it) }
+                ?: owedCompleteArm(eligible)
             val arm = when {
-                dedicated -> lane
+                dedicated -> notedPick(OrdinaryClaimTrace.Reason.DEDICATED, lane)
 
-                earlyCore != null -> earlyCore
+                earlyCore != null -> notedPick(OrdinaryClaimTrace.Reason.EARLY_CORE, earlyCore)
 
-                probe != null -> probe
+                probe != null -> notedPick(OrdinaryClaimTrace.Reason.PROBE, probe)
 
                 owed != null -> owed
 
-                revisit != null -> revisit
+                revisit != null -> notedPick(OrdinaryClaimTrace.Reason.REVISIT, revisit)
 
                 else -> policyPick(eligible)
             }
             if (arm < 0 || retired[arm] || busy[arm]) return@locked null
+            val trace = ordinaryClaimTrace?.takeIf { it.accepts(segmentIndex) }
+            val flags = trace?.let {
+                IntArray(workers.size) { i ->
+                    (if (i in eligible) 1 else 0) or (if (probed[i]) 2 else 0) or
+                        (if (retired[i]) 4 else 0) or (if (busy[i]) 8 else 0) or
+                        (if (preparationRevisits[i]) 16 else 0) or (if (handles[i] != null) 32 else 0)
+                }
+            }
             if (arm == numericalContinuationArm) {
                 numericalContinuationArm = null
                 numericalContinuationSatisfiedOrdinarily = !numericalContinuationOffered
@@ -1324,6 +1341,10 @@ class Portfolio(
             ).also { claim ->
                 claim.selectedPhase = if (feasibilityComplete) PortfolioPhase.IMPROVEMENT
                 else PortfolioPhase.FEASIBILITY
+                if (trace != null && flags != null) {
+                    trace.selected(claim.segment, arm, claim.sliceWork, claim.sliceMillis,
+                        totalNanos, armNanos, armWork, flags)
+                }
                 diagnostics?.onEvent?.invoke(PortfolioEvent.Selected(claim.segment, arm, workers[arm].label,
                     claim.sliceWork))
             }
@@ -1370,30 +1391,30 @@ class Portfolio(
         // family's share does not grow with its arm count, then an arm of that family. An LNS bootstrap competes
         // within local search's feasibility share; a neighborhood needs an incumbent unless it is all that is left.
         private fun policyPick(eligibleArms: List<Int>): Int {
-            owedArm(eligibleArms)?.let { return it }
+            owedArm(eligibleArms)?.let { return notedPick(OrdinaryClaimTrace.Reason.MINIMUM_SHARE, it) }
             owedCompleteArm(eligibleArms)?.let { return it }
             val funded = fundedCore()
             if (funded != null && funded !in eligibleArms) {
                 eligibleArms.filter {
                     isCoreCoverageWorker(it) && !busy[it] && !retired[it]
-                }.minByOrNull { armWork[it] }?.let { return it }
+                }.minByOrNull { armWork[it] }?.let { return notedPick(OrdinaryClaimTrace.Reason.CORE_FUNDING, it) }
             }
             eligibleArms.firstOrNull {
                 workers[it].auxiliaryProof && !busy[it] && !retired[it]
-            }?.let { return it }
+            }?.let { return notedPick(OrdinaryClaimTrace.Reason.AUXILIARY_PROOF, it) }
             if (improving) {
                 eligibleArms.firstOrNull {
                     it in incumbentProbeArms && trialStarted[it] && !productive[it] && !busy[it] && !retired[it]
-                }?.let { return it }
+                }?.let { return notedPick(OrdinaryClaimTrace.Reason.IMPROVEMENT_TRIAL, it) }
             }
-            owedProofArm(eligibleArms)?.let { return it }
+            owedProofArm(eligibleArms)?.let { return notedPick(OrdinaryClaimTrace.Reason.PROOF_FLOOR, it) }
             val preparing = continuingPreparation
             if (preparing >= 0 && !busy[preparing]) {
                 if (!retired[preparing] && preparing in eligibleArms &&
                     (handles[preparing] as? ReseedGuard)?.let {
                         it.canContinuePreparation || it.incumbentTrialPending
                     } == true
-                ) return preparing
+                ) return notedPick(OrdinaryClaimTrace.Reason.CONTINUING_PREPARATION, preparing)
                 continuingPreparation = -1
             }
             val continuation = numericalContinuationArm
@@ -1401,7 +1422,7 @@ class Portfolio(
                 continuation in eligibleArms && !busy[continuation] && !retired[continuation]
             ) {
                 numericalContinuationOffered = true
-                return continuation
+                return notedPick(OrdinaryClaimTrace.Reason.NUMERICAL_CONTINUATION, continuation)
             }
             val free = eligibleArms.filter { !busy[it] && !retired[it] }
             if (free.isEmpty()) return -1
@@ -1411,8 +1432,15 @@ class Portfolio(
             val candidates = free.filter { policyFamily(it) == family }
             // Complete-search progress can remain invisible until a leaf; shared deductions do not
             // establish which search will reach the first witness.
-            if (!improving && !family.observable) return candidates.minBy { armWork[it] }
-            return armAmong(candidates)
+            if (!improving && !family.observable) {
+                return notedPick(OrdinaryClaimTrace.Reason.FAMILY_LEAST_WORK, candidates.minBy { armWork[it] })
+            }
+            return notedPick(OrdinaryClaimTrace.Reason.FAMILY_BANDIT, armAmong(candidates))
+        }
+
+        private fun notedPick(reason: OrdinaryClaimTrace.Reason, arm: Int): Int {
+            ordinaryClaimTrace?.takeIf { it.accepts(segmentIndex) }?.reason = reason
+            return arm
         }
 
         private fun owedProofArm(eligibleArms: List<Int>): Int? {
@@ -1462,7 +1490,14 @@ class Portfolio(
             val lag = if (diagnostics != null) baseSliceWork else baseSliceMillis.milliseconds.inWholeNanoseconds
             val covered = (elapsed.values.sum() - lag).coerceAtLeast(0.0)
             val owed = covered / activeFamilyCount / complete.size
-            return free.minBy { elapsed.getValue(it) }.takeIf { elapsed.getValue(it) < owed }
+            val least = free.minBy { elapsed.getValue(it) }
+            val spent = elapsed.getValue(least)
+            ordinaryClaimTrace?.takeIf { it.accepts(segmentIndex) }?.let {
+                it.floorTarget = owed.toLong()
+                it.floorSpent = spent.toLong()
+                it.floorArm = least
+            }
+            return least.takeIf { spent < owed }?.let { notedPick(OrdinaryClaimTrace.Reason.COMPLETE_FLOOR, it) }
         }
 
         private fun policyFamily(arm: Int): ArmFamily {
@@ -1508,6 +1543,7 @@ class Portfolio(
                     deficit = short
                 }
             }
+            ordinaryClaimTrace?.takeIf { it.accepts(segmentIndex) }?.minimumShortfall = deficit.toLong()
             return owed
         }
 
@@ -1523,6 +1559,8 @@ class Portfolio(
             failed: Boolean,
             failure: Throwable?,
             phase: String,
+            traceMillis: Long? = null,
+            traceRepaid: Long? = null,
         ) {
             val arm = claim.arm
             val account = ledgerFor(arm)
@@ -1543,6 +1581,7 @@ class Portfolio(
             val searchCharge = if (work > 0L || claim.includesWorkRepayment) work else claim.sliceWork
             val checking = if (diagnostics != null) claim.verificationWork else 0L
             val charge = searchCharge + minOf(checking, Long.MAX_VALUE - searchCharge)
+            ordinaryClaimTrace?.settled(claim.segment, work, charge, traceMillis, traceRepaid)
             armWork[arm] += charge
             chargedWork += minOf(charge, Long.MAX_VALUE - chargedWork)
             diagnostics?.onEvent?.invoke(PortfolioEvent.Charged(claim.segment, arm, work, checking, charge, failed))
