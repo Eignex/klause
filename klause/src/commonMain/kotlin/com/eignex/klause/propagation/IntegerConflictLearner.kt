@@ -80,7 +80,11 @@ internal class IntegerConflictLearner(private val state: PropagationState) {
                 it.row.subsumes(row)
             } == true
             if (duplicate) continue
-            val asserts = row.assertsAt(state, trail, budget)
+            val trace = state.selectorGrantTrace
+            val asserts = trace.measureAssertion(AssertionPhase.Total, state) {
+                row.assertsAt(state, trail, budget, trace)
+            }
+            trace?.assertionResult(asserts)
             state.arithmeticLearningTrace?.record("integer.assertion", target.toLong(), trail.toLong(),
                 if (asserts) 1 else 0)
             if (!asserts) continue

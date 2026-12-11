@@ -73,70 +73,81 @@ internal class IntegerConflictRow private constructor(
         return if (next.fitsLong()) next.toLongExact() else null
     }
 
-    fun assertsAt(state: PropagationState, trail: Int, budget: ArithmeticLearningBudget? = null): Boolean {
+    fun assertsAt(state: PropagationState, trail: Int, budget: ArithmeticLearningBudget? = null,
+        trace: SelectorGrantTrace? = null): Boolean {
         if (!state.integerGuardTrueAt(guard, trail)) return false
         budget?.spend(bytes = variables.size.toLong() * 48)
-        val domains = Array(variables.size) {
-            visit(state, budget)
-            domain(state, variables[it], trail)
+        val domains = trace.measureAssertion(AssertionPhase.Domains, state) {
+            Array(variables.size) {
+                visit(state, budget)
+                domain(state, variables[it], trail)
+            }
         }
-        narrowAssertion(state, trail, domains, budget)?.let { return it }
+        narrowAssertion(state, trail, domains, budget, trace)?.let { return it }
         val contributions = Array(variables.size) { BIG_ZERO }
         var minimum = BIG_ZERO
-        for (index in variables.indices) {
-            visit(state, budget)
-            val value = if (coefficients[index] > BIG_ZERO) domains[index].min else domains[index].max
-            scalar(state, budget, coefficients[index], bigIntOf(value))
-            val contribution = coefficients[index] * bigIntOf(value)
-            contributions[index] = contribution
-            scalar(state, budget, minimum, contribution)
-            minimum += contribution
+        trace.measureAssertion(AssertionPhase.WideActivity, state) {
+            for (index in variables.indices) {
+                visit(state, budget)
+                val value = if (coefficients[index] > BIG_ZERO) domains[index].min else domains[index].max
+                scalar(state, budget, coefficients[index], bigIntOf(value))
+                val contribution = coefficients[index] * bigIntOf(value)
+                contributions[index] = contribution
+                scalar(state, budget, minimum, contribution)
+                minimum += contribution
+            }
         }
         if (minimum > bound) return false
-        for (index in variables.indices) {
-            visit(state, budget)
-            val coefficient = coefficients[index]
-            scalar(state, budget, bound, minimum)
-            val next = endpoint(bound - (minimum - contributions[index]), coefficient)
-            val domain = domains[index]
-            val tightens = if (coefficient > BIG_ZERO) next < bigIntOf(domain.max) else next > bigIntOf(domain.min)
-            // Admission certifies a raw bound assertion, without relying on sparse snapping.
-            if (tightens && next.fitsLong() &&
-                state.inDomainAt(variables[index], next.toLongExact(), trail, domain)) return true
+        trace.measureAssertion(AssertionPhase.WideEndpoints, state) {
+            for (index in variables.indices) {
+                visit(state, budget)
+                val coefficient = coefficients[index]
+                scalar(state, budget, bound, minimum)
+                val next = endpoint(bound - (minimum - contributions[index]), coefficient)
+                val domain = domains[index]
+                val tightens = if (coefficient > BIG_ZERO) next < bigIntOf(domain.max) else next > bigIntOf(domain.min)
+                // Admission certifies a raw bound assertion, without relying on sparse snapping.
+                if (tightens && next.fitsLong() &&
+                    state.inDomainAt(variables[index], next.toLongExact(), trail, domain)) return true
+            }
         }
         return false
     }
 
     private fun narrowAssertion(state: PropagationState, trail: Int, domains: Array<IntDomain>,
-        budget: ArithmeticLearningBudget?): Boolean? {
+        budget: ArithmeticLearningBudget?, trace: SelectorGrantTrace?): Boolean? {
         if (!bound.fitsLong()) return null
         budget?.spend(bytes = variables.size.toLong() * Long.SIZE_BYTES)
         val contributions = LongArray(variables.size)
         var minimum = 0L
-        for (index in variables.indices) {
-            visit(state, budget)
-            val coefficient = coefficients[index]
-            if (!coefficient.fitsLong()) return null
-            val value = if (coefficient > BIG_ZERO) domains[index].min else domains[index].max
-            state.checkIntegerWordWork(budget)
-            val contribution = mulExactOrNull(coefficient.toLongExact(), value) ?: return null
-            minimum = addExactOrNull(minimum, contribution) ?: return null
-            contributions[index] = contribution
+        trace.measureAssertion(AssertionPhase.NarrowActivity, state) {
+            for (index in variables.indices) {
+                visit(state, budget)
+                val coefficient = coefficients[index]
+                if (!coefficient.fitsLong()) return null
+                val value = if (coefficient > BIG_ZERO) domains[index].min else domains[index].max
+                state.checkIntegerWordWork(budget)
+                val contribution = mulExactOrNull(coefficient.toLongExact(), value) ?: return null
+                minimum = addExactOrNull(minimum, contribution) ?: return null
+                contributions[index] = contribution
+            }
         }
         val upper = bound.toLongExact()
         if (minimum > upper) return false
-        for (index in variables.indices) {
-            visit(state, budget)
-            state.checkIntegerWordWork(budget)
-            val other = subExactOrNull(minimum, contributions[index]) ?: return null
-            val residual = subExactOrNull(upper, other) ?: return null
-            val coefficient = coefficients[index].toLongExact()
-            if (residual == Long.MIN_VALUE && coefficient == -1L) return null
-            visit(state, budget)
-            val next = if (coefficient > 0) floorDivLong(residual, coefficient) else ceilDivLong(residual, coefficient)
-            val domain = domains[index]
-            val tightens = if (coefficient > 0) next < domain.max else next > domain.min
-            if (tightens && state.inDomainAt(variables[index], next, trail, domain)) return true
+        trace.measureAssertion(AssertionPhase.NarrowEndpoints, state) {
+            for (index in variables.indices) {
+                visit(state, budget)
+                state.checkIntegerWordWork(budget)
+                val other = subExactOrNull(minimum, contributions[index]) ?: return null
+                val residual = subExactOrNull(upper, other) ?: return null
+                val coefficient = coefficients[index].toLongExact()
+                if (residual == Long.MIN_VALUE && coefficient == -1L) return null
+                visit(state, budget)
+                val next = if (coefficient > 0) floorDivLong(residual, coefficient) else ceilDivLong(residual, coefficient)
+                val domain = domains[index]
+                val tightens = if (coefficient > 0) next < domain.max else next > domain.min
+                if (tightens && state.inDomainAt(variables[index], next, trail, domain)) return true
+            }
         }
         return false
     }
