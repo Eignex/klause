@@ -1,5 +1,7 @@
 package com.eignex.klause.backtrack
 
+import com.eignex.klause.factor.bool.ClausePropagator
+import com.eignex.klause.ir.Lit
 import com.eignex.klause.lp.engine.FloatLpResult
 import com.eignex.klause.lp.engine.LpFloatTermination
 import com.eignex.klause.lp.engine.LpColumnId
@@ -8,6 +10,8 @@ import com.eignex.klause.lp.relaxation.LpRelaxation
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.factorAt
 import com.eignex.klause.propagation.isLazyReason
+import com.eignex.klause.propagation.learnedClauseOrigin
+import com.eignex.klause.propagation.learnedClausePermanent
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.incumbent.VerifiedIncumbent
 import com.eignex.klause.solver.search.SearchDecision
@@ -152,10 +156,11 @@ internal class ReceiverWindowTrace(
             val domain = session.intDomain(variable)
             val reason = state.intMaxReason[variable]
             val antecedents = state.intMaxAntecedents[variable]
+            val factor = if (reason in 0 until state.totalFactorCount) state.factorAt(reason) else null
             val kind = when {
                 reason < 0 -> "Premiseless"
-                reason >= state.totalFactorCount -> "Retired"
-                else -> state.factorAt(reason)::class.simpleName ?: "Unnamed"
+                factor == null -> "Retired"
+                else -> factor::class.simpleName ?: "Unnamed"
             }
             val source = when {
                 reason < 0 -> "none"
@@ -163,9 +168,20 @@ internal class ReceiverWindowTrace(
                 else -> "learned"
             }
             val literalPrefix = antecedents?.take(24)?.joinToString(",") ?: "-"
+            val clause = factor as? ClausePropagator
+            val learnedIndex = (reason - state.baseFactorCount).takeIf {
+                it >= 0 && clause != null && !state.incremental
+            }
+            val origin = learnedIndex?.let(state::learnedClauseOrigin)
+            val permanent = learnedIndex?.let(state::learnedClausePermanent)
+            val clauseTerms = clause?.literals?.joinToString(",") { literal ->
+                val atom = Lit.variable(literal) - state.problem.numBoolVars
+                if (atom < 0) "$literal:bool"
+                else "$literal:${state.atoms.intVar[atom]}:${state.atoms.kind[atom]}:${state.atoms.threshold[atom]}"
+            } ?: "-"
             record("bound $slices $sliceQueries $column $variable ${domain.min} ${domain.max} " +
                 "${session.decisionLevel} ${state.undo.size} $reason $source $kind " +
-                "${isLazyReason(antecedents)} ${antecedents?.size ?: 0} $literalPrefix")
+                "${isLazyReason(antecedents)} ${antecedents?.size ?: 0} $literalPrefix $origin $permanent $clauseTerms")
         }
     }
 
