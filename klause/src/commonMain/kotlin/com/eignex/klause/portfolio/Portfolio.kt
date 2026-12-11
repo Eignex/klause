@@ -16,6 +16,7 @@ import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.SearchInitializationCancelled
 import com.eignex.klause.solver.SliceWorkAccounting
 import com.eignex.klause.solver.SolveResult
+import com.eignex.klause.solver.TraceCandidateKind
 import com.eignex.klause.solver.incumbent.Candidate
 import com.eignex.klause.solver.incumbent.CandidateVerifier
 import com.eignex.klause.solver.incumbent.CompletedEngineResult
@@ -640,7 +641,7 @@ class Portfolio(
                 val slice = claim.proofSlice
                 val observedSearch = if (slice != null) handle as? FiniteModelTraceSearch else null
                 if (observedSearch != null && slice != null) {
-                    slice.modelProbeAvailable = observedSearch.installFiniteModelObserver(slice::recordModel)
+                    slice.modelProbeAvailable = observedSearch.installFiniteModelObserver(slice::recordCandidate)
                 }
                 // A terminal verdict means the arm finished; null means the slice ended with the search paused.
                 val outcome = try {
@@ -918,8 +919,20 @@ class Portfolio(
         var firstModelWork: Long? = null
         var firstModelLocallyAccepted: Boolean? = null
         var drainsAtFirstModel: Int? = null
+        var candidateCount = 0
+        var firstCandidateKind: String? = null
+        var firstCandidateWork: Long? = null
+        var drainsAtFirstCandidate: Int? = null
+        var firstLocallyAcceptedKind: String? = null
 
-        fun recordModel(work: Long, accepted: Boolean) {
+        fun recordCandidate(work: Long, accepted: Boolean, kind: TraceCandidateKind) {
+            if (candidateCount++ == 0) {
+                firstCandidateKind = kind.name
+                firstCandidateWork = work
+                drainsAtFirstCandidate = drainCount
+            }
+            if (accepted && firstLocallyAcceptedKind == null) firstLocallyAcceptedKind = kind.name
+            if (kind != TraceCandidateKind.FINITE_MODEL) return
             if (accepted) locallyAcceptedModels++
             if (modelCount++ != 0) return
             firstModelWork = work
@@ -1006,9 +1019,9 @@ class Portfolio(
     ) {
         private val tracedProofArm =
             if (traceProofSlices && lanes == 1 && diagnostics == null && onProgress != null) {
-                workers.indexOfFirst { it.label == "bt/satOptimized" }
+                workers.indexOfFirst { it.label == "bt/lp-aggressive" }
             } else -1
-        private val proofSlices = if (tracedProofArm >= 0) ArrayList<PortfolioEvent.ProofSlice>(6) else null
+        private val proofSlices = if (tracedProofArm >= 0) ArrayList<PortfolioEvent.ProofSlice>(8) else null
         private val scopedReward = if (rewardPolicy is SourceRateReward)
             rewardPolicy.fresh(workers.map { it.family }) else rewardPolicy
         val pricesAcceptedGains: Boolean get() = scopedReward is SourceRateReward
@@ -1273,7 +1286,7 @@ class Portfolio(
                     val started = runTimeSource.markNow()
                     val slices = proofSlices
                     var previousImport: ((SharingChannel, Long, Int) -> Unit)? = null
-                    val tracedMeter = if (slices != null && claim.arm == tracedProofArm && slices.size < 6 &&
+                    val tracedMeter = if (slices != null && claim.arm == tracedProofArm && slices.size < 8 &&
                         claim.selectedPhase == PortfolioPhase.FEASIBILITY
                     ) {
                         val retained = handles[claim.arm] as? ResumableSearch
@@ -1673,6 +1686,8 @@ class Portfolio(
                     slice.firstCheck, slice.drainCount, slice.imports, slice.otherImportCount, slice.otherImports,
                     slice.modelProbeAvailable, slice.modelCount, slice.locallyAcceptedModels, slice.firstModelWork,
                     slice.firstModelLocallyAccepted, slice.drainsAtFirstModel,
+                    slice.candidateCount, slice.firstCandidateKind, slice.firstCandidateWork,
+                    slice.drainsAtFirstCandidate, slice.firstLocallyAcceptedKind,
                 ))
             }
             val reward = if (failed || claim.fault != null) {
