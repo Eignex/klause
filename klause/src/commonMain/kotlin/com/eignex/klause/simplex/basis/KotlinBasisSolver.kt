@@ -90,12 +90,12 @@ internal class KotlinBasisSolver private constructor(
         get() {
             requireOpen()
             val current = cache ?: return 0
-            return current.factors.lower.nnz + current.ft.upperEntries + current.ft.transformEntries
+            return current.factors.lower.nnz + current.upperEntries + current.transformEntries
         }
     override val updateCount: Int
         get() {
             requireOpen()
-            return cache?.ft?.updateCount ?: 0
+            return cache?.updateCount ?: 0
         }
     override val rcond: Double
         get() {
@@ -104,7 +104,7 @@ internal class KotlinBasisSolver private constructor(
             var smallest = Double.POSITIVE_INFINITY
             var largest = 0.0
             for (j in 0 until n) {
-                val pivot = abs(current.ft.upper.columns[j][j])
+                val pivot = abs(current.pivot(j))
                 smallest = min(smallest, pivot)
                 largest = max(largest, pivot)
             }
@@ -546,7 +546,7 @@ internal class KotlinBasisSolver private constructor(
         }
     }
 
-    internal val lastUpdateWork: ForrestTomlinWork? get() = cache?.ft?.lastUpdateWork
+    internal val lastUpdateWork: ForrestTomlinWork? get() = cache?.lastUpdateWork
 
     override fun solveQuality(rhs: DoubleArray, solution: IndexedVector, transpose: Boolean): BasisSolveQuality {
         requireOpen()
@@ -586,10 +586,10 @@ internal class KotlinBasisSolver private constructor(
         override val sharesSource: Boolean = true
         override val dimension: Int = n
         override val entries: Long = observed.factors.lower.nnz.toLong() +
-            observed.ft.upperEntries + observed.ft.transformEntries
+            observed.upperEntries + observed.transformEntries
         override val additionalWork: Long = 56L * n +
             2L * (observed.factors.lower.nnz.toLong() + observed.factors.upper.nnz) +
-            4L * observed.ft.updateCount + 64L
+            4L * observed.updateCount + 64L
 
         override fun create(
             columns: IntArray,
@@ -613,8 +613,7 @@ internal class KotlinBasisSolver private constructor(
             var published = false
             try {
                 val factors = observed.factors
-                val ft = observed.ft.fork { !valid() } ?: return null
-                copied.cache = BasisSolveCache(factors, densityThreshold, ft)
+                copied.cache = observed.fork(densityThreshold) { !valid() } ?: return null
                 copied.columns = this@KotlinBasisSolver.columns.copyOf()
                 copied.unitRows = this@KotlinBasisSolver.unitRows.copyOf()
                 copied.retainedOrder = factors.symbolic
@@ -642,7 +641,7 @@ internal class KotlinBasisSolver private constructor(
         if (closed || singular) return null
         val current = cache ?: return null
         // FT transforms change the source elimination problem; their triangular labels are not LU pivots.
-        if (current.ft.updateCount != 0 || !columns.contentEquals(current.factors.basisColumns) ||
+        if (current.updateCount != 0 || !columns.contentEquals(current.factors.basisColumns) ||
             !unitRows.contentEquals(current.factors.basisUnitRows)
         ) {
             return null
@@ -722,13 +721,37 @@ internal class KotlinBasisSolver private constructor(
 internal class BasisSolveCache(
     val factors: LuFactors,
     threshold: Double,
-    val ft: ForrestTomlinFactors = ForrestTomlinFactors(factors),
+    updates: ForrestTomlinFactors? = null,
 ) {
+    // A prepared basis can be superseded before its first solve. Reports and ordering only need the published LU.
+    private var updates = updates
+    val ft: ForrestTomlinFactors
+        get() = updates ?: ForrestTomlinFactors(factors).also { updates = it }
+    val upperEntries: Int get() = updates?.upperEntries ?: factors.upper.nnz
+    val transformEntries: Int get() = updates?.transformEntries ?: 0
+    val updateCount: Int get() = updates?.updateCount ?: 0
+    val lastUpdateWork: ForrestTomlinWork? get() = updates?.lastUpdateWork
 
-    private val reachWorkspace = BasisReachWorkspace(factors.lower.rows)
-    val lower = HyperSparseSolve(factors.lower, lower = true, unitDiagonal = true, threshold, reachWorkspace)
-    val upper = HyperSparseSolve(ft.upper, lower = false, unitDiagonal = false, threshold, reachWorkspace)
-    val lowerTranspose = HyperSparseSolve(factors.lowerTranspose, lower = false, unitDiagonal = true, threshold,
-        reachWorkspace)
-    val upperTranspose = HyperSparseSolve(ft.transpose, lower = true, unitDiagonal = false, threshold, reachWorkspace)
+    fun pivot(column: Int): Double = updates?.let { it.upper.columns[column][column] } ?: factors.upper[column, column]
+
+    fun fork(threshold: Double, cancelled: () -> Boolean): BasisSolveCache? {
+        if (cancelled()) return null
+        val copied = updates?.let { it.fork(cancelled) ?: return null }
+        return BasisSolveCache(factors, threshold, copied)
+    }
+
+    private val triangular by lazy(LazyThreadSafetyMode.NONE) { TriangularSolves(factors, ft, threshold) }
+    val lower: HyperSparseSolve get() = triangular.lower
+    val upper: HyperSparseSolve get() = triangular.upper
+    val lowerTranspose: HyperSparseSolve get() = triangular.lowerTranspose
+    val upperTranspose: HyperSparseSolve get() = triangular.upperTranspose
+
+    private class TriangularSolves(factors: LuFactors, ft: ForrestTomlinFactors, threshold: Double) {
+        private val reachWorkspace = BasisReachWorkspace(factors.lower.rows)
+        val lower = HyperSparseSolve(factors.lower, lower = true, unitDiagonal = true, threshold, reachWorkspace)
+        val upper = HyperSparseSolve(ft.upper, lower = false, unitDiagonal = false, threshold, reachWorkspace)
+        val lowerTranspose = HyperSparseSolve(factors.lowerTranspose, lower = false, unitDiagonal = true, threshold,
+            reachWorkspace)
+        val upperTranspose = HyperSparseSolve(ft.transpose, lower = true, unitDiagonal = false, threshold, reachWorkspace)
+    }
 }
