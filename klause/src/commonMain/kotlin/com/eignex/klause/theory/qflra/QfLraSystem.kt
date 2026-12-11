@@ -37,6 +37,8 @@ import com.eignex.klause.solver.search.SearchIntValue
 import com.eignex.klause.solver.search.SearchRealValue
 import com.eignex.klause.solver.search.SourceBoundAtom
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.PrimaryWorkerStage
+import com.eignex.klause.util.measurePrimaryWorkerCost
 import com.eignex.klause.util.pollStop
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.MutableIntObjectMap
@@ -163,67 +165,73 @@ internal class LiveQfLraSystem(
     }.toMap()
     private val canonicalTerms = HashMap<Map<Int, BigFraction>, Map<Int, BigFraction>>()
     private val initialTerms = if (strictMargin) null else HashSet<SmtTermKey>()
-    private val preparedTerms = buildMap {
-        val shared = HashMap<SmtTermKey, SmtRowKeys>()
-        for ((factorIndex, forms) in rowForms.withIndex()) {
-            val linearForm = source.factors[factorIndex].linearForm
-            val rows = linearForm?.rows.orEmpty()
-            for ((rowIndex, form) in forms.withIndex()) {
-                val row = rows[rowIndex]
-                preparationStop.charge(row.size.toLong() + 1L)
-                if (preparationStop.pollStop()) return@buildMap
-                val positive = SmtTermKey(form.ordered.row(BigFraction.ZERO, false))
-                val keys = shared.getOrPut(positive) {
-                    SmtRowKeys(positive, SmtTermKey(form.ordered.negatedRow(BigFraction.ZERO, false)))
-                }
-                put(form.ordered, keys)
-                if (marginColumn != null) {
-                    keys.includeStrictSides(form.relation, form.strict, form.hasReals)
-                    if (row.activator != LinearRow.ALWAYS) {
-                        keys.includeStrictSides(form.relation.complemented(), !form.strict, form.hasReals)
+    private val preparedTerms = measurePrimaryWorkerCost(PrimaryWorkerStage.SOURCE_LAYOUT_KEYS) {
+        buildMap {
+            val shared = HashMap<SmtTermKey, SmtRowKeys>()
+            for ((factorIndex, forms) in rowForms.withIndex()) {
+                val linearForm = source.factors[factorIndex].linearForm
+                val rows = linearForm?.rows.orEmpty()
+                for ((rowIndex, form) in forms.withIndex()) {
+                    val row = rows[rowIndex]
+                    preparationStop.charge(row.size.toLong() + 1L)
+                    if (preparationStop.pollStop()) return@buildMap
+                    val positive = SmtTermKey(form.ordered.row(BigFraction.ZERO, false))
+                    val keys = shared.getOrPut(positive) {
+                        SmtRowKeys(positive, SmtTermKey(form.ordered.negatedRow(BigFraction.ZERO, false)))
+                    }
+                    put(form.ordered, keys)
+                    if (marginColumn != null) {
+                        keys.includeStrictSides(form.relation, form.strict, form.hasReals)
+                        if (row.activator != LinearRow.ALWAYS) {
+                            keys.includeStrictSides(form.relation.complemented(), !form.strict, form.hasReals)
+                        }
+                    }
+                    if (initialTerms != null && linearForm !is LinearForm.Disjunction &&
+                        row.activator == LinearRow.ALWAYS && !form.hasBooleanTerms
+                    ) {
+                        initialTerms += keys.positive
                     }
                 }
-                if (initialTerms != null && linearForm !is LinearForm.Disjunction &&
-                    row.activator == LinearRow.ALWAYS && !form.hasBooleanTerms
-                ) {
-                    initialTerms += keys.positive
-                }
             }
         }
     }
-    private val normalized = HashMap<SmtTermKey, SmtTermSlot>().apply {
-        for (keys in preparedTerms.values) {
-            preparationStop.charge(1L)
-            if (preparationStop.pollStop()) return@apply
-            getOrPut(keys.positive) {
-                preparationStop.charge(16L * (keys.positive.columns.size + 1L))
-                SmtTermSlot(intern(keys.positive.expression(), declaredFixed))
-            }
-        }
-    }
-    private val terms = buildList {
-        for ((key, slot) in normalized) {
-            if (initialTerms == null || key in initialTerms) add(slot.term.coefficients)
-        }
-        if (marginColumn != null) {
-            val installed = HashSet<SmtTermKey>()
+    private val normalized = measurePrimaryWorkerCost(PrimaryWorkerStage.SOURCE_LAYOUT_NORMALIZE) {
+        HashMap<SmtTermKey, SmtTermSlot>().apply {
             for (keys in preparedTerms.values) {
                 preparationStop.charge(1L)
-                if (preparationStop.pollStop()) return@buildList
-                for (key in keys.strictSides()) {
-                    if (!installed.add(key)) continue
-                    preparationStop.charge(16L * (key.columns.size + 1L))
-                    if (preparationStop.pollStop()) return@buildList
-                    val interior = key.withMargin(marginColumn, true)
-                    val slot = normalized.getOrPut(interior) {
-                        SmtTermSlot(intern(interior.expression(), declaredFixed))
-                    }
-                    interior.slot = slot
-                    add(slot.term.coefficients)
+                if (preparationStop.pollStop()) return@apply
+                getOrPut(keys.positive) {
+                    preparationStop.charge(16L * (keys.positive.columns.size + 1L))
+                    SmtTermSlot(intern(keys.positive.expression(), declaredFixed))
                 }
             }
         }
-    }.filter { it.size != 1 }.distinct()
+    }
+    private val terms = measurePrimaryWorkerCost(PrimaryWorkerStage.SOURCE_LAYOUT_DEFINITIONS) {
+        buildList {
+            for ((key, slot) in normalized) {
+                if (initialTerms == null || key in initialTerms) add(slot.term.coefficients)
+            }
+            if (marginColumn != null) {
+                val installed = HashSet<SmtTermKey>()
+                for (keys in preparedTerms.values) {
+                    preparationStop.charge(1L)
+                    if (preparationStop.pollStop()) return@buildList
+                    for (key in keys.strictSides()) {
+                        if (!installed.add(key)) continue
+                        preparationStop.charge(16L * (key.columns.size + 1L))
+                        if (preparationStop.pollStop()) return@buildList
+                        val interior = key.withMargin(marginColumn, true)
+                        val slot = normalized.getOrPut(interior) {
+                            SmtTermSlot(intern(interior.expression(), declaredFixed))
+                        }
+                        interior.slot = slot
+                        add(slot.term.coefficients)
+                    }
+                }
+            }
+        }.filter { it.size != 1 }.distinct()
+    }
     private val appendedDefinitions = HashMap<Int, Map<Int, BigFraction>>()
     private val definitions = terms.withIndex().associate { (index, term) ->
         term to pointColumns + index
@@ -348,40 +356,45 @@ internal class LiveQfLraSystem(
 
     fun install(): Boolean {
         if (preparationStop()) return false
-        val structural = sourceColumns.map { column ->
-            ExactLpColumn(
-                ExactLpBounds(
-                    column.lower?.let { ExactLpSide(ExactLpNumber.of(it.value + column.origin.value)) },
-                    column.upper?.let { ExactLpSide(ExactLpNumber.of(it.value + column.origin.value)) },
-                ),
-                integral = column.integral,
-                tag = column.tag,
-            )
-        } + if (marginColumn == null) emptyList() else listOf(ExactLpColumn(
-            ExactLpBounds(ExactLpSide(ExactLpNumber.of(0L)), ExactLpSide(ExactLpNumber.of(1L))),
-            integral = false,
-        ))
-        val logical = List(terms.size) { ExactLpColumn(ExactLpBounds(), integral = false) }
-        val entries = List(pointColumns) { ArrayList<ExactLpEntry>() }
-        terms.forEachIndexed { row, term ->
-            for ((column, coefficient) in term) {
-                if (column in entries.indices && !coefficient.isZero) {
-                    entries[column] += ExactLpEntry(row, ExactLpNumber.of(coefficient.negated()))
+        val columns = measurePrimaryWorkerCost(PrimaryWorkerStage.SOURCE_INSTALL_COLUMNS) {
+            val structural = sourceColumns.map { column ->
+                ExactLpColumn(
+                    ExactLpBounds(
+                        column.lower?.let { ExactLpSide(ExactLpNumber.of(it.value + column.origin.value)) },
+                        column.upper?.let { ExactLpSide(ExactLpNumber.of(it.value + column.origin.value)) },
+                    ),
+                    integral = column.integral,
+                    tag = column.tag,
+                )
+            } + if (marginColumn == null) emptyList() else listOf(ExactLpColumn(
+                ExactLpBounds(ExactLpSide(ExactLpNumber.of(0L)), ExactLpSide(ExactLpNumber.of(1L))),
+                integral = false,
+            ))
+            structural + List(terms.size) { ExactLpColumn(ExactLpBounds(), integral = false) }
+        }
+        val entries = measurePrimaryWorkerCost(PrimaryWorkerStage.SOURCE_INSTALL_ENTRIES) {
+            val byColumn = List(pointColumns) { ArrayList<ExactLpEntry>() }
+            terms.forEachIndexed { row, term ->
+                for ((column, coefficient) in term) {
+                    if (column in byColumn.indices && !coefficient.isZero) {
+                        byColumn[column] += ExactLpEntry(row, ExactLpNumber.of(coefficient.negated()))
+                    }
                 }
             }
+            byColumn
         }
-        return lp.install(
-            source,
+        val model = measurePrimaryWorkerCost(PrimaryWorkerStage.SOURCE_INSTALL_MODEL) {
             ExactLpModel(
                 entries,
                 List(terms.size) { ExactLpNumber.of(0L) },
-                structural + logical,
+                columns,
                 List(terms.size) { ExactLpRow() },
                 ExactLpObjective(List(pointColumns + terms.size) {
                     ExactLpNumber.of(if (it == marginColumn) -1L else 0L)
                 }),
-            ),
-        )
+            )
+        }
+        return lp.install(source, model)
     }
 
     fun assertRow(row: ExactRationalInequality, premise: SearchAtomPremise): Boolean = assertTerms(
@@ -588,7 +601,7 @@ internal class LiveQfLraSystem(
                 assertionCost.boundCalls++
                 assertionCost.boundSides += bounds.size
             }
-            lp.assertBounds(bounds)
+            measurePrimaryWorkerCost(PrimaryWorkerStage.BOUND_COMMIT) { lp.assertBounds(bounds) }
         }
 
     private fun prepareBound(
@@ -598,6 +611,17 @@ internal class LiveQfLraSystem(
         strict: Boolean,
         premise: SearchAtomPremise,
         beforeDefinition: () -> Boolean = { true },
+    ): LpPremisedBound? = measurePrimaryWorkerCost(PrimaryWorkerStage.TERM_PREPARE) {
+        buildBound(key, upper, threshold, strict, premise, beforeDefinition)
+    }
+
+    private fun buildBound(
+        key: SmtTermKey,
+        upper: Boolean,
+        threshold: BigFraction,
+        strict: Boolean,
+        premise: SearchAtomPremise,
+        beforeDefinition: () -> Boolean,
     ): LpPremisedBound? {
         val fixed = rootFixedColumns(key.columns)
         val slot = if (fixed.isEmpty()) {
@@ -642,15 +666,17 @@ internal class LiveQfLraSystem(
             val next = state.model.numVars
             val appended = measureAssertion({ assertionCost.definitionNs += it }) {
                 if (observeAssertionCost) assertionCost.definitionAppends++
-                lp.append(
-                    LpScopedRow(
-                        id,
-                        coefficients.map { it.key to ExactLpNumber.of(it.value.negated()) },
-                        ExactLpNumber.of(0L),
-                        ExactLpColumn(ExactLpBounds(), integral = false),
-                    ),
-                    scoped = false,
-                )
+                measurePrimaryWorkerCost(PrimaryWorkerStage.DEFINITION_APPEND) {
+                    lp.append(
+                        LpScopedRow(
+                            id,
+                            coefficients.map { it.key to ExactLpNumber.of(it.value.negated()) },
+                            ExactLpNumber.of(0L),
+                            ExactLpColumn(ExactLpBounds(), integral = false),
+                        ),
+                        scoped = false,
+                    )
+                }
             }
             if (!appended) return null
             appendedDefinitions[next] = coefficients
