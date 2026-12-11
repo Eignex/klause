@@ -511,10 +511,12 @@ internal fun propagateLinearInterval(
         val c = coeffs[i]
         val min = d.min
         val max = d.max
-        // Signed 32-bit operands fit both endpoint products in a word.
-        val productBits = (c xor (c shr 63)) or (min xor (min shr 63)) or (max xor (max shr 63))
-        if (productBits ushr 31 != 0L && (mulOverflows(c, min) || mulOverflows(c, max))) {
-            return linearFeasible128(state, coeffs, vars, lower, upper, hasLower, hasUpper, excludesPoint)
+        // Binary endpoints cannot overflow a product. Signed 32-bit operands also fit in a word.
+        if ((min or max) ushr 1 != 0L) {
+            val productBits = (c xor (c shr 63)) or (min xor (min shr 63)) or (max xor (max shr 63))
+            if (productBits ushr 31 != 0L && (mulOverflows(c, min) || mulOverflows(c, max))) {
+                return linearFeasible128(state, coeffs, vars, lower, upper, hasLower, hasUpper, excludesPoint)
+            }
         }
         val a = c * min
         val b = c * max
