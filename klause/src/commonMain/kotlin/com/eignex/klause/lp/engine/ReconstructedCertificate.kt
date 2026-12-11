@@ -5,6 +5,8 @@ import com.eignex.klause.simplex.exact.ExactSimplexBound
 import com.eignex.klause.simplex.exact.Frac128
 import com.eignex.klause.simplex.exact.Frac128Ops
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.PrimaryWorkerStage
+import com.eignex.klause.util.measurePrimaryWorkerCost
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
@@ -103,39 +105,43 @@ private class FixedReconstructionVerifier(
     fun point(primal: List<BigFraction>): ReconstructedPoint? {
         meter.storage(a.size.toLong() * 32L)
         val x = primal.map { from(it) }.toMutableList()
-        x.addAll(activities(x))
-        var value = from(a.constant)
-        for (j in x.indices) {
-            val bounds = a.bounds[j]
-            bounds.lower?.let {
-                val compare = compare(x[j], from(it.number.value))
-                if (compare < 0 || (compare == 0 && it.strict)) {
-                    pointRejection = classifyPointRejection(j, a.n, compare == 0 && it.strict)
-                    return null
+        x.addAll(measurePrimaryWorkerCost(PrimaryWorkerStage.LP_CERT_ACTIVITY) { activities(x) })
+        val sourceObjective = measurePrimaryWorkerCost(PrimaryWorkerStage.LP_CERT_BOUNDS) {
+            var value = from(a.constant)
+            for (j in x.indices) {
+                val bounds = a.bounds[j]
+                bounds.lower?.let {
+                    val compare = compare(x[j], from(it.number.value))
+                    if (compare < 0 || (compare == 0 && it.strict)) {
+                        pointRejection = classifyPointRejection(j, a.n, compare == 0 && it.strict)
+                        return null
+                    }
                 }
-            }
-            bounds.upper?.let {
-                val compare = compare(x[j], from(it.number.value))
-                if (compare > 0 || (compare == 0 && it.strict)) {
-                    pointRejection = classifyPointRejection(j, a.n, compare == 0 && it.strict)
-                    return null
+                bounds.upper?.let {
+                    val compare = compare(x[j], from(it.number.value))
+                    if (compare > 0 || (compare == 0 && it.strict)) {
+                        pointRejection = classifyPointRejection(j, a.n, compare == 0 && it.strict)
+                        return null
+                    }
                 }
+                if (a.costs[j].isZero) meter.step()
+                else value = plus(value, times(from(a.costs[j]), x[j]))
             }
-            if (a.costs[j].isZero) meter.step()
-            else value = plus(value, times(from(a.costs[j]), x[j]))
+            plus(times(value, reciprocal(from(a.scale))), from(a.external))
         }
-        val sourceObjective = plus(times(value, reciprocal(from(a.scale))), from(a.external))
-        // The fixed conversion preserves the structural coordinates exactly.
-        val coordinates = List(x.size) { column ->
-            if (column < primal.size) meter.fraction(primal[column]) else big(x[column])
+        return measurePrimaryWorkerCost(PrimaryWorkerStage.LP_CERT_EXPORT) {
+            // The fixed conversion preserves the structural coordinates exactly.
+            val coordinates = List(x.size) { column ->
+                if (column < primal.size) meter.fraction(primal[column]) else big(x[column])
+            }
+            val sourcePrimal = List(a.n) {
+                if (a.origins[it].isZero) {
+                    meter.step()
+                    coordinates[it]
+                } else big(plus(x[it], from(a.origins[it])))
+            }
+            ReconstructedPoint(a.witness(sourcePrimal, big(sourceObjective)), coordinates)
         }
-        val sourcePrimal = List(a.n) {
-            if (a.origins[it].isZero) {
-                meter.step()
-                coordinates[it]
-            } else big(plus(x[it], from(a.origins[it])))
-        }
-        return ReconstructedPoint(a.witness(sourcePrimal, big(sourceObjective)), coordinates)
     }
 
     private fun activities(point: List<Frac128>): List<Frac128> {
@@ -384,14 +390,20 @@ private class ReconstructionRun(
         meter.phase = ReconstructionPhase.POINT
         meter.pointChecks++
         val checked = try {
-            val verifier = FixedReconstructionVerifier(a, meter)
-            verifier.point(candidate).also { pointRejection = verifier.pointRejection }
+            measurePrimaryWorkerCost(PrimaryWorkerStage.LP_CERT_FIXED_POINT) {
+                val verifier = FixedReconstructionVerifier(a, meter)
+                verifier.point(candidate).also { pointRejection = verifier.pointRejection }
+            }
         } catch (_: ReconstructionOverflow) {
             meter.verificationRestarts++
-            val verifier = BigReconstructionVerifier(a, meter)
-            verifier.point(candidate).also { pointRejection = verifier.pointRejection }
+            measurePrimaryWorkerCost(PrimaryWorkerStage.LP_CERT_BIG_POINT) {
+                val verifier = BigReconstructionVerifier(a, meter)
+                verifier.point(candidate).also { pointRejection = verifier.pointRejection }
+            }
         } ?: return
-        val matches = statusesMatch(checked.coordinates, basis)
+        val matches = measurePrimaryWorkerCost(PrimaryWorkerStage.LP_CERT_STATUS) {
+            statusesMatch(checked.coordinates, basis)
+        }
         meter.step()
         meter.pointSuccesses++
         if (point == null || checked.witness.objective < requireNotNull(point).witness.objective) {
@@ -645,23 +657,27 @@ private fun reconstructCandidates(
     try {
         val inputTimer = inputObserver?.let { LpPhaseTimer(it, LpSolvePhase.BOUND_RECONSTRUCTION_INPUT) }
         var inputComplete = false
-        val authority = try {
-            meter.step()
-            if ((primal != null && primalSize != columns) || (duals != null && dualSize != rows) ||
-                (ray != null && raySize != rows)
-            ) {
-                throw ReconstructionStop(ReconstructionDecline.INVALID_INPUT)
+        val authority = measurePrimaryWorkerCost(PrimaryWorkerStage.LP_CERT_INPUT) {
+            try {
+                meter.step()
+                if ((primal != null && primalSize != columns) || (duals != null && dualSize != rows) ||
+                    (ray != null && raySize != rows)
+                ) {
+                    throw ReconstructionStop(ReconstructionDecline.INVALID_INPUT)
+                }
+                validate(meter)
+                capture(meter).also { inputComplete = true }
+            } finally {
+                inputTimer?.finish(if (inputComplete) "CAPTURED" else "DECLINED", meter.spentWork)
             }
-            validate(meter)
-            capture(meter).also { inputComplete = true }
-        } finally {
-            inputTimer?.finish(if (inputComplete) "CAPTURED" else "DECLINED", meter.spentWork)
         }
         val current = ReconstructionRun(authority, meter, compactBound)
         run = current
         meter.storage((primalSize.toLong() + dualSize + raySize) * 24L)
         val x = primal?.let { values ->
-            values(meter).mapIndexed { j, value -> meter.fraction(value - authority.origins[j]) }
+            measurePrimaryWorkerCost(PrimaryWorkerStage.LP_CERT_PRIMAL) {
+                values(meter).mapIndexed { j, value -> meter.fraction(value - authority.origins[j]) }
+            }
         }
         fun checkPoint() {
             if (x == null) return
