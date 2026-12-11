@@ -517,7 +517,14 @@ internal class ResumableMinimize(
                 sink.lp::observeDirectionalBranch, charge = { lpEngine.noteNodeOverhead(it) },
                 applyAdvice = params.lpDirectionalAdvice,
                 numericalCheckedHistory = !params.lpDirectionalGains && solver.lpSolveContext.numericalDeductions &&
-                    problem.numRealVars > 0 && (problem.numIntVars > 0 || problem.numBoolVars > 0))
+                    problem.numRealVars > 0 && (problem.numIntVars > 0 || problem.numBoolVars > 0),
+                finiteBoundCensusOwner = if (solver.lpFiniteBoundCensus && !params.lpDirectionalGains &&
+                    pausable && !rebindable && solver.lpSolveContext.numericalDeductions && problem.numRealVars == 0
+                ) {
+                    { model -> lpEngine.ownsCheckedBranchPoint(model) }
+                } else {
+                    null
+                })
         } else
             null
 
@@ -739,7 +746,7 @@ internal class ResumableMinimize(
         if (!deferredInstallation) checkInitialization()
         run = searchSession.openRun(problem.numBoolVars, traversal).also {
             it.recordComponentStops = params.onEvent != null
-            it.onChargedDecision = lpHints?.chargedDecisionReceipt(params.cancellation)
+            it.onChargedDecision = lpHints?.chargedDecisionReceipt(params.cancellation) { session.decisionLevel }
         }
         initialWork = slice.spent()
     }.iterator()
@@ -1798,7 +1805,9 @@ internal class ResumableMinimize(
 
         override fun orderAlternatives(variable: VarRef, alternatives: List<SearchDecision>): List<SearchDecision> {
             val passive = lpHints?.orderAlternatives(variable, alternatives, params.cancellation) ?: alternatives
-            val ordered = lpHints?.orderCheckedHistory(lpEngine, variable, passive) ?: passive
+            val ordered = lpHints?.orderCheckedHistory(
+                lpEngine, variable, passive, allowCensus = sourcePreference == null,
+            ) ?: passive
             if (sourcePreference != null) {
                 val first = ordered.firstOrNull()
                 if (first === alternatives.firstOrNull()) sourceDecision = first
