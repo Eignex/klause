@@ -31,18 +31,18 @@ internal class LearnedIntegerPropagator(
         if (row.guard == Lit.NONE) emptyIntArray() else intArrayOf(Lit.variable(row.guard))
     override val intVars: IntArray = row.variables
     internal val compact: LinearPropagator? = compactRow()
+    private var eligibleForSelectorDeferral = false
     private val wordSafe = admissionState != null && compact != null && wordActivityFits(compact, admissionState)
-    private val eligibleForSelectorDeferral = admissionState != null &&
-        admissionState.selectorAmoWindow == SelectorAmoWindow.BeforeIncumbent &&
-        compact != null && compact.bound == 1L && row.guard == Lit.NONE &&
-        isBinaryAtMostOne(compact, admissionState)
     override val initialIntEventWatches: IntArray = compact?.initialIntEventWatches ?: IntArray(intVars.size * 2) {
         IntEvent.pack(intVars[it / 2], if (it % 2 == 0) IntEvent.LB_RAISED else IntEvent.UB_LOWERED)
     }
 
     override fun propagate(state: PropagationState, factorId: Int): Boolean {
         if (outsidePublicationSubtree) return true
-        if (eligibleForSelectorDeferral && state.selectorAmoWindow == SelectorAmoWindow.BetweenIncumbents) {
+        val learnedIndex = factorId - state.baseFactorCount
+        if (eligibleForSelectorDeferral && state.selectorAmoWindow == SelectorAmoWindow.BetweenIncumbents &&
+            learnedIndex >= 0 && state.recentSelectorAmoIndex == learnedIndex
+        ) {
             state.selectorAmoDeferredWakes++
             return true
         }
@@ -58,17 +58,15 @@ internal class LearnedIntegerPropagator(
         } finally {
             if (!initial && (!consistent || state.propagations != propagationsBefore)) {
                 state.integerRowPostInitialUsefulFires++
+                if (eligibleForSelectorDeferral && learnedIndex >= 0 &&
+                    state.selectorAmoWindow == SelectorAmoWindow.BeforeIncumbent
+                ) {
+                    state.recentSelectorAmoIndex = learnedIndex
+                }
             }
             state.integerRowPropagationWork += state.work - workBefore
         }
     }
-
-    private fun isBinaryAtMostOne(linear: LinearPropagator, state: PropagationState): Boolean =
-        intVars.indices.all { index ->
-            state.work++
-            val domain = state.rootDomains[intVars[index]]
-            linear.coeffs[index] == 1L && domain.min == 0L && domain.max == 1L
-        }
 
     private fun propagateRow(state: PropagationState): Boolean {
         if (!state.integerGuardTrueAt(row.guard)) return true
@@ -123,11 +121,14 @@ internal class LearnedIntegerPropagator(
 
     private fun wordActivityFits(linear: LinearPropagator, state: PropagationState): Boolean {
         // Every partial sum and each term width must fit for all siblings of the admission trail.
+        var binaryAmo = state.selectorAmoWindow == SelectorAmoWindow.BeforeIncumbent &&
+            linear.bound == 1L && row.guard == Lit.NONE
         var remaining = Long.MAX_VALUE
         for (index in intVars.indices) {
             state.work++
             val domain = state.rootDomains[intVars[index]]
             val coefficient = linear.coeffs[index]
+            binaryAmo = binaryAmo && coefficient == 1L && domain.min == 0L && domain.max == 1L
             val first = mulExactOrNull(coefficient, domain.min) ?: return false
             val second = mulExactOrNull(coefficient, domain.max) ?: return false
             if (first == Long.MIN_VALUE || second == Long.MIN_VALUE ||
@@ -137,6 +138,7 @@ internal class LearnedIntegerPropagator(
             if (magnitude > remaining) return false
             remaining -= magnitude
         }
+        eligibleForSelectorDeferral = binaryAmo
         return true
     }
 
