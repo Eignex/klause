@@ -899,6 +899,9 @@ class Portfolio(
         var initializationWork = 0L
         var selectedPhase = PortfolioPhase.FEASIBILITY
         var includesWorkRepayment = false
+        var incumbentAtGrant = 0L
+        var actualMillis: Long? = null
+        var actualWork = 0L
 
         fun verified(verdict: Verification<*, *>?) {
             if (verdict != null && verificationWork < Long.MAX_VALUE) verificationWork++
@@ -950,6 +953,8 @@ class Portfolio(
             claim: Claim, handle: ResumableSearch?, retained: Boolean, work: Long, offeredMillis: Long?,
             terminal: MinimizeResult?, failure: Throwable?,
         ) {
+            claim.actualMillis = offeredMillis
+            claim.actualWork = work
             val observer = onProgress ?: return
             val observed = checkNotNull(observedContinuations)
             if (claim.selectedPhase != PortfolioPhase.IMPROVEMENT || observed[claim.arm]) return
@@ -999,6 +1004,8 @@ class Portfolio(
         private val recorded = BooleanArray(workers.size)
         private val readVersions = LongArray(workers.size) { -1L }
         private var initialIncumbentVersion = 0L
+        private var grantIncumbentVersion = 0L
+        private val tracedGrants = ArrayList<Claim>()
         private var incumbentAvailabilityObserved = false
         private var executing = false
 
@@ -1029,6 +1036,7 @@ class Portfolio(
         }
 
         fun incumbentAvailable(version: Long) {
+            grantIncumbentVersion = version
             if (!executing) {
                 initialIncumbentVersion = version
                 return
@@ -1297,6 +1305,10 @@ class Portfolio(
             ).also { claim ->
                 claim.selectedPhase = if (feasibilityComplete) PortfolioPhase.IMPROVEMENT
                 else PortfolioPhase.FEASIBILITY
+                if (lanes == 1) {
+                    claim.incumbentAtGrant = grantIncumbentVersion
+                    tracedGrants.add(claim)
+                }
                 diagnostics?.onEvent?.invoke(PortfolioEvent.Selected(claim.segment, arm, workers[arm].label,
                     claim.sliceWork))
             }
@@ -1642,6 +1654,22 @@ class Portfolio(
             val stats = (completedStats.filterNotNull() + liveStats.filterNotNull())
                 .fold(SolveStats.EMPTY) { acc, snapshot -> acc.mergedWith(snapshot) }
             val tracedLpPhases = buildMap<String, LpPhaseStats> {
+                for (grant in tracedGrants) {
+                    put("BRANCH_GRANT_${grant.segment}_${workers[grant.arm].label}", LpPhaseStats(
+                        work = grant.sliceWork,
+                        outcomes = mapOf(
+                            "ARM" to grant.arm.toLong(),
+                            "SLICE_MILLIS" to grant.sliceMillis,
+                            "ACTUAL_MILLIS" to (grant.actualMillis ?: -1L),
+                            "ACTUAL_WORK" to grant.actualWork,
+                            "FRACTION_BITS" to grant.probeFraction.toBits(),
+                            "PROBING" to if (grant.probing) 1L else 0L,
+                            "REVISIT" to if (grant.preparationRevisit) 1L else 0L,
+                            "WHOLE" to if (grant.whole) 1L else 0L,
+                            "INCUMBENT_VERSION" to grant.incumbentAtGrant,
+                        ),
+                    ))
+                }
                 for (arm in workers.indices) {
                     for (snapshot in listOfNotNull(completedStats[arm], liveStats[arm])) {
                         for ((phase, receipt) in snapshot.lp.phases) {
