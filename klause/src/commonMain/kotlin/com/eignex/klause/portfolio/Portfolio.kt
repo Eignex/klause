@@ -930,8 +930,8 @@ class Portfolio(
         var actualWork = 0L
         var replayedMillis: Long? = null
 
-        fun offeredMillis(remaining: Long?): Long? =
-            replayedMillis?.let { minOf(it, remaining ?: Long.MAX_VALUE) } ?: remaining
+        fun offeredMillis(remaining: Long): Long =
+            replayedMillis?.let { minOf(it, remaining) } ?: remaining
 
         fun verified(verdict: Verification<*, *>?) {
             if (verdict != null && verificationWork < Long.MAX_VALUE) verificationWork++
