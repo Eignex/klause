@@ -35,11 +35,9 @@ internal class LpCheckedDirectionalHistory(
     private var expectedFirst: SearchDecision? = null
     private var proposedVariable: VarRef? = null
     private var expectedVariableAlternatives: List<SearchDecision>? = null
-    private var tracedReference: VarRef? = null
 
     fun beginNode(depth: Int, bound: Double) {
         restartWindow.beginNode()
-        tracedReference = null
         cutoff = bound
         expectedFirst = null
         proposedVariable = null
@@ -125,11 +123,10 @@ internal class LpCheckedDirectionalHistory(
             engine.params.cancellation()
         ) return baseline
         charge(2L)
-        val ordinaryValue = value(baseline)
-        var bestScore = history.estimate(baseline, ordinaryValue)
+        var bestScore = history.estimate(baseline, value(baseline))
         if (!bestScore.isFinite()) {
             report("VARIABLE_REFERENCE_MISSING")
-            traceReference(engine, session, current, baseline, ordinaryValue, value)
+            traceReference(engine, session, current, baseline, value(baseline), value)
             return baseline
         }
         report("VARIABLE_READY")
@@ -172,7 +169,6 @@ internal class LpCheckedDirectionalHistory(
         val prior = carriedSeeds?.get(baseline)
         val local = seeds?.get(baseline)
         val fraction = ordinaryValue - floor(ordinaryValue)
-        tracedReference = baseline
         trace(
             "stage=reference variable=${baseline.varId} boolean=${baseline is VarRef.Bool}" +
                 " value=$ordinaryValue fraction=$fraction cutoff=$cutoff bound=$pointBound" +
@@ -263,9 +259,6 @@ internal class LpCheckedDirectionalHistory(
         engine: LpEngine, variable: VarRef, value: Double, alternatives: List<SearchDecision>,
     ): List<SearchDecision> {
         val current = point ?: return alternatives
-        if (tracedReference == variable) {
-            trace("stage=order alternatives=${alternatives.size} value=$value retired=$probesRetired")
-        }
         if (alternatives.size != 2 || !value.isFinite() || engine.params.cancellation() ||
             !engine.ownsCheckedBranchPoint(current.model)
         ) return alternatives
@@ -312,8 +305,6 @@ internal class LpCheckedDirectionalHistory(
         engine: LpEngine, current: LpRelaxation, variable: VarRef, value: Double, retainDeductions: Boolean = true,
     ) {
         val anchor = current.model.exactState?.boundSnapshotIdentity ?: return
-        val tracing = tracedReference == variable
-        if (tracing) trace("stage=initialize alreadyInitialized=${initializedParent === anchor}")
         if (initializedParent === anchor || engine.params.cancellation()) return
         val allowance = probeAllowance(engine) - TARGET_WORK
         if (allowance < MIN_WORK) {
@@ -346,9 +337,7 @@ internal class LpCheckedDirectionalHistory(
         ) { metrics ->
             probeWork += metrics.work
             metrics.decline?.let { report("PROBE_DECLINE_" + it.name) }
-            if (tracing) trace("stage=probe-work work=${metrics.work} decline=${metrics.decline}")
         } ?: return
-        if (tracing) trace("stage=probe-result directions=$missing down=${checked.down} up=${checked.up}")
         if (!engine.ownsCheckedBranchPoint(current.model) || engine.params.cancellation()) return
         acceptBilateralSeed(current, variable, value, checked)
         if (!engine.ownsCheckedBranchPoint(current.model) || engine.params.cancellation()) return
