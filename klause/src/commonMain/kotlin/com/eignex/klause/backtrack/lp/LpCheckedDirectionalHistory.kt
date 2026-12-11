@@ -14,6 +14,14 @@ internal class LpCheckedDirectionalHistory(
     private val observe: (String) -> Unit,
     private val charge: (Long) -> Unit,
 ) {
+    private class ReferenceTrace(
+        val parent: LpRelaxation,
+        val baseline: VarRef,
+        val value: Double,
+        val cutoff: Double,
+        val work: Long,
+    )
+
     private val history = LpDirectionalHistory(::report, charge = charge)
     private var scope: LpRelaxation? = null
     private var point: LpRelaxation? = null
@@ -28,8 +36,10 @@ internal class LpCheckedDirectionalHistory(
     private var expectedFirst: SearchDecision? = null
     private var proposedVariable: VarRef? = null
     private var expectedVariableAlternatives: List<SearchDecision>? = null
+    private var referenceTrace: ReferenceTrace? = null
 
     fun beginNode(depth: Int, bound: Double) {
+        referenceTrace = null
         cutoff = bound
         expectedFirst = null
         proposedVariable = null
@@ -102,9 +112,15 @@ internal class LpCheckedDirectionalHistory(
             engine.params.cancellation()
         ) return baseline
         charge(2L)
-        var bestScore = history.estimate(baseline, value(baseline))
+        val baselineValue = value(baseline)
+        var bestScore = history.estimate(baseline, baselineValue)
         if (!bestScore.isFinite()) {
             report("VARIABLE_REFERENCE_MISSING")
+            referenceTrace = ReferenceTrace(current, baseline, baselineValue, cutoff, probeWork)
+            println("c baseline-reference rank variable=$baseline value=$baselineValue cutoff=$cutoff " +
+                "optimal=${current === optimalPoint} scopeCutoff=$scopeCutoff retired=$probesRetired " +
+                "previousProbeAtParent=${initializedParent === current.model.exactState?.boundSnapshotIdentity} " +
+                "work=$probeWork ${history.referenceTrace(baseline, baselineValue)}")
             return baseline
         }
         report("VARIABLE_READY")
@@ -201,6 +217,14 @@ internal class LpCheckedDirectionalHistory(
         engine: LpEngine, variable: VarRef, value: Double, alternatives: List<SearchDecision>,
     ): List<SearchDecision> {
         val ordered = orderChildren(engine, variable, value, alternatives)
+        referenceTrace?.let { trace ->
+            println("c baseline-reference order sameParent=${point === trace.parent} " +
+                "sameVariable=${variable == trace.baseline} sameValue=${value == trace.value} " +
+                "sameCutoff=${cutoff == trace.cutoff && scopeCutoff == trace.cutoff} " +
+                "sameAuthority=${engine.ownsCheckedBranchPoint(trace.parent.model)} " +
+                "alternatives=$alternatives work=${probeWork - trace.work} ${history.referenceTrace(variable, value)}")
+        }
+        referenceTrace = null
         if (proposedVariable == variable && ordered.isNotEmpty()) expectedVariableAlternatives = ordered
         proposedVariable = null
         return ordered
@@ -258,6 +282,12 @@ internal class LpCheckedDirectionalHistory(
         val anchor = current.model.exactState?.boundSnapshotIdentity ?: return
         if (initializedParent === anchor || engine.params.cancellation()) return
         val allowance = probeAllowance(engine) - TARGET_WORK
+        val trace = referenceTrace?.takeIf {
+            current === it.parent && variable == it.baseline && value == it.value && cutoff == it.cutoff
+        }
+        if (trace != null) {
+            println("c baseline-reference allowance available=$allowance minimum=$MIN_WORK retain=$retainDeductions")
+        }
         if (allowance < MIN_WORK) {
             report("PROBE_BUDGET")
             return
@@ -288,7 +318,13 @@ internal class LpCheckedDirectionalHistory(
         ) { metrics ->
             probeWork += metrics.work
             metrics.decline?.let { report("PROBE_DECLINE_" + it.name) }
-        } ?: return
+            if (trace != null) {
+                println("c baseline-reference probe directions=$missing work=${metrics.work} " +
+                    "completed=${metrics.completed} decline=${metrics.decline}")
+            }
+        }
+        if (trace != null) println("c baseline-reference bounds down=${checked?.down} up=${checked?.up}")
+        if (checked == null) return
         if (!engine.ownsCheckedBranchPoint(current.model) || engine.params.cancellation()) return
         checked.down?.let { history.recordProbe(variable, value, false, it, anchor) }
         checked.up?.let { history.recordProbe(variable, value, true, it, anchor) }
