@@ -268,17 +268,17 @@ internal class IntegerConflictLearner(private val state: PropagationState) {
                 domain.min, domain.max, marker[2].toLong())
             return null
         }
-        var combination = row.resolve(sourceRow, variable, budget) ?: run {
+        var resolution = row.resolveConflict(sourceRow, variable, state, budget) ?: run {
             state.arithmeticLearningTrace?.record("integer.endpoint-decline.combination-shape-or-guard")
             return null
         }
-        val roundedReason = combination.minimum(state, budget = budget) <= combination.bound
+        val roundedReason = resolution === IntegerConflictRow.ConflictCombination.Nonconflicting
         if (roundedReason) {
             val reduced = sourceRow.reduced(state, sourceRow.coefficient(variable).abs(), budget) ?: return null
             if (reduced === sourceRow) return null
-            combination = row.resolve(reduced, variable, budget) ?: return null
-            if (combination.minimum(state, budget = budget) <= combination.bound) return null
+            resolution = row.resolveConflict(reduced, variable, state, budget) ?: return null
         }
+        val combination = (resolution as? IntegerConflictRow.ConflictCombination.Violated)?.row ?: return null
         if (factorId >= state.baseFactorCount) state.integerRowRetainedEndpointUses++
         state.arithmeticLearningTrace?.record("integer.eliminate", variable.toLong(), factorId.toLong(),
             marker[2].toLong(), if (roundedReason) 1L else 0L)

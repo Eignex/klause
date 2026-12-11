@@ -218,6 +218,29 @@ class IntegerConflictRowTest {
     }
 
     @Test
+    fun `conflict resolution should preserve violation across negative bound rounding`() {
+        val left = requireNotNull(IntegerConflictRow.source(intArrayOf(0, 1),
+            arrayOf(bigIntOf(1), bigIntOf(2)), bigIntOf(-1), useLo = true))
+        val state = PropagationState(Problem(0, 3,
+            arrayOf(IntDomain(0, 1), IntDomain(-2, -2), IntDomain(0, 0)), emptyArray()), Assumptions.None)
+        val cases = listOf(-4L to true, -3L to false)
+
+        for ((bound, violated) in cases) {
+            val right = requireNotNull(IntegerConflictRow.source(intArrayOf(0, 2),
+                arrayOf(bigIntOf(-1), bigIntOf(2)), bigIntOf(bound), useLo = true))
+
+            val result = left.resolveConflict(right, 0, state)
+
+            if (violated) {
+                assertTrue(result is IntegerConflictRow.ConflictCombination.Violated)
+                assertEquals(bigIntOf(-3), result.row.bound)
+            } else {
+                assertEquals(IntegerConflictRow.ConflictCombination.Nonconflicting, result)
+            }
+        }
+    }
+
+    @Test
     fun `large coefficient arithmetic should observe cancellation before its primitive`() {
         val row = requireNotNull(IntegerConflictRow.source(intArrayOf(0, 1),
             arrayOf(bigIntOf(1) shl 4096, bigIntOf(1)), bigIntOf(0), useLo = true))

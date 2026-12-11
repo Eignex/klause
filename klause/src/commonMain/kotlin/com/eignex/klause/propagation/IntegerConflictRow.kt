@@ -61,33 +61,8 @@ internal class IntegerConflictRow private constructor(
     fun maximum(state: PropagationState): BigInt = activity(state, null, maximum = true, null)
 
     private fun activity(state: PropagationState, trail: Int?, maximum: Boolean,
-        budget: ArithmeticLearningBudget?, excluded: Int = -1): BigInt {
-        var narrow = 0L
-        var wide: BigInt? = null
-        for (i in variables.indices) {
-            visit(state, budget)
-            if (i == excluded) continue
-            val domain = domain(state, variables[i], trail)
-            val coefficient = coefficients[i]
-            val endpoint = if ((coefficient > BIG_ZERO) != maximum) domain.min else domain.max
-            if (wide == null && coefficient.fitsLong()) {
-                state.checkIntegerWordWork(budget)
-                val contribution = mulExactOrNull(coefficient.toLongExact(), endpoint)
-                val next = contribution?.let { addExactOrNull(narrow, it) }
-                if (next != null) {
-                    narrow = next
-                    continue
-                }
-            }
-            val sum = wide ?: bigIntOf(narrow)
-            scalar(state, budget, coefficient, bigIntOf(endpoint))
-            val contribution = coefficient * bigIntOf(endpoint)
-            scalar(state, budget, sum, contribution)
-            wide = sum + contribution
-        }
-        if (wide == null) budget?.spend(bytes = 48)
-        return wide ?: bigIntOf(narrow)
-    }
+        budget: ArithmeticLearningBudget?, excluded: Int = -1): BigInt =
+        activity(variables, coefficients, variables.size, state, trail, maximum, budget, excluded)
 
     fun boundFor(state: PropagationState, variable: Int, trail: Int, budget: ArithmeticLearningBudget? = null): Long? {
         val pivot = variables.binarySearchInt(variable)
@@ -167,7 +142,30 @@ internal class IntegerConflictRow private constructor(
     }
 
     fun resolve(other: IntegerConflictRow, variable: Int,
-        budget: ArithmeticLearningBudget? = null): IntegerConflictRow? {
+        budget: ArithmeticLearningBudget? = null): IntegerConflictRow? =
+        combine(other, variable, budget) { variables, coefficients, size, bound, guard ->
+            normalizedSorted(variables, coefficients, size, bound, guard, budget)
+        }
+
+    fun resolveConflict(other: IntegerConflictRow, variable: Int, state: PropagationState,
+        budget: ArithmeticLearningBudget? = null): ConflictCombination? =
+        combine(other, variable, budget) { variables, coefficients, size, bound, guard ->
+            // The integer activity is a multiple of the divisor, so flooring the normalized bound preserves violation.
+            if (activity(variables, coefficients, size, state, null, maximum = false, budget) <= bound) {
+                ConflictCombination.Nonconflicting
+            } else {
+                val row = requireNotNull(normalizedSorted(variables, coefficients, size, bound, guard, budget))
+                ConflictCombination.Violated(row)
+            }
+        }
+
+    sealed interface ConflictCombination {
+        data object Nonconflicting : ConflictCombination
+        class Violated(val row: IntegerConflictRow) : ConflictCombination
+    }
+
+    private inline fun <T> combine(other: IntegerConflictRow, variable: Int, budget: ArithmeticLearningBudget?,
+        finish: (IntArray, Array<BigInt>, Int, BigInt, Int) -> T): T? {
         if (guard != Lit.NONE && other.guard != Lit.NONE && guard != other.guard) return null
         val a = coefficient(variable)
         val b = other.coefficient(variable)
@@ -218,8 +216,9 @@ internal class IntegerConflictRow private constructor(
         budget?.scalar(other.bound, right)
         val firstBound = if (left == BIG_ONE) bound else bound * left
         val secondBound = if (right == BIG_ONE) other.bound else other.bound * right
-        return normalizedSorted(mergedVariables, mergedCoefficients, size, firstBound + secondBound,
-            if (guard != Lit.NONE) guard else other.guard, budget)
+        if (size == 0) return null
+        return finish(mergedVariables, mergedCoefficients, size, firstBound + secondBound,
+            if (guard != Lit.NONE) guard else other.guard)
     }
 
     companion object {
@@ -316,6 +315,35 @@ internal class IntegerConflictRow private constructor(
 
         internal fun endpoint(residual: BigInt, coefficient: BigInt): BigInt =
             if (coefficient > BIG_ZERO) floorDiv(residual, coefficient) else ceilDiv(residual, coefficient)
+
+        private fun activity(variables: IntArray, coefficients: Array<BigInt>, size: Int, state: PropagationState,
+            trail: Int?, maximum: Boolean, budget: ArithmeticLearningBudget?, excluded: Int = -1): BigInt {
+            var narrow = 0L
+            var wide: BigInt? = null
+            for (i in 0 until size) {
+                visit(state, budget)
+                if (i == excluded) continue
+                val domain = domain(state, variables[i], trail)
+                val coefficient = coefficients[i]
+                val endpoint = if ((coefficient > BIG_ZERO) != maximum) domain.min else domain.max
+                if (wide == null && coefficient.fitsLong()) {
+                    state.checkIntegerWordWork(budget)
+                    val contribution = mulExactOrNull(coefficient.toLongExact(), endpoint)
+                    val next = contribution?.let { addExactOrNull(narrow, it) }
+                    if (next != null) {
+                        narrow = next
+                        continue
+                    }
+                }
+                val sum = wide ?: bigIntOf(narrow)
+                scalar(state, budget, coefficient, bigIntOf(endpoint))
+                val contribution = coefficient * bigIntOf(endpoint)
+                scalar(state, budget, sum, contribution)
+                wide = sum + contribution
+            }
+            if (wide == null) budget?.spend(bytes = 48)
+            return wide ?: bigIntOf(narrow)
+        }
 
         private fun domain(state: PropagationState, variable: Int, trail: Int?): IntDomain =
             if (trail == null) state.intDomains[variable] else state.domainAt(variable, trail)

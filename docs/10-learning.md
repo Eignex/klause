@@ -380,6 +380,9 @@ resolved endpoint must name a historical arithmetic source with its exact guard
 false-literal and historical guard truth. Compact lazy markers retain their deduction
 boundary; eager arithmetic endpoints reconstruct that boundary from the bound journal.
 Original and retained arithmetic rows can supply both conflict seeds and endpoint reasons.
+Resolution checks violation on the merged integer terms before normalizing the
+conflicting row. The activity is a multiple of the coefficient divisor, so flooring
+the normalized bound preserves the comparison.
 
 After a model is blocked at root, branch assertion keeps the clausal analysis when
 the sole native component cannot apply a backjump in that traversal. The
