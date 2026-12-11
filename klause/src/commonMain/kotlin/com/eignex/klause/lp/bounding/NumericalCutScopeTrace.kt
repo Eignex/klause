@@ -14,10 +14,11 @@ internal class NumericalCutScopeTrace(private val columns: IntArray) {
     }.toIntArray()
 
     private class Work(val visits: Long, val decisions: Long, val propagation: Long, val lp: Long,
-        val solves: Long, val models: Long) {
+        val solves: Long, val models: Long, val receiverWork: Long, val receiverSolves: Long) {
         fun since(start: Work): String =
             "${visits - start.visits}_${decisions - start.decisions}_${propagation - start.propagation}_" +
-                "${lp - start.lp}_${solves - start.solves}_${models - start.models}"
+                "${lp - start.lp}_${solves - start.solves}_${models - start.models}_" +
+                "${receiverWork - start.receiverWork}_${receiverSolves - start.receiverSolves}"
     }
 
     private class Window(
@@ -38,6 +39,8 @@ internal class NumericalCutScopeTrace(private val columns: IntArray) {
     private var sequence = 0
     private var visits = 0L
     private var models = 0L
+    private var receiverWork = 0L
+    private var receiverSolves = 0L
     private var lastCutoff = Double.NaN
     private var lastRead = Double.NaN
     private var arrivals = 0
@@ -82,6 +85,11 @@ internal class NumericalCutScopeTrace(private val columns: IntArray) {
         models++
     }
 
+    fun receiverCharge(work: Long, solves: Long = 0L) {
+        receiverWork += work
+        receiverSolves += solves
+    }
+
     @Suppress("LongParameterList")
     fun record(engine: LpEngine, session: PropagationSession, bound: Double, cutFree: Double,
         point: DoubleArray, action: String, receipt: String, paidWork: Long) {
@@ -124,7 +132,7 @@ internal class NumericalCutScopeTrace(private val columns: IntArray) {
 
     private fun snapshot(engine: LpEngine, session: PropagationSession): Work = Work(visits,
         engine.sink.search.nodes.read().sum.toLong(), session.work, engine.totalSolveWork(),
-        engine.sink.lp.solves.read().sum.toLong(), models)
+        engine.sink.lp.solves.read().sum.toLong(), models, receiverWork, receiverSolves)
 
     private fun intervals(session: PropagationSession, point: DoubleArray): LongArray? {
         val out = LongArray(4 * sourceInts.size)

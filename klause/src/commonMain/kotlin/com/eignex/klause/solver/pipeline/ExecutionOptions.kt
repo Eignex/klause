@@ -182,6 +182,9 @@ class ExecutionOption<T> private constructor(internal val id: String, private va
         internal val sourceCutReceiptOnly: ExecutionOption<Boolean> =
             ExecutionOption("source-cut-receipt-only", ValueKind.BOOLEAN)
 
+        internal val sourceCutWithholdOrdinal: ExecutionOption<Int> =
+            ExecutionOption("source-cut-withhold-ordinal", ValueKind.INT)
+
         internal val sourceCutScopeTrace: ExecutionOption<Boolean> =
             ExecutionOption("source-cut-scope-trace", ValueKind.BOOLEAN)
 
@@ -679,7 +682,7 @@ class ExecutionOption<T> private constructor(internal val id: String, private va
                 nodeLimit, openWorkLimit, sourceLpWorkLimit, sourceLpAllocationLimit, sourceLpOperations, sourceCuts,
                 sourcePointCuts, sourceCutBranching, sourceProofLearning, sourceReliabilityBranching,
                 sourceAggregateCuts, sourceRootAcceptedBound, sourceFractionalMir, sourceCutReceiptOnly,
-                sourceCutScopeTrace, sourceIncumbentCompletion,
+                sourceCutScopeTrace, sourceCutWithholdOrdinal, sourceIncumbentCompletion,
                 sourceRefutationCenterStep,
                 sourceRefutationReuse,
                 sourceRefutationPropagation,

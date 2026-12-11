@@ -831,7 +831,8 @@ private fun FiniteSolveRequest.lpConfigForNumericalMpsCuts(
     val fullMir = options[ExecutionOption.sourceFractionalMir] == true
     return lpConfig.withNumericalMpsCutSource(NumericalMpsCutSource(source.source, columns, fullMir,
         receiptOnly = options[ExecutionOption.sourceCutReceiptOnly] == true,
-        traceScopes = options[ExecutionOption.sourceCutScopeTrace] == true))
+        traceScopes = options[ExecutionOption.sourceCutScopeTrace] == true,
+        withholdOrdinal = options[ExecutionOption.sourceCutWithholdOrdinal]))
 }
 
 @Suppress("ReturnCount")

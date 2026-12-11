@@ -41,6 +41,16 @@ class NumericalCutTrialTest {
     }
 
     @Test
+    fun `withholding should match the qualifying proof ordinal`() {
+        withWorker(sourceCuts = true, withholdOrdinal = 1) { engine, session, sink ->
+            assertFalse(query(engine, session, sink, 0.65))
+        }
+        withWorker(sourceCuts = true, withholdOrdinal = 2) { engine, session, sink ->
+            assertTrue(query(engine, session, sink, 0.65))
+        }
+    }
+
+    @Test
     fun `the scope trace should record a cutoff read after a premise retracts`() {
         withWorker(sourceCuts = true, trace = true) { engine, session, sink ->
             val observation = assertNotNull(engine.numericalCutTrial?.scopeTrace)
@@ -67,6 +77,7 @@ class NumericalCutTrialTest {
         sourceCuts: Boolean,
         receiptOnly: Boolean = false,
         trace: Boolean = false,
+        withholdOrdinal: Int? = null,
         run: (LpEngine, PropagationSession, SolveStatsSink) -> T,
     ): T {
         val policy = SemanticOverrides(feasibilityTolerance = SourceTolerance(
@@ -82,7 +93,7 @@ class NumericalCutTrialTest {
         val objective = assertNotNull(view.objective).toLinearObjective()
         val lp = if (sourceCuts) {
             LpConfig.AUTO.withNumericalMpsCutSource(NumericalMpsCutSource(source, view.columns,
-                receiptOnly = receiptOnly, traceScopes = trace))
+                receiptOnly = receiptOnly, traceScopes = trace, withholdOrdinal = withholdOrdinal))
         } else LpConfig.AUTO
         val sink = SolveStatsSink("numerical-cut-trial")
         val session = PropagationSession(view.model)

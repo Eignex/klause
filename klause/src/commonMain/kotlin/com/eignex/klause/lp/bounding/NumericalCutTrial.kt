@@ -29,9 +29,10 @@ internal class NumericalCutTrial(source: NumericalMpsCutSource) {
 
     private val separator = NumericalMpsCuts(source)
     private val receiptOnly = source.receiptOnly
+    private val withholdOrdinal = source.withholdOrdinal
     val scopeTrace = if (source.traceScopes) NumericalCutScopeTrace(source.columns) else null
     private var consultations = 0
-    private var recorded = 0
+    private var qualifyingProofs = 0
     private var recordedProjectionDeclines = 0
     private var uncutBasis: Basis? = null
     private var closestOpen: OpenReceipt? = null
@@ -75,6 +76,7 @@ internal class NumericalCutTrial(source: NumericalMpsCutSource) {
         fun charge(work: Long) {
             overhead += work
             noteNodeOverhead(work)
+            scopeTrace?.receiverCharge(work)
         }
         fun scope(): String {
             charge(problem.numIntVars.toLong())
@@ -115,9 +117,11 @@ internal class NumericalCutTrial(source: NumericalMpsCutSource) {
                         solver.lastTermination?.let { outcome -> event(stage, outcome.name) }
                     }
                 } finally {
-                    solveWork += solver.lastWorkOps
+                    val charged = solver.lastWorkOps
+                    solveWork += charged
                     sink.lp.observeSolve()
                     observeSolveCost(sink, solver)
+                    scopeTrace?.receiverCharge(charged, solves = 1L)
                 }
             }
         }
@@ -238,14 +242,15 @@ internal class NumericalCutTrial(source: NumericalMpsCutSource) {
                 event("FLOAT_RECEIVER", "STRONGER_NODE_OPEN")
                 return false
             }
-            if (recorded < MAX_RECEIPTS) {
-                recorded++
+            qualifyingProofs++
+            val withheld = receiptOnly || qualifyingProofs == withholdOrdinal
+            if (qualifyingProofs <= MAX_RECEIPTS || qualifyingProofs == withholdOrdinal) {
                 val fields = receipt()
                 event("FLOAT_RECEIPT", fields)
                 scopeTrace?.record(this, session, full, sourcePoint, point.primal,
-                    if (receiptOnly) "WITHHELD" else "PRUNED", fields, overhead + solveWork)
+                    if (withheld) "WITHHELD" else "PRUNED", fields, overhead + solveWork)
             }
-            if (receiptOnly) {
+            if (withheld) {
                 event("FLOAT_RECEIVER", "BOUND_WITHHELD")
                 return false
             }
