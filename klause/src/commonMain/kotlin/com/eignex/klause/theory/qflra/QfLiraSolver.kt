@@ -1760,6 +1760,11 @@ class ExactLiraSearchComponent internal constructor(
         var result = measurePartialLinearPhase({ partialLinearNumericalNs += it }) {
             solvePrimaryLp(LpClaim.FEASIBLE_COMPLETION)
         }
+        println(
+            "OPEN_COMPLETION level=${context.decisionLevel} unassigned=$unassignedBooleans " +
+                "sourcePolarity=$sourcePolarity hadPoint=${retained != null} " +
+                "verdict=${result?.verdict} hasPoint=${result?.exactPrimal != null}",
+        )
         var projectedWitness: ExactLiraAssignment? = null
         if (result != null && result.verdict != LpVerdict.INFEASIBLE && system.usesStrictMargin &&
             !system.hasPositiveMargin(result.exactPrimal) && !operationStop()
@@ -1814,6 +1819,10 @@ class ExactLiraSearchComponent internal constructor(
         if (result.verdict == LpVerdict.INFEASIBLE || marginConflict) {
             val support = if (marginConflict) result.bound?.support else result.conflictSupport
             val explanation = lp.explainConflict(support, context)
+            println(
+                "OPEN_LP_CONFLICT level=${context.decisionLevel} margin=$marginConflict " +
+                    "reason=${explanation?.literals?.size}",
+            )
             smtStats?.observeConflict(explanation)
             outcome = ComponentCheck.Infeasible(explanation)
             LpClaim.CONTRADICTION.consumed(primaryLpObserver)

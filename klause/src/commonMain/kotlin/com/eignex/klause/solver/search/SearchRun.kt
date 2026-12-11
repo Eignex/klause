@@ -674,6 +674,9 @@ class SearchRun internal constructor(
             learnedApplied = true
             params.restart.recordConflict(conflict.lbd, session.decisionLevel)
             observer.onLearnedConflict(conflict)
+            if (conflict.decisionLevel == 0) {
+                println("OPEN_ROOT_JUMP from=${session.decisionLevel} lbd=${conflict.lbd} root=${session.rootFixedCount}")
+            }
             session.popTo(conflict.decisionLevel)
             while (frames.isNotEmpty() && frames.last().level >= conflict.decisionLevel) frames.removeLast()
             when (val result = conflict.apply(session)) {
