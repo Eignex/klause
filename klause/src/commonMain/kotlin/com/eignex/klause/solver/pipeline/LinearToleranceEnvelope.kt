@@ -6,7 +6,12 @@ import com.eignex.klause.ir.LinearSourceRow
 import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
+import com.eignex.util.numbers.BigInt
+import com.eignex.util.numbers.div
+import com.eignex.util.numbers.gcd
+import com.eignex.util.numbers.unaryMinus
 
 // The source with every side moved outward by the slack acceptance gives it: a bound by the absolute tolerance, and
 // row `i` by the absolute tolerance on its equilibrated scale, `absolute * 2^-p(i)`.
@@ -40,4 +45,71 @@ internal fun LinearSourceProblem.absoluteToleranceEnvelope(stop: ExecutionContro
     val interpretation = EffectiveSourceSemantics(semantics.declared,
         semantics.effective.copy(feasibilityTolerance = SourceTolerance()), usesFeasibilityEnvelope = true)
     return LinearSourceProblem(variables, rows, objective, interpretation)
+}
+
+// Exact integer propagation consumes source slack before rounding to the coefficient lattice.
+internal fun LinearSourceProblem.withAbsoluteToleranceOnIntegers(stop: ExecutionControl): LinearSourceProblem? {
+    val policy = requireNotNull(semantics.effective.feasibilityTolerance)
+    require(policy.relative == SemanticRational.ZERO)
+    val absolute = BigFraction.of(policy.absolute.numerator, policy.absolute.denominator)
+    val scale = toleranceRowScale(stop) ?: return null
+    var changed = false
+    val variables = variableValues.map { variable ->
+        stop.charge(1L)
+        if (stop()) return null
+        if (!variable.integer) return@map variable
+        val lower = variable.lower?.withDiscreteSlack(absolute, BIG_ONE, upper = false)
+        val upper = variable.upper?.withDiscreteSlack(absolute, BIG_ONE, upper = true)
+        if (lower == variable.lower && upper == variable.upper) return@map variable
+        changed = true
+        variable.copy(lower = lower, upper = upper)
+    }
+    val rows = buildList {
+        for ((index, row) in rowValues.withIndex()) {
+            stop.charge(1L)
+            if (stop()) return null
+            var denominator = BIG_ONE
+            val realTerms = mutableMapOf<Int, BigFraction>()
+            for (term in row.termValues) {
+                stop.charge(1L)
+                if (stop()) return null
+                val coefficient = term.coefficient
+                if (variableValues[term.column].integer) {
+                    val divisor = coefficient.denominator
+                    denominator = denominator / denominator.gcd(divisor) * divisor
+                } else if (coefficient != SemanticRational.ZERO) {
+                    val value = BigFraction.of(coefficient.numerator, coefficient.denominator)
+                    realTerms[term.column] = (realTerms[term.column] ?: BigFraction.ZERO) + value
+                }
+            }
+            if (realTerms.values.any { !it.isZero }) {
+                add(row)
+                continue
+            }
+            val slack = scale.absoluteSlack(absolute, scale.exponent(index))
+            val lower = row.lower?.withDiscreteSlack(slack, denominator, upper = false)
+            val upper = row.upper?.withDiscreteSlack(slack, denominator, upper = true)
+            if (lower == row.lower && upper == row.upper) {
+                add(row)
+                continue
+            }
+            changed = true
+            if (lower == upper) {
+                add(LinearSourceRow(row.termValues, lower, upper, row.indicator))
+            } else {
+                // Individual sides support symmetry colouring without remapping tagged variables.
+                lower?.let { add(LinearSourceRow(row.termValues, lower = it, indicator = row.indicator)) }
+                upper?.let { add(LinearSourceRow(row.termValues, upper = it, indicator = row.indicator)) }
+            }
+        }
+    }
+    if (stop()) return null
+    return if (changed) LinearSourceProblem(variables, rows, objective, semantics) else this
+}
+
+private fun SemanticRational.withDiscreteSlack(slack: BigFraction, scale: BigInt, upper: Boolean): SemanticRational {
+    val nominal = BigFraction.of(numerator, denominator)
+    val scaled = nominal * BigFraction.of(if (upper) -scale else scale, BIG_ONE)
+    val relaxed = (scaled - slack * BigFraction.of(scale, BIG_ONE)).ceilInteger()
+    return if (relaxed == scaled.ceilInteger()) this else SemanticRational.of(if (upper) -relaxed else relaxed, scale)
 }

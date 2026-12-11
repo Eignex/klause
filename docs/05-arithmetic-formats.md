@@ -88,8 +88,9 @@ The lowered LP may restate continuous coefficients in binary64, and `sourceExact
 records whether that representation corresponds exactly. The shared lowerer proves
 integral affine definitions from unconditional equalities over bounded integers and
 gives such continuous columns finite integer backings; fractional and guarded
-definitions stay continuous. Column names, witness values and objective units are
-preserved across the mapping. Zero-tolerance parsing retains written integer
+definitions stay continuous. Source execution keeps these columns continuous when
+positive MPS tolerance can relax their definitions. The mapping preserves column
+names, witness values and objective units. Zero-tolerance parsing retains written integer
 coefficients and bounds beyond the consecutive-integer range of binary64.
 
 Under zero feasibility tolerance, `toProblem` keeps parsed decimals in native
@@ -137,7 +138,10 @@ source's exponents.
 For binary64 MPS with only integer columns, source preparation widens the working
 rows and bounds before exact integer propagation when nominal equivalence cannot be
 established and relative tolerance is zero, and solves the widened model in the
-numerical mode. The absolute-tolerance envelope can also be requested explicitly,
+numerical mode. For mixed sources under the same policy, integer declarations and
+rows over integer columns apply their absolute slack before rounding to the lattice
+used by presolve and finite propagation. Rows involving continuous columns use the
+numerical LP. The absolute-tolerance envelope can also be requested explicitly,
 also for MPS with continuous columns. A requested envelope retains open sides and
 indicators, is solved exactly and uses exact completion without adding another slack.
 Its native accepted-set bounds have scope `absolute-tolerance-envelope`; nominal
