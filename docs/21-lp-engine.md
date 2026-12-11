@@ -175,6 +175,9 @@ dimension, both permutations and three-valued update results. Mutable coefficien
 inputs are captured defensively before use. A fresh permuted diagonal basis can
 publish its full-size factors directly, sharing each diagonal factor with its
 transpose. Budgeted elimination and proposed orders follow the ordinary pivot path.
+Sparse builds with unlimited entry and work allowances reuse the owner's emptied
+row and column incidence maps. A budgeted build or owner retirement releases
+those maps.
 Dense partial-pivot LU is selected only
 for dimensions 2–6 with at least 50% density in the selected basis and a pivot policy
 without entry or work limits; it produces the

@@ -96,6 +96,10 @@ internal class BasisFactors private constructor(private val ownedSource: BasisSo
 
     fun fork(): BasisFactors = BasisFactors(ownedSource)
 
+    fun releaseIncidence() {
+        buffers.incidence = null
+    }
+
     fun build(basisColumns: IntArray, policy: LuPivotPolicy = LuPivotPolicy()): LuBuildResult =
         build(basisColumns, IntArray(dimension) { -1 }, policy)
 
@@ -114,10 +118,22 @@ internal class BasisFactors private constructor(private val ownedSource: BasisSo
         }
         val columns = basisColumns.copyOf()
         val units = unitRows.copyOf()
-        if (proposedOrder == null && policy.maxEntries == Long.MAX_VALUE && policy.maxWork == Long.MAX_VALUE) {
+        val unlimited = policy.maxEntries == Long.MAX_VALUE && policy.maxWork == Long.MAX_VALUE
+        if (!unlimited) releaseIncidence()
+        if (proposedOrder == null && unlimited) {
             buildDiagonal(columns, units, policy.absoluteTolerance)?.let { return it }
         }
-        fun attempt(order: SymbolicLu?) = LuConstruction(source, columns, units, policy, order, buffers).build()
+        fun attempt(order: SymbolicLu?): LuAttemptResult {
+            val incidence = buffers.incidence ?: LuIncidence(dimension)
+            buffers.incidence = null
+            val result = LuConstruction(source, columns, units, policy, order, incidence, buffers).build()
+            if (unlimited) {
+                // A completed elimination emptied its pivot rows and columns. A rejected replay can leave live entries.
+                if (result is LuAttemptResult.Rejected) incidence.clear()
+                buffers.incidence = incidence
+            }
+            return result
+        }
 
         val proposal = proposedOrder?.let { copyOrderProposal(it, dimension) }
         if (proposal != null) {
@@ -195,12 +211,23 @@ internal class BasisFactors private constructor(private val ownedSource: BasisSo
 }
 
 private class LuBuffers(size: Int) {
+    var incidence: LuIncidence? = null
     val stagedRows = IntArray(size)
     val stagedValues = DoubleArray(size)
     val candidatePositions = IntArray(size)
     val affectedRows = IntArray(size)
     val affectedColumns = IntArray(size)
     val multipliers = DoubleArray(size)
+}
+
+private class LuIncidence(size: Int) {
+    val columns = Array(size) { MutableIntDoubleMap() }
+    val rows = Array(size) { IntHashSet() }
+
+    fun clear() {
+        for (column in columns) column.clear()
+        for (row in rows) row.clear()
+    }
 }
 
 private val EMPTY_LU_BUILD_WORK = LuBuildWork(0, 0, 0, 0, 0, 0, 0, 0, 0)
@@ -240,11 +267,12 @@ private class LuConstruction(
     private val unitRows: IntArray,
     private val policy: LuPivotPolicy,
     private val proposedOrder: SymbolicLu?,
+    incidence: LuIncidence,
     buffers: LuBuffers,
 ) {
     private val n = source.rows
-    private val columns = Array(n) { MutableIntDoubleMap() }
-    private val rows = Array(n) { IntHashSet() }
+    private val columns = incidence.columns
+    private val rows = incidence.rows
     private val rowBuckets = LuCountBuckets(n)
     private val columnBuckets = LuCountBuckets(n)
     private val columnMax = DoubleArray(n) { -1.0 }
