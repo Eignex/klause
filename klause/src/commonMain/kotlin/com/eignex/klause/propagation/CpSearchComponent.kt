@@ -455,7 +455,7 @@ class CpSearchComponent(
         }
         if (session.problem.numIntVars == 0) return ComponentResult.Consistent
         // Queued assertions are delivered after this callback, keeping the native point fixed.
-        val premises = CpPublicationPremises(session, context, ::sourceIntId, sharedRootLevel)
+        val premises = CpPublicationPremises(session, context, ::sourceIntId, sharedRootLevel, owner = this)
         result.forEachInt { variable, value ->
             checkPublication()
             val source = sourceIntId(variable)

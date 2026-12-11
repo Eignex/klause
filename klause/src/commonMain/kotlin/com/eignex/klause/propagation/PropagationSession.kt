@@ -163,6 +163,32 @@ class PropagationSession private constructor(
     private var levelStates: Array<PropagationState.LevelMark?> = arrayOfNulls(8)
     private var levelTop: Int = 0
     private fun levelLast(): PropagationState.LevelMark = requireNotNull(levelStates[levelTop - 1])
+
+    internal class PremiseOrigin(
+        val nativeState: PropagationState,
+        val level: Int,
+        val mark: PropagationState.LevelMark,
+        val root: Int,
+        val rootMark: PropagationState.LevelMark,
+        val assertionRevision: Long,
+    ) {
+        val position: Int get() = mark.undoSize
+    }
+
+    internal fun premiseOrigin(root: Int): PremiseOrigin? {
+        val native = retainedState ?: return null
+        if (!native.undoLogging || root !in 0 until levelTop) return null
+        val mark = levelLast()
+        if (mark.undoSize != native.undoTop || mark.atomUndoSize != native.atoms.undoAtomId.size ||
+            mark.pinOrderSize != native.boolPinOrder.size
+        ) return null
+        return PremiseOrigin(native, levelTop - 1, mark, root, requireNotNull(levelStates[root]), assertionRevision)
+    }
+
+    internal fun retainsPremiseOrigin(origin: PremiseOrigin): Boolean =
+        retainedState === origin.nativeState && levelStates[origin.level] === origin.mark &&
+            levelStates[origin.root] === origin.rootMark && origin.assertionRevision == assertionRevision &&
+            origin.position <= origin.nativeState.undoTop
     private fun levelPush(m: PropagationState.LevelMark) {
         if (levelTop == levelStates.size) levelStates = levelStates.copyOf(levelStates.size * 2)
         levelStates[levelTop++] = m
@@ -185,6 +211,13 @@ class PropagationSession private constructor(
     private val trail: IntArrayList = IntArrayList()
     private var seededRestrictions: DeducedRestrictions = DeducedRestrictions.None
     private var scopedLearnedAssertion = false
+    private var assertionRevision = 0L
+
+    private fun recordScopedAssertion() {
+        scopedLearnedAssertion = true
+        assertionRevision++
+    }
+
     private var scopeNextIntegerRow = false
     private var integerRowPublicationLevel = 0
     internal val canProjectTreeConflict: Boolean get() = !scopedLearnedAssertion && !fixpointCancelled
@@ -944,7 +977,7 @@ class PropagationSession private constructor(
      * Returns the result of asserting it: [PropagationResult.Unsat] when that cascades into another conflict.
      */
     fun addLearnedClause(clause: Clause, lbd: Int, permanent: Boolean = false): PropagationResult {
-        if (permanent) scopedLearnedAssertion = true
+        if (permanent) recordScopedAssertion()
         return registerAndPropagate(base = state.undoTop) { state.addLearnedClause(clause, lbd, permanent) }
     }
 
@@ -963,7 +996,7 @@ class PropagationSession private constructor(
         lbd: Int,
         permanent: Boolean = false,
     ): PropagationResult {
-        if (permanent) scopedLearnedAssertion = true
+        if (permanent) recordScopedAssertion()
         return registerAndPropagate(base = state.undoTop) {
             state.addLearnedPb(weights, literals, degree, lbd, permanent)
         }
@@ -976,7 +1009,7 @@ class PropagationSession private constructor(
         lbd: Int,
         permanent: Boolean = false,
     ): PropagationResult {
-        if (permanent) scopedLearnedAssertion = true
+        if (permanent) recordScopedAssertion()
         return registerAndPropagate(base = state.undoTop) {
             state.addLearnedPb(weights, literals, degree, lbd, permanent)
         }
@@ -1136,7 +1169,7 @@ class PropagationSession private constructor(
         implyAtCurrentLevel { state.tightenIntMax(v, hi, reason) }
 
     private fun implyAtCurrentLevel(apply: () -> Boolean): PropagationResult {
-        if (decisionLevel == 0) scopedLearnedAssertion = true
+        if (decisionLevel == 0) recordScopedAssertion() else assertionRevision++
         bakedUnsat?.let { return it }
         val base = state.undoTop
         state.currentFactor = -1

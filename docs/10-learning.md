@@ -481,6 +481,13 @@ session's historical domains at its first-UIP clause's native backjump and at th
 mapped shared target, preserving clausal backjump selection. The raw assertion target
 must have been a member of its historical domain: a later carve cannot remove that
 earlier membership, and a historical hole cannot supply a raw bound assertion.
+For a sole finite component with named integer decisions, shared bound publications
+can retain the native establishment and shared decision prefix until a reader needs
+the proof. Replay reads the active native journal and cites only named facts that
+were active at publication. The original native checkpoint, scoped root and assertion revision must
+remain active. A missing historical reason or retracted prefix leaves the shared
+premise unavailable. Other component configurations freeze the proof at publication.
+
 Foreign unavailable bound premises keep clause analysis. A retained row suppresses a
 new consequence only with identical normalized coefficients, a stronger bound and an
 unconditional or identical guard; a duplicate intermediate can continue its derivation.
