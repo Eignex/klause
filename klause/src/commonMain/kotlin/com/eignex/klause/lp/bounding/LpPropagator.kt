@@ -48,6 +48,8 @@ import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.solver.search.SearchExplanation
 import com.eignex.klause.solver.search.explainAtoms
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.PrimaryWorkerStage
+import com.eignex.klause.util.measurePrimaryWorkerCost
 import com.eignex.klause.util.pollStop
 import com.eignex.util.collections.LongHashSet
 import com.eignex.util.collections.MutableIntObjectMap
@@ -222,8 +224,8 @@ internal class LpPropagator(
         val context = proofContext
         reset()
         proofContext = context
-        val initial = LpExactState(model)
-        owner = newOwner(initial)
+        val initial = measurePrimaryWorkerCost(PrimaryWorkerStage.SOURCE_INSTALL_STATE) { LpExactState(model) }
+        owner = measurePrimaryWorkerCost(PrimaryWorkerStage.SOURCE_INSTALL_OWNER) { newOwner(initial) }
         modelKey = key
         sourcePremises = LpSourcePremises(key)
         return true

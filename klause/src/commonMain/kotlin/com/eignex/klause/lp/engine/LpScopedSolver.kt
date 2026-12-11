@@ -4,6 +4,8 @@ import com.eignex.klause.simplex.basis.BasisArithmeticException
 import com.eignex.klause.simplex.basis.BasisOperationWork
 import com.eignex.klause.simplex.exact.ExactContinuationLimits
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.PrimaryWorkerStage
+import com.eignex.klause.util.measurePrimaryWorkerCost
 import com.eignex.klause.util.pollStop
 import com.eignex.klause.util.workScheduled
 import com.eignex.util.numbers.saturatedAdd
@@ -135,8 +137,9 @@ internal class LpScopedSolver(
         if (workAllowance != null && workAllowance <= 0L) return false
         val componentBudget = preparationCeiling(workLimit, workAllowance)
         val ordinaryBudget = preparationCeiling(monolithicPreparationWork ?: workLimit, workAllowance)
-        solver = prepared(state, token, workBudget = componentBudget, ordinaryBudget = ordinaryBudget)?.first
-            ?: return false
+        solver = measurePrimaryWorkerCost(PrimaryWorkerStage.LP_PREPARE) {
+            prepared(state, token, workBudget = componentBudget, ordinaryBudget = ordinaryBudget)?.first
+        } ?: return false
         return true
     }
 
@@ -199,7 +202,9 @@ internal class LpScopedSolver(
         requireAvailable()
         if (closed || token()) return LpBoundBatchResult.Declined(0)
         val next = LpBoundTrail(state)
-        val result = next.assertBounds(assertions, token)
+        val result = measurePrimaryWorkerCost(PrimaryWorkerStage.EXACT_TRAIL_BATCH) {
+            next.assertBounds(assertions, token)
+        }
         editAttempts += result.count
         if (result is LpBoundBatchResult.Declined || next.state === state) return result
         discardFloatProgress()
@@ -310,7 +315,10 @@ internal class LpScopedSolver(
             return null
         }
         if (state.conflict != null) discardFloatProgress()
-        certifyBoundConflict(state, token, context.certificationPolicy, observer, claim)?.let {
+        val boundConflict = measurePrimaryWorkerCost(PrimaryWorkerStage.LP_CERTIFY_BOUND_CONFLICT) {
+            certifyBoundConflict(state, token, context.certificationPolicy, observer, claim)
+        }
+        boundConflict?.let {
             if (token()) return null
             lastResult = it
             lastMetrics = LpSolveMetrics()
@@ -318,32 +326,37 @@ internal class LpScopedSolver(
             return it
         }
         val attempt = solveFloat(warm, token) ?: return null
-        val certified = certifyLpResult(
-            requireNotNull(state.ownerWorkingModel()),
-            attempt.first,
-            attempt.second,
-            token,
-            policy = context.certificationPolicy,
-            counterResults = counterResults ?: checkedResults,
-            continuationCache = continuationCache,
-            continuationLimits = continuationLimits,
-            fullContinuation = fullContinuation,
-            observer = observer,
-            sparsePointRecovery = sparsePointRecovery,
-            claim = claim,
-            refinement = LpRefinementRequest(
-                this,
-                refinementCache,
-                refinementLimits,
-                workLimit,
-                iterationLimit,
-                preparationWork,
-                lastMetrics,
-                onBasisVerification = context.onRefinementBasisVerification,
-            ),
-            reconstructionLimits = context.reconstructionLimits,
-            basisLimits = context.basisLimits,
-        )
+        val certified = measurePrimaryWorkerCost(PrimaryWorkerStage.LP_CERTIFY) {
+            val exactModel = measurePrimaryWorkerCost(PrimaryWorkerStage.LP_CERTIFY_MODEL) {
+                requireNotNull(state.ownerWorkingModel())
+            }
+            certifyLpResult(
+                exactModel,
+                attempt.first,
+                attempt.second,
+                token,
+                policy = context.certificationPolicy,
+                counterResults = counterResults ?: checkedResults,
+                continuationCache = continuationCache,
+                continuationLimits = continuationLimits,
+                fullContinuation = fullContinuation,
+                observer = observer,
+                sparsePointRecovery = sparsePointRecovery,
+                claim = claim,
+                refinement = LpRefinementRequest(
+                    this,
+                    refinementCache,
+                    refinementLimits,
+                    workLimit,
+                    iterationLimit,
+                    preparationWork,
+                    lastMetrics,
+                    onBasisVerification = context.onRefinementBasisVerification,
+                ),
+                reconstructionLimits = context.reconstructionLimits,
+                basisLimits = context.basisLimits,
+            )
+        }
         if (token()) return null
         lastResult = certified
         return certified
@@ -506,11 +519,13 @@ internal class LpScopedSolver(
                     LpFloatAllowance(workLimit, iterationLimit)
                 } else null
                 observeFloatQuery(current, current === previous, queryAllowance, token, LpQueryRoute.SCOPED_FLOAT)
-                when {
-                    warm == null -> current.resolveBounds(queryAllowance)
-                    allowance != null && current is PersistentLpSolver ->
-                        current.withFloatAllowance(allowance) { current.solve(warm) }
-                    else -> current.solve(warm)
+                measurePrimaryWorkerCost(PrimaryWorkerStage.LP_FLOAT_SOLVE) {
+                    when {
+                        warm == null -> current.resolveBounds(queryAllowance)
+                        allowance != null && current is PersistentLpSolver ->
+                            current.withFloatAllowance(allowance) { current.solve(warm) }
+                        else -> current.solve(warm)
+                    }
                 }.also {
                     lastFloatTermination = current.lastTermination
                 }
@@ -676,7 +691,10 @@ internal class LpScopedSolver(
         return true
     }
 
-    private fun adoptNumerical(next: LpExactState, token: ExecutionControl): Boolean {
+    private fun adoptNumerical(next: LpExactState, token: ExecutionControl): Boolean =
+        measurePrimaryWorkerCost(PrimaryWorkerStage.OWNER_ADOPT) { adoptNumericalWithin(next, token) }
+
+    private fun adoptNumericalWithin(next: LpExactState, token: ExecutionControl): Boolean {
         val current = solver ?: return !token.pollStop()
         if (next !== state && preparationRestricted) {
             val projection = LpProjectionMeter(
@@ -714,12 +732,13 @@ internal class LpScopedSolver(
         next: LpExactState,
         token: ExecutionControl,
         projection: LpProjectionMeter? = null,
-    ): Boolean =
+    ): Boolean = measurePrimaryWorkerCost(PrimaryWorkerStage.OWNER_APPLY) {
         try {
             if (current is ComponentLpSolver) current.adopt(next, token, projection) else current.adopt(next, token)
         } finally {
             if (current is ComponentLpSolver && current.isClosed) retireNumerical()
         }
+    }
 
     private fun retireNumerical() {
         val current = solver ?: return
@@ -1101,13 +1120,15 @@ internal class LpScopedSolver(
             // Both routes need the same numerical projection and scaling bound.
             val projectionBudget = if (inspectComponents) maxOf(componentBudget, fallbackBudget) else fallbackBudget
             projection.setWorkLimit(projectionBudget)
-            val working = next.ownerWorkingModel(projection)?.also {
-                // The numerical owner refreshes its scaled vectors while adopting this state.
-                projection.reserveVectors(next.model)
-                // The reserved scaling bound competes with decomposition and numerical preparation.
-                val bound = LpScalingView.constructionWorkBound(it)
-                projection.reserve(bound, 0L, matrix = true)
-                constructionBound = bound
+            val working = measurePrimaryWorkerCost(PrimaryWorkerStage.LP_INITIAL_PROJECTION) {
+                next.ownerWorkingModel(projection)?.also {
+                    // The numerical owner refreshes its scaled vectors while adopting this state.
+                    projection.reserveVectors(next.model)
+                    // The reserved scaling bound competes with decomposition and numerical preparation.
+                    val bound = LpScalingView.constructionWorkBound(it)
+                    projection.reserve(bound, 0L, matrix = true)
+                    constructionBound = bound
+                }
             } ?: return null
             if (projection.work >= projectionBudget) return null
             if (inspectComponents && projection.work < componentBudget) {
@@ -1120,9 +1141,11 @@ internal class LpScopedSolver(
                             else componentBudget - projection.work
                             if (componentBudget != Long.MAX_VALUE && remaining <= 0L) throw LpProjectionStop()
                             constructionStarted = true
-                            newPersistentLpSolver(part, childToken, refactorUpdateLimit, iterationLimit,
-                                remaining, trackDegeneracy, context.engineFactory,
-                                componentPricing(part, working.n, rowOnlyRows))
+                            measurePrimaryWorkerCost(PrimaryWorkerStage.LP_INITIAL_OWNER) {
+                                newPersistentLpSolver(part, childToken, refactorUpdateLimit, iterationLimit,
+                                    remaining, trackDegeneracy, context.engineFactory,
+                                    componentPricing(part, working.n, rowOnlyRows))
+                            }
                         },
                         { parent, parts, solvers, isolated ->
                             ComponentLpSolver(parent, parts, solvers, isolated, context.numericalDeductions)
@@ -1153,16 +1176,18 @@ internal class LpScopedSolver(
             if (candidate == null) {
                 if (token() || token.admission?.exhausted == true) return null
                 constructionStarted = true
-                candidate = newPersistentLpSolver(
-                    working,
-                    token,
-                    refactorUpdateLimit,
-                    iterationLimit,
-                    remainingWork,
-                    trackDegeneracy,
-                    context.engineFactory,
-                    pricing,
-                )
+                candidate = measurePrimaryWorkerCost(PrimaryWorkerStage.LP_INITIAL_OWNER) {
+                    newPersistentLpSolver(
+                        working,
+                        token,
+                        refactorUpdateLimit,
+                        iterationLimit,
+                        remainingWork,
+                        trackDegeneracy,
+                        context.engineFactory,
+                        pricing,
+                    )
+                }
             }
             createdOwners++
             peakOwners = maxOf(peakOwners, createdOwners - closedOwners)
@@ -1177,11 +1202,13 @@ internal class LpScopedSolver(
                 if (constructionReported) constructionWork = saturatedAdd(constructionWork, reported.preparationOps)
                 preparationRefactorizations += candidate.lastRefactorizations
             }) {
-                when (val current = candidate) {
-                    is PersistentLpSolver -> if (warm == null) current.prepareLogicals(token) else
-                        current.prepareBasis(warm, token)
-                    is ComponentLpSolver -> current.prepareLogicals(token, remainingWork)
-                    else -> null
+                measurePrimaryWorkerCost(PrimaryWorkerStage.LP_INITIAL_BASIS) {
+                    when (val current = candidate) {
+                        is PersistentLpSolver -> if (warm == null) current.prepareLogicals(token) else
+                            current.prepareBasis(warm, token)
+                        is ComponentLpSolver -> current.prepareLogicals(token, remainingWork)
+                        else -> null
+                    }
                 }
             } ?: return null
             if (!basis.validFor(next.model) || (warm == null &&
