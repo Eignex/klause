@@ -34,7 +34,7 @@ internal class LpHints(
     private val checkedHistory = if (numericalCheckedHistory) LpCheckedDirectionalHistory(applyAdvice, observe, charge)
     else null
     private val relativeChild = finiteChildOrderAllowance?.let {
-        LpRelativeObjectiveChildOrder(applyAdvice, observe, charge, it)
+        LpRelativeObjectiveChildOrder(applyAdvice, observe, charge, it, ::currentIntValue)
     }
     private val nearestChild = nearestChildOrderAllowance?.let {
         LpNearestChildOrder(applyAdvice, observe, charge, it)
@@ -375,14 +375,14 @@ internal class LpHints(
         cancelled: ExecutionControl,
         owner: () -> LpExactState?,
     ): List<SearchDecision> =
-        relativeChild?.order(variable, cutoff, alternatives, session, objective, ::currentIntValue, cancelled, owner)
+        relativeChild?.order(variable, cutoff, alternatives, session, objective, cancelled, owner)
             ?: alternatives
 
     fun chargedRelativeChildReceipt(
         cancelled: ExecutionControl,
         owner: () -> LpExactState?,
     ): ((SearchDecision) -> Unit)? = relativeChild?.let { order ->
-        { decision -> order.commit(decision, cancelled, owner()) }
+        { decision -> order.commit(decision, cancelled, owner) }
     }
 
     fun orderNearestChild(
@@ -397,18 +397,20 @@ internal class LpHints(
         cancelled: ExecutionControl,
         owner: () -> LpExactState?,
     ): ((SearchDecision) -> Unit)? = nearestChild?.let { order ->
-        { decision -> order.commit(decision, cancelled, owner()) }
+        { decision -> order.commit(decision, cancelled, owner) }
     }
 
     private fun value(variable: VarRef): Double = if (!freshRecord) Double.NaN else when (variable) {
-        is VarRef.IntVar -> currentIntValue(variable.varId)
+        is VarRef.IntVar -> recordedIntValue(variable.varId)
         is VarRef.Bool -> if (boolStamp.getOrElse(variable.varId) { -1 } == solveStamp) {
             boolVal.getOrElse(variable.varId) { Double.NaN }
         } else Double.NaN
     }
 
-    private fun currentIntValue(id: Int): Double =
-        if (freshRecord && intStamp.getOrElse(id) { -1 } == solveStamp) {
+    private fun currentIntValue(id: Int): Double = if (freshRecord) recordedIntValue(id) else Double.NaN
+
+    private fun recordedIntValue(id: Int): Double =
+        if (intStamp.getOrElse(id) { -1 } == solveStamp) {
             intVal.getOrElse(id) { Double.NaN }
         } else Double.NaN
 

@@ -514,6 +514,9 @@ internal class ResumableMinimize(
         pausable && !rebindable && !params.lpDirectionalGains && problem.numRealVars == 0
     private val ordersFiniteLpChild = solver.finiteLpChildOrder && finiteChildOrdersActive
     private val ordersNearestLpChild = solver.nearestFiniteLpChildOrder && finiteChildOrdersActive
+    private val finiteChildOwner = if (ordersFiniteLpChild || ordersNearestLpChild) {
+        { lpEngine.propagator.state }
+    } else null
 
     private fun canChargeFiniteChild(work: Long): Boolean = !lpEngine.lpWorkAllowanceSpent(work)
 
@@ -748,13 +751,10 @@ internal class ResumableMinimize(
         if (!deferredInstallation) checkInitialization()
         run = searchSession.openRun(problem.numBoolVars, traversal).also {
             it.recordComponentStops = params.onEvent != null
+            val owner = finiteChildOwner
             it.onChargedDecision = when {
-                ordersFiniteLpChild -> lpHints?.chargedRelativeChildReceipt(params.cancellation) {
-                    lpEngine.propagator.state
-                }
-                ordersNearestLpChild -> lpHints?.chargedNearestChildReceipt(params.cancellation) {
-                    lpEngine.propagator.state
-                }
+                owner != null && ordersFiniteLpChild -> lpHints?.chargedRelativeChildReceipt(params.cancellation, owner)
+                owner != null && ordersNearestLpChild -> lpHints?.chargedNearestChildReceipt(params.cancellation, owner)
                 else -> lpHints?.chargedDecisionReceipt(params.cancellation)
             }
         }
@@ -1822,14 +1822,14 @@ internal class ResumableMinimize(
             if (sourcePreference != null) {
                 val first = ordered.firstOrNull()
                 if (first === alternatives.firstOrNull()) sourceDecision = first
-            } else if (ordersFiniteLpChild && ordered === alternatives) {
-                return lpHints?.orderRelativeChild(variable, ordered, session, objective, params.cancellation) {
-                    lpEngine.propagator.state
-                } ?: ordered
-            } else if (ordersNearestLpChild && ordered === alternatives) {
-                return lpHints?.orderNearestChild(variable, ordered, params.cancellation) {
-                    lpEngine.propagator.state
-                } ?: ordered
+            } else if (variable is VarRef.IntVar && ordered === alternatives) {
+                val owner = finiteChildOwner ?: return ordered
+                return if (ordersFiniteLpChild) {
+                    lpHints?.orderRelativeChild(variable, ordered, session, objective, params.cancellation, owner)
+                        ?: ordered
+                } else {
+                    lpHints?.orderNearestChild(variable, ordered, params.cancellation, owner) ?: ordered
+                }
             }
             return ordered
         }

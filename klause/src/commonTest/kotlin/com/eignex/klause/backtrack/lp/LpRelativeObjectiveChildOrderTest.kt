@@ -42,11 +42,16 @@ class LpRelativeObjectiveChildOrderTest {
             val hints = split.hints(apply, events::add) { work += it }
 
             val ordered = split.order(hints)
-            val receipt = assertNotNull(hints.chargedRelativeChildReceipt(ExecutionControl.Never) { split.owner })
+            var ownerReads = 0
+            val receipt = assertNotNull(hints.chargedRelativeChildReceipt(ExecutionControl.Never) {
+                ownerReads++
+                split.owner
+            })
             receipt(ordered.first())
             receipt(ordered.first())
 
             assertEquals(2, ordered.size)
+            assertEquals(1, ownerReads)
             assertSame(split.alternatives[if (apply) 1 else 0], ordered[0])
             assertSame(split.alternatives[if (apply) 0 else 1], ordered[1])
             assertEquals(6L, work)

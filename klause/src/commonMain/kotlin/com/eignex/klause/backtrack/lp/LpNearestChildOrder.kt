@@ -78,12 +78,12 @@ internal class LpNearestChildOrder(
     fun commit(
         decision: SearchDecision,
         cancelled: ExecutionControl,
-        activeOwner: LpExactState?,
+        activeOwner: () -> LpExactState?,
     ) {
         val proposed = offer ?: return
         clearOffer()
         if (proposed.decision !== decision || proposed.owner !== optimalOwner ||
-            proposed.owner !== activeOwner || cancelled()
+            proposed.owner !== activeOwner() || cancelled()
         ) return
         observe(if (apply) "NEAREST_CHILD_APPLIED" else "NEAREST_CHILD_WITHHELD")
     }

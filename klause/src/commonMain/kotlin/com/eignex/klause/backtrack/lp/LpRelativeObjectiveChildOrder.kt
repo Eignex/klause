@@ -14,6 +14,7 @@ internal class LpRelativeObjectiveChildOrder(
     private val observe: (String) -> Unit,
     private val charge: (Long) -> Unit,
     private val canCharge: (Long) -> Boolean,
+    private val point: (Int) -> Double,
 ) {
     private class Offer(
         val decision: SearchDecision,
@@ -51,7 +52,6 @@ internal class LpRelativeObjectiveChildOrder(
         alternatives: List<SearchDecision>,
         session: PropagationSession,
         objective: LinearObjective,
-        point: (Int) -> Double,
         cancelled: ExecutionControl,
         activeOwner: () -> LpExactState?,
     ): List<SearchDecision> {
@@ -81,7 +81,7 @@ internal class LpRelativeObjectiveChildOrder(
             return alternatives
         }
         observe("RELATIVE_CHILD_CHECK")
-        if (!separated(id, relaxation, session, objective, point, maxComparableCost, cancelled) ||
+        if (!separated(id, relaxation, session, objective, maxComparableCost, cancelled) ||
             cancelled() || owner !== activeOwner()
         ) return alternatives
 
@@ -97,7 +97,6 @@ internal class LpRelativeObjectiveChildOrder(
         relaxation: LpRelaxation,
         session: PropagationSession,
         objective: LinearObjective,
-        point: (Int) -> Double,
         maxComparableCost: Long,
         cancelled: ExecutionControl,
     ): Boolean {
@@ -120,12 +119,12 @@ internal class LpRelativeObjectiveChildOrder(
     fun commit(
         decision: SearchDecision,
         cancelled: ExecutionControl,
-        activeOwner: LpExactState?,
+        activeOwner: () -> LpExactState?,
     ) {
         val proposed = offer ?: return
         clearOffer()
         if (proposed.decision !== decision || proposed.owner !== optimalOwner ||
-            proposed.owner !== activeOwner || cancelled()
+            proposed.owner !== activeOwner() || cancelled()
         ) return
         observe(if (apply) "RELATIVE_CHILD_APPLIED" else "RELATIVE_CHILD_WITHHELD")
     }

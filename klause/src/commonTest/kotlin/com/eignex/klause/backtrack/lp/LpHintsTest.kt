@@ -42,11 +42,16 @@ class LpHintsTest {
             hints.recordObjective(relaxation, 10.0)
 
             val ordered = hints.orderNearestChild(variable, alternatives, ExecutionControl.Never) { owner }
-            val receipt = assertNotNull(hints.chargedNearestChildReceipt(ExecutionControl.Never) { owner })
+            var ownerReads = 0
+            val receipt = assertNotNull(hints.chargedNearestChildReceipt(ExecutionControl.Never) {
+                ownerReads++
+                owner
+            })
             receipt(ordered.first())
             receipt(ordered.first())
 
             assertEquals(if (apply) listOf(upper, lower) else alternatives, ordered)
+            assertEquals(1, ownerReads)
             assertEquals(1L, work)
             val committed = if (apply) "NEAREST_CHILD_APPLIED" else "NEAREST_CHILD_WITHHELD"
             assertEquals(1, events.count { it == committed })

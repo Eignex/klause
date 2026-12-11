@@ -496,6 +496,8 @@ ordinary adjacent integer split at a current optimal LP point. A comparison
 spends one unit of existing LP allowance. Both children stay in the search
 order. A missing point, exhausted allowance or stale owner preserves the
 ordinary order, and withholding retains the comparison charge.
+Both workers look up the LP owner at commitment only when the charged decision
+matches a pending offer.
 
 ### Numerical reliability branching
 
