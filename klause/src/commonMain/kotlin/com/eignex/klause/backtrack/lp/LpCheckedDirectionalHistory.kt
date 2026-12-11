@@ -127,7 +127,7 @@ internal class LpCheckedDirectionalHistory(
         }
         if (available) report("VARIABLE_CANDIDATE")
         if (!available && !variableProbeAttempted) {
-            val challenger = initializeChallenger(engine, session, current, baseline, value)
+            val challenger = initializeChallenger(engine, session, current, baseline, bestScore, value)
             if (challenger != null && history.score(challenger, value(challenger)) > bestScore) best = challenger
         }
         if (best == baseline || engine.params.cancellation() || !engine.ownsCheckedBranchPoint(current.model)) {
@@ -141,7 +141,7 @@ internal class LpCheckedDirectionalHistory(
 
     private fun initializeChallenger(
         engine: LpEngine, session: PropagationSession, current: LpRelaxation,
-        baseline: VarRef, value: (VarRef) -> Double,
+        baseline: VarRef, referenceScore: Double, value: (VarRef) -> Double,
     ): VarRef? {
         val anchor = current.model.exactState?.boundSnapshotIdentity ?: return null
         if (anchor === variableCensusParent || engine.params.cancellation()) return null
@@ -150,7 +150,7 @@ internal class LpCheckedDirectionalHistory(
             report("VARIABLE_INIT_POINT")
             return null
         }
-        val scan = 6L * current.colVarId.size
+        val scan = 8L * current.colVarId.size
         if (probeAllowance(engine) - scan < MIN_WORK + TARGET_WORK) {
             report("VARIABLE_INIT_BUDGET")
             return null
@@ -158,8 +158,9 @@ internal class LpCheckedDirectionalHistory(
         charge(scan)
         probeWork += scan
         var fractional = false
+        var observed = false
         var chosen: VarRef? = null
-        var bestFraction = 1e-6
+        var bestProspect = referenceScore
         for (column in current.colVarId.indices) {
             if (column % 128 == 0 && engine.params.cancellation()) return null
             val id = current.colVarId[column]
@@ -174,13 +175,20 @@ internal class LpCheckedDirectionalHistory(
             val fraction = minOf(offset, 1.0 - offset)
             if (!fraction.isFinite() || fraction <= 1e-6 || (bool && point !in 0.0..1.0)) continue
             fractional = true
-            if (fraction <= bestFraction || !history.hasPairedSamples(candidate)) continue
+            val prospect = history.prospectiveScore(candidate, point)
+            if (!prospect.isFinite()) continue
+            observed = true
+            if (prospect <= bestProspect) continue
             if (!history.needsProbe(candidate, false, anchor) && !history.needsProbe(candidate, true, anchor)) continue
             chosen = candidate
-            bestFraction = fraction
+            bestProspect = prospect
         }
         if (chosen == null) {
-            report(if (fractional) "VARIABLE_INIT_NO_HISTORY" else "VARIABLE_INIT_NO_RIVAL")
+            report(when {
+                observed -> "VARIABLE_INIT_NO_STRONGER_PROSPECT"
+                fractional -> "VARIABLE_INIT_NO_HISTORY"
+                else -> "VARIABLE_INIT_NO_RIVAL"
+            })
             return null
         }
         variableProbeAttempted = true

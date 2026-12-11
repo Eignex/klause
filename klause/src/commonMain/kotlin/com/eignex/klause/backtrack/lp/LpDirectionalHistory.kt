@@ -108,11 +108,13 @@ internal class LpDirectionalHistory(
         return !direction.stable && !direction.saw(scope)
     }
 
-    fun hasPairedSamples(variable: VarRef): Boolean {
-        val history = gains[variable] ?: return false
+    fun prospectiveScore(variable: VarRef, value: Double): Double {
+        val history = gains[variable] ?: return Double.NaN
         expire(history.down)
         expire(history.up)
-        return history.down.count > 0 && history.up.count > 0
+        if (history.down.count == 0 || history.up.count == 0) return Double.NaN
+        // A new sample cannot make the reliable minimum exceed the latest compatible observation.
+        return projectedScore(history.down.latest, history.up.latest, value)
     }
 
     fun recordProbe(variable: VarRef, point: Double, up: Boolean, bound: Double, scope: Any) {
@@ -268,8 +270,12 @@ internal class LpDirectionalHistory(
         val history = reliable(variable, value) ?: return Double.NaN
         val downGain = history.down.gain
         val upGain = history.up.gain
+        if (downGain != 0.0 && upGain != 0.0) charge(2L)
+        return projectedScore(downGain, upGain, value)
+    }
+
+    private fun projectedScore(downGain: Double, upGain: Double, value: Double): Double {
         if (downGain == 0.0 || upGain == 0.0) return 0.0
-        charge(2L)
         val fraction = value - floor(value)
         val downRoot = sqrt(downGain) * sqrt(fraction)
         val upRoot = sqrt(upGain) * sqrt(1.0 - fraction)
