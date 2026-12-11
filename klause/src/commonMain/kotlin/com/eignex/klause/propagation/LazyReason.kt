@@ -157,13 +157,15 @@ internal fun PropagationState.domainAt(v: Int, atTrail: Int): IntDomain {
 
 internal fun PropagationState.boundAt(v: Int, lower: Boolean, atTrail: Int): Long {
     val moves = boundMoves[v] ?: return if (lower) intDomains[v].min else intDomains[v].max
+    val last = moves.size - 1
+    if (last < 0 || moves[last] < atTrail) return if (lower) intDomains[v].min else intDomains[v].max
+    // The final move is a known upper bound for the first move at or after the boundary.
     var lo = 0
-    var hi = moves.size
+    var hi = last
     while (lo < hi) {
         val mid = (lo + hi) ushr 1
         if (moves[mid] >= atTrail) hi = mid else lo = mid + 1
     }
-    if (lo == moves.size) return if (lower) intDomains[v].min else intDomains[v].max
     // The first move at or after [atTrail] started from the bound as it stood then; it is read from the move's own
     // prior bounds, with no snapshot to dereference.
     return requireNotNull(if (lower) boundMovePriorMin[v] else boundMovePriorMax[v])[lo]
