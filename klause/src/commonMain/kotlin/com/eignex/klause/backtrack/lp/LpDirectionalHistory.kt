@@ -266,6 +266,42 @@ internal class LpDirectionalHistory(
     fun score(variable: VarRef, value: Double): Double = estimate(variable, value)
         .takeIf { it > 0.0 } ?: Double.NaN
 
+    val diagnosticNode: Long get() = stamp
+
+    fun describeReference(variable: VarRef, scope: Any): String {
+        val entry = gains[variable] ?: return "downCount=0 upCount=0"
+        fun describe(side: String, direction: Direction): String {
+            val current = direction.count > 0 && stamp - direction.stamp <= maxAge
+            val prior = direction.count > 1 && current && stamp - direction.previousStamp <= maxAge
+            return "${side}Count=${if (prior) 2 else if (current) 1 else 0}" +
+                " ${side}Same=${direction.saw(scope)} ${side}Latest=${direction.latest}" +
+                " ${side}Prior=${direction.previous} ${side}Stamp=${direction.stamp}"
+        }
+        return describe("down", entry.down) + " " + describe("up", entry.up)
+    }
+
+    fun diagnosticScore(variable: VarRef, value: Double): Double {
+        val entry = gains[variable] ?: return Double.NaN
+        val down = entry.down
+        val up = entry.up
+        if (!down.stable || !up.stable ||
+            stamp - down.previousStamp > maxAge || stamp - up.previousStamp > maxAge
+        ) return Double.NaN
+        if (!value.isFinite() || (variable is VarRef.Bool && value !in 0.0..1.0)) return Double.NaN
+        val fraction = value - floor(value)
+        if (fraction <= DISTANCE_TOL || fraction >= 1.0 - DISTANCE_TOL) return Double.NaN
+        return projectedScore(down.gain, up.gain, value)
+    }
+
+    fun visitDiagnosticScores(values: (VarRef) -> Double, visit: (VarRef, Double) -> Unit) {
+        val entries = candidates ?: return
+        for (index in 0 until candidateCount) {
+            val variable = entries[index] ?: continue
+            val score = diagnosticScore(variable, values(variable))
+            if (score.isFinite() && score > 0.0) visit(variable, score)
+        }
+    }
+
     fun estimate(variable: VarRef, value: Double): Double {
         val history = reliable(variable, value) ?: return Double.NaN
         val downGain = history.down.gain
