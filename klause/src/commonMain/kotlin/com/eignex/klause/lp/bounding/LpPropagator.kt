@@ -185,10 +185,26 @@ internal class LpPropagator(
         return active.side.premises?.let { SearchAtomPremise.All(listOf(premise, it.asPremise())) } ?: premise
     }
 
-    fun explainConflict(support: LpExactSupport?, context: SearchContext): SearchExplanation? {
+    fun explainConflict(support: LpExactSupport?, context: SearchContext): SearchExplanation? =
+        explainSupport(support, context)
+
+    fun explainGuardRefutation(
+        support: LpExactSupport, guard: LpPremisedBound, conclusion: SearchDecision.Bool,
+        context: SearchContext, maxNodes: Int,
+    ): SearchExplanation? {
+        val current = state ?: return null
+        val lifted = support.withoutGuardAssumption(current, guard.column, guard.upper, guard.side) ?: return null
+        return explainSupport(lifted, context, conclusion, guard.premise, maxNodes)
+    }
+
+    private fun explainSupport(
+        support: LpExactSupport?, context: SearchContext, conclusion: SearchDecision? = null,
+        extra: SearchAtomPremise? = null, maxNodes: Int = 4096,
+    ): SearchExplanation? {
         val current = state ?: return null
         if (support == null || support.state !== current || proofContext !== context || context.cancelled()) return null
         val leaves = ArrayList<SearchAtomPremise>()
+        if (extra != null) leaves += extra
         for ((row, metadata) in support.rows) {
             if (row !in 0 until current.model.m || current.model.row(row) != metadata ||
                 !current.rows.row(row).active
@@ -208,7 +224,7 @@ internal class LpPropagator(
             }
             cited.side.premises?.let { leaves += it.asPremise() }
         }
-        return context.explainAtoms(SearchAtomPremise.All(leaves))
+        return context.explainAtoms(SearchAtomPremise.All(leaves), conclusion, maxNodes)
     }
 
     private fun ExactLpPremises?.asPremise(): SearchAtomPremise {

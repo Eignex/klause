@@ -13,6 +13,7 @@ internal class RootGuardChoice(
     val comparison: ExactComparison,
     val reaches: Int,
     val gap: Double,
+    val booleans: IntArray,
 )
 
 internal fun preparedRootGuardOrder(
@@ -74,7 +75,7 @@ internal fun preparedRootGuardOrder(
             if (comparison.op == LinearOp.NE) continue
             val gap = violationAt(comparison, approximate)
             if (gap.isFinite() && (gap > 0.0 || (gap == 0.0 && comparison.strict))) {
-                proposals += RootGuardChoice(literal, comparison, reach[literal], gap)
+                proposals += RootGuardChoice(literal, comparison, reach[literal], gap, row.booleans)
             }
         }
     }

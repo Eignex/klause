@@ -231,6 +231,7 @@ class ExactLiraSearchComponent internal constructor(
     private var crashViolatedLogicalsAtOpening = false
     private var firstNumericalQuery = true
     private var retainedRootGuardFactors: Array<Factor>? = null
+    private var publishRetainedRootGuard = false
     private var useSourcePolarityForRetainedPoint = false
     private var deferPartialNumericalChecks = false
     private var partialNumericalCheckDeferred = false
@@ -419,9 +420,10 @@ class ExactLiraSearchComponent internal constructor(
         useSourcePolarityAtOpening = true
     }
 
-    internal fun useRetainedRootGuardScreen(factors: Array<Factor>) {
+    internal fun useRetainedRootGuardScreen(factors: Array<Factor>, publish: Boolean = false) {
         check(context == null)
         retainedRootGuardFactors = factors
+        publishRetainedRootGuard = publish
     }
 
     internal fun useViolatedLogicalCrashAtOpening() {
@@ -960,7 +962,7 @@ class ExactLiraSearchComponent internal constructor(
         return integerDifference?.covers(bound) == true
     }
 
-    private fun acceptDifferenceImplication(
+    private fun acceptBooleanImplication(
         literal: Int,
         explanation: SearchExplanation,
         context: SearchContext,
@@ -1816,10 +1818,11 @@ class ExactLiraSearchComponent internal constructor(
         }
         candidate = result.exactPrimal?.takeIf(system::hasPositiveMargin)
             ?.take(model.numRealVars + model.numIntVars)
+        var guardImplication: Pair<Int, SearchExplanation>? = null
         if (candidate != null) {
             retainedLpPoint = system.retainCertifiedPoint(checkNotNull(result.witness))
             useSourcePolarityForRetainedPoint = sourcePolarity
-            if (sourcePolarity) observeRetainedRootGuards(checkNotNull(retainedLpPoint))
+            if (sourcePolarity) guardImplication = retainedRootGuardImplication(checkNotNull(retainedLpPoint), context)
         }
         unconsumedLpPoint = candidate
         val marginConflict = system.usesStrictMargin && result.lowerBound?.let { it >= BigFraction.ZERO } == true
@@ -1846,6 +1849,11 @@ class ExactLiraSearchComponent internal constructor(
         }
         if (operationStop()) return ComponentResult.Indeterminate
         captureCompleteWitness(candidate)
+        if (publishRetainedRootGuard && guardImplication != null) {
+            val (literal, reason) = guardImplication
+            println("RETAINED_GUARD_PUBLISHED literal=$literal premises=${reason.literals.size - 1}")
+            return acceptBooleanImplication(literal, reason, context)
+        }
         // Source integer branching requires an independently checked continuous witness.
         return ComponentResult.Consistent
     }
@@ -1855,15 +1863,17 @@ class ExactLiraSearchComponent internal constructor(
             primaryLpObserver?.observeDualLeavingPricing(lp.lastMetrics)
         }
 
-    private fun observeRetainedRootGuards(point: List<BigFraction>) {
-        val factors = retainedRootGuardFactors ?: return
-        val root = lp.state?.takeIf { it.depth == 0 } ?: return
+    private fun retainedRootGuardImplication(
+        point: List<BigFraction>, context: SearchContext,
+    ): Pair<Int, SearchExplanation>? {
+        val factors = retainedRootGuardFactors ?: return null
+        val root = lp.state?.takeIf { it.depth == 0 && context.decisionLevel == 0 } ?: return null
         val parent = operationStop
         val cap = minOf(250_000L, parent.admission?.quotaAvailable?.div(4) ?: Long.MAX_VALUE)
-        if (cap <= 0L || parent() || !system.usesStrictMargin) return
+        if (cap <= 0L || parent() || !system.usesStrictMargin) return null
         val start = TimeSource.Monotonic.markNow()
         val funding = ArithmeticBudget(parent, cap)
-        val rows = partialLinearCandidateRows() ?: return
+        val rows = partialLinearCandidateRows() ?: return null
         val order = preparedRootGuardOrder(factors, rows, bools, point, funding)
         val ordering = funding.spent
         val token = object : ExecutionControl(funding) {
@@ -1877,12 +1887,17 @@ class ExactLiraSearchComponent internal constructor(
         var proof = 0L
         var largestGain: Double? = null
         var certified = 0
+        var implication: Pair<Int, SearchExplanation>? = null
         for (choice in order) {
-            val planWork = 16L * (choice.comparison.terms.size + 1L)
+            val planWork = 16L * (choice.comparison.terms.size + choice.booleans.size + 1L)
             if (token() || planWork >= cap - funding.spent) break
             funding.charge(planWork)
             candidates++
-            val bounds = system.preparedGuardBounds(choice.comparison, SearchAtomPremise.Unavailable) ?: continue
+            val variable = Lit.variable(choice.assumption)
+            val inputs = choice.booleans.filter { it != variable }.map {
+                SearchAtomPremise.Asserted(SearchDecision.Bool(Lit.make(it, bools[it] == LIRA_TRUE)))
+            }
+            val bounds = system.preparedGuardBounds(choice.comparison, SearchAtomPremise.All(inputs)) ?: continue
             for (bound in bounds) {
                 if (token()) break
                 sides++
@@ -1922,6 +1937,17 @@ class ExactLiraSearchComponent internal constructor(
                     checked != null && guardCited && checked.value >= BigFraction.ZERO -> {
                         certified++
                         println("RETAINED_GUARD_CERTIFIED assumed=${choice.assumption} rank=$candidates value=${checked.value}")
+                        val support = checkNotNull(checked.support)
+                        val validationWork = 8L * (support.rows.size + support.sides.size + 1L)
+                        val maxNodes = minOf(4096L, cap - funding.spent - validationWork - 1L).toInt()
+                        if (maxNodes > 0 && !token()) {
+                            funding.charge(validationWork + maxNodes)
+                            val conclusion = SearchDecision.Bool(choice.assumption xor 1)
+                            val explanation = lp.explainGuardRefutation(support, bound, conclusion, context, maxNodes)
+                            if (explanation != null && !token()) implication = conclusion.literal to explanation
+                        }
+                        println("RETAINED_GUARD_EXPLAINED assumed=${choice.assumption} supported=${implication != null} " +
+                            "premises=${implication?.second?.literals?.size?.minus(1)}")
                         "STRICT_CONFLICT"
                     }
                     checked != null -> "NEGATIVE_BOUND"
@@ -1937,6 +1963,7 @@ class ExactLiraSearchComponent internal constructor(
         println("RETAINED_GUARD order=${order.size} candidates=$candidates sides=$sides certified=$certified " +
             "rootUnchanged=${lp.state === root} cap=$cap spent=${funding.spent} ordering=$ordering " +
             "preparation=$preparation proof=$proof largestGain=$largestGain outcomes=$summary elapsedMs=$elapsed")
+        return implication
     }
 
     private fun tryIntegerDifference(context: SearchContext): ComponentResult? {
@@ -1949,7 +1976,7 @@ class ExactLiraSearchComponent internal constructor(
         val imply: ((Int, SearchExplanation) -> ComponentResult)? = if (partial) {
             { literal, explanation ->
                 implied = true
-                acceptDifferenceImplication(literal, explanation, context)
+                acceptBooleanImplication(literal, explanation, context)
             }
         } else null
         val result = difference.propagate(context, lpStop, imply) ?: return null

@@ -842,6 +842,42 @@ class LpPropagatorTest {
     }
 
     @Test
+    fun `a guarded refutation keeps the source Boolean premise`() {
+        val zero = ExactLpNumber.of(0L)
+        val one = ExactLpNumber.of(1L)
+        val source = ExactLpModel(
+            listOf(listOf(ExactLpEntry(0, one))),
+            listOf(one),
+            listOf(
+                ExactLpColumn(ExactLpBounds(ExactLpSide(zero), ExactLpSide(one))),
+                ExactLpColumn(ExactLpBounds(lower = ExactLpSide(zero))),
+            ),
+            listOf(ExactLpRow()),
+            ExactLpObjective(listOf(one, zero), externalConstant = ExactLpNumber.of(-1L)),
+        )
+        val premise = SearchDecision.Bool(Lit.make(1, true))
+        val conclusion = SearchDecision.Bool(Lit.make(0, false))
+        val guard = LpPremisedBound(1, true, ExactLpSide(zero), SearchAtomPremise.Asserted(premise))
+        LpPropagator(object : LpSearchPolicy {}).use { lp ->
+            assertTrue(lp.install(Any(), source))
+            val session = SearchSession(listOf(lp), atoms = SearchAtomRegistry(2))
+            assertIs<ComponentResult.Consistent>(session.initialize())
+            assertIs<ComponentResult.Consistent>(session.publish(premise))
+            assertNotNull(lp.solve())
+            val root = assertNotNull(lp.state)
+            val proof = assertNotNull(lp.retainedGuardBound(guard, 20_000L, ExecutionControl.Never) {})
+            val support = assertNotNull(proof.support)
+
+            val explanation = lp.explainGuardRefutation(support, guard, conclusion, session, 16)
+
+            assertEquals(BigFraction.ZERO, proof.value)
+            assertEquals(listOf(conclusion.literal, premise.literal xor 1),
+                assertNotNull(explanation).literals.toList())
+            assertSame(root, lp.state)
+        }
+    }
+
+    @Test
     fun `failed bound invalidation should override a cached feasible consumer check`() {
         val zero = ExactLpNumber.of(0L)
         val source = ExactLpModel(

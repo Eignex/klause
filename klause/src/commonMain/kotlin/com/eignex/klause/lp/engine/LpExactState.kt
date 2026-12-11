@@ -116,6 +116,7 @@ internal class LpExactState internal constructor(
     // Tokens identify adjacent scalar revisions without retaining a predecessor's state or cached vectors.
     private val scalarIdentity = Any()
     internal val boundSnapshotIdentity: Any get() = scalarIdentity
+    private var guardParent: Any? = null
     private var scalarPredecessor: Any? = null
     private val boundPredecessor: Any?
     private val changedBounds: Set<Int>
@@ -148,7 +149,15 @@ internal class LpExactState internal constructor(
         if (column !in 0 until model.numVars || boundRevision == Long.MAX_VALUE ||
             (column >= model.n && !rows.row(column - model.n).active)
         ) return null
-        return projectProbeBound(column, upper, side.number, meter) { side }
+        return projectProbeBound(column, upper, side.number, meter) { side }?.also { it.guardParent = scalarIdentity }
+    }
+
+    internal fun guardAssumption(parent: LpExactState, column: Int, upper: Boolean, side: ExactLpSide): LpBoundAssertion? {
+        if (guardParent !== parent.scalarIdentity) return null
+        val assertion = activeAssertions.lastOrNull() ?: return null
+        return assertion.takeIf {
+            it.column == column && it.upper == upper && it.side == side && activeSide(column, upper) === it
+        }
     }
 
     private fun projectProbeBound(

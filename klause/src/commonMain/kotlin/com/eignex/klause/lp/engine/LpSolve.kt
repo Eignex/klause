@@ -69,7 +69,15 @@ internal class LpExactSupport(
     val state: LpExactState,
     val rows: List<Pair<Int, ExactLpRow>>,
     val sides: List<LpExactCitedSide>,
-)
+) {
+    fun withoutGuardAssumption(parent: LpExactState, column: Int, upper: Boolean, side: ExactLpSide): LpExactSupport? {
+        val assumption = state.guardAssumption(parent, column, upper, side) ?: return null
+        val cited = LpExactCitedSide(column, upper, side, assumption.witness)
+        val remaining = sides.filterNot { it == cited }
+        if (remaining.size != sides.size - 1) return null
+        return LpExactSupport(parent, rows, remaining)
+    }
+}
 
 // Exact evidence uses original coordinates and minimized objective units.
 internal class CertifiedLpResult(
