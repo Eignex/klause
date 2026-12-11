@@ -2,13 +2,16 @@ package com.eignex.klause.backtrack.lp
 
 import com.eignex.klause.bound.LinearSplitBoxProjection
 import com.eignex.klause.ir.Lit
+import com.eignex.klause.lp.engine.FloatDeductionCertificate
 import com.eignex.klause.lp.engine.LpExactState
+import com.eignex.klause.lp.relaxation.LpRelaxation
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.solver.search.VarRef
 import kotlin.math.abs
 import kotlin.math.floor
+import kotlin.math.nextDown
 
 internal class OrdinaryIncidentForecast {
     class Frame(
@@ -17,6 +20,8 @@ internal class OrdinaryIncidentForecast {
         val cutoff: Double,
         val firstFloor: Long?,
         val secondFloor: Long?,
+        val firstPriced: Double?,
+        val secondPriced: Double?,
     )
 
     private class Pending(val frame: Frame, val owner: LpExactState, val stamp: Int)
@@ -37,6 +42,8 @@ internal class OrdinaryIncidentForecast {
         cutoff: Double,
         owner: LpExactState,
         stamp: Int,
+        relaxation: LpRelaxation,
+        certificate: FloatDeductionCertificate?,
         current: () -> Boolean,
     ) {
         clear()
@@ -47,10 +54,42 @@ internal class OrdinaryIncidentForecast {
         val ordinary = alternatives[0]
         val deferred = alternatives[1]
         val cancelled = { !current() }
-        val firstFloor = projection.floor(ordinary, cancelled)
-        val secondFloor = projection.floor(deferred, cancelled)
+        val firstBox = projection.child(ordinary, cancelled)
+        val secondBox = projection.child(deferred, cancelled)
+        val firstFloor = firstBox?.let(projection::floor)
+        val secondFloor = secondBox?.let(projection::floor)
+        val firstPriced = firstBox?.let { priced(it, session, relaxation, certificate, cancelled) }
+        val secondPriced = secondBox?.let { priced(it, session, relaxation, certificate, cancelled) }
         if (!current()) return
-        pending = Pending(Frame(ordinary, deferred, cutoff, firstFloor, secondFloor), owner, stamp)
+        pending = Pending(Frame(ordinary, deferred, cutoff, firstFloor, secondFloor, firstPriced, secondPriced),
+            owner, stamp)
+    }
+
+    private fun priced(
+        box: LinearSplitBoxProjection.Box,
+        session: PropagationSession,
+        relaxation: LpRelaxation,
+        certificate: FloatDeductionCertificate?,
+        cancelled: () -> Boolean,
+    ): Double? {
+        if (certificate?.belongsTo(relaxation.model) != true) return null
+        val constant = relaxation.objectiveConstant.toDouble()
+        if (abs(constant) >= DOUBLE_INTEGER_LIMIT) return null
+        val size = relaxation.model.n
+        val lower = DoubleArray(size)
+        val upper = DoubleArray(size)
+        for (i in 0 until size) {
+            if (cancelled()) return null
+            val id = relaxation.colVarId[i]
+            if (id < 0) return null
+            val index = if (relaxation.colIsBool[i]) id else session.problem.numBoolVars + id
+            if (index !in box.lower.indices) return null
+            lower[i] = box.lower[index].toDouble()
+            upper[i] = box.upper[index].toDouble()
+            if (abs(lower[i]) >= DOUBLE_INTEGER_LIMIT || abs(upper[i]) >= DOUBLE_INTEGER_LIMIT) return null
+        }
+        val bound = certificate.projectedBoxBound(lower, upper, cancelled) ?: return null
+        return (bound + constant).nextDown().takeIf { it.isFinite() }
     }
 
     fun commit(decision: SearchDecision, stamp: Int, owner: LpExactState?, current: () -> Boolean): Frame? {
@@ -84,13 +123,14 @@ internal class OrdinaryIncidentForecast {
             (alternatives[0] == up && alternatives[1] == down)
     }
 
-    private fun LinearSplitBoxProjection.floor(decision: SearchDecision, cancelled: () -> Boolean): Long? =
+    private fun LinearSplitBoxProjection.child(decision: SearchDecision, cancelled: () -> Boolean):
+        LinearSplitBoxProjection.Box? =
         when (decision) {
-            is SearchDecision.IntAtMost -> floor(decision.variable, false, true, decision.upper, cancelled)
-            is SearchDecision.IntAtLeast -> floor(decision.variable, false, false, decision.lower, cancelled)
+            is SearchDecision.IntAtMost -> child(decision.variable, false, true, decision.upper, cancelled)
+            is SearchDecision.IntAtLeast -> child(decision.variable, false, false, decision.lower, cancelled)
             is SearchDecision.Bool -> {
                 val positive = Lit.isPositive(decision.literal)
-                floor(Lit.variable(decision.literal), true, !positive, if (positive) 1L else 0L, cancelled)
+                child(Lit.variable(decision.literal), true, !positive, if (positive) 1L else 0L, cancelled)
             }
             else -> null
         }

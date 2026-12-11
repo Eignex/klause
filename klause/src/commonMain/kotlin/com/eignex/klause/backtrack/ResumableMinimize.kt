@@ -515,10 +515,9 @@ internal class ResumableMinimize(
     private data class IncidentTrailFrame(val depth: Int, val decision: SearchDecision)
     private val incidentTrail = if (tracesLateIncidents) ArrayList<IncidentTrailFrame>() else null
     private var incidentGrants = 0
-    private var incidentPeerSeen = false
 
     private val inLateIncidentWindow: Boolean
-        get() = tracesLateIncidents && incidentGrants == 2 && incidentPeerSeen && incumbents.current() == null
+        get() = tracesLateIncidents && incidentGrants > 1
 
     // The engine records each node's LP solution here; the descent reads it for variable and value order.
     private val lpHints: LpHints? =
@@ -1782,7 +1781,8 @@ internal class ResumableMinimize(
         val index = trail.size
         trail.add(IncidentTrailFrame(depth, decision))
         params.onEvent?.invoke(SearchEvent.OrdinaryIncidentFrame(
-            index, depth, frame.cutoff, frame.firstFloor, frame.secondFloor, frame.ordinary, frame.deferred,
+            index, depth, frame.cutoff, frame.firstFloor, frame.secondFloor, frame.firstPriced, frame.secondPriced,
+            frame.ordinary, frame.deferred,
         ))
     }
 
@@ -2079,10 +2079,6 @@ internal class ResumableMinimize(
             val local = incumbents.current()
             if (params.valueSelector is SolutionGuided && (local != null || lpEngine.params.lpPlan.bounding)) {
                 pooledIncumbents?.poll()?.takeIf { local == null || it.objective < local.objective.display }?.let {
-                    if (tracesLateIncidents && incidentGrants == 2 && local == null) {
-                        incidentPeerSeen = true
-                        params.onEvent?.invoke(SearchEvent.OrdinaryIncidentPeer(it.version, it.objective))
-                    }
                     val replay = local == null && replayPooledIncumbent
                     brancher.importPooledSolution(it.assignment, guideValues = true, replay = replay)
                     params.branchObserver.observeGuidance(PooledGuidanceKind.IMPORT) {
