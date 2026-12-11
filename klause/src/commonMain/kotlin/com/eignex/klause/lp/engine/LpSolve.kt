@@ -429,6 +429,7 @@ internal fun certifyLpResult(
     val pairing = observer?.let { LpRejectionPairing() }
     var completed = false
     var failure: Throwable? = null
+    val endFlightEvent = beginExactLpStage("exact-certification", model.exactState?.depth ?: -1, claim.name)
     try {
         val certified = certifyLpResultWithin(
             model, solver, result, cancellation, observation, policy, counterResults, continuationCache,
@@ -442,6 +443,7 @@ internal fun certifyLpResult(
         failure = primary
         throw primary
     } finally {
+        endFlightEvent?.invoke()
         val primary = failure
         if (primary == null) {
             pairing?.report(requireNotNull(observer), completed)
@@ -701,15 +703,17 @@ private fun certifyLpResultWithin(
         }
     }
     if (result != null && claim.needsMore(bound, witness) && !stopped()) {
-        reconstruction = reconstructCertificate(
-            model,
-            result.primal,
-            result.duals.takeUnless { claim == LpClaim.FEASIBLE_COMPLETION || claim == LpClaim.CONTRADICTION },
-            result.basis,
-            cancellation = cancellation,
-            claim = claim,
-            limits = reconstructionGrant(),
-        )
+        reconstruction = recordExactLpStage("point-reconstruction", state?.depth ?: -1, claim.name) {
+            reconstructCertificate(
+                model,
+                result.primal,
+                result.duals.takeUnless { claim == LpClaim.FEASIBLE_COMPLETION || claim == LpClaim.CONTRADICTION },
+                result.basis,
+                cancellation = cancellation,
+                claim = claim,
+                limits = reconstructionGrant(),
+            )
+        }
         observer?.observe(
             LpCertifier.RATIONAL,
             reconstruction.witness != null || reconstruction.bound != null,
@@ -799,7 +803,11 @@ private fun certifyLpResultWithin(
     if (!meteredProofs && result == null && numericalWitness == null) {
         if (state != null) {
             val scans = LpScanCount(model)
-            checkedStateFarkas = solver.infeasibleRay?.let { exactStateConflict(model, it, scans) }
+            checkedStateFarkas = solver.infeasibleRay?.let {
+                recordExactLpStage("state-farkas-check", state.depth, claim.name) {
+                    exactStateConflict(model, it, scans)
+                }
+            }
             numericalConflict = checkedStateFarkas?.conflict
             observer?.observe(LpCertifier.EXACT_FARKAS, numericalConflict != null, scans.cost())
             conflict = policy.acceptNullable(LpCertifier.EXACT_FARKAS, numericalConflict)

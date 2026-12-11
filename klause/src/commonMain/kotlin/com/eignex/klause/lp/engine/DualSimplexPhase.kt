@@ -145,8 +145,10 @@ internal class DualSimplexPhase(
             var pivotRow: IndexedVector
             var pivotRowNorm: Double
             while (true) {
-                r = profiled(SimplexProfilePhase.PRICING) {
-                    leavingPricing.select(numerical, beta, enforced, finiteLower, finiteUpper, refreshLeaving)
+                r = recordExactLpStage("dual-leaving-price", model.exactState?.depth ?: -1) {
+                    profiled(SimplexProfilePhase.PRICING) {
+                        leavingPricing.select(numerical, beta, enforced, finiteLower, finiteUpper, refreshLeaving)
+                    }
                 }
                 refreshLeaving = false
                 if (r == -1 && valueUpdates > 0) {
@@ -217,8 +219,14 @@ internal class DualSimplexPhase(
                 SimplexBasisRefactor.FAILED -> return DualPhaseResult.FAILED
             }
             epoch++
-            val touchedCount = formPivotRow(epoch, pivotRow, rowCols, rowVals)
-            if (!collectEligibleEntering(model, numerical, touchedCount, belowLower, enforced, feasibilityOnly)) {
+            val depth = model.exactState?.depth ?: -1
+            val touchedCount = recordExactLpStage("dual-pivot-row", depth) {
+                formPivotRow(epoch, pivotRow, rowCols, rowVals)
+            }
+            val enteringReady = recordExactLpStage("dual-entering-price", depth) {
+                collectEligibleEntering(model, numerical, touchedCount, belowLower, enforced, feasibilityOnly)
+            }
+            if (!enteringReady) {
                 if (!reducedPricing.carried) return DualPhaseResult.NUMERICAL_FAILURE
                 reducedPricing.clear()
                 progress.dualIterations--
