@@ -4,6 +4,7 @@ import com.eignex.klause.simplex.exact.ContinuationDecline
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.pollStop
 import com.eignex.util.arrays.binarySearchInt
+import com.eignex.util.collections.Bits
 import com.eignex.util.collections.LongHashSet
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.magnitudeBitLength
@@ -219,9 +220,14 @@ internal class LpExactState internal constructor(
             } else {
                 lower = if (touched.isEmpty()) source.lower else source.lower.copyOf()
                 upper = if (touched.isEmpty()) source.upper else source.upper.copyOf()
-                for (j in touched) seedDeclared(j, source)
                 if (touched.isNotEmpty()) {
-                    for (assertion in activeAssertions) if (assertion.column in touched) tighten(assertion)
+                    // Replay needs membership only; the changed bound order still comes from touched.
+                    val replayColumns = Bits(baseModel.numVars)
+                    for (column in touched) {
+                        seedDeclared(column, source)
+                        replayColumns.set(column)
+                    }
+                    for (assertion in activeAssertions) if (replayColumns[assertion.column]) tighten(assertion)
                 }
             }
             val region = if (touched.isEmpty()) {
