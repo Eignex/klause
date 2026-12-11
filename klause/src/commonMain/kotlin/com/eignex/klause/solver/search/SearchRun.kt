@@ -551,11 +551,7 @@ class SearchRun internal constructor(
 
                 is ComponentResult.Conflict -> {
                     observer.onConflict(decision)
-                    val outcome = if (session.hasNativeConflictResolver) {
-                        LearnedOutcome.UNAPPLIED
-                    } else {
-                        resolveExplainedConflict(result.explanation)
-                    }
+                    val outcome = resolveExplainedConflict(result.explanation)
                     if (outcome == LearnedOutcome.RESUMED) return Advance.Expanded
                     if (session.decisionLevel < level) return Advance.Exhausted
                     // Only an unapplied learned conflict leaves the original conflict for chronological resolvers.
