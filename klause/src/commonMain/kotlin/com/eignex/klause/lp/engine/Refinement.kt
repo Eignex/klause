@@ -2,6 +2,8 @@ package com.eignex.klause.lp.engine
 
 import com.eignex.klause.simplex.exact.BigRationalConflict
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.PrimaryWorkerStage
+import com.eignex.klause.util.measurePrimaryWorkerCost
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.compareTo
@@ -66,7 +68,11 @@ private class RefinementRun(
     private val sourceModel: LpModel,
     private val sourceFactors: ExactBasisCache,
 ) {
-    private val source by lazy { RefinementAuthority(requireNotNull(sourceModel.exactState), meter) }
+    private val source by lazy {
+        measurePrimaryWorkerCost(PrimaryWorkerStage.LP_REFINE_AUTHORITY) {
+            RefinementAuthority(requireNotNull(sourceModel.exactState), meter)
+        }
+    }
     val candidate = RefinedCandidate()
     var unboundedness: ExactLpUnboundedness? = null
     var unboundednessUsesBasis = false
@@ -152,7 +158,7 @@ private class RefinementRun(
         y: List<BigFraction>?,
         basis: Basis?,
         reconstruct: Boolean,
-    ): ReconstructedCertificate {
+    ): ReconstructedCertificate = measurePrimaryWorkerCost(PrimaryWorkerStage.LP_REFINE_CHECK) {
         meter.poll()
         val checked = if (reconstruct) {
             reconstructRationalCertificate(
@@ -174,7 +180,7 @@ private class RefinementRun(
             )
         }
         meter.record(checked)
-        return checked
+        checked
     }
 
     private fun improve(
@@ -203,7 +209,9 @@ private class RefinementRun(
         output.dualUsesBasis = false
         val remainingRounds = (meter.limits.maxRounds - meter.metrics.rounds).coerceAtLeast(0)
         if (sufficient(output) || remainingRounds == 0) return
-        var residual = a.residual(x, y, basis, 0, 0)
+        var residual = measurePrimaryWorkerCost(PrimaryWorkerStage.LP_REFINE_RESIDUAL) {
+            a.residual(x, y, basis, 0, 0)
+        }
         var nextReconstruction = 1
         var stalls = 0
         withChild(residual.working, anchor) { scope, firstAllowance ->
@@ -224,20 +232,22 @@ private class RefinementRun(
                     }
                     meter.stop(reason)
                 }
-                val correction = RefinementAuthority(scope.state, meter)
-                val dx = correction.seed(float.primal, float.basis)
-                x = x.indices.map { meter.add(x[it], meter.multiply(dx[it], residual.primalScale.reciprocal())) }
-                y = y.indices.map {
-                    meter.add(
-                        y[it],
-                        meter.multiply(
-                            meter.number(
-                                BigFraction.ofDouble(float.duals[it])
-                                    ?: meter.stop(LpRefinementDecline.PROJECTION),
+                measurePrimaryWorkerCost(PrimaryWorkerStage.LP_REFINE_CORRECTION) {
+                    val correction = RefinementAuthority(scope.state, meter)
+                    val dx = correction.seed(float.primal, float.basis)
+                    x = x.indices.map { meter.add(x[it], meter.multiply(dx[it], residual.primalScale.reciprocal())) }
+                    y = y.indices.map {
+                        meter.add(
+                            y[it],
+                            meter.multiply(
+                                meter.number(
+                                    BigFraction.ofDouble(float.duals[it])
+                                        ?: meter.stop(LpRefinementDecline.PROJECTION),
+                                ),
+                                residual.dualScale.reciprocal(),
                             ),
-                            residual.dualScale.reciprocal(),
-                        ),
-                    )
+                        )
+                    }
                 }
                 basis = float.basis
                 output.basis = basis
@@ -261,7 +271,9 @@ private class RefinementRun(
                     break
                 }
                 if (round == remainingRounds) break
-                residual = a.residual(x, y, basis, residual.primalExponent, residual.dualExponent)
+                residual = measurePrimaryWorkerCost(PrimaryWorkerStage.LP_REFINE_RESIDUAL) {
+                    a.residual(x, y, basis, residual.primalExponent, residual.dualExponent)
+                }
             }
         }
     }
@@ -271,7 +283,7 @@ private class RefinementRun(
         warm: Basis?,
         firstAllowance: LpFloatAllowance,
         first: Boolean,
-    ): Pair<LpSolver, FloatLpResult?>? {
+    ): Pair<LpSolver, FloatLpResult?>? = measurePrimaryWorkerCost(PrimaryWorkerStage.LP_REFINE_NUMERICAL) {
         val allowance = if (first) firstAllowance else meter.allowance(false)
         scope.restrictPreparation(LpCertificationGrant(meter.remainingWork, meter.remainingAllocation))
         val beforeSetup = scope.metrics.owners
@@ -281,11 +293,11 @@ private class RefinementRun(
         } finally {
             chargePreparation(beforeSetup, scope.metrics.owners)
         }
-        if (!prepared) return null
+        if (!prepared) return@measurePrimaryWorkerCost null
         val remaining = minOf(allowance.work - (meter.spentWork - beforeWork), meter.remainingWork)
         if (remaining <= 0L) meter.stop(LpRefinementDecline.WORK)
         val before = scope.metrics
-        return try {
+        try {
             scope.solveRefinementFloat(warm, allowance.copy(work = remaining))
         } finally {
             val after = scope.metrics
@@ -359,7 +371,7 @@ private class RefinementRun(
         cache: ExactBasisCache,
         output: RefinedCandidate,
         primalOnly: Boolean = false,
-    ) {
+    ) = measurePrimaryWorkerCost(PrimaryWorkerStage.LP_REFINE_BASIS) {
         output.luAttempted = true
         val checked = verifyExactBasis(
             model,
@@ -468,16 +480,19 @@ private class RefinementRun(
         return null
     }
 
-    private fun strictFeasibility() {
+    private fun strictFeasibility() = measurePrimaryWorkerCost(PrimaryWorkerStage.LP_REFINE_AUXILIARY) {
         meter.diagnostic?.stage = LpRefinementStage.STRICT_MARGIN
         val started = TimeSource.Monotonic.markNow()
         val before = meter.spentWork
         meter.metrics = meter.metrics.copy(strictAttempts = meter.metrics.strictAttempts + 1)
         try {
-            val strict = StrictFeasibility(source)
+            val strict = measurePrimaryWorkerCost(PrimaryWorkerStage.LP_REFINE_MODEL) { StrictFeasibility(source) }
             meter.metrics = meter.metrics.copy(auxiliaries = meter.metrics.auxiliaries + 1)
             val output = RefinedCandidate()
-            withChild(refinementWorking(source.state, strict.model, meter), null) { scope, allowance ->
+            val working = measurePrimaryWorkerCost(PrimaryWorkerStage.LP_REFINE_MODEL) {
+                refinementWorking(source.state, strict.model, meter)
+            }
+            withChild(working, null) { scope, allowance ->
                 val attempt = numerical(scope, null, allowance, true) ?: return@withChild
                 val a = RefinementAuthority(scope.state, meter)
                 val result = attempt.second
@@ -541,7 +556,7 @@ private class RefinementRun(
         }
     }
 
-    private fun feasibility() {
+    private fun feasibility() = measurePrimaryWorkerCost(PrimaryWorkerStage.LP_REFINE_AUXILIARY) {
         val shifts = source.bounds.map { b ->
             when {
                 b.lower != null && b.lower.number.value.signum() > 0 -> b.lower.number.value
@@ -559,7 +574,7 @@ private class RefinementRun(
             val checked = check(source, source.sourcePoint(x), null, null, false)
             candidate.accept(checked, solved.pointUsesBasis)
         }
-        if (candidate.point != null) return
+        if (candidate.point != null) return@measurePrimaryWorkerCost
         solved.dual?.let { y ->
             val checked = verifyRationalCertificate(
                 source.model,
@@ -731,7 +746,7 @@ internal fun refineLp(
     diagnostic: LpRefinementPath? = null,
     claim: LpClaim = LpClaim.ATTAINED_OPTIMUM,
     grant: LpCertificationGrant? = null,
-): LpRefinementResult {
+): LpRefinementResult = measurePrimaryWorkerCost(PrimaryWorkerStage.LP_REFINE) {
     val state = model.exactState
     val cache = request.cache
     val allowed = request.effectiveLimits(additionalSourceWork)
@@ -802,7 +817,7 @@ internal fun refineLp(
         conflicts = if (candidate?.conflict != null) 1 else 0,
     )
     cache.lastMetrics = metrics
-    return LpRefinementResult(
+    LpRefinementResult(
         candidate?.point,
         candidate?.bound,
         candidate?.conflict,
