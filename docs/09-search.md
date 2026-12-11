@@ -481,6 +481,15 @@ charges the visited slots rather than unused ancestor capacity. Trimming clears 
 counts only live records. Bookkeeping charges the existing LP work allowance and
 creates no extra LP query. Invocation close releases the scope.
 
+The numerical finite LP-default worker can also reorder an ordinary adjacent
+integer split at a current optimal LP point. It prefers a nearer upper child
+when its positive source objective coefficient is less than half the magnitude
+of every comparable fractional integer coefficient and at least two such
+competitors remain open. Each compared variable has exactly two adjacent
+values. The scan charges the current LP allowance and adds no LP query.
+Withholding preserves the scan and ordinary choice. Current owner,
+cancellation and charged commitment determine whether advice is consumed.
+
 ### Numerical reliability branching
 
 Ordinary finite optimization with real and discrete columns can learn directional
