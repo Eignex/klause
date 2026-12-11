@@ -181,22 +181,23 @@ enum class LpEmphasis(
  * @property emphasis the cost ceiling.
  * @property overrides per-technique force-on/off that wins over the emphasis.
  * @property sourcePreparation source-template policy override, or null to preserve the resolved plan.
- * @property numericalMpsCutSource scoped numerical source cut input when the invocation admits it.
  */
-class LpConfig private constructor(
-    val emphasis: LpEmphasis,
-    val overrides: Map<LpTechnique, Boolean>,
-    val sourcePreparation: LpSourcePreparation?,
-    internal val numericalMpsCutSource: NumericalMpsCutSource?,
+class LpConfig(
+    val emphasis: LpEmphasis = LpEmphasis.DEFAULT,
+    val overrides: Map<LpTechnique, Boolean> = emptyMap(),
+    val sourcePreparation: LpSourcePreparation? = null,
 ) {
-    /** Default LP configuration. */
-    constructor() : this(LpEmphasis.DEFAULT, emptyMap(), null)
+    internal var numericalMpsCutSource: NumericalMpsCutSource? = null
+        private set
 
-    constructor(
-        emphasis: LpEmphasis = LpEmphasis.DEFAULT,
-        overrides: Map<LpTechnique, Boolean> = emptyMap(),
-        sourcePreparation: LpSourcePreparation? = null,
-    ) : this(emphasis, overrides, sourcePreparation, null)
+    private constructor(
+        emphasis: LpEmphasis,
+        overrides: Map<LpTechnique, Boolean>,
+        sourcePreparation: LpSourcePreparation?,
+        numericalMpsCutSource: NumericalMpsCutSource?,
+    ) : this(emphasis, overrides, sourcePreparation) {
+        this.numericalMpsCutSource = numericalMpsCutSource
+    }
 
     internal fun withNumericalMpsCutSource(source: NumericalMpsCutSource): LpConfig =
         LpConfig(emphasis, overrides, sourcePreparation, source)
