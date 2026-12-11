@@ -481,7 +481,7 @@ charges the visited slots rather than unused ancestor capacity. Trimming clears 
 counts only live records. Bookkeeping charges the existing LP work allowance and
 creates no extra LP query. Invocation close releases the scope.
 
-### Numerical first-child order
+### Numerical reliability branching
 
 Ordinary finite optimization with real and discrete columns can learn directional
 gains from checked numerical LP bounds at the parent and its immediate children.
@@ -489,13 +489,16 @@ The history is scoped to the retained model, active rows, objective, cutoff and
 column mapping. Each directional estimate draws its two observations from
 separate parent snapshots.
 
-At a retained optimum, the allowance can fund a floating directional query for
-the ordinary variable's missing directions. The first actionable recommendation
-retires further initialization for the invocation. Once both directions have
-reliable estimates, the lower predicted gain leads the existing adjacent pair
-around the LP point. The estimates guide search order only. Pooled point replay
-keeps precedence. `lp-directional-advice=false` pays for the same recommendation
-while keeping ordinary order.
+The ordinary variable supplies the reference score when both directions are
+reliable. An open candidate can replace it when its checked directional history
+predicts a strictly higher score at the retained LP point. An earned allowance
+can fund a floating query for missing directions of one observed challenger.
+The same allowance funds initialization of the ordinary variable's missing
+directions until the first actionable child-order recommendation. The lower
+predicted gain leads the adjacent pair around the LP point. The search runner
+keeps both alternatives and records a changed choice after charging the first
+decision. Pooled point replay keeps precedence. `lp-directional-advice=false`
+pays for the same advice while keeping ordinary choices.
 
 ### Leaf-completed columns
 
