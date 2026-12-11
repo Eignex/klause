@@ -37,7 +37,7 @@ internal class ExactLpNumber private constructor(
         private val maximumLong = bigIntOf(Long.MAX_VALUE)
         private val zero = ExactLpNumber(BigFraction.ZERO, null, 0L)
         private val one = ExactLpNumber(BigFraction.ONE, null, 1L)
-        private val negativeOne = ExactLpNumber(BigFraction.ofLong(-1L), null, -1L)
+        private val negativeOne = ExactLpNumber(BigFraction.MINUS_ONE, null, -1L)
 
         fun of(value: Long): ExactLpNumber = when (value) {
             0L -> zero

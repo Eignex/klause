@@ -158,8 +158,18 @@ private class FixedReconstructionVerifier(
     }
 
     private fun integralActivity(current: Long, coefficient: BigFraction, coordinate: Long): Frac128? {
-        if (coefficient.den != BIG_ONE || !coefficient.num.fitsLong()) return null
-        val product = mulExactOrNull(coefficient.num.toLongExact(), coordinate) ?: return null
+        val product = when {
+            coefficient === BigFraction.ONE -> coordinate
+            coefficient === BigFraction.MINUS_ONE -> {
+                if (coordinate == Long.MIN_VALUE) return null
+                -coordinate
+            }
+
+            else -> {
+                if (coefficient.den != BIG_ONE || !coefficient.num.fitsLong()) return null
+                mulExactOrNull(coefficient.num.toLongExact(), coordinate) ?: return null
+            }
+        }
         val activity = subExactOrNull(current, product) ?: return null
         meter.step(2L)
         meter.recordIntegralActivity(product, activity)
