@@ -268,8 +268,7 @@ internal class BacktrackWorkerConfig(
             (label == BacktrackArm.SatOptimized.label || label == BacktrackArm.SelectorSwitch.label)
         val solver = BacktrackSolver(
             problem, context, matchedPools?.nativeProjection, mixedIntegerBlockFastPath, scopeFirstIntegerRow,
-            traceOrdinaryIncidents = numericalLp && objective != null &&
-                (label == BacktrackArm.LpDefault.label || label == BacktrackArm.LpAggressive.label),
+            traceOrdinaryIncidents = numericalLp && objective != null && label == BacktrackArm.LpDefault.label,
         )
         val session = StatelessSession(solver)
         worker = PortfolioWorker.of(

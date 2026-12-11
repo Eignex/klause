@@ -527,6 +527,8 @@ internal class ResumableMinimize(
     }
 
     private val incidentTrail = if (tracesOrdinaryIncidents) ArrayList<IncidentTrailFrame>() else null
+    private var incidentFrameIndex = 0
+    private var incidentLeafSeen = false
 
     // The engine records each node's LP solution here; the descent reads it for variable and value order.
     private val lpHints: LpHints? =
@@ -1336,7 +1338,7 @@ internal class ResumableMinimize(
         }
         val traceWitness = tracesOrdinaryIncidents
         if (incumbents.offer(sample, score) !is Publication.Installed) return null
-        if (traceWitness) {
+        if (traceWitness && !incidentLeafSeen) {
             val sides = if (fromSearchLeaf) incidentWitnessSides(sample) else emptyMap()
             val origin = rootOrigin ?: when {
                 startingWitness -> SearchEvent.OrdinaryIncidentWitness.Origin.StartingWitness
@@ -1346,6 +1348,10 @@ internal class ResumableMinimize(
             params.onEvent?.invoke(SearchEvent.OrdinaryIncidentWitness(
                 score.display, fromSearchLeaf, origin, slice.spent(), sides,
             ))
+            if (fromSearchLeaf) {
+                incidentLeafSeen = true
+                incidentTrail?.clear()
+            }
         }
         singleObj?.let { objVarBest = sample.intValue(it.varId) }
         if (!startingWitness) {
@@ -1810,11 +1816,12 @@ internal class ResumableMinimize(
     // LP guidance affects only branch order; the shared runner still owns every frame and retraction.
     private fun traceChargedIncident(decision: SearchDecision) {
         val trail = incidentTrail ?: return
-        if (trail.size >= 64) return
+        if (incidentLeafSeen) return
         val owner = lpEngine.propagator.state ?: return
         val frame = lpHints?.traceIncidentCommit(decision, params.cancellation, owner) ?: return
         val depth = searchSession.decisionLevel
-        val index = trail.size
+        while (trail.isNotEmpty() && trail.last().depth >= depth) trail.removeAt(trail.lastIndex)
+        val index = incidentFrameIndex++
         trail.add(IncidentTrailFrame(index, depth, decision, frame.deferred, owner, frame.rivals))
         val incumbent = incumbents.current()?.takeIf { it.objective.display == frame.cutoff }?.assignment
         val prefixDepth = (depth - 1).coerceAtLeast(0)
@@ -1910,7 +1917,7 @@ internal class ResumableMinimize(
             if (sourcePreference != null) {
                 val first = ordered.firstOrNull()
                 if (first === alternatives.firstOrNull()) sourceDecision = first
-            } else if (tracesOrdinaryIncidents && checkNotNull(incidentTrail).size < 64 && ordered === alternatives) {
+            } else if (tracesOrdinaryIncidents && !incidentLeafSeen && ordered === alternatives) {
                 lpHints?.traceOrdinaryIncident(variable, ordered, session, objective, params.cancellation) {
                     lpEngine.propagator.state
                 }
