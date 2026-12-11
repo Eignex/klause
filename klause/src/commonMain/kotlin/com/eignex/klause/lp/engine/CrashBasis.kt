@@ -21,7 +21,11 @@ internal data class CrashBasisMetrics(
     val decline: CrashBasisDecline? = null,
 )
 
-internal class CrashBasisAttempt(val basis: Basis?, val metrics: CrashBasisMetrics, val pivotRows: IntArray)
+internal class CrashBasisAttempt(
+    val basis: Basis?,
+    val metrics: CrashBasisMetrics,
+    val pivotRows: IntArray = IntArray(0),
+)
 
 // Triangular crash basis after Bixby, "Implementing the simplex method: the initial basis", ORSA J. Comput. 1992,
 // https://doi.org/10.1287/ijoc.4.3.267. Only a proposal: [RevisedSimplex] factorizes it and checks reduced-cost signs.
