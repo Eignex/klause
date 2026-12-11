@@ -3,7 +3,9 @@ package com.eignex.klause.backtrack.lp
 import com.eignex.klause.lp.bounding.LpEngine
 import com.eignex.klause.lp.bounding.LpHintSink
 import com.eignex.klause.lp.engine.ExactLpModel
+import com.eignex.klause.lp.engine.FloatDeductionCertificate
 import com.eignex.klause.lp.engine.LpExactState
+import com.eignex.klause.lp.engine.LpModel
 import com.eignex.klause.lp.engine.LpScopedRows
 import com.eignex.klause.lp.relaxation.LpRelaxation
 import com.eignex.klause.solver.search.SearchDecision
@@ -24,11 +26,14 @@ internal class LpHints(
     private val charge: (Long) -> Unit = {},
     private val applyAdvice: Boolean = true,
     numericalCheckedHistory: Boolean = false,
+    observeParentPrices: Boolean = false,
 ) : LpHintSink {
     private val collect = directionalGains && numIntVars.toLong() + numBoolVars <= 8192L
     private val history = LpDirectionalHistory(observe, charge = charge)
     private val checkedHistory = if (numericalCheckedHistory) LpCheckedDirectionalHistory(applyAdvice, observe, charge)
     else null
+    private val parentPriceCensus = if (observeParentPrices) LpParentPriceCensus(observe) else null
+    override val observesParentPrices: Boolean get() = parentPriceCensus != null
     private val passiveChoice = if (collect) LpPassiveVariableChoice(applyAdvice, observe, charge) else null
     private val passiveValues = if (collect) LpPassiveValueChoice(applyAdvice, observe, charge) else null
     private val passiveCollection = if (collect) LpPassiveCollection(observe, charge) else null
@@ -49,6 +54,7 @@ internal class LpHints(
 
     fun beginNode(depth: Int, bound: Double) {
         checkedHistory?.beginNode(depth, bound)
+        parentPriceCensus?.beginNode(bound)
         clearPassivePoint()
         if (scopeModel != null) charge(1L)
         cutoff = bound
@@ -66,8 +72,27 @@ internal class LpHints(
         engine: LpEngine, variable: VarRef, alternatives: List<SearchDecision>,
     ): List<SearchDecision> = checkedHistory?.order(engine, variable, value(variable), alternatives) ?: alternatives
 
-    fun chargedDecisionReceipt(cancelled: ExecutionControl): ((SearchDecision) -> Unit)? =
-        checkedHistory?.let { history -> { decision -> history.recordChargedDecision(decision, cancelled) } }
+    fun chargedDecisionReceipt(
+        cancelled: ExecutionControl, owns: (LpModel) -> Boolean = { false },
+    ): ((SearchDecision) -> Unit)? {
+        if (checkedHistory == null && parentPriceCensus == null) return null
+        return { decision ->
+            checkedHistory?.recordChargedDecision(decision, cancelled)
+            parentPriceCensus?.commit(decision, cancelled, owns)
+        }
+    }
+
+    override fun recordParentPrices(
+        relaxation: LpRelaxation, primary: FloatDeductionCertificate, half: FloatDeductionCertificate?,
+    ) {
+        parentPriceCensus?.record(relaxation, primary, half)
+    }
+
+    fun observeParentPrices(
+        variable: VarRef, alternatives: List<SearchDecision>, cancelled: ExecutionControl, owns: (LpModel) -> Boolean,
+    ) {
+        if (!cancelled()) parentPriceCensus?.observe(variable, value(variable), alternatives, owns)
+    }
 
     override fun recordObjective(relaxation: LpRelaxation, objective: Double) {
         checkedHistory?.recordOptimum(relaxation)
@@ -140,6 +165,7 @@ internal class LpHints(
 
     override fun recordInfeasible() {
         checkedHistory?.infeasible()
+        parentPriceCensus?.retirePoint()
         clearPassivePoint()
         history.infeasible()
     }
@@ -384,6 +410,7 @@ internal class LpHints(
 
     fun resetHistory() {
         checkedHistory?.clear()
+        parentPriceCensus?.clear()
         clearPassivePoint()
         if (scopeModel != null) {
             charge(2L)
@@ -417,6 +444,7 @@ internal class LpHints(
     }
 
     override fun recordComponentValues(relaxation: LpRelaxation, primal: DoubleArray) {
+        parentPriceCensus?.retirePoint()
         clearPassivePoint()
         freshRecord = false
         objectiveRecorded = false
@@ -424,6 +452,7 @@ internal class LpHints(
     }
 
     override fun record(relaxation: LpRelaxation, primal: DoubleArray, duals: DoubleArray) {
+        parentPriceCensus?.retirePoint()
         componentValues = null
         if (passiveChoice != null) {
             charge(2L)

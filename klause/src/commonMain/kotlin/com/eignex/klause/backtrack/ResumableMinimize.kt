@@ -517,7 +517,10 @@ internal class ResumableMinimize(
                 sink.lp::observeDirectionalBranch, charge = { lpEngine.noteNodeOverhead(it) },
                 applyAdvice = params.lpDirectionalAdvice,
                 numericalCheckedHistory = !params.lpDirectionalGains && solver.lpSolveContext.numericalDeductions &&
-                    problem.numRealVars > 0 && (problem.numIntVars > 0 || problem.numBoolVars > 0))
+                    problem.numRealVars > 0 && (problem.numIntVars > 0 || problem.numBoolVars > 0),
+                observeParentPrices = solver.lpParentPriceCensus && !params.lpDirectionalGains && pausable &&
+                    !rebindable && solver.lpSolveContext.numericalDeductions && problem.numRealVars == 0,
+            )
         } else
             null
 
@@ -739,7 +742,7 @@ internal class ResumableMinimize(
         if (!deferredInstallation) checkInitialization()
         run = searchSession.openRun(problem.numBoolVars, traversal).also {
             it.recordComponentStops = params.onEvent != null
-            it.onChargedDecision = lpHints?.chargedDecisionReceipt(params.cancellation)
+            it.onChargedDecision = lpHints?.chargedDecisionReceipt(params.cancellation, lpEngine::ownsCheckedBranchPoint)
         }
         initialWork = slice.spent()
     }.iterator()
@@ -1802,6 +1805,18 @@ internal class ResumableMinimize(
             if (sourcePreference != null) {
                 val first = ordered.firstOrNull()
                 if (first === alternatives.firstOrNull()) sourceDecision = first
+            } else if (lpHints?.observesParentPrices == true && lpEngine.params.lpPlan.bounding &&
+                !lpEngine.params.lpPlan.lbTreeSearch
+            ) {
+                val binary = when (variable) {
+                    is VarRef.Bool -> session.needsBoolDecision(variable.varId)
+                    is VarRef.IntVar -> {
+                        val domain = session.intDomain(variable.varId)
+                        domain.min == 0L && domain.max == 1L
+                    }
+                }
+                if (binary) lpHints.observeParentPrices(variable, ordered, params.cancellation,
+                    lpEngine::ownsCheckedBranchPoint)
             }
             return ordered
         }
