@@ -357,6 +357,7 @@ class SearchSession(
         }
         trail.enter(decision)
         lastPushCreatedLevel = true
+        if (decision is SearchDecision.Bool) println("UNIT_BRANCH level=$decisionLevel literal=${decision.literal}")
         when (decision) {
             is SearchDecision.Bool -> assignBool(
                 decision.literal ushr 1,

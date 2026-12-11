@@ -65,6 +65,7 @@ class HintedBooleanBranching(private val delegate: BooleanBranching, private val
         if (second.literal ushr 1 != variable || first.literal == second.literal) return alternatives
         val preferred = hints.preferredBool(variable) ?: return alternatives
         val preferredLiteral = if (preferred) variable shl 1 else (variable shl 1) or 1
+        println("UNIT_ORDER level=${context.decisionLevel} first=${first.literal} preferred=$preferredLiteral")
         return if (first.literal == preferredLiteral) alternatives else listOf(second, first)
     }
 }

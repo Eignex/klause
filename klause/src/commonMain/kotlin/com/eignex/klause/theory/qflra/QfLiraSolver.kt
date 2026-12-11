@@ -61,6 +61,7 @@ import com.eignex.klause.solver.search.SearchExactIntValue
 import com.eignex.klause.solver.search.SearchExactRealExpressionValue
 import com.eignex.klause.solver.search.SearchExactRealValue
 import com.eignex.klause.solver.search.SearchExplanation
+import com.eignex.klause.solver.search.SearchSession
 import com.eignex.klause.solver.search.SearchIntValue
 import com.eignex.klause.solver.search.SearchIntegerBound
 import com.eignex.klause.solver.search.SearchModel
@@ -77,6 +78,8 @@ import com.eignex.klause.solver.snapshotValues
 import com.eignex.klause.theory.EncodingTarget
 import com.eignex.klause.theory.encodingSourceRealCount
 import com.eignex.klause.theory.linearTheoryModel
+import com.eignex.klause.util.ArithmeticBudget
+import com.eignex.klause.util.ArithmeticWorkSource
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.PollStride
 import com.eignex.klause.util.WorkMeter
@@ -225,6 +228,7 @@ class ExactLiraSearchComponent internal constructor(
     private var useSourcePolarityAtOpening = false
     private var crashViolatedLogicalsAtOpening = false
     private var firstNumericalQuery = true
+    private var openingReplayBooleans: IntArray? = null
     private var useSourcePolarityForRetainedPoint = false
     private var deferPartialNumericalChecks = false
     private var partialNumericalCheckDeferred = false
@@ -463,6 +467,9 @@ class ExactLiraSearchComponent internal constructor(
                     else -> null
                 }
                 observeCompleteStage(if (preference == null) "POINT_HINT_NO_PREFERENCE" else "POINT_HINT_PREFERRED")
+                if (useSourcePolarityAtOpening && preference != null) {
+                    println("UNIT_HINT level=${context?.decisionLevel} variable=$variable preference=$preference")
+                }
                 preference
             }
         }
@@ -1793,6 +1800,7 @@ class ExactLiraSearchComponent internal constructor(
         }
         if (result == null) return ComponentResult.Indeterminate
         if (operationStop()) return ComponentResult.Indeterminate
+        if (sourcePolarity && result.exactPrimal != null) openingReplayBooleans = bools.copyOf()
         if (gmiTrialGate != null && result.float != null) retainedGmiBasis = SmtGmiBasis.capture(result.float)
         dirty = false
         if (projectedWitness != null) {
@@ -1814,6 +1822,7 @@ class ExactLiraSearchComponent internal constructor(
         if (result.verdict == LpVerdict.INFEASIBLE || marginConflict) {
             val support = if (marginConflict) result.bound?.support else result.conflictSupport
             val explanation = lp.explainConflict(support, context)
+            explanation?.literals?.singleOrNull()?.let { traceOpeningUnit(it, context.decisionLevel) }
             smtStats?.observeConflict(explanation)
             outcome = ComponentCheck.Infeasible(explanation)
             LpClaim.CONTRADICTION.consumed(primaryLpObserver)
@@ -1842,6 +1851,58 @@ class ExactLiraSearchComponent internal constructor(
         lp.solve(sparsePointRecovery = true, claim = claim).also {
             primaryLpObserver?.observeDualLeavingPricing(lp.lastMetrics)
         }
+
+    private fun traceOpeningUnit(unit: Int, level: Int) {
+        val opening = openingReplayBooleans ?: return
+        openingReplayBooleans = null
+        val variable = Lit.variable(unit)
+        val assumed = Lit.negate(unit)
+        if (opening.getOrNull(variable) != UNASSIGNED) return
+        println("UNIT_REPLAY_BEGIN unit=$unit assumed=$assumed originalLevel=$level")
+        val withGuard = opening.copyOf().apply { set(variable, if (Lit.isPositive(assumed)) LIRA_TRUE else FALSE) }
+        for (row in preparedRows) {
+            if (variable !in row.booleans) continue
+            val truth = row.truthUnder(withGuard) ?: continue
+            val comparison = row.form.comparison(truth) { withGuard[it] == LIRA_TRUE }
+            println(
+                "UNIT_SOURCE factor=${row.address.factor} row=${row.address.row} " +
+                    "activator=${row.row.activator} truth=$truth disjunction=${row.disjunction} " +
+                    "op=${comparison.op} strict=${comparison.strict} terms=${comparison.terms} bound=${comparison.bound}",
+            )
+        }
+        // The private owner shares only the immutable source. Keep diagnostic work separate from the live search.
+        val token = object : ExecutionControl(operationStop) {
+            override val accounting: WorkMeter? get() = null
+            override val admission: ArithmeticWorkSource? get() = null
+        }
+        val limit = minOf(1_000_000L, operationStop.admission?.quotaAvailable?.div(4) ?: Long.MAX_VALUE)
+        val budget = ArithmeticBudget(token, limit)
+        ExactLiraSearchComponent(preparedSource, null).use { proof ->
+            proof.useSolveStop(budget)
+            proof.observeCompleteTraversal()
+            proof.useViolatedLogicalCrashAtOpening()
+            val session = SearchSession(listOf(proof), cancellation = budget)
+            for (index in opening.indices) {
+                val value = opening[index]
+                if (value != UNASSIGNED) session.publish(Lit.make(index, value == LIRA_TRUE))
+            }
+            val before = TimeSource.Monotonic.markNow()
+            val setup = session.initialize()
+            val setupWork = budget.spent
+            val setupMs = before.elapsedNow().inWholeMicroseconds / 1000.0
+            val start = TimeSource.Monotonic.markNow()
+            val result = if (setup == ComponentResult.Consistent) session.push(SearchDecision.Bool(assumed)) else setup
+            val clause = (result as? ComponentResult.Conflict)?.explanation?.literals
+            val sameUnit = clause?.contentEquals(intArrayOf(unit)) == true
+            println(
+                "UNIT_REPLAY_END unit=$unit setup=${setup::class.simpleName} result=${result::class.simpleName} " +
+                    "sameUnit=$sameUnit clause=${clause?.joinToString(",")} limit=$limit limitReached=${budget.limitReached} " +
+                    "setupWork=$setupWork setupMs=$setupMs queryWork=${budget.spent - setupWork} " +
+                    "queryMs=${start.elapsedNow().inWholeMicroseconds / 1000.0} " +
+                    "lastLpWork=${proof.lp.lastMetrics.workOps}",
+            )
+        }
+    }
 
     private fun tryIntegerDifference(context: SearchContext): ComponentResult? {
         val difference = integerDifference ?: return null
