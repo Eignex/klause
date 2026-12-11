@@ -17,8 +17,9 @@ bounds at the pin by reconstructing them from the undo log; untrailed and two-si
 deductions stay eager. Reasons are built only when a bound actually tightens the live
 domain. A reified equality whose target value is a hole keeps that removal as a
 premise, because bounds alone cannot justify the conflict. The CP state retains a
-bounded workspace for lazy linear explanations. Nested reconstruction uses separate
-buffers, and a wide explanation uses temporary storage.
+bounded workspace for cited bounds and literal assembly in linear explanations.
+Nested reconstruction and wide explanations use temporary storage. Each completed
+reason owns its literal array.
 
 Mandatory unit-integer `Distinct` matching deletions at the root skip Hall reason
 construction. Below the root, deletions reuse the reason for the value's component.
