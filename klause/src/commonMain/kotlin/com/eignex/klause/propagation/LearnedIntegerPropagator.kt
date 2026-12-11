@@ -41,9 +41,11 @@ internal class LearnedIntegerPropagator(
         if (!initial) state.integerRowPostInitialFires++
         val workBefore = state.work
         val propagationsBefore = state.propagations
+        val trailBefore = state.undoTop
         var consistent = true
         try {
             consistent = propagateRow(state)
+            if (initial) state.selectorGrantTrace?.assertion(row, state, trailBefore, consistent)
             if (!consistent || state.propagations != propagationsBefore) {
                 state.selectorGrantTrace?.used(row, state, state.propagations - propagationsBefore, consistent)
             }

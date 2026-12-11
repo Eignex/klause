@@ -281,6 +281,7 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
             }
             if (row != null) {
                 state.integerRowsDerived++
+                state.selectorGrantTrace?.derived(seedFactorId, row, state)
                 state.arithmeticLearningTrace?.row("integer.derived", row.row, state)
                 state.arithmeticLearningTrace?.record("integer.native-target", row.backjumpLevel.toLong())
                 lastResolvent = clauseResolvent
