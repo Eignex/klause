@@ -32,8 +32,22 @@ internal class LinearBoundReasonScratch(val size: Int) {
     val lift = BooleanArray(size)
     val aboveRoot = BooleanArray(size)
     val cited = IntArrayList()
-    val seen = IntHashSet()
     val literals = IntArrayList()
+
+    private val seen = IntHashSet()
+    private var peakSeen = 0
+
+    fun resetSeen(citations: Int): IntHashSet {
+        peakSeen = maxOf(peakSeen, seen.size)
+        // A wide reason must not leave a large occupancy table to clear for narrow reasons.
+        if (peakSeen / 2 > citations) {
+            seen.clearToInitialCapacity()
+            peakSeen = 0
+        } else {
+            seen.clear()
+        }
+        return seen
+    }
 }
 
 internal inline fun <T> PropagationState.withLinearBoundReasonScratch(
