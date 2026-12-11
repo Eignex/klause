@@ -21,17 +21,24 @@ import kotlin.math.abs
 
 private val NEGATIVE_UNIT = bigIntOf(-1L)
 
-internal class ProbeReconstructionMatrix {
+internal class ProbeReconstructionMatrix(
+    private val reuseRetainedAdmission: Boolean = false,
+    val observeInput: Boolean = false,
+) {
     private var columns: List<List<Pair<Int, BigFraction>>>? = null
     private var entries = 0
     private var bits = 0
     private var scale: BigInt? = null
 
-    fun reuse(matrix: List<List<Pair<Int, BigFraction>>>, meter: ReconstructionMeter): Boolean {
-        if (columns !== matrix) return false
+    fun reuse(matrix: ExactLpReconstructionMatrix, meter: ReconstructionMeter): Boolean {
+        val owned = columns === matrix.columns
+        if (!owned && !reuseRetainedAdmission) return false
+        val entryCount = if (owned) entries else matrix.entries
+        val maximumBits = if (owned) bits else matrix.maximumBits
         meter.poll()
-        meter.require(entries <= meter.limits.maxEntries, ReconstructionDecline.DIMENSION)
-        meter.admitFixedBits(bits)
+        meter.require(entryCount <= meter.limits.maxEntries, ReconstructionDecline.DIMENSION)
+        meter.admitFixedBits(maximumBits)
+        if (!owned) remember(matrix.columns, entryCount, maximumBits)
         return true
     }
 

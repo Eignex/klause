@@ -2646,7 +2646,8 @@ internal class RevisedSimplex(
             }
             val work = certificateWork - objectiveWork
             val grant = LpCertificationGrant(work, minOf(work, Long.MAX_VALUE / 16L) * 16L)
-            certifyRetainedBound(hint, grant, ReconstructionLimits(), policy, token, ProbeReconstructionMatrix(),
+            val matrix = ProbeReconstructionMatrix(observeInput = true)
+            certifyRetainedBound(hint, grant, ReconstructionLimits(), policy, token, matrix,
                 { meter -> state.probeGuardBound(column, upper, side, meter) }, LpBoundCheck.SCALED_SUPPORT, observe)
         }
     }

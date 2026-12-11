@@ -36,6 +36,7 @@ import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.engine.LpSolveMetrics
 import com.eignex.klause.lp.engine.LpVerdict
 import com.eignex.klause.lp.engine.ProductionLpCertificationPolicy
+import com.eignex.klause.lp.engine.ReconstructionInputPart
 import com.eignex.klause.lp.engine.ReconstructionMetrics
 import com.eignex.klause.lp.exactComparison
 import com.eignex.klause.lp.satisfiesSourceRows
@@ -1903,11 +1904,16 @@ class ExactLiraSearchComponent internal constructor(
                     it.column == bound.column && it.upper == bound.upper && it.side == bound.side && it.witness != null
                 } == true
                 reconstruction?.let { metrics ->
+                    val input = metrics.inputWork
                     println("RETAINED_GUARD_PROOF assumed=${choice.assumption} rank=$candidates column=${bound.column} " +
                         "upper=${bound.upper} strict=${choice.comparison.strict} gain=$gain phase=${metrics.phase} " +
                         "decline=${metrics.decline} work=${metrics.work} allocation=${metrics.allocation} " +
                         "basisWork=${metrics.basisWork} dualChecks=${metrics.dualChecks} bound=${checked?.value} " +
-                        "citations=${checked?.support?.sides?.size} guardCited=$guardCited")
+                        "citations=${checked?.support?.sides?.size} guardCited=$guardCited " +
+                        "matrixRetained=${input?.matrixRetained} matrixReused=${input?.matrixReused} " +
+                        "matrixWork=${input?.get(ReconstructionInputPart.MATRIX)} " +
+                        "boundsWork=${input?.get(ReconstructionInputPart.BOUNDS)} " +
+                        "costWork=${input?.get(ReconstructionInputPart.OBJECTIVE)} rhsWork=${input?.get(ReconstructionInputPart.RHS)}")
                 }
                 val outcome = when {
                     checked != null && guardCited && checked.value >= BigFraction.ZERO -> {

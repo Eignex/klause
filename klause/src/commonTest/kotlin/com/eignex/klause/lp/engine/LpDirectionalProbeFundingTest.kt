@@ -58,23 +58,61 @@ class LpDirectionalProbeFundingTest {
 
     @Test
     fun `scaled exact bound cites a zero endpoint with nonzero reduced cost`() {
-        val builder = LpBuilder()
-        val x = builder.addVar(-1L, 0L, cost = 1L)
-        builder.addRow(intArrayOf(x), longArrayOf(1L), Relation.LE, 0L)
-        val root = LpExactState(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
+        val root = singleSlackModel()
         val logical = root.model.n
         val side = ExactLpSide(ExactLpNumber.of(0L))
         val child = assertNotNull(root.probeGuardBound(logical, true, side, LpProjectionMeter()))
-        val basis = Basis(intArrayOf(x), arrayOf(VarStatus.BASIC, VarStatus.AT_UPPER))
-
-        val bound = certifyLpProbeBound(child, doubleArrayOf(1.0), basis, ReconstructionLimits(),
-            ProductionLpCertificationPolicy, ExecutionControl.Never, ProbeReconstructionMatrix(),
-            LpBoundCheck.SCALED_SUPPORT).bound
+        val bound = certifySingleSlackBound(child, ReconstructionLimits(), ProbeReconstructionMatrix()).bound
 
         assertEquals(BigFraction.ZERO, assertNotNull(bound).value)
         assertTrue(assertNotNull(bound.support).sides.any {
             it.column == logical && it.upper && it.side == side && it.witness != null
         })
+    }
+
+    @Test
+    fun `a bound change can reuse exact matrix admission within a smaller work grant`() {
+        val root = singleSlackModel()
+        val side = ExactLpSide(ExactLpNumber.of(0L))
+        val child = assertNotNull(root.probeGuardBound(root.model.n, true, side, LpProjectionMeter()))
+        ReconstructionAuthority(root, ReconstructionMeter())
+        val baseline = certifySingleSlackBound(child, ReconstructionLimits(), ProbeReconstructionMatrix())
+        val grant = ReconstructionLimits(maxWork = baseline.metrics.work - 1L)
+
+        val result = certifySingleSlackBound(child, grant, ProbeReconstructionMatrix(reuseRetainedAdmission = true))
+
+        assertNull(result.metrics.decline)
+        assertEquals(BigFraction.ZERO, assertNotNull(result.bound).value)
+        assertEquals(assertNotNull(baseline.bound?.support).sides, assertNotNull(result.bound.support).sides)
+    }
+
+    @Test
+    fun `retained exact matrix admission respects the child entry limit`() {
+        val root = singleSlackModel()
+        val side = ExactLpSide(ExactLpNumber.of(0L))
+        val child = assertNotNull(root.probeGuardBound(root.model.n, true, side, LpProjectionMeter()))
+        ReconstructionAuthority(root, ReconstructionMeter())
+
+        val result = certifySingleSlackBound(child, ReconstructionLimits(maxEntries = 1),
+            ProbeReconstructionMatrix(reuseRetainedAdmission = true))
+
+        assertNull(result.bound)
+        assertEquals(ReconstructionDecline.DIMENSION, result.metrics.decline)
+    }
+
+    private fun singleSlackModel(): LpExactState {
+        val builder = LpBuilder()
+        val x = builder.addVar(-1L, 0L, cost = 1L)
+        builder.addRow(intArrayOf(x), longArrayOf(1L), Relation.LE, 0L)
+        return LpExactState(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
+    }
+
+    private fun certifySingleSlackBound(
+        state: LpExactState, limits: ReconstructionLimits, matrix: ProbeReconstructionMatrix,
+    ): ReconstructedCertificate {
+        val basis = Basis(intArrayOf(0), arrayOf(VarStatus.BASIC, VarStatus.AT_UPPER))
+        return certifyLpProbeBound(state, doubleArrayOf(1.0), basis, limits, ProductionLpCertificationPolicy,
+            ExecutionControl.Never, matrix, LpBoundCheck.SCALED_SUPPORT)
     }
 
     @Test
