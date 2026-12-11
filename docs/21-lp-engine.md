@@ -88,8 +88,8 @@ multipliers for original-source verification.
 
 A numerical directional query prices only the requested sides from the retained
 floating optimum. The binary64 checker applies each proposed split bound to the
-parent model's view and shares any row-implied parent intervals. This objective
-check needs activity bounds without retaining deduction rows or side citations.
+parent model's view and shares any row-implied parent intervals. A funded
+objective-only check can omit deduction rows and side citations.
 Pricing, sorting and bound checks share one positive work allowance. An
 allowance stop can preserve a completed side while the retained point still
 matches the parent scope.

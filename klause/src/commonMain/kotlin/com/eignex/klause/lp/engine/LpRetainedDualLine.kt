@@ -183,14 +183,14 @@ internal fun certifyRetainedDualPair(
 internal fun checkNumericalDualPair(
     model: LpModel, column: Int, split: Long,
     down: LpRetainedDualLine.Proposal?, up: LpRetainedDualLine.Proposal?, allowance: Long,
-    cancellation: ExecutionControl, observe: (LpProbeMetrics) -> Unit,
+    cancellation: ExecutionControl, retainDeductions: Boolean, observe: (LpProbeMetrics) -> Unit,
 ): LpNumericalDirectionalBounds? {
     val origin = model.exactState?.model?.column(column)?.origin?.exactLong() ?: return null
     val relative = subExact(split, origin)
     val exactLimit = 1L shl 53
     if (relative !in -exactLimit until exactLimit) return null
     val meter = LpProjectionMeter(allowance, minOf(allowance, Long.MAX_VALUE / 16L) * 16L, cancellation)
-    val checker = FloatDeductionCertificate.ChildBounds(model, meter)
+    val checker = FloatDeductionCertificate.ChildBounds(model, meter, retainDeductions)
 
     fun child(dual: DoubleArray, endpoint: Long, upper: Boolean): Double? {
         if (cancellation()) {

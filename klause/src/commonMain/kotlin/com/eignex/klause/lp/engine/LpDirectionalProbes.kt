@@ -111,7 +111,7 @@ internal interface LpDirectionalValueSolver {
     fun numericalDirectionalBounds(
         point: LpModel, column: Int, split: Long, allowance: Long, minimumGain: Double?,
         token: ExecutionControl, directions: LpProbeDirections = LpProbeDirections.BOTH,
-        observe: (LpProbeMetrics) -> Unit,
+        retainDeductions: Boolean = true, observe: (LpProbeMetrics) -> Unit,
     ): LpNumericalDirectionalBounds?
 }
 
