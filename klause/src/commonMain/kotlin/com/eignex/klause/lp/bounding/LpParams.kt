@@ -1,5 +1,8 @@
 package com.eignex.klause.lp.bounding
 
+import com.eignex.klause.lp.engine.FloatDeductionCertificate
+import com.eignex.klause.lp.engine.LpDeductionCertificate
+
 import com.eignex.klause.lp.engine.LpZeroObjectivePricing
 import com.eignex.klause.lp.relaxation.LpRelaxation
 import com.eignex.klause.util.ExecutionControl
@@ -57,7 +60,9 @@ internal interface LpHintSink {
     // Advisory floating optimum in minimized working units; supplies no certified bound.
     fun recordObjective(relaxation: LpRelaxation, objective: Double) {}
 
-    fun recordNumericalObjectiveBound(relaxation: LpRelaxation, bound: Double) {}
+    fun recordNumericalObjectiveBound(
+        relaxation: LpRelaxation, primary: FloatDeductionCertificate, alternatives: List<LpDeductionCertificate>,
+    ) {}
 
     fun recordInfeasible() {}
 

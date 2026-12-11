@@ -569,6 +569,17 @@ internal class FloatDeductionCertificate private constructor(
 ) : LpDeductionCertificate {
     fun multiplier(row: Int): Double = duals[row]
 
+    // A prospect from the retained reduced-cost estimate. A new endpoint requires its own rounded check.
+    fun branchFloorProspect(view: FloatEvidenceModel, column: Int, endpoint: Double, upper: Boolean): Double {
+        require(view.model === model)
+        val cost = reduced[column]
+        if (upper && cost >= 0.0 || !upper && cost <= 0.0) return Double.NaN
+        val endpointInColumn = endpoint - view.origin(column)
+        val distance = if (upper) view.upper(column) - endpointInColumn else endpointInColumn - view.lower(column)
+        if (!distance.isFinite() || distance <= 0.0) return Double.NaN
+        return lowerBound + abs(cost) * distance
+    }
+
     class PricingGap(val pointObjective: Double, val column: Int, val reduced: Double, val point: Double,
         val endpoint: Double, val loss: Double, val total: Double)
 

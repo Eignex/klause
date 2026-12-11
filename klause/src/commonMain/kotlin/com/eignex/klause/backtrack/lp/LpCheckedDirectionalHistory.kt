@@ -1,12 +1,16 @@
 package com.eignex.klause.backtrack.lp
 
 import com.eignex.klause.lp.bounding.LpEngine
+import com.eignex.klause.lp.engine.FloatDeductionCertificate
+import com.eignex.klause.lp.engine.FloatEvidenceModel
+import com.eignex.klause.lp.engine.LpDeductionCertificate
 import com.eignex.klause.lp.engine.LpProbeDirections
 import com.eignex.klause.lp.relaxation.LpRelaxation
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.solver.search.VarRef
 import com.eignex.klause.util.ExecutionControl
+import kotlin.math.abs
 import kotlin.math.floor
 
 internal class LpCheckedDirectionalHistory(
@@ -17,6 +21,8 @@ internal class LpCheckedDirectionalHistory(
     private val history = LpDirectionalHistory(::report, charge = charge)
     private var scope: LpRelaxation? = null
     private var point: LpRelaxation? = null
+    private var primaryCertificate: FloatDeductionCertificate? = null
+    private var alternateCertificates: List<LpDeductionCertificate> = emptyList()
     private var optimalPoint: LpRelaxation? = null
     private var initializedParent: Any? = null
     private var probeWork = 0L
@@ -35,6 +41,8 @@ internal class LpCheckedDirectionalHistory(
         proposedVariable = null
         expectedVariableAlternatives = null
         point = null
+        primaryCertificate = null
+        alternateCertificates = emptyList()
         optimalPoint = null
         history.beginNode(depth)
     }
@@ -43,7 +51,8 @@ internal class LpCheckedDirectionalHistory(
         optimalPoint = relaxation
     }
 
-    fun record(relaxation: LpRelaxation, bound: Double) {
+    fun record(relaxation: LpRelaxation, primary: FloatDeductionCertificate, alternatives: List<LpDeductionCertificate>) {
+        val bound = primary.lowerBound
         val state = relaxation.model.exactState ?: return
         if (!bound.isFinite() || !cutoff.isFinite()) return
         charge(4L)
@@ -54,6 +63,8 @@ internal class LpCheckedDirectionalHistory(
             scopeCutoff = cutoff
         }
         point = relaxation
+        primaryCertificate = primary
+        alternateCertificates = alternatives
         history.record(bound, state.boundSnapshotIdentity)
     }
 
@@ -260,6 +271,7 @@ internal class LpCheckedDirectionalHistory(
         val allowance = probeAllowance(engine) - TARGET_WORK
         if (allowance < MIN_WORK) {
             report("PROBE_BUDGET")
+            if (retainDeductions) screenExistingBounds(engine, current, variable, value)
             return
         }
         charge(TARGET_WORK)
@@ -294,6 +306,35 @@ internal class LpCheckedDirectionalHistory(
         checked.up?.let { history.recordProbe(variable, value, true, it, anchor) }
     }
 
+    private fun screenExistingBounds(engine: LpEngine, current: LpRelaxation, variable: VarRef, value: Double) {
+        val primary = primaryCertificate ?: return
+        val column = when (variable) {
+            is VarRef.IntVar -> current.intColOf.getOrElse(variable.varId) { -1 }
+            is VarRef.Bool -> current.boolColOf.getOrElse(variable.varId) { -1 }
+        }
+        if (column < 0 || engine.params.cancellation()) return
+        val view = FloatEvidenceModel(current.model)
+        val split = floor(value)
+        val required = primary.lowerBound + 1e-7 * maxOf(1.0, abs(primary.lowerBound))
+        var down = false
+        var up = false
+        charge(24L * (alternateCertificates.size + 1))
+        fun test(certificate: FloatDeductionCertificate) {
+            if (!certificate.belongsTo(current.model, null)) return
+            down = down || certificate.branchFloorProspect(view, column, split, upper = true) > required
+            up = up || certificate.branchFloorProspect(view, column, split + 1.0, upper = false) > required
+        }
+        test(primary)
+        for (alternate in alternateCertificates) {
+            if (engine.params.cancellation()) return
+            if (alternate is FloatDeductionCertificate) test(alternate)
+        }
+        report("EXISTING_CHILD_SCREEN")
+        if (up) report("EXISTING_CHILD_PROSPECT_UP")
+        if (down) report("EXISTING_CHILD_PROSPECT_DOWN")
+        if (up && down) report("EXISTING_CHILD_PROSPECT_BOTH")
+    }
+
     private fun probeAllowance(engine: LpEngine): Long {
         val earned = ((engine.totalSolveWork() - probeWork) / WORK_SHARE - probeWork).coerceAtLeast(0L)
         return minOf(earned, engine.numericalBranchProbeAllowance(), MAX_WORK)
@@ -311,6 +352,8 @@ internal class LpCheckedDirectionalHistory(
         if (scope != null) history.clear()
         scope = null
         point = null
+        primaryCertificate = null
+        alternateCertificates = emptyList()
         optimalPoint = null
         initializedParent = null
         variableCensusParent = null
