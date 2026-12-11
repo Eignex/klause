@@ -39,6 +39,7 @@ internal class NumericalCutScopeTrace(private val columns: IntArray) {
     private var visits = 0L
     private var models = 0L
     private var lastCutoff = Double.NaN
+    private var lastCutoffVisit = 0L
     private var lastRead = Double.NaN
     private var arrivals = 0
 
@@ -47,6 +48,7 @@ internal class NumericalCutScopeTrace(private val columns: IntArray) {
         visits++
         if (cutoff == lastCutoff) return
         lastCutoff = cutoff
+        lastCutoffVisit = visits
         if (arrivals++ < MAX_ARRIVALS) {
             event(engine, "ARRIVAL", "N${visits}_D${session.decisionLevel}_L${bits(local)}" +
                 "_E${bits(external)}_T${bits(cutoff)}")
@@ -80,6 +82,16 @@ internal class NumericalCutScopeTrace(private val columns: IntArray) {
 
     fun observeModel() {
         models++
+    }
+
+    @Suppress("LongParameterList")
+    fun consultation(
+        engine: LpEngine, depth: Int, cutoff: Double, baseline: Double, sourcePoint: Double,
+        sourceBound: Double, selectedBound: Double, grant: Long, paid: Long, outcome: String,
+    ) {
+        event(engine, "CONSULTATION", "N${visits}_D${depth}_Z${visits - lastCutoffVisit}_T${bits(cutoff)}" +
+            "_B${bits(baseline)}_P${bits(sourcePoint)}_U${bits(sourceBound)}_S${bits(selectedBound)}" +
+            "_G${grant}_K${paid}_${outcome}")
     }
 
     @Suppress("LongParameterList")

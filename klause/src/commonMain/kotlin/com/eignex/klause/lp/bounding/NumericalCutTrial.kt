@@ -65,7 +65,14 @@ internal class NumericalCutTrial(source: NumericalMpsCutSource) {
         consultations++
         val stats = sink.lp.cutLifecycle
         var family = FAMILY
-        fun event(stage: String, outcome: String, count: Long = 1L) = stats.event(family, stage, outcome, count)
+        var terminal = "INCOMPLETE"
+        var pricedPoint = Double.NaN
+        var pricedUncut = Double.NaN
+        var pricedSelected = Double.NaN
+        fun event(stage: String, outcome: String, count: Long = 1L) {
+            if (scopeTrace != null && stage == "FLOAT_RECEIVER") terminal = outcome
+            stats.event(family, stage, outcome, count)
+        }
         val incumbent = fixingCutoff.takeIf { it.isFinite() } ?: searchCutoff
         event("FLOAT_RECEIVER", "OPEN_NODE")
         if (ordinaryBound == null) event("FLOAT_RECEIVER", "ORDINARY_BOUND_UNAVAILABLE")
@@ -137,6 +144,7 @@ internal class NumericalCutTrial(source: NumericalMpsCutSource) {
             }
             if (point.optimal) uncutBasis = point.basis
             val sourcePoint = upperObjective(point.objective)
+            pricedPoint = sourcePoint
             if (!point.optimal || !(sourcePoint < threshold) || cancellation() || lpWorkAllowanceSpent()) {
                 event("FLOAT_RECEIVER", if (point.optimal) "UNCUT_POINT_AT_CUTOFF" else "UNCUT_TRUNCATED")
                 return false
@@ -153,6 +161,7 @@ internal class NumericalCutTrial(source: NumericalMpsCutSource) {
                     event("FLOAT_RECEIVER", "UNCUT_BOUND_DECLINED")
                     return false
                 }
+            pricedUncut = uncutBound
             if (uncutBound >= threshold) {
                 event("FLOAT_RECEIVER", "UNCUT_BOUND_AT_CUTOFF")
                 return false
@@ -163,7 +172,10 @@ internal class NumericalCutTrial(source: NumericalMpsCutSource) {
                 if (count > 0L) event("FLOAT_RECEIVER", outcome, count)
             }
             stats.observe(FAMILY, "FLOAT_SCAN", LpPhaseStats(calls = 1L, work = overhead - start))
-            if (cuts.isEmpty() || cancellation() || lpWorkAllowanceSpent()) return false
+            if (cuts.isEmpty() || cancellation() || lpWorkAllowanceSpent()) {
+                if (scopeTrace != null) terminal = if (cuts.isEmpty()) "NO_ROW" else "SELECTOR_INTERRUPTED"
+                return false
+            }
             if (cuts.all { it.sources.size == 1 }) family = CutFamily.SOURCE_MIXED_ROUNDING
             val rows = cuts.mapIndexed { i, cut -> cut.scopedRow(uncut.rows.lastId + i + 1L, global = false) }
             charge(cuts.sumOf { it.columns.size.toLong() })
@@ -173,7 +185,10 @@ internal class NumericalCutTrial(source: NumericalMpsCutSource) {
                 projectionDeclined("PROJECTION_DECLINED", cuts)
                 return false
             }
-            if (cancellation() || lpWorkAllowanceSpent() || available() <= 0L) return false
+            if (cancellation() || lpWorkAllowanceSpent() || available() <= 0L) {
+                if (scopeTrace != null) terminal = "PROJECTION_INTERRUPTED"
+                return false
+            }
             val first = uncutModel.m
             event("OWNER_EDIT", "INSTALLED", cuts.size.toLong())
             cuts.count { it.usesMir }.takeIf { it > 0 }?.let { event("OWNER_EDIT", "MIR_INSTALLED", it.toLong()) }
@@ -197,6 +212,7 @@ internal class NumericalCutTrial(source: NumericalMpsCutSource) {
                 return false
             }
             val full = certificate.lowerBound
+            pricedSelected = full
             if (cancellation() || full <= uncutBound || ordinaryBound?.let { it >= exact(full) } == true) {
                 event("FLOAT_RECEIVER", "BOUND_NOT_STRONGER")
                 return false
@@ -250,13 +266,17 @@ internal class NumericalCutTrial(source: NumericalMpsCutSource) {
                 return false
             }
             recordPruneBound(full)
+            if (scopeTrace != null) terminal = "BOUND_PRUNE"
             sink.lp.observePrune()
             event("CHECKED_USE", "BOUND_PRUNE")
             LpClaim.BOUND.consumed(sink.lp.certificationObserver(LpRoute.NODE))
             true
         } finally {
             if (scopeTrace != null) {
-                stats.observe(FAMILY, "FLOAT_RECEIVER_COST", LpPhaseStats(calls = 1L, work = overhead + solveWork))
+                val paid = overhead + solveWork
+                stats.observe(FAMILY, "FLOAT_RECEIVER_COST", LpPhaseStats(calls = 1L, work = paid))
+                scopeTrace.consultation(this, session.decisionLevel, cutoff.toDouble(), baselinePoint, pricedPoint,
+                    pricedUncut, pricedSelected, grant, paid, terminal)
             }
         }
     }

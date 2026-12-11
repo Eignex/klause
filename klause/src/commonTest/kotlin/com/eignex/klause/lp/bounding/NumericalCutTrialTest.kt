@@ -34,9 +34,12 @@ class NumericalCutTrialTest {
 
     @Test
     fun `receipt only should leave a cut supported node open`() {
-        withWorker(sourceCuts = true, receiptOnly = true) { engine, session, sink ->
+        withWorker(sourceCuts = true, receiptOnly = true, trace = true) { engine, session, sink ->
             assertFalse(query(engine, session, sink, 0.65))
-            assertTrue(sink.lp.snapshot().phases.values.any { "BOUND_WITHHELD" in it.outcomes })
+            assertTrue(sink.lp.snapshot().phases.any { (stage, stats) ->
+                stage.endsWith("_FLOAT_SCOPE_CONSULTATION") &&
+                    stats.outcomes.keys.singleOrNull()?.endsWith("_BOUND_WITHHELD") == true
+            })
         }
     }
 
