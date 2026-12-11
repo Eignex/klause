@@ -1,5 +1,7 @@
 package com.eignex.klause.portfolio
 
+import com.eignex.klause.backtrack.SliceLimit
+import com.eignex.klause.backtrack.SlicePauseObserver
 import com.eignex.klause.propagation.SharedClause
 import com.eignex.klause.solver.search.AssembledSearchModel
 import com.eignex.klause.solver.search.SearchBranchAttemptObserver
@@ -7,7 +9,7 @@ import com.eignex.klause.solver.search.SearchContext
 import com.eignex.klause.solver.search.SearchDecision
 
 // Experimental selector-switch trace. Keep references to immutable portable clauses and encode them after the run.
-internal class SelectorImportTrace : SearchBranchAttemptObserver {
+internal class SelectorImportTrace : SearchBranchAttemptObserver, SlicePauseObserver {
     private val slices = ArrayList<Slice>(SLICE_LIMIT)
     private val imports = ArrayList<Import>(CLAUSE_LIMIT)
     private var active: Slice? = null
@@ -87,6 +89,15 @@ internal class SelectorImportTrace : SearchBranchAttemptObserver {
         if (accepted) slice.acceptedChecks++
     }
 
+    override fun onSlicePause(limit: SliceLimit?) {
+        active?.pauseLimit = when (limit) {
+            null -> 0L
+            SliceLimit.WORK -> 1L
+            SliceLimit.ELAPSED -> 2L
+            SliceLimit.UNADMITTED -> 3L
+        }
+    }
+
     fun finish(work: Long, millis: Long?, repaid: Long?) {
         val slice = active ?: return
         slice.end = work
@@ -112,6 +123,7 @@ internal class SelectorImportTrace : SearchBranchAttemptObserver {
             put(key + "End", slice.end)
             put(key + "Millis", slice.millis)
             put(key + "Repaid", slice.repaid)
+            put(key + "PauseLimit", slice.pauseLimit)
             put(key + "AttemptStart", slice.attemptStart)
             put(key + "CommitStart", slice.commitStart)
             put(key + "AttemptStartHash", slice.attemptStartHash)
@@ -181,6 +193,7 @@ internal class SelectorImportTrace : SearchBranchAttemptObserver {
         var end = -1L
         var millis = -1L
         var repaid = -1L
+        var pauseLimit = -1L
         var attemptEnd = 0L
         var commitEnd = 0L
         var attemptEndHash = 0L

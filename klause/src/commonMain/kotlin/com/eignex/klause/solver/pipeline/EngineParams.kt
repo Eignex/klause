@@ -705,6 +705,7 @@ internal fun buildPortfolioScenario(
     val companionAfterIncumbent = p[ExecutionOption.companionAfterIncumbent] ?: false
     val companionActiveMillis = p[ExecutionOption.companionActiveMillis] ?: 4_000L
     val portfolioProgress = p[ExecutionOption.portfolioProgress] ?: false
+    val bypassSparseDefaultGuard = p[ExecutionOption.bypassSparseDefaultGuard] ?: false
     if (companionActiveMillis !in 1..60_000) pipelineConfigError("companion-active-ms must be in [1, 60000]")
     val coreRefinement = p[ExecutionOption.coreRefinement] ?: CoreRefinementMode.AUTO
     if (diagnosticWorkLimit != null && (diagnosticWorkLimit <= 0L || cores != 1)) {
@@ -786,6 +787,7 @@ internal fun buildPortfolioScenario(
         rewardPolicy = rewardPolicy,
         explicitArms = armsParam != null || ls != null || bt != null,
         rootMaintenance = rootMaintenance,
+        bypassSparseDefaultGuard = bypassSparseDefaultGuard,
     )
     clauseShareLbd?.let { scenario = scenario.copy(clauseShareMaxLbd = it) }
     clauseShareLen?.let { scenario = scenario.copy(clauseShareMaxLen = it) }

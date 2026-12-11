@@ -131,7 +131,7 @@ object PortfolioBuilder {
                 config.withIntegerRowLearning(scopeFirstRow = config.label == BacktrackArm.SelectorSwitch.label)
             } else config
         } else plan.arms
-        val defaultSparse = facts.integerLinear &&
+        val defaultSparse = !scenario.bypassSparseDefaultGuard && facts.integerLinear &&
             ordinary.any { it is BacktrackWorkerConfig && it.label in sparseRootWorkers } &&
             scenario.permitsSparseRootDefault(problem, objective)
         val selected = if (defaultSparse) ordinary.map { config ->
