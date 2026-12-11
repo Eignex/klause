@@ -1092,6 +1092,7 @@ class Portfolio(
         private val matchedProofProbeDiagnostic = diagnostics?.workLimit == 2_200_001L && workers.size == 6
         private val matchedProofProbesComplete: Boolean
             get() = matchedProofProbeDiagnostic && segmentIndex >= workers.size.toLong()
+        private var stoppedAtMatchedProofProbes = false
         private var slice = baseSliceMillis
         private var sliceWork = baseSliceWork
         private val families = FamilyPolicy(bandit.random, profile?.let(FamilyPrior::of) ?: FamilyPrior.UNIFORM)
@@ -1221,7 +1222,10 @@ class Portfolio(
         // order, early core trials before heuristic probes, and the policy then picks among free arms. Improvement
         // variants are admitted at the first incumbent, or when the initial pool retires.
         private fun claim(lane: Int): Claim? = locked {
-            if (matchedProofProbesComplete) return@locked null
+            if (matchedProofProbesComplete) {
+                stoppedAtMatchedProofProbes = true
+                return@locked null
+            }
             if (feasibilityComplete) {
                 for (arm in firstWitnessArms) if (!busy[arm]) retire(arm, "first-witness")
             }
@@ -1684,6 +1688,9 @@ class Portfolio(
                 ))),
             )
             return stats.copy(
+                search = if (stoppedAtMatchedProofProbes) stats.search.copy(
+                    learning = stats.search.learning + ("proofProbesComplete" to 1L),
+                ) else stats.search,
                 lp = lp,
                 run = stats.run.copy(wallMs = started.elapsedNow().inWholeMilliseconds),
                 portfolio = log.stats(ledger, proofLedger ?: ledger).copy(
