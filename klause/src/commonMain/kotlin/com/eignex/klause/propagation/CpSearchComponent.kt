@@ -412,15 +412,63 @@ class CpSearchComponent(
             shared.publishFrom(this, decision, premise)
         }
 
+    internal fun prepareRestartClauseImports(shared: SearchSession): Iterator<ComponentResult?> = sequence {
+        if (session.fixpointCancelled) {
+            yield(ComponentResult.Indeterminate)
+            return@sequence
+        }
+        val fixpoint = session.prepareRestartClauseFixpoint()
+        var root: PropagationResult? = null
+        while (root == null) {
+            root = session.withCancellation(shared.executionControls.cancellation) { fixpoint.next() }
+            if (root == null) yield(null)
+        }
+        if (root is PropagationResult.Unsat) {
+            lastResult = root
+            yield(conflict(root))
+            return@sequence
+        }
+        check(root is PropagationResult.Implied)
+        propagationObserver?.invoke(root)
+        while (true) {
+            val publication = session.withCancellation(shared.executionControls.cancellation) {
+                publish(root, shared, skippedVariable = -1, observe = false) { decision, premise ->
+                    shared.publishFrom(this@CpSearchComponent, decision, premise)
+                }
+            }
+            if (publication == ComponentResult.Indeterminate && shared.cancelled()) {
+                // Native propagation and its mark are complete. Retry the interrupted publication.
+                session.explanationState.runCancelled = false
+                yield(null)
+                continue
+            }
+            if (publication != ComponentResult.Consistent) {
+                yield(publication)
+                return@sequence
+            }
+            break
+        }
+        while (true) {
+            val result = shared.propagate()
+            if (result != ComponentResult.Indeterminate || !shared.cancelled()) {
+                yield(result)
+                return@sequence
+            }
+            yield(null)
+        }
+    }.iterator()
+
     private fun publish(
         result: PropagationResult.Implied,
         context: com.eignex.klause.solver.search.SearchContext,
         skippedVariable: Int,
+        observe: Boolean = true,
         publish: (SearchDecision, SearchAtomPremise) -> ComponentResult,
     ): ComponentResult {
         if (session.fixpointCancelled) return ComponentResult.Indeterminate
         session.explanationState.finiteWork.begin()
         return try {
+            if (observe) propagationObserver?.invoke(result)
             publishFixpoint(result, context, skippedVariable, publish)
         } catch (_: FinitePropagationInterrupted) {
             session.explanationState.runCancelled = true
@@ -443,7 +491,6 @@ class CpSearchComponent(
         skippedVariable: Int,
         publish: (SearchDecision, SearchAtomPremise) -> ComponentResult,
     ): ComponentResult {
-        propagationObserver?.invoke(result)
         result.forEachBool { variable, value ->
             checkPublication()
             if (variable != skippedVariable) {

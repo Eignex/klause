@@ -641,6 +641,39 @@ class PropagationSession private constructor(
         yield(null)
     }
 
+    internal val pendingClauseAttachments: Int get() = state.learned.pendingAttach.size
+
+    internal fun abandonRestartClauseFixpoint() {
+        state.deferUnfiredAttachments()
+        state.undoTo(levelLast())
+    }
+
+    internal fun prepareRestartClauseFixpoint(): Iterator<PropagationResult?> = sequence {
+        val base = state.undoTop
+        val queue = state.beginSeedFixpoint(includeLearned = true)
+        while (queue.hasNext()) {
+            queue.next()
+            yield(null)
+        }
+        do {
+            val conflict = state.advanceRootFixpoint(cancellation)
+            if (conflict != null) {
+                state.deferUnfiredAttachments()
+                yield(revertAndUnsat(conflict))
+                return@sequence
+            }
+            if (state.rootFixpointPending) yield(null)
+        } while (state.rootFixpointPending)
+        var mark: PropagationState.LevelMark? = null
+        val marks = state.prepareMark()
+        while (mark == null) {
+            mark = marks.next()
+            if (mark == null) yield(null)
+        }
+        setLevelMark(levelTop - 1, mark)
+        yield(impliedSince(base))
+    }.iterator()
+
     /** Current decision level — number of pins on the trail. 0 = no decisions (post-bake). */
     val decisionLevel: Int get() = trail.size
 

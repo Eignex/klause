@@ -19,6 +19,7 @@ import com.eignex.klause.solver.SolveResult
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.result.MinimizeResult
 import com.eignex.klause.solver.search.ComponentResult
+import com.eignex.klause.solver.search.SearchBranchAttemptObserver
 import com.eignex.klause.solver.search.SearchComponent
 import com.eignex.klause.solver.search.SearchContext
 import com.eignex.klause.solver.search.SearchDecision
@@ -246,6 +247,53 @@ class RootInprocessingSearchTest {
             assertTrue(result.stats.search.inprocessVisits.sum > 0.0)
             assertTrue(importedUses > 0L)
         }
+    }
+
+    @Test
+    fun `restart should propagate an imported unit before branching`() {
+        val source = Problem(0, 4, Array(4) { IntDomain(0, 1) }, listOf(
+            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 1),
+            Linear(intArrayOf(1, -1), intArrayOf(2, 3), LinearOp.LE, 0),
+            Linear(intArrayOf(1, 1), intArrayOf(2, 3), LinearOp.LE, 1),
+        )).bake()
+        var recipient: PropagationSession? = null
+        var upperAtImport: Long? = null
+        var upperBeforeBranch: Long? = null
+        var sharedUpperBeforeBranch: Long? = null
+        var nativeLevelBeforeBranch: Int? = null
+        var pauseAtImport = true
+        val exchange = object : ClauseExchange {
+            override fun onRestart(session: PropagationSession) {
+                if (recipient != null) return
+                upperAtImport = session.intDomain(2).max
+                session.importClause(SharedClause(intArrayOf(), longArrayOf(2L, 0L, 1L, 1L), lbd = 1), 6)
+                recipient = session
+            }
+        }
+        val params = BacktrackParams(variableSelector = InputOrder, valueSelector = IndomainMax,
+            lubyRestartBase = 1L, rootSimplification = false, lpConfig = LpConfig.OFF, maxDecisions = 32L,
+            clauseExchange = exchange, branchObserver = object : SearchBranchAttemptObserver {
+                override fun onAttempt(decision: SearchDecision, context: SearchContext) {
+                    val session = recipient ?: return
+                    if (upperBeforeBranch != null) return
+                    upperBeforeBranch = session.intDomain(2).max
+                    sharedUpperBeforeBranch = context.intUpperBound(2)
+                    nativeLevelBeforeBranch = session.explanationState.intMaxLevel[2]
+                }
+            })
+
+        BacktrackSolver(source).resumable(LinearObjective(intCoefficients = longArrayOf(1, 2, 1, 1)), params).use {
+            val stopAtImport = ExecutionControl { pauseAtImport && recipient != null }
+            assertNull(it.runSlice(stopAtImport, Long.MAX_VALUE, -1L) {})
+            assertNull(upperBeforeBranch)
+            pauseAtImport = false
+            it.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {}
+        }
+
+        assertEquals(1L, upperAtImport)
+        assertEquals(0L, upperBeforeBranch)
+        assertEquals(0L, sharedUpperBeforeBranch)
+        assertEquals(0, nativeLevelBeforeBranch)
     }
 
     @Test

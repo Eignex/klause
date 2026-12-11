@@ -312,6 +312,7 @@ internal class CpSatisfactionTraversal(
             assumptions.boolKeys.all { it in 0 until problem.numBoolVars })
         check(sharedSession == null) { "conditioned search requires completed root preparation" }
         val session = checkNotNull(learningSession)
+        traversal.abandonRestartImports()
         session.popTo(0)
         val seeded = cp.session.reseedFrom(assumptions)
         cp.rebase()
@@ -573,6 +574,7 @@ private class CpSatisfactionTraversalPolicy(
 
     private val inprocessing = Inprocessing.from(params, sink?.search)
     private val learnedMemory = LearnedMemoryMaintenance()
+    private val restartImports = RestartClauseImports(cp)
 
     init {
         session.retainedInprocessingMemory = inprocessing?.let { it::retainedMemory }
@@ -580,7 +582,10 @@ private class CpSatisfactionTraversalPolicy(
 
     fun releaseRetainedState() {
         inprocessing?.reset()
+        restartImports.release()
     }
+
+    fun abandonRestartImports() = restartImports.abandon()
 
     fun resetScope() {
         retainedRoot = false
@@ -591,6 +596,7 @@ private class CpSatisfactionTraversalPolicy(
     private val pooledIncumbents = params.pooledIncumbents?.let { IncumbentSubscription(it) }
 
     override fun onResume(context: SearchContext): SearchRunDisposition {
+        if (restartImports.pending) return finishRestart(context)
         val cursor = session.nativeCapContinuationCursor
         val heap = session.nativeCapContinuationHeap
         val operation = session.nativeCapContinuationOperation
@@ -650,7 +656,13 @@ private class CpSatisfactionTraversalPolicy(
     }
 
     override fun onRestart(context: SearchContext): SearchRunDisposition {
-        params.clauseExchange?.onRestart(session)
+        params.clauseExchange?.let { restartImports.exchange(it, context) }
+        return finishRestart(context)
+    }
+
+    private fun finishRestart(context: SearchContext): SearchRunDisposition {
+        val imports = restartImports.advance(context, pausable = slice != null)
+        if (imports != SearchRunDisposition.Continue) return imports
         val cursor = session.nativeCapContinuationCursor
         val heap = session.nativeCapContinuationHeap
         val operation = session.nativeCapContinuationOperation
