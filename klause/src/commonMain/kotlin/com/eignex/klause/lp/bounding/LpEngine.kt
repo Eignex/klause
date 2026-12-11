@@ -1561,10 +1561,17 @@ internal class LpEngine(
         return if (nodeQueryFunding.wouldFundNextNode(reducedWork)) "REOPENED" else "OVERDRAWN"
     }
 
+    private var immediateChildQuote = 0L
+    private var immediateChildQuoteCredit = "UNAVAILABLE"
+
+    internal fun numericalImmediateChildSelectorReceipt(): String = "${immediateChildQuoteCredit}_$immediateChildQuote"
+
     fun checkNumericalBranch(
         model: LpModel, column: Int, split: Long, allowance: Long, directions: LpProbeDirections,
         retainDeductions: Boolean, ordinaryFirstUp: Boolean?, observe: (LpProbeMetrics) -> Unit,
     ): LpNumericalDirectionalBounds? {
+        immediateChildQuote = 0L
+        immediateChildQuoteCredit = "UNAVAILABLE"
         if (!ownsCheckedBranchPoint(model)) return null
         val work = minOf(allowance, numericalBranchProbeAllowance())
         if (work <= 0L) return null
@@ -1585,7 +1592,13 @@ internal class LpEngine(
         return { each ->
             val afterOne = saturatedAdd(totalSolveOps, each)
             val afterBoth = saturatedAdd(afterOne, each)
-            if (nodeQueryFunding.wouldFundNextNode(afterOne) && !nodeQueryFunding.wouldFundNextNode(afterBoth)) {
+            immediateChildQuote = each
+            immediateChildQuoteCredit = when {
+                nodeQueryFunding.wouldFundNextNode(afterBoth) -> "FUNDED"
+                nodeQueryFunding.wouldFundNextNode(afterOne) -> "REOPENED"
+                else -> "OVERDRAWN"
+            }
+            if (immediateChildQuoteCredit == "REOPENED") {
                 if (firstUp) LpProbeDirections.DOWN else LpProbeDirections.UP
             } else LpProbeDirections.BOTH
         }

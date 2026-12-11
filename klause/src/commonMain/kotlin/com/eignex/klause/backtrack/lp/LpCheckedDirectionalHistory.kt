@@ -258,20 +258,28 @@ internal class LpCheckedDirectionalHistory(
             val firstCheckIndex = if (firstIsUp) 1 else 0
             var successfulChecks = 0
             var savedCertificateWork = 0L
+            var complementaryWork = 0L
             val checked = initialize(engine, current, variable, value,
                 ordinaryFirstUp = firstIsUp.takeIf { firstCanTrain },
             ) { metrics ->
                 if (metrics.completed == 1) {
                     if (successfulChecks == firstCheckIndex) {
                         savedCertificateWork = metrics.certificateWork
+                    } else {
+                        complementaryWork = metrics.certificateWork
                     }
                     successfulChecks++
                 }
             }
             if (firstCanTrain && checked != null && (checked.deferredFirst || checked.down != null && checked.up != null)) {
                 val paidBound = if (firstIsUp) checked.up else checked.down
+                val beforeTrace = engine.numericalImmediateChildCredit(savedCertificateWork)
                 charge(4L)
                 val credit = if (checked.deferredFirst) "DEFERRED" else engine.numericalImmediateChildCredit(savedCertificateWork)
+                if (credit == "REOPENED") {
+                    val quote = engine.numericalImmediateChildSelectorReceipt()
+                    report("ORDINARY_CHILD_RECONCILE_${quote}_BEFORE_${beforeTrace}_COMPLEMENT_$complementaryWork")
+                }
                 ordinaryChildTrial = OrdinaryChildTrial(current, first, depth + 1, pointBound, paidBound, credit)
                 report("ORDINARY_CHILD_OFFER")
                 report("ORDINARY_CHILD_CREDIT_OFFER_${credit}_SAVE_$savedCertificateWork")
