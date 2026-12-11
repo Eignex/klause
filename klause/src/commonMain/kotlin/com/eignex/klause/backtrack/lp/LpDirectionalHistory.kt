@@ -10,6 +10,7 @@ internal class LpDirectionalHistory(
     private val observe: (String) -> Unit,
     private val maxAge: Long = 256L,
     private val charge: (Long) -> Unit = {},
+    private val observedGain: ((VarRef, Boolean, Double, Any?, Boolean) -> Unit)? = null,
 ) {
     private class Direction {
         var count = 0
@@ -162,6 +163,7 @@ internal class LpDirectionalHistory(
             } else observe("UNSTABLE")
         }
         val side = if (up) "UP" else "DOWN"
+        observedGain?.invoke(variable, up, normalized, scope, probe)
         observe(if (probe) "PROBE_" + side else side)
     }
 
