@@ -38,6 +38,37 @@ import kotlin.test.assertTrue
 
 class CpSearchComponentTest {
     @Test
+    fun `restart publication should finish across equal work slices`() {
+        val variables = 150
+        val source = Problem(2 * variables, 0, emptyArray(), Array(2 * variables) { row ->
+            val variable = row / 2
+            Clause(intArrayOf(Lit.make(variable, true), Lit.make(variables + variable, row % 2 == 0)))
+        })
+        val native = PropagationSession(source)
+        val cp = CpSearchComponent(native)
+        var stopAt = Long.MAX_VALUE
+        val shared = SearchSession(listOf(cp), cancellation = ExecutionControl { native.work >= stopAt })
+        assertIs<ComponentResult.Consistent>(shared.initialize())
+        for (variable in 0 until variables) {
+            native.importClause(SharedClause(intArrayOf(Lit.make(variable, true)), longArrayOf(), lbd = 1))
+        }
+        val allowance = 48L
+        cp.propagationObserver = { stopAt = native.work + allowance }
+        val pending = cp.prepareRestartClauseImports(shared)
+
+        var result: ComponentResult? = null
+        repeat(8) {
+            if (result == null) {
+                result = pending.next()
+                if (stopAt != Long.MAX_VALUE) stopAt = native.work + allowance
+            }
+        }
+
+        assertIs<ComponentResult.Consistent>(result)
+        assertEquals(true, shared.boolValue(variables - 1))
+    }
+
+    @Test
     fun `known shared bounds should avoid reconstructing native proofs`() {
         for (lower in listOf(false, true)) {
             for (stronger in listOf(false, true)) {
