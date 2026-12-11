@@ -559,9 +559,8 @@ internal fun describeEvent(e: SearchEvent, t: Long, worker: String? = null): Str
         is SearchEvent.OrdinaryIncidentFrame ->
             "[$t ms] ordinary-incident-frame$who index=${e.index} depth=${e.depth} cutoff=${e.cutoff}" +
                 " firstFloor=${e.firstFloor} secondFloor=${e.secondFloor}" +
+                " firstPriced=${e.firstPriced} secondPriced=${e.secondPriced}" +
                 " ordinary=${e.ordinary} deferred=${e.deferred}"
-        is SearchEvent.OrdinaryIncidentPeer ->
-            "[$t ms] ordinary-incident-peer$who version=${e.version} objective=${e.objective}"
         is SearchEvent.OrdinaryIncidentWitness ->
             "[$t ms] ordinary-incident-witness$who objective=${e.objective} leaf=${e.fromSearchLeaf}" +
                 " retained=${e.retainedFrames.joinToString(",")}"

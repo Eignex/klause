@@ -1,5 +1,6 @@
 package com.eignex.klause.lp.bounding
 
+import com.eignex.klause.lp.engine.FloatDeductionCertificate
 import com.eignex.klause.lp.engine.LpZeroObjectivePricing
 import com.eignex.klause.lp.relaxation.LpRelaxation
 import com.eignex.klause.util.ExecutionControl
@@ -58,6 +59,10 @@ internal interface LpHintSink {
     fun recordObjective(relaxation: LpRelaxation, objective: Double) {}
 
     fun recordNumericalObjectiveBound(relaxation: LpRelaxation, bound: Double) {}
+
+    val observesProjectedBoxPrices: Boolean get() = false
+
+    fun recordProjectedBoxPrices(relaxation: LpRelaxation, certificate: FloatDeductionCertificate) {}
 
     fun recordInfeasible() {}
 
