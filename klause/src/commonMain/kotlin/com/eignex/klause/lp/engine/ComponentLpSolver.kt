@@ -19,12 +19,12 @@ internal class ComponentLpSolver(
     private var solvers: List<LpSolver>,
     private val isolated: IntArray,
     private val numericalDeductions: Boolean = false,
-) : RetainedComponentLpSolverCapability,
+) : ScopedComponentLpSolver,
     ResumableLpSolver,
     TableauCutSolver {
     private var reusable = arrayOfNulls<FloatLpResult>(parts.size)
-    val identity = Any()
-    val rowOnlyRows: Int = parts.sumOf { if (it.cols.isEmpty()) it.rows.size else 0 }
+    override val identity = Any()
+    override val rowOnlyRows: Int = parts.sumOf { if (it.cols.isEmpty()) it.rows.size else 0 }
     private class CheckedBound(val policy: LpCertificationPolicy, val bound: CertifiedLpBound)
     private var checkedBounds = arrayOfNulls<CheckedBound>(parts.size)
     private var deductions = ComponentLpDeductionCache(parts.size)
@@ -43,13 +43,13 @@ internal class ComponentLpSolver(
         private set
     override var lastColumns: Int = 0
         private set
-    var lastReservedConstructionWork: Long = 0L
+    override var lastReservedConstructionWork: Long = 0L
         private set
-    var lastLocalEditDecline: LpComponentEditDecline? = null
+    override var lastLocalEditDecline: LpComponentEditDecline? = null
         private set
-    var constructionReportComplete = false
+    override var constructionReportComplete = false
         private set
-    internal var isClosed = false
+    override var isClosed = false
         private set
     private var continuationTarget: Basis? = null
     override var recessionDirection: DoubleArray? = null
@@ -193,7 +193,7 @@ internal class ComponentLpSolver(
     override fun adopt(state: LpExactState, token: ExecutionControl): Boolean = adopt(state, token, null)
 
     @Suppress("TooGenericExceptionCaught") // Retire every child when adoption fails, whatever the exception.
-    internal fun adopt(state: LpExactState, token: ExecutionControl, projection: LpProjectionMeter?): Boolean {
+    override fun adopt(state: LpExactState, token: ExecutionControl, projection: LpProjectionMeter?): Boolean {
         if (activeSolve != null) return false
         val previous = model.exactState ?: return false
         if (isClosed || !previous.sameMatrix(state) || token() || solvers.any { it !is RetainedLpSolver }) return false
@@ -254,7 +254,7 @@ internal class ComponentLpSolver(
     }
 
     @Suppress("TooGenericExceptionCaught") // Child reporting preserves the preparation failure.
-    fun prepareLogicals(token: ExecutionControl, workLimit: Long): Basis? {
+    override fun prepareLogicals(token: ExecutionControl, workLimit: Long): Basis? {
         metrics = LpSolveMetrics()
         constructionReportComplete = false
         var constructionReports = 0
@@ -285,13 +285,13 @@ internal class ComponentLpSolver(
     }
 
     @Suppress("TooGenericExceptionCaught") // New children are private until the complete local edit can publish.
-    fun appendLocalRows(
+    override fun appendLocalRows(
         state: LpExactState,
         token: ExecutionControl,
         workLimit: Long,
-        admission: LpComponentAdmission? = null,
-        fork: ((LpSolver, LpModel, LpModel, Basis, ExecutionControl, LpComponentStaging) -> LpScalarFork?)? = null,
-        adoptScalars: ((LpSolver, LpModel, LpModel, ExecutionControl, LpComponentStaging) -> LpScalarAdoption?)? = null,
+        admission: LpComponentAdmission?,
+        fork: ((LpSolver, LpModel, LpModel, Basis, ExecutionControl, LpComponentStaging) -> LpScalarFork?)?,
+        adoptScalars: ((LpSolver, LpModel, LpModel, ExecutionControl, LpComponentStaging) -> LpScalarAdoption?)?,
         engine: (LpModel, ExecutionControl, Long) -> PersistentLpSolver,
     ): Boolean {
         check(!isClosed && activeSolve == null)

@@ -361,6 +361,29 @@ internal interface RetainedComponentLpSolverCapability :
     ComponentLpSolverCapability,
     RetainedLpSolver
 
+internal interface ScopedComponentLpSolver : RetainedComponentLpSolverCapability {
+    val identity: Any
+    val rowOnlyRows: Int
+    val lastReservedConstructionWork: Long
+    val lastLocalEditDecline: LpComponentEditDecline?
+    val constructionReportComplete: Boolean
+    val isClosed: Boolean
+
+    fun adopt(state: LpExactState, token: ExecutionControl, projection: LpProjectionMeter?): Boolean
+
+    fun prepareLogicals(token: ExecutionControl, workLimit: Long): Basis?
+
+    fun appendLocalRows(
+        state: LpExactState,
+        token: ExecutionControl,
+        workLimit: Long,
+        admission: LpComponentAdmission? = null,
+        fork: ((LpSolver, LpModel, LpModel, Basis, ExecutionControl, LpComponentStaging) -> LpScalarFork?)? = null,
+        adoptScalars: ((LpSolver, LpModel, LpModel, ExecutionControl, LpComponentStaging) -> LpScalarAdoption?)? = null,
+        engine: (LpModel, ExecutionControl, Long) -> PersistentLpSolver,
+    ): Boolean
+}
+
 // Retains its basis and factors across exact bound and objective adoption, so it must be monolithic.
 internal interface PersistentLpSolver : RetainedLpSolver {
     // Builds an all-logical basis without claiming feasibility; null means unsupported or declined.

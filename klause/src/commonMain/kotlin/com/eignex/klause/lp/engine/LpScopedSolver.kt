@@ -85,7 +85,7 @@ internal class LpScopedSolver(
     private var pendingAppendSolveOwner: RetainedLpSolver? = null
 
     val state: LpExactState get() = trail.state
-    val componentOwnerIdentity: Any? get() = (solver as? ComponentLpSolver)?.identity
+    val componentOwnerIdentity: Any? get() = (solver as? ScopedComponentLpSolver)?.identity
     internal val proofPolicy: LpCertificationPolicy get() = context.certificationPolicy
     internal val cancellationToken: ExecutionControl get() = cancellation
     internal val checkedResultStorageDeclined: Boolean get() = checkedResults.storageDeclined
@@ -502,7 +502,7 @@ internal class LpScopedSolver(
             try {
                 if (!adoptPrepared(current, state, token)) return null
                 solveStarted = true
-                val queryAllowance = allowance ?: if (current is ComponentLpSolver) {
+                val queryAllowance = allowance ?: if (current is ScopedComponentLpSolver) {
                     LpFloatAllowance(workLimit, iterationLimit)
                 } else null
                 observeFloatQuery(current, current === previous, queryAllowance, token, LpQueryRoute.SCOPED_FLOAT)
@@ -714,12 +714,14 @@ internal class LpScopedSolver(
         next: LpExactState,
         token: ExecutionControl,
         projection: LpProjectionMeter? = null,
-    ): Boolean =
-        try {
-            if (current is ComponentLpSolver) current.adopt(next, token, projection) else current.adopt(next, token)
+    ): Boolean {
+        val component = current as? ScopedComponentLpSolver ?: return current.adopt(next, token)
+        return try {
+            component.adopt(next, token, projection)
         } finally {
-            if (current is ComponentLpSolver && current.isClosed) retireNumerical()
+            if (component.isClosed) retireNumerical()
         }
+    }
 
     private fun retireNumerical() {
         val current = solver ?: return
@@ -849,7 +851,7 @@ internal class LpScopedSolver(
         }
         var replacementWorkLimit = preparationCeiling(workLimit, preparationGrant)
         var ordinaryWorkLimit = preparationCeiling(monolithicPreparationWork ?: workLimit, preparationGrant)
-        val components = solver as? ComponentLpSolver
+        val components = solver as? ScopedComponentLpSolver
         // The incremental component append has no caller-funded allocation meter.
         if (append && compaction == null && components != null && !preparationRestricted) {
             preparationAttempts++
@@ -932,7 +934,7 @@ internal class LpScopedSolver(
 
     private fun appendComponentRows(
         next: LpExactState,
-        components: ComponentLpSolver,
+        components: ScopedComponentLpSolver,
         token: ExecutionControl,
         workBudget: Long,
     ): Boolean = try {
@@ -1125,7 +1127,9 @@ internal class LpScopedSolver(
                                 componentPricing(part, working.n, rowOnlyRows))
                         },
                         { parent, parts, solvers, isolated ->
-                            ComponentLpSolver(parent, parts, solvers, isolated, context.numericalDeductions)
+                            ProductionLpEngineFactory.newRetainedComponentSolver(
+                                parent, parts, solvers, isolated, context.numericalDeductions,
+                            )
                         },
                         accept = componentAdmission?.let { admission ->
                             object : LpComponentAdmission {
@@ -1171,7 +1175,7 @@ internal class LpScopedSolver(
                 val reported = candidate.lastMetrics
                 preparationWork = saturatedAdd(preparationWork, reported.workOps)
                 constructionReported = when (val current = candidate) {
-                    is ComponentLpSolver -> current.constructionReportComplete
+                    is ScopedComponentLpSolver -> current.constructionReportComplete
                     else -> reported.preparationOps > 0L
                 }
                 if (constructionReported) constructionWork = saturatedAdd(constructionWork, reported.preparationOps)
@@ -1180,7 +1184,7 @@ internal class LpScopedSolver(
                 when (val current = candidate) {
                     is PersistentLpSolver -> if (warm == null) current.prepareLogicals(token) else
                         current.prepareBasis(warm, token)
-                    is ComponentLpSolver -> current.prepareLogicals(token, remainingWork)
+                    is ScopedComponentLpSolver -> current.prepareLogicals(token, remainingWork)
                     else -> null
                 }
             } ?: return null

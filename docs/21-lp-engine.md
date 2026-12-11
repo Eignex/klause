@@ -199,6 +199,10 @@ so updating, refactoring or retiring one owner preserves its siblings. Generatio
 checks reject stale, singular, repairing, closed or cancelled producers. Neither
 offer carries exact-order or certificate authority.
 
+The scoped coordinator uses the component owner's lifecycle capability for
+preparation, adoption and incremental edits. The component factory owns
+construction.
+
 Scalar component edits can stage a refreshed scaling view on the same immutable
 matrix and coordinate origins. Successful collection publication installs it on the
 existing private owner and clears result and continuation evidence. A factory that
