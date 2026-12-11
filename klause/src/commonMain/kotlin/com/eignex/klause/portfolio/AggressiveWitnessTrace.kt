@@ -1,5 +1,6 @@
 package com.eignex.klause.portfolio
 
+import com.eignex.klause.backtrack.RootWorkBoundary
 import com.eignex.klause.backtrack.SliceLimit
 import com.eignex.klause.backtrack.SlicePauseObserver
 import com.eignex.klause.backtrack.WitnessOrigin
@@ -95,6 +96,11 @@ internal class AggressiveWitnessTrace : SearchBranchAttemptObserver, SlicePauseO
     override fun onWitnessOrigin(origin: WitnessOrigin) {
         val slice = active ?: return
         if (slice.firstOrigin < 0L) slice.firstOrigin = origin.ordinal.toLong()
+    }
+
+    override fun onRootWork(boundary: RootWorkBoundary, settled: Long, lp: Long, cp: Long, roundingPending: Boolean) {
+        val slice = active ?: return
+        slice.rootWork[boundary.ordinal] = RootWork(settled, lp, cp, roundingPending)
     }
 
     fun offered(work: Long) {
@@ -219,6 +225,14 @@ internal class AggressiveWitnessTrace : SearchBranchAttemptObserver, SlicePauseO
             put(key + "Checks", slice.checks)
             put(key + "FirstCheckWork", slice.firstCheckWork)
             put(key + "AcceptedChecks", slice.acceptedChecks)
+            for (boundary in RootWorkBoundary.entries) {
+                val reading = slice.rootWork[boundary.ordinal] ?: continue
+                val stem = key + "RootWork" + boundary.name
+                put(stem + "Settled", reading.settled)
+                put(stem + "Lp", reading.lp)
+                put(stem + "Cp", reading.cp)
+                put(stem + "RoundingPending", if (reading.roundingPending) 1L else 0L)
+            }
             recordRoot(key + "RootBefore", slice.rootBefore)
             recordRoot(key + "RootDrain", slice.rootAtFirstDrain)
             recordRoot(key + "RootModel", slice.rootAtFirstModel)
@@ -300,12 +314,15 @@ internal class AggressiveWitnessTrace : SearchBranchAttemptObserver, SlicePauseO
         var checks = 0L
         var firstCheckWork = -1L
         var acceptedChecks = 0L
+        val rootWork = arrayOfNulls<RootWork>(RootWorkBoundary.entries.size)
         var rootBefore: Root? = null
         var rootAtFirstDrain: Root? = null
         var rootAtFirstModel: Root? = null
         var rootAtFirstCheck: Root? = null
         var rootAfter: Root? = null
     }
+
+    private class RootWork(val settled: Long, val lp: Long, val cp: Long, val roundingPending: Boolean)
 
     private class Root(
         val generation: Long,

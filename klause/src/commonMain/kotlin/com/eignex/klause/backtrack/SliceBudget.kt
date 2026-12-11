@@ -10,9 +10,12 @@ internal enum class SliceLimit { WORK, ELAPSED, UNADMITTED }
 
 internal enum class WitnessOrigin { INITIAL_ROOT, RESUMED_ROOT, TRAVERSAL }
 
+internal enum class RootWorkBoundary { START, LAYOUT, BOUND, BEFORE_PRIMAL, PRIMAL, END, RESUMED_PRIMAL }
+
 internal interface SlicePauseObserver {
     fun onSlicePause(limit: SliceLimit?)
     fun onWitnessOrigin(origin: WitnessOrigin)
+    fun onRootWork(boundary: RootWorkBoundary, settled: Long, lp: Long, cp: Long, roundingPending: Boolean)
 }
 
 // Where a pausable search's current slice ends: after a number of work units or at a wall-clock deadline,

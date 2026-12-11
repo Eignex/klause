@@ -1104,6 +1104,7 @@ internal class ResumableMinimize(
             }
             if (firstRun) {
                 val initial = firstRunWork()
+                observeRootWork(RootWorkBoundary.END)
                 if (!rootLayoutPending) firstRun = false
                 initial?.let {
                     slicePauseObserver?.onWitnessOrigin(WitnessOrigin.INITIAL_ROOT)
@@ -1112,7 +1113,9 @@ internal class ResumableMinimize(
                 if (rootIsExhausted) return terminal(terminalExhausted(rootExhausted))
                 if (rootLayoutPending) return StepEvent.Paused
             } else if (rootRoundingPending && !rootRoundingAttempted) {
-                rootPrimalWork(rootLpBudget())?.let {
+                val resumed = rootPrimalWork(rootLpBudget())
+                observeRootWork(RootWorkBoundary.RESUMED_PRIMAL)
+                resumed?.let {
                     slicePauseObserver?.onWitnessOrigin(WitnessOrigin.RESUMED_ROOT)
                     return StepEvent.Incumbent(it.withSourceSemantics(problem.semantics))
                 }
@@ -1410,6 +1413,7 @@ internal class ResumableMinimize(
 
     private fun firstRunWorkBody(): MinimizeResult.WithSample? {
         rootLayoutPending = false
+        observeRootWork(RootWorkBoundary.START)
         if (scopedSearch) {
             // The traversal's node LP reads the rebound trail. The source-root primal owners have
             // their own assumptions and allowance, so a private scope has no use for those owners.
@@ -1430,6 +1434,7 @@ internal class ResumableMinimize(
         if (unboundedLeaf != null) return null
         rootLayoutPending = !lpEngine.prepareRootLayout(runEndToken(),
             if (pausable) params.cancellation else ExecutionControl.Never)
+        observeRootWork(RootWorkBoundary.LAYOUT)
         if (rootLayoutPending) return null
         val rootToken = rootLpBudget()
         val admissionStarted = if (lpEngine.lpRelaxer != null || lpEngine.retainedRootEnabled) {
@@ -1445,6 +1450,7 @@ internal class ResumableMinimize(
         admissionStarted?.let {
             sink.lp.observePrimalPhase("ROOT_ADMISSION", admissionOutcome, it.elapsedNow().inWholeNanoseconds)
         }
+        observeRootWork(RootWorkBoundary.BOUND)
         // Objective shaving: each raise is proved by the LP and propagation.
         if (lpEngine.params.lpPlan.objectiveShaving) {
             singleObj?.let { obj ->
@@ -1471,7 +1477,10 @@ internal class ResumableMinimize(
         // arm's (root propagation + shaving), before any incumbent-relative fixing runs.
         boundExchange.importGlobalVarBounds()
         boundExchange.publishGlobalVarBounds()
-        rootPrimalWork(rootToken)?.let { return it }
+        observeRootWork(RootWorkBoundary.BEFORE_PRIMAL)
+        val primal = rootPrimalWork(rootToken)
+        observeRootWork(RootWorkBoundary.PRIMAL)
+        primal?.let { return it }
         if (rootRoundingPending) return null
         if (lpEngine.params.lpPlan.lbTreeSearch && lpEngine.lpRelaxer != null && params.componentFactory == null) {
             val before = lpEngine.primalSearchWork
@@ -1483,6 +1492,10 @@ internal class ResumableMinimize(
             }
         }
         return null
+    }
+
+    private fun observeRootWork(boundary: RootWorkBoundary) {
+        slicePauseObserver?.onRootWork(boundary, work, lpWork, session.work, rootRoundingPending)
     }
 
     private fun applyStripEnergyFloor(objectiveVar: Int): PropagationResult? {
