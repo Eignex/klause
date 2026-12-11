@@ -24,7 +24,35 @@ private class ReconstructedPoint(
     val witness: ExactLpWitness,
     val coordinates: List<BigFraction>,
     val seats: FixedPointSeats? = null,
+    val fixedCoordinates: List<Frac128>? = null,
 )
+
+internal class LpPointSideChecks {
+    internal class CheckedPoint(
+        val matrix: List<List<Pair<Int, BigFraction>>>,
+        val rhs: List<BigFraction>,
+        val bounds: List<ExactLpBounds>,
+        val coordinates: List<Frac128>,
+        val bits: Int,
+    )
+
+    private var checked: CheckedPoint? = null
+
+    fun previous(authority: ReconstructionAuthority): CheckedPoint? = checked?.takeIf {
+        it.matrix === authority.matrix && it.rhs == authority.rhs && it.bits <= authority.meter.limits.maxBits
+    }
+
+    fun remember(authority: ReconstructionAuthority, coordinates: List<Frac128>) {
+        val meter = authority.meter
+        if (meter.retainPointChecks()) {
+            checked = CheckedPoint(authority.matrix, authority.rhs, authority.bounds, coordinates, meter.spentBits)
+        }
+    }
+
+    fun clear() {
+        checked = null
+    }
+}
 
 private class FixedPointSeats {
     var columns = 0
@@ -54,6 +82,7 @@ private class ReconstructedDual(
 private class FixedReconstructionVerifier(
     private val a: ReconstructionAuthority,
     private val meter: ReconstructionMeter,
+    private val pointSideChecks: LpPointSideChecks? = null,
 ) {
     var pointRejection: LpPointRejection? = null
         private set
@@ -123,6 +152,23 @@ private class FixedReconstructionVerifier(
     }
     private fun compare(x: Frac128, y: Frac128): Int = sign(minus(x, y))
 
+    private fun compareBound(
+        coordinate: Frac128,
+        side: ExactLpSide,
+        previous: ExactLpSide?,
+        previousBits: Int,
+        upper: Boolean,
+    ): Int {
+        val endpoint = from(side.number.value)
+        if (previous === side || (previous != null && previous.strict == side.strict &&
+                previous.number.value == side.number.value)
+        ) {
+            meter.useCheckedFixedComparison(previousBits)
+            return if (coordinate.sameFixedValue(endpoint)) 0 else if (upper) -1 else 1
+        }
+        return compare(coordinate, endpoint)
+    }
+
     fun point(primal: List<BigFraction>, compact: Boolean, basis: Basis?): ReconstructedPoint? {
         meter.storage(a.size.toLong() * 32L)
         val x = primal.map { from(it) }.toMutableList()
@@ -130,12 +176,16 @@ private class FixedReconstructionVerifier(
         var value = from(a.constant)
         val statuses = if (compact) basis?.status?.takeIf { it.size == x.size } else null
         val seats = if (compact) FixedPointSeats() else null
+        val previous = pointSideChecks?.previous(a)
         for (j in x.indices) {
             val bounds = a.bounds[j]
+            val priorBounds = if (previous != null && x[j].sameFixedValue(previous.coordinates[j])) {
+                previous.bounds[j]
+            } else null
             var lowerEqual = false
             var upperEqual = false
             bounds.lower?.let {
-                val compare = compare(x[j], from(it.number.value))
+                val compare = compareBound(x[j], it, priorBounds?.lower, previous?.bits ?: 0, upper = false)
                 if (compare < 0 || (compare == 0 && it.strict)) {
                     pointRejection = classifyPointRejection(j, a.n, compare == 0 && it.strict)
                     return null
@@ -143,7 +193,7 @@ private class FixedReconstructionVerifier(
                 lowerEqual = compare == 0
             }
             bounds.upper?.let {
-                val compare = compare(x[j], from(it.number.value))
+                val compare = compareBound(x[j], it, priorBounds?.upper, previous?.bits ?: 0, upper = true)
                 if (compare > 0 || (compare == 0 && it.strict)) {
                     pointRejection = classifyPointRejection(j, a.n, compare == 0 && it.strict)
                     return null
@@ -175,8 +225,12 @@ private class FixedReconstructionVerifier(
                 coordinates[it]
             } else big(plus(x[it], from(a.origins[it])))
         }
-        return ReconstructedPoint(a.witness(sourcePrimal, big(sourceObjective)), coordinates, seats)
+        return ReconstructedPoint(a.witness(sourcePrimal, big(sourceObjective)), coordinates, seats,
+            fixedCoordinates = x.takeIf { pointSideChecks != null })
     }
+
+    private fun Frac128.sameFixedValue(other: Frac128): Boolean =
+        this === other || (nHi == other.nHi && nLo == other.nLo && dHi == other.dHi && dLo == other.dLo)
 
     private fun activities(point: List<Frac128>): List<Frac128> {
         val slack = a.rhs.map { from(it) }.toMutableList()
@@ -408,6 +462,7 @@ private class ReconstructionRun(
     private val a: ReconstructionAuthority, private val meter: ReconstructionMeter,
     private val compactBound: Boolean = false,
     private val compactPoint: Boolean = false,
+    private val pointSideChecks: LpPointSideChecks? = null,
 ) {
     var pointRejection: LpPointRejection? = null
         private set
@@ -425,7 +480,7 @@ private class ReconstructionRun(
         meter.phase = ReconstructionPhase.POINT
         meter.pointChecks++
         val checked = try {
-            val verifier = FixedReconstructionVerifier(a, meter)
+            val verifier = FixedReconstructionVerifier(a, meter, pointSideChecks)
             verifier.point(candidate, compactPoint, basis).also { pointRejection = verifier.pointRejection }
         } catch (_: ReconstructionOverflow) {
             meter.verificationRestarts++
@@ -439,6 +494,10 @@ private class ReconstructionRun(
             point = checked
             statusesMatch = matches
         }
+    }
+
+    fun retainPointSides() {
+        point?.fixedCoordinates?.let { pointSideChecks?.remember(a, it) }
     }
 
     fun dual(candidate: List<BigFraction>, ray: Boolean, usesBasis: Boolean = false, basis: Basis? = null) {
@@ -604,6 +663,7 @@ internal fun reconstructCertificate(
     cancellation: ExecutionControl = ExecutionControl.Never,
     limits: ReconstructionLimits = ReconstructionLimits(),
     claim: LpClaim = LpClaim.ATTAINED_OPTIMUM,
+    pointSideChecks: LpPointSideChecks? = null,
 ): ReconstructedCertificate = reconstructCandidates(
     model.n, model.m, primal?.size ?: 0, duals?.size ?: 0, ray?.size ?: 0,
     primal?.let { values -> { meter -> reconstructIeee(values, meter) } },
@@ -616,6 +676,9 @@ internal fun reconstructCertificate(
     goal = if (claim == LpClaim.FEASIBLE_COMPLETION || claim == LpClaim.CONTRADICTION) {
         ReconstructionGoal.POINT
     } else ReconstructionGoal.ATTAINMENT,
+    pointSideChecks = pointSideChecks.takeIf {
+        model.exactState != null && claim == LpClaim.FEASIBLE_COMPLETION && duals == null && ray == null
+    },
     validate = { meter ->
         for (vector in listOfNotNull(primal, duals, ray)) {
             meter.step(vector.size.toLong())
@@ -687,6 +750,7 @@ private fun reconstructCandidates(
     inputObserver: LpCertificationObserver? = null,
     preferBasis: Boolean = false,
     compactBound: Boolean = false,
+    pointSideChecks: LpPointSideChecks? = null,
     validate: (ReconstructionMeter) -> Unit = {},
 ): ReconstructedCertificate {
     require(!compactBound || goal == ReconstructionGoal.BOUND)
@@ -709,7 +773,8 @@ private fun reconstructCandidates(
             inputTimer?.finish(if (inputComplete) "CAPTURED" else "DECLINED", meter.spentWork)
         }
         val current = ReconstructionRun(authority, meter, compactBound,
-            compactPoint = goal == ReconstructionGoal.POINT && duals == null && ray == null)
+            compactPoint = goal == ReconstructionGoal.POINT && duals == null && ray == null,
+            pointSideChecks = pointSideChecks)
         run = current
         meter.storage((primalSize.toLong() + dualSize + raySize) * 24L)
         val x = primal?.let { values ->
@@ -839,6 +904,7 @@ private fun reconstructCandidates(
         decline = ReconstructionDecline.CANCELLED
         run = null
     }
+    if (decline == null) run?.retainPointSides()
     return ReconstructedCertificate(
         run?.point?.witness,
         run?.bound,

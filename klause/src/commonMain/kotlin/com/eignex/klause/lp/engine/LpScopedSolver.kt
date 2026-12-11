@@ -29,6 +29,9 @@ internal class LpScopedSolver(
     private var querySequence = 0L
     private val continuationCache = LpExactContinuationCache()
     private val checkedResults = LpCounterResults()
+    private val pointSideChecks = if (context.certificationPolicy === ProductionLpCertificationPolicy) {
+        LpPointSideChecks()
+    } else null
     internal val refinementCache = LpRefinementCache()
     internal val pointRecoveryCache = LpRefinementCache()
     private var trail = LpBoundTrail(initial)
@@ -343,6 +346,7 @@ internal class LpScopedSolver(
             ),
             reconstructionLimits = context.reconstructionLimits,
             basisLimits = context.basisLimits,
+            pointSideChecks = pointSideChecks,
         )
         if (token()) return null
         lastResult = certified
@@ -723,6 +727,7 @@ internal class LpScopedSolver(
 
     private fun retireNumerical() {
         val current = solver ?: return
+        pointSideChecks?.clear()
         recordPendingAppendSolve(current)
         solver = null
         closeOwner(current)
@@ -823,6 +828,9 @@ internal class LpScopedSolver(
     }
 
     private fun publish(next: LpBoundTrail) {
+        if (next.state.baseModel !== state.baseModel || next.state.matrixRevision != state.matrixRevision) {
+            pointSideChecks?.clear()
+        }
         trail = next
         lastResult = null
         lastMetrics = LpSolveMetrics()
@@ -1254,6 +1262,7 @@ internal class LpScopedSolver(
         closed = true
         continuationCache.clear()
         checkedResults.declineStorage()
+        pointSideChecks?.clear()
         lastResult = null
         val current = solver
         solver = null

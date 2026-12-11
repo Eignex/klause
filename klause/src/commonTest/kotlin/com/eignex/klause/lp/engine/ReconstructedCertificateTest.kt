@@ -16,6 +16,58 @@ import kotlin.test.assertTrue
 
 class ReconstructedCertificateTest {
     @Test
+    fun `a repeated exact side check should fit the remaining allocation grant`() {
+        val one = ExactLpNumber.of(1L)
+        val source = ExactLpModel(
+            listOf(emptyList()), emptyList(),
+            listOf(ExactLpColumn(ExactLpBounds(ExactLpSide(one), ExactLpSide(ExactLpNumber.of(5L))))),
+            emptyList(), ExactLpObjective(listOf(one)),
+        )
+        val model = assertNotNull(LpExactState(source).toWorkingModel())
+        val candidate = doubleArrayOf(1.0)
+        val basis = Basis(intArrayOf(), arrayOf(VarStatus.AT_LOWER))
+        val first = reconstructCertificate(model, candidate, basis = basis, claim = LpClaim.FEASIBLE_COMPLETION)
+        val cache = LpPointSideChecks()
+        assertNotNull(reconstructCertificate(
+            model, candidate, basis = basis, claim = LpClaim.FEASIBLE_COMPLETION, pointSideChecks = cache,
+        ).witness)
+
+        val limited = reconstructCertificate(
+            model, candidate, basis = basis, claim = LpClaim.FEASIBLE_COMPLETION, pointSideChecks = cache,
+            limits = ReconstructionLimits(maxAllocation = first.metrics.allocation - 1L),
+        )
+
+        assertEquals(listOf(BigFraction.ONE), limited.witness?.primal)
+        assertTrue(limited.nonbasicStatusesMatch)
+    }
+
+    @Test
+    fun `a reused point must satisfy a newly strict endpoint`() {
+        val one = ExactLpNumber.of(1L)
+        val source = ExactLpModel(
+            listOf(emptyList()), emptyList(),
+            listOf(ExactLpColumn(ExactLpBounds(ExactLpSide(one), ExactLpSide(ExactLpNumber.of(5L))))),
+            emptyList(), ExactLpObjective(listOf(one)),
+        )
+        val trail = LpBoundTrail(LpExactState(source))
+        val candidate = doubleArrayOf(1.0)
+        val cache = LpPointSideChecks()
+        assertNotNull(reconstructCertificate(
+            assertNotNull(trail.state.toWorkingModel()), candidate,
+            claim = LpClaim.FEASIBLE_COMPLETION, pointSideChecks = cache,
+        ).witness)
+        assertTrue(trail.assertBound(0, upper = false, ExactLpSide(one, strict = true), witness = 1L))
+
+        val strict = reconstructCertificate(
+            assertNotNull(trail.state.toWorkingModel()), candidate, limits = ReconstructionLimits(maxAttempts = 0),
+            claim = LpClaim.FEASIBLE_COMPLETION, pointSideChecks = cache,
+        )
+
+        assertNull(strict.witness)
+        assertEquals(LpPointRejection.STRICT_COLUMN_ENDPOINT, strict.pointRejection)
+    }
+
+    @Test
     fun `a primal witness should verify without admitting unused proof premises`() {
         val zero = ExactLpNumber.of(0L)
         val one = ExactLpNumber.of(1L)
