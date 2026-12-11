@@ -2,6 +2,8 @@ package com.eignex.klause.propagation
 
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Lit
+import com.eignex.util.collections.IntArrayList
+import com.eignex.util.collections.IntHashSet
 import kotlin.time.TimeSource
 
 // Lazy reasons. A deduction may record, in place of its literal array, a marker array naming the propagator,
@@ -21,7 +23,7 @@ internal const val LAZY_PAYLOAD = HEADER
 // base, embedded after the literals, plus those literals.
 private const val EXTENDED = -1
 
-// Retain roughly 56 KiB of primitive entries per state. Wider explanations use temporary storage.
+// Retain one workspace sized for at most this many source terms.
 private const val RETAINED_LINEAR_REASON_TERMS = 4096
 
 internal class LinearBoundReasonScratch(val size: Int) {
@@ -29,6 +31,9 @@ internal class LinearBoundReasonScratch(val size: Int) {
     val level = IntArray(size)
     val lift = BooleanArray(size)
     val aboveRoot = BooleanArray(size)
+    val cited = IntArrayList()
+    val seen = IntHashSet()
+    val literals = IntArrayList()
 }
 
 internal inline fun <T> PropagationState.withLinearBoundReasonScratch(

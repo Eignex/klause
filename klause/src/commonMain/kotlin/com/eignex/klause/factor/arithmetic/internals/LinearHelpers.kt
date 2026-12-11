@@ -4,6 +4,7 @@ import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.propagation.LAZY_PAYLOAD
+import com.eignex.klause.propagation.LinearBoundReasonScratch
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.boundAt
 import com.eignex.klause.propagation.boundEstablishment
@@ -149,12 +150,12 @@ internal fun collectLinearLiftedAntecedents(
     excludeIdx: Int = -1,
     extraLit: Int = 0,
     includeExtraLit: Boolean = false,
-): IntArray? {
+): IntArray? = state.withLinearBoundReasonScratch(vars.size) { scratch ->
     val n = vars.size
-    val bound = LongArray(n)
-    val level = IntArray(n)
-    val lift = BooleanArray(n)
-    val aboveRoot = BooleanArray(n)
+    val bound = scratch.bound
+    val level = scratch.level
+    val lift = scratch.lift
+    val aboveRoot = scratch.aboveRoot
     for (j in 0 until n) {
         state.work++
         val v = vars[j]
@@ -165,7 +166,7 @@ internal fun collectLinearLiftedAntecedents(
         aboveRoot[j] = state.intLevel[v] > 0
         lift[j] = liftable(state, v, citeMin, level[j])
     }
-    return liftedAntecedents(
+    liftedAntecedents(
         state,
         coeffs,
         vars,
@@ -174,10 +175,7 @@ internal fun collectLinearLiftedAntecedents(
         excludeIdx,
         extraLit,
         includeExtraLit,
-        bound,
-        level,
-        lift,
-        aboveRoot,
+        scratch,
     )
 }
 
@@ -230,10 +228,7 @@ internal fun explainLinearBound(
         excludeIdx = excludeIdx,
         extraLit = payload[4],
         includeExtraLit = payload[5] != 0,
-        bound = bound,
-        level = level,
-        lift = lift,
-        aboveRoot = aboveRoot,
+        scratch = scratch,
     )
 }
 
@@ -271,24 +266,28 @@ private fun liftedAntecedents(
     excludeIdx: Int,
     extraLit: Int,
     includeExtraLit: Boolean,
-    bound: LongArray,
-    level: IntArray,
-    lift: BooleanArray,
-    aboveRoot: BooleanArray,
+    scratch: LinearBoundReasonScratch,
 ): IntArray? {
-    val cited = citedTerms(state, coeffs, vars, useLo, excludeIdx, bound, aboveRoot)
+    val bound = scratch.bound
+    val level = scratch.level
+    val lift = scratch.lift
+    val cited = scratch.cited
+    cited.clear()
+    citedTerms(state, coeffs, vars, useLo, excludeIdx, bound, scratch.aboveRoot, cited)
     // Latest level first, since only those bounds could be resolved. Without slack the order is moot.
-    val order = if (slack > 0) argsortByIntKey(cited.size) { -level[cited[it]] } else IntArray(cited.size) { it }
-    val seen = IntHashSet(order.size * 2)
-    val out = IntArrayList()
+    val order = if (slack > 0) argsortByIntKey(cited.size) { -level[cited[it]] } else null
+    val seen = scratch.seen
+    seen.clear()
+    val out = scratch.literals
+    out.clear()
     if (includeExtraLit) {
         out.add(extraLit)
         seen.add(extraLit)
     }
     var remaining = slack
-    for (k in order) {
+    for (k in 0 until cited.size) {
         state.work++
-        val j = cited[k]
+        val j = cited[order?.get(k) ?: k]
         val c = coeffs[j]
         val v = vars[j]
         val citeMin = if (useLo) c > 0 else c < 0
@@ -316,7 +315,8 @@ private fun citedTerms(
     excludeIdx: Int,
     bound: LongArray,
     aboveRoot: BooleanArray,
-): IntArrayList {
+    cited: IntArrayList,
+) {
     var anyAboveRoot = false
     for (j in vars.indices) {
         state.work++
@@ -325,7 +325,6 @@ private fun citedTerms(
             break
         }
     }
-    val cited = IntArrayList()
     for (j in vars.indices) {
         state.work++
         if (j == excludeIdx) continue
@@ -337,7 +336,6 @@ private fun citedTerms(
         val orig = state.rootDomains[v]
         if (if (citeMin) bound[j] > orig.min else bound[j] < orig.max) cited.add(j)
     }
-    return cited
 }
 
 private fun boundLiteralLiftedBy(state: PropagationState, v: Int, citeMin: Boolean, b: Long, step: Long): Int =
