@@ -79,7 +79,11 @@ import com.eignex.klause.theory.encodingSourceRealCount
 import com.eignex.klause.theory.linearTheoryModel
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.PollStride
+import com.eignex.klause.util.PrimaryWorkerStage
 import com.eignex.klause.util.WorkMeter
+import com.eignex.klause.util.activePrimaryWorkerClock
+import com.eignex.klause.util.measurePrimaryWorkerCost
+import com.eignex.klause.util.observePrimaryWorkerCheck
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.MutableIntObjectMap
 import com.eignex.util.collections.removeKeysAbove
@@ -1458,7 +1462,8 @@ class ExactLiraSearchComponent internal constructor(
 
     private fun installSource(): Boolean {
         if (sourceInstalled) return true
-        return system.install().also { sourceInstalled = it }
+        return measurePrimaryWorkerCost(PrimaryWorkerStage.SOURCE_INSTALL) { system.install() }
+            .also { sourceInstalled = it }
     }
 
     private fun assertSource(context: SearchContext): Boolean {
@@ -1473,7 +1478,10 @@ class ExactLiraSearchComponent internal constructor(
     }
 
     private fun assertSourceWithin(context: SearchContext): Boolean {
-        if (!installSource() || !lp.atLevel(context.decisionLevel, lpStop)) return false
+        if (!installSource()) return false
+        if (!measurePrimaryWorkerCost(PrimaryWorkerStage.SOURCE_SCOPE) { lp.atLevel(context.decisionLevel, lpStop) }) {
+            return false
+        }
         val rootFixings = if (incrementalSourceRows && context.decisionLevel == 0) {
             sourceRootFixings() ?: return false
         } else
@@ -1484,42 +1492,45 @@ class ExactLiraSearchComponent internal constructor(
         val disequalities = ArrayList<Triple<RowAddress, ExactComparison, SearchAtomPremise>>()
         val comparisons = ArrayList<PremisedSmtComparison>()
         val indices = IntArrayList()
-        for (position in 0 until rowCount) {
-            val index = selected?.get(position) ?: position
-            if (incrementalSourceRows) operationAccounting?.charge(1)
-            if (lpStop.poll()) return false
-            sourceRowVisits++
-            val prepared = preparedRows[index]
-            // Resolved source inputs stay fixed until the LP scope containing their assertion is popped.
-            // A changed root fixing can simplify an already asserted source expression.
-            if (sourceAssertionLevels[index] >= 0 &&
-                (context.decisionLevel > 0 || (incrementalSourceRows && !refreshRoot))
-            )
-                continue
-            val address = prepared.address
-            val asserted = node.rowAssertions[address]
-            if (prepared.disjunction && asserted == null) continue
-            val truth = node.rowTruth(prepared, bools) ?: continue
-            val comparison = prepared.form.comparison(truth) { bools[it] == LIRA_TRUE }
-            val leaves = prepared.booleans.map { variable ->
-                SearchAtomPremise.Asserted(SearchDecision.Bool(Lit.make(variable, bools[variable] == LIRA_TRUE)))
-            }.toMutableList<SearchAtomPremise>()
-            if (asserted != null) leaves += SearchAtomPremise.Asserted(SearchDecision.Theory(asserted))
-            val premise = SearchAtomPremise.All(leaves)
-            if (comparison.op == LinearOp.NE) {
-                disequalities += Triple(address, comparison, premise)
-            } else {
-                comparisons += PremisedSmtComparison(comparison, premise)
-                indices.add(index)
+        measurePrimaryWorkerCost(PrimaryWorkerStage.SOURCE_BUILD) {
+            for (position in 0 until rowCount) {
+                val index = selected?.get(position) ?: position
+                if (incrementalSourceRows) operationAccounting?.charge(1)
+                if (lpStop.poll()) return false
+                sourceRowVisits++
+                val prepared = preparedRows[index]
+                // Resolved source inputs stay fixed until the LP scope containing their assertion is popped.
+                // A changed root fixing can simplify an already asserted source expression.
+                if (sourceAssertionLevels[index] >= 0 &&
+                    (context.decisionLevel > 0 || (incrementalSourceRows && !refreshRoot))
+                )
+                    continue
+                val address = prepared.address
+                val asserted = node.rowAssertions[address]
+                if (prepared.disjunction && asserted == null) continue
+                val truth = node.rowTruth(prepared, bools) ?: continue
+                val comparison = prepared.form.comparison(truth) { bools[it] == LIRA_TRUE }
+                val leaves = prepared.booleans.map { variable ->
+                    SearchAtomPremise.Asserted(SearchDecision.Bool(Lit.make(variable, bools[variable] == LIRA_TRUE)))
+                }.toMutableList<SearchAtomPremise>()
+                if (asserted != null) leaves += SearchAtomPremise.Asserted(SearchDecision.Theory(asserted))
+                val premise = SearchAtomPremise.All(leaves)
+                if (comparison.op == LinearOp.NE) {
+                    disequalities += Triple(address, comparison, premise)
+                } else {
+                    comparisons += PremisedSmtComparison(comparison, premise)
+                    indices.add(index)
+                }
             }
         }
-        if (!system.assertComparisons(comparisons, lpStop) { index ->
+        val committed = measurePrimaryWorkerCost(PrimaryWorkerStage.SOURCE_BATCH) {
+            system.assertComparisons(comparisons, lpStop) { index ->
                 val source = indices[index]
                 if (sourceAssertionLevels[source] < 0 && context.decisionLevel > 0) scopedSourceAssertions.add(source)
                 sourceAssertionLevels[source] = context.decisionLevel
             }
-        )
-            return false
+        }
+        if (!committed) return false
         if (lp.state?.conflict != null) return true
         for (index in node.assertedSourceBranchCount until node.sourceBranches.size) {
             val atom = node.sourceBranches[index]
@@ -1648,14 +1659,15 @@ class ExactLiraSearchComponent internal constructor(
         return lp.assertBounds(bounds)
     }
 
-    private fun relax(context: SearchContext): ComponentResult {
-        beginOperation()
-        return try {
-            relaxWithin(context)
-        } finally {
-            endOperation(context)
+    private fun relax(context: SearchContext): ComponentResult =
+        observePrimaryWorkerCheck(context.decisionLevel) {
+            beginOperation()
+            try {
+                relaxWithin(context)
+            } finally {
+                endOperation(context)
+            }
         }
-    }
 
     private fun beginOperation() {
         operationBudgetExhausted = false
@@ -1710,12 +1722,16 @@ class ExactLiraSearchComponent internal constructor(
             return if (operationStop()) ComponentResult.Indeterminate else ComponentResult.Consistent
         }
         if (operationStop()) return ComponentResult.Indeterminate
-        val asserted = measurePartialLinearPhase({ partialLinearAssertionNs += it }) { assertSource(context) }
+        val asserted = measurePrimaryWorkerCost(PrimaryWorkerStage.SOURCE_ASSERT) {
+            measurePartialLinearPhase({ partialLinearAssertionNs += it }) { assertSource(context) }
+        }
         if (!asserted || operationStop()) {
             return ComponentResult.Indeterminate
         }
         if (partialLinearPropagation && bools.any { it == UNASSIGNED }) {
-            val propagated = derivePartialLinearImplications(context, applyLocally = true)
+            val propagated = measurePrimaryWorkerCost(PrimaryWorkerStage.GUARD_PRODUCTION) {
+                derivePartialLinearImplications(context, applyLocally = true)
+            }
             if (operationStop()) return ComponentResult.Indeterminate
             if (propagated.deductions.isNotEmpty()) {
                 partialLinearDeferrals++
@@ -1838,10 +1854,21 @@ class ExactLiraSearchComponent internal constructor(
         return ComponentResult.Consistent
     }
 
-    private fun solvePrimaryLp(claim: LpClaim) =
-        lp.solve(sparsePointRecovery = true, claim = claim).also {
-            primaryLpObserver?.observeDualLeavingPricing(lp.lastMetrics)
+    private fun solvePrimaryLp(claim: LpClaim) = run {
+        val clock = activePrimaryWorkerClock
+        clock?.beginQuery()
+        val result = measurePrimaryWorkerCost(PrimaryWorkerStage.LP_QUERY) {
+            lp.solve(sparsePointRecovery = true, claim = claim).also {
+                primaryLpObserver?.observeDualLeavingPricing(lp.lastMetrics)
+            }
         }
+        if (clock != null) {
+            val metrics = lp.lastMetrics
+            clock.endQuery(claim.name, result?.verdict?.name ?: "NO_RESULT", result?.exactPrimal != null,
+                result?.certificationReused == true, metrics.pivots, metrics.workOps)
+        }
+        result
+    }
 
     private fun tryIntegerDifference(context: SearchContext): ComponentResult? {
         val difference = integerDifference ?: return null
