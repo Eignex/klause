@@ -348,25 +348,37 @@ internal class LiveQfLraSystem(
 
     fun install(): Boolean {
         if (preparationStop()) return false
-        val structural = sourceColumns.map { column ->
-            ExactLpColumn(
-                ExactLpBounds(
-                    column.lower?.let { ExactLpSide(ExactLpNumber.of(it.value + column.origin.value)) },
-                    column.upper?.let { ExactLpSide(ExactLpNumber.of(it.value + column.origin.value)) },
-                ),
-                integral = column.integral,
-                tag = column.tag,
-            )
-        } + if (marginColumn == null) emptyList() else listOf(ExactLpColumn(
-            ExactLpBounds(ExactLpSide(ExactLpNumber.of(0L)), ExactLpSide(ExactLpNumber.of(1L))),
-            integral = false,
-        ))
-        val logical = List(terms.size) { ExactLpColumn(ExactLpBounds(), integral = false) }
+        val zero = ExactLpNumber.of(0L)
+        val one = ExactLpNumber.of(1L)
+        val minusOne = ExactLpNumber.of(-1L)
+        val free = ExactLpColumn(ExactLpBounds(), integral = false)
+        val definition = ExactLpRow()
+        val initialColumns = buildList(pointColumns + terms.size) {
+            for (column in sourceColumns) {
+                add(ExactLpColumn(
+                    ExactLpBounds(
+                        column.lower?.let { ExactLpSide(ExactLpNumber.of(it.value + column.origin.value)) },
+                        column.upper?.let { ExactLpSide(ExactLpNumber.of(it.value + column.origin.value)) },
+                    ),
+                    integral = column.integral,
+                    tag = column.tag,
+                ))
+            }
+            if (marginColumn != null) {
+                add(ExactLpColumn(ExactLpBounds(ExactLpSide(zero), ExactLpSide(one)), integral = false))
+            }
+            repeat(terms.size) { add(free) }
+        }
         val entries = List(pointColumns) { ArrayList<ExactLpEntry>() }
         terms.forEachIndexed { row, term ->
             for ((column, coefficient) in term) {
                 if (column in entries.indices && !coefficient.isZero) {
-                    entries[column] += ExactLpEntry(row, ExactLpNumber.of(coefficient.negated()))
+                    val negated = when (coefficient) {
+                        BigFraction.ONE -> minusOne
+                        BigFraction.MINUS_ONE -> one
+                        else -> ExactLpNumber.of(coefficient.negated())
+                    }
+                    entries[column] += ExactLpEntry(row, negated)
                 }
             }
         }
@@ -374,12 +386,10 @@ internal class LiveQfLraSystem(
             source,
             ExactLpModel(
                 entries,
-                List(terms.size) { ExactLpNumber.of(0L) },
-                structural + logical,
-                List(terms.size) { ExactLpRow() },
-                ExactLpObjective(List(pointColumns + terms.size) {
-                    ExactLpNumber.of(if (it == marginColumn) -1L else 0L)
-                }),
+                List(terms.size) { zero },
+                initialColumns,
+                List(terms.size) { definition },
+                ExactLpObjective(List(initialColumns.size) { if (it == marginColumn) minusOne else zero }),
             ),
         )
     }
