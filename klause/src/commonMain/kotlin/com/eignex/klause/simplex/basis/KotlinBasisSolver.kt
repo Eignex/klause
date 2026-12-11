@@ -42,6 +42,9 @@ internal class KotlinBasisSolver private constructor(
     ) : this(BasisSource(matrix), policy, updateLimit, fillFactor, densityThreshold, reusePivotOrder,
         denseDimensionLimit, denseMinimumDensity, initialOrder)
 
+    constructor(source: BasisSource, policy: LuPivotPolicy, initialOrder: SymbolicLu?) :
+        this(ownedSource = source, policy = policy, initialOrder = initialOrder)
+
     private val sourcePointers = ownedSource.pointers
     private val sourceRows = ownedSource.rows
     private val sourceValues = ownedSource.values

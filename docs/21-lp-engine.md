@@ -174,7 +174,8 @@ bounds and rays supply no source authority.
 owns sparse and small dense elimination, DFS reach, Forrest-Tomlin updates, logical
 repair, indexed forward/transpose solves and rational factors. Each owner has fixed
 dimension, both permutations and three-valued update results. Mutable coefficient
-inputs are captured defensively before use. A fresh permuted diagonal basis can
+inputs are captured defensively before use. The default basis reader shares the
+immutable CSC already owned by the simplex. A fresh permuted diagonal basis can
 publish its full-size factors directly, sharing each diagonal factor with its
 transpose. Budgeted elimination and proposed orders follow the ordinary pivot path.
 Sparse builds with unlimited entry and work allowances reuse the owner's row and

@@ -570,7 +570,7 @@ internal class RevisedSimplex(
         return columnProductValues
     }
 
-    private fun solver(): BasisSolver = basisLifecycle.solver(columns, basisSolverFactory,
+    private fun solver(): BasisSolver = basisLifecycle.solver(columns, colPtr, rowIdx, basisSolverFactory,
         pricing.basisEntryLimit, pricing.basisWorkLimit, initialOrder) { cancellation() }
 
     internal val hasInitialOrder: Boolean get() = initialOrder != null

@@ -2,6 +2,7 @@ package com.eignex.klause.lp.engine
 
 import com.eignex.klause.simplex.basis.BasisOperationWork
 import com.eignex.klause.simplex.basis.BasisSolver
+import com.eignex.klause.simplex.basis.BasisSource
 import com.eignex.klause.simplex.basis.KotlinBasisSolver
 import com.eignex.klause.simplex.basis.LuPivotPolicy
 import com.eignex.klause.simplex.basis.SymbolicLu
@@ -22,13 +23,16 @@ internal class SimplexBasisLifecycle(m: Int, numVars: Int) {
 
     fun solver(
         matrix: SparseMatrix,
+        pointers: IntArray,
+        rows: IntArray,
         factory: ((SparseMatrix) -> BasisSolver)?,
         entryLimit: Long,
         workLimit: Long,
         initialOrder: SymbolicLu? = null,
         cancelled: () -> Boolean,
     ): BasisSolver = current ?: (factory?.invoke(matrix) ?: KotlinBasisSolver(
-        matrix, policy = LuPivotPolicy(maxEntries = entryLimit, maxWork = workLimit, cancelled = cancelled),
+        BasisSource.borrowImmutable(matrix, pointers, rows),
+        policy = LuPivotPolicy(maxEntries = entryLimit, maxWork = workLimit, cancelled = cancelled),
         initialOrder = initialOrder,
     )).also { current = it }
 
