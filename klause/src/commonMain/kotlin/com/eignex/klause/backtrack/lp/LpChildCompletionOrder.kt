@@ -59,6 +59,7 @@ internal class LpChildCompletionOrder(
         var restartOpportunity = false
         var linearOpportunity = false
         var upperLinear = false
+        var comparison: WorkComparison? = null
     }
 
     private class Visit(val upper: Boolean, val decision: SearchDecision, val startWork: Long) {
@@ -78,6 +79,8 @@ internal class LpChildCompletionOrder(
     }
 
     private class History(var latest: Sample, var previous: Sample? = null)
+
+    private class WorkComparison(val previous: Sample, val latest: Sample)
 
     private class RestartSample(val pair: Sample, val epoch: Int)
 
@@ -174,6 +177,7 @@ internal class LpChildCompletionOrder(
             !frame.scope.matches(latest.scope, charge) || !frame.scope.matches(previous.scope, charge)
         ) return false
         reportVisit("TWO_COMPATIBLE_PAIRS")
+        frame.comparison = WorkComparison(previous, latest)
         val recommends = maxOf(latest.upperWork, previous.upperWork) < minOf(latest.lowerWork, previous.lowerWork)
         frame.linearOpportunity = recommends && (latest.upperLinear || previous.upperLinear)
         return recommends
@@ -197,14 +201,27 @@ internal class LpChildCompletionOrder(
         val trail = decisionAt(depth) ?: return
         frame.visit = Visit(upper, trail, spent())
         reportVisit(if (upper) "UPPER_COMMIT" else "LOWER_COMMIT")
-        if (!upper && frame.linearOpportunity && !cancelled() && liveOwner()?.let(frame.scope::matchesOwner) == true) {
-            reportVisit("LINEAR_SUPPORTED_COMMIT")
-            reportVisit("LINEAR_SPLIT_${frame.lower.variable}_${frame.lower.upper}")
+        if (!upper && frame.comparison != null && !cancelled() &&
+            liveOwner()?.let(frame.scope::matchesOwner) == true
+        ) {
+            reportWorkComparison(frame, checkNotNull(frame.comparison))
+            if (frame.linearOpportunity) {
+                reportVisit("LINEAR_SUPPORTED_COMMIT")
+                reportVisit("LINEAR_SPLIT_${frame.lower.variable}_${frame.lower.upper}")
+            }
         }
         if (!upper && frame.restartOpportunity) {
             observeRestart?.invoke("PASSIVE_COMPLETION_RESTART_ONLY_COMMIT")
             observeRestart?.invoke("PASSIVE_COMPLETION_RESTART_SPLIT_${frame.lower.variable}_${frame.lower.upper}")
         }
+    }
+
+    private fun reportWorkComparison(frame: Frame, comparison: WorkComparison) {
+        val previous = comparison.previous
+        val latest = comparison.latest
+        val split = "${frame.lower.variable}_${frame.lower.upper}"
+        val work = "${previous.lowerWork}_${previous.upperWork}_${latest.lowerWork}_${latest.upperWork}"
+        reportVisit("WORK_FRAME_${split}_$work")
     }
 
     fun beginNode(depth: Int, cutoff: Double) {

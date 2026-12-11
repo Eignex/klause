@@ -96,6 +96,21 @@ class LpChildCompletionOrderTest {
         assertEquals(1, outcomes.count { it == "PASSIVE_COMPLETION_CENSUS_LINEAR_SUPPORTED_COMMIT" })
     }
 
+    @Test
+    fun `a mature ordinary commitment reports both prior work pairs`() {
+        val outcomes = mutableListOf<String>()
+        val search = Fixture { outcomes += it }
+        search.recordPair(1, lowerWork = 34, upperWork = 5)
+        search.recordPair(2, lowerWork = 20, upperWork = 9)
+        search.observe(3)
+
+        assertTrue(outcomes.none { it.startsWith("PASSIVE_COMPLETION_CENSUS_WORK_FRAME") })
+
+        search.visit(search.lower, 10, chronological = true)
+
+        assertEquals(1, outcomes.count { it == "PASSIVE_COMPLETION_CENSUS_WORK_FRAME_0_2_34_5_20_9" })
+    }
+
     private class Fixture(observeRestart: ((String) -> Unit)? = null) {
         private val relaxation: LpRelaxation
         private val trail: LpBoundTrail
