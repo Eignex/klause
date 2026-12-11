@@ -35,7 +35,9 @@ internal class OrdinaryFarkasCensus {
     }
 
     fun record(relaxation: LpRelaxation, ray: LongArray) {
-        if (!cutoff.isFinite() || relaxation.model.exactState == null || ray.size != relaxation.model.m) return
+        if (cutoff != Double.POSITIVE_INFINITY || relaxation.model.exactState == null || ray.size != relaxation.model.m) {
+            return
+        }
         val magnitude = ray.maxOfOrNull { abs(it.toDouble()) } ?: return
         if (magnitude == 0.0) return
         observeScope(relaxation)
