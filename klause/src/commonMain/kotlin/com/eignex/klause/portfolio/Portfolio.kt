@@ -2,6 +2,7 @@
 
 package com.eignex.klause.portfolio
 
+import com.eignex.klause.backtrack.ResumableMinimize
 import com.eignex.klause.ir.EffectiveSourceSemantics
 import com.eignex.klause.solver.GapBoundedSearch
 import com.eignex.klause.solver.IncumbentBootstrapSearch
@@ -636,21 +637,31 @@ class Portfolio(
                 } else {
                     0L
                 }
+                val slice = claim.proofSlice
+                val observedSearch = if (slice != null) handle as? ResumableMinimize else null
+                if (observedSearch != null && slice != null) {
+                    slice.modelProbeAvailable = true
+                    observedSearch.onFiniteModel = slice::recordModel
+                }
                 // A terminal verdict means the arm finished; null means the slice ended with the search paused.
-                val outcome = runCatching {
-                    worker.withPublicationBatch(run.token) {
-                        val millis = remainingMillis(armToken)
-                        offeredMillis = millis
-                        if (worker.acceptsInstructionBudget && handle is InstructionSlicedSearch) {
-                            handle.runScheduledSlice(
-                                run.token, millis, instructionsOf(claim), claim.handleNodes, lsInstructionsPerWork,
-                            ) {
-                                accept(claim, it)
+                val outcome = try {
+                    runCatching {
+                        worker.withPublicationBatch(run.token) {
+                            val millis = remainingMillis(armToken)
+                            offeredMillis = millis
+                            if (worker.acceptsInstructionBudget && handle is InstructionSlicedSearch) {
+                                handle.runScheduledSlice(
+                                    run.token, millis, instructionsOf(claim), claim.handleNodes, lsInstructionsPerWork,
+                                ) {
+                                    accept(claim, it)
+                                }
+                            } else {
+                                handle.runSlice(run.token, millis, claim.handleNodes) { accept(claim, it) }
                             }
-                        } else {
-                            handle.runSlice(run.token, millis, claim.handleNodes) { accept(claim, it) }
                         }
                     }
+                } finally {
+                    observedSearch?.onFiniteModel = null
                 }
                 terminal = outcome.getOrNull()
                 failure = outcome.exceptionOrNull()
@@ -902,6 +913,20 @@ class Portfolio(
         var drainsAtFirstCheck: Int? = null
         var workAtFirstCheck: Long? = null
         var firstCheck: String? = null
+        var modelProbeAvailable = false
+        var modelCount = 0
+        var locallyAcceptedModels = 0
+        var firstModelWork: Long? = null
+        var firstModelLocallyAccepted: Boolean? = null
+        var drainsAtFirstModel: Int? = null
+
+        fun recordModel(work: Long, accepted: Boolean) {
+            if (accepted) locallyAcceptedModels++
+            if (modelCount++ != 0) return
+            firstModelWork = work
+            firstModelLocallyAccepted = accepted
+            drainsAtFirstModel = drainCount
+        }
 
         fun recordDrain(drain: PortfolioEvent.ClauseDrain) {
             drainCount++
@@ -982,9 +1007,9 @@ class Portfolio(
     ) {
         private val tracedProofArm =
             if (traceProofSlices && lanes == 1 && diagnostics == null && onProgress != null) {
-                workers.indexOfFirst { it.label == "bt/lp-aggressive" }
+                workers.indexOfFirst { it.label == "bt/satOptimized" }
             } else -1
-        private val proofSlices = if (tracedProofArm >= 0) ArrayList<PortfolioEvent.ProofSlice>(5) else null
+        private val proofSlices = if (tracedProofArm >= 0) ArrayList<PortfolioEvent.ProofSlice>(6) else null
         private val scopedReward = if (rewardPolicy is SourceRateReward)
             rewardPolicy.fresh(workers.map { it.family }) else rewardPolicy
         val pricesAcceptedGains: Boolean get() = scopedReward is SourceRateReward
@@ -1248,7 +1273,8 @@ class Portfolio(
                     val claim = claim(index) ?: break
                     val started = runTimeSource.markNow()
                     val slices = proofSlices
-                    val tracedMeter = if (slices != null && claim.arm == tracedProofArm && slices.size < 5 &&
+                    var previousImport: ((SharingChannel, Long, Int) -> Unit)? = null
+                    val tracedMeter = if (slices != null && claim.arm == tracedProofArm && slices.size < 6 &&
                         claim.selectedPhase == PortfolioPhase.FEASIBILITY
                     ) {
                         val retained = handles[claim.arm] as? ResumableSearch
@@ -1256,14 +1282,18 @@ class Portfolio(
                         claim.proofSlice = capture
                         workers[claim.arm].sharingMeter?.also { meter ->
                             meter.onClauseDrain = capture::recordDrain
-                            meter.onImport = capture::recordOtherImport
+                            previousImport = meter.onImport
+                            meter.onImport = { channel, revision, count ->
+                                previousImport?.invoke(channel, revision, count)
+                                capture.recordOtherImport(channel, revision, count)
+                            }
                         }
                     } else null
                     try {
                         segment(claim)
                     } finally {
                         tracedMeter?.onClauseDrain = null
-                        tracedMeter?.onImport = null
+                        tracedMeter?.onImport = previousImport
                         val spent = started.elapsedNow().inWholeNanoseconds
                         locked {
                             busy[claim.arm] = false
@@ -1642,6 +1672,8 @@ class Portfolio(
                     work, claim.trialTime.inWholeMilliseconds, claim.verificationWork, claim.improved,
                     slice.workAtStart, slice.workAtEnd, slice.drainsAtFirstCheck, slice.workAtFirstCheck,
                     slice.firstCheck, slice.drainCount, slice.imports, slice.otherImportCount, slice.otherImports,
+                    slice.modelProbeAvailable, slice.modelCount, slice.locallyAcceptedModels, slice.firstModelWork,
+                    slice.firstModelLocallyAccepted, slice.drainsAtFirstModel,
                 ))
             }
             val reward = if (failed || claim.fault != null) {

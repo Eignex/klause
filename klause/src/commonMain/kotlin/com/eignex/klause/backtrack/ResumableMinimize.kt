@@ -142,6 +142,8 @@ internal class ResumableMinimize(
     private val sink: SolveStatsSink = SolveStatsSink(backend = "backtrack"),
     private val deferredInstallation: Boolean = false,
 ) : ResumableSearch, ReseedGuard, SliceWorkAccounting, GapBoundedSearch {
+    internal var onFiniteModel: ((Long, Boolean) -> Unit)? = null
+
     override var repaidWork: Long = 0L
         private set
 
@@ -1916,7 +1918,9 @@ internal class ResumableMinimize(
             var incomplete = false
             var resourceStopped = false
             val incumbent = if (problem.numRealVars == 0) {
-                recordIfImproving(sample, objective.evaluate(sample))
+                val observe = onFiniteModel
+                val entryWork = if (observe != null) work else 0L
+                recordIfImproving(sample, objective.evaluate(sample)).also { observe?.invoke(entryWork, it != null) }
             } else {
                 val real = searchedLeaf(sample, if (pausable) {
                     advanceRealLeaf(sample) ?: return SearchModelDisposition.Pause
