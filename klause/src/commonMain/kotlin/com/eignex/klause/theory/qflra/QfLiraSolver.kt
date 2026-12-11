@@ -79,7 +79,9 @@ import com.eignex.klause.theory.encodingSourceRealCount
 import com.eignex.klause.theory.linearTheoryModel
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.PollStride
+import com.eignex.klause.util.PrimaryWorkerStage
 import com.eignex.klause.util.WorkMeter
+import com.eignex.klause.util.measurePrimaryWorkerCost
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.MutableIntObjectMap
 import com.eignex.util.collections.removeKeysAbove
@@ -344,7 +346,9 @@ class ExactLiraSearchComponent internal constructor(
     }
     private val lp: LpPropagator by lpDelegate
     private val systemDelegate = lazy {
-        LiveQfLraSystem(model, lp, exactForms, strictMargin = model.numIntVars == 0, preparationStop = lpStop)
+        measurePrimaryWorkerCost(PrimaryWorkerStage.SOURCE_LP_LAYOUT) {
+            LiveQfLraSystem(model, lp, exactForms, strictMargin = model.numIntVars == 0, preparationStop = lpStop)
+        }
     }
     private val system by systemDelegate
 
@@ -742,7 +746,10 @@ class ExactLiraSearchComponent internal constructor(
         return retain(PartialLinearInputs(comparison.bound, sides))
     }
 
-    private fun capturePointHints(point: List<BigFraction>, context: SearchContext) {
+    private fun capturePointHints(point: List<BigFraction>, context: SearchContext) =
+        measurePrimaryWorkerCost(PrimaryWorkerStage.POINT_HINTS) { capturePointHintsWithin(point, context) }
+
+    private fun capturePointHintsWithin(point: List<BigFraction>, context: SearchContext) {
         pointHintValues = null
         val rows = pointHintRows ?: return
         if (point.size != model.numRealVars + model.numIntVars || operationStop() || pointHintStop()) return
@@ -924,7 +931,10 @@ class ExactLiraSearchComponent internal constructor(
         }
     }
 
-    override fun assert(decision: SearchDecision, context: SearchContext): ComponentResult {
+    override fun assert(decision: SearchDecision, context: SearchContext): ComponentResult =
+        measurePrimaryWorkerCost(PrimaryWorkerStage.THEORY_ASSERT) { assertTraced(decision, context) }
+
+    private fun assertTraced(decision: SearchDecision, context: SearchContext): ComponentResult {
         beginOperation()
         return try {
             if (operationStop()) {
@@ -959,7 +969,8 @@ class ExactLiraSearchComponent internal constructor(
         return if (implied is ComponentResult.Consistent && Lit.variable(literal) in bools.indices)
             accept(SearchDecision.Bool(literal), context) else implied
     }
-    override fun propagate(context: SearchContext): ComponentResult = lp.propagate(context)
+    override fun propagate(context: SearchContext): ComponentResult =
+        measurePrimaryWorkerCost(PrimaryWorkerStage.THEORY_PROPAGATE) { lp.propagate(context) }
     override fun check(context: SearchContext): ComponentCheck = if (finiteIntVars.any { variable ->
             context.intLowerBound(variable) == null ||
                 context.intLowerBound(variable) != context.intUpperBound(variable)
@@ -1075,7 +1086,8 @@ class ExactLiraSearchComponent internal constructor(
             endOperation(context)
         }
     }
-    override fun retract(decisionLevel: Int) = lp.retract(decisionLevel)
+    override fun retract(decisionLevel: Int) =
+        measurePrimaryWorkerCost(PrimaryWorkerStage.THEORY_RETRACT) { lp.retract(decisionLevel) }
     override fun onRestart(context: SearchContext) {
         floatCandidate = null
         pointHintValues = null
@@ -1458,7 +1470,8 @@ class ExactLiraSearchComponent internal constructor(
 
     private fun installSource(): Boolean {
         if (sourceInstalled) return true
-        return system.install().also { sourceInstalled = it }
+        return measurePrimaryWorkerCost(PrimaryWorkerStage.SOURCE_LP_INSTALL) { system.install() }
+            .also { sourceInstalled = it }
     }
 
     private fun assertSource(context: SearchContext): Boolean {
@@ -1710,12 +1723,16 @@ class ExactLiraSearchComponent internal constructor(
             return if (operationStop()) ComponentResult.Indeterminate else ComponentResult.Consistent
         }
         if (operationStop()) return ComponentResult.Indeterminate
-        val asserted = measurePartialLinearPhase({ partialLinearAssertionNs += it }) { assertSource(context) }
+        val asserted = measurePrimaryWorkerCost(PrimaryWorkerStage.SOURCE_ASSERT) {
+            measurePartialLinearPhase({ partialLinearAssertionNs += it }) { assertSource(context) }
+        }
         if (!asserted || operationStop()) {
             return ComponentResult.Indeterminate
         }
         if (partialLinearPropagation && bools.any { it == UNASSIGNED }) {
-            val propagated = derivePartialLinearImplications(context, applyLocally = true)
+            val propagated = measurePrimaryWorkerCost(PrimaryWorkerStage.GUARD_PRODUCTION) {
+                derivePartialLinearImplications(context, applyLocally = true)
+            }
             if (operationStop()) return ComponentResult.Indeterminate
             if (propagated.deductions.isNotEmpty()) {
                 partialLinearDeferrals++
@@ -1730,7 +1747,7 @@ class ExactLiraSearchComponent internal constructor(
         val retained = retainedLpPoint
         if (retained != null && (model.numIntVars == 0 || model.numRealVars > 0) &&
             solveContext.certificationPolicy === ProductionLpCertificationPolicy &&
-            system.acceptsPoint(retained, lpStop)
+            measurePrimaryWorkerCost(PrimaryWorkerStage.ACTIVE_POINT) { system.acceptsPoint(retained, lpStop) }
         ) {
             candidate = retained.take(model.numRealVars + model.numIntVars)
             dirty = false
@@ -1839,8 +1856,10 @@ class ExactLiraSearchComponent internal constructor(
     }
 
     private fun solvePrimaryLp(claim: LpClaim) =
-        lp.solve(sparsePointRecovery = true, claim = claim).also {
-            primaryLpObserver?.observeDualLeavingPricing(lp.lastMetrics)
+        measurePrimaryWorkerCost(PrimaryWorkerStage.LP_QUERY) {
+            lp.solve(sparsePointRecovery = true, claim = claim).also {
+                primaryLpObserver?.observeDualLeavingPricing(lp.lastMetrics)
+            }
         }
 
     private fun tryIntegerDifference(context: SearchContext): ComponentResult? {
@@ -1877,46 +1896,53 @@ class ExactLiraSearchComponent internal constructor(
         return result
     }
 
-    private fun acceptsRetainedSourcePoint(): Boolean {
+    private fun acceptsRetainedSourcePoint(): Boolean =
+        measurePrimaryWorkerCost(PrimaryWorkerStage.SOURCE_POINT) { acceptsRetainedSourcePointWithin() }
+
+    private fun acceptsRetainedSourcePointWithin(): Boolean {
         val point = retainedLpPoint ?: return false
         if (model.numIntVars != 0 || solveContext.certificationPolicy !== ProductionLpCertificationPolicy ||
-            !system.acceptsPoint(point, lpStop)
+            !measurePrimaryWorkerCost(PrimaryWorkerStage.ACTIVE_POINT) { system.acceptsPoint(point, lpStop) }
         ) return false
         val prior = sourceCheckedBooleans
         val dependencies = sourceRowsByBoolean
-        val selected = if (sourceCheckedPoint === point && prior != null && dependencies != null) {
-            val changed = LinkedHashSet<Int>()
-            operationAccounting?.charge(bools.size.toLong() + 1L)
-            for (variable in bools.indices) {
-                if (prior[variable] == bools[variable]) continue
-                val rows = dependencies[variable].orEmpty()
-                operationAccounting?.charge(rows.size.toLong() + 1L)
+        val selected = measurePrimaryWorkerCost(PrimaryWorkerStage.SOURCE_POINT_ROW_SELECTION) {
+            if (sourceCheckedPoint === point && prior != null && dependencies != null) {
+                val changed = LinkedHashSet<Int>()
+                operationAccounting?.charge(bools.size.toLong() + 1L)
+                for (variable in bools.indices) {
+                    if (prior[variable] == bools[variable]) continue
+                    val rows = dependencies[variable].orEmpty()
+                    operationAccounting?.charge(rows.size.toLong() + 1L)
+                    if (lpStop.poll()) return false
+                    changed += rows
+                }
+                operationAccounting?.charge(recurringSourceRows.size.toLong() + 1L)
                 if (lpStop.poll()) return false
-                changed += rows
-            }
-            operationAccounting?.charge(recurringSourceRows.size.toLong() + 1L)
-            if (lpStop.poll()) return false
-            changed += recurringSourceRows
-            changed
-        } else preparedRows.indices
+                changed += recurringSourceRows
+                changed
+            } else preparedRows.indices
+        }
         var visited = 0L
         var asserted = 0L
-        for (index in selected) {
-            visited++
-            val prepared = preparedRows[index]
-            operationAccounting?.charge(prepared.booleans.size.toLong() + 1L)
-            if (lpStop.poll()) return false
-            if (prepared.disjunction && prepared.address !in node.rowAssertions) continue
-            if (sourceAssertionLevels[index] >= 0) {
-                asserted++
-                continue
-            }
-            val truth = node.rowTruth(prepared, bools) ?: continue
-            val comparison = prepared.form.comparison(truth) { bools[it] == LIRA_TRUE }
-            val direction = node.disequalityDirections[prepared.address]
-            if (comparison.op == LinearOp.NE && direction == null) return false
-            if (!system.checkedPointSatisfies(comparison, direction, lpStop)) {
-                return false
+        measurePrimaryWorkerCost(PrimaryWorkerStage.SOURCE_POINT_ROW_CHECK) {
+            for (index in selected) {
+                visited++
+                val prepared = preparedRows[index]
+                operationAccounting?.charge(prepared.booleans.size.toLong() + 1L)
+                if (lpStop.poll()) return false
+                if (prepared.disjunction && prepared.address !in node.rowAssertions) continue
+                if (sourceAssertionLevels[index] >= 0) {
+                    asserted++
+                    continue
+                }
+                val truth = node.rowTruth(prepared, bools) ?: continue
+                val comparison = prepared.form.comparison(truth) { bools[it] == LIRA_TRUE }
+                val direction = node.disequalityDirections[prepared.address]
+                if (comparison.op == LinearOp.NE && direction == null) return false
+                if (!system.checkedPointSatisfies(comparison, direction, lpStop)) {
+                    return false
+                }
             }
         }
         operationAccounting?.charge(bools.size.toLong() + 1L)
