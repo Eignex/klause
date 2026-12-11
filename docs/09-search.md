@@ -491,6 +491,12 @@ adjacent values. The scan charges the current LP allowance and adds no LP query.
 Withholding preserves the scan and ordinary choice. Current owner,
 cancellation and charged commitment determine whether advice is consumed.
 
+The numerical finite LP-aggressive worker prefers the nearer upper child of an
+ordinary adjacent integer split at a current optimal LP point. A comparison
+spends one unit of existing LP allowance. Both children stay in the search
+order. A missing point, exhausted allowance or stale owner preserves the
+ordinary order, and withholding retains the comparison charge.
+
 ### Numerical reliability branching
 
 Ordinary finite optimization with real and discrete columns can learn directional

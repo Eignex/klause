@@ -510,8 +510,11 @@ internal class ResumableMinimize(
             LeafRealResult(LpVerdict.INDETERMINATE, doubleArrayOf())
     }
 
-    private val ordersFiniteLpChild = solver.finiteLpChildOrder && pausable && !rebindable &&
-        !params.lpDirectionalGains && problem.numRealVars == 0
+    private val finiteChildOrdersActive = pausable && !rebindable && !params.lpDirectionalGains && problem.numRealVars == 0
+    private val ordersFiniteLpChild = solver.finiteLpChildOrder && finiteChildOrdersActive
+    private val ordersNearestLpChild = solver.nearestFiniteLpChildOrder && finiteChildOrdersActive
+
+    private fun canChargeFiniteChild(work: Long): Boolean = !lpEngine.lpWorkAllowanceSpent(work)
 
     // The engine records each node's LP solution here; the descent reads it for variable and value order.
     private val lpHints: LpHints? =
@@ -521,9 +524,8 @@ internal class ResumableMinimize(
                 applyAdvice = params.lpDirectionalAdvice,
                 numericalCheckedHistory = !params.lpDirectionalGains && solver.lpSolveContext.numericalDeductions &&
                     problem.numRealVars > 0 && (problem.numIntVars > 0 || problem.numBoolVars > 0),
-                finiteChildOrderAllowance = if (ordersFiniteLpChild) {
-                    { work -> !lpEngine.lpWorkAllowanceSpent(work) }
-                } else null)
+                finiteChildOrderAllowance = if (ordersFiniteLpChild) ::canChargeFiniteChild else null,
+                nearestChildOrderAllowance = if (ordersNearestLpChild) ::canChargeFiniteChild else null)
         } else
             null
 
@@ -745,9 +747,15 @@ internal class ResumableMinimize(
         if (!deferredInstallation) checkInitialization()
         run = searchSession.openRun(problem.numBoolVars, traversal).also {
             it.recordComponentStops = params.onEvent != null
-            it.onChargedDecision = if (ordersFiniteLpChild) {
-                lpHints?.chargedRelativeChildReceipt(params.cancellation) { lpEngine.propagator.state }
-            } else lpHints?.chargedDecisionReceipt(params.cancellation)
+            it.onChargedDecision = when {
+                ordersFiniteLpChild -> lpHints?.chargedRelativeChildReceipt(params.cancellation) {
+                    lpEngine.propagator.state
+                }
+                ordersNearestLpChild -> lpHints?.chargedNearestChildReceipt(params.cancellation) {
+                    lpEngine.propagator.state
+                }
+                else -> lpHints?.chargedDecisionReceipt(params.cancellation)
+            }
         }
         initialWork = slice.spent()
     }.iterator()
@@ -1815,6 +1823,10 @@ internal class ResumableMinimize(
                 if (first === alternatives.firstOrNull()) sourceDecision = first
             } else if (ordersFiniteLpChild && ordered === alternatives) {
                 return lpHints?.orderRelativeChild(variable, ordered, session, objective, params.cancellation) {
+                    lpEngine.propagator.state
+                } ?: ordered
+            } else if (ordersNearestLpChild && ordered === alternatives) {
+                return lpHints?.orderNearestChild(variable, ordered, params.cancellation) {
                     lpEngine.propagator.state
                 } ?: ordered
             }

@@ -25,6 +25,74 @@ import kotlin.test.assertTrue
 
 class LpHintsTest {
     @Test
+    fun `nearest child advice charges both committed orders equally`() {
+        val relaxation = finiteRelaxation()
+        val owner = assertNotNull(relaxation.model.exactState)
+        val variable = VarRef.IntVar(0)
+        val lower = SearchDecision.IntAtMost(0, 2)
+        val upper = SearchDecision.IntAtLeast(0, 3)
+        val alternatives = listOf(lower, upper)
+        for (apply in listOf(false, true)) {
+            var work = 0L
+            val events = ArrayList<String>()
+            val hints = LpHints(1, 0, applyAdvice = apply, observe = events::add, charge = { work += it },
+                nearestChildOrderAllowance = { true })
+            hints.beginNode(0, 100.0)
+            hints.record(relaxation, doubleArrayOf(2.75), DoubleArray(0))
+            hints.recordObjective(relaxation, 10.0)
+
+            val ordered = hints.orderNearestChild(variable, alternatives, ExecutionControl.Never) { owner }
+            val receipt = assertNotNull(hints.chargedNearestChildReceipt(ExecutionControl.Never) { owner })
+            receipt(ordered.first())
+            receipt(ordered.first())
+
+            assertEquals(if (apply) listOf(upper, lower) else alternatives, ordered)
+            assertEquals(1L, work)
+            val committed = if (apply) "NEAREST_CHILD_APPLIED" else "NEAREST_CHILD_WITHHELD"
+            assertEquals(1, events.count { it == committed })
+        }
+    }
+
+    @Test
+    fun `a new node discards an uncommitted nearest child order`() {
+        val relaxation = finiteRelaxation()
+        val owner = assertNotNull(relaxation.model.exactState)
+        val variable = VarRef.IntVar(0)
+        val alternatives = listOf(SearchDecision.IntAtMost(0, 2), SearchDecision.IntAtLeast(0, 3))
+        val events = ArrayList<String>()
+        val hints = LpHints(1, 0, observe = events::add, nearestChildOrderAllowance = { true })
+        hints.beginNode(0, 100.0)
+        hints.record(relaxation, doubleArrayOf(2.75), DoubleArray(0))
+        hints.recordObjective(relaxation, 10.0)
+        val ordered = hints.orderNearestChild(variable, alternatives, ExecutionControl.Never) { owner }
+        val receipt = assertNotNull(hints.chargedNearestChildReceipt(ExecutionControl.Never) { owner })
+
+        hints.beginNode(1, 100.0)
+        receipt(ordered.first())
+
+        assertTrue("NEAREST_CHILD_PROPOSED" in events)
+        assertFalse("NEAREST_CHILD_APPLIED" in events)
+    }
+
+    @Test
+    fun `nearest child keeps ordinary order when the lp allowance is spent`() {
+        val relaxation = finiteRelaxation()
+        val owner = assertNotNull(relaxation.model.exactState)
+        val variable = VarRef.IntVar(0)
+        val alternatives = listOf(SearchDecision.IntAtMost(0, 2), SearchDecision.IntAtLeast(0, 3))
+        var work = 0L
+        val hints = LpHints(1, 0, charge = { work += it }, nearestChildOrderAllowance = { false })
+        hints.beginNode(0, 100.0)
+        hints.record(relaxation, doubleArrayOf(2.75), DoubleArray(0))
+        hints.recordObjective(relaxation, 10.0)
+
+        val ordered = hints.orderNearestChild(variable, alternatives, ExecutionControl.Never) { owner }
+
+        assertEquals(alternatives, ordered)
+        assertEquals(0L, work)
+    }
+
+    @Test
     fun `cancellation discards a reliable variable commitment`() {
         val builder = LpBuilder()
         builder.addVar(0, 10, cost = 1L)
@@ -439,6 +507,14 @@ class LpHintsTest {
                 }
             }
         }
+    }
+
+    private fun finiteRelaxation(): LpRelaxation {
+        val builder = LpBuilder()
+        builder.addVar(0, 10, cost = 1L)
+        val trail = LpBoundTrail(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
+        return LpRelaxation(assertNotNull(trail.state.ownerWorkingModel()), intArrayOf(0),
+            booleanArrayOf(false), 0L, intArrayOf(0), IntArray(0))
     }
 
     private fun recordedHints(lpValue: Double): LpHints {
