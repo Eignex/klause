@@ -26,6 +26,9 @@ internal class LearnedIntegerPropagator(
     // Admission owns this propagator, so its cache owner can unlink it without scanning other rows.
     internal var retentionSlot = -1
     internal var outsidePublicationSubtree = false
+    internal var selectorProbeEarlierWakes = 0L
+    internal var selectorProbeEarlierUsefulWakes = 0L
+    internal var selectorProbeLastUsefulWork = -1L
     private var fired = false
     override val boolVars: IntArray =
         if (row.guard == Lit.NONE) emptyIntArray() else intArrayOf(Lit.variable(row.guard))
@@ -55,8 +58,16 @@ internal class LearnedIntegerPropagator(
             consistent = propagateRow(state)
             return consistent
         } finally {
-            if (!initial && (!consistent || state.propagations != propagationsBefore)) {
-                state.integerRowPostInitialUsefulFires++
+            if (!initial) {
+                val useful = !consistent || state.propagations != propagationsBefore
+                if (useful) state.integerRowPostInitialUsefulFires++
+                if (state.observeSelectorProbeRows) {
+                    selectorProbeEarlierWakes++
+                    if (useful) {
+                        selectorProbeEarlierUsefulWakes++
+                        selectorProbeLastUsefulWork = state.work
+                    }
+                }
             }
             state.integerRowPropagationWork += state.work - workBefore
         }

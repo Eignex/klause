@@ -305,6 +305,7 @@ class PropagationState private constructor(
     internal var integerRowAdmissionsDeclined = 0L
     internal var integerRowAnalysisWork = 0L
     internal var selectorProbeRow: LearnedIntegerPropagator? = null
+    internal var observeSelectorProbeRows = false
     internal var selectorProbeWakes = 0L
     internal var selectorProbeWithheld = 0L
     internal var integerRowRetainedSeedUses = 0L

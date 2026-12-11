@@ -629,6 +629,7 @@ internal class ResumableMinimize(
                     solver.scopeFirstIntegerRow && !rebindable &&
                         params.integerRowLearning && params.integerRowAdmission,
                 )
+                it.explanationState.observeSelectorProbeRows = solver.scopeFirstIntegerRow
                 it.configureMixedIntegerBlockFastPath(solver.mixedIntegerBlockFastPath)
                 it.configureAttribution(params.propagationAttribution, params.historicalTableReasons,
                     params.costAwarePropagation, params.reasonPreflight)
@@ -1318,7 +1319,7 @@ internal class ResumableMinimize(
         singleObj?.let { objVarBest = sample.intValue(it.varId) }
         if (!startingWitness) {
             brancher.onSolution(sample)
-            if (solver.scopeFirstIntegerRow) probeSelectorPublication(score.display)
+            if (solver.scopeFirstIntegerRow) probeSelectorPublication(sample, score.display)
             params.improvedSolutionSink?.invoke(sample, score.display)
             params.onEvent?.invoke(SearchEvent.Incumbent(score.display))
         }
@@ -1327,12 +1328,25 @@ internal class ResumableMinimize(
         return MinimizeResult.BestFound(sample, score.display, TerminationReason.BudgetExhausted, sink.snapshot())
     }
 
-    private fun probeSelectorPublication(value: Double) {
+    private fun probeSelectorPublication(sample: Sample, value: Double) {
         val state = session.explanationState
         state.selectorProbeRow = null
         if (selectorProbeSawLocalIncumbent) return
         selectorProbeSawLocalIncumbent = true
+        state.observeSelectorProbeRows = false
         if (value != 8745.0) return
+        state.learned.integerRows?.forEachIndexed { index, candidate ->
+            val row = candidate.row
+            if (candidate.outsidePublicationSubtree || row.guard != -1 || row.bound != bigIntOf(1L) ||
+                row.coefficients.any { it != bigIntOf(1L) }
+            ) return@forEachIndexed
+            val incidence = if (row.variables.all { it in 0 until sample.numIntVars }) {
+                row.variables.joinToString(",") { sample.intValue(it).toString() }
+            } else "unavailable"
+            println("c selector-probe-observation $index ${row.directionHash} ${row.variables.joinToString(",")} " +
+                "$incidence ${candidate.selectorProbeEarlierWakes} ${candidate.selectorProbeEarlierUsefulWakes} " +
+                "${candidate.selectorProbeLastUsefulWork} ${state.work}")
+        }
         val row = state.learned.integerRows?.singleOrNull {
             !it.outsidePublicationSubtree && it.row.directionHash == -1370535236 &&
                 it.row.guard == -1 && it.row.bound == bigIntOf(1L)
