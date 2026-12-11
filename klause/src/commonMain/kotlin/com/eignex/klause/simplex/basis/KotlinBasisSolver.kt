@@ -3,6 +3,7 @@ package com.eignex.klause.simplex.basis
 import com.eignex.koblas.DenseVector
 import com.eignex.koblas.SparseMatrix
 import com.eignex.koblas.koblas
+import com.eignex.klause.util.monotonicNanos
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -119,7 +120,7 @@ internal class KotlinBasisSolver private constructor(
         // Invalidate before a numerical attempt: even an exceptional build cannot expose stale factors.
         invalidate()
         val meter = BasisBuildAccumulator(BasisBuildKind.REFACTORIZATION)
-        val result = build(basicIndex, proposedOrder)
+        val result = traceBuild("refactor") { build(basicIndex, proposedOrder) }
         meter.add(result.report)
         val report = meter.report(
             result is LuBuildResult.Built,
@@ -272,6 +273,8 @@ internal class KotlinBasisSolver private constructor(
                 owner.retainedOrder,
             ) ?: return null
             val result = BasisRepair(repairedColumns, repairedUnits)
+            val installPeakBefore = diagnosticBasisPeakRssKiB()
+            val installStarted = monotonicNanos()
             val installed = BasisSolveCache(final.factors, densityThreshold)
             val installedColumns = repairedColumns.copyOf()
             val installedUnits = repairedUnits.copyOf()
@@ -279,6 +282,8 @@ internal class KotlinBasisSolver private constructor(
                 final.factors.symbolic.rowOrder.copyOf(),
                 final.factors.symbolic.columnOrder.copyOf(),
             )
+            trace("repairPrepare", generation + 1, generation, monotonicNanos() - installStarted,
+                detail = "entries=${final.factors.lower.nnz + final.factors.upper.nnz} peakBeforeKiB=$installPeakBefore")
             charge(6L * n + cacheCopyUnits(final.factors))
             close()
             report = builds.report(true, final.report)
@@ -292,6 +297,7 @@ internal class KotlinBasisSolver private constructor(
             retainedOrder = installedOrder
             singular = false
             generation++
+            installed.traceInstalled = generation
             return result
         }
 
@@ -320,7 +326,9 @@ internal class KotlinBasisSolver private constructor(
             order: SymbolicLu?,
         ): LuBuildResult.Built? {
             if (!control.check()) return null
-            val result = owner.builder.build(columns, units, policy, order.takeIf { reusePivotOrder })
+            val result = owner.traceBuild("repair") {
+                owner.builder.build(columns, units, policy, order.takeIf { reusePivotOrder })
+            }
             builds.add(result.report)
             charge(result.report.units)
             if (!control.check()) return null
@@ -441,6 +449,9 @@ internal class KotlinBasisSolver private constructor(
             recordSolveSuccess(transpose, 0L)
             return
         }
+        val firstSolve = current.traceNonemptySolves++ == 0
+        val firstPeakBefore = if (firstSolve) diagnosticBasisPeakRssKiB() else -1L
+        val firstStarted = if (firstSolve) monotonicNanos() else 0L
         var successful = false
         var completedUnits = 0L
         var activeSolve: HyperSparseSolve? = null
@@ -497,10 +508,32 @@ internal class KotlinBasisSolver private constructor(
                     saturatedAdd(completedUnits, saturatedAdd(triangularUnits, transformUnits)),
                 )
             }
+            if (firstSolve) {
+                trace("firstSolve", current.traceInstalled, generation, monotonicNanos() - firstStarted,
+                    detail = "transpose=$transpose success=$successful peakBeforeKiB=$firstPeakBefore")
+            }
         }
     }
 
     override fun update(pivotRow: Int, entering: Int, spike: IndexedVector, pivotEta: IndexedVector?): BasisUpdate {
+        val measured = cache
+        val started = monotonicNanos()
+        try {
+            return updateBasis(pivotRow, entering, spike, pivotEta)
+        } finally {
+            if (measured != null) {
+                measured.traceUpdates++
+                measured.traceUpdateNanos += monotonicNanos() - started
+            }
+        }
+    }
+
+    private fun updateBasis(
+        pivotRow: Int,
+        entering: Int,
+        spike: IndexedVector,
+        pivotEta: IndexedVector?,
+    ): BasisUpdate {
         requireOpen()
         require(pivotRow in 0 until n && entering in 0 until source.cols)
         require(spike.size == n && (pivotEta == null || pivotEta.size == n))
@@ -612,6 +645,7 @@ internal class KotlinBasisSolver private constructor(
                 retainedBuilder = builder.fork())
             var published = false
             try {
+                val copyStarted = monotonicNanos()
                 val factors = observed.factors
                 val ft = observed.ft.fork { !valid() } ?: return null
                 copied.cache = BasisSolveCache(factors, densityThreshold, ft)
@@ -621,6 +655,8 @@ internal class KotlinBasisSolver private constructor(
                 copied.singular = false
                 if (!valid()) return null
                 published = true
+                copied.trace("copy", copied.generation, copied.generation, monotonicNanos() - copyStarted,
+                    detail = "parent=${this@KotlinBasisSolver.hashCode()} parentGeneration=$version")
                 return copied
             } finally {
                 if (!published) copied.close()
@@ -658,6 +694,7 @@ internal class KotlinBasisSolver private constructor(
     override fun close() {
         check(!repairActive) { "basis repair is active" }
         if (closed) return
+        traceRetired("close")
         closed = true
         generation++
         denseBuilder = null
@@ -676,6 +713,7 @@ internal class KotlinBasisSolver private constructor(
         require(basicIndex.size == n && basicIndex.all { it in 0 until source.cols })
 
     private fun invalidate() {
+        traceRetired("invalidate")
         generation++
         cache = null
         singular = true
@@ -686,6 +724,9 @@ internal class KotlinBasisSolver private constructor(
     }
 
     private fun install(result: LuBuildResult.Built, columns: IntArray, unitRows: IntArray) {
+        traceRetired("replace")
+        val peakBefore = diagnosticBasisPeakRssKiB()
+        val started = monotonicNanos()
         cache = BasisSolveCache(result.factors, densityThreshold)
         this.columns = columns.copyOf()
         this.unitRows = unitRows.copyOf()
@@ -695,6 +736,30 @@ internal class KotlinBasisSolver private constructor(
         )
         singular = false
         generation++
+        checkNotNull(cache).traceInstalled = generation
+        trace("install", generation, generation, monotonicNanos() - started,
+            detail = "entries=${result.factors.lower.nnz + result.factors.upper.nnz} peakBeforeKiB=$peakBefore")
+    }
+
+    private inline fun traceBuild(route: String, build: () -> LuBuildResult): LuBuildResult {
+        val before = diagnosticBasisPeakRssKiB()
+        val started = monotonicNanos()
+        val result = build()
+        trace("build", generation + 1, generation, monotonicNanos() - started,
+            detail = "route=$route target=${result is LuBuildResult.Built} peakBeforeKiB=$before")
+        return result
+    }
+
+    private fun traceRetired(reason: String) {
+        val retired = cache ?: return
+        trace("retire", retired.traceInstalled, generation, retired.traceUpdateNanos,
+            detail = "reason=$reason updates=${retired.traceUpdates} solves=${retired.traceNonemptySolves}")
+    }
+
+    private fun trace(stage: String, installed: Long, version: Long, elapsed: Long, detail: String) {
+        val peak = diagnosticBasisPeakRssKiB()
+        println("BASIS_LIFECYCLE stage=$stage owner=${hashCode()} n=$n installed=$installed generation=$version " +
+            "elapsedNs=$elapsed peakKiB=$peak $detail")
     }
 
     private fun recordSolveAttempt(transpose: Boolean) {
@@ -725,6 +790,10 @@ internal class BasisSolveCache(
     val ft: ForrestTomlinFactors = ForrestTomlinFactors(factors),
 ) {
 
+    var traceInstalled = 0L
+    var traceNonemptySolves = 0
+    var traceUpdates = 0
+    var traceUpdateNanos = 0L
     private val reachWorkspace = BasisReachWorkspace(factors.lower.rows)
     val lower = HyperSparseSolve(factors.lower, lower = true, unitDiagonal = true, threshold, reachWorkspace)
     val upper = HyperSparseSolve(ft.upper, lower = false, unitDiagonal = false, threshold, reachWorkspace)
