@@ -190,6 +190,9 @@ internal class BacktrackWorkerConfig(
             params = params.copy(
                 clauseExchange = PoolClauseExchange(
                     it, origin = index, tally = matchedPools.contributions, meter = meter,
+                    holdIncomingClause = if (label == BacktrackArm.LpDefault.label) receiver?.let {
+                        trace -> trace::holdIncomingClause
+                    } else null,
                 ),
             )
             sharing += Contribution.Clause

@@ -1677,7 +1677,9 @@ class PropagationSession private constructor(
      * the next fixpoint evaluates it against existing root facts. [origin] names the source arm and is credited
      * each time the clause is used; see [drainImportUses].
      */
-    fun importClause(shared: SharedClause, origin: Int = OWN_ORIGIN) {
+    fun importClause(shared: SharedClause, origin: Int = OWN_ORIGIN) = importClause(shared, origin, attach = true)
+
+    internal fun importClause(shared: SharedClause, origin: Int, attach: Boolean) {
         state.work += shared.boolLits.size.toLong() + shared.atomQuads.size
         val lits = if (shared.atomQuads.isEmpty()) shared.boolLits else {
             val translated = IntArray(shared.boolLits.size + shared.atomQuads.size / SharedClause.QUAD)
@@ -1699,6 +1701,7 @@ class PropagationSession private constructor(
             }
             translated
         }
+        if (!attach) return
         val fid = state.addLearnedClause(Clause(lits), shared.lbd, permanent = false, origin = origin)
         if (state.nativeEngine == null) state.learned.pendingAttach.add(fid)
     }

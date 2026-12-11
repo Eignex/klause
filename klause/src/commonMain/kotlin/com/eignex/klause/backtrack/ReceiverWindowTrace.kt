@@ -7,7 +7,9 @@ import com.eignex.klause.lp.engine.LpFloatTermination
 import com.eignex.klause.lp.engine.LpColumnId
 import com.eignex.klause.lp.engine.LpQueryObservation
 import com.eignex.klause.lp.relaxation.LpRelaxation
+import com.eignex.klause.propagation.AtomKind
 import com.eignex.klause.propagation.PropagationSession
+import com.eignex.klause.propagation.SharedClause
 import com.eignex.klause.propagation.factorAt
 import com.eignex.klause.propagation.isLazyReason
 import com.eignex.klause.propagation.learnedClauseOrigin
@@ -32,6 +34,21 @@ internal class ReceiverWindowTrace(
     private var detailedOwner: Any? = null
     private var detailedSequence = 0L
     private var boundSnapshots = 0
+
+    fun holdIncomingClause(clause: SharedClause, origin: Int): Boolean {
+        if (origin != 0 || clause.boolLits.isNotEmpty()) return false
+        val atoms = clause.atomQuads
+        if (atoms.size != 2 * SharedClause.QUAD) return false
+        val ge = AtomKind.GE.ordinal.toLong()
+        for (start in intArrayOf(0, SharedClause.QUAD)) {
+            if (atoms[start + 1] != ge || atoms[start + 2] != 1L || atoms[start + 3] != 1L) return false
+        }
+        val first = atoms[0]
+        val second = atoms[SharedClause.QUAD]
+        val matches = (first == 22L && second == 47L) || (first == 47L && second == 22L)
+        if (matches) record("held-clause $slices $origin $first $second")
+        return matches
+    }
 
     fun opened(work: Long, offered: Long, level: Int) {
         slices++

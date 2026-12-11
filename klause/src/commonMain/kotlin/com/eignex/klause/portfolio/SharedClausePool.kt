@@ -452,6 +452,7 @@ internal class PoolClauseExchange(
     // An arm learning under pins derives Farkas nogoods that are not globally valid.
     private val shareGlobalNogoods: Boolean = true,
     private val meter: SharingMeter? = null,
+    private val holdIncomingClause: ((SharedClause, Int) -> Boolean)? = null,
 ) : ClauseExchange {
     private var cursor = 0L
     private val seen = LongHashSet()
@@ -524,8 +525,9 @@ internal class PoolClauseExchange(
             val admitted = admit(c.key, session)
             if (admitted == true) {
                 literalVisits += c.boolLits.size + c.atomQuads.size / SharedClause.QUAD
-                session.importClause(c, from)
-                imported++
+                val held = holdIncomingClause?.invoke(c, from) == true
+                session.importClause(c, from, attach = !held)
+                if (!held) imported++
             }
             if (admitted == false) duplicates++
         }
