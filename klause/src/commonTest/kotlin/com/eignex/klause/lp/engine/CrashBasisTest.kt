@@ -1,6 +1,7 @@
 package com.eignex.klause.lp.engine
 
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -9,6 +10,54 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class CrashBasisTest {
+    @Test
+    fun `forward repair should certify an opening point for coupled ranged rows`() {
+        fun exact(value: Long) = ExactLpNumber.of(value)
+        fun column(upper: Long) = ExactLpColumn(ExactLpBounds(ExactLpSide(exact(0L)), ExactLpSide(exact(upper))))
+        val one = exact(1L)
+        val model = ExactLpModel(
+            listOf(
+                listOf(ExactLpEntry(0, one), ExactLpEntry(1, one)),
+                listOf(ExactLpEntry(1, one), ExactLpEntry(2, one), ExactLpEntry(3, one)),
+            ),
+            listOf(2L, 4L, 3L, 2L).map(::exact),
+            listOf(column(2L), column(5L), column(1L), column(1L), column(1L), column(5L)),
+            List(4) { ExactLpRow() },
+            ExactLpObjective(List(6) { exact(0L) }),
+        )
+        val working = assertNotNull(LpExactState(model).toWorkingModel())
+        val view = LpScalingView.create(working, LpScalingOptions(enabled = false))
+        val seats = Array(working.numVars) { if (it < working.n) VarStatus.AT_LOWER else VarStatus.BASIC }
+
+        val basis = assertNotNull(forwardFeasibilityCrashBasis(
+            view, seats, DoubleArray(working.m, view::rhsD), 1e-6, ExecutionControl.Never, 10_000L,
+        ) { rhs, delta, structural ->
+            view.forEachInColumn(structural) { row, value -> rhs[row] += delta * value }
+        }.basis)
+        val witness = assertNotNull(verifyExactBasis(working, basis).witness)
+
+        assertEquals(listOf(BigFraction.ofLong(1L), BigFraction.ofLong(2L)), witness.primal)
+    }
+
+    @Test
+    fun `forward repair should decline a pivot that merely moves a violation`() {
+        val builder = LpBuilder()
+        val x = builder.addVar(0L, 1L)
+        builder.addRow(intArrayOf(x), longArrayOf(1L), Relation.GE, 1L)
+        builder.addRow(intArrayOf(x), longArrayOf(1L), Relation.LE, 0L)
+        val model = builder.build(Sense.MINIMIZE)
+        val view = LpScalingView.create(model, LpScalingOptions(enabled = false))
+        val seats = arrayOf(VarStatus.AT_LOWER, VarStatus.BASIC, VarStatus.BASIC)
+
+        val attempt = forwardFeasibilityCrashBasis(
+            view, seats, DoubleArray(model.m, view::rhsD), 1e-6, ExecutionControl.Never, 10_000L,
+        ) { rhs, delta, structural ->
+            view.forEachInColumn(structural) { row, value -> rhs[row] += delta * value }
+        }
+
+        assertNull(attempt.basis)
+    }
+
     @Test
     fun `triangular columns should replace logicals in source row order`() {
         val builder = LpBuilder()
