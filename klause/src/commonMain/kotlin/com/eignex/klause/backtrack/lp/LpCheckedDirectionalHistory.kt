@@ -232,6 +232,15 @@ internal class LpCheckedDirectionalHistory(
         val secondIsUp = side(variable, second, split) ?: return alternatives.also { traceUncapped("ORDER_NONADJACENT") }
         if (firstIsUp == secondIsUp) return alternatives.also { traceUncapped("ORDER_NONADJACENT") }
         traceUncapped(if (current === optimalPoint) "ORDER_ADJACENT_OPTIMUM" else "ORDER_ADJACENT_WITHOUT_OPTIMUM")
+        if (cutoff == Double.POSITIVE_INFINITY && current !== optimalPoint) {
+            val column = when (variable) {
+                is VarRef.IntVar -> current.intColOf.getOrElse(variable.varId) { -1 }
+                is VarRef.Bool -> current.boolColOf.getOrElse(variable.varId) { -1 }
+            }
+            val readiness = if (column < 0) "NO_COLUMN"
+            else engine.propagator.branchComponentDiagnostic(current.model, column)
+            traceUncapped(readiness)
+        }
         if (!probesRetired && current === optimalPoint && !history.estimate(variable, value).isFinite()) {
             initialize(engine, current, variable, value)
         }

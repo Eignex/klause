@@ -119,6 +119,9 @@ internal class LpPropagator(
     fun ownsCheckedBranchPoint(model: LpModel): Boolean =
         owner?.state?.let { it === model.exactState } == true
 
+    fun branchComponentDiagnostic(model: LpModel, column: Int): String =
+        owner?.branchComponentDiagnostic(model, column) ?: "NO_OWNER"
+
     fun numericalDirectionalBounds(
         model: LpModel, column: Int, split: Long, allowance: Long, directions: LpProbeDirections,
         token: ExecutionControl, retainDeductions: Boolean, observe: (LpProbeMetrics) -> Unit,

@@ -769,6 +769,20 @@ internal class ComponentLpSolver(
         return duals.takeUnless { cancellation() }
     }
 
+    fun branchComponentDiagnostic(column: Int): String {
+        if (!currentAuthority()) return "COMPONENT_STALE_PARENT"
+        val index = parts.indexOfFirst { it.cols.binarySearchInt(column) >= 0 }
+        if (index < 0) return "COMPONENT_ISOLATED_COLUMN"
+        val owner = solvers[index]
+        val result = blockResults?.get(index) ?: return "COMPONENT_NO_POINT"
+        val state = parts[index].model.exactState
+        if (state == null || result.exactState !== state || owner.solvedExactState !== state) {
+            return "COMPONENT_STALE_POINT"
+        }
+        if (owner !is LpDirectionalValueSolver) return "COMPONENT_NO_PROBE_ROUTE"
+        return if (result.optimal) "COMPONENT_OPTIMAL" else "COMPONENT_${owner.lastTermination?.name ?: "PARTIAL"}"
+    }
+
     override fun partialPrimalGuidance(cancellation: ExecutionControl): LpPrimalGuidance? {
         val paused = !isClosed && model.exactState != null && activeSolve?.isAdvancing == false
         if ((!paused && !currentAuthority()) || cancellation()) return null

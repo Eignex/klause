@@ -468,6 +468,16 @@ internal class LpScopedSolver(
         )?.takeIf { currentPoint() }
     }
 
+    fun branchComponentDiagnostic(point: LpModel, column: Int): String {
+        val current = solver ?: return "NO_SOLVER"
+        if (closed || workingActive || pendingFloat != null || state !== point.exactState) return "STALE_PARENT"
+        return when (current) {
+            is ComponentLpSolver -> current.branchComponentDiagnostic(column)
+            is ComponentLpSolverCapability -> "COMPONENT_NO_DIAGNOSTIC"
+            else -> "WHOLE_${current.lastTermination?.name ?: "NO_STOP"}"
+        }
+    }
+
     fun solveFloat(
         warm: Basis? = null,
         token: ExecutionControl = cancellation,
