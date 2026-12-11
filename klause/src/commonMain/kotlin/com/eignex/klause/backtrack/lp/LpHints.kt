@@ -7,6 +7,8 @@ import com.eignex.klause.lp.engine.LpExactState
 import com.eignex.klause.lp.engine.LpScopedRows
 import com.eignex.klause.lp.relaxation.LpRelaxation
 import com.eignex.klause.propagation.PropagationSession
+import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.solver.result.SearchEvent
 import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.solver.search.VarRef
 import com.eignex.klause.util.ExecutionControl
@@ -25,11 +27,15 @@ internal class LpHints(
     private val charge: (Long) -> Unit = {},
     private val applyAdvice: Boolean = true,
     numericalCheckedHistory: Boolean = false,
+    finiteChildOrderAllowance: ((Long) -> Boolean)? = null,
 ) : LpHintSink {
     private val collect = directionalGains && numIntVars.toLong() + numBoolVars <= 8192L
     private val history = LpDirectionalHistory(observe, charge = charge)
     private val checkedHistory = if (numericalCheckedHistory) LpCheckedDirectionalHistory(applyAdvice, observe, charge)
     else null
+    private val relativeChild = finiteChildOrderAllowance?.let {
+        LpRelativeObjectiveDiagnostic(it)
+    }
     private val passiveChoice = if (collect) LpPassiveVariableChoice(applyAdvice, observe, charge) else null
     private val passiveValues = if (collect) LpPassiveValueChoice(applyAdvice, observe, charge) else null
     private val passiveCollection = if (collect) LpPassiveCollection(observe, charge) else null
@@ -75,6 +81,7 @@ internal class LpHints(
 
     override fun recordObjective(relaxation: LpRelaxation, objective: Double) {
         checkedHistory?.recordOptimum(relaxation)
+        relativeChild?.optimum(relaxation, objective)
         if (passiveChoice != null) {
             charge(2L)
             observe("PASSIVE_VARIABLE_OPTIMUM_CHECK")
@@ -168,6 +175,7 @@ internal class LpHints(
 
     fun branch(variable: VarRef) {
         checkedHistory?.branch(variable, value(variable))
+        relativeChild?.clearPending()
         passiveValues?.clear()
         passiveCollection?.clear()
         passiveChoice?.branch(variable, if (passivePointCurrent()) solveStamp else -1)
@@ -314,6 +322,7 @@ internal class LpHints(
         passivePoint?.model?.exactState === passiveState
 
     private fun clearPassivePoint() {
+        relativeChild?.clear()
         val choice = passiveChoice ?: return
         choice.clear()
         passiveValues?.clear()
@@ -352,14 +361,36 @@ internal class LpHints(
         return collection.select(variable, value(variable), alternatives, history, stamp, current)
     }
 
+    fun observeRelativeChild(
+        variable: VarRef,
+        alternatives: List<SearchDecision>,
+        session: PropagationSession,
+        objective: LinearObjective,
+        cancelled: ExecutionControl,
+        owner: () -> LpExactState?,
+    ) {
+        relativeChild?.observe(variable, cutoff, alternatives, session, objective, ::currentIntValue, cancelled, owner)
+    }
+
+    fun chargedRelativeChildReceipt(
+        cancelled: ExecutionControl,
+        owner: () -> LpExactState?,
+        emit: (SearchEvent) -> Unit,
+    ): ((SearchDecision) -> Unit)? = relativeChild?.let { diagnostic ->
+        { decision -> diagnostic.commit(decision, cancelled, owner())?.let(emit) }
+    }
+
     private fun value(variable: VarRef): Double = if (!freshRecord) Double.NaN else when (variable) {
-        is VarRef.IntVar -> if (intStamp.getOrElse(variable.varId) { -1 } == solveStamp) {
-            intVal.getOrElse(variable.varId) { Double.NaN }
-        } else Double.NaN
+        is VarRef.IntVar -> currentIntValue(variable.varId)
         is VarRef.Bool -> if (boolStamp.getOrElse(variable.varId) { -1 } == solveStamp) {
             boolVal.getOrElse(variable.varId) { Double.NaN }
         } else Double.NaN
     }
+
+    private fun currentIntValue(id: Int): Double =
+        if (freshRecord && intStamp.getOrElse(id) { -1 } == solveStamp) {
+            intVal.getOrElse(id) { Double.NaN }
+        } else Double.NaN
 
     private val intVal by lazy(LazyThreadSafetyMode.NONE) { DoubleArray(numIntVars) { Double.NaN } }
     private val boolVal by lazy(LazyThreadSafetyMode.NONE) { DoubleArray(numBoolVars) { Double.NaN } }
@@ -429,6 +460,7 @@ internal class LpHints(
 
     override fun record(relaxation: LpRelaxation, primal: DoubleArray, duals: DoubleArray) {
         componentValues = null
+        relativeChild?.record(relaxation)
         if (passiveChoice != null) {
             charge(2L)
             observe("PASSIVE_VARIABLE_POINT")

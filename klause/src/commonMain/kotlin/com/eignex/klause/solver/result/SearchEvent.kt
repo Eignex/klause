@@ -84,6 +84,18 @@ sealed interface SearchEvent {
         val event: PortfolioEvent,
     ) : SearchEvent
 
+    /** Relative coefficient screening at a charged ordinary integer split. */
+    data class RelativeChildScan(
+        val variable: Int,
+        val fraction: Double,
+        val coefficient: Long,
+        val cutoff: Double,
+        val outcome: String = "",
+        val rival: Int? = null,
+        val rivalCoefficient: Long? = null,
+        val expensive: Int = 0,
+    ) : SearchEvent
+
     /** The backtrack engine completed a restart. [index] counts restarts from 1 within the solve;
      *  [steps] is the decisions spent in the run that just ended. Local-search restarts are not reported. */
     data class Restart(val index: Long, val steps: Long) : SearchEvent
