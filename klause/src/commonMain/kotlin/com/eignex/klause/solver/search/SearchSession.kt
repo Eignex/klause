@@ -213,6 +213,13 @@ class SearchSession(
                 } else {
                     activeComponent?.let { trail.retainPublisher(variable, it) }
                 }
+                if (decisionLevel == 0) {
+                    println(
+                        "OPEN_ROOT_FIX literal=$literal total=${trail.rootFixedCount} checks=$checks " +
+                            "publisher=${activeComponent?.let { it::class.simpleName }} " +
+                            "theory=$publishedTheory reason=${reason?.literals?.size}",
+                    )
+                }
                 if (!publishedTheory && singleComponent != null && singleComponent === activeComponent) {
                     // The sole component already applied its consequence. Keep the fixpoint signal
                     // without buffering a delivery that would only be skipped as a self-publication.
