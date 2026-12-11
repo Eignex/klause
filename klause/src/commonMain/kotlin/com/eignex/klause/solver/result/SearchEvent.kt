@@ -30,6 +30,7 @@ sealed interface SearchEvent {
         val upperVotes: Int,
         val rival: VarRef?,
         val rivalSplit: Long?,
+        val optimalPoint: Boolean,
     ) : SearchEvent
 
     /** The ordinary node-bound result on an actual charged child of an observed split. */

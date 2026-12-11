@@ -1792,7 +1792,7 @@ internal class ResumableMinimize(
         params.onEvent?.invoke(SearchEvent.OrdinaryIncidentFrame(
             index, depth, Double.POSITIVE_INFINITY, null, null, null, null,
             frame.ordinary, frame.deferred, farkas?.rays ?: 0, farkas?.lowerVotes ?: 0, farkas?.upperVotes ?: 0,
-            farkas?.rival?.variable, farkas?.rival?.split,
+            farkas?.rival?.variable, farkas?.rival?.split, frame.optimalPoint,
         ))
     }
 

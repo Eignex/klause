@@ -13,6 +13,7 @@ internal class OrdinaryIncidentForecast {
     class Frame(
         val ordinary: SearchDecision,
         val deferred: SearchDecision,
+        val optimalPoint: Boolean,
         val farkas: OrdinaryFarkasCensus.Reading?,
     )
 
@@ -34,6 +35,7 @@ internal class OrdinaryIncidentForecast {
         owner: LpExactState,
         stamp: Int,
         relaxation: LpRelaxation,
+        optimalPoint: Boolean,
         farkasCensus: OrdinaryFarkasCensus?,
         value: (VarRef) -> Double,
         current: () -> Boolean,
@@ -47,7 +49,7 @@ internal class OrdinaryIncidentForecast {
         val cancelled = { !current() }
         val farkas = farkasCensus?.inspect(variable, point, relaxation, session, value, cancelled)
         if (!current()) return
-        pending = Pending(Frame(ordinary, deferred, farkas), owner, stamp)
+        pending = Pending(Frame(ordinary, deferred, optimalPoint, farkas), owner, stamp)
     }
 
     fun commit(decision: SearchDecision, stamp: Int, owner: LpExactState?, current: () -> Boolean): Frame? {

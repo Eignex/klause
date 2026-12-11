@@ -40,6 +40,7 @@ internal class LpHints(
     private val farkasCensus = if (traceIncidentChoices) OrdinaryFarkasCensus() else null
     private var incidentPoint: LpRelaxation? = null
     private var incidentOwner: LpExactState? = null
+    private var incidentOptimal = false
 
     override fun recordCitableFloatRay(relaxation: LpRelaxation, ray: LongArray) {
         farkasCensus?.record(relaxation, ray)
@@ -86,9 +87,7 @@ internal class LpHints(
     override fun recordObjective(relaxation: LpRelaxation, objective: Double) {
         checkedHistory?.recordOptimum(relaxation)
         farkasCensus?.observeScope(relaxation)
-        if (incidentPoint === relaxation) {
-            incidentOwner = if (objective.isFinite()) relaxation.model.exactState else null
-        }
+        if (incidentPoint === relaxation && objective.isFinite()) incidentOptimal = true
         if (passiveChoice != null) {
             charge(2L)
             observe("PASSIVE_VARIABLE_OPTIMUM_CHECK")
@@ -333,6 +332,7 @@ internal class LpHints(
             incidentTrace.clear()
             incidentPoint = null
             incidentOwner = null
+            incidentOptimal = false
         }
         val choice = passiveChoice ?: return
         choice.clear()
@@ -384,7 +384,7 @@ internal class LpHints(
         val relaxation = incidentPoint ?: return
         val stamp = solveStamp
         trace.observe(variable, value(variable), alternatives, session, cutoff, state, stamp,
-            relaxation, farkasCensus, ::value) {
+            relaxation, incidentOptimal, farkasCensus, ::value) {
             !cancelled() && freshRecord && solveStamp == stamp &&
                 state === incidentOwner && state === incidentPoint?.model?.exactState && state === owner()
         }
@@ -478,8 +478,9 @@ internal class LpHints(
         componentValues = null
         if (incidentTrace != null && cutoff == Double.POSITIVE_INFINITY) {
             incidentTrace.clear()
-            incidentOwner = null
+            incidentOwner = relaxation.model.exactState
             incidentPoint = relaxation
+            incidentOptimal = false
         }
         if (passiveChoice != null) {
             charge(2L)
