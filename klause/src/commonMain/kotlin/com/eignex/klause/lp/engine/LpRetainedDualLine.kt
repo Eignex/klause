@@ -57,15 +57,17 @@ internal class LpRetainedDualLine(
     private val order = IntArray(point.numVars)
     private val sortScratch = IntArray(point.numVars)
 
-    inner class Proposal(
+    class Proposal(
         val duals: DoubleArray,
         val gain: Double,
+        private val parentBasis: Basis,
+        private val slot: Int,
         private val entering: Int,
         private val upper: Boolean,
     ) {
         fun childBasis(): Basis {
-            val headings = basis.basicVars.copyOf()
-            val statuses = basis.status.copyOf()
+            val headings = parentBasis.basicVars.copyOf()
+            val statuses = parentBasis.status.copyOf()
             statuses[headings[slot]] = if (upper) VarStatus.AT_UPPER else VarStatus.AT_LOWER
             headings[slot] = entering
             statuses[entering] = VarStatus.BASIC
@@ -132,7 +134,7 @@ internal class LpRetainedDualLine(
                 val multipliers = DoubleArray(duals.size) { row ->
                     point.sourceDual(row, duals[row] + step * pivotalRow[row])
                 }
-                return Proposal(multipliers, gain, entering, upper)
+                return Proposal(multipliers, gain, basis, slot, entering, upper)
             }
             remaining -= span
             previousRatio = nextRatio
