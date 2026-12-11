@@ -3,6 +3,7 @@ package com.eignex.klause.backtrack.lp
 import com.eignex.klause.lp.bounding.LpEngine
 import com.eignex.klause.lp.bounding.LpHintSink
 import com.eignex.klause.lp.engine.ExactLpModel
+import com.eignex.klause.lp.engine.FloatDeductionCertificate
 import com.eignex.klause.lp.engine.LpExactState
 import com.eignex.klause.lp.engine.LpScopedRows
 import com.eignex.klause.lp.relaxation.LpRelaxation
@@ -40,6 +41,15 @@ internal class LpHints(
     private val incidentTrace = if (traceIncidentChoices) OrdinaryIncidentForecast() else null
     private var incidentPoint: LpRelaxation? = null
     private var incidentOwner: LpExactState? = null
+    private var incidentCertificate: FloatDeductionCertificate? = null
+
+    override val observesProjectedBoxPrices: Boolean get() = incidentTrace != null
+
+    override fun recordProjectedBoxPrices(relaxation: LpRelaxation, certificate: FloatDeductionCertificate) {
+        if (incidentPoint === relaxation && incidentOwner === relaxation.model.exactState) {
+            incidentCertificate = certificate
+        }
+    }
     private var freshRecord = false
     private var objectiveRecorded = false
     private var directionalChoice: VarRef? = null
@@ -327,6 +337,7 @@ internal class LpHints(
             incidentTrace.clear()
             incidentPoint = null
             incidentOwner = null
+            incidentCertificate = null
         }
         val choice = passiveChoice ?: return
         choice.clear()
@@ -376,8 +387,10 @@ internal class LpHints(
     ) {
         val trace = incidentTrace ?: return
         val state = incidentOwner ?: return
+        val relaxation = incidentPoint ?: return
         val stamp = solveStamp
-        trace.observe(variable, value(variable), alternatives, session, objective, cutoff, state, stamp) {
+        trace.observe(variable, value(variable), alternatives, session, objective, cutoff, state, stamp,
+            relaxation, incidentCertificate) {
             !cancelled() && freshRecord && solveStamp == stamp &&
                 state === incidentOwner && state === incidentPoint?.model?.exactState && state === owner()
         }
@@ -471,6 +484,7 @@ internal class LpHints(
         if (incidentTrace != null && cutoff.isFinite()) {
             incidentTrace.clear()
             incidentOwner = null
+            incidentCertificate = null
             incidentPoint = relaxation
         }
         if (passiveChoice != null) {
