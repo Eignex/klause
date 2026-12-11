@@ -60,4 +60,12 @@ class NormalizedSmtTermTest {
         assertNotEquals(reference.coefficients, normalizeSmtTerm(mapOf(0 to BigFraction.ONE, 1 to nearby)).coefficients)
         assertNotEquals(reference.coefficients, normalizeSmtTerm(mapOf(0 to BigFraction.ONE, 2 to half)).coefficients)
     }
+
+    private fun normalizeSmtTerm(
+        expression: Map<Int, BigFraction>,
+        fixed: Map<Int, FixedSmtColumn> = emptyMap(),
+    ): NormalizedSmtTerm {
+        val ordered = expression.entries.sortedBy { it.key }
+        return normalizeSmtTerm(IntArray(ordered.size) { ordered[it].key }, ordered.map { it.value }, fixed)
+    }
 }

@@ -57,9 +57,10 @@ projection. Crossed sides yield a conflict with both premises before numerical
 preparation; a consistent unprojectable system can still decline its numerical check
 with `RepresentationDeclined`.
 
-A term is normalized before lookup: zero coefficients are dropped and the first
-remaining coefficient is scaled to one, flipping the bound direction for a negative
-scale. `2x + 4y <= 6` and `-x - 2y >= -3` therefore share one slack column.
+A term is normalized in its stored column order before lookup. Normalization drops
+zero coefficients and scales the first remaining coefficient to one, flipping the
+bound direction for a negative scale. `2x + 4y <= 6` and `-x - 2y >= -3` therefore
+share one slack column.
 Pure-real openings install prepared affine and strict-margin definitions without
 their guarded bounds, preserving the matrix across source Boolean choices.
 The automatic single-lane real route can use a triangular numerical basis for

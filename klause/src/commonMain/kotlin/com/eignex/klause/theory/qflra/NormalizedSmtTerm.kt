@@ -25,13 +25,16 @@ internal data class NormalizedSmtTerm(
 }
 
 internal fun normalizeSmtTerm(
-    expression: Map<Int, BigFraction>,
+    orderedColumns: IntArray,
+    coefficients: List<BigFraction>,
     fixed: Map<Int, FixedSmtColumn> = emptyMap(),
 ): NormalizedSmtTerm {
     val residual = LinkedHashMap<Int, BigFraction>()
     val substitutions = ArrayList<SmtTermSubstitution>()
     var offset = BigFraction.ZERO
-    for ((column, coefficient) in expression.entries.sortedBy { it.key }) {
+    for (index in orderedColumns.indices) {
+        val column = orderedColumns[index]
+        val coefficient = coefficients[index]
         if (coefficient.isZero) continue
         val fixing = fixed[column]
         if (fixing == null) {
