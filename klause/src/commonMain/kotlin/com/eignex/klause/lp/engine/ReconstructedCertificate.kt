@@ -525,9 +525,11 @@ private class ReconstructionRun(
         meter.step(a.size.toLong())
         if (basis == null || basis.status.size != a.size || basis.basicVars.size != a.m) return false
         meter.storage(a.size.toLong() * 16L)
-        if (basis.basicVars.any { it !in 0 until a.size } || basis.basicVars.distinct().size != a.m) return false
         val basic = BooleanArray(a.size)
-        for (j in basis.basicVars) basic[j] = true
+        for (column in basis.basicVars) {
+            if (column !in basic.indices || basic[column]) return false
+            basic[column] = true
+        }
         return basic.indices.all { basic[it] == (basis.status[it] == VarStatus.BASIC) }
     }
 
