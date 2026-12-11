@@ -40,6 +40,7 @@ import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.baked
 import com.eignex.klause.propagation.conditionedRoot
+import com.eignex.klause.solver.FiniteModelTraceSearch
 import com.eignex.klause.solver.GapBoundedSearch
 import com.eignex.klause.solver.ReseedGuard
 import com.eignex.klause.solver.ResumableSearch
@@ -141,8 +142,13 @@ internal class ResumableMinimize(
     preparationBudget: SliceBudget? = null,
     private val sink: SolveStatsSink = SolveStatsSink(backend = "backtrack"),
     private val deferredInstallation: Boolean = false,
-) : ResumableSearch, ReseedGuard, SliceWorkAccounting, GapBoundedSearch {
-    internal var onFiniteModel: ((Long, Boolean) -> Unit)? = null
+) : ResumableSearch, ReseedGuard, SliceWorkAccounting, GapBoundedSearch, FiniteModelTraceSearch {
+    private var onFiniteModel: ((Long, Boolean) -> Unit)? = null
+
+    override fun installFiniteModelObserver(observer: ((Long, Boolean) -> Unit)?): Boolean {
+        onFiniteModel = observer
+        return true
+    }
 
     override var repaidWork: Long = 0L
         private set
