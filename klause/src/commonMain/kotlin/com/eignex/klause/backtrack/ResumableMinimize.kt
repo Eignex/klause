@@ -671,6 +671,7 @@ internal class ResumableMinimize(
                 },
             ),
         )
+        lpEngine.cpAdapter.onBoundSnapshot = solver.receiverTrace?.let { it::boundSnapshot }
         lpEngine.preparation().forEach { yield(Unit) }
         lpEngine.lpHints = lpHints
         lpEngine.hasComponentHintIncumbent = { incumbents.current() != null }

@@ -48,6 +48,7 @@ internal class CpLpAdapter(private val engine: LpEngine) : LpSearchPolicy {
     private var cuts = newCuts()
     var branching: ((SearchContext) -> List<SearchDecision>?)? = null
     var fractional: ((SearchContext) -> LpFractionalBranch?)? = null
+    var onBoundSnapshot: ((LpRelaxation, PropagationSession) -> Unit)? = null
     var currentModel: LpModel? = null
         private set
 
@@ -298,6 +299,7 @@ internal class CpLpAdapter(private val engine: LpEngine) : LpSearchPolicy {
         }
         val result = core.assertBounds(bounds.lower, bounds.upper)
         if (result !is LpBoundBatchResult.Applied) return null
+        onBoundSnapshot?.invoke(base, session)
         val state = requireNotNull(core.state)
         val proof = state.ownerWorkingModel() ?: return null
         val sources = base.sourceMap?.withCpBounds(proof, session, engine::noteSourceWork)

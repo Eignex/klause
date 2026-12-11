@@ -2,7 +2,12 @@ package com.eignex.klause.backtrack
 
 import com.eignex.klause.lp.engine.FloatLpResult
 import com.eignex.klause.lp.engine.LpFloatTermination
+import com.eignex.klause.lp.engine.LpColumnId
 import com.eignex.klause.lp.engine.LpQueryObservation
+import com.eignex.klause.lp.relaxation.LpRelaxation
+import com.eignex.klause.propagation.PropagationSession
+import com.eignex.klause.propagation.factorAt
+import com.eignex.klause.propagation.isLazyReason
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.incumbent.VerifiedIncumbent
 import com.eignex.klause.solver.search.SearchDecision
@@ -22,6 +27,7 @@ internal class ReceiverWindowTrace(
     private var precedingColumns: Array<String>? = null
     private var detailedOwner: Any? = null
     private var detailedSequence = 0L
+    private var boundSnapshots = 0
 
     fun opened(work: Long, offered: Long, level: Int) {
         slices++
@@ -29,6 +35,7 @@ internal class ReceiverWindowTrace(
         sliceBranches = 0
         precedingColumns = null
         detailedOwner = null
+        boundSnapshots = 0
         record("open $slices $work $offered $level")
     }
 
@@ -128,6 +135,37 @@ internal class ReceiverWindowTrace(
             record("branch $slices $sliceQueries $kind $level $replay ${decision.guidanceText()}")
         } else if (sliceBranches == 241) {
             record("branch-limit $slices $sliceQueries")
+        }
+    }
+
+    fun boundSnapshot(relaxation: LpRelaxation, session: PropagationSession) {
+        if (!detailed || slices != 2 || sliceQueries > 8) return
+        boundSnapshots++
+        if (boundSnapshots > 64) {
+            if (boundSnapshots == 65) record("bound-limit $slices $sliceQueries")
+            return
+        }
+        val state = session.explanationState
+        for (column in intArrayOf(22, 71)) {
+            if (column >= relaxation.model.n) continue
+            val variable = relaxation.cpInteger(LpColumnId(column))?.index ?: continue
+            val domain = session.intDomain(variable)
+            val reason = state.intMaxReason[variable]
+            val antecedents = state.intMaxAntecedents[variable]
+            val kind = when {
+                reason < 0 -> "Premiseless"
+                reason >= state.totalFactorCount -> "Retired"
+                else -> state.factorAt(reason)::class.simpleName ?: "Unnamed"
+            }
+            val source = when {
+                reason < 0 -> "none"
+                reason < state.baseFactorCount -> "original"
+                else -> "learned"
+            }
+            val literalPrefix = antecedents?.take(24)?.joinToString(",") ?: "-"
+            record("bound $slices $sliceQueries $column $variable ${domain.min} ${domain.max} " +
+                "${session.decisionLevel} ${state.undo.size} $reason $source $kind " +
+                "${isLazyReason(antecedents)} ${antecedents?.size ?: 0} $literalPrefix")
         }
     }
 
