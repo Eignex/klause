@@ -255,14 +255,13 @@ class ExactLiraSearchComponent internal constructor(
     private var publishedIntegerBoundLevel: Int? = null
     private var partialLinearPropagation = false
     private var incrementalLinearPropagation = false
-    private var partialLinearCandidates: List<PreparedSourceRow>? = null
+    private var partialLinearCandidates: List<PartialLinearCandidate>? = null
     private var partialLinearInvocations = 0L
     private var partialLinearVisited = 0L
     private var partialLinearEligible = 0L
     private var partialLinearDeductions = 0L
     private var partialLinearDeferrals = 0L
     private var partialLinearCache = false
-    private val partialLinearDeclines = HashMap<PreparedSourceRow, PartialLinearInputs>()
     private var partialLinearInputModel: ExactLpModel? = null
     private var partialLinearInputAffine = false
     private val partialLinearSharedInputs = HashMap<ExactOrderedTerms, List<PartialLinearSide?>>()
@@ -558,7 +557,11 @@ class ExactLiraSearchComponent internal constructor(
         partialLinearCache = true
     }
 
-    private fun partialLinearCandidateRows(): List<PreparedSourceRow>? {
+    private class PartialLinearCandidate(val prepared: PreparedSourceRow) {
+        var declinedInputs: PartialLinearInputs? = null
+    }
+
+    private fun partialLinearCandidateRows(): List<PartialLinearCandidate>? {
         partialLinearCandidates?.let { return it }
         operationAccounting?.charge(bools.size.toLong() + 1L)
         if (lpStop.poll()) return null
@@ -568,7 +571,7 @@ class ExactLiraSearchComponent internal constructor(
             if (lpStop.poll()) return null
             if (prepared.row.activator != LinearRow.ALWAYS) heads[prepared.row.activator]++
         }
-        val candidates = ArrayList<PreparedSourceRow>()
+        val candidates = ArrayList<PartialLinearCandidate>()
         for (prepared in preparedRows) {
             operationAccounting?.charge(1)
             if (lpStop.poll()) return null
@@ -579,11 +582,12 @@ class ExactLiraSearchComponent internal constructor(
                     Term.isBool(row.ref(it)) && Lit.variable(Term.lit(row.ref(it))) == row.activator
                 }
             )
-                candidates += prepared
+                candidates += PartialLinearCandidate(prepared)
         }
         operationAccounting?.charge(candidates.size.toLong() + 1L)
         if (lpStop.poll()) return null
-        return candidates.toList().also { partialLinearCandidates = it }
+        partialLinearCandidates = candidates
+        return candidates
     }
 
     private fun derivePartialLinearImplications(current: SearchContext, applyLocally: Boolean): PartialLinearProbe =
@@ -606,10 +610,11 @@ class ExactLiraSearchComponent internal constructor(
             val state = lp.state ?: return PartialLinearProbe(0, 0, 0, false, emptyList())
             val candidates = partialLinearCandidateRows()
                 ?: return PartialLinearProbe(0, 0, 0, true, emptyList())
-            for (prepared in candidates) {
+            for (candidate in candidates) {
                 operationAccounting?.charge(1)
                 if (lpStop.poll()) break
                 visited++
+                val prepared = candidate.prepared
                 val variable = prepared.row.activator
                 if (current.boolValue(variable) != null) continue
                 val row = prepared.row
@@ -617,11 +622,9 @@ class ExactLiraSearchComponent internal constructor(
                 if (prepared.booleans.any { it != variable && bools[it] == UNASSIGNED }) continue
                 eligible++
                 val comparison = prepared.form.comparison(true) { bools[it] == LIRA_TRUE }
-                val inputs = if (partialLinearCache) {
-                    partialLinearInputs(comparison, partialLinearDeclines[prepared])
-                } else
-                    null
-                if (inputs != null && partialLinearDeclines[prepared] == inputs) {
+                val previous = candidate.declinedInputs
+                val inputs = if (partialLinearCache) partialLinearInputs(comparison, previous) else null
+                if (inputs != null && inputs == previous) {
                     partialLinearUnchanged++
                     continue
                 }
@@ -644,10 +647,10 @@ class ExactLiraSearchComponent internal constructor(
                         }
                 }, operationStop)
                 if (implication == null) {
-                    if (inputs != null && !unavailable && !lpStop.poll()) partialLinearDeclines[prepared] = inputs
+                    if (inputs != null && !unavailable && !lpStop.poll()) candidate.declinedInputs = inputs
                     continue
                 }
-                partialLinearDeclines.remove(prepared)
+                candidate.declinedInputs = null
                 val rhs = prepared.booleans.filter { it != variable }.map { input ->
                     SearchAtomPremise.Asserted(SearchDecision.Bool(Lit.make(input, bools[input] == LIRA_TRUE)))
                 }
