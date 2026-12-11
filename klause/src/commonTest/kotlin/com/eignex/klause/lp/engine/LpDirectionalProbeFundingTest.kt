@@ -65,6 +65,22 @@ class LpDirectionalProbeFundingTest {
         }
     }
 
+    @Test
+    fun `pricing is withheld when no child check can fit the allowance`() {
+        val (model, split) = finiteBoundFlip(origin = 7L)
+        RevisedSimplex(model).use { solver ->
+            assertNotNull(solver.solve())
+            val charges = ArrayList<LpProbeMetrics>()
+
+            val bounds = solver.numericalDirectionalBounds(
+                model, split, 7L, 150L, null, ExecutionControl.Never, observe = charges::add,
+            )
+
+            assertNull(bounds)
+            assertEquals(listOf(LpProbeMetrics(0L, 0L, 0, LpProbeDecline.ALLOWANCE)), charges)
+        }
+    }
+
     private fun finiteBoundFlip(origin: Long = 0L): Pair<LpModel, Int> {
         val builder = LpBuilder()
         val split = builder.addVar(origin, origin + 2L)

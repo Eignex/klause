@@ -647,7 +647,7 @@ internal class FloatDeductionCertificate private constructor(
         private val meter: LpProjectionMeter,
         private val retainDeductions: Boolean = true,
     ) {
-        private val entries = (model.doubleView?.colPtr ?: model.csc.colPtr)[model.n].toLong()
+        private val entries = entries(model)
 
         // A row-implied interval for the parent holds in both restricted children.
         private val parentRows = lazy {
@@ -667,13 +667,9 @@ internal class FloatDeductionCertificate private constructor(
             ) return null
             val view = FloatEvidenceModel(model, side)
             if (view.lower(side.column) > view.upper(side.column)) return null
-            if (retainDeductions) {
-                meter.reserve(4L * entries + 12L * model.numVars + 8L * model.m,
-                    64L * model.numVars + 24L * model.m, matrix = false)
-            } else {
-                meter.reserve(4L * entries + 10L * model.numVars + 8L * model.m,
-                    55L * model.numVars + 15L * model.m, matrix = false)
-            }
+            val allocation = if (retainDeductions) 64L * model.numVars + 24L * model.m
+            else 55L * model.numVars + 15L * model.m
+            meter.reserve(minimumWork(model, retainDeductions), allocation, matrix = false)
             val rows = lazy {
                 meter.reserve(8L * entries + 4L * model.numVars + 4L * model.m,
                     16L * model.numVars + 24L * model.m, matrix = false)
@@ -682,6 +678,16 @@ internal class FloatDeductionCertificate private constructor(
             return build(
                 view, rows, y, arrayOf("INPUT"), requireOpenSideSupport = false, retainDeductions = retainDeductions,
             ) { _, _, _, _, _, lowerBound -> lowerBound }
+        }
+
+        companion object {
+            fun minimumWork(model: LpModel, retainDeductions: Boolean): Long {
+                val workPerVariable = if (retainDeductions) 12L else 10L
+                return 4L * entries(model) + workPerVariable * model.numVars + 8L * model.m
+            }
+
+            private fun entries(model: LpModel): Long =
+                (model.doubleView?.colPtr ?: model.csc.colPtr)[model.n].toLong()
         }
     }
 

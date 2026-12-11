@@ -90,9 +90,10 @@ A numerical directional query prices only the requested sides from the retained
 floating optimum. The binary64 checker applies each proposed split bound to the
 parent model's view and shares any row-implied parent intervals. A funded
 objective-only check can omit deduction rows and side citations.
-Pricing, sorting and bound checks share one positive work allowance. An
-allowance stop can preserve a completed side while the retained point still
-matches the parent scope.
+Pricing, sorting and bound checks share one positive work allowance. Pricing
+requires enough remaining work for at least one child check after its own
+charge. An allowance stop can preserve a completed side while the retained point
+still matches the parent scope.
 
 A prepared all-logical native basis can seat a dual-infeasible free singleton
 in place of its fixed logical column. The columns are scalar multiples, so the

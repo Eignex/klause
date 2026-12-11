@@ -2548,8 +2548,10 @@ internal class RevisedSimplex(
             observe(LpProbeMetrics(0L, 0L, 0, LpProbeDecline.NO_OPTIMUM))
             return null
         }
+        val minimumCertificateWork = FloatDeductionCertificate.ChildBounds.minimumWork(point, retainDeductions)
         return directionalBoundProposals(LpProbeSource(point, basis), column, split, allowance, minimumGain, true,
-            token, observe, meterSorts = true, directions = directions) { _, down, up, work ->
+            token, observe, meterSorts = true, directions = directions,
+            minimumCertificateWork = minimumCertificateWork) { _, down, up, work ->
             checkNumericalDualPair(point, column, split, down, up, work, token, retainDeductions, observe)
         }
     }
@@ -2559,6 +2561,7 @@ internal class RevisedSimplex(
         hasAllocation: Boolean, token: ExecutionControl, observe: (LpProbeMetrics) -> Unit,
         meterSorts: Boolean = false,
         directions: LpProbeDirections = LpProbeDirections.BOTH,
+        minimumCertificateWork: Long = 0L,
         check: (LpExactState, LpRetainedDualLine.Proposal?, LpRetainedDualLine.Proposal?, Long) -> T?,
     ): T? {
         fun decline(reason: LpProbeDecline): T? {
@@ -2585,7 +2588,9 @@ internal class RevisedSimplex(
         val sortWork = if (meterSorts) 0L else 4L * sortPasses * numVars
         val pricingWork = 2L * colVal.size + 16L * numVars + sortWork
         val charge = transposeWork + pricingWork
-        if (charge >= allowance || !hasAllocation) return decline(LpProbeDecline.ALLOWANCE)
+        if (charge >= allowance || !hasAllocation || minimumCertificateWork > allowance - charge) {
+            return decline(LpProbeDecline.ALLOWANCE)
+        }
         observe(LpProbeMetrics(transposeWork, 0L, 0))
         return try {
             val row = IndexedVector(m)
