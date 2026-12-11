@@ -111,6 +111,7 @@ object PortfolioBuilder {
         onSession: ((String, PropagationSession) -> Unit)? = null,
         onRootPoint: ((String, LpRootPointObservation) -> Unit)? = null,
         automaticIntegerRows: Boolean = false,
+        bypassSparseDefaultGuard: Boolean = false,
     ): List<FinitePortfolioFactory> {
         val facts = ProblemFacts.of(problem, profile, scenario.lpCeiling, objective) { recipe, eligibility ->
             onEvent?.invoke("portfolio", SearchEvent.WorkerAdmission(recipe, eligibility.admitted,
@@ -133,7 +134,7 @@ object PortfolioBuilder {
         } else plan.arms
         val defaultSparse = facts.integerLinear &&
             ordinary.any { it is BacktrackWorkerConfig && it.label in sparseRootWorkers } &&
-            !scenario.bypassSparseDefaultGuard &&
+            !bypassSparseDefaultGuard &&
             scenario.permitsSparseRootDefault(problem, objective)
         val selected = if (defaultSparse) ordinary.map { config ->
             if (config is BacktrackWorkerConfig && config.label in sparseRootWorkers) {
