@@ -1,13 +1,30 @@
 package com.eignex.klause.backtrack.lp
 
+import com.eignex.klause.lp.engine.ExactLpModel
+import com.eignex.klause.lp.engine.ExactLpSide
 import com.eignex.klause.lp.relaxation.LpRelaxation
 import com.eignex.klause.solver.search.VarRef
 
 internal class LpRestartScopeCensus {
     private class Boundary(val relaxation: LpRelaxation, val cutoff: Double)
 
-    private class Sample(val parent: Any, val gain: Double, val node: Long, val checked: Long, val restart: Int)
+    private class Bounds(model: ExactLpModel) {
+        private val entries = Array(model.n) { model.column(it).bounds }
 
+        fun matches(other: Bounds): Boolean = entries.size == other.entries.size && entries.indices.all {
+            equalSide(entries[it].lower, other.entries[it].lower) &&
+                equalSide(entries[it].upper, other.entries[it].upper)
+        }
+
+        private fun equalSide(a: ExactLpSide?, b: ExactLpSide?): Boolean =
+            a?.number?.value == b?.number?.value && a?.strict == b?.strict
+    }
+
+    private class Sample(
+        val parent: Any, val bounds: Bounds?, val gain: Double, val node: Long, val checked: Long, val restart: Int,
+    )
+
+    private val parents = LinkedHashMap<Any, Bounds>()
     private val samples = HashMap<Pair<VarRef, Boolean>, Sample>()
     private var boundary: Boundary? = null
     private var node = 0L
@@ -21,6 +38,7 @@ internal class LpRestartScopeCensus {
 
     fun clear(searchRestart: Boolean, scope: LpRelaxation?, cutoff: Double) {
         if (searchRestart) restart++
+        parents.clear()
         if (searchRestart && scope != null && boundary == null) {
             boundary = Boundary(scope, cutoff)
             report("stage=restart samples=${samples.size}")
@@ -60,22 +78,37 @@ internal class LpRestartScopeCensus {
             report("stage=discard reason=checked-scope-change samples=${samples.size}")
             invalidate()
         }
+        val state = checkNotNull(relaxation.model.exactState)
+        val anchor = state.boundSnapshotIdentity
+        if (anchor !in parents) {
+            if (parents.size == 128) parents.remove(parents.keys.first())
+            parents[anchor] = Bounds(state.model)
+        }
     }
 
     fun sample(variable: VarRef, up: Boolean, gain: Double, parent: Any?, probe: Boolean) {
         if (parent == null) return
-        val last = samples.put(variable to up, Sample(parent, gain, node, checked, restart)) ?: return
+        val bounds = parents[parent]
+        val name = if (variable is VarRef.Bool) "b${variable.varId}" else "i${variable.varId}"
+        val side = if (up) "up" else "down"
+        report("stage=sample variable=$name side=$side gain=$gain probe=$probe parentKnown=${bounds != null}")
+        val last = samples.put(variable to up, Sample(parent, bounds, gain, node, checked, restart)) ?: return
         val sameParent = last.parent === parent
+        val sameBounds = when {
+            sameParent -> true
+            bounds != null && last.bounds != null -> bounds.matches(last.bounds)
+            else -> null
+        }
         val agrees = maxOf(last.gain, gain) <= 2.0 * minOf(last.gain, gain)
         report(
-            "stage=repeat variable=${if (variable is VarRef.Bool) "b" else "i"}${variable.varId}" +
-                " side=${if (up) "up" else "down"} sameParent=$sameParent agrees=$agrees" +
+            "stage=repeat variable=$name side=$side sameParent=$sameParent sameBounds=$sameBounds agrees=$agrees" +
                 " positive=${last.gain > 0.0 && gain > 0.0} probe=$probe restartGap=${restart - last.restart}" +
                 " nodeGap=${node - last.node} checkedGap=${checked - last.checked}",
         )
     }
 
     private fun invalidate() {
+        parents.clear()
         samples.clear()
         chain++
     }
