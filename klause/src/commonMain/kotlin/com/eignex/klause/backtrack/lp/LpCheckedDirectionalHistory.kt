@@ -26,12 +26,14 @@ internal class LpCheckedDirectionalHistory(
     private var scopeCutoff = Double.NaN
     private var cutoff = Double.NaN
     private var expectedFirst: SearchDecision? = null
+    private var expectedCutoffFirst: SearchDecision? = null
     private var proposedVariable: VarRef? = null
     private var expectedVariableAlternatives: List<SearchDecision>? = null
 
     fun beginNode(depth: Int, bound: Double) {
         cutoff = bound
         expectedFirst = null
+        expectedCutoffFirst = null
         proposedVariable = null
         expectedVariableAlternatives = null
         point = null
@@ -82,13 +84,16 @@ internal class LpCheckedDirectionalHistory(
 
     fun recordChargedDecision(decision: SearchDecision, cancelled: ExecutionControl) {
         val expected = expectedFirst
+        val cutoffFirst = expectedCutoffFirst
         val variableAlternatives = expectedVariableAlternatives
-        if (expected == null && variableAlternatives == null) return
+        if (expected == null && cutoffFirst == null && variableAlternatives == null) return
         expectedFirst = null
+        expectedCutoffFirst = null
         proposedVariable = null
         expectedVariableAlternatives = null
         if (cancelled()) return
         if (decision === expected) report(if (apply) "SIDE_COMMIT_CHANGED" else "SIDE_COMMIT_WITHHELD")
+        if (decision === cutoffFirst) report(if (apply) "CUTOFF_SIDE_COMMIT_CHANGED" else "CUTOFF_SIDE_COMMIT_WITHHELD")
         if (variableAlternatives?.any { decision === it } == true) {
             report(if (apply && APPLY_VARIABLE) "VARIABLE_COMMIT_CHANGED" else "VARIABLE_COMMIT_WITHHELD")
         }
@@ -226,7 +231,14 @@ internal class LpCheckedDirectionalHistory(
         if (!history.hasValueHistory || !engine.ownsCheckedBranchPoint(current.model) ||
             engine.params.cancellation()
         ) return alternatives
-        val preferUp = history.preferGainDirection(variable, value) ?: return alternatives
+        val lowerGainUp = history.preferGainDirection(variable, value) ?: return alternatives
+        charge(2L)
+        val workingCutoff = cutoff - current.objectiveConstant.toDouble()
+        val preferUp = history.preferGainDirection(variable, value, workingCutoff) ?: lowerGainUp
+        if (preferUp != lowerGainUp && !engine.params.cancellation()) {
+            report("CUTOFF_SIDE_PROPOSAL")
+            expectedCutoffFirst = if (apply && preferUp != firstIsUp) second else first
+        }
         report("SIDE_RELIABLE")
         if (preferUp == firstIsUp || engine.params.cancellation()) return alternatives
         if (!probesRetired) {
@@ -315,6 +327,7 @@ internal class LpCheckedDirectionalHistory(
         initializedParent = null
         variableCensusParent = null
         expectedFirst = null
+        expectedCutoffFirst = null
         proposedVariable = null
         expectedVariableAlternatives = null
     }
