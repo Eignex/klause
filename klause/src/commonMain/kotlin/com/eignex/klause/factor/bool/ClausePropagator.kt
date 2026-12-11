@@ -1,8 +1,6 @@
 package com.eignex.klause.factor.bool
 
 import com.eignex.klause.factor.bool.internals.findNonFalseLitExcept
-import com.eignex.klause.factor.bool.internals.litFalseInPropState
-import com.eignex.klause.factor.bool.internals.litTrueInPropState
 import com.eignex.klause.factor.bool.internals.pinUnitLit
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.propagation.LearnedPropagator
@@ -61,34 +59,41 @@ internal class ClausePropagator(
             state.refPayload[factorId] = w
             w
         }
-        if (litTrueInPropState(state, literals, watches[0]) ||
-            litTrueInPropState(state, literals, watches[1])
-        ) {
-            return true
-        }
+        val firstLit = literals[watches[0]]
+        val firstTruth = state.readWatchTruth(firstLit)
+        if (firstTruth == true) return true
+        val secondLit = literals[watches[1]]
+        val secondTruth = state.readWatchTruth(secondLit)
+        if (secondTruth == true) return true
 
-        if (litFalseInPropState(state, literals, watches[0])) {
+        // Moving a watch changes only subscriptions, so truth stays valid for unchanged watches.
+        state.work += state.watchPredicateWork(firstLit)
+        if (firstTruth == false) {
             val rep = findNonFalseLitExcept(state, literals, watches[0], watches[1])
             if (rep >= 0) {
                 state.moveBoolWatcher(factorId, literals[watches[0]], literals[rep], literals[watches[1]])
                 watches[0] = rep
             }
         }
-        if (litFalseInPropState(state, literals, watches[1])) {
+        state.work += state.watchPredicateWork(secondLit)
+        if (secondTruth == false) {
             val rep = findNonFalseLitExcept(state, literals, watches[1], watches[0])
             if (rep >= 0) {
                 state.moveBoolWatcher(factorId, literals[watches[1]], literals[rep], literals[watches[0]])
                 watches[1] = rep
             }
         }
-        if (litTrueInPropState(state, literals, watches[0]) ||
-            litTrueInPropState(state, literals, watches[1])
-        ) {
-            return true
-        }
 
-        val w0False = litFalseInPropState(state, literals, watches[0])
-        val w1False = litFalseInPropState(state, literals, watches[1])
+        val finalFirstLit = literals[watches[0]]
+        val finalFirstTruth = state.watchTruthAfterMove(finalFirstLit, firstLit, firstTruth)
+        if (finalFirstTruth == true) return true
+        val finalSecondLit = literals[watches[1]]
+        val finalSecondTruth = state.watchTruthAfterMove(finalSecondLit, secondLit, secondTruth)
+        if (finalSecondTruth == true) return true
+
+        state.work += state.watchPredicateWork(finalFirstLit) + state.watchPredicateWork(finalSecondLit)
+        val w0False = finalFirstTruth == false
+        val w1False = finalSecondTruth == false
         if (w0False || w1False) state.settleClauseLevel(literals)
         return when {
             w0False && w1False -> false
@@ -99,4 +104,19 @@ internal class ClausePropagator(
     }
 
     override fun conflictReason(state: PropagationState, factorId: Int): IntArray = literals
+}
+
+// Reusing the truth does not change the work charged for a watched predicate.
+private fun PropagationState.watchPredicateWork(lit: Int): Long =
+    if (Lit.variable(lit) < problem.numBoolVars) 1L else 2L
+
+private fun PropagationState.readWatchTruth(lit: Int): Boolean? {
+    work += watchPredicateWork(lit) - 1L
+    return litTruth(lit)
+}
+
+private fun PropagationState.watchTruthAfterMove(lit: Int, previousLit: Int, truth: Boolean?): Boolean? {
+    if (lit != previousLit) return readWatchTruth(lit)
+    work += watchPredicateWork(lit)
+    return truth
 }
