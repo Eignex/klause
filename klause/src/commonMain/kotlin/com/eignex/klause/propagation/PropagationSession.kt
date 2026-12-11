@@ -1449,7 +1449,14 @@ class PropagationSession private constructor(
     }
 
     internal fun learnedLifecycle(): Map<String, Long> = retainedState?.let {
-        val counts = it.learned.lifecycle.snapshot() +
+        val pbProfile = if (it.pbLearning) mapOf(
+            "learningPbProfileAnalysisWork" to it.pbAnalysisWork,
+            "learningPbProfileAnalysisNanos" to it.pbAnalysisNanos,
+            "learningPbProfileFrontierScans" to it.pbFrontierScans,
+            "learningPbProfileFrontierWork" to it.pbFrontierWork,
+            "learningPbProfileFrontierNanos" to it.pbFrontierNanos,
+        ) else emptyMap()
+        val counts = pbProfile + it.learned.lifecycle.snapshot() +
             (it.nativeEngine?.capWindowStatistics() ?: it.learned.capWindowStatistics()) +
             (it.factorAttribution?.snapshot() ?: emptyMap()) + (it.propagationSchedule?.snapshot() ?: emptyMap()) +
             if (it.learned.retainedQueryUses == 0L) emptyMap()

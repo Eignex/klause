@@ -294,6 +294,8 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
 
         pbResolvent?.let { pb ->
             pb.seedFactorId = seedFactorId
+            val beforeWork = state.work
+            val started = TimeSource.Monotonic.markNow()
             val r = try {
                 runResolution(pb, seedReason, currentLevel)
             } catch (stop: ArithmeticLearningDeclined) {
@@ -301,6 +303,8 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
                 AnalysisResult.NotApplicable
             } finally {
                 pb.releaseArithmetic()
+                state.pbAnalysisWork += state.work - beforeWork
+                state.pbAnalysisNanos += started.elapsedNow().inWholeNanoseconds
             }
             if (!pb.failed) {
                 state.arithmeticLearningTrace?.record(if (r is AnalysisResult.LearnedPb) "pb.derived" else "pb.clause")

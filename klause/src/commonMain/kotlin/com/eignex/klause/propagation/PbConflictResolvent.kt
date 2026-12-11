@@ -16,6 +16,7 @@ import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.maxOf
 import com.eignex.util.numbers.minus
 import com.eignex.util.numbers.plus
+import kotlin.time.TimeSource
 
 // Resolves pseudo-Boolean conflicts with coefficient-carrying reasons. If a sound PB derivation is not
 // available, [failed] sends the conflict through [ClauseResolvent].
@@ -73,9 +74,17 @@ internal class PbConflictResolvent(private val state: PropagationState, private 
 
     override val liveAtCurrentLevel: Int
         get() {
+            state.pbFrontierScans++
+            val beforeWork = state.work
+            val started = TimeSource.Monotonic.markNow()
             var n = 0
-            acc.forEachVar { v ->
-                if (isFrontier(v) && graph.levelOf(v) == conflictLevel) n++
+            try {
+                acc.forEachVar { v ->
+                    if (isFrontier(v) && graph.levelOf(v) == conflictLevel) n++
+                }
+            } finally {
+                state.pbFrontierWork += state.work - beforeWork
+                state.pbFrontierNanos += started.elapsedNow().inWholeNanoseconds
             }
             return n
         }
