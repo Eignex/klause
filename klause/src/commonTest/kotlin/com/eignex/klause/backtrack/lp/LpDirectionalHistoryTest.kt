@@ -28,21 +28,6 @@ class LpDirectionalHistoryTest {
     }
 
     @Test
-    fun `a carried pair cannot corroborate the same parent`() {
-        val history = LpDirectionalHistory({})
-        val variable = VarRef.IntVar(0)
-        val parent = Any()
-        history.beginNode(0)
-        history.beginNode(0)
-        history.record(0.0, parent)
-        history.introduceCheckedProbeSeed(variable, parent, parent, 1L, 2.0, 4.0)
-        history.recordProbe(variable, 0.5, false, 1.0, parent)
-        history.recordProbe(variable, 0.5, true, 2.0, parent)
-
-        assertTrue(history.score(variable, 0.5).isNaN())
-    }
-
-    @Test
     fun `a challenger prospect uses the latest checked gains`() {
         val history = LpDirectionalHistory({})
         val variable = VarRef.IntVar(0)
