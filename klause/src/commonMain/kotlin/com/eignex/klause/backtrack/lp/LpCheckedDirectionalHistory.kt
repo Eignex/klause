@@ -14,7 +14,8 @@ internal class LpCheckedDirectionalHistory(
     private val observe: (String) -> Unit,
     private val charge: (Long) -> Unit,
 ) {
-    private val history = LpDirectionalHistory(::report, charge = charge)
+    private val census = LpRestartScopeCensus()
+    private val history = LpDirectionalHistory(::report, charge = charge, observedGain = census::sample)
     private var scope: LpRelaxation? = null
     private var point: LpRelaxation? = null
     private var optimalPoint: LpRelaxation? = null
@@ -30,6 +31,7 @@ internal class LpCheckedDirectionalHistory(
     private var expectedVariableAlternatives: List<SearchDecision>? = null
 
     fun beginNode(depth: Int, bound: Double) {
+        census.beginNode()
         cutoff = bound
         expectedFirst = null
         proposedVariable = null
@@ -48,7 +50,9 @@ internal class LpCheckedDirectionalHistory(
         if (!bound.isFinite() || !cutoff.isFinite()) return
         charge(4L)
         val previous = scope
-        if (previous == null || !compatible(previous, relaxation)) {
+        val sameScope = previous != null && compatible(previous, relaxation)
+        census.checkedPoint(relaxation, cutoff, previous != null && !sameScope)
+        if (!sameScope) {
             history.clear(report = previous != null)
             scope = relaxation
             scopeCutoff = cutoff
@@ -307,7 +311,8 @@ internal class LpCheckedDirectionalHistory(
         history.infeasible()
     }
 
-    fun clear() {
+    fun clear(searchRestart: Boolean = false) {
+        census.clear(searchRestart, scope, scopeCutoff)
         if (scope != null) history.clear()
         scope = null
         point = null
