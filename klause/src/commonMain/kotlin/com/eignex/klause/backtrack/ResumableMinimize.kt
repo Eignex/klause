@@ -841,7 +841,8 @@ internal class ResumableMinimize(
         // where it polls, and the default cadence is tuned by elapsed time, so the pause would land on a
         // different node on a faster machine and every counter downstream would follow.
         run.fixedCancellationCadence = slice.workBounded
-        selectorSliceTrace?.begin(sliceNodes)
+        val firstObservedSelectorSlice = selectorSliceTrace?.begin(sliceNodes) == true
+        if (firstObservedSelectorSlice) cp.observeEagerPublicationPremises = true
         try {
             if (rebindable) externalCutoff()
             while (true) {
@@ -868,6 +869,7 @@ internal class ResumableMinimize(
             closeAfter(failure)
             throw failure
         } finally {
+            if (firstObservedSelectorSlice) cp.observeEagerPublicationPremises = false
             selectorSliceTrace?.end()
         }
     }

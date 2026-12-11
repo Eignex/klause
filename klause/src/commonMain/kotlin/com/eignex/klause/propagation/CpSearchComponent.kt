@@ -62,6 +62,7 @@ class CpSearchComponent(
     private var lastResult: PropagationResult? = null
     internal val lastConflict: PropagationResult.Unsat? get() = lastResult as? PropagationResult.Unsat
     internal var propagationObserver: ((PropagationResult.Implied) -> Unit)? = null
+    internal var observeEagerPublicationPremises = false
     internal var cascadeConflictObserver: ((PropagationResult.Unsat) -> Unit)? = null
     private var sharedContext: com.eignex.klause.solver.search.SearchContext? = null
     internal fun releaseRetainedState() {

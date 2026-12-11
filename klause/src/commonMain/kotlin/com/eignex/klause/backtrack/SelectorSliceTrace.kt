@@ -13,10 +13,11 @@ internal class SelectorSliceTrace(
     private var complete = false
     private var omitted = 0
 
-    fun begin(offer: Long) {
-        if (complete) return
+    fun begin(offer: Long): Boolean {
+        if (complete) return false
         observing = true
         record("begin") { "offer=$offer ${rowUse()}" }
+        return true
     }
 
     fun end() {

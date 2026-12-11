@@ -59,6 +59,7 @@ internal class CpPublicationPremises(
     }
 
     private fun deferredBound(variable: Int, upper: Boolean): SearchAtomPremise? {
+        if (owner?.observeEagerPublicationPremises == true) return null
         val state = session.explanationState
         if (!state.integerRowLearning || state.problem.numBoolVars != 0 || state.runCancelled) return null
         val shared = context as? SearchSession ?: return null
