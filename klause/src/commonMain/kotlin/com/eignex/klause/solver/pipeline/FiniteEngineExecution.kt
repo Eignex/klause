@@ -677,6 +677,9 @@ private fun executePortfolio(
         privateRebuildBudgetOnly = request.executionOptions.privateRebuildBudgetOnly ||
             privateScenario !== baseScenario,
         automaticIntegerRows = request.admitsAutomaticIntegerRows(scenario, profile),
+        automaticSelectorIntegerWork = 8_192L.takeIf {
+            request.executionOptions.reader()[ExecutionOption.arithmeticLearningWork] == null
+        },
     )
     val start = TimeSource.Monotonic.markNow()
     executor.use {
