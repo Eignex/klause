@@ -28,6 +28,7 @@ import com.eignex.klause.solver.result.BooleanProofStats
 import com.eignex.klause.solver.result.HeuristicStartStats
 import com.eignex.klause.solver.result.LpPhaseStats
 import com.eignex.klause.solver.result.MinimizeResult
+import com.eignex.klause.solver.result.SharingChannel
 import com.eignex.klause.solver.result.SolveStats
 import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.solver.result.UnsoundnessException
@@ -897,8 +898,8 @@ class Portfolio(
 
         var indeterminate = false
         var verificationWork = 0L
-        var quietOfferedMillis = -1L
             private set
+        var quietOfferedMillis = -1L
         var checkingNanos = 0L
         var closedProof = false
         var acceptedIncumbents = 0L
