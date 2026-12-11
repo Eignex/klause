@@ -95,6 +95,7 @@ internal class RevisedSimplex(
     private var activeSolve: LpSolveCursor<FloatLpResult?>? = null
     private var solveStarted = false
     private var preparedCrashAttempted = false
+    private var preparedCrashPrediction: OpeningCrashPrediction? = null
     override val currentWork: Long get() = work.ops
     internal val lastDevexWeightCorrections: Int get() = observations.lastDevexWeightCorrections
     internal val lastHarrisMinistepSelections: Int get() = observations.lastHarrisMinistepSelections
@@ -1798,16 +1799,36 @@ internal class RevisedSimplex(
         }
         // A sparse leaving set already lets the dual phase price carried values without scanning the basis.
         if (violations == 0 || DualLeavingPricing.admitsIndex(m, violations)) return true
-        val attempt = triangularCrashBasis(model, cancellation, offered - (work.ops - before), violatedRows)
+        val crashAllowance = offered - (work.ops - before)
+        val attempt = triangularCrashBasis(model, cancellation, crashAllowance, violatedRows)
         work.add(attempt.metrics.workOps)
         val basis = attempt.basis ?: return true
         if (!resourcesRemain(progress)) return true
+        val prediction = OpeningCrashPrediction.project(
+            numerical, status, basicRhs, attempt, feasibilityTolerance, ::sparseAxpy,
+        )
+        val shadow = triangularCrashBasis(
+            model, cancellation, crashAllowance, violatedRows, shadowActiveOrder = true,
+        )
+        val shadowPrediction = OpeningCrashPrediction.project(
+            numerical, status, basicRhs, shadow, feasibilityTolerance, ::sparseAxpy,
+        )
+        println(
+            "OPENING_PREDICT owner=${hashCode()} rows=$m " +
+                "initialViolations=$violations selected=${attempt.metrics.selected} " +
+                "shadowSelected=${shadow.metrics.selected} " +
+                "projectedViolations=${prediction?.quality?.count} projectedGap=${prediction?.quality?.gap} " +
+                "shadowViolations=${shadowPrediction?.quality?.count} shadowGap=${shadowPrediction?.quality?.gap}",
+        )
         val captureEligible = basisCaptureEligible
         if (!tryWarmStart(basis)) {
             basisCaptureEligible = captureEligible
             return true
         }
-        if (refactorize(LpRefactorReason.WARM_START) != SimplexBasisRefactor.FAILED) return true
+        if (refactorize(LpRefactorReason.WARM_START) != SimplexBasisRefactor.FAILED) {
+            preparedCrashPrediction = prediction
+            return true
+        }
         basisCaptureEligible = captureEligible
         return false
     }
@@ -2848,7 +2869,12 @@ internal class RevisedSimplex(
 
     private fun basicValues(out: DoubleArray): DoubleArray {
         adjustedRhs(basicRhs)
-        return ftranDense(basicRhs, out, rhsVec)
+        val result = ftranDense(basicRhs, out, rhsVec)
+        preparedCrashPrediction?.let { prediction ->
+            preparedCrashPrediction = null
+            prediction.observe(hashCode(), numerical, basicVar, status, result, feasibilityTolerance)
+        }
+        return result
     }
 
     private fun primalFeasible(beta: DoubleArray): Boolean {
