@@ -1,16 +1,66 @@
 package com.eignex.klause.backtrack
 
 import com.eignex.klause.lp.engine.LpQueryObservation
+import com.eignex.klause.propagation.IntegerConflictRow
+import com.eignex.klause.propagation.IntegerLearningObserver
+import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.incumbent.VerifiedIncumbent
 
-internal class ReceiverWindowTrace(private val emit: (String) -> Unit) {
+internal class ReceiverWindowTrace(
+    monitorIntegerWork: Boolean,
+    private val emit: (String) -> Unit,
+) {
     private val events = ArrayList<String>()
     private val owners = ArrayList<Any>()
     private var omitted = 0
     private var slices = 0
     private var queries = 0
     private var seenVersion = 0L
+    private val ledger = if (monitorIntegerWork) IntegerWorkLedger() else null
+
+    fun observeIntegerWork(session: PropagationSession) {
+        session.explanationState.integerLearningObserver = ledger
+    }
+
+    private class Attempt(val slice: Int, val factor: Int, val work: Long, val nanos: Long, val outcome: String) {
+        var admitted = false
+        var used = false
+    }
+
+    private inner class IntegerWorkLedger : IntegerLearningObserver {
+        private val attempts = ArrayList<Attempt>()
+        private val rows = mutableMapOf<IntegerConflictRow, Attempt>()
+        private var omitted = 0
+
+        override fun analyzed(factor: Int, work: Long, nanos: Long, row: IntegerConflictRow?, decline: String?) {
+            if (attempts.size >= 16_384) {
+                omitted++
+                return
+            }
+            val attempt = Attempt(slices, factor, work, nanos, if (row != null) "derived" else decline ?: "interrupted")
+            attempts.add(attempt)
+            if (row != null) rows[row] = attempt
+        }
+
+        override fun admitted(row: IntegerConflictRow) {
+            rows[row]?.admitted = true
+        }
+
+        override fun used(row: IntegerConflictRow) {
+            rows[row]?.used = true
+        }
+
+        fun flush() {
+            emit("integer-work-summary ${attempts.size} $omitted")
+            for (attempt in attempts) {
+                emit("integer-work ${attempt.slice} ${attempt.factor} ${attempt.work} ${attempt.nanos} ${attempt.outcome} " +
+                    "${attempt.admitted} ${attempt.used}")
+            }
+            attempts.clear()
+            rows.clear()
+        }
+    }
 
     fun opened(work: Long, offered: Long, level: Int) {
         slices++
@@ -87,6 +137,7 @@ internal class ReceiverWindowTrace(private val emit: (String) -> Unit) {
     fun flush() {
         emit("end $slices $queries $omitted")
         events.forEach(emit)
+        ledger?.flush()
         events.clear()
         owners.clear()
     }

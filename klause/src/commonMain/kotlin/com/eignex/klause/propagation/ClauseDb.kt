@@ -181,6 +181,7 @@ internal fun PropagationState.addLearnedIntegerRow(row: IntegerConflictRow, lbd:
     }
     work += rows.admissionWork
     rows.admit(propagator)
+    integerLearningObserver?.admitted(row)
     arithmeticLearningTrace?.stored(factor, "integer")
 
     for (variable in row.variables) work += intEvents.subscribeMidlifeBounds(variable, factor)
@@ -244,6 +245,9 @@ internal fun PropagationState.noteLearnedUse(fid: Int) {
     val idx = fid - problem.numFactors
     if (idx !in 0 until learned.size || learned.retiredOf(idx)) return
     factorAttribution?.used(learned.store[idx])
+    integerLearningObserver?.let { observer ->
+        (learned.store[idx] as? LearnedIntegerPropagator)?.let { observer.used(it.row) }
+    }
     noteLearnedStage(idx, LearnedStage.Consumed, 2)
     if (!learned.usedOf(idx)) learned.importUses.note(learned.store[idx, GeneralLearnedRows.ORIGIN])
     learned.markUsed(idx)

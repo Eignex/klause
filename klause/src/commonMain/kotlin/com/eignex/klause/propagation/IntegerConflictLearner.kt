@@ -6,6 +6,7 @@ import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.CheckedLongOverflowException
 import com.eignex.util.numbers.abs
 import com.eignex.util.numbers.compareTo
+import kotlin.time.TimeSource
 
 internal class IntegerConflictLearner(private val state: PropagationState) {
     private val budget = ArithmeticLearningBudget(state)
@@ -13,23 +14,33 @@ internal class IntegerConflictLearner(private val state: PropagationState) {
     private val sources = GuardedIntegerSource(state, budget)
     private val normalized = mutableMapOf<Pair<Any, Boolean>, IntegerConflictRow?>()
     private val eagerMarkers = mutableMapOf<Pair<Int, Boolean>, IntArray?>()
+    private var observedDecline: String? = null
 
     fun learn(
         factorId: Int,
         currentLevel: Int,
         fallback: ConflictAnalyzer.AnalysisResult.Learned,
-    ): ConflictAnalyzer.AnalysisResult.LearnedIntegerRow? = try {
-        derive(factorId, currentLevel, fallback)
-    } catch (stop: ArithmeticLearningDeclined) {
-        decline(stop.reason)
-    } catch (_: CheckedLongOverflowException) {
-        state.arithmeticLearningTrace?.record("integer.decline.overflow")
-        null
-    } finally {
-        state.integerRowAnalysisWork += state.work - initialWork
+    ): ConflictAnalyzer.AnalysisResult.LearnedIntegerRow? {
+        val observer = state.integerLearningObserver
+        val started = observer?.let { TimeSource.Monotonic.markNow() }
+        var observedRow: IntegerConflictRow? = null
+        try {
+            return derive(factorId, currentLevel, fallback).also { observedRow = it?.row }
+        } catch (stop: ArithmeticLearningDeclined) {
+            return decline(stop.reason)
+        } catch (_: CheckedLongOverflowException) {
+            return decline("overflow")
+        } finally {
+            val work = state.work - initialWork
+            state.integerRowAnalysisWork += work
+            if (observer != null && started != null) {
+                observer.analyzed(factorId, work, started.elapsedNow().inWholeNanoseconds, observedRow, observedDecline)
+            }
+        }
     }
 
     private fun decline(cause: String): Nothing? {
+        observedDecline = cause
         state.arithmeticLearningTrace?.record("integer.decline.$cause")
         return null
     }
