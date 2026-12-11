@@ -108,6 +108,15 @@ internal class LpDirectionalHistory(
         return !direction.stable && !direction.saw(scope)
     }
 
+    fun hasUnconfirmedPair(variable: VarRef, excludedParent: Any? = null): Boolean {
+        val history = gains[variable] ?: return false
+        expire(history.down)
+        expire(history.up)
+        return history.down.count == 1 && history.up.count == 1 &&
+            history.down.latest > 0.0 && history.up.latest > 0.0 &&
+            (excludedParent == null || (!history.down.saw(excludedParent) && !history.up.saw(excludedParent)))
+    }
+
     fun prospectiveScore(variable: VarRef, value: Double): Double {
         val history = gains[variable] ?: return Double.NaN
         expire(history.down)

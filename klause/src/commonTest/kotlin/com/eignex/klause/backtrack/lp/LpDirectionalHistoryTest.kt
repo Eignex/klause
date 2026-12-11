@@ -11,6 +11,22 @@ import kotlin.test.assertTrue
 
 class LpDirectionalHistoryTest {
     @Test
+    fun `a paid pair awaits confirmation only at a distinct parent`() {
+        val history = LpDirectionalHistory({})
+        val variable = VarRef.IntVar(0)
+        val firstParent = Any()
+        val nextParent = Any()
+        history.beginNode(0)
+        history.record(10.0, firstParent)
+        history.recordProbe(variable, 2.5, false, 11.0, firstParent)
+        history.recordProbe(variable, 2.5, true, 12.0, firstParent)
+
+        assertFalse(history.hasUnconfirmedPair(variable, firstParent))
+        assertTrue(history.hasUnconfirmedPair(variable, nextParent))
+        assertTrue(history.score(variable, 2.5).isNaN())
+    }
+
+    @Test
     fun `a challenger prospect uses the latest checked gains`() {
         val history = LpDirectionalHistory({})
         val variable = VarRef.IntVar(0)

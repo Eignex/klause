@@ -28,12 +28,18 @@ internal class LpCheckedDirectionalHistory(
     private var expectedFirst: SearchDecision? = null
     private var proposedVariable: VarRef? = null
     private var expectedVariableAlternatives: List<SearchDecision>? = null
+    private var pendingConfirmation: VarRef? = null
+    private var confirmedVariable: VarRef? = null
+    private var proposedConfirmation = false
+    private var expectedConfirmation = false
 
     fun beginNode(depth: Int, bound: Double) {
         cutoff = bound
         expectedFirst = null
         proposedVariable = null
         expectedVariableAlternatives = null
+        proposedConfirmation = false
+        expectedConfirmation = false
         point = null
         optimalPoint = null
         history.beginNode(depth)
@@ -50,6 +56,8 @@ internal class LpCheckedDirectionalHistory(
         val previous = scope
         if (previous == null || !compatible(previous, relaxation)) {
             history.clear(report = previous != null)
+            pendingConfirmation = null
+            confirmedVariable = null
             scope = relaxation
             scopeCutoff = cutoff
         }
@@ -83,14 +91,19 @@ internal class LpCheckedDirectionalHistory(
     fun recordChargedDecision(decision: SearchDecision, cancelled: ExecutionControl) {
         val expected = expectedFirst
         val variableAlternatives = expectedVariableAlternatives
+        val confirmed = expectedConfirmation
         if (expected == null && variableAlternatives == null) return
         expectedFirst = null
         proposedVariable = null
         expectedVariableAlternatives = null
+        expectedConfirmation = false
         if (cancelled()) return
         if (decision === expected) report(if (apply) "SIDE_COMMIT_CHANGED" else "SIDE_COMMIT_WITHHELD")
         if (variableAlternatives?.any { decision === it } == true) {
             report(if (apply && APPLY_VARIABLE) "VARIABLE_COMMIT_CHANGED" else "VARIABLE_COMMIT_WITHHELD")
+            if (confirmed) {
+                report(if (apply && APPLY_VARIABLE) "CONFIRMED_COMMIT_CHANGED" else "CONFIRMED_COMMIT_WITHHELD")
+            }
         }
     }
 
@@ -112,11 +125,7 @@ internal class LpCheckedDirectionalHistory(
         var available = false
         history.forEachCandidate({ !engine.params.cancellation() }) { candidate ->
             if (candidate == baseline) return@forEachCandidate
-            val open = when (candidate) {
-                is VarRef.Bool -> session.needsBoolDecision(candidate.varId)
-                is VarRef.IntVar -> session.needsIntDecision(candidate.varId)
-            }
-            if (!open) return@forEachCandidate
+            if (!open(session, candidate)) return@forEachCandidate
             val score = history.score(candidate, value(candidate))
             if (!score.isFinite()) return@forEachCandidate
             available = true
@@ -135,6 +144,7 @@ internal class LpCheckedDirectionalHistory(
         }
         val selected = if (apply && APPLY_VARIABLE) best else baseline
         proposedVariable = selected
+        proposedConfirmation = best == confirmedVariable
         report("VARIABLE_PROPOSAL")
         return selected
     }
@@ -198,16 +208,22 @@ internal class LpCheckedDirectionalHistory(
     }
 
     fun order(
-        engine: LpEngine, variable: VarRef, value: Double, alternatives: List<SearchDecision>,
+        engine: LpEngine, session: PropagationSession, variable: VarRef, alternatives: List<SearchDecision>,
+        value: (VarRef) -> Double,
     ): List<SearchDecision> {
-        val ordered = orderChildren(engine, variable, value, alternatives)
-        if (proposedVariable == variable && ordered.isNotEmpty()) expectedVariableAlternatives = ordered
+        val ordered = orderChildren(engine, session, variable, value(variable), alternatives, value)
+        if (proposedVariable == variable && ordered.isNotEmpty()) {
+            expectedVariableAlternatives = ordered
+            expectedConfirmation = proposedConfirmation
+        }
         proposedVariable = null
+        proposedConfirmation = false
         return ordered
     }
 
     private fun orderChildren(
-        engine: LpEngine, variable: VarRef, value: Double, alternatives: List<SearchDecision>,
+        engine: LpEngine, session: PropagationSession, variable: VarRef, value: Double, alternatives: List<SearchDecision>,
+        valueOf: (VarRef) -> Double,
     ): List<SearchDecision> {
         val current = point ?: return alternatives
         if (alternatives.size != 2 || !value.isFinite() || engine.params.cancellation() ||
@@ -221,7 +237,9 @@ internal class LpCheckedDirectionalHistory(
         val secondIsUp = side(variable, second, split) ?: return alternatives
         if (firstIsUp == secondIsUp) return alternatives
         if (!probesRetired && current === optimalPoint && !history.estimate(variable, value).isFinite()) {
-            initialize(engine, current, variable, value)
+            if (!confirmPending(engine, session, current, variable, valueOf)) {
+                initialize(engine, current, variable, value)
+            }
         }
         if (!history.hasValueHistory || !engine.ownsCheckedBranchPoint(current.model) ||
             engine.params.cancellation()
@@ -252,8 +270,49 @@ internal class LpCheckedDirectionalHistory(
             else -> null
         }
 
+    private fun open(session: PropagationSession, variable: VarRef): Boolean = when (variable) {
+        is VarRef.Bool -> session.needsBoolDecision(variable.varId)
+        is VarRef.IntVar -> session.needsIntDecision(variable.varId)
+    }
+
+    private fun confirmPending(
+        engine: LpEngine, session: PropagationSession, current: LpRelaxation, ordinary: VarRef,
+        value: (VarRef) -> Double,
+    ): Boolean {
+        val candidate = pendingConfirmation ?: return false
+        val anchor = current.model.exactState?.boundSnapshotIdentity ?: return false
+        if (candidate == ordinary || initializedParent === anchor || engine.params.cancellation()) return false
+        charge(8L)
+        probeWork += 8L
+        if (point !== current || !open(session, candidate) || history.hasUnconfirmedPair(ordinary) ||
+            !history.hasUnconfirmedPair(candidate, anchor)
+        ) return false
+        val point = value(candidate)
+        if (!fractional(candidate, point) || column(current, candidate) < 0) return false
+        if (candidate is VarRef.IntVar) {
+            val domain = session.intDomain(candidate.varId)
+            val split = floor(point).toLong()
+            if (domain.min > split || domain.max <= split) return false
+        }
+        if (probeAllowance(engine) - TARGET_WORK < MIN_WORK || engine.params.cancellation()) return false
+        initialize(engine, current, candidate, point, retainDeductions = false, confirming = true)
+        return true
+    }
+
+    private fun fractional(variable: VarRef, value: Double): Boolean {
+        if (!value.isFinite() || (variable is VarRef.Bool && value !in 0.0..1.0)) return false
+        val fraction = value - floor(value)
+        return minOf(fraction, 1.0 - fraction) > 1e-6
+    }
+
+    private fun column(current: LpRelaxation, variable: VarRef): Int = when (variable) {
+        is VarRef.IntVar -> current.intColOf.getOrElse(variable.varId) { -1 }
+        is VarRef.Bool -> current.boolColOf.getOrElse(variable.varId) { -1 }
+    }
+
     private fun initialize(
         engine: LpEngine, current: LpRelaxation, variable: VarRef, value: Double, retainDeductions: Boolean = true,
+        confirming: Boolean = false,
     ) {
         val anchor = current.model.exactState?.boundSnapshotIdentity ?: return
         if (initializedParent === anchor || engine.params.cancellation()) return
@@ -264,13 +323,8 @@ internal class LpCheckedDirectionalHistory(
         }
         charge(TARGET_WORK)
         probeWork += TARGET_WORK
-        if (variable is VarRef.Bool && value !in 0.0..1.0) return
-        val fraction = value - floor(value)
-        if (minOf(fraction, 1.0 - fraction) <= 1e-6) return
-        val column = when (variable) {
-            is VarRef.IntVar -> current.intColOf.getOrElse(variable.varId) { -1 }
-            is VarRef.Bool -> current.boolColOf.getOrElse(variable.varId) { -1 }
-        }
+        if (!fractional(variable, value)) return
+        val column = column(current, variable)
         if (column < 0) return
         val down = history.needsProbe(variable, false, anchor)
         val up = history.needsProbe(variable, true, anchor)
@@ -281,6 +335,10 @@ internal class LpCheckedDirectionalHistory(
             else -> return
         }
         initializedParent = anchor
+        if (confirming) {
+            pendingConfirmation = null
+            report("CONFIRM_OFFER")
+        }
         report("PROBE_OFFER_" + missing.name)
         val split = floor(value).toLong()
         val checked = engine.checkNumericalBranch(
@@ -292,6 +350,23 @@ internal class LpCheckedDirectionalHistory(
         if (!engine.ownsCheckedBranchPoint(current.model) || engine.params.cancellation()) return
         checked.down?.let { history.recordProbe(variable, value, false, it, anchor) }
         checked.up?.let { history.recordProbe(variable, value, true, it, anchor) }
+        if (checked.down != null && checked.up != null) {
+            if (confirming) {
+                report("CONFIRM_BOTH_CHECKED")
+                probeWork += 2L
+                if (history.score(variable, value).isFinite()) {
+                    confirmedVariable = variable
+                    report("CONFIRM_RELIABLE")
+                }
+            } else if (retainDeductions) {
+                charge(2L)
+                probeWork += 2L
+                if (history.hasUnconfirmedPair(variable)) {
+                    pendingConfirmation = variable
+                    report("CONFIRM_SEEDED")
+                }
+            }
+        }
     }
 
     private fun probeAllowance(engine: LpEngine): Long {
@@ -317,6 +392,10 @@ internal class LpCheckedDirectionalHistory(
         expectedFirst = null
         proposedVariable = null
         expectedVariableAlternatives = null
+        pendingConfirmation = null
+        confirmedVariable = null
+        proposedConfirmation = false
+        expectedConfirmation = false
     }
 
     private fun report(stage: String) = observe("NUMERICAL_CHECKED_HISTORY_" + stage)
