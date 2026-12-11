@@ -81,6 +81,7 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.PollStride
 import com.eignex.klause.util.PrimaryWorkerStage
 import com.eignex.klause.util.WorkMeter
+import com.eignex.klause.util.activePrimaryWorkerClock
 import com.eignex.klause.util.measurePrimaryWorkerCost
 import com.eignex.klause.util.observePrimaryWorkerCheck
 import com.eignex.util.collections.IntArrayList
@@ -1853,12 +1854,21 @@ class ExactLiraSearchComponent internal constructor(
         return ComponentResult.Consistent
     }
 
-    private fun solvePrimaryLp(claim: LpClaim) =
-        measurePrimaryWorkerCost(PrimaryWorkerStage.LP_QUERY) {
+    private fun solvePrimaryLp(claim: LpClaim) = run {
+        val clock = activePrimaryWorkerClock
+        clock?.beginQuery()
+        val result = measurePrimaryWorkerCost(PrimaryWorkerStage.LP_QUERY) {
             lp.solve(sparsePointRecovery = true, claim = claim).also {
                 primaryLpObserver?.observeDualLeavingPricing(lp.lastMetrics)
             }
         }
+        if (clock != null) {
+            val metrics = lp.lastMetrics
+            clock.endQuery(claim.name, result?.verdict?.name ?: "NO_RESULT", result?.exactPrimal != null,
+                result?.certificationReused == true, metrics.pivots, metrics.workOps)
+        }
+        result
+    }
 
     private fun tryIntegerDifference(context: SearchContext): ComponentResult? {
         val difference = integerDifference ?: return null

@@ -6,6 +6,7 @@ internal enum class PrimaryWorkerStage {
     OTHER, SOURCE_ASSERT, SOURCE_INSTALL, SOURCE_SCOPE, SOURCE_BUILD, SOURCE_BATCH,
     TERM_PREPARE, DEFINITION_APPEND, BOUND_COMMIT, EXACT_TRAIL_BATCH, GUARD_PRODUCTION,
     LP_QUERY, LP_PREPARE, OWNER_ADOPT, OWNER_APPLY, OWNER_PROJECTION, OWNER_REFRESH, LP_REFACTOR,
+    LP_FLOAT_SOLVE, LP_CERTIFY_BOUND_CONFLICT, LP_CERTIFY_MODEL, LP_CERTIFY,
 }
 
 internal class PrimaryWorkerClock {
@@ -18,10 +19,18 @@ internal class PrimaryWorkerClock {
     private val checkStartCalls = IntArray(PrimaryWorkerStage.entries.size)
     private var checks = 0
     private val observations = ArrayList<CheckObservation>()
+    private val queryStartElapsed = LongArray(PrimaryWorkerStage.entries.size)
+    private val queryStartCalls = IntArray(PrimaryWorkerStage.entries.size)
+    private val queries = ArrayList<QueryObservation>()
     var transitionNanos = 0L
         private set
 
     private class CheckObservation(val index: Int, val depth: Int, val elapsed: LongArray, val calls: IntArray)
+
+    private class QueryObservation(
+        val check: Int, val claim: String, val verdict: String, val point: Boolean, val reused: Boolean,
+        val pivots: Int, val work: Long, val elapsed: LongArray, val calls: IntArray,
+    )
 
     private fun charge(): Long {
         val now = origin.elapsedNow().inWholeNanoseconds
@@ -59,6 +68,19 @@ internal class PrimaryWorkerClock {
         }
     }
 
+    fun beginQuery() {
+        charge()
+        elapsed.copyInto(queryStartElapsed)
+        calls.copyInto(queryStartCalls)
+    }
+
+    fun endQuery(claim: String, verdict: String, point: Boolean, reused: Boolean, pivots: Int, work: Long) {
+        charge()
+        queries += QueryObservation(checks, claim, verdict, point, reused, pivots, work,
+            LongArray(elapsed.size) { elapsed[it] - queryStartElapsed[it] },
+            IntArray(calls.size) { calls[it] - queryStartCalls[it] })
+    }
+
     private fun buckets(times: LongArray, visits: IntArray): String = PrimaryWorkerStage.entries
         .filter { times[it.ordinal] > 0L || visits[it.ordinal] > 0 }
         .joinToString(",") { "${it.name}:${visits[it.ordinal]}:${times[it.ordinal]}" }
@@ -70,6 +92,12 @@ internal class PrimaryWorkerClock {
         for (check in observations) {
             val costs = buckets(check.elapsed, check.calls)
             println("PRIMARY_WORKER_CHECK phase=$phase slice=$slice check=${check.index} depth=${check.depth} stages=$costs")
+        }
+        for ((index, query) in queries.withIndex()) {
+            val costs = buckets(query.elapsed, query.calls)
+            println("PRIMARY_WORKER_QUERY phase=$phase slice=$slice query=${index + 1} check=${query.check} " +
+                "claim=${query.claim} verdict=${query.verdict} point=${query.point} reused=${query.reused} " +
+                "pivots=${query.pivots} work=${query.work} stages=$costs")
         }
     }
 

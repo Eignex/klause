@@ -315,7 +315,10 @@ internal class LpScopedSolver(
             return null
         }
         if (state.conflict != null) discardFloatProgress()
-        certifyBoundConflict(state, token, context.certificationPolicy, observer, claim)?.let {
+        val boundConflict = measurePrimaryWorkerCost(PrimaryWorkerStage.LP_CERTIFY_BOUND_CONFLICT) {
+            certifyBoundConflict(state, token, context.certificationPolicy, observer, claim)
+        }
+        boundConflict?.let {
             if (token()) return null
             lastResult = it
             lastMetrics = LpSolveMetrics()
@@ -323,32 +326,37 @@ internal class LpScopedSolver(
             return it
         }
         val attempt = solveFloat(warm, token) ?: return null
-        val certified = certifyLpResult(
-            requireNotNull(state.ownerWorkingModel()),
-            attempt.first,
-            attempt.second,
-            token,
-            policy = context.certificationPolicy,
-            counterResults = counterResults ?: checkedResults,
-            continuationCache = continuationCache,
-            continuationLimits = continuationLimits,
-            fullContinuation = fullContinuation,
-            observer = observer,
-            sparsePointRecovery = sparsePointRecovery,
-            claim = claim,
-            refinement = LpRefinementRequest(
-                this,
-                refinementCache,
-                refinementLimits,
-                workLimit,
-                iterationLimit,
-                preparationWork,
-                lastMetrics,
-                onBasisVerification = context.onRefinementBasisVerification,
-            ),
-            reconstructionLimits = context.reconstructionLimits,
-            basisLimits = context.basisLimits,
-        )
+        val certified = measurePrimaryWorkerCost(PrimaryWorkerStage.LP_CERTIFY) {
+            val exactModel = measurePrimaryWorkerCost(PrimaryWorkerStage.LP_CERTIFY_MODEL) {
+                requireNotNull(state.ownerWorkingModel())
+            }
+            certifyLpResult(
+                exactModel,
+                attempt.first,
+                attempt.second,
+                token,
+                policy = context.certificationPolicy,
+                counterResults = counterResults ?: checkedResults,
+                continuationCache = continuationCache,
+                continuationLimits = continuationLimits,
+                fullContinuation = fullContinuation,
+                observer = observer,
+                sparsePointRecovery = sparsePointRecovery,
+                claim = claim,
+                refinement = LpRefinementRequest(
+                    this,
+                    refinementCache,
+                    refinementLimits,
+                    workLimit,
+                    iterationLimit,
+                    preparationWork,
+                    lastMetrics,
+                    onBasisVerification = context.onRefinementBasisVerification,
+                ),
+                reconstructionLimits = context.reconstructionLimits,
+                basisLimits = context.basisLimits,
+            )
+        }
         if (token()) return null
         lastResult = certified
         return certified
@@ -511,11 +519,13 @@ internal class LpScopedSolver(
                     LpFloatAllowance(workLimit, iterationLimit)
                 } else null
                 observeFloatQuery(current, current === previous, queryAllowance, token, LpQueryRoute.SCOPED_FLOAT)
-                when {
-                    warm == null -> current.resolveBounds(queryAllowance)
-                    allowance != null && current is PersistentLpSolver ->
-                        current.withFloatAllowance(allowance) { current.solve(warm) }
-                    else -> current.solve(warm)
+                measurePrimaryWorkerCost(PrimaryWorkerStage.LP_FLOAT_SOLVE) {
+                    when {
+                        warm == null -> current.resolveBounds(queryAllowance)
+                        allowance != null && current is PersistentLpSolver ->
+                            current.withFloatAllowance(allowance) { current.solve(warm) }
+                        else -> current.solve(warm)
+                    }
                 }.also {
                     lastFloatTermination = current.lastTermination
                 }
