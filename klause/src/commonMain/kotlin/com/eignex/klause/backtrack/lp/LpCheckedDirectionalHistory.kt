@@ -25,6 +25,7 @@ internal class LpCheckedDirectionalHistory(
     private var variableCensusParent: Any? = null
     private var scopeCutoff = Double.NaN
     private var cutoff = Double.NaN
+    private var uncappedEpoch = 0
     private var expectedFirst: SearchDecision? = null
     private var proposedVariable: VarRef? = null
     private var expectedVariableAlternatives: List<SearchDecision>? = null
@@ -49,6 +50,7 @@ internal class LpCheckedDirectionalHistory(
         charge(4L)
         val previous = scope
         if (previous == null || !compatible(previous, relaxation)) {
+            if (cutoff == Double.POSITIVE_INFINITY) uncappedEpoch++
             if (previous != null) traceUncapped("SCOPE_CHANGED")
             history.clear(report = previous != null)
             scope = relaxation
@@ -243,6 +245,8 @@ internal class LpCheckedDirectionalHistory(
             if (readiness == "WHOLE_WORK") {
                 traceUncapped("WORKSTOP_PROBE_GRANT_${probeAllowance(engine)}")
                 traceUncapped("WORKSTOP_NODE_CHARGED_${engine.pendingNodeSolveWork()}")
+                val kind = if (variable is VarRef.Bool) "BOOL" else "INT"
+                traceUncapped("WORKSTOP_VARIABLE_${uncappedEpoch}_${kind}_${variable.varId}")
             }
         }
         if (!probesRetired && current === optimalPoint && !history.estimate(variable, value).isFinite()) {
