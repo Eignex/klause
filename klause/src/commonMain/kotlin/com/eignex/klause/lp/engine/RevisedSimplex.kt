@@ -1787,18 +1787,20 @@ internal class RevisedSimplex(
         adjustedRhs(basicRhs)
         work.add(m.toLong() + numVars)
         var violations = 0
-        val violatedRows = BooleanArray(m) { row ->
+        val openingViolations = DoubleArray(m) { row ->
             val logical = model.slackCol(row)
             val value = basicRhs[row]
-            val below = model.hasFiniteLower(logical) && value < numerical.lowerD(logical) - feasibilityTolerance
-            val violated = below ||
-                (model.hasFiniteUpper(logical) && value > numerical.upperD(logical) + feasibilityTolerance)
-            if (violated) violations++
-            violated
+            val lower = if (model.hasFiniteLower(logical)) numerical.lowerD(logical) else Double.NEGATIVE_INFINITY
+            val upper = if (model.hasFiniteUpper(logical)) numerical.upperD(logical) else Double.POSITIVE_INFINITY
+            when {
+                value < lower - feasibilityTolerance -> (lower - value).also { violations++ }
+                value > upper + feasibilityTolerance -> (value - upper).also { violations++ }
+                else -> 0.0
+            }
         }
         // A sparse leaving set already lets the dual phase price carried values without scanning the basis.
         if (violations == 0 || DualLeavingPricing.admitsIndex(m, violations)) return true
-        val attempt = triangularCrashBasis(model, cancellation, offered - (work.ops - before), violatedRows)
+        val attempt = triangularCrashBasis(model, cancellation, offered - (work.ops - before), openingViolations)
         work.add(attempt.metrics.workOps)
         val basis = attempt.basis ?: return true
         if (!resourcesRemain(progress)) return true

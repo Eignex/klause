@@ -31,10 +31,10 @@ internal fun triangularCrashBasis(
     model: LpModel,
     cancellation: ExecutionControl = ExecutionControl.Never,
     workLimit: Long = 0L,
-    violatedRows: BooleanArray? = null,
+    openingViolations: DoubleArray? = null,
 ): CrashBasisAttempt {
     require(workLimit >= 0L)
-    require(violatedRows == null || violatedRows.size == model.m)
+    require(openingViolations == null || openingViolations.size == model.m)
     var work = 0L
     var candidates = 0
     var selectedCount = 0
@@ -76,7 +76,7 @@ internal fun triangularCrashBasis(
     val uncovered = BooleanArray(model.m) { true }
     val selected = BooleanArray(model.n)
     val headings = IntArray(model.m) { model.slackCol(it) }
-    if (violatedRows != null) {
+    if (openingViolations != null) {
         passes++
         val sortWork = model.n.toLong() * (1L + Int.SIZE_BITS - model.n.countLeadingZeroBits())
         if (workLimit > 0L && sortWork > workLimit - work) {
@@ -92,26 +92,32 @@ internal fun triangularCrashBasis(
             if (!charge(2L * rows.size + 1L)) return result(decline = CrashBasisDecline.RESOURCE_LIMIT)
             var pivotRow = -1
             var pivotMagnitude = 0.0
+            var bestScore = -1.0
             var largestMagnitude = 0.0
+            for (value in values) largestMagnitude = maxOf(largestMagnitude, abs(value))
+            if (!largestMagnitude.isFinite()) continue
             for (index in rows.indices) {
                 val magnitude = abs(values[index])
-                largestMagnitude = maxOf(largestMagnitude, magnitude)
                 val row = rows[index]
-                if (uncovered[row] && violatedRows[row] && magnitude > pivotMagnitude) {
+                if (!uncovered[row] || openingViolations[row] <= 0.0) continue
+                val ratio = magnitude / largestMagnitude
+                if (ratio < MIN_CRASH_PIVOT_RATIO) continue
+                val score = openingViolations[row] * ratio
+                if (score > bestScore || (score == bestScore && magnitude > pivotMagnitude)) {
+                    bestScore = score
                     pivotRow = row
                     pivotMagnitude = magnitude
                 }
             }
-            if (pivotRow < 0 || !largestMagnitude.isFinite() ||
-                pivotMagnitude / largestMagnitude < MIN_CRASH_PIVOT_RATIO
-            ) continue
+            if (pivotRow < 0) continue
+            if (!charge(rows.size.toLong())) return result(decline = CrashBasisDecline.RESOURCE_LIMIT)
             // Later structural rows must have zero entries in this column. The other rows keep their logicals.
             for (row in rows) uncovered[row] = false
             headings[pivotRow] = column
             selectedCount++
         }
     }
-    while (violatedRows == null) {
+    while (openingViolations == null) {
         passes++
         var bestColumn = -1
         var bestRow = -1
