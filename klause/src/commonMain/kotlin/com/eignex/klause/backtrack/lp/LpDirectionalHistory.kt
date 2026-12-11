@@ -10,6 +10,7 @@ internal class LpDirectionalHistory(
     private val observe: (String) -> Unit,
     private val maxAge: Long = 256L,
     private val charge: (Long) -> Unit = {},
+    private val remainsFresh: (Long, Boolean) -> Boolean = { _, recent -> recent },
 ) {
     private class Direction {
         var count = 0
@@ -61,11 +62,11 @@ internal class LpDirectionalHistory(
 
     val retainedEntries: Int get() = gains.size + parentCount
 
-    val hasReliableHistory: Boolean get() = reliableStamp >= 0L && stamp - reliableStamp <= maxAge
+    val hasReliableHistory: Boolean get() = reliableStamp >= 0L && fresh(reliableStamp)
 
-    val hasValueHistory: Boolean get() = valueStamp >= 0L && stamp - valueStamp <= maxAge
+    val hasValueHistory: Boolean get() = valueStamp >= 0L && fresh(valueStamp)
 
-    val hasCollectionHistory: Boolean get() = collectionStamp >= 0L && stamp - collectionStamp <= maxAge
+    val hasCollectionHistory: Boolean get() = collectionStamp >= 0L && fresh(collectionStamp)
 
     val hasObservations: Boolean get() = observed
 
@@ -127,7 +128,23 @@ internal class LpDirectionalHistory(
         recordGain(variable, up, gain, scope, probe = true)
     }
 
-    private fun recordGain(variable: VarRef, up: Boolean, normalized: Double, scope: Any?, probe: Boolean) {
+    fun introduceCheckedProbeSeed(
+        variable: VarRef, scope: Any, priorScope: Any, observedAt: Long, down: Double, up: Double,
+    ) {
+        if (pointScope !== scope || priorScope === scope || !fresh(observedAt)) return
+        val history = gains[variable]
+        if (history != null) {
+            expire(history.down)
+            expire(history.up)
+            if (history.down.count > 0 || history.up.count > 0) return
+        }
+        recordGain(variable, false, down, priorScope, probe = true, observedAt = observedAt)
+        recordGain(variable, true, up, priorScope, probe = true, observedAt = observedAt)
+    }
+
+    private fun recordGain(
+        variable: VarRef, up: Boolean, normalized: Double, scope: Any?, probe: Boolean, observedAt: Long = stamp,
+    ) {
         val history = gains.getOrPut(variable) { Gains(variable) }
         expire(history.down)
         expire(history.up)
@@ -142,7 +159,7 @@ internal class LpDirectionalHistory(
         direction.previousStamp = direction.stamp
         direction.latest = normalized
         direction.count = minOf(direction.count + 1, RELIABILITY)
-        direction.stamp = stamp
+        direction.stamp = observedAt
         observed = true
         if (history.down.count > 0 && history.up.count > 0 && history.down.count != history.up.count) {
             val majority = if (history.down.count > history.up.count) history.down else history.up
@@ -158,6 +175,7 @@ internal class LpDirectionalHistory(
                 if (history.down.gain > 0.0 && history.up.gain > 0.0) {
                     reliableStamp = maxOf(reliableStamp, pairStamp)
                     index(history)
+                    if (remainsFresh(pairStamp, false)) observe("RESTART_CONFIRMED")
                 }
             } else observe("UNSTABLE")
         }
@@ -326,20 +344,22 @@ internal class LpDirectionalHistory(
     }
 
     private fun expire(direction: Direction) {
-        if (direction.count > 0 && stamp - direction.stamp > maxAge) {
+        if (direction.count > 0 && !fresh(direction.stamp)) {
             direction.count = 0
             direction.latestScope = null
             direction.previousScope = null
             direction.latest = 0.0
             direction.previous = 0.0
             observe("EXPIRED")
-        } else if (direction.count >= RELIABILITY && stamp - direction.previousStamp > maxAge) {
+        } else if (direction.count >= RELIABILITY && !fresh(direction.previousStamp)) {
             direction.count = 1
             direction.previousScope = null
             direction.previous = 0.0
             observe("EXPIRED")
         }
     }
+
+    private fun fresh(stamp: Long): Boolean = remainsFresh(stamp, this.stamp - stamp <= maxAge)
 
     private companion object {
         const val MAX_DEPTH = 128

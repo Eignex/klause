@@ -488,6 +488,10 @@ gains from checked numerical LP bounds at the parent and its immediate children.
 The history is scoped to the retained model, active rows, objective, cutoff and
 column mapping. Each directional estimate draws its two observations from
 separate parent snapshots.
+Successive sparse restart windows can carry a paid seed under the same LP
+scope. These seeds stay separate from ordinary probe admission and ranking.
+A new paid bilateral check can corroborate an agreeing seed from a distinct
+parent while the checked-point and search-node lifetimes still hold.
 
 The ordinary variable supplies the reference score when both directions are
 reliable. An open candidate can replace it when its checked directional history

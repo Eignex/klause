@@ -1,6 +1,8 @@
 package com.eignex.klause.backtrack.lp
 
 import com.eignex.klause.lp.bounding.LpEngine
+import com.eignex.klause.lp.engine.LpExactState
+import com.eignex.klause.lp.engine.LpNumericalDirectionalBounds
 import com.eignex.klause.lp.engine.LpProbeDirections
 import com.eignex.klause.lp.relaxation.LpRelaxation
 import com.eignex.klause.propagation.PropagationSession
@@ -14,9 +16,14 @@ internal class LpCheckedDirectionalHistory(
     private val observe: (String) -> Unit,
     private val charge: (Long) -> Unit,
 ) {
-    private val history = LpDirectionalHistory(::report, charge = charge)
+    private val restartWindow = LpCheckedRestartWindow()
+    private val history = LpDirectionalHistory(::report, charge = charge, remainsFresh = restartWindow::fresh)
     private var scope: LpRelaxation? = null
     private var point: LpRelaxation? = null
+    private var pointBound = Double.NaN
+    private var seeds: MutableMap<VarRef, ProbeSeed>? = null
+    private var carriedSeeds: Map<VarRef, ProbeSeed>? = null
+    private var pendingSeeds: RestartSeedTransfer? = null
     private var optimalPoint: LpRelaxation? = null
     private var initializedParent: Any? = null
     private var probeWork = 0L
@@ -30,11 +37,13 @@ internal class LpCheckedDirectionalHistory(
     private var expectedVariableAlternatives: List<SearchDecision>? = null
 
     fun beginNode(depth: Int, bound: Double) {
+        restartWindow.beginNode()
         cutoff = bound
         expectedFirst = null
         proposedVariable = null
         expectedVariableAlternatives = null
         point = null
+        pointBound = Double.NaN
         optimalPoint = null
         history.beginNode(depth)
     }
@@ -50,10 +59,22 @@ internal class LpCheckedDirectionalHistory(
         val previous = scope
         if (previous == null || !compatible(previous, relaxation)) {
             history.clear(report = previous != null)
+            val transfer = pendingSeeds
+            pendingSeeds = null
+            seeds = null
+            carriedSeeds = null
+            if (transfer != null && compatible(transfer.scope, relaxation)) {
+                carriedSeeds = transfer.seeds
+                report("RESTART_MATCHED")
+            } else {
+                restartWindow.clearPoints()
+            }
             scope = relaxation
             scopeCutoff = cutoff
         }
+        restartWindow.checkedPoint()
         point = relaxation
+        pointBound = bound
         history.record(bound, state.boundSnapshotIdentity)
     }
 
@@ -290,8 +311,53 @@ internal class LpCheckedDirectionalHistory(
             metrics.decline?.let { report("PROBE_DECLINE_" + it.name) }
         } ?: return
         if (!engine.ownsCheckedBranchPoint(current.model) || engine.params.cancellation()) return
+        acceptBilateralSeed(current, variable, value, checked)
+        if (!engine.ownsCheckedBranchPoint(current.model) || engine.params.cancellation()) return
         checked.down?.let { history.recordProbe(variable, value, false, it, anchor) }
         checked.up?.let { history.recordProbe(variable, value, true, it, anchor) }
+    }
+
+    private fun acceptBilateralSeed(
+        current: LpRelaxation, variable: VarRef, value: Double, checked: LpNumericalDirectionalBounds,
+    ) {
+        if (!restartWindow.collectsSeeds) return
+        val fraction = value - floor(value)
+        val lower = checked.down ?: return
+        val upper = checked.up ?: return
+        val down = (lower - pointBound) / fraction
+        val up = (upper - pointBound) / (1.0 - fraction)
+        if (!down.isFinite() || !up.isFinite() || down <= 0.0 || up <= 0.0) return
+        val state = current.model.exactState ?: return
+        val signature = boundsFingerprint(state)
+        charge(8L)
+        if (point !== current) return
+        val prior = carriedSeeds?.get(variable)
+        if (prior != null && restartWindow.canCarry(prior.stamp) &&
+            signature != prior.bounds && agrees(prior.down, down) && agrees(prior.up, up)
+        ) {
+            history.introduceCheckedProbeSeed(
+                variable, state.boundSnapshotIdentity, prior.parent, prior.stamp, prior.down, prior.up,
+            )
+        }
+        val retained = seeds ?: HashMap<VarRef, ProbeSeed>().also { seeds = it }
+        retained[variable] = ProbeSeed(state.boundSnapshotIdentity, restartWindow.node, signature, down, up)
+    }
+
+    private fun agrees(first: Double, second: Double): Boolean = maxOf(first, second) <= 2.0 * minOf(first, second)
+
+    private fun boundsFingerprint(state: LpExactState): Int {
+        val model = state.model
+        charge(12L * model.n)
+        var result = 0
+        for (index in 0 until model.n) {
+            val bounds = model.column(index).bounds
+            val lower = bounds.lower
+            val upper = bounds.upper
+            result = 31 * result + (lower?.number?.value?.hashCode() ?: 0)
+            result = 31 * result + (upper?.number?.value?.hashCode() ?: 0)
+            result = 31 * result + (if (lower?.strict == true) 1 else 0) + (if (upper?.strict == true) 2 else 0)
+        }
+        return result
     }
 
     private fun probeAllowance(engine: LpEngine): Long {
@@ -303,14 +369,26 @@ internal class LpCheckedDirectionalHistory(
 
     fun infeasible() {
         point = null
+        pointBound = Double.NaN
         optimalPoint = null
         history.infeasible()
     }
 
-    fun clear() {
+    fun clear(searchRestart: Boolean = false) {
+        val mayTransfer = searchRestart && restartWindow.restart()
+        val current = scope
+        val retained = seeds
+        pendingSeeds = if (mayTransfer && current != null && !retained.isNullOrEmpty()) {
+            report("RESTART_SEEDS")
+            RestartSeedTransfer(current, retained)
+        } else null
+        seeds = null
+        carriedSeeds = null
+        if (pendingSeeds == null) restartWindow.clearPoints()
         if (scope != null) history.clear()
         scope = null
         point = null
+        pointBound = Double.NaN
         optimalPoint = null
         initializedParent = null
         variableCensusParent = null
@@ -320,6 +398,10 @@ internal class LpCheckedDirectionalHistory(
     }
 
     private fun report(stage: String) = observe("NUMERICAL_CHECKED_HISTORY_" + stage)
+
+    private class ProbeSeed(val parent: Any, val stamp: Long, val bounds: Int, val down: Double, val up: Double)
+
+    private class RestartSeedTransfer(val scope: LpRelaxation, val seeds: Map<VarRef, ProbeSeed>)
 
     private companion object {
         const val APPLY_VARIABLE = true
