@@ -434,7 +434,7 @@ class OpenTheoryEngine internal constructor(
                     it.deferAlternatePartialNumericalChecks()
                     it.useSourcePolarityForOpeningPoint()
                     it.useViolatedLogicalCrashAtOpening()
-                    it.useRetainedRootGuardScreen(model.factors, publish = true)
+                    params.openGuardProbe?.let { assumption -> it.useRetainedRootGuardScreen(assumption) }
                 }
             }
             planned.session.bindOpenTheoryWork(work)

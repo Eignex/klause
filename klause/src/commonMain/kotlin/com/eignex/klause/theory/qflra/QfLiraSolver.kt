@@ -1,6 +1,5 @@
 package com.eignex.klause.theory.qflra
 
-import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.LinearForm
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.LinearRow
@@ -230,7 +229,7 @@ class ExactLiraSearchComponent internal constructor(
     private var useSourcePolarityAtOpening = false
     private var crashViolatedLogicalsAtOpening = false
     private var firstNumericalQuery = true
-    private var retainedRootGuardFactors: Array<Factor>? = null
+    private var retainedRootGuardAssumption: Int? = null
     private var publishRetainedRootGuard = false
     private var useSourcePolarityForRetainedPoint = false
     private var deferPartialNumericalChecks = false
@@ -420,9 +419,9 @@ class ExactLiraSearchComponent internal constructor(
         useSourcePolarityAtOpening = true
     }
 
-    internal fun useRetainedRootGuardScreen(factors: Array<Factor>, publish: Boolean = false) {
+    internal fun useRetainedRootGuardScreen(assumption: Int, publish: Boolean = false) {
         check(context == null)
-        retainedRootGuardFactors = factors
+        retainedRootGuardAssumption = assumption
         publishRetainedRootGuard = publish
     }
 
@@ -1372,6 +1371,11 @@ class ExactLiraSearchComponent internal constructor(
         when (decision) {
             is SearchDecision.Bool -> {
                 val variable = decision.literal ushr 1
+                val guard = retainedRootGuardAssumption
+                if (guard != null && variable == Lit.variable(guard) && bools[variable] == UNASSIGNED) {
+                    println("RETAINED_GUARD_TRAIL literal=${decision.literal} level=${context.decisionLevel} " +
+                        "remaining=$unassignedBooleans")
+                }
                 if (incrementalSourceRows) changedSourceBooleans += variable
                 if (completeTraversalObserved && bools[variable] == UNASSIGNED) {
                     unassignedBooleans--
@@ -1822,7 +1826,7 @@ class ExactLiraSearchComponent internal constructor(
         if (candidate != null) {
             retainedLpPoint = system.retainCertifiedPoint(checkNotNull(result.witness))
             useSourcePolarityForRetainedPoint = sourcePolarity
-            if (sourcePolarity) guardImplication = retainedRootGuardImplication(checkNotNull(retainedLpPoint), context)
+            if (sourcePolarity) guardImplication = retainedRootGuardImplication(context)
         }
         unconsumedLpPoint = candidate
         val marginConflict = system.usesStrictMargin && result.lowerBound?.let { it >= BigFraction.ZERO } == true
@@ -1863,10 +1867,8 @@ class ExactLiraSearchComponent internal constructor(
             primaryLpObserver?.observeDualLeavingPricing(lp.lastMetrics)
         }
 
-    private fun retainedRootGuardImplication(
-        point: List<BigFraction>, context: SearchContext,
-    ): Pair<Int, SearchExplanation>? {
-        val factors = retainedRootGuardFactors ?: return null
+    private fun retainedRootGuardImplication(context: SearchContext): Pair<Int, SearchExplanation>? {
+        val assumption = retainedRootGuardAssumption ?: return null
         val root = lp.state?.takeIf { it.depth == 0 && context.decisionLevel == 0 } ?: return null
         val parent = operationStop
         val cap = minOf(250_000L, parent.admission?.quotaAvailable?.div(4) ?: Long.MAX_VALUE)
@@ -1874,7 +1876,10 @@ class ExactLiraSearchComponent internal constructor(
         val start = TimeSource.Monotonic.markNow()
         val funding = ArithmeticBudget(parent, cap)
         val rows = partialLinearCandidateRows() ?: return null
-        val order = preparedRootGuardOrder(factors, rows, bools, point, funding)
+        val selected = preparedRootGuardChoice(rows, bools, assumption, funding)
+        val order = listOfNotNull(selected)
+        println("RETAINED_GUARD_SELECTION assumed=$assumption eligible=${selected != null} " +
+            "factor=${selected?.address?.factor} row=${selected?.address?.row}")
         val ordering = funding.spent
         val token = object : ExecutionControl(funding) {
             override val accounting: WorkMeter? get() = null
@@ -1953,6 +1958,8 @@ class ExactLiraSearchComponent internal constructor(
                     checked != null -> "NEGATIVE_BOUND"
                     else -> reason ?: "OWNER"
                 }
+                println("RETAINED_GUARD_SIDE assumed=${choice.assumption} column=${bound.column} " +
+                    "upper=${bound.upper} outcome=$outcome")
                 outcomes[outcome] = (outcomes[outcome] ?: 0) + 1
                 if (outcome == "ALLOWANCE") break
             }

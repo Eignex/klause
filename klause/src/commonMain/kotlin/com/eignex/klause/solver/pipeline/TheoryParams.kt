@@ -109,6 +109,7 @@ data class TheoryParams(
     val sourceCutBranching: Boolean = false,
     /** Move a pre-incumbent joint repair center using paid conditional refutation advice. */
     val sourceRefutationCenterStep: Boolean = false,
+    internal val openGuardProbe: Int? = null,
 ) {
     init {
         require(!sourceRefutationResolution) { "source-refutation-resolution has been removed" }
@@ -125,5 +126,6 @@ data class TheoryParams(
         require(lbdGlue >= 0) { "glue threshold must not be negative" }
         require(openHintFlips == null || openHintFlips >= 0) { "hint allowance must not be negative" }
         require(openHintMinSplits >= 1) { "hint split threshold must be positive" }
+        require(openGuardProbe == null || openGuardProbe >= 0) { "open guard probe literal must not be negative" }
     }
 }

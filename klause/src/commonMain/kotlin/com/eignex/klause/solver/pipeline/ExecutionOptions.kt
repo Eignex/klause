@@ -253,6 +253,8 @@ class ExecutionOption<T> private constructor(internal val id: String, private va
         val openLinearIncremental: ExecutionOption<Boolean> =
             ExecutionOption("open-linear-incremental", ValueKind.BOOLEAN)
 
+        internal val openGuardProbe: ExecutionOption<Int> = ExecutionOption("open-guard-probe", ValueKind.INT)
+
         /** Optional open Boolean hint producer allowance. */
         val openHintFlips: ExecutionOption<Long> = ExecutionOption("open-hint-flips", ValueKind.LONG)
 
@@ -679,7 +681,7 @@ class ExecutionOption<T> private constructor(internal val id: String, private va
                 nraWorkLimit, nraDenseCoefficients, nraMatrixCells, niaCandidates, niaMoves,
                 niaCellRefinement, niaCellReuse, niaCellSteering, niaIntegerRoots, niaResidues,
                 maxFlips, maxInstructions, alnsIterations, sharedRestart, openBranching,
-                openHintFlips, openHintMinSplits, openLinearIncremental,
+                openHintFlips, openHintMinSplits, openLinearIncremental, openGuardProbe,
                 maxDecisions, luby, adaptiveRestart, emaRestart, modeSwitchingRestart,
                 phaseSaving, targetPhasing, solutionPhasing, rephaseInterval, maxLearned,
                 learnedMemoryBytes, learnedMemoryWork, learnedMemoryScratchBytes,

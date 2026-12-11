@@ -58,7 +58,7 @@ internal fun bindSourceExecutionControls(
     val stop = invocation.cancellation.withAccounting(owner).includingStop(cancellation).includingStop(timeout)
     val companions = invocation.requestsFiniteNumericalCompanions
     val finiteOptions = options.withoutPresolve().without(
-        "node-limit", "dry-run-presolve", "open-linear-incremental",
+        "node-limit", "dry-run-presolve", "open-linear-incremental", "open-guard-probe",
     ).let {
         if (companions) it.withoutSourceCompanionControls() else it
     }
@@ -138,6 +138,7 @@ internal fun bindSourceExecutionControls(
             openHintFlips = reader[ExecutionOption.openHintFlips],
             openBranching = reader[ExecutionOption.openBranching] ?: defaults.openBranching,
             openLinearIncremental = reader[ExecutionOption.openLinearIncremental] ?: defaults.openLinearIncremental,
+            openGuardProbe = reader[ExecutionOption.openGuardProbe],
             openHintMinSplits = reader[ExecutionOption.openHintMinSplits] ?: defaults.openHintMinSplits,
             timeout = timeout, cancellation = stop, nodeBudget = budget,
             alnsIterations = iterations, randomSeed = seed, maxFlips = flips, maxInstructions = instructions,
@@ -276,7 +277,7 @@ private fun FiniteSolveRequest.withSourceControls(
         executionOptions = policy.options(
             engine,
             executionOptions.withoutPresolve().without(
-                "node-limit", "dry-run-presolve", "open-linear-incremental",
+                "node-limit", "dry-run-presolve", "open-linear-incremental", "open-guard-probe",
             ).let {
                 if (numericalCompanions) it.withoutSourceCompanionControls() else it
             }.overriddenBy(options),
