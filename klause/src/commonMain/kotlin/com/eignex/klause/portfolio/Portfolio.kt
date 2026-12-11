@@ -2,8 +2,8 @@
 
 package com.eignex.klause.portfolio
 
-import com.eignex.klause.backtrack.ResumableMinimize
 import com.eignex.klause.ir.EffectiveSourceSemantics
+import com.eignex.klause.solver.FiniteModelTraceSearch
 import com.eignex.klause.solver.GapBoundedSearch
 import com.eignex.klause.solver.IncumbentBootstrapSearch
 import com.eignex.klause.solver.InstructionSlicedSearch
@@ -638,10 +638,9 @@ class Portfolio(
                     0L
                 }
                 val slice = claim.proofSlice
-                val observedSearch = if (slice != null) handle as? ResumableMinimize else null
+                val observedSearch = if (slice != null) handle as? FiniteModelTraceSearch else null
                 if (observedSearch != null && slice != null) {
-                    slice.modelProbeAvailable = true
-                    observedSearch.onFiniteModel = slice::recordModel
+                    slice.modelProbeAvailable = observedSearch.installFiniteModelObserver(slice::recordModel)
                 }
                 // A terminal verdict means the arm finished; null means the slice ended with the search paused.
                 val outcome = try {
@@ -661,7 +660,7 @@ class Portfolio(
                         }
                     }
                 } finally {
-                    observedSearch?.onFiniteModel = null
+                    observedSearch?.installFiniteModelObserver(null)
                 }
                 terminal = outcome.getOrNull()
                 failure = outcome.exceptionOrNull()
