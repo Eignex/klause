@@ -16,6 +16,8 @@ import com.eignex.klause.simplex.basis.IndexedVector
 import com.eignex.klause.simplex.basis.RationalBasisOrder
 import com.eignex.klause.simplex.basis.SymbolicLu
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.PrimaryWorkerStage
+import com.eignex.klause.util.measurePrimaryWorkerCost
 import com.eignex.klause.util.pollStop
 import com.eignex.koblas.DenseVector
 import com.eignex.koblas.SparseMatrix
@@ -623,7 +625,10 @@ internal class RevisedSimplex(
 
     // A singular factorization goes to basis repair; [SimplexBasisRefactor.FAILED] leaves this engine unable to solve
     // until a later call succeeds.
-    private fun refactorize(reason: LpRefactorReason): SimplexBasisRefactor = profiled(SimplexProfilePhase.REFACTOR) {
+    private fun refactorize(reason: LpRefactorReason): SimplexBasisRefactor =
+        measurePrimaryWorkerCost(PrimaryWorkerStage.LP_REFACTOR) { refactorizeWithin(reason) }
+
+    private fun refactorizeWithin(reason: LpRefactorReason): SimplexBasisRefactor = profiled(SimplexProfilePhase.REFACTOR) {
         if (repairStop != null) {
             observations.termination = repairTermination()
             return@profiled SimplexBasisRefactor.FAILED
@@ -1229,11 +1234,13 @@ internal class RevisedSimplex(
             return true
         }
         if (!current.sameMatrix(state) || token.pollStop()) return false
-        val next = state.ownerWorkingModel(LpProjectionMeter(cancellation = token)) ?: return false
+        val next = measurePrimaryWorkerCost(PrimaryWorkerStage.OWNER_PROJECTION) {
+            state.ownerWorkingModel(LpProjectionMeter(cancellation = token))
+        } ?: return false
         if (token.pollStop()) return false
         continuationAvailable = false
         stoppedContinuationBasis = null
-        refreshNumerical(next)
+        measurePrimaryWorkerCost(PrimaryWorkerStage.OWNER_REFRESH) { refreshNumerical(next) }
         solveControl.stopToken = token
         solvedExactState = null
         optimalBasis = null
