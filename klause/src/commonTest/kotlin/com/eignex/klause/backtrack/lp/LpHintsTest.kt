@@ -25,6 +25,40 @@ import kotlin.test.assertTrue
 
 class LpHintsTest {
     @Test
+    fun `a bound without its live scalar point cannot enter finite history`() {
+        val builder = LpBuilder()
+        builder.addVar(0, 1, cost = 1L)
+        val trail = LpBoundTrail(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
+        val point = LpRelaxation(assertNotNull(trail.state.ownerWorkingModel()), intArrayOf(0),
+            booleanArrayOf(false), 0L, intArrayOf(0), IntArray(0))
+        val events = ArrayList<String>()
+        val hints = LpHints(1, 0, observe = events::add, finiteBoundCensusOwner = { it === point.model })
+        hints.beginNode(0, 100.0)
+
+        hints.recordNumericalObjectiveBound(point, 10.0)
+
+        assertTrue("FINITE_BOUND_CENSUS_BOUND_WITHOUT_LIVE_SCALAR_POINT" in events)
+        assertFalse("FINITE_BOUND_CENSUS_BOUND_WITHOUT_OPTIMUM" in events)
+    }
+
+    @Test
+    fun `a live scalar bound enters finite history without an optimum`() {
+        val builder = LpBuilder()
+        builder.addVar(0, 1, cost = 1L)
+        val trail = LpBoundTrail(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
+        val point = LpRelaxation(assertNotNull(trail.state.ownerWorkingModel()), intArrayOf(0),
+            booleanArrayOf(false), 0L, intArrayOf(0), IntArray(0))
+        val events = ArrayList<String>()
+        val hints = LpHints(1, 0, observe = events::add, finiteBoundCensusOwner = { it === point.model })
+        hints.beginNode(0, 100.0)
+        hints.record(point, doubleArrayOf(0.5), DoubleArray(0))
+
+        hints.recordNumericalObjectiveBound(point, 10.0)
+
+        assertTrue("FINITE_BOUND_CENSUS_BOUND_WITHOUT_OPTIMUM" in events)
+    }
+
+    @Test
     fun `cancellation discards a reliable variable commitment`() {
         val builder = LpBuilder()
         builder.addVar(0, 10, cost = 1L)

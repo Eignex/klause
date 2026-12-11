@@ -282,6 +282,21 @@ internal class LpDirectionalHistory(
         return if (preferHighGain) up > down else up < down
     }
 
+    fun preferSeparatedSmallerGain(variable: VarRef, value: Double): Boolean? {
+        val history = reliable(variable, value) ?: return null
+        val fraction = value - floor(value)
+        val down = history.down.gain * fraction
+        val up = history.up.gain * (1.0 - fraction)
+        val downMax = maxOf(history.down.latest, history.down.previous) * fraction
+        val upMax = maxOf(history.up.latest, history.up.previous) * (1.0 - fraction)
+        val margin = 1e-9 * maxOf(1.0, downMax, upMax)
+        return when {
+            upMax + margin < down -> true
+            downMax + margin < up -> false
+            else -> null
+        }
+    }
+
     private fun reliable(variable: VarRef, value: Double): Gains? {
         if (!value.isFinite() || (variable is VarRef.Bool && value !in 0.0..1.0)) return null
         val history = gains[variable] ?: return null

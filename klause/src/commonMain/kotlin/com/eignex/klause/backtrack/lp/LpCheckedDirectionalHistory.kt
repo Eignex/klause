@@ -1,6 +1,7 @@
 package com.eignex.klause.backtrack.lp
 
 import com.eignex.klause.lp.bounding.LpEngine
+import com.eignex.klause.lp.engine.LpModel
 import com.eignex.klause.lp.engine.LpProbeDirections
 import com.eignex.klause.lp.relaxation.LpRelaxation
 import com.eignex.klause.solver.search.SearchDecision
@@ -12,7 +13,10 @@ internal class LpCheckedDirectionalHistory(
     private val apply: Boolean,
     private val observe: (String) -> Unit,
     private val charge: (Long) -> Unit,
+    private val censusOwner: ((LpModel) -> Boolean)? = null,
 ) {
+    private class CensusDecision(val first: SearchDecision, val nextSide: Boolean?)
+
     private val history = LpDirectionalHistory(::report, charge = charge)
     private var scope: LpRelaxation? = null
     private var point: LpRelaxation? = null
@@ -23,12 +27,16 @@ internal class LpCheckedDirectionalHistory(
     private var scopeCutoff = Double.NaN
     private var cutoff = Double.NaN
     private var expectedFirst: SearchDecision? = null
+    private var censusScalarPoint: LpRelaxation? = null
+    private var censusDecision: CensusDecision? = null
 
     fun beginNode(depth: Int, bound: Double) {
         cutoff = bound
         expectedFirst = null
         point = null
         optimalPoint = null
+        censusScalarPoint = null
+        censusDecision = null
         history.beginNode(depth)
     }
 
@@ -36,9 +44,27 @@ internal class LpCheckedDirectionalHistory(
         optimalPoint = relaxation
     }
 
+    fun recordCensusScalarPoint(relaxation: LpRelaxation?) {
+        if (censusOwner != null) censusScalarPoint = relaxation
+    }
+
     fun record(relaxation: LpRelaxation, bound: Double) {
         val state = relaxation.model.exactState ?: return
         if (!bound.isFinite() || !cutoff.isFinite()) return
+        val owns = censusOwner
+        if (owns != null) {
+            point = null
+            report("BOUND")
+            if (censusScalarPoint !== relaxation || !owns(relaxation.model)) {
+                report("BOUND_WITHOUT_LIVE_SCALAR_POINT")
+                return
+            }
+            if (optimalPoint === relaxation) {
+                report("BOUND_WITH_OPTIMUM")
+                return
+            }
+            report("BOUND_WITHOUT_OPTIMUM")
+        }
         charge(4L)
         val previous = scope
         if (previous == null || !compatible(previous, relaxation)) {
@@ -66,14 +92,34 @@ internal class LpCheckedDirectionalHistory(
     }
 
     fun branch(variable: VarRef, value: Double) {
-        if (scope != null) history.branch(variable, if (point != null) value else Double.NaN)
+        if (scope != null && censusOwner == null) history.branch(variable, if (point != null) value else Double.NaN)
     }
 
     fun commit(decision: SearchDecision, depth: Int) {
-        if (scope != null) history.commit(decision, depth)
+        if (scope != null && censusOwner == null) history.commit(decision, depth)
     }
 
-    fun recordChargedDecision(decision: SearchDecision, cancelled: ExecutionControl) {
+    fun recordChargedDecision(decision: SearchDecision, cancelled: ExecutionControl, depth: () -> Int) {
+        val owns = censusOwner
+        if (owns != null) {
+            if (scope != null) history.commit(decision, depth())
+            val census = censusDecision ?: return
+            censusDecision = null
+            val current = point?.model ?: return
+            if (decision !== census.first || cancelled() || !owns(current)) return
+            report("ORDINARY_CHARGED")
+            if (census.nextSide != null) {
+                report("OPPOSITE_CHARGED")
+                val side = if (census.nextSide) "UP" else "DOWN"
+                when (decision) {
+                    is SearchDecision.IntAtMost -> report("OPPOSITE_I${decision.variable}_0_$side")
+                    is SearchDecision.IntAtLeast -> report("OPPOSITE_I${decision.variable}_0_$side")
+                    is SearchDecision.Bool -> report("OPPOSITE_B${decision.literal ushr 1}_0_$side")
+                    else -> Unit
+                }
+            }
+            return
+        }
         val expected = expectedFirst ?: return
         expectedFirst = null
         if (decision === expected && !cancelled()) report(if (apply) "SIDE_COMMIT_CHANGED" else "SIDE_COMMIT_WITHHELD")
@@ -81,6 +127,7 @@ internal class LpCheckedDirectionalHistory(
 
     fun order(
         engine: LpEngine, variable: VarRef, value: Double, alternatives: List<SearchDecision>,
+        allowCensus: Boolean = true,
     ): List<SearchDecision> {
         val current = point ?: return alternatives
         if (alternatives.size != 2 || !value.isFinite() || engine.params.cancellation() ||
@@ -93,6 +140,12 @@ internal class LpCheckedDirectionalHistory(
         val firstIsUp = side(variable, first, split) ?: return alternatives
         val secondIsUp = side(variable, second, split) ?: return alternatives
         if (firstIsUp == secondIsUp) return alternatives
+        if (censusOwner != null) {
+            if (allowCensus && split == 0.0 && engine.params.lpPlan.bounding && !engine.params.lpPlan.lbTreeSearch) {
+                observeCensusOrder(variable, value, first, firstIsUp)
+            }
+            return alternatives
+        }
         if (!probesRetired && current === optimalPoint && !history.estimate(variable, value).isFinite()) {
             initialize(engine, current, variable, value)
         }
@@ -109,6 +162,16 @@ internal class LpCheckedDirectionalHistory(
         report("SIDE_PROPOSAL")
         expectedFirst = if (apply) second else first
         return if (apply) listOf(second, first) else alternatives
+    }
+
+    private fun observeCensusOrder(variable: VarRef, value: Double, first: SearchDecision, firstIsUp: Boolean) {
+        val fraction = value - floor(value)
+        if (fraction <= 1e-6 || fraction >= 1.0 - 1e-6) return
+        history.branch(variable, value)
+        report("ELIGIBLE_ORDINARY_SPLIT")
+        val preferred = history.preferSeparatedSmallerGain(variable, value)
+        if (preferred != null) report("RELIABLE_ORDINARY_COMPARISON")
+        censusDecision = CensusDecision(first, preferred?.takeIf { it != firstIsUp })
     }
 
     private fun side(variable: VarRef, decision: SearchDecision, split: Double): Boolean? =
@@ -171,6 +234,8 @@ internal class LpCheckedDirectionalHistory(
     fun infeasible() {
         point = null
         optimalPoint = null
+        censusScalarPoint = null
+        censusDecision = null
         history.infeasible()
     }
 
@@ -179,11 +244,14 @@ internal class LpCheckedDirectionalHistory(
         scope = null
         point = null
         optimalPoint = null
+        censusScalarPoint = null
+        censusDecision = null
         initializedParent = null
         expectedFirst = null
     }
 
-    private fun report(stage: String) = observe("NUMERICAL_CHECKED_HISTORY_" + stage)
+    private fun report(stage: String) =
+        observe((if (censusOwner == null) "NUMERICAL_CHECKED_HISTORY_" else "FINITE_BOUND_CENSUS_") + stage)
 
     private companion object {
         const val WORK_SHARE = 32L

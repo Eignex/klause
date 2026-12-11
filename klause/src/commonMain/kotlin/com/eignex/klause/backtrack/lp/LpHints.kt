@@ -4,6 +4,7 @@ import com.eignex.klause.lp.bounding.LpEngine
 import com.eignex.klause.lp.bounding.LpHintSink
 import com.eignex.klause.lp.engine.ExactLpModel
 import com.eignex.klause.lp.engine.LpExactState
+import com.eignex.klause.lp.engine.LpModel
 import com.eignex.klause.lp.engine.LpScopedRows
 import com.eignex.klause.lp.relaxation.LpRelaxation
 import com.eignex.klause.solver.search.SearchDecision
@@ -24,11 +25,15 @@ internal class LpHints(
     private val charge: (Long) -> Unit = {},
     private val applyAdvice: Boolean = true,
     numericalCheckedHistory: Boolean = false,
+    finiteBoundCensusOwner: ((LpModel) -> Boolean)? = null,
 ) : LpHintSink {
     private val collect = directionalGains && numIntVars.toLong() + numBoolVars <= 8192L
     private val history = LpDirectionalHistory(observe, charge = charge)
-    private val checkedHistory = if (numericalCheckedHistory) LpCheckedDirectionalHistory(applyAdvice, observe, charge)
-    else null
+    private val checkedHistory = when {
+        numericalCheckedHistory -> LpCheckedDirectionalHistory(applyAdvice, observe, charge)
+        finiteBoundCensusOwner != null -> LpCheckedDirectionalHistory(false, observe, {}, finiteBoundCensusOwner)
+        else -> null
+    }
     private val passiveChoice = if (collect) LpPassiveVariableChoice(applyAdvice, observe, charge) else null
     private val passiveValues = if (collect) LpPassiveValueChoice(applyAdvice, observe, charge) else null
     private val passiveCollection = if (collect) LpPassiveCollection(observe, charge) else null
@@ -64,10 +69,14 @@ internal class LpHints(
 
     fun orderCheckedHistory(
         engine: LpEngine, variable: VarRef, alternatives: List<SearchDecision>,
-    ): List<SearchDecision> = checkedHistory?.order(engine, variable, value(variable), alternatives) ?: alternatives
+        allowCensus: Boolean = true,
+    ): List<SearchDecision> =
+        checkedHistory?.order(engine, variable, value(variable), alternatives, allowCensus) ?: alternatives
 
-    fun chargedDecisionReceipt(cancelled: ExecutionControl): ((SearchDecision) -> Unit)? =
-        checkedHistory?.let { history -> { decision -> history.recordChargedDecision(decision, cancelled) } }
+    fun chargedDecisionReceipt(
+        cancelled: ExecutionControl, depth: () -> Int = { 0 },
+    ): ((SearchDecision) -> Unit)? =
+        checkedHistory?.let { history -> { decision -> history.recordChargedDecision(decision, cancelled, depth) } }
 
     override fun recordObjective(relaxation: LpRelaxation, objective: Double) {
         checkedHistory?.recordOptimum(relaxation)
@@ -417,6 +426,7 @@ internal class LpHints(
     }
 
     override fun recordComponentValues(relaxation: LpRelaxation, primal: DoubleArray) {
+        checkedHistory?.recordCensusScalarPoint(null)
         clearPassivePoint()
         freshRecord = false
         objectiveRecorded = false
@@ -424,6 +434,7 @@ internal class LpHints(
     }
 
     override fun record(relaxation: LpRelaxation, primal: DoubleArray, duals: DoubleArray) {
+        checkedHistory?.recordCensusScalarPoint(relaxation)
         componentValues = null
         if (passiveChoice != null) {
             charge(2L)
