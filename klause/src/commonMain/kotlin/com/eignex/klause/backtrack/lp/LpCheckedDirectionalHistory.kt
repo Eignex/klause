@@ -15,7 +15,7 @@ internal class LpCheckedDirectionalHistory(
     private val observe: (String) -> Unit,
     private val charge: (Long) -> Unit,
 ) {
-    private val history = LpDirectionalHistory(::report, charge = charge)
+    private val history = LpDirectionalHistory(::report, trace = { println("c observation-flow $it") }, charge = charge)
     private var scope: LpRelaxation? = null
     private var point: LpRelaxation? = null
     private var parentEvidence: FloatNodeView? = null
@@ -47,12 +47,16 @@ internal class LpCheckedDirectionalHistory(
     }
 
     fun record(relaxation: LpRelaxation, bound: Double, evidence: FloatNodeView) {
-        val state = relaxation.model.exactState ?: return
-        if (!bound.isFinite() || !cutoff.isFinite()) return
+        val state = relaxation.model.exactState
+        if (state == null || !bound.isFinite() || !cutoff.isFinite()) {
+            history.traceBoundIgnored(if (state == null) "state" else if (!bound.isFinite()) "bound" else "cutoff")
+            return
+        }
         charge(4L)
         val previous = scope
-        if (previous == null || !compatible(previous, relaxation)) {
-            history.clear(report = previous != null)
+        val mismatch = if (previous == null) "initial" else scopeMismatch(previous, relaxation)
+        if (mismatch != null) {
+            history.clear(report = previous != null, traceReason = mismatch)
             scope = relaxation
             scopeCutoff = cutoff
         }
@@ -61,19 +65,21 @@ internal class LpCheckedDirectionalHistory(
         history.record(bound, state.boundSnapshotIdentity)
     }
 
-    private fun compatible(previous: LpRelaxation, next: LpRelaxation): Boolean {
-        val a = previous.model.exactState ?: return false
-        val b = next.model.exactState ?: return false
-        if (a.baseModel !== b.baseModel || a.rows !== b.rows || a.model.objective !== b.model.objective ||
-            previous.objectiveConstant != next.objectiveConstant || scopeCutoff != cutoff
-        ) return false
+    private fun scopeMismatch(previous: LpRelaxation, next: LpRelaxation): String? {
+        val a = previous.model.exactState ?: return "missing-previous-state"
+        val b = next.model.exactState ?: return "missing-state"
+        if (a.baseModel !== b.baseModel) return "base-model"
+        if (a.rows !== b.rows) return "rows"
+        if (a.model.objective !== b.model.objective) return "objective"
+        if (previous.objectiveConstant != next.objectiveConstant) return "objective-offset"
+        if (scopeCutoff != cutoff) return "cutoff"
         if (previous.colVarId !== next.colVarId) {
             charge(next.colVarId.size.toLong())
-            if (!previous.colVarId.contentEquals(next.colVarId)) return false
+            if (!previous.colVarId.contentEquals(next.colVarId)) return "column-map"
         }
-        if (previous.colIsBool === next.colIsBool) return true
+        if (previous.colIsBool === next.colIsBool) return null
         charge(next.colIsBool.size.toLong())
-        return previous.colIsBool.contentEquals(next.colIsBool)
+        return if (previous.colIsBool.contentEquals(next.colIsBool)) null else "boolean-map"
     }
 
     fun branch(variable: VarRef, value: Double) {
@@ -106,7 +112,9 @@ internal class LpCheckedDirectionalHistory(
             engine.params.cancellation()
         ) return baseline
         charge(2L)
-        var bestScore = history.estimate(baseline, value(baseline))
+        val baselineValue = value(baseline)
+        var bestScore = history.estimate(baseline, baselineValue)
+        history.traceRank(baseline, baselineValue, bestScore)
         if (!bestScore.isFinite()) {
             report("VARIABLE_REFERENCE_MISSING")
             return baseline
@@ -287,6 +295,7 @@ internal class LpCheckedDirectionalHistory(
         initializedParent = anchor
         report("PROBE_OFFER_" + missing.name)
         val split = floor(value).toLong()
+        val beforeCheck = probeWork
         val checked = engine.checkNumericalBranch(
             current.model, column, split, allowance, missing, retainDeductions, parentEvidence,
         ) { metrics ->
@@ -295,8 +304,13 @@ internal class LpCheckedDirectionalHistory(
             if (metrics.meteredRetainedRows) {
                 report(if (metrics.completed == 0) "RETAINED_ROWS_DECLINED" else "RETAINED_ROWS_CHECKED")
             }
-        } ?: return
-        if (!engine.ownsCheckedBranchPoint(current.model) || engine.params.cancellation()) return
+        }
+        history.traceProbe(variable, missing.name, allowance, probeWork - beforeCheck, checked?.down, checked?.up)
+        if (checked == null) return
+        if (!engine.ownsCheckedBranchPoint(current.model) || engine.params.cancellation()) {
+            history.traceBoundIgnored("probe-authority-or-cancellation")
+            return
+        }
         checked.down?.let { history.recordProbe(variable, value, false, it, anchor) }
         checked.up?.let { history.recordProbe(variable, value, true, it, anchor) }
     }
