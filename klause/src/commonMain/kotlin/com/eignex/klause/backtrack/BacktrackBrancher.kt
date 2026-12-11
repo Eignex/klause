@@ -42,6 +42,7 @@ internal class BacktrackBrancher(
     private val nativeConflict: () -> PropagationResult.Unsat? = { null },
     leafColumns: LeafColumns? = null,
     preferCompactDiffnEnds: Boolean = false,
+    private val receiverTrace: ReceiverWindowTrace? = null,
 ) : SearchBrancher,
     SearchBranchAttemptObserver {
     // Node count from which the next restart may count root fixings. The count visits every variable, so it runs
@@ -123,6 +124,7 @@ internal class BacktrackBrancher(
     }
 
     override fun onAttempt(decision: SearchDecision, context: SearchContext) {
+        receiverTrace?.branch("attempt", decision, context.decisionLevel, decision in hinted)
         branchObserver?.onAttempt(decision, context)
         branchObserver.observeGuidance(PooledGuidanceKind.ATTEMPT) {
             PooledGuidanceObservation(PooledGuidanceKind.ATTEMPT, hint != null,
@@ -131,6 +133,7 @@ internal class BacktrackBrancher(
     }
 
     override fun onCommit(decision: SearchDecision, decisionLevel: Int) {
+        receiverTrace?.branch("commit", decision, decisionLevel, decision in hinted)
         branching.onCommit(decision, decisionLevel)
         branchObserver?.onCommit(decision, decisionLevel)
         branchObserver.observeGuidance(PooledGuidanceKind.COMMIT) {

@@ -497,6 +497,7 @@ internal class LpScopedSolver(
         val current = requireNotNull(solver)
         var failure: Throwable? = null
         var solveStarted = false
+        val precedingQuery = querySequence
         val result = try {
             try {
                 if (!adoptPrepared(current, state, token)) return null
@@ -526,6 +527,9 @@ internal class LpScopedSolver(
         if (token()) {
             lastFloatTermination = LpFloatTermination.CANCELLED
             return null
+        }
+        if (querySequence != precedingQuery) {
+            context.onScopedFloatResult?.invoke(checkNotNull(queryOwner), querySequence, result, lastFloatTermination)
         }
         return current to result
     }

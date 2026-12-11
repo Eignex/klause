@@ -1,19 +1,34 @@
 package com.eignex.klause.backtrack
 
+import com.eignex.klause.lp.engine.FloatLpResult
+import com.eignex.klause.lp.engine.LpFloatTermination
 import com.eignex.klause.lp.engine.LpQueryObservation
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.incumbent.VerifiedIncumbent
+import com.eignex.klause.solver.search.SearchDecision
 
-internal class ReceiverWindowTrace(private val emit: (String) -> Unit) {
+internal class ReceiverWindowTrace(
+    private val detailed: Boolean,
+    private val emit: (String) -> Unit,
+) {
     private val events = ArrayList<String>()
     private val owners = ArrayList<Any>()
     private var omitted = 0
     private var slices = 0
     private var queries = 0
     private var seenVersion = 0L
+    private var sliceQueries = 0
+    private var sliceBranches = 0
+    private var precedingColumns: Array<String>? = null
+    private var detailedOwner: Any? = null
+    private var detailedSequence = 0L
 
     fun opened(work: Long, offered: Long, level: Int) {
         slices++
+        sliceQueries = 0
+        sliceBranches = 0
+        precedingColumns = null
+        detailedOwner = null
         record("open $slices $work $offered $level")
     }
 
@@ -37,6 +52,8 @@ internal class ReceiverWindowTrace(private val emit: (String) -> Unit) {
 
     fun query(cutoff: Double?, query: LpQueryObservation) {
         queries++
+        sliceQueries++
+        detailedOwner = null
         if (queries > 256) {
             omitted++
             return
@@ -69,6 +86,49 @@ internal class ReceiverWindowTrace(private val emit: (String) -> Unit) {
         }
         record("query $slices $owner ${query.sequence} ${query.route} ${query.retained} ${query.workLimit} " +
             "$cutoff $seenVersion ${model.n} ${model.m} $matrix $columns $rows $objective $basis")
+        if (detailed && slices == 2 && sliceQueries <= 8) {
+            detailedOwner = query.owner
+            detailedSequence = query.sequence
+            val bounds = Array(model.n) { index ->
+                val upper = if (doubles?.hasUpper?.get(index) ?: model.hasUpper[index]) {
+                    model.upperD(index).toBits().toString()
+                } else {
+                    "*"
+                }
+                "${model.loShiftD(index).toBits()}:$upper"
+            }
+            val preceding = precedingColumns
+            val changes = bounds.indices.filter { preceding?.getOrNull(it) != bounds[it] }
+            val encoded = changes.joinToString(",") { "$it:${bounds[it]}" }
+            record("columns $slices $sliceQueries $encoded")
+            precedingColumns = bounds
+        }
+    }
+
+    fun result(owner: Any, sequence: Long, result: FloatLpResult?, termination: LpFloatTermination?) {
+        if (detailedOwner !== owner || detailedSequence != sequence) return
+        detailedOwner = null
+        if (result == null) {
+            record("result $slices $sliceQueries $termination null")
+            return
+        }
+        val primal = result.primal.fold(1L) { hash, value -> combine(hash, value.toBits()) }
+        val dual = result.duals.fold(1L) { hash, value -> combine(hash, value.toBits()) }
+        var basis = 1L
+        for (variable in result.basis.basicVars) basis = combine(basis, variable.toLong())
+        for (status in result.basis.status) basis = combine(basis, status.ordinal.toLong())
+        record("result $slices $sliceQueries $termination ${result.optimal} ${result.objective.toBits()} " +
+            "$primal $dual $basis ${result.warmStarted} ${result.pivots}")
+    }
+
+    fun branch(kind: String, decision: SearchDecision, level: Int, replay: Boolean) {
+        if (!detailed || slices !in 1..2 || sliceQueries > 8) return
+        sliceBranches++
+        if (sliceBranches <= 240) {
+            record("branch $slices $sliceQueries $kind $level $replay ${decision.guidanceText()}")
+        } else if (sliceBranches == 241) {
+            record("branch-limit $slices $sliceQueries")
+        }
     }
 
     private fun record(event: String) {

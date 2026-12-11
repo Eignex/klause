@@ -155,6 +155,7 @@ internal data class LpSolveContext(
     val exactContinuationLimits: ExactContinuationLimits? = null,
     val reconstructionLimits: ReconstructionLimits = ReconstructionLimits(),
     val basisLimits: ExactBasisLimits = ExactBasisLimits(),
+    val onScopedFloatResult: ((Any, Long, FloatLpResult?, LpFloatTermination?) -> Unit)? = null,
 ) {
     val continuationLimits get() = exactContinuationLimits ?: ExactContinuationLimits(
         startArbitraryPrecision = startArbitraryPrecision,
