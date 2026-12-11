@@ -240,6 +240,10 @@ internal class LpCheckedDirectionalHistory(
             val readiness = if (column < 0) "NO_COLUMN"
             else engine.propagator.branchComponentDiagnostic(current.model, column)
             traceUncapped(readiness)
+            if (readiness == "WHOLE_WORK") {
+                traceUncapped("WORKSTOP_PROBE_GRANT_${probeAllowance(engine)}")
+                traceUncapped("WORKSTOP_NODE_CHARGED_${engine.pendingNodeSolveWork()}")
+            }
         }
         if (!probesRetired && current === optimalPoint && !history.estimate(variable, value).isFinite()) {
             initialize(engine, current, variable, value)
