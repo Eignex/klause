@@ -509,36 +509,40 @@ class PropagationState private constructor(
     fun boolValueAt(v: Int): Boolean = boolValueBits.get(v)
 
     /** Truth of a bool or atom literal, `null` when undetermined. */
-    fun litTruth(lit: Int): Boolean? {
-        work++
+    fun litTruth(lit: Int): Boolean? = readLitTruth(lit, atomWork = 1L)
+
+    internal fun watchedLitTruth(lit: Int): Boolean? = readLitTruth(lit, atomWork = 2L)
+
+    private fun readLitTruth(lit: Int, atomWork: Long): Boolean? {
         val v = Lit.variable(lit)
-        val raw: Boolean? = if (v < problem.numBoolVars) {
+        val numBoolVars = problem.numBoolVars
+        val raw = if (v < numBoolVars) {
+            work++
             boolValues[v]
         } else {
-            atomCurrentTruth(atomIdOf(v))
+            work += atomWork
+            atomCurrentTruth(v - numBoolVars)
         }
         if (raw == null) return null
         return Lit.evaluate(lit, raw)
     }
 
     /** True iff [lit] is currently `true`; false when undetermined. Bool literals read the packed bits unboxed. */
-    fun litTrue(lit: Int): Boolean {
-        work++
-        val v = Lit.variable(lit)
-        if (v < problem.numBoolVars) {
-            return boolAssigned.get(v) && (boolValueBits.get(v) == Lit.isPositive(lit))
-        }
-        return litTruth(lit) == true
-    }
+    fun litTrue(lit: Int): Boolean = hasLiteralTruth(lit, expected = true)
 
     /** True iff [lit] is currently `false`; false when undetermined. */
-    fun litFalse(lit: Int): Boolean {
-        work++
+    fun litFalse(lit: Int): Boolean = hasLiteralTruth(lit, expected = false)
+
+    private fun hasLiteralTruth(lit: Int, expected: Boolean): Boolean {
         val v = Lit.variable(lit)
-        if (v < problem.numBoolVars) {
-            return boolAssigned.get(v) && (boolValueBits.get(v) != Lit.isPositive(lit))
+        val numBoolVars = problem.numBoolVars
+        val raw = Lit.isPositive(lit) == expected
+        if (v < numBoolVars) {
+            work++
+            return boolAssigned.get(v) && boolValueBits.get(v) == raw
         }
-        return litTruth(lit) == false
+        work += 2L
+        return atomCurrentTruth(v - numBoolVars) == raw
     }
 
     /** Assign [lit] true, recording [antecedents] (the forcing clause's other literals); false on conflict. */
