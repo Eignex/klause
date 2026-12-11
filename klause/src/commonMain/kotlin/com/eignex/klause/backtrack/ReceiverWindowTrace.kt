@@ -18,6 +18,9 @@ import com.eignex.klause.propagation.learnedClausePermanent
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.incumbent.VerifiedIncumbent
 import com.eignex.klause.solver.search.SearchDecision
+import com.eignex.util.numbers.BIG_ONE
+
+private val HELD_ROW_TERMS = intArrayOf(69, 70, 71, 72, 73, 74, 84, 87, 90)
 
 internal class ReceiverWindowTrace(
     private val detailed: Boolean,
@@ -62,6 +65,7 @@ internal class ReceiverWindowTrace(
         }
         if (state.arithmeticLearningTrace != null) return
         val trace = proofTrace ?: ArithmeticLearningTrace(1024, 65536).also {
+            it.holdIntegerAdmission = ::holdIntegerAdmission
             it.onIntegerAdmission = { row, factor, current, journal ->
                 if (71 in row.variables) {
                     if (retainedProofs.size < 16) retainedProofs.add(
@@ -73,6 +77,14 @@ internal class ReceiverWindowTrace(
             proofTrace = it
         }
         state.arithmeticLearningTrace = trace
+    }
+
+    private fun holdIntegerAdmission(row: IntegerConflictRow): Boolean {
+        val matches = slices == 2 && sliceQueries == 3 && row.guard == Lit.NONE &&
+            row.bound == BIG_ONE && row.variables.contentEquals(HELD_ROW_TERMS) &&
+            row.coefficients.all { it == BIG_ONE }
+        if (matches) record("held-row $slices $sliceQueries ${row.bound} ${row.variables.joinToString(",")}")
+        return matches
     }
 
     fun opened(work: Long, offered: Long, level: Int) {
