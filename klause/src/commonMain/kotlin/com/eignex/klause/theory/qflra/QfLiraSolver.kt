@@ -36,6 +36,7 @@ import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.engine.LpSolveMetrics
 import com.eignex.klause.lp.engine.LpVerdict
 import com.eignex.klause.lp.engine.ProductionLpCertificationPolicy
+import com.eignex.klause.lp.engine.ReconstructionMetrics
 import com.eignex.klause.lp.exactComparison
 import com.eignex.klause.lp.satisfiesSourceRows
 import com.eignex.klause.simplex.exact.ExactContinuationLimits
@@ -1885,17 +1886,31 @@ class ExactLiraSearchComponent internal constructor(
                 if (token()) break
                 sides++
                 var reason: String? = null
+                var reconstruction: ReconstructionMetrics? = null
+                var gain: Double? = null
                 val checked = lp.retainedGuardBound(bound, cap - funding.spent, token) { receipt ->
                     preparation += receipt.preparationWork
                     proof += receipt.certificateWork
                     reason = receipt.decline?.name ?: reason
+                    reconstruction = receipt.reconstruction ?: reconstruction
                     receipt.retainedGain?.takeIf { it.isFinite() }?.let {
+                        gain = it
                         largestGain = maxOf(largestGain ?: 0.0, it)
                     }
                     funding.charge(receipt.work)
                 }
+                val guardCited = checked?.support?.sides?.any {
+                    it.column == bound.column && it.upper == bound.upper && it.side == bound.side && it.witness != null
+                } == true
+                reconstruction?.let { metrics ->
+                    println("RETAINED_GUARD_PROOF assumed=${choice.assumption} rank=$candidates column=${bound.column} " +
+                        "upper=${bound.upper} strict=${choice.comparison.strict} gain=$gain phase=${metrics.phase} " +
+                        "decline=${metrics.decline} work=${metrics.work} allocation=${metrics.allocation} " +
+                        "basisWork=${metrics.basisWork} dualChecks=${metrics.dualChecks} bound=${checked?.value} " +
+                        "citations=${checked?.support?.sides?.size} guardCited=$guardCited")
+                }
                 val outcome = when {
-                    checked?.support != null && checked.value >= BigFraction.ZERO -> {
+                    checked != null && guardCited && checked.value >= BigFraction.ZERO -> {
                         certified++
                         println("RETAINED_GUARD_CERTIFIED assumed=${choice.assumption} rank=$candidates value=${checked.value}")
                         "STRICT_CONFLICT"

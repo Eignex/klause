@@ -404,9 +404,11 @@ private fun classifyPointRejection(column: Int, structuralColumns: Int, strictEn
         if (column < structuralColumns) LpPointRejection.COLUMN_BOUND else LpPointRejection.LOGICAL_BOUND
     }
 
+internal enum class LpBoundCheck { STANDARD, SCALED_VALUE, SCALED_SUPPORT }
+
 private class ReconstructionRun(
     private val a: ReconstructionAuthority, private val meter: ReconstructionMeter,
-    private val compactBound: Boolean = false,
+    private val boundCheck: LpBoundCheck = LpBoundCheck.STANDARD,
     private val compactPoint: Boolean = false,
 ) {
     var pointRejection: LpPointRejection? = null
@@ -451,7 +453,7 @@ private class ReconstructionRun(
             return
         }
         if (ray && !(checked.value.signum() > 0 || (checked.value.isZero && checked.strict))) return
-        val support = if (compactBound) null else a.support(candidate, checked.selected)
+        val support = if (boundCheck == LpBoundCheck.SCALED_VALUE) null else a.support(candidate, checked.selected)
         meter.storage((candidate.size.toLong() + checked.selected.size) * 32L)
         if (ray) {
             val rows = candidate.indices.filter { !candidate[it].isZero }
@@ -479,10 +481,16 @@ private class ReconstructionRun(
     }
 
     private fun verifyDual(candidate: List<BigFraction>, ray: Boolean): ReconstructedDual? {
-        if (compactBound) {
+        if (boundCheck != LpBoundCheck.STANDARD) {
             check(!ray)
             try {
-                return scaledProbeBound(a, candidate)?.let { ReconstructedDual(it, emptyList(), emptyList(), false) }
+                val selected = if (boundCheck == LpBoundCheck.SCALED_SUPPORT) {
+                    meter.storage(64L)
+                    ArrayList<ExactSimplexBound>()
+                } else null
+                return scaledProbeBound(a, candidate, selected)?.let {
+                    ReconstructedDual(it, emptyList(), selected.orEmpty(), false)
+                }
             } catch (stop: ReconstructionStop) {
                 if (stop.reason != ReconstructionDecline.BITS) throw stop
                 meter.verificationRestarts++
@@ -686,10 +694,10 @@ private fun reconstructCandidates(
     goal: ReconstructionGoal = ReconstructionGoal.ATTAINMENT,
     inputObserver: LpCertificationObserver? = null,
     preferBasis: Boolean = false,
-    compactBound: Boolean = false,
+    boundCheck: LpBoundCheck = LpBoundCheck.STANDARD,
     validate: (ReconstructionMeter) -> Unit = {},
 ): ReconstructedCertificate {
-    require(!compactBound || goal == ReconstructionGoal.BOUND)
+    require(boundCheck == LpBoundCheck.STANDARD || goal == ReconstructionGoal.BOUND)
     val meter = ReconstructionMeter(limits, cancellation)
     var run: ReconstructionRun? = null
     var decline: ReconstructionDecline? = null
@@ -708,7 +716,7 @@ private fun reconstructCandidates(
         } finally {
             inputTimer?.finish(if (inputComplete) "CAPTURED" else "DECLINED", meter.spentWork)
         }
-        val current = ReconstructionRun(authority, meter, compactBound,
+        val current = ReconstructionRun(authority, meter, boundCheck,
             compactPoint = goal == ReconstructionGoal.POINT && duals == null && ray == null)
         run = current
         meter.storage((primalSize.toLong() + dualSize + raySize) * 24L)
@@ -1160,10 +1168,10 @@ internal fun certifyLpProbeBound(
     policy: LpCertificationPolicy,
     cancellation: ExecutionControl,
     probeMatrix: ProbeReconstructionMatrix,
-    retainSupport: Boolean = false,
+    boundCheck: LpBoundCheck = LpBoundCheck.SCALED_VALUE,
 ): ReconstructedCertificate = certifyLpBoundOnlyWithin(
     state.model.n, state.model.m, duals, limits, cancellation, null, policy, basis,
-    preferBasis = true, compactBound = !retainSupport,
+    preferBasis = true, boundCheck = boundCheck,
 ) { ReconstructionAuthority(state, it, probeMatrix) }
 
 private fun certifyLpBoundOnlyWithin(
@@ -1176,7 +1184,7 @@ private fun certifyLpBoundOnlyWithin(
     policy: LpCertificationPolicy = ProductionLpCertificationPolicy,
     basis: Basis? = null,
     preferBasis: Boolean,
-    compactBound: Boolean = false,
+    boundCheck: LpBoundCheck = LpBoundCheck.STANDARD,
     capture: (ReconstructionMeter) -> ReconstructionAuthority,
 ): ReconstructedCertificate {
     val timer = LpPhaseTimer(observer, LpSolvePhase.BOUND_CERTIFICATE)
@@ -1187,7 +1195,7 @@ private fun certifyLpBoundOnlyWithin(
         goal = ReconstructionGoal.BOUND,
         inputObserver = observer,
         preferBasis = preferBasis,
-        compactBound = compactBound,
+        boundCheck = boundCheck,
         validate = { meter ->
             meter.poll()
             meter.step(duals.size.toLong())

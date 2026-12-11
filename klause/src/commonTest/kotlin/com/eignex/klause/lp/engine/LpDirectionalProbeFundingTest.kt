@@ -57,6 +57,27 @@ class LpDirectionalProbeFundingTest {
     }
 
     @Test
+    fun `scaled exact bound cites a zero endpoint with nonzero reduced cost`() {
+        val builder = LpBuilder()
+        val x = builder.addVar(-1L, 0L, cost = 1L)
+        builder.addRow(intArrayOf(x), longArrayOf(1L), Relation.LE, 0L)
+        val root = LpExactState(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
+        val logical = root.model.n
+        val side = ExactLpSide(ExactLpNumber.of(0L))
+        val child = assertNotNull(root.probeGuardBound(logical, true, side, LpProjectionMeter()))
+        val basis = Basis(intArrayOf(x), arrayOf(VarStatus.BASIC, VarStatus.AT_UPPER))
+
+        val bound = certifyLpProbeBound(child, doubleArrayOf(1.0), basis, ReconstructionLimits(),
+            ProductionLpCertificationPolicy, ExecutionControl.Never, ProbeReconstructionMatrix(),
+            LpBoundCheck.SCALED_SUPPORT).bound
+
+        assertEquals(BigFraction.ZERO, assertNotNull(bound).value)
+        assertTrue(assertNotNull(bound.support).sides.any {
+            it.column == logical && it.upper && it.side == side && it.witness != null
+        })
+    }
+
+    @Test
     fun `sparse child prices leave room for both bounds`() {
         val (model, split) = finiteBoundFlip(origin = 7L)
         RevisedSimplex(model).use { solver ->

@@ -158,7 +158,8 @@ internal fun certifyRetainedDualPair(
 internal fun certifyRetainedBound(
     hint: LpRetainedDualLine.Proposal, grant: LpCertificationGrant, limits: ReconstructionLimits,
     policy: LpCertificationPolicy, cancellation: ExecutionControl, matrix: ProbeReconstructionMatrix,
-    project: (LpProjectionMeter) -> LpExactState?, retainSupport: Boolean = false, observe: (LpProbeMetrics) -> Unit,
+    project: (LpProjectionMeter) -> LpExactState?, boundCheck: LpBoundCheck = LpBoundCheck.SCALED_VALUE,
+    observe: (LpProbeMetrics) -> Unit,
 ): CertifiedLpBound? {
     val projection = LpProjectionMeter(grant.work, grant.allocation, cancellation)
     val child = try {
@@ -177,7 +178,7 @@ internal fun certifyRetainedBound(
     }
     val checked = certifyLpProbeBound(
         child, hint.duals, hint.basis, LpCertificationGrant(work, allocation).restrict(limits),
-        policy, cancellation, matrix, retainSupport,
+        policy, cancellation, matrix, boundCheck,
     )
     val metrics = checked.metrics
     val decline = if (checked.bound != null) null else when (metrics.decline) {
@@ -187,7 +188,7 @@ internal fun certifyRetainedBound(
     }
     observe(LpProbeMetrics(0L, 0L, if (decline == null) 1 else 0, decline, certificateWork = metrics.work,
         certificateAllocation = metrics.allocation, certificateBasisWork = metrics.basisWork,
-        certificateRestarts = metrics.verificationRestarts))
+        certificateRestarts = metrics.verificationRestarts, reconstruction = metrics))
     return checked.bound.takeUnless { cancellation() }
 }
 

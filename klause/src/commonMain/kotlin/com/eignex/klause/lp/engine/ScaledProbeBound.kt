@@ -1,5 +1,6 @@
 package com.eignex.klause.lp.engine
 
+import com.eignex.klause.simplex.exact.ExactSimplexBound
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigFraction
@@ -63,7 +64,9 @@ internal class ProbeReconstructionMatrix {
 }
 
 // A common positive scale lets each reduced-cost dot product stay integral until a bound contributes.
-internal fun scaledProbeBound(authority: ReconstructionAuthority, multiplier: List<BigFraction>): BigFraction? {
+internal fun scaledProbeBound(
+    authority: ReconstructionAuthority, multiplier: List<BigFraction>, selected: MutableList<ExactSimplexBound>?,
+): BigFraction? {
     val meter = authority.meter
     val coefficientScale = authority.probeCoefficientScale()
     var dualScale = BIG_ONE
@@ -95,6 +98,10 @@ internal fun scaledProbeBound(authority: ReconstructionAuthority, multiplier: Li
         val upper = sign < 0
         val bounds = authority.bounds[column]
         val side = if (upper) bounds.upper else bounds.lower
+        if (side != null && selected != null) {
+            meter.storage(32L)
+            selected += ExactSimplexBound(column, upper)
+        }
         if (side?.number?.value?.isZero == true) continue
         val numerator = reduced ?: checkNotNull(wideDot).toScaledBigInt()
         val residual = meter.fraction(BigFraction.of(numerator, divisor))

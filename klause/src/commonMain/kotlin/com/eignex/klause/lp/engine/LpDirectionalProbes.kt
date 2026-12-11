@@ -75,6 +75,7 @@ internal data class LpProbeMetrics(
     val certificateBasisWork: Long = 0L,
     val certificateRestarts: Int = 0,
     val retainedGain: Double? = null,
+    val reconstruction: ReconstructionMetrics? = null,
 ) {
     val work: Long get() {
         val numericalWork = preparationWork + minOf(solveWork, Long.MAX_VALUE - preparationWork)
