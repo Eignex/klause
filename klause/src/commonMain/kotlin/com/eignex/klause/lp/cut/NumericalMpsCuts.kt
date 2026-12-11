@@ -19,6 +19,7 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.LongHashSet
+import com.eignex.util.numbers.BigFraction
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.floor
@@ -142,9 +143,9 @@ internal class NumericalMpsCuts(private val source: NumericalMpsCutSource) {
     private fun acceptedModel(input: Prepared, stop: ExecutionControl): ExactLpModel? {
         val objective = source.model.objective ?: return null
         val sign = if (objective.sense == ObjectiveSense.MAXIMIZE) -1.0 else 1.0
-        val constant = sign * objective.constant.toDouble()
+        val constant = sign * (objective.constant.binary64Value() ?: return null)
         val count = input.columns.size
-        if (!constant.isFinite() || input.objective.any { !it.isFinite() }) return null
+        if (input.objective.any { !it.isFinite() }) return null
         if (objective.termValues.map { it.column }.distinct().size != objective.termValues.size) return null
         val matrix = List(count) { ArrayList<ExactLpEntry>() }
         val rhs = ArrayList<ExactLpNumber>(input.sides.size)
@@ -223,8 +224,8 @@ internal class NumericalMpsCuts(private val source: NumericalMpsCutSource) {
     private fun mirrorPair(model: ExactLpModel, plus: Int, minus: Int, stop: ExecutionControl): Boolean {
         val left = model.column(plus)
         val right = model.column(minus)
-        if (!left.origin.value.isZero || !right.origin.value.isZero || left.bounds.lower?.number?.value?.isZero != true ||
-            right.bounds.lower?.number?.value?.isZero != true ||
+        if (!left.origin.value.isZero || !right.origin.value.isZero ||
+            left.bounds.lower?.number?.value?.isZero != true || right.bounds.lower?.number?.value?.isZero != true ||
             model.objective.cost(plus).value != model.objective.cost(minus).value.negated()
         ) return false
         val first = model.columnEntries(plus)
@@ -256,7 +257,7 @@ internal class NumericalMpsCuts(private val source: NumericalMpsCutSource) {
             for (term in sourceObjective.termValues) {
                 stop.charge(1L)
                 if (stop()) return null
-                objective[term.column] += sign * term.coefficient.toDouble()
+                objective[term.column] += sign * (term.coefficient.binary64Value() ?: return null)
             }
         }
         val sides = ArrayList<Side>()
@@ -264,19 +265,26 @@ internal class NumericalMpsCuts(private val source: NumericalMpsCutSource) {
             stop.charge(1L + row.termValues.size)
             if (stop()) return null
             if (row.indicator != null || row.termValues.isEmpty()) continue
+            val indices = IntArray(row.termValues.size) { row.termValues[it].column }
+            val original = DoubleArray(indices.size) { row.termValues[it].coefficient.binary64Value() ?: Double.NaN }
+            if (original.any { !it.isFinite() }) continue
             val widened = slack.scaled(pow2(-scale.exponent(index))).upper
             fun addSide(bound: SemanticRational?, sign: Double, side: Int) {
                 val rhs = bound?.let { ((sign * it.toDouble()).nextUp() + widened).nextUp() } ?: return
                 if (!rhs.isFinite()) return
-                val indices = IntArray(row.termValues.size) { row.termValues[it].column }
-                val coefficients = DoubleArray(indices.size) { sign * row.termValues[it].coefficient.toDouble() }
-                if (coefficients.any { !it.isFinite() }) return
+                val coefficients = DoubleArray(indices.size) { sign * original[it] }
                 sides.add(Side(index * 2 + side, indices, coefficients, rhs, indices.any { columns[it].integral }))
             }
             addSide(row.upper, 1.0, 0)
             addSide(row.lower, -1.0, 1)
         }
         return Prepared(columns, sides, objective).also { prepared = it }
+    }
+
+    private fun SemanticRational.binary64Value(): Double? {
+        val projected = toDouble()
+        val encoded = BigFraction.ofDouble(projected) ?: return null
+        return projected.takeIf { SemanticRational.fromFraction(encoded) == this }
     }
 
     @Suppress("ReturnCount", "CyclomaticComplexMethod", "LongMethod")
@@ -440,20 +448,22 @@ internal class NumericalMpsCuts(private val source: NumericalMpsCutSource) {
         }
         val tried = LongHashSet()
         for (column in positive.indices) {
-            for (i in 0 until positive[column].size) for (j in 0 until negative[column].size) {
-                stop.charge(1L)
-                if (stop()) return finish("SCAN_LIMIT")
-                val a = usable[positive[column][i]].first
-                val b = usable[negative[column][j]].first
-                if (a.id / 2 == b.id / 2 || !(a.hasInteger || b.hasInteger)) continue
-                val key = (a.id.toLong() shl 32) or b.id.toLong()
-                if (!tried.add(key)) continue
-                if (a.columns.count { it == column } != 1 || b.columns.count { it == column } != 1) continue
-                val left = -b.coefficients[b.columns.indexOf(column)]
-                val right = a.coefficients[a.columns.indexOf(column)]
-                if (!(left > 0.0 && right > 0.0)) continue
-                // The two products have identical binary64 operands in opposite order and sign.
-                consider(WeightedSide(a, left), WeightedSide(b, right), column)
+            for (i in 0 until positive[column].size) {
+                for (j in 0 until negative[column].size) {
+                    stop.charge(1L)
+                    if (stop()) return finish("SCAN_LIMIT")
+                    val a = usable[positive[column][i]].first
+                    val b = usable[negative[column][j]].first
+                    if (a.id / 2 == b.id / 2 || !(a.hasInteger || b.hasInteger)) continue
+                    val key = (a.id.toLong() shl 32) or b.id.toLong()
+                    if (!tried.add(key)) continue
+                    if (a.columns.count { it == column } != 1 || b.columns.count { it == column } != 1) continue
+                    val left = -b.coefficients[b.columns.indexOf(column)]
+                    val right = a.coefficients[a.columns.indexOf(column)]
+                    if (!(left > 0.0 && right > 0.0)) continue
+                    // The two products have identical binary64 operands in opposite order and sign.
+                    consider(WeightedSide(a, left), WeightedSide(b, right), column)
+                }
             }
         }
         return finish(if (proposals.isEmpty()) "NO_SEPARATING_CUT" else "CANDIDATE")
@@ -566,7 +576,10 @@ internal class NumericalMpsCuts(private val source: NumericalMpsCutSource) {
             val side = if (useLower) low else high
             if (!side.isFinite()) return null
             rhs = (rhs - coefficient.scaled(side).lower).nextUp()
-            if (low != high) shifted.add(Shifted(index, useLower, side, if (useLower) coefficient.lower else -coefficient.upper))
+            if (low != high) {
+                val directed = if (useLower) coefficient.lower else -coefficient.upper
+                shifted.add(Shifted(index, useLower, side, directed))
+            }
         }
         if (!rhs.isFinite() || abs(rhs) >= EXACT_INTEGER_LIMIT || shifted.none { input.columns[it.column].integral }) {
             return null

@@ -780,7 +780,8 @@ independent proof validation. Exact source requests retain their original model.
 
 For finite mixed MPS sources with positive absolute feasibility tolerance, the
 ordinary LP worker can check source cuts in a private relaxation over the widened
-source rows and declarations. The worker funds this query when the ordinary
+source rows and declarations under a configuration that permits cuts.
+The worker funds this query when the ordinary
 LP point is no more than two percent below the live cutoff, relative to the
 cutoff magnitude floored at one. A node query adds its retained integer
 intervals and minimizes the original affine objective. It compares the cut-free
@@ -790,7 +791,8 @@ the available comparisons and it closes the live incumbent cutoff. The worker
 releases the sibling at the end of the query.
 
 The root query uses the same source relaxation without committed restrictions
-and can publish an accepted-set bound. When the aggregate selector finds no row,
+when the configuration permits LP bounding. It can publish an accepted-set
+bound. When the aggregate selector finds no row,
 it can check an objective lower bound on each face of a fractional source
 binary. The two face bounds define one interpolated objective cut. The
 augmented root query rechecks the original objective in source units before

@@ -181,6 +181,7 @@ enum class LpEmphasis(
  * @property emphasis the cost ceiling.
  * @property overrides per-technique force-on/off that wins over the emphasis.
  * @property sourcePreparation source-template policy override, or null to preserve the resolved plan.
+ * @property numericalMpsCutSource scoped numerical source cut input when the invocation admits it.
  */
 class LpConfig private constructor(
     val emphasis: LpEmphasis,
@@ -188,6 +189,9 @@ class LpConfig private constructor(
     val sourcePreparation: LpSourcePreparation?,
     internal val numericalMpsCutSource: NumericalMpsCutSource?,
 ) {
+    /** Default LP configuration. */
+    constructor() : this(LpEmphasis.DEFAULT, emptyMap(), null)
+
     constructor(
         emphasis: LpEmphasis = LpEmphasis.DEFAULT,
         overrides: Map<LpTechnique, Boolean> = emptyMap(),

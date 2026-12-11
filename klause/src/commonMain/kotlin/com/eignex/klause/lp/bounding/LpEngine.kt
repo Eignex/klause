@@ -185,8 +185,9 @@ internal class LpEngine(
     }
 
     private var rootPointObserver = rootPointObserver
-    internal val numericalCutTrial = params0.lpConfig?.numericalMpsCutSource
-        ?.takeIf { solveContext.numericalDeductions }?.let(::NumericalCutTrial)?.also {
+    internal val numericalCutTrial = params0.lpConfig?.takeIf {
+        it.resolved(LpTechnique.BOUNDING) && it.overrides[LpTechnique.CUTS] != false
+    }?.numericalMpsCutSource?.takeIf { solveContext.numericalDeductions }?.let(::NumericalCutTrial)?.also {
             sink.lp.cutLifecycle.event(CutFamily.SOURCE_AGGREGATION, "FLOAT_RECEIVER", "BOUND_TO_WORKER")
         }
     private val rootPointOwner = rootPointObserver?.let { Any() }

@@ -213,7 +213,8 @@ internal class NumericalCutTrial(source: NumericalMpsCutSource) {
         fun receipt(): String {
             charge(cuts.sumOf { it.columns.size.toLong() } + projected.extent())
             val gap = certificate.pricingGap(view, result.primal)
-            val operands = listOf(incumbent, cutoff.toDouble(), uncutBound, sourcePoint, full).joinToString("_", transform = ::bits)
+            val operands = listOf(incumbent, cutoffValue, uncutBound, sourcePoint, full)
+                .joinToString("_", transform = ::bits)
             val ordinary = ordinaryBound?.toDouble()?.let(::bits) ?: "NA"
             val pricing = listOf(result.objective, gap.pointObjective, gap.reduced, gap.point, gap.endpoint, gap.loss,
                 gap.total).joinToString("_", transform = ::bits)
@@ -221,12 +222,15 @@ internal class NumericalCutTrial(source: NumericalMpsCutSource) {
                 val cut = cuts[i]
                 val row = first + i
                 val weights = cut.weights.joinToString("-", transform = ::bits)
-                val terms = cut.columns.indices.joinToString("_") { j -> "${cut.columns[j]}-${bits(cut.coefficients[j])}" }
-                "${row}-${ids.row(row).id}_M${bits(certificate.multiplier(row))}_F${if (cut.usesMir) 1 else 0}" +
+                val terms = cut.columns.indices.joinToString("_") { j ->
+                    "${cut.columns[j]}-${bits(cut.coefficients[j])}"
+                }
+                "$row-${ids.row(row).id}_M${bits(certificate.multiplier(row))}_F${if (cut.usesMir) 1 else 0}" +
                     "_S${cut.sources.joinToString("-")}" +
                     "_W${weights}_H${bits(cut.rhs)}_C$terms"
             }
-            return "D${session.decisionLevel}_A${operands}_B${ordinary}_G${if (result.optimal) 1 else 0}-${gap.column}" +
+            val optimal = if (result.optimal) 1 else 0
+            return "D${session.decisionLevel}_A${operands}_B${ordinary}_G$optimal-${gap.column}" +
                 "_X${pricing}_Q${batch}_P${scope()}"
         }
         val prune = exact(full) >= cutoff

@@ -3,12 +3,23 @@ package com.eignex.klause.lp.cut
 import com.eignex.klause.formats.mps.Mps
 import com.eignex.klause.formats.mps.checkMpsWitness
 import com.eignex.klause.formats.mps.toLinearSourceProblem
+import com.eignex.klause.ir.LinearSourceObjective
 import com.eignex.klause.ir.LinearSourceProblem
+import com.eignex.klause.ir.LinearSourceRow
+import com.eignex.klause.ir.LinearSourceTerm
+import com.eignex.klause.ir.LinearSourceVariable
 import com.eignex.klause.ir.ProblemSettings
 import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.lowering.lowerLinearSource
+import com.eignex.klause.lp.engine.Basis
+import com.eignex.klause.lp.engine.ComponentLpSolverCapability
+import com.eignex.klause.lp.engine.FloatLpResult
+import com.eignex.klause.lp.engine.LpEngineFactory
+import com.eignex.klause.lp.engine.LpModel
+import com.eignex.klause.lp.engine.LpNeighborhood
+import com.eignex.klause.lp.engine.LpSolver
 import com.eignex.klause.lp.engine.ProductionLpEngineFactory
 import com.eignex.klause.lp.engine.authoritativeModel
 import com.eignex.klause.lp.relaxation.CpToLpRelaxation
@@ -18,6 +29,7 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
+import com.eignex.util.numbers.shl
 import kotlin.math.nextDown
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -99,7 +111,8 @@ class NumericalMpsCutsTest {
         val point = doubleArrayOf(0.7, 0.625, 0.0)
         val node = assertNotNull(separator.sourceNode(PropagationSession(view.model), ExecutionControl.Never))
 
-        val cuts = separator.selectInSourceCoordinates(point, node.lower, node.upper, ExecutionControl.Never) { _, _ -> }
+        val cuts =
+            separator.selectInSourceCoordinates(point, node.lower, node.upper, ExecutionControl.Never) { _, _ -> }
 
         val cut = cuts.single()
         assertTrue(cut.columns.indices.sumOf { cut.coefficients[it] * point[cut.columns[it]] } > cut.rhs)
@@ -115,6 +128,63 @@ class NumericalMpsCutsTest {
         val selected = numericalMpsRootBound(cutSource, true, ProductionLpEngineFactory, ExecutionControl.Never)
 
         assertTrue(assertNotNull(selected) > assertNotNull(uncut))
+    }
+
+    @Test
+    fun `float root should use the numerical endpoint for an isolated column`() {
+        val mps = Mps.parse(
+            "ROWS\n N COST\n L RX\n L RY\nCOLUMNS\n M0 'MARKER' 'INTORG'\n X COST 1 RX 1\n" +
+                " M1 'MARKER' 'INTEND'\n Y RY 1\n Z COST 0\nRHS\n RHS RX 1 RY 1\n" +
+                "BOUNDS\n BV B X\n LO B Y 0\n LO B Z 2\n UP B Z 4\nENDATA",
+            tolerance(),
+        )
+        val source = assertNotNull(mps.toLinearSourceProblem())
+        val view = assertNotNull(lowerLinearSource(source, ProblemSettings(), true, ExecutionControl.Never))
+        var isolatedPoint: Double? = null
+        val factory = object : LpEngineFactory by ProductionLpEngineFactory {
+            override fun newComponentSolver(
+                model: LpModel,
+                parts: List<LpNeighborhood>,
+                solvers: List<LpSolver>,
+                isolated: IntArray,
+                numericalDeductions: Boolean,
+            ): ComponentLpSolverCapability {
+                val delegate = ProductionLpEngineFactory.newComponentSolver(
+                    model, parts, solvers, isolated, numericalDeductions,
+                )
+                return object : ComponentLpSolverCapability by delegate {
+                    override fun solve(warm: Basis?): FloatLpResult? = delegate.solve(warm).also { result ->
+                        isolatedPoint = result?.primal?.get(isolated.single())
+                    }
+                }
+            }
+        }
+
+        numericalMpsRootBound(NumericalMpsCutSource(source, view.columns), false, factory, ExecutionControl.Never)
+
+        assertEquals(1.9, assertNotNull(isolatedPoint), 1e-12)
+    }
+
+    @Test
+    fun `a rounded free column coefficient should leave its source row relaxed`() {
+        val source = LinearSourceProblem(
+            listOf(
+                LinearSourceVariable("x", true, SemanticRational.ZERO, SemanticRational.ofLong(2)),
+                LinearSourceVariable("y", false),
+            ),
+            listOf(LinearSourceRow(
+                listOf(LinearSourceTerm(0, SemanticRational.ONE),
+                    LinearSourceTerm(1, SemanticRational.of(BIG_ONE, BIG_ONE shl 1100))),
+                upper = SemanticRational.ONE,
+            )),
+            LinearSourceObjective(listOf(LinearSourceTerm(0, SemanticRational.ofLong(-1)))),
+            semantics = source().semantics,
+        )
+        val cutSource = NumericalMpsCutSource(source, IntArray(2) { NumericalMpsCuts.UNMAPPED_TERM })
+
+        val bound = numericalMpsRootBound(cutSource, false, ProductionLpEngineFactory, ExecutionControl.Never)
+
+        assertTrue(assertNotNull(bound) <= -2.0)
     }
 
     @Test
