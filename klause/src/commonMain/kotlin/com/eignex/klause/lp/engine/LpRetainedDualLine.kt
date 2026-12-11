@@ -143,41 +143,52 @@ internal fun certifyRetainedDualPair(
     fun check(
         hint: LpRetainedDualLine.Proposal, endpoint: Long, upper: Boolean,
     ): CertifiedLpBound? {
-        val projection = LpProjectionMeter(work, allocation, cancellation)
-        val child = try {
-            state.probeBound(column, upper, endpoint, projection)
-        } catch (_: LpProjectionStop) {
-            null
-        } finally {
-            work -= projection.work
-            allocation -= projection.allocation
-            observe(LpProbeMetrics(projection.work, 0L, 0, certificateAllocation = projection.allocation))
+        return certifyRetainedBound(hint, LpCertificationGrant(work, allocation), limits, policy, cancellation,
+            matrix, { meter -> state.probeBound(column, upper, endpoint, meter) }) {
+            work -= it.work
+            allocation -= it.certificateAllocation
+            observe(it)
         }
-        if (child == null || work == 0L || allocation == 0L) {
-            observe(LpProbeMetrics(0L, 0L, 0,
-                if (cancellation()) LpProbeDecline.CANCELLED else LpProbeDecline.ALLOWANCE))
-            return null
-        }
-        val checked = certifyLpProbeBound(
-            child, hint.duals, hint.basis, LpCertificationGrant(work, allocation).restrict(limits),
-            policy, cancellation, matrix,
-        )
-        val metrics = checked.metrics
-        work -= metrics.work
-        allocation -= metrics.allocation
-        val decline = if (checked.bound != null) null else when (metrics.decline) {
-            ReconstructionDecline.WORK, ReconstructionDecline.ALLOCATION -> LpProbeDecline.ALLOWANCE
-            ReconstructionDecline.CANCELLED -> LpProbeDecline.CANCELLED
-            else -> LpProbeDecline.CERTIFICATE
-        }
-        observe(LpProbeMetrics(0L, 0L, if (decline == null) 1 else 0, decline, certificateWork = metrics.work,
-            certificateAllocation = metrics.allocation, certificateBasisWork = metrics.basisWork,
-            certificateRestarts = metrics.verificationRestarts))
-        return checked.bound.takeUnless { cancellation() }
     }
     val below = check(down, split, upper = true) ?: return null
     val above = check(up, split + 1L, upper = false) ?: return null
     return LpDirectionalBounds(below, above)
+}
+
+internal fun certifyRetainedBound(
+    hint: LpRetainedDualLine.Proposal, grant: LpCertificationGrant, limits: ReconstructionLimits,
+    policy: LpCertificationPolicy, cancellation: ExecutionControl, matrix: ProbeReconstructionMatrix,
+    project: (LpProjectionMeter) -> LpExactState?, observe: (LpProbeMetrics) -> Unit,
+): CertifiedLpBound? {
+    val projection = LpProjectionMeter(grant.work, grant.allocation, cancellation)
+    val child = try {
+        project(projection)
+    } catch (_: LpProjectionStop) {
+        null
+    } finally {
+        observe(LpProbeMetrics(projection.work, 0L, 0, certificateAllocation = projection.allocation))
+    }
+    val work = grant.work - projection.work
+    val allocation = grant.allocation - projection.allocation
+    if (child == null || work == 0L || allocation == 0L) {
+        observe(LpProbeMetrics(0L, 0L, 0,
+            if (cancellation()) LpProbeDecline.CANCELLED else LpProbeDecline.ALLOWANCE))
+        return null
+    }
+    val checked = certifyLpProbeBound(
+        child, hint.duals, hint.basis, LpCertificationGrant(work, allocation).restrict(limits),
+        policy, cancellation, matrix,
+    )
+    val metrics = checked.metrics
+    val decline = if (checked.bound != null) null else when (metrics.decline) {
+        ReconstructionDecline.WORK, ReconstructionDecline.ALLOCATION -> LpProbeDecline.ALLOWANCE
+        ReconstructionDecline.CANCELLED -> LpProbeDecline.CANCELLED
+        else -> LpProbeDecline.CERTIFICATE
+    }
+    observe(LpProbeMetrics(0L, 0L, if (decline == null) 1 else 0, decline, certificateWork = metrics.work,
+        certificateAllocation = metrics.allocation, certificateBasisWork = metrics.basisWork,
+        certificateRestarts = metrics.verificationRestarts))
+    return checked.bound.takeUnless { cancellation() }
 }
 
 internal fun checkNumericalDualPair(

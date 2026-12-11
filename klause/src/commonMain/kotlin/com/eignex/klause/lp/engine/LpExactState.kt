@@ -137,6 +137,24 @@ internal class LpExactState internal constructor(
 
     internal fun probeBound(column: Int, upper: Boolean, endpoint: Long, meter: LpProjectionMeter): LpExactState? {
         if (column !in 0 until model.n || boundRevision == Long.MAX_VALUE) return null
+        return projectProbeBound(column, upper, null, meter) { origin ->
+            ExactLpSide(ExactLpNumber.of(BigFraction.ofLong(endpoint) - origin))
+        }
+    }
+
+    internal fun probeGuardBound(
+        column: Int, upper: Boolean, side: ExactLpSide, meter: LpProjectionMeter,
+    ): LpExactState? {
+        if (column !in 0 until model.numVars || boundRevision == Long.MAX_VALUE ||
+            (column >= model.n && !rows.row(column - model.n).active)
+        ) return null
+        return projectProbeBound(column, upper, side.number, meter) { side }
+    }
+
+    private fun projectProbeBound(
+        column: Int, upper: Boolean, number: ExactLpNumber?, meter: LpProjectionMeter,
+        side: (BigFraction) -> ExactLpSide,
+    ): LpExactState? {
         meter.reserve(activeAssertions.size.toLong() + 4L, 0L, matrix = false)
         val origin = model.column(column).origin.value
         var bits = Long.SIZE_BITS
@@ -145,6 +163,7 @@ internal class LpExactState internal constructor(
                 bits = maxOf(bits, number.value.num.magnitudeBitLength(), number.value.den.magnitudeBitLength())
             }
         }
+        include(number)
         include(model.column(column).origin)
         include(model.column(column).bounds.lower?.number)
         include(model.column(column).bounds.upper?.number)
@@ -166,9 +185,8 @@ internal class LpExactState internal constructor(
                 witness = assertion.witness + 1L
             }
         }
-        val side = ExactLpSide(ExactLpNumber.of(BigFraction.ofLong(endpoint) - origin))
         return LpExactState(baseModel,
-            activeAssertions + LpBoundAssertion(column, upper, side, witness, depth), scopeMarks,
+            activeAssertions + LpBoundAssertion(column, upper, side(origin), witness, depth), scopeMarks,
             matrixRevision, boundRevision + 1L, objectiveRevision, popRevision, listOf(column),
             rows, rowRevision, previous = this).also { it.inheritProjection(this) }
             .takeIf { it.conflict == null }

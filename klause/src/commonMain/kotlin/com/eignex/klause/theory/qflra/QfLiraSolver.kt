@@ -1,5 +1,6 @@
 package com.eignex.klause.theory.qflra
 
+import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.LinearForm
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.LinearRow
@@ -77,6 +78,8 @@ import com.eignex.klause.solver.snapshotValues
 import com.eignex.klause.theory.EncodingTarget
 import com.eignex.klause.theory.encodingSourceRealCount
 import com.eignex.klause.theory.linearTheoryModel
+import com.eignex.klause.util.ArithmeticBudget
+import com.eignex.klause.util.ArithmeticWorkSource
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.PollStride
 import com.eignex.klause.util.WorkMeter
@@ -225,6 +228,7 @@ class ExactLiraSearchComponent internal constructor(
     private var useSourcePolarityAtOpening = false
     private var crashViolatedLogicalsAtOpening = false
     private var firstNumericalQuery = true
+    private var retainedRootGuardFactors: Array<Factor>? = null
     private var useSourcePolarityForRetainedPoint = false
     private var deferPartialNumericalChecks = false
     private var partialNumericalCheckDeferred = false
@@ -411,6 +415,11 @@ class ExactLiraSearchComponent internal constructor(
     internal fun useSourcePolarityForOpeningPoint() {
         check(context == null && completeTraversalObserved && model.numIntVars == 0)
         useSourcePolarityAtOpening = true
+    }
+
+    internal fun useRetainedRootGuardScreen(factors: Array<Factor>) {
+        check(context == null)
+        retainedRootGuardFactors = factors
     }
 
     internal fun useViolatedLogicalCrashAtOpening() {
@@ -1808,6 +1817,7 @@ class ExactLiraSearchComponent internal constructor(
         if (candidate != null) {
             retainedLpPoint = system.retainCertifiedPoint(checkNotNull(result.witness))
             useSourcePolarityForRetainedPoint = sourcePolarity
+            if (sourcePolarity) observeRetainedRootGuards(checkNotNull(retainedLpPoint))
         }
         unconsumedLpPoint = candidate
         val marginConflict = system.usesStrictMargin && result.lowerBound?.let { it >= BigFraction.ZERO } == true
@@ -1842,6 +1852,68 @@ class ExactLiraSearchComponent internal constructor(
         lp.solve(sparsePointRecovery = true, claim = claim).also {
             primaryLpObserver?.observeDualLeavingPricing(lp.lastMetrics)
         }
+
+    private fun observeRetainedRootGuards(point: List<BigFraction>) {
+        val factors = retainedRootGuardFactors ?: return
+        val root = lp.state?.takeIf { it.depth == 0 } ?: return
+        val parent = operationStop
+        val cap = minOf(250_000L, parent.admission?.quotaAvailable?.div(4) ?: Long.MAX_VALUE)
+        if (cap <= 0L || parent() || !system.usesStrictMargin) return
+        val start = TimeSource.Monotonic.markNow()
+        val funding = ArithmeticBudget(parent, cap)
+        val rows = partialLinearCandidateRows() ?: return
+        val order = preparedRootGuardOrder(factors, rows, bools, point, funding)
+        val ordering = funding.spent
+        val token = object : ExecutionControl(funding) {
+            override val accounting: WorkMeter? get() = null
+            override val admission: ArithmeticWorkSource? get() = null
+        }
+        val outcomes = LinkedHashMap<String, Int>()
+        var sides = 0
+        var candidates = 0
+        var preparation = 0L
+        var proof = 0L
+        var largestGain: Double? = null
+        var certified = 0
+        for (choice in order) {
+            val planWork = 16L * (choice.comparison.terms.size + 1L)
+            if (token() || planWork >= cap - funding.spent) break
+            funding.charge(planWork)
+            candidates++
+            val bounds = system.preparedGuardBounds(choice.comparison, SearchAtomPremise.Unavailable) ?: continue
+            for (bound in bounds) {
+                if (token()) break
+                sides++
+                var reason: String? = null
+                val checked = lp.retainedGuardBound(bound, cap - funding.spent, token) { receipt ->
+                    preparation += receipt.preparationWork
+                    proof += receipt.certificateWork
+                    reason = receipt.decline?.name ?: reason
+                    receipt.retainedGain?.takeIf { it.isFinite() }?.let {
+                        largestGain = maxOf(largestGain ?: 0.0, it)
+                    }
+                    funding.charge(receipt.work)
+                }
+                val outcome = when {
+                    checked?.support != null && checked.value >= BigFraction.ZERO -> {
+                        certified++
+                        println("RETAINED_GUARD_CERTIFIED assumed=${choice.assumption} rank=$candidates value=${checked.value}")
+                        "STRICT_CONFLICT"
+                    }
+                    checked != null -> "NEGATIVE_BOUND"
+                    else -> reason ?: "OWNER"
+                }
+                outcomes[outcome] = (outcomes[outcome] ?: 0) + 1
+                if (outcome == "ALLOWANCE") break
+            }
+            if (token() || outcomes.containsKey("ALLOWANCE") || certified > 0) break
+        }
+        val elapsed = start.elapsedNow().inWholeMicroseconds / 1000.0
+        val summary = outcomes.entries.joinToString(",") { "${it.key}:${it.value}" }
+        println("RETAINED_GUARD order=${order.size} candidates=$candidates sides=$sides certified=$certified " +
+            "rootUnchanged=${lp.state === root} cap=$cap spent=${funding.spent} ordering=$ordering " +
+            "preparation=$preparation proof=$proof largestGain=$largestGain outcomes=$summary elapsedMs=$elapsed")
+    }
 
     private fun tryIntegerDifference(context: SearchContext): ComponentResult? {
         val difference = integerDifference ?: return null

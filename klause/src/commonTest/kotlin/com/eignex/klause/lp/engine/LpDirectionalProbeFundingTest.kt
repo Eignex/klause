@@ -30,6 +30,30 @@ class LpDirectionalProbeFundingTest {
     }
 
     @Test
+    fun `retained dual certifies a closed bound on a basic logical column`() {
+        val builder = LpBuilder()
+        val margin = builder.addVar(0, 1, cost = -1L)
+        builder.addRow(intArrayOf(margin), longArrayOf(1L), Relation.LE, 2L)
+        val root = LpExactState(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
+        val model = assertNotNull(root.ownerWorkingModel())
+        RevisedSimplex(model).use { solver ->
+            val point = assertNotNull(solver.solve())
+            val before = solver.lastMetrics
+            var work = 0L
+
+            val bound = solver.retainedGuardBound(root, model.n, false, ExactLpSide(ExactLpNumber.of(2L)), 20_000L,
+                ProductionLpCertificationPolicy, ExecutionControl.Never) { work += it.work }
+
+            assertEquals(-1.0, point.objective)
+            assertEquals(BigFraction.ZERO, assertNotNull(bound).value)
+            assertNotNull(bound.support)
+            assertTrue(work in 1L..20_000L)
+            assertEquals(before, solver.lastMetrics)
+            assertEquals(-1.0, solver.probeObjective(ExecutionControl.Never))
+        }
+    }
+
+    @Test
     fun `sparse child prices leave room for both bounds`() {
         val (model, split) = finiteBoundFlip(origin = 7L)
         RevisedSimplex(model).use { solver ->

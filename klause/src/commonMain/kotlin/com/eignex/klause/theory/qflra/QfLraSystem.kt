@@ -410,6 +410,32 @@ internal class LiveQfLraSystem(
         return true
     }
 
+    fun preparedGuardBounds(comparison: ExactComparison, premise: SearchAtomPremise): List<LpPremisedBound>? {
+        if (comparison.op == LinearOp.NE) return null
+        val keys = preparedTerms[comparison.ordered] ?: return null
+        val rows = ArrayList<ExactRationalInequality>(2)
+        comparison.rowsInto(rows)
+        val bounds = ArrayList<LpPremisedBound>()
+        for ((index, row) in rows.withIndex()) {
+            val negated = comparison.op == LinearOp.GE || (comparison.op == LinearOp.EQ && index == 1)
+            val margin = marginColumn
+            val strict = row.strict && margin != null
+            val key = if (strict) {
+                val side = if (negated) keys.negative else keys.positive
+                side.preparedUpperMargin() ?: return null
+            } else keys.positive
+            val slot = key.slot ?: normalized[key] ?: return null
+            val term = slot.term
+            val column = slot.column.takeIf { it >= 0 } ?: term.coefficients.keys.singleOrNull()
+                ?: definitions[term.coefficients] ?: return null
+            val forward = strict || !negated
+            val threshold = if (forward) row.rhs else row.rhs.negated()
+            bounds += LpPremisedBound(column, forward == (term.scale.signum() > 0),
+                ExactLpSide(ExactLpNumber.of(term.bound(threshold))), term.premise(premise))
+        }
+        return bounds.takeIf { it.isNotEmpty() }
+    }
+
     fun assertComparisons(
         comparisons: List<PremisedSmtComparison>,
         stop: ExecutionControl,
@@ -778,6 +804,8 @@ private class SmtTermKey(val columns: IntArray, private val coefficients: List<B
     var slot: SmtTermSlot? = null
     private var upperMargin: SmtTermKey? = null
     private var lowerMargin: SmtTermKey? = null
+
+    fun preparedUpperMargin(): SmtTermKey? = upperMargin
 
     fun withMargin(column: Int, upper: Boolean): SmtTermKey = if (upper) {
         upperMargin ?: of(expression() + (column to BigFraction.ONE)).also { upperMargin = it }

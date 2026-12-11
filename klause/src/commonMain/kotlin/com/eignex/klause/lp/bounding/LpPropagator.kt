@@ -1,5 +1,6 @@
 package com.eignex.klause.lp.bounding
 
+import com.eignex.klause.lp.engine.CertifiedLpBound
 import com.eignex.klause.lp.engine.Basis
 import com.eignex.klause.lp.engine.CertifiedLpResult
 import com.eignex.klause.lp.engine.DEFAULT_REFACTOR_UPDATE_LIMIT
@@ -126,6 +127,11 @@ internal class LpPropagator(
         owner?.numericalDirectionalBounds(
             model, column, split, allowance, null, token, directions, retainDeductions, observe,
         )
+
+    fun retainedGuardBound(
+        bound: LpPremisedBound, allowance: Long, token: ExecutionControl, observe: (LpProbeMetrics) -> Unit,
+    ): CertifiedLpBound? = owner?.retainedGuardBound(bound.column, bound.upper, bound.side, allowance, token, observe)
+
     internal fun accountPreparation(observer: (LpSolveMetrics) -> Unit) {
         check(owner == null)
         onPreparation = observer

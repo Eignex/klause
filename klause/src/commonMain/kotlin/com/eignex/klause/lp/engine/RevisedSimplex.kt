@@ -2580,6 +2580,87 @@ internal class RevisedSimplex(
         if (slot < 0 || !(split.toDouble() < value && value < (split + 1L).toDouble())) {
             return decline(LpProbeDecline.SPLIT)
         }
+        val scale = numerical.sourceCoordinate(column, 1.0)
+        val downViolation = (value - split.toDouble()) / scale
+        val upViolation = ((split + 1L).toDouble() - value) / scale
+        return retainedBoundProposals(basis, factors, slot, downViolation, upViolation, allowance, minimumGain != null,
+            hasAllocation, token, observe, meterSorts, directions) { down, up, certificateWork ->
+            if (minimumGain != null) {
+                val objectiveScale = state.model.objective.scale.approximation
+                val downGain = down?.gain ?: up?.gain ?: return@retainedBoundProposals decline(LpProbeDecline.GAIN)
+                val upGain = up?.gain ?: downGain
+                if (!objectiveScale.isFinite() || objectiveScale <= 0.0 || minOf(downGain, upGain) <= 0.0 ||
+                    maxOf(downGain, upGain) / objectiveScale < minimumGain
+                ) return@retainedBoundProposals decline(LpProbeDecline.GAIN)
+            }
+            check(state, down, up, certificateWork)
+        }
+    }
+
+    internal fun retainedGuardBound(
+        state: LpExactState, column: Int, upper: Boolean, side: ExactLpSide, allowance: Long,
+        policy: LpCertificationPolicy, token: ExecutionControl, observe: (LpProbeMetrics) -> Unit,
+    ): CertifiedLpBound? {
+        fun decline(reason: LpProbeDecline): CertifiedLpBound? {
+            observe(LpProbeMetrics(0L, 0L, 0, reason))
+            return null
+        }
+        if (token()) return decline(LpProbeDecline.CANCELLED)
+        if (model.exactState !== state || solvedExactState !== state) return decline(LpProbeDecline.STALE_POINT)
+        val basis = optimalBasis ?: return decline(LpProbeDecline.NO_OPTIMUM)
+        val factors = basisLifecycle.current ?: return decline(LpProbeDecline.BUSY)
+        if (activeSolve != null || !basisLifecycle.factorized) return decline(LpProbeDecline.BUSY)
+        val values = basicValueCache.values ?: return decline(LpProbeDecline.NO_POINT)
+        if (basicValueCache.model !== model || basicValueCache.numerical !== numerical || basicValueCache.primalOnly) {
+            return decline(LpProbeDecline.NO_POINT)
+        }
+        if (column !in basis.status.indices || basis.status[column] != VarStatus.BASIC || side.strict ||
+            (column >= n && !state.rows.row(column - n).active)
+        ) return decline(LpProbeDecline.SPLIT)
+        val scanWork = m + numVars.toLong()
+        if (scanWork >= allowance) return decline(LpProbeDecline.ALLOWANCE)
+        observe(LpProbeMetrics(scanWork, 0L, 0))
+        val slot = basis.basicVars.indexOf(column)
+        if (slot < 0) return decline(LpProbeDecline.SPLIT)
+        val scale = numerical.sourceCoordinate(column, 1.0)
+        val endpoint = side.number.approximation / scale
+        val violation = if (upper) values[slot] - endpoint else endpoint - values[slot]
+        if (!violation.isFinite() || violation <= tolerance) return decline(LpProbeDecline.SPLIT)
+        val unused = Double.POSITIVE_INFINITY
+        val directions = if (upper) LpProbeDirections.DOWN else LpProbeDirections.UP
+        return retainedBoundProposals(basis, factors, slot, if (upper) violation else unused,
+            if (upper) unused else violation, allowance - scanWork, true, true, token, observe,
+            meterSorts = true, directions) { down, up, certificateWork ->
+            val hint = checkNotNull(down ?: up)
+            val objectiveScale = state.model.objective.scale.approximation
+            val gain = hint.gain / objectiveScale
+            observe(LpProbeMetrics(0L, 0L, 0, retainedGain = gain))
+            val objectiveWork = 2L * numVars + 2L * m
+            if (objectiveWork >= certificateWork) return@retainedBoundProposals decline(LpProbeDecline.ALLOWANCE)
+            observe(LpProbeMetrics(objectiveWork, 0L, 0))
+            val objective = probeObjective(token) ?: return@retainedBoundProposals decline(
+                if (token()) LpProbeDecline.CANCELLED else LpProbeDecline.NO_OPTIMUM,
+            )
+            if (!gain.isFinite() || gain <= 0.0 || gain + objective < -tolerance) {
+                return@retainedBoundProposals decline(LpProbeDecline.GAIN)
+            }
+            val work = certificateWork - objectiveWork
+            val grant = LpCertificationGrant(work, minOf(work, Long.MAX_VALUE / 16L) * 16L)
+            certifyRetainedBound(hint, grant, ReconstructionLimits(), policy, token, ProbeReconstructionMatrix(),
+                { meter -> state.probeGuardBound(column, upper, side, meter) }, observe)
+        }
+    }
+
+    private fun <T> retainedBoundProposals(
+        basis: Basis, factors: BasisSolver, slot: Int, downViolation: Double, upViolation: Double,
+        allowance: Long, screenZeroGain: Boolean, hasAllocation: Boolean, token: ExecutionControl,
+        observe: (LpProbeMetrics) -> Unit, meterSorts: Boolean, directions: LpProbeDirections,
+        check: (LpRetainedDualLine.Proposal?, LpRetainedDualLine.Proposal?, Long) -> T?,
+    ): T? {
+        fun decline(reason: LpProbeDecline): T? {
+            observe(LpProbeMetrics(0L, 0L, 0, reason))
+            return null
+        }
         val sortPasses = Int.SIZE_BITS - numVars.countLeadingZeroBits()
         val transposeWork = 8L * m + maxOf(nnzB, factors.nnz).toLong() + factors.updateCount.toLong() * m
         val sortWork = if (meterSorts) 0L else 4L * sortPasses * numVars
@@ -2591,11 +2672,8 @@ internal class RevisedSimplex(
             val row = IndexedVector(m)
             row.unit(slot)
             factors.btran(row, expectedDensity = 1.0)
-            val scale = numerical.sourceCoordinate(column, 1.0)
-            val downViolation = (value - split.toDouble()) / scale
-            val upViolation = ((split + 1L).toDouble() - value) / scale
             val screeningWork = 12L * row.count
-            val screen = minimumGain != null && screeningWork < allowance - charge
+            val screen = screenZeroGain && screeningWork < allowance - charge
             if (screen) {
                 observe(LpProbeMetrics(screeningWork, 0L, 0))
                 val zeroGain = hasZeroLogicalGain(
@@ -2629,15 +2707,7 @@ internal class RevisedSimplex(
             val up = if (directions == LpProbeDirections.DOWN) null else line.proposal(false, upViolation, fundSort)
             if (up == null && (!meterSorts || down == null)) return decline(proposalDecline())
             if (sortDeclined) observe(LpProbeMetrics(0L, 0L, 0, LpProbeDecline.ALLOWANCE))
-            if (minimumGain != null) {
-                val objectiveScale = state.model.objective.scale.approximation
-                val downGain = down?.gain ?: up?.gain ?: return decline(LpProbeDecline.GAIN)
-                val upGain = up?.gain ?: downGain
-                if (!objectiveScale.isFinite() || objectiveScale <= 0.0 || minOf(downGain, upGain) <= 0.0 ||
-                    maxOf(downGain, upGain) / objectiveScale < minimumGain
-                ) return decline(LpProbeDecline.GAIN)
-            }
-            check(state, down, up, certificateWork)
+            check(down, up, certificateWork)
         } catch (_: ArithmeticException) {
             decline(LpProbeDecline.CHILD)
         }

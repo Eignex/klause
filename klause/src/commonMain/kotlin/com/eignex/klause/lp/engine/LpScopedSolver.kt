@@ -454,6 +454,25 @@ internal class LpScopedSolver(
         return bounds
     }
 
+    fun retainedGuardBound(
+        column: Int, upper: Boolean, side: ExactLpSide, allowance: Long,
+        token: ExecutionControl, observe: (LpProbeMetrics) -> Unit,
+    ): CertifiedLpBound? {
+        val current = solver
+        val decline = when {
+            token() -> LpProbeDecline.CANCELLED
+            closed || current !is RevisedSimplex || context.numericalDeductions -> LpProbeDecline.OWNER
+            workingActive || pendingFloat != null -> LpProbeDecline.BUSY
+            else -> null
+        }
+        if (decline != null) {
+            observe(LpProbeMetrics(0L, 0L, 0, decline))
+            return null
+        }
+        return (current as RevisedSimplex).retainedGuardBound(state, column, upper, side, allowance, proofPolicy,
+            token, observe)
+    }
+
     fun numericalDirectionalBounds(
         point: LpModel, column: Int, split: Long, allowance: Long, minimumGain: Double?,
         token: ExecutionControl, directions: LpProbeDirections, retainDeductions: Boolean,
