@@ -170,6 +170,22 @@ internal fun certifyBoundConflict(
     claim: LpClaim,
 ): CertifiedLpResult? {
     val conflict = state.conflict ?: return null
+    val endEvent = beginExactLpStage("immediate-bound-conflict", state.depth, claim.name)
+    return try {
+        certifyPresentBoundConflict(state, policy, cancellation, observer, claim, conflict)
+    } finally {
+        endEvent?.invoke()
+    }
+}
+
+private fun certifyPresentBoundConflict(
+    state: LpExactState,
+    policy: LpCertificationPolicy,
+    cancellation: ExecutionControl,
+    observer: LpCertificationObserver?,
+    claim: LpClaim,
+    conflict: LpBoundConflict,
+): CertifiedLpResult {
     val observation = observer as? LpClaimObservation ?: observer?.let { LpClaimObservation(claim, it) }
     fun stopped(): Boolean = cancellation().also { if (it) observation?.refuse("CANCELLED") }
     val accepted = if (stopped())

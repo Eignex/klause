@@ -275,6 +275,7 @@ internal class ReconstructionAuthority private constructor(
         this(state, null, meter, probeMatrix, probeMatrix == null)
 
     private val source = state?.model
+    val recordingDepth: Int get() = state?.depth ?: -1
     val n = source?.n ?: requireNotNull(floating).n
     val m = source?.m ?: requireNotNull(floating).m
     val size = source?.numVars ?: requireNotNull(floating).numVars

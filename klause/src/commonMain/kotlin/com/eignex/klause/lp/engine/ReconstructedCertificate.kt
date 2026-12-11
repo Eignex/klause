@@ -125,11 +125,27 @@ private class FixedReconstructionVerifier(
 
     fun point(primal: List<BigFraction>, compact: Boolean, basis: Basis?): ReconstructedPoint? {
         meter.storage(a.size.toLong() * 32L)
-        val x = primal.map { from(it) }.toMutableList()
-        x.addAll(activities(x))
-        var value = from(a.constant)
+        val depth = a.recordingDepth
+        val x = recordExactLpStage("point-fixed-input", depth) { primal.map { from(it) }.toMutableList() }
+        x.addAll(recordExactLpStage("point-activities", depth) { activities(x) })
+        val value = from(a.constant)
         val statuses = if (compact) basis?.status?.takeIf { it.size == x.size } else null
         val seats = if (compact) FixedPointSeats() else null
+        val checked = recordExactLpStage("point-bounds-objective", depth) {
+            checkPointBounds(x, value, statuses, seats)
+        } ?: return null
+        val exported = recordExactLpStage("point-owned-export", depth) { exportPoint(primal, x, checked, compact, seats) }
+        if (compact) recordExactLpPointTransition(a, x, statuses)
+        return exported
+    }
+
+    private fun checkPointBounds(
+        x: List<Frac128>,
+        initialValue: Frac128,
+        statuses: Array<VarStatus>?,
+        seats: FixedPointSeats?,
+    ): Frac128? {
+        var value = initialValue
         for (j in x.indices) {
             val bounds = a.bounds[j]
             var lowerEqual = false
@@ -156,7 +172,16 @@ private class FixedReconstructionVerifier(
             if (a.costs[j].isZero) meter.step()
             else value = plus(value, times(from(a.costs[j]), x[j]))
         }
-        val sourceObjective = plus(times(value, reciprocal(from(a.scale))), from(a.external))
+        return plus(times(value, reciprocal(from(a.scale))), from(a.external))
+    }
+
+    private fun exportPoint(
+        primal: List<BigFraction>,
+        x: List<Frac128>,
+        sourceObjective: Frac128,
+        compact: Boolean,
+        seats: FixedPointSeats?,
+    ): ReconstructedPoint {
         // The fixed conversion preserves the structural coordinates exactly.
         val coordinates = List(if (compact) a.n else x.size) { column ->
             if (column < primal.size) meter.fraction(primal[column]) else big(x[column])
@@ -613,6 +638,7 @@ internal fun reconstructCertificate(
     // A witness checks the complete current region and carries its authority identity. Only
     // a dual or ray cites the premises that establish individual rows and sides.
     capture = { ReconstructionAuthority(model, it, includePremises = duals != null || ray != null) },
+    recordingDepth = model.exactState?.depth ?: -1,
     goal = if (claim == LpClaim.FEASIBLE_COMPLETION || claim == LpClaim.CONTRADICTION) {
         ReconstructionGoal.POINT
     } else ReconstructionGoal.ATTAINMENT,
@@ -687,6 +713,7 @@ private fun reconstructCandidates(
     inputObserver: LpCertificationObserver? = null,
     preferBasis: Boolean = false,
     compactBound: Boolean = false,
+    recordingDepth: Int = -1,
     validate: (ReconstructionMeter) -> Unit = {},
 ): ReconstructedCertificate {
     require(!compactBound || goal == ReconstructionGoal.BOUND)
@@ -704,7 +731,8 @@ private fun reconstructCandidates(
                 throw ReconstructionStop(ReconstructionDecline.INVALID_INPUT)
             }
             validate(meter)
-            capture(meter).also { inputComplete = true }
+            recordExactLpStage("point-authority-admission", recordingDepth) { capture(meter) }
+                .also { inputComplete = true }
         } finally {
             inputTimer?.finish(if (inputComplete) "CAPTURED" else "DECLINED", meter.spentWork)
         }
@@ -713,7 +741,9 @@ private fun reconstructCandidates(
         run = current
         meter.storage((primalSize.toLong() + dualSize + raySize) * 24L)
         val x = primal?.let { values ->
-            values(meter).mapIndexed { j, value -> meter.fraction(value - authority.origins[j]) }
+            recordExactLpStage("point-coordinate-admission", recordingDepth) {
+                values(meter).mapIndexed { j, value -> meter.fraction(value - authority.origins[j]) }
+            }
         }
         fun checkPoint() {
             if (x == null) return
