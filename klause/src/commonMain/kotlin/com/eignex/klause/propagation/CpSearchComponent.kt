@@ -421,6 +421,11 @@ class CpSearchComponent(
         var root: PropagationResult? = null
         while (root == null) {
             root = session.withCancellation(shared.executionControls.cancellation) { fixpoint.next() }
+            if (session.fixpointCancelled) {
+                session.abandonRestartClauseFixpoint()
+                yield(ComponentResult.Indeterminate)
+                return@sequence
+            }
             if (root == null) yield(null)
         }
         if (root is PropagationResult.Unsat) {
@@ -430,14 +435,15 @@ class CpSearchComponent(
         }
         check(root is PropagationResult.Implied)
         propagationObserver?.invoke(root)
+        val cursor = PublicationCursor()
         while (true) {
             val publication = session.withCancellation(shared.executionControls.cancellation) {
-                publish(root, shared, skippedVariable = -1, observe = false) { decision, premise ->
+                publish(root, shared, skippedVariable = -1, cursor = cursor) { decision, premise ->
                     shared.publishFrom(this@CpSearchComponent, decision, premise)
                 }
             }
             if (publication == ComponentResult.Indeterminate && shared.cancelled()) {
-                // Native propagation and its mark are complete. Retry the interrupted publication.
+                // Native propagation and its mark are complete. Retry from the first undelivered fact.
                 session.explanationState.runCancelled = false
                 yield(null)
                 continue
@@ -450,7 +456,7 @@ class CpSearchComponent(
         }
         while (true) {
             val result = shared.propagate()
-            if (result != ComponentResult.Indeterminate || !shared.cancelled()) {
+            if (result != ComponentResult.Indeterminate || session.fixpointCancelled || !shared.cancelled()) {
                 yield(result)
                 return@sequence
             }
@@ -462,14 +468,14 @@ class CpSearchComponent(
         result: PropagationResult.Implied,
         context: com.eignex.klause.solver.search.SearchContext,
         skippedVariable: Int,
-        observe: Boolean = true,
+        cursor: PublicationCursor? = null,
         publish: (SearchDecision, SearchAtomPremise) -> ComponentResult,
     ): ComponentResult {
         if (session.fixpointCancelled) return ComponentResult.Indeterminate
         session.explanationState.finiteWork.begin()
         return try {
-            if (observe) propagationObserver?.invoke(result)
-            publishFixpoint(result, context, skippedVariable, publish)
+            if (cursor == null) propagationObserver?.invoke(result)
+            publishFixpoint(result, context, skippedVariable, cursor, publish)
         } catch (_: FinitePropagationInterrupted) {
             session.explanationState.runCancelled = true
             ComponentResult.Indeterminate
@@ -489,50 +495,79 @@ class CpSearchComponent(
         result: PropagationResult.Implied,
         context: com.eignex.klause.solver.search.SearchContext,
         skippedVariable: Int,
+        cursor: PublicationCursor?,
         publish: (SearchDecision, SearchAtomPremise) -> ComponentResult,
     ): ComponentResult {
-        result.forEachBool { variable, value ->
-            checkPublication()
+        val booleans = publishFacts(result.boolKeys, 0, cursor) { variable, index ->
             if (variable != skippedVariable) {
-                val publication = publish(
-                    SearchDecision.Bool(Lit.make(variable, value)), SearchAtomPremise.Unavailable,
+                publish(
+                    SearchDecision.Bool(Lit.make(variable, result.boolValues[index])), SearchAtomPremise.Unavailable,
                 )
-                if (publication !is ComponentResult.Consistent) return publication
+            } else {
+                ComponentResult.Consistent
             }
         }
+        if (booleans !is ComponentResult.Consistent) return booleans
         if (session.problem.numIntVars == 0) return ComponentResult.Consistent
         // Queued assertions are delivered after this callback, keeping the native point fixed.
-        val premises = CpPublicationPremises(session, context, ::sourceIntId, sharedRootLevel, owner = this)
-        result.forEachInt { variable, value ->
-            checkPublication()
+        val premises = cursor?.premises ?: CpPublicationPremises(session, context, ::sourceIntId, sharedRootLevel,
+            owner = this).also { cursor?.premises = it }
+        val integers = publishFacts(result.intKeys, result.boolKeys.size, cursor) { variable, index ->
+            val value = result.intValues[index]
             val source = sourceIntId(variable)
-            if (context.intLowerBound(source) == value && context.intUpperBound(source) == value) return@forEachInt
+            if (context.intLowerBound(source) == value && context.intUpperBound(source) == value) {
+                return@publishFacts ComponentResult.Consistent
+            }
             val premise = SearchAtomPremise.All(
                 listOf(premises.bound(variable, false), premises.bound(variable, true)),
             )
             checkCompleteFixpoint()
-            val publication = publish(SearchDecision.IntEqual(source, value), premise)
-            if (publication !is ComponentResult.Consistent) return publication
+            publish(SearchDecision.IntEqual(source, value), premise)
         }
-        result.forEachIntMin { variable, value ->
-            checkPublication()
+        if (integers !is ComponentResult.Consistent) return integers
+        val minOffset = result.boolKeys.size + result.intKeys.size
+        val minima = publishFacts(result.intMinKeys, minOffset, cursor) { variable, index ->
+            val value = result.intMinValues[index]
             val source = sourceIntId(variable)
-            if (context.intLowerBound(source)?.let { it >= value } == true) return@forEachIntMin
+            if (context.intLowerBound(source)?.let { it >= value } == true) {
+                return@publishFacts ComponentResult.Consistent
+            }
             val premise = premises.bound(variable, false)
             checkCompleteFixpoint()
-            val publication = publish(SearchDecision.IntAtLeast(source, value), premise)
-            if (publication !is ComponentResult.Consistent) return publication
+            publish(SearchDecision.IntAtLeast(source, value), premise)
         }
-        result.forEachIntMax { variable, value ->
-            checkPublication()
+        if (minima !is ComponentResult.Consistent) return minima
+        return publishFacts(result.intMaxKeys, minOffset + result.intMinKeys.size, cursor) { variable, index ->
+            val value = result.intMaxValues[index]
             val source = sourceIntId(variable)
-            if (context.intUpperBound(source)?.let { it <= value } == true) return@forEachIntMax
+            if (context.intUpperBound(source)?.let { it <= value } == true) {
+                return@publishFacts ComponentResult.Consistent
+            }
             val premise = premises.bound(variable, true)
             checkCompleteFixpoint()
-            val publication = publish(SearchDecision.IntAtMost(source, value), premise)
-            if (publication !is ComponentResult.Consistent) return publication
+            publish(SearchDecision.IntAtMost(source, value), premise)
+        }
+    }
+
+    private inline fun publishFacts(
+        keys: IntArray,
+        offset: Int,
+        cursor: PublicationCursor?,
+        publish: (Int, Int) -> ComponentResult,
+    ): ComponentResult {
+        val first = if (cursor == null) 0 else (cursor.next - offset).coerceIn(0, keys.size)
+        for (index in first until keys.size) {
+            checkPublication()
+            val result = publish(keys[index], index)
+            if (result !is ComponentResult.Consistent) return result
+            cursor?.next = offset + index + 1
         }
         return if (session.fixpointCancelled) ComponentResult.Indeterminate else ComponentResult.Consistent
+    }
+
+    private class PublicationCursor {
+        var next = 0
+        var premises: CpPublicationPremises? = null
     }
 
     override val retainsOwnExplanations: Boolean get() = true

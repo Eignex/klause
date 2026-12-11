@@ -646,6 +646,7 @@ class PropagationSession private constructor(
     internal fun abandonRestartClauseFixpoint() {
         state.deferUnfiredAttachments()
         state.undoTo(levelLast())
+        state.runCancelled = false
     }
 
     internal fun prepareRestartClauseFixpoint(): Iterator<PropagationResult?> = sequence {
