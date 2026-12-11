@@ -102,8 +102,9 @@ private class FixedReconstructionVerifier(
 
     fun point(primal: List<BigFraction>): ReconstructedPoint? {
         meter.storage(a.size.toLong() * 32L)
-        val x = primal.map { from(it) }.toMutableList()
-        x.addAll(activities(x))
+        val x = ArrayList<Frac128>(a.size)
+        for (coordinate in primal) x.add(from(coordinate))
+        appendActivities(x)
         var value = from(a.constant)
         for (j in x.indices) {
             val bounds = a.bounds[j]
@@ -138,10 +139,10 @@ private class FixedReconstructionVerifier(
         return ReconstructedPoint(a.witness(sourcePrimal, big(sourceObjective)), coordinates)
     }
 
-    private fun activities(point: List<Frac128>): List<Frac128> {
-        val slack = a.rhs.map { from(it) }.toMutableList()
+    private fun appendActivities(point: MutableList<Frac128>) {
+        for (rhs in a.rhs) point.add(from(rhs))
         val useWords = meter.limits.maxBits >= Long.SIZE_BITS
-        for (column in point.indices) {
+        for (column in 0 until a.n) {
             val value = point[column]
             val entries = a.matrix[column]
             if (value.isZero) {
@@ -150,14 +151,14 @@ private class FixedReconstructionVerifier(
             }
             val coordinate = if (useWords && value.isSignedWord()) value.nLo else null
             for ((row, coefficient) in entries) {
-                val current = slack[row]
+                val slot = a.n + row
+                val current = point[slot]
                 val integral = if (coordinate != null && current.isSignedWord()) {
                     integralActivity(current.nLo, coefficient, coordinate)
                 } else null
-                slack[row] = integral ?: minus(current, times(from(coefficient), value))
+                point[slot] = integral ?: minus(current, times(from(coefficient), value))
             }
         }
-        return slack
     }
 
     private fun integralActivity(current: Long, coefficient: BigFraction, coordinate: Long): Frac128? {
@@ -260,15 +261,18 @@ private class BigReconstructionVerifier(
 
     fun point(primal: List<BigFraction>): ReconstructedPoint? {
         meter.storage(a.size.toLong() * 32L)
-        val x = primal.map { from(it) }.toMutableList()
-        val slack = a.rhs.map { from(it) }.toMutableList()
+        val x = ArrayList<BigFraction>(a.size)
+        for (coordinate in primal) x.add(from(coordinate))
+        for (rhs in a.rhs) x.add(from(rhs))
         for (j in 0 until a.n) {
             val value = x[j]
             val entries = a.matrix[j]
             if (value.isZero) meter.step(entries.size.toLong())
-            else for ((row, coefficient) in entries) slack[row] = minus(slack[row], times(from(coefficient), value))
+            else for ((row, coefficient) in entries) {
+                val slot = a.n + row
+                x[slot] = minus(x[slot], times(from(coefficient), value))
+            }
         }
-        x.addAll(slack)
         var value = from(a.constant)
         for (j in x.indices) {
             val bounds = a.bounds[j]

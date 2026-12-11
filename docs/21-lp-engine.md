@@ -353,8 +353,8 @@ primal coordinates and objective products for zero objective coefficients. Row
 activities use checked signed words for an integral term when the operands and
 both intermediate results fit. Other terms use the fixed-width rational
 operations with the same bound checks. Point reconstruction reuses converted coordinates
-where the source origin is zero. The complete input is admitted before these
-shortcuts.
+where the source origin is zero and accumulates logical values in the same funded
+coordinate buffer. The complete input is admitted before these shortcuts.
 Reconstruction shares a complete immutable coefficient capture across models with
 the same owned matrix. Each invocation repeats input, scalar, work and allocation
 admission; bounds, premises, right-hand sides and objective values are read from
