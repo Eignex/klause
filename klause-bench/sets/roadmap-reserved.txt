@@ -22,3 +22,9 @@ klause-generated-4651-v1/thermal-duty
 # #3828 owns these generated source families and their related encodings.
 klause-generated-3828-v1/folio-lines
 klause-generated-3828-v1/district-spectrum
+
+# #4652 holds these independently commissioned mixed-integer confirmation lineages and their related encodings.
+# Scope: https://github.com/Eignex/klause/issues/4695#issuecomment-7395419574
+# Local custody claim SHA-256: 7ca5d2224af106311fd5d37e58c381669b8b0ed3376379a6da643329e5bc4c72
+klause-generated-4652-v3/lineage-a
+klause-generated-4652-v3/lineage-b
