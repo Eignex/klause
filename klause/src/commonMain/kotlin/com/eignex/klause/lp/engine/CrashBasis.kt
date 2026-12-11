@@ -312,7 +312,7 @@ internal fun forwardFeasibilityCrashBasis(
             for (affected in start until end) {
                 val affectedRow = rows[affected]
                 val next = projected[affectedRow] - values[affected] * delta
-                if (!next.isFinite()) continue
+                if (!next.isFinite()) continue@moves
                 if (violated(affectedRow, next)) gain--
             }
             if (gain > bestGain || (gain > 0 && gain == bestGain && magnitude > bestMagnitude)) {

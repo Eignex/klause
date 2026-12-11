@@ -11,6 +11,34 @@ import kotlin.test.assertTrue
 
 class CrashBasisTest {
     @Test
+    fun `forward repair should retain a finite move when another projection overflows`() {
+        val zero = ExactLpNumber.of(0L)
+        val zeroSide = ExactLpSide(zero)
+        val model = ExactLpModel(
+            listOf(listOf(ExactLpEntry(0, ExactLpNumber.of(1L)), ExactLpEntry(1, ExactLpNumber.of(2L)))),
+            listOf(ExactLpNumber.ofIeee(1.5e308), ExactLpNumber.ofIeee(1e308)),
+            listOf(
+                ExactLpColumn(ExactLpBounds(lower = zeroSide)),
+                ExactLpColumn(ExactLpBounds(zeroSide, zeroSide)),
+                ExactLpColumn(ExactLpBounds(zeroSide, zeroSide)),
+            ),
+            List(2) { ExactLpRow() },
+            ExactLpObjective(List(3) { zero }),
+        )
+        val working = assertNotNull(LpExactState(model).toWorkingModel())
+        val view = LpScalingView.create(working, LpScalingOptions(enabled = false))
+        val seats = arrayOf(VarStatus.AT_LOWER, VarStatus.BASIC, VarStatus.BASIC)
+
+        val attempt = forwardFeasibilityCrashBasis(
+            view, seats, DoubleArray(working.m, view::rhsD), 1e-6, ExecutionControl.Never, 10_000L,
+        ) { rhs, delta, structural ->
+            view.forEachInColumn(structural) { row, value -> rhs[row] += delta * value }
+        }
+
+        assertContentEquals(intArrayOf(working.slackCol(0), 0), assertNotNull(attempt.basis).basicVars)
+    }
+
+    @Test
     fun `forward repair should certify an opening point for coupled ranged rows`() {
         fun exact(value: Long) = ExactLpNumber.of(value)
         fun column(upper: Long) = ExactLpColumn(ExactLpBounds(ExactLpSide(exact(0L)), ExactLpSide(exact(upper))))
