@@ -11,7 +11,7 @@ import com.eignex.klause.solver.search.SearchBranchAttemptObserver
 import com.eignex.klause.solver.search.SearchContext
 import com.eignex.klause.solver.search.SearchDecision
 
-// Experimental LP-aggressive witness trace. Keep references to immutable portable clauses and encode them after the run.
+// Keep references to immutable portable clauses and encode them after the run.
 internal class AggressiveWitnessTrace : SearchBranchAttemptObserver, SlicePauseObserver {
     private val slices = ArrayList<Slice>(SLICE_LIMIT)
     private val imports = ArrayList<Import>(CLAUSE_LIMIT)
