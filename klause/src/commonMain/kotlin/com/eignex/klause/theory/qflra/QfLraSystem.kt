@@ -38,6 +38,7 @@ import com.eignex.klause.solver.search.SearchRealValue
 import com.eignex.klause.solver.search.SourceBoundAtom
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.PrimaryWorkerStage
+import com.eignex.klause.util.measurePrimaryWorkerAllocation
 import com.eignex.klause.util.measurePrimaryWorkerCost
 import com.eignex.klause.util.pollStop
 import com.eignex.util.collections.IntArrayList
@@ -350,6 +351,11 @@ internal class LiveQfLraSystem(
 
     fun install(): Boolean {
         if (preparationStop()) return false
+        val model = measurePrimaryWorkerAllocation(PrimaryWorkerStage.SOURCE_MODEL_BUILD) { initialModel() }
+        return lp.install(source, model)
+    }
+
+    private fun initialModel(): ExactLpModel {
         val structural = sourceColumns.map { column ->
             ExactLpColumn(
                 ExactLpBounds(
@@ -372,17 +378,14 @@ internal class LiveQfLraSystem(
                 }
             }
         }
-        return lp.install(
-            source,
-            ExactLpModel(
-                entries,
-                List(terms.size) { ExactLpNumber.of(0L) },
-                structural + logical,
-                List(terms.size) { ExactLpRow() },
-                ExactLpObjective(List(pointColumns + terms.size) {
-                    ExactLpNumber.of(if (it == marginColumn) -1L else 0L)
-                }),
-            ),
+        return ExactLpModel(
+            entries,
+            List(terms.size) { ExactLpNumber.of(0L) },
+            structural + logical,
+            List(terms.size) { ExactLpRow() },
+            ExactLpObjective(List(pointColumns + terms.size) {
+                ExactLpNumber.of(if (it == marginColumn) -1L else 0L)
+            }),
         )
     }
 

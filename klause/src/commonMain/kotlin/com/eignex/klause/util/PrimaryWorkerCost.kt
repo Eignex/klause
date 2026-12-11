@@ -4,6 +4,7 @@ import kotlin.time.TimeSource
 
 internal enum class PrimaryWorkerStage {
     OTHER, SOURCE_ASSERT, SOURCE_INSTALL, SOURCE_SCOPE, SOURCE_BUILD, SOURCE_BATCH,
+    SOURCE_MODEL_BUILD, SOURCE_STATE_INIT, SOURCE_OWNER_CONSTRUCTION,
     TERM_PREPARE, DEFINITION_APPEND, BOUND_COMMIT, EXACT_TRAIL_BATCH, GUARD_PRODUCTION,
     LP_QUERY, LP_PREPARE, OWNER_ADOPT, OWNER_APPLY, OWNER_PROJECTION, OWNER_REFRESH, LP_REFACTOR,
 }
@@ -18,6 +19,8 @@ internal class PrimaryWorkerClock {
     private val checkStartCalls = IntArray(PrimaryWorkerStage.entries.size)
     private var checks = 0
     private val observations = ArrayList<CheckObservation>()
+    private val allocatedBytes = LongArray(PrimaryWorkerStage.entries.size)
+    private val allocationSamples = IntArray(PrimaryWorkerStage.entries.size)
     var transitionNanos = 0L
         private set
 
@@ -59,6 +62,12 @@ internal class PrimaryWorkerClock {
         }
     }
 
+    fun recordAllocation(stage: PrimaryWorkerStage, before: Long, after: Long) {
+        if (before < 0L || after < before) return
+        allocatedBytes[stage.ordinal] += after - before
+        allocationSamples[stage.ordinal]++
+    }
+
     private fun buckets(times: LongArray, visits: IntArray): String = PrimaryWorkerStage.entries
         .filter { times[it.ordinal] > 0L || visits[it.ordinal] > 0 }
         .joinToString(",") { "${it.name}:${visits[it.ordinal]}:${times[it.ordinal]}" }
@@ -67,6 +76,9 @@ internal class PrimaryWorkerClock {
         val total = charge()
         println("PRIMARY_WORKER_COST phase=$phase slice=$slice total=$total stages=${buckets(elapsed, calls)}")
         println("PRIMARY_WORKER_SCOPES phase=$phase slice=$slice scopes=${buckets(inclusive, calls)}")
+        if (allocationSamples.any { it > 0 }) {
+            println("PRIMARY_WORKER_ALLOCATION phase=$phase slice=$slice stages=${buckets(allocatedBytes, allocationSamples)}")
+        }
         for (check in observations) {
             val costs = buckets(check.elapsed, check.calls)
             println("PRIMARY_WORKER_CHECK phase=$phase slice=$slice check=${check.index} depth=${check.depth} stages=$costs")
@@ -80,6 +92,7 @@ internal class PrimaryWorkerClock {
 }
 
 internal expect var activePrimaryWorkerClock: PrimaryWorkerClock?
+internal expect fun primaryWorkerAllocationCounter(): (() -> Long)?
 
 internal inline fun <T> observePrimaryWorkerCost(phase: String, slice: Int, block: () -> T): T {
     val enclosing = activePrimaryWorkerClock
@@ -111,5 +124,16 @@ internal inline fun <T> measurePrimaryWorkerCost(stage: PrimaryWorkerStage, bloc
         return block()
     } finally {
         clock.leave(parent, started)
+    }
+}
+
+internal inline fun <T> measurePrimaryWorkerAllocation(stage: PrimaryWorkerStage, block: () -> T): T {
+    val clock = activePrimaryWorkerClock ?: return block()
+    val counter = primaryWorkerAllocationCounter()
+    val before = counter?.invoke() ?: -1L
+    try {
+        return measurePrimaryWorkerCost(stage, block)
+    } finally {
+        if (counter != null) clock.recordAllocation(stage, before, counter())
     }
 }

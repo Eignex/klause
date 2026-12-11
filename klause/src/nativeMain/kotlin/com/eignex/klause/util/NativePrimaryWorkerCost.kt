@@ -4,3 +4,5 @@ import kotlin.native.concurrent.ThreadLocal
 
 @ThreadLocal
 internal actual var activePrimaryWorkerClock: PrimaryWorkerClock? = null
+
+internal actual fun primaryWorkerAllocationCounter(): (() -> Long)? = null
