@@ -39,7 +39,9 @@ internal class SearchTrail {
     )
 
     fun premisePrefix(): PremisePrefix =
-        PremisePrefix(premiseIdentity, decisionLevel, premiseLevelStamps[decisionLevel], boolTrail.size, ++premiseSerial)
+        PremisePrefix(
+            premiseIdentity, decisionLevel, premiseLevelStamps[decisionLevel], boolTrail.size, ++premiseSerial,
+        )
 
     fun retains(prefix: PremisePrefix): Boolean =
         prefix.owner === premiseIdentity && prefix.level <= decisionLevel &&
