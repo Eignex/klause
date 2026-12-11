@@ -25,6 +25,26 @@ import kotlin.test.assertTrue
 
 class LpHintsTest {
     @Test
+    fun `a skipped numerical point spends no work on empty branch bookkeeping`() {
+        val builder = LpBuilder()
+        builder.addVar(0, 10, cost = 1L)
+        val trail = LpBoundTrail(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
+        val relaxation = LpRelaxation(assertNotNull(trail.state.ownerWorkingModel()), intArrayOf(0),
+            booleanArrayOf(false), 0L, intArrayOf(0), IntArray(0))
+        var work = 0L
+        val hints = LpHints(1, 0, numericalCheckedHistory = true, charge = { work += it })
+        hints.beginNode(0, 100.0)
+        hints.recordNumericalObjectiveBound(relaxation, 10.0)
+        hints.beginNode(0, 100.0)
+        val before = work
+
+        hints.branch(VarRef.IntVar(0))
+        hints.commit(SearchDecision.IntAtMost(0, 2), 1)
+
+        assertEquals(before, work)
+    }
+
+    @Test
     fun `cancellation discards a reliable variable commitment`() {
         val builder = LpBuilder()
         builder.addVar(0, 10, cost = 1L)

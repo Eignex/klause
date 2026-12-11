@@ -73,11 +73,12 @@ internal class LpCheckedDirectionalHistory(
     }
 
     fun branch(variable: VarRef, value: Double) {
-        if (scope != null) history.branch(variable, if (point != null) value else Double.NaN)
+        if (point != null) history.branch(variable, value)
+        else if (history.hasBranchState) history.branch(variable, Double.NaN)
     }
 
     fun commit(decision: SearchDecision, depth: Int) {
-        if (scope != null) history.commit(decision, depth)
+        if (history.hasBranchState) history.commit(decision, depth)
     }
 
     fun recordChargedDecision(decision: SearchDecision, cancelled: ExecutionControl) {
