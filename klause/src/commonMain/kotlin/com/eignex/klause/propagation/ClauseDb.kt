@@ -45,8 +45,6 @@ internal fun PropagationState.forEachBinaryPartner(lit: Int, action: (other: Int
 internal fun PropagationState.factorAt(fid: Int): Propagator = when {
     incremental && !factorAliveAt(fid) -> NoPropagator
 
-    retiredLearnedFactor(fid) -> NoPropagator
-
     fid < baseFactorCount ->
         if (nativeEngine == null) baseFactors[fid] else problem.factors[fid].propagatorProjection()
 
@@ -57,7 +55,11 @@ internal fun PropagationState.factorAt(fid: Int): Propagator = when {
         ClausePropagator(literals.litVars(), emptyIntArray(), literals)
     }
 
-    else -> learned.store[fid - baseFactorCount]
+    else -> {
+        val index = fid - baseFactorCount
+        val rows = learned.store
+        if (learned.retiredCount == 0) rows[index] else rows.propagationFactor(index)
+    }
 }
 
 // Does not propagate; PropagationSession.addLearnedClause does.

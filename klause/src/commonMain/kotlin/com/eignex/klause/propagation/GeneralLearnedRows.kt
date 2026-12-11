@@ -24,6 +24,11 @@ internal class GeneralLearnedRows(state: PropagationState? = null) : AbstractLis
         return rows.propagator(index) ?: RetiredLearnedPropagator
     }
 
+    fun propagationFactor(index: Int): Propagator {
+        checkIndex(index)
+        return rows.propagationFactor(index)
+    }
+
     operator fun set(index: Int, propagator: LearnedPropagator) = rows.setPropagator(index, propagator)
     operator fun get(index: Int, column: Int): Int = rows[index, column]
     operator fun set(index: Int, column: Int, value: Int) {

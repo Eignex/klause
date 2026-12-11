@@ -1098,11 +1098,11 @@ class PropagationState private constructor(
                 selected
             }
             propStamp[fid] = propGen - 1 // mark dequeued (≠ propGen) so it can re-enqueue
-            if (retiredLearnedFactor(fid)) {
+            val f = factorAt(fid)
+            if (f === NoPropagator && retiredLearnedFactor(fid)) {
                 work++
                 continue
             }
-            val f = factorAt(fid)
             // Cheap bake: defer an expensive factor's first fire (heavy state build + sweep) to the
             // first search fire. It re-enqueues if a cheap factor later wakes it, and is skipped again.
             if (skipExpensiveBake && f.expensiveBake) continue

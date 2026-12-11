@@ -192,6 +192,15 @@ internal class LearnedPolicyRows(
     fun propagator(index: Int): LearnedPropagator? = pageAt(index ushr PAGE_SHIFT)?.propagators
         ?.getOrNull(index and PAGE_MASK)
 
+    fun propagationFactor(index: Int): Propagator {
+        val page = pageAt(index ushr PAGE_SHIFT) ?: return NoPropagator
+        val slot = index and PAGE_MASK
+        if (page.retained and (1 shl slot) == 0 || page.values[slot * columns + STAGES] and retiredFlag != 0) {
+            return NoPropagator
+        }
+        return checkNotNull(page.propagators)[slot] ?: RetiredLearnedPropagator
+    }
+
     fun setPropagator(index: Int, value: LearnedPropagator) {
         checkNotNull(checkNotNull(pageAt(index ushr PAGE_SHIFT)).propagators)[index and PAGE_MASK] =
             value.takeUnless { it === RetiredLearnedPropagator }
