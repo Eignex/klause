@@ -504,6 +504,9 @@ internal fun LpEngine.sparseSafePrune(
             hints?.recordInfeasible()
             // A ray citing an auxiliary column or unbacked non-global row prunes reason-less.
             val clause = if (learn) learnedClause(relaxation, ray, session, sink, localRay) else null
+            if (numericalDeductions && localRay == null && clause != null && ray.isNotEmpty()) {
+                hints?.recordCitableFloatRay(relaxation, ray)
+            }
             return LpNodeOutcome(true, null, clause)
         }
         return LpNodeOutcome(false, null)
