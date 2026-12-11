@@ -57,7 +57,21 @@ internal class LpRetainedDualLine(
     private val order = IntArray(point.numVars)
     private val sortScratch = IntArray(point.numVars)
 
-    class Proposal(val duals: DoubleArray, val basis: Basis, val gain: Double)
+    inner class Proposal(
+        val duals: DoubleArray,
+        val gain: Double,
+        private val entering: Int,
+        private val upper: Boolean,
+    ) {
+        fun childBasis(): Basis {
+            val headings = basis.basicVars.copyOf()
+            val statuses = basis.status.copyOf()
+            statuses[headings[slot]] = if (upper) VarStatus.AT_UPPER else VarStatus.AT_LOWER
+            headings[slot] = entering
+            statuses[entering] = VarStatus.BASIC
+            return Basis(headings, statuses)
+        }
+    }
 
     fun price(): Boolean {
         for (column in basis.status.indices) {
@@ -118,12 +132,7 @@ internal class LpRetainedDualLine(
                 val multipliers = DoubleArray(duals.size) { row ->
                     point.sourceDual(row, duals[row] + step * pivotalRow[row])
                 }
-                val headings = basis.basicVars.copyOf()
-                val statuses = basis.status.copyOf()
-                statuses[headings[slot]] = if (upper) VarStatus.AT_UPPER else VarStatus.AT_LOWER
-                headings[slot] = entering
-                statuses[entering] = VarStatus.BASIC
-                return Proposal(multipliers, Basis(headings, statuses), gain)
+                return Proposal(multipliers, gain, entering, upper)
             }
             remaining -= span
             previousRatio = nextRatio
@@ -159,7 +168,7 @@ internal fun certifyRetainedDualPair(
             return null
         }
         val checked = certifyLpProbeBound(
-            child, hint.duals, hint.basis, LpCertificationGrant(work, allocation).restrict(limits),
+            child, hint.duals, hint.childBasis(), LpCertificationGrant(work, allocation).restrict(limits),
             policy, cancellation, matrix,
         )
         val metrics = checked.metrics
