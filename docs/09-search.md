@@ -486,8 +486,8 @@ creates no extra LP query. Invocation close releases the scope.
 Ordinary finite optimization with real and discrete columns can learn directional
 gains from checked numerical LP bounds at the parent and its immediate children.
 The history is scoped to the retained model, active rows, objective, cutoff and
-column mapping. Each directional estimate draws its two observations from
-separate parent snapshots.
+column mapping. Before an incumbent, the unbounded cutoff defines its own scope.
+Each directional estimate draws its two observations from separate parent snapshots.
 
 The ordinary variable supplies the reference score when both directions are
 reliable. An open candidate can replace it when its checked directional history

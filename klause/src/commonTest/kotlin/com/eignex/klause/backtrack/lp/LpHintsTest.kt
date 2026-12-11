@@ -25,6 +25,32 @@ import kotlin.test.assertTrue
 
 class LpHintsTest {
     @Test
+    fun `checked gains can be observed before an incumbent within one cutoff scope`() {
+        for (childCutoff in listOf(Double.POSITIVE_INFINITY, 100.0)) {
+            val builder = LpBuilder()
+            val column = builder.addVar(0, 10, cost = 1L)
+            builder.addRow(intArrayOf(column), longArrayOf(4L), Relation.GE, 9L)
+            val trail = LpBoundTrail(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
+            val parent = LpRelaxation(assertNotNull(trail.state.ownerWorkingModel()), intArrayOf(column),
+                booleanArrayOf(false), 0L, intArrayOf(column), IntArray(0))
+            val observations = ArrayList<String>()
+            val history = LpCheckedDirectionalHistory(true, observations::add) { }
+            history.beginNode(0, Double.POSITIVE_INFINITY)
+            history.record(parent, 2.25)
+            history.branch(VarRef.IntVar(column), 2.25)
+            history.commit(SearchDecision.IntAtLeast(column, 3L), 1)
+            assertTrue(trail.push())
+            assertTrue(trail.assertBound(column, false, ExactLpSide(ExactLpNumber.of(3L)), 1L))
+            history.beginNode(1, childCutoff)
+
+            history.record(parent.withModel(assertNotNull(trail.state.ownerWorkingModel())), 3.0)
+
+            val expected = if (childCutoff.isFinite()) "RESET" else "UP"
+            assertEquals(listOf("NUMERICAL_CHECKED_HISTORY_$expected"), observations)
+        }
+    }
+
+    @Test
     fun `cancellation discards a reliable variable commitment`() {
         val builder = LpBuilder()
         builder.addVar(0, 10, cost = 1L)

@@ -45,7 +45,7 @@ internal class LpCheckedDirectionalHistory(
 
     fun record(relaxation: LpRelaxation, bound: Double) {
         val state = relaxation.model.exactState ?: return
-        if (!bound.isFinite() || !cutoff.isFinite()) return
+        if (!bound.isFinite() || cutoff.isNaN() || cutoff == Double.NEGATIVE_INFINITY) return
         charge(4L)
         val previous = scope
         if (previous == null || !compatible(previous, relaxation)) {
