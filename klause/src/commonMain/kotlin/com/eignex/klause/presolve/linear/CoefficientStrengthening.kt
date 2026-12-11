@@ -7,17 +7,18 @@ import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntegerConstants
 import com.eignex.klause.ir.LinearForm
 import com.eignex.klause.ir.LinearOp
+import com.eignex.klause.ir.LinearRow
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.ir.RealConstants
 import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.UnitConsts
-import com.eignex.klause.ir.impliedLinearRows
 import com.eignex.klause.model.PbOp
 import com.eignex.klause.presolve.ColumnRanges
 import com.eignex.klause.presolve.PassDelta
 import com.eignex.klause.presolve.PresolveShared
-import com.eignex.klause.presolve.equivalentLinear
 import com.eignex.klause.presolve.equivalentPseudoBoolean
+import com.eignex.klause.presolve.specializeLinear
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.numbers.CheckedLongOverflowException
@@ -46,12 +47,18 @@ internal object CoefficientStrengthening {
             cancellation.charge(STRENGTHEN_WORK_WEIGHT * (1L + factor.structuralKeyWeight))
             // Clauses have unit coefficients and a positive bound, so neither reduction applies.
             if (factor is Clause) continue
-            if (indivisibleEquality(factor)) {
+            val form = factor.linearForm ?: continue
+            if (form is LinearForm.Disjunction) continue
+            val row = (form as? LinearForm.Conjunction)?.rows?.singleOrNull()
+            if (row?.constants is RealConstants) continue
+            if (indivisibleEquality(form.rows)) {
                 infeasible = true
                 break
             }
-            val linear = factor.equivalentLinear()
-            val pb = if (linear == null && canStrengthenBoolean(factor)) factor.equivalentPseudoBoolean() else null
+            val linear = row?.takeIf { it.activator == LinearRow.ALWAYS }?.specializeLinear(true, emptyMap())
+            val pb = if (linear == null && row != null && canStrengthenBoolean(row)) {
+                factor.equivalentPseudoBoolean()
+            } else null
             val input = linear ?: pb ?: factor
             val rewritten = when {
                 linear?.integerConstants != null -> strengthenLinear(linear, ranges)
@@ -68,8 +75,7 @@ internal object CoefficientStrengthening {
         return PassDelta(dropped.toIntArray(), added, infeasible = infeasible)
     }
 
-    private fun canStrengthenBoolean(factor: Factor): Boolean {
-        val row = (factor.linearForm as? LinearForm.Conjunction)?.rows?.singleOrNull() ?: return false
+    private fun canStrengthenBoolean(row: LinearRow): Boolean {
         val constants = row.constants as? IntegerConstants ?: return false
         val unit = constants.coefficients is UnitConsts || (0 until row.size).all { row.coeff(it) == 1L }
         // Unit rows cannot be GCD-reduced or lifted; only a vacuous bound can remove them.
@@ -89,7 +95,7 @@ internal object CoefficientStrengthening {
 
     private const val STRENGTHEN_CANCEL_POLL_MASK = 0x3FF
 
-    private fun indivisibleEquality(factor: Factor): Boolean = factor.impliedLinearRows.any { row ->
+    private fun indivisibleEquality(rows: List<LinearRow>): Boolean = rows.any { row ->
         row.relation == LinearOp.EQ && row.isLongUnconditional &&
             indivisible((row.constants as IntegerConstants).coeffs, row.bound)
     }
