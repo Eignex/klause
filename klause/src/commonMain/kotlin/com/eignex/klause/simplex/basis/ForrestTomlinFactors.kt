@@ -32,6 +32,8 @@ internal class ForrestTomlinFactors private constructor(
     private val column = BasisWorkspace(n)
     private val row = BasisWorkspace(n)
     private val multipliers = BasisWorkspace(n)
+    private val rowEdits by lazy(LazyThreadSafetyMode.NONE) { SliceEdits(transpose.columns) }
+    private val columnEdits by lazy(LazyThreadSafetyMode.NONE) { SliceEdits(upper.columns) }
     var upperEntries = upperEntries
         private set
     var transformEntries = transformEntries
@@ -128,29 +130,31 @@ internal class ForrestTomlinFactors private constructor(
                     transformEntries,
                 )
             }
+            rowEdits.clear()
+            columnEdits.clear()
         }
     }
 
     private fun prepareAndPublishUpdate(pivot: Int, spike: BasisWorkspace, tolerance: Double): Boolean {
         scatterSpike(spike)
-        val rows = rowsWithSpike(pivot)
-        row.load(rows[pivot])
+        stageRowsWithSpike(pivot)
+        row.load(rowEdits[pivot])
         val order = upper.order
         val position = order.indexOf(pivot)
-        eliminateSpikeRow(rows, order, position)
+        eliminateSpikeRow(order, position)
         column.requireFinite()
         multipliers.requireFinite()
         val diagonal = row.values[pivot]
         if (!diagonal.isFinite() || diagonal == 0.0 || abs(diagonal) < tolerance) return false
         // Solves divide by the diagonal, so its reciprocal must be representable.
         if (!(1.0 / diagonal).isFinite()) return false
-        rows[pivot] = BasisSlice(intArrayOf(pivot), doubleArrayOf(diagonal))
+        rowEdits[pivot] = BasisSlice(intArrayOf(pivot), doubleArrayOf(diagonal))
         copiedEntries++
         column.set(pivot, diagonal)
-        val columns = columnsWithSpike(pivot)
+        stageColumnsWithSpike(pivot)
         val nextOrder = pivotMovedLast(order, position, pivot)
         val transform = ForrestTomlinRow(pivot, compact(multipliers), n)
-        val entries = columns.sumOf { it.count }
+        val entries = upperEntries + columnEdits.entryChange()
         val report = ForrestTomlinWork(
             columnProducts,
             rowProducts,
@@ -158,10 +162,10 @@ internal class ForrestTomlinFactors private constructor(
             entries,
             transformEntries + transform.entries.count,
         )
-        // Forks retain published slices, so updates replace buffers only after the arithmetic is known finite.
+        // Forks share the slices but own their index arrays. Replacements become visible together.
         transforms.add(transform)
-        upper.columns = columns
-        transpose.columns = rows
+        columnEdits.publish()
+        rowEdits.publish()
         upper.order = nextOrder
         transpose.order = nextOrder
         upperEntries = entries
@@ -182,45 +186,79 @@ internal class ForrestTomlinFactors private constructor(
     }
 
     // The row view with [pivot]'s entry in every row replaced by the spike's.
-    private fun rowsWithSpike(pivot: Int): Array<BasisSlice> {
-        val rows = transpose.columns.copyOf()
+    private fun stageRowsWithSpike(pivot: Int) {
         for (i in 0 until n) {
-            if (rows[i][pivot] != column.values[i]) {
-                rows[i] = replace(rows[i], pivot, column.values[i])
-                copiedEntries += rows[i].count
+            val row = transpose.columns[i]
+            if (row[pivot] != column.values[i]) {
+                val replacement = replace(row, pivot, column.values[i])
+                rowEdits[i] = replacement
+                copiedEntries += replacement.count
             }
         }
-        return rows
     }
 
     // Eliminate the pivot row past its position in [order], recording each row multiplier.
-    private fun eliminateSpikeRow(rows: Array<BasisSlice>, order: IntArray, position: Int) {
+    private fun eliminateSpikeRow(order: IntArray, position: Int) {
         for (k in position + 1 until n) {
             val j = order[k]
             val value = row.values[j]
             if (value == 0.0) continue
             val multiplier = value / upper.columns[j][j]
             multipliers.set(j, multiplier)
-            row.scatter(-multiplier, rows[j])
-            rowProducts += rows[j].count
+            val factorRow = rowEdits[j]
+            row.scatter(-multiplier, factorRow)
+            rowProducts += factorRow.count
             // The eliminated entry is structural zero, independent of division roundoff.
             row.set(j, 0.0)
         }
     }
 
     // The column view with [pivot]'s column replaced by the spike and its row cleared elsewhere.
-    private fun columnsWithSpike(pivot: Int): Array<BasisSlice> {
-        val columns = upper.columns.copyOf()
+    private fun stageColumnsWithSpike(pivot: Int) {
         for (j in 0 until n) {
-            if (j == pivot) {
-                columns[j] = compact(column)
-                copiedEntries += columns[j].count
-            } else if (columns[j][pivot] != 0.0) {
-                columns[j] = replace(columns[j], pivot, 0.0)
-                copiedEntries += columns[j].count
+            val previous = upper.columns[j]
+            val replacement = when {
+                j == pivot -> compact(column)
+                previous[pivot] != 0.0 -> replace(previous, pivot, 0.0)
+                else -> continue
+            }
+            columnEdits[j] = replacement
+            copiedEntries += replacement.count
+        }
+    }
+
+    private class SliceEdits(private val published: Array<BasisSlice>) {
+        private val replacements = arrayOfNulls<BasisSlice>(published.size)
+        private val touched = IntArray(published.size)
+        private var size = 0
+
+        operator fun get(index: Int): BasisSlice = replacements[index] ?: published[index]
+
+        operator fun set(index: Int, slice: BasisSlice) {
+            if (replacements[index] == null) touched[size++] = index
+            replacements[index] = slice
+        }
+
+        fun entryChange(): Int {
+            var change = 0
+            for (slot in 0 until size) {
+                val index = touched[slot]
+                change += get(index).count - published[index].count
+            }
+            return change
+        }
+
+        fun publish() {
+            for (slot in 0 until size) {
+                val index = touched[slot]
+                published[index] = get(index)
             }
         }
-        return columns
+
+        fun clear() {
+            for (slot in 0 until size) replacements[touched[slot]] = null
+            size = 0
+        }
     }
 
     private fun pivotMovedLast(order: IntArray, position: Int, pivot: Int): IntArray {

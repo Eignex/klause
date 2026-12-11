@@ -230,7 +230,7 @@ internal class BasisSlice(
     }
 }
 
-internal class BasisTriangularMatrix(var columns: Array<BasisSlice>, var order: IntArray) {
+internal class BasisTriangularMatrix(val columns: Array<BasisSlice>, var order: IntArray) {
     constructor(matrix: SparseMatrix) : this(slices(matrix), IntArray(matrix.rows) { it }) {
         require(matrix.rows == matrix.cols)
     }

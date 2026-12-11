@@ -193,10 +193,11 @@ Forrest-Tomlin updates; replay validates every numerical pivot and keeps the cos
 of a failed proposal and its fallback. It can also hand a private owner a copy of
 its current numerical basis that shares immutable LU matrices, permutations and
 published Forrest-Tomlin slices while adjacency, transforms, scratch and meters stay
-private. Updates replace published slices rather than mutate them, so refactoring
-or retiring one owner preserves its siblings. Generation checks reject stale,
-singular, repairing, closed or cancelled producers. Neither offer carries exact-order
-or certificate authority.
+private. Updates stage changed slices in private scratch and publish them into the
+owner's index arrays only after validating the pivot. Shared slices are immutable,
+so updating, refactoring or retiring one owner preserves its siblings. Generation
+checks reject stale, singular, repairing, closed or cancelled producers. Neither
+offer carries exact-order or certificate authority.
 
 Scalar component edits can stage a refreshed scaling view on the same immutable
 matrix and coordinate origins. Successful collection publication installs it on the
