@@ -24,6 +24,7 @@ import com.eignex.klause.lp.bounding.rootLpRelaxationBound
 import com.eignex.klause.lp.bounding.shaveObjectiveLb
 import com.eignex.klause.lp.bounding.shaveVariableBounds
 import com.eignex.klause.lp.engine.LpClaim
+import com.eignex.klause.lp.engine.LpExactState
 import com.eignex.klause.lp.engine.LpPricingOptions
 import com.eignex.klause.lp.engine.LpSolveCursor
 import com.eignex.klause.lp.engine.LpSolveStep
@@ -510,14 +511,20 @@ internal class ResumableMinimize(
             LeafRealResult(LpVerdict.INDETERMINATE, doubleArrayOf())
     }
 
-    private val tracesLateIncidents = solver.traceOrdinaryIncidents && pausable && !rebindable &&
+    private val tracesOrdinaryIncidents = solver.traceOrdinaryIncidents && pausable && !rebindable &&
         !params.lpDirectionalGains && problem.numRealVars == 0 && params.onEvent != null
-    private data class IncidentTrailFrame(val depth: Int, val decision: SearchDecision)
-    private val incidentTrail = if (tracesLateIncidents) ArrayList<IncidentTrailFrame>() else null
-    private var incidentGrants = 0
+    private class IncidentTrailFrame(
+        val index: Int,
+        val depth: Int,
+        val ordinary: SearchDecision,
+        val deferred: SearchDecision,
+        val owner: LpExactState,
+    ) {
+        var observedOrdinary = false
+        var observedDeferred = false
+    }
 
-    private val inLateIncidentWindow: Boolean
-        get() = tracesLateIncidents && incidentGrants > 1
+    private val incidentTrail = if (tracesOrdinaryIncidents) ArrayList<IncidentTrailFrame>() else null
 
     // The engine records each node's LP solution here; the descent reads it for variable and value order.
     private val lpHints: LpHints? =
@@ -527,7 +534,7 @@ internal class ResumableMinimize(
                 applyAdvice = params.lpDirectionalAdvice,
                 numericalCheckedHistory = !params.lpDirectionalGains && solver.lpSolveContext.numericalDeductions &&
                     problem.numRealVars > 0 && (problem.numIntVars > 0 || problem.numBoolVars > 0),
-                traceIncidentChoices = tracesLateIncidents)
+                traceIncidentChoices = tracesOrdinaryIncidents)
         } else
             null
 
@@ -749,7 +756,7 @@ internal class ResumableMinimize(
         if (!deferredInstallation) checkInitialization()
         run = searchSession.openRun(problem.numBoolVars, traversal).also {
             it.recordComponentStops = params.onEvent != null
-            it.onChargedDecision = if (tracesLateIncidents) ::traceChargedIncident
+            it.onChargedDecision = if (tracesOrdinaryIncidents) ::traceChargedIncident
             else lpHints?.chargedDecisionReceipt(params.cancellation)
         }
         initialWork = slice.spent()
@@ -838,7 +845,6 @@ internal class ResumableMinimize(
             val admitted = slice.begin(sliceMillis, sliceNodes)
             repaidWork = slice.repaidWork
             if (!admitted) return null
-            if (tracesLateIncidents) incidentGrants++
             if (scopedSearch && sliceNodes >= 0L) {
                 // Repeated optional LP passes must leave traversal work in the private grant.
                 val lpNodes = (sliceNodes / 2L).coerceAtMost(Long.MAX_VALUE / LP_WORK_PER_NODE)
@@ -1325,12 +1331,12 @@ internal class ResumableMinimize(
             sawIndeterminateLeaf = true
             return null
         }
-        val traceWitness = inLateIncidentWindow
+        val traceWitness = tracesOrdinaryIncidents
         if (incumbents.offer(sample, score) !is Publication.Installed) return null
         if (traceWitness) {
             val prefix = if (fromSearchLeaf) searchSession.decisionPrefix(0) else emptyList()
             val retained = checkNotNull(incidentTrail).mapIndexedNotNull { index, frame ->
-                index.takeIf { prefix.getOrNull(frame.depth - 1) === frame.decision }
+                index.takeIf { prefix.getOrNull(frame.depth - 1) === frame.ordinary }
             }
             params.onEvent?.invoke(SearchEvent.OrdinaryIncidentWitness(score.display, fromSearchLeaf, retained))
         }
@@ -1775,15 +1781,36 @@ internal class ResumableMinimize(
     // LP guidance affects only branch order; the shared runner still owns every frame and retraction.
     private fun traceChargedIncident(decision: SearchDecision) {
         val trail = incidentTrail ?: return
-        if (!inLateIncidentWindow || trail.size >= 64) return
-        val frame = lpHints?.traceIncidentCommit(decision, params.cancellation, lpEngine.propagator.state) ?: return
+        if (trail.size >= 64) return
+        val owner = lpEngine.propagator.state ?: return
+        val frame = lpHints?.traceIncidentCommit(decision, params.cancellation, owner) ?: return
         val depth = searchSession.decisionLevel
         val index = trail.size
-        trail.add(IncidentTrailFrame(depth, decision))
+        trail.add(IncidentTrailFrame(index, depth, decision, frame.deferred, owner))
         params.onEvent?.invoke(SearchEvent.OrdinaryIncidentFrame(
             index, depth, frame.cutoff, frame.firstFloor, frame.secondFloor, frame.firstPriced, frame.secondPriced,
             frame.ordinary, frame.deferred,
         ))
+    }
+
+    private fun traceIncidentChild(depth: Int, cutoff: Double, pruned: Boolean) {
+        val trail = incidentTrail ?: return
+        if (depth <= 0 || depth != searchSession.decisionLevel || trail.isEmpty() || params.cancellation()) return
+        val decision = searchSession.decisionPrefix(depth - 1).firstOrNull() ?: return
+        val frame = trail.lastOrNull { it.depth == depth && (it.ordinary === decision || it.deferred === decision) }
+            ?: return
+        val ordinary = frame.ordinary === decision
+        if (ordinary) {
+            if (frame.observedOrdinary) return
+            frame.observedOrdinary = true
+        } else {
+            if (frame.observedDeferred) return
+            frame.observedDeferred = true
+        }
+        val current = lpEngine.propagator.state
+        val compatible = current != null && current.baseModel === frame.owner.baseModel &&
+            current.rows === frame.owner.rows && current.objectiveRevision == frame.owner.objectiveRevision
+        params.onEvent?.invoke(SearchEvent.OrdinaryIncidentChild(frame.index, ordinary, cutoff, pruned, compatible))
     }
 
     private inner class LpGuidedBranching : BacktrackBranching {
@@ -1839,7 +1866,7 @@ internal class ResumableMinimize(
             if (sourcePreference != null) {
                 val first = ordered.firstOrNull()
                 if (first === alternatives.firstOrNull()) sourceDecision = first
-            } else if (inLateIncidentWindow && checkNotNull(incidentTrail).size < 64 && ordered === alternatives) {
+            } else if (tracesOrdinaryIncidents && checkNotNull(incidentTrail).size < 64 && ordered === alternatives) {
                 lpHints?.traceOrdinaryIncident(variable, ordered, session, objective, params.cancellation) {
                     lpEngine.propagator.state
                 }
@@ -1915,6 +1942,7 @@ internal class ResumableMinimize(
                 singleObj?.ascending ?: true, deferSimplex = deferSimplex)
             lpEngine.fixingCutoff = Double.NaN
             lpHints?.finishNode(lpEngine.cpAdapter.currentModel?.exactState)
+            traceIncidentChild(context.decisionLevel, lpBound, pruned)
             // Fixings read the incumbent's own cutoff, so only a prune whose bound stays below that cutoff relies on
             // the gap; it and everything learned from it hold only for points below the recorded bound.
             val gap = params.optimalityGap

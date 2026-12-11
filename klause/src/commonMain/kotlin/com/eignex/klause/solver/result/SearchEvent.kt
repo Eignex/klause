@@ -26,6 +26,15 @@ sealed interface SearchEvent {
         val deferred: SearchDecision,
     ) : SearchEvent
 
+    /** The ordinary node-bound result on an actual charged child of an observed split. */
+    data class OrdinaryIncidentChild(
+        val index: Int,
+        val ordinary: Boolean,
+        val cutoff: Double,
+        val pruned: Boolean,
+        val compatible: Boolean,
+    ) : SearchEvent
+
     /** A local improvement and the observed trail frames still present at its leaf. */
     data class OrdinaryIncidentWitness(
         val objective: Double,
