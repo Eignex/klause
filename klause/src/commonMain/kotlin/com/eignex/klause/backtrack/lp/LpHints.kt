@@ -386,8 +386,8 @@ internal class LpHints(
         }
     }
 
-    fun resetHistory() {
-        checkedHistory?.clear()
+    fun resetHistory(searchRestart: Boolean = false) {
+        checkedHistory?.clear(searchRestart)
         clearPassivePoint()
         if (scopeModel != null) {
             charge(2L)

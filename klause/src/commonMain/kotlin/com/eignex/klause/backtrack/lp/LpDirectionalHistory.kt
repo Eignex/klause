@@ -87,18 +87,18 @@ internal class LpDirectionalHistory(
         if (report) observe("RESET")
     }
 
-    fun record(value: Double, scope: Any? = null) {
+    fun record(value: Double, scope: Any? = null): Boolean {
         objective = value
         pointScope = scope
-        val child = pending ?: return
+        val child = pending ?: return false
         pending = null
         val gain = value - child.parent.objective
         val normalized = gain / child.distance
         if (!gain.isFinite() || gain < 0.0 || !normalized.isFinite()) {
             observe("UNUSABLE")
-            return
+            return false
         }
-        recordGain(child.parent.variable, child.up, normalized, child.parent.scope, probe = false)
+        return recordGain(child.parent.variable, child.up, normalized, child.parent.scope, probe = false)
     }
 
     fun needsProbe(variable: VarRef, up: Boolean, scope: Any): Boolean {
@@ -127,14 +127,14 @@ internal class LpDirectionalHistory(
         recordGain(variable, up, gain, scope, probe = true)
     }
 
-    private fun recordGain(variable: VarRef, up: Boolean, normalized: Double, scope: Any?, probe: Boolean) {
+    private fun recordGain(variable: VarRef, up: Boolean, normalized: Double, scope: Any?, probe: Boolean): Boolean {
         val history = gains.getOrPut(variable) { Gains(variable) }
         expire(history.down)
         expire(history.up)
         val direction = if (up) history.up else history.down
         if (scope != null && direction.saw(scope)) {
             observe("SAME_PARENT")
-            return
+            return false
         }
         direction.previousScope = direction.latestScope
         direction.latestScope = scope
@@ -163,6 +163,7 @@ internal class LpDirectionalHistory(
         }
         val side = if (up) "UP" else "DOWN"
         observe(if (probe) "PROBE_" + side else side)
+        return true
     }
 
     private fun index(history: Gains) {
