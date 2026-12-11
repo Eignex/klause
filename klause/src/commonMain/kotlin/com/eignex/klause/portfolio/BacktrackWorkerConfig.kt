@@ -70,9 +70,16 @@ internal class BacktrackWorkerConfig(
             optimalityGap, onRootPoint, scopeFirstIntegerRow)
 
     fun withIntegerRowLearning(scopeFirstRow: Boolean): BacktrackWorkerConfig =
-        BacktrackWorkerConfig(recipe.editing { it.copy(integerRowLearning = true) }, zeroObjectivePricing,
-            toleranceCheck, coreRefinement, onLpQuery, onGuidance, numericalLp, optimalityGap, onRootPoint,
-            scopeFirstRow)
+        BacktrackWorkerConfig(
+            recipe.editing {
+                it.copy(
+                    integerRowLearning = true,
+                    integerRowAdmission = it.integerRowAdmission && label != BacktrackArm.SatOptimized.label,
+                )
+            },
+            zeroObjectivePricing, toleranceCheck, coreRefinement, onLpQuery, onGuidance, numericalLp, optimalityGap,
+            onRootPoint, scopeFirstRow,
+        )
 
     fun withLpQueryObserver(observer: (String, Double?, LpQueryObservation) -> Unit): BacktrackWorkerConfig =
         BacktrackWorkerConfig(recipe, zeroObjectivePricing, toleranceCheck, coreRefinement, observer, onGuidance,
