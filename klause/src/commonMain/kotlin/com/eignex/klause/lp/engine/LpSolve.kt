@@ -422,6 +422,7 @@ internal fun certifyLpResult(
     reconstructionLimits: ReconstructionLimits = ReconstructionLimits(),
     basisLimits: ExactBasisLimits = ExactBasisLimits(),
     certificationGrant: (() -> LpCertificationGrant)? = null,
+    pointActivityQuery: PointActivityLocality.Query? = null,
 ): CertifiedLpResult {
     require(certificationGrant == null ||
         (observer != null && (claim == LpClaim.ATTAINED_OPTIMUM || claim == LpClaim.FEASIBLE_COMPLETION)))
@@ -433,7 +434,7 @@ internal fun certifyLpResult(
         val certified = certifyLpResultWithin(
             model, solver, result, cancellation, observation, policy, counterResults, continuationCache,
             continuationLimits, fullContinuation, refinement, sparsePointRecovery, claim, pairing,
-            reconstructionLimits, basisLimits, certificationGrant,
+            reconstructionLimits, basisLimits, certificationGrant, pointActivityQuery,
         )
         completed = true
         if (observer !is LpClaimObservation) observation?.finish(certified, certified.certificationReused)
@@ -473,6 +474,7 @@ private fun certifyLpResultWithin(
     reconstructionLimits: ReconstructionLimits = ReconstructionLimits(),
     basisLimits: ExactBasisLimits = ExactBasisLimits(),
     certificationGrant: (() -> LpCertificationGrant)?,
+    pointActivityQuery: PointActivityLocality.Query?,
 ): CertifiedLpResult {
     val meteredProofs = certificationGrant != null
     val continueFeasibility = !meteredProofs || claim == LpClaim.FEASIBLE_COMPLETION
@@ -709,6 +711,7 @@ private fun certifyLpResultWithin(
             cancellation = cancellation,
             claim = claim,
             limits = reconstructionGrant(),
+            pointActivityQuery = pointActivityQuery,
         )
         observer?.observe(
             LpCertifier.RATIONAL,

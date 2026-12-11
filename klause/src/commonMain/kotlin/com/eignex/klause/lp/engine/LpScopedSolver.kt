@@ -29,6 +29,7 @@ internal class LpScopedSolver(
     private var querySequence = 0L
     private val continuationCache = LpExactContinuationCache()
     private val checkedResults = LpCounterResults()
+    private val pointActivityLocality = PointActivityLocality()
     internal val refinementCache = LpRefinementCache()
     internal val pointRecoveryCache = LpRefinementCache()
     private var trail = LpBoundTrail(initial)
@@ -343,8 +344,12 @@ internal class LpScopedSolver(
             ),
             reconstructionLimits = context.reconstructionLimits,
             basisLimits = context.basisLimits,
+            pointActivityQuery = pointActivityLocality.open(state),
         )
-        if (token()) return null
+        if (token()) {
+            pointActivityLocality.clear()
+            return null
+        }
         lastResult = certified
         return certified
     }
@@ -1254,6 +1259,7 @@ internal class LpScopedSolver(
         closed = true
         continuationCache.clear()
         checkedResults.declineStorage()
+        pointActivityLocality.clear()
         lastResult = null
         val current = solver
         solver = null

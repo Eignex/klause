@@ -5,6 +5,7 @@ import com.eignex.klause.simplex.exact.ExactSimplexBound
 import com.eignex.klause.simplex.exact.Frac128
 import com.eignex.klause.simplex.exact.Frac128Ops
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.monotonicNanos
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
@@ -33,6 +34,8 @@ private class FixedReconstructionVerifier(
     private val meter: ReconstructionMeter,
 ) {
     var pointRejection: LpPointRejection? = null
+        private set
+    var activityNanos = -1L
         private set
 
     private val ops = Frac128Ops()
@@ -100,10 +103,13 @@ private class FixedReconstructionVerifier(
     }
     private fun compare(x: Frac128, y: Frac128): Int = sign(minus(x, y))
 
-    fun point(primal: List<BigFraction>): ReconstructedPoint? {
+    fun point(primal: List<BigFraction>, traceActivity: Boolean): ReconstructedPoint? {
         meter.storage(a.size.toLong() * 32L)
         val x = primal.map { from(it) }.toMutableList()
-        x.addAll(activities(x))
+        val activityStart = if (traceActivity) monotonicNanos() else 0L
+        val slack = activities(x)
+        if (traceActivity) activityNanos = monotonicNanos() - activityStart
+        x.addAll(slack)
         var value = from(a.constant)
         for (j in x.indices) {
             val bounds = a.bounds[j]
@@ -367,6 +373,7 @@ private fun classifyPointRejection(column: Int, structuralColumns: Int, strictEn
 private class ReconstructionRun(
     private val a: ReconstructionAuthority, private val meter: ReconstructionMeter,
     private val compactBound: Boolean = false,
+    private val pointActivityQuery: PointActivityLocality.Query? = null,
 ) {
     var pointRejection: LpPointRejection? = null
         private set
@@ -385,7 +392,10 @@ private class ReconstructionRun(
         meter.pointChecks++
         val checked = try {
             val verifier = FixedReconstructionVerifier(a, meter)
-            verifier.point(candidate).also { pointRejection = verifier.pointRejection }
+            verifier.point(candidate, pointActivityQuery != null).also {
+                pointRejection = verifier.pointRejection
+                pointActivityQuery?.observe(a, candidate, verifier.activityNanos, it != null, verifier.pointRejection)
+            }
         } catch (_: ReconstructionOverflow) {
             meter.verificationRestarts++
             val verifier = BigReconstructionVerifier(a, meter)
@@ -553,12 +563,14 @@ internal fun reconstructCertificate(
     cancellation: ExecutionControl = ExecutionControl.Never,
     limits: ReconstructionLimits = ReconstructionLimits(),
     claim: LpClaim = LpClaim.ATTAINED_OPTIMUM,
+    pointActivityQuery: PointActivityLocality.Query? = null,
 ): ReconstructedCertificate = reconstructCandidates(
     model.n, model.m, primal?.size ?: 0, duals?.size ?: 0, ray?.size ?: 0,
     primal?.let { values -> { meter -> reconstructIeee(values, meter) } },
     duals?.let { values -> { meter -> reconstructIeee(values, meter) } },
     ray?.let { values -> { meter -> reconstructIeee(values, meter) } },
     basis, cancellation, limits,
+    pointActivityQuery = pointActivityQuery,
     // A witness checks the complete current region and carries its authority identity. Only
     // a dual or ray cites the premises that establish individual rows and sides.
     capture = { ReconstructionAuthority(model, it, includePremises = duals != null || ray != null) },
@@ -636,6 +648,7 @@ private fun reconstructCandidates(
     inputObserver: LpCertificationObserver? = null,
     preferBasis: Boolean = false,
     compactBound: Boolean = false,
+    pointActivityQuery: PointActivityLocality.Query? = null,
     validate: (ReconstructionMeter) -> Unit = {},
 ): ReconstructedCertificate {
     require(!compactBound || goal == ReconstructionGoal.BOUND)
@@ -657,7 +670,7 @@ private fun reconstructCandidates(
         } finally {
             inputTimer?.finish(if (inputComplete) "CAPTURED" else "DECLINED", meter.spentWork)
         }
-        val current = ReconstructionRun(authority, meter, compactBound)
+        val current = ReconstructionRun(authority, meter, compactBound, pointActivityQuery)
         run = current
         meter.storage((primalSize.toLong() + dualSize + raySize) * 24L)
         val x = primal?.let { values ->
