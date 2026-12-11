@@ -2070,7 +2070,8 @@ internal class ResumableMinimize(
         }
 
         private fun finishRestart(context: SearchContext): SearchRunDisposition {
-            val imports = restartImports.advance(context, pausable)
+            val imports = restartImports.advance(context)
+            if (imports == SearchRunDisposition.Pause && !pausable) return SearchRunDisposition.Indeterminate
             if (imports != SearchRunDisposition.Continue) return imports
             params.cutExchange?.let { lpEngine.exchangeCuts(it) }
             val bound = applyObjectiveBound()
