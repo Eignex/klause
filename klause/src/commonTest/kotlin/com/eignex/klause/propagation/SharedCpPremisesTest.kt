@@ -49,7 +49,7 @@ class SharedCpPremisesTest {
         assertIs<ComponentResult.Consistent>(shared.push(SearchDecision.IntAtLeast(0, 3)))
         val premise = shared.intLowerBoundPremise(1)
         assertIs<ComponentResult.Consistent>(shared.push(SearchDecision.IntAtLeast(2, 1)))
-        assertIs<PropagationResult.Implied>(native.assertObjectiveBound(2, 4))
+        assertIs<PropagationResult.Implied>(native.assertObjectiveBound(2, 4, atMost = true))
 
         assertNull(shared.explainAtoms(premise))
     }
