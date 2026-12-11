@@ -111,7 +111,9 @@ internal class LpCheckedDirectionalHistory(
         proposedVariable = null
         expectedVariableAlternatives = null
         if (cancelled()) return
-        if (decision === expected) report(if (apply) "SIDE_COMMIT_CHANGED" else "SIDE_COMMIT_WITHHELD")
+        if (decision === expected) {
+            report(if (apply && APPLY_SIDE_ORDER) "SIDE_COMMIT_CHANGED" else "SIDE_COMMIT_WITHHELD")
+        }
         if (variableAlternatives?.any { decision === it } == true) {
             report(if (apply && APPLY_VARIABLE) "VARIABLE_COMMIT_CHANGED" else "VARIABLE_COMMIT_WITHHELD")
         }
@@ -259,8 +261,9 @@ internal class LpCheckedDirectionalHistory(
             report("PROBES_RETIRED")
         }
         report("SIDE_PROPOSAL")
-        expectedFirst = if (apply) second else first
-        return if (apply) listOf(second, first) else alternatives
+        val applyOrder = apply && APPLY_SIDE_ORDER
+        expectedFirst = if (applyOrder) second else first
+        return if (applyOrder) listOf(second, first) else alternatives
     }
 
     private fun side(variable: VarRef, decision: SearchDecision, split: Double): Boolean? =
@@ -399,6 +402,7 @@ internal class LpCheckedDirectionalHistory(
     }
 
     private companion object {
+        const val APPLY_SIDE_ORDER = false
         const val APPLY_VARIABLE = true
         const val WORK_SHARE = 32L
         const val TARGET_WORK = 8L
