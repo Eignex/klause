@@ -76,46 +76,46 @@ internal fun partialLinearActivityImplication(
     activity: (upper: Boolean) -> ExplainedLinearBound?,
     stop: ExecutionControl,
 ): PartialLinearImplication? {
-    val upper by lazy { activity(true) }
-    val lower by lazy { activity(false) }
-    fun implied(truth: Boolean, vararg sides: ExplainedLinearBound): PartialLinearImplication? =
-        if (stop()) null else PartialLinearImplication(truth, SearchAtomPremise.All(sides.map { it.premise }))
+    fun implied(
+        truth: Boolean, first: ExplainedLinearBound, second: ExplainedLinearBound? = null,
+    ): PartialLinearImplication? {
+        if (stop()) return null
+        val premises = if (second == null) listOf(first.premise) else listOf(first.premise, second.premise)
+        return PartialLinearImplication(truth, SearchAtomPremise.All(premises))
+    }
     return when (comparison.op) {
-        LinearOp.LE -> when {
-            upper?.let {
-                it.value < comparison.bound ||
-                    (it.value == comparison.bound && (!comparison.strict || it.strict))
-            } == true ->
-                implied(true, requireNotNull(upper))
-            lower?.let {
-                it.value > comparison.bound ||
-                    (it.value == comparison.bound && (comparison.strict || it.strict))
-            } == true ->
-                implied(false, requireNotNull(lower))
-            else -> null
+        LinearOp.LE -> {
+            val upper = activity(true)
+            if (upper != null && (upper.value < comparison.bound ||
+                    (upper.value == comparison.bound && (!comparison.strict || upper.strict)))
+            ) return implied(true, upper)
+            val lower = activity(false)
+            if (lower != null && (lower.value > comparison.bound ||
+                    (lower.value == comparison.bound && (comparison.strict || lower.strict)))
+            ) implied(false, lower) else null
         }
-        LinearOp.GE -> when {
-            lower?.let {
-                it.value > comparison.bound ||
-                    (it.value == comparison.bound && (!comparison.strict || it.strict))
-            } == true ->
-                implied(true, requireNotNull(lower))
-            upper?.let {
-                it.value < comparison.bound ||
-                    (it.value == comparison.bound && (comparison.strict || it.strict))
-            } == true ->
-                implied(false, requireNotNull(upper))
-            else -> null
+        LinearOp.GE -> {
+            val lower = activity(false)
+            if (lower != null && (lower.value > comparison.bound ||
+                    (lower.value == comparison.bound && (!comparison.strict || lower.strict)))
+            ) return implied(true, lower)
+            val upper = activity(true)
+            if (upper != null && (upper.value < comparison.bound ||
+                    (upper.value == comparison.bound && (comparison.strict || upper.strict)))
+            ) implied(false, upper) else null
         }
-        LinearOp.EQ, LinearOp.NE -> when {
-            upper?.let { it.value < comparison.bound || (it.value == comparison.bound && it.strict) } == true ->
-                implied(comparison.op == LinearOp.NE, requireNotNull(upper))
-            lower?.let { it.value > comparison.bound || (it.value == comparison.bound && it.strict) } == true ->
-                implied(comparison.op == LinearOp.NE, requireNotNull(lower))
-            lower?.let { it.value == comparison.bound && !it.strict } == true &&
-                upper?.let { it.value == comparison.bound && !it.strict } == true ->
-                implied(comparison.op == LinearOp.EQ, requireNotNull(lower), requireNotNull(upper))
-            else -> null
+        LinearOp.EQ, LinearOp.NE -> {
+            val upper = activity(true)
+            if (upper != null && (upper.value < comparison.bound || (upper.value == comparison.bound && upper.strict))) {
+                return implied(comparison.op == LinearOp.NE, upper)
+            }
+            val lower = activity(false)
+            if (lower != null && (lower.value > comparison.bound || (lower.value == comparison.bound && lower.strict))) {
+                return implied(comparison.op == LinearOp.NE, lower)
+            }
+            if (lower != null && upper != null && lower.value == comparison.bound && upper.value == comparison.bound &&
+                !lower.strict && !upper.strict
+            ) implied(comparison.op == LinearOp.EQ, lower, upper) else null
         }
     }
 }
