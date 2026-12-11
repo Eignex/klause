@@ -4,6 +4,7 @@ import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.backtrack.PooledGuidanceObservation
 import com.eignex.klause.factor.scheduling.Diffn
 import com.eignex.klause.factor.table.Element
+import com.eignex.klause.ir.LinearSourceProblem
 import com.eignex.klause.ir.NumericAuthority
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.Problem
@@ -23,10 +24,12 @@ import com.eignex.klause.lp.relaxation.LpSourcePreparation
 import com.eignex.klause.lp.relaxation.provesUnbounded
 import com.eignex.klause.lp.relaxation.provesUnboundedWithinTolerance
 import com.eignex.klause.portfolio.ArmFault
+import com.eignex.klause.portfolio.LpCandidateTrace
 import com.eignex.klause.presolve.ObjectiveAdjustment
 import com.eignex.klause.presolve.PresolveBudget
 import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.presolve.RebuildStep
+import com.eignex.klause.presolve.SourceMapping
 import com.eignex.klause.presolve.effortStats
 import com.eignex.klause.presolve.retainedCoordinates
 import com.eignex.klause.propagation.PropagationSession
@@ -606,7 +609,7 @@ internal fun FinitePipeline.solve(
             request.shape.linearObjective,
         )
             .toSolveOutcome(preparation.sourceMapping?.objectiveAdjustment)
-            .withPresolve(preparation.presolve, acceptedRootPhase),
+            .withPresolve(preparation.presolve, acceptedRootPhase, request.shape.preparedPlan, preparation.sourceMapping),
         (execution as? FiniteExecutionResult.Completed)?.nativeSourceResult,
         (execution as? FiniteExecutionResult.Completed)?.nativeSourceMinimum,
         (execution as? FiniteExecutionResult.Completed)?.completeSearchAdmitted,
@@ -717,10 +720,12 @@ private fun FiniteExecutionResult.toSolveOutcome(adjustment: ObjectiveAdjustment
 private fun FiniteSolveOutcome.withPresolve(
     presolve: PresolveStats?,
     acceptedRoot: LpPhaseStats? = null,
+    sourcePlan: PreparedSourcePlan? = null,
+    sourceMapping: SourceMapping? = null,
 ): FiniteSolveOutcome = when (this) {
     is FiniteSolveOutcome.Completed -> FiniteSolveOutcome.Completed(
         verdict,
-        stats.withPresolve(presolve).let { measured ->
+        stats.withFifthSliceSourceCoordinates(sourcePlan, sourceMapping).withPresolve(presolve).let { measured ->
             if (acceptedRoot == null) measured else {
                 val phases = measured.lp.phases + ("MPS_ACCEPTED_ROOT" to acceptedRoot)
                 measured.copy(lp = measured.lp.copy(phases = phases))
@@ -734,6 +739,29 @@ private fun FiniteSolveOutcome.withPresolve(
     ).withTerminationReason(terminationReason)
 
     else -> this
+}
+
+private fun SolveStats.withFifthSliceSourceCoordinates(
+    sourcePlan: PreparedSourcePlan?,
+    sourceMapping: SourceMapping?,
+): SolveStats {
+    if (search.learning["lpCandidateTraceFifthSliceObserved"] != 1L) return this
+    val plan = sourcePlan ?: return this
+    val source = plan.originalSource as? LinearSourceProblem ?: return this
+    val mapping = sourceMapping ?: return this
+    if (mapping.source !== plan.sourceModel) return this
+    val retained = mapping.retainedCoordinates() ?: return this
+    val coordinates = buildMap {
+        for ((name, sourceId) in source.intVarNames) {
+            val canonical = plan.integerCoordinate(sourceId)
+            if (canonical !in 0 until retained.intCount) continue
+            val working = retained.int(canonical)
+            if (working in LpCandidateTrace.WATCHED_INTEGERS) {
+                put("lpCandidateTraceSourceFor${working}_$name", sourceId.toLong())
+            }
+        }
+    }
+    return copy(search = search.copy(learning = search.learning + coordinates))
 }
 
 // This result over the source [problem]. An unbounded verdict stands only if its witness and ray, lifted through

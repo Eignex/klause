@@ -4,10 +4,13 @@ import com.eignex.klause.backtrack.SliceCandidateOrigin
 import com.eignex.klause.backtrack.SliceLimit
 import com.eignex.klause.backtrack.SlicePauseObserver
 import com.eignex.klause.backtrack.SliceRootFixingPoint
+import com.eignex.klause.factor.bool.ClausePropagator
 import com.eignex.klause.lp.bounding.RootOpeningLpObserver
 import com.eignex.klause.lp.bounding.RootOpeningLpTrace
 import com.eignex.klause.propagation.PropagationSession
+import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.SharedClause
+import com.eignex.klause.propagation.factorAt
 import com.eignex.klause.solver.search.AssembledSearchModel
 import com.eignex.klause.solver.search.SearchBranchAttemptObserver
 import com.eignex.klause.solver.search.SearchContext
@@ -18,7 +21,10 @@ internal class LpCandidateTrace : SearchBranchAttemptObserver, SlicePauseObserve
     override val openingLpTrace = RootOpeningLpTrace()
     private val slices = ArrayList<Slice>(SLICE_LIMIT)
     private val imports = ArrayList<Import>(CLAUSE_LIMIT)
+    private val firstRootChanges = ArrayList<RootChange>(WATCHED_INTEGERS.size)
     private var active: Slice? = null
+    private var observedRootState: PropagationState? = null
+    private var observedFifthSlice = false
     private var drain = 0L
     private var cursor = 0L
     private var drainWork = 0L
@@ -56,7 +62,7 @@ internal class LpCandidateTrace : SearchBranchAttemptObserver, SlicePauseObserve
         digest = mix(digest, clause.atomQuads.size.toLong())
         for (word in clause.atomQuads) digest = mix(digest, word)
         slice.importHash = digest
-        if (slices.size > PAYLOAD_SLICES) return
+        if (slices.size != PAYLOAD_SLICE) return
         val words = clause.boolLits.size + clause.atomQuads.size
         if (imports.size == CLAUSE_LIMIT || words > PAYLOAD_WORD_LIMIT - payloadWords) {
             skippedClauses++
@@ -126,10 +132,37 @@ internal class LpCandidateTrace : SearchBranchAttemptObserver, SlicePauseObserve
             count++
         }
         slice.fixings[point.ordinal] = RootFixings(work, count, variables, values)
+        if (slices.size == PAYLOAD_SLICE && point == SliceRootFixingPoint.ENTRY) {
+            observedFifthSlice = true
+            observedRootState = state
+            state.onDiagnosticIntChange = { variable -> observeRootChange(session, slice, variable) }
+        }
+    }
+
+    private fun observeRootChange(session: PropagationSession, slice: Slice, variable: Int) {
+        if (variable !in WATCHED_INTEGERS || firstRootChanges.any { it.variable == variable }) return
+        val state = session.explanationState
+        val domain = state.intDomains[variable]
+        if (state.intLevel[variable] > 0 || !domain.isFixed) return
+        val entry = slice.fixings[SliceRootFixingPoint.ENTRY.ordinal] ?: return
+        if ((0 until minOf(entry.count, ROOT_FIXING_LIMIT)).any { entry.variables[it] == variable }) return
+        val lower = state.intMinReason[variable]
+        val upper = state.intMaxReason[variable]
+        firstRootChanges.add(RootChange(variable, domain.min, session.work, drain, slice.imported, attempts, commits,
+            lower, upper, learnedClauseKey(session, lower), learnedClauseKey(session, upper)))
+    }
+
+    private fun learnedClauseKey(session: PropagationSession, factor: Int): Long? {
+        val state = session.explanationState
+        if (factor !in state.baseFactorCount until state.totalFactorCount) return null
+        val clause = state.factorAt(factor) as? ClausePropagator ?: return null
+        return session.asSharedClause(clause.literals, lbd = 0).key
     }
 
     fun finish(work: Long, millis: Long?, repaid: Long?) {
         val slice = active ?: return
+        observedRootState?.onDiagnosticIntChange = null
+        observedRootState = null
         slice.end = work
         slice.millis = millis ?: -1L
         slice.repaid = repaid ?: -1L
@@ -146,6 +179,20 @@ internal class LpCandidateTrace : SearchBranchAttemptObserver, SlicePauseObserve
         put("lpCandidateTracePayloads", imports.size.toLong())
         put("lpCandidateTraceSkipped", skippedClauses)
         put("lpCandidateTraceTheoryDecisions", theoryDecisions)
+        put("lpCandidateTraceFifthSliceObserved", if (observedFifthSlice) 1L else 0L)
+        for (change in firstRootChanges) {
+            val key = "lpCandidateTraceFifthRoot${change.variable}"
+            put(key + "Value", change.value)
+            put(key + "SessionWork", change.sessionWork)
+            put(key + "Drain", change.drain)
+            put(key + "Imports", change.imports)
+            put(key + "Attempts", change.attempts)
+            put(key + "Commits", change.commits)
+            put(key + "LowerReason", change.lowerReason.toLong())
+            put(key + "UpperReason", change.upperReason.toLong())
+            change.lowerKey?.let { put(key + "LowerKey", it) }
+            change.upperKey?.let { put(key + "UpperKey", it) }
+        }
         for ((index, slice) in slices.withIndex()) {
             val key = "lpCandidateTraceSlice${index + 1}"
             put(key + "Segment", slice.segment)
@@ -260,6 +307,20 @@ internal class LpCandidateTrace : SearchBranchAttemptObserver, SlicePauseObserve
 
     private class RootFixings(val work: Long, val count: Int, val variables: IntArray, val values: LongArray)
 
+    private class RootChange(
+        val variable: Int,
+        val value: Long,
+        val sessionWork: Long,
+        val drain: Long,
+        val imports: Long,
+        val attempts: Long,
+        val commits: Long,
+        val lowerReason: Int,
+        val upperReason: Int,
+        val lowerKey: Long?,
+        val upperKey: Long?,
+    )
+
     private class Import(
         val slice: Int,
         val drain: Long,
@@ -273,11 +334,12 @@ internal class LpCandidateTrace : SearchBranchAttemptObserver, SlicePauseObserve
         val origin: Int,
     )
 
-    private companion object {
-        const val SLICE_LIMIT = 8
-        const val PAYLOAD_SLICES = 3
-        const val CLAUSE_LIMIT = 64
-        const val PAYLOAD_WORD_LIMIT = 2_048
-        const val ROOT_FIXING_LIMIT = 32
+    companion object {
+        val WATCHED_INTEGERS = setOf(1161, 1267, 1271, 1273)
+        private const val SLICE_LIMIT = 8
+        private const val PAYLOAD_SLICE = 5
+        private const val CLAUSE_LIMIT = 512
+        private const val PAYLOAD_WORD_LIMIT = 16_384
+        private const val ROOT_FIXING_LIMIT = 32
     }
 }

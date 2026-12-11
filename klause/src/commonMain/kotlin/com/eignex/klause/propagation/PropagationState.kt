@@ -1230,7 +1230,10 @@ class PropagationState private constructor(
     }
 
     // [IntEvent.FIXED_BIT] is added for a singleton result, so a mutator passes only the kind it caused.
+    internal var onDiagnosticIntChange: ((Int) -> Unit)? = null
+
     internal fun markIntDirty(v: Int, kindMask: Int) {
+        onDiagnosticIntChange?.invoke(v)
         dirtyInts.addLast(v)
         if (intEvents.dirtyKinds.isEmpty()) return
         val d = intDomains[v]
