@@ -553,7 +553,7 @@ class Portfolio(
             val verification = verifyWitness(workers[claim.arm], r.sample, r.objective)
             claim.verified(verification)
             claim.checkingNanos += started.elapsedNow().inWholeNanoseconds
-            val trace = workers[claim.arm].sharingMeter?.satImportTrace
+            val trace = workers[claim.arm].sharingMeter?.selectorImportTrace
             if (verification is Verification.Accepted) {
                 claim.checked(started.elapsedNow())
                 trace?.checked(run.handles[claim.arm]?.work ?: -1L, accepted = true)
@@ -582,7 +582,7 @@ class Portfolio(
             val evaluationStarted = runTimeSource.markNow()
             val arm = claim.arm
             val worker = workers[arm]
-            val importTrace = worker.sharingMeter?.satImportTrace?.takeIf {
+            val importTrace = worker.sharingMeter?.selectorImportTrace?.takeIf {
                 lanes == 1 && diagnostics == null && claim.selectedPhase == PortfolioPhase.FEASIBILITY
             }
             importTrace?.begin(claim.segment, claim.handleNodes, run.handles[arm]?.work ?: 0L)
@@ -860,7 +860,7 @@ class Portfolio(
             }
         }
         val folded = run.folded()
-        val importTrace = workers.firstNotNullOfOrNull { it.sharingMeter?.satImportTrace }
+        val importTrace = workers.firstNotNullOfOrNull { it.sharingMeter?.selectorImportTrace }
         val stats = if (importTrace == null) folded else {
             folded.copy(search = folded.search.copy(learning = folded.search.learning + importTrace.stats()))
         }
