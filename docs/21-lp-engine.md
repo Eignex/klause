@@ -167,6 +167,7 @@ bound. A skipped small pivot cannot establish a refutation in that feasibility p
 and a compact primal recession direction must satisfy the scaled rows to rounding.
 An exact-state cold start can try bounded dual phase I with an artificial box, whose
 bounds and rays supply no source authority.
+Each owner constructs its primal and dual phase adapters on first use.
 
 [simplex.basis](../klause/src/commonMain/kotlin/com/eignex/klause/simplex/basis)
 owns sparse and small dense elimination, DFS reach, Forrest-Tomlin updates, logical

@@ -237,7 +237,7 @@ internal class RevisedSimplex(
         }
     }
 
-    private val primalOperations = object : PrimalBasisOperations {
+    private fun primalOperations(): PrimalBasisOperations = object : PrimalBasisOperations {
         override fun basicValues(out: DoubleArray): DoubleArray = this@RevisedSimplex.basicValues(out)
         override fun transposeGradient(gradient: DoubleArray, out: DoubleArray) {
             btranDense(gradient, out, dualVec)
@@ -263,12 +263,12 @@ internal class RevisedSimplex(
             SimplexBasisRefactor.FAILED -> PrimalPhaseRefactor.FAILED
         }
     }
-    private val primalPhases = PrimalSimplexPhases(
-        basisLifecycle, workspace, solveControl, observations, primalOperations, phaseMonitor,
-    )
+    private val primalPhases by lazy(LazyThreadSafetyMode.NONE) {
+        PrimalSimplexPhases(basisLifecycle, workspace, solveControl, observations, primalOperations(), phaseMonitor)
+    }
 
     private val artificialBounds = SimplexArtificialBounds(status, observations)
-    private val dualOperations = object : DualBasisOperations {
+    private fun dualOperations(): DualBasisOperations = object : DualBasisOperations {
         override val updateCount: Int get() = solver().updateCount
         override fun basicValues(out: DoubleArray): DoubleArray = this@RevisedSimplex.basicValues(out)
         override fun objectiveDuals(): DoubleArray = duals()
@@ -291,10 +291,12 @@ internal class RevisedSimplex(
         override fun sampleBoundSupport(column: Int, leavingRow: Int, enforced: BooleanArray?): TheoryProbe =
             probeTheorySupport(column, leavingRow, enforced)
     }
-    private val dualPhase = DualSimplexPhase(
-        basisLifecycle, workspace, pricingState, artificialBounds, solveControl, observations,
-        dualOperations, phaseMonitor, pricing,
-    )
+    private val dualPhase by lazy(LazyThreadSafetyMode.NONE) {
+        DualSimplexPhase(
+            basisLifecycle, workspace, pricingState, artificialBounds, solveControl, observations,
+            dualOperations(), phaseMonitor, pricing,
+        )
+    }
 
     private val basicValueCache = SimplexBasicValues()
     private var pendingProbeValues = false
