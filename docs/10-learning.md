@@ -368,7 +368,12 @@ through its native publication subtree. After a pop below its publication level,
 it stops contributing propagation, arithmetic reasons and duplicate suppression.
 The learned store keeps its historical premises until ordinary reclamation can
 remove it. A first row admitted at root retains ordinary lifetime, as do the
-worker's subsequent rows.
+worker's subsequent rows. Between the selector's first and second local
+incumbents, the most recently useful unconditional binary at-most-one row
+admitted before the first incumbent skips forward wakes. Its historical
+premises remain available. The next local incumbent restores ordinary wake
+handling. Learned-store compaction remaps the selected row alongside other
+retained factors.
 
 Mandatory finite `Linear` inequalities and the explaining half of equalities provide integer
 rows. Mandatory `ExactLinear` rows provide the same source when every coordinate is

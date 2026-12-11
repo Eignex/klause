@@ -1096,6 +1096,33 @@ class IntegerConflictLearnerTest : RuntimeInitializedTest() {
     }
 
     @Test
+    fun `only the most recently useful binary row should skip the selector continuation after compaction`() {
+        val native = PropagationSession(Problem(1, 6, Array(6) { IntDomain(0, 1) }, arrayOf(
+            Linear(intArrayOf(1, 1), intArrayOf(4, 5), LinearOp.LE, 1),
+        )), pbLearning = false).apply { enableIntegerRowLearning() }
+        val state = native.explanationState
+        state.selectorAmoWindow = SelectorAmoWindow.BeforeIncumbent
+        val dummy = native.learnedClauseCount
+        native.addLearnedClause(Clause(intArrayOf(Lit.make(0, true), Lit.make(0, false))), lbd = 3)
+        for (start in listOf(0, 2)) {
+            val row = assertNotNull(IntegerConflictRow.source(intArrayOf(start, start + 1),
+                arrayOf(bigIntOf(1), bigIntOf(1)), bigIntOf(1), useLo = true))
+            assertIs<PropagationResult.Implied>(native.addLearnedIntegerRow(row, lbd = 3))
+            assertIs<PropagationResult.Implied>(native.pinIntAtLeast(start, 1))
+            assertEquals(0L, native.intDomain(start + 1).max)
+            native.popToLevel(0)
+        }
+        native.forgetLearnedClauses { index, _ -> index != dummy }
+        state.selectorAmoWindow = SelectorAmoWindow.BetweenIncumbents
+
+        assertIs<PropagationResult.Implied>(native.pinIntAtLeast(0, 1))
+        assertIs<PropagationResult.Implied>(native.pinIntAtLeast(2, 1))
+
+        assertEquals(0L, native.intDomain(1).max)
+        assertEquals(1L, native.intDomain(3).max)
+    }
+
+    @Test
     fun `the production traversal should consume an integer row with PB disabled`() {
         val native = PropagationSession(Problem(0, 3, arrayOf(IntDomain(0, 6), IntDomain(0, 12), IntDomain(0, 24)),
             arrayOf(
