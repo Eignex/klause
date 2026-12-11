@@ -15,6 +15,8 @@ import com.eignex.klause.solver.result.PresolvePreparationStage
 import com.eignex.klause.theory.EncoderDecline
 import com.eignex.klause.theory.RetainedLinearEncoding
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.PrimaryWorkerStage
+import com.eignex.klause.util.measurePrimaryWorkerCost
 import kotlin.time.TimeSource
 
 // An open source model after the shared preparation phase, with the route selected from the result.
@@ -50,18 +52,13 @@ internal fun Problem.prepareOpenSource(
 ): OpenSourcePreparation {
     projections?.requireSource(this)
     val mark = TimeSource.Monotonic.markNow()
-    val prepared = PresolvePipeline.prepareSource(
-        this,
-        config,
-        objective,
-        solutionSetSensitive,
-        presolveCancellation,
-        budget,
-    )
-    if (prepared.infeasible) return OpenSourcePreparation.Refuted(prepared)
-    return prepared.planned(prepared.problem, projections, cancellation, capturedPlan).also {
-        prepared.elapsed = mark.elapsedNow()
+    val prepared = measurePrimaryWorkerCost(PrimaryWorkerStage.SOURCE_PRESOLVE) {
+        PresolvePipeline.prepareSource(this, config, objective, solutionSetSensitive, presolveCancellation, budget)
     }
+    if (prepared.infeasible) return OpenSourcePreparation.Refuted(prepared)
+    return measurePrimaryWorkerCost(PrimaryWorkerStage.SOURCE_ROUTING) {
+        prepared.planned(prepared.problem, projections, cancellation, capturedPlan)
+    }.also { prepared.elapsed = mark.elapsedNow() }
 }
 
 // [model] is the prepared model plus whatever row the caller appended. Planning keeps `preferFinite = false`: a
@@ -85,18 +82,22 @@ internal fun PreparedSource.planned(
             val selection = budget.observePreparation(
                 PresolvePreparationStage.SOURCE_SELECTION, PresolveLane.SOURCE, model, token,
             ) { selectionToken, _ ->
-                val mapping = if (model === problem && projections?.providers === FactorProjectionProviders.Default) {
-                    retainedFactors(selectionToken)
-                } else null
-                retained = mapping?.let { capturedPlan?.retainedEncoding(it, projections) }
-                if (retained != null) requireNotNull(projections).retained(requireNotNull(mapping))
-                else projections?.forEngineView(model) ?: FactorProjectionProviders.Default.prepare(model)
+                measurePrimaryWorkerCost(PrimaryWorkerStage.SOURCE_FACTOR_SELECTION) {
+                    val mapping = if (model === problem && projections?.providers === FactorProjectionProviders.Default) {
+                        retainedFactors(selectionToken)
+                    } else null
+                    retained = mapping?.let { capturedPlan?.retainedEncoding(it, projections) }
+                    if (retained != null) requireNotNull(projections).retained(requireNotNull(mapping))
+                    else projections?.forEngineView(model) ?: FactorProjectionProviders.Default.prepare(model)
+                }
             }
             budget.observePreparation(
                 PresolvePreparationStage.SOURCE_OWNERSHIP, PresolveLane.SOURCE, model, token,
             ) { ownershipToken, _ ->
-                model.buildComponentPlan(selection, cancellation = ownershipToken, retained = retained,
-                    preparationBudget = budget)
+                measurePrimaryWorkerCost(PrimaryWorkerStage.SOURCE_FACTOR_OWNERSHIP) {
+                    model.buildComponentPlan(selection, cancellation = ownershipToken, retained = retained,
+                        preparationBudget = budget)
+                }
             }
         }
     val plan = if (!token() && selected.theoryPipeline == ProblemPipeline.FINITE_CP) {
