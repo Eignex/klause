@@ -18,10 +18,16 @@ import com.eignex.util.numbers.subExact
 internal class LinearSplitBoxProjection(
     session: PropagationSession,
     private val objective: LinearObjective,
+    private val charge: ((Long) -> Unit)? = null,
 ) {
     class Box(val lower: LongArray, val upper: LongArray)
     private val boolCount = session.problem.numBoolVars
     private val size = boolCount + session.problem.numIntVars
+
+    init {
+        charge?.invoke(2L * size)
+    }
+
     private val lower = LongArray(size) { id ->
         if (id < boolCount) {
             if (session.boolValue(id) == true) 1L else 0L
@@ -44,6 +50,7 @@ internal class LinearSplitBoxProjection(
         if (objective.realCoefficientValues.any { it != 0.0 }) return null
         val branch = if (boolean) variable else boolCount + variable
         if (cancelled()) return null
+        charge?.invoke(4L * size)
         val lo = lower.copyOf()
         val hi = upper.copyOf()
         if (atMost) hi[branch] = minOf(hi[branch], limit) else lo[branch] = maxOf(lo[branch], limit)
@@ -52,19 +59,25 @@ internal class LinearSplitBoxProjection(
         val childHi = hi.copyOf()
         for (factor in factors) {
             if (cancelled()) return null
+            charge?.invoke(1L)
             val conjunction = factor.linearForm as? LinearForm.Conjunction ?: continue
             for (row in conjunction.rows) {
                 if (cancelled()) return null
-                val rowBranch = (0 until row.size).any { variable(row.ref(it)) == branch }
+                val rowBranch = (0 until row.size).any {
+                    charge?.invoke(1L)
+                    variable(row.ref(it)) == branch
+                }
                 if (!rowBranch || !row.isLongUnconditional || row.relation == LinearOp.NE) continue
                 project(row, lo, hi, childLo, childHi)
             }
         }
+        charge?.invoke(size.toLong())
         return if ((0 until size).any { childLo[it] > childHi[it] }) null else Box(childLo, childHi)
     }
 
     fun floor(box: Box): Long? =
         try {
+            charge?.invoke(size.toLong())
             var floor = objective.constant
             for (id in 0 until size) {
                 val weight = if (id < boolCount) objective.boolWeightValues.getOrElse(id) { 0L }
@@ -77,6 +90,7 @@ internal class LinearSplitBoxProjection(
         }
 
     private fun project(row: LinearRow, lo: LongArray, hi: LongArray, childLo: LongArray, childHi: LongArray) {
+        charge?.invoke(row.size.toLong())
         val ids = IntArray(row.size)
         val weights = LongArray(row.size)
         val distinct = IntHashSet(row.size)
@@ -114,6 +128,7 @@ internal class LinearSplitBoxProjection(
         childHi: LongArray,
     ) {
         try {
+            charge?.invoke(2L * ids.size)
             val extrema = LongArray(ids.size)
             var activity = 0L
             val rhs = mulExact(direction, bound)

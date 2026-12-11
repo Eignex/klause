@@ -1781,8 +1781,9 @@ internal class ResumableMinimize(
     // LP guidance affects only branch order; the shared runner still owns every frame and retraction.
     private fun traceChargedIncident(decision: SearchDecision) {
         val trail = incidentTrail ?: return
-        if (trail.size >= 64) return
         val owner = lpEngine.propagator.state ?: return
+        lpHints?.recordDualTrialCommit(decision, params.cancellation, owner)
+        if (trail.size >= 64) return
         val frame = lpHints?.traceIncidentCommit(decision, params.cancellation, owner) ?: return
         val depth = searchSession.decisionLevel
         val index = trail.size
@@ -1866,10 +1867,17 @@ internal class ResumableMinimize(
             if (sourcePreference != null) {
                 val first = ordered.firstOrNull()
                 if (first === alternatives.firstOrNull()) sourceDecision = first
-            } else if (tracesOrdinaryIncidents && checkNotNull(incidentTrail).size < 64 && ordered === alternatives) {
-                lpHints?.traceOrdinaryIncident(variable, ordered, session, objective, params.cancellation) {
-                    lpEngine.propagator.state
+            } else if (tracesOrdinaryIncidents && ordered === alternatives) {
+                val owner = { lpEngine.propagator.state }
+                val selected = lpHints?.orderDualTrial(variable, ordered, session, objective, params.cancellation,
+                    owner) ?: ordered
+                if (checkNotNull(incidentTrail).size < 64) {
+                    val selectedVariable = if (selected === ordered) variable
+                    else VarRef.IntVar((selected.first() as SearchDecision.IntAtMost).variable)
+                    lpHints?.traceOrdinaryIncident(selectedVariable, selected, session, objective,
+                        params.cancellation, owner)
                 }
+                return selected
             }
             return ordered
         }

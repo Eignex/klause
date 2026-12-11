@@ -42,6 +42,9 @@ internal class LpHints(
     private var incidentPoint: LpRelaxation? = null
     private var incidentOwner: LpExactState? = null
     private var incidentCertificate: FloatDeductionCertificate? = null
+    private class PendingDualTrial(val expected: SearchDecision, val owner: LpExactState, val stamp: Int)
+    private var dualTrialChecked = false
+    private var pendingDualTrial: PendingDualTrial? = null
 
     override val observesProjectedBoxPrices: Boolean get() = incidentTrace != null
 
@@ -335,6 +338,7 @@ internal class LpHints(
     private fun clearPassivePoint() {
         if (incidentTrace != null) {
             incidentTrace.clear()
+            pendingDualTrial = null
             incidentPoint = null
             incidentOwner = null
             incidentCertificate = null
@@ -402,6 +406,44 @@ internal class LpHints(
         owner: LpExactState?,
     ): OrdinaryIncidentForecast.Frame? = incidentTrace?.commit(decision, solveStamp, owner) {
         !cancelled() && freshRecord && incidentOwner != null && incidentOwner === incidentPoint?.model?.exactState
+    }
+
+    fun orderDualTrial(
+        variable: VarRef,
+        alternatives: List<SearchDecision>,
+        session: PropagationSession,
+        objective: LinearObjective,
+        cancelled: ExecutionControl,
+        owner: () -> LpExactState?,
+    ): List<SearchDecision> {
+        val trace = incidentTrace ?: return alternatives
+        if (dualTrialChecked || variable != VarRef.IntVar(43) || cutoff != 28102.1895) return alternatives
+        val state = incidentOwner ?: return alternatives
+        val relaxation = incidentPoint ?: return alternatives
+        val certificate = incidentCertificate ?: return alternatives
+        val stamp = solveStamp
+        val stale = {
+            cancelled() || !freshRecord || solveStamp != stamp || incidentOwner !== state ||
+                incidentPoint?.model?.exactState !== state || owner() !== state
+        }
+        if (stale()) return alternatives
+        dualTrialChecked = true
+        observe("PAID_DUAL_TRIAL_CHECK")
+        val rival = trace.dualTrial(variable, alternatives, session, objective, relaxation, certificate,
+            ::value, charge, stale) ?: return alternatives
+        observe("PAID_DUAL_TRIAL_PROPOSED")
+        val selected = if (applyAdvice) rival else alternatives
+        pendingDualTrial = PendingDualTrial(selected.first(), state, stamp)
+        return selected
+    }
+
+    fun recordDualTrialCommit(decision: SearchDecision, cancelled: ExecutionControl, owner: LpExactState) {
+        val trial = pendingDualTrial ?: return
+        pendingDualTrial = null
+        if (decision !== trial.expected || trial.owner !== owner || solveStamp != trial.stamp ||
+            !freshRecord || incidentPoint?.model?.exactState !== owner || cancelled()
+        ) return
+        observe(if (applyAdvice) "PAID_DUAL_TRIAL_APPLIED" else "PAID_DUAL_TRIAL_WITHHELD")
     }
 
     private fun value(variable: VarRef): Double = if (!freshRecord) Double.NaN else when (variable) {

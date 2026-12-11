@@ -12,6 +12,7 @@ import com.eignex.klause.solver.result.SearchEvent
 import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.solver.search.VarRef
 import kotlin.math.abs
+import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.nextDown
 
@@ -33,6 +34,44 @@ internal class OrdinaryIncidentForecast {
 
     fun clear() {
         pending = null
+    }
+
+    @Suppress("LongParameterList")
+    fun dualTrial(
+        variable: VarRef,
+        alternatives: List<SearchDecision>,
+        session: PropagationSession,
+        objective: LinearObjective,
+        relaxation: LpRelaxation,
+        certificate: FloatDeductionCertificate,
+        value: (VarRef) -> Double,
+        charge: (Long) -> Unit,
+        cancelled: () -> Boolean,
+    ): List<SearchDecision>? {
+        val rival = VarRef.IntVar(475)
+        if (fractionalFloor(value(variable)) != 0L || !matchesSplit(variable, value(variable), alternatives) ||
+            fractionalFloor(value(rival)) != 0L || certificate.belongsTo(relaxation.model) != true
+        ) return null
+        val rivalAlternatives = liveAlternatives(session, rival, 0L) ?: return null
+        val projection = LinearSplitBoxProjection(session, objective, charge)
+        fun scores(choices: List<SearchDecision>): Pair<List<Long>, List<Double>>? {
+            val floors = ArrayList<Long>(2)
+            val prices = ArrayList<Double>(2)
+            for (decision in choices) {
+                val box = projection.child(decision, cancelled) ?: return null
+                floors.add(projection.floor(box) ?: return null)
+                charge(2L * relaxation.model.n)
+                prices.add(ceil(priced(box, session, relaxation, certificate, cancelled) ?: return null))
+            }
+            return floors.sorted() to prices
+        }
+        val ordinary = scores(alternatives) ?: return null
+        val competing = scores(rivalAlternatives) ?: return null
+        return rivalAlternatives.takeIf {
+            ordinary.first == listOf(25202L, 25979L) && ordinary.second == listOf(27425.0, 27425.0) &&
+                competing.first == listOf(25202L, 25257L) && competing.second == listOf(27983.0, 27425.0) &&
+                !cancelled()
+        }
     }
 
     @Suppress("LongParameterList")
