@@ -510,7 +510,8 @@ internal class ResumableMinimize(
             LeafRealResult(LpVerdict.INDETERMINATE, doubleArrayOf())
     }
 
-    private val finiteChildOrdersActive = pausable && !rebindable && !params.lpDirectionalGains && problem.numRealVars == 0
+    private val finiteChildOrdersActive =
+        pausable && !rebindable && !params.lpDirectionalGains && problem.numRealVars == 0
     private val ordersFiniteLpChild = solver.finiteLpChildOrder && finiteChildOrdersActive
     private val ordersNearestLpChild = solver.nearestFiniteLpChildOrder && finiteChildOrdersActive
 
