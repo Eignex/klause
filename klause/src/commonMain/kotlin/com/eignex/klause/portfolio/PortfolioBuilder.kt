@@ -104,6 +104,7 @@ object PortfolioBuilder {
         onSession: ((String, PropagationSession) -> Unit)? = null,
         onRootPoint: ((String, LpRootPointObservation) -> Unit)? = null,
         automaticIntegerRows: Boolean = false,
+        automaticSelectorIntegerWork: Long? = null,
     ): List<FinitePortfolioFactory> {
         val facts = ProblemFacts.of(problem, profile, scenario.lpCeiling, objective) { recipe, eligibility ->
             onEvent?.invoke("portfolio", SearchEvent.WorkerAdmission(recipe, eligibility.admitted,
@@ -124,7 +125,7 @@ object PortfolioBuilder {
                 val selectorSwitch = config.label == BacktrackArm.SelectorSwitch.label
                 config.withIntegerRowLearning(
                     scopeFirstRow = selectorSwitch,
-                    workLimit = if (selectorSwitch) 8_192L else null,
+                    workLimit = if (selectorSwitch) automaticSelectorIntegerWork else null,
                 )
             } else config
         } else plan.arms

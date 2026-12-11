@@ -370,6 +370,10 @@ The learned store keeps its historical premises until ordinary reclamation can
 remove it. A first row admitted at root retains ordinary lifetime, as do the
 worker's subsequent rows.
 
+Each integer derivation on that automatic selector route receives up to 8,192
+charged work units by default. An explicit `arithmetic-learning-work` allowance
+takes precedence.
+
 Mandatory finite `Linear` inequalities and the explaining half of equalities provide integer
 rows. Mandatory `ExactLinear` rows provide the same source when every coordinate is
 integer and the complete compact or arbitrary-precision projection preserves their
