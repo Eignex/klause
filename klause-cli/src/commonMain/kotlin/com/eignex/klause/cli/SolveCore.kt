@@ -559,6 +559,7 @@ internal fun describeEvent(e: SearchEvent, t: Long, worker: String? = null): Str
         is SearchEvent.CompanionComparison -> "companion $e"
         is SearchEvent.OrdinaryIncidentFrame ->
             "[$t ms] ordinary-incident-frame$who index=${e.index} depth=${e.depth} cutoff=${e.cutoff}" +
+                " point=${e.point} incumbentFirst=${e.incumbentFirst} prefixMismatches=${e.incumbentPrefixMismatches}" +
                 " firstFloor=${e.firstFloor} secondFloor=${e.secondFloor}" +
                 " firstPriced=${e.firstPriced} secondPriced=${e.secondPriced}" +
                 " ordinary=${e.ordinary} deferred=${e.deferred}" +
