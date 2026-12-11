@@ -980,7 +980,7 @@ class Portfolio(
         traceProofSlices: Boolean = false,
     ) {
         private val tracedProofArm =
-            if (traceProofSlices && lanes == 1 && diagnostics == null && onProgress != null) {
+            if (traceProofSlices && lanes == 1 && onProgress != null) {
                 workers.indexOfFirst { it.label == "bt/lp-aggressive" }
             } else -1
         private val proofSlices = if (tracedProofArm >= 0) ArrayList<PortfolioEvent.ProofSlice>(5) else null
@@ -1242,6 +1242,7 @@ class Portfolio(
                     val claim = claim(index) ?: break
                     val started = runTimeSource.markNow()
                     val slices = proofSlices
+                    var priorImport: ((SharingChannel, Long, Int) -> Unit)? = null
                     val tracedMeter = if (slices != null && claim.arm == tracedProofArm && slices.size < 5 &&
                         claim.selectedPhase == PortfolioPhase.FEASIBILITY
                     ) {
@@ -1250,14 +1251,18 @@ class Portfolio(
                         claim.proofSlice = capture
                         workers[claim.arm].sharingMeter?.also { meter ->
                             meter.onClauseDrain = capture::recordDrain
-                            meter.onImport = capture::recordOtherImport
+                            priorImport = meter.onImport
+                            meter.onImport = { channel, revision, count ->
+                                priorImport?.invoke(channel, revision, count)
+                                capture.recordOtherImport(channel, revision, count)
+                            }
                         }
                     } else null
                     try {
                         segment(claim)
                     } finally {
                         tracedMeter?.onClauseDrain = null
-                        tracedMeter?.onImport = null
+                        tracedMeter?.onImport = priorImport
                         val spent = started.elapsedNow().inWholeNanoseconds
                         locked {
                             busy[claim.arm] = false
