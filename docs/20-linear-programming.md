@@ -412,10 +412,11 @@ pass forecast. The diagnostic observer records completed admission decisions and
 guards, including preparation and query allowances at the producer and helper.
 The default screen requires ordering work within the factor cap and total pair
 incidence in rows and columns within eight times the nonzero count. The portfolio
-seats its workers using ordinary eligibility. Before materializing selected
-LP workers on integer-linear sources, it estimates the dense size from declared
-rows, counting both sides declared by a ranged factor. If that
-estimate exceeds the base cap, it counts declared row pairs and nonzeros.
+seats its workers before evaluating the sparse source screen. On integer-linear
+sources with a seated LP worker, the screen bounds the shape by the factor count,
+then estimates the dense size from declared rows, counting both sides of a range.
+If the estimate exceeds the base cap and the declarations are closed, it counts
+declared row pairs and nonzeros.
 The overlap screen can stop once even the most favorable remaining rows cannot
 bring total row pairs within the limit. The selected workers carry the portfolio
 default into their LP runtime when it opens. The high-level LP configuration keeps

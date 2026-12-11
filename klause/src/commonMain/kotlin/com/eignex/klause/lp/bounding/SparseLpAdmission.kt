@@ -74,7 +74,12 @@ private fun sparsePreparationFits(
     lowOverlapOnly: Boolean = false,
 ): Boolean = entries <= MAX_ENTRIES && sparsePreparationWork(rows, columns, entries, lowOverlapOnly) <= allowance
 
-internal fun permitsDefaultSparseSourceRows(problem: Problem, rows: Long): Boolean {
+internal fun permitsDefaultSparseSource(problem: Problem): Boolean {
+    if (!permitsDefaultSparseShape(problem, problem.factors.size.toLong())) return false
+    val rows = problem.factors.sumOf { sparseSourceSides(it).toLong() }
+    if (!permitsDefaultSparseShape(problem, rows) || !LpAutoConfig.compactSourceExceedsBaseCap(problem, rows) ||
+        problem.intBounds.hasOpenSides
+    ) return false
     val overlap = SparseSourceRowOverlap(rows)
     return problem.factors.all(overlap::include) && overlap.permitsDefault
 }
