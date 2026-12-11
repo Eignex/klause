@@ -944,7 +944,9 @@ class Portfolio(
         private val charges = LongArray(64)
         private val checks = LongArray(64)
         private val effectiveMillis = LongArray(64)
+        private val settledNanos = LongArray(64)
         private val decisions = LongArray(64)
+        private val restarts = LongArray(64)
         private val rootPivots = LongArray(64)
         private val nodePivots = LongArray(64)
         private val nodePasses = LongArray(64)
@@ -953,6 +955,7 @@ class Portfolio(
         private val bounds = LongArray(64)
         private val lpDefault = workers.indexOfFirst { it.label == "bt/lp-default" }
         private val lpAggressive = workers.indexOfFirst { it.label == "bt/lp-aggressive" }
+        private val selectorSwitch = workers.indexOfFirst { it.label == "bt/selector-switch" }
         private var recordedSlices = 0
         private var publishedSegment = -1L
         private var publishedArm = -1L
@@ -966,7 +969,10 @@ class Portfolio(
             publishedOrigin = origin ?: 0L
         }
 
-        fun record(claim: Claim, work: Long, stats: SolveStats?) {
+        private fun captureWorker(arm: Int): Boolean =
+            arm == lpDefault || arm == lpAggressive || arm == selectorSwitch
+
+        fun record(claim: Claim, work: Long, nanos: Long, stats: SolveStats?) {
             if (recordedSlices == segments.size || claim.selectedPhase != PortfolioPhase.FEASIBILITY ||
                 (publishedSegment >= 0L && claim.segment > publishedSegment)
             ) return
@@ -976,9 +982,11 @@ class Portfolio(
             timeOffers[recordedSlices] = claim.sliceMillis
             charges[recordedSlices] = work
             checks[recordedSlices] = claim.verificationWork
-            if (claim.arm == lpDefault || claim.arm == lpAggressive) {
+            if (captureWorker(claim.arm)) {
                 effectiveMillis[recordedSlices] = claim.quietOfferedMillis
+                settledNanos[recordedSlices] = nanos
                 decisions[recordedSlices] = stats?.search?.nodes?.sum?.toLong() ?: -1L
+                restarts[recordedSlices] = stats?.search?.restarts?.sum?.toLong() ?: -1L
                 rootPivots[recordedSlices] = stats?.lp?.rootPivots?.sum?.toLong() ?: -1L
                 nodePivots[recordedSlices] = stats?.lp?.pivots?.sum?.toLong() ?: -1L
                 nodePasses[recordedSlices] = stats?.lp?.nodePasses?.sum?.toLong() ?: -1L
@@ -994,6 +1002,7 @@ class Portfolio(
             put("quietPrefixSize", recordedSlices.toLong())
             put("quietLpDefaultArm", lpDefault.toLong())
             put("quietLpAggressiveArm", lpAggressive.toLong())
+            put("quietSelectorSwitchArm", selectorSwitch.toLong())
             put("quietPublishedSegment", publishedSegment)
             put("quietPublishedArm", publishedArm)
             put("quietPublishedWork", publishedWork)
@@ -1006,9 +1015,11 @@ class Portfolio(
                 put(key + "TimeOffer", timeOffers[index])
                 put(key + "Work", charges[index])
                 put(key + "Checks", checks[index])
-                if (arms[index] == lpDefault.toLong() || arms[index] == lpAggressive.toLong()) {
+                if (captureWorker(arms[index].toInt())) {
                     put(key + "EffectiveMillis", effectiveMillis[index])
+                    put(key + "SettledNanos", settledNanos[index])
                     put(key + "Decisions", decisions[index])
+                    put(key + "Restarts", restarts[index])
                     put(key + "RootPivots", rootPivots[index])
                     put(key + "NodePivots", nodePivots[index])
                     put(key + "NodePasses", nodePasses[index])
@@ -1667,7 +1678,7 @@ class Portfolio(
                 preparing = claim.preparing)
             recorded[arm] = true
             progressLog.record(settled, claim.checkingNanos)
-            firstPublicationProbe?.record(claim, work, stats)
+            firstPublicationProbe?.record(claim, work, settled.nanos, stats)
             onProgress?.invoke(PortfolioEvent.Progressed(settled))
             val reward = if (failed || claim.fault != null) {
                 (scopedReward as? SourceRateReward)?.reward(settled)
