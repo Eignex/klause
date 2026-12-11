@@ -54,8 +54,8 @@ internal class LpRetainedDualLine(
     private val displacement = DoubleArray(point.numVars)
     private val effects = DoubleArray(point.numVars)
     private val columns = IntArray(point.numVars)
-    private val order = IntArray(point.numVars)
-    private val sortScratch = IntArray(point.numVars)
+    private var order: IntArray? = null
+    private var sortScratch: IntArray? = null
 
     class Proposal(
         val duals: DoubleArray,
@@ -107,7 +107,9 @@ internal class LpRetainedDualLine(
     }
 
     // Finite bound flips consume part of the violation before a breakpoint stops the dual step.
-    fun proposal(upper: Boolean, violation: Double, fundSort: ((Int) -> Boolean)? = null): Proposal? {
+    fun proposal(
+        upper: Boolean, violation: Double, fundSort: ((Int) -> Boolean)? = null, onSortBypassed: (() -> Unit)? = null,
+    ): Proposal? {
         val direction = if (upper) 1.0 else -1.0
         var count = 0
         for (column in effects.indices) {
@@ -116,7 +118,25 @@ internal class LpRetainedDualLine(
             ) columns[count++] = column
         }
         if (count == 0 || fundSort?.invoke(count) == false) return null
-        val sorted = argsortBy(count, order, sortScratch) { left, right ->
+        if (onSortBypassed != null && count > 1) {
+            var first = columns[0]
+            var largest = ratio[first]
+            for (index in 1 until count) {
+                if (index % 256 == 0 && cancellation()) return null
+                val column = columns[index]
+                if (ratio[column] < ratio[first]) first = column
+                largest = maxOf(largest, ratio[column])
+            }
+            // Only the dual step is used on the numerical path. A tie can change the entering column alone.
+            if (ratio[first] == largest || displacement[first] >= violation) {
+                if (cancellation()) return null
+                onSortBypassed()
+                return proposalAt(first, upper, direction, 0.0 + violation * ratio[first])
+            }
+        }
+        val order = order ?: IntArray(point.numVars).also { this.order = it }
+        val scratch = sortScratch ?: IntArray(point.numVars).also { sortScratch = it }
+        val sorted = argsortBy(count, order, scratch) { left, right ->
             ratio[columns[left]].compareTo(ratio[columns[right]])
         }
         var remaining = violation
@@ -129,17 +149,21 @@ internal class LpRetainedDualLine(
             val nextRatio = ratio[entering]
             gain += remaining * (nextRatio - previousRatio)
             if (span >= remaining || index + 1 == count) {
-                val step = nextRatio * direction
-                if (!step.isFinite() || !gain.isFinite()) return null
-                val multipliers = DoubleArray(duals.size) { row ->
-                    point.sourceDual(row, duals[row] + step * pivotalRow[row])
-                }
-                return Proposal(multipliers, gain, basis, slot, entering, upper)
+                return proposalAt(entering, upper, direction, gain)
             }
             remaining -= span
             previousRatio = nextRatio
         }
         return null
+    }
+
+    private fun proposalAt(entering: Int, upper: Boolean, direction: Double, gain: Double): Proposal? {
+        val step = ratio[entering] * direction
+        if (!step.isFinite() || !gain.isFinite()) return null
+        val multipliers = DoubleArray(duals.size) { row ->
+            point.sourceDual(row, duals[row] + step * pivotalRow[row])
+        }
+        return Proposal(multipliers, gain, basis, slot, entering, upper)
     }
 }
 

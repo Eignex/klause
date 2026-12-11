@@ -65,10 +65,26 @@ class LpDirectionalProbeFundingTest {
         }
     }
 
-    private fun finiteBoundFlip(origin: Long = 0L): Pair<LpModel, Int> {
+    @Test
+    fun `a covered minimum breakpoint supplies a numerical child without sorting`() {
+        val (model, split) = finiteBoundFlip(origin = 7L, shortCapacity = 2L)
+        RevisedSimplex(model).use { solver ->
+            assertNotNull(solver.solve())
+            var bypassed = false
+
+            val bounds = solver.numericalDirectionalBounds(
+                model, split, 7L, 320L, null, ExecutionControl.Never, LpProbeDirections.DOWN,
+            ) { bypassed = bypassed || it.sortBypassed }
+
+            assertEquals(2.0, assertNotNull(assertNotNull(bounds).down), 2e-6)
+            assertTrue(bypassed)
+        }
+    }
+
+    private fun finiteBoundFlip(origin: Long = 0L, shortCapacity: Long = 1L): Pair<LpModel, Int> {
         val builder = LpBuilder()
         val split = builder.addVar(origin, origin + 2L)
-        val short = builder.addVar(0, 1, cost = 1L)
+        val short = builder.addVar(0, shortCapacity, cost = 1L)
         val down = builder.addVar(0, 1, cost = 8L)
         val up = builder.addVar(0, 1, cost = 10L)
         builder.addRow(intArrayOf(split, short, down, up), longArrayOf(4, 1, 4, -4), Relation.EQ,

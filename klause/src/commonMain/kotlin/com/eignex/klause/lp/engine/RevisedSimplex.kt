@@ -2633,9 +2633,13 @@ internal class RevisedSimplex(
             } else null
             fun proposalDecline(): LpProbeDecline =
                 if (sortDeclined) LpProbeDecline.ALLOWANCE else LpProbeDecline.CERTIFICATE
-            val down = if (directions == LpProbeDirections.UP) null else line.proposal(true, downViolation, fundSort)
+            val onSortBypassed: (() -> Unit)? =
+                if (meterSorts) { { observe(LpProbeMetrics(0L, 0L, 0, sortBypassed = true)) } } else null
+            val down = if (directions == LpProbeDirections.UP) null
+            else line.proposal(true, downViolation, fundSort, onSortBypassed)
             if (down == null && !meterSorts) return decline(proposalDecline())
-            val up = if (directions == LpProbeDirections.DOWN) null else line.proposal(false, upViolation, fundSort)
+            val up = if (directions == LpProbeDirections.DOWN) null
+            else line.proposal(false, upViolation, fundSort, onSortBypassed)
             if (up == null && (!meterSorts || down == null)) return decline(proposalDecline())
             if (sortDeclined) observe(LpProbeMetrics(0L, 0L, 0, LpProbeDecline.ALLOWANCE))
             if (minimumGain != null) {

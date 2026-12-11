@@ -1567,6 +1567,10 @@ internal class LpEngine(
             noteNodeOverhead(metrics.work)
             report.observePhase(LpPhaseMetrics(LpSolvePhase.NODE_DEDUCTION, "NUMERICAL_BRANCH_BOUND", 0L,
                 work = metrics.work, steps = metrics.completed))
+            if (metrics.sortBypassed) {
+                report.observePhase(LpPhaseMetrics(LpSolvePhase.NODE_DEDUCTION, "NUMERICAL_BRANCH_SORT_BYPASS", 0L,
+                    steps = 1))
+            }
             observe(metrics)
         }
     }
