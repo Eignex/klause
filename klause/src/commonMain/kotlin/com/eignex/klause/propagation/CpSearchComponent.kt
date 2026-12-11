@@ -32,6 +32,7 @@ import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.maxOf
 import com.eignex.util.numbers.minus
 import com.eignex.util.numbers.plus
+import kotlin.time.TimeSource
 
 /**
  * The finite-domain participant in a shared search session.
@@ -419,12 +420,25 @@ class CpSearchComponent(
         publish: (SearchDecision, SearchAtomPremise) -> ComponentResult,
     ): ComponentResult {
         if (session.fixpointCancelled) return ComponentResult.Indeterminate
-        session.explanationState.finiteWork.begin()
+        val state = session.explanationState
+        state.finiteWork.begin()
+        val started = TimeSource.Monotonic.markNow()
         return try {
-            publishFixpoint(result, context, skippedVariable, publish)
+            publishFixpoint(result, context, skippedVariable) { decision, premise ->
+                val output = TimeSource.Monotonic.markNow()
+                try {
+                    publish(decision, premise)
+                } finally {
+                    state.profileOutputCalls++
+                    state.profileOutputNanos += output.elapsedNow().inWholeNanoseconds
+                }
+            }
         } catch (_: FinitePropagationInterrupted) {
-            session.explanationState.runCancelled = true
+            state.runCancelled = true
             ComponentResult.Indeterminate
+        } finally {
+            state.profileFixpointCalls++
+            state.profileFixpointNanos += started.elapsedNow().inWholeNanoseconds
         }
     }
 

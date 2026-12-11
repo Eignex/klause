@@ -7,6 +7,7 @@ import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.MutableIntObjectMap
+import kotlin.time.TimeSource
 
 private const val SHARED_PREMISE_VISIT_LIMIT = 4096
 
@@ -22,13 +23,19 @@ internal class CpPublicationPremises(
 
     fun bound(variable: Int, upper: Boolean): SearchAtomPremise {
         val state = session.explanationState
+        val started = TimeSource.Monotonic.markNow()
         val position = state.undo.size
         val level = context.decisionLevel
         if (!state.undoLogging || position != nativePosition || level != sharedLevel) memo.clear()
         nativePosition = position
         sharedLevel = level
-        return state.sharedBoundPremise(variable, upper, context, sourceIntId, rootLevel,
-            if (state.undoLogging) memo else null)
+        return try {
+            state.sharedBoundPremise(variable, upper, context, sourceIntId, rootLevel,
+                if (state.undoLogging) memo else null)
+        } finally {
+            state.profilePremiseCalls++
+            state.profilePremiseNanos += started.elapsedNow().inWholeNanoseconds
+        }
     }
 }
 
