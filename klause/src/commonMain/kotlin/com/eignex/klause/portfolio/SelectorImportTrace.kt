@@ -13,6 +13,7 @@ import com.eignex.klause.solver.search.SearchDecision
 internal class SelectorImportTrace : SearchBranchAttemptObserver, SlicePauseObserver {
     private val slices = ArrayList<Slice>(SLICE_LIMIT)
     private val imports = ArrayList<Import>(CLAUSE_LIMIT)
+    private val sharedUnits = SelectorSharedUnitTrace()
     private var active: Slice? = null
     private var session: PropagationSession? = null
     private var generation = 0L
@@ -50,6 +51,7 @@ internal class SelectorImportTrace : SearchBranchAttemptObserver, SlicePauseObse
 
     fun imported(clause: SharedClause, origin: Int) {
         val slice = active ?: return
+        session?.let { sharedUnits.imported(it, slices.size, drain, clause, origin) }
         slice.imported++
         var digest = mix(mix(mix(slice.importHash, origin.toLong()), clause.key), clause.lbd.toLong())
         digest = mix(digest, clause.boolLits.size.toLong())
@@ -70,12 +72,14 @@ internal class SelectorImportTrace : SearchBranchAttemptObserver, SlicePauseObse
 
     override fun onAttempt(decision: SearchDecision, context: SearchContext) {
         if (active == null) return
+        sharedUnits.beforeBranch(session, slices.size, context.decisionLevel)
         attempts++
         attemptHash = digest(attemptHash, decision, context.decisionLevel)
     }
 
     override fun onCommit(decision: SearchDecision, decisionLevel: Int) {
         if (active == null) return
+        sharedUnits.afterCommit(session, slices.size, decisionLevel)
         commits++
         commitHash = digest(commitHash, decision, decisionLevel)
     }
@@ -161,6 +165,7 @@ internal class SelectorImportTrace : SearchBranchAttemptObserver, SlicePauseObse
         put("selectorTracePayloads", imports.size.toLong())
         put("selectorTraceSkipped", skippedClauses)
         put("selectorTraceTheoryDecisions", theoryDecisions)
+        putAll(sharedUnits.stats())
         for ((index, slice) in slices.withIndex()) {
             val key = "selectorTraceSlice${index + 1}"
             put(key + "Segment", slice.segment)
