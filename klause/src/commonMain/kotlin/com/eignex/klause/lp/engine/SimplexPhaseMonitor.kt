@@ -22,8 +22,11 @@ internal abstract class SimplexPhaseMonitor {
             SimplexProfilePhase.FEASIBILITY_SCAN -> PrimaryWorkerStage.LP_FEASIBILITY_SCAN
             SimplexProfilePhase.OUTPUT -> PrimaryWorkerStage.LP_OUTPUT
         }
-        return measurePrimaryWorkerCost(stage) { profileTrace(phase, block) }
+        return profiled(phase, stage, block)
     }
+
+    inline fun <T> profiled(phase: SimplexProfilePhase, stage: PrimaryWorkerStage, block: () -> T): T =
+        measurePrimaryWorkerCost(stage) { profileTrace(phase, block) }
 
     private inline fun <T> profileTrace(phase: SimplexProfilePhase, block: () -> T): T {
         val trace = trace?.takeIf { it.profile } ?: return block()

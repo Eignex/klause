@@ -6,6 +6,8 @@ import com.eignex.klause.simplex.exact.ContinuationDecline
 import com.eignex.klause.simplex.exact.ExactContinuationLimits
 import com.eignex.klause.simplex.exact.ExactContinuationMetrics
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.PrimaryWorkerStage
+import com.eignex.klause.util.measurePrimaryWorkerCost
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.plus
@@ -430,11 +432,13 @@ internal fun certifyLpResult(
     var completed = false
     var failure: Throwable? = null
     try {
-        val certified = certifyLpResultWithin(
-            model, solver, result, cancellation, observation, policy, counterResults, continuationCache,
-            continuationLimits, fullContinuation, refinement, sparsePointRecovery, claim, pairing,
-            reconstructionLimits, basisLimits, certificationGrant,
-        )
+        val certified = measurePrimaryWorkerCost(PrimaryWorkerStage.LP_CERTIFY_LADDER) {
+            certifyLpResultWithin(
+                model, solver, result, cancellation, observation, policy, counterResults, continuationCache,
+                continuationLimits, fullContinuation, refinement, sparsePointRecovery, claim, pairing,
+                reconstructionLimits, basisLimits, certificationGrant,
+            )
+        }
         completed = true
         if (observer !is LpClaimObservation) observation?.finish(certified, certified.certificationReused)
         return certified
@@ -632,24 +636,26 @@ private fun certifyLpResultWithin(
             (capturedTarget?.metrics?.work ?: 0L)
         val directAllocation = (reconstruction?.metrics?.allocation ?: 0L) +
             (exactBasis?.metrics?.allocation ?: 0L) + (capturedTarget?.metrics?.allocation ?: 0L)
-        val recovered = refineLp(
-            model, refinement, result?.primal, result?.duals,
-            result?.basis ?: if (continueFeasibility) continuationTarget().basis else null,
-            numericalWitness, cancellation,
-            directWork = (directWork - chargedWork).coerceAtLeast(0L),
-            directAllocation = (directAllocation - chargedAllocation).coerceAtLeast(0L),
-            needPoint = numericalWitness == null, direction = solver.recessionDirection,
-            directElapsed = (directElapsed() - chargedElapsed).coerceAtLeast(Duration.ZERO),
-            reconstructInitial = reconstruction == null,
-            preferBasis = result != null && policy === ProductionLpCertificationPolicy,
-            preferredBasisCache = solver.exactBasisCache.takeIf {
-                result != null && policy === ProductionLpCertificationPolicy
-            },
-            additionalSourceWork = pointRecovery?.work ?: 0L,
-            diagnostic = pairing?.newRefinement(result != null && policy === ProductionLpCertificationPolicy),
-            claim = claim,
-            grant = remainingGrant(),
-        )
+        val recovered = measurePrimaryWorkerCost(PrimaryWorkerStage.LP_CERTIFY_REFINEMENT) {
+            refineLp(
+                model, refinement, result?.primal, result?.duals,
+                result?.basis ?: if (continueFeasibility) continuationTarget().basis else null,
+                numericalWitness, cancellation,
+                directWork = (directWork - chargedWork).coerceAtLeast(0L),
+                directAllocation = (directAllocation - chargedAllocation).coerceAtLeast(0L),
+                needPoint = numericalWitness == null, direction = solver.recessionDirection,
+                directElapsed = (directElapsed() - chargedElapsed).coerceAtLeast(Duration.ZERO),
+                reconstructInitial = reconstruction == null,
+                preferBasis = result != null && policy === ProductionLpCertificationPolicy,
+                preferredBasisCache = solver.exactBasisCache.takeIf {
+                    result != null && policy === ProductionLpCertificationPolicy
+                },
+                additionalSourceWork = pointRecovery?.work ?: 0L,
+                diagnostic = pairing?.newRefinement(result != null && policy === ProductionLpCertificationPolicy),
+                claim = claim,
+                grant = remainingGrant(),
+            )
+        }
         refined = recovered
         refinementMetrics = refinementMetrics?.plus(recovered.metrics) ?: recovered.metrics
         pairing?.refinement = refinementMetrics
@@ -701,15 +707,17 @@ private fun certifyLpResultWithin(
         }
     }
     if (result != null && claim.needsMore(bound, witness) && !stopped()) {
-        reconstruction = reconstructCertificate(
-            model,
-            result.primal,
-            result.duals.takeUnless { claim == LpClaim.FEASIBLE_COMPLETION || claim == LpClaim.CONTRADICTION },
-            result.basis,
-            cancellation = cancellation,
-            claim = claim,
-            limits = reconstructionGrant(),
-        )
+        reconstruction = measurePrimaryWorkerCost(PrimaryWorkerStage.LP_CERTIFY_RECONSTRUCTION) {
+            reconstructCertificate(
+                model,
+                result.primal,
+                result.duals.takeUnless { claim == LpClaim.FEASIBLE_COMPLETION || claim == LpClaim.CONTRADICTION },
+                result.basis,
+                cancellation = cancellation,
+                claim = claim,
+                limits = reconstructionGrant(),
+            )
+        }
         observer?.observe(
             LpCertifier.RATIONAL,
             reconstruction.witness != null || reconstruction.bound != null,
@@ -799,7 +807,9 @@ private fun certifyLpResultWithin(
     if (!meteredProofs && result == null && numericalWitness == null) {
         if (state != null) {
             val scans = LpScanCount(model)
-            checkedStateFarkas = solver.infeasibleRay?.let { exactStateConflict(model, it, scans) }
+            checkedStateFarkas = solver.infeasibleRay?.let { ray ->
+                measurePrimaryWorkerCost(PrimaryWorkerStage.LP_CERTIFY_FARKAS) { exactStateConflict(model, ray, scans) }
+            }
             numericalConflict = checkedStateFarkas?.conflict
             observer?.observe(LpCertifier.EXACT_FARKAS, numericalConflict != null, scans.cost())
             conflict = policy.acceptNullable(LpCertifier.EXACT_FARKAS, numericalConflict)
