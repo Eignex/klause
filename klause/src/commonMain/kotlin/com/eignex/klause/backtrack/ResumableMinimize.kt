@@ -38,6 +38,7 @@ import com.eignex.klause.propagation.CpSearchComponent
 import com.eignex.klause.propagation.PropagationPreparation
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.PropagationSession
+import com.eignex.klause.propagation.SelectorAmoWindow
 import com.eignex.klause.propagation.baked
 import com.eignex.klause.propagation.conditionedRoot
 import com.eignex.klause.solver.GapBoundedSearch
@@ -627,6 +628,9 @@ internal class ResumableMinimize(
                     solver.scopeFirstIntegerRow && !rebindable &&
                         params.integerRowLearning && params.integerRowAdmission,
                 )
+                if (solver.scopeFirstIntegerRow && !rebindable && params.integerRowLearning && params.integerRowAdmission) {
+                    it.explanationState.selectorAmoWindow = SelectorAmoWindow.BeforeIncumbent
+                }
                 it.configureMixedIntegerBlockFastPath(solver.mixedIntegerBlockFastPath)
                 it.configureAttribution(params.propagationAttribution, params.historicalTableReasons,
                     params.costAwarePropagation, params.reasonPreflight)
@@ -1315,6 +1319,12 @@ internal class ResumableMinimize(
         if (incumbents.offer(sample, score) !is Publication.Installed) return null
         singleObj?.let { objVarBest = sample.intValue(it.varId) }
         if (!startingWitness) {
+            val state = session.explanationState
+            state.selectorAmoWindow = when (state.selectorAmoWindow) {
+                SelectorAmoWindow.BeforeIncumbent -> SelectorAmoWindow.BetweenIncumbents
+                SelectorAmoWindow.BetweenIncumbents -> SelectorAmoWindow.AfterIncumbents
+                else -> state.selectorAmoWindow
+            }
             brancher.onSolution(sample)
             params.improvedSolutionSink?.invoke(sample, score.display)
             params.onEvent?.invoke(SearchEvent.Incumbent(score.display))
