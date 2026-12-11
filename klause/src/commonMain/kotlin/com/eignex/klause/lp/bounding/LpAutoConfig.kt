@@ -142,6 +142,7 @@ object LpAutoConfig {
         sparseTrialQueryWork: Long = SPARSE_LP_MAX_WORK,
         sourcePreparation: LpSourcePreparation = config.sourcePreparation ?: base.sourcePreparation,
         allowAutomaticSparse: Boolean = false,
+        portfolioSparseDefault: Boolean = false,
         captureSparseAdmission: Boolean = false,
         observe: ((LpAdmission) -> Unit)? = null,
     ): LpPlan {
@@ -383,7 +384,8 @@ object LpAutoConfig {
         )
         val sparseOverride = config.overrides[LpTechnique.SPARSE_TRIAL]
         val explicitSparse = sparseOverride == true
-        val sparsePermitted = explicitSparse || (allowAutomaticSparse && config.permitsAutomaticSparse())
+        val sparsePermitted = explicitSparse ||
+            (allowAutomaticSparse && config.permitsAutomaticSparse(portfolioSparseDefault))
         val trace = if (captureSparseAdmission) SparseAdmissionTrace() else null
         val automaticSparse = sparseGuard(trace, true, 0, !explicitSparse) &&
             sparseGuard(trace, true, 1, sparsePermitted) &&
@@ -416,7 +418,8 @@ object LpAutoConfig {
                 queryWorkAllowance = minOf(sparseTrialQueryWork,
                     base.rootMaxWork.takeIf { it > 0L } ?: SPARSE_LP_MAX_WORK).also {
                     trace?.helperQueryWork = it
-                }, lowOverlapOnly = automaticSparse && config.requiresLowOverlap).also {
+                }, lowOverlapOnly = automaticSparse && portfolioSparseDefault &&
+                    LpTechnique.AUTOMATIC_SPARSE !in config.overrides).also {
                 trace?.disposition = if (it.admitted) LpRootAdmissionDisposition.ADMITTED
                 else LpRootAdmissionDisposition.ATTEMPTED_DECLINED
             }
