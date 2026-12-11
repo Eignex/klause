@@ -507,20 +507,32 @@ internal class KotlinBasisSolver private constructor(
         workMeter.updateAttempt()
         operationMeter.attempt(BasisOperationKind.UPDATE)
         val current = cache ?: return declineUpdate(1)
-        val pivot = spike[pivotRow]
-        if (!pivot.isFinite() || pivot == 0.0 || abs(pivot) < policy.absoluteTolerance) return declineUpdate(1)
-        var usable = (1.0 / pivot).isFinite()
-        spike.forEachStored { _, value ->
-            if (!value.isFinite()) usable = false
-            if (value != 0.0) {
-                val ratio = value / pivot
-                if (!ratio.isFinite() || ratio == 0.0) usable = false
-            }
+        val pivotMagnitude = abs(spike[pivotRow])
+        if (!pivotMagnitude.isFinite() || pivotMagnitude == 0.0 || pivotMagnitude < policy.absoluteTolerance) {
+            return declineUpdate(1)
         }
         val validationUnits = saturatedAdd(1, spike.count.toLong())
-        if (!usable) return declineUpdate(validationUnits)
-        mapped.load(spike, current.factors.symbolic.columnPosition)
-        val pivotLabel = current.factors.symbolic.columnPosition[pivotRow]
+        if (!(1.0 / pivotMagnitude).isFinite()) return declineUpdate(validationUnits)
+        val position = current.factors.symbolic.columnPosition
+        mapped.clear()
+        var finite = true
+        var smallest = pivotMagnitude
+        var largest = pivotMagnitude
+        spike.forEachStored { index, value ->
+            if (!value.isFinite()) {
+                finite = false
+            } else if (value != 0.0) {
+                val magnitude = abs(value)
+                smallest = minOf(smallest, magnitude)
+                largest = maxOf(largest, magnitude)
+                mapped.set(position[index], value)
+            }
+        }
+        // Dividing by a positive pivot magnitude is monotone, including rounded underflow and overflow.
+        if (!finite || smallest / pivotMagnitude == 0.0 || !(largest / pivotMagnitude).isFinite()) {
+            return declineUpdate(validationUnits)
+        }
+        val pivotLabel = position[pivotRow]
         val updated = try {
             current.ft.update(pivotLabel, mapped, policy.absoluteTolerance)
         } catch (failure: BasisArithmeticException) {
