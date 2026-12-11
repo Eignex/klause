@@ -24,6 +24,7 @@ import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.minus
 import com.eignex.util.numbers.plus
 import kotlin.math.ln
+import kotlin.time.TimeSource
 
 /** Variable kind discriminator for [PropagationSession.popUntilUnpinned]. */
 enum class VarKind {
@@ -1449,7 +1450,16 @@ class PropagationSession private constructor(
     }
 
     internal fun learnedLifecycle(): Map<String, Long> = retainedState?.let {
-        val counts = it.learned.lifecycle.snapshot() +
+        val counts = mapOf(
+            "learningProfileCollectionCalls" to it.profileCollectionCalls,
+            "learningProfileCollectionNanos" to it.profileCollectionNanos,
+            "learningProfileFixpointCalls" to it.profileFixpointCalls,
+            "learningProfileFixpointNanos" to it.profileFixpointNanos,
+            "learningProfilePremiseCalls" to it.profilePremiseCalls,
+            "learningProfilePremiseNanos" to it.profilePremiseNanos,
+            "learningProfileOutputCalls" to it.profileOutputCalls,
+            "learningProfileOutputNanos" to it.profileOutputNanos,
+        ) + it.learned.lifecycle.snapshot() +
             (it.nativeEngine?.capWindowStatistics() ?: it.learned.capWindowStatistics()) +
             (it.factorAttribution?.snapshot() ?: emptyMap()) + (it.propagationSchedule?.snapshot() ?: emptyMap()) +
             if (it.learned.retainedQueryUses == 0L) emptyMap()
@@ -1909,6 +1919,16 @@ class PropagationSession private constructor(
     // Read off the undo log in O(changes) rather than scanning every variable; keys come out sorted as
     // [PropagationResult.Implied] requires.
     private fun impliedSince(base: Int): PropagationResult.Implied {
+        val started = TimeSource.Monotonic.markNow()
+        return try {
+            collectImpliedSince(base)
+        } finally {
+            state.profileCollectionCalls++
+            state.profileCollectionNanos += started.elapsedNow().inWholeNanoseconds
+        }
+    }
+
+    private fun collectImpliedSince(base: Int): PropagationResult.Implied {
         if (state.runCancelled) return PropagationResult.Implied.EMPTY
         val top = state.undoTop
         if (top <= base) return PropagationResult.Implied.EMPTY
