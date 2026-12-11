@@ -474,6 +474,28 @@ class ReconstructedCertificateTest {
     }
 
     @Test
+    fun `negative unit activities should reject a point if negation overflows a word`() {
+        val zero = ExactLpNumber.of(0L)
+        val extreme = ExactLpNumber.of(Long.MIN_VALUE)
+        val source = ExactLpModel(
+            listOf(listOf(ExactLpEntry(0, ExactLpNumber.of(-1L)))),
+            listOf(extreme),
+            listOf(ExactLpColumn(ExactLpBounds()), ExactLpColumn(ExactLpBounds(ExactLpSide(zero)))),
+            listOf(ExactLpRow()),
+            ExactLpObjective(listOf(zero, zero)),
+        )
+
+        val result = reconstructCertificate(
+            assertNotNull(LpExactState(source).toWorkingModel()),
+            doubleArrayOf(Long.MIN_VALUE.toDouble()),
+            limits = ReconstructionLimits(maxAttempts = 0),
+            claim = LpClaim.FEASIBLE_COMPLETION,
+        )
+
+        assertNull(result.witness)
+    }
+
+    @Test
     fun `fractional activities should retain the original proof allowance`() {
         val zero = ExactLpNumber.of(0L)
         val one = ExactLpNumber.of(1L)
