@@ -32,8 +32,6 @@ internal class PbConflictResolvent(private val state: PropagationState, private 
     var seedFactorId: Int = -1
 
     private var conflictLevel = 0
-    private var liveFrontierCount = 0
-    private val trackFrontierChange = ::updateFrontier
     private var seeded = false
     private var pendingPivot = -1
 
@@ -68,7 +66,6 @@ internal class PbConflictResolvent(private val state: PropagationState, private 
         bumpIntVars.clear()
         offTrailFrontier.clear()
         conflictLevel = 0
-        liveFrontierCount = 0
         seeded = false
         pendingPivot = -1
         failed = false
@@ -76,20 +73,24 @@ internal class PbConflictResolvent(private val state: PropagationState, private 
 
     override val liveAtCurrentLevel: Int
         get() {
-            if (!acc.isEmpty()) budget.spend()
-            return liveFrontierCount
+            var count = 0
+            acc.forEachTerm { variable, coefficient ->
+                if (!resolvedVars.contains(variable) && isFalseLiteral(variable, coefficient) &&
+                    graph.levelOf(variable) == conflictLevel
+                ) count++
+            }
+            return count
         }
 
     override fun isFrontier(v: Int): Boolean {
         if (resolvedVars.contains(v)) return false
-        val c = acc.coefOf(v)
-        if (c == BIG_ZERO) return false
-        // The constraint literal of v is (v, c>0); it is a live frontier literal iff currently false.
-        return state.litFalse(Lit.make(v, c > BIG_ZERO))
+        return isFalseLiteral(v, acc.coefOf(v))
     }
 
+    private fun isFalseLiteral(variable: Int, coefficient: BigInt): Boolean =
+        coefficient != BIG_ZERO && state.litFalse(Lit.make(variable, coefficient > BIG_ZERO))
+
     override fun resolveOut(pivot: Int) {
-        if (isFrontier(pivot) && graph.levelOf(pivot) == conflictLevel) liveFrontierCount--
         resolvedVars.add(pivot)
         pendingPivot = pivot
     }
@@ -112,7 +113,7 @@ internal class PbConflictResolvent(private val state: PropagationState, private 
         if (!seeded) {
             conflictLevel = currentLevel
             seeded = true
-            if (!loadSeed(reason) || !acc.hasSafeActivity()) decline("seed-or-activity") else bumpAll(acc, seed = true)
+            if (!loadSeed(reason) || !acc.hasSafeActivity()) decline("seed-or-activity") else bumpAll(acc)
             return
         }
         val pivot = pendingPivot
@@ -155,9 +156,7 @@ internal class PbConflictResolvent(private val state: PropagationState, private 
         reason.weakenForDivision(pivot, absB) { lit -> state.litFalse(lit) }
         reason.divideRoundUp(absB)
         // acc + absA·reason cancels the pivot (opposite signs, |reason pivot| now 1). acc is not scaled.
-        if (!acc.addScaled(reason, mulSelf = BIG_ONE, mulOther = absA, coefficientChanged = trackFrontierChange) ||
-            !acc.hasSafeActivity()
-        ) {
+        if (!acc.addScaled(reason, mulSelf = BIG_ONE, mulOther = absA) || !acc.hasSafeActivity()) {
             decline("combination-overflow")
             return
         }
@@ -208,20 +207,9 @@ internal class PbConflictResolvent(private val state: PropagationState, private 
         if (!it) decline("non-boolean-source")
     }
 
-    // Positive scaling and saturation preserve every retained coefficient sign.
-    private fun updateFrontier(variable: Int, before: BigInt, after: BigInt) {
-        if (graph.levelOf(variable) != conflictLevel || resolvedVars.contains(variable)) return
-        val wasLive = before != BIG_ZERO && state.litFalse(Lit.make(variable, before > BIG_ZERO))
-        val isLive = after != BIG_ZERO && state.litFalse(Lit.make(variable, after > BIG_ZERO))
-        if (wasLive && !isLive) liveFrontierCount--
-        if (!wasLive && isLive) liveFrontierCount++
-    }
-
-    private fun bumpAll(a: PbAccumulator, seed: Boolean = false) {
-        a.forEachVar { v ->
-            val coefficient = a.coefOf(v)
-            if (coefficient != BIG_ZERO && bumped.add(v)) bumpBoolVars.add(v)
-            if (seed) updateFrontier(v, BIG_ZERO, coefficient)
+    private fun bumpAll(a: PbAccumulator) {
+        a.forEachTerm { variable, coefficient ->
+            if (coefficient != BIG_ZERO && bumped.add(variable)) bumpBoolVars.add(variable)
         }
     }
 

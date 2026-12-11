@@ -22,10 +22,10 @@ internal class PbAccumulator {
     var budget: ArithmeticLearningBudget? = null
     private var rhs = BIG_ZERO
 
-    fun forEachVar(action: (Int) -> Unit) {
-        for (variable in coefficients.keys) {
+    fun forEachTerm(action: (Int, BigInt) -> Unit) {
+        for ((variable, coefficient) in coefficients) {
             budget?.spend()
-            action(variable)
+            action(variable, coefficient)
         }
     }
 
@@ -96,12 +96,7 @@ internal class PbAccumulator {
     fun addScaled(other: PbAccumulator, mulSelf: Long, mulOther: Long): Boolean =
         addScaled(other, bigIntOf(mulSelf), bigIntOf(mulOther))
 
-    fun addScaled(
-        other: PbAccumulator,
-        mulSelf: BigInt,
-        mulOther: BigInt,
-        coefficientChanged: ((Int, BigInt, BigInt) -> Unit)? = null,
-    ): Boolean {
+    fun addScaled(other: PbAccumulator, mulSelf: BigInt, mulOther: BigInt): Boolean {
         require(mulSelf > BIG_ZERO && mulOther > BIG_ZERO)
         for ((variable, coefficient) in coefficients) {
             budget?.scalar(coefficient, mulSelf)
@@ -113,11 +108,8 @@ internal class PbAccumulator {
         for ((variable, coefficient) in other.coefficients) {
             budget?.scalar(coefficient, mulOther)
             val scaled = coefficient * mulOther
-            val before = coefOf(variable)
-            budget?.scalar(before, scaled)
-            val after = before + scaled
-            put(variable, after)
-            coefficientChanged?.invoke(variable, before, after)
+            budget?.scalar(coefOf(variable), scaled)
+            put(variable, coefOf(variable) + scaled)
         }
         return true
     }
