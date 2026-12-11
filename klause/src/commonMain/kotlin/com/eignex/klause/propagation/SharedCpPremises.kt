@@ -4,9 +4,9 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.solver.search.SearchAtomPremise
 import com.eignex.klause.solver.search.SearchContext
 import com.eignex.klause.solver.search.SearchDecision
+import com.eignex.klause.solver.search.SearchPremiseReplayBudget
 import com.eignex.klause.solver.search.SearchSession
 import com.eignex.klause.solver.search.SearchTrail
-import com.eignex.klause.solver.search.explainAtoms
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.MutableIntObjectMap
@@ -69,17 +69,13 @@ internal class CpPublicationPremises(
         val origin = session.premiseOrigin(rootLevel) ?: return null
         val prefix = shared.premisePrefix(owner ?: return null) ?: return null
         val value = if (upper) state.intDomains[variable].max else state.intDomains[variable].min
-        val native = session
-        val source = sourceIntId
-        val root = rootLevel
-        return SearchAtomPremise.All.deferred {
-            replayPublicationBound(native, shared, prefix, origin, variable, upper, value, level, source, root)
+        return SearchAtomPremise.All.deferred(prefix) { active, budget ->
+            replayPublicationBound(active, prefix, origin, variable, upper, value, level, budget)
         }
     }
 }
 
 private fun replayPublicationBound(
-    native: PropagationSession,
     shared: SearchSession,
     prefix: SearchTrail.PremisePrefix,
     origin: PropagationSession.PremiseOrigin,
@@ -87,34 +83,24 @@ private fun replayPublicationBound(
     upper: Boolean,
     value: Long,
     level: Int,
-    sourceIntId: (Int) -> Int,
-    rootLevel: Int,
-): SearchAtomPremise {
-    val state = origin.nativeState
-    if (!native.retainsPremiseOrigin(origin) || !shared.retainsPremisePrefix(prefix) ||
-        state.runCancelled || shared.cancelled()
-    ) return SearchAtomPremise.Unavailable
+    budget: SearchPremiseReplayBudget,
+): SearchAtomPremise? {
+    val owner = shared.premiseOwner(prefix) as? CpSearchComponent ?: return null
+    val state = owner.session.premiseState(origin) ?: return null
+    if (state.runCancelled || shared.cancelled() || !budget.visit()) return null
     return try {
         state.checkFiniteWork()
-        if (state.boundAt(variable, lower = !upper, atTrail = origin.position) != value) {
-            return SearchAtomPremise.Unavailable
-        }
+        if (state.boundAt(variable, lower = !upper, atTrail = origin.position) != value) return null
         // Read the active journal so any retained factor ids use the current store's numbering.
         val endpoint = state.boundEstablishment(variable, value, lower = !upper)
-        if (endpoint?.level != level || state.runCancelled) return SearchAtomPremise.Unavailable
-        val reason = endpoint.reason ?: return SearchAtomPremise.Unavailable
+        if (endpoint?.level != level || state.runCancelled) return null
+        val reason = endpoint.reason ?: return null
+        if (reason.size > budget.remaining) return null
         val asserted = IntArray(reason.size) { reason[it] xor 1 }
-        val premise = state.sharedPremise(asserted, shared, sourceIntId, rootLevel)
-        val named = shared.explainAtoms(premise) ?: return SearchAtomPremise.Unavailable
-        state.checkFiniteWork()
-        if (native.retainsPremiseOrigin(origin) && shared.canCiteFrom(prefix, named) && !shared.cancelled()) {
-            premise
-        } else {
-            SearchAtomPremise.Unavailable
-        }
+        state.sharedPremise(asserted, shared, owner::sourceIntId, origin.root, replayBudget = budget)
     } catch (_: FinitePropagationInterrupted) {
         state.runCancelled = true
-        SearchAtomPremise.Unavailable
+        null
     }
 }
 
@@ -172,11 +158,12 @@ private fun PropagationState.sharedPremise(
     sourceIntId: (Int) -> Int,
     rootLevel: Int,
     memo: MutableIntObjectMap<SearchAtomPremise>? = null,
+    replayBudget: SearchPremiseReplayBudget? = null,
 ): SearchAtomPremise {
     val stack = sharedCpPremiseStack ?: SharedCpPremiseStack()
     sharedCpPremiseStack = null
     return try {
-        expandSharedPremise(asserted, context, sourceIntId, rootLevel, memo, stack)
+        expandSharedPremise(asserted, context, sourceIntId, rootLevel, memo, stack, replayBudget)
     } finally {
         sharedCpPremiseStack = stack.recycle()
     }
@@ -189,6 +176,7 @@ private fun PropagationState.expandSharedPremise(
     rootLevel: Int,
     memo: MutableIntObjectMap<SearchAtomPremise>?,
     stack: SharedCpPremiseStack,
+    replayBudget: SearchPremiseReplayBudget?,
 ): SearchAtomPremise {
     var proofs: MutableIntObjectMap<SearchAtomPremise>? = null
     var visiting: IntHashSet? = null
@@ -203,7 +191,12 @@ private fun PropagationState.expandSharedPremise(
     stack.pushLeaves(asserted)
     var remaining = SHARED_PREMISE_VISIT_LIMIT
     while (!pendingLiterals.isEmpty()) {
-        work++
+        if (replayBudget == null) {
+            work++
+        } else {
+            if (!replayBudget.visit()) return SearchAtomPremise.Unavailable
+            checkFiniteWork()
+        }
         if (runCancelled) return SearchAtomPremise.Unavailable
         if (remaining-- <= 0) return SearchAtomPremise.Unavailable
         val index = pendingLiterals.size - 1
@@ -245,6 +238,9 @@ private fun PropagationState.expandSharedPremise(
         }
         val active = visiting ?: IntHashSet().also { visiting = it }
         if (!active.add(literal)) return SearchAtomPremise.Unavailable
+        if (replayBudget != null && antecedents.size >= replayBudget.remaining - pendingLiterals.size) {
+            return SearchAtomPremise.Unavailable
+        }
         val next = IntArray(antecedents.size) { antecedents[it] xor 1 }
         pendingLiterals.add(literal)
         pendingChildren.add(next)
@@ -273,6 +269,7 @@ private fun PropagationState.namedIntegerLeaf(premise: SearchAtomPremise, contex
                 if (context.boolValue(Lit.variable(literal)) != Lit.isPositive(literal)) return false
             }
             is SearchAtomPremise.All -> {
+                if (next.replay != null) return false
                 if (expanded?.add(next) != false) {
                     val children = next.premises
                     if (children.size > remaining - (pending?.size ?: 0)) return false

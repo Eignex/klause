@@ -663,7 +663,7 @@ class CpSearchComponent(
         return map.getOrNull(sourceIntId)?.takeIf { it >= 0 }
     }
 
-    private fun sourceIntId(cpIntId: Int): Int = sourceIntIds?.get(cpIntId) ?: cpIntId
+    internal fun sourceIntId(cpIntId: Int): Int = sourceIntIds?.get(cpIntId) ?: cpIntId
 
     private fun recordNativeLevel(sharedLevel: Int) {
         while (nativeLevelBySharedLevel.size <= sharedLevel) nativeLevelBySharedLevel.add(session.decisionLevel)

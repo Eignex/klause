@@ -101,35 +101,49 @@ sealed interface SearchAtomPremise {
     ) : SearchAtomPremise
 
     /** All premises of an independently justified intermediate deduction. Empty means a root axiom. */
-    class All private constructor(premises: List<SearchAtomPremise>, copy: Boolean) : SearchAtomPremise {
-        constructor(premises: List<SearchAtomPremise>) : this(premises, copy = true)
-
-        internal val premises = if (copy) premises.toList() else premises
+    class All private constructor(
+        internal val premises: List<SearchAtomPremise>,
+        internal val replay: DeferredSearchPremise?,
+    ) : SearchAtomPremise {
+        constructor(premises: List<SearchAtomPremise>) : this(premises.toList(), null)
 
         internal companion object {
-            fun deferred(resolve: () -> SearchAtomPremise): All = All(DeferredPremises(resolve), copy = false)
-        }
-
-        private class DeferredPremises(
-            private var resolve: (() -> SearchAtomPremise)?,
-        ) : AbstractList<SearchAtomPremise>() {
-            private var resolved = listOf<SearchAtomPremise>(Unavailable)
-            override val size: Int get() = read().size
-            override fun get(index: Int): SearchAtomPremise = read()[index]
-
-            private fun read(): List<SearchAtomPremise> {
-                val build = resolve ?: return resolved
-                // An inherited proof may visit this bound while its own premise is being resolved.
-                resolve = null
-                val premise = build()
-                resolved = if (premise is All) premise.premises else listOf(premise)
-                return resolved
-            }
+            fun deferred(
+                prefix: SearchTrail.PremisePrefix,
+                rebuild: (SearchSession, SearchPremiseReplayBudget) -> SearchAtomPremise?,
+            ): All = All(emptyList(), DeferredSearchPremise(prefix, rebuild))
         }
     }
 
     /** A missing witness invalidates the entire explanation. */
     data object Unavailable : SearchAtomPremise
+}
+
+internal class SearchPremiseReplayBudget(var remaining: Int) {
+    fun visit(): Boolean {
+        if (remaining <= 0) return false
+        remaining--
+        return true
+    }
+}
+
+internal class DeferredSearchPremise(
+    val prefix: SearchTrail.PremisePrefix,
+    rebuild: (SearchSession, SearchPremiseReplayBudget) -> SearchAtomPremise?,
+) {
+    private var rebuild: ((SearchSession, SearchPremiseReplayBudget) -> SearchAtomPremise?)? = rebuild
+    private var terms: List<SearchAtomPremise>? = null
+
+    fun read(session: SearchSession, budget: SearchPremiseReplayBudget): List<SearchAtomPremise>? {
+        terms?.let { return it }
+        if (budget.remaining <= 0) return null
+        val proof = rebuild?.invoke(session, budget) ?: return null
+        if (proof === SearchAtomPremise.Unavailable) return null
+        val resolved = if (proof is SearchAtomPremise.All && proof.replay == null) proof.premises else listOf(proof)
+        terms = resolved
+        rebuild = null
+        return resolved
+    }
 }
 
 /**
@@ -170,26 +184,51 @@ private inline fun SearchContext.visitAtomPremises(
             return true
         }
 
-        is SearchAtomPremise.All -> if (premise.premises.isEmpty()) return true
+        is SearchAtomPremise.All -> if (premise.replay == null && premise.premises.isEmpty()) return true
         SearchAtomPremise.Unavailable -> return false
     }
     val pending = ArrayDeque<SearchAtomPremise>()
     pending.add(premise)
+    var pendingOrigins: ArrayDeque<SearchTrail.PremisePrefix?>? = null
+    val search = this as? SearchSession
     val expanded = HashSet<SearchAtomPremise.All>()
     var remaining = maxNodes
     while (pending.isNotEmpty()) {
         if (remaining-- <= 0) return false
+        val origin = pendingOrigins?.removeLast()
+        if (origin != null && search?.cancelled() != false) return false
         when (val current = pending.removeLast()) {
             is SearchAtomPremise.Asserted -> {
                 val active = atomLiteral(current.decision) ?: return false
                 if (boolValue(active ushr 1) != (active and 1 == 0)) return false
+                if (origin != null && search?.canCiteFrom(origin, active) != true) return false
                 literal(active xor 1)
             }
 
             is SearchAtomPremise.All -> {
-                if (!expanded.add(current)) continue
-                if (current.premises.size > remaining - pending.size) return false
-                pending.addAll(current.premises)
+                if (origin == null && !expanded.add(current)) continue
+                val replay = current.replay
+                val childOrigin = replay?.prefix ?: origin
+                val children = if (replay == null) current.premises else {
+                    if (search == null || search.cancelled() || search.premiseOwner(replay.prefix) == null) return false
+                    // A replay can use earlier publications, including on the same Boolean prefix.
+                    if (origin != null && (replay.prefix.serial >= origin.serial || replay.prefix.pins > origin.pins)) {
+                        return false
+                    }
+                    val available = remaining - pending.size
+                    val budget = SearchPremiseReplayBudget(available)
+                    val rebuilt = replay.read(search, budget) ?: return false
+                    remaining -= available - budget.remaining
+                    if (pendingOrigins == null) {
+                        pendingOrigins = ArrayDeque<SearchTrail.PremisePrefix?>(pending.size).apply {
+                            repeat(pending.size) { addLast(null) }
+                        }
+                    }
+                    rebuilt
+                }
+                if (children.size > remaining - pending.size) return false
+                pending.addAll(children)
+                pendingOrigins?.let { origins -> repeat(children.size) { origins.addLast(childOrigin) } }
             }
 
             SearchAtomPremise.Unavailable -> return false
