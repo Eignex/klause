@@ -41,6 +41,7 @@ internal data class PortfolioInvocationControls(
     val reseedStaleThreshold: Int = 3,
     val phaseRetention: Double = Portfolio.DEFAULT_PHASE_RETENTION,
     val diagnostics: PortfolioDiagnostics? = null,
+    val grantReplay: String? = null,
     val rewardPolicy: PortfolioRewardPolicy? = null,
     val onProgress: ((PortfolioEvent) -> Unit)? = null,
     val improvementProofShare: Double = 0.5,
@@ -130,6 +131,7 @@ internal class PortfolioInvocation(
                 }
             } ?: controls.onProgress,
         ).also {
+            controls.grantReplay?.let(it::replayGrants)
             it.workerExitReporting = controls.onProgress != null
             it.invocationStarted = started
             it.exactLinearObjective = objective

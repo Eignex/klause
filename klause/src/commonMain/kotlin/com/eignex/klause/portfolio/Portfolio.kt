@@ -140,6 +140,32 @@ class Portfolio(
     /** Physical progress stream; it grants no deterministic scheduling or proof authority. */
     private val onProgress: ((PortfolioEvent) -> Unit)? = null,
 ) : PortfolioExecutor {
+    private class ReplayedGrant(
+        val arm: Int,
+        val work: Long,
+        val millis: Long,
+        val fraction: Double,
+        val flags: Int,
+        val offeredMillis: Long?,
+    )
+
+    private var grantReplay: List<ReplayedGrant>? = null
+
+    internal fun replayGrants(source: String) {
+        check(lanes == 1 && diagnostics == null)
+        grantReplay = source.split(',').map { entry ->
+            val fields = entry.split('~')
+            require(fields.size == 7) { "invalid recorded portfolio grant" }
+            val arm = fields[0].toInt()
+            require(workers.getOrNull(arm)?.label == fields[1]) { "recorded grant has a different worker" }
+            val fraction = Double.fromBits(fields[4].toLong())
+            require(fraction > 0.0 && fraction <= 1.0)
+            ReplayedGrant(arm, fields[2].toLong().also { require(it > 0) },
+                fields[3].toLong().also { require(it > 0) }, fraction,
+                fields[5].toInt().also { require(it in 0..7) }, fields[6].toLong().takeIf { it >= 0 })
+        }
+    }
+
     internal var runTimeSource: TimeSource.WithComparableMarks = TimeSource.Monotonic
     internal var workerExitReporting: Boolean = onProgress != null
     internal var invocationStarted: TimeMark? = null
@@ -313,7 +339,7 @@ class Portfolio(
                     val instructionsBefore = if (worker.acceptsInstructionBudget) handle.stats.ls.moves.sum else 0.0
                     val auxiliaryBefore = (handle as? InstructionSlicedSolve)?.auxiliaryWork ?: 0L
                     val outcome = runCatching {
-                        val millis = remainingMillis(armToken)
+                        val millis = claim.offeredMillis(remainingMillis(armToken))
                         if (worker.acceptsInstructionBudget && handle is InstructionSlicedSolve) {
                             handle.runScheduledSlice(
                                 run.token, millis, instructionsOf(claim), claim.handleNodes, lsInstructionsPerWork,
@@ -626,7 +652,7 @@ class Portfolio(
                 // A terminal verdict means the arm finished; null means the slice ended with the search paused.
                 val outcome = runCatching {
                     worker.withPublicationBatch(run.token) {
-                        val millis = remainingMillis(armToken)
+                        val millis = claim.offeredMillis(remainingMillis(armToken))
                         offeredMillis = millis
                         if (worker.acceptsInstructionBudget && handle is InstructionSlicedSearch) {
                             handle.runScheduledSlice(
@@ -902,6 +928,10 @@ class Portfolio(
         var incumbentAtGrant = 0L
         var actualMillis: Long? = null
         var actualWork = 0L
+        var replayedMillis: Long? = null
+
+        fun offeredMillis(remaining: Long?): Long? =
+            replayedMillis?.let { minOf(it, remaining ?: Long.MAX_VALUE) } ?: remaining
 
         fun verified(verdict: Verification<*, *>?) {
             if (verdict != null && verificationWork < Long.MAX_VALUE) verificationWork++
@@ -1229,6 +1259,9 @@ class Portfolio(
             }
             val available = eligibleArms().let { arms -> availability?.let { arms.filter(it) } ?: arms }
             val eligible = initialHeuristicEligibility(available)
+            val recorded = grantReplay?.let { grants ->
+                grants.getOrNull(segmentIndex.toInt()) ?: return@locked null
+            }
             val earlyCore = if (dedicated) null else earlyCoreTrials.firstOrNull {
                 it in eligible && !busy[it] && !retired[it]
             }
@@ -1250,7 +1283,7 @@ class Portfolio(
             }
             val owed = if (dedicated || earlyCore != null || probe != null) null
             else owedArm(eligible) ?: owedCompleteArm(eligible)
-            val arm = when {
+            val arm = recorded?.arm ?: when {
                 dedicated -> lane
 
                 earlyCore != null -> earlyCore
@@ -1263,10 +1296,14 @@ class Portfolio(
 
                 else -> policyPick(eligible)
             }
+            if (recorded != null) check(arm in available && !retired[arm] && !busy[arm]) {
+                "recorded portfolio worker is unavailable at grant $segmentIndex"
+            }
             if (arm < 0 || retired[arm] || busy[arm]) return@locked null
             val initialProbe = !dedicated && !probed[arm]
             if (initialProbe) probed[arm] = true
-            val revisiting = !dedicated && !improving && earlyCore == null && probe == null && preparationRevisits[arm]
+            val revisiting = if (recorded != null) recorded.flags and 2 != 0
+            else !dedicated && !improving && earlyCore == null && probe == null && preparationRevisits[arm]
             if (revisiting) {
                 preparationRevisits[arm] = false
                 nextPreparationArm = (arm + 1) % workers.size
@@ -1294,15 +1331,17 @@ class Portfolio(
             activeSince[arm] = runTimeSource.markNow()
             Claim(
                 arm,
-                probing,
-                if (auxiliary) minOf(time, remainingTime.inWholeMilliseconds.coerceAtLeast(1L)) else time,
-                if (auxiliary) minOf(allowance, trialWorkLimit - trialSearchWork[arm]) else allowance,
-                whole = dedicated,
-                probeFraction = if (probing) initialProbeFraction(arm,
+                if (recorded != null) recorded.flags and 1 != 0 else probing,
+                recorded?.millis ?: if (auxiliary) minOf(time, remainingTime.inWholeMilliseconds.coerceAtLeast(1L))
+                else time,
+                recorded?.work ?: if (auxiliary) minOf(allowance, trialWorkLimit - trialSearchWork[arm]) else allowance,
+                whole = if (recorded != null) recorded.flags and 4 != 0 else dedicated,
+                probeFraction = recorded?.fraction ?: if (probing) initialProbeFraction(arm,
                     available.filter { !workers[it].auxiliaryProof }, initialProbeWeights) else 1.0,
                 preparationRevisit = revisiting,
                 segment = segmentIndex++,
             ).also { claim ->
+                claim.replayedMillis = recorded?.offeredMillis
                 claim.selectedPhase = if (feasibilityComplete) PortfolioPhase.IMPROVEMENT
                 else PortfolioPhase.FEASIBILITY
                 if (lanes == 1) {

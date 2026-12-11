@@ -131,6 +131,7 @@ data class PortfolioScenario(
     val companionActiveMillis: Long = 4_000,
     /** Stream physical phase/lifecycle events independently of work scheduling. */
     val reportPortfolioProgress: Boolean = false,
+    val grantReplay: String? = null,
     /** Optional reward policy; source admission, complete-worker coverage and priors are unaffected. */
     val rewardPolicy: PortfolioRewardPolicy? = null,
     /** Whether the caller selected arm counts, including the ordinary default count. */
