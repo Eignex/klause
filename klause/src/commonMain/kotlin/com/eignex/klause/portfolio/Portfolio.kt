@@ -30,7 +30,6 @@ import com.eignex.klause.solver.result.BooleanProofStats
 import com.eignex.klause.solver.result.HeuristicStartStats
 import com.eignex.klause.solver.result.LpPhaseStats
 import com.eignex.klause.solver.result.MinimizeResult
-import com.eignex.klause.solver.result.SharingChannel
 import com.eignex.klause.solver.result.SolveStats
 import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.solver.result.UnsoundnessException
@@ -554,8 +553,7 @@ class Portfolio(
             if (claim.fault != null || !incumbents.isImproving(candidate.objective)) return
             val started = runTimeSource.markNow()
             val capture = claim.proofSlice
-            if (capture != null && capture.drainsAtFirstCheck == null) {
-                capture.drainsAtFirstCheck = capture.drainCount
+            if (capture != null && capture.firstCheck == null) {
                 capture.workAtFirstCheck = run.handles[claim.arm]?.work
             }
             val verification = verifyWitness(workers[claim.arm], r.sample, r.objective)
@@ -903,14 +901,9 @@ class Portfolio(
     }
 
     private class ProofSliceCapture(val ordinal: Int, val workAtStart: Long?) {
-        val imports = ArrayList<PortfolioEvent.ClauseDrain>()
-        val otherImports = ArrayList<PortfolioEvent.SliceImport>()
-        var drainCount = 0
-        var otherImportCount = 0
         var offeredMillis: Long? = null
         var repaidWork: Long? = null
         var workAtEnd: Long? = null
-        var drainsAtFirstCheck: Int? = null
         var workAtFirstCheck: Long? = null
         var firstCheck: String? = null
         var modelProbeAvailable = false
@@ -918,18 +911,15 @@ class Portfolio(
         var locallyAcceptedModels = 0
         var firstModelWork: Long? = null
         var firstModelLocallyAccepted: Boolean? = null
-        var drainsAtFirstModel: Int? = null
         var candidateCount = 0
         var firstCandidateKind: String? = null
         var firstCandidateWork: Long? = null
-        var drainsAtFirstCandidate: Int? = null
         var firstLocallyAcceptedKind: String? = null
 
         fun recordCandidate(work: Long, accepted: Boolean, kind: TraceCandidateKind) {
             if (candidateCount++ == 0) {
                 firstCandidateKind = kind.name
                 firstCandidateWork = work
-                drainsAtFirstCandidate = drainCount
             }
             if (accepted && firstLocallyAcceptedKind == null) firstLocallyAcceptedKind = kind.name
             if (kind != TraceCandidateKind.FINITE_MODEL) return
@@ -937,18 +927,6 @@ class Portfolio(
             if (modelCount++ != 0) return
             firstModelWork = work
             firstModelLocallyAccepted = accepted
-            drainsAtFirstModel = drainCount
-        }
-
-        fun recordDrain(drain: PortfolioEvent.ClauseDrain) {
-            drainCount++
-            if (imports.size < 64) imports.add(drain)
-        }
-
-        fun recordOtherImport(channel: SharingChannel, revision: Long, count: Int) {
-            if (channel == SharingChannel.Clauses) return
-            otherImportCount++
-            if (otherImports.size < 64) otherImports.add(PortfolioEvent.SliceImport(channel, revision, count))
         }
     }
 
@@ -1021,7 +999,7 @@ class Portfolio(
             if (traceProofSlices && lanes == 1 && diagnostics == null && onProgress != null) {
                 workers.indexOfFirst { it.label == "bt/lp-default" }
             } else -1
-        private val proofSlices = if (tracedProofArm >= 0) ArrayList<PortfolioEvent.ProofSlice>(8) else null
+        private val proofSlices = if (tracedProofArm >= 0) ArrayList<PortfolioEvent.ProofSlice>(5) else null
         private val scopedReward = if (rewardPolicy is SourceRateReward)
             rewardPolicy.fresh(workers.map { it.family }) else rewardPolicy
         val pricesAcceptedGains: Boolean get() = scopedReward is SourceRateReward
@@ -1285,27 +1263,15 @@ class Portfolio(
                     val claim = claim(index) ?: break
                     val started = runTimeSource.markNow()
                     val slices = proofSlices
-                    var previousImport: ((SharingChannel, Long, Int) -> Unit)? = null
-                    val tracedMeter = if (slices != null && claim.arm == tracedProofArm && slices.size < 8 &&
+                    if (slices != null && claim.arm == tracedProofArm && slices.size < 5 &&
                         claim.selectedPhase == PortfolioPhase.FEASIBILITY
                     ) {
                         val retained = handles[claim.arm] as? ResumableSearch
-                        val capture = ProofSliceCapture(slices.size + 1, retained?.work)
-                        claim.proofSlice = capture
-                        workers[claim.arm].sharingMeter?.also { meter ->
-                            meter.onClauseDrain = capture::recordDrain
-                            previousImport = meter.onImport
-                            meter.onImport = { channel, revision, count ->
-                                previousImport?.invoke(channel, revision, count)
-                                capture.recordOtherImport(channel, revision, count)
-                            }
-                        }
-                    } else null
+                        claim.proofSlice = ProofSliceCapture(slices.size + 1, retained?.work)
+                    }
                     try {
                         segment(claim)
                     } finally {
-                        tracedMeter?.onClauseDrain = null
-                        tracedMeter?.onImport = previousImport
                         val spent = started.elapsedNow().inWholeNanoseconds
                         locked {
                             busy[claim.arm] = false
@@ -1682,12 +1648,12 @@ class Portfolio(
                 proofSlices?.add(PortfolioEvent.ProofSlice(
                     slice.ordinal, claim.segment, claim.handleNodes, slice.offeredMillis, slice.repaidWork,
                     work, claim.trialTime.inWholeMilliseconds, claim.verificationWork, claim.improved,
-                    slice.workAtStart, slice.workAtEnd, slice.drainsAtFirstCheck, slice.workAtFirstCheck,
-                    slice.firstCheck, slice.drainCount, slice.imports, slice.otherImportCount, slice.otherImports,
+                    slice.workAtStart, slice.workAtEnd, null, slice.workAtFirstCheck,
+                    slice.firstCheck, 0, emptyList(), 0, emptyList(),
                     slice.modelProbeAvailable, slice.modelCount, slice.locallyAcceptedModels, slice.firstModelWork,
-                    slice.firstModelLocallyAccepted, slice.drainsAtFirstModel,
+                    slice.firstModelLocallyAccepted, null,
                     slice.candidateCount, slice.firstCandidateKind, slice.firstCandidateWork,
-                    slice.drainsAtFirstCandidate, slice.firstLocallyAcceptedKind,
+                    null, slice.firstLocallyAcceptedKind,
                 ))
             }
             val reward = if (failed || claim.fault != null) {

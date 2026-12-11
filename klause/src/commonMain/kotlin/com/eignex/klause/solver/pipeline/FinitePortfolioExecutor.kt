@@ -143,9 +143,9 @@ internal fun FinitePipeline.portfolioExecutor(
             frontierProofLearning = numericalCompanions?.frontierProofLearning ?: SourceProofLearning.Automatic,
             frontierBranching = numericalCompanions?.frontierBranching ?: SourceReliabilityBranching.Automatic,
             incumbentReuse = incumbentReuse),
-        cancellation, onEvent)
+        cancellation, null)
     val finiteFactories = PortfolioBuilder.factories(
-        problem, scenario, objective, lsObjective, definitionalSweep, onEvent,
+        problem, scenario, objective, lsObjective, definitionalSweep, null,
         profile, numericalCompletion, sourceHints, objectiveCoordinates, bufferedPublications, onLpQuery,
         acceptedIncumbents = companionArms.incumbents?.let { canonical ->
             IncumbentSource { canonical.projected()?.takeIf { it.objective.isFinite() } }
@@ -183,9 +183,11 @@ internal fun FinitePipeline.portfolioExecutor(
             improvementProofShare = improvementProofShare,
             includeRestartingProof = includeRestartingProof,
             booleanProofTasks = booleanProofTasks,
-            onProgress = if (scenario.reportPortfolioProgress) { event ->
-                onEvent?.invoke("portfolio", SearchEvent.PortfolioDiagnostic(event))
-            } else null,
+            onProgress = onEvent?.let { sink ->
+                { event: PortfolioEvent ->
+                    if (event is PortfolioEvent.ProofSlice) sink("portfolio", SearchEvent.PortfolioDiagnostic(event))
+                }
+            },
             diagnostics = scenario.diagnosticWorkLimit?.let { limit ->
                 PortfolioDiagnostics(limit, scenario.seed) { event ->
                     onEvent?.invoke("portfolio", SearchEvent.PortfolioDiagnostic(event))
