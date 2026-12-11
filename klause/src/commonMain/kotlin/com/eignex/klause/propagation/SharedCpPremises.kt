@@ -87,7 +87,8 @@ private fun replayPublicationBound(
 ): SearchAtomPremise? {
     val owner = shared.premiseOwner(prefix) as? CpSearchComponent ?: return null
     val state = owner.session.premiseState(origin) ?: return null
-    if (state.runCancelled || shared.cancelled() || !budget.visit()) return null
+    if (state.runCancelled || shared.cancelled() || budget.remaining < 2) return null
+    budget.visit()
     return try {
         state.checkFiniteWork()
         if (state.boundAt(variable, lower = !upper, atTrail = origin.position) != value) return null
@@ -227,6 +228,7 @@ private fun PropagationState.expandSharedPremise(
             remember(literal, premise, reusable = true)
             continue
         }
+        if (replayBudget?.remaining == 0) return SearchAtomPremise.Unavailable
         val antecedents = atomAntecedentsDerived(atom)
         if (runCancelled) return SearchAtomPremise.Unavailable
         if (antecedents == null) {

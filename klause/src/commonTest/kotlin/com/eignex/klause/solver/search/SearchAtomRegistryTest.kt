@@ -16,6 +16,22 @@ import kotlin.test.assertTrue
 
 class SearchAtomRegistryTest {
     @Test
+    fun `a rejected replay should recover after the later fact is undone`() {
+        val owner = object : SearchComponent {}
+        val session = SearchSession(listOf(owner), atoms = SearchAtomRegistry(2))
+        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(0)))
+        val premise = SearchAtomPremise.All.deferred(assertNotNull(session.premisePrefix(owner))) { context, _ ->
+            SearchAtomPremise.Asserted(SearchDecision.Bool(if (context.boolValue(1) == true) 2 else 0))
+        }
+        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(2)))
+        assertNull(session.explainAtoms(premise))
+
+        session.popTo(1)
+
+        assertContentEquals(intArrayOf(1), assertNotNull(session.explainAtoms(premise)).literals)
+    }
+
+    @Test
     fun `integer bound names should share exact complements through rollback`() {
         val session = SearchSession(emptyList(), atoms = SearchAtomRegistry(1))
         val upper = SearchDecision.IntAtMost(4, 7L)

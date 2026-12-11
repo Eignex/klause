@@ -132,17 +132,19 @@ internal class DeferredSearchPremise(
     rebuild: (SearchSession, SearchPremiseReplayBudget) -> SearchAtomPremise?,
 ) {
     private var rebuild: ((SearchSession, SearchPremiseReplayBudget) -> SearchAtomPremise?)? = rebuild
-    private var terms: List<SearchAtomPremise>? = null
+    var terms: List<SearchAtomPremise>? = null
+        private set
 
-    fun read(session: SearchSession, budget: SearchPremiseReplayBudget): List<SearchAtomPremise>? {
-        terms?.let { return it }
+    fun build(session: SearchSession, budget: SearchPremiseReplayBudget): List<SearchAtomPremise>? {
         if (budget.remaining <= 0) return null
         val proof = rebuild?.invoke(session, budget) ?: return null
         if (proof === SearchAtomPremise.Unavailable) return null
-        val resolved = if (proof is SearchAtomPremise.All && proof.replay == null) proof.premises else listOf(proof)
+        return if (proof is SearchAtomPremise.All && proof.replay == null) proof.premises else listOf(proof)
+    }
+
+    fun retain(resolved: List<SearchAtomPremise>) {
         terms = resolved
         rebuild = null
-        return resolved
     }
 }
 
@@ -190,6 +192,7 @@ private inline fun SearchContext.visitAtomPremises(
     val pending = ArrayDeque<SearchAtomPremise>()
     pending.add(premise)
     var pendingOrigins: ArrayDeque<SearchTrail.PremisePrefix?>? = null
+    var reconstructed: MutableMap<DeferredSearchPremise, List<SearchAtomPremise>>? = null
     val search = this as? SearchSession
     val expanded = HashSet<SearchAtomPremise.All>()
     var remaining = maxNodes
@@ -217,7 +220,13 @@ private inline fun SearchContext.visitAtomPremises(
                     }
                     val available = remaining - pending.size
                     val budget = SearchPremiseReplayBudget(available)
-                    val rebuilt = replay.read(search, budget) ?: return false
+                    val rebuilt = replay.terms ?: reconstructed?.get(replay) ?: run {
+                        val terms = replay.build(search, budget) ?: return false
+                        val unsettled = reconstructed ?: HashMap<DeferredSearchPremise, List<SearchAtomPremise>>()
+                            .also { reconstructed = it }
+                        unsettled[replay] = terms
+                        terms
+                    }
                     remaining -= available - budget.remaining
                     if (pendingOrigins == null) {
                         pendingOrigins = ArrayDeque<SearchTrail.PremisePrefix?>(pending.size).apply {
@@ -234,5 +243,7 @@ private inline fun SearchContext.visitAtomPremises(
             SearchAtomPremise.Unavailable -> return false
         }
     }
+    // Historical validation can reject a currently stronger premise that disappears after backtracking.
+    reconstructed?.forEach { (replay, terms) -> replay.retain(terms) }
     return true
 }
