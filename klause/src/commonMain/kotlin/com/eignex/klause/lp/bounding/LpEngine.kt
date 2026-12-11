@@ -2055,8 +2055,22 @@ internal class LpEngine(
         lpBackjump = null
         lastPruneBound = effectiveBound
         for (b in bounds) {
-            if (deferSimplex && b is LpSimplexBound) continue
-            if (b.applicable && b.prune(session, effectiveBound, objectiveVar, objectiveAscending)) return true
+            if (b is LpSimplexBound) {
+                if (deferSimplex) {
+                    lpHints?.recordNodeBoundStop("ROOT_GUIDANCE")
+                    continue
+                }
+                if (!b.applicable) {
+                    lpHints?.recordNodeBoundStop("NO_RELAXER")
+                    continue
+                }
+            }
+            if (b.applicable && b.prune(session, effectiveBound, objectiveVar, objectiveAscending)) {
+                if (b !is LpSimplexBound) {
+                    lpHints?.recordNodeBoundStop(if (b is LinearBound) "LINEAR_PRUNE" else "OTHER_CHEAP_PRUNE")
+                }
+                return true
+            }
         }
         return false
     }
@@ -2163,10 +2177,17 @@ internal class LpEngine(
             objectiveAscending: Boolean,
         ): Boolean {
             val lpRelaxerL = lpRelaxer ?: return false
-            if (scopedNodeAllowance() == 0L) return false
-            if (lpEffortGovernor.allowanceSpent) return false
-            if (rootBoundHandedOff && session.decisionLevel == 0) return false
-            if (sparseTrialActive && session.decisionLevel == 0 && retainedRootCumulativeWork() <= 0L) return false
+            val earlyStop = when {
+                scopedNodeAllowance() == 0L -> "SCOPED_ALLOWANCE"
+                lpEffortGovernor.allowanceSpent -> "EFFORT_ALLOWANCE"
+                rootBoundHandedOff && session.decisionLevel == 0 -> "ROOT_HANDOFF"
+                sparseTrialActive && session.decisionLevel == 0 && retainedRootCumulativeWork() <= 0L -> "SPARSE_ROOT"
+                else -> null
+            }
+            if (earlyStop != null) {
+                lpHints?.recordNodeBoundStop(earlyStop)
+                return false
+            }
             lpEffortGovernor.observeNode()
             val usesNodeCredit = !params.lpPlan.realResidual && !sparseTrialActive
             if (usesNodeCredit) {
@@ -2179,16 +2200,20 @@ internal class LpEngine(
             if (fundsComponentOffers(session) && componentOffers.observeCheck(session, session.work)) {
                 sink.lp.observeComponentQueryFundingRestored()
             }
-            if (!params.lpPlan.realResidual && (
-                    session.decisionLevel > params.lpPlan.boundMaxDepth ||
-                        ++lpCheckCounter % params.lpPlan.boundEvery != 0 ||
-                        (usesNodeCredit && !nodeQueryFunding.available &&
-                            !(rootCredit && componentStartupCreditAvailable())) ||
-                        !shouldRunComponentNode(session, effectiveBound) ||
-                        !lpLadder.shouldRun()
-                    )
-            ) {
-                return false
+            if (!params.lpPlan.realResidual) {
+                val stop = when {
+                    session.decisionLevel > params.lpPlan.boundMaxDepth -> "DEPTH"
+                    ++lpCheckCounter % params.lpPlan.boundEvery != 0 -> "CADENCE"
+                    usesNodeCredit && !nodeQueryFunding.available &&
+                        !(rootCredit && componentStartupCreditAvailable()) -> "NODE_QUERY_FUNDING"
+                    !shouldRunComponentNode(session, effectiveBound) -> "COMPONENT_CADENCE"
+                    !lpLadder.shouldRun() -> "LP_LADDER"
+                    else -> null
+                }
+                if (stop != null) {
+                    lpHints?.recordNodeBoundStop(stop)
+                    return false
+                }
             }
             val cutsAllowed = lpLadder.cutsEnabled
             val depth = session.decisionLevel
@@ -2225,9 +2250,11 @@ internal class LpEngine(
                 chargeLateStartup = false
             }
             if (outcome.queryDeferred) {
+                lpHints?.recordNodeBoundStop("QUERY_DEFERRED")
                 pendingSolveOps = 0L
                 return false
             }
+            lpHints?.recordNodeBoundStop(if (outcome.prune) "LP_PRUNE" else "LP_PATH_WITHOUT_BOUND")
             recordInitialNodeConsultation(depth, outcome)
             lpEffortGovernor.observeSolve(pendingSolveOps, outcome.prune,
                 nodeWorkStoppedAfterProgress && outcome.basis == null)

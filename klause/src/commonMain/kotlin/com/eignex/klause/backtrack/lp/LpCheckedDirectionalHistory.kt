@@ -29,6 +29,7 @@ internal class LpCheckedDirectionalHistory(
     private var expectedFirst: SearchDecision? = null
     private var censusScalarPoint: LpRelaxation? = null
     private var censusDecision: CensusDecision? = null
+    private var censusNodeStop: String? = null
 
     fun beginNode(depth: Int, bound: Double) {
         cutoff = bound
@@ -37,6 +38,7 @@ internal class LpCheckedDirectionalHistory(
         optimalPoint = null
         censusScalarPoint = null
         censusDecision = null
+        censusNodeStop = null
         history.beginNode(depth)
     }
 
@@ -57,17 +59,23 @@ internal class LpCheckedDirectionalHistory(
             report("BOUND")
             if (censusScalarPoint !== relaxation || !owns(relaxation.model)) {
                 report("BOUND_WITHOUT_LIVE_SCALAR_POINT")
+                noteNodeStop("BOUND_WITHOUT_LIVE_POINT")
                 return
             }
             if (optimalPoint === relaxation) {
                 report("BOUND_WITH_OPTIMUM")
+                noteNodeStop("BOUND_HAS_OPTIMUM")
                 return
             }
             report("BOUND_WITHOUT_OPTIMUM")
         }
         charge(4L)
         val previous = scope
-        if (previous == null || !compatible(previous, relaxation)) {
+        val difference = previous?.let { scopeDifference(it, relaxation) }
+        if (previous == null || difference != null) {
+            if (owns != null && history.hasPendingObservation) {
+                report("CHILD_SCOPE_CHANGED_${difference ?: "INITIAL_SCOPE"}")
+            }
             history.clear(report = previous != null)
             scope = relaxation
             scopeCutoff = cutoff
@@ -76,19 +84,23 @@ internal class LpCheckedDirectionalHistory(
         history.record(bound, state.boundSnapshotIdentity)
     }
 
-    private fun compatible(previous: LpRelaxation, next: LpRelaxation): Boolean {
-        val a = previous.model.exactState ?: return false
-        val b = next.model.exactState ?: return false
-        if (a.baseModel !== b.baseModel || a.rows !== b.rows || a.model.objective !== b.model.objective ||
-            previous.objectiveConstant != next.objectiveConstant || scopeCutoff != cutoff
-        ) return false
+    private fun scopeDifference(previous: LpRelaxation, next: LpRelaxation): String? {
+        val a = previous.model.exactState ?: return "MISSING_STATE"
+        val b = next.model.exactState ?: return "MISSING_STATE"
+        when {
+            a.baseModel !== b.baseModel -> return "MODEL"
+            a.rows !== b.rows -> return "ROWS"
+            a.model.objective !== b.model.objective -> return "OBJECTIVE"
+            previous.objectiveConstant != next.objectiveConstant -> return "OBJECTIVE_CONSTANT"
+            scopeCutoff != cutoff -> return "CUTOFF"
+        }
         if (previous.colVarId !== next.colVarId) {
             charge(next.colVarId.size.toLong())
-            if (!previous.colVarId.contentEquals(next.colVarId)) return false
+            if (!previous.colVarId.contentEquals(next.colVarId)) return "VARIABLE_MAPPING"
         }
-        if (previous.colIsBool === next.colIsBool) return true
+        if (previous.colIsBool === next.colIsBool) return null
         charge(next.colIsBool.size.toLong())
-        return previous.colIsBool.contentEquals(next.colIsBool)
+        return "VARIABLE_KIND".takeUnless { previous.colIsBool.contentEquals(next.colIsBool) }
     }
 
     fun branch(variable: VarRef, value: Double) {
@@ -164,7 +176,7 @@ internal class LpCheckedDirectionalHistory(
         return if (apply) listOf(second, first) else alternatives
     }
 
-    private fun observeCensusOrder(variable: VarRef, value: Double, first: SearchDecision, firstIsUp: Boolean) {
+    fun observeCensusOrder(variable: VarRef, value: Double, first: SearchDecision, firstIsUp: Boolean) {
         val fraction = value - floor(value)
         if (fraction <= 1e-6 || fraction >= 1.0 - 1e-6) return
         history.branch(variable, value)
@@ -229,7 +241,16 @@ internal class LpCheckedDirectionalHistory(
         checked.up?.let { history.recordProbe(variable, value, true, it, anchor) }
     }
 
-    fun finishNode() = history.finishNode()
+    fun noteNodeStop(reason: String) {
+        if (censusOwner != null && history.hasPendingObservation && censusNodeStop == null) censusNodeStop = reason
+    }
+
+    fun finishNode() {
+        if (censusOwner != null && history.hasPendingObservation) {
+            report("CHILD_MISSING_${censusNodeStop ?: "UNATTRIBUTED"}")
+        }
+        history.finishNode()
+    }
 
     fun infeasible() {
         point = null

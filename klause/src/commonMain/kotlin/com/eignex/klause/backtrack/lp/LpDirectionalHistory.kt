@@ -68,6 +68,7 @@ internal class LpDirectionalHistory(
     val hasCollectionHistory: Boolean get() = collectionStamp >= 0L && stamp - collectionStamp <= maxAge
 
     val hasObservations: Boolean get() = observed
+    val hasPendingObservation: Boolean get() = pending != null
 
     fun clear(report: Boolean = true) {
         generation++

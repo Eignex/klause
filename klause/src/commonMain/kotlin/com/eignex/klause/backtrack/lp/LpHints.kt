@@ -67,6 +67,10 @@ internal class LpHints(
         checkedHistory?.record(relaxation, bound)
     }
 
+    override fun recordNodeBoundStop(reason: String) {
+        checkedHistory?.noteNodeStop(reason)
+    }
+
     fun orderCheckedHistory(
         engine: LpEngine, variable: VarRef, alternatives: List<SearchDecision>,
         allowCensus: Boolean = true,
