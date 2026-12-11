@@ -142,6 +142,35 @@ internal class LpDirectionalHistory(
         recordGain(variable, true, up, priorScope, probe = true, observedAt = observedAt)
     }
 
+    fun describeReference(variable: VarRef, scope: Any): String {
+        val entry = gains[variable] ?: return "downCount=0 upCount=0"
+        fun describe(side: String, direction: Direction): String {
+            val current = direction.count > 0 && fresh(direction.stamp)
+            val prior = direction.count > 1 && current && fresh(direction.previousStamp)
+            return "${side}Count=${if (prior) 2 else if (current) 1 else 0}" +
+                " ${side}Same=${direction.saw(scope)} ${side}Latest=${direction.latest}" +
+                " ${side}Prior=${direction.previous} ${side}Stamp=${direction.stamp}"
+        }
+        return describe("down", entry.down) + " " + describe("up", entry.up)
+    }
+
+    fun visitDiagnosticScores(values: (VarRef) -> Double, visit: (VarRef, Double) -> Unit) {
+        val entries = candidates ?: return
+        for (index in 0 until candidateCount) {
+            val variable = entries[index] ?: continue
+            val entry = gains[variable] ?: continue
+            val down = entry.down
+            val up = entry.up
+            if (!down.stable || !up.stable || !fresh(down.previousStamp) || !fresh(up.previousStamp)) continue
+            val value = values(variable)
+            if (!value.isFinite() || (variable is VarRef.Bool && value !in 0.0..1.0)) continue
+            val fraction = value - floor(value)
+            if (fraction <= DISTANCE_TOL || fraction >= 1.0 - DISTANCE_TOL) continue
+            val score = projectedScore(down.gain, up.gain, value)
+            if (score.isFinite() && score > 0.0) visit(variable, score)
+        }
+    }
+
     private fun recordGain(
         variable: VarRef, up: Boolean, normalized: Double, scope: Any?, probe: Boolean, observedAt: Long = stamp,
     ) {
