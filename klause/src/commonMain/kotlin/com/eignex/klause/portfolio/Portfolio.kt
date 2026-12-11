@@ -2,6 +2,7 @@
 
 package com.eignex.klause.portfolio
 
+import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.ir.EffectiveSourceSemantics
 import com.eignex.klause.solver.GapBoundedSearch
 import com.eignex.klause.solver.IncumbentBootstrapSearch
@@ -142,6 +143,7 @@ class Portfolio(
 ) : PortfolioExecutor {
     internal var runTimeSource: TimeSource.WithComparableMarks = TimeSource.Monotonic
     internal var workerExitReporting: Boolean = onProgress != null
+    internal var observedNodeBudget: NodeBudget? = null
     internal var invocationStarted: TimeMark? = null
     internal var reserveBeforeIncumbentOnly: Boolean = false
     internal var disjointBooleanProof: Boolean = false
@@ -580,7 +582,7 @@ class Portfolio(
             val enteringIncumbent = incumbent.current()
             claim.hadIncumbent = enteringIncumbent != null
             if (worker.label == "bt/conflictDriven" && onProgress != null) {
-                claim.nodeBudgetBefore = nodeBudget?.spent
+                claim.nodeBudgetBefore = observedNodeBudget?.spent
                 claim.cutoffBitsBefore = incumbents.bound(enteringIncumbent).toRawBits()
                 claim.incumbentVersionBefore = enteringIncumbent?.version ?: 0L
             }
@@ -975,7 +977,7 @@ class Portfolio(
             observer(PortfolioEvent.Continuation(claim.segment, claim.arm, workers[claim.arm].label,
                 retained, work, offeredMillis, claim.handleNodes, repaid, remainingMillis(token),
                 handle?.isDone, outcome, claim.cutoffBitsBefore, claim.incumbentVersionBefore,
-                claim.nodeBudgetBefore, if (traceGrant) nodeBudget?.spent else null))
+                claim.nodeBudgetBefore, if (traceGrant) observedNodeBudget?.spent else null))
         }
 
         fun restrictAvailability(available: (Int) -> Boolean) {
