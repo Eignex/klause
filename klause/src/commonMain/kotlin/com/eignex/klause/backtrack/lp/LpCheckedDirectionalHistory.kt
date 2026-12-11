@@ -236,6 +236,7 @@ internal class LpCheckedDirectionalHistory(
         ) return alternatives
         val preferUp = history.preferGainDirection(variable, value) ?: return alternatives
         report("SIDE_RELIABLE")
+        history.traceSideOrder(variable, value, firstIsUp, preferUp)
         if (preferUp == firstIsUp || engine.params.cancellation()) return alternatives
         if (!probesRetired) {
             probesRetired = true

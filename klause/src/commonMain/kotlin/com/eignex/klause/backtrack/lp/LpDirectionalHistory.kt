@@ -316,6 +316,14 @@ internal class LpDirectionalHistory(
         "var=$variable value=$value score=$score down=${record?.down?.count} up=${record?.up?.count}"
     }
 
+    fun traceSideOrder(variable: VarRef, value: Double, ordinaryUp: Boolean, preferredUp: Boolean) =
+        traceFlow("side-order") {
+            val record = checkNotNull(gains[variable])
+            "var=$variable value=$value ordinaryUp=$ordinaryUp preferredUp=$preferredUp " +
+                "down=${record.down.gain} up=${record.up.gain} downParents=${record.down.parentNode}/${record.down.previousParentNode} " +
+                "upParents=${record.up.parentNode}/${record.up.previousParentNode}"
+        }
+
     private inline fun traceFlow(event: String, fields: () -> String) {
         if (trace != null) trace.invoke("owner=${hashCode()} epoch=$generation node=$stamp event=$event ${fields()}")
     }
