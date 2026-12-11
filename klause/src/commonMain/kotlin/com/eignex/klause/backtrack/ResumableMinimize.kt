@@ -656,9 +656,12 @@ internal class ResumableMinimize(
             sink.search.rootPropagationNanos = { it.session.rootPropagationNanos }
         }
         yield(Unit)
+        val lpParams = params.lpParams().let {
+            if (solver.portfolioSparseDefault) it.withPortfolioSparseDefault() else it
+        }
         lpEngine = resources.own(
             LpEngine(
-                problem, objective, params.lpParams(), sink, solver.lpSolveContext, deferred = true,
+                problem, objective, lpParams, sink, solver.lpSolveContext, deferred = true,
                 rootPointObserver = params.branchObserver as? LpRootPointObserver,
                 scopedSearch = scopedSearch,
                 nodeWorkAllowance = {
