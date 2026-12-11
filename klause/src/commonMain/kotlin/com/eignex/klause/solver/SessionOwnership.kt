@@ -38,7 +38,10 @@ private class HandleOwnership<T : Any>(private val source: AutoCloseable, privat
 }
 
 private open class OwnedSearch(protected val source: ResumableSearch, release: () -> Unit) :
-    ResumableSearch by source, ReseedGuard, SliceWorkAccounting, GapBoundedSearch {
+    ResumableSearch by source, ReseedGuard, SliceWorkAccounting, GapBoundedSearch, FiniteModelTraceSearch {
+    override fun installFiniteModelObserver(observer: ((Long, Boolean) -> Unit)?): Boolean =
+        (source as? FiniteModelTraceSearch)?.installFiniteModelObserver(observer) == true
+
     override val repaidWork: Long? get() = (source as? SliceWorkAccounting)?.repaidWork
     override val appliedOptimalityGap: Boolean get() = (source as? GapBoundedSearch)?.appliedOptimalityGap == true
     override val gapFloor: Double get() = (source as? GapBoundedSearch)?.gapFloor ?: Double.POSITIVE_INFINITY

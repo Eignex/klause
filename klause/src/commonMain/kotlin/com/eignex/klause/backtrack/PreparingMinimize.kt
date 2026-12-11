@@ -3,6 +3,7 @@ package com.eignex.klause.backtrack
 import com.eignex.klause.propagation.PropagationPreparation
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.baked
+import com.eignex.klause.solver.FiniteModelTraceSearch
 import com.eignex.klause.solver.GapBoundedSearch
 import com.eignex.klause.solver.ReseedGuard
 import com.eignex.klause.solver.ResumableSearch
@@ -23,7 +24,15 @@ internal class PreparingMinimize(
     private val solver: BacktrackSolver,
     private val objective: LinearObjective,
     private val params: BacktrackParams,
-) : ResumableSearch, ReseedGuard, SliceWorkAccounting, GapBoundedSearch {
+) : ResumableSearch, ReseedGuard, SliceWorkAccounting, GapBoundedSearch, FiniteModelTraceSearch {
+    private var finiteModelObserver: ((Long, Boolean) -> Unit)? = null
+
+    override fun installFiniteModelObserver(observer: ((Long, Boolean) -> Unit)?): Boolean {
+        finiteModelObserver = observer
+        (search ?: installing)?.installFiniteModelObserver(observer)
+        return true
+    }
+
     override var repaidWork: Long = 0L
         private set
     private var globalToken = params.cancellation
@@ -139,7 +148,7 @@ internal class PreparingMinimize(
                         solver, objective, params.withCancellation(propagationToken),
                         preparedSession = session, preparationBudget = budget, sink = sink,
                         deferredInstallation = true,
-                    )
+                    ).also { it.installFiniteModelObserver(finiteModelObserver) }
                 }
             }
             budget.noteOverspend()
