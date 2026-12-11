@@ -24,7 +24,7 @@ class PortfolioDiagnostics(
 
 /** Streamed portfolio events. Work-schedule events and physical lifecycle observations have separate sinks. */
 sealed interface PortfolioEvent {
-    /** Observed SAT feasibility slice with granted work and sharing inputs. */
+    /** Observed LP feasibility slice with granted work and sharing inputs. */
     data class ProofSlice(
         val ordinal: Int,
         val segment: Long,
@@ -50,6 +50,11 @@ sealed interface PortfolioEvent {
         val firstModelWork: Long?,
         val firstModelLocallyAccepted: Boolean?,
         val drainsAtFirstModel: Int?,
+        val candidateCount: Int,
+        val firstCandidateKind: String?,
+        val firstCandidateWork: Long?,
+        val drainsAtFirstCandidate: Int?,
+        val firstLocallyAcceptedKind: String?,
     ) : PortfolioEvent
 
     /** One shared-clause drain and the ordered fingerprint of clauses sent to the receiving session. */

@@ -90,8 +90,10 @@ internal interface SliceWorkAccounting {
 }
 
 internal interface FiniteModelTraceSearch {
-    fun installFiniteModelObserver(observer: ((Long, Boolean) -> Unit)?): Boolean
+    fun installFiniteModelObserver(observer: ((Long, Boolean, TraceCandidateKind) -> Unit)?): Boolean
 }
+
+internal enum class TraceCandidateKind { FINITE_MODEL, ROOT_ROUNDING, LP_TREE, STARTING_SAMPLE, OTHER }
 
 /**
  * An [Optimizer] whose search state can be paused and resumed across slices, such as
