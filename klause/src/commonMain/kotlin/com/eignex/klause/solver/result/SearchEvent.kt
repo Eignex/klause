@@ -19,6 +19,8 @@ sealed interface SearchEvent {
         val split: Long,
         val point: Double,
         val cutoff: Double,
+        val previousDepth: Int,
+        val depth: Int,
     ) : SearchEvent
 
     /** Retained component-terminal provenance; it supplies no completeness or retry authority. */

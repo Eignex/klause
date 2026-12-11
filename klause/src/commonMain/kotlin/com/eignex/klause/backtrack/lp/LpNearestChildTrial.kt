@@ -1,5 +1,6 @@
 package com.eignex.klause.backtrack.lp
 
+import com.eignex.klause.lp.engine.ExactLpModel
 import com.eignex.klause.lp.engine.LpExactState
 import com.eignex.klause.lp.relaxation.LpRelaxation
 import com.eignex.klause.solver.result.SearchEvent
@@ -12,21 +13,30 @@ internal class LpNearestChildTrial(
     private val apply: Boolean,
     private val observe: (String) -> Unit,
     private val charge: (Long) -> Unit,
+    private val canCharge: (Long) -> Boolean,
 ) {
+    private class Frame(val depth: Int, val cutoff: Double, val model: ExactLpModel)
+
     private class Offer(
         val decision: SearchDecision,
         val owner: LpExactState,
-        val event: SearchEvent.FiniteNearestChild,
+        val frame: Frame,
+        val event: SearchEvent.FiniteNearestChild?,
     )
 
     private var recorded: LpRelaxation? = null
     private var optimalOwner: LpExactState? = null
     private var offer: Offer? = null
+    private var lastCommitted: Frame? = null
 
     fun clear() {
         recorded = null
         optimalOwner = null
         offer = null
+    }
+
+    fun clearHistory() {
+        lastCommitted = null
     }
 
     fun record(relaxation: LpRelaxation) {
@@ -47,6 +57,7 @@ internal class LpNearestChildTrial(
         variable: VarRef,
         point: Double,
         cutoff: Double,
+        depth: Int,
         alternatives: List<SearchDecision>,
         cancelled: ExecutionControl,
         activeOwner: () -> LpExactState?,
@@ -62,17 +73,27 @@ internal class LpNearestChildTrial(
             abs(lower.upper.toDouble()) >= EXACT_MIDPOINT_LIMIT || upper.lower != lower.upper + 1
         ) return alternatives
 
-        charge(1L)
-        observe("NEAREST_CHILD_CHECK")
         val offset = point - lower.upper.toDouble()
-        if (offset <= 0.5 + SIDE_TOLERANCE || offset >= 1.0 - SIDE_TOLERANCE ||
-            cancelled() || owner !== activeOwner()
-        ) return alternatives
+        if (offset <= SIDE_TOLERANCE || offset >= 1.0 - SIDE_TOLERANCE) return alternatives
+        if (!canCharge(COMPARISON_WORK)) {
+            observe("NEAREST_CHILD_UNFUNDED")
+            return alternatives
+        }
+        charge(COMPARISON_WORK)
+        observe("NEAREST_CHILD_CHECK")
+        if (cancelled() || owner !== activeOwner()) return alternatives
 
-        observe("NEAREST_CHILD_PROPOSED")
-        val decision = if (apply) upper else lower
-        offer = Offer(decision, owner, SearchEvent.FiniteNearestChild(apply, variable.varId, lower.upper, point, cutoff))
-        return if (apply) listOf(upper, lower) else alternatives
+        val previous = lastCommitted
+        val returnedAbove = previous != null && previous.depth > depth && previous.cutoff == cutoff &&
+            previous.model === owner.baseModel
+        val event = if (returnedAbove && offset > 0.5 + SIDE_TOLERANCE) {
+            observe("NEAREST_CHILD_PROPOSED")
+            SearchEvent.FiniteNearestChild(apply, variable.varId, lower.upper, point, cutoff,
+                checkNotNull(previous).depth, depth)
+        } else null
+        val reverse = event != null && apply
+        offer = Offer(if (reverse) upper else lower, owner, Frame(depth, cutoff, owner.baseModel), event)
+        return if (reverse) listOf(upper, lower) else alternatives
     }
 
     fun commit(
@@ -85,11 +106,14 @@ internal class LpNearestChildTrial(
         if (proposed.decision !== decision || proposed.owner !== optimalOwner ||
             proposed.owner !== activeOwner || cancelled()
         ) return null
+        lastCommitted = proposed.frame
+        val event = proposed.event ?: return null
         observe(if (apply) "NEAREST_CHILD_APPLIED" else "NEAREST_CHILD_WITHHELD")
-        return proposed.event
+        return event
     }
 
     private companion object {
+        const val COMPARISON_WORK = 1L
         const val EXACT_MIDPOINT_LIMIT = 4503599627370496.0
         const val SIDE_TOLERANCE = 1e-6
     }

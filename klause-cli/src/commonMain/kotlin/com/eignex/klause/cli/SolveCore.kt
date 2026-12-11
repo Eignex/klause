@@ -544,7 +544,7 @@ internal fun describeEvent(e: SearchEvent, t: Long, worker: String? = null): Str
     return when (e) {
         is SearchEvent.FiniteNearestChild ->
             "[$t ms] finite-nearest-child$who applied=${e.applied} variable=${e.variable} split=${e.split}" +
-                " point=${e.point} cutoff=${e.cutoff}"
+                " point=${e.point} cutoff=${e.cutoff} previousDepth=${e.previousDepth} depth=${e.depth}"
         is SearchEvent.BacktrackIncomplete ->
             "[$t ms]$who incomplete optimization: path=${e.path} stop=${e.stopCause}"
         is SearchEvent.BacktrackComponentStop -> e.stop.let {

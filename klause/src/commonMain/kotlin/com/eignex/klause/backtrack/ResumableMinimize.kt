@@ -521,7 +521,9 @@ internal class ResumableMinimize(
                 applyAdvice = params.lpDirectionalAdvice,
                 numericalCheckedHistory = !params.lpDirectionalGains && solver.lpSolveContext.numericalDeductions &&
                     problem.numRealVars > 0 && (problem.numIntVars > 0 || problem.numBoolVars > 0),
-                nearestChildTrial = trialsNearestChild)
+                nearestChildTrial = if (trialsNearestChild) {
+                    { work -> !lpEngine.lpWorkAllowanceSpent(work) }
+                } else null)
         } else
             null
 
@@ -1816,7 +1818,8 @@ internal class ResumableMinimize(
                 val first = ordered.firstOrNull()
                 if (first === alternatives.firstOrNull()) sourceDecision = first
             } else if (trialsNearestChild && ordered === alternatives) {
-                return lpHints?.orderNearestChild(variable, ordered, params.cancellation) {
+                val depth = searchSession.decisionLevel + 1
+                return lpHints?.orderNearestChild(variable, depth, ordered, params.cancellation) {
                     lpEngine.propagator.state
                 } ?: ordered
             }
