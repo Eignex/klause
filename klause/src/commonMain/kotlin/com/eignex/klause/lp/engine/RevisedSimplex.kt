@@ -2626,7 +2626,7 @@ internal class RevisedSimplex(
             val down = if (directions == LpProbeDirections.UP) null else line.proposal(true, downViolation, fundSort)
             if (down == null && !meterSorts) return decline(proposalDecline())
             val up = if (directions == LpProbeDirections.DOWN) null else line.proposal(false, upViolation, fundSort)
-            if (up == null && !meterSorts || down == null && up == null) return decline(proposalDecline())
+            if (up == null && (!meterSorts || down == null)) return decline(proposalDecline())
             if (sortDeclined) observe(LpProbeMetrics(0L, 0L, 0, LpProbeDecline.ALLOWANCE))
             if (minimumGain != null) {
                 val objectiveScale = state.model.objective.scale.approximation
