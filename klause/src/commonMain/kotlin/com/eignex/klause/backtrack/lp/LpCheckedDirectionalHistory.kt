@@ -258,15 +258,19 @@ internal class LpCheckedDirectionalHistory(
             val firstCheckIndex = if (firstIsUp) 1 else 0
             var successfulChecks = 0
             var savedCertificateWork = 0L
+            var firstSharedWork = 0L
             var complementaryWork = 0L
+            var complementarySharedWork = 0L
             val checked = initialize(engine, current, variable, value,
                 ordinaryFirstUp = firstIsUp.takeIf { firstCanTrain },
             ) { metrics ->
                 if (metrics.completed == 1) {
                     if (successfulChecks == firstCheckIndex) {
                         savedCertificateWork = metrics.certificateWork
+                        firstSharedWork = metrics.sharedCertificateWork
                     } else {
                         complementaryWork = metrics.certificateWork
+                        complementarySharedWork = metrics.sharedCertificateWork
                     }
                     successfulChecks++
                 }
@@ -274,6 +278,15 @@ internal class LpCheckedDirectionalHistory(
             if (firstCanTrain && checked != null && (checked.deferredFirst || checked.down != null && checked.up != null)) {
                 val paidBound = if (firstIsUp) checked.up else checked.down
                 val beforeTrace = engine.numericalImmediateChildCredit(savedCertificateWork)
+                if (beforeTrace == "REOPENED") {
+                    val needsParentRows = complementaryWork - complementarySharedWork >
+                        engine.numericalImmediateChildMinimumQuote()
+                    val shared = if (needsParentRows) firstSharedWork else 0L
+                    val avoidable = savedCertificateWork - shared
+                    val funding = engine.numericalImmediateChildCredit(avoidable)
+                    val firstSide = if (firstIsUp) "UP" else "DOWN"
+                    report("ORDINARY_CHILD_MARGINAL_${firstSide}_${funding}_SHARED_${shared}_AVOIDABLE_$avoidable")
+                }
                 charge(4L)
                 val credit = if (checked.deferredFirst) "DEFERRED" else engine.numericalImmediateChildCredit(savedCertificateWork)
                 if (credit == "REOPENED") {

@@ -214,6 +214,7 @@ internal fun checkNumericalDualPair(
         }
         val workBefore = meter.work
         val bytesBefore = meter.allocation
+        val sharedBefore = checker.sharedWork
         val bound = try {
             checker.lowerBound(dual, FloatChildSide(column, upper, endpoint.toDouble()))
         } catch (_: LpProjectionStop) {
@@ -226,7 +227,8 @@ internal fun checkNumericalDualPair(
             else -> null
         }
         observe(LpProbeMetrics(0L, 0L, if (decline == null) 1 else 0, decline,
-            certificateWork = meter.work - workBefore, certificateAllocation = meter.allocation - bytesBefore))
+            certificateWork = meter.work - workBefore, certificateAllocation = meter.allocation - bytesBefore,
+            sharedCertificateWork = checker.sharedWork - sharedBefore))
         return bound.takeIf { decline == null }
     }
     val below = down?.takeIf { selected != LpProbeDirections.UP }?.let { child(it.duals, relative, upper = true) }

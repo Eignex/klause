@@ -1566,6 +1566,8 @@ internal class LpEngine(
 
     internal fun numericalImmediateChildSelectorReceipt(): String = "${immediateChildQuoteCredit}_$immediateChildQuote"
 
+    internal fun numericalImmediateChildMinimumQuote(): Long = immediateChildQuote
+
     fun checkNumericalBranch(
         model: LpModel, column: Int, split: Long, allowance: Long, directions: LpProbeDirections,
         retainDeductions: Boolean, ordinaryFirstUp: Boolean?, observe: (LpProbeMetrics) -> Unit,
