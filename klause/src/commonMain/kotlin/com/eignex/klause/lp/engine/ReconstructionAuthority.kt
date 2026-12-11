@@ -235,8 +235,7 @@ internal class ReconstructionMeter(
         maxBits = maxOf(maxBits, bits)
     }
 
-    fun retainPointChecks(): Boolean {
-        val bytes = 64L
+    fun retainPointChecks(bytes: Long): Boolean {
         if (work == workLimit || bytes > limits.maxAllocation - allocation) return false
         work++
         allocation += bytes

@@ -33,24 +33,42 @@ internal class LpPointSideChecks {
         val rhs: List<BigFraction>,
         val bounds: List<ExactLpBounds>,
         val coordinates: List<Frac128>,
+        val equalSides: ByteArray,
         val bits: Int,
     )
 
     private var checked: CheckedPoint? = null
+    // A failed or cancelled comparison may write scratch without changing the last checked sides.
+    private var scratch: ByteArray? = null
 
     fun previous(authority: ReconstructionAuthority): CheckedPoint? = checked?.takeIf {
         it.matrix === authority.matrix && it.rhs == authority.rhs && it.bits <= authority.meter.limits.maxBits
     }
 
+    fun equalityScratch(size: Int): ByteArray? = scratch?.takeIf { it.size == size }
+
     fun remember(authority: ReconstructionAuthority, coordinates: List<Frac128>) {
         val meter = authority.meter
-        if (meter.retainPointChecks()) {
-            checked = CheckedPoint(authority.matrix, authority.rhs, authority.bounds, coordinates, meter.spentBits)
+        val equalSides = equalityScratch(coordinates.size)
+        val arrayBytes = 32L + coordinates.size
+        if (equalSides == null) {
+            if (meter.retainPointChecks(arrayBytes)) {
+                scratch = ByteArray(coordinates.size)
+                checked = null
+            }
+            return
         }
+        val spare = checked?.equalSides?.takeIf { it.size == coordinates.size }
+        if (!meter.retainPointChecks(64L + if (spare == null) arrayBytes else 0L)) return
+        checked = CheckedPoint(
+            authority.matrix, authority.rhs, authority.bounds, coordinates, equalSides, meter.spentBits,
+        )
+        scratch = spare ?: ByteArray(coordinates.size)
     }
 
     fun clear() {
         checked = null
+        scratch = null
     }
 }
 
@@ -157,16 +175,16 @@ private class FixedReconstructionVerifier(
         side: ExactLpSide,
         previous: ExactLpSide?,
         previousBits: Int,
+        equal: Boolean,
         upper: Boolean,
     ): Int {
-        val endpoint = from(side.number.value)
         if (previous === side || (previous != null && previous.strict == side.strict &&
                 previous.number.value == side.number.value)
         ) {
             meter.useCheckedFixedComparison(previousBits)
-            return if (coordinate.sameFixedValue(endpoint)) 0 else if (upper) -1 else 1
+            return if (equal) 0 else if (upper) -1 else 1
         }
-        return compare(coordinate, endpoint)
+        return compare(coordinate, from(side.number.value))
     }
 
     fun point(primal: List<BigFraction>, compact: Boolean, basis: Basis?): ReconstructedPoint? {
@@ -177,15 +195,19 @@ private class FixedReconstructionVerifier(
         val statuses = if (compact) basis?.status?.takeIf { it.size == x.size } else null
         val seats = if (compact) FixedPointSeats() else null
         val previous = pointSideChecks?.previous(a)
+        val equalSides = pointSideChecks?.equalityScratch(x.size)
         for (j in x.indices) {
             val bounds = a.bounds[j]
-            val priorBounds = if (previous != null && x[j].sameFixedValue(previous.coordinates[j])) {
-                previous.bounds[j]
-            } else null
+            val prior = previous?.takeIf { x[j].sameFixedValue(it.coordinates[j]) }
+            val priorBounds = prior?.bounds?.get(j)
+            val priorEquality = prior?.equalSides?.get(j)?.toInt() ?: 0
+            val priorBits = prior?.bits ?: 0
             var lowerEqual = false
             var upperEqual = false
             bounds.lower?.let {
-                val compare = compareBound(x[j], it, priorBounds?.lower, previous?.bits ?: 0, upper = false)
+                val compare = compareBound(
+                    x[j], it, priorBounds?.lower, priorBits, equal = (priorEquality and 1) != 0, upper = false,
+                )
                 if (compare < 0 || (compare == 0 && it.strict)) {
                     pointRejection = classifyPointRejection(j, a.n, compare == 0 && it.strict)
                     return null
@@ -193,13 +215,16 @@ private class FixedReconstructionVerifier(
                 lowerEqual = compare == 0
             }
             bounds.upper?.let {
-                val compare = compareBound(x[j], it, priorBounds?.upper, previous?.bits ?: 0, upper = true)
+                val compare = compareBound(
+                    x[j], it, priorBounds?.upper, priorBits, equal = (priorEquality and 2) != 0, upper = true,
+                )
                 if (compare > 0 || (compare == 0 && it.strict)) {
                     pointRejection = classifyPointRejection(j, a.n, compare == 0 && it.strict)
                     return null
                 }
                 upperEqual = compare == 0
             }
+            if (equalSides != null) equalSides[j] = ((if (lowerEqual) 1 else 0) + (if (upperEqual) 2 else 0)).toByte()
             if (statuses != null) {
                 checkNotNull(seats).check(statuses[j], bounds, lowerEqual, upperEqual, x[j].isZero)
             }

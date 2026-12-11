@@ -28,13 +28,15 @@ class ReconstructedCertificateTest {
         val basis = Basis(intArrayOf(), arrayOf(VarStatus.AT_LOWER))
         val first = reconstructCertificate(model, candidate, basis = basis, claim = LpClaim.FEASIBLE_COMPLETION)
         val cache = LpPointSideChecks()
-        assertNotNull(reconstructCertificate(
-            model, candidate, basis = basis, claim = LpClaim.FEASIBLE_COMPLETION, pointSideChecks = cache,
-        ).witness)
+        repeat(2) {
+            assertNotNull(reconstructCertificate(
+                model, candidate, basis = basis, claim = LpClaim.FEASIBLE_COMPLETION, pointSideChecks = cache,
+            ).witness)
+        }
 
         val limited = reconstructCertificate(
             model, candidate, basis = basis, claim = LpClaim.FEASIBLE_COMPLETION, pointSideChecks = cache,
-            limits = ReconstructionLimits(maxAllocation = first.metrics.allocation - 1L),
+            limits = ReconstructionLimits(maxAllocation = first.metrics.allocation - 200L),
         )
 
         assertEquals(listOf(BigFraction.ONE), limited.witness?.primal)
@@ -52,10 +54,12 @@ class ReconstructedCertificateTest {
         val trail = LpBoundTrail(LpExactState(source))
         val candidate = doubleArrayOf(1.0)
         val cache = LpPointSideChecks()
-        assertNotNull(reconstructCertificate(
-            assertNotNull(trail.state.toWorkingModel()), candidate,
-            claim = LpClaim.FEASIBLE_COMPLETION, pointSideChecks = cache,
-        ).witness)
+        repeat(2) {
+            assertNotNull(reconstructCertificate(
+                assertNotNull(trail.state.toWorkingModel()), candidate,
+                claim = LpClaim.FEASIBLE_COMPLETION, pointSideChecks = cache,
+            ).witness)
+        }
         assertTrue(trail.assertBound(0, upper = false, ExactLpSide(one, strict = true), witness = 1L))
 
         val strict = reconstructCertificate(
