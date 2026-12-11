@@ -1336,7 +1336,7 @@ internal class ResumableMinimize(
         if (incumbents.offer(sample, score) !is Publication.Installed) return null
         if (traceWitness) {
             val sides = if (fromSearchLeaf) incidentWitnessSides(sample) else emptyMap()
-            params.onEvent?.invoke(SearchEvent.OrdinaryIncidentWitness(score.display, fromSearchLeaf, sides))
+            params.onEvent?.invoke(SearchEvent.OrdinaryIncidentWitness(score.display, fromSearchLeaf, slice.spent(), sides))
         }
         singleObj?.let { objVarBest = sample.intValue(it.varId) }
         if (!startingWitness) {
@@ -1885,9 +1885,9 @@ internal class ResumableMinimize(
                 val first = ordered.firstOrNull()
                 if (first === alternatives.firstOrNull()) sourceDecision = first
             } else if (tracesOrdinaryIncidents && checkNotNull(incidentTrail).size < 64 && ordered === alternatives) {
-                lpHints?.traceOrdinaryIncident(variable, ordered, session, objective, params.cancellation) {
+                return lpHints?.traceOrdinaryIncident(variable, ordered, session, objective, params.cancellation) {
                     lpEngine.propagator.state
-                }
+                } ?: ordered
             }
             return ordered
         }

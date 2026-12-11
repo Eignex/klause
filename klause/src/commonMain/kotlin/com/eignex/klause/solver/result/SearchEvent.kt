@@ -51,6 +51,7 @@ sealed interface SearchEvent {
     data class OrdinaryIncidentWitness(
         val objective: Double,
         val fromSearchLeaf: Boolean,
+        val workerWork: Long,
         val rivalSidesByFrame: Map<Int, String>,
     ) : SearchEvent
 

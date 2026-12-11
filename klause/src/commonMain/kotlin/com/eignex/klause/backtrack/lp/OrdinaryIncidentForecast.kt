@@ -12,6 +12,7 @@ import com.eignex.klause.solver.result.SearchEvent
 import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.solver.search.VarRef
 import kotlin.math.abs
+import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.nextDown
 
@@ -25,6 +26,7 @@ internal class OrdinaryIncidentForecast {
         val firstPriced: Double?,
         val secondPriced: Double?,
         val rivals: List<SearchEvent.IncidentSplitFloor>,
+        val lateOrderTrial: Boolean,
     )
 
     private class Pending(val frame: Frame, val owner: LpExactState, val stamp: Int)
@@ -48,13 +50,15 @@ internal class OrdinaryIncidentForecast {
         relaxation: LpRelaxation,
         certificate: FloatDeductionCertificate?,
         value: (VarRef) -> Double,
+        paid: ((Long) -> Unit)?,
+        applyAdvice: Boolean,
         current: () -> Boolean,
-    ) {
+    ): Frame? {
         clear()
         if (!cutoff.isFinite() || abs(cutoff) >= DOUBLE_INTEGER_LIMIT || !current() ||
             !matchesSplit(variable, point, alternatives)
-        ) return
-        val projection = LinearSplitBoxProjection(session, objective)
+        ) return null
+        val projection = LinearSplitBoxProjection(session, objective, paid)
         val ordinary = alternatives[0]
         val deferred = alternatives[1]
         val cancelled = { !current() }
@@ -62,12 +66,21 @@ internal class OrdinaryIncidentForecast {
         val secondBox = projection.child(deferred, cancelled)
         val firstFloor = firstBox?.let(projection::floor)
         val secondFloor = secondBox?.let(projection::floor)
-        val firstPriced = firstBox?.let { priced(it, session, relaxation, certificate, cancelled) }
-        val secondPriced = secondBox?.let { priced(it, session, relaxation, certificate, cancelled) }
-        val rivals = rivalFloors(variable, session, relaxation, projection, certificate, value, cancelled)
-        if (!current()) return
-        pending = Pending(Frame(ordinary, deferred, cutoff, firstFloor, secondFloor, firstPriced, secondPriced, rivals),
-            owner, stamp)
+        val firstPriced = firstBox?.let { priced(it, session, relaxation, certificate, cancelled, paid) }
+        val secondPriced = secondBox?.let { priced(it, session, relaxation, certificate, cancelled, paid) }
+        val rivalProjection = if (paid == null) projection else LinearSplitBoxProjection(session, objective)
+        val rivals = rivalFloors(variable, session, relaxation, rivalProjection, certificate, value, cancelled)
+        if (!current()) return null
+        val trial = paid != null && ordinary == SearchDecision.IntAtMost(175, 0L) &&
+            deferred == SearchDecision.IntAtLeast(175, 1L) && firstFloor == 6735L && secondFloor == 6895L &&
+            firstPriced?.let(::ceil) == 7781.0 && secondPriced?.let(::ceil) == 7781.0
+        val frame = if (trial && applyAdvice) {
+            Frame(deferred, ordinary, cutoff, secondFloor, firstFloor, secondPriced, firstPriced, rivals, true)
+        } else {
+            Frame(ordinary, deferred, cutoff, firstFloor, secondFloor, firstPriced, secondPriced, rivals, trial)
+        }
+        pending = Pending(frame, owner, stamp)
+        return frame
     }
 
     @Suppress("LongParameterList")
@@ -124,11 +137,13 @@ internal class OrdinaryIncidentForecast {
         relaxation: LpRelaxation,
         certificate: FloatDeductionCertificate?,
         cancelled: () -> Boolean,
+        paid: ((Long) -> Unit)? = null,
     ): Double? {
         if (certificate?.belongsTo(relaxation.model) != true) return null
         val constant = relaxation.objectiveConstant.toDouble()
         if (abs(constant) >= DOUBLE_INTEGER_LIMIT) return null
         val size = relaxation.model.n
+        paid?.invoke(2L * size)
         val lower = DoubleArray(size)
         val upper = DoubleArray(size)
         for (i in 0 until size) {

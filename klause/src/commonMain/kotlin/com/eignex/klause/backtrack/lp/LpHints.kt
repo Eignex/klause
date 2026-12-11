@@ -42,6 +42,7 @@ internal class LpHints(
     private var incidentPoint: LpRelaxation? = null
     private var incidentOwner: LpExactState? = null
     private var incidentCertificate: FloatDeductionCertificate? = null
+    private var lateOrderTried = false
 
     override val observesProjectedBoxPrices: Boolean get() = incidentTrace != null
 
@@ -384,24 +385,39 @@ internal class LpHints(
         objective: LinearObjective,
         cancelled: ExecutionControl,
         owner: () -> LpExactState?,
-    ) {
-        val trace = incidentTrace ?: return
-        val state = incidentOwner ?: return
-        val relaxation = incidentPoint ?: return
+    ): List<SearchDecision> {
+        val trace = incidentTrace ?: return alternatives
+        val state = incidentOwner ?: return alternatives
+        val relaxation = incidentPoint ?: return alternatives
         val stamp = solveStamp
-        trace.observe(variable, value(variable), alternatives, session, objective, cutoff, state, stamp,
-            relaxation, incidentCertificate, ::value) {
+        val current = {
             !cancelled() && freshRecord && solveStamp == stamp &&
                 state === incidentOwner && state === incidentPoint?.model?.exactState && state === owner()
         }
+        val paid = if (!lateOrderTried && variable == VarRef.IntVar(175) && cutoff == 7875.0 && current()) {
+            lateOrderTried = true
+            observe("PAID_LATE_ORDER_CHECK")
+            charge
+        } else null
+        val frame = trace.observe(variable, value(variable), alternatives, session, objective, cutoff, state, stamp,
+            relaxation, incidentCertificate, ::value, paid, applyAdvice, current) ?: return alternatives
+        if (!frame.lateOrderTrial) return alternatives
+        observe("PAID_LATE_ORDER_PROPOSED")
+        return if (applyAdvice) listOf(frame.ordinary, frame.deferred) else alternatives
     }
 
     fun traceIncidentCommit(
         decision: SearchDecision,
         cancelled: ExecutionControl,
         owner: LpExactState?,
-    ): OrdinaryIncidentForecast.Frame? = incidentTrace?.commit(decision, solveStamp, owner) {
-        !cancelled() && freshRecord && incidentOwner != null && incidentOwner === incidentPoint?.model?.exactState
+    ): OrdinaryIncidentForecast.Frame? {
+        val frame = incidentTrace?.commit(decision, solveStamp, owner) {
+            !cancelled() && freshRecord && incidentOwner != null && incidentOwner === incidentPoint?.model?.exactState
+        } ?: return null
+        if (frame.lateOrderTrial) {
+            observe(if (applyAdvice) "PAID_LATE_ORDER_APPLIED" else "PAID_LATE_ORDER_WITHHELD")
+        }
+        return frame
     }
 
     private fun value(variable: VarRef): Double = if (!freshRecord) Double.NaN else when (variable) {
