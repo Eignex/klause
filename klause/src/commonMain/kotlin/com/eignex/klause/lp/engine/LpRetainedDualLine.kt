@@ -107,32 +107,28 @@ internal class LpRetainedDualLine(
     }
 
     // Finite bound flips consume part of the violation before a breakpoint stops the dual step.
-    fun proposal(
-        upper: Boolean, violation: Double, fundSort: ((Int) -> Boolean)? = null, onSortBypassed: (() -> Unit)? = null,
-    ): Proposal? {
+    fun proposal(upper: Boolean, violation: Double, fundSort: ((Int, Boolean) -> Boolean)? = null): Proposal? {
         val direction = if (upper) 1.0 else -1.0
         var count = 0
+        var first = -1
+        var largest = Double.NEGATIVE_INFINITY
         for (column in effects.indices) {
             if (effects[column] * direction > 0.0 ||
                 (basis.status[column] == VarStatus.FREE && effects[column] != 0.0)
-            ) columns[count++] = column
+            ) {
+                columns[count++] = column
+                if (fundSort != null) {
+                    if (first < 0 || ratio[column] < ratio[first]) first = column
+                    largest = maxOf(largest, ratio[column])
+                }
+            }
         }
-        if (count == 0 || fundSort?.invoke(count) == false) return null
-        if (onSortBypassed != null && count > 1) {
-            var first = columns[0]
-            var largest = ratio[first]
-            for (index in 1 until count) {
-                if (index % 256 == 0 && cancellation()) return null
-                val column = columns[index]
-                if (ratio[column] < ratio[first]) first = column
-                largest = maxOf(largest, ratio[column])
-            }
-            // Only the dual step is used on the numerical path. A tie can change the entering column alone.
-            if (ratio[first] == largest || displacement[first] >= violation) {
-                if (cancellation()) return null
-                onSortBypassed()
-                return proposalAt(first, upper, direction, 0.0 + violation * ratio[first])
-            }
+        // Only the dual step is used on the numerical path. A tie can change the entering column alone.
+        val bypassSort = first >= 0 && count > 1 && (ratio[first] == largest || displacement[first] >= violation)
+        if (count == 0 || fundSort?.invoke(count, bypassSort) == false) return null
+        if (bypassSort) {
+            if (cancellation()) return null
+            return proposalAt(first, upper, direction, 0.0 + violation * ratio[first])
         }
         val order = order ?: IntArray(point.numVars).also { this.order = it }
         val scratch = sortScratch ?: IntArray(point.numVars).also { sortScratch = it }

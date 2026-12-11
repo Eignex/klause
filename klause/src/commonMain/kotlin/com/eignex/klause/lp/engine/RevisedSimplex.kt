@@ -2619,7 +2619,7 @@ internal class RevisedSimplex(
             // Most columns do not enter either breakpoint list.
             var certificateWork = allowance - charge - if (screen) screeningWork else 0L
             var sortDeclined = false
-            val fundSort: ((Int) -> Boolean)? = if (meterSorts) { count ->
+            val fundSort: ((Int, Boolean) -> Boolean)? = if (meterSorts) { count, bypassSort ->
                 val passes = Int.SIZE_BITS - (count - 1).countLeadingZeroBits()
                 val work = 2L * count * passes
                 val funded = work <= certificateWork
@@ -2627,19 +2627,15 @@ internal class RevisedSimplex(
                     sortDeclined = true
                 } else if (work > 0L) {
                     certificateWork -= work
-                    observe(LpProbeMetrics(work, 0L, 0))
+                    observe(LpProbeMetrics(work, 0L, 0, sortBypassed = bypassSort))
                 }
                 funded
             } else null
             fun proposalDecline(): LpProbeDecline =
                 if (sortDeclined) LpProbeDecline.ALLOWANCE else LpProbeDecline.CERTIFICATE
-            val onSortBypassed: (() -> Unit)? =
-                if (meterSorts) { { observe(LpProbeMetrics(0L, 0L, 0, sortBypassed = true)) } } else null
-            val down = if (directions == LpProbeDirections.UP) null
-            else line.proposal(true, downViolation, fundSort, onSortBypassed)
+            val down = if (directions == LpProbeDirections.UP) null else line.proposal(true, downViolation, fundSort)
             if (down == null && !meterSorts) return decline(proposalDecline())
-            val up = if (directions == LpProbeDirections.DOWN) null
-            else line.proposal(false, upViolation, fundSort, onSortBypassed)
+            val up = if (directions == LpProbeDirections.DOWN) null else line.proposal(false, upViolation, fundSort)
             if (up == null && (!meterSorts || down == null)) return decline(proposalDecline())
             if (sortDeclined) observe(LpProbeMetrics(0L, 0L, 0, LpProbeDecline.ALLOWANCE))
             if (minimumGain != null) {
