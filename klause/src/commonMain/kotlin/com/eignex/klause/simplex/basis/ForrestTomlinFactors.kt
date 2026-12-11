@@ -1,5 +1,7 @@
 package com.eignex.klause.simplex.basis
 
+import com.eignex.klause.util.PrimaryWorkerStage
+import com.eignex.klause.util.measurePrimaryWorkerCost
 import com.eignex.koblas.SparseVector
 import com.eignex.koblas.koblas
 import kotlin.math.abs
@@ -105,12 +107,14 @@ internal class ForrestTomlinFactors private constructor(
     // Each pass of [update] is its own method: one body holding every loop is compiled again for each loop it
     // enters on-stack, at the cost of the whole body each time.
     fun update(pivot: Int, spike: BasisWorkspace, tolerance: Double): Boolean {
-        column.clear()
-        row.clear()
-        multipliers.clear()
-        columnProducts = 0L
-        rowProducts = 0L
-        copiedEntries = 0L
+        measurePrimaryWorkerCost(PrimaryWorkerStage.UPDATE_SCRATCH) {
+            column.clear()
+            row.clear()
+            multipliers.clear()
+            columnProducts = 0L
+            rowProducts = 0L
+            copiedEntries = 0L
+        }
         var published = false
         lastUpdateWork = null
         try {
@@ -132,25 +136,36 @@ internal class ForrestTomlinFactors private constructor(
     }
 
     private fun prepareAndPublishUpdate(pivot: Int, spike: BasisWorkspace, tolerance: Double): Boolean {
-        scatterSpike(spike)
-        val rows = rowsWithSpike(pivot)
-        row.load(rows[pivot])
+        measurePrimaryWorkerCost(PrimaryWorkerStage.UPDATE_SPIKE) { scatterSpike(spike) }
+        val rows = measurePrimaryWorkerCost(PrimaryWorkerStage.UPDATE_ROWS) {
+            rowsWithSpike(pivot).also { row.load(it[pivot]) }
+        }
         val order = upper.order
-        val position = order.indexOf(pivot)
-        eliminateSpikeRow(rows, order, position)
-        column.requireFinite()
-        multipliers.requireFinite()
-        val diagonal = row.values[pivot]
-        if (!diagonal.isFinite() || diagonal == 0.0 || abs(diagonal) < tolerance) return false
-        // Solves divide by the diagonal, so its reciprocal must be representable.
-        if (!(1.0 / diagonal).isFinite()) return false
-        rows[pivot] = BasisSlice(intArrayOf(pivot), doubleArrayOf(diagonal))
-        copiedEntries++
-        column.set(pivot, diagonal)
-        val columns = columnsWithSpike(pivot)
-        val nextOrder = pivotMovedLast(order, position, pivot)
-        val transform = ForrestTomlinRow(pivot, compact(multipliers), n)
-        val entries = columns.sumOf { it.count }
+        val position = measurePrimaryWorkerCost(PrimaryWorkerStage.UPDATE_ELIMINATE) {
+            order.indexOf(pivot).also { eliminateSpikeRow(rows, order, it) }
+        }
+        val diagonal = measurePrimaryWorkerCost(PrimaryWorkerStage.UPDATE_VERIFY) {
+            column.requireFinite()
+            multipliers.requireFinite()
+            val value = row.values[pivot]
+            if (!value.isFinite() || value == 0.0 || abs(value) < tolerance) return false
+            // Solves divide by the diagonal, so its reciprocal must be representable.
+            if (!(1.0 / value).isFinite()) return false
+            value
+        }
+        val columns = measurePrimaryWorkerCost(PrimaryWorkerStage.UPDATE_COLUMNS) {
+            rows[pivot] = BasisSlice(intArrayOf(pivot), doubleArrayOf(diagonal))
+            copiedEntries++
+            column.set(pivot, diagonal)
+            columnsWithSpike(pivot)
+        }
+        val nextOrder = measurePrimaryWorkerCost(PrimaryWorkerStage.UPDATE_ORDER_AND_TRANSFORM) {
+            pivotMovedLast(order, position, pivot)
+        }
+        val transform = measurePrimaryWorkerCost(PrimaryWorkerStage.UPDATE_ORDER_AND_TRANSFORM) {
+            ForrestTomlinRow(pivot, compact(multipliers), n)
+        }
+        val entries = measurePrimaryWorkerCost(PrimaryWorkerStage.UPDATE_COLUMNS) { columns.sumOf { it.count } }
         val report = ForrestTomlinWork(
             columnProducts,
             rowProducts,
@@ -159,14 +174,16 @@ internal class ForrestTomlinFactors private constructor(
             transformEntries + transform.entries.count,
         )
         // Forks retain published slices, so updates replace buffers only after the arithmetic is known finite.
-        transforms.add(transform)
-        upper.columns = columns
-        transpose.columns = rows
-        upper.order = nextOrder
-        transpose.order = nextOrder
-        upperEntries = entries
-        transformEntries = report.transformEntries
-        lastUpdateWork = report
+        measurePrimaryWorkerCost(PrimaryWorkerStage.UPDATE_PUBLISH) {
+            transforms.add(transform)
+            upper.columns = columns
+            transpose.columns = rows
+            upper.order = nextOrder
+            transpose.order = nextOrder
+            upperEntries = entries
+            transformEntries = report.transformEntries
+            lastUpdateWork = report
+        }
         return true
     }
 

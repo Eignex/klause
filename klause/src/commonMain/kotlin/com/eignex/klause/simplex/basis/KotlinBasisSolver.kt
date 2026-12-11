@@ -1,5 +1,8 @@
 package com.eignex.klause.simplex.basis
 
+import com.eignex.klause.util.PrimaryWorkerStage
+import com.eignex.klause.util.activePrimaryWorkerClock
+import com.eignex.klause.util.measurePrimaryWorkerCost
 import com.eignex.koblas.DenseVector
 import com.eignex.koblas.SparseMatrix
 import com.eignex.koblas.koblas
@@ -501,26 +504,32 @@ internal class KotlinBasisSolver private constructor(
     }
 
     override fun update(pivotRow: Int, entering: Int, spike: IndexedVector, pivotEta: IndexedVector?): BasisUpdate {
-        requireOpen()
-        require(pivotRow in 0 until n && entering in 0 until source.cols)
-        require(spike.size == n && (pivotEta == null || pivotEta.size == n))
-        workMeter.updateAttempt()
-        operationMeter.attempt(BasisOperationKind.UPDATE)
-        val current = cache ?: return declineUpdate(1)
-        val pivot = spike[pivotRow]
-        if (!pivot.isFinite() || pivot == 0.0 || abs(pivot) < policy.absoluteTolerance) return declineUpdate(1)
-        var usable = (1.0 / pivot).isFinite()
-        spike.forEachStored { _, value ->
-            if (!value.isFinite()) usable = false
-            if (value != 0.0) {
-                val ratio = value / pivot
-                if (!ratio.isFinite() || ratio == 0.0) usable = false
-            }
+        val clock = activePrimaryWorkerClock ?: return updateWithin(pivotRow, entering, spike, pivotEta)
+        val age = cache?.ft?.updateCount ?: 0
+        clock.beginBasisUpdate()
+        var outcome: BasisUpdate? = null
+        try {
+            outcome = updateWithin(pivotRow, entering, spike, pivotEta)
+            return outcome
+        } finally {
+            val report = lastUpdateWork.takeIf { cache?.ft?.updateCount != age }
+            clock.endBasisUpdate(pivotRow, entering, spike.count, age, outcome?.name ?: "EXCEPTION",
+                report?.columnProducts ?: 0L, report?.rowProducts ?: 0L, report?.copiedEntries ?: 0L)
+        }
+    }
+
+    private fun updateWithin(pivotRow: Int, entering: Int, spike: IndexedVector, pivotEta: IndexedVector?): BasisUpdate {
+        val current = measurePrimaryWorkerCost(PrimaryWorkerStage.UPDATE_VALIDATE) {
+            validateUpdate(pivotRow, entering, spike, pivotEta) ?: return declineUpdate(1)
         }
         val validationUnits = saturatedAdd(1, spike.count.toLong())
-        if (!usable) return declineUpdate(validationUnits)
-        mapped.load(spike, current.factors.symbolic.columnPosition)
-        val pivotLabel = current.factors.symbolic.columnPosition[pivotRow]
+        if (!measurePrimaryWorkerCost(PrimaryWorkerStage.UPDATE_VALIDATE) { usableSpike(spike, spike[pivotRow]) }) {
+            return declineUpdate(validationUnits)
+        }
+        val pivotLabel = measurePrimaryWorkerCost(PrimaryWorkerStage.UPDATE_MAP) {
+            mapped.load(spike, current.factors.symbolic.columnPosition)
+            current.factors.symbolic.columnPosition[pivotRow]
+        }
         val updated = try {
             current.ft.update(pivotLabel, mapped, policy.absoluteTolerance)
         } catch (failure: BasisArithmeticException) {
@@ -544,6 +553,28 @@ internal class KotlinBasisSolver private constructor(
         } else {
             BasisUpdate.APPLIED
         }
+    }
+
+    private fun validateUpdate(pivotRow: Int, entering: Int, spike: IndexedVector, pivotEta: IndexedVector?): BasisSolveCache? {
+        requireOpen()
+        require(pivotRow in 0 until n && entering in 0 until source.cols)
+        require(spike.size == n && (pivotEta == null || pivotEta.size == n))
+        workMeter.updateAttempt()
+        operationMeter.attempt(BasisOperationKind.UPDATE)
+        val pivot = spike[pivotRow]
+        return cache?.takeIf { pivot.isFinite() && pivot != 0.0 && abs(pivot) >= policy.absoluteTolerance }
+    }
+
+    private fun usableSpike(spike: IndexedVector, pivot: Double): Boolean {
+        var usable = (1.0 / pivot).isFinite()
+        spike.forEachStored { _, value ->
+            if (!value.isFinite()) usable = false
+            if (value != 0.0) {
+                val ratio = value / pivot
+                if (!ratio.isFinite() || ratio == 0.0) usable = false
+            }
+        }
+        return usable
     }
 
     internal val lastUpdateWork: ForrestTomlinWork? get() = cache?.ft?.lastUpdateWork

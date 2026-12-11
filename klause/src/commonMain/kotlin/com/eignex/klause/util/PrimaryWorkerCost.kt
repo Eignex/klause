@@ -10,6 +10,8 @@ internal enum class PrimaryWorkerStage {
     LP_PRICING, LP_DUAL_ROW, LP_DUAL_ENTERING, LP_DUAL_LEAVING, LP_DUAL_REFRESH,
     LP_DUAL_FEASIBILITY, LP_COLUMN_PRODUCTS, LP_RHS_SEATS, LP_BASIS_SOLVE_ADAPTER, LP_BASIS_FOLD,
     LP_BASIS_FTRAN, LP_BASIS_BTRAN, LP_BASIS_UPDATE, LP_FEASIBILITY_REPAIR, LP_FEASIBILITY_SCAN, LP_OUTPUT,
+    UPDATE_VALIDATE, UPDATE_MAP, UPDATE_SCRATCH, UPDATE_SPIKE, UPDATE_ROWS, UPDATE_ELIMINATE,
+    UPDATE_VERIFY, UPDATE_COLUMNS, UPDATE_ORDER_AND_TRANSFORM, UPDATE_PUBLISH,
 }
 
 internal class PrimaryWorkerClock {
@@ -25,6 +27,8 @@ internal class PrimaryWorkerClock {
     private val queryStartElapsed = LongArray(PrimaryWorkerStage.entries.size)
     private val queryStartCalls = IntArray(PrimaryWorkerStage.entries.size)
     private val queries = ArrayList<QueryObservation>()
+    private val updateStartElapsed = LongArray(PrimaryWorkerStage.entries.size)
+    private val updates = ArrayList<UpdateObservation>()
     var transitionNanos = 0L
         private set
 
@@ -33,6 +37,11 @@ internal class PrimaryWorkerClock {
     private class QueryObservation(
         val check: Int, val claim: String, val verdict: String, val point: Boolean, val reused: Boolean,
         val pivots: Int, val work: Long, val elapsed: LongArray, val calls: IntArray,
+    )
+
+    private class UpdateObservation(
+        val check: Int, val slot: Int, val entering: Int, val support: Int, val age: Int, val outcome: String,
+        val columnProducts: Long, val rowProducts: Long, val copiedEntries: Long, val elapsed: LongArray,
     )
 
     private fun charge(): Long {
@@ -84,6 +93,20 @@ internal class PrimaryWorkerClock {
             IntArray(calls.size) { calls[it] - queryStartCalls[it] })
     }
 
+    fun beginBasisUpdate() {
+        charge()
+        elapsed.copyInto(updateStartElapsed)
+    }
+
+    fun endBasisUpdate(
+        slot: Int, entering: Int, support: Int, age: Int, outcome: String,
+        columnProducts: Long, rowProducts: Long, copiedEntries: Long,
+    ) {
+        charge()
+        updates += UpdateObservation(checks, slot, entering, support, age, outcome,
+            columnProducts, rowProducts, copiedEntries, LongArray(elapsed.size) { elapsed[it] - updateStartElapsed[it] })
+    }
+
     private fun buckets(times: LongArray, visits: IntArray): String = PrimaryWorkerStage.entries
         .filter { times[it.ordinal] > 0L || visits[it.ordinal] > 0 }
         .joinToString(",") { "${it.name}:${visits[it.ordinal]}:${times[it.ordinal]}" }
@@ -101,6 +124,14 @@ internal class PrimaryWorkerClock {
             println("PRIMARY_WORKER_QUERY phase=$phase slice=$slice query=${index + 1} check=${query.check} " +
                 "claim=${query.claim} verdict=${query.verdict} point=${query.point} reused=${query.reused} " +
                 "pivots=${query.pivots} work=${query.work} stages=$costs")
+        }
+        for ((index, update) in updates.withIndex()) {
+            val stages = PrimaryWorkerStage.entries.filter { update.elapsed[it.ordinal] > 0L }
+                .joinToString(",") { "${it.name}:${update.elapsed[it.ordinal]}" }
+            println("PRIMARY_WORKER_BASIS_UPDATE phase=$phase slice=$slice update=${index + 1} check=${update.check} " +
+                "slot=${update.slot} entering=${update.entering} support=${update.support} age=${update.age} " +
+                "outcome=${update.outcome} columnProducts=${update.columnProducts} rowProducts=${update.rowProducts} " +
+                "copiedEntries=${update.copiedEntries} stages=$stages")
         }
     }
 
