@@ -186,6 +186,7 @@ private class RefinementRun(
         output: RefinedCandidate,
         factors: ExactBasisCache,
         reconstructInitial: Boolean = true,
+        feasibilityColumn: Int? = null,
         sufficient: (RefinedCandidate) -> Boolean = { it.attained || it.conflict != null },
     ) {
         if (duals.size != a.source.m) meter.stop(LpRefinementDecline.CANDIDATE)
@@ -239,6 +240,8 @@ private class RefinementRun(
                         ),
                     )
                 }
+                val changedHeading = feasibilityColumn != null && attempt.first.lastPivots > 0 &&
+                    basis?.basicVars?.contentEquals(float.basis.basicVars) != true
                 basis = float.basis
                 output.basis = basis
                 output.dual = y
@@ -256,6 +259,15 @@ private class RefinementRun(
                 output.accept(check(a, primalCandidate, y, basis, reconstruct), pointBasis = pointUsesBasis)
                 if (reconstruct) nextReconstruction = nextReconstructionRound(round)
                 if (sufficient(output)) break
+                if (feasibilityColumn != null && changedHeading && output.bound?.value == BigFraction.MINUS_ONE) {
+                    val witness = auxiliaryBasisPoint(a.model, float.basis, factors, feasibilityColumn)
+                    if (witness != null) {
+                        output.acceptPoint(witness, basis = true)
+                        output.usedBasis = true
+                        output.luAttempted = true
+                        break
+                    }
+                }
                 if (stalls >= 2) {
                     if (!output.luAttempted) exactCandidate(a, requireNotNull(basis), factors, output)
                     break
@@ -351,6 +363,20 @@ private class RefinementRun(
             output.dual = factors.solve(authority, authority.costs, true, budget)
             output.dualUsesBasis = true
         }
+    }
+
+    private fun auxiliaryBasisPoint(
+        model: LpModel,
+        basis: Basis,
+        cache: ExactBasisCache,
+        column: Int,
+    ): ExactLpWitness? {
+        val limits = meter.basisLimits()
+        if (model.m > limits.factor.dimension) return null
+        val checked = verifyExactBasis(model, basis, cache = cache, cancellation = meter.token,
+            limits = limits, primalOnly = true)
+        meter.record(checked.metrics)
+        return checked.witness?.takeIf { it.primal[column] == BigFraction.ONE }
     }
 
     private fun checkBasis(
@@ -552,7 +578,7 @@ private class RefinementRun(
         val activity = source.activity(shifts)
         val h = source.rhs.indices.map { meter.add(source.rhs[it], activity[it].negated()) }
         val auxiliary = auxiliaryModel(source, shifts, h, recession = false)
-        val solved = auxiliary(auxiliary)
+        val solved = auxiliary(auxiliary, feasibilityColumn = source.source.numVars)
         val point = solved.point
         if (point != null && point.primal[source.source.numVars] == BigFraction.ONE) {
             val x = source.bounds.indices.map { meter.add(shifts[it], point.primal[it]) }
@@ -588,7 +614,7 @@ private class RefinementRun(
         return ray to solved.pointUsesBasis
     }
 
-    private fun auxiliary(model: ExactLpModel): RefinedCandidate {
+    private fun auxiliary(model: ExactLpModel, feasibilityColumn: Int? = null): RefinedCandidate {
         meter.metrics = meter.metrics.copy(auxiliaries = meter.metrics.auxiliaries + 1)
         val output = RefinedCandidate()
         withChild(refinementWorking(source.state, model, meter), null) { scope, allowance ->
@@ -596,7 +622,9 @@ private class RefinementRun(
             val result = attempt?.second ?: return@withChild
             val a = RefinementAuthority(scope.state, meter)
             val factors = ExactBasisCache()
-            improve(a, result.primal, result.duals, result.basis, scope, output, factors)
+            // A checked unit point can be mapped back to the source after a correction changes its basis.
+            improve(a, result.primal, result.duals, result.basis, scope, output, factors,
+                feasibilityColumn = feasibilityColumn)
             if (!output.attained && !output.luAttempted) exactCandidate(a, result.basis, factors, output)
             if (output.dual != null && output.bound?.value?.let { it > BigFraction.MINUS_ONE } == true) {
                 // Exact BTRAN can annihilate source free columns that an IEEE dual misses.
