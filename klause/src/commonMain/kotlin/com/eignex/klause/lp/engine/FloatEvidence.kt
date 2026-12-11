@@ -305,7 +305,7 @@ private fun magnitudeAbove(value: BigFraction): Double? =
 // Rows as equalities Σ a(i, j)·z(j) + s(i) = b(i) with their activity extremes, implying a column's range from the
 // other columns' bounds. Implied bounds include the rounding of their operands, so cancellation cannot understate a
 // range.
-internal class RowView(private val exact: FloatEvidenceModel) {
+internal class RowView(private val exact: FloatEvidenceModel, keepMembers: Boolean = true) {
     private val lower = DoubleArray(exact.numVars) { exact.lower(it) }
     private val upper = DoubleArray(exact.numVars) { exact.upper(it) }
 
@@ -320,7 +320,7 @@ internal class RowView(private val exact: FloatEvidenceModel) {
     private val terms = IntArray(exact.m)
 
     // Each row's terms as `column shl 1` plus one when the coefficient is positive, its slack included.
-    private val members = Array(exact.m) { IntArrayList() }
+    private val members = if (keepMembers) Array(exact.m) { IntArrayList() } else null
 
     init {
         for (i in 0 until exact.m) add(i, exact.n + i, 1.0)
@@ -358,7 +358,7 @@ internal class RowView(private val exact: FloatEvidenceModel) {
             cache[slot] = CITED_ALL
             return
         }
-        val terms = members[implied.row]
+        val terms = checkNotNull(members)[implied.row]
         for (k in 0 until terms.size) {
             if (terms[k] ushr 1 == j) cache[slot] = terms[k] else citeRead(terms[k], fromMost, cite)
         }
@@ -371,7 +371,7 @@ internal class RowView(private val exact: FloatEvidenceModel) {
     }
 
     private fun add(i: Int, j: Int, a: Double) {
-        members[i].add((j shl 1) or if (a > 0) 1 else 0)
+        members?.get(i)?.add((j shl 1) or if (a > 0) 1 else 0)
         val low = if (a > 0) a * lower[j] else a * upper[j]
         val high = if (a > 0) a * upper[j] else a * lower[j]
         // A subnormal coefficient carries no relative accuracy, so its term is as good as unbounded.
@@ -601,14 +601,23 @@ internal class FloatDeductionCertificate private constructor(
         return if (steps < Long.MAX_VALUE.toDouble()) steps.toLong() else null
     }
 
-    internal class ChildBounds(private val model: LpModel, private val meter: LpProjectionMeter) {
+    internal class ChildBounds(
+        private val model: LpModel,
+        private val meter: LpProjectionMeter,
+        private val retainDeductions: Boolean = true,
+    ) {
         private val entries = (model.doubleView?.colPtr ?: model.csc.colPtr)[model.n].toLong()
 
         // A row-implied interval for the parent holds in both restricted children.
         private val parentRows = lazy {
-            meter.reserve(8L * entries + 8L * model.numVars + 12L * model.m,
-                24L * entries + 48L * model.numVars + 72L * model.m, matrix = false)
-            RowView(FloatEvidenceModel(model))
+            if (retainDeductions) {
+                meter.reserve(8L * entries + 8L * model.numVars + 12L * model.m,
+                    24L * entries + 48L * model.numVars + 72L * model.m, matrix = false)
+            } else {
+                meter.reserve(7L * entries + 8L * model.numVars + 11L * model.m,
+                    20L * entries + 48L * model.numVars + 48L * model.m, matrix = false)
+            }
+            RowView(FloatEvidenceModel(model), keepMembers = retainDeductions)
         }
 
         fun lowerBound(y: DoubleArray, side: FloatChildSide): Double? {
@@ -617,14 +626,21 @@ internal class FloatDeductionCertificate private constructor(
             ) return null
             val view = FloatEvidenceModel(model, side)
             if (view.lower(side.column) > view.upper(side.column)) return null
-            meter.reserve(4L * entries + 12L * model.numVars + 8L * model.m,
-                64L * model.numVars + 24L * model.m, matrix = false)
+            if (retainDeductions) {
+                meter.reserve(4L * entries + 12L * model.numVars + 8L * model.m,
+                    64L * model.numVars + 24L * model.m, matrix = false)
+            } else {
+                meter.reserve(4L * entries + 10L * model.numVars + 8L * model.m,
+                    55L * model.numVars + 15L * model.m, matrix = false)
+            }
             val rows = lazy {
                 meter.reserve(8L * entries + 4L * model.numVars + 4L * model.m,
                     16L * model.numVars + 24L * model.m, matrix = false)
                 parentRows.value
             }
-            return build(view, rows, y, arrayOf("INPUT"), requireOpenSideSupport = false)?.lowerBound
+            return build(
+                view, rows, y, arrayOf("INPUT"), requireOpenSideSupport = false, retainDeductions = retainDeductions,
+            ) { _, _, _, _, _, lowerBound -> lowerBound }
         }
     }
 
@@ -639,18 +655,25 @@ internal class FloatDeductionCertificate private constructor(
         ): FloatDeductionCertificate? {
             val timer = LpPhaseTimer(observer, LpSolvePhase.NODE_DEDUCTION)
             val declined = arrayOf("INPUT")
-            val certificate = if (node.finite) build(node.evidence, node.rows, y, declined, requireOpenSideSupport)
-            else null
+            val certificate = if (node.finite) {
+                build(
+                    node.evidence, node.rows, y, declined, requireOpenSideSupport, retainDeductions = true,
+                ) { checkedModel, duals, reduced, sides, citedRows, lowerBound ->
+                    FloatDeductionCertificate(checkedModel, duals, checkNotNull(reduced), checkNotNull(sides),
+                        checkNotNull(citedRows), lowerBound)
+                }
+            } else null
             return certificate.also {
                 timer.finish(if (it != null) "FLOAT_COMPLETE" else "FLOAT_${declined[0]}")
             }
         }
 
         @Suppress("ReturnCount", "CyclomaticComplexMethod", "LongMethod")
-        private fun build(
+        private fun <T> build(
             view: FloatEvidenceModel, rows: Lazy<RowView>, y: DoubleArray, declined: Array<String>,
-            requireOpenSideSupport: Boolean,
-        ): FloatDeductionCertificate? {
+            requireOpenSideSupport: Boolean, retainDeductions: Boolean,
+            finish: (LpModel, DoubleArray, DoubleArray?, ByteArray?, BooleanArray?, Double) -> T,
+        ): T? {
             val model = view.model
             if (y.size != model.m) return null
             val scale = view.scale
@@ -663,10 +686,10 @@ internal class FloatDeductionCertificate private constructor(
                 magnitude += abs(duals[i] * view.rhs(i))
             }
             var margin = 0.0
-            val reduced = DoubleArray(view.numVars)
-            val sides = ByteArray(view.numVars)
-            val citedRows = BooleanArray(view.m)
-            val cache = IntArray(2 * view.m) { NONE_CITED }
+            val reduced = if (retainDeductions) DoubleArray(view.numVars) else null
+            val sides = if (retainDeductions) ByteArray(view.numVars) else null
+            val citedRows = if (retainDeductions) BooleanArray(view.m) else null
+            val cache = if (retainDeductions) IntArray(2 * view.m) { NONE_CITED } else null
             val openSideArithmetic = if (requireOpenSideSupport) ExactDoubleArithmetic() else null
             val unsupported = if (requireOpenSideSupport) Double.NaN else 0.0
 
@@ -674,9 +697,11 @@ internal class FloatDeductionCertificate private constructor(
             // reads are cited.
             fun implied(j: Int, lowSide: Boolean): Double? {
                 val implied = rows.value.impliedBy(j, lowSide) ?: return null
-                citedRows[implied.row] = true
-                rows.value.citeReads(implied, j, lowSide, cache) { column, side ->
-                    sides[column] = (sides[column].toInt() or side).toByte()
+                if (citedRows != null && sides != null && cache != null) {
+                    citedRows[implied.row] = true
+                    rows.value.citeReads(implied, j, lowSide, cache) { column, side ->
+                        sides[column] = (sides[column].toInt() or side).toByte()
+                    }
                 }
                 return implied.value
             }
@@ -692,7 +717,7 @@ internal class FloatDeductionCertificate private constructor(
                     value += d * side
                     magnitude += abs(d * side)
                     margin += error * abs(side)
-                    if (boxed.isFinite()) reduced[j] = d / scale
+                    if (boxed.isFinite()) reduced?.set(j, d / scale)
                     continue
                 }
                 // A sign within rounding prices both sides, and the finite box sides are cited. Source reboxing
@@ -705,7 +730,7 @@ internal class FloatDeductionCertificate private constructor(
                     return null
                 }
                 margin += (abs(d) + error) * max(abs(low), abs(high))
-                sides[j] = (sides[j].toInt() or finiteSides(view, j)).toByte()
+                if (sides != null) sides[j] = (sides[j].toInt() or finiteSides(view, j)).toByte()
             }
             margin += (view.numVars + view.m + 4) * UNIT_ROUNDOFF * magnitude
             val source = model.objectiveD(value - margin)
@@ -713,7 +738,7 @@ internal class FloatDeductionCertificate private constructor(
                 INTEGRAL_SLACK - INTEGRAL_SLACK_RELATIVE * abs(source)
             declined[0] = "NONFINITE"
             if (!lowerBound.isFinite()) return null
-            return FloatDeductionCertificate(model, duals, reduced, sides, citedRows, lowerBound)
+            return finish(model, duals, reduced, sides, citedRows, lowerBound)
         }
     }
 }

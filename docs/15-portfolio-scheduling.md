@@ -280,6 +280,11 @@ establishes neither exhaustion nor lost continuation, since repaying earlier sli
 debt can consume the entire offered allowance. Physical events do not make mixed
 numerical scheduling reproducible.
 
+A single-lane ordinary portfolio can offer its LP backtracking worker one
+follow-up segment after a charged numerical variable recommendation. The worker
+remains subject to the ordinary admission and slice budget. The intervening
+segment uses ordinary selection. Initial coverage and owed workers keep precedence.
+
 ### Reproducible diagnostics
 
 `portfolio-work=N` opts finite Boolean/integer portfolios into a single-lane
