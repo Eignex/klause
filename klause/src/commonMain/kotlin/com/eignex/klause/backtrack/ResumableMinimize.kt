@@ -1769,7 +1769,7 @@ internal class ResumableMinimize(
         }
 
         override fun onRestart() {
-            lpHints?.resetHistory()
+            lpHints?.resetHistory(searchRestart = true)
             restartRootTargetsPending = incumbents.current() == null &&
                 lpEngine.rootPrimalTargets?.components?.offered == true
             lpEngine.restartRootPrimalTargets()
@@ -1801,7 +1801,7 @@ internal class ResumableMinimize(
 
         override fun orderAlternatives(variable: VarRef, alternatives: List<SearchDecision>): List<SearchDecision> {
             val passive = lpHints?.orderAlternatives(variable, alternatives, params.cancellation) ?: alternatives
-            val ordered = lpHints?.orderCheckedHistory(lpEngine, session, variable, passive) ?: passive
+            val ordered = lpHints?.orderCheckedHistory(lpEngine, variable, passive) ?: passive
             if (sourcePreference != null) {
                 val first = ordered.firstOrNull()
                 if (first === alternatives.firstOrNull()) sourceDecision = first

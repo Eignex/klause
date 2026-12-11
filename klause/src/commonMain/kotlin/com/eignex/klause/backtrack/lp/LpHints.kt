@@ -67,8 +67,8 @@ internal class LpHints(
         checkedHistory?.pick(engine, session, baseline, ::value) ?: baseline
 
     fun orderCheckedHistory(
-        engine: LpEngine, session: PropagationSession, variable: VarRef, alternatives: List<SearchDecision>,
-    ): List<SearchDecision> = checkedHistory?.order(engine, session, variable, alternatives, ::value) ?: alternatives
+        engine: LpEngine, variable: VarRef, alternatives: List<SearchDecision>,
+    ): List<SearchDecision> = checkedHistory?.order(engine, variable, value(variable), alternatives) ?: alternatives
 
     fun chargedDecisionReceipt(cancelled: ExecutionControl): ((SearchDecision) -> Unit)? =
         checkedHistory?.let { history -> { decision -> history.recordChargedDecision(decision, cancelled) } }
@@ -386,8 +386,8 @@ internal class LpHints(
         }
     }
 
-    fun resetHistory() {
-        checkedHistory?.clear()
+    fun resetHistory(searchRestart: Boolean = false) {
+        checkedHistory?.clear(searchRestart)
         clearPassivePoint()
         if (scopeModel != null) {
             charge(2L)
