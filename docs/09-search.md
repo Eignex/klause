@@ -272,8 +272,9 @@ cutoff at a root even when other integer coordinates remain. Signed normalizatio
 uses exact arithmetic; a cutoff outside the learned word-sized kernel declines
 without changing ordinary objective bounds.
 
-Branch proposals determine the next exhaustive split. Component hints order its
-alternatives; source-bound atoms give arithmetic decisions stable Boolean names.
+Branch proposals determine the next exhaustive split, and component hints order its
+alternatives. Source-bound atoms give arithmetic decisions stable Boolean names.
+A registered finite bound enters the shared trail through its session-owned Boolean decision.
 
 ### Optimality gap
 
