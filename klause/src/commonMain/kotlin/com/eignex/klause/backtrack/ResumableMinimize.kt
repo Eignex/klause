@@ -118,6 +118,7 @@ internal sealed interface StepEvent {
 // Caps admitting a pooled or previous candidate (pin check and real completion), composed with the run's own
 // token: it bounds a run with budget to spare whose completion runs away.
 private val LP_VERIFY_BUDGET = 100.milliseconds
+private const val MAX_INCIDENT_FRAMES = 512
 
 // Branch-and-bound minimization over the shared SearchRun. Owns the incumbent, the LP-relaxation family (built
 // once, so warm starts roll across slices), objective-bound propagation and the stats sink lifecycle.
@@ -1781,7 +1782,7 @@ internal class ResumableMinimize(
     // LP guidance affects only branch order; the shared runner still owns every frame and retraction.
     private fun traceChargedIncident(decision: SearchDecision) {
         val trail = incidentTrail ?: return
-        if (trail.size >= 64) return
+        if (trail.size >= MAX_INCIDENT_FRAMES) return
         val owner = lpEngine.propagator.state ?: return
         val frame = lpHints?.traceIncidentCommit(decision, params.cancellation, owner) ?: return
         val depth = searchSession.decisionLevel
@@ -1789,7 +1790,7 @@ internal class ResumableMinimize(
         trail.add(IncidentTrailFrame(index, depth, decision, frame.deferred, owner))
         val farkas = frame.farkas
         params.onEvent?.invoke(SearchEvent.OrdinaryIncidentFrame(
-            index, depth, frame.cutoff, frame.firstFloor, frame.secondFloor, frame.firstPriced, frame.secondPriced,
+            index, depth, Double.POSITIVE_INFINITY, null, null, null, null,
             frame.ordinary, frame.deferred, farkas?.rays ?: 0, farkas?.lowerVotes ?: 0, farkas?.upperVotes ?: 0,
             farkas?.rival?.variable, farkas?.rival?.split,
         ))
@@ -1868,8 +1869,10 @@ internal class ResumableMinimize(
             if (sourcePreference != null) {
                 val first = ordered.firstOrNull()
                 if (first === alternatives.firstOrNull()) sourceDecision = first
-            } else if (tracesOrdinaryIncidents && checkNotNull(incidentTrail).size < 64 && ordered === alternatives) {
-                lpHints?.traceOrdinaryIncident(variable, ordered, session, objective, params.cancellation) {
+            } else if (tracesOrdinaryIncidents && checkNotNull(incidentTrail).size < MAX_INCIDENT_FRAMES &&
+                ordered === alternatives
+            ) {
+                lpHints?.traceOrdinaryIncident(variable, ordered, session, params.cancellation) {
                     lpEngine.propagator.state
                 }
             }

@@ -3,12 +3,10 @@ package com.eignex.klause.backtrack.lp
 import com.eignex.klause.lp.bounding.LpEngine
 import com.eignex.klause.lp.bounding.LpHintSink
 import com.eignex.klause.lp.engine.ExactLpModel
-import com.eignex.klause.lp.engine.FloatDeductionCertificate
 import com.eignex.klause.lp.engine.LpExactState
 import com.eignex.klause.lp.engine.LpScopedRows
 import com.eignex.klause.lp.relaxation.LpRelaxation
 import com.eignex.klause.propagation.PropagationSession
-import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.solver.search.VarRef
 import com.eignex.klause.util.ExecutionControl
@@ -42,15 +40,6 @@ internal class LpHints(
     private val farkasCensus = if (traceIncidentChoices) OrdinaryFarkasCensus() else null
     private var incidentPoint: LpRelaxation? = null
     private var incidentOwner: LpExactState? = null
-    private var incidentCertificate: FloatDeductionCertificate? = null
-
-    override val observesProjectedBoxPrices: Boolean get() = incidentTrace != null
-
-    override fun recordProjectedBoxPrices(relaxation: LpRelaxation, certificate: FloatDeductionCertificate) {
-        if (incidentPoint === relaxation && incidentOwner === relaxation.model.exactState) {
-            incidentCertificate = certificate
-        }
-    }
 
     override fun recordCitableFloatRay(relaxation: LpRelaxation, ray: LongArray) {
         farkasCensus?.record(relaxation, ray)
@@ -344,7 +333,6 @@ internal class LpHints(
             incidentTrace.clear()
             incidentPoint = null
             incidentOwner = null
-            incidentCertificate = null
         }
         val choice = passiveChoice ?: return
         choice.clear()
@@ -388,7 +376,6 @@ internal class LpHints(
         variable: VarRef,
         alternatives: List<SearchDecision>,
         session: PropagationSession,
-        objective: LinearObjective,
         cancelled: ExecutionControl,
         owner: () -> LpExactState?,
     ) {
@@ -396,8 +383,8 @@ internal class LpHints(
         val state = incidentOwner ?: return
         val relaxation = incidentPoint ?: return
         val stamp = solveStamp
-        trace.observe(variable, value(variable), alternatives, session, objective, cutoff, state, stamp,
-            relaxation, incidentCertificate, farkasCensus, ::value) {
+        trace.observe(variable, value(variable), alternatives, session, cutoff, state, stamp,
+            relaxation, farkasCensus, ::value) {
             !cancelled() && freshRecord && solveStamp == stamp &&
                 state === incidentOwner && state === incidentPoint?.model?.exactState && state === owner()
         }
@@ -489,10 +476,9 @@ internal class LpHints(
 
     override fun record(relaxation: LpRelaxation, primal: DoubleArray, duals: DoubleArray) {
         componentValues = null
-        if (incidentTrace != null && cutoff.isFinite()) {
+        if (incidentTrace != null && cutoff == Double.POSITIVE_INFINITY) {
             incidentTrace.clear()
             incidentOwner = null
-            incidentCertificate = null
             incidentPoint = relaxation
         }
         if (passiveChoice != null) {
