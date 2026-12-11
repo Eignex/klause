@@ -145,6 +145,7 @@ internal class DualSimplexPhase(
             var belowLower = false
             var pivotRow: IndexedVector
             var pivotRowNorm: Double
+            var correctedRow = -1
             while (true) {
                 r = recordExactLpStage("dual-leaving-price", depth) {
                     profiled(SimplexProfilePhase.PRICING) {
@@ -186,11 +187,19 @@ internal class DualSimplexPhase(
                 }
                 // Pivot row ρ = e_r^T B⁻¹ = B⁻ᵀ e_r, kept indexed: it is the hypersparse vector of a
                 // simplex iteration, and its true norm verifies the chosen Devex weight at no extra solve.
-                pivotRow = recordExactLpRootStage("dual-pivotal-transpose", depth) { operations.pivotalRow(r) }
+                val selection = when (correctedRow) {
+                    -1 -> "first-selection"
+                    r -> "same-row-after-correction"
+                    else -> "different-row-after-correction"
+                }
+                pivotRow = recordExactLpRootStage("dual-pivotal-transpose", depth, selection) {
+                    operations.pivotalRow(r)
+                }
                 pivotRowNorm = recordExactLpRootStage("dual-pivotal-norm", depth) { pivotRow.nrm2() }
                 val trueWeight = pivotRowNorm * pivotRowNorm
                 if (!(gamma[r] < DEVEX_WEIGHT_THRESHOLD * trueWeight)) break
                 pricingState.correctWeight(r, trueWeight)
+                correctedRow = r
                 profiled(SimplexProfilePhase.PRICING) { leavingPricing.correctWeight(r) }
                 observations.lastDevexWeightCorrections++
                 if (cancellation()) {
