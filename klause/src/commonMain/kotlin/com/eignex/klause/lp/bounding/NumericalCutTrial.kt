@@ -60,11 +60,6 @@ internal class NumericalCutTrial(source: NumericalMpsCutSource) {
         val threshold = cutoffValue.nextDown()
         val baselinePoint = upperObjective(baseline.objective + base.objectiveConstant.toDouble())
         if (grant <= 0L || (ordinaryBound == null && !(baselinePoint < threshold))) return false
-        val pricingDistance = NEAR_CUTOFF_FRACTION * maxOf(1.0, abs(cutoffValue))
-        if (!baselinePoint.isFinite() || cutoffValue - baselinePoint > pricingDistance) {
-            sink.lp.cutLifecycle.event(FAMILY, "FLOAT_RECEIVER_ADMISSION", "POINT_TOO_FAR")
-            return false
-        }
         consultations++
         val stats = sink.lp.cutLifecycle
         var family = FAMILY
@@ -265,7 +260,6 @@ internal class NumericalCutTrial(source: NumericalMpsCutSource) {
         private const val MAX_RECEIPTS = 4
         private const val MAX_WORK = 750_000L
         private const val MAX_SCAN_WORK = 60_000L
-        private const val NEAR_CUTOFF_FRACTION = 0.02
         private const val ALLOCATION = 8L * 1024 * 1024
     }
 }

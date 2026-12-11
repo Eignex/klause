@@ -32,11 +32,6 @@ class NumericalCutTrialTest {
         assertFalse(prunes(20.75, sourceCuts = true, offset = 20))
     }
 
-    @Test
-    fun `source cut admission should leave a distant ordinary point open`() {
-        assertFalse(prunes(0.65, sourceCuts = true, offset = 0))
-    }
-
     private fun prunes(cutoff: Double, sourceCuts: Boolean, offset: Int): Boolean {
         val policy = SemanticOverrides(feasibilityTolerance = SourceTolerance(
             absolute = SemanticRational.of(BIG_ONE, bigIntOf(10L)),
