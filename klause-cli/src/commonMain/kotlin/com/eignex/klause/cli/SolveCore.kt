@@ -542,6 +542,9 @@ internal object SolveCore {
 internal fun describeEvent(e: SearchEvent, t: Long, worker: String? = null): String {
     val who = worker?.let { " $it" }.orEmpty()
     return when (e) {
+        is SearchEvent.FiniteNearestChild ->
+            "[$t ms] finite-nearest-child$who applied=${e.applied} variable=${e.variable} split=${e.split}" +
+                " point=${e.point} cutoff=${e.cutoff}"
         is SearchEvent.BacktrackIncomplete ->
             "[$t ms]$who incomplete optimization: path=${e.path} stop=${e.stopCause}"
         is SearchEvent.BacktrackComponentStop -> e.stop.let {
