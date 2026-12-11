@@ -386,3 +386,10 @@ klause-generated-4646-v1/drift-256
 # Authenticated publication receipt SHA-256: 6cd5cc935f7f46533080b68b5ddbb1b23739281eb7e421530df64573f562466a
 klause-generated-4652-v3/lineage-a
 klause-generated-4652-v3/lineage-b
+
+# #3836 first use covers two independent cut selection families and their related encodings.
+# Reservation: https://github.com/Eignex/klause/pull/5164
+# Protocol freeze SHA-256: 961a6e57028c8cdc2d3e5100d0d16e70771004375bca61be3c0d09166902397e
+# Authenticated publication receipt SHA-256: d9f7313e78b2e699db7ba164f7b5a943a3ec28215cd26f6495098cc4d8011e93
+klause-generated-3836-v1/lineage-a
+klause-generated-3836-v1/lineage-b

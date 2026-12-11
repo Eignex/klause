@@ -1,13 +1,6 @@
 # Prospective source reservations; a name here does not establish untouched status.
 # Claim known related encodings with an owning issue before execution; retain eligibility evidence outside the repo.
 # Move executed sources to roadmap-exposed, including failed or unsuitable applicability screens.
-
-# #3836 holds these independently commissioned mixed-MPS confirmation lineages and their related encodings.
-# Scope: https://github.com/Eignex/klause/issues/3836#issuecomment-7617469420
-# Local custody claim SHA-256: 23fe9d435b9c56d035b319f4f8b7ba0b70423b144bffc5211aeecd0c206a4ebe
-klause-generated-3836-v1/lineage-a
-klause-generated-3836-v1/lineage-b
-
 miplib2017/neos-3068746-nene
 # #3843 ordinary-arithmetic confirmation owns neos-3068746-nene and the underlying
 # subsetcard random4reg-75 group, including all related encodings and permutations.
