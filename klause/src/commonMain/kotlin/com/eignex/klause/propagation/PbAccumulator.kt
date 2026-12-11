@@ -96,7 +96,12 @@ internal class PbAccumulator {
     fun addScaled(other: PbAccumulator, mulSelf: Long, mulOther: Long): Boolean =
         addScaled(other, bigIntOf(mulSelf), bigIntOf(mulOther))
 
-    fun addScaled(other: PbAccumulator, mulSelf: BigInt, mulOther: BigInt): Boolean {
+    fun addScaled(
+        other: PbAccumulator,
+        mulSelf: BigInt,
+        mulOther: BigInt,
+        coefficientChanged: ((Int, BigInt, BigInt) -> Unit)? = null,
+    ): Boolean {
         require(mulSelf > BIG_ZERO && mulOther > BIG_ZERO)
         for ((variable, coefficient) in coefficients) {
             budget?.scalar(coefficient, mulSelf)
@@ -108,8 +113,11 @@ internal class PbAccumulator {
         for ((variable, coefficient) in other.coefficients) {
             budget?.scalar(coefficient, mulOther)
             val scaled = coefficient * mulOther
-            budget?.scalar(coefOf(variable), scaled)
-            put(variable, coefOf(variable) + scaled)
+            val before = coefOf(variable)
+            budget?.scalar(before, scaled)
+            val after = before + scaled
+            put(variable, after)
+            coefficientChanged?.invoke(variable, before, after)
         }
         return true
     }
