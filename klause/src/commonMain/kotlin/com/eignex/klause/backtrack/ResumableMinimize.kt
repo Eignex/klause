@@ -2027,6 +2027,9 @@ internal class ResumableMinimize(
         override val nodePolicy: SearchNodePolicy = LpNodePolicy()
         override val lifecycle: SearchRunLifecycle get() = this
 
+        // Replaying a peer point bypasses the LP tree's alternative ordering.
+        private val replayPooledIncumbent: Boolean get() = !lpEngine.params.lpPlan.lbTreeSearch
+
         override fun onResume(context: SearchContext): SearchRunDisposition {
             val simplified = simplify(context, false)
             if (simplified != SearchRunDisposition.Continue) return simplified
@@ -2035,9 +2038,10 @@ internal class ResumableMinimize(
             val local = incumbents.current()
             if (params.valueSelector is SolutionGuided && (local != null || lpEngine.params.lpPlan.bounding)) {
                 pooledIncumbents?.poll()?.takeIf { local == null || it.objective < local.objective.display }?.let {
-                    brancher.importPooledSolution(it.assignment, guideValues = true, replay = local == null)
+                    val replay = local == null && replayPooledIncumbent
+                    brancher.importPooledSolution(it.assignment, guideValues = true, replay = replay)
                     params.branchObserver.observeGuidance(PooledGuidanceKind.IMPORT) {
-                        PooledGuidanceObservation(PooledGuidanceKind.IMPORT, local == null, "resume",
+                        PooledGuidanceObservation(PooledGuidanceKind.IMPORT, replay, "resume",
                             it.version, it.objective, local?.objective?.display,
                             local?.objective?.exact?.guidanceText(),
                             observedExternalCutoff, rootRoundingPending || rootLayoutPending)
@@ -2063,7 +2067,8 @@ internal class ResumableMinimize(
             if (simplified != SearchRunDisposition.Continue) return simplified
             // A restart is a root, so a pooled point replays from a consistent prefix when no local incumbent exists.
             pooledIncumbents?.poll()?.let {
-                brancher.importPooledSolution(it.assignment, replay = incumbents.current() == null)
+                val replay = replayPooledIncumbent && incumbents.current() == null
+                brancher.importPooledSolution(it.assignment, replay = replay)
             }
             return SearchRunDisposition.Continue
         }
