@@ -29,6 +29,7 @@ internal class PrimaryWorkerClock {
     private val certify = LongArray(elapsed.size)
     private var dualDepth = 0
     private var certifyDepth = 0
+    private var dualAndCertify = 0L
     private var active = PrimaryWorkerStage.OTHER
     private var last = 0L
 
@@ -38,6 +39,7 @@ internal class PrimaryWorkerClock {
         elapsed[active.ordinal] += duration
         if (dualDepth != 0) dual[active.ordinal] += duration
         if (certifyDepth != 0) certify[active.ordinal] += duration
+        if (dualDepth != 0 && certifyDepth != 0) dualAndCertify += duration
         last = now
         return now
     }
@@ -65,7 +67,7 @@ internal class PrimaryWorkerClock {
             .joinToString(",") { "${it.name}:${calls[it.ordinal]}:${elapsed[it.ordinal]}" }
         println("PRIMARY_WORKER_COST phase=$phase slice=$slices total=$total stages=$buckets")
         println("PRIMARY_LP_DETAIL phase=$phase slice=$slices dual=${breakdown(dual)} " +
-            "certify=${breakdown(certify)}")
+            "certify=${breakdown(certify)} overlap=$dualAndCertify")
     }
 
     private fun breakdown(buckets: LongArray): String = PrimaryWorkerStage.entries
