@@ -577,7 +577,13 @@ class Portfolio(
             val evaluationStarted = runTimeSource.markNow()
             val arm = claim.arm
             val worker = workers[arm]
-            claim.hadIncumbent = incumbent.current() != null
+            val enteringIncumbent = incumbent.current()
+            claim.hadIncumbent = enteringIncumbent != null
+            if (worker.label == "bt/conflictDriven" && onProgress != null) {
+                claim.nodeBudgetBefore = nodeBudget?.spent
+                claim.cutoffBitsBefore = incumbents.bound(enteringIncumbent).toRawBits()
+                claim.incumbentVersionBefore = enteringIncumbent?.version ?: 0L
+            }
             val opening = run.handles[arm] == null
             val armToken = segmentToken(worker, run.token, claim)
             val workerBound = {
@@ -899,6 +905,9 @@ class Portfolio(
         var initializationWork = 0L
         var selectedPhase = PortfolioPhase.FEASIBILITY
         var includesWorkRepayment = false
+        var nodeBudgetBefore: Long? = null
+        var cutoffBitsBefore: Long? = null
+        var incumbentVersionBefore: Long? = null
 
         fun verified(verdict: Verification<*, *>?) {
             if (verdict != null && verificationWork < Long.MAX_VALUE) verificationWork++
@@ -952,7 +961,8 @@ class Portfolio(
         ) {
             val observer = onProgress ?: return
             val observed = checkNotNull(observedContinuations)
-            if (claim.selectedPhase != PortfolioPhase.IMPROVEMENT || observed[claim.arm]) return
+            val traceGrant = claim.cutoffBitsBefore != null
+            if (!traceGrant && (claim.selectedPhase != PortfolioPhase.IMPROVEMENT || observed[claim.arm])) return
             observed[claim.arm] = true
             val repaid = (handle as? SliceWorkAccounting)?.repaidWork
             val outcome = when {
@@ -964,7 +974,8 @@ class Portfolio(
             }
             observer(PortfolioEvent.Continuation(claim.segment, claim.arm, workers[claim.arm].label,
                 retained, work, offeredMillis, claim.handleNodes, repaid, remainingMillis(token),
-                handle?.isDone, outcome))
+                handle?.isDone, outcome, claim.cutoffBitsBefore, claim.incumbentVersionBefore,
+                claim.nodeBudgetBefore, if (traceGrant) nodeBudget?.spent else null))
         }
 
         fun restrictAvailability(available: (Int) -> Boolean) {
@@ -1306,7 +1317,7 @@ class Portfolio(
             ).also { claim ->
                 claim.selectedPhase = if (feasibilityComplete) PortfolioPhase.IMPROVEMENT
                 else PortfolioPhase.FEASIBILITY
-                diagnostics?.onEvent?.invoke(PortfolioEvent.Selected(claim.segment, arm, workers[arm].label,
+                (diagnostics?.onEvent ?: onProgress)?.invoke(PortfolioEvent.Selected(claim.segment, arm, workers[arm].label,
                     claim.sliceWork))
             }
         }
@@ -1527,7 +1538,7 @@ class Portfolio(
             val charge = searchCharge + minOf(checking, Long.MAX_VALUE - searchCharge)
             armWork[arm] += charge
             chargedWork += minOf(charge, Long.MAX_VALUE - chargedWork)
-            diagnostics?.onEvent?.invoke(PortfolioEvent.Charged(claim.segment, arm, work, checking, charge, failed))
+            (diagnostics?.onEvent ?: onProgress)?.invoke(PortfolioEvent.Charged(claim.segment, arm, work, checking, charge, failed))
             val observer = if (workers[arm].auxiliaryProof) checkNotNull(proofProgress) else progress
             if (newSearch) observer.startSearch(arm)
             if (stats != null) {

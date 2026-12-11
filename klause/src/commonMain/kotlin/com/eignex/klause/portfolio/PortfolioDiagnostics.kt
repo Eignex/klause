@@ -66,6 +66,10 @@ sealed interface PortfolioEvent {
         val done: Boolean?,
         /** Return disposition; a paused observation does not establish why a frontier remains open. */
         val outcome: String,
+        val cutoffBitsBefore: Long? = null,
+        val incumbentVersionBefore: Long? = null,
+        val nodeBudgetBefore: Long? = null,
+        val nodeBudgetAfter: Long? = null,
     ) : PortfolioEvent
 
     /** Physical lifecycle observation; separate from deterministic finite work traces. */
