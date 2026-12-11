@@ -13,11 +13,11 @@ val koblasJvmArgs = buildList {
 }
 
 val koblasPins = mapOf(
-    "koblas" to "0.1.1-20261210.125626-363",
-    "koblas-jvm" to "0.1.1-20261210.125626-366",
-    "koblas-linuxx64" to "0.1.1-20261210.125626-361",
-    "koblas-linuxarm64" to "0.1.1-20261210.125626-363",
-    "koblas-macosarm64" to "0.1.1-20261210.125626-385",
+    "koblas" to "0.1.1-20261211.015701-364",
+    "koblas-jvm" to "0.1.1-20261211.015701-367",
+    "koblas-linuxx64" to "0.1.1-20261211.015701-362",
+    "koblas-linuxarm64" to "0.1.1-20261211.015701-364",
+    "koblas-macosarm64" to "0.1.1-20261211.015701-386",
 )
 
 val skemaPins = listOf("skema", "skema-jvm", "skema-linuxx64", "skema-linuxarm64", "skema-macosarm64")
