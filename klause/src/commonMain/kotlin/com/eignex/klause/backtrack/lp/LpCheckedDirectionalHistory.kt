@@ -21,7 +21,7 @@ internal class LpCheckedDirectionalHistory(
         val decision: SearchDecision,
         val depth: Int,
         val parentBound: Double,
-        val paidBound: Double,
+        val paidBound: Double?,
         val credit: String,
     ) {
         var entered = false
@@ -258,7 +258,9 @@ internal class LpCheckedDirectionalHistory(
             val firstCheckIndex = if (firstIsUp) 1 else 0
             var successfulChecks = 0
             var savedCertificateWork = 0L
-            val checked = initialize(engine, current, variable, value) { metrics ->
+            val checked = initialize(engine, current, variable, value,
+                ordinaryFirstUp = firstIsUp.takeIf { firstCanTrain },
+            ) { metrics ->
                 if (metrics.completed == 1) {
                     if (successfulChecks == firstCheckIndex) {
                         savedCertificateWork = metrics.certificateWork
@@ -266,10 +268,10 @@ internal class LpCheckedDirectionalHistory(
                     successfulChecks++
                 }
             }
-            if (firstCanTrain && checked?.down != null && checked.up != null) {
+            if (firstCanTrain && checked != null && (checked.deferredFirst || checked.down != null && checked.up != null)) {
                 val paidBound = if (firstIsUp) checked.up else checked.down
                 charge(4L)
-                val credit = engine.numericalImmediateChildCredit(savedCertificateWork)
+                val credit = if (checked.deferredFirst) "DEFERRED" else engine.numericalImmediateChildCredit(savedCertificateWork)
                 ordinaryChildTrial = OrdinaryChildTrial(current, first, depth + 1, pointBound, paidBound, credit)
                 report("ORDINARY_CHILD_OFFER")
                 report("ORDINARY_CHILD_CREDIT_OFFER_${credit}_SAVE_$savedCertificateWork")
@@ -306,6 +308,7 @@ internal class LpCheckedDirectionalHistory(
 
     private fun initialize(
         engine: LpEngine, current: LpRelaxation, variable: VarRef, value: Double, retainDeductions: Boolean = true,
+        ordinaryFirstUp: Boolean? = null,
         onCheck: ((LpProbeMetrics) -> Unit)? = null,
     ): LpNumericalDirectionalBounds? {
         val anchor = current.model.exactState?.boundSnapshotIdentity ?: return null
@@ -337,7 +340,7 @@ internal class LpCheckedDirectionalHistory(
         report("PROBE_OFFER_" + missing.name)
         val split = floor(value).toLong()
         val checked = engine.checkNumericalBranch(
-            current.model, column, split, allowance, missing, retainDeductions,
+            current.model, column, split, allowance, missing, retainDeductions, ordinaryFirstUp,
         ) { metrics ->
             probeWork += metrics.work
             metrics.decline?.let { report("PROBE_DECLINE_" + it.name) }
@@ -391,8 +394,13 @@ internal class LpCheckedDirectionalHistory(
     }
 
     private fun compareBounds(trial: OrdinaryChildTrial, bound: Double): String {
-        val paidGain = trial.paidBound - trial.parentBound
         val ordinaryGain = bound - trial.parentBound
+        val paidBound = trial.paidBound ?: return when {
+            !ordinaryGain.isFinite() || ordinaryGain < 0.0 -> "UNUSABLE"
+            ordinaryGain == 0.0 -> "ENTERED_ZERO"
+            else -> "ENTERED_POSITIVE"
+        }
+        val paidGain = paidBound - trial.parentBound
         if (!paidGain.isFinite() || !ordinaryGain.isFinite() || minOf(paidGain, ordinaryGain) < 0.0) return "UNUSABLE"
         if (paidGain == 0.0 && ordinaryGain == 0.0) return "AGREE_ZERO"
         return if (maxOf(paidGain, ordinaryGain) <= 2.0 * minOf(paidGain, ordinaryGain)) "AGREE_POSITIVE"

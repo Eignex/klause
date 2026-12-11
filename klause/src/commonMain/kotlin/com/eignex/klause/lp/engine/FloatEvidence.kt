@@ -648,6 +648,7 @@ internal class FloatDeductionCertificate private constructor(
         private val retainDeductions: Boolean = true,
     ) {
         private val entries = (model.doubleView?.colPtr ?: model.csc.colPtr)[model.n].toLong()
+        val minimumWork = 4L * entries + (if (retainDeductions) 12L else 10L) * model.numVars + 8L * model.m
 
         // A row-implied interval for the parent holds in both restricted children.
         private val parentRows = lazy {
@@ -668,11 +669,9 @@ internal class FloatDeductionCertificate private constructor(
             val view = FloatEvidenceModel(model, side)
             if (view.lower(side.column) > view.upper(side.column)) return null
             if (retainDeductions) {
-                meter.reserve(4L * entries + 12L * model.numVars + 8L * model.m,
-                    64L * model.numVars + 24L * model.m, matrix = false)
+                meter.reserve(minimumWork, 64L * model.numVars + 24L * model.m, matrix = false)
             } else {
-                meter.reserve(4L * entries + 10L * model.numVars + 8L * model.m,
-                    55L * model.numVars + 15L * model.m, matrix = false)
+                meter.reserve(minimumWork, 55L * model.numVars + 15L * model.m, matrix = false)
             }
             val rows = lazy {
                 meter.reserve(8L * entries + 4L * model.numVars + 4L * model.m,

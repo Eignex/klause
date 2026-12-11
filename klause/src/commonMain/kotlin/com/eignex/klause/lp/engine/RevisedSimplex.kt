@@ -2542,6 +2542,7 @@ internal class RevisedSimplex(
     override fun numericalDirectionalBounds(
         point: LpModel, column: Int, split: Long, allowance: Long, minimumGain: Double?,
         token: ExecutionControl, directions: LpProbeDirections, retainDeductions: Boolean,
+        selectChecks: ((Long) -> LpProbeDirections)?,
         observe: (LpProbeMetrics) -> Unit,
     ): LpNumericalDirectionalBounds? {
         val basis = optimalBasis ?: run {
@@ -2550,7 +2551,7 @@ internal class RevisedSimplex(
         }
         return directionalBoundProposals(LpProbeSource(point, basis), column, split, allowance, minimumGain, true,
             token, observe, meterSorts = true, directions = directions) { _, down, up, work ->
-            checkNumericalDualPair(point, column, split, down, up, work, token, retainDeductions, observe)
+            checkNumericalDualPair(point, column, split, down, up, work, token, retainDeductions, selectChecks, observe)
         }
     }
 

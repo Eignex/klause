@@ -9,7 +9,7 @@ internal data class LpDirectionalValues(val down: Double, val up: Double)
 
 internal data class LpDirectionalBounds(val down: CertifiedLpBound, val up: CertifiedLpBound)
 
-internal data class LpNumericalDirectionalBounds(val down: Double?, val up: Double?)
+internal data class LpNumericalDirectionalBounds(val down: Double?, val up: Double?, val deferredFirst: Boolean = false)
 
 internal enum class LpProbeDirections { DOWN, UP, BOTH }
 
@@ -111,7 +111,8 @@ internal interface LpDirectionalValueSolver {
     fun numericalDirectionalBounds(
         point: LpModel, column: Int, split: Long, allowance: Long, minimumGain: Double?,
         token: ExecutionControl, directions: LpProbeDirections = LpProbeDirections.BOTH,
-        retainDeductions: Boolean = true, observe: (LpProbeMetrics) -> Unit,
+        retainDeductions: Boolean = true, selectChecks: ((Long) -> LpProbeDirections)? = null,
+        observe: (LpProbeMetrics) -> Unit,
     ): LpNumericalDirectionalBounds?
 }
 

@@ -1563,7 +1563,7 @@ internal class LpEngine(
 
     fun checkNumericalBranch(
         model: LpModel, column: Int, split: Long, allowance: Long, directions: LpProbeDirections,
-        retainDeductions: Boolean, observe: (LpProbeMetrics) -> Unit,
+        retainDeductions: Boolean, ordinaryFirstUp: Boolean?, observe: (LpProbeMetrics) -> Unit,
     ): LpNumericalDirectionalBounds? {
         if (!ownsCheckedBranchPoint(model)) return null
         val work = minOf(allowance, numericalBranchProbeAllowance())
@@ -1571,12 +1571,23 @@ internal class LpEngine(
         val stop = params.cancellation or ExecutionControl { lpWorkAllowanceSpent() }
         val report = sink.lp.certificationObserver(LpRoute.NODE)
         return propagator.numericalDirectionalBounds(
-            model, column, split, work, directions, stop, retainDeductions,
+            model, column, split, work, directions, stop, retainDeductions, ordinaryCreditSelector(ordinaryFirstUp),
         ) { metrics ->
             noteNodeOverhead(metrics.work)
             report.observePhase(LpPhaseMetrics(LpSolvePhase.NODE_DEDUCTION, "NUMERICAL_BRANCH_BOUND", 0L,
                 work = metrics.work, steps = metrics.completed))
             observe(metrics)
+        }
+    }
+
+    private fun ordinaryCreditSelector(firstUp: Boolean?): ((Long) -> LpProbeDirections)? {
+        if (firstUp == null || params.lpPlan.realResidual || sparseTrialActive) return null
+        return { each ->
+            val afterOne = saturatedAdd(totalSolveOps, each)
+            val afterBoth = saturatedAdd(afterOne, each)
+            if (nodeQueryFunding.wouldFundNextNode(afterOne) && !nodeQueryFunding.wouldFundNextNode(afterBoth)) {
+                if (firstUp) LpProbeDirections.DOWN else LpProbeDirections.UP
+            } else LpProbeDirections.BOTH
         }
     }
 

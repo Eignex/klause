@@ -121,10 +121,11 @@ internal class LpPropagator(
 
     fun numericalDirectionalBounds(
         model: LpModel, column: Int, split: Long, allowance: Long, directions: LpProbeDirections,
-        token: ExecutionControl, retainDeductions: Boolean, observe: (LpProbeMetrics) -> Unit,
+        token: ExecutionControl, retainDeductions: Boolean, selectChecks: ((Long) -> LpProbeDirections)?,
+        observe: (LpProbeMetrics) -> Unit,
     ): LpNumericalDirectionalBounds? =
         owner?.numericalDirectionalBounds(
-            model, column, split, allowance, null, token, directions, retainDeductions, observe,
+            model, column, split, allowance, null, token, directions, retainDeductions, selectChecks, observe,
         )
     internal fun accountPreparation(observer: (LpSolveMetrics) -> Unit) {
         check(owner == null)

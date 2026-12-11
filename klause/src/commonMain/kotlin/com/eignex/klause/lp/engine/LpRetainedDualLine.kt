@@ -194,7 +194,8 @@ internal fun certifyRetainedDualPair(
 internal fun checkNumericalDualPair(
     model: LpModel, column: Int, split: Long,
     down: LpRetainedDualLine.Proposal?, up: LpRetainedDualLine.Proposal?, allowance: Long,
-    cancellation: ExecutionControl, retainDeductions: Boolean, observe: (LpProbeMetrics) -> Unit,
+    cancellation: ExecutionControl, retainDeductions: Boolean, selectChecks: ((Long) -> LpProbeDirections)?,
+    observe: (LpProbeMetrics) -> Unit,
 ): LpNumericalDirectionalBounds? {
     val origin = model.exactState?.model?.column(column)?.origin?.exactLong() ?: return null
     val relative = subExact(split, origin)
@@ -202,6 +203,9 @@ internal fun checkNumericalDualPair(
     if (relative !in -exactLimit until exactLimit) return null
     val meter = LpProjectionMeter(allowance, minOf(allowance, Long.MAX_VALUE / 16L) * 16L, cancellation)
     val checker = FloatDeductionCertificate.ChildBounds(model, meter, retainDeductions)
+    val selected = if (down != null && up != null && checker.minimumWork <= allowance / 2L) {
+        selectChecks?.invoke(checker.minimumWork) ?: LpProbeDirections.BOTH
+    } else LpProbeDirections.BOTH
 
     fun child(dual: DoubleArray, endpoint: Long, upper: Boolean): Double? {
         if (cancellation()) {
@@ -225,7 +229,10 @@ internal fun checkNumericalDualPair(
             certificateWork = meter.work - workBefore, certificateAllocation = meter.allocation - bytesBefore))
         return bound.takeIf { decline == null }
     }
-    val below = down?.let { child(it.duals, relative, upper = true) }
-    val above = up?.takeIf { meter.decline == null }?.let { child(it.duals, relative + 1L, upper = false) }
-    return if (below == null && above == null) null else LpNumericalDirectionalBounds(below, above)
+    val below = down?.takeIf { selected != LpProbeDirections.UP }?.let { child(it.duals, relative, upper = true) }
+    val above = up?.takeIf { selected != LpProbeDirections.DOWN && meter.decline == null }
+        ?.let { child(it.duals, relative + 1L, upper = false) }
+    val deferredFirst = selected != LpProbeDirections.BOTH
+    return if (below == null && above == null && !deferredFirst) null
+    else LpNumericalDirectionalBounds(below, above, deferredFirst)
 }
