@@ -525,7 +525,9 @@ close. Funded working scopes use a single numerical owner for the correction
 basis and charge preparation and solves to the refinement allowance. Feasibility
 auxiliaries shift the box to contain zero and maximize
 `0 <= tau <= 1` with column `-b * tau`: a witness at one proves feasibility, and an
-exact bound below one refutes it.
+exact bound below one refutes it. Once the auxiliary certifies its bound at one,
+a correction that pivots to new basis headings can check that basis for a unit
+point. The mapped point still passes full source verification.
 
 Exhausting the correction rounds can retain a checked point or bound. Ordinary
 feasibility continuation looks for a missing point. A feasible real cell instead

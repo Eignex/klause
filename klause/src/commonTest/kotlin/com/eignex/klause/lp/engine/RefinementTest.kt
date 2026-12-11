@@ -159,6 +159,43 @@ class RefinementTest {
     }
 
     @Test
+    fun `a corrected auxiliary basis should recover the witness before another float solve`() {
+        val builder = LpBuilder()
+        val x = builder.addRealVar(0.0, 2.0)
+        builder.addRealRow(intArrayOf(x), doubleArrayOf(3.0), Relation.EQ, 1.0)
+        val state = LpExactState(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
+        val opening = Basis(
+            intArrayOf(3), arrayOf(VarStatus.AT_LOWER, VarStatus.FIXED, VarStatus.AT_UPPER, VarStatus.BASIC),
+        )
+        val corrected = Basis(
+            intArrayOf(0), arrayOf(VarStatus.BASIC, VarStatus.FIXED, VarStatus.AT_UPPER, VarStatus.FIXED),
+        )
+        var floatAttempts = 0
+        val factory = persistentDecorator { delegate ->
+            object : PersistentLpSolver by delegate {
+                override val lastPivots: Int get() = if (floatAttempts == 2) 1 else 0
+
+                override fun resolveBounds(allowance: LpFloatAllowance?): FloatLpResult? = solve(null)
+
+                override fun solve(warm: Basis?): FloatLpResult? = when (floatAttempts++) {
+                    0 -> FloatLpResult(opening, -1.0, doubleArrayOf(0.0), doubleArrayOf(0.0, 0.0, 1.0))
+                    1 -> FloatLpResult(corrected, 0.0, doubleArrayOf(0.0), DoubleArray(3), pivots = 1)
+                    else -> null
+                }
+            }
+        }
+        LpScopedSolver(state, context = LpSolveContext(engineFactory = factory)).use { owner ->
+            val result = refineLp(
+                assertNotNull(state.toWorkingModel()),
+                LpRefinementRequest(owner, owner.refinementCache, LpRefinementLimits()),
+                claim = LpClaim.FEASIBLE_COMPLETION,
+            )
+
+            assertEquals(listOf(BigFraction.of(BIG_ONE, bigIntOf(3))), assertNotNull(result.witness).primal)
+        }
+    }
+
+    @Test
     fun `residual correction should reach a fractional optimum including logical cost`() {
         val state = oneThirdState()
         LpScopedSolver(state).use { owner ->
