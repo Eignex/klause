@@ -635,8 +635,10 @@ internal class ResumableMinimize(
         ).also {
             it.conflictStats = sink.ca
             resources.own(AutoCloseable {
-                if (this@ResumableMinimize::run.isInitialized) run.releasePendingPropagation()
-                traversal.restartImports.release()
+                if (this@ResumableMinimize::run.isInitialized) {
+                    run.releasePendingPropagation()
+                    traversal.restartImports.release()
+                }
                 inprocessing?.reset()
                 if (::searchSession.isInitialized) searchSession.releaseLearning()
                 it.releaseRetainedState()
