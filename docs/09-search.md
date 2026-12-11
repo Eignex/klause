@@ -496,7 +496,7 @@ can fund a floating query for missing directions of one observed challenger.
 The same allowance funds initialization of the ordinary variable's missing
 directions until the first actionable child-order recommendation. The lower
 predicted gain leads the adjacent pair around the LP point. The search runner
-keeps both alternatives and records a changed choice after charging the first
+keeps both alternatives and records a changed choice with the first charged
 decision. Pooled point replay keeps precedence. `lp-directional-advice=false`
 pays for the same advice while keeping ordinary choices.
 

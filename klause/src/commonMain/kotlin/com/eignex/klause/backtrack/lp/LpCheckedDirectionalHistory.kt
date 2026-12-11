@@ -27,13 +27,13 @@ internal class LpCheckedDirectionalHistory(
     private var cutoff = Double.NaN
     private var expectedFirst: SearchDecision? = null
     private var proposedVariable: VarRef? = null
-    private var expectedVariable: SearchDecision? = null
+    private var expectedVariableAlternatives: List<SearchDecision>? = null
 
     fun beginNode(depth: Int, bound: Double) {
         cutoff = bound
         expectedFirst = null
         proposedVariable = null
-        expectedVariable = null
+        expectedVariableAlternatives = null
         point = null
         optimalPoint = null
         history.beginNode(depth)
@@ -82,14 +82,14 @@ internal class LpCheckedDirectionalHistory(
 
     fun recordChargedDecision(decision: SearchDecision, cancelled: ExecutionControl) {
         val expected = expectedFirst
-        val variable = expectedVariable
-        if (expected == null && variable == null) return
+        val variableAlternatives = expectedVariableAlternatives
+        if (expected == null && variableAlternatives == null) return
         expectedFirst = null
         proposedVariable = null
-        expectedVariable = null
+        expectedVariableAlternatives = null
         if (cancelled()) return
         if (decision === expected) report(if (apply) "SIDE_COMMIT_CHANGED" else "SIDE_COMMIT_WITHHELD")
-        if (decision === variable) {
+        if (variableAlternatives?.any { decision === it } == true) {
             report(if (apply && APPLY_VARIABLE) "VARIABLE_COMMIT_CHANGED" else "VARIABLE_COMMIT_WITHHELD")
         }
     }
@@ -193,7 +193,7 @@ internal class LpCheckedDirectionalHistory(
         engine: LpEngine, variable: VarRef, value: Double, alternatives: List<SearchDecision>,
     ): List<SearchDecision> {
         val ordered = orderChildren(engine, variable, value, alternatives)
-        if (proposedVariable == variable) expectedVariable = ordered.firstOrNull()
+        if (proposedVariable == variable && ordered.isNotEmpty()) expectedVariableAlternatives = ordered
         proposedVariable = null
         return ordered
     }
@@ -306,7 +306,7 @@ internal class LpCheckedDirectionalHistory(
         variableCensusParent = null
         expectedFirst = null
         proposedVariable = null
-        expectedVariable = null
+        expectedVariableAlternatives = null
     }
 
     private fun report(stage: String) = observe("NUMERICAL_CHECKED_HISTORY_" + stage)
