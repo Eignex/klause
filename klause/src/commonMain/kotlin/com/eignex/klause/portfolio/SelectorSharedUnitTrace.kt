@@ -3,6 +3,7 @@ package com.eignex.klause.portfolio
 import com.eignex.klause.factor.bool.ClausePropagator
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.SharedClause
+import com.eignex.klause.propagation.factorAt
 
 // Keep one receipt per identified unit. Factor ids can move during compaction, so match reasons by portable content.
 internal class SelectorSharedUnitTrace {
