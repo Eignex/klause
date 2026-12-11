@@ -11,12 +11,27 @@ import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.Int128
 import com.eignex.util.numbers.bigIntOf
 import kotlin.test.Test
+import kotlin.test.assertFalse
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class FloatEvidenceTest {
+    @Test
+    fun `a retained float ray can distinguish adjacent child boxes`() {
+        val builder = LpBuilder()
+        val x = builder.addVar(0, 4)
+        val y = builder.addVar(0, 3)
+        builder.addRow(intArrayOf(x, y), longArrayOf(1L, 1L), Relation.EQ, 5L)
+        val source = assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel())
+        val forecast = FloatRaySplitForecast(assertNotNull(LpExactState(source).toWorkingModel()))
+        val ray = doubleArrayOf(1.0)
+
+        assertTrue(forecast.refutes(ray, x, upper = true, 1L))
+        assertFalse(forecast.refutes(ray, x, upper = false, 2L))
+    }
+
     @Test
     fun `a child box raises the parent floor through other priced coordinates`() {
         val builder = LpBuilder()

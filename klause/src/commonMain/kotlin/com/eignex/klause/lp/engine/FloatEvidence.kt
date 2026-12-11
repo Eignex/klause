@@ -1009,6 +1009,21 @@ internal fun refutesInBox(
     return activity - most > FLOAT_EVIDENCE_TOLERANCE * magnitude
 }
 
+// The parent implications also hold under either adjacent child restriction.
+internal class FloatRaySplitForecast(private val model: LpModel) {
+    private val rows = lazy { RowView(FloatEvidenceModel(model)) }
+
+    fun refutes(ray: DoubleArray, column: Int, upper: Boolean, endpoint: Long): Boolean {
+        if (ray.size != model.m || column !in 0 until model.n) return false
+        val origin = model.exactState?.model?.column(column)?.origin?.exactLong() ?: return false
+        val limit = 1L shl 52
+        if (origin !in -limit..limit || endpoint !in -limit..limit) return false
+        val child = FloatEvidenceModel(model, FloatChildSide(column, upper, (endpoint - origin).toDouble()))
+        if (child.lower(column) > child.upper(column)) return false
+        return farkasSign(child, ray, rows) == 1
+    }
+}
+
 // +1 when ρ·rhs exceeds every ρ·A·z in the box by the margin, -1 when it falls below every one, else null; open sides
 // take their implied bounds from [rows].
 @Suppress("ReturnCount", "CyclomaticComplexMethod")

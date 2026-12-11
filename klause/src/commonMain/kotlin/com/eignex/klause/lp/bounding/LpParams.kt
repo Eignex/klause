@@ -64,6 +64,8 @@ internal interface LpHintSink {
 
     fun recordProjectedBoxPrices(relaxation: LpRelaxation, certificate: FloatDeductionCertificate) {}
 
+    fun recordCitableFloatRay(relaxation: LpRelaxation, ray: LongArray) {}
+
     fun recordInfeasible() {}
 
     fun recordComponentValues(relaxation: LpRelaxation, primal: DoubleArray) {}
