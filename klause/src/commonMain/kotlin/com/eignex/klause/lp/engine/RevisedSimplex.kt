@@ -2580,7 +2580,7 @@ internal class RevisedSimplex(
         if (slot < 0 || !(split.toDouble() < value && value < (split + 1L).toDouble())) {
             return decline(LpProbeDecline.SPLIT)
         }
-        val scale = numerical.sourceCoordinate(column, 1.0)
+        val scale = retainedSideScale(column) ?: return decline(LpProbeDecline.CHILD)
         val downViolation = (value - split.toDouble()) / scale
         val upViolation = ((split + 1L).toDouble() - value) / scale
         return retainedBoundProposals(basis, factors, slot, downViolation, upViolation, allowance, minimumGain != null,
@@ -2622,7 +2622,7 @@ internal class RevisedSimplex(
         observe(LpProbeMetrics(scanWork, 0L, 0))
         val slot = basis.basicVars.indexOf(column)
         if (slot < 0) return decline(LpProbeDecline.SPLIT)
-        val scale = numerical.sourceCoordinate(column, 1.0)
+        val scale = retainedSideScale(column) ?: return decline(LpProbeDecline.CHILD)
         val endpoint = side.number.approximation / scale
         val violation = if (upper) values[slot] - endpoint else endpoint - values[slot]
         if (!violation.isFinite() || violation <= tolerance) return decline(LpProbeDecline.SPLIT)
@@ -2630,7 +2630,7 @@ internal class RevisedSimplex(
         val directions = if (upper) LpProbeDirections.DOWN else LpProbeDirections.UP
         return retainedBoundProposals(basis, factors, slot, if (upper) violation else unused,
             if (upper) unused else violation, allowance - scanWork, true, true, token, observe,
-            meterSorts = true, directions) { down, up, certificateWork ->
+            meterSorts = true, directions = directions) { down, up, certificateWork ->
             val hint = checkNotNull(down ?: up)
             val objectiveScale = state.model.objective.scale.approximation
             val gain = hint.gain / objectiveScale
@@ -2647,8 +2647,14 @@ internal class RevisedSimplex(
             val work = certificateWork - objectiveWork
             val grant = LpCertificationGrant(work, minOf(work, Long.MAX_VALUE / 16L) * 16L)
             certifyRetainedBound(hint, grant, ReconstructionLimits(), policy, token, ProbeReconstructionMatrix(),
-                { meter -> state.probeGuardBound(column, upper, side, meter) }, observe)
+                { meter -> state.probeGuardBound(column, upper, side, meter) }, retainSupport = true, observe = observe)
         }
+    }
+
+    private fun retainedSideScale(column: Int): Double? = try {
+        numerical.sourceCoordinate(column, 1.0)
+    } catch (_: ArithmeticException) {
+        null
     }
 
     private fun <T> retainedBoundProposals(

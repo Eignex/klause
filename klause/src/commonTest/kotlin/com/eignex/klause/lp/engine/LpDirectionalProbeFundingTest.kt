@@ -39,15 +39,18 @@ class LpDirectionalProbeFundingTest {
         RevisedSimplex(model).use { solver ->
             val point = assertNotNull(solver.solve())
             val before = solver.lastMetrics
-            var work = 0L
+            val receipts = ArrayList<LpProbeMetrics>()
 
             val bound = solver.retainedGuardBound(root, model.n, false, ExactLpSide(ExactLpNumber.of(2L)), 20_000L,
-                ProductionLpCertificationPolicy, ExecutionControl.Never) { work += it.work }
+                ProductionLpCertificationPolicy, ExecutionControl.Never, receipts::add)
 
             assertEquals(-1.0, point.objective)
-            assertEquals(BigFraction.ZERO, assertNotNull(bound).value)
-            assertNotNull(bound.support)
-            assertTrue(work in 1L..20_000L)
+            assertEquals(BigFraction.ZERO, assertNotNull(bound,
+                "${point.basis.basicVars.contentToString()} ${point.basis.status.contentToString()} $receipts").value)
+            assertTrue(assertNotNull(bound.support).sides.any {
+                it.column == model.slackCol(0) && !it.upper && it.side.number.exactLong() == 2L && it.witness != null
+            })
+            assertTrue(receipts.sumOf { it.work } in 1L..20_000L)
             assertEquals(before, solver.lastMetrics)
             assertEquals(-1.0, solver.probeObjective(ExecutionControl.Never))
         }

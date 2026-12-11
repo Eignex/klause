@@ -1160,9 +1160,10 @@ internal fun certifyLpProbeBound(
     policy: LpCertificationPolicy,
     cancellation: ExecutionControl,
     probeMatrix: ProbeReconstructionMatrix,
+    retainSupport: Boolean = false,
 ): ReconstructedCertificate = certifyLpBoundOnlyWithin(
     state.model.n, state.model.m, duals, limits, cancellation, null, policy, basis,
-    preferBasis = true, compactBound = true,
+    preferBasis = true, compactBound = !retainSupport,
 ) { ReconstructionAuthority(state, it, probeMatrix) }
 
 private fun certifyLpBoundOnlyWithin(
