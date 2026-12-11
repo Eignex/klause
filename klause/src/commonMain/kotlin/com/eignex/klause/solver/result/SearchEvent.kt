@@ -12,6 +12,15 @@ import com.eignex.klause.solver.search.SearchStopCause
  * thread: keep them cheap and non-blocking, and don't touch engine state from them.
  */
 sealed interface SearchEvent {
+    /** A paid finite child-order proposal reached the charged decision boundary. */
+    data class FiniteNearestChild(
+        val applied: Boolean,
+        val variable: Int,
+        val split: Long,
+        val point: Double,
+        val cutoff: Double,
+    ) : SearchEvent
+
     /** Retained component-terminal provenance; it supplies no completeness or retry authority. */
     data class BacktrackComponentStop(
         /** First component-terminal observation, retained across slice rearming. */

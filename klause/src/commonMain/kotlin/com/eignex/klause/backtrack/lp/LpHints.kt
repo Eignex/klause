@@ -7,6 +7,7 @@ import com.eignex.klause.lp.engine.LpExactState
 import com.eignex.klause.lp.engine.LpScopedRows
 import com.eignex.klause.lp.relaxation.LpRelaxation
 import com.eignex.klause.propagation.PropagationSession
+import com.eignex.klause.solver.result.SearchEvent
 import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.solver.search.VarRef
 import com.eignex.klause.util.ExecutionControl
@@ -25,11 +26,13 @@ internal class LpHints(
     private val charge: (Long) -> Unit = {},
     private val applyAdvice: Boolean = true,
     numericalCheckedHistory: Boolean = false,
+    nearestChildTrial: Boolean = false,
 ) : LpHintSink {
     private val collect = directionalGains && numIntVars.toLong() + numBoolVars <= 8192L
     private val history = LpDirectionalHistory(observe, charge = charge)
     private val checkedHistory = if (numericalCheckedHistory) LpCheckedDirectionalHistory(applyAdvice, observe, charge)
     else null
+    private val nearestChild = if (nearestChildTrial) LpNearestChildTrial(applyAdvice, observe, charge) else null
     private val passiveChoice = if (collect) LpPassiveVariableChoice(applyAdvice, observe, charge) else null
     private val passiveValues = if (collect) LpPassiveValueChoice(applyAdvice, observe, charge) else null
     private val passiveCollection = if (collect) LpPassiveCollection(observe, charge) else null
@@ -75,6 +78,7 @@ internal class LpHints(
 
     override fun recordObjective(relaxation: LpRelaxation, objective: Double) {
         checkedHistory?.recordOptimum(relaxation)
+        nearestChild?.optimum(relaxation, objective)
         if (passiveChoice != null) {
             charge(2L)
             observe("PASSIVE_VARIABLE_OPTIMUM_CHECK")
@@ -168,6 +172,7 @@ internal class LpHints(
 
     fun branch(variable: VarRef) {
         checkedHistory?.branch(variable, value(variable))
+        nearestChild?.clearOffer()
         passiveValues?.clear()
         passiveCollection?.clear()
         passiveChoice?.branch(variable, if (passivePointCurrent()) solveStamp else -1)
@@ -314,6 +319,7 @@ internal class LpHints(
         passivePoint?.model?.exactState === passiveState
 
     private fun clearPassivePoint() {
+        nearestChild?.clear()
         val choice = passiveChoice ?: return
         choice.clear()
         passiveValues?.clear()
@@ -351,6 +357,20 @@ internal class LpHints(
         if (!collectReady || !current()) return alternatives
         return collection.select(variable, value(variable), alternatives, history, stamp, current)
     }
+
+    fun orderNearestChild(
+        variable: VarRef,
+        alternatives: List<SearchDecision>,
+        cancelled: ExecutionControl,
+        owner: () -> LpExactState?,
+    ): List<SearchDecision> =
+        nearestChild?.order(variable, value(variable), cutoff, alternatives, cancelled, owner) ?: alternatives
+
+    fun commitNearestChild(
+        decision: SearchDecision,
+        cancelled: ExecutionControl,
+        owner: LpExactState?,
+    ): SearchEvent.FiniteNearestChild? = nearestChild?.commit(decision, cancelled, owner)
 
     private fun value(variable: VarRef): Double = if (!freshRecord) Double.NaN else when (variable) {
         is VarRef.IntVar -> if (intStamp.getOrElse(variable.varId) { -1 } == solveStamp) {
@@ -429,6 +449,7 @@ internal class LpHints(
 
     override fun record(relaxation: LpRelaxation, primal: DoubleArray, duals: DoubleArray) {
         componentValues = null
+        nearestChild?.record(relaxation)
         if (passiveChoice != null) {
             charge(2L)
             observe("PASSIVE_VARIABLE_POINT")
