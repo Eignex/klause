@@ -25,8 +25,12 @@ internal class ForrestTomlinFactors private constructor(
     upperEntries: Int,
     transformEntries: Int,
 ) {
-    constructor(factors: LuFactors) : this(BasisTriangularMatrix(factors.upper),
-        BasisTriangularMatrix(factors.upperTranspose), factors.upper.nnz, mutableListOf(), factors.upper.nnz, 0)
+    constructor(factors: LuFactors) : this(factors, IntArray(factors.upper.rows) { it })
+
+    private constructor(factors: LuFactors, order: IntArray) : this(
+        BasisTriangularMatrix(factors.upper, order), BasisTriangularMatrix(factors.upperTranspose, order),
+        factors.upper.nnz, mutableListOf(), factors.upper.nnz, 0,
+    )
 
     private val n = upper.columns.size
     private val column = BasisWorkspace(n)
@@ -47,7 +51,6 @@ internal class ForrestTomlinFactors private constructor(
     fun fork(cancelled: () -> Boolean): ForrestTomlinFactors? {
         if (cancelled()) return null
         val copiedOrder = upper.order.copyOf()
-        if (!copiedOrder.contentEquals(transpose.order)) return null
         return try {
             fun copy(columns: Array<BasisSlice>): Array<BasisSlice> = Array(columns.size) { i ->
                 if (i % 128 == 0 && cancelled()) throw CopyStopped()
@@ -141,6 +144,7 @@ internal class ForrestTomlinFactors private constructor(
         row.load(rowEdits[pivot])
         val order = upper.order
         val position = order.indexOf(pivot)
+        check(position >= 0)
         eliminateSpikeRow(order, position)
         column.requireFinite()
         multipliers.requireFinite()
@@ -152,7 +156,6 @@ internal class ForrestTomlinFactors private constructor(
         copiedEntries++
         column.set(pivot, diagonal)
         stageColumnsWithSpike(pivot)
-        val nextOrder = pivotMovedLast(order, position, pivot)
         val transform = ForrestTomlinRow(pivot, compact(multipliers), n)
         val entries = upperEntries + columnEdits.entryChange()
         val report = ForrestTomlinWork(
@@ -166,8 +169,7 @@ internal class ForrestTomlinFactors private constructor(
         transforms.add(transform)
         columnEdits.publish()
         rowEdits.publish()
-        upper.order = nextOrder
-        transpose.order = nextOrder
+        movePivotLast(order, position, pivot)
         upperEntries = entries
         transformEntries = report.transformEntries
         lastUpdateWork = report
@@ -261,11 +263,9 @@ internal class ForrestTomlinFactors private constructor(
         }
     }
 
-    private fun pivotMovedLast(order: IntArray, position: Int, pivot: Int): IntArray {
-        val nextOrder = order.copyOf()
-        for (k in position until n - 1) nextOrder[k] = order[k + 1]
-        nextOrder[n - 1] = pivot
-        return nextOrder
+    private fun movePivotLast(order: IntArray, position: Int, pivot: Int) {
+        order.copyInto(order, position, position + 1)
+        order[n - 1] = pivot
     }
 
     private fun replace(slice: BasisSlice, index: Int, value: Double): BasisSlice {
