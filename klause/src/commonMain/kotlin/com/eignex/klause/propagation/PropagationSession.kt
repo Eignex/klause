@@ -1014,22 +1014,38 @@ class PropagationSession private constructor(
         captureAttachment: Boolean = false,
     ): PropagationResult =
         registerAndPropagate(base = state.undoTop, attachmentStage = if (captureAttachment) "row" else null) {
-            val before = state.work
-            try {
-                val factor = state.addLearnedIntegerRow(row, lbd)
-                state.selectorGrantTrace?.admitted(row, state)
-                if (scopeNextIntegerRow) {
-                    scopeNextIntegerRow = false
-                    if (decisionLevel > 0) {
-                        state.subtreeIntegerRowIndex = factor - state.baseFactorCount
-                        integerRowPublicationLevel = decisionLevel
-                    }
-                }
-                factor
-            } finally {
-                state.integerRowAttachmentWork += state.work - before
-            }
+            registerLearnedIntegerRow(row, lbd)
         }
+
+    private fun registerLearnedIntegerRow(row: IntegerConflictRow, lbd: Int): Int {
+        val before = state.work
+        try {
+            val factor = state.addLearnedIntegerRow(row, lbd)
+            state.selectorGrantTrace?.admitted(row, state)
+            if (scopeNextIntegerRow) {
+                scopeNextIntegerRow = false
+                if (decisionLevel > 0) {
+                    state.subtreeIntegerRowIndex = factor - state.baseFactorCount
+                    integerRowPublicationLevel = decisionLevel
+                }
+            }
+            return factor
+        } finally {
+            state.integerRowAttachmentWork += state.work - before
+        }
+    }
+
+    internal fun watchLearnedIntegerRow(row: IntegerConflictRow, lbd: Int) {
+        if (!state.integerRowAdmission) {
+            state.integerRowAdmissionsDeclined++
+            state.arithmeticLearningTrace?.record("integer.decline.admission-disabled")
+            return
+        }
+        if (bakedUnsat != null || fixpointCancelled || cancelRequested) return
+        // The asserting clause owns this fixpoint. Subsequent bound events can use the arithmetic row.
+        val factor = registerLearnedIntegerRow(row, lbd)
+        state.factorAttribution?.admit(state.factorAt(factor))
+    }
 
     internal fun addLearnedIntegerRow(learned: ConflictAnalyzer.AnalysisResult.LearnedIntegerRow): PropagationResult {
         val publicationBase = state.undoTop

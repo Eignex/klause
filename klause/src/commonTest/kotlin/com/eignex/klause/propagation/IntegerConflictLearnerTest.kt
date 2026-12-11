@@ -52,6 +52,19 @@ import kotlin.test.assertTrue
 
 class IntegerConflictLearnerTest : RuntimeInitializedTest() {
     @Test
+    fun `a watched integer row should propagate on the next bound event`() {
+        val native = PropagationSession(Problem(0, 2, Array(2) { IntDomain(0, 1) }, emptyArray()))
+        val row = assertNotNull(IntegerConflictRow.source(intArrayOf(0, 1),
+            arrayOf(bigIntOf(1), bigIntOf(1)), bigIntOf(0), useLo = true))
+
+        native.watchLearnedIntegerRow(row, 2)
+
+        assertEquals(1L, native.intDomain(1).max)
+        assertIs<PropagationResult.Implied>(native.pinIntAtMost(0, 0))
+        assertEquals(0L, native.intDomain(1).max)
+    }
+
+    @Test
     fun `an integer conflict after blocking a model should keep the clause fallback`() {
         for (booleans in 0..1) {
             val native = PropagationSession(

@@ -58,7 +58,16 @@ internal class SelectorGrantTrace(private val emit: (String) -> Unit) {
 
     fun assertion(row: IntegerConflictRow, state: PropagationState, before: Int, consistent: Boolean) {
         val ordinal = proofRows[row] ?: return
-        val deltas = buildString {
+        record("proof-assertion $ordinal ${state.currentLevel} $consistent ${boundChanges(row, state, before)}")
+    }
+
+    fun deferred(row: IntegerConflictRow, state: PropagationState, before: Int, level: Int) {
+        val ordinal = proofRows[row] ?: return
+        record("proof-fallback $ordinal $level ${boundChanges(row, state, before)}")
+    }
+
+    private fun boundChanges(row: IntegerConflictRow, state: PropagationState, before: Int): String =
+        buildString {
             for (variable in row.variables) {
                 val prior = state.domainAt(variable, before)
                 val current = state.intDomains[variable]
@@ -66,9 +75,7 @@ internal class SelectorGrantTrace(private val emit: (String) -> Unit) {
                 if (isNotEmpty()) append(',')
                 append("$variable:${prior.min}:${prior.max}:${current.min}:${current.max}")
             }
-        }
-        record("proof-assertion $ordinal ${state.currentLevel} $consistent ${deltas.ifEmpty { "-" }}")
-    }
+        }.ifEmpty { "-" }
 
     fun used(row: IntegerConflictRow, state: PropagationState, deductions: Long, consistent: Boolean) {
         record("use ${state.work} ${state.currentLevel} ${row.directionHash} ${row.bound} ${row.guard} " +
