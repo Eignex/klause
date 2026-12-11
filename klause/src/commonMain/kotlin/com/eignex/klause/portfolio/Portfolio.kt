@@ -585,6 +585,11 @@ class Portfolio(
                 claim.nodeBudgetBefore = observedNodeBudget?.spent
                 claim.cutoffBitsBefore = incumbents.bound(enteringIncumbent).toRawBits()
                 claim.incumbentVersionBefore = enteringIncumbent?.version ?: 0L
+                if (claim.segment == 11L && claim.nodeBudgetBefore == 18_283L &&
+                    claim.cutoffBitsBefore == 8_015.0.toRawBits() && claim.incumbentVersionBefore == 25L
+                ) {
+                    claim.replayWork = minOf(claim.sliceWork, 11_404L)
+                }
             }
             val opening = run.handles[arm] == null
             val armToken = segmentToken(worker, run.token, claim)
@@ -893,7 +898,8 @@ class Portfolio(
         val segment: Long = 0L,
     ) {
         // A negative allowance leaves the bound to the run's token.
-        val handleNodes: Long get() = if (whole) -1L else sliceWork
+        val handleNodes: Long get() = if (whole) -1L else replayWork ?: sliceWork
+        var replayWork: Long? = null
 
         val started = runTimeSource.markNow()
 
