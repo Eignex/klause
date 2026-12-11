@@ -12,6 +12,7 @@ import com.eignex.util.numbers.Int128
 import com.eignex.util.numbers.bigIntOf
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -39,6 +40,23 @@ class FloatEvidenceTest {
         }.build(Sense.MINIMIZE)
 
         assertNull(FloatDeductionCertificate.of(model, doubleArrayOf(0.0)))
+    }
+
+    @Test
+    fun `a child stopping on an unfunded row charges its priced prefix`() {
+        val source = LpBuilder().apply {
+            val split = addVar(0L, 4L, cost = 1L)
+            val open = addOpenAboveVar(0L, cost = -1L)
+            addRow(intArrayOf(split, open), longArrayOf(1L, 1L), Relation.LE, 4L)
+        }.build(Sense.MINIMIZE)
+        val model = assertNotNull(LpExactState(assertNotNull(source.authoritativeModel())).ownerWorkingModel())
+        val meter = LpProjectionMeter(72L)
+        val checker = FloatDeductionCertificate.ChildBounds(model, meter)
+        val child = FloatChildSide(0, upper = false, side = 1.0)
+
+        assertFailsWith<LpProjectionStop> { checker.lowerBound(doubleArrayOf(0.0), child) }
+
+        assertEquals(40L, meter.work)
     }
 
     @Test

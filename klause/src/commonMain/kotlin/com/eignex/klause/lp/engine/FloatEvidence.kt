@@ -647,7 +647,10 @@ internal class FloatDeductionCertificate private constructor(
         private val meter: LpProjectionMeter,
         private val retainDeductions: Boolean = true,
     ) {
-        private val entries = (model.doubleView?.colPtr ?: model.csc.colPtr)[model.n].toLong()
+        private val columnStarts = model.doubleView?.colPtr ?: model.csc.colPtr
+        private val entries = columnStarts[model.n].toLong()
+        var stoppedAtUnfundedRows: Boolean = false
+            private set
 
         // A row-implied interval for the parent holds in both restricted children.
         private val parentRows = lazy {
@@ -662,25 +665,39 @@ internal class FloatDeductionCertificate private constructor(
         }
 
         fun lowerBound(y: DoubleArray, side: FloatChildSide): Double? {
+            stoppedAtUnfundedRows = false
             if (model.exactState == null || !model.finiteExactInput() ||
                 side.column !in 0 until model.n || !side.side.isFinite()
             ) return null
             val view = FloatEvidenceModel(model, side)
             if (view.lower(side.column) > view.upper(side.column)) return null
-            if (retainDeductions) {
-                meter.reserve(4L * entries + 12L * model.numVars + 8L * model.m,
-                    64L * model.numVars + 24L * model.m, matrix = false)
+            val perColumnWork = if (retainDeductions) 12L else 10L
+            val initialWork = 8L * model.m
+            val columnWork = initialWork + perColumnWork * model.numVars + 4L * entries
+            val bytes = if (retainDeductions) 64L * model.numVars + 24L * model.m
+            else 55L * model.numVars + 15L * model.m
+            val rowWork = 8L * entries + 4L * model.numVars + 4L * model.m
+            val available = meter.remainingWork
+            val prefixOnly = columnWork <= available && rowWork > available - columnWork
+            meter.reserve(if (prefixOnly) initialWork else columnWork, bytes, matrix = false)
+            val beforeColumn: ((Int) -> Unit)? = if (prefixOnly) { column ->
+                val count = if (column < model.n) columnStarts[column + 1] - columnStarts[column] else 0
+                meter.reserve(perColumnWork + 4L * count, 0L, matrix = false)
             } else {
-                meter.reserve(4L * entries + 10L * model.numVars + 8L * model.m,
-                    55L * model.numVars + 15L * model.m, matrix = false)
+                null
             }
             val rows = lazy {
-                meter.reserve(8L * entries + 4L * model.numVars + 4L * model.m,
-                    16L * model.numVars + 24L * model.m, matrix = false)
+                // This path can finish pricing finite boxes, but any open side needs the full row allowance.
+                if (prefixOnly) {
+                    stoppedAtUnfundedRows = true
+                    meter.declineWork()
+                }
+                meter.reserve(rowWork, 16L * model.numVars + 24L * model.m, matrix = false)
                 parentRows.value
             }
             return build(
                 view, rows, y, arrayOf("INPUT"), requireOpenSideSupport = false, retainDeductions = retainDeductions,
+                beforeColumn = beforeColumn,
             ) { _, _, _, _, _, lowerBound -> lowerBound }
         }
     }
@@ -715,6 +732,7 @@ internal class FloatDeductionCertificate private constructor(
             view: FloatEvidenceModel, rows: Lazy<RowView>, y: DoubleArray, declined: Array<String>,
             requireOpenSideSupport: Boolean, retainDeductions: Boolean,
             openSide: ((Int, Boolean) -> Unit)? = null,
+            beforeColumn: ((Int) -> Unit)? = null,
             finish: (LpModel, DoubleArray, DoubleArray?, ByteArray?, BooleanArray?, Double) -> T,
         ): T? {
             val model = view.model
@@ -749,6 +767,7 @@ internal class FloatDeductionCertificate private constructor(
                 return implied.value
             }
             for (j in 0 until view.numVars) {
+                beforeColumn?.invoke(j)
                 val (d, error) = reducedCost(view, duals, j, trackUnderflow = requireOpenSideSupport)
                 if (d == 0.0 && error == 0.0 && openSideArithmetic == null) continue
                 val lower = view.lower(j)

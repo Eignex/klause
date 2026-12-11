@@ -27,6 +27,9 @@ internal class LpProjectionMeter(
     var decline: ContinuationDecline? = null
         private set
     val work: Long get() = matrixWork + vectorWork
+    val remainingWork: Long get() = workLimit - work
+
+    fun declineWork(): Nothing = stop(ContinuationDecline.WORK)
 
     init {
         require(workLimit >= 0L && allocationLimit >= 0L)

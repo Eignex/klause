@@ -222,7 +222,8 @@ internal fun checkNumericalDualPair(
             else -> null
         }
         observe(LpProbeMetrics(0L, 0L, if (decline == null) 1 else 0, decline,
-            certificateWork = meter.work - workBefore, certificateAllocation = meter.allocation - bytesBefore))
+            certificateWork = meter.work - workBefore, certificateAllocation = meter.allocation - bytesBefore,
+            stoppedAtUnfundedRows = checker.stoppedAtUnfundedRows))
         return bound.takeIf { decline == null }
     }
     val below = down?.let { child(it.duals, relative, upper = true) }
