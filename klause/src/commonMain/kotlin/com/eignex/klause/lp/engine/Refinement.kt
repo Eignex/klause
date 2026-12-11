@@ -27,6 +27,9 @@ private class RefinedCandidate(
     var dualUsesBasis: Boolean = false,
 ) {
     val attained: Boolean get() = point != null && bound?.value == point?.objective
+
+    fun unitPoint(column: Int): ExactLpWitness? = point?.takeIf { it.primal[column] == BigFraction.ONE }
+
     fun acceptPoint(value: ExactLpWitness, basis: Boolean) {
         val current = point
         if (current == null || value.objective < current.objective ||
@@ -552,9 +555,8 @@ private class RefinementRun(
         val activity = source.activity(shifts)
         val h = source.rhs.indices.map { meter.add(source.rhs[it], activity[it].negated()) }
         val auxiliary = auxiliaryModel(source, shifts, h, recession = false)
-        val solved = auxiliary(auxiliary)
-        val point = solved.point
-        if (point != null && point.primal[source.source.numVars] == BigFraction.ONE) {
+        val solved = auxiliary(auxiliary, feasibilityColumn = source.source.numVars)
+        solved.unitPoint(source.source.numVars)?.let { point ->
             val x = source.bounds.indices.map { meter.add(shifts[it], point.primal[it]) }
             val checked = check(source, source.sourcePoint(x), null, null, false)
             candidate.accept(checked, solved.pointUsesBasis)
@@ -588,15 +590,20 @@ private class RefinementRun(
         return ray to solved.pointUsesBasis
     }
 
-    private fun auxiliary(model: ExactLpModel): RefinedCandidate {
+    private fun auxiliary(model: ExactLpModel, feasibilityColumn: Int? = null): RefinedCandidate {
         meter.metrics = meter.metrics.copy(auxiliaries = meter.metrics.auxiliaries + 1)
         val output = RefinedCandidate()
+        fun hasFeasibilityPoint(): Boolean = feasibilityColumn != null && output.unitPoint(feasibilityColumn) != null
         withChild(refinementWorking(source.state, model, meter), null) { scope, allowance ->
             val attempt = numerical(scope, null, allowance, true)
             val result = attempt?.second ?: return@withChild
             val a = RefinementAuthority(scope.state, meter)
             val factors = ExactBasisCache()
-            improve(a, result.primal, result.duals, result.basis, scope, output, factors)
+            // A checked unit point can be mapped to the source without an auxiliary dual.
+            improve(a, result.primal, result.duals, result.basis, scope, output, factors) {
+                it.attained || it.conflict != null || hasFeasibilityPoint()
+            }
+            if (hasFeasibilityPoint()) return@withChild
             if (!output.attained && !output.luAttempted) exactCandidate(a, result.basis, factors, output)
             if (output.dual != null && output.bound?.value?.let { it > BigFraction.MINUS_ONE } == true) {
                 // Exact BTRAN can annihilate source free columns that an IEEE dual misses.
