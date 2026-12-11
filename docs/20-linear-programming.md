@@ -417,9 +417,10 @@ LP workers on integer-linear sources, it estimates the dense size from declared
 rows, counting both sides declared by a ranged factor. If that
 estimate exceeds the base cap, it counts declared row pairs and nonzeros.
 The overlap screen can stop once even the most favorable remaining rows cannot
-bring total row pairs within the limit. The setting applies to the selected LP
-bounding recipes. Each owner applies funded checks when opened. Eligible
-owners check source column overlap before assembly and check the emitted layout
+bring total row pairs within the limit. The selected workers carry the portfolio
+default into their LP runtime when it opens. The high-level LP configuration keeps
+the caller's technique overrides and emphasis. Each owner applies funded checks when
+opened. Eligible owners check source column overlap before assembly and check the emitted layout
 and scalar width before numerical work. The assembled layout can omit implied rows
 and share a slack between compatible range sides. Zero coefficients consume source preparation
 work and contribute no incidence. Unused columns can be absent from the layout.
