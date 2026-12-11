@@ -1088,6 +1088,7 @@ class Portfolio(
         private var numericalContinuationEligibleAt = Long.MAX_VALUE
         private var numericalContinuationQueued = false
         private var numericalContinuationOffered = false
+        private var numericalContinuationSatisfiedOrdinarily = false
         private var slice = baseSliceMillis
         private var sliceWork = baseSliceWork
         private val families = FamilyPolicy(bandit.random, profile?.let(FamilyPrior::of) ?: FamilyPrior.UNIFORM)
@@ -1246,9 +1247,6 @@ class Portfolio(
             }
             val owed = if (dedicated || earlyCore != null || probe != null) null
             else owedArm(eligible) ?: owedCompleteArm(eligible)
-            val numericalContinuation = numericalContinuationArm?.takeIf {
-                segmentIndex >= numericalContinuationEligibleAt && it in eligible && !busy[it] && !retired[it]
-            }
             val arm = when {
                 dedicated -> lane
 
@@ -1258,8 +1256,6 @@ class Portfolio(
 
                 owed != null -> owed
 
-                numericalContinuation != null -> numericalContinuation
-
                 revisit != null -> revisit
 
                 else -> policyPick(eligible)
@@ -1267,7 +1263,7 @@ class Portfolio(
             if (arm < 0 || retired[arm] || busy[arm]) return@locked null
             if (arm == numericalContinuationArm) {
                 numericalContinuationArm = null
-                numericalContinuationOffered = true
+                numericalContinuationSatisfiedOrdinarily = !numericalContinuationOffered
             }
             val initialProbe = !dedicated && !probed[arm]
             if (initialProbe) probed[arm] = true
@@ -1381,6 +1377,13 @@ class Portfolio(
                     } == true
                 ) return preparing
                 continuingPreparation = -1
+            }
+            val continuation = numericalContinuationArm
+            if (continuation != null && segmentIndex >= numericalContinuationEligibleAt &&
+                continuation in eligibleArms && !busy[continuation] && !retired[continuation]
+            ) {
+                numericalContinuationOffered = true
+                return continuation
             }
             val free = eligibleArms.filter { !busy[it] && !retired[it] }
             if (free.isEmpty()) return -1
@@ -1670,6 +1673,7 @@ class Portfolio(
             val lp = if (!numericalContinuationQueued) stats.lp else stats.lp.copy(
                 phases = stats.lp.phases + ("BRANCH_CONTINUATION_NODE" to LpPhaseStats(outcomes = mapOf(
                     "QUEUED" to 1L, "OFFERED" to if (numericalContinuationOffered) 1L else 0L,
+                    "SATISFIED_ORDINARILY" to if (numericalContinuationSatisfiedOrdinarily) 1L else 0L,
                 ))),
             )
             return stats.copy(

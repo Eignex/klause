@@ -14,8 +14,6 @@ internal class LpCheckedDirectionalHistory(
     private val observe: (String) -> Unit,
     private val charge: (Long) -> Unit,
 ) {
-    private class VariableOffer(val variable: VarRef, val split: Double)
-
     private val history = LpDirectionalHistory(::report, charge = charge)
     private var scope: LpRelaxation? = null
     private var point: LpRelaxation? = null
@@ -28,11 +26,13 @@ internal class LpCheckedDirectionalHistory(
     private var scopeCutoff = Double.NaN
     private var cutoff = Double.NaN
     private var expectedFirst: SearchDecision? = null
-    private var expectedVariable: VariableOffer? = null
+    private var proposedVariable: VarRef? = null
+    private var expectedVariable: SearchDecision? = null
 
     fun beginNode(depth: Int, bound: Double) {
         cutoff = bound
         expectedFirst = null
+        proposedVariable = null
         expectedVariable = null
         point = null
         optimalPoint = null
@@ -85,10 +85,11 @@ internal class LpCheckedDirectionalHistory(
         val variable = expectedVariable
         if (expected == null && variable == null) return
         expectedFirst = null
+        proposedVariable = null
         expectedVariable = null
         if (cancelled()) return
         if (decision === expected) report(if (apply) "SIDE_COMMIT_CHANGED" else "SIDE_COMMIT_WITHHELD")
-        if (variable != null && side(variable.variable, decision, variable.split) != null) {
+        if (decision === variable) {
             report(if (apply && APPLY_VARIABLE) "VARIABLE_COMMIT_CHANGED" else "VARIABLE_COMMIT_WITHHELD")
         }
     }
@@ -133,7 +134,7 @@ internal class LpCheckedDirectionalHistory(
             return baseline
         }
         val selected = if (apply && APPLY_VARIABLE) best else baseline
-        expectedVariable = VariableOffer(selected, floor(value(selected)))
+        proposedVariable = selected
         report("VARIABLE_PROPOSAL")
         return selected
     }
@@ -171,7 +172,7 @@ internal class LpCheckedDirectionalHistory(
             val point = value(candidate)
             val offset = point - floor(point)
             val fraction = minOf(offset, 1.0 - offset)
-            if (!fraction.isFinite() || fraction <= 1e-6 || bool && point !in 0.0..1.0) continue
+            if (!fraction.isFinite() || fraction <= 1e-6 || (bool && point !in 0.0..1.0)) continue
             fractional = true
             if (fraction <= bestFraction || !history.hasPairedSamples(candidate)) continue
             if (!history.needsProbe(candidate, false, anchor) && !history.needsProbe(candidate, true, anchor)) continue
@@ -189,6 +190,15 @@ internal class LpCheckedDirectionalHistory(
     }
 
     fun order(
+        engine: LpEngine, variable: VarRef, value: Double, alternatives: List<SearchDecision>,
+    ): List<SearchDecision> {
+        val ordered = orderChildren(engine, variable, value, alternatives)
+        if (proposedVariable == variable) expectedVariable = ordered.firstOrNull()
+        proposedVariable = null
+        return ordered
+    }
+
+    private fun orderChildren(
         engine: LpEngine, variable: VarRef, value: Double, alternatives: List<SearchDecision>,
     ): List<SearchDecision> {
         val current = point ?: return alternatives
@@ -295,6 +305,7 @@ internal class LpCheckedDirectionalHistory(
         initializedParent = null
         variableCensusParent = null
         expectedFirst = null
+        proposedVariable = null
         expectedVariable = null
     }
 
