@@ -60,6 +60,28 @@ private class RefinedCandidate(
     }
 }
 
+private fun Basis?.traceIdentity(): String {
+    if (this == null) return "none"
+    val headings = basicVars.joinToString(",")
+    val sides = status.joinToString("") { it.ordinal.toString() }
+    return "$headings/$sides"
+}
+
+private fun traceAuxiliaryCandidate(
+    column: Int,
+    round: Int,
+    basis: Basis?,
+    accumulated: BigFraction,
+    checked: ReconstructedCertificate,
+    retained: RefinedCandidate,
+    pivots: Int,
+) {
+    println("AUXILIARY_ROUND round=$round basis=${basis.traceIdentity()} scale=$accumulated " +
+        "checked=${checked.witness?.primal?.get(column)} retained=${retained.point?.primal?.get(column)} " +
+        "bound=${checked.bound?.value} pointRejection=${checked.pointRejection} decline=${checked.metrics.decline} " +
+        "phase=${checked.metrics.phase} pointChecks=${checked.metrics.pointChecks} pivots=$pivots")
+}
+
 private class RefinementRun(
     private val request: LpRefinementRequest,
     private val meter: RefinementMeter,
@@ -186,6 +208,7 @@ private class RefinementRun(
         output: RefinedCandidate,
         factors: ExactBasisCache,
         reconstructInitial: Boolean = true,
+        traceColumn: Int? = null,
         sufficient: (RefinedCandidate) -> Boolean = { it.attained || it.conflict != null },
     ) {
         if (duals.size != a.source.m) meter.stop(LpRefinementDecline.CANDIDATE)
@@ -195,14 +218,20 @@ private class RefinementRun(
         var y = duals.map { meter.number(BigFraction.ofDouble(it) ?: meter.stop(LpRefinementDecline.PROJECTION)) }
         var basis = proposed?.takeIf(a::validBasis)
         output.basis = basis
-        output.accept(
-            check(a, if (knownPoint == null) a.sourcePoint(x) else null, y, basis, reconstructInitial),
-            pointBasis = pointUsesBasis,
-        )
+        val initial = check(a, if (knownPoint == null) a.sourcePoint(x) else null, y, basis, reconstructInitial)
+        output.accept(initial, pointBasis = pointUsesBasis)
+        if (traceColumn != null) traceAuxiliaryCandidate(traceColumn, 0, basis, x[traceColumn], initial, output, 0)
         output.dual = y
         output.dualUsesBasis = false
         val remainingRounds = (meter.limits.maxRounds - meter.metrics.rounds).coerceAtLeast(0)
         if (sufficient(output) || remainingRounds == 0) return
+        if (traceColumn != null && basis != null) {
+            val shadow = verifyExactBasis(a.model, basis, cancellation = meter.token,
+                limits = meter.basisLimits(), primalOnly = true, traceScaleColumn = traceColumn)
+            println("AUXILIARY_BASIS phase=shadow basis=${basis.traceIdentity()} " +
+                "witness=${shadow.witness?.primal?.get(traceColumn)} decline=${shadow.metrics.decline} " +
+                "factorPhase=${shadow.metrics.phase} work=${shadow.metrics.work}")
+        }
         var residual = a.residual(x, y, basis, 0, 0)
         var nextReconstruction = 1
         var stalls = 0
@@ -253,11 +282,16 @@ private class RefinementRun(
                 val reconstruct = round >= nextReconstruction
                 if (knownPoint != null) meter.charge(x.size.toLong())
                 val primalCandidate = if (x == knownPoint) null else a.sourcePoint(x)
-                output.accept(check(a, primalCandidate, y, basis, reconstruct), pointBasis = pointUsesBasis)
+                val checked = check(a, primalCandidate, y, basis, reconstruct)
+                output.accept(checked, pointBasis = pointUsesBasis)
+                if (traceColumn != null) {
+                    traceAuxiliaryCandidate(traceColumn, round, basis, x[traceColumn], checked, output,
+                        attempt.first.lastPivots)
+                }
                 if (reconstruct) nextReconstruction = nextReconstructionRound(round)
                 if (sufficient(output)) break
                 if (stalls >= 2) {
-                    if (!output.luAttempted) exactCandidate(a, requireNotNull(basis), factors, output)
+                    if (!output.luAttempted) exactCandidate(a, requireNotNull(basis), factors, output, traceColumn)
                     break
                 }
                 if (round == remainingRounds) break
@@ -342,8 +376,9 @@ private class RefinementRun(
         basis: Basis,
         cache: ExactBasisCache,
         output: RefinedCandidate,
+        traceColumn: Int? = null,
     ) {
-        checkBasis(a.model, basis, cache, output)
+        checkBasis(a.model, basis, cache, output, traceColumn = traceColumn)
         if (a === source && output.attained) return
         // The basis check returns no raw BTRAN vector, so the exact duals are solved from the cached factors.
         exactVectors(a, basis, cache, allowBuild = false) { authority, factors, budget ->
@@ -359,6 +394,7 @@ private class RefinementRun(
         cache: ExactBasisCache,
         output: RefinedCandidate,
         primalOnly: Boolean = false,
+        traceColumn: Int? = null,
     ) {
         output.luAttempted = true
         val checked = verifyExactBasis(
@@ -368,8 +404,14 @@ private class RefinementRun(
             cancellation = meter.token,
             limits = meter.basisLimits(),
             primalOnly = primalOnly,
+            traceScaleColumn = traceColumn,
         )
         meter.record(checked.metrics)
+        if (traceColumn != null) {
+            println("AUXILIARY_BASIS phase=production basis=${basis.traceIdentity()} " +
+                "witness=${checked.witness?.primal?.get(traceColumn)} decline=${checked.metrics.decline} " +
+                "factorPhase=${checked.metrics.phase} work=${checked.metrics.work}")
+        }
         if (checked.singularRank != null) {
             if (model.exactState === sourceModel.exactState) sourceSingularBasis = basis
             output.basis = null
@@ -552,11 +594,12 @@ private class RefinementRun(
         val activity = source.activity(shifts)
         val h = source.rhs.indices.map { meter.add(source.rhs[it], activity[it].negated()) }
         val auxiliary = auxiliaryModel(source, shifts, h, recession = false)
-        val solved = auxiliary(auxiliary)
+        val solved = auxiliary(auxiliary, traceColumn = source.source.numVars)
         val point = solved.point
         if (point != null && point.primal[source.source.numVars] == BigFraction.ONE) {
             val x = source.bounds.indices.map { meter.add(shifts[it], point.primal[it]) }
             val checked = check(source, source.sourcePoint(x), null, null, false)
+            println("AUXILIARY_SOURCE witness=${checked.witness != null} decline=${checked.metrics.decline}")
             candidate.accept(checked, solved.pointUsesBasis)
         }
         if (candidate.point != null) return
@@ -588,7 +631,7 @@ private class RefinementRun(
         return ray to solved.pointUsesBasis
     }
 
-    private fun auxiliary(model: ExactLpModel): RefinedCandidate {
+    private fun auxiliary(model: ExactLpModel, traceColumn: Int? = null): RefinedCandidate {
         meter.metrics = meter.metrics.copy(auxiliaries = meter.metrics.auxiliaries + 1)
         val output = RefinedCandidate()
         withChild(refinementWorking(source.state, model, meter), null) { scope, allowance ->
@@ -596,11 +639,11 @@ private class RefinementRun(
             val result = attempt?.second ?: return@withChild
             val a = RefinementAuthority(scope.state, meter)
             val factors = ExactBasisCache()
-            improve(a, result.primal, result.duals, result.basis, scope, output, factors)
-            if (!output.attained && !output.luAttempted) exactCandidate(a, result.basis, factors, output)
+            improve(a, result.primal, result.duals, result.basis, scope, output, factors, traceColumn = traceColumn)
+            if (!output.attained && !output.luAttempted) exactCandidate(a, result.basis, factors, output, traceColumn)
             if (output.dual != null && output.bound?.value?.let { it > BigFraction.MINUS_ONE } == true) {
                 // Exact BTRAN can annihilate source free columns that an IEEE dual misses.
-                if (!output.luAttempted) exactCandidate(a, output.basis ?: result.basis, factors, output)
+                if (!output.luAttempted) exactCandidate(a, output.basis ?: result.basis, factors, output, traceColumn)
             }
         }
         return output

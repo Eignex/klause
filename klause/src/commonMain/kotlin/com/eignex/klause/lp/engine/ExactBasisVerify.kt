@@ -205,6 +205,7 @@ internal fun verifyExactBasis(
     limits: ExactBasisLimits = ExactBasisLimits(),
     observer: LpCertificationObserver? = null,
     primalOnly: Boolean = false,
+    traceScaleColumn: Int? = null,
 ): ExactBasisVerification {
     require(!primalOnly || rayRow == null)
     val meter = ExactBasisMeter(limits, cancellation)
@@ -239,6 +240,11 @@ internal fun verifyExactBasis(
             val primal = authority.sourcePrimal(basics)
             // Publish this complete independent witness before BTRAN can exhaust the remaining budget.
             val point = verifyBasisCandidates(model, authority, primal, null, null, meter)
+            if (traceScaleColumn != null) {
+                println("AUXILIARY_FTRAN primalOnly=$primalOnly scale=${primal[traceScaleColumn]} " +
+                    "witness=${point.witness != null} pointRejection=${point.pointRejection} " +
+                    "decline=${point.metrics.decline}")
+            }
             witness = point.witness
             point.metrics.decline?.takeUnless { !primalOnly && it == ReconstructionDecline.CANDIDATE }
                 ?.let { meter.stop(it) }
