@@ -21,6 +21,8 @@ internal class LpCheckedDirectionalHistory(
     private var scope: LpRelaxation? = null
     private var point: LpRelaxation? = null
     private var pointBound = Double.NaN
+    private var confirmedPaidSplit: ConfirmedPaidSplit? = null
+    private var tracedChoice = false
     private var seeds: MutableMap<VarRef, ProbeSeed>? = null
     private var carriedSeeds: Map<VarRef, ProbeSeed>? = null
     private var pendingSeeds: RestartSeedTransfer? = null
@@ -44,6 +46,8 @@ internal class LpCheckedDirectionalHistory(
         expectedVariableAlternatives = null
         point = null
         pointBound = Double.NaN
+        confirmedPaidSplit = null
+        tracedChoice = false
         optimalPoint = null
         history.beginNode(depth)
     }
@@ -109,7 +113,10 @@ internal class LpCheckedDirectionalHistory(
         proposedVariable = null
         expectedVariableAlternatives = null
         if (cancelled()) return
-        if (decision === expected) report(if (apply) "SIDE_COMMIT_CHANGED" else "SIDE_COMMIT_WITHHELD")
+        if (decision === expected) {
+            report(if (apply) "SIDE_COMMIT_CHANGED" else "SIDE_COMMIT_WITHHELD")
+            if (tracedChoice) trace("stage=commit applied=$apply")
+        }
         if (variableAlternatives?.any { decision === it } == true) {
             report(if (apply && APPLY_VARIABLE) "VARIABLE_COMMIT_CHANGED" else "VARIABLE_COMMIT_WITHHELD")
         }
@@ -249,6 +256,18 @@ internal class LpCheckedDirectionalHistory(
         ) return alternatives
         val preferUp = history.preferGainDirection(variable, value) ?: return alternatives
         report("SIDE_RELIABLE")
+        val confirmed = confirmedPaidSplit
+        if (confirmed != null && confirmed.variable == variable && confirmed.value == value) {
+            val downCutoff = confirmed.down >= cutoff
+            val upCutoff = confirmed.up >= cutoff
+            val paidUp = if (downCutoff != upCutoff) upCutoff else confirmed.up < confirmed.down
+            tracedChoice = true
+            trace(
+                "stage=guidance variable=${variable.varId} value=$value originalUp=$firstIsUp historyUp=$preferUp" +
+                    " paidUp=$paidUp down=${confirmed.down} up=${confirmed.up} downCutoff=$downCutoff" +
+                    " upCutoff=$upCutoff cutoff=$cutoff parent=$pointBound",
+            )
+        }
         if (preferUp == firstIsUp || engine.params.cancellation()) return alternatives
         if (!probesRetired) {
             probesRetired = true
@@ -332,12 +351,14 @@ internal class LpCheckedDirectionalHistory(
         charge(8L)
         if (point !== current) return
         val prior = carriedSeeds?.get(variable)
-        if (prior != null && restartWindow.canCarry(prior.stamp) &&
-            signature != prior.bounds && agrees(prior.down, down) && agrees(prior.up, up)
-        ) {
-            history.introduceCheckedProbeSeed(
+        if (prior != null && restartWindow.canCarry(prior.stamp) && agrees(prior.down, down) && agrees(prior.up, up)) {
+            if (signature == prior.bounds) trace("stage=duplicate variable=${variable.varId}")
+            else if (history.introduceCheckedProbeSeed(
                 variable, state.boundSnapshotIdentity, prior.parent, prior.stamp, prior.down, prior.up,
-            )
+            )) {
+                confirmedPaidSplit = ConfirmedPaidSplit(variable, value, lower, upper)
+                trace("stage=confirmation variable=${variable.varId} nodeGap=${restartWindow.node - prior.stamp}")
+            }
         }
         val retained = seeds ?: HashMap<VarRef, ProbeSeed>().also { seeds = it }
         retained[variable] = ProbeSeed(state.boundSnapshotIdentity, restartWindow.node, signature, down, up)
@@ -370,6 +391,8 @@ internal class LpCheckedDirectionalHistory(
     fun infeasible() {
         point = null
         pointBound = Double.NaN
+        confirmedPaidSplit = null
+        tracedChoice = false
         optimalPoint = null
         history.infeasible()
     }
@@ -389,6 +412,8 @@ internal class LpCheckedDirectionalHistory(
         scope = null
         point = null
         pointBound = Double.NaN
+        confirmedPaidSplit = null
+        tracedChoice = false
         optimalPoint = null
         initializedParent = null
         variableCensusParent = null
@@ -398,6 +423,11 @@ internal class LpCheckedDirectionalHistory(
     }
 
     private fun report(stage: String) = observe("NUMERICAL_CHECKED_HISTORY_" + stage)
+
+    private fun trace(event: String) =
+        println("c restart-current-bounds owner=${hashCode()} node=${restartWindow.node} $event")
+
+    private class ConfirmedPaidSplit(val variable: VarRef, val value: Double, val down: Double, val up: Double)
 
     private class ProbeSeed(val parent: Any, val stamp: Long, val bounds: Int, val down: Double, val up: Double)
 

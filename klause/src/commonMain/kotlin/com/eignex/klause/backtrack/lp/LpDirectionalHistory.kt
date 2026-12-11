@@ -130,16 +130,17 @@ internal class LpDirectionalHistory(
 
     fun introduceCheckedProbeSeed(
         variable: VarRef, scope: Any, priorScope: Any, observedAt: Long, down: Double, up: Double,
-    ) {
-        if (pointScope !== scope || priorScope === scope || !fresh(observedAt)) return
+    ): Boolean {
+        if (pointScope !== scope || priorScope === scope || !fresh(observedAt)) return false
         val history = gains[variable]
         if (history != null) {
             expire(history.down)
             expire(history.up)
-            if (history.down.count > 0 || history.up.count > 0) return
+            if (history.down.count > 0 || history.up.count > 0) return false
         }
         recordGain(variable, false, down, priorScope, probe = true, observedAt = observedAt)
         recordGain(variable, true, up, priorScope, probe = true, observedAt = observedAt)
+        return true
     }
 
     private fun recordGain(
