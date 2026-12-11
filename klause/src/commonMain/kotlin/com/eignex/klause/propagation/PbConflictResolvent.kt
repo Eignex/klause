@@ -17,7 +17,7 @@ import com.eignex.util.numbers.maxOf
 import com.eignex.util.numbers.minus
 import com.eignex.util.numbers.plus
 
-private const val REPLAY_FRONTIER_VISIT_DEBIT = true
+private const val REPLAY_FRONTIER_VISIT_DEBIT = false
 
 // Resolves pseudo-Boolean conflicts with coefficient-carrying reasons. If a sound PB derivation is not
 // available, [failed] sends the conflict through [ClauseResolvent].
