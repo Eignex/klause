@@ -488,7 +488,7 @@ internal fun FinitePipeline.solve(
     val finiteOptions = request.executionOptions.let {
         if (numericalMpsCutControls) {
             it.without("source-cuts", "source-aggregate-cuts", "source-root-accepted-bound", "source-fractional-mir",
-                "source-cut-receipt-only", "source-cut-scope-trace")
+                "source-cut-receipt-only", "source-cut-scope-trace", "source-cut-withhold-ordinal")
         } else it
     }
     val rootBoundStart = TimeSource.Monotonic.markNow()
