@@ -32,7 +32,7 @@ val kumulantPins = mapOf(
 )
 
 val utilPins = listOf("util", "util-jvm", "util-linuxx64", "util-linuxarm64", "util-macosarm64")
-    .associateWith { "0.0.1-ci.48545366173.1-20261210.122547-1" }
+    .associateWith { "0.0.1-ci.48703559746.1-20261211.030904-1" }
 
 val kpermutePins = listOf("kpermute", "kpermute-jvm", "kpermute-linuxx64", "kpermute-linuxarm64", "kpermute-macosarm64")
     .associateWith { "1.3.1-20261116.152032-8" }
