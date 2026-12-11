@@ -553,9 +553,14 @@ class Portfolio(
             val verification = verifyWitness(workers[claim.arm], r.sample, r.objective)
             claim.verified(verification)
             claim.checkingNanos += started.elapsedNow().inWholeNanoseconds
-            if (verification !is Verification.Accepted) return
-            claim.checked(started.elapsedNow())
-            run.locked { install(claim, candidate) }
+            val trace = workers[claim.arm].sharingMeter?.satImportTrace
+            if (verification is Verification.Accepted) {
+                claim.checked(started.elapsedNow())
+                trace?.checked(run.handles[claim.arm]?.work ?: -1L, accepted = true)
+                run.locked { install(claim, candidate) }
+            } else {
+                trace?.checked(run.handles[claim.arm]?.work ?: -1L, accepted = false)
+            }
         }
 
         // Offer [claim]'s arm's candidate. Re-deriving a whole assignment can cost far more than the search took to
@@ -577,6 +582,10 @@ class Portfolio(
             val evaluationStarted = runTimeSource.markNow()
             val arm = claim.arm
             val worker = workers[arm]
+            val importTrace = worker.sharingMeter?.satImportTrace?.takeIf {
+                lanes == 1 && diagnostics == null && claim.selectedPhase == PortfolioPhase.FEASIBILITY
+            }
+            importTrace?.begin(claim.segment, claim.handleNodes, run.handles[arm]?.work ?: 0L)
             claim.hadIncumbent = incumbent.current() != null
             val opening = run.handles[arm] == null
             val armToken = segmentToken(worker, run.token, claim)
@@ -675,6 +684,7 @@ class Portfolio(
             if (failure is UnsoundnessException) claim.fault = failure.message
             (terminal as? MinimizeResult.WithSample)?.let { accept(claim, it) }
             check(claim)
+            importTrace?.finish(handle?.work ?: -1L, offeredMillis, (handle as? SliceWorkAccounting)?.repaidWork)
             val bounded = handle as? GapBoundedSearch
             // Facts any arm learned after a gap prune reach its peers, so every proof is read below the least gap
             // floor of the run.
@@ -849,7 +859,11 @@ class Portfolio(
                 }
             }
         }
-        val stats = run.folded()
+        val folded = run.folded()
+        val importTrace = workers.firstNotNullOfOrNull { it.sharingMeter?.satImportTrace }
+        val stats = if (importTrace == null) folded else {
+            folded.copy(search = folded.search.copy(learning = folded.search.learning + importTrace.stats()))
+        }
         unbounded?.let { return it.copy(stats = stats) }
         // ExecutionControl or retirement stopped a still-open search: keep the incumbent (BestFound) or report Unknown.
         val reason = when {
