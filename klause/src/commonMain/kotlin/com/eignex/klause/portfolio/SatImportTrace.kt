@@ -1,0 +1,196 @@
+package com.eignex.klause.portfolio
+
+import com.eignex.klause.propagation.SharedClause
+import com.eignex.klause.solver.search.AssembledSearchModel
+import com.eignex.klause.solver.search.SearchBranchAttemptObserver
+import com.eignex.klause.solver.search.SearchContext
+import com.eignex.klause.solver.search.SearchDecision
+
+// Experimental finite SAT trace. Keep references to immutable portable clauses and encode them after the run.
+internal class SatImportTrace : SearchBranchAttemptObserver {
+    private val slices = ArrayList<Slice>(SLICE_LIMIT)
+    private val imports = ArrayList<Import>(CLAUSE_LIMIT)
+    private var active: Slice? = null
+    private var drain = 0L
+    private var cursor = 0L
+    private var drainWork = 0L
+    private var attempts = 0L
+    private var commits = 0L
+    private var attemptHash = 1L
+    private var commitHash = 1L
+    private var payloadWords = 0
+    private var skippedClauses = 0L
+    private var theoryDecisions = 0L
+
+    fun begin(segment: Long, offer: Long, work: Long) {
+        if (slices.size == SLICE_LIMIT) return
+        val slice = Slice(segment, offer, work, attempts, commits, attemptHash, commitHash)
+        slices.add(slice)
+        active = slice
+        drain = 0L
+    }
+
+    fun beginDrain(nextCursor: Long, sessionWork: Long) {
+        val slice = active ?: return
+        drain++
+        slice.drains = drain
+        cursor = nextCursor
+        drainWork = sessionWork
+    }
+
+    fun imported(clause: SharedClause, origin: Int) {
+        val slice = active ?: return
+        slice.imported++
+        if (slices.size > PAYLOAD_SLICES) return
+        val words = clause.boolLits.size + clause.atomQuads.size
+        if (imports.size == CLAUSE_LIMIT || words > PAYLOAD_WORD_LIMIT - payloadWords) {
+            skippedClauses++
+            return
+        }
+        payloadWords += words
+        imports.add(Import(slices.size, drain, cursor, drainWork, attempts, commits, attemptHash, commitHash,
+            clause, origin))
+    }
+
+    override fun onAttempt(decision: SearchDecision, context: SearchContext) {
+        if (active == null) return
+        attempts++
+        attemptHash = digest(attemptHash, decision, context.decisionLevel)
+    }
+
+    override fun onCommit(decision: SearchDecision, decisionLevel: Int) {
+        if (active == null) return
+        commits++
+        commitHash = digest(commitHash, decision, decisionLevel)
+    }
+
+    override fun onModel(model: AssembledSearchModel) {
+        active?.let { it.models++ }
+    }
+
+    fun checked(work: Long, accepted: Boolean) {
+        val slice = active ?: return
+        if (slice.checks++ == 0L) slice.firstCheckWork = work
+        if (accepted) slice.acceptedChecks++
+    }
+
+    fun finish(work: Long, millis: Long?, repaid: Long?) {
+        val slice = active ?: return
+        slice.end = work
+        slice.millis = millis ?: -1L
+        slice.repaid = repaid ?: -1L
+        slice.attemptEnd = attempts
+        slice.commitEnd = commits
+        slice.attemptEndHash = attemptHash
+        slice.commitEndHash = commitHash
+        active = null
+    }
+
+    fun stats(): Map<String, Long> = buildMap {
+        put("satTraceSlices", slices.size.toLong())
+        put("satTracePayloads", imports.size.toLong())
+        put("satTraceSkipped", skippedClauses)
+        put("satTraceTheoryDecisions", theoryDecisions)
+        for ((index, slice) in slices.withIndex()) {
+            val key = "satTraceSlice${index + 1}"
+            put(key + "Segment", slice.segment)
+            put(key + "Offer", slice.offer)
+            put(key + "Before", slice.before)
+            put(key + "End", slice.end)
+            put(key + "Millis", slice.millis)
+            put(key + "Repaid", slice.repaid)
+            put(key + "AttemptStart", slice.attemptStart)
+            put(key + "CommitStart", slice.commitStart)
+            put(key + "AttemptStartHash", slice.attemptStartHash)
+            put(key + "CommitStartHash", slice.commitStartHash)
+            put(key + "AttemptEnd", slice.attemptEnd)
+            put(key + "CommitEnd", slice.commitEnd)
+            put(key + "AttemptEndHash", slice.attemptEndHash)
+            put(key + "CommitEndHash", slice.commitEndHash)
+            put(key + "Drains", slice.drains)
+            put(key + "Imports", slice.imported)
+            put(key + "Models", slice.models)
+            put(key + "Checks", slice.checks)
+            put(key + "FirstCheckWork", slice.firstCheckWork)
+            put(key + "AcceptedChecks", slice.acceptedChecks)
+        }
+        for ((index, entry) in imports.withIndex()) {
+            val key = "satTracePayload$index"
+            put(key + "Slice", entry.slice.toLong())
+            put(key + "Drain", entry.drain)
+            put(key + "Cursor", entry.cursor)
+            put(key + "SessionWork", entry.sessionWork)
+            put(key + "Attempts", entry.attempts)
+            put(key + "Commits", entry.commits)
+            put(key + "AttemptHash", entry.attemptHash)
+            put(key + "CommitHash", entry.commitHash)
+            put(key + "Origin", entry.origin.toLong())
+            put(key + "Key", entry.clause.key)
+            put(key + "Lbd", entry.clause.lbd.toLong())
+            put(key + "Bools", entry.clause.boolLits.size.toLong())
+            put(key + "Atoms", entry.clause.atomQuads.size.toLong())
+            for ((word, value) in entry.clause.boolLits.withIndex()) put(key + "Bool$word", value.toLong())
+            for ((word, value) in entry.clause.atomQuads.withIndex()) put(key + "Atom$word", value)
+        }
+    }
+
+    private fun digest(hash: Long, decision: SearchDecision, level: Int): Long {
+        val prefix = mix(hash, level.toLong())
+        return when (decision) {
+            is SearchDecision.Bool -> mix(mix(prefix, 0), decision.literal.toLong())
+            is SearchDecision.IntAtMost -> mix(mix(mix(prefix, 1), decision.variable.toLong()), decision.upper)
+            is SearchDecision.IntAtLeast -> mix(mix(mix(prefix, 2), decision.variable.toLong()), decision.lower)
+            is SearchDecision.IntEqual -> mix(mix(mix(prefix, 3), decision.variable.toLong()), decision.value)
+            is SearchDecision.Theory -> {
+                theoryDecisions++
+                mix(prefix, 4)
+            }
+        }
+    }
+
+    private fun mix(hash: Long, value: Long): Long = (hash xor value) * 1_099_511_628_211L
+
+    private class Slice(
+        val segment: Long,
+        val offer: Long,
+        val before: Long,
+        val attemptStart: Long,
+        val commitStart: Long,
+        val attemptStartHash: Long,
+        val commitStartHash: Long,
+    ) {
+        var end = -1L
+        var millis = -1L
+        var repaid = -1L
+        var attemptEnd = 0L
+        var commitEnd = 0L
+        var attemptEndHash = 0L
+        var commitEndHash = 0L
+        var drains = 0L
+        var imported = 0L
+        var models = 0L
+        var checks = 0L
+        var firstCheckWork = -1L
+        var acceptedChecks = 0L
+    }
+
+    private class Import(
+        val slice: Int,
+        val drain: Long,
+        val cursor: Long,
+        val sessionWork: Long,
+        val attempts: Long,
+        val commits: Long,
+        val attemptHash: Long,
+        val commitHash: Long,
+        val clause: SharedClause,
+        val origin: Int,
+    )
+
+    private companion object {
+        const val SLICE_LIMIT = 6
+        const val PAYLOAD_SLICES = 3
+        const val CLAUSE_LIMIT = 64
+        const val PAYLOAD_WORD_LIMIT = 2_048
+    }
+}
