@@ -22,7 +22,7 @@ internal class OrdinaryIncidentForecast {
         val secondFloor: Long?,
         val firstPriced: Double?,
         val secondPriced: Double?,
-        val farkas: OrdinaryFarkasCensus.Reading?,
+        val clauses: OrdinaryClauseCensus.Reading?,
     )
 
     private class Pending(val frame: Frame, val owner: LpExactState, val stamp: Int)
@@ -45,7 +45,7 @@ internal class OrdinaryIncidentForecast {
         stamp: Int,
         relaxation: LpRelaxation,
         certificate: FloatDeductionCertificate?,
-        farkasCensus: OrdinaryFarkasCensus?,
+        clauseCensus: OrdinaryClauseCensus?,
         value: (VarRef) -> Double,
         current: () -> Boolean,
     ) {
@@ -63,9 +63,9 @@ internal class OrdinaryIncidentForecast {
         val secondFloor = secondBox?.let(projection::floor)
         val firstPriced = firstBox?.let { priced(it, session, relaxation, certificate, cancelled) }
         val secondPriced = secondBox?.let { priced(it, session, relaxation, certificate, cancelled) }
-        val farkas = farkasCensus?.inspect(variable, point, relaxation, session, value, cancelled)
+        val clauses = clauseCensus?.inspect(variable, session, value, cancelled)
         if (!current()) return
-        pending = Pending(Frame(ordinary, deferred, cutoff, firstFloor, secondFloor, firstPriced, secondPriced, farkas),
+        pending = Pending(Frame(ordinary, deferred, cutoff, firstFloor, secondFloor, firstPriced, secondPriced, clauses),
             owner, stamp)
     }
 

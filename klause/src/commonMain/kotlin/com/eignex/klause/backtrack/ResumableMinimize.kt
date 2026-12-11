@@ -1787,11 +1787,12 @@ internal class ResumableMinimize(
         val depth = searchSession.decisionLevel
         val index = trail.size
         trail.add(IncidentTrailFrame(index, depth, decision, frame.deferred, owner))
-        val farkas = frame.farkas
+        val clauses = frame.clauses
         params.onEvent?.invoke(SearchEvent.OrdinaryIncidentFrame(
             index, depth, frame.cutoff, frame.firstFloor, frame.secondFloor, frame.firstPriced, frame.secondPriced,
-            frame.ordinary, frame.deferred, farkas?.rays ?: 0, farkas?.lowerVotes ?: 0, farkas?.upperVotes ?: 0,
-            farkas?.rival?.variable, farkas?.rival?.split,
+            frame.ordinary, frame.deferred, clauses?.reasons ?: 0, clauses?.binary ?: 0,
+            clauses?.ordinaryEligible == true, clauses?.lowerConflict == true, clauses?.upperConflict == true,
+            clauses?.rival?.variable, clauses?.rival?.split,
         ))
     }
 
