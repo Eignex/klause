@@ -1,6 +1,5 @@
 package com.eignex.klause.portfolio
 
-import com.eignex.klause.factor.arithmetic.ExactLinearInterval
 import com.eignex.klause.factor.symmetry.SymmetryHandling
 import com.eignex.klause.factor.table.Table
 import com.eignex.klause.ir.LinearForm
@@ -47,7 +46,6 @@ internal class ProblemFacts(
     val booleanObjective: Boolean = false,
     val binaryEqualityObjective: Boolean = false,
     val extensionalSupports: Boolean = false,
-    val integerLinearSourceRows: Long = 0L,
     val construction: WorkerConstructionCost = WorkerConstructionCost(0, 0),
     private val observer: ((String, WorkerEligibility) -> Unit)? = null,
     private val relaxation: (LpEmphasis) -> Boolean,
@@ -84,7 +82,6 @@ internal class ProblemFacts(
             val binary = problem.binaryIntegers
             val binarySource = objective?.binaryIntegerSource
             val binaryView = binarySource != null
-            var sourceRows = problem.numFactors.toLong()
             return ProblemFacts(
                 profile,
                 construction = WorkerConstructionCost(problem.numBoolVars.toLong() + problem.numIntVars +
@@ -103,12 +100,10 @@ internal class ProblemFacts(
                         if (domain.min >= 0L && domain.max <= 1L) return@all true
                     }
                     val form = it.linearForm as? LinearForm.Conjunction ?: return@all false
-                    if (it is ExactLinearInterval) sourceRows += form.rows.size - 1
                     form.rows.isNotEmpty() && form.rows.all { row ->
                         row.isLongUnconditional && (row.isIntegerOnly || binaryView)
                     }
                 },
-                integerLinearSourceRows = sourceRows,
                 booleanObjective = objective?.let {
                     CoreGuidedSearch.eligible(problem, it) &&
                         it.boolWeightValues.any { weight -> weight != 0L }

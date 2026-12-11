@@ -133,7 +133,7 @@ object PortfolioBuilder {
         } else plan.arms
         val defaultSparse = facts.integerLinear &&
             ordinary.any { it is BacktrackWorkerConfig && it.label in sparseRootWorkers } &&
-            scenario.permitsSparseRootDefault(problem, objective, facts.integerLinearSourceRows)
+            scenario.permitsSparseRootDefault(problem, objective)
         val selected = if (defaultSparse) ordinary.map { config ->
             if (config is BacktrackWorkerConfig && config.label in sparseRootWorkers) {
                 config.withDefaultSparseAdmission()
@@ -247,7 +247,6 @@ object PortfolioBuilder {
     internal fun PortfolioScenario.permitsSparseRootDefault(
         problem: Problem,
         objective: LinearObjective?,
-        sourceRows: Long,
     ): Boolean {
         if (cores != 1 || engine != EngineMix.MIXED || kind != Kind.COP) return false
         if (btPool != null || lsPool != null || objective == null) return false
@@ -256,7 +255,7 @@ object PortfolioBuilder {
             lpCeiling.overrides[LpTechnique.SPARSE_TRIAL] == false ||
             !lpCeiling.resolved(LpTechnique.BOUNDING)
         ) return false
-        return permitsDefaultSparseSource(problem, sourceRows)
+        return permitsDefaultSparseSource(problem)
     }
 
     /**
