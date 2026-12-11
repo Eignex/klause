@@ -10,6 +10,28 @@ import com.eignex.util.collections.MutableIntObjectMap
 
 private const val SHARED_PREMISE_VISIT_LIMIT = 4096
 
+internal class SharedCpPremiseStack {
+    val literals = IntArrayList(4)
+    val children = ArrayList<IntArray?>(4)
+    private var reusable = true
+
+    fun pushLeaves(leaves: IntArray) {
+        for (leaf in leaves) {
+            literals.add(leaf)
+            children.add(null)
+        }
+        // A wide reason may enqueue more entries than the traversal can visit. Keep that growth temporary.
+        if (literals.size > SHARED_PREMISE_VISIT_LIMIT) reusable = false
+    }
+
+    fun recycle(): SharedCpPremiseStack? {
+        if (!reusable) return null
+        literals.truncateTo(0)
+        children.clear()
+        return this
+    }
+}
+
 internal class CpPublicationPremises(
     private val session: PropagationSession,
     private val context: SearchContext,
@@ -87,6 +109,23 @@ private fun PropagationState.sharedPremise(
     rootLevel: Int,
     memo: MutableIntObjectMap<SearchAtomPremise>? = null,
 ): SearchAtomPremise {
+    val stack = sharedCpPremiseStack ?: SharedCpPremiseStack()
+    sharedCpPremiseStack = null
+    return try {
+        expandSharedPremise(asserted, context, sourceIntId, rootLevel, memo, stack)
+    } finally {
+        sharedCpPremiseStack = stack.recycle()
+    }
+}
+
+private fun PropagationState.expandSharedPremise(
+    asserted: IntArray,
+    context: SearchContext,
+    sourceIntId: (Int) -> Int,
+    rootLevel: Int,
+    memo: MutableIntObjectMap<SearchAtomPremise>?,
+    stack: SharedCpPremiseStack,
+): SearchAtomPremise {
     var proofs: MutableIntObjectMap<SearchAtomPremise>? = null
     var visiting: IntHashSet? = null
     fun proofOf(literal: Int): SearchAtomPremise? = proofs?.get(literal) ?: memo?.get(literal)
@@ -95,12 +134,9 @@ private fun PropagationState.sharedPremise(
         val local = proofs ?: MutableIntObjectMap<SearchAtomPremise>().also { proofs = it }
         local.put(literal, premise)
     }
-    val pendingLiterals = IntArrayList(4)
-    val pendingChildren = ArrayList<IntArray?>(4)
-    for (literal in asserted) {
-        pendingLiterals.add(literal)
-        pendingChildren.add(null)
-    }
+    val pendingLiterals = stack.literals
+    val pendingChildren = stack.children
+    stack.pushLeaves(asserted)
     var remaining = SHARED_PREMISE_VISIT_LIMIT
     while (!pendingLiterals.isEmpty()) {
         work++
@@ -148,10 +184,7 @@ private fun PropagationState.sharedPremise(
         val next = IntArray(antecedents.size) { antecedents[it] xor 1 }
         pendingLiterals.add(literal)
         pendingChildren.add(next)
-        for (child in next) {
-            pendingLiterals.add(child)
-            pendingChildren.add(null)
-        }
+        stack.pushLeaves(next)
     }
     return SearchAtomPremise.All(asserted.map { proofOf(it) ?: return SearchAtomPremise.Unavailable })
 }
