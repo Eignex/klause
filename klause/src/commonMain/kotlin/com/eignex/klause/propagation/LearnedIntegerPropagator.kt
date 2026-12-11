@@ -17,7 +17,7 @@ import com.eignex.util.numbers.times
 import com.eignex.util.numbers.toLongExact
 import kotlin.math.abs
 
-private const val WITHHOLD_SELECTOR_PROBE_ROW = false
+private const val WITHHOLD_SELECTOR_PROBE_ROW = true
 
 internal class LearnedIntegerPropagator(
     val row: IntegerConflictRow,
