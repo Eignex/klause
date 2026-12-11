@@ -26,7 +26,19 @@ class SearchAtomRegistry(
         attached = true
     }
 
-    internal fun register(positive: SearchTheoryDecision, negative: SearchTheoryDecision): SearchTheoryAtom? {
+    internal fun register(positive: SearchTheoryDecision, negative: SearchTheoryDecision): SearchTheoryAtom? =
+        registerAssertion(positive, negative)?.let { SearchTheoryAtom(it, complement(it)) }
+
+    internal fun registerBound(bound: SearchIntegerBound): SearchDecision.Bool? =
+        registerAssertion(bound, bound.complement())?.booleanName
+
+    private fun complement(assertion: RegisteredTheoryDecision): RegisteredTheoryDecision =
+        assertions[(assertion.literal xor 1) - sourceBooleanCount * 2]
+
+    private fun registerAssertion(
+        positive: SearchTheoryDecision,
+        negative: SearchTheoryDecision,
+    ): RegisteredTheoryDecision? {
         if (positive is RegisteredTheoryDecision || negative is RegisteredTheoryDecision ||
             positive == negative
         ) {
@@ -34,8 +46,7 @@ class SearchAtomRegistry(
         }
         val previous = names[positive]
         if (previous != null) {
-            val complement = assertions[(previous.literal xor 1) - sourceBooleanCount * 2]
-            return if (complement.payload == negative) SearchTheoryAtom(previous, complement) else null
+            return previous.takeIf { complement(it).payload == negative }
         }
         if (negative in names || assertions.size / 2 >= maxAtoms) return null
         val variable = sourceBooleanCount.toLong() + assertions.size / 2
@@ -47,7 +58,7 @@ class SearchAtomRegistry(
         names[negative] = second
         assertions.add(first)
         assertions.add(second)
-        return SearchTheoryAtom(first, second)
+        return first
     }
 
     internal fun accepts(literal: Int): Boolean = literal >= 0 &&
@@ -79,7 +90,9 @@ class RegisteredTheoryDecision internal constructor(
     /** Encoded literal valid only in the originating source-root session. */
     val literal: Int,
     internal val owner: SearchAtomRegistry,
-) : SearchTheoryDecision
+) : SearchTheoryDecision {
+    internal val booleanName = SearchDecision.Bool(literal)
+}
 
 /** An exhaustive exclusive pair; both alternatives use the shared Boolean trail and clause learning. */
 class SearchTheoryAtom internal constructor(
