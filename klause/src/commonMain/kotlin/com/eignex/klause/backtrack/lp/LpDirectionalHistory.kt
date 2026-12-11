@@ -9,6 +9,7 @@ import kotlin.math.sqrt
 internal class LpDirectionalHistory(
     private val observe: (String) -> Unit,
     private val maxAge: Long = 256L,
+    private val trace: ((String) -> Unit)? = null,
     private val charge: (Long) -> Unit = {},
 ) {
     private class Direction {
@@ -19,6 +20,8 @@ internal class LpDirectionalHistory(
         var previousStamp = 0L
         var latestScope: Any? = null
         var previousScope: Any? = null
+        var parentNode = 0L
+        var previousParentNode = 0L
 
         fun saw(scope: Any): Boolean =
             (count > 0 && latestScope === scope) || (count >= RELIABILITY && previousScope === scope)
@@ -31,7 +34,7 @@ internal class LpDirectionalHistory(
     private class Gains(val variable: VarRef, val down: Direction = Direction(), val up: Direction = Direction()) {
         var indexed = false
     }
-    private class Parent(val objective: Double, val variable: VarRef, val value: Double, val scope: Any?)
+    private class Parent(val objective: Double, val variable: VarRef, val value: Double, val scope: Any?, val node: Long)
     private class Pending(val parent: Parent, val up: Boolean, val distance: Double, val depth: Int)
 
     private val gains = HashMap<VarRef, Gains>()
@@ -56,7 +59,7 @@ internal class LpDirectionalHistory(
         depth = level
         objective = Double.NaN
         pointScope = null
-        if (pending?.depth != level) pending = null
+        if (pending?.depth != level) dropPending("different-depth")
     }
 
     val retainedEntries: Int get() = gains.size + parentCount
@@ -69,7 +72,9 @@ internal class LpDirectionalHistory(
 
     val hasObservations: Boolean get() = observed
 
-    fun clear(report: Boolean = true) {
+    fun clear(report: Boolean = true, traceReason: String = "search-reset") {
+        traceFlow("reset") { "reason=$traceReason variables=${gains.size} candidates=$candidateCount" }
+        tracePending("history-reset")
         generation++
         val retainedCandidates = candidateCount
         candidates = null
@@ -94,50 +99,69 @@ internal class LpDirectionalHistory(
         pending = null
         val gain = value - child.parent.objective
         val normalized = gain / child.distance
+        traceFlow("ordinary-bound") {
+            "var=${child.parent.variable} up=${child.up} parent=${child.parent.node} " +
+                "parentBound=${child.parent.objective} childBound=$value sameSnapshot=${child.parent.scope === scope}"
+        }
         if (!gain.isFinite() || gain < 0.0 || !normalized.isFinite()) {
+            traceFlow("rejected") { "source=ordinary reason=gain var=${child.parent.variable} up=${child.up} parent=${child.parent.node}" }
             observe("UNUSABLE")
             return
         }
-        recordGain(child.parent.variable, child.up, normalized, child.parent.scope, probe = false)
+        recordGain(child.parent.variable, child.up, normalized, child.parent.scope, child.parent.node, probe = false)
     }
 
     fun needsProbe(variable: VarRef, up: Boolean, scope: Any): Boolean {
         val history = gains[variable] ?: return true
         val direction = if (up) history.up else history.down
-        expire(direction)
+        expire(variable, up, direction)
         return !direction.stable && !direction.saw(scope)
     }
 
     fun prospectiveScore(variable: VarRef, value: Double): Double {
         val history = gains[variable] ?: return Double.NaN
-        expire(history.down)
-        expire(history.up)
+        expire(variable, false, history.down)
+        expire(variable, true, history.up)
         if (history.down.count == 0 || history.up.count == 0) return Double.NaN
         // A new sample cannot make the reliable minimum exceed the latest compatible observation.
         return projectedScore(history.down.latest, history.up.latest, value)
     }
 
     fun recordProbe(variable: VarRef, point: Double, up: Boolean, bound: Double, scope: Any) {
-        if (pointScope !== scope || !point.isFinite()) return
+        if (pointScope !== scope || !point.isFinite()) {
+            traceFlow("rejected") { "source=paid reason=point-scope var=$variable up=$up bound=$bound" }
+            return
+        }
         val fraction = point - floor(point)
         val distance = if (up) 1.0 - fraction else fraction
         if (distance <= DISTANCE_TOL || distance >= 1.0 - DISTANCE_TOL) return
         val gain = (bound - objective) / distance
-        if (!gain.isFinite() || gain < 0.0) return
-        recordGain(variable, up, gain, scope, probe = true)
+        if (!gain.isFinite() || gain < 0.0) {
+            traceFlow("rejected") { "source=paid reason=gain var=$variable up=$up bound=$bound parentBound=$objective" }
+            return
+        }
+        recordGain(variable, up, gain, scope, stamp, probe = true)
     }
 
-    private fun recordGain(variable: VarRef, up: Boolean, normalized: Double, scope: Any?, probe: Boolean) {
+    private fun recordGain(
+        variable: VarRef, up: Boolean, normalized: Double, scope: Any?, parentNode: Long, probe: Boolean,
+    ) {
         val history = gains.getOrPut(variable) { Gains(variable) }
-        expire(history.down)
-        expire(history.up)
+        expire(variable, false, history.down)
+        expire(variable, true, history.up)
         val direction = if (up) history.up else history.down
         if (scope != null && direction.saw(scope)) {
+            traceFlow("duplicate") {
+                "source=${if (probe) "paid" else "ordinary"} var=$variable up=$up parent=$parentNode " +
+                    "latestParent=${direction.parentNode} previousParent=${direction.previousParentNode}"
+            }
             observe("SAME_PARENT")
             return
         }
         direction.previousScope = direction.latestScope
         direction.latestScope = scope
+        direction.previousParentNode = direction.parentNode
+        direction.parentNode = parentNode
         direction.previous = direction.latest
         direction.previousStamp = direction.stamp
         direction.latest = normalized
@@ -162,6 +186,11 @@ internal class LpDirectionalHistory(
             } else observe("UNSTABLE")
         }
         val side = if (up) "UP" else "DOWN"
+        traceFlow("stored") {
+            "source=${if (probe) "paid" else "ordinary"} var=$variable up=$up parent=$parentNode gain=$normalized " +
+                "down=${history.down.count}/${history.down.stable}/${history.down.parentNode}/${history.down.previousParentNode} " +
+                "upHistory=${history.up.count}/${history.up.stable}/${history.up.parentNode}/${history.up.previousParentNode}"
+        }
         observe(if (probe) "PROBE_" + side else side)
     }
 
@@ -205,7 +234,7 @@ internal class LpDirectionalHistory(
             charge(MAX_DEPTH.toLong())
             arrayOfNulls<Parent>(MAX_DEPTH).also { parents = it }
         }
-        records[depth] = Parent(objective, variable, value, pointScope)
+        records[depth] = Parent(objective, variable, value, pointScope, stamp)
         parentCount++
         parentLimit = depth + 1
     }
@@ -228,7 +257,7 @@ internal class LpDirectionalHistory(
     fun commit(decision: SearchDecision, level: Int) {
         charge(8L)
         trimParents(level)
-        pending = null
+        dropPending("next-decision")
         val parent = parents?.getOrNull(level - 1) ?: return
         val floor = floor(parent.value)
         val up = when (decision) {
@@ -251,16 +280,44 @@ internal class LpDirectionalHistory(
         val distance = if (up) floor + 1.0 - parent.value else parent.value - floor
         if (distance <= DISTANCE_TOL || distance >= 1.0 - DISTANCE_TOL) return
         pending = Pending(parent, up, distance, level)
+        traceFlow("entered") { "var=${parent.variable} up=$up parent=${parent.node} childDepth=$level parentBound=${parent.objective}" }
     }
 
     fun infeasible() {
         if (pending != null) observe("INFEASIBLE")
-        pending = null
+        dropPending("infeasible")
     }
 
     fun finishNode() {
         if (pending != null) observe("MISSING")
+        dropPending("no-checked-child-bound")
+    }
+
+    private fun tracePending(reason: String) {
+        val child = pending ?: return
+        traceFlow("dropped") { "reason=$reason var=${child.parent.variable} up=${child.up} parent=${child.parent.node}" }
+    }
+
+    private fun dropPending(reason: String) {
+        tracePending(reason)
         pending = null
+    }
+
+    fun traceBoundIgnored(reason: String) = traceFlow("bound-ignored") {
+        val child = pending
+        "reason=$reason parent=${child?.parent?.node} var=${child?.parent?.variable} up=${child?.up}"
+    }
+
+    fun traceProbe(variable: VarRef, directions: String, allowance: Long, work: Long, down: Double?, up: Double?) =
+        traceFlow("probe-return") { "var=$variable directions=$directions allowance=$allowance work=$work down=$down up=$up" }
+
+    fun traceRank(variable: VarRef, value: Double, score: Double) = traceFlow("rank") {
+        val record = gains[variable]
+        "var=$variable value=$value score=$score down=${record?.down?.count} up=${record?.up?.count}"
+    }
+
+    private inline fun traceFlow(event: String, fields: () -> String) {
+        if (trace != null) trace.invoke("owner=${hashCode()} epoch=$generation node=$stamp event=$event ${fields()}")
     }
 
     fun score(variable: VarRef, value: Double): Double = estimate(variable, value)
@@ -298,8 +355,8 @@ internal class LpDirectionalHistory(
     private fun reliable(variable: VarRef, value: Double): Gains? {
         if (!value.isFinite() || (variable is VarRef.Bool && value !in 0.0..1.0)) return null
         val history = gains[variable] ?: return null
-        expire(history.down)
-        expire(history.up)
+        expire(variable, false, history.down)
+        expire(variable, true, history.up)
         if (!history.down.stable || !history.up.stable) return null
         val fraction = value - floor(value)
         if (fraction <= DISTANCE_TOL || fraction >= 1.0 - DISTANCE_TOL) return null
@@ -309,8 +366,8 @@ internal class LpDirectionalHistory(
     fun preferUnderObservedDirection(variable: VarRef, value: Double): Boolean? {
         if (!value.isFinite() || (variable is VarRef.Bool && value !in 0.0..1.0)) return null
         val history = gains[variable] ?: return null
-        expire(history.down)
-        expire(history.up)
+        expire(variable, false, history.down)
+        expire(variable, true, history.up)
         val fraction = value - floor(value)
         if (fraction <= DISTANCE_TOL || fraction >= 1.0 - DISTANCE_TOL) return null
         if (history.down.count == 0 || history.up.count == 0) return null
@@ -325,8 +382,11 @@ internal class LpDirectionalHistory(
         return history.up.count < history.down.count
     }
 
-    private fun expire(direction: Direction) {
+    private fun expire(variable: VarRef, up: Boolean, direction: Direction) {
         if (direction.count > 0 && stamp - direction.stamp > maxAge) {
+            traceFlow("expired") {
+                "var=$variable up=$up reason=latest parent=${direction.parentNode} age=${stamp - direction.stamp}"
+            }
             direction.count = 0
             direction.latestScope = null
             direction.previousScope = null
@@ -334,6 +394,9 @@ internal class LpDirectionalHistory(
             direction.previous = 0.0
             observe("EXPIRED")
         } else if (direction.count >= RELIABILITY && stamp - direction.previousStamp > maxAge) {
+            traceFlow("expired") {
+                "var=$variable up=$up reason=previous parent=${direction.previousParentNode} age=${stamp - direction.previousStamp}"
+            }
             direction.count = 1
             direction.previousScope = null
             direction.previous = 0.0
