@@ -2,9 +2,11 @@ package com.eignex.klause.propagation
 
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.solver.search.HistoricalPremiseReplay
+import com.eignex.klause.solver.search.PremiseGraphReplay
 import com.eignex.klause.solver.search.SearchAtomPremise
 import com.eignex.klause.solver.search.SearchContext
 import com.eignex.klause.solver.search.SearchDecision
+import com.eignex.klause.solver.search.explainAtoms
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.MutableIntObjectMap
@@ -102,7 +104,7 @@ private fun PropagationState.sharedBoundPremise(
             val value = if (lower) intDomains[variable].min else intDomains[variable].max
             val establishingLevel = endpointLevel(variable, upper)
             val originalReason = antecedents.copyOf()
-            demand.built(premise, work - before, buildNanos) {
+            demand.built(premise, work - before, buildNanos, replay = {
                 val currentUndo = undoTop
                 if (currentUndo < publicationUndo || context.decisionLevel < publicationLevel ||
                     boundAt(variable, lower, publicationUndo) != value
@@ -119,7 +121,9 @@ private fun PropagationState.sharedBoundPremise(
                         else -> HistoricalPremiseReplay.AdvancedPrefix
                     }
                 }
-            }
+            }, compareGraph = {
+                comparePublicationGraph(premise, originalReason, context, sourceIntId, rootLevel)
+            })
         }
         return premise
     }
@@ -132,6 +136,26 @@ private fun PropagationState.sharedBoundPremise(
         SearchDecision.IntAtLeast(source, domain.min)
     }
     return context.sharedIntegerPremise(decision)
+}
+
+private fun PropagationState.comparePublicationGraph(
+    eager: SearchAtomPremise,
+    originalReason: IntArray,
+    context: SearchContext,
+    sourceIntId: (Int) -> Int,
+    rootLevel: Int,
+): PremiseGraphReplay {
+    val eagerLeaves = context.explainAtoms(eager, maxNodes = 128)?.literals
+        ?: return PremiseGraphReplay.EagerUnavailable
+    val asserted = IntArray(originalReason.size) { originalReason[it] xor 1 }
+    val replay = sharedPremise(asserted, context, sourceIntId, rootLevel)
+    val replayLeaves = context.explainAtoms(replay, maxNodes = 128)?.literals
+        ?: return PremiseGraphReplay.ReplayUnavailable
+    return if (eagerLeaves.sortedArray().contentEquals(replayLeaves.sortedArray())) {
+        PremiseGraphReplay.EqualLeaves
+    } else {
+        PremiseGraphReplay.DifferentLeaves
+    }
 }
 
 // Freeze the native graph while the producing fixpoint is live. Later endpoint moves must not replace its proof.

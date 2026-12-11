@@ -117,6 +117,13 @@ internal enum class HistoricalPremiseReplay {
     DifferentReason,
 }
 
+internal enum class PremiseGraphReplay {
+    EqualLeaves,
+    DifferentLeaves,
+    EagerUnavailable,
+    ReplayUnavailable,
+}
+
 internal class SearchPremiseDemand {
     var built = 0L
     var buildWork = 0L
@@ -127,35 +134,53 @@ internal class SearchPremiseDemand {
     var sharedReads = 0L
     var validationReads = 0L
     val historicalReplays = LongArray(HistoricalPremiseReplay.entries.size)
+    val graphReplays = LongArray(PremiseGraphReplay.entries.size)
+    private var checkingGraph = false
 
     fun built(
         premise: SearchAtomPremise.All,
         work: Long,
         nanos: Long,
         replay: () -> HistoricalPremiseReplay,
+        compareGraph: () -> PremiseGraphReplay,
     ) {
         built++
         buildWork += work
         buildNanos += nanos
-        premise.demand = Read(work, nanos, replay)
+        premise.demand = Read(work, nanos, replay, compareGraph)
     }
 
     inner class Read(
         private val work: Long,
         private val nanos: Long,
         private var replay: (() -> HistoricalPremiseReplay)?,
+        private var compareGraph: (() -> PremiseGraphReplay)?,
     ) {
         private var shared = false
         private var validation = false
 
         fun observe(sharedReader: Boolean) {
+            if (checkingGraph) return
             val check = replay
             if (check != null) {
                 replay = null
                 read++
                 readBuildWork += work
                 readBuildNanos += nanos
-                historicalReplays[check().ordinal]++
+                val historical = check()
+                historicalReplays[historical.ordinal]++
+                val compare = checkNotNull(compareGraph)
+                compareGraph = null
+                if (historical == HistoricalPremiseReplay.PublicationPoint ||
+                    historical == HistoricalPremiseReplay.AdvancedPrefix
+                ) {
+                    checkingGraph = true
+                    try {
+                        graphReplays[compare().ordinal]++
+                    } finally {
+                        checkingGraph = false
+                    }
+                }
             }
             if (sharedReader && !shared) {
                 shared = true
