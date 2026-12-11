@@ -49,10 +49,17 @@ internal class LearnedIntegerPropagator(
             }
             return consistent
         } finally {
-            if (!initial && (!consistent || state.propagations != propagationsBefore)) {
+            val useful = !consistent || state.propagations != propagationsBefore
+            if (!initial && useful) {
                 state.integerRowPostInitialUsefulFires++
             }
-            state.integerRowPropagationWork += state.work - workBefore
+            val spent = state.work - workBefore
+            state.integerRowPropagationWork += spent
+            state.selectorGrantTrace?.fired(row, when {
+                wordSafe -> "word"
+                compact != null -> "compact"
+                else -> "wide"
+            }, initial, useful, spent)
         }
     }
 
