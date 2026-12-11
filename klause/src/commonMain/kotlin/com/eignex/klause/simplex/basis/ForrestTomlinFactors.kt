@@ -184,9 +184,21 @@ internal class ForrestTomlinFactors private constructor(
     // The row view with [pivot]'s entry in every row replaced by the spike's.
     private fun rowsWithSpike(pivot: Int): Array<BasisSlice> {
         val rows = transpose.columns.copyOf()
-        for (i in 0 until n) {
-            if (rows[i][pivot] != column.values[i]) {
-                rows[i] = replace(rows[i], pivot, column.values[i])
+        val previous = upper.columns[pivot]
+        for (k in previous.offset until previous.offset + previous.count) {
+            val i = previous.indices[k]
+            val value = column.values[i]
+            if (previous.values[k] != value) {
+                rows[i] = replace(rows[i], pivot, value)
+                copiedEntries += rows[i].count
+            }
+        }
+        // Rows that already had an entry carry the new value after the first pass.
+        for (k in 0 until column.count) {
+            val i = column.indices[k]
+            val value = column.values[i]
+            if (value != 0.0 && rows[i][pivot] == 0.0) {
+                rows[i] = replace(rows[i], pivot, value)
                 copiedEntries += rows[i].count
             }
         }
@@ -211,11 +223,12 @@ internal class ForrestTomlinFactors private constructor(
     // The column view with [pivot]'s column replaced by the spike and its row cleared elsewhere.
     private fun columnsWithSpike(pivot: Int): Array<BasisSlice> {
         val columns = upper.columns.copyOf()
-        for (j in 0 until n) {
-            if (j == pivot) {
-                columns[j] = compact(column)
-                copiedEntries += columns[j].count
-            } else if (columns[j][pivot] != 0.0) {
+        columns[pivot] = compact(column)
+        copiedEntries += columns[pivot].count
+        val previous = transpose.columns[pivot]
+        for (k in previous.offset until previous.offset + previous.count) {
+            val j = previous.indices[k]
+            if (j != pivot && previous.values[k] != 0.0) {
                 columns[j] = replace(columns[j], pivot, 0.0)
                 copiedEntries += columns[j].count
             }
