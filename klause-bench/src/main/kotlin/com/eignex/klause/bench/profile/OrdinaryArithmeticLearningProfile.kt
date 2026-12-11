@@ -53,10 +53,12 @@ internal object OrdinaryArithmeticLearningProfile {
         val suite = requireNotNull(options["suite"])
         val name = requireNotNull(options["problem"])
         val hash = requireNotNull(options["sha256"])
-        val timeout = (options["timeout-ms"] ?: "10000").toLong().also { require(it in 1..30_000L) }
-        val nodes = (options["nodes"] ?: "4096").toLong().also { require(it in 1..100_000L) }
         val traceMode = options["trace"] ?: "first-integer"
-        require(traceMode in setOf("initial", "first-integer", "first-pb", "first-integer-attachment"))
+        val ordinaryPb = traceMode == "ordinary-pb"
+        val maxTimeout = if (ordinaryPb) 60_000L else 30_000L
+        val timeout = (options["timeout-ms"] ?: "10000").toLong().also { require(it in 1..maxTimeout) }
+        val nodes = (options["nodes"] ?: "4096").toLong().also { require(it in 1..100_000L) }
+        require(ordinaryPb || traceMode in setOf("initial", "first-integer", "first-pb", "first-integer-attachment"))
         val lp = options["lp"] ?: "auto"
         require(lp in setOf("auto", "off"))
         val attribution = (options["attribution"] ?: "false").toBooleanStrict()
@@ -107,8 +109,12 @@ internal object OrdinaryArithmeticLearningProfile {
         val route = options["route"] ?: "single"
         require(route in setOf("single", "catalog"))
         require(traceMode != "first-integer-attachment" || (route == "catalog" && learningKind != "pb"))
+        if (ordinaryPb) {
+            require(route == "catalog" && format == Format.OPB && learningKind == "pb" && lp == "auto")
+            require("seed" in options && "nodes" in options)
+        }
         if (route == "catalog") {
-            require(!attribution && "nodes" !in options)
+            require(!attribution && (ordinaryPb || "nodes" !in options))
             PortfolioArithmeticLearningCapture.inspect(options, ref, bytes, out, fingerprint)
             return
         }

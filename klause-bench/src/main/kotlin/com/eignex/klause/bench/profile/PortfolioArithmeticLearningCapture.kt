@@ -1,5 +1,6 @@
 package com.eignex.klause.bench.profile
 
+import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.bench.catalog.Category
 import com.eignex.klause.bench.catalog.Expected
 import com.eignex.klause.bench.catalog.Format
@@ -94,6 +95,7 @@ internal object PortfolioArithmeticLearningCapture {
         val seed = (options["seed"] ?: "1").toLong()
         val kind = options["learning"] ?: "integer"
         val traceMode = options["trace"] ?: "first-integer"
+        val ordinaryPb = traceMode == "ordinary-pb"
         val attachment = traceMode == "first-integer-attachment"
         val cpu = ManagementFactory.getOperatingSystemMXBean() as? OperatingSystemMXBean
         out.resolve("ordinary-learning.jsonl").bufferedWriter().use { records ->
@@ -127,14 +129,22 @@ internal object PortfolioArithmeticLearningCapture {
                 var omitted = 0
                 var attachmentNs = 0L
                 val snapshotDeclines = ArrayList<String>()
-                val pairs = listOf("integer-row-learning=${typed && kind != "pb"}",
+                val pairs = if (ordinaryPb) buildList {
+                    add("portfolio-progress=false")
+                    add("arithmetic-learning-allocation-bytes=8388608")
+                    if (!learning) {
+                        add("integer-row-learning=false")
+                        add("pb-learning=false")
+                    }
+                } else listOf("integer-row-learning=${typed && kind != "pb"}",
                     "pb-learning=${typed && kind != "integer"}", "portfolio-progress=false") +
                     if (attachment) listOf("integer-row-admission=$admit") else emptyList()
                 val policy = if (options["lp"] == "off") {
                     SourceExecutionPolicy(lpCeiling = LpConfig.OFF, portfolioLpCeiling = LpConfig.OFF)
                 } else SourceExecutionPolicy()
+                val budget = if (ordinaryPb) NodeBudget(options.getValue("nodes").toLong()) else null
                 val request = SourceExecutionRequest(invocation, policy, ExecutionOptions.parse(pairs),
-                    cores = 1, randomSeed = seed, timeout = stop, cancellation = stop)
+                    cores = 1, randomSeed = seed, nodeBudget = budget, timeout = stop, cancellation = stop)
                 val finiteRoute = SourceSetup.executionKind(invocation) == SourceExecutionKind.FINITE
                 val originalSnapshot = if (finiteRoute) snapshot(invocation.finiteShape().problem)
                 else Snapshot(null, "finite route unavailable")
@@ -160,7 +170,7 @@ internal object PortfolioArithmeticLearningCapture {
                             val capture = PreparedArithmeticLearningProfile.Capture(native, 1024, 65536,
                                 captureFirstInteger = typed && kind != "pb" &&
                                     (traceMode == "first-integer" || attachment),
-                                captureFirstPb = typed && kind != "integer" && traceMode == "first-pb",
+                                captureFirstPb = typed && kind != "integer" && (traceMode == "first-pb" || ordinaryPb),
                                 captureFirstIntegerAttachment = attachment)
                             capture.record("ordinary.session-created", sessions.size.toLong(),
                                 native.decisionLevel.toLong(), native.learnedClauseCount.toLong())
@@ -184,6 +194,7 @@ internal object PortfolioArithmeticLearningCapture {
                 val completed = finite?.outcome as? FiniteSolveOutcome.Completed
                 val label = when {
                     attachment -> if (admit) "retained" else "derive"
+                    ordinaryPb -> if (learning) "ordinary" else "clause"
                     learning -> kind
                     else -> "clause"
                 }
@@ -230,6 +241,10 @@ internal object PortfolioArithmeticLearningCapture {
                     put("executionKind", result::class.simpleName)
                     put("sourceSemantics", invocation.source.semantics.toString())
                     put("verdict", completed?.verdict?.name)
+                    if (ordinaryPb) {
+                        put("chargedNodes", budget?.spent)
+                        put("pbConsumed", completed?.stats?.search?.learning?.get("learningPbConsumed") ?: 0L)
+                    }
                     put("stats", completed?.stats?.toString())
                     put("nativeSessionCallbacks", callbacks)
                     put("capturedSessions", sessions.size)
