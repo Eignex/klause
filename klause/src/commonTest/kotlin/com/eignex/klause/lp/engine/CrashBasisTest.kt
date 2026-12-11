@@ -43,6 +43,47 @@ class CrashBasisTest {
     }
 
     @Test
+    fun `a projected basic beyond its bound should leave the row logical`() {
+        val builder = LpBuilder()
+        val column = builder.addVar(0L, 2L)
+        builder.addRow(intArrayOf(column), longArrayOf(1L), Relation.GE, 5L)
+        builder.addRow(intArrayOf(column), longArrayOf(1L), Relation.GE, 1L)
+        val model = builder.build(Sense.MINIMIZE)
+        val view = LpScalingView.create(model, LpScalingOptions(enabled = false))
+        val status = arrayOf(VarStatus.AT_LOWER, VarStatus.BASIC, VarStatus.BASIC)
+        val opening = PreparedCrashOpening(view, DoubleArray(2, view::rhsD), status, 1e-8)
+
+        val attempt = triangularCrashBasis(model, violatedRows = booleanArrayOf(true, true), opening = opening)
+
+        assertContentEquals(intArrayOf(model.slackCol(0), column), assertNotNull(attempt.basis).basicVars)
+    }
+
+    @Test
+    fun `a displaced zero cost logical should take its violated upper bound`() {
+        val zero = ExactLpNumber.of(0L)
+        val one = ExactLpNumber.of(1L)
+        val three = ExactLpNumber.of(3L)
+        val source = ExactLpModel(
+            listOf(listOf(ExactLpEntry(0, one))),
+            listOf(ExactLpNumber.of(5L)),
+            listOf(
+                ExactLpColumn(ExactLpBounds(ExactLpSide(zero), ExactLpSide(three))),
+                ExactLpColumn(ExactLpBounds(ExactLpSide(one), ExactLpSide(three))),
+            ),
+            listOf(ExactLpRow()),
+            ExactLpObjective(listOf(zero, zero)),
+        )
+        val model = assertNotNull(LpExactState(source).toWorkingModel())
+        val view = LpScalingView.create(model, LpScalingOptions(enabled = false))
+        val status = arrayOf(VarStatus.AT_LOWER, VarStatus.BASIC)
+        val opening = PreparedCrashOpening(view, doubleArrayOf(view.rhsD(0)), status, 1e-8)
+
+        val attempt = triangularCrashBasis(model, violatedRows = booleanArrayOf(true), opening = opening)
+
+        assertEquals(VarStatus.AT_UPPER, assertNotNull(attempt.basis).status[model.slackCol(0)])
+    }
+
+    @Test
     fun `nonbasic seats should follow exact reduced cost signs`() {
         val builder = LpBuilder()
         val basic = builder.addVar(0L, 10L)

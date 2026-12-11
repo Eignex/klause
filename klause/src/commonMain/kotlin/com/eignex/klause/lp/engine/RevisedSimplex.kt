@@ -1798,7 +1798,8 @@ internal class RevisedSimplex(
         }
         // A sparse leaving set already lets the dual phase price carried values without scanning the basis.
         if (violations == 0 || DualLeavingPricing.admitsIndex(m, violations)) return true
-        val attempt = triangularCrashBasis(model, cancellation, offered - (work.ops - before), violatedRows)
+        val opening = PreparedCrashOpening(numerical, basicRhs, status, feasibilityTolerance)
+        val attempt = triangularCrashBasis(model, cancellation, offered - (work.ops - before), violatedRows, opening)
         work.add(attempt.metrics.workOps)
         val basis = attempt.basis ?: return true
         if (!resourcesRemain(progress)) return true

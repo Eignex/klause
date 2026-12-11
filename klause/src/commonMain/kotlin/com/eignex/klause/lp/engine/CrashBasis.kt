@@ -22,6 +22,40 @@ internal data class CrashBasisMetrics(
 
 internal class CrashBasisAttempt(val basis: Basis?, val metrics: CrashBasisMetrics)
 
+internal class PreparedCrashOpening(
+    val numerical: LpScalingView,
+    private val rhs: DoubleArray,
+    private val status: Array<VarStatus>,
+    private val tolerance: Double,
+) {
+    private val model = numerical.source
+
+    fun usesUpperSeat(row: Int): Boolean {
+        val column = model.slackCol(row)
+        val sign = model.exactCost(column).signum()
+        return sign < 0 || (sign == 0 && !model.fixed(column) && model.hasFiniteUpper(column) &&
+            (!model.hasFiniteLower(column) || rhs[row] > numerical.upperD(column) + tolerance))
+    }
+
+    fun projectsWithinBounds(column: Int, row: Int, value: Double): Boolean {
+        val logical = model.slackCol(row)
+        val target = when {
+            model.fixed(logical) -> numerical.lowerD(logical)
+            usesUpperSeat(row) -> numerical.upperD(logical)
+            else -> numerical.lowerD(logical)
+        }
+        val seat = when (status[column]) {
+            VarStatus.AT_LOWER, VarStatus.FIXED -> numerical.lowerD(column)
+            VarStatus.AT_UPPER -> numerical.upperD(column)
+            VarStatus.BASIC, VarStatus.FREE -> 0.0
+        }
+        val proposed = seat + (rhs[row] - target) / value
+        return proposed.isFinite() &&
+            (!model.hasFiniteLower(column) || proposed >= numerical.lowerD(column) - tolerance) &&
+            (!model.hasFiniteUpper(column) || proposed <= numerical.upperD(column) + tolerance)
+    }
+}
+
 // Triangular crash basis after Bixby, "Implementing the simplex method: the initial basis", ORSA J. Comput. 1992,
 // https://doi.org/10.1287/ijoc.4.3.267. Only a proposal: [RevisedSimplex] factorizes it and checks reduced-cost signs.
 // Basics are exact zero-cost columns, so the proposed duals are zero and each nonbasic side follows the exact cost
@@ -32,6 +66,7 @@ internal fun triangularCrashBasis(
     cancellation: ExecutionControl = ExecutionControl.Never,
     workLimit: Long = 0L,
     violatedRows: BooleanArray? = null,
+    opening: PreparedCrashOpening? = null,
 ): CrashBasisAttempt {
     require(workLimit >= 0L)
     require(violatedRows == null || violatedRows.size == model.m)
@@ -60,11 +95,17 @@ internal fun triangularCrashBasis(
         if (cancellation()) return result(decline = CrashBasisDecline.CANCELLED)
         val rows = ArrayList<Int>()
         val values = ArrayList<Double>()
-        model.forEachInColumnD(column) { row, value ->
+        fun append(row: Int, value: Double) {
             if (value != 0.0) {
                 rows += row
                 values += value
             }
+        }
+        if (opening == null) {
+            model.forEachInColumnD(column, ::append)
+        } else {
+            val view = opening.numerical
+            for (at in view.colPtr[column] until view.colPtr[column + 1]) append(view.rowIdx[at], view.colVal[at])
         }
         if (!charge(rows.size.toLong() + 1L)) return result(decline = CrashBasisDecline.RESOURCE_LIMIT)
         supportRows[column] = rows.toIntArray()
@@ -76,6 +117,7 @@ internal fun triangularCrashBasis(
     val uncovered = BooleanArray(model.m) { true }
     val selected = BooleanArray(model.n)
     val headings = IntArray(model.m) { model.slackCol(it) }
+    val upperSeats = if (opening != null) BooleanArray(model.m) else null
     if (violatedRows != null) {
         passes++
         val sortWork = model.n.toLong() * (1L + Int.SIZE_BITS - model.n.countLeadingZeroBits())
@@ -98,6 +140,10 @@ internal fun triangularCrashBasis(
                 largestMagnitude = maxOf(largestMagnitude, magnitude)
                 val row = rows[index]
                 if (uncovered[row] && violatedRows[row] && magnitude > pivotMagnitude) {
+                    if (opening != null) {
+                        if (!charge(3)) return result(decline = CrashBasisDecline.RESOURCE_LIMIT)
+                        if (!opening.projectsWithinBounds(column, row, values[index])) continue
+                    }
                     pivotRow = row
                     pivotMagnitude = magnitude
                 }
@@ -108,6 +154,7 @@ internal fun triangularCrashBasis(
             // Later structural rows must have zero entries in this column. The other rows keep their logicals.
             for (row in rows) uncovered[row] = false
             headings[pivotRow] = column
+            if (opening != null && opening.usesUpperSeat(pivotRow)) checkNotNull(upperSeats)[pivotRow] = true
             selectedCount++
         }
     }
@@ -177,6 +224,7 @@ internal fun triangularCrashBasis(
             model.fixed(column) -> VarStatus.FIXED
             sign > 0 && model.hasFiniteLower(column) -> VarStatus.AT_LOWER
             sign < 0 && model.hasFiniteUpper(column) -> VarStatus.AT_UPPER
+            sign == 0 && column >= model.n && upperSeats?.get(column - model.n) == true -> VarStatus.AT_UPPER
             sign == 0 && model.hasFiniteLower(column) -> VarStatus.AT_LOWER
             sign == 0 && model.hasFiniteUpper(column) -> VarStatus.AT_UPPER
             sign == 0 -> VarStatus.FREE
