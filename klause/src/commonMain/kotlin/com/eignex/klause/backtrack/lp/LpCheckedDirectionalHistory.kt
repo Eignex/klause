@@ -24,6 +24,7 @@ internal class LpCheckedDirectionalHistory(
     private var probeWork = 0L
     private var probesRetired = false
     private var variableProbeAttempted = false
+    private var variableAdviceRetired = false
     private var variableCensusParent: Any? = null
     private var scopeCutoff = Double.NaN
     private var cutoff = Double.NaN
@@ -89,6 +90,7 @@ internal class LpCheckedDirectionalHistory(
         if (cancelled()) return
         if (decision === expected) report(if (apply) "SIDE_COMMIT_CHANGED" else "SIDE_COMMIT_WITHHELD")
         if (variable != null && side(variable.variable, decision, variable.split) != null) {
+            variableAdviceRetired = true
             report(if (apply && APPLY_VARIABLE) "VARIABLE_COMMIT_CHANGED" else "VARIABLE_COMMIT_WITHHELD")
         }
     }
@@ -96,6 +98,7 @@ internal class LpCheckedDirectionalHistory(
     fun pick(
         engine: LpEngine, session: PropagationSession, baseline: VarRef, value: (VarRef) -> Double,
     ): VarRef {
+        if (variableAdviceRetired) return baseline
         val current = point ?: return baseline
         if (!history.hasReliableHistory || !engine.ownsCheckedBranchPoint(current.model) ||
             engine.params.cancellation()
