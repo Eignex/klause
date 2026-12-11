@@ -20,7 +20,7 @@ import com.eignex.util.numbers.subExactOrNull
 import com.eignex.util.numbers.toLong
 import com.eignex.util.numbers.toLongExact
 
-private class ReconstructedPoint(val witness: ExactLpWitness, val coordinates: List<BigFraction>)
+private class ReconstructedPoint(val witness: ExactLpWitness, val coordinates: List<BigFraction?>)
 private class ReconstructedDual(
     val value: BigFraction,
     val reduced: List<BigFraction>,
@@ -100,46 +100,58 @@ private class FixedReconstructionVerifier(
     }
     private fun compare(x: Frac128, y: Frac128): Int = sign(minus(x, y))
 
-    fun point(primal: List<BigFraction>): ReconstructedPoint? {
+    fun point(primal: List<BigFraction>, basis: Basis?): ReconstructedPoint? {
         meter.storage(a.size.toLong() * 32L)
-        val x = primal.map { from(it) }.toMutableList()
-        x.addAll(activities(x))
+        val structural = primal.map { from(it) }
+        val x = ArrayList<Frac128?>(a.size)
+        x.addAll(structural)
+        x.addAll(activities(structural, basis))
         var value = from(a.constant)
         for (j in x.indices) {
+            val coordinate = x[j]
+            if (coordinate == null) {
+                meter.step()
+                continue
+            }
             val bounds = a.bounds[j]
             bounds.lower?.let {
-                val compare = compare(x[j], from(it.number.value))
+                val compare = compare(coordinate, from(it.number.value))
                 if (compare < 0 || (compare == 0 && it.strict)) {
                     pointRejection = classifyPointRejection(j, a.n, compare == 0 && it.strict)
                     return null
                 }
             }
             bounds.upper?.let {
-                val compare = compare(x[j], from(it.number.value))
+                val compare = compare(coordinate, from(it.number.value))
                 if (compare > 0 || (compare == 0 && it.strict)) {
                     pointRejection = classifyPointRejection(j, a.n, compare == 0 && it.strict)
                     return null
                 }
             }
             if (a.costs[j].isZero) meter.step()
-            else value = plus(value, times(from(a.costs[j]), x[j]))
+            else value = plus(value, times(from(a.costs[j]), coordinate))
         }
         val sourceObjective = plus(times(value, reciprocal(from(a.scale))), from(a.external))
         // The fixed conversion preserves the structural coordinates exactly.
         val coordinates = List(x.size) { column ->
-            if (column < primal.size) meter.fraction(primal[column]) else big(x[column])
+            if (column < primal.size) meter.fraction(primal[column]) else x[column]?.let(::big)
         }
         val sourcePrimal = List(a.n) {
             if (a.origins[it].isZero) {
                 meter.step()
-                coordinates[it]
-            } else big(plus(x[it], from(a.origins[it])))
+                requireNotNull(coordinates[it])
+            } else big(plus(structural[it], from(a.origins[it])))
         }
         return ReconstructedPoint(a.witness(sourcePrimal, big(sourceObjective)), coordinates)
     }
 
-    private fun activities(point: List<Frac128>): List<Frac128> {
-        val slack = a.rhs.map { from(it) }.toMutableList()
+    private fun activities(point: List<Frac128>, basis: Basis?): List<Frac128?> {
+        val slack = a.rhs.mapIndexed { row, rhs ->
+            if (a.needsPointLogical(row, basis)) from(rhs) else {
+                meter.step()
+                null
+            }
+        }.toMutableList()
         val useWords = meter.limits.maxBits >= Long.SIZE_BITS
         for (column in point.indices) {
             val value = point[column]
@@ -151,6 +163,10 @@ private class FixedReconstructionVerifier(
             val coordinate = if (useWords && value.isSignedWord()) value.nLo else null
             for ((row, coefficient) in entries) {
                 val current = slack[row]
+                if (current == null) {
+                    meter.step()
+                    continue
+                }
                 val integral = if (coordinate != null && current.isSignedWord()) {
                     integralActivity(current.nLo, coefficient, coordinate)
                 } else null
@@ -385,7 +401,7 @@ private class ReconstructionRun(
         meter.pointChecks++
         val checked = try {
             val verifier = FixedReconstructionVerifier(a, meter)
-            verifier.point(candidate).also { pointRejection = verifier.pointRejection }
+            verifier.point(candidate, basis).also { pointRejection = verifier.pointRejection }
         } catch (_: ReconstructionOverflow) {
             meter.verificationRestarts++
             val verifier = BigReconstructionVerifier(a, meter)
@@ -461,7 +477,7 @@ private class ReconstructionRun(
         if (x.witness.objective != y.value) return false
         for (side in y.selected) {
             val endpoint = requireNotNull(if (side.upper) a.bounds[side.column].upper else a.bounds[side.column].lower)
-            val movement = meter.fraction(x.coordinates[side.column] - endpoint.number.value)
+            val movement = meter.fraction(requireNotNull(x.coordinates[side.column]) - endpoint.number.value)
             if (!meter.fraction(y.reduced[side.column] * movement).isZero) return false
         }
         complementary = true
@@ -521,12 +537,12 @@ private class ReconstructionRun(
         return basic.indices.all { basic[it] == (basis.status[it] == VarStatus.BASIC) }
     }
 
-    private fun statusesMatch(coordinates: List<BigFraction>, basis: Basis?): Boolean {
+    private fun statusesMatch(coordinates: List<BigFraction?>, basis: Basis?): Boolean {
         if (!validHeadings(basis)) return false
         for (j in coordinates.indices) {
             meter.step()
             val status = requireNotNull(basis).status[j]
-            if (status != VarStatus.BASIC && endpoint(j, status) != coordinates[j]) return false
+            if (status != VarStatus.BASIC && endpoint(j, status) != requireNotNull(coordinates[j])) return false
         }
         return true
     }

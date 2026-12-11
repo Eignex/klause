@@ -223,6 +223,12 @@ optimum or failed check cannot prune or prove a result.
 [LpSolve](../klause/src/commonMain/kotlin/com/eignex/klause/lp/engine/LpSolve.kt)
 owns these checks.
 
+Fixed-width point verification may omit the activity of a basic unrestricted
+continuous logical with zero objective cost. Its private logical can complete its
+own equality for any verified structural point. Strict rows, finite sides,
+priced logicals and coordinates used by nonbasic status checks keep explicit
+activities. The source witness still carries the checked state identity.
+
 Exact-state rebuilds share unchanged immutable model descriptions and declared-bound
 witnesses. A declared witness matches its column, side and fixed declaration identity;
 an asserted witness cannot become a declaration. Strict logical sides and inactive-row

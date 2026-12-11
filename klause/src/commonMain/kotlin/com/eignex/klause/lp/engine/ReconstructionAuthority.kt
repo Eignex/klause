@@ -362,6 +362,16 @@ internal class ReconstructionAuthority private constructor(
 
     fun probeCoefficientsFitLong(): Boolean = checkNotNull(probeMatrix).coefficientsFitLong(matrix)
 
+    fun needsPointLogical(row: Int, basis: Basis?): Boolean {
+        val model = source ?: return true
+        val column = n + row
+        val sides = bounds[column]
+        if (sides.lower != null || sides.upper != null || !costs[column].isZero) return true
+        if (basis != null && basis.status.getOrNull(column) != VarStatus.BASIC) return true
+        // A private unrestricted logical completes its own equality without constraining the point.
+        return model.row(row).strict || model.column(column).integral
+    }
+
     fun witness(primal: List<BigFraction>, objective: BigFraction): ExactLpWitness =
         ExactLpWitness(primal, objective, checkedState = state, checkedBits = meter.limits.maxBits)
 

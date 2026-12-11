@@ -94,6 +94,32 @@ class ReconstructedCertificateTest {
     }
 
     @Test
+    fun `an unrestricted basic logical should not exhaust the witness bit grant`() {
+        val wide = ExactLpNumber.of(1L shl 30)
+        val zero = ExactLpNumber.of(0L)
+        val source = ExactLpModel(
+            listOf(listOf(ExactLpEntry(0, wide))),
+            listOf(zero),
+            listOf(
+                ExactLpColumn(ExactLpBounds(lower = ExactLpSide(wide)), integral = false),
+                ExactLpColumn(ExactLpBounds(), integral = false),
+            ),
+            listOf(ExactLpRow()),
+            ExactLpObjective(listOf(zero, zero)),
+        )
+        val model = assertNotNull(LpExactState(source).toWorkingModel())
+        val basis = Basis(intArrayOf(1), arrayOf(VarStatus.AT_LOWER, VarStatus.BASIC))
+
+        val result = reconstructCertificate(
+            model, doubleArrayOf((1L shl 30).toDouble()), basis = basis,
+            limits = ReconstructionLimits(maxBits = 48), claim = LpClaim.FEASIBLE_COMPLETION,
+        )
+
+        assertEquals(listOf(wide.value), result.witness?.primal)
+        assertTrue(result.nonbasicStatusesMatch)
+    }
+
+    @Test
     fun `a point should not validate a basis with duplicate headings`() {
         val model = LpBuilder().apply {
             addVar(0L, 1L)
