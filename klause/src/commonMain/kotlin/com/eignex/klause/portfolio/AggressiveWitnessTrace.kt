@@ -101,6 +101,8 @@ internal class AggressiveWitnessTrace : SearchBranchAttemptObserver, SlicePauseO
         val slice = active ?: return
         if (slice.offers++ == 0L) {
             slice.firstOfferWork = work
+            slice.firstOfferImports = slice.imported
+            slice.firstOfferDrains = slice.drains
             slice.firstOfferAttempts = attempts
             slice.firstOfferCommits = commits
             slice.firstOfferAttemptHash = attemptHash
@@ -208,6 +210,8 @@ internal class AggressiveWitnessTrace : SearchBranchAttemptObserver, SlicePauseO
             put(key + "Offers", slice.offers)
             put(key + "FirstOrigin", slice.firstOrigin)
             put(key + "FirstOfferWork", slice.firstOfferWork)
+            put(key + "FirstOfferImports", slice.firstOfferImports)
+            put(key + "FirstOfferDrains", slice.firstOfferDrains)
             put(key + "FirstOfferAttempts", slice.firstOfferAttempts)
             put(key + "FirstOfferCommits", slice.firstOfferCommits)
             put(key + "FirstOfferAttemptHash", slice.firstOfferAttemptHash)
@@ -287,6 +291,8 @@ internal class AggressiveWitnessTrace : SearchBranchAttemptObserver, SlicePauseO
         var offers = 0L
         var firstOrigin = -1L
         var firstOfferWork = -1L
+        var firstOfferImports = -1L
+        var firstOfferDrains = -1L
         var firstOfferAttempts = -1L
         var firstOfferCommits = -1L
         var firstOfferAttemptHash = 0L
