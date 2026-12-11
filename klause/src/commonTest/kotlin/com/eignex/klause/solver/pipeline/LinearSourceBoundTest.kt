@@ -1,5 +1,7 @@
 package com.eignex.klause.solver.pipeline
 
+import com.eignex.klause.formats.mps.Mps
+import com.eignex.klause.formats.mps.toLinearSourceProblem
 import com.eignex.klause.ir.LinearSourceObjective
 import com.eignex.klause.ir.LinearSourceProblem
 import com.eignex.klause.ir.LinearSourceRow
@@ -8,7 +10,10 @@ import com.eignex.klause.ir.LinearSourceVariable
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.ProblemSettings
+import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.klause.ir.SemanticRational
+import com.eignex.klause.ir.SourceTolerance
+import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.presolve.ObjectiveAdjustment
 import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.presolve.SourceMapping
@@ -33,6 +38,51 @@ import kotlin.test.assertNull
 import kotlin.test.assertSame
 
 class LinearSourceBoundTest {
+    @Test
+    fun `the tighter bound should win when both bounds cover tolerance`() {
+        for (sense in ObjectiveSense.entries) {
+            val root = LinearSourceBound(BigFraction.ZERO, sense, strict = false, toleranceEnvelope = true)
+            val best = if (sense == ObjectiveSense.MINIMIZE) BigFraction.ONE else BigFraction.MINUS_ONE
+            val native = LinearSourceBound(best, sense, strict = false)
+
+            assertSame(native, strongestCoveredSourceBound(root, native, nativeCoversTolerance = true))
+        }
+    }
+
+    @Test
+    fun `an uncovered nominal bound should leave the accepted root bound in force`() {
+        val root = LinearSourceBound(
+            BigFraction.ZERO, ObjectiveSense.MINIMIZE, strict = false, toleranceEnvelope = true,
+        )
+        val nominal = LinearSourceBound(BigFraction.ONE, ObjectiveSense.MINIMIZE, strict = false)
+
+        assertSame(root, strongestCoveredSourceBound(root, nominal, nativeCoversTolerance = false))
+    }
+
+    @Test
+    fun `the accepted root should respect LP policies without simplex`() {
+        val mps = Mps.parse(
+            "ROWS\n N COST\n G R\nCOLUMNS\n M0 'MARKER' 'INTORG'\n X COST 1 R 1\n" +
+                " M1 'MARKER' 'INTEND'\n Y R 1\nRHS\n RHS R 0.5\n" +
+                "BOUNDS\n BV B X\n UP B Y 1\nENDATA",
+            SemanticOverrides(feasibilityTolerance = SourceTolerance(
+                absolute = SemanticRational.of(BIG_ONE, bigIntOf(10)))),
+        )
+        val source = assertNotNull(mps.toLinearSourceProblem())
+        val invocation = SourceSetup.prepare(SourceSetupRequest(SourceAttachment(source, ProblemSettings()),
+            ExecutionOperation.OPTIMIZE, FiniteEngine.MIXED))
+
+        for (ceiling in listOf(LpConfig.OFF, LpConfig.parse("conservative"))) {
+            val request = SourceExecutionRequest(
+                invocation, SourceExecutionPolicy(lpCeiling = ceiling), presolveConfig = PresolveConfig.NONE,
+            )
+            val result = assertIs<SourceExecutionResult.Finite>(SourceSetup.execute(request))
+            val completed = assertIs<FiniteSolveOutcome.Completed>(result.result.outcome)
+
+            assertFalse("MPS_ACCEPTED_ROOT" in completed.stats.lp.phases)
+        }
+    }
+
     @Test
     fun `finite source bounds should preserve original units and objective direction`() {
         for (sense in ObjectiveSense.entries) {

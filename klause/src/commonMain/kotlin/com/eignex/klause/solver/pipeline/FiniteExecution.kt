@@ -605,7 +605,8 @@ internal fun FinitePipeline.solve(
             request.shape.preparedPlan.finiteSourceMapping?.source ?: request.shape.finiteProblem,
             request.shape.linearObjective,
         )
-            .toSolveOutcome(preparation.sourceMapping?.objectiveAdjustment).withPresolve(preparation.presolve, acceptedRootPhase),
+            .toSolveOutcome(preparation.sourceMapping?.objectiveAdjustment)
+            .withPresolve(preparation.presolve, acceptedRootPhase),
         (execution as? FiniteExecutionResult.Completed)?.nativeSourceResult,
         (execution as? FiniteExecutionResult.Completed)?.nativeSourceMinimum,
         (execution as? FiniteExecutionResult.Completed)?.completeSearchAdmitted,
@@ -713,11 +714,17 @@ private fun FiniteExecutionResult.toSolveOutcome(adjustment: ObjectiveAdjustment
         ).withTerminationReason(terminationReason)
     }
 
-private fun FiniteSolveOutcome.withPresolve(presolve: PresolveStats?, acceptedRoot: LpPhaseStats? = null): FiniteSolveOutcome = when (this) {
+private fun FiniteSolveOutcome.withPresolve(
+    presolve: PresolveStats?,
+    acceptedRoot: LpPhaseStats? = null,
+): FiniteSolveOutcome = when (this) {
     is FiniteSolveOutcome.Completed -> FiniteSolveOutcome.Completed(
         verdict,
-        stats.withPresolve(presolve).let {
-            if (acceptedRoot == null) it else it.copy(lp = it.lp.copy(phases = it.lp.phases + ("MPS_ACCEPTED_ROOT" to acceptedRoot)))
+        stats.withPresolve(presolve).let { measured ->
+            if (acceptedRoot == null) measured else {
+                val phases = measured.lp.phases + ("MPS_ACCEPTED_ROOT" to acceptedRoot)
+                measured.copy(lp = measured.lp.copy(phases = phases))
+            }
         },
         solutions,
         bestSample,
@@ -802,7 +809,9 @@ private fun FiniteSolveRequest.lpConfigForNumericalMpsCuts(
     preparation: FinitePipelinePreparation,
     cancellation: ExecutionControl,
 ): LpConfig {
-    if (!lpSolveContext.numericalDeductions || !shape.optimize || lpConfig.overrides[LpTechnique.CUTS] == false) {
+    if (!lpSolveContext.numericalDeductions || !shape.optimize || !lpConfig.resolved(LpTechnique.BOUNDING) ||
+        !lpConfig.resolved(LpTechnique.CUTS)
+    ) {
         return lpConfig
     }
     val options = executionOptions.reader()
@@ -837,7 +846,8 @@ private fun FiniteSolveRequest.probeAcceptedMpsRoot(
     onWork: (LpPhaseStats) -> Unit,
 ): LinearSourceBound? {
     val options = executionOptions.reader()
-    if (options[ExecutionOption.sourceRootAcceptedBound] == false) return null
+    val rootEnabled = options[ExecutionOption.sourceRootAcceptedBound] != false
+    if (!lpConfig.resolved(LpTechnique.BOUNDING) || !rootEnabled) return null
     val view = shape.sourceInvocation?.linearSource?.view ?: return null
     val source = view.source
     val semantics = source.semantics.effective
@@ -846,7 +856,7 @@ private fun FiniteSolveRequest.probeAcceptedMpsRoot(
         view.sourceIntegerCoordinates.isEmpty() || view.sourceRealCoordinates.isEmpty()
     ) return null
     val sense = source.objective?.sense ?: return null
-    val cuts = lpConfig.overrides[LpTechnique.CUTS] != false && options[ExecutionOption.sourceCuts] != false &&
+    val cuts = lpConfig.resolved(LpTechnique.CUTS) && options[ExecutionOption.sourceCuts] != false &&
         (options[ExecutionOption.sourceAggregateCuts] ?: true)
     val fullMir = options[ExecutionOption.sourceFractionalMir] != false
     val model = NumericalMpsCutSource(source, view.columns, fullMir)

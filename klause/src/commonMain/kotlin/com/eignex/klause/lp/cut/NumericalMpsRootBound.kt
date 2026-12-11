@@ -44,7 +44,8 @@ internal fun numericalMpsRootBound(
         work += amount
         cancellation.charge(amount)
     }
-    val stop = (cancellation or ExecutionControl({ work >= ROOT_WORK })).withAccounting(ExecutionControl(accounting = meter))
+    val room = ExecutionControl({ work >= ROOT_WORK })
+    val stop = (cancellation or room).withAccounting(ExecutionControl(accounting = meter))
     fun remaining() = (ROOT_WORK - work).coerceAtLeast(0L)
     fun project(state: LpExactState): LpModel? =
         state.ownerWorkingModel(LpProjectionMeter(remaining(), ROOT_ALLOCATION, stop)).also {
@@ -52,13 +53,17 @@ internal fun numericalMpsRootBound(
         }
     fun solve(model: LpModel, stage: String, warm: Basis? = null, work: Long = remaining()): FloatLpResult? {
         if (work <= 0L || stop()) return null
-        return newLpSolver(model, stop, workLimit = work, factory = factory).use { solver ->
+        return newLpSolver(model, stop, workLimit = work, factory = factory, numericalDeductions = true).use { solver ->
             solver.solve(warm).also { result ->
                 observe("${stage}_${solver.lastTermination?.name ?: if (result == null) "NO_POINT" else "RETURNED"}")
             }
         }
     }
-    fun certify(model: LpModel, y: DoubleArray, openSide: ((Int, Boolean) -> Unit)? = null): FloatDeductionCertificate? {
+    fun certify(
+        model: LpModel,
+        y: DoubleArray,
+        openSide: ((Int, Boolean) -> Unit)? = null,
+    ): FloatDeductionCertificate? {
         val charge = model.numVars.toLong() + model.m + (model.doubleView?.colVal?.size ?: model.csc.rowIdx.size)
         if (charge > remaining() || stop()) return null
         stop.charge(charge)
@@ -85,7 +90,8 @@ internal fun numericalMpsRootBound(
         val guide = LpExactState(perturbed, rows = state.rows, objectiveRevision = 1L, previous = state)
         guide.inheritProjection(state)
         val projected = project(guide) ?: return null
-        val result = solve(projected, "${stage}_PRICE_GUIDE", point.basis, minOf(guideWork, remaining() / 2L)) ?: return null
+        val work = minOf(guideWork, remaining() / 2L)
+        val result = solve(projected, "${stage}_PRICE_GUIDE", point.basis, work) ?: return null
         return certify(model, result.duals)?.also { observe("${stage}_GUIDED_CHECKED") }
     }
     fun splitBound(uncut: LpExactState, point: FloatLpResult, column: Int, endpoint: Long): Double? {
@@ -99,7 +105,8 @@ internal fun numericalMpsRootBound(
         face.inheritProjection(uncut)
         face.inheritScalars(uncut)
         val projected = project(face) ?: return null
-        val pointOnFace = solve(projected, "SPLIT_FACE", point.basis, minOf(SPLIT_WORK, remaining() / 4L)) ?: return null
+        val work = minOf(SPLIT_WORK, remaining() / 4L)
+        val pointOnFace = solve(projected, "SPLIT_FACE", point.basis, work) ?: return null
         return price(face, projected, pointOnFace, "SPLIT_FACE", SPLIT_WORK)?.lowerBound
     }
     return try {
@@ -182,8 +189,11 @@ internal fun numericalMpsRootBound(
             multipliers[uncutModel.m + strongestSplit] = -1.0
             certify(selectedModel, multipliers)?.also { observe("SPLIT_DIRECT_CHECKED") }
         } else null
-        val proof = if (directProof == null) selectedProof
-        else if (selectedProof == null || directProof.lowerBound > selectedProof.lowerBound) directProof else selectedProof
+        val proof = when {
+            directProof == null -> selectedProof
+            selectedProof == null || directProof.lowerBound > selectedProof.lowerBound -> directProof
+            else -> selectedProof
+        }
         if (proof == null) return ordinary
         val usesSelected = rows.indices.any { proof.multiplier(uncutModel.m + it) < 0.0 }
         if (usesSelected) observe("SELECTED_CITED")
