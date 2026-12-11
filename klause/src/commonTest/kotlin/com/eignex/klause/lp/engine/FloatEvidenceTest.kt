@@ -43,7 +43,7 @@ class FloatEvidenceTest {
     }
 
     @Test
-    fun `checked parent rows let a funded child reprice an implied side`() {
+    fun `a child requiring unaffordable rows declines before full column pricing`() {
         val source = LpBuilder().apply {
             val split = addVar(0L, 4L, cost = 1L)
             val open = addOpenAboveVar(0L, cost = -1L)
@@ -54,14 +54,12 @@ class FloatEvidenceTest {
         val multipliers = doubleArrayOf(0.0)
         assertNotNull(FloatDeductionCertificate.of(model, multipliers, node = parent))
         val child = FloatChildSide(0, upper = false, side = 1.0)
-        val reference = FloatDeductionCertificate.ChildBounds(model, LpProjectionMeter()).lowerBound(multipliers, child)
-
         val meter = LpProjectionMeter(72L)
         val scoped = FloatDeductionCertificate.ChildBounds(model, meter, parentEvidence = parent)
         val bound = scoped.lowerBound(multipliers, child)
 
-        assertEquals(assertNotNull(reference), assertNotNull(bound))
-        assertTrue(meter.work <= 72L)
+        assertNull(bound)
+        assertTrue(meter.work in 1L until 52L)
         assertFailsWith<LpProjectionStop> {
             FloatDeductionCertificate.ChildBounds(model, LpProjectionMeter(72L)).lowerBound(multipliers, child)
         }

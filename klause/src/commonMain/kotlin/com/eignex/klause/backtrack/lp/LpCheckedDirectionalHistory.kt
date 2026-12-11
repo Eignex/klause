@@ -292,9 +292,7 @@ internal class LpCheckedDirectionalHistory(
         ) { metrics ->
             probeWork += metrics.work
             metrics.decline?.let { report("PROBE_DECLINE_" + it.name) }
-            if (metrics.meteredRetainedRows) {
-                report(if (metrics.completed == 0) "RETAINED_ROWS_DECLINED" else "RETAINED_ROWS_CHECKED")
-            }
+            if (metrics.rowPreflightDeclined) report("ROW_PREFLIGHT_DECLINED")
         } ?: return
         if (!engine.ownsCheckedBranchPoint(current.model) || engine.params.cancellation()) return
         checked.down?.let { history.recordProbe(variable, value, false, it, anchor) }

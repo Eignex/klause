@@ -218,16 +218,17 @@ internal fun checkNumericalDualPair(
         }
         val decline = when {
             cancellation() -> LpProbeDecline.CANCELLED
-            meter.decline != null -> LpProbeDecline.ALLOWANCE
+            meter.decline != null || checker.rowPreflightDeclined -> LpProbeDecline.ALLOWANCE
             bound == null -> LpProbeDecline.CERTIFICATE
             else -> null
         }
         observe(LpProbeMetrics(0L, 0L, if (decline == null) 1 else 0, decline,
             certificateWork = meter.work - workBefore, certificateAllocation = meter.allocation - bytesBefore,
-            meteredRetainedRows = checker.meteredRetainedRows))
+            rowPreflightDeclined = checker.rowPreflightDeclined))
         return bound.takeIf { decline == null }
     }
     val below = down?.let { child(it.duals, relative, upper = true) }
-    val above = up?.takeIf { meter.decline == null }?.let { child(it.duals, relative + 1L, upper = false) }
+    val above = up?.takeIf { meter.decline == null && !checker.rowPreflightDeclined }
+        ?.let { child(it.duals, relative + 1L, upper = false) }
     return if (below == null && above == null) null else LpNumericalDirectionalBounds(below, above)
 }
