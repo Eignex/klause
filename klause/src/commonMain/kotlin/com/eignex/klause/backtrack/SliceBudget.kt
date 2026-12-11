@@ -1,5 +1,6 @@
 package com.eignex.klause.backtrack
 
+import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.solver.result.SearchStatsSink
 import com.eignex.klause.util.Cancellation
 import com.eignex.util.numbers.saturatedAdd
@@ -8,10 +9,12 @@ import kotlin.time.TimeSource
 
 internal enum class SliceLimit { WORK, ELAPSED, UNADMITTED }
 internal enum class SliceCandidateOrigin { INITIAL, ROOT_ROUNDING, TRAVERSAL }
+internal enum class SliceRootFixingPoint { ENTRY, PAUSE, CANDIDATE }
 
 internal interface SlicePauseObserver {
     fun onSlicePause(limit: SliceLimit?)
     fun onSliceCandidate(origin: SliceCandidateOrigin)
+    fun onRootFixingPoint(point: SliceRootFixingPoint, session: PropagationSession, work: Long)
 }
 
 // Where a pausable search's current slice ends: after a number of work units or at a wall-clock deadline,

@@ -3,8 +3,10 @@ package com.eignex.klause.portfolio
 import com.eignex.klause.backtrack.SliceCandidateOrigin
 import com.eignex.klause.backtrack.SliceLimit
 import com.eignex.klause.backtrack.SlicePauseObserver
+import com.eignex.klause.backtrack.SliceRootFixingPoint
 import com.eignex.klause.lp.bounding.RootOpeningLpObserver
 import com.eignex.klause.lp.bounding.RootOpeningLpTrace
+import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.SharedClause
 import com.eignex.klause.solver.search.AssembledSearchModel
 import com.eignex.klause.solver.search.SearchBranchAttemptObserver
@@ -107,6 +109,25 @@ internal class LpCandidateTrace : SearchBranchAttemptObserver, SlicePauseObserve
         if (slice.candidates++ == 0L) slice.firstCandidateOrigin = origin.ordinal.toLong()
     }
 
+    override fun onRootFixingPoint(point: SliceRootFixingPoint, session: PropagationSession, work: Long) {
+        val slice = active ?: return
+        if (slice.fixings[point.ordinal] != null || session.problem.numBoolVars != 0) return
+        val state = session.explanationState
+        val variables = IntArray(ROOT_FIXING_LIMIT)
+        val values = LongArray(ROOT_FIXING_LIMIT)
+        var count = 0
+        for (variable in 0 until session.problem.numIntVars) {
+            val domain = state.intDomains[variable]
+            if (state.intLevel[variable] > 0 || !domain.isFixed) continue
+            if (count < ROOT_FIXING_LIMIT) {
+                variables[count] = variable
+                values[count] = domain.min
+            }
+            count++
+        }
+        slice.fixings[point.ordinal] = RootFixings(work, count, variables, values)
+    }
+
     fun finish(work: Long, millis: Long?, repaid: Long?) {
         val slice = active ?: return
         slice.end = work
@@ -156,6 +177,16 @@ internal class LpCandidateTrace : SearchBranchAttemptObserver, SlicePauseObserve
             put(key + "Checks", slice.checks)
             put(key + "FirstCheckWork", slice.firstCheckWork)
             put(key + "AcceptedChecks", slice.acceptedChecks)
+            for ((point, fixing) in slice.fixings.withIndex()) {
+                fixing ?: continue
+                val prefix = key + "RootFixing$point"
+                put(prefix + "Work", fixing.work)
+                put(prefix + "Count", fixing.count.toLong())
+                for (entry in 0 until minOf(fixing.count, ROOT_FIXING_LIMIT)) {
+                    put(prefix + "Variable$entry", fixing.variables[entry].toLong())
+                    put(prefix + "Value$entry", fixing.values[entry])
+                }
+            }
         }
         for ((index, entry) in imports.withIndex()) {
             val key = "lpCandidateTracePayload$index"
@@ -224,7 +255,10 @@ internal class LpCandidateTrace : SearchBranchAttemptObserver, SlicePauseObserve
         var checks = 0L
         var firstCheckWork = -1L
         var acceptedChecks = 0L
+        val fixings = arrayOfNulls<RootFixings>(SliceRootFixingPoint.entries.size)
     }
+
+    private class RootFixings(val work: Long, val count: Int, val variables: IntArray, val values: LongArray)
 
     private class Import(
         val slice: Int,
@@ -244,5 +278,6 @@ internal class LpCandidateTrace : SearchBranchAttemptObserver, SlicePauseObserve
         const val PAYLOAD_SLICES = 3
         const val CLAUSE_LIMIT = 64
         const val PAYLOAD_WORD_LIMIT = 2_048
+        const val ROOT_FIXING_LIMIT = 32
     }
 }

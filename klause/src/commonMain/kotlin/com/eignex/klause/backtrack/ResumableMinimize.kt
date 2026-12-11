@@ -829,12 +829,14 @@ internal class ResumableMinimize(
         done?.let { return it }
         check(!closed) { "search is closed" }
         globalToken = ( baseCancellation.lifetimeCancellation() or global).bindStopControl()
+        slicePauseObserver?.onRootFixingPoint(SliceRootFixingPoint.ENTRY, session, work)
         if (!run.learnedPropagationPending) guideByClausePrimalCandidate()
         if (!rootIsExhausted) {
             val admitted = slice.begin(sliceMillis, sliceNodes)
             repaidWork = slice.repaidWork
             if (!admitted) {
                 slicePauseObserver?.onSlicePause(SliceLimit.UNADMITTED)
+                slicePauseObserver?.onRootFixingPoint(SliceRootFixingPoint.PAUSE, session, work)
                 return null
             }
             if (scopedSearch && sliceNodes >= 0L) {
@@ -853,7 +855,10 @@ internal class ResumableMinimize(
             if (rebindable) externalCutoff()
             while (true) {
                 when (val e = runUntilEvent()) {
-                    is StepEvent.Incumbent -> onIncumbent(e.result)
+                    is StepEvent.Incumbent -> {
+                        slicePauseObserver?.onRootFixingPoint(SliceRootFixingPoint.CANDIDATE, session, work)
+                        onIncumbent(e.result)
+                    }
 
                     is StepEvent.Terminal -> return e.result
 
@@ -868,6 +873,7 @@ internal class ResumableMinimize(
                         slice.noteOverspend()
                         // Restarts sample root fixings too, but an arm that restarts rarely would show none of its own.
                         sink.search.observeRootFixed(session.rootFixedVariableCount())
+                        slicePauseObserver?.onRootFixingPoint(SliceRootFixingPoint.PAUSE, session, work)
                         return null
                     }
                 }
