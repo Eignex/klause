@@ -146,6 +146,7 @@ internal class LpChildCompletionOrder(
         scope: Scope,
     ): Boolean {
         charge(5L)
+        reportAbandonedVisits("REPLACED", depth)
         discardFrom(depth)
         val frame = Frame(lower, upper, depth, stamp, scope, spent())
         active.add(frame)
@@ -170,7 +171,10 @@ internal class LpChildCompletionOrder(
         val upper = when {
             decision === frame.lower -> false
             decision === frame.upper -> true
-            else -> return
+            else -> {
+                if (decision == frame.lower || decision == frame.upper) reportVisit("EQUAL_DECISION_REPLACED")
+                return
+            }
         }
         charge(4L)
         if ((if (upper) frame.upperWork else frame.lowerWork) >= 0L) {
@@ -179,6 +183,7 @@ internal class LpChildCompletionOrder(
         }
         val trail = decisionAt(depth) ?: return
         frame.visit = Visit(upper, trail, spent())
+        reportVisit(if (upper) "UPPER_COMMIT" else "LOWER_COMMIT")
         if (!upper && frame.restartOpportunity) {
             observeRestart?.invoke("PASSIVE_COMPLETION_RESTART_ONLY_COMMIT")
             observeRestart?.invoke("PASSIVE_COMPLETION_RESTART_SPLIT_${frame.lower.variable}_${frame.lower.upper}")
@@ -186,7 +191,10 @@ internal class LpChildCompletionOrder(
     }
 
     fun beginNode(depth: Int, cutoff: Double) {
-        if (active.lastOrNull()?.let { it.scope.cutoff != cutoff } == true) discardFrom(0)
+        if (active.lastOrNull()?.let { it.scope.cutoff != cutoff } == true) {
+            reportAbandonedVisits("CUTOFF", 0)
+            discardFrom(0)
+        }
         querying = active.lastOrNull()?.takeIf { it.depth == depth && it.visit != null }
     }
 
@@ -197,7 +205,9 @@ internal class LpChildCompletionOrder(
             charge(3L)
             if (decisionAt(frame.depth) === visit.decision && frame.scope.matches(scope, charge)) {
                 visit.compatible = true
+                reportVisit("CHILD_ATTESTED")
             } else {
+                reportVisit("CHILD_ATTESTATION_MISMATCH")
                 discardFrom(frame.depth)
             }
         }
@@ -206,18 +216,27 @@ internal class LpChildCompletionOrder(
     fun retract(level: Int, chronological: Boolean) {
         querying = null
         if (!chronological) {
+            reportAbandonedVisits("NONCHRONOLOGICAL", level + 1)
             discardFrom(level + 1)
             return
         }
+        reportAbandonedVisits("ANCESTOR_RETRACTION", level + 2)
         discardFrom(level + 2)
         val frame = active.lastOrNull()?.takeIf { it.depth == level + 1 } ?: return
         val visit = frame.visit ?: return
         charge(6L)
         val work = spent() - visit.startWork
         if (!visit.compatible || work <= 0L || decisionAt(frame.depth) !== visit.decision) {
+            val outcome = when {
+                !visit.compatible -> "CHRONOLOGICAL_UNATTESTED"
+                work <= 0L -> "CHRONOLOGICAL_NO_WORK"
+                else -> "CHRONOLOGICAL_TRAIL_CHANGED"
+            }
+            reportVisit(outcome)
             discardFrom(frame.depth)
             return
         }
+        reportVisit(if (visit.upper) "CHRONOLOGICAL_UPPER" else "CHRONOLOGICAL_LOWER")
         if (visit.upper) frame.upperWork = work else frame.lowerWork = work
         frame.visit = null
         if (frame.lowerWork >= 0L && frame.upperWork >= 0L) {
@@ -227,11 +246,13 @@ internal class LpChildCompletionOrder(
     }
 
     fun newSlice() {
+        reportAbandonedVisits("SLICE", 0)
         discardFrom(0)
     }
 
     fun reset(atRestart: Boolean = false) {
-        newSlice()
+        reportAbandonedVisits(if (atRestart) "RESTART" else "RESET", 0)
+        discardFrom(0)
         if (samples.size > 0) {
             charge(samples.size.toLong())
             if (atRestart) observeRestart?.invoke("PASSIVE_COMPLETION_RESTART_WITH_SAMPLE")
@@ -274,6 +295,21 @@ internal class LpChildCompletionOrder(
         val history = samples[expired.variable] ?: return
         if (history.latest === expired) samples.remove(expired.variable)
         else if (history.previous === expired) history.previous = null
+    }
+
+    private fun reportVisit(event: String) {
+        observeRestart?.invoke("PASSIVE_COMPLETION_CENSUS_$event")
+    }
+
+    private fun reportAbandonedVisits(reason: String, fromDepth: Int) {
+        val observer = observeRestart ?: return
+        for (index in active.lastIndex downTo 0) {
+            val frame = active[index]
+            if (frame.depth < fromDepth) break
+            if (frame.visit != null || frame.lowerWork >= 0L || frame.upperWork >= 0L) {
+                observer("PASSIVE_COMPLETION_CENSUS_ABANDON_$reason")
+            }
+        }
     }
 
     private fun discardFrom(depth: Int) {

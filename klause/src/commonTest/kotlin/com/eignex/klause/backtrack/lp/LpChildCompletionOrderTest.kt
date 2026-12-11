@@ -69,6 +69,18 @@ class LpChildCompletionOrderTest {
         assertEquals(1, outcomes.count { it == "PASSIVE_COMPLETION_RESTART_SPLIT_0_2" })
     }
 
+    @Test
+    fun `a chronological exit without child attestation is reported separately from completion`() {
+        val outcomes = mutableListOf<String>()
+        val search = Fixture { outcomes += it }
+        search.observe(1)
+
+        search.visit(search.lower, 10, chronological = true, attest = false)
+
+        assertEquals(1, outcomes.count { it == "PASSIVE_COMPLETION_CENSUS_CHRONOLOGICAL_UNATTESTED" })
+        assertEquals(0, outcomes.count { it == "PASSIVE_COMPLETION_DIAGNOSTIC_PAIR" })
+    }
+
     private class Fixture(observeRestart: ((String) -> Unit)? = null) {
         private val relaxation: LpRelaxation
         private val trail: LpBoundTrail
@@ -101,11 +113,11 @@ class LpChildCompletionOrderTest {
             visit(upper, upperWork, chronological = true)
         }
 
-        fun visit(decision: SearchDecision, visitWork: Long, chronological: Boolean) {
+        fun visit(decision: SearchDecision, visitWork: Long, chronological: Boolean, attest: Boolean = true) {
             active = decision
             order.commit(decision, 2)
             order.beginNode(2, 20.0)
-            order.recordObjective(LpChildCompletionOrder.Scope(relaxation, trail.state, 20.0))
+            if (attest) order.recordObjective(LpChildCompletionOrder.Scope(relaxation, trail.state, 20.0))
             work += visitWork
             order.retract(1, chronological)
             active = null
