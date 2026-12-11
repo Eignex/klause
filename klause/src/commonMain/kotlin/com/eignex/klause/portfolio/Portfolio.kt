@@ -26,6 +26,7 @@ import com.eignex.klause.solver.objective.OptimalityGap
 import com.eignex.klause.solver.resources.LS_INSTRUCTIONS_PER_WORK
 import com.eignex.klause.solver.result.BooleanProofStats
 import com.eignex.klause.solver.result.HeuristicStartStats
+import com.eignex.klause.solver.result.LpPhaseStats
 import com.eignex.klause.solver.result.MinimizeResult
 import com.eignex.klause.solver.result.SolveStats
 import com.eignex.klause.solver.result.TerminationReason
@@ -1640,7 +1641,21 @@ class Portfolio(
         fun folded(): SolveStats {
             val stats = (completedStats.filterNotNull() + liveStats.filterNotNull())
                 .fold(SolveStats.EMPTY) { acc, snapshot -> acc.mergedWith(snapshot) }
+            val tracedLpPhases = buildMap<String, LpPhaseStats> {
+                for (arm in workers.indices) {
+                    for (snapshot in listOfNotNull(completedStats[arm], liveStats[arm])) {
+                        for ((phase, receipt) in snapshot.lp.phases) {
+                            if (phase != "DIRECTIONAL_BRANCH_NODE" &&
+                                !(phase.startsWith("BRANCH_LEAF_") && phase.endsWith("_STANDALONE"))
+                            ) continue
+                            val key = "${phase}_ARM_${workers[arm].label}"
+                            put(key, get(key)?.mergedWith(receipt) ?: receipt)
+                        }
+                    }
+                }
+            }
             return stats.copy(
+                lp = stats.lp.copy(phases = stats.lp.phases + tracedLpPhases),
                 run = stats.run.copy(wallMs = started.elapsedNow().inWholeMilliseconds),
                 portfolio = log.stats(ledger, proofLedger ?: ledger).copy(
                     profile = profile, reseedStaleThreshold = reseedStaleThreshold,
