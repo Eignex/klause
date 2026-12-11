@@ -1,6 +1,7 @@
 package com.eignex.klause.backtrack.lp
 
 import com.eignex.klause.lp.bounding.LpEngine
+import com.eignex.klause.lp.engine.FloatNodeView
 import com.eignex.klause.lp.engine.LpProbeDirections
 import com.eignex.klause.lp.relaxation.LpRelaxation
 import com.eignex.klause.propagation.PropagationSession
@@ -17,6 +18,7 @@ internal class LpCheckedDirectionalHistory(
     private val history = LpDirectionalHistory(::report, charge = charge)
     private var scope: LpRelaxation? = null
     private var point: LpRelaxation? = null
+    private var parentEvidence: FloatNodeView? = null
     private var optimalPoint: LpRelaxation? = null
     private var initializedParent: Any? = null
     private var probeWork = 0L
@@ -35,6 +37,7 @@ internal class LpCheckedDirectionalHistory(
         proposedVariable = null
         expectedVariableAlternatives = null
         point = null
+        parentEvidence = null
         optimalPoint = null
         history.beginNode(depth)
     }
@@ -43,7 +46,7 @@ internal class LpCheckedDirectionalHistory(
         optimalPoint = relaxation
     }
 
-    fun record(relaxation: LpRelaxation, bound: Double) {
+    fun record(relaxation: LpRelaxation, bound: Double, evidence: FloatNodeView) {
         val state = relaxation.model.exactState ?: return
         if (!bound.isFinite() || !cutoff.isFinite()) return
         charge(4L)
@@ -54,6 +57,7 @@ internal class LpCheckedDirectionalHistory(
             scopeCutoff = cutoff
         }
         point = relaxation
+        parentEvidence = evidence
         history.record(bound, state.boundSnapshotIdentity)
     }
 
@@ -284,10 +288,13 @@ internal class LpCheckedDirectionalHistory(
         report("PROBE_OFFER_" + missing.name)
         val split = floor(value).toLong()
         val checked = engine.checkNumericalBranch(
-            current.model, column, split, allowance, missing, retainDeductions,
+            current.model, column, split, allowance, missing, retainDeductions, parentEvidence,
         ) { metrics ->
             probeWork += metrics.work
             metrics.decline?.let { report("PROBE_DECLINE_" + it.name) }
+            if (metrics.meteredRetainedRows) {
+                report(if (metrics.completed == 0) "RETAINED_ROWS_DECLINED" else "RETAINED_ROWS_CHECKED")
+            }
         } ?: return
         if (!engine.ownsCheckedBranchPoint(current.model) || engine.params.cancellation()) return
         checked.down?.let { history.recordProbe(variable, value, false, it, anchor) }
@@ -303,6 +310,7 @@ internal class LpCheckedDirectionalHistory(
 
     fun infeasible() {
         point = null
+        parentEvidence = null
         optimalPoint = null
         history.infeasible()
     }
@@ -311,6 +319,7 @@ internal class LpCheckedDirectionalHistory(
         if (scope != null) history.clear()
         scope = null
         point = null
+        parentEvidence = null
         optimalPoint = null
         initializedParent = null
         variableCensusParent = null

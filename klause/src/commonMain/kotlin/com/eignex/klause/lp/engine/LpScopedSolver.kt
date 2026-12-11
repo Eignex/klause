@@ -457,6 +457,7 @@ internal class LpScopedSolver(
     fun numericalDirectionalBounds(
         point: LpModel, column: Int, split: Long, allowance: Long, minimumGain: Double?,
         token: ExecutionControl, directions: LpProbeDirections, retainDeductions: Boolean,
+        parentEvidence: FloatNodeView?,
         observe: (LpProbeMetrics) -> Unit,
     ): LpNumericalDirectionalBounds? {
         val current = solver as? LpDirectionalValueSolver ?: return null
@@ -464,7 +465,7 @@ internal class LpScopedSolver(
             pendingFloat == null && current === solver && state === point.exactState && !token()
         if (!currentPoint()) return null
         return current.numericalDirectionalBounds(
-            point, column, split, allowance, minimumGain, token, directions, retainDeductions, observe,
+            point, column, split, allowance, minimumGain, token, directions, retainDeductions, parentEvidence, observe,
         )?.takeIf { currentPoint() }
     }
 

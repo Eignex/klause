@@ -74,6 +74,7 @@ internal data class LpProbeMetrics(
     val certificateAllocation: Long = 0L,
     val certificateBasisWork: Long = 0L,
     val certificateRestarts: Int = 0,
+    val meteredRetainedRows: Boolean = false,
 ) {
     val work: Long get() {
         val numericalWork = preparationWork + minOf(solveWork, Long.MAX_VALUE - preparationWork)
@@ -111,7 +112,7 @@ internal interface LpDirectionalValueSolver {
     fun numericalDirectionalBounds(
         point: LpModel, column: Int, split: Long, allowance: Long, minimumGain: Double?,
         token: ExecutionControl, directions: LpProbeDirections = LpProbeDirections.BOTH,
-        retainDeductions: Boolean = true, observe: (LpProbeMetrics) -> Unit,
+        retainDeductions: Boolean = true, parentEvidence: FloatNodeView? = null, observe: (LpProbeMetrics) -> Unit,
     ): LpNumericalDirectionalBounds?
 }
 

@@ -194,14 +194,15 @@ internal fun certifyRetainedDualPair(
 internal fun checkNumericalDualPair(
     model: LpModel, column: Int, split: Long,
     down: LpRetainedDualLine.Proposal?, up: LpRetainedDualLine.Proposal?, allowance: Long,
-    cancellation: ExecutionControl, retainDeductions: Boolean, observe: (LpProbeMetrics) -> Unit,
+    cancellation: ExecutionControl, retainDeductions: Boolean, parentEvidence: FloatNodeView?,
+    observe: (LpProbeMetrics) -> Unit,
 ): LpNumericalDirectionalBounds? {
     val origin = model.exactState?.model?.column(column)?.origin?.exactLong() ?: return null
     val relative = subExact(split, origin)
     val exactLimit = 1L shl 53
     if (relative !in -exactLimit until exactLimit) return null
     val meter = LpProjectionMeter(allowance, minOf(allowance, Long.MAX_VALUE / 16L) * 16L, cancellation)
-    val checker = FloatDeductionCertificate.ChildBounds(model, meter, retainDeductions)
+    val checker = FloatDeductionCertificate.ChildBounds(model, meter, retainDeductions, parentEvidence)
 
     fun child(dual: DoubleArray, endpoint: Long, upper: Boolean): Double? {
         if (cancellation()) {
@@ -222,7 +223,8 @@ internal fun checkNumericalDualPair(
             else -> null
         }
         observe(LpProbeMetrics(0L, 0L, if (decline == null) 1 else 0, decline,
-            certificateWork = meter.work - workBefore, certificateAllocation = meter.allocation - bytesBefore))
+            certificateWork = meter.work - workBefore, certificateAllocation = meter.allocation - bytesBefore,
+            meteredRetainedRows = checker.meteredRetainedRows))
         return bound.takeIf { decline == null }
     }
     val below = down?.let { child(it.duals, relative, upper = true) }

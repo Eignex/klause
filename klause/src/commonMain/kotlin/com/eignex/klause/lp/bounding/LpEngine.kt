@@ -38,6 +38,7 @@ import com.eignex.klause.lp.engine.Cut
 import com.eignex.klause.lp.engine.CutFamily
 import com.eignex.klause.lp.engine.ExactLpModel
 import com.eignex.klause.lp.engine.FloatLpResult
+import com.eignex.klause.lp.engine.FloatNodeView
 import com.eignex.klause.lp.engine.LpBoundAssertion
 import com.eignex.klause.lp.engine.LpCertificationObserver
 import com.eignex.klause.lp.engine.LpCertifier
@@ -1554,7 +1555,7 @@ internal class LpEngine(
 
     fun checkNumericalBranch(
         model: LpModel, column: Int, split: Long, allowance: Long, directions: LpProbeDirections,
-        retainDeductions: Boolean, observe: (LpProbeMetrics) -> Unit,
+        retainDeductions: Boolean, parentEvidence: FloatNodeView?, observe: (LpProbeMetrics) -> Unit,
     ): LpNumericalDirectionalBounds? {
         if (!ownsCheckedBranchPoint(model)) return null
         val work = minOf(allowance, numericalBranchProbeAllowance())
@@ -1562,7 +1563,7 @@ internal class LpEngine(
         val stop = params.cancellation or ExecutionControl { lpWorkAllowanceSpent() }
         val report = sink.lp.certificationObserver(LpRoute.NODE)
         return propagator.numericalDirectionalBounds(
-            model, column, split, work, directions, stop, retainDeductions,
+            model, column, split, work, directions, stop, retainDeductions, parentEvidence,
         ) { metrics ->
             noteNodeOverhead(metrics.work)
             report.observePhase(LpPhaseMetrics(LpSolvePhase.NODE_DEDUCTION, "NUMERICAL_BRANCH_BOUND", 0L,

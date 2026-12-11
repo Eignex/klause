@@ -8,6 +8,7 @@ import com.eignex.klause.lp.engine.ExactLpModel
 import com.eignex.klause.lp.engine.ExactLpPremises
 import com.eignex.klause.lp.engine.ExactLpSide
 import com.eignex.klause.lp.engine.FloatLpResult
+import com.eignex.klause.lp.engine.FloatNodeView
 import com.eignex.klause.lp.engine.LpBoundAssertion
 import com.eignex.klause.lp.engine.LpBoundBatchResult
 import com.eignex.klause.lp.engine.LpCertificationObserver
@@ -121,10 +122,11 @@ internal class LpPropagator(
 
     fun numericalDirectionalBounds(
         model: LpModel, column: Int, split: Long, allowance: Long, directions: LpProbeDirections,
-        token: ExecutionControl, retainDeductions: Boolean, observe: (LpProbeMetrics) -> Unit,
+        token: ExecutionControl, retainDeductions: Boolean, parentEvidence: FloatNodeView?,
+        observe: (LpProbeMetrics) -> Unit,
     ): LpNumericalDirectionalBounds? =
         owner?.numericalDirectionalBounds(
-            model, column, split, allowance, null, token, directions, retainDeductions, observe,
+            model, column, split, allowance, null, token, directions, retainDeductions, parentEvidence, observe,
         )
     internal fun accountPreparation(observer: (LpSolveMetrics) -> Unit) {
         check(owner == null)

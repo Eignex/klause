@@ -12,6 +12,7 @@ import com.eignex.util.numbers.Int128
 import com.eignex.util.numbers.bigIntOf
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -39,6 +40,31 @@ class FloatEvidenceTest {
         }.build(Sense.MINIMIZE)
 
         assertNull(FloatDeductionCertificate.of(model, doubleArrayOf(0.0)))
+    }
+
+    @Test
+    fun `checked parent rows let a funded child reprice an implied side`() {
+        val source = LpBuilder().apply {
+            val split = addVar(0L, 4L, cost = 1L)
+            val open = addOpenAboveVar(0L, cost = -1L)
+            addRow(intArrayOf(split, open), longArrayOf(1L, 1L), Relation.LE, 4L)
+        }.build(Sense.MINIMIZE)
+        val model = assertNotNull(LpExactState(assertNotNull(source.authoritativeModel())).ownerWorkingModel())
+        val parent = FloatNodeView(model)
+        val multipliers = doubleArrayOf(0.0)
+        assertNotNull(FloatDeductionCertificate.of(model, multipliers, node = parent))
+        val child = FloatChildSide(0, upper = false, side = 1.0)
+        val reference = FloatDeductionCertificate.ChildBounds(model, LpProjectionMeter()).lowerBound(multipliers, child)
+
+        val meter = LpProjectionMeter(72L)
+        val scoped = FloatDeductionCertificate.ChildBounds(model, meter, parentEvidence = parent)
+        val bound = scoped.lowerBound(multipliers, child)
+
+        assertEquals(assertNotNull(reference), assertNotNull(bound))
+        assertTrue(meter.work <= 72L)
+        assertFailsWith<LpProjectionStop> {
+            FloatDeductionCertificate.ChildBounds(model, LpProjectionMeter(72L)).lowerBound(multipliers, child)
+        }
     }
 
     @Test

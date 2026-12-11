@@ -478,6 +478,8 @@ internal class FloatEvidenceModel(val model: LpModel, private val child: FloatCh
     fun origin(column: Int): Double = source?.column(column)?.origin?.approximation ?: model.loShiftD(column)
     fun fixed(column: Int): Boolean = model.fixed(column)
 
+    fun sourceColumnEntries(column: Int): Int = if (column < n) checkNotNull(source).columnEntries(column).size else 1
+
     fun rowCitable(i: Int): Boolean = source?.row(i)?.let { it.global || it.premises != null }
         ?: (model.rowGlobal.getOrElse(i) { false } || model.rowPremises.getOrNull(i) != null)
 
@@ -646,8 +648,12 @@ internal class FloatDeductionCertificate private constructor(
         private val model: LpModel,
         private val meter: LpProjectionMeter,
         private val retainDeductions: Boolean = true,
+        parentEvidence: FloatNodeView? = null,
     ) {
         private val entries = (model.doubleView?.colPtr ?: model.csc.colPtr)[model.n].toLong()
+        private val retainedRows = parentEvidence?.takeIf { it.model === model && it.rows.isInitialized() }?.rows?.value
+        var meteredRetainedRows: Boolean = false
+            private set
 
         // A row-implied interval for the parent holds in both restricted children.
         private val parentRows = lazy {
@@ -662,6 +668,7 @@ internal class FloatDeductionCertificate private constructor(
         }
 
         fun lowerBound(y: DoubleArray, side: FloatChildSide): Double? {
+            meteredRetainedRows = false
             if (model.exactState == null || !model.finiteExactInput() ||
                 side.column !in 0 until model.n || !side.side.isFinite()
             ) return null
@@ -674,13 +681,23 @@ internal class FloatDeductionCertificate private constructor(
                 meter.reserve(4L * entries + 10L * model.numVars + 8L * model.m,
                     55L * model.numVars + 15L * model.m, matrix = false)
             }
+            val rowWork = 8L * entries + 4L * model.numVars + 4L * model.m
             val rows = lazy {
-                meter.reserve(8L * entries + 4L * model.numVars + 4L * model.m,
-                    16L * model.numVars + 24L * model.m, matrix = false)
+                meter.reserve(rowWork, 16L * model.numVars + 24L * model.m, matrix = false)
                 parentRows.value
             }
+            val shared = retainedRows?.takeIf { rowWork > meter.remainingWork }
+            val meteredLookup: ((Int, Boolean) -> RowView.Implied?)? = shared?.let { checkedRows ->
+                { column, lower ->
+                    val touched = view.sourceColumnEntries(column).toLong()
+                    meter.reserve(8L * touched + 4L, 40L * touched + 16L, matrix = false)
+                    meteredRetainedRows = true
+                    checkedRows.impliedBy(column, lower)
+                }
+            }
             return build(
-                view, rows, y, arrayOf("INPUT"), requireOpenSideSupport = false, retainDeductions = retainDeductions,
+                view, rows, y, arrayOf("INPUT"), requireOpenSideSupport = false,
+                retainDeductions = retainDeductions && meteredLookup == null, meteredLookup = meteredLookup,
             ) { _, _, _, _, _, lowerBound -> lowerBound }
         }
     }
@@ -715,6 +732,7 @@ internal class FloatDeductionCertificate private constructor(
             view: FloatEvidenceModel, rows: Lazy<RowView>, y: DoubleArray, declined: Array<String>,
             requireOpenSideSupport: Boolean, retainDeductions: Boolean,
             openSide: ((Int, Boolean) -> Unit)? = null,
+            meteredLookup: ((Int, Boolean) -> RowView.Implied?)? = null,
             finish: (LpModel, DoubleArray, DoubleArray?, ByteArray?, BooleanArray?, Double) -> T,
         ): T? {
             val model = view.model
@@ -739,6 +757,7 @@ internal class FloatDeductionCertificate private constructor(
             // An open side is priced at the tightest bound one row implies; that row and each side the implied bound
             // reads are cited.
             fun implied(j: Int, lowSide: Boolean): Double? {
+                if (meteredLookup != null) return meteredLookup(j, lowSide)?.value
                 val implied = rows.value.impliedBy(j, lowSide) ?: return null
                 if (citedRows != null && sides != null && cache != null) {
                     citedRows[implied.row] = true
