@@ -1106,12 +1106,14 @@ internal class ResumableMinimize(
                 val initial = firstRunWork()
                 if (!rootLayoutPending) firstRun = false
                 initial?.let {
+                    slicePauseObserver?.onWitnessOrigin(WitnessOrigin.INITIAL_ROOT)
                     return StepEvent.Incumbent(it.withSourceSemantics(problem.semantics))
                 }
                 if (rootIsExhausted) return terminal(terminalExhausted(rootExhausted))
                 if (rootLayoutPending) return StepEvent.Paused
             } else if (rootRoundingPending && !rootRoundingAttempted) {
                 rootPrimalWork(rootLpBudget())?.let {
+                    slicePauseObserver?.onWitnessOrigin(WitnessOrigin.RESUMED_ROOT)
                     return StepEvent.Incumbent(it.withSourceSemantics(problem.semantics))
                 }
             }
@@ -1136,6 +1138,7 @@ internal class ResumableMinimize(
                 unboundedLeaf?.let { return terminal(terminalUnbounded(it)) }
                 val incumbent = checkNotNull(pendingIncumbent)
                 pendingIncumbent = null
+                slicePauseObserver?.onWitnessOrigin(WitnessOrigin.TRAVERSAL)
                 StepEvent.Incumbent(incumbent.withSourceSemantics(problem.semantics))
             }
 
@@ -1147,10 +1150,12 @@ internal class ResumableMinimize(
                 sawIndeterminateLeaf -> {
                     val incumbent = pendingIncumbent
                     pendingIncumbent = null
-                    if (incumbent != null)
+                    if (incumbent != null) {
+                        slicePauseObserver?.onWitnessOrigin(WitnessOrigin.TRAVERSAL)
                         StepEvent.Incumbent(incumbent.withSourceSemantics(problem.semantics))
-                    else
+                    } else {
                         terminal(terminalExhausted(null))
+                    }
                 }
 
                 pausable && sliceCancelled() -> StepEvent.Paused

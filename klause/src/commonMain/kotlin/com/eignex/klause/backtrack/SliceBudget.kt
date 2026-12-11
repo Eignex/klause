@@ -8,8 +8,11 @@ import kotlin.time.TimeSource
 
 internal enum class SliceLimit { WORK, ELAPSED, UNADMITTED }
 
+internal enum class WitnessOrigin { INITIAL_ROOT, RESUMED_ROOT, TRAVERSAL }
+
 internal interface SlicePauseObserver {
     fun onSlicePause(limit: SliceLimit?)
+    fun onWitnessOrigin(origin: WitnessOrigin)
 }
 
 // Where a pausable search's current slice ends: after a number of work units or at a wall-clock deadline,

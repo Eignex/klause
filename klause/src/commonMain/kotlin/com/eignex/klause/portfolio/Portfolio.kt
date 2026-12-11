@@ -553,7 +553,7 @@ class Portfolio(
             val verification = verifyWitness(workers[claim.arm], r.sample, r.objective)
             claim.verified(verification)
             claim.checkingNanos += started.elapsedNow().inWholeNanoseconds
-            val trace = workers[claim.arm].sharingMeter?.selectorImportTrace
+            val trace = workers[claim.arm].sharingMeter?.aggressiveWitnessTrace
             if (verification is Verification.Accepted) {
                 claim.checked(started.elapsedNow())
                 trace?.checked(run.handles[claim.arm]?.work ?: -1L, accepted = true)
@@ -569,6 +569,7 @@ class Portfolio(
         // than [CHECK_SHARE] of the arm's time; whatever still waits is checked as the segment ends.
         fun accept(claim: Claim, r: MinimizeResult.WithSample) {
             if (claim.fault != null) return
+            workers[claim.arm].sharingMeter?.aggressiveWitnessTrace?.offered(run.handles[claim.arm]?.work ?: -1L)
             val value = incumbents.valueOf(r) ?: return
             if (!incumbents.isImproving(value)) return
             val waiting = pending[claim.arm]
@@ -582,7 +583,7 @@ class Portfolio(
             val evaluationStarted = runTimeSource.markNow()
             val arm = claim.arm
             val worker = workers[arm]
-            val importTrace = worker.sharingMeter?.selectorImportTrace?.takeIf {
+            val importTrace = worker.sharingMeter?.aggressiveWitnessTrace?.takeIf {
                 lanes == 1 && diagnostics == null && claim.selectedPhase == PortfolioPhase.FEASIBILITY
             }
             importTrace?.begin(claim.segment, claim.handleNodes, run.handles[arm]?.work ?: 0L)
@@ -860,7 +861,7 @@ class Portfolio(
             }
         }
         val folded = run.folded()
-        val importTrace = workers.firstNotNullOfOrNull { it.sharingMeter?.selectorImportTrace }
+        val importTrace = workers.firstNotNullOfOrNull { it.sharingMeter?.aggressiveWitnessTrace }
         val stats = if (importTrace == null) folded else {
             folded.copy(search = folded.search.copy(learning = folded.search.learning + importTrace.stats()))
         }

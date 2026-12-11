@@ -2,6 +2,7 @@ package com.eignex.klause.portfolio
 
 import com.eignex.klause.backtrack.SliceLimit
 import com.eignex.klause.backtrack.SlicePauseObserver
+import com.eignex.klause.backtrack.WitnessOrigin
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.SharedClause
 import com.eignex.klause.solver.search.AssembledSearchModel
@@ -9,8 +10,8 @@ import com.eignex.klause.solver.search.SearchBranchAttemptObserver
 import com.eignex.klause.solver.search.SearchContext
 import com.eignex.klause.solver.search.SearchDecision
 
-// Experimental selector-switch trace. Keep references to immutable portable clauses and encode them after the run.
-internal class SelectorImportTrace : SearchBranchAttemptObserver, SlicePauseObserver {
+// Experimental LP-aggressive witness trace. Keep references to immutable portable clauses and encode them after the run.
+internal class AggressiveWitnessTrace : SearchBranchAttemptObserver, SlicePauseObserver {
     private val slices = ArrayList<Slice>(SLICE_LIMIT)
     private val imports = ArrayList<Import>(CLAUSE_LIMIT)
     private var active: Slice? = null
@@ -91,6 +92,22 @@ internal class SelectorImportTrace : SearchBranchAttemptObserver, SlicePauseObse
         }
     }
 
+    override fun onWitnessOrigin(origin: WitnessOrigin) {
+        val slice = active ?: return
+        if (slice.firstOrigin < 0L) slice.firstOrigin = origin.ordinal.toLong()
+    }
+
+    fun offered(work: Long) {
+        val slice = active ?: return
+        if (slice.offers++ == 0L) {
+            slice.firstOfferWork = work
+            slice.firstOfferAttempts = attempts
+            slice.firstOfferCommits = commits
+            slice.firstOfferAttemptHash = attemptHash
+            slice.firstOfferCommitHash = commitHash
+        }
+    }
+
     fun checked(work: Long, accepted: Boolean) {
         val slice = active ?: return
         if (slice.checks++ == 0L) {
@@ -157,12 +174,12 @@ internal class SelectorImportTrace : SearchBranchAttemptObserver, SlicePauseObse
     }
 
     fun stats(): Map<String, Long> = buildMap {
-        put("selectorTraceSlices", slices.size.toLong())
-        put("selectorTracePayloads", imports.size.toLong())
-        put("selectorTraceSkipped", skippedClauses)
-        put("selectorTraceTheoryDecisions", theoryDecisions)
+        put("aggressiveWitnessTraceSlices", slices.size.toLong())
+        put("aggressiveWitnessTracePayloads", imports.size.toLong())
+        put("aggressiveWitnessTraceSkipped", skippedClauses)
+        put("aggressiveWitnessTraceTheoryDecisions", theoryDecisions)
         for ((index, slice) in slices.withIndex()) {
-            val key = "selectorTraceSlice${index + 1}"
+            val key = "aggressiveWitnessTraceSlice${index + 1}"
             put(key + "Segment", slice.segment)
             put(key + "Offer", slice.offer)
             put(key + "Before", slice.before)
@@ -188,6 +205,13 @@ internal class SelectorImportTrace : SearchBranchAttemptObserver, SlicePauseObse
             put(key + "FirstModelCommits", slice.firstModelCommits)
             put(key + "FirstModelAttemptHash", slice.firstModelAttemptHash)
             put(key + "FirstModelCommitHash", slice.firstModelCommitHash)
+            put(key + "Offers", slice.offers)
+            put(key + "FirstOrigin", slice.firstOrigin)
+            put(key + "FirstOfferWork", slice.firstOfferWork)
+            put(key + "FirstOfferAttempts", slice.firstOfferAttempts)
+            put(key + "FirstOfferCommits", slice.firstOfferCommits)
+            put(key + "FirstOfferAttemptHash", slice.firstOfferAttemptHash)
+            put(key + "FirstOfferCommitHash", slice.firstOfferCommitHash)
             put(key + "Checks", slice.checks)
             put(key + "FirstCheckWork", slice.firstCheckWork)
             put(key + "AcceptedChecks", slice.acceptedChecks)
@@ -198,7 +222,7 @@ internal class SelectorImportTrace : SearchBranchAttemptObserver, SlicePauseObse
             recordRoot(key + "RootAfter", slice.rootAfter)
         }
         for ((index, entry) in imports.withIndex()) {
-            val key = "selectorTracePayload$index"
+            val key = "aggressiveWitnessTracePayload$index"
             put(key + "Slice", entry.slice.toLong())
             put(key + "Drain", entry.drain)
             put(key + "Cursor", entry.cursor)
@@ -260,6 +284,13 @@ internal class SelectorImportTrace : SearchBranchAttemptObserver, SlicePauseObse
         var firstModelCommits = -1L
         var firstModelAttemptHash = 0L
         var firstModelCommitHash = 0L
+        var offers = 0L
+        var firstOrigin = -1L
+        var firstOfferWork = -1L
+        var firstOfferAttempts = -1L
+        var firstOfferCommits = -1L
+        var firstOfferAttemptHash = 0L
+        var firstOfferCommitHash = 0L
         var checks = 0L
         var firstCheckWork = -1L
         var acceptedChecks = 0L

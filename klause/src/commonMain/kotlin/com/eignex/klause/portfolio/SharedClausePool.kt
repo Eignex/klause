@@ -515,7 +515,7 @@ internal class PoolClauseExchange(
         var imported = 0
         var duplicates = 0
         val before = session.work
-        val trace = meter?.selectorImportTrace
+        val trace = meter?.aggressiveWitnessTrace
         trace?.beginDrain(session, drained.cursor, before)
         session.chargeSharingWork(drained.clauses.size.toLong())
         var literalVisits = 0L
