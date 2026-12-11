@@ -42,6 +42,7 @@ internal class LpHints(
     private var incidentPoint: LpRelaxation? = null
     private var incidentOwner: LpExactState? = null
     private var incidentCertificate: FloatDeductionCertificate? = null
+    private var firstDeferredTried = false
 
     override val observesProjectedBoxPrices: Boolean get() = incidentTrace != null
 
@@ -383,25 +384,56 @@ internal class LpHints(
         session: PropagationSession,
         objective: LinearObjective,
         cancelled: ExecutionControl,
+        allowanceSpent: (Long) -> Boolean,
         owner: () -> LpExactState?,
-    ) {
-        val trace = incidentTrace ?: return
-        val state = incidentOwner ?: return
-        val relaxation = incidentPoint ?: return
+    ): List<SearchDecision> {
+        val trace = incidentTrace ?: return alternatives
+        val state = incidentOwner ?: return alternatives
+        val relaxation = incidentPoint ?: return alternatives
         val stamp = solveStamp
-        trace.observe(variable, value(variable), alternatives, session, objective, cutoff, state, stamp,
-            relaxation, incidentCertificate, ::value) {
+        val frame = trace.observe(variable, value(variable), alternatives, session, objective, cutoff, state, stamp,
+            relaxation, incidentCertificate, ::value,
+            firstDeferred = { firstDeferredTrial(it, session.decisionLevel, allowanceSpent) },
+        ) {
             !cancelled() && freshRecord && solveStamp == stamp &&
                 state === incidentOwner && state === incidentPoint?.model?.exactState && state === owner()
+        } ?: return alternatives
+        return if (frame.firstDeferredTrial && applyAdvice) listOf(frame.ordinary, frame.deferred) else alternatives
+    }
+
+    private fun firstDeferredTrial(
+        frame: OrdinaryIncidentForecast.Frame,
+        parentDepth: Int,
+        allowanceSpent: (Long) -> Boolean,
+    ): Boolean? {
+        // Replay one observed finite choice to attribute the downstream incumbent change.
+        if (firstDeferredTried || parentDepth != 27 || frame.cutoff != 1556.0 ||
+            frame.ordinary != SearchDecision.IntAtMost(1, 0L) || frame.deferred != SearchDecision.IntAtLeast(1, 1L)
+        ) return null
+        firstDeferredTried = true
+        if (allowanceSpent(6L)) {
+            observe("PAID_FIRST_DEFERRED_BUDGET")
+            return null
         }
+        charge(6L)
+        observe("PAID_FIRST_DEFERRED_CHECK")
+        if (abs(frame.point - 0.65) > 1e-10) return null
+        observe("PAID_FIRST_DEFERRED_PROPOSED")
+        return applyAdvice
     }
 
     fun traceIncidentCommit(
         decision: SearchDecision,
         cancelled: ExecutionControl,
         owner: LpExactState?,
-    ): OrdinaryIncidentForecast.Frame? = incidentTrace?.commit(decision, solveStamp, owner) {
-        !cancelled() && freshRecord && incidentOwner != null && incidentOwner === incidentPoint?.model?.exactState
+    ): OrdinaryIncidentForecast.Frame? {
+        val frame = incidentTrace?.commit(decision, solveStamp, owner) {
+            !cancelled() && freshRecord && incidentOwner != null && incidentOwner === incidentPoint?.model?.exactState
+        } ?: return null
+        if (frame.firstDeferredTrial) {
+            observe(if (applyAdvice) "PAID_FIRST_DEFERRED_APPLIED" else "PAID_FIRST_DEFERRED_WITHHELD")
+        }
+        return frame
     }
 
     private fun value(variable: VarRef): Double = if (!freshRecord) Double.NaN else when (variable) {

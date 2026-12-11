@@ -1918,9 +1918,8 @@ internal class ResumableMinimize(
                 val first = ordered.firstOrNull()
                 if (first === alternatives.firstOrNull()) sourceDecision = first
             } else if (tracesOrdinaryIncidents && !incidentLeafSeen && ordered === alternatives) {
-                lpHints?.traceOrdinaryIncident(variable, ordered, session, objective, params.cancellation) {
-                    lpEngine.propagator.state
-                }
+                return lpHints?.traceOrdinaryIncident(variable, ordered, session, objective, params.cancellation,
+                    lpEngine::lpWorkAllowanceSpent) { lpEngine.propagator.state } ?: ordered
             }
             return ordered
         }

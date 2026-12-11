@@ -140,6 +140,9 @@ sealed interface SearchEvent {
     /** The backtrack engine swept its learned-clause database: [kept] clauses retained, [dropped] forgotten. */
     data class LearnedDbSweep(val kept: Int, val dropped: Int) : SearchEvent
 
+    /** A pooled incumbent accepted as an ALNS seed. */
+    data class AlnsPooledSeed(val version: Long, val objective: Double) : SearchEvent
+
     /** A new best incumbent was committed during optimization, with its [objective]. */
     data class Incumbent(val objective: Double) : SearchEvent
 }

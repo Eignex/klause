@@ -27,6 +27,7 @@ import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.resources.LS_INSTRUCTIONS_PER_WORK
 import com.eignex.klause.solver.result.AlnsStats
 import com.eignex.klause.solver.result.MinimizeResult
+import com.eignex.klause.solver.result.SearchEvent
 import com.eignex.klause.solver.result.SolveStats
 import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.solver.validation.checkPointRestrictions
@@ -157,6 +158,7 @@ internal class Alns(
                     checkPointRestrictions(point, assumptions, cancellation) == null
                 ) {
                     best = point
+                    params.onEvent?.invoke(SearchEvent.AlnsPooledSeed(fresh.version, fresh.objective))
                 }
                 if (!cancellation()) seenVersion = fresh.version
             }

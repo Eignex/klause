@@ -16,7 +16,7 @@ import kotlin.math.floor
 import kotlin.math.nextDown
 
 internal class OrdinaryIncidentForecast {
-    class Frame(
+    data class Frame(
         val ordinary: SearchDecision,
         val deferred: SearchDecision,
         val cutoff: Double,
@@ -26,6 +26,7 @@ internal class OrdinaryIncidentForecast {
         val firstPriced: Double?,
         val secondPriced: Double?,
         val rivals: List<SearchEvent.IncidentSplitFloor>,
+        val firstDeferredTrial: Boolean = false,
     )
 
     private class Pending(val frame: Frame, val owner: LpExactState, val stamp: Int)
@@ -49,12 +50,13 @@ internal class OrdinaryIncidentForecast {
         relaxation: LpRelaxation,
         certificate: FloatDeductionCertificate?,
         value: (VarRef) -> Double,
+        firstDeferred: (Frame) -> Boolean?,
         current: () -> Boolean,
-    ) {
+    ): Frame? {
         clear()
         if (!cutoff.isFinite() || abs(cutoff) >= DOUBLE_INTEGER_LIMIT || !current() ||
             !matchesSplit(variable, point, alternatives)
-        ) return
+        ) return null
         val projection = LinearSplitBoxProjection(session, objective)
         val ordinary = alternatives[0]
         val deferred = alternatives[1]
@@ -66,9 +68,17 @@ internal class OrdinaryIncidentForecast {
         val firstPriced = firstBox?.let { priced(it, session, relaxation, certificate, cancelled) }
         val secondPriced = secondBox?.let { priced(it, session, relaxation, certificate, cancelled) }
         val rivals = rivalFloors(variable, session, relaxation, projection, certificate, value, cancelled)
-        if (!current()) return
-        val frame = Frame(ordinary, deferred, cutoff, point, firstFloor, secondFloor, firstPriced, secondPriced, rivals)
+        if (!current()) return null
+        val observed = Frame(ordinary, deferred, cutoff, point, firstFloor, secondFloor, firstPriced, secondPriced, rivals)
+        val frame = when (firstDeferred(observed)) {
+            true -> Frame(deferred, ordinary, cutoff, point, secondFloor, firstFloor, secondPriced, firstPriced,
+                rivals, firstDeferredTrial = true)
+            false -> observed.copy(firstDeferredTrial = true)
+            null -> observed
+        }
+        if (!current()) return null
         pending = Pending(frame, owner, stamp)
+        return frame
     }
 
     @Suppress("LongParameterList")
