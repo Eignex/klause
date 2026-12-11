@@ -298,6 +298,7 @@ class PropagationState private constructor(
     internal var integerRowAdmission = true
     internal var integerRowReuse = true
     internal var selectorAmoWindow: SelectorAmoWindow? = null
+    internal var recentSelectorAmoIndex = -1
     internal var selectorAmoDeferredWakes = 0L
     internal var mixedIntegerBlockFastPath = false
     internal var integerRowsDerived = 0L
