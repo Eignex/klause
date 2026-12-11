@@ -623,7 +623,10 @@ internal class RevisedSimplex(
 
     // A singular factorization goes to basis repair; [SimplexBasisRefactor.FAILED] leaves this engine unable to solve
     // until a later call succeeds.
-    private fun refactorize(reason: LpRefactorReason): SimplexBasisRefactor = profiled(SimplexProfilePhase.REFACTOR) {
+    private fun refactorize(reason: LpRefactorReason): SimplexBasisRefactor =
+        recordExactLpStage("refactor", model.exactState?.depth ?: -1, reason.name) { refactorizeMeasured(reason) }
+
+    private fun refactorizeMeasured(reason: LpRefactorReason): SimplexBasisRefactor = profiled(SimplexProfilePhase.REFACTOR) {
         if (repairStop != null) {
             observations.termination = repairTermination()
             return@profiled SimplexBasisRefactor.FAILED
@@ -1428,6 +1431,7 @@ internal class RevisedSimplex(
         val previous = progressTrace?.takeIf { it.profile }
         val checkpoints = previous?.checkpointNanos ?: 0L
         val started = previous?.let { TimeSource.Monotonic.markNow() }
+        val endFlightEvent = beginExactLpStage("float-query", model.exactState?.depth ?: -1, "")
         try {
             return runChargedSolve(progress, block)
         } finally {
@@ -1441,6 +1445,7 @@ internal class RevisedSimplex(
                     maxOf(0L, started.elapsedNow().inWholeNanoseconds - excluded))
                 profileSink?.invoke(lastMetrics, trace)
             }
+            endFlightEvent?.invoke()
         }
     }
 
@@ -1784,7 +1789,7 @@ internal class RevisedSimplex(
         // The adjusted RHS visits all statuses, but only structural columns can be nonbasic.
         val scanWork = 2L * (m + colPtr[n].toLong()) + numVars
         if (scanWork >= offered) return true
-        adjustedRhs(basicRhs)
+        recordExactLpStage("opening-adjusted-rhs", model.exactState?.depth ?: -1) { adjustedRhs(basicRhs) }
         work.add(m.toLong() + numVars)
         var violations = 0
         val violatedRows = BooleanArray(m) { row ->
@@ -1798,7 +1803,9 @@ internal class RevisedSimplex(
         }
         // A sparse leaving set already lets the dual phase price carried values without scanning the basis.
         if (violations == 0 || DualLeavingPricing.admitsIndex(m, violations)) return true
-        val attempt = triangularCrashBasis(model, cancellation, offered - (work.ops - before), violatedRows)
+        val attempt = recordExactLpStage("triangular-proposal", model.exactState?.depth ?: -1) {
+            triangularCrashBasis(model, cancellation, offered - (work.ops - before), violatedRows)
+        }
         work.add(attempt.metrics.workOps)
         val basis = attempt.basis ?: return true
         if (!resourcesRemain(progress)) return true
@@ -2847,8 +2854,9 @@ internal class RevisedSimplex(
     }
 
     private fun basicValues(out: DoubleArray): DoubleArray {
-        adjustedRhs(basicRhs)
-        return ftranDense(basicRhs, out, rhsVec)
+        val depth = model.exactState?.depth ?: -1
+        recordExactLpStage("pivot-adjusted-rhs", depth) { adjustedRhs(basicRhs) }
+        return recordExactLpStage("pivot-rhs-forward-solve", depth) { ftranDense(basicRhs, out, rhsVec) }
     }
 
     private fun primalFeasible(beta: DoubleArray): Boolean {
