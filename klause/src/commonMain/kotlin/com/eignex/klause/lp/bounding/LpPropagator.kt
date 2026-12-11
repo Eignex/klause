@@ -506,6 +506,7 @@ internal class LpPropagator(
         token: ExecutionControl = cancellation,
         sparsePointRecovery: Boolean = false,
         claim: LpClaim = LpClaim.ATTAINED_OPTIMUM,
+        retainPrimalProposal: ((DoubleArray) -> Boolean)? = null,
     ): CertifiedLpResult? =
         solveOwned {
             floatContinuation = 0L
@@ -517,6 +518,7 @@ internal class LpPropagator(
                 observer = certificationObserver,
                 sparsePointRecovery = sparsePointRecovery,
                 claim = claim,
+                retainPrimalProposal = retainPrimalProposal,
             ).also { solved = true }
         }
 

@@ -259,6 +259,18 @@ internal class LiveQfLraSystem(
         return point
     }
 
+    fun checkOpeningPoint(proposed: DoubleArray, stop: ExecutionControl): List<BigFraction>? {
+        val margin = marginColumn ?: return null
+        if (proposed.size < pointColumns || proposed[margin] <= 0.0 || stop()) return null
+        stop.charge(pointColumns.toLong())
+        val point = ArrayList<BigFraction>(pointColumns)
+        for (column in 0 until pointColumns) {
+            if (stop.pollStop()) return null
+            point += BigFraction.ofDouble(proposed[column]) ?: return null
+        }
+        return point.takeIf { acceptsPoint(it, stop) }
+    }
+
     fun acceptsPoint(point: List<BigFraction>, stop: ExecutionControl): Boolean {
         val state = lp.state ?: return false
         if (point.size != pointColumns || !hasPositiveMargin(point) || state.conflict != null || stop()) return false

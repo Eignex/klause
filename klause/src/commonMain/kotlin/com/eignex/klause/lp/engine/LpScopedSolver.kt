@@ -303,6 +303,7 @@ internal class LpScopedSolver(
         refinementLimits: LpRefinementLimits = context.refinementLimits,
         sparsePointRecovery: Boolean = false,
         claim: LpClaim = LpClaim.ATTAINED_OPTIMUM,
+        retainPrimalProposal: ((DoubleArray) -> Boolean)? = null,
     ): CertifiedLpResult? {
         requireAvailable()
         if (closed || token()) {
@@ -318,6 +319,15 @@ internal class LpScopedSolver(
             return it
         }
         val attempt = solveFloat(warm, token) ?: return null
+        val proposed = attempt.second
+        if (retainPrimalProposal != null && claim == LpClaim.FEASIBLE_COMPLETION && !context.numericalDeductions &&
+            proposed != null && retainPrimalProposal(proposed.primal)
+        ) {
+            if (token()) return null
+            // The caller can retain a proposal without publishing an LP proof.
+            return CertifiedLpResult(proposed, null, null, null, null, false, { null })
+                .also { lastResult = it }
+        }
         val certified = certifyLpResult(
             requireNotNull(state.ownerWorkingModel()),
             attempt.first,

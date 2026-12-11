@@ -177,6 +177,26 @@ class QfLraSystemTest {
     }
 
     @Test
+    fun `opening proposals should reject a strict source boundary`() {
+        val factor = ReifiedRealLinear(0, intArrayOf(), doubleArrayOf(), intArrayOf(0, 1),
+            doubleArrayOf(1.0, -1.0), LinearOp.LE, 0.0, true)
+        val source = source().withFactors(arrayOf(factor))
+        val form = factor.linearRows.single().exactForm(2)
+        LpPropagator(object : LpSearchPolicy {}).use { lp ->
+            val system = LiveQfLraSystem(source, lp, strictMargin = true)
+            assertTrue(system.install())
+            val session = SearchSession(listOf(lp))
+            session.initialize()
+            session.push(SearchDecision.Bool(Lit.make(0, true)))
+            assertTrue(system.assertComparison(form.comparison(true) { false }, null, premise(0)))
+
+            val point = system.checkOpeningPoint(doubleArrayOf(0.0, 0.0, 1.0), ExecutionControl.Never)
+
+            assertNull(point)
+        }
+    }
+
+    @Test
     fun `stopped point rechecks should withhold cached acceptance`() {
         LpPropagator(object : LpSearchPolicy {}).use { lp ->
             val system = LiveQfLraSystem(source(), lp)

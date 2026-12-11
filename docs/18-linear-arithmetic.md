@@ -122,6 +122,11 @@ hint provider available without computing per-row Boolean preferences. A travers
 that reaches 768 decisions can restart once and use conflict-activity order. The restart repropagates
 retained learned clauses and spends the same solve-wide allowances.
 
+The opening source-polarity route checks a numerical proposal against its exact
+source bounds and affine definitions. A checked positive-margin point can enter
+retained-point rechecking without an LP proof package. A declined proposal takes
+the ordinary LP certification path.
+
 Retraction pops the LP scope together with the Boolean decisions that justified its
 rows and discards candidates, so a witness never outlives its premises.
 The invocation can retain a certified point as a guess across edits and retraction.

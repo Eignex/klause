@@ -1757,8 +1757,26 @@ class ExactLiraSearchComponent internal constructor(
             context.decisionLevel == 0 && solveContext.certificationPolicy === ProductionLpCertificationPolicy
         firstNumericalQuery = false
         if (complete) smtStats?.observeCompleteSearchLinearCheck()
+        var openingPoint: List<BigFraction>? = null
+        val retainOpeningProposal: ((DoubleArray) -> Boolean)? = if (sourcePolarity && system.usesStrictMargin) {
+            { proposed ->
+                openingPoint = system.checkOpeningPoint(proposed, lpStop)
+                openingPoint != null
+            }
+        } else null
         var result = measurePartialLinearPhase({ partialLinearNumericalNs += it }) {
-            solvePrimaryLp(LpClaim.FEASIBLE_COMPLETION)
+            solvePrimaryLp(LpClaim.FEASIBLE_COMPLETION, retainOpeningProposal)
+        }
+        val checkedOpeningPoint = openingPoint
+        if (result != null && checkedOpeningPoint != null && !operationStop()) {
+            retainedLpPoint = checkedOpeningPoint
+            val sourcePoint = checkedOpeningPoint.take(model.numRealVars)
+            candidate = sourcePoint
+            useSourcePolarityForRetainedPoint = true
+            dirty = false
+            observeCompleteStage("OPENING_SOURCE_POINT_ACCEPTED")
+            capturePointHints(sourcePoint, context)
+            return if (operationStop()) ComponentResult.Indeterminate else ComponentResult.Consistent
         }
         var projectedWitness: ExactLiraAssignment? = null
         if (result != null && result.verdict != LpVerdict.INFEASIBLE && system.usesStrictMargin &&
@@ -1838,8 +1856,8 @@ class ExactLiraSearchComponent internal constructor(
         return ComponentResult.Consistent
     }
 
-    private fun solvePrimaryLp(claim: LpClaim) =
-        lp.solve(sparsePointRecovery = true, claim = claim).also {
+    private fun solvePrimaryLp(claim: LpClaim, retainPrimalProposal: ((DoubleArray) -> Boolean)? = null) =
+        lp.solve(sparsePointRecovery = true, claim = claim, retainPrimalProposal = retainPrimalProposal).also {
             primaryLpObserver?.observeDualLeavingPricing(lp.lastMetrics)
         }
 
