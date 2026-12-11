@@ -515,6 +515,7 @@ internal class PoolClauseExchange(
         }
         cursor = drained.cursor
         var fingerprint = 0xcbf29ce484222325UL
+        val keyPrefix = if (traceDrain != null) ArrayList<String>(16) else null
         var imported = 0
         var duplicates = 0
         val before = session.work
@@ -533,6 +534,7 @@ internal class PoolClauseExchange(
                     fingerprint = (fingerprint xor c.key.toULong()) * 0x100000001b3UL
                     fingerprint = (fingerprint xor from.toULong()) * 0x100000001b3UL
                 }
+                if (keyPrefix != null && keyPrefix.size < 16) keyPrefix.add("${c.key.toULong().toString(16)}@$from")
             }
             if (admitted == false) duplicates++
         }
@@ -543,7 +545,7 @@ internal class PoolClauseExchange(
             "drainOriginBytes" to drained.origins.size.toLong() * Int.SIZE_BYTES))
         meter?.imported(SharingChannel.Clauses, imported, drained.cursor)
         traceDrain?.invoke(PortfolioEvent.ClauseDrain(drained.cursor, drained.clauses.size, imported,
-            fingerprint.toString(16)))
+            fingerprint.toString(16), keyPrefix.orEmpty()))
         meter?.duplicates(SharingChannel.Clauses, duplicates)
         countUses(session)
         export(session, retiring = false)
