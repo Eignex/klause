@@ -20,6 +20,7 @@ internal class OrdinaryIncidentForecast {
         val ordinary: SearchDecision,
         val deferred: SearchDecision,
         val cutoff: Double,
+        val point: Double,
         val firstFloor: Long?,
         val secondFloor: Long?,
         val firstPriced: Double?,
@@ -66,8 +67,8 @@ internal class OrdinaryIncidentForecast {
         val secondPriced = secondBox?.let { priced(it, session, relaxation, certificate, cancelled) }
         val rivals = rivalFloors(variable, session, relaxation, projection, certificate, value, cancelled)
         if (!current()) return
-        pending = Pending(Frame(ordinary, deferred, cutoff, firstFloor, secondFloor, firstPriced, secondPriced, rivals),
-            owner, stamp)
+        val frame = Frame(ordinary, deferred, cutoff, point, firstFloor, secondFloor, firstPriced, secondPriced, rivals)
+        pending = Pending(frame, owner, stamp)
     }
 
     @Suppress("LongParameterList")
