@@ -14,10 +14,10 @@ import kotlin.test.assertTrue
 
 class LpDirectionalProbeFundingTest {
     @Test
-    fun `a certified guard refutation should preserve the retained parent basis`() {
+    fun `a certified logical guard refutation should preserve the retained parent basis`() {
         val builder = LpBuilder()
-        val guard = builder.addVar(0, 2, cost = 1L)
-        builder.addRow(intArrayOf(guard), longArrayOf(1L), Relation.GE, 1L)
+        val source = builder.addVar(1, 2, cost = 1L)
+        builder.addRow(intArrayOf(source), longArrayOf(1L), Relation.LE, 2L)
         val model = assertNotNull(LpExactState(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
             .ownerWorkingModel())
         val root = assertNotNull(model.exactState)
@@ -26,7 +26,7 @@ class LpDirectionalProbeFundingTest {
             val parentMetrics = solver.lastMetrics
             var work = 0L
             var copied = false
-            val side = LpGuardSide(guard, upper = true, ExactLpSide(ExactLpNumber.of(0L)))
+            val side = LpGuardSide(model.slackCol(0), upper = false, ExactLpSide(ExactLpNumber.of(2L)))
 
             val conflict = assertNotNull(solver.preparedGuardProbe(
                 root, listOf(side), 20_000L, ExecutionControl.Never, ProductionLpCertificationPolicy,

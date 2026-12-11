@@ -176,7 +176,9 @@ internal class LpExactState internal constructor(
 
     internal fun probeGuard(bounds: List<LpGuardSide>, meter: LpProjectionMeter): LpExactState? {
         if (bounds.isEmpty() || boundRevision == Long.MAX_VALUE ||
-            assertionWitnessCeiling > Long.MAX_VALUE - bounds.size || bounds.any { it.column !in 0 until model.n }
+            assertionWitnessCeiling > Long.MAX_VALUE - bounds.size || bounds.any {
+                it.column !in 0 until model.numVars || (it.column >= model.n && !rows.row(it.column - model.n).active)
+            }
         ) return null
         meter.reserve((activeAssertions.size.toLong() + 4L) * bounds.size, 0L, matrix = false)
         var bits = Long.SIZE_BITS

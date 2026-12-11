@@ -1876,6 +1876,8 @@ class ExactLiraSearchComponent internal constructor(
         var reason: String? = null
         var termination: String? = null
         var imported = false
+        var preflightStop: String? = null
+        var childAllowance: Long? = null
         val start = TimeSource.Monotonic.markNow()
         val checked = lp.preparedGuardProbe(bounds, available, token) { receipt ->
             preparation += receipt.preparationWork
@@ -1884,6 +1886,8 @@ class ExactLiraSearchComponent internal constructor(
             reason = receipt.decline?.name ?: reason
             termination = receipt.numerical?.termination?.name ?: termination
             imported = imported || receipt.numerical?.factorCopy == true
+            preflightStop = receipt.preflight?.stop?.name ?: preflightStop
+            childAllowance = receipt.numerical?.workAllowance ?: childAllowance
             funding.charge(receipt.work)
         }
         val elapsed = start.elapsedNow().inWholeMicroseconds / 1000.0
@@ -1895,7 +1899,8 @@ class ExactLiraSearchComponent internal constructor(
             else -> "UNDECIDED"
         }
         println("PRIVATE_GUARD assumed=$literal outcome=$outcome reason=$reason copied=$imported rootUnchanged=$validRoot " +
-            "available=$available preparation=$preparation numerical=$numerical proof=$proof termination=$termination queryMs=$elapsed")
+            "available=$available preparation=$preparation numerical=$numerical proof=$proof termination=$termination " +
+            "preflightStop=$preflightStop childAllowance=$childAllowance queryMs=$elapsed")
     }
 
     private fun tryIntegerDifference(context: SearchContext): ComponentResult? {
