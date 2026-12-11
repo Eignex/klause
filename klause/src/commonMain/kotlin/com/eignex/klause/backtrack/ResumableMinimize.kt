@@ -519,6 +519,7 @@ internal class ResumableMinimize(
         val ordinary: SearchDecision,
         val deferred: SearchDecision,
         val owner: LpExactState,
+        val rivals: List<SearchEvent.IncidentSplitFloor>,
     ) {
         var observedOrdinary = false
         var observedDeferred = false
@@ -1334,11 +1335,8 @@ internal class ResumableMinimize(
         val traceWitness = tracesOrdinaryIncidents
         if (incumbents.offer(sample, score) !is Publication.Installed) return null
         if (traceWitness) {
-            val prefix = if (fromSearchLeaf) searchSession.decisionPrefix(0) else emptyList()
-            val retained = checkNotNull(incidentTrail).mapIndexedNotNull { index, frame ->
-                index.takeIf { prefix.getOrNull(frame.depth - 1) === frame.ordinary }
-            }
-            params.onEvent?.invoke(SearchEvent.OrdinaryIncidentWitness(score.display, fromSearchLeaf, retained))
+            val sides = if (fromSearchLeaf) incidentWitnessSides(sample) else emptyMap()
+            params.onEvent?.invoke(SearchEvent.OrdinaryIncidentWitness(score.display, fromSearchLeaf, sides))
         }
         singleObj?.let { objVarBest = sample.intValue(it.varId) }
         if (!startingWitness) {
@@ -1349,6 +1347,25 @@ internal class ResumableMinimize(
         // A caller that stops consuming the stream holds only the last step it saw, so each incumbent carries the
         // counters as they stand.
         return MinimizeResult.BestFound(sample, score.display, TerminationReason.BudgetExhausted, sink.snapshot())
+    }
+
+    private fun incidentWitnessSides(sample: Sample): Map<Int, String> {
+        val prefix = searchSession.decisionPrefix(0)
+        return buildMap {
+            for (frame in checkNotNull(incidentTrail)) {
+                val retained = prefix.getOrNull(frame.depth - 1)
+                if (retained !== frame.ordinary && retained !== frame.deferred) continue
+                put(frame.index, buildString(frame.rivals.size) {
+                    for (rival in frame.rivals) {
+                        val lower = when (val variable = rival.variable) {
+                            is VarRef.Bool -> !sample.boolValue(variable.varId)
+                            is VarRef.IntVar -> sample.intValue(variable.varId) <= rival.split
+                        }
+                        append(if (lower) 'l' else 'u')
+                    }
+                })
+            }
+        }
     }
 
     private fun guideByClausePrimalCandidate() {
@@ -1786,7 +1803,7 @@ internal class ResumableMinimize(
         val frame = lpHints?.traceIncidentCommit(decision, params.cancellation, owner) ?: return
         val depth = searchSession.decisionLevel
         val index = trail.size
-        trail.add(IncidentTrailFrame(index, depth, decision, frame.deferred, owner))
+        trail.add(IncidentTrailFrame(index, depth, decision, frame.deferred, owner, frame.rivals))
         params.onEvent?.invoke(SearchEvent.OrdinaryIncidentFrame(
             index, depth, frame.cutoff, frame.firstFloor, frame.secondFloor, frame.firstPriced, frame.secondPriced,
             frame.ordinary, frame.deferred, frame.rivals,
