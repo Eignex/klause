@@ -276,8 +276,7 @@ private fun liftedAntecedents(
     citedTerms(state, coeffs, vars, useLo, excludeIdx, bound, scratch.aboveRoot, cited)
     // Latest level first, since only those bounds could be resolved. Without slack the order is moot.
     val order = if (slack > 0) argsortByIntKey(cited.size) { -level[cited[it]] } else null
-    val seen = scratch.seen
-    seen.clear()
+    val seen = scratch.resetSeen(cited.size)
     val out = scratch.literals
     out.clear()
     if (includeExtraLit) {
