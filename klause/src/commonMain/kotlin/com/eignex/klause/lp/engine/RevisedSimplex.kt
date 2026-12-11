@@ -623,7 +623,10 @@ internal class RevisedSimplex(
 
     // A singular factorization goes to basis repair; [SimplexBasisRefactor.FAILED] leaves this engine unable to solve
     // until a later call succeeds.
-    private fun refactorize(reason: LpRefactorReason): SimplexBasisRefactor = profiled(SimplexProfilePhase.REFACTOR) {
+    private fun refactorize(reason: LpRefactorReason): SimplexBasisRefactor =
+        recordExactLpStage("refactor", model.exactState?.depth ?: -1, reason.name) { refactorizeMeasured(reason) }
+
+    private fun refactorizeMeasured(reason: LpRefactorReason): SimplexBasisRefactor = profiled(SimplexProfilePhase.REFACTOR) {
         if (repairStop != null) {
             observations.termination = repairTermination()
             return@profiled SimplexBasisRefactor.FAILED
@@ -825,7 +828,9 @@ internal class RevisedSimplex(
     ) {
         if ((!cadenceChecked && !shouldSampleQuality()) || (cadenceChecked && cancellation())) return
         val quality = try {
-            solver.solveQuality(rhs, solution, transpose)
+            recordExactLpStage("basis-solve-quality", model.exactState?.depth ?: -1) {
+                solver.solveQuality(rhs, solution, transpose)
+            }
         } catch (_: BasisArithmeticException) {
             BasisSolveQuality(Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY)
         } catch (_: ArithmeticException) {
@@ -941,8 +946,10 @@ internal class RevisedSimplex(
         nnzB += columnNnz(q) - columnNnz(leaving)
         val solver = solver()
         val before = operationWork(solver)
-        val outcome = profiled(SimplexProfilePhase.UPDATE) {
-            solver.update(r, q, spikeVec, if (withPivotEta) pivotEtaVec else null)
+        val outcome = recordExactLpStage("basis-update", model.exactState?.depth ?: -1) {
+            profiled(SimplexProfilePhase.UPDATE) {
+                solver.update(r, q, spikeVec, if (withPivotEta) pivotEtaVec else null)
+            }
         }
         if (outcome != BasisUpdate.SINGULAR) {
             refactorPolicy.recordAcceptedUpdate(operationDelta(before, operationWork(solver)) { it.update })
@@ -1428,6 +1435,7 @@ internal class RevisedSimplex(
         val previous = progressTrace?.takeIf { it.profile }
         val checkpoints = previous?.checkpointNanos ?: 0L
         val started = previous?.let { TimeSource.Monotonic.markNow() }
+        val endFlightEvent = beginExactLpStage("float-query", model.exactState?.depth ?: -1, "")
         try {
             return runChargedSolve(progress, block)
         } finally {
@@ -1441,6 +1449,7 @@ internal class RevisedSimplex(
                     maxOf(0L, started.elapsedNow().inWholeNanoseconds - excluded))
                 profileSink?.invoke(lastMetrics, trace)
             }
+            endFlightEvent?.invoke()
         }
     }
 
@@ -1784,7 +1793,8 @@ internal class RevisedSimplex(
         // The adjusted RHS visits all statuses, but only structural columns can be nonbasic.
         val scanWork = 2L * (m + colPtr[n].toLong()) + numVars
         if (scanWork >= offered) return true
-        adjustedRhs(basicRhs)
+        val depth = model.exactState?.depth ?: -1
+        recordExactLpStage("opening-adjusted-rhs", depth) { adjustedRhs(basicRhs) }
         work.add(m.toLong() + numVars)
         var violations = 0
         val violatedRows = BooleanArray(m) { row ->
@@ -1799,14 +1809,18 @@ internal class RevisedSimplex(
         // A sparse leaving set already lets the dual phase price carried values without scanning the basis.
         if (violations == 0 || DualLeavingPricing.admitsIndex(m, violations)) return true
         val openingAllowance = offered - (work.ops - before)
-        val forward = forwardFeasibilityCrashBasis(
-            numerical, status, basicRhs, feasibilityTolerance, cancellation, openingAllowance, ::sparseAxpy,
-        )
+        val forward = recordExactLpStage("forward-opening-proposal", depth) {
+            forwardFeasibilityCrashBasis(
+                numerical, status, basicRhs, feasibilityTolerance, cancellation, openingAllowance, ::sparseAxpy,
+            )
+        }
         work.add(forward.metrics.workOps)
         val basis = forward.basis ?: run {
             val remaining = offered - (work.ops - before)
             if (remaining <= 0L || !resourcesRemain(progress)) return true
-            val ordinary = triangularCrashBasis(model, cancellation, remaining, violatedRows)
+            val ordinary = recordExactLpStage("triangular-proposal", depth) {
+                triangularCrashBasis(model, cancellation, remaining, violatedRows)
+            }
             work.add(ordinary.metrics.workOps)
             ordinary.basis ?: return true
         }
@@ -1957,8 +1971,9 @@ internal class RevisedSimplex(
         }
     }
 
-    private fun dualFeasible(): Boolean =
+    private fun dualFeasible(): Boolean = recordExactLpStage("dual-feasibility-pricing", model.exactState?.depth ?: -1) {
         checkDualFeasibility(columnProducts(duals()), 0, numVars, terminalPricing = false)
+    }
 
     private fun checkDualFeasibility(products: DoubleArray, start: Int, end: Int, terminalPricing: Boolean): Boolean {
         for (j in start until end) {
@@ -2856,8 +2871,9 @@ internal class RevisedSimplex(
     }
 
     private fun basicValues(out: DoubleArray): DoubleArray {
-        adjustedRhs(basicRhs)
-        return ftranDense(basicRhs, out, rhsVec)
+        val depth = model.exactState?.depth ?: -1
+        recordExactLpStage("pivot-adjusted-rhs", depth) { adjustedRhs(basicRhs) }
+        return recordExactLpStage("pivot-rhs-forward-solve", depth) { ftranDense(basicRhs, out, rhsVec) }
     }
 
     private fun primalFeasible(beta: DoubleArray): Boolean {
