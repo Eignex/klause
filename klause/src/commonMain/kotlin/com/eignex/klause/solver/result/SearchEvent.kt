@@ -4,6 +4,7 @@ import com.eignex.klause.portfolio.PortfolioEvent
 import com.eignex.klause.solver.search.SearchComponentStop
 import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.solver.search.SearchStopCause
+import com.eignex.klause.solver.search.VarRef
 
 /**
  * Coarse-grained live search events, reported through the caller-supplied `onEvent` hook on
@@ -24,7 +25,11 @@ sealed interface SearchEvent {
         val secondPriced: Double?,
         val ordinary: SearchDecision,
         val deferred: SearchDecision,
+        val rivals: List<IncidentSplitFloor>,
     ) : SearchEvent
+
+    /** Objective floors for the two adjacent boxes of another live fractional variable. */
+    data class IncidentSplitFloor(val variable: VarRef, val split: Long, val low: Long?, val high: Long?)
 
     /** The ordinary node-bound result on an actual charged child of an observed split. */
     data class OrdinaryIncidentChild(
