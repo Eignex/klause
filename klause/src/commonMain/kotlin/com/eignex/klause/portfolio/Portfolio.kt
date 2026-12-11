@@ -940,7 +940,7 @@ class Portfolio(
         private val timeOffers = LongArray(64)
         private val charges = LongArray(64)
         private val checks = LongArray(64)
-        private var size = 0
+        private var recordedSlices = 0
         private var publishedSegment = -1L
         private var publishedArm = -1L
         private var publishedWork = -1L
@@ -954,26 +954,27 @@ class Portfolio(
         }
 
         fun record(claim: Claim, work: Long) {
-            if (size == segments.size || claim.selectedPhase != PortfolioPhase.FEASIBILITY ||
+            if (recordedSlices == segments.size || claim.selectedPhase != PortfolioPhase.FEASIBILITY ||
                 (publishedSegment >= 0L && claim.segment > publishedSegment)
             ) return
-            segments[size] = claim.segment
-            arms[size] = claim.arm.toLong()
-            workOffers[size] = claim.handleNodes
-            timeOffers[size] = claim.sliceMillis
-            charges[size] = work
-            checks[size] = claim.verificationWork
-            size++
+            segments[recordedSlices] = claim.segment
+            arms[recordedSlices] = claim.arm.toLong()
+            workOffers[recordedSlices] = claim.handleNodes
+            timeOffers[recordedSlices] = claim.sliceMillis
+            charges[recordedSlices] = work
+            checks[recordedSlices] = claim.verificationWork
+            recordedSlices++
         }
 
         fun stats(): Map<String, Long> = buildMap {
-            put("quietPrefixSize", size.toLong())
+            put("quietPrefixSize", recordedSlices.toLong())
             put("quietLpDefaultArm", workers.indexOfFirst { it.label == "bt/lp-default" }.toLong())
+            put("quietLpAggressiveArm", workers.indexOfFirst { it.label == "bt/lp-aggressive" }.toLong())
             put("quietPublishedSegment", publishedSegment)
             put("quietPublishedArm", publishedArm)
             put("quietPublishedWork", publishedWork)
             put("quietPublishedOrigin", publishedOrigin)
-            for (index in 0 until size) {
+            for (index in 0 until recordedSlices) {
                 val key = "quietSlice$index"
                 put(key + "Segment", segments[index])
                 put(key + "Arm", arms[index])
