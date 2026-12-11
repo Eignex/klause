@@ -221,7 +221,7 @@ internal class LpCheckedDirectionalHistory(
         val secondIsUp = side(variable, second, split) ?: return alternatives
         if (firstIsUp == secondIsUp) return alternatives
         if (!probesRetired && current === optimalPoint && !history.estimate(variable, value).isFinite()) {
-            initialize(engine, current, variable, value)
+            initialize(engine, current, variable, value) { tracePassiveCollection(variable, value, firstIsUp) }
         }
         if (!history.hasValueHistory || !engine.ownsCheckedBranchPoint(current.model) ||
             engine.params.cancellation()
@@ -254,6 +254,7 @@ internal class LpCheckedDirectionalHistory(
 
     private fun initialize(
         engine: LpEngine, current: LpRelaxation, variable: VarRef, value: Double, retainDeductions: Boolean = true,
+        onBudgetDecline: (() -> Unit)? = null,
     ) {
         val anchor = current.model.exactState?.boundSnapshotIdentity ?: return
         if (initializedParent === anchor || engine.params.cancellation()) return
@@ -261,6 +262,7 @@ internal class LpCheckedDirectionalHistory(
         if (allowance < MIN_WORK) {
             report("PROBE_BUDGET")
             traceFundingDecline(engine, current, allowance, retainDeductions)
+            onBudgetDecline?.invoke()
             return
         }
         charge(TARGET_WORK)
@@ -312,6 +314,14 @@ internal class LpCheckedDirectionalHistory(
             engine.numericalBranchProbeLimit()
         } else "EARNED"
         report("BUDGET_TRACE_${limiter}_GRANT_${allowance.coerceAtLeast(0L)}_FLOOR_$quote")
+    }
+
+    private fun tracePassiveCollection(variable: VarRef, value: Double, firstIsUp: Boolean) {
+        report("COLLECTION_CENSUS_ADJACENT")
+        if (!history.hasCollectionHistory) return
+        report("COLLECTION_CENSUS_SCOPE_READY")
+        val preferUp = history.preferUnderObservedDirection(variable, value) ?: return
+        report(if (preferUp == firstIsUp) "COLLECTION_CENSUS_FIRST" else "COLLECTION_CENSUS_COMPLEMENT")
     }
 
     fun finishNode() = history.finishNode()
