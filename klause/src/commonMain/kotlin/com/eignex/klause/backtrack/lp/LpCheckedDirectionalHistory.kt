@@ -288,6 +288,10 @@ internal class LpCheckedDirectionalHistory(
         ) { metrics ->
             probeWork += metrics.work
             metrics.decline?.let { report("PROBE_DECLINE_" + it.name) }
+            metrics.fundingDetail?.let {
+                charge(8L)
+                report("PROBE_FUNDING_$it")
+            }
         } ?: return
         if (!engine.ownsCheckedBranchPoint(current.model) || engine.params.cancellation()) return
         checked.down?.let { history.recordProbe(variable, value, false, it, anchor) }

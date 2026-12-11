@@ -221,8 +221,13 @@ internal fun checkNumericalDualPair(
             bound == null -> LpProbeDecline.CERTIFICATE
             else -> null
         }
+        val fundingDetail = checker.declinedReservation?.let {
+            val side = if (upper) "DOWN" else "UP"
+            "CERT_${side}_${it}_${allowance}_${workBefore}_${meter.work}"
+        }
         observe(LpProbeMetrics(0L, 0L, if (decline == null) 1 else 0, decline,
-            certificateWork = meter.work - workBefore, certificateAllocation = meter.allocation - bytesBefore))
+            certificateWork = meter.work - workBefore, certificateAllocation = meter.allocation - bytesBefore,
+            fundingDetail = fundingDetail))
         return bound.takeIf { decline == null }
     }
     val below = down?.let { child(it.duals, relative, upper = true) }

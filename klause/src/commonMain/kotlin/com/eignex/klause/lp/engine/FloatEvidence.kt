@@ -648,15 +648,26 @@ internal class FloatDeductionCertificate private constructor(
         private val retainDeductions: Boolean = true,
     ) {
         private val entries = (model.doubleView?.colPtr ?: model.csc.colPtr)[model.n].toLong()
+        var declinedReservation: String? = null
+            private set
+
+        private fun reserve(stage: String, work: Long, allocation: Long) {
+            try {
+                meter.reserve(work, allocation, matrix = false)
+            } catch (stop: LpProjectionStop) {
+                declinedReservation = "${stage}_${meter.decline}_${work}_${allocation}"
+                throw stop
+            }
+        }
 
         // A row-implied interval for the parent holds in both restricted children.
         private val parentRows = lazy {
             if (retainDeductions) {
-                meter.reserve(8L * entries + 8L * model.numVars + 12L * model.m,
-                    24L * entries + 48L * model.numVars + 72L * model.m, matrix = false)
+                reserve("PARENT_ROWS", 8L * entries + 8L * model.numVars + 12L * model.m,
+                    24L * entries + 48L * model.numVars + 72L * model.m)
             } else {
-                meter.reserve(7L * entries + 8L * model.numVars + 11L * model.m,
-                    20L * entries + 48L * model.numVars + 48L * model.m, matrix = false)
+                reserve("PARENT_ROWS", 7L * entries + 8L * model.numVars + 11L * model.m,
+                    20L * entries + 48L * model.numVars + 48L * model.m)
             }
             RowView(FloatEvidenceModel(model), keepMembers = retainDeductions)
         }
@@ -668,15 +679,15 @@ internal class FloatDeductionCertificate private constructor(
             val view = FloatEvidenceModel(model, side)
             if (view.lower(side.column) > view.upper(side.column)) return null
             if (retainDeductions) {
-                meter.reserve(4L * entries + 12L * model.numVars + 8L * model.m,
-                    64L * model.numVars + 24L * model.m, matrix = false)
+                reserve("CHILD_COLUMNS", 4L * entries + 12L * model.numVars + 8L * model.m,
+                    64L * model.numVars + 24L * model.m)
             } else {
-                meter.reserve(4L * entries + 10L * model.numVars + 8L * model.m,
-                    55L * model.numVars + 15L * model.m, matrix = false)
+                reserve("CHILD_COLUMNS", 4L * entries + 10L * model.numVars + 8L * model.m,
+                    55L * model.numVars + 15L * model.m)
             }
             val rows = lazy {
-                meter.reserve(8L * entries + 4L * model.numVars + 4L * model.m,
-                    16L * model.numVars + 24L * model.m, matrix = false)
+                reserve("CHILD_ROWS", 8L * entries + 4L * model.numVars + 4L * model.m,
+                    16L * model.numVars + 24L * model.m)
                 parentRows.value
             }
             return build(

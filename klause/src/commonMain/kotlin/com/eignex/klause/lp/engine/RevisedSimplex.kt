@@ -2594,7 +2594,11 @@ internal class RevisedSimplex(
         val sortWork = if (meterSorts) 0L else 4L * sortPasses * numVars
         val pricingWork = 2L * colVal.size + 16L * numVars + sortWork
         val charge = transposeWork + pricingWork
-        if (charge >= allowance || !hasAllocation) return decline(LpProbeDecline.ALLOWANCE)
+        if (charge >= allowance || !hasAllocation) {
+            observe(LpProbeMetrics(0L, 0L, 0, LpProbeDecline.ALLOWANCE,
+                fundingDetail = if (meterSorts) "PRICE_${allowance}_${transposeWork}_${pricingWork}" else null))
+            return null
+        }
         observe(LpProbeMetrics(transposeWork, 0L, 0))
         return try {
             val row = IndexedVector(m)
@@ -2625,6 +2629,7 @@ internal class RevisedSimplex(
                 val funded = work <= certificateWork
                 if (!funded) {
                     sortDeclined = true
+                    observe(LpProbeMetrics(0L, 0L, 0, fundingDetail = "SORT_${allowance}_${certificateWork}_$work"))
                 } else if (work > 0L) {
                     certificateWork -= work
                     observe(LpProbeMetrics(work, 0L, 0))
