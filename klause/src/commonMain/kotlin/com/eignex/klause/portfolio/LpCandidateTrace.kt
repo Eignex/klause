@@ -1,5 +1,6 @@
 package com.eignex.klause.portfolio
 
+import com.eignex.klause.backtrack.SliceCandidateOrigin
 import com.eignex.klause.backtrack.SliceLimit
 import com.eignex.klause.backtrack.SlicePauseObserver
 import com.eignex.klause.propagation.SharedClause
@@ -8,8 +9,8 @@ import com.eignex.klause.solver.search.SearchBranchAttemptObserver
 import com.eignex.klause.solver.search.SearchContext
 import com.eignex.klause.solver.search.SearchDecision
 
-// Experimental selector-switch trace. Keep references to immutable portable clauses and encode them after the run.
-internal class SelectorImportTrace : SearchBranchAttemptObserver, SlicePauseObserver {
+// Experimental LP-aggressive trace. Keep references to immutable portable clauses and encode them after the run.
+internal class LpCandidateTrace : SearchBranchAttemptObserver, SlicePauseObserver {
     private val slices = ArrayList<Slice>(SLICE_LIMIT)
     private val imports = ArrayList<Import>(CLAUSE_LIMIT)
     private var active: Slice? = null
@@ -98,6 +99,11 @@ internal class SelectorImportTrace : SearchBranchAttemptObserver, SlicePauseObse
         }
     }
 
+    override fun onSliceCandidate(origin: SliceCandidateOrigin) {
+        val slice = active ?: return
+        if (slice.candidates++ == 0L) slice.firstCandidateOrigin = origin.ordinal.toLong()
+    }
+
     fun finish(work: Long, millis: Long?, repaid: Long?) {
         val slice = active ?: return
         slice.end = work
@@ -111,12 +117,12 @@ internal class SelectorImportTrace : SearchBranchAttemptObserver, SlicePauseObse
     }
 
     fun stats(): Map<String, Long> = buildMap {
-        put("selectorTraceSlices", slices.size.toLong())
-        put("selectorTracePayloads", imports.size.toLong())
-        put("selectorTraceSkipped", skippedClauses)
-        put("selectorTraceTheoryDecisions", theoryDecisions)
+        put("lpCandidateTraceSlices", slices.size.toLong())
+        put("lpCandidateTracePayloads", imports.size.toLong())
+        put("lpCandidateTraceSkipped", skippedClauses)
+        put("lpCandidateTraceTheoryDecisions", theoryDecisions)
         for ((index, slice) in slices.withIndex()) {
-            val key = "selectorTraceSlice${index + 1}"
+            val key = "lpCandidateTraceSlice${index + 1}"
             put(key + "Segment", slice.segment)
             put(key + "Offer", slice.offer)
             put(key + "Before", slice.before)
@@ -137,6 +143,8 @@ internal class SelectorImportTrace : SearchBranchAttemptObserver, SlicePauseObse
             put(key + "Imports", slice.imported)
             put(key + "ImportHash", slice.importHash)
             put(key + "Models", slice.models)
+            put(key + "Candidates", slice.candidates)
+            put(key + "FirstCandidateOrigin", slice.firstCandidateOrigin)
             put(key + "FirstModelAttempts", slice.firstModelAttempts)
             put(key + "FirstModelCommits", slice.firstModelCommits)
             put(key + "FirstModelAttemptHash", slice.firstModelAttemptHash)
@@ -146,7 +154,7 @@ internal class SelectorImportTrace : SearchBranchAttemptObserver, SlicePauseObse
             put(key + "AcceptedChecks", slice.acceptedChecks)
         }
         for ((index, entry) in imports.withIndex()) {
-            val key = "selectorTracePayload$index"
+            val key = "lpCandidateTracePayload$index"
             put(key + "Slice", entry.slice.toLong())
             put(key + "Drain", entry.drain)
             put(key + "Cursor", entry.cursor)
@@ -203,6 +211,8 @@ internal class SelectorImportTrace : SearchBranchAttemptObserver, SlicePauseObse
         var imported = 0L
         var importHash = 1L
         var models = 0L
+        var candidates = 0L
+        var firstCandidateOrigin = -1L
         var firstModelAttempts = -1L
         var firstModelCommits = -1L
         var firstModelAttemptHash = 0L
@@ -226,7 +236,7 @@ internal class SelectorImportTrace : SearchBranchAttemptObserver, SlicePauseObse
     )
 
     private companion object {
-        const val SLICE_LIMIT = 10
+        const val SLICE_LIMIT = 8
         const val PAYLOAD_SLICES = 3
         const val CLAUSE_LIMIT = 64
         const val PAYLOAD_WORD_LIMIT = 2_048

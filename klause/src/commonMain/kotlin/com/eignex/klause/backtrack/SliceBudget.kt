@@ -7,9 +7,11 @@ import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TimeSource
 
 internal enum class SliceLimit { WORK, ELAPSED, UNADMITTED }
+internal enum class SliceCandidateOrigin { INITIAL, ROOT_ROUNDING, TRAVERSAL }
 
 internal interface SlicePauseObserver {
     fun onSlicePause(limit: SliceLimit?)
+    fun onSliceCandidate(origin: SliceCandidateOrigin)
 }
 
 // Where a pausable search's current slice ends: after a number of work units or at a wall-clock deadline,
