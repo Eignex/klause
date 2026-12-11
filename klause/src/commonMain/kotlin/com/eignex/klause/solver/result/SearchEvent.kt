@@ -51,7 +51,7 @@ sealed interface SearchEvent {
     data class OrdinaryIncidentWitness(
         val objective: Double,
         val fromSearchLeaf: Boolean,
-        val retainedFrames: List<Int>,
+        val rivalSidesByFrame: Map<Int, String>,
     ) : SearchEvent
 
     /** Retained component-terminal provenance; it supplies no completeness or retry authority. */
