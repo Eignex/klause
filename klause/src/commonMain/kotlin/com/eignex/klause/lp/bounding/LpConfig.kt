@@ -186,28 +186,12 @@ class LpConfig(
     val overrides: Map<LpTechnique, Boolean> = emptyMap(),
     val sourcePreparation: LpSourcePreparation? = null,
 ) {
-    private var defaultSparse = false
 
-    private constructor(
-        emphasis: LpEmphasis,
-        overrides: Map<LpTechnique, Boolean>,
-        sourcePreparation: LpSourcePreparation?,
-        defaultSparse: Boolean,
-    ) : this(emphasis, overrides, sourcePreparation) {
-        this.defaultSparse = defaultSparse
-    }
-
-    internal fun withDefaultSparseAdmission(): LpConfig = LpConfig(emphasis, overrides, sourcePreparation, true)
-
-    internal val requiresLowOverlap: Boolean get() = defaultSparse && LpTechnique.AUTOMATIC_SPARSE !in overrides
-
-    /** Whether [technique] is permitted by its override, portfolio default or emphasis. */
+    /** Whether [technique] is permitted: an explicit override wins, else its tier must be in the emphasis.
+     *  Sparse techniques need an override. */
     fun resolved(technique: LpTechnique): Boolean = overrides[technique]
-        ?: when (technique) {
-            LpTechnique.SPARSE_TRIAL -> false
-            LpTechnique.AUTOMATIC_SPARSE -> defaultSparse
-            else -> technique.timing in emphasis.timings
-        }
+        ?: (technique != LpTechnique.SPARSE_TRIAL && technique != LpTechnique.AUTOMATIC_SPARSE &&
+            technique.timing in emphasis.timings)
 
     internal fun permitsAutomaticSparse(): Boolean = resolved(LpTechnique.AUTOMATIC_SPARSE) &&
         LpTechnique.SPARSE_TRIAL.timing in emphasis.timings && overrides[LpTechnique.SPARSE_TRIAL] != false
@@ -216,8 +200,7 @@ class LpConfig(
      *  overrides and source preparation winning over the arm's own. */
     fun cappedUnder(ceiling: LpConfig): LpConfig {
         val capped = if (emphasis.ordinal <= ceiling.emphasis.ordinal) emphasis else ceiling.emphasis
-        return LpConfig(capped, overrides + ceiling.overrides, ceiling.sourcePreparation ?: sourcePreparation,
-            defaultSparse || ceiling.defaultSparse)
+        return LpConfig(capped, overrides + ceiling.overrides, ceiling.sourcePreparation ?: sourcePreparation)
     }
 
     /** Predefined configs and the spec-string [parse]r. */
