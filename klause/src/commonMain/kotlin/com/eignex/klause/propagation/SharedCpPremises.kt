@@ -42,7 +42,7 @@ internal class CpPublicationPremises(
     private val rootLevel: Int,
     private val owner: CpSearchComponent? = null,
 ) {
-    private val memo = MutableIntObjectMap<SearchAtomPremise>()
+    private var memo: MutableIntObjectMap<SearchAtomPremise>? = null
     private var nativePosition = session.explanationState.undo.size
     private var sharedLevel = context.decisionLevel
 
@@ -50,13 +50,16 @@ internal class CpPublicationPremises(
         val state = session.explanationState
         val position = state.undo.size
         val level = context.decisionLevel
-        if (!state.undoLogging || position != nativePosition || level != sharedLevel) memo.clear()
+        if (!state.undoLogging || position != nativePosition || level != sharedLevel) memo?.clear()
         nativePosition = position
         sharedLevel = level
         deferredBound(variable, upper)?.let { return it }
         return state.sharedBoundPremise(variable, upper, context, sourceIntId, rootLevel,
-            if (state.undoLogging) memo else null)
+            if (state.undoLogging) this else null)
     }
+
+    fun memoForExpansion(): MutableIntObjectMap<SearchAtomPremise> =
+        memo ?: MutableIntObjectMap<SearchAtomPremise>().also { memo = it }
 
     private fun deferredBound(variable: Int, upper: Boolean): SearchAtomPremise? {
         val state = session.explanationState
@@ -133,13 +136,13 @@ private fun PropagationState.sharedBoundPremise(
     context: SearchContext,
     sourceIntId: (Int) -> Int,
     rootLevel: Int,
-    memo: MutableIntObjectMap<SearchAtomPremise>? = null,
+    batch: CpPublicationPremises? = null,
 ): SearchAtomPremise {
     if (runCancelled) return SearchAtomPremise.Unavailable
     if (endpointLevel(variable, upper) <= rootLevel) return SearchAtomPremise.All(emptyList())
     endpointReason(variable, upper)?.let { antecedents ->
         return sharedPremise(IntArray(antecedents.size) { antecedents[it] xor 1 }, context, sourceIntId, rootLevel,
-            memo)
+            batch?.memoForExpansion())
     }
     if (runCancelled) return SearchAtomPremise.Unavailable
     val domain = intDomains[variable]
