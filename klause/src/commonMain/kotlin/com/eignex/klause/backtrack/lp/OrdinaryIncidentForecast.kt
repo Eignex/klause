@@ -16,6 +16,14 @@ import kotlin.math.floor
 import kotlin.math.nextDown
 
 internal class OrdinaryIncidentForecast {
+    enum class Availability {
+        STOPPED,
+        NO_CUTOFF,
+        NO_FRACTIONAL_POINT,
+        DIFFERENT_SPLIT,
+        ADJACENT,
+    }
+
     class Frame(
         val ordinary: SearchDecision,
         val deferred: SearchDecision,
@@ -49,11 +57,12 @@ internal class OrdinaryIncidentForecast {
         certificate: FloatDeductionCertificate?,
         value: (VarRef) -> Double,
         current: () -> Boolean,
-    ) {
+    ): Availability {
         clear()
-        if (!cutoff.isFinite() || abs(cutoff) >= DOUBLE_INTEGER_LIMIT || !current() ||
-            !matchesSplit(variable, point, alternatives)
-        ) return
+        if (!current()) return Availability.STOPPED
+        if (!cutoff.isFinite() || abs(cutoff) >= DOUBLE_INTEGER_LIMIT) return Availability.NO_CUTOFF
+        val split = fractionalFloor(point) ?: return Availability.NO_FRACTIONAL_POINT
+        if (!matchesSplit(variable, split, alternatives)) return Availability.DIFFERENT_SPLIT
         val projection = LinearSplitBoxProjection(session, objective)
         val ordinary = alternatives[0]
         val deferred = alternatives[1]
@@ -64,19 +73,17 @@ internal class OrdinaryIncidentForecast {
         val secondFloor = secondBox?.let(projection::floor)
         val firstPriced = firstBox?.let { priced(it, session, relaxation, certificate, cancelled) }
         val secondPriced = secondBox?.let { priced(it, session, relaxation, certificate, cancelled) }
-        val rivals = rivalFloors(variable, session, relaxation, projection, certificate, value, cancelled)
-        if (!current()) return
+        val rivals = liveRivals(variable, session, relaxation, value, cancelled)
+        if (!current()) return Availability.STOPPED
         pending = Pending(Frame(ordinary, deferred, cutoff, firstFloor, secondFloor, firstPriced, secondPriced, rivals),
             owner, stamp)
+        return Availability.ADJACENT
     }
 
-    @Suppress("LongParameterList")
-    private fun rivalFloors(
+    private fun liveRivals(
         ordinary: VarRef,
         session: PropagationSession,
         relaxation: LpRelaxation,
-        projection: LinearSplitBoxProjection,
-        certificate: FloatDeductionCertificate?,
         value: (VarRef) -> Double,
         cancelled: () -> Boolean,
     ): List<SearchEvent.IncidentSplitFloor> = buildList {
@@ -90,14 +97,9 @@ internal class OrdinaryIncidentForecast {
             val variable = if (boolean) VarRef.Bool(id) else VarRef.IntVar(id)
             if (variable == ordinary) continue
             val split = fractionalFloor(value(variable)) ?: continue
-            val alternatives = liveAlternatives(session, variable, split) ?: continue
-            val low = projection.child(alternatives[0], cancelled)
-            val high = projection.child(alternatives[1], cancelled)
-            add(SearchEvent.IncidentSplitFloor(
-                variable, split, low?.let(projection::floor), high?.let(projection::floor),
-                low?.let { priced(it, session, relaxation, certificate, cancelled) },
-                high?.let { priced(it, session, relaxation, certificate, cancelled) },
-            ))
+            if (liveAlternatives(session, variable, split) != null) {
+                add(SearchEvent.IncidentSplitFloor(variable, split, null, null, null, null))
+            }
         }
     }
 
@@ -154,9 +156,8 @@ internal class OrdinaryIncidentForecast {
         return candidate.frame
     }
 
-    private fun matchesSplit(variable: VarRef, point: Double, alternatives: List<SearchDecision>): Boolean {
+    private fun matchesSplit(variable: VarRef, lower: Long, alternatives: List<SearchDecision>): Boolean {
         if (alternatives.size != 2) return false
-        val lower = fractionalFloor(point) ?: return false
         val down: SearchDecision
         val up: SearchDecision
         when (variable) {

@@ -386,14 +386,27 @@ internal class LpHints(
         owner: () -> LpExactState?,
     ) {
         val trace = incidentTrace ?: return
-        val state = incidentOwner ?: return
-        val relaxation = incidentPoint ?: return
+        val state = incidentOwner
+        val relaxation = incidentPoint
+        if (cancelled()) {
+            observe("INCIDENT_AVAILABILITY_CANCELLED")
+            return
+        }
+        if (state == null || relaxation == null || !freshRecord) {
+            observe("INCIDENT_AVAILABILITY_NO_CURRENT_OPTIMUM")
+            return
+        }
+        if (state !== relaxation.model.exactState || state !== owner()) {
+            observe("INCIDENT_AVAILABILITY_SCOPE_MISMATCH")
+            return
+        }
         val stamp = solveStamp
-        trace.observe(variable, value(variable), alternatives, session, objective, cutoff, state, stamp,
+        val availability = trace.observe(variable, value(variable), alternatives, session, objective, cutoff, state, stamp,
             relaxation, incidentCertificate, ::value) {
             !cancelled() && freshRecord && solveStamp == stamp &&
                 state === incidentOwner && state === incidentPoint?.model?.exactState && state === owner()
         }
+        observe("INCIDENT_AVAILABILITY_${availability.name}")
     }
 
     fun traceIncidentCommit(
