@@ -661,7 +661,10 @@ private class CpSatisfactionTraversalPolicy(
     }
 
     private fun finishRestart(context: SearchContext): SearchRunDisposition {
-        val imports = restartImports.advance(context, pausable = slice != null)
+        val imports = restartImports.advance(context)
+        if (imports == SearchRunDisposition.Pause && slice?.pauses?.invoke() != true) {
+            return SearchRunDisposition.Indeterminate
+        }
         if (imports != SearchRunDisposition.Continue) return imports
         val cursor = session.nativeCapContinuationCursor
         val heap = session.nativeCapContinuationHeap
