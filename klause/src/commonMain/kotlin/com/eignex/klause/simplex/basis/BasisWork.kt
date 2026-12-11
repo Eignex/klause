@@ -74,6 +74,17 @@ internal data class BasisOperationWork(
     val saturated: Boolean
         get() = units == Long.MAX_VALUE ||
             refactorization.saturated || repair.saturated || ftran.saturated || btran.saturated || update.saturated
+
+    fun phaseUnits(kind: BasisOperationKind): Long? {
+        if (!complete || saturated) return null
+        return when (kind) {
+            BasisOperationKind.REFACTORIZATION -> refactorization.units
+            BasisOperationKind.REPAIR -> repair.units
+            BasisOperationKind.FTRAN -> ftran.units
+            BasisOperationKind.BTRAN -> btran.units
+            BasisOperationKind.UPDATE -> update.units
+        }
+    }
 }
 
 private val BasisPhaseWork.saturated: Boolean
@@ -105,6 +116,18 @@ internal class BasisOperationMeter {
         complete = false
     }
 
+    fun phaseUnits(kind: BasisOperationKind): Long? {
+        if (!complete) return null
+        var remaining = Long.MAX_VALUE
+        for (phase in phases) {
+            if (phase.attempts == Long.MAX_VALUE || phase.successes == Long.MAX_VALUE ||
+                phase.declines == Long.MAX_VALUE || phase.units >= remaining
+            ) return null
+            remaining -= phase.units
+        }
+        return phases[kind.ordinal].units
+    }
+
     fun snapshot(): BasisOperationWork = BasisOperationWork(
         phase(BasisOperationKind.REFACTORIZATION),
         phase(BasisOperationKind.REPAIR),
@@ -125,6 +148,10 @@ internal enum class BasisOperationKind {
     FTRAN,
     BTRAN,
     UPDATE,
+}
+
+internal interface BasisOperationCounter {
+    fun phaseUnits(kind: BasisOperationKind): Long?
 }
 
 private class MutableBasisPhase(

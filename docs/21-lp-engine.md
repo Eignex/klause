@@ -149,6 +149,8 @@ Zero-objective solves choose between `MIN_BOUND_SUPPORT`
 (default) and `LARGEST_PIVOT`. Refactorization responds to backend requests, sampled
 residuals, factor fill or per-solve work growth, and a hard update cap. Unavoidable
 repeated solve work does not justify rebuilding unchanged factors.
+Solve and update checks can read individual work counters from the basis owner.
+Incomplete or saturated owner-wide accounting cannot supply an operation delta.
 
 Power-of-two scaling guards lost nonzeros, overflow and underflow, and results map
 back to unscaled authority. Its equilibration kernel lives in `util` and rounds each

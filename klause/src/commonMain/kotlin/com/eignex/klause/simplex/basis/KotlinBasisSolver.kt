@@ -28,7 +28,7 @@ internal class KotlinBasisSolver private constructor(
     private val denseMinimumDensity: Double = 0.5,
     initialOrder: SymbolicLu? = null,
     retainedBuilder: BasisFactors? = null,
-) : BasisSolver {
+) : BasisSolver, BasisOperationCounter {
     constructor(
         matrix: SparseMatrix,
         policy: LuPivotPolicy = LuPivotPolicy(),
@@ -77,6 +77,11 @@ internal class KotlinBasisSolver private constructor(
             requireOpen()
             return operationMeter.snapshot()
         }
+
+    override fun phaseUnits(kind: BasisOperationKind): Long? {
+        requireOpen()
+        return operationMeter.phaseUnits(kind)
+    }
 
     init {
         require(updateLimit > 0)

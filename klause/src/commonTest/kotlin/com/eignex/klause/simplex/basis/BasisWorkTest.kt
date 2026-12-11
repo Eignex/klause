@@ -4,6 +4,7 @@ import com.eignex.koblas.SparseMatrix
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class BasisWorkTest {
@@ -24,6 +25,24 @@ class BasisWorkTest {
         )) {
             assertTrue(BasisOperationWork(update = phase).saturated)
         }
+    }
+
+    @Test
+    fun `phase units should decline when aggregate operation work saturates`() {
+        val meter = BasisOperationMeter()
+        meter.success(BasisOperationKind.FTRAN, Long.MAX_VALUE - 5L)
+        meter.success(BasisOperationKind.BTRAN, 5L)
+
+        assertNull(meter.phaseUnits(BasisOperationKind.FTRAN))
+    }
+
+    @Test
+    fun `phase units should decline when a different operation is incomplete`() {
+        val meter = BasisOperationMeter()
+        meter.success(BasisOperationKind.FTRAN, 3L)
+        meter.declineUnknown(BasisOperationKind.BTRAN, 5L)
+
+        assertNull(meter.phaseUnits(BasisOperationKind.FTRAN))
     }
 
     @Test
