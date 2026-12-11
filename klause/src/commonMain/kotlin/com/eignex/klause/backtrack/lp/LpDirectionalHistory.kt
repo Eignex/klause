@@ -324,6 +324,9 @@ internal class LpDirectionalHistory(
                 "upParents=${record.up.parentNode}/${record.up.previousParentNode}"
         }
 
+    fun traceEffectiveParent(variable: VarRef, sameAnchor: Boolean, bounds: Int, origins: Int) =
+        traceFlow("effective-parent") { "var=$variable sameAnchor=$sameAnchor boundDifferences=$bounds originDifferences=$origins" }
+
     private inline fun traceFlow(event: String, fields: () -> String) {
         if (trace != null) trace.invoke("owner=${hashCode()} epoch=$generation node=$stamp event=$event ${fields()}")
     }

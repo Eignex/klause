@@ -1,6 +1,8 @@
 package com.eignex.klause.backtrack.lp
 
 import com.eignex.klause.lp.bounding.LpEngine
+import com.eignex.klause.lp.engine.ExactLpModel
+import com.eignex.klause.lp.engine.ExactLpSide
 import com.eignex.klause.lp.engine.LpProbeDirections
 import com.eignex.klause.lp.relaxation.LpRelaxation
 import com.eignex.klause.propagation.PropagationSession
@@ -15,6 +17,9 @@ internal class LpCheckedDirectionalHistory(
     private val charge: (Long) -> Unit,
 ) {
     private val history = LpDirectionalHistory(::report, trace = { println("c observation-flow $it") }, charge = charge)
+    private class EffectiveParent(val anchor: Any, val model: ExactLpModel)
+
+    private val effectiveParents = HashMap<VarRef, EffectiveParent>()
     private var scope: LpRelaxation? = null
     private var point: LpRelaxation? = null
     private var optimalPoint: LpRelaxation? = null
@@ -54,6 +59,7 @@ internal class LpCheckedDirectionalHistory(
         val mismatch = if (previous == null) "initial" else scopeMismatch(previous, relaxation)
         if (mismatch != null) {
             history.clear(report = previous != null, traceReason = mismatch)
+            effectiveParents.clear()
             scope = relaxation
             scopeCutoff = cutoff
         }
@@ -305,9 +311,42 @@ internal class LpCheckedDirectionalHistory(
             history.traceBoundIgnored("probe-authority-or-cancellation")
             return
         }
+        if (checked.down != null && checked.up != null) {
+            val currentState = checkNotNull(current.model.exactState)
+            val then = effectiveParents.put(variable, EffectiveParent(anchor, currentState.model))
+            if (then != null) {
+                val work = 4L * currentState.model.numVars
+                if (work <= allowance - (probeWork - beforeCheck)) {
+                    charge(work)
+                    probeWork += work
+                    traceEffectiveParent(variable, anchor, then, currentState.model, engine.params.cancellation)
+                }
+            }
+        }
         checked.down?.let { history.recordProbe(variable, value, false, it, anchor) }
         checked.up?.let { history.recordProbe(variable, value, true, it, anchor) }
     }
+
+    private fun traceEffectiveParent(
+        variable: VarRef, anchor: Any, then: EffectiveParent, model: ExactLpModel, cancelled: ExecutionControl,
+    ) {
+        if (then.model.numVars != model.numVars) return
+        var boundDifferences = 0
+        var originDifferences = 0
+        for (index in 0 until model.numVars) {
+            if (index % 128 == 0 && cancelled()) return
+            val before = then.model.column(index)
+            val after = model.column(index)
+            if (before.origin.value != after.origin.value) originDifferences++
+            if (!sameSide(before.bounds.lower, after.bounds.lower) ||
+                !sameSide(before.bounds.upper, after.bounds.upper)
+            ) boundDifferences++
+        }
+        history.traceEffectiveParent(variable, then.anchor === anchor, boundDifferences, originDifferences)
+    }
+
+    private fun sameSide(left: ExactLpSide?, right: ExactLpSide?): Boolean =
+        left?.number?.value == right?.number?.value && left?.strict == right?.strict
 
     private fun probeAllowance(engine: LpEngine): Long {
         val earned = ((engine.totalSolveWork() - probeWork) / WORK_SHARE - probeWork).coerceAtLeast(0L)
@@ -324,6 +363,7 @@ internal class LpCheckedDirectionalHistory(
 
     fun clear() {
         if (scope != null) history.clear()
+        effectiveParents.clear()
         scope = null
         point = null
         optimalPoint = null
