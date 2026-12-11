@@ -104,6 +104,7 @@ object PortfolioBuilder {
         onSession: ((String, PropagationSession) -> Unit)? = null,
         onRootPoint: ((String, LpRootPointObservation) -> Unit)? = null,
         automaticIntegerRows: Boolean = false,
+        automaticLpIntegerWork: Long? = null,
     ): List<FinitePortfolioFactory> {
         val facts = ProblemFacts.of(problem, profile, scenario.lpCeiling, objective) { recipe, eligibility ->
             onEvent?.invoke("portfolio", SearchEvent.WorkerAdmission(recipe, eligibility.admitted,
@@ -123,7 +124,7 @@ object PortfolioBuilder {
             if (config is BacktrackWorkerConfig && config.label in integerRowOptimizationWorkers) {
                 config.withIntegerRowLearning(
                     scopeFirstRow = config.label == BacktrackArm.SelectorSwitch.label,
-                    workLimit = if (config.label == BacktrackArm.LpDefault.label) 8_192L else null,
+                    workLimit = if (config.label == BacktrackArm.LpDefault.label) automaticLpIntegerWork else null,
                 )
             } else config
         } else plan.arms
