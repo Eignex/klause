@@ -12,6 +12,7 @@ import com.eignex.klause.backtrack.lp.prepareRootComponentTrial
 import com.eignex.klause.backtrack.selector.IndomainBest
 import com.eignex.klause.backtrack.selector.SolutionGuided
 import com.eignex.klause.factor.bool.Clause
+import com.eignex.klause.ir.Lit
 import com.eignex.klause.lp.bounding.LpEngine
 import com.eignex.klause.lp.bounding.LpRootPointDisposition
 import com.eignex.klause.lp.bounding.LpRootPointObserver
@@ -1805,10 +1806,25 @@ internal class ResumableMinimize(
         val depth = searchSession.decisionLevel
         val index = trail.size
         trail.add(IncidentTrailFrame(index, depth, decision, frame.deferred, owner, frame.rivals))
+        val incumbent = incumbents.current()?.takeIf { it.objective.display == frame.cutoff }?.assignment
+        val prefixDepth = (depth - 1).coerceAtLeast(0)
+        val prefix = if (incumbent == null) emptyList() else searchSession.decisionPrefix(0).take(prefixDepth)
+        val prefixMismatches = if (incumbent != null && depth > 0 && prefix.size == prefixDepth &&
+            prefix.none { it is SearchDecision.Theory }
+        ) prefix.count { !incumbentAgrees(incumbent, it) } else null
         params.onEvent?.invoke(SearchEvent.OrdinaryIncidentFrame(
-            index, depth, frame.cutoff, frame.firstFloor, frame.secondFloor, frame.firstPriced, frame.secondPriced,
+            index, depth, frame.cutoff, frame.point, incumbent?.let { incumbentAgrees(it, frame.ordinary) },
+            prefixMismatches, frame.firstFloor, frame.secondFloor, frame.firstPriced, frame.secondPriced,
             frame.ordinary, frame.deferred, frame.rivals,
         ))
+    }
+
+    private fun incumbentAgrees(sample: Sample, decision: SearchDecision): Boolean = when (decision) {
+        is SearchDecision.Bool -> sample.boolValue(Lit.variable(decision.literal)) == Lit.isPositive(decision.literal)
+        is SearchDecision.IntAtMost -> sample.intValue(decision.variable) <= decision.upper
+        is SearchDecision.IntAtLeast -> sample.intValue(decision.variable) >= decision.lower
+        is SearchDecision.IntEqual -> sample.intValue(decision.variable) == decision.value
+        is SearchDecision.Theory -> false
     }
 
     private fun traceIncidentChild(depth: Int, cutoff: Double, pruned: Boolean) {
