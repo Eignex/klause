@@ -38,6 +38,8 @@ internal object LabRuntime {
         val measurement = p.getValue("measurement")
         val recordsJfr = measurement in setOf("jfr", "compilation", "compilation+log")
         val options = runtime + buildList {
+            add("-Xlog:gc=info,gc+heap=info,gc+init=info,gc+metaspace=info,gc+heap+exit=info:" +
+                "file=$report/hotspot-gc.log:uptimemillis,level,tags")
             p["jvm-tier"]?.let { add("-XX:TieredStopAtLevel=$it") }
             if (recordsJfr) {
                 add("-XX:FlightRecorderOptions=stackdepth=128")
