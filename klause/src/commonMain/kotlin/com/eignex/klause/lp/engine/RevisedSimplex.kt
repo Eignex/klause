@@ -95,6 +95,7 @@ internal class RevisedSimplex(
     private var activeSolve: LpSolveCursor<FloatLpResult?>? = null
     private var solveStarted = false
     private var preparedCrashAttempted = false
+    private var logicalOpeningPrepared = false
     override val currentWork: Long get() = work.ops
     internal val lastDevexWeightCorrections: Int get() = observations.lastDevexWeightCorrections
     internal val lastHarrisMinistepSelections: Int get() = observations.lastHarrisMinistepSelections
@@ -590,6 +591,7 @@ internal class RevisedSimplex(
     override fun close() {
         initialFactorCopy = null
         pendingProbeValues = false
+        logicalOpeningPrepared = false
         val pending = activeSolve
         activeSolve = null
         var cleanup: Throwable? = null
@@ -770,6 +772,7 @@ internal class RevisedSimplex(
     }
 
     private fun invalidateBasisDependentState() {
+        logicalOpeningPrepared = false
         exactBasisCache.clear()
         basicValueCache.invalidate()
         solvedExactState = null
@@ -1064,6 +1067,8 @@ internal class RevisedSimplex(
 
     override fun prepareLogicals(token: ExecutionControl): Basis? = prepareSourceBasis(null, token)
 
+    fun prepareLogicalOpening(token: ExecutionControl): Basis? = prepareSourceBasis(null, token, deferFactor = true)
+
     override fun prepareBasis(basis: Basis, token: ExecutionControl): Basis? = prepareSourceBasis(basis, token)
 
     internal fun prepareScalarAdoption(
@@ -1182,7 +1187,7 @@ internal class RevisedSimplex(
         return Basis(basicVar.copyOf(), status.copyOf(), captureEligible = false)
     }
 
-    private fun prepareSourceBasis(warm: Basis?, token: ExecutionControl): Basis? {
+    private fun prepareSourceBasis(warm: Basis?, token: ExecutionControl, deferFactor: Boolean = false): Basis? {
         if (activeSolve != null) return null
         observations.termination = null
         continuationAvailable = false
@@ -1190,12 +1195,21 @@ internal class RevisedSimplex(
         exactBasisCache.clear()
         resetSolveState(false)
         basisLifecycle.kept = false
+        logicalOpeningPrepared = false
         basicValueCache.invalidate()
         if (model.exactState == null || token()) return null
         solveControl.stopToken = token
         return try {
             val imported = warm != null && tryWarmStart(warm)
             if (!imported) coldStart()
+            if (deferFactor && pricing.crashViolatedLogicals && m > 0 && model.exactState?.depth == 0 &&
+                basisLifecycle.current == null && initialFactorCopy == null && objectiveCostColumn() in 0 until n &&
+                pricing.basisEntryLimit == Long.MAX_VALUE && pricing.basisWorkLimit == Long.MAX_VALUE
+            ) {
+                if (token()) return null
+                logicalOpeningPrepared = true
+                return Basis(basicVar.copyOf(), status.copyOf(), captureEligible = false)
+            }
             var prepared = refactorize(if (imported) LpRefactorReason.WARM_START else LpRefactorReason.INITIAL)
             if (prepared == SimplexBasisRefactor.FAILED && imported && !factorCopyFailed &&
                 repairStop == null && !token() &&
@@ -1628,7 +1642,9 @@ internal class RevisedSimplex(
             if (cancellation()) observations.termination = LpFloatTermination.CANCELLED
             return null
         }
-        var kept = reuse && basisLifecycle.kept && basisLifecycle.factorized
+        val deferredLogicals = reuse && logicalOpeningPrepared
+        logicalOpeningPrepared = false
+        var kept = (reuse && basisLifecycle.kept && basisLifecycle.factorized) || deferredLogicals
         basisLifecycle.kept = false
         if (pricing.crashViolatedLogicals && reset && kept && warm == null && enforced == null &&
             !preparedCrashAttempted && solveControl.strictProbeWorkLimit == 0L && model.exactState?.depth == 0 &&
@@ -1638,6 +1654,11 @@ internal class RevisedSimplex(
             preparedCrashAttempted = true
             kept = tryPreparedCrashStart(progress)
             if (!resourcesRemain(progress) || repairStop != null) return null
+        }
+        if (kept && deferredLogicals && !basisLifecycle.factorized &&
+            (refactorize(LpRefactorReason.INITIAL) != SimplexBasisRefactor.UNCHANGED || !resourcesRemain(progress))
+        ) {
+            return null
         }
         // A kept factorization implies the basis it factorizes is still seated, so that is the warmest
         // start there is; a warm basis alone still pays for a factorization.
@@ -2914,6 +2935,7 @@ internal class RevisedSimplex(
         progress: SolveProgress = SolveProgress(),
     ): FloatLpResult? {
         if (reset) resetSolveState(warm != null || reuse)
+        logicalOpeningPrepared = false
         // The primal runs on the real bounds only; repairing the statuses below reseats any artificial seat.
         artificialBounds.clear()
         if (!reset && !resourcesRemain(progress)) return null

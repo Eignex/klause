@@ -128,14 +128,17 @@ internal class LpScopedSolver(
 
     fun prepare(token: ExecutionControl = cancellation): Boolean = prepare(token, null)
 
-    fun prepare(token: ExecutionControl, workAllowance: Long?): Boolean {
+    fun prepare(token: ExecutionControl, workAllowance: Long?): Boolean = prepare(token, workAllowance, false)
+
+    private fun prepare(token: ExecutionControl, workAllowance: Long?, deferLogicalFactor: Boolean): Boolean {
         requireAvailable()
         if (closed || token() || state.model.m > maxRetainedRows) return false
         if (solver != null) return true
         if (workAllowance != null && workAllowance <= 0L) return false
         val componentBudget = preparationCeiling(workLimit, workAllowance)
         val ordinaryBudget = preparationCeiling(monolithicPreparationWork ?: workLimit, workAllowance)
-        solver = prepared(state, token, workBudget = componentBudget, ordinaryBudget = ordinaryBudget)?.first
+        solver = prepared(state, token, workBudget = componentBudget, ordinaryBudget = ordinaryBudget,
+            deferLogicalFactor = deferLogicalFactor)?.first
             ?: return false
         return true
     }
@@ -494,7 +497,7 @@ internal class LpScopedSolver(
         lastMetrics = LpSolveMetrics()
         lastFloatTermination = null
         val previous = solver
-        if (!prepare(token)) return null
+        if (!prepare(token, null, warm == null && allowance == null)) return null
         val current = requireNotNull(solver)
         var failure: Throwable? = null
         var solveStarted = false
@@ -1061,6 +1064,7 @@ internal class LpScopedSolver(
         workBudget: Long = preparationCeiling(workLimit),
         ordinaryBudget: Long = preparationCeiling(monolithicPreparationWork ?: workLimit),
         allowComponents: Boolean = componentSplit,
+        deferLogicalFactor: Boolean = false,
     ): Pair<RetainedLpSolver, Basis>? {
         preparationAttempts++
         var candidate: RetainedLpSolver? = null
@@ -1178,8 +1182,12 @@ internal class LpScopedSolver(
                 preparationRefactorizations += candidate.lastRefactorizations
             }) {
                 when (val current = candidate) {
-                    is PersistentLpSolver -> if (warm == null) current.prepareLogicals(token) else
-                        current.prepareBasis(warm, token)
+                    is PersistentLpSolver -> when {
+                        warm != null -> current.prepareBasis(warm, token)
+                        deferLogicalFactor && selectedBudget == Long.MAX_VALUE && current is RevisedSimplex ->
+                            current.prepareLogicalOpening(token)
+                        else -> current.prepareLogicals(token)
+                    }
                     is ComponentLpSolver -> current.prepareLogicals(token, remainingWork)
                     else -> null
                 }

@@ -20,6 +20,44 @@ import kotlin.test.assertTrue
 
 class LpScopedSolverTest {
     @Test
+    fun `a structural opening should certify with one factorization`() {
+        val source = LpBuilder().apply {
+            repeat(8) {
+                val x = addVar(0L, 10L)
+                addRow(intArrayOf(x), longArrayOf(1L), Relation.GE, 1L)
+            }
+            addVar(0L, 4L, cost = 1L)
+        }.build(Sense.MINIMIZE)
+
+        LpScopedSolver(LpExactState(assertNotNull(source.authoritativeModel())),
+            pricing = LpPricingOptions(crashViolatedLogicals = true),
+        ).use { owner ->
+            val result = assertNotNull(owner.solve())
+
+            assertEquals(BigFraction.ZERO, result.lowerBound)
+            assertEquals(1, owner.lastMetrics.warmStartRefactorizations)
+            assertEquals(0L, owner.metrics.preparationRefactorizations)
+        }
+    }
+
+    @Test
+    fun `a feasible logical opening should certify on the logical factor`() {
+        val source = LpBuilder().apply {
+            val x = addVar(0L, 4L, cost = 1L)
+            addRow(intArrayOf(x), longArrayOf(1L), Relation.LE, 3L)
+        }.build(Sense.MINIMIZE)
+
+        LpScopedSolver(LpExactState(assertNotNull(source.authoritativeModel())),
+            pricing = LpPricingOptions(crashViolatedLogicals = true),
+        ).use { owner ->
+            val result = assertNotNull(owner.solve())
+
+            assertEquals(BigFraction.ZERO, result.lowerBound)
+            assertEquals(1, owner.lastMetrics.initialRefactorizations)
+        }
+    }
+
+    @Test
     fun `empty scope advancement stops charging when admission is exhausted`() {
         val source = LpExactState(scopedLowerBoundModel())
         val budget = ArithmeticBudget(ExecutionControl.Never, 3L)

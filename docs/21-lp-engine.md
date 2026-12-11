@@ -108,7 +108,10 @@ move reduces the projected violation count and seats the displaced logical at
 its bound. Later columns have zero coefficients in the selected pivot rows,
 forming a triangular structural block. The ordinary triangular proposal remains
 available if forward repair declines under the same allowance. Rows outside the
-selected block keep their logical columns. The usual refactor and dual feasibility checks admit the
+selected block keep their logical columns. A monolithic exact opening prepared
+as part of a solve can seat the logical basis without installing its factors.
+The solve factors the accepted structural basis or the retained logical basis
+before using it. The usual refactor and dual feasibility checks admit the
 proposal within the solve allowance. Source claims still require exact certification.
 
 Primal feasibility repair minimizes the convex sum of basic-bound violations
