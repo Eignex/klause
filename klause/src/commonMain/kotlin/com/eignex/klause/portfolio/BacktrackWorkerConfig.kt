@@ -122,6 +122,12 @@ internal class BacktrackWorkerConfig(
         val workerLabel = "bt/${recipe.label}"
         val workerEvent = onEvent?.let { sink -> { e: SearchEvent -> sink(workerLabel, e) } }
         var params = recipe.build(seed + 1000L + index, workerEvent)
+        if (workerLabel == "bt/lp-aggressive") {
+            params = params.copy(lpPlan = params.lpPlan.copy(
+                rootMaxWork = 48_000_000L,
+                rootBudgetFraction = 1.0,
+            ))
+        }
         // The gap is in the portfolio's objective units, which only a worker on the pooled model shares.
         params = params.copy(zeroObjectivePricing = zeroObjectivePricing, toleranceCheck = toleranceCheck,
             optimalityGap = optimalityGap?.takeIf { objective != null && matchedPools?.identity != null })
