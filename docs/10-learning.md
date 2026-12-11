@@ -16,7 +16,9 @@ record a lazy payload during trailed search, which analysis resolves against the
 bounds at the pin by reconstructing them from the undo log; untrailed and two-sided
 deductions stay eager. Reasons are built only when a bound actually tightens the live
 domain. A reified equality whose target value is a hole keeps that removal as a
-premise, because bounds alone cannot justify the conflict.
+premise, because bounds alone cannot justify the conflict. The CP state retains a
+bounded workspace for lazy linear explanations. Nested reconstruction uses separate
+buffers, and a wide explanation uses temporary storage.
 
 Mandatory unit-integer `Distinct` matching deletions at the root skip Hall reason
 construction. Below the root, deletions reuse the reason for the value's component.

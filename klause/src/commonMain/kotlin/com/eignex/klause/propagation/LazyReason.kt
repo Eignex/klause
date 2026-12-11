@@ -21,6 +21,31 @@ internal const val LAZY_PAYLOAD = HEADER
 // base, embedded after the literals, plus those literals.
 private const val EXTENDED = -1
 
+// Retain roughly 56 KiB of primitive entries per state. Wider explanations use temporary storage.
+private const val RETAINED_LINEAR_REASON_TERMS = 4096
+
+internal class LinearBoundReasonScratch(val size: Int) {
+    val bound = LongArray(size)
+    val level = IntArray(size)
+    val lift = BooleanArray(size)
+    val aboveRoot = BooleanArray(size)
+}
+
+internal inline fun <T> PropagationState.withLinearBoundReasonScratch(
+    size: Int,
+    use: (LinearBoundReasonScratch) -> T,
+): T {
+    if (size > RETAINED_LINEAR_REASON_TERMS) return use(LinearBoundReasonScratch(size))
+    val scratch = linearBoundReasonScratch?.takeIf { it.size >= size } ?: LinearBoundReasonScratch(size)
+    // Historical bound establishment can build another reason before this one is complete.
+    linearBoundReasonScratch = null
+    return try {
+        use(scratch)
+    } finally {
+        if ((linearBoundReasonScratch?.size ?: 0) <= scratch.size) linearBoundReasonScratch = scratch
+    }
+}
+
 internal fun isLazyReason(reason: IntArray?): Boolean =
     reason != null && reason.isNotEmpty() && reason[0] == LAZY_MARKER
 
