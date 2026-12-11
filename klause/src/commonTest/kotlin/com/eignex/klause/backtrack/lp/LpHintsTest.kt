@@ -36,7 +36,7 @@ class LpHintsTest {
             var work = 0L
             val events = ArrayList<String>()
             val hints = LpHints(1, 0, applyAdvice = apply, observe = events::add, charge = { work += it },
-                finiteLpChildOrder = true)
+                finiteChildOrderAllowance = { true })
             hints.beginNode(0, 100.0)
             hints.record(relaxation, doubleArrayOf(2.75), DoubleArray(0))
             hints.recordObjective(relaxation, 10.0)
@@ -60,7 +60,7 @@ class LpHintsTest {
         val variable = VarRef.IntVar(0)
         val alternatives = listOf(SearchDecision.IntAtMost(0, 2), SearchDecision.IntAtLeast(0, 3))
         val events = ArrayList<String>()
-        val hints = LpHints(1, 0, observe = events::add, finiteLpChildOrder = true)
+        val hints = LpHints(1, 0, observe = events::add, finiteChildOrderAllowance = { true })
         hints.beginNode(0, 100.0)
         hints.record(relaxation, doubleArrayOf(2.75), DoubleArray(0))
         hints.recordObjective(relaxation, 10.0)
@@ -72,6 +72,24 @@ class LpHintsTest {
 
         assertTrue("NEAREST_CHILD_PROPOSED" in events)
         assertFalse("NEAREST_CHILD_APPLIED" in events)
+    }
+
+    @Test
+    fun `nearest child keeps ordinary order when the lp allowance is spent`() {
+        val relaxation = finiteRelaxation()
+        val owner = assertNotNull(relaxation.model.exactState)
+        val variable = VarRef.IntVar(0)
+        val alternatives = listOf(SearchDecision.IntAtMost(0, 2), SearchDecision.IntAtLeast(0, 3))
+        var work = 0L
+        val hints = LpHints(1, 0, charge = { work += it }, finiteChildOrderAllowance = { false })
+        hints.beginNode(0, 100.0)
+        hints.record(relaxation, doubleArrayOf(2.75), DoubleArray(0))
+        hints.recordObjective(relaxation, 10.0)
+
+        val ordered = hints.orderNearestChild(variable, alternatives, ExecutionControl.Never) { owner }
+
+        assertEquals(alternatives, ordered)
+        assertEquals(0L, work)
     }
 
     @Test

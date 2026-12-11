@@ -449,7 +449,7 @@ The ordinary finite LP-aggressive worker can put the nearer integer child first
 when its current numerical optimum owns the live adjacent split. It changes
 order only when the upper child is strictly nearer outside the numerical midpoint
 tolerance. The split remains exhaustive. Pooled replay and eligible root guidance
-take precedence. The comparison charges the existing LP allowance, and the
+take precedence. The comparison runs within the existing LP allowance, and the
 charged commitment must still match the selected decision and live relaxation.
 Withholding directional advice pays for the same comparison in ordinary order.
 

@@ -25,13 +25,13 @@ internal class LpHints(
     private val charge: (Long) -> Unit = {},
     private val applyAdvice: Boolean = true,
     numericalCheckedHistory: Boolean = false,
-    finiteLpChildOrder: Boolean = false,
+    finiteChildOrderAllowance: ((Long) -> Boolean)? = null,
 ) : LpHintSink {
     private val collect = directionalGains && numIntVars.toLong() + numBoolVars <= 8192L
     private val history = LpDirectionalHistory(observe, charge = charge)
     private val checkedHistory = if (numericalCheckedHistory) LpCheckedDirectionalHistory(applyAdvice, observe, charge)
     else null
-    private val nearestChild = if (finiteLpChildOrder) LpNearestChildOrder(applyAdvice, observe, charge) else null
+    private val nearestChild = finiteChildOrderAllowance?.let { LpNearestChildOrder(applyAdvice, observe, charge, it) }
     private val passiveChoice = if (collect) LpPassiveVariableChoice(applyAdvice, observe, charge) else null
     private val passiveValues = if (collect) LpPassiveValueChoice(applyAdvice, observe, charge) else null
     private val passiveCollection = if (collect) LpPassiveCollection(observe, charge) else null

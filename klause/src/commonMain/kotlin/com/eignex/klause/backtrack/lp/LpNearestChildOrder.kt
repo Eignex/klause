@@ -11,6 +11,7 @@ internal class LpNearestChildOrder(
     private val apply: Boolean,
     private val observe: (String) -> Unit,
     private val charge: (Long) -> Unit,
+    private val canCharge: (Long) -> Boolean,
 ) {
     private class Offer(
         val decision: SearchDecision,
@@ -60,7 +61,8 @@ internal class LpNearestChildOrder(
             abs(lower.upper.toDouble()) >= EXACT_MIDPOINT_LIMIT || upper.lower != lower.upper + 1
         ) return alternatives
 
-        charge(1L)
+        if (!canCharge(COMPARISON_WORK)) return alternatives
+        charge(COMPARISON_WORK)
         observe("NEAREST_CHILD_CHECK")
         val offset = point - lower.upper.toDouble()
         if (offset <= 0.5 + SIDE_TOLERANCE || offset >= 1.0 - SIDE_TOLERANCE ||
@@ -87,6 +89,7 @@ internal class LpNearestChildOrder(
     }
 
     private companion object {
+        const val COMPARISON_WORK = 1L
         const val EXACT_MIDPOINT_LIMIT = 4503599627370496.0
         const val SIDE_TOLERANCE = 1e-6
     }

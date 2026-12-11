@@ -521,7 +521,9 @@ internal class ResumableMinimize(
                 applyAdvice = params.lpDirectionalAdvice,
                 numericalCheckedHistory = !params.lpDirectionalGains && solver.lpSolveContext.numericalDeductions &&
                     problem.numRealVars > 0 && (problem.numIntVars > 0 || problem.numBoolVars > 0),
-                finiteLpChildOrder = ordersFiniteLpChild)
+                finiteChildOrderAllowance = if (ordersFiniteLpChild) {
+                    { work -> !lpEngine.lpWorkAllowanceSpent(work) }
+                } else null)
         } else
             null
 
