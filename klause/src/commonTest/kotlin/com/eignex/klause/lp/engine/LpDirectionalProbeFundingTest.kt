@@ -100,6 +100,22 @@ class LpDirectionalProbeFundingTest {
         assertEquals(ReconstructionDecline.DIMENSION, result.metrics.decline)
     }
 
+    @Test
+    fun `a negative proposed bound still permits repair for a nonnegative target`() {
+        val root = singleSlackModel()
+        val side = ExactLpSide(ExactLpNumber.of(0L))
+        val child = assertNotNull(root.probeGuardBound(root.model.n, true, side, LpProjectionMeter()))
+
+        val result = certifySingleSlackBound(child, ReconstructionLimits(), ProbeReconstructionMatrix(),
+            proposedDual = 0.0, preferBasis = false, requireNonnegativeBound = true)
+
+        val bound = assertNotNull(result.bound)
+        assertEquals(BigFraction.ZERO, bound.value)
+        assertTrue(assertNotNull(bound.support).sides.any {
+            it.column == root.model.n && it.upper && it.side == side && it.witness != null
+        })
+    }
+
     private fun singleSlackModel(): LpExactState {
         val builder = LpBuilder()
         val x = builder.addVar(-1L, 0L, cost = 1L)
@@ -109,10 +125,11 @@ class LpDirectionalProbeFundingTest {
 
     private fun certifySingleSlackBound(
         state: LpExactState, limits: ReconstructionLimits, matrix: ProbeReconstructionMatrix,
+        proposedDual: Double = 1.0, preferBasis: Boolean = true, requireNonnegativeBound: Boolean = false,
     ): ReconstructedCertificate {
         val basis = Basis(intArrayOf(0), arrayOf(VarStatus.BASIC, VarStatus.AT_UPPER))
-        return certifyLpProbeBound(state, doubleArrayOf(1.0), basis, limits, ProductionLpCertificationPolicy,
-            ExecutionControl.Never, matrix, LpBoundCheck.SCALED_SUPPORT)
+        return certifyLpProbeBound(state, doubleArrayOf(proposedDual), basis, limits, ProductionLpCertificationPolicy,
+            ExecutionControl.Never, matrix, LpBoundCheck.SCALED_SUPPORT, preferBasis, requireNonnegativeBound)
     }
 
     @Test

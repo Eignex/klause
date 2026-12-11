@@ -159,6 +159,7 @@ internal fun certifyRetainedBound(
     hint: LpRetainedDualLine.Proposal, grant: LpCertificationGrant, limits: ReconstructionLimits,
     policy: LpCertificationPolicy, cancellation: ExecutionControl, matrix: ProbeReconstructionMatrix,
     project: (LpProjectionMeter) -> LpExactState?, boundCheck: LpBoundCheck = LpBoundCheck.SCALED_VALUE,
+    preferBasis: Boolean = true, requireNonnegativeBound: Boolean = false,
     observe: (LpProbeMetrics) -> Unit,
 ): CertifiedLpBound? {
     val projection = LpProjectionMeter(grant.work, grant.allocation, cancellation)
@@ -178,7 +179,7 @@ internal fun certifyRetainedBound(
     }
     val checked = certifyLpProbeBound(
         child, hint.duals, hint.basis, LpCertificationGrant(work, allocation).restrict(limits),
-        policy, cancellation, matrix, boundCheck,
+        policy, cancellation, matrix, boundCheck, preferBasis, requireNonnegativeBound,
     )
     val metrics = checked.metrics
     val decline = if (checked.bound != null) null else when (metrics.decline) {

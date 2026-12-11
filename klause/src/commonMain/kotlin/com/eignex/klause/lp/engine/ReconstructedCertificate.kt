@@ -695,9 +695,11 @@ private fun reconstructCandidates(
     inputObserver: LpCertificationObserver? = null,
     preferBasis: Boolean = false,
     boundCheck: LpBoundCheck = LpBoundCheck.STANDARD,
+    requireNonnegativeBound: Boolean = false,
     validate: (ReconstructionMeter) -> Unit = {},
 ): ReconstructedCertificate {
     require(boundCheck == LpBoundCheck.STANDARD || goal == ReconstructionGoal.BOUND)
+    require(!requireNonnegativeBound || goal == ReconstructionGoal.BOUND)
     val meter = ReconstructionMeter(limits, cancellation)
     var run: ReconstructionRun? = null
     var decline: ReconstructionDecline? = null
@@ -719,6 +721,7 @@ private fun reconstructCandidates(
         val current = ReconstructionRun(authority, meter, boundCheck,
             compactPoint = goal == ReconstructionGoal.POINT && duals == null && ray == null)
         run = current
+        fun reachedBound(): Boolean = current.bound?.let { !requireNonnegativeBound || it.value.signum() >= 0 } == true
         meter.storage((primalSize.toLong() + dualSize + raySize) * 24L)
         val x = primal?.let { values ->
             values(meter).mapIndexed { j, value -> meter.fraction(value - authority.origins[j]) }
@@ -746,7 +749,7 @@ private fun reconstructCandidates(
                     current.dual(it, ray = false, usesBasis = true, basis = basis)
                 }
             }
-            if (current.bound == null) current.dual(y, ray = false)
+            if (!reachedBound()) current.dual(y, ray = false)
         }
         if (rho != null && current.point == null) {
             current.dual(rho, ray = true)
@@ -755,7 +758,7 @@ private fun reconstructCandidates(
         val remainingAttempts = limits.maxAttempts - if (basisFirst) 1 else 0
         if (!current.attained() && current.conflict == null &&
             (goal != ReconstructionGoal.POINT || current.point == null) &&
-            (goal != ReconstructionGoal.BOUND || (current.bound == null && remainingAttempts > 0))
+            (goal != ReconstructionGoal.BOUND || (!reachedBound() && remainingAttempts > 0))
         ) {
             var violation = if (goal == ReconstructionGoal.BOUND) null else
                 reconstructionViolation(authority, x, y ?: rho, ray = y == null && rho != null, meter)
@@ -770,7 +773,7 @@ private fun reconstructCandidates(
                     current.basisDual(requireNotNull(y), requireNotNull(basis))?.let {
                         current.dual(it, ray = false, usesBasis = true, basis = basis)
                     }
-                    if (current.bound != null) break
+                    if (reachedBound()) break
                 }
                 val defect = violation ?: reconstructionViolation(authority, x, y ?: rho,
                     ray = y == null && rho != null, meter).also { violation = it }
@@ -794,7 +797,7 @@ private fun reconstructCandidates(
                     }
                 }
                 if (y != null && (goal != ReconstructionGoal.POINT || current.point == null)) {
-                    if (goal != ReconstructionGoal.BOUND || current.bound == null) {
+                    if (goal != ReconstructionGoal.BOUND || !reachedBound()) {
                         val vector = reconstructExactVector(y, denominator, meter)
                             ?: if (goal == ReconstructionGoal.BOUND) {
                                 reconstructRationalEntries(y, denominator, meter)
@@ -821,7 +824,7 @@ private fun reconstructCandidates(
                     }
                 }
                 if (current.attained() || current.conflict != null ||
-                    (goal == ReconstructionGoal.BOUND && current.bound != null) ||
+                    (goal == ReconstructionGoal.BOUND && reachedBound()) ||
                     (goal == ReconstructionGoal.POINT && current.point != null)
                 ) break
                 val next = nextReconstructionRound(round)
@@ -1169,9 +1172,11 @@ internal fun certifyLpProbeBound(
     cancellation: ExecutionControl,
     probeMatrix: ProbeReconstructionMatrix,
     boundCheck: LpBoundCheck = LpBoundCheck.SCALED_VALUE,
+    preferBasis: Boolean = true,
+    requireNonnegativeBound: Boolean = false,
 ): ReconstructedCertificate = certifyLpBoundOnlyWithin(
     state.model.n, state.model.m, duals, limits, cancellation, null, policy, basis,
-    preferBasis = true, boundCheck = boundCheck,
+    preferBasis = preferBasis, boundCheck = boundCheck, requireNonnegativeBound = requireNonnegativeBound,
 ) { ReconstructionAuthority(state, it, probeMatrix) }
 
 private fun certifyLpBoundOnlyWithin(
@@ -1185,6 +1190,7 @@ private fun certifyLpBoundOnlyWithin(
     basis: Basis? = null,
     preferBasis: Boolean,
     boundCheck: LpBoundCheck = LpBoundCheck.STANDARD,
+    requireNonnegativeBound: Boolean = false,
     capture: (ReconstructionMeter) -> ReconstructionAuthority,
 ): ReconstructedCertificate {
     val timer = LpPhaseTimer(observer, LpSolvePhase.BOUND_CERTIFICATE)
@@ -1196,6 +1202,7 @@ private fun certifyLpBoundOnlyWithin(
         inputObserver = observer,
         preferBasis = preferBasis,
         boundCheck = boundCheck,
+        requireNonnegativeBound = requireNonnegativeBound,
         validate = { meter ->
             meter.poll()
             meter.step(duals.size.toLong())

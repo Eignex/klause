@@ -1905,6 +1905,7 @@ class ExactLiraSearchComponent internal constructor(
                 } == true
                 reconstruction?.let { metrics ->
                     val input = metrics.inputWork
+                    val rejection = metrics.dualRejection
                     println("RETAINED_GUARD_PROOF assumed=${choice.assumption} rank=$candidates column=${bound.column} " +
                         "upper=${bound.upper} strict=${choice.comparison.strict} gain=$gain phase=${metrics.phase} " +
                         "decline=${metrics.decline} work=${metrics.work} allocation=${metrics.allocation} " +
@@ -1913,7 +1914,9 @@ class ExactLiraSearchComponent internal constructor(
                         "matrixRetained=${input?.matrixRetained} matrixReused=${input?.matrixReused} " +
                         "matrixWork=${input?.get(ReconstructionInputPart.MATRIX)} " +
                         "boundsWork=${input?.get(ReconstructionInputPart.BOUNDS)} " +
-                        "costWork=${input?.get(ReconstructionInputPart.OBJECTIVE)} rhsWork=${input?.get(ReconstructionInputPart.RHS)}")
+                        "costWork=${input?.get(ReconstructionInputPart.OBJECTIVE)} " +
+                        "rhsWork=${input?.get(ReconstructionInputPart.RHS)} rejectedColumn=${rejection?.column} " +
+                        "rejectedUpper=${rejection?.upper} rejectedReducedCost=${rejection?.reduced}")
                 }
                 val outcome = when {
                     checked != null && guardCited && checked.value >= BigFraction.ZERO -> {
