@@ -127,7 +127,8 @@ internal class BasisFactors private constructor(private val ownedSource: BasisSo
                     is LuAttemptResult.Rejected -> result.reason.name
                 }
                 val limited = policy.maxEntries != Long.MAX_VALUE || policy.maxWork != Long.MAX_VALUE
-                trace.report(dimension, order != null, limited, outcome, result.work)
+                val orderBuilt = (result as? LuAttemptResult.Built)?.factors?.symbolic
+                trace.report(dimension, order != null, limited, outcome, result.work, orderBuilt)
             }
             return result
         }
