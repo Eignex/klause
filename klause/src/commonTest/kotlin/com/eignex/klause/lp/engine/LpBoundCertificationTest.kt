@@ -715,6 +715,39 @@ class LpBoundCertificationTest {
         assertTrue(result.metrics.work > 0L)
     }
 
+    @Test
+    fun `retained exact matrix leaves work to certify a tightened bound`() {
+        val source = model()
+        val root = assertNotNull(source.exactState)
+        val dual = doubleArrayOf(0.0)
+        val initial = certifyLpBoundOnly(source, dual, ReconstructionLimits(maxAttempts = 0))
+        val child = assertNotNull(root.probeBound(0, true, 3L, LpProjectionMeter()))
+        val grant = ReconstructionLimits(maxAttempts = 0, maxWork = initial.metrics.work - 1L)
+
+        val checked = certifyLpBoundOnly(assertNotNull(child.ownerWorkingModel()), dual, grant)
+
+        assertNull(checked.metrics.decline)
+        assertEquals(BigFraction.ofLong(-3L), assertNotNull(checked.bound).value)
+    }
+
+    @Test
+    fun `retained exact matrix respects each proof input limit`() {
+        val source = model(coefficient = 1L shl 30)
+        val dual = doubleArrayOf(0.0)
+        assertNotNull(certifyLpBoundOnly(source, dual, ReconstructionLimits()).bound)
+
+        val limits = listOf(
+            ReconstructionLimits(maxEntries = 1) to ReconstructionDecline.DIMENSION,
+            ReconstructionLimits(maxBits = 24) to ReconstructionDecline.BITS,
+        )
+        for ((grant, decline) in limits) {
+            val checked = certifyLpBoundOnly(source, dual, grant)
+
+            assertNull(checked.bound)
+            assertEquals(decline, checked.metrics.decline)
+        }
+    }
+
     private fun model(upper: Long? = 10L, coefficient: Long = 1L, rhs: Long = 5L): LpModel {
         val zero = ExactLpNumber.of(0L)
         return assertNotNull(LpExactState(ExactLpModel(

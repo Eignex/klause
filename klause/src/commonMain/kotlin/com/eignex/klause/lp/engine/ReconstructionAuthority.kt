@@ -294,49 +294,9 @@ internal class ReconstructionAuthority private constructor(
             throw ReconstructionStop(ReconstructionDecline.DIMENSION)
         }
         meter.storage(size.toLong() * 96L)
-        val captureSize = source?.keySize ?: requireNotNull(floating).let {
-            (it.doubleView?.colVal?.size ?: it.csc.colVal.size).toLong() * 3L
-        }
-        val retained = source?.reconstructionColumns()
-        val reused = retained != null && probeMatrix?.reuse(retained, meter) == true
-        if (!reused) {
-            meter.step(captureSize)
-            meter.storage(captureSize * 8L)
-        }
-        if (floating?.finiteExactInput() == false) throw ReconstructionStop(ReconstructionDecline.INVALID_INPUT)
-        var entries = 0
-        var maximumBits = 0
-        fun admit(value: BigFraction) {
-            if (++entries > meter.limits.maxEntries) throw ReconstructionStop(ReconstructionDecline.DIMENSION)
-            meter.storage(32L)
-            if (probeMatrix == null) {
-                meter.fraction(value)
-            } else {
-                val numeratorBits = meter.integerBits(value.num)
-                val denominatorBits = meter.integerBits(value.den)
-                maximumBits = maxOf(maximumBits, numeratorBits, denominatorBits)
-            }
-        }
-        matrix = if (retained == null) {
-            List(size) { j ->
-                meter.step()
-                val column = ArrayList<Pair<Int, BigFraction>>()
-                forEachColumn(j) { row, value ->
-                    admit(value)
-                    column += row to value
-                }
-                column.toList()
-            }.also { source?.retainReconstructionColumns(it) }
-        } else {
-            if (!reused) {
-                for (column in retained) {
-                    meter.step()
-                    for ((_, value) in column) admit(value)
-                }
-            }
-            retained
-        }
-        if (!reused) probeMatrix?.remember(matrix, entries, maximumBits)
+        val admitted = captureMatrix()
+        matrix = admitted.columns
+        probeMatrix?.remember(admitted)
         var openStructuralBounds = false
         bounds = List(size) { j ->
             (source?.effectiveBounds(j) ?: requireNotNull(floating).exactBounds(j)).also { b ->
@@ -375,6 +335,39 @@ internal class ReconstructionAuthority private constructor(
 
     fun witness(primal: List<BigFraction>, objective: BigFraction): ExactLpWitness =
         ExactLpWitness(primal, objective, checkedState = state, checkedBits = meter.limits.maxBits)
+
+    private fun captureMatrix(): ExactLpReconstructionMatrix {
+        val retained = source?.admittedReconstructionMatrix()
+        if (retained != null) {
+            meter.poll()
+            meter.require(retained.entries <= meter.limits.maxEntries, ReconstructionDecline.DIMENSION)
+            meter.admitFixedBits(retained.maximumBits)
+            if (floating?.finiteExactInput() == false) throw ReconstructionStop(ReconstructionDecline.INVALID_INPUT)
+            return retained
+        }
+        val captureSize = source?.keySize ?: requireNotNull(floating).let {
+            (it.doubleView?.colVal?.size ?: it.csc.colVal.size).toLong() * 3L
+        }
+        meter.step(captureSize)
+        meter.storage(captureSize * 8L)
+        if (floating?.finiteExactInput() == false) throw ReconstructionStop(ReconstructionDecline.INVALID_INPUT)
+        var entries = 0
+        var maximumBits = 0
+        val columns = List(size) { j ->
+            meter.step()
+            val column = ArrayList<Pair<Int, BigFraction>>()
+            forEachColumn(j) { row, value ->
+                if (++entries > meter.limits.maxEntries) throw ReconstructionStop(ReconstructionDecline.DIMENSION)
+                meter.storage(32L)
+                val numeratorBits = meter.integerBits(value.num)
+                val denominatorBits = meter.integerBits(value.den)
+                maximumBits = maxOf(maximumBits, numeratorBits, denominatorBits)
+                column += row to value
+            }
+            column.toList()
+        }
+        return ExactLpReconstructionMatrix(columns, entries, maximumBits).also { source?.retainReconstructionMatrix(it) }
+    }
 
     private inline fun forEachColumn(column: Int, action: (Int, BigFraction) -> Unit) {
         val exact = source

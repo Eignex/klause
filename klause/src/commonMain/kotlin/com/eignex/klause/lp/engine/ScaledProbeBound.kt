@@ -22,23 +22,13 @@ private val NEGATIVE_UNIT = bigIntOf(-1L)
 
 internal class ProbeReconstructionMatrix {
     private var columns: List<List<Pair<Int, BigFraction>>>? = null
-    private var entries = 0
     private var bits = 0
     private var scale: BigInt? = null
 
-    fun reuse(matrix: List<List<Pair<Int, BigFraction>>>, meter: ReconstructionMeter): Boolean {
-        if (columns !== matrix) return false
-        meter.poll()
-        meter.require(entries <= meter.limits.maxEntries, ReconstructionDecline.DIMENSION)
-        meter.admitFixedBits(bits)
-        return true
-    }
-
-    fun remember(matrix: List<List<Pair<Int, BigFraction>>>, entries: Int, maximumBits: Int) {
-        if (columns !== matrix) scale = null
-        columns = matrix
-        this.entries = entries
-        bits = maximumBits
+    fun remember(matrix: ExactLpReconstructionMatrix) {
+        if (columns !== matrix.columns) scale = null
+        columns = matrix.columns
+        bits = matrix.maximumBits
     }
 
     fun coefficientsFitLong(matrix: List<List<Pair<Int, BigFraction>>>): Boolean = columns === matrix && bits <= 63

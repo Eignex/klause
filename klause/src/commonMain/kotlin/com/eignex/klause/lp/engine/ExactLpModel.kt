@@ -177,6 +177,12 @@ internal class ExactLpObjective(
     override fun hashCode(): Int = listOf(costs, constant, scale, externalConstant, sense).hashCode()
 }
 
+internal class ExactLpReconstructionMatrix(
+    val columns: List<List<Pair<Int, BigFraction>>>,
+    val entries: Int,
+    val maximumBits: Int,
+)
+
 internal class ExactLpModel private constructor(
     private val matrix: List<List<ExactLpEntry>>,
     private val rightHandSide: List<ExactLpNumber>,
@@ -184,7 +190,7 @@ internal class ExactLpModel private constructor(
     private val rows: List<ExactLpRow>,
     val objective: ExactLpObjective,
     validateMatrix: Boolean,
-    private val reconstructionMatrix: AtomicReference<List<List<Pair<Int, BigFraction>>>?> = AtomicReference(null),
+    private val reconstructionMatrix: AtomicReference<ExactLpReconstructionMatrix?> = AtomicReference(null),
 ) {
     constructor(
         matrix: List<List<ExactLpEntry>>,
@@ -255,10 +261,10 @@ internal class ExactLpModel private constructor(
         )
     }
 
-    internal fun reconstructionColumns(): List<List<Pair<Int, BigFraction>>>? = reconstructionMatrix.load()
+    internal fun admittedReconstructionMatrix(): ExactLpReconstructionMatrix? = reconstructionMatrix.load()
 
-    internal fun retainReconstructionColumns(columns: List<List<Pair<Int, BigFraction>>>) {
-        reconstructionMatrix.compareAndSet(null, columns)
+    internal fun retainReconstructionMatrix(matrix: ExactLpReconstructionMatrix) {
+        reconstructionMatrix.compareAndSet(null, matrix)
     }
 
     fun copy(
