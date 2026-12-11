@@ -20,14 +20,13 @@ sealed interface SearchEvent {
         val cutoff: Double,
         val firstFloor: Long?,
         val secondFloor: Long?,
+        val firstPriced: Double?,
+        val secondPriced: Double?,
         val ordinary: SearchDecision,
         val deferred: SearchDecision,
     ) : SearchEvent
 
-    /** A pooled point that starts the observed grant's late window. */
-    data class OrdinaryIncidentPeer(val version: Long, val objective: Double) : SearchEvent
-
-    /** The worker's first local improvement and the observed trail frames still present at its leaf. */
+    /** A local improvement and the observed trail frames still present at its leaf. */
     data class OrdinaryIncidentWitness(
         val objective: Double,
         val fromSearchLeaf: Boolean,
