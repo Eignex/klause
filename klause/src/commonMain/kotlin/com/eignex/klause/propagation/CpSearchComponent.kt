@@ -455,7 +455,7 @@ class CpSearchComponent(
         }
         if (session.problem.numIntVars == 0) return ComponentResult.Consistent
         // Queued assertions are delivered after this callback, keeping the native point fixed.
-        val premises = CpPublicationPremises(session, context, ::sourceIntId, sharedRootLevel)
+        val premises = CpPublicationPremises(session, context, ::sourceIntId, sharedRootLevel, owner = this)
         result.forEachInt { variable, value ->
             checkPublication()
             val source = sourceIntId(variable)
@@ -663,7 +663,7 @@ class CpSearchComponent(
         return map.getOrNull(sourceIntId)?.takeIf { it >= 0 }
     }
 
-    private fun sourceIntId(cpIntId: Int): Int = sourceIntIds?.get(cpIntId) ?: cpIntId
+    internal fun sourceIntId(cpIntId: Int): Int = sourceIntIds?.get(cpIntId) ?: cpIntId
 
     private fun recordNativeLevel(sharedLevel: Int) {
         while (nativeLevelBySharedLevel.size <= sharedLevel) nativeLevelBySharedLevel.add(session.decisionLevel)

@@ -14,12 +14,64 @@ import com.eignex.klause.solver.search.SearchSession
 import com.eignex.klause.solver.search.explainAtoms
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
+import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class SharedCpPremisesTest {
+    @Test
+    fun `a deferred bound should explain from its original named decision`() {
+        val native = PropagationSession(Problem(0, 3, Array(3) { IntDomain(0, 10) },
+            arrayOf(Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.LE, 0))), pbLearning = false)
+        native.enableIntegerRowLearning()
+        val shared = SearchSession(listOf(CpSearchComponent(native)), atoms = SearchAtomRegistry(0))
+        assertIs<ComponentResult.Consistent>(shared.initialize())
+        val cause = SearchDecision.IntAtLeast(0, 3)
+        assertIs<ComponentResult.Consistent>(shared.push(cause))
+        val premise = shared.intLowerBoundPremise(1)
+        assertIs<ComponentResult.Consistent>(shared.push(SearchDecision.IntAtLeast(2, 1)))
+        val before = native.work
+
+        val explanation = assertNotNull(shared.explainAtoms(premise))
+
+        assertContentEquals(intArrayOf(assertNotNull(shared.atomLiteral(cause)) xor 1), explanation.literals)
+        assertTrue(native.work > before)
+    }
+
+    @Test
+    fun `a deferred bound should decline after a new scoped assertion`() {
+        val native = PropagationSession(Problem(0, 3, Array(3) { IntDomain(0, 10) },
+            arrayOf(Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.LE, 0))), pbLearning = false)
+        native.enableIntegerRowLearning()
+        val shared = SearchSession(listOf(CpSearchComponent(native)), atoms = SearchAtomRegistry(0))
+        assertIs<ComponentResult.Consistent>(shared.initialize())
+        assertIs<ComponentResult.Consistent>(shared.push(SearchDecision.IntAtLeast(0, 3)))
+        val premise = shared.intLowerBoundPremise(1)
+        assertIs<ComponentResult.Consistent>(shared.push(SearchDecision.IntAtLeast(2, 1)))
+        assertIs<PropagationResult.Implied>(native.assertObjectiveBound(2, 4, atMost = true))
+
+        assertNull(shared.explainAtoms(premise))
+    }
+
+    @Test
+    fun `a deferred bound should respect the caller proof allowance`() {
+        val native = PropagationSession(Problem(0, 2, Array(2) { IntDomain(0, 10) },
+            arrayOf(Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.LE, 0))), pbLearning = false)
+        native.enableIntegerRowLearning()
+        val shared = SearchSession(listOf(CpSearchComponent(native)), atoms = SearchAtomRegistry(0))
+        assertIs<ComponentResult.Consistent>(shared.initialize())
+        assertIs<ComponentResult.Consistent>(shared.push(SearchDecision.IntAtLeast(0, 3)))
+        val premise = shared.intLowerBoundPremise(1)
+        val before = native.work
+
+        assertNull(shared.explainAtoms(premise, maxNodes = 2))
+
+        assertEquals(before, native.work)
+        assertNotNull(shared.explainAtoms(premise))
+    }
+
     @Test
     fun `complete nested peer premises should share publication reconstruction`() {
         val native = PropagationSession(Problem(1, 8, Array(8) { IntDomain(0, 10) },

@@ -101,12 +101,51 @@ sealed interface SearchAtomPremise {
     ) : SearchAtomPremise
 
     /** All premises of an independently justified intermediate deduction. Empty means a root axiom. */
-    class All(premises: List<SearchAtomPremise>) : SearchAtomPremise {
-        internal val premises = premises.toList()
+    class All private constructor(
+        internal val premises: List<SearchAtomPremise>,
+        internal val replay: DeferredSearchPremise?,
+    ) : SearchAtomPremise {
+        constructor(premises: List<SearchAtomPremise>) : this(premises.toList(), null)
+
+        internal companion object {
+            fun deferred(
+                prefix: SearchTrail.PremisePrefix,
+                rebuild: (SearchSession, SearchPremiseReplayBudget) -> SearchAtomPremise?,
+            ): All = All(emptyList(), DeferredSearchPremise(prefix, rebuild))
+        }
     }
 
     /** A missing witness invalidates the entire explanation. */
     data object Unavailable : SearchAtomPremise
+}
+
+internal class SearchPremiseReplayBudget(var remaining: Int) {
+    fun visit(): Boolean {
+        if (remaining <= 0) return false
+        remaining--
+        return true
+    }
+}
+
+internal class DeferredSearchPremise(
+    val prefix: SearchTrail.PremisePrefix,
+    rebuild: (SearchSession, SearchPremiseReplayBudget) -> SearchAtomPremise?,
+) {
+    private var rebuild: ((SearchSession, SearchPremiseReplayBudget) -> SearchAtomPremise?)? = rebuild
+    var terms: List<SearchAtomPremise>? = null
+        private set
+
+    fun build(session: SearchSession, budget: SearchPremiseReplayBudget): List<SearchAtomPremise>? {
+        if (budget.remaining <= 0) return null
+        val proof = rebuild?.invoke(session, budget) ?: return null
+        if (proof === SearchAtomPremise.Unavailable) return null
+        return if (proof is SearchAtomPremise.All && proof.replay == null) proof.premises else listOf(proof)
+    }
+
+    fun retain(resolved: List<SearchAtomPremise>) {
+        terms = resolved
+        rebuild = null
+    }
 }
 
 /**
@@ -147,30 +186,64 @@ private inline fun SearchContext.visitAtomPremises(
             return true
         }
 
-        is SearchAtomPremise.All -> if (premise.premises.isEmpty()) return true
+        is SearchAtomPremise.All -> if (premise.replay == null && premise.premises.isEmpty()) return true
         SearchAtomPremise.Unavailable -> return false
     }
     val pending = ArrayDeque<SearchAtomPremise>()
     pending.add(premise)
+    var pendingOrigins: ArrayDeque<SearchTrail.PremisePrefix?>? = null
+    var reconstructed: MutableMap<DeferredSearchPremise, List<SearchAtomPremise>>? = null
+    val search = this as? SearchSession
     val expanded = HashSet<SearchAtomPremise.All>()
     var remaining = maxNodes
     while (pending.isNotEmpty()) {
         if (remaining-- <= 0) return false
+        val origin = pendingOrigins?.removeLast()
+        if (origin != null && search?.cancelled() != false) return false
         when (val current = pending.removeLast()) {
             is SearchAtomPremise.Asserted -> {
                 val active = atomLiteral(current.decision) ?: return false
                 if (boolValue(active ushr 1) != (active and 1 == 0)) return false
+                if (origin != null && search?.canCiteFrom(origin, active) != true) return false
                 literal(active xor 1)
             }
 
             is SearchAtomPremise.All -> {
-                if (!expanded.add(current)) continue
-                if (current.premises.size > remaining - pending.size) return false
-                pending.addAll(current.premises)
+                if (origin == null && !expanded.add(current)) continue
+                val replay = current.replay
+                val childOrigin = replay?.prefix ?: origin
+                val children = if (replay == null) current.premises else {
+                    if (search == null || search.cancelled() || search.premiseOwner(replay.prefix) == null) return false
+                    // A replay can use earlier publications, including on the same Boolean prefix.
+                    if (origin != null && (replay.prefix.serial >= origin.serial || replay.prefix.pins > origin.pins)) {
+                        return false
+                    }
+                    val available = remaining - pending.size
+                    val budget = SearchPremiseReplayBudget(available)
+                    val rebuilt = replay.terms ?: reconstructed?.get(replay) ?: run {
+                        val terms = replay.build(search, budget) ?: return false
+                        val unsettled = reconstructed ?: HashMap<DeferredSearchPremise, List<SearchAtomPremise>>()
+                            .also { reconstructed = it }
+                        unsettled[replay] = terms
+                        terms
+                    }
+                    remaining -= available - budget.remaining
+                    if (pendingOrigins == null) {
+                        pendingOrigins = ArrayDeque<SearchTrail.PremisePrefix?>(pending.size).apply {
+                            repeat(pending.size) { addLast(null) }
+                        }
+                    }
+                    rebuilt
+                }
+                if (children.size > remaining - pending.size) return false
+                pending.addAll(children)
+                pendingOrigins?.let { origins -> repeat(children.size) { origins.addLast(childOrigin) } }
             }
 
             SearchAtomPremise.Unavailable -> return false
         }
     }
+    // Historical validation can reject a currently stronger premise that disappears after backtracking.
+    reconstructed?.forEach { (replay, terms) -> replay.retain(terms) }
     return true
 }

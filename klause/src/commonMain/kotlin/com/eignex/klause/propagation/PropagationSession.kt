@@ -136,6 +136,7 @@ class PropagationSession private constructor(
         retiredPreparationStatistics = preparationStatistics()
         retainedState = null
         levelStates = emptyArray()
+        levelStamp = LongArray(0)
         levelTop = 0
         sharedLearningMemory = null
         sharedLearningPosition = null
@@ -161,11 +162,48 @@ class PropagationSession private constructor(
 
     // `levelStates[L]` is the mark after level `L`'s fixpoint; index 0 is post-bake.
     private var levelStates: Array<PropagationState.LevelMark?> = arrayOfNulls(8)
+    private var levelStamp = LongArray(levelStates.size)
+    private var nextLevelStamp = 0L
     private var levelTop: Int = 0
     private fun levelLast(): PropagationState.LevelMark = requireNotNull(levelStates[levelTop - 1])
+
+    internal class PremiseOrigin(
+        val position: Int,
+        val level: Int,
+        val levelStamp: Long,
+        val root: Int,
+        val rootStamp: Long,
+        val assertionRevision: Long,
+    )
+
+    internal fun premiseOrigin(root: Int): PremiseOrigin? {
+        val native = retainedState ?: return null
+        if (!native.undoLogging || root !in 0 until levelTop) return null
+        val mark = levelLast()
+        if (mark.undoSize != native.undoTop || mark.atomUndoSize != native.atoms.undoAtomId.size ||
+            mark.pinOrderSize != native.boolPinOrder.size
+        ) return null
+        val level = levelTop - 1
+        return PremiseOrigin(mark.undoSize, level, levelStamp[level], root, levelStamp[root], assertionRevision)
+    }
+
+    internal fun premiseState(origin: PremiseOrigin): PropagationState? = retainedState?.takeIf {
+        origin.level < levelTop && levelStamp[origin.level] == origin.levelStamp &&
+            levelStamp[origin.root] == origin.rootStamp && origin.assertionRevision == assertionRevision &&
+            origin.position <= it.undoTop
+    }
+
+    private fun setLevelMark(level: Int, mark: PropagationState.LevelMark) {
+        levelStates[level] = mark
+        levelStamp[level] = ++nextLevelStamp
+    }
+
     private fun levelPush(m: PropagationState.LevelMark) {
-        if (levelTop == levelStates.size) levelStates = levelStates.copyOf(levelStates.size * 2)
-        levelStates[levelTop++] = m
+        if (levelTop == levelStates.size) {
+            levelStates = levelStates.copyOf(levelStates.size * 2)
+            levelStamp = levelStamp.copyOf(levelStates.size)
+        }
+        setLevelMark(levelTop++, m)
     }
     private fun levelPop() {
         levelTop--
@@ -185,6 +223,13 @@ class PropagationSession private constructor(
     private val trail: IntArrayList = IntArrayList()
     private var seededRestrictions: DeducedRestrictions = DeducedRestrictions.None
     private var scopedLearnedAssertion = false
+    private var assertionRevision = 0L
+
+    private fun recordScopedAssertion() {
+        scopedLearnedAssertion = true
+        assertionRevision++
+    }
+
     private var scopeNextIntegerRow = false
     private var integerRowPublicationLevel = 0
     internal val canProjectTreeConflict: Boolean get() = !scopedLearnedAssertion && !fixpointCancelled
@@ -207,7 +252,7 @@ class PropagationSession private constructor(
         val conflict = state.inprocessingFixpoint(-1, cancellation)
         if (conflict != null) bakedUnsat = PropagationResult.Unsat(conflictLevels = conflict)
         inprocessingRootPending = state.runCancelled
-        if (!inprocessingRootPending) levelStates[levelTop - 1] = state.mark()
+        if (!inprocessingRootPending) setLevelMark(levelTop - 1, state.mark())
         true
     }
 
@@ -288,7 +333,7 @@ class PropagationSession private constructor(
         if (conflict != null) {
             return@withRequiredInprocessingCancellation revertAndUnsat(conflict).also { bakedUnsat = it }
         }
-        if (!inprocessingRootPending) levelStates[levelTop - 1] = state.mark()
+        if (!inprocessingRootPending) setLevelMark(levelTop - 1, state.mark())
         if (inprocessingRootPending) PropagationResult.Implied.EMPTY else impliedSince(base)
     }
 
@@ -944,7 +989,7 @@ class PropagationSession private constructor(
      * Returns the result of asserting it: [PropagationResult.Unsat] when that cascades into another conflict.
      */
     fun addLearnedClause(clause: Clause, lbd: Int, permanent: Boolean = false): PropagationResult {
-        if (permanent) scopedLearnedAssertion = true
+        if (permanent) recordScopedAssertion()
         return registerAndPropagate(base = state.undoTop) { state.addLearnedClause(clause, lbd, permanent) }
     }
 
@@ -963,7 +1008,7 @@ class PropagationSession private constructor(
         lbd: Int,
         permanent: Boolean = false,
     ): PropagationResult {
-        if (permanent) scopedLearnedAssertion = true
+        if (permanent) recordScopedAssertion()
         return registerAndPropagate(base = state.undoTop) {
             state.addLearnedPb(weights, literals, degree, lbd, permanent)
         }
@@ -976,7 +1021,7 @@ class PropagationSession private constructor(
         lbd: Int,
         permanent: Boolean = false,
     ): PropagationResult {
-        if (permanent) scopedLearnedAssertion = true
+        if (permanent) recordScopedAssertion()
         return registerAndPropagate(base = state.undoTop) {
             state.addLearnedPb(weights, literals, degree, lbd, permanent)
         }
@@ -1096,7 +1141,7 @@ class PropagationSession private constructor(
         // the next failed pin's revert rewinds them while the constraint stays registered, and search can
         // re-derive the same conflict forever.
         if (state.runCancelled) return PropagationResult.Implied.EMPTY
-        levelStates[levelTop - 1] = state.mark()
+        setLevelMark(levelTop - 1, state.mark())
         return impliedSince(base)
     }
 
@@ -1136,7 +1181,7 @@ class PropagationSession private constructor(
         implyAtCurrentLevel { state.tightenIntMax(v, hi, reason) }
 
     private fun implyAtCurrentLevel(apply: () -> Boolean): PropagationResult {
-        if (decisionLevel == 0) scopedLearnedAssertion = true
+        if (decisionLevel == 0) recordScopedAssertion() else assertionRevision++
         bakedUnsat?.let { return it }
         val base = state.undoTop
         state.currentFactor = -1
@@ -1151,7 +1196,7 @@ class PropagationSession private constructor(
         // Fold into the current level's baseline so a later same-level revert keeps it, and so
         // popLast of this level — and only this level — discards it. Mirrors addLearnedClause.
         if (state.runCancelled) return PropagationResult.Implied.EMPTY
-        levelStates[levelTop - 1] = state.mark()
+        setLevelMark(levelTop - 1, state.mark())
         return impliedSince(base)
     }
 

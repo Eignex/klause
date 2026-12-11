@@ -2,6 +2,7 @@ package com.eignex.klause.solver.search
 
 import com.eignex.klause.util.SharingMemoryObservation
 import com.eignex.util.collections.IntArrayList
+import com.eignex.util.collections.LongArrayList
 import com.eignex.util.collections.MutableIntIntMap
 import com.eignex.util.collections.MutableIntObjectMap
 import com.eignex.util.collections.storage.forEachValueSlot
@@ -11,7 +12,7 @@ import com.eignex.util.collections.storage.valueStorageIdentity
 
 internal class SearchTrail {
     private val decisions = ArrayList<SearchDecision>()
-    private val boolValues = MutableIntIntMap()
+    private val boolAssignments = MutableIntIntMap()
     private val boolLevels = MutableIntIntMap()
     private var boolReasons = MutableIntObjectMap<SearchExplanation>()
     private val boolPublishers = MutableIntObjectMap<SearchComponent>()
@@ -23,17 +24,47 @@ internal class SearchTrail {
     internal var ownershipRevision: Long = 0L
         private set
     private val trailStartAtLevel = IntArrayList().apply { add(0) }
+    private val premiseIdentity = Any()
+    private var premiseSerial = 0L
+    private val premiseLevelStamps = LongArrayList().apply { add(++premiseSerial) }
     val decisionLevel: Int get() = decisions.size
     fun decisionPrefix(root: Int): List<SearchDecision> = decisions.subList(root, decisions.size).toList()
+
+    internal class PremisePrefix(
+        val owner: Any,
+        val level: Int,
+        val stamp: Long,
+        val pins: Int,
+        val serial: Long,
+    )
+
+    fun premisePrefix(): PremisePrefix =
+        PremisePrefix(
+            premiseIdentity, decisionLevel, premiseLevelStamps[decisionLevel], boolTrail.size, ++premiseSerial,
+        )
+
+    fun retains(prefix: PremisePrefix): Boolean =
+        prefix.owner === premiseIdentity && prefix.level <= decisionLevel &&
+            premiseLevelStamps[prefix.level] == prefix.stamp && boolTrail.size >= prefix.pins
+
+    fun canCiteFrom(prefix: PremisePrefix, literal: Int): Boolean =
+        boolAssignments.getOrDefault(literal ushr 1, -1).ushr(1) < prefix.pins
+
     val rootFixedCount: Int get() = valuesAtLevel[0].size
-    val booleanCount: Int get() = boolValues.size
-    fun rawBoolValue(variable: Int): Int = boolValues.getOrDefault(variable, -1)
-    fun assignedAtLevel(level: Int): IntArrayList = valuesAtLevel[level]
-    fun contributeModel(model: SearchModel) {
-        boolValues.forEach { variable, value -> model.contribute(SearchBoolValue(variable), value == 1) }
+    val booleanCount: Int get() = boolAssignments.size
+    fun rawBoolValue(variable: Int): Int {
+        val assignment = boolAssignments.getOrDefault(variable, -1)
+        return if (assignment == -1) -1 else assignment and 1
     }
 
-    fun boolValue(variable: Int): Boolean? = when (boolValues.getOrDefault(variable, -1)) {
+    fun assignedAtLevel(level: Int): IntArrayList = valuesAtLevel[level]
+    fun contributeModel(model: SearchModel) {
+        boolAssignments.forEach { variable, assignment ->
+            model.contribute(SearchBoolValue(variable), assignment and 1 == 1)
+        }
+    }
+
+    fun boolValue(variable: Int): Boolean? = when (rawBoolValue(variable)) {
         0 -> false
         1 -> true
         else -> null
@@ -90,13 +121,15 @@ internal class SearchTrail {
     fun enter(decision: SearchDecision) {
         decisions.add(decision)
         trailStartAtLevel.add(boolTrail.size)
+        premiseLevelStamps.add(++premiseSerial)
         valuesAtLevel.add(IntArrayList())
         priorIntFactsAtLevel.add(MutableIntObjectMap())
     }
 
     fun assignBool(variable: Int, value: Int, source: SearchComponent?, atoms: SearchAtomRegistry?) {
         ownershipRevision++
-        boolValues.put(variable, value)
+        // Keep the ordinal alongside truth so historical citations need no scan of same-level assignments.
+        boolAssignments.put(variable, (boolTrail.size shl 1) or value)
         boolLevels.put(variable, decisionLevel)
         valuesAtLevel[decisionLevel].add(variable)
         val literal = (variable shl 1) or if (value == 1) 0 else 1
@@ -114,7 +147,7 @@ internal class SearchTrail {
             val assigned = valuesAtLevel[current]
             for (position in assigned.size - 1 downTo 0) {
                 val variable = assigned[position]
-                boolValues.remove(variable)
+                boolAssignments.remove(variable)
                 boolLevels.remove(variable)
                 boolReasons.remove(variable)
                 boolPublishers.remove(variable)
@@ -128,13 +161,14 @@ internal class SearchTrail {
         decisions.subList(level, decisionLevel).clear()
         boolTrail.truncateTo(trailStartAtLevel[level + 1])
         trailStartAtLevel.truncateTo(level + 1)
+        premiseLevelStamps.truncateTo(level + 1)
         pendingAssertions.clear()
         if (boolReasons.isEmpty()) boolReasons = MutableIntObjectMap()
     }
 
     fun resetRoot() {
         ownershipRevision++
-        boolValues.clear()
+        boolAssignments.clear()
         boolLevels.clear()
         boolReasons = MutableIntObjectMap()
         boolPublishers.clear()
@@ -147,6 +181,8 @@ internal class SearchTrail {
         boolTrail.clear()
         trailStartAtLevel.clear()
         trailStartAtLevel.add(0)
+        premiseLevelStamps.clear()
+        premiseLevelStamps.add(++premiseSerial)
     }
 
     fun publishIntFact(
