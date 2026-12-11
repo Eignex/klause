@@ -619,7 +619,9 @@ class SearchRun internal constructor(
 
     private fun resolveExplainedConflict(explanation: SearchExplanation?): LearnedOutcome {
         if (session.hasNativeConflictResolver) return LearnedOutcome.UNAPPLIED
-        val resolution = session.explainedConflict(explanation)
+        val resolution = session.measureProofInterval(SharedProofInterval.ExplainedConflict) {
+            session.explainedConflict(explanation)
+        }
         if (resolution !is SearchConflictResolution.Backjump) return LearnedOutcome.UNAPPLIED
         val result = applyLearnedConflict(resolution.conflict)
         return when {
@@ -676,7 +678,7 @@ class SearchRun internal constructor(
             observer.onLearnedConflict(conflict)
             session.popTo(conflict.decisionLevel)
             while (frames.isNotEmpty() && frames.last().level >= conflict.decisionLevel) frames.removeLast()
-            when (val result = conflict.apply(session)) {
+            when (val result = session.measureProofInterval(SharedProofInterval.LearnedApply) { conflict.apply(session) }) {
                 SearchLearnedConflictResult.Resume,
                 SearchLearnedConflictResult.Exhausted,
                 SearchLearnedConflictResult.Chronological,
