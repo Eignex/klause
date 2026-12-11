@@ -86,7 +86,22 @@ internal object SolveCore {
         }
         when (val pipeline = rawSolvable.rendering) {
             is SourceRendering.LinearSource -> {
-                solveLinearSource(rawSolvable, pipeline, requireNotNull(sourceControls), common, output, publication)
+                val emit = common.diagnostic
+                val capture = common.verbose && openCores == 1 && "portfolio-progress=true" in common.engineParams
+                val buffered = if (capture) ArrayList<String>() else null
+                var dropped = false
+                if (buffered != null) {
+                    common.diagnostic = { line ->
+                        if (buffered.size < 4096) buffered.add(line) else dropped = true
+                    }
+                }
+                try {
+                    solveLinearSource(rawSolvable, pipeline, requireNotNull(sourceControls), common, output, publication)
+                } finally {
+                    common.diagnostic = emit
+                    buffered?.forEach(emit)
+                    if (dropped) emit("% portfolio diagnostic capture truncated")
+                }
                 return
             }
 
