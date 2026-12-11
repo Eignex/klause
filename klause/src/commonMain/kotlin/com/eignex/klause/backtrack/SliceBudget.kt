@@ -1,10 +1,17 @@
 package com.eignex.klause.backtrack
 
 import com.eignex.klause.solver.result.SearchStatsSink
+import com.eignex.klause.solver.search.SearchBranchAttemptObserver
 import com.eignex.klause.util.Cancellation
 import com.eignex.util.numbers.saturatedAdd
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TimeSource
+
+internal enum class WitnessOrigin { INITIAL_ROOT, RESUMED_ROOT, TRAVERSAL }
+
+internal interface WitnessOriginObserver : SearchBranchAttemptObserver {
+    fun onWitnessOrigin(origin: WitnessOrigin)
+}
 
 // Where a pausable search's current slice ends: after a number of work units or at a wall-clock deadline,
 // whichever comes first. A work budget makes the pause point a property of the search rather than of machine load.

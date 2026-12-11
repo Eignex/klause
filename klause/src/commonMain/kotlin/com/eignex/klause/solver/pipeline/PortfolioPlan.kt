@@ -79,7 +79,9 @@ sealed class PortfolioPlan {
     class Execute(
         /** Scenario to execute through the finite portfolio executor. */
         val scenario: PortfolioScenario,
-    ) : PortfolioPlan()
+    ) : PortfolioPlan() {
+        internal var bypassSparseDefaultGuard = false
+    }
 
     /** Render the resolved local-search recipes instead of executing them. */
     class LocalSearchDryRun(
@@ -189,6 +191,7 @@ fun FinitePipeline.planFixedBacktrack(request: FixedBacktrackPlanRequest): Fixed
 fun FinitePipeline.planPortfolio(request: PortfolioPlanRequest): PortfolioPlan {
     val mix = portfolioMix(request.engine)
     val params = request.executionOptions.reader()
+    val bypassSparseDefaultGuard = params[ExecutionOption.bypassSparseDefaultGuard] == true
     val lsResolution = if (mix != EngineMix.BACKTRACK) resolveLocalSearchRecipes(params) else LsResolution(null, false)
     if (lsResolution.dryRunSolver) return PortfolioPlan.LocalSearchDryRun(lsResolution.pool)
 
@@ -221,5 +224,5 @@ fun FinitePipeline.planPortfolio(request: PortfolioPlanRequest): PortfolioPlan {
                 zeroObjectivePricing = request.zeroObjectivePricing,
             ),
         ).copy(toleranceCheck = request.toleranceCheck),
-    )
+    ).also { it.bypassSparseDefaultGuard = bypassSparseDefaultGuard }
 }

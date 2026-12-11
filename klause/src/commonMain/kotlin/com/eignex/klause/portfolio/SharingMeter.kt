@@ -8,7 +8,7 @@ import com.eignex.klause.solver.result.SharingStats
 import kotlin.time.TimeSource
 
 // A worker runs on one lane at a time, so its meter needs no lock.
-internal class SharingMeter {
+internal class SharingMeter(internal val firstOffer: FirstOfferTrace? = null) {
     internal var onImport: ((SharingChannel, Long, Int) -> Unit)? = null
     private val observed = arrayOfNulls<Long>(CHANNELS)
 

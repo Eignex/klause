@@ -553,6 +553,14 @@ class Portfolio(
             val verification = verifyWitness(workers[claim.arm], r.sample, r.objective)
             claim.verified(verification)
             claim.checkingNanos += started.elapsedNow().inWholeNanoseconds
+            workers[claim.arm].sharingMeter?.firstOffer?.takeIf { it.recording }?.let { trace ->
+                val result = when (verification) {
+                    is Verification.Accepted -> 1L
+                    is Verification.Rejected -> 2L
+                    is Verification.Indeterminate -> 3L
+                }
+                trace.checked(r, run.handles[claim.arm]?.work ?: -1L, result)
+            }
             if (verification !is Verification.Accepted) return
             claim.checked(started.elapsedNow())
             run.locked { install(claim, candidate) }
@@ -564,6 +572,9 @@ class Portfolio(
         // than [CHECK_SHARE] of the arm's time; whatever still waits is checked as the segment ends.
         fun accept(claim: Claim, r: MinimizeResult.WithSample) {
             if (claim.fault != null) return
+            workers[claim.arm].sharingMeter?.firstOffer?.takeIf { it.recording }?.let { trace ->
+                trace.offered(r, run.handles[claim.arm]?.work ?: -1L)
+            }
             val value = incumbents.valueOf(r) ?: return
             if (!incumbents.isImproving(value)) return
             val waiting = pending[claim.arm]
@@ -577,8 +588,12 @@ class Portfolio(
             val evaluationStarted = runTimeSource.markNow()
             val arm = claim.arm
             val worker = workers[arm]
+            val firstOffer = worker.sharingMeter?.firstOffer?.takeIf {
+                lanes == 1 && diagnostics == null && claim.selectedPhase == PortfolioPhase.FEASIBILITY
+            }
             claim.hadIncumbent = incumbent.current() != null
             val opening = run.handles[arm] == null
+            firstOffer?.begin(claim.segment, claim.handleNodes, run.handles[arm]?.work ?: 0L, opening)
             val armToken = segmentToken(worker, run.token, claim)
             val workerBound = {
                 val current = incumbent.current()
@@ -675,6 +690,8 @@ class Portfolio(
             if (failure is UnsoundnessException) claim.fault = failure.message
             (terminal as? MinimizeResult.WithSample)?.let { accept(claim, it) }
             check(claim)
+            firstOffer?.finish(handle?.work ?: -1L, offeredMillis ?: -1L,
+                (handle as? SliceWorkAccounting)?.repaidWork ?: -1L)
             val bounded = handle as? GapBoundedSearch
             // Facts any arm learned after a gap prune reach its peers, so every proof is read below the least gap
             // floor of the run.
@@ -849,7 +866,11 @@ class Portfolio(
                 }
             }
         }
-        val stats = run.folded()
+        val folded = run.folded()
+        val offerTrace = buildMap {
+            for (worker in workers) worker.sharingMeter?.firstOffer?.let { putAll(it.stats()) }
+        }
+        val stats = folded.copy(search = folded.search.copy(learning = folded.search.learning + offerTrace))
         unbounded?.let { return it.copy(stats = stats) }
         // ExecutionControl or retirement stopped a still-open search: keep the incumbent (BestFound) or report Unknown.
         val reason = when {

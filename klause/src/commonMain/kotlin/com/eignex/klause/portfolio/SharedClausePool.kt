@@ -515,6 +515,7 @@ internal class PoolClauseExchange(
         var imported = 0
         var duplicates = 0
         val before = session.work
+        val firstOffer = meter?.firstOffer
         session.chargeSharingWork(drained.clauses.size.toLong())
         var literalVisits = 0L
         for (i in drained.clauses.indices) {
@@ -525,6 +526,7 @@ internal class PoolClauseExchange(
             if (admitted == true) {
                 literalVisits += c.boolLits.size + c.atomQuads.size / SharedClause.QUAD
                 session.importClause(c, from)
+                firstOffer?.imported(c.key, from)
                 imported++
             }
             if (admitted == false) duplicates++

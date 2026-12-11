@@ -23,6 +23,29 @@ import kotlin.test.assertTrue
 
 class PortfolioPlanTest {
     @Test
+    fun `portfolio planning should retain the internal sparse guard diagnostic`() {
+        for (requested in listOf(false, true)) {
+            val options = ExecutionOptions.parse(listOf("diagnostic-bypass-sparse-default-guard=$requested"))
+            val request = PortfolioPlanRequest(
+                engine = FiniteEngine.MIXED,
+                optimize = true,
+                cores = 1,
+                executionOptions = options,
+                randomSeed = 17L,
+                defaultArms = 6,
+                lpCeiling = LpConfig.AUTO,
+                zeroObjectivePricing = LpZeroObjectivePricing.MIN_BOUND_SUPPORT,
+                nodeBudget = null,
+                annotationArm = null,
+            )
+
+            val plan = assertIs<PortfolioPlan.Execute>(FinitePipeline.planPortfolio(request))
+
+            assertEquals(requested, plan.bypassSparseDefaultGuard)
+        }
+    }
+
+    @Test
     fun `root maintenance policy should resolve without editing backtrack recipes`() {
         for (requested in listOf(null, false, true)) {
             val settings = requested?.let { listOf("root-maintenance=$it") }.orEmpty()

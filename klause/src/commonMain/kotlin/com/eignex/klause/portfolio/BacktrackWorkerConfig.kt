@@ -184,7 +184,15 @@ internal class BacktrackWorkerConfig(
         }
         // Shared entries name the worker's position as their origin, so replicas of one arm are credited apart.
         val sharing = HashSet<Contribution>()
-        val meter = SharingMeter()
+        val firstOffer = if (objective != null && params.branchObserver == null && matchedPools?.clauses != null) {
+            when (recipe.label) {
+                BacktrackArm.SatOptimized.label -> FirstOfferTrace("Sat")
+                BacktrackArm.LpAggressive.label -> FirstOfferTrace("Lp")
+                else -> null
+            }
+        } else null
+        if (firstOffer != null) params = params.copy(branchObserver = firstOffer)
+        val meter = SharingMeter(firstOffer)
         matchedPools?.clauses?.let {
             params = params.copy(
                 clauseExchange = PoolClauseExchange(
