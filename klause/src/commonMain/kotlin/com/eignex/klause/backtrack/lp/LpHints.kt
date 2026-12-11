@@ -66,6 +66,9 @@ internal class LpHints(
         engine: LpEngine, variable: VarRef, alternatives: List<SearchDecision>,
     ): List<SearchDecision> = checkedHistory?.order(engine, variable, value(variable), alternatives) ?: alternatives
 
+    fun chargedDecisionReceipt(cancelled: ExecutionControl): ((SearchDecision) -> Unit)? =
+        checkedHistory?.let { history -> { decision -> history.recordChargedDecision(decision, cancelled) } }
+
     override fun recordObjective(relaxation: LpRelaxation, objective: Double) {
         checkedHistory?.recordOptimum(relaxation)
         if (passiveChoice != null) {
@@ -174,7 +177,7 @@ internal class LpHints(
     }
 
     fun commit(decision: SearchDecision, depth: Int, cancelled: ExecutionControl = ExecutionControl.Never) {
-        checkedHistory?.commit(decision, depth, cancelled)
+        checkedHistory?.commit(decision, depth)
         if (passiveChoice?.nominatedVariable != null) {
             charge(2L)
             passiveChoice.commit(decision) { !cancelled() && passivePointCurrent() }

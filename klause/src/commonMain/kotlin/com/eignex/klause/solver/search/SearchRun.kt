@@ -54,6 +54,7 @@ class SearchRun internal constructor(
     private val cancellationPoller = SearchCancellationPoller()
     internal var pauseBeforeDecision: () -> Boolean = { false }
     internal var finishDecision: ((SearchContext) -> ComponentCheck)? = null
+    internal var onChargedDecision: ((SearchDecision) -> Unit)? = null
     private var unfinishedDecision: SearchDecision? = null
     private var pendingAdvance = false
     private var surfaceSkip = false
@@ -149,7 +150,7 @@ class SearchRun internal constructor(
                 } else {
                     decisions++
                     observer.onCommit(decision, session.decisionLevel)
-                    decisionBudget.consume()
+                    consumeDecision(decision)
                 }
             },
             pause = { pauseBeforeDecision() },
@@ -181,6 +182,7 @@ class SearchRun internal constructor(
                     branchSelection, session.decisionLevel, retryLeaves = false).also {
                     it.pauseBeforeDecision = { pauseBeforeDecision() }
                     it.fixedCancellationCadence = fixedCancellationCadence
+                    it.onChargedDecision = onChargedDecision
                 }
             },
         ).also { leafRetries = it }
@@ -528,7 +530,7 @@ class SearchRun internal constructor(
                     decisions++
                     decisionsSinceRestart++
                     observer.onCommit(decision, session.decisionLevel)
-                    if (!decisionBudget.consume()) {
+                    if (!consumeDecision(decision)) {
                         session.markDecisionBudgetExhausted()
                         return Advance.Budget
                     }
@@ -856,6 +858,12 @@ class SearchRun internal constructor(
     private sealed interface Alternatives {
         data object Leaf : Alternatives
         data class Branch(val decisions: List<SearchDecision>) : Alternatives
+    }
+
+    private fun consumeDecision(decision: SearchDecision): Boolean {
+        if (!decisionBudget.consume()) return false
+        onChargedDecision?.invoke(decision)
+        return true
     }
 
     private enum class Advance {

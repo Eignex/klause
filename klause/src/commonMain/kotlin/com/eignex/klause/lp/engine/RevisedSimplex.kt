@@ -2612,12 +2612,14 @@ internal class RevisedSimplex(
             val fundSort: ((Int) -> Boolean)? = if (meterSorts) { count ->
                 val passes = Int.SIZE_BITS - (count - 1).countLeadingZeroBits()
                 val work = 2L * count * passes
-                sortDeclined = work > certificateWork
-                if (!sortDeclined && work > 0L) {
+                val funded = work <= certificateWork
+                if (!funded) {
+                    sortDeclined = true
+                } else if (work > 0L) {
                     certificateWork -= work
                     observe(LpProbeMetrics(work, 0L, 0))
                 }
-                !sortDeclined
+                funded
             } else null
             fun proposalDecline(): LpProbeDecline =
                 if (sortDeclined) LpProbeDecline.ALLOWANCE else LpProbeDecline.CERTIFICATE
@@ -2625,6 +2627,7 @@ internal class RevisedSimplex(
             if (down == null && !meterSorts) return decline(proposalDecline())
             val up = if (directions == LpProbeDirections.DOWN) null else line.proposal(false, upViolation, fundSort)
             if (up == null && !meterSorts || down == null && up == null) return decline(proposalDecline())
+            if (sortDeclined) observe(LpProbeMetrics(0L, 0L, 0, LpProbeDecline.ALLOWANCE))
             if (minimumGain != null) {
                 val objectiveScale = state.model.objective.scale.approximation
                 val downGain = down?.gain ?: up?.gain ?: return decline(LpProbeDecline.GAIN)

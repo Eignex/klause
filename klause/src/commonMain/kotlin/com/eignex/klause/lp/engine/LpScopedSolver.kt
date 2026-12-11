@@ -462,8 +462,9 @@ internal class LpScopedSolver(
         fun currentPoint(): Boolean = context.numericalDeductions && !closed && !workingActive &&
             pendingFloat == null && current === solver && state === point.exactState && !token()
         if (!currentPoint()) return null
-        return current.numericalDirectionalBounds(point, column, split, allowance, minimumGain, token, directions, observe)
-            ?.takeIf { currentPoint() }
+        return current.numericalDirectionalBounds(
+            point, column, split, allowance, minimumGain, token, directions, observe,
+        )?.takeIf { currentPoint() }
     }
 
     fun solveFloat(

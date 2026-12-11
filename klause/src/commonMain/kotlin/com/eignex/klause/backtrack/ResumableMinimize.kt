@@ -739,6 +739,7 @@ internal class ResumableMinimize(
         if (!deferredInstallation) checkInitialization()
         run = searchSession.openRun(problem.numBoolVars, traversal).also {
             it.recordComponentStops = params.onEvent != null
+            it.onChargedDecision = lpHints?.chargedDecisionReceipt(params.cancellation)
         }
         initialWork = slice.spent()
     }.iterator()

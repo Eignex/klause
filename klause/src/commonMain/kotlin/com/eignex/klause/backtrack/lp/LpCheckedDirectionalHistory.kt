@@ -69,9 +69,11 @@ internal class LpCheckedDirectionalHistory(
         if (scope != null) history.branch(variable, if (point != null) value else Double.NaN)
     }
 
-    fun commit(decision: SearchDecision, depth: Int, cancelled: ExecutionControl) {
-        if (scope == null) return
-        history.commit(decision, depth)
+    fun commit(decision: SearchDecision, depth: Int) {
+        if (scope != null) history.commit(decision, depth)
+    }
+
+    fun recordChargedDecision(decision: SearchDecision, cancelled: ExecutionControl) {
         val expected = expectedFirst ?: return
         expectedFirst = null
         if (decision === expected && !cancelled()) report(if (apply) "SIDE_COMMIT_CHANGED" else "SIDE_COMMIT_WITHHELD")
