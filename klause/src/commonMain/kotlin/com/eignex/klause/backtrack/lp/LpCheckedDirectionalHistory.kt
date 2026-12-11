@@ -260,6 +260,7 @@ internal class LpCheckedDirectionalHistory(
         val allowance = probeAllowance(engine) - TARGET_WORK
         if (allowance < MIN_WORK) {
             report("PROBE_BUDGET")
+            traceFundingDecline(engine, current, allowance, retainDeductions)
             return
         }
         charge(TARGET_WORK)
@@ -297,6 +298,20 @@ internal class LpCheckedDirectionalHistory(
     private fun probeAllowance(engine: LpEngine): Long {
         val earned = ((engine.totalSolveWork() - probeWork) / WORK_SHARE - probeWork).coerceAtLeast(0L)
         return minOf(earned, engine.numericalBranchProbeAllowance(), MAX_WORK)
+    }
+
+    private fun traceFundingDecline(
+        engine: LpEngine, current: LpRelaxation, allowance: Long, retainDeductions: Boolean,
+    ) {
+        val model = current.model
+        val entries = (model.doubleView?.colPtr ?: model.csc.colPtr)[model.n].toLong()
+        val pricingFloor = 16L * model.numVars + 8L * model.m
+        val childFloor = 4L * entries + (if (retainDeductions) 12L else 10L) * model.numVars + 8L * model.m
+        val quote = pricingFloor + childFloor
+        val limiter = if (engine.numericalBranchProbeAllowance() <= allowance + TARGET_WORK) {
+            engine.numericalBranchProbeLimit()
+        } else "EARNED"
+        report("BUDGET_TRACE_${limiter}_GRANT_${allowance.coerceAtLeast(0L)}_FLOOR_$quote")
     }
 
     fun finishNode() = history.finishNode()

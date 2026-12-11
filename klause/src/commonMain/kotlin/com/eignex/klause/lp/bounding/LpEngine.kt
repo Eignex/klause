@@ -1552,6 +1552,17 @@ internal class LpEngine(
         minOf(nodeQueryWorkBudget() ?: Long.MAX_VALUE, nodeWorkAllowance() ?: Long.MAX_VALUE,
             lpEffortGovernor.remainingWork() ?: Long.MAX_VALUE)
 
+    fun numericalBranchProbeLimit(): String {
+        val query = nodeQueryWorkBudget() ?: Long.MAX_VALUE
+        val scoped = nodeWorkAllowance() ?: Long.MAX_VALUE
+        val solve = lpEffortGovernor.remainingWork() ?: Long.MAX_VALUE
+        return when {
+            query <= minOf(scoped, solve) -> "NODE_QUERY"
+            scoped <= solve -> "NODE_WORK"
+            else -> "SOLVE"
+        }
+    }
+
     fun checkNumericalBranch(
         model: LpModel, column: Int, split: Long, allowance: Long, directions: LpProbeDirections,
         retainDeductions: Boolean, observe: (LpProbeMetrics) -> Unit,
