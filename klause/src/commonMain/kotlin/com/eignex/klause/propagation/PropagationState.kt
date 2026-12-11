@@ -509,6 +509,10 @@ class PropagationState private constructor(
     /** Truth of a bool or atom literal, `null` when undetermined. */
     fun litTruth(lit: Int): Boolean? {
         work++
+        return peekLiteralTruth(lit)
+    }
+
+    internal fun peekLiteralTruth(lit: Int): Boolean? {
         val v = Lit.variable(lit)
         val raw: Boolean? = if (v < problem.numBoolVars) {
             boolValues[v]

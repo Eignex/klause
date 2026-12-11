@@ -560,7 +560,8 @@ internal fun describeEvent(e: SearchEvent, t: Long, worker: String? = null): Str
             "[$t ms] ordinary-incident-frame$who index=${e.index} depth=${e.depth} cutoff=${e.cutoff}" +
                 " firstFloor=${e.firstFloor} secondFloor=${e.secondFloor}" +
                 " firstPriced=${e.firstPriced} secondPriced=${e.secondPriced}" +
-                " ordinary=${e.ordinary} deferred=${e.deferred} reasons=${e.reasons} binary=${e.binary}" +
+                " ordinary=${e.ordinary} deferred=${e.deferred} reasons=${e.reasons}" +
+                " residualBinary=${e.residualBinary} binary=${e.binary}" +
                 " ordinaryEligible=${e.ordinaryEligible} lowerConflict=${e.lowerConflict}" +
                 " upperConflict=${e.upperConflict} rival=${e.rival} rivalSplit=${e.rivalSplit}"
         is SearchEvent.OrdinaryIncidentChild ->

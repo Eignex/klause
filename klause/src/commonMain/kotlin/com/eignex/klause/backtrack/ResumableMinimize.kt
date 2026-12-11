@@ -1790,7 +1790,7 @@ internal class ResumableMinimize(
         val clauses = frame.clauses
         params.onEvent?.invoke(SearchEvent.OrdinaryIncidentFrame(
             index, depth, frame.cutoff, frame.firstFloor, frame.secondFloor, frame.firstPriced, frame.secondPriced,
-            frame.ordinary, frame.deferred, clauses?.reasons ?: 0, clauses?.binary ?: 0,
+            frame.ordinary, frame.deferred, clauses?.reasons ?: 0, clauses?.residualBinary ?: 0, clauses?.binary ?: 0,
             clauses?.ordinaryEligible == true, clauses?.lowerConflict == true, clauses?.upperConflict == true,
             clauses?.rival?.variable, clauses?.rival?.split,
         ))

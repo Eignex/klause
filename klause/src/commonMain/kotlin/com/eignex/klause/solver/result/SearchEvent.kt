@@ -26,6 +26,7 @@ sealed interface SearchEvent {
         val ordinary: SearchDecision,
         val deferred: SearchDecision,
         val reasons: Int,
+        val residualBinary: Int,
         val binary: Int,
         val ordinaryEligible: Boolean,
         val lowerConflict: Boolean,

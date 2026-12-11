@@ -1303,25 +1303,35 @@ class PropagationSession private constructor(
     /** Unified truth of a bool or atom literal — null when undetermined. */
     fun litTruth(lit: Int): Boolean? = state.litTruth(lit)
 
-    // Virtual bound atoms with the same truth on a live two-point domain share one graph coordinate.
-    internal fun twoEndpointLiteral(literal: Int): Int? {
+    internal fun peekLiteralTruth(literal: Int): Boolean? = state.peekLiteralTruth(literal)
+
+    internal data class BranchThreshold(val coordinate: Int, val split: Long)
+
+    internal data class BranchThresholdLiteral(val threshold: BranchThreshold, val upper: Boolean)
+
+    // Both signs of an ordered bound are the two sides of one integer partition.
+    internal fun branchThresholdLiteral(literal: Int): BranchThresholdLiteral? {
         val variable = Lit.variable(literal)
         val boolCount = problem.numBoolVars
-        if (variable < boolCount) return literal.takeIf { needsBoolDecision(variable) }
+        val positive = Lit.isPositive(literal)
+        if (variable < boolCount) return BranchThresholdLiteral(BranchThreshold(variable, 0L), positive)
+            .takeIf { needsBoolDecision(variable) }
         val atom = variable - boolCount
         val integer = state.atoms.intVar[atom]
         if (!needsIntDecision(integer)) return null
         val domain = intDomain(integer)
-        if (domain.min == Long.MAX_VALUE || domain.max != domain.min + 1L) return null
         val threshold = state.atoms.threshold[atom]
-        fun holds(value: Long): Boolean = when (state.atoms.kind[atom]) {
-            AtomKind.GE -> value >= threshold
-            AtomKind.LE -> value <= threshold
-            AtomKind.EQ -> value == threshold
+        val (split, upper) = when (state.atoms.kind[atom]) {
+            AtomKind.GE -> if (threshold == Long.MIN_VALUE) return null else (threshold - 1L) to positive
+            AtomKind.LE -> threshold to !positive
+            AtomKind.EQ -> when (threshold) {
+                domain.min -> threshold to !positive
+                domain.max -> (threshold - 1L) to positive
+                else -> return null
+            }
         }
-        val upperTruth = holds(domain.max)
-        if (holds(domain.min) == upperTruth) return null
-        return Lit.make(boolCount + integer, Lit.evaluate(literal, upperTruth))
+        if (split < domain.min || split >= domain.max) return null
+        return BranchThresholdLiteral(BranchThreshold(boolCount + integer, split), upper)
     }
 
     /**

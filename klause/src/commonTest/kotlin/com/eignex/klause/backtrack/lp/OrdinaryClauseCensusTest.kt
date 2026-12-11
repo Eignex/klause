@@ -30,4 +30,34 @@ class OrdinaryClauseCensusTest {
         assertEquals(VarRef.IntVar(1), rival.variable)
         assertEquals(0L, rival.split)
     }
+
+    @Test
+    fun `ordered threshold implications can refute both sides of a wide split`() {
+        val session = PropagationSession(Problem(2, 2, Array(2) { IntDomain(0, 4) }, emptyList()))
+        val census = OrdinaryClauseCensus()
+        census.beginNode(25.0)
+        census.record(session, intArrayOf(session.boundGeLit(1, 2, true), Lit.make(0, true)))
+        census.record(session, intArrayOf(session.boundGeLit(1, 3, true), Lit.make(0, false)))
+        census.record(session, intArrayOf(session.boundLeLit(1, 1, true), Lit.make(1, true)))
+        census.record(session, intArrayOf(session.boundLeLit(1, 0, true), Lit.make(1, false)))
+
+        val forecast = census.inspect(VarRef.IntVar(0), session, { if (it is VarRef.IntVar) 1.5 else 0.0 }) { false }
+
+        val rival = assertNotNull(forecast.rival)
+        assertEquals(VarRef.IntVar(1), rival.variable)
+        assertEquals(1L, rival.split)
+    }
+
+    @Test
+    fun `observing native reasons leaves propagation work unchanged`() {
+        val session = PropagationSession(Problem(1, 2, Array(2) { IntDomain(0, 4) }, emptyList()))
+        val census = OrdinaryClauseCensus()
+        census.beginNode(25.0)
+        census.record(session, intArrayOf(session.boundGeLit(1, 2, true), Lit.make(0, true)))
+        val before = session.work
+
+        census.inspect(VarRef.IntVar(0), session, { 1.5 }) { false }
+
+        assertEquals(before, session.work)
+    }
 }

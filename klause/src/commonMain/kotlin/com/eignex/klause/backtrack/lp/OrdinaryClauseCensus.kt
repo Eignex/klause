@@ -1,7 +1,11 @@
 package com.eignex.klause.backtrack.lp
 
+import com.eignex.klause.backtrack.splitIntAlternatives
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.propagation.PropagationSession
+import com.eignex.klause.propagation.PropagationSession.BranchThreshold
+import com.eignex.klause.propagation.PropagationSession.BranchThresholdLiteral
+import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.solver.search.VarRef
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
@@ -12,6 +16,7 @@ internal class OrdinaryClauseCensus {
     class Rival(val variable: VarRef, val split: Long)
     class Reading(
         val reasons: Int,
+        val residualBinary: Int,
         val binary: Int,
         val ordinaryEligible: Boolean,
         val lowerConflict: Boolean,
@@ -56,30 +61,37 @@ internal class OrdinaryClauseCensus {
     ): Reading {
         if (owner != null && owner !== session) clear()
         val graph = ClauseSplitImplications()
+        var residualBinary = 0
         for (observation in recent) {
             if (cancelled()) break
             val pair = residualPair(observation.clause, session, cancelled) ?: continue
-            graph.add(pair.first, pair.second)
+            residualBinary++
+            val first = session.branchThresholdLiteral(pair.first) ?: continue
+            val second = session.branchThresholdLiteral(pair.second) ?: continue
+            graph.add(first, second)
         }
         val boolCount = session.problem.numBoolVars
-        if (liveSplit(ordinary, session, value(ordinary)) == null || cancelled()) {
-            return Reading(recent.size, graph.size, false, false, false, null)
+        val ordinarySplit = liveSplit(ordinary, session, value(ordinary))
+        if (ordinarySplit == null || cancelled()) {
+            return Reading(recent.size, residualBinary, graph.size, false, false, false, null)
         }
         val ordinaryId = if (ordinary is VarRef.Bool) ordinary.varId else boolCount + ordinary.varId
-        val lower = graph.conflicts(Lit.make(ordinaryId, false), cancelled)
-        val upper = graph.conflicts(Lit.make(ordinaryId, true), cancelled)
+        val ordinaryThreshold = BranchThreshold(ordinaryId, ordinarySplit)
+        val lower = graph.conflicts(ordinaryThreshold, false, cancelled)
+        val upper = graph.conflicts(ordinaryThreshold, true, cancelled)
         if (!lower || !upper) {
             for (id in graph.variables()) {
                 if (cancelled()) break
                 if (id == ordinaryId) continue
                 val candidate = if (id < boolCount) VarRef.Bool(id) else VarRef.IntVar(id - boolCount)
                 val split = liveSplit(candidate, session, value(candidate)) ?: continue
-                if (graph.conflicts(Lit.make(id, false), cancelled) && graph.conflicts(Lit.make(id, true), cancelled)) {
-                    return Reading(recent.size, graph.size, true, lower, upper, Rival(candidate, split))
+                val threshold = BranchThreshold(id, split)
+                if (graph.conflicts(threshold, false, cancelled) && graph.conflicts(threshold, true, cancelled)) {
+                    return Reading(recent.size, residualBinary, graph.size, true, lower, upper, Rival(candidate, split))
                 }
             }
         }
-        return Reading(recent.size, graph.size, true, lower, upper, null)
+        return Reading(recent.size, residualBinary, graph.size, true, lower, upper, null)
     }
 
     private fun residualPair(
@@ -91,15 +103,14 @@ internal class OrdinaryClauseCensus {
         var second = Lit.NONE
         for (literal in clause) {
             if (cancelled()) return null
-            when (session.litTruth(literal)) {
+            when (session.peekLiteralTruth(literal)) {
                 true -> return null
                 false -> continue
                 null -> Unit
             }
-            val endpoint = session.twoEndpointLiteral(literal) ?: return null
-            if (endpoint == first || endpoint == second) continue
-            if (first == Lit.NONE) first = endpoint
-            else if (second == Lit.NONE) second = endpoint
+            if (literal == first || literal == second) continue
+            if (first == Lit.NONE) first = literal
+            else if (second == Lit.NONE) second = literal
             else return null
         }
         if (first == Lit.NONE || second == Lit.NONE || first == Lit.negate(second)) return null
@@ -117,7 +128,10 @@ internal class OrdinaryClauseCensus {
             is VarRef.IntVar -> {
                 if (!session.needsIntDecision(variable.varId)) return null
                 val domain = session.intDomain(variable.varId)
-                split.takeIf { domain.min == it && domain.max == it + 1L }
+                if (split < domain.min || split >= domain.max) return null
+                split.takeIf {
+                    splitIntAlternatives(session, variable, it).first() == SearchDecision.IntAtMost(variable.varId, it)
+                }
             }
         }
     }
@@ -130,46 +144,68 @@ internal class OrdinaryClauseCensus {
     }
 }
 
-internal class ClauseSplitImplications {
+private class ClauseSplitImplications {
+    private val thresholds = ArrayList<BranchThreshold>()
     private val pairs = ArrayList<Pair<Int, Int>>()
     val size: Int get() = pairs.size
 
-    fun add(first: Int, second: Int) {
-        val pair = first to second
+    fun add(first: BranchThresholdLiteral, second: BranchThresholdLiteral) {
+        val a = Lit.make(indexOf(first.threshold), first.upper)
+        val b = Lit.make(indexOf(second.threshold), second.upper)
+        if (a == b || a == Lit.negate(b)) return
+        val pair = minOf(a, b) to maxOf(a, b)
         if (pair !in pairs) pairs.add(pair)
     }
 
     fun variables(): IntArray {
         val candidates = IntHashSet()
         val ordered = IntArrayList()
-        for ((first, second) in pairs) {
-            val a = Lit.variable(first)
-            val b = Lit.variable(second)
-            if (candidates.add(a)) ordered.add(a)
-            if (candidates.add(b)) ordered.add(b)
+        for (threshold in thresholds) {
+            if (candidates.add(threshold.coordinate)) ordered.add(threshold.coordinate)
         }
         return ordered.toIntArray()
     }
 
-    fun conflicts(seed: Int, cancelled: () -> Boolean): Boolean {
+    fun conflicts(threshold: BranchThreshold, upper: Boolean, cancelled: () -> Boolean): Boolean {
+        if (pairs.isEmpty()) return false
+        val seed = Lit.make(indexOf(threshold), upper)
         val seen = IntHashSet()
         val queue = IntArrayList()
-        seen.add(seed)
-        queue.add(seed)
+        fun push(literal: Int): Boolean {
+            if (seen.contains(Lit.negate(literal))) return true
+            if (seen.add(literal)) queue.add(literal)
+            return false
+        }
+        push(seed)
         var next = 0
         while (next < queue.size) {
             if (cancelled()) return false
-            val falseLiteral = Lit.negate(queue[next++])
+            val known = queue[next++]
+            val falseLiteral = Lit.negate(known)
+            val knownThreshold = thresholds[Lit.variable(known)]
+            val knownUpper = Lit.isPositive(known)
+            for ((id, other) in thresholds.withIndex()) {
+                if (other.coordinate != knownThreshold.coordinate) continue
+                val implies = if (knownUpper) other.split <= knownThreshold.split
+                else other.split >= knownThreshold.split
+                if (implies && push(Lit.make(id, knownUpper))) return true
+            }
             for ((first, second) in pairs) {
                 val forced = when (falseLiteral) {
                     first -> second
                     second -> first
                     else -> continue
                 }
-                if (seen.contains(Lit.negate(forced))) return true
-                if (seen.add(forced)) queue.add(forced)
+                if (push(forced)) return true
             }
         }
         return false
+    }
+
+    private fun indexOf(threshold: BranchThreshold): Int {
+        val existing = thresholds.indexOf(threshold)
+        if (existing >= 0) return existing
+        thresholds.add(threshold)
+        return thresholds.lastIndex
     }
 }
