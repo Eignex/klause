@@ -16,6 +16,7 @@ import com.eignex.util.numbers.plus
 import com.eignex.util.numbers.rem
 import com.eignex.util.numbers.times
 import com.eignex.util.numbers.unaryMinus
+import kotlin.time.TimeSource
 
 internal class PbAccumulator {
     private val coefficients = LinkedHashMap<Int, BigInt>()
@@ -96,11 +97,20 @@ internal class PbAccumulator {
     fun addScaled(other: PbAccumulator, mulSelf: Long, mulOther: Long): Boolean =
         addScaled(other, bigIntOf(mulSelf), bigIntOf(mulOther))
 
-    fun addScaled(other: PbAccumulator, mulSelf: BigInt, mulOther: BigInt): Boolean {
+    fun addScaled(
+        other: PbAccumulator,
+        mulSelf: BigInt,
+        mulOther: BigInt,
+        observeIdentityScale: ((terms: Int, nanos: Long) -> Unit)? = null,
+    ): Boolean {
         require(mulSelf > BIG_ZERO && mulOther > BIG_ZERO)
+        val started = if (observeIdentityScale != null && mulSelf == BIG_ONE) TimeSource.Monotonic.markNow() else null
         for ((variable, coefficient) in coefficients) {
             budget?.scalar(coefficient, mulSelf)
             coefficients[variable] = coefficient * mulSelf
+        }
+        if (started != null) {
+            observeIdentityScale?.invoke(coefficients.size, started.elapsedNow().inWholeNanoseconds)
         }
         budget?.scalar(rhs, mulSelf)
         budget?.scalar(other.rhs, mulOther)

@@ -31,6 +31,12 @@ internal class PbConflictResolvent(private val state: PropagationState, private 
     // -1 for an external clause seed (LP Farkas, decision conflict).
     var seedFactorId: Int = -1
 
+    private val observeIdentityScale: (Int, Long) -> Unit = { terms, nanos ->
+        state.pbIdentityScalePasses++
+        state.pbIdentityScaleTerms += terms
+        state.pbIdentityScaleNanos += nanos
+    }
+
     private var conflictLevel = 0
     private var seeded = false
     private var pendingPivot = -1
@@ -154,7 +160,9 @@ internal class PbConflictResolvent(private val state: PropagationState, private 
         reason.weakenForDivision(pivot, absB) { lit -> state.litFalse(lit) }
         reason.divideRoundUp(absB)
         // acc + absA·reason cancels the pivot (opposite signs, |reason pivot| now 1). acc is not scaled.
-        if (!acc.addScaled(reason, mulSelf = BIG_ONE, mulOther = absA) || !acc.hasSafeActivity()) {
+        if (!acc.addScaled(reason, mulSelf = BIG_ONE, mulOther = absA, observeIdentityScale = observeIdentityScale) ||
+            !acc.hasSafeActivity()
+        ) {
             decline("combination-overflow")
             return
         }

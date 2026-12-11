@@ -312,6 +312,10 @@ class PropagationState private constructor(
     internal var integerRowPostInitialUsefulFires = 0L
     internal var integerRowFirstSubtreeExits = 0L
     internal var integerRowFirstSiblingWakeSkips = 0L
+    internal var pbIdentityScalePasses = 0L
+    internal var pbIdentityScaleTerms = 0L
+    internal var pbIdentityScaleNanos = 0L
+    internal var pbIdentityProfileAnalysisNanos = 0L
     internal var subtreeIntegerRowIndex = -1
     internal var expiredSubtreeIntegerRowIndex = -1
     internal var arithmeticLearningLimits = ArithmeticLearningLimits()
