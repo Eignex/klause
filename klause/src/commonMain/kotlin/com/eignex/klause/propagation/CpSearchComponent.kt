@@ -35,7 +35,7 @@ import com.eignex.util.numbers.minus
 import com.eignex.util.numbers.plus
 
 private const val INTEGER_PREMISE_WORK_PER_ENDPOINT = 128
-private const val DEFER_POOLED_INTEGER_ASSERTION = false
+private const val DEFER_POOLED_INTEGER_ASSERTION = true
 
 private enum class IntegerPremiseFit { PerBound, Pooled }
 
