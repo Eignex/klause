@@ -1,8 +1,6 @@
 package com.eignex.klause.factor.bool
 
 import com.eignex.klause.factor.bool.internals.findNonFalseLitExcept
-import com.eignex.klause.factor.bool.internals.litFalseInPropState
-import com.eignex.klause.factor.bool.internals.litTrueInPropState
 import com.eignex.klause.factor.bool.internals.pinUnitLit
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.propagation.LearnedPropagator
@@ -61,34 +59,32 @@ internal class ClausePropagator(
             state.refPayload[factorId] = w
             w
         }
-        if (litTrueInPropState(state, literals, watches[0]) ||
-            litTrueInPropState(state, literals, watches[1])
-        ) {
-            return true
-        }
+        var firstTruth = state.litTruth(literals[watches[0]])
+        if (firstTruth == true) return true
+        var secondTruth = state.litTruth(literals[watches[1]])
+        if (secondTruth == true) return true
 
-        if (litFalseInPropState(state, literals, watches[0])) {
+        // Moving a watch changes only subscriptions, so truth stays valid for unchanged watches.
+        if (firstTruth == false) {
             val rep = findNonFalseLitExcept(state, literals, watches[0], watches[1])
             if (rep >= 0) {
                 state.moveBoolWatcher(factorId, literals[watches[0]], literals[rep], literals[watches[1]])
                 watches[0] = rep
+                firstTruth = state.litTruth(literals[rep])
             }
         }
-        if (litFalseInPropState(state, literals, watches[1])) {
+        if (secondTruth == false) {
             val rep = findNonFalseLitExcept(state, literals, watches[1], watches[0])
             if (rep >= 0) {
                 state.moveBoolWatcher(factorId, literals[watches[1]], literals[rep], literals[watches[0]])
                 watches[1] = rep
+                secondTruth = state.litTruth(literals[rep])
             }
         }
-        if (litTrueInPropState(state, literals, watches[0]) ||
-            litTrueInPropState(state, literals, watches[1])
-        ) {
-            return true
-        }
+        if (firstTruth == true || secondTruth == true) return true
 
-        val w0False = litFalseInPropState(state, literals, watches[0])
-        val w1False = litFalseInPropState(state, literals, watches[1])
+        val w0False = firstTruth == false
+        val w1False = secondTruth == false
         if (w0False || w1False) state.settleClauseLevel(literals)
         return when {
             w0False && w1False -> false
