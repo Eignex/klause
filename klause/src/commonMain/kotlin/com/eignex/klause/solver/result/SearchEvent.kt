@@ -54,8 +54,12 @@ sealed interface SearchEvent {
     data class OrdinaryIncidentWitness(
         val objective: Double,
         val fromSearchLeaf: Boolean,
+        val origin: Origin,
+        val workerWork: Long,
         val rivalSidesByFrame: Map<Int, String>,
-    ) : SearchEvent
+    ) : SearchEvent {
+        enum class Origin { StartingWitness, RootPrimal, RootTree, FiniteLeaf, Other }
+    }
 
     /** Retained component-terminal provenance; it supplies no completeness or retry authority. */
     data class BacktrackComponentStop(

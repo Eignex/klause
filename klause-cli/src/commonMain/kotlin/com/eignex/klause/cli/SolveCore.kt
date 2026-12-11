@@ -573,7 +573,8 @@ internal fun describeEvent(e: SearchEvent, t: Long, worker: String? = null): Str
                 " pruned=${e.pruned} compatible=${e.compatible}"
         is SearchEvent.OrdinaryIncidentWitness ->
             "[$t ms] ordinary-incident-witness$who objective=${e.objective} leaf=${e.fromSearchLeaf}" +
-                " retained=" + e.rivalSidesByFrame.entries.joinToString(",") { (frame, sides) -> "$frame:$sides" }
+                " origin=${e.origin} work=${e.workerWork} retained=" +
+                e.rivalSidesByFrame.entries.joinToString(",") { (frame, sides) -> "$frame:$sides" }
     }
 }
 
