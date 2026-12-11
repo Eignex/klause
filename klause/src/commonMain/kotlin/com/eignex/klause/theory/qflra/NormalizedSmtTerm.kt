@@ -17,6 +17,17 @@ internal data class NormalizedSmtTerm(
 
     fun bound(threshold: BigFraction): BigFraction = (threshold - offset) * scale.reciprocal()
 
+    // The private margin follows all source columns and is never substituted.
+    fun withMargin(column: Int, reversed: Boolean): NormalizedSmtTerm {
+        val orientedScale = if (reversed && coefficients.isNotEmpty()) scale.negated() else scale
+        return NormalizedSmtTerm(
+            coefficients + (column to orientedScale.reciprocal()),
+            orientedScale,
+            if (reversed) offset.negated() else offset,
+            if (reversed) substitutions.map { it.copy(coefficient = it.coefficient.negated()) } else substitutions,
+        )
+    }
+
     fun premise(source: SearchAtomPremise): SearchAtomPremise = if (substitutions.isEmpty()) {
         source
     } else {

@@ -8,6 +8,21 @@ import kotlin.test.assertNotEquals
 
 class NormalizedSmtTermTest {
     @Test
+    fun `a trailing margin should retain normalized activity and oriented fixings`() {
+        val source = mapOf(0 to BigFraction.ofLong(-2), 1 to BigFraction.ofLong(3))
+        val fixing = FixedSmtColumn(BigFraction.ofLong(4), SearchAtomPremise.All(emptyList()))
+        for (fixed in listOf(mapOf(0 to fixing), mapOf(0 to fixing, 1 to fixing))) {
+            val term = normalizeSmtTerm(source, fixed)
+            for (reversed in listOf(false, true)) {
+                val oriented = if (reversed) source.mapValues { it.value.negated() } else source
+                val reference = normalizeSmtTerm(oriented + (2 to BigFraction.ONE), fixed)
+
+                assertEquals(reference, term.withMargin(2, reversed))
+            }
+        }
+    }
+
+    @Test
     fun `rational multiples should reconstruct the original expression exactly`() {
         val half = BigFraction.ofLong(2).reciprocal()
         val source = mapOf(7 to half, 2 to BigFraction.ofLong(-3), 4 to BigFraction.ZERO)
