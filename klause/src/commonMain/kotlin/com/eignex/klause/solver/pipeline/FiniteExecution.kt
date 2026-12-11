@@ -488,7 +488,7 @@ internal fun FinitePipeline.solve(
     val finiteOptions = request.executionOptions.let {
         if (numericalMpsCutControls) {
             it.without("source-cuts", "source-aggregate-cuts", "source-root-accepted-bound", "source-fractional-mir",
-                "source-cut-receipt-only", "source-cut-scope-trace")
+                "source-cut-receipt-only", "source-cut-scope-trace", "source-cut-near-cutoff")
         } else it
     }
     val rootBoundStart = TimeSource.Monotonic.markNow()
@@ -831,7 +831,8 @@ private fun FiniteSolveRequest.lpConfigForNumericalMpsCuts(
     val fullMir = options[ExecutionOption.sourceFractionalMir] == true
     return lpConfig.withNumericalMpsCutSource(NumericalMpsCutSource(source.source, columns, fullMir,
         receiptOnly = options[ExecutionOption.sourceCutReceiptOnly] == true,
-        traceScopes = options[ExecutionOption.sourceCutScopeTrace] == true))
+        traceScopes = options[ExecutionOption.sourceCutScopeTrace] == true,
+        nearCutoffOnly = options[ExecutionOption.sourceCutNearCutoff] == true))
 }
 
 @Suppress("ReturnCount")

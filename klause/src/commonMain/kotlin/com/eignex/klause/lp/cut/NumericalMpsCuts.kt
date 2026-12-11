@@ -33,6 +33,7 @@ internal class NumericalMpsCutSource(
     val fullMir: Boolean = true,
     val receiptOnly: Boolean = false,
     val traceScopes: Boolean = false,
+    val nearCutoffOnly: Boolean = false,
 ) {
     val columns = columns.copyOf()
 }

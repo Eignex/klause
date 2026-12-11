@@ -33,6 +33,14 @@ class NumericalCutTrialTest {
     }
 
     @Test
+    fun `near cutoff admission should decline a distant ordinary point`() {
+        withWorker(sourceCuts = true, nearCutoffOnly = true) { engine, session, sink ->
+            assertFalse(query(engine, session, sink, 0.65))
+            assertTrue(sink.lp.snapshot().phases.values.any { "POINT_TOO_FAR" in it.outcomes })
+        }
+    }
+
+    @Test
     fun `receipt only should leave a cut supported node open`() {
         withWorker(sourceCuts = true, receiptOnly = true, trace = true) { engine, session, sink ->
             assertFalse(query(engine, session, sink, 0.65))
@@ -70,6 +78,7 @@ class NumericalCutTrialTest {
         sourceCuts: Boolean,
         receiptOnly: Boolean = false,
         trace: Boolean = false,
+        nearCutoffOnly: Boolean = false,
         run: (LpEngine, PropagationSession, SolveStatsSink) -> T,
     ): T {
         val policy = SemanticOverrides(feasibilityTolerance = SourceTolerance(
@@ -85,7 +94,7 @@ class NumericalCutTrialTest {
         val objective = assertNotNull(view.objective).toLinearObjective()
         val lp = if (sourceCuts) {
             LpConfig.AUTO.withNumericalMpsCutSource(NumericalMpsCutSource(source, view.columns,
-                receiptOnly = receiptOnly, traceScopes = trace))
+                receiptOnly = receiptOnly, traceScopes = trace, nearCutoffOnly = nearCutoffOnly))
         } else LpConfig.AUTO
         val sink = SolveStatsSink("numerical-cut-trial")
         val session = PropagationSession(view.model)

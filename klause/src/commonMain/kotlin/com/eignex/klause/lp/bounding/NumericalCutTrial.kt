@@ -29,6 +29,7 @@ internal class NumericalCutTrial(source: NumericalMpsCutSource) {
 
     private val separator = NumericalMpsCuts(source)
     private val receiptOnly = source.receiptOnly
+    private val nearCutoffOnly = source.nearCutoffOnly
     val scopeTrace = if (source.traceScopes) NumericalCutScopeTrace(source.columns) else null
     private var consultations = 0
     private var recorded = 0
@@ -59,9 +60,15 @@ internal class NumericalCutTrial(source: NumericalMpsCutSource) {
         ) return false
         val grant = minOf(nodeQueryWorkBudget() ?: Long.MAX_VALUE, nodeWorkBudget().takeIf { it > 0L }
             ?: Long.MAX_VALUE, MAX_WORK)
-        val threshold = cutoff.toDouble().nextDown()
+        val cutoffValue = cutoff.toDouble()
+        val threshold = cutoffValue.nextDown()
         val baselinePoint = upperObjective(baseline.objective + base.objectiveConstant.toDouble())
         if (grant <= 0L || (ordinaryBound == null && !(baselinePoint < threshold))) return false
+        if (nearCutoffOnly && (!baselinePoint.isFinite() ||
+                cutoffValue - baselinePoint > NEAR_CUTOFF_FRACTION * maxOf(1.0, abs(cutoffValue)))) {
+            sink.lp.cutLifecycle.event(FAMILY, "FLOAT_RECEIVER_ADMISSION", "POINT_TOO_FAR")
+            return false
+        }
         consultations++
         val stats = sink.lp.cutLifecycle
         var family = FAMILY
@@ -275,7 +282,7 @@ internal class NumericalCutTrial(source: NumericalMpsCutSource) {
             if (scopeTrace != null) {
                 val paid = overhead + solveWork
                 stats.observe(FAMILY, "FLOAT_RECEIVER_COST", LpPhaseStats(calls = 1L, work = paid))
-                scopeTrace.consultation(this, session.decisionLevel, cutoff.toDouble(), baselinePoint, pricedPoint,
+                scopeTrace.consultation(this, session.decisionLevel, cutoffValue, baselinePoint, pricedPoint,
                     pricedUncut, pricedSelected, grant, paid, terminal)
             }
         }
@@ -293,6 +300,7 @@ internal class NumericalCutTrial(source: NumericalMpsCutSource) {
         private const val MAX_RECEIPTS = 4
         private const val MAX_WORK = 750_000L
         private const val MAX_SCAN_WORK = 60_000L
+        private const val NEAR_CUTOFF_FRACTION = 0.02
         private const val ALLOCATION = 8L * 1024 * 1024
     }
 }
