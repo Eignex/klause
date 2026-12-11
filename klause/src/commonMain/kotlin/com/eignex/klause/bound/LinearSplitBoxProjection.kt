@@ -19,6 +19,7 @@ internal class LinearSplitBoxProjection(
     session: PropagationSession,
     private val objective: LinearObjective,
 ) {
+    class Box(val lower: LongArray, val upper: LongArray)
     private val boolCount = session.problem.numBoolVars
     private val size = boolCount + session.problem.numIntVars
     private val lower = LongArray(size) { id ->
@@ -33,13 +34,13 @@ internal class LinearSplitBoxProjection(
     }
     private val factors = session.problem.factors
 
-    fun floor(
+    fun child(
         variable: Int,
         boolean: Boolean,
         atMost: Boolean,
         limit: Long,
         cancelled: () -> Boolean,
-    ): Long? {
+    ): Box? {
         if (objective.realCoefficientValues.any { it != 0.0 }) return null
         val branch = if (boolean) variable else boolCount + variable
         if (cancelled()) return null
@@ -59,19 +60,21 @@ internal class LinearSplitBoxProjection(
                 project(row, lo, hi, childLo, childHi)
             }
         }
-        return try {
+        return if ((0 until size).any { childLo[it] > childHi[it] }) null else Box(childLo, childHi)
+    }
+
+    fun floor(box: Box): Long? =
+        try {
             var floor = objective.constant
             for (id in 0 until size) {
-                if (childLo[id] > childHi[id]) return null
                 val weight = if (id < boolCount) objective.boolWeightValues.getOrElse(id) { 0L }
                 else objective.intCoefficientValues.getOrElse(id - boolCount) { 0L }
-                floor = addExact(floor, mulExact(weight, if (weight >= 0L) childLo[id] else childHi[id]))
+                floor = addExact(floor, mulExact(weight, if (weight >= 0L) box.lower[id] else box.upper[id]))
             }
             floor
         } catch (_: CheckedLongOverflowException) {
             null
         }
-    }
 
     private fun project(row: LinearRow, lo: LongArray, hi: LongArray, childLo: LongArray, childHi: LongArray) {
         val ids = IntArray(row.size)
