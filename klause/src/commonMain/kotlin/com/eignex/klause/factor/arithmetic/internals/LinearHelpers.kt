@@ -9,6 +9,7 @@ import com.eignex.klause.propagation.boundAt
 import com.eignex.klause.propagation.boundEstablishment
 import com.eignex.klause.propagation.boundEstablishmentLevel
 import com.eignex.klause.propagation.lazyReasonSlots
+import com.eignex.klause.propagation.withLinearBoundReasonScratch
 import com.eignex.util.arrays.argsortByIntKey
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
@@ -189,14 +190,17 @@ internal fun explainLinearBound(
     payload: IntArray,
     atTrail: Int,
     atLevel: Int,
-): IntArray? {
+): IntArray? = state.withLinearBoundReasonScratch(vars.size) { scratch ->
     val useLo = payload[1] != 0
     val excludeIdx = payload[0]
     val n = vars.size
-    val bound = LongArray(n)
-    val level = IntArray(n)
-    val lift = BooleanArray(n)
-    val aboveRoot = BooleanArray(n)
+    val bound = scratch.bound
+    val level = scratch.level
+    val lift = scratch.lift
+    val aboveRoot = scratch.aboveRoot
+    level.fill(0, toIndex = n)
+    lift.fill(false, toIndex = n)
+    aboveRoot.fill(false, toIndex = n)
     val decisions = state.levelToDecisionVar
     val numBools = state.problem.numBoolVars
     for (j in 0 until n) {
@@ -217,7 +221,7 @@ internal fun explainLinearBound(
             state.boundEstablishment(v, b, citeMin)?.reason == null
         lift[j] = l > 0 && (l < atLevel || decided)
     }
-    return liftedAntecedents(
+    liftedAntecedents(
         state,
         coeffs,
         vars,
