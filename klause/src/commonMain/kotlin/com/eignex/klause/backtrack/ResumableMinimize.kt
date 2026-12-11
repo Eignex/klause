@@ -1319,11 +1319,16 @@ internal class ResumableMinimize(
         if (incumbents.offer(sample, score) !is Publication.Installed) return null
         singleObj?.let { objVarBest = sample.intValue(it.varId) }
         if (!startingWitness) {
-            val state = session.explanationState
-            state.selectorAmoWindow = when (state.selectorAmoWindow) {
-                SelectorAmoWindow.BeforeIncumbent -> SelectorAmoWindow.BetweenIncumbents
-                SelectorAmoWindow.BetweenIncumbents -> SelectorAmoWindow.AfterIncumbents
-                else -> state.selectorAmoWindow
+            if (solver.scopeFirstIntegerRow) {
+                val state = session.explanationState
+                when (state.selectorAmoWindow) {
+                    SelectorAmoWindow.BeforeIncumbent -> state.selectorAmoWindow = SelectorAmoWindow.BetweenIncumbents
+                    SelectorAmoWindow.BetweenIncumbents -> {
+                        state.selectorAmoWindow = SelectorAmoWindow.AfterIncumbents
+                        state.recentSelectorAmoIndex = -1
+                    }
+                    else -> Unit
+                }
             }
             brancher.onSolution(sample)
             params.improvedSolutionSink?.invoke(sample, score.display)
