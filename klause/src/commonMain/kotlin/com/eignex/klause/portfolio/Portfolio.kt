@@ -1019,7 +1019,7 @@ class Portfolio(
     ) {
         private val tracedProofArm =
             if (traceProofSlices && lanes == 1 && diagnostics == null && onProgress != null) {
-                workers.indexOfFirst { it.label == "bt/lp-aggressive" }
+                workers.indexOfFirst { it.label == "bt/lp-default" }
             } else -1
         private val proofSlices = if (tracedProofArm >= 0) ArrayList<PortfolioEvent.ProofSlice>(8) else null
         private val scopedReward = if (rewardPolicy is SourceRateReward)
