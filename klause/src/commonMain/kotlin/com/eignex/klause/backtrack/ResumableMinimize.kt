@@ -270,6 +270,8 @@ internal class ResumableMinimize(
     private val externalShared = params.objectiveBoundSupplier != null
     private var lastExternalCutoff = Double.POSITIVE_INFINITY
     private var observedExternalCutoff: Double? = null
+    private var completionCensusGrants = 0
+    private var completionCensusSawSecondGrantPeer = false
     private var lastObjBoundAsserted: Long? = null
     private var lastBoolCutoffValue: BigFraction? = null
     private var lastOpenCutoff: Long? = null
@@ -284,6 +286,13 @@ internal class ResumableMinimize(
             lastExternalCutoff = bound
         }
         return bound
+    }
+
+    private fun observeCompletionCensus(event: String) {
+        sink.lp.observeDirectionalBranch(event)
+        if (completionCensusGrants == 2 && completionCensusSawSecondGrantPeer && incumbents.current() == null) {
+            sink.lp.observeDirectionalBranch("BEFORE_LOCAL_INCUMBENT_$event")
+        }
     }
 
     private fun beatsCutoff(exact: BigFraction, cutoff: Double): Boolean {
@@ -680,7 +689,7 @@ internal class ResumableMinimize(
         ) {
             lpHints?.installChildCompletion(LpChildCompletionOrder(
                 {}, { slice.spent() }, { searchSession.decisionAt(it) },
-                observeRestart = sink.lp::observeDirectionalBranch,
+                observeRestart = ::observeCompletionCensus,
             ) { lpEngine.propagator.state })
         }
         lpEngine.lpHints = lpHints
@@ -839,6 +848,7 @@ internal class ResumableMinimize(
             val admitted = slice.begin(sliceMillis, sliceNodes)
             repaidWork = slice.repaidWork
             if (!admitted) return null
+            if (lpHints?.observesChildCompletion == true) completionCensusGrants++
             if (scopedSearch && sliceNodes >= 0L) {
                 // Repeated optional LP passes must leave traversal work in the private grant.
                 val lpNodes = (sliceNodes / 2L).coerceAtMost(Long.MAX_VALUE / LP_WORK_PER_NODE)
@@ -2061,6 +2071,10 @@ internal class ResumableMinimize(
             val local = incumbents.current()
             if (params.valueSelector is SolutionGuided && (local != null || lpEngine.params.lpPlan.bounding)) {
                 pooledIncumbents?.poll()?.takeIf { local == null || it.objective < local.objective.display }?.let {
+                    if (completionCensusGrants == 2 && local == null) {
+                        completionCensusSawSecondGrantPeer = true
+                        sink.lp.observeDirectionalBranch("COMPLETION_PEER_${it.version}_${it.objective.toBits()}")
+                    }
                     val replay = local == null && replayPooledIncumbent
                     brancher.importPooledSolution(it.assignment, guideValues = true, replay = replay)
                     params.branchObserver.observeGuidance(PooledGuidanceKind.IMPORT) {

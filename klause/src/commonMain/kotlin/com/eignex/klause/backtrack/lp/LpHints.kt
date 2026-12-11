@@ -34,6 +34,7 @@ internal class LpHints(
     private val passiveValues = if (collect) LpPassiveValueChoice(applyAdvice, observe, charge) else null
     private val passiveCollection = if (collect) LpPassiveCollection(observe, charge) else null
     private var childCompletionOrder: LpChildCompletionOrder? = null
+    val observesChildCompletion: Boolean get() = childCompletionOrder != null
     private var completionPoint: LpRelaxation? = null
     private var passivePoint: LpRelaxation? = null
     private var passiveState: LpExactState? = null
