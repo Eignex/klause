@@ -492,7 +492,9 @@ separate parent snapshots.
 The ordinary variable supplies the reference score when both directions are
 reliable. An open candidate can replace it when its checked directional history
 predicts a strictly higher score at the retained LP point. An earned allowance
-can fund a floating query for missing directions of one observed challenger.
+can fund a floating query for missing directions of an observed challenger. Its
+latest compatible gains bound the score any additional check can support, and
+the highest eligible prospect receives the query.
 The same allowance funds initialization of the ordinary variable's missing
 directions until the first actionable child-order recommendation. The lower
 predicted gain leads the adjacent pair around the LP point. The search runner
