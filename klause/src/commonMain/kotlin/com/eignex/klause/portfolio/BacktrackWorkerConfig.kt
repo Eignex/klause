@@ -69,8 +69,13 @@ internal class BacktrackWorkerConfig(
         BacktrackWorkerConfig(recipe, zeroObjectivePricing, toleranceCheck, mode, onLpQuery, onGuidance, numericalLp,
             optimalityGap, onRootPoint, scopeFirstIntegerRow)
 
-    fun withIntegerRowLearning(scopeFirstRow: Boolean): BacktrackWorkerConfig =
-        BacktrackWorkerConfig(recipe.editing { it.copy(integerRowLearning = true) }, zeroObjectivePricing,
+    fun withIntegerRowLearning(scopeFirstRow: Boolean, workLimit: Long?): BacktrackWorkerConfig =
+        BacktrackWorkerConfig(recipe.editing { params ->
+            params.copy(
+                integerRowLearning = true,
+                arithmeticLearningWork = minOf(params.arithmeticLearningWork, workLimit ?: Long.MAX_VALUE),
+            )
+        }, zeroObjectivePricing,
             toleranceCheck, coreRefinement, onLpQuery, onGuidance, numericalLp, optimalityGap, onRootPoint,
             scopeFirstRow)
 
