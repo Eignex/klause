@@ -61,6 +61,7 @@ class BacktrackSolver internal constructor(
     private val nativeProjection: PropagationProblem?,
     internal val mixedIntegerBlockFastPath: Boolean,
     internal val scopeFirstIntegerRow: Boolean = false,
+    internal val lpFiniteBoundCensus: Boolean = false,
 ) : Solver<BacktrackParams>,
     Optimizer<BacktrackParams>,
     ResumableOptimizer<BacktrackParams>,

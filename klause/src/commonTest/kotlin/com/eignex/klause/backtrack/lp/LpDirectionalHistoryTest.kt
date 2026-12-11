@@ -11,6 +11,21 @@ import kotlin.test.assertTrue
 
 class LpDirectionalHistoryTest {
     @Test
+    fun `overlapping directional ranges preserve ordinary order`() {
+        val history = LpDirectionalHistory({})
+        val variable = VarRef.IntVar(0)
+        for ((down, up) in listOf(4.0 to 3.0, 7.0 to 6.0)) {
+            val parent = Any()
+            history.beginNode(0)
+            history.record(0.0, parent)
+            history.recordProbe(variable, 0.5, false, down, parent)
+            history.recordProbe(variable, 0.5, true, up, parent)
+        }
+
+        assertNull(history.preferSeparatedSmallerGain(variable, 0.5))
+    }
+
+    @Test
     fun `one parent cannot supply two reliability observations for a direction`() {
         val history = LpDirectionalHistory({})
         val variable = VarRef.IntVar(0)
