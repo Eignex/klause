@@ -24,11 +24,18 @@ internal class ReceiverWindowTrace(private val emit: (String) -> Unit) {
     fun incumbent(value: VerifiedIncumbent<Sample, Double>) {
         if (value.version == seenVersion) return
         seenVersion = value.version
-        val witness = value.assignment
+        record("read $slices ${value.version} ${value.objective} ${assignmentHash(value.assignment)}")
+    }
+
+    fun offered(witness: Sample, objective: Double, version: Long?) {
+        record("offer $slices $version $objective ${assignmentHash(witness)}")
+    }
+
+    private fun assignmentHash(witness: Sample): Long {
         var hash = 1L
         for (x in witness.ints) hash = combine(hash, x)
         for (x in witness.bools) hash = combine(hash, if (x) 1L else 0L)
-        record("read $slices ${value.version} ${value.objective} $hash")
+        return hash
     }
 
     fun pooledGuidance(site: String, version: Long, replay: Boolean) {

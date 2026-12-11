@@ -24,6 +24,7 @@ import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.StatelessSession
 import com.eignex.klause.solver.incumbent.CompletedEnginePublication
+import com.eignex.klause.solver.incumbent.Publication
 import com.eignex.klause.solver.incumbent.EvidenceCertificate
 import com.eignex.klause.solver.incumbent.IncumbentSource
 import com.eignex.klause.solver.incumbent.ModelIdentity
@@ -246,9 +247,10 @@ internal class BacktrackWorkerConfig(
                                 EvidenceCertificate.published(
                                     CompletedEnginePublication.Witness(producer, sample, value))
                             } else null
-                            matchedPools.offerSolution(
+                            val publication = matchedPools.offerSolution(
                                 evidenceModel, sample, value, certificate, consumer, params.cancellation,
                             )
+                            receiver?.offered(sample, value, (publication as? Publication.Installed)?.incumbent?.version)
                         }
                     },
                 )
