@@ -4,6 +4,7 @@ import com.eignex.klause.util.SparseSlices
 import com.eignex.koblas.DenseVector
 import com.eignex.koblas.SparseMatrix
 import com.eignex.util.arrays.binarySearchInt
+import com.eignex.util.arrays.lowerBoundInt
 
 internal data class TriangularSolveWork(
     val sparse: Boolean,
@@ -204,13 +205,20 @@ internal class HyperSparseSolve(
         val rhs = work.values[j]
         if (rhs == 0.0) return 0
         val column = matrix.columns[j]
-        val pivot = if (unitDiagonal) 1.0 else column[j]
-        val value = rhs / pivot
         // The diagonal is a solve, not a scatter contribution. CSC support is sorted.
-        var diagonal = 0
-        while (diagonal < column.count && column.indices[column.offset + diagonal] < j) diagonal++
+        val offset = column.offset
+        val diagonal = if (unitDiagonal) {
+            var split = 0
+            while (split < column.count && column.indices[offset + split] < j) split++
+            split
+        } else {
+            column.indices.lowerBoundInt(j, offset, offset + column.count) - offset
+        }
+        val hasDiagonal = diagonal < column.count && column.indices[offset + diagonal] == j
+        val pivot = if (unitDiagonal) 1.0 else if (hasDiagonal) column.values[offset + diagonal] else 0.0
+        val value = rhs / pivot
         work.scatter(-value, column, length = diagonal)
-        val after = diagonal + if (diagonal < column.count && column.indices[column.offset + diagonal] == j) 1 else 0
+        val after = diagonal + if (hasDiagonal) 1 else 0
         work.scatter(-value, column, start = after, length = column.count - after)
         work.set(j, value)
         val entries = (diagonal + column.count - after).toLong()
