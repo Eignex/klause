@@ -661,6 +661,7 @@ internal class KotlinBasisSolver private constructor(
         closed = true
         generation++
         denseBuilder = null
+        builder.releaseIncidence()
         cache = null
         columns = IntArray(0)
         unitRows = IntArray(0)
