@@ -1,5 +1,6 @@
 package com.eignex.klause.cli
 
+import com.eignex.klause.ir.SourceFormat
 import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -130,5 +131,13 @@ class AmplNlModeTest {
 
         assertTrue("s SATISFIABLE" in output.lines(), output)
         assertTrue("v x0=1" in output.lines(), output)
+    }
+
+    @Test
+    fun `native NL unboundedness should retain its verdict with a witness`() {
+        val protocol = LinearSourceOutput(format = SourceFormat.AMPL_NL)
+        protocol.onSolution("v x0=0", objective = null)
+
+        assertEquals("s UNBOUNDED", protocol.statusLine(Verdict.UNBOUNDED))
     }
 }

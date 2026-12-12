@@ -9,6 +9,7 @@ import com.eignex.klause.solver.pipeline.LinearSourceConclusion
 import com.eignex.klause.solver.pipeline.LinearSourceOutcome
 import com.eignex.klause.solver.pipeline.SourceAttachment
 import com.eignex.klause.solver.pipeline.SourceExecutionResult
+import com.eignex.klause.solver.result.QuadraticOptimizationResult
 import com.eignex.klause.solver.result.SolveStats
 import com.eignex.klause.solver.validation.LinearSourceWitness
 import com.eignex.util.numbers.BIG_ZERO
@@ -104,6 +105,7 @@ internal class LinearSourceOutput(
     private var bestObjective: Long? = null
     private var linearSource: LinearSourceOutcome? = null
     private var nativeOptimumExact = false
+    private var unattained: QuadraticOptimizationResult.UnattainedLimit? = null
 
     override fun onLinearSourceResult(result: SourceExecutionResult) {
         val qualified = result.linearSource ?: return
@@ -115,6 +117,23 @@ internal class LinearSourceOutput(
                 it.numRealVars == 0 || it.exactReals != null
             } == true
         } else qualified.nativeConclusion == LinearSourceConclusion.OPTIMAL
+    }
+
+    override fun onQuadraticResult(rendered: String?, result: QuadraticOptimizationResult) {
+        if (format != SourceFormat.AMPL_NL) return
+        unattained = result as? QuadraticOptimizationResult.UnattainedLimit
+    }
+
+    private fun unattainedMetadata(): List<String>? = unattained?.let { result ->
+        val minimize = result.sense == ObjectiveSense.MINIMIZE
+        val status = if (minimize) "unattained-infimum" else "unattained-supremum"
+        val direction = if (minimize) "lower" else "upper"
+        listOf(
+            "optimizationStatus=$status",
+            "objectiveBoundDirection=$direction",
+            "objectiveBound=${formatArithmeticObjective(SourceValue.Algebraic(result.bound.value))}",
+            "objectiveBoundStrict=${result.bound.strict}",
+        )
     }
 
     override fun onSolutionObjective(objective: Long?) {
@@ -183,7 +202,8 @@ internal class LinearSourceOutput(
 
         Verdict.UNSATISFIABLE -> "s UNSATISFIABLE"
 
-        Verdict.UNBOUNDED, Verdict.UNKNOWN -> "s UNKNOWN"
+        Verdict.UNBOUNDED -> if (format == SourceFormat.AMPL_NL && best != null) "s UNBOUNDED" else "s UNKNOWN"
+        Verdict.UNKNOWN -> "s UNKNOWN"
     }
 
     override fun lpStatisticPairs(stats: SolveStats): List<Pair<String, String>> {
@@ -204,6 +224,7 @@ internal class LinearSourceOutput(
     override fun keepStat(key: String): Boolean = true
 
     override fun completionMetadata(verdict: Verdict): List<String> {
+        unattainedMetadata()?.let { return it }
         linearSource?.let { source ->
             if (best == null) return emptyList()
             if (verdict == Verdict.OPTIMAL && source.conclusion == LinearSourceConclusion.OPTIMAL) {
