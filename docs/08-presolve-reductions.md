@@ -81,6 +81,9 @@ Singleton projection meters occurrence construction, row specialization, candida
 and rewrite scans through the invocation token in both lanes. It polls at bounded
 strides and before publishing each row with its reconstruction; an interrupted
 occurrence index supplies no projection, and completed rows survive a later stop.
+Both lanes share the row scan. A closed relaxing side pins the projected column
+at its domain endpoint and shifts the row bound. An open relaxing side removes
+the inequality and reconstructs the projected column from the remaining terms.
 
 ### Structural reductions
 

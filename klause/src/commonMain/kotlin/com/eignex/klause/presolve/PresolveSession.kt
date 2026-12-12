@@ -27,12 +27,6 @@ internal class PresolveDelta(
         get() = droppedIds.isEmpty() && addedFactors.isEmpty() && domains == null
 }
 
-/**
- * Integer-variable occurrence index over a pass's live factor list in CSR layout: the factors mentioning
- * `v` are the dense indices `offsets(v) until offsets(v + 1)` of `flat`, ascending.
- */
-class SharedIntOccurrence internal constructor(internal val offsets: IntArray, internal val flat: IntArray)
-
 // Persistent state of an incremental presolve run, so the round engine never rebuilds a `Problem` per
 // firing pass. Factors live in an append-only stable-id list (dropped slots become null, ids are never
 // reused), and one [PropagationState] serves the whole run because presolve never renumbers variables.
@@ -87,18 +81,7 @@ internal class PresolveSession(
     // a [PassDelta]'s droppedIndices (into that list) map back to the stable ids [apply] tombstones.
     private var liveIds: IntArray = emptyIntArray()
 
-    // Int-variable occurrence index keyed by stable factor id: `intOcc(v)` holds the stable ids of every
-    // live factor whose `Factor.intVars` contains `v`, in ascending-stable-id (= append) order, maintained
-    // O(delta) in [apply]. A tombstoned factor's id stays (filtered on read, its slot is null).
-    // Allocated lazily per variable: a model can declare millions of integer variables while only a few
-    // thousand ever occur in a factor, so allocating a list for every declared variable up front would
-    // dominate construction. A `null` slot is an empty list.
-    private val intOcc: Array<IntArrayList?> = arrayOfNulls(base.numIntVars)
-
-    // The dense [SharedIntOccurrence] view last handed out, and whether the factor set has changed since
-    // it was built. A round that changes nothing pays no occurrence-index rebuild.
-    private var occView: SharedIntOccurrence? = null
-    private var occDirty: Boolean = true
+    val occurrences = PresolveOccurrenceIndex(base.numIntVars, base.numBoolVars, factors)
 
     // The view [passInput] last built, reused until the working state changes. Most pass calls on a large
     // model fire nothing, so this skips most per-pass input reconstruction.
@@ -124,7 +107,6 @@ internal class PresolveSession(
     }
 
     init {
-        for (id in base.factors.indices) recordOccurrences(id, base.factors[id])
         // A base whose root bake proved infeasibility is adopted directly: re-propagating the whole factor
         // set to rediscover a known root conflict can cost seconds on wide domains. Otherwise establish the
         // fixpoint on the persistent state, priming the watcher/dirty machinery for incremental
@@ -134,11 +116,6 @@ internal class PresolveSession(
         } else if (propagate(allFactors = false) != null) {
             infeasible = true
         }
-    }
-
-    // Once per occurrence, matching a from-scratch CSR rebuild.
-    private fun recordOccurrences(id: Int, f: Factor) {
-        for (v in f.intVars) (intOcc[v] ?: IntArrayList(0).also { intOcc[v] = it }).add(id)
     }
 
     // Append-only logs of every factor add / drop, in application order, so a pass holding a saved
@@ -193,9 +170,7 @@ internal class PresolveSession(
     ): Boolean {
         if (mark == null || markStale(mark)) return true
         for (v in touchedIntVarsSince(mark)) {
-            val occurrences = intOcc[v] ?: continue
-            for (k in 0 until occurrences.size) {
-                val factor = factors[occurrences[k]] ?: continue
+            occurrences.forEachIntReader(v) { factor ->
                 token.charge(1L)
                 if (token()) return false
                 if (candidate(factor)) return true
@@ -236,9 +211,9 @@ internal class PresolveSession(
         if (!delta.isEmpty) inputDirty = true
         updateEntryUnits(delta.droppedIds, delta.addedFactors)
         if (!infeasible) snapshotFeasibleDomains()
-        if (delta.droppedIds.isNotEmpty() || delta.addedFactors.isNotEmpty()) occDirty = true
         for (id in delta.droppedIds) {
             factors[id]?.let {
+                occurrences.dropped(it)
                 droppedFactorLog.add(it)
                 droppedIdLog.add(id)
                 liveFactorCount--
@@ -254,7 +229,7 @@ internal class PresolveSession(
             factors.add(f)
             liveFactorCount++
             addedLog.add(fid)
-            recordOccurrences(fid, f)
+            occurrences.added(fid, f)
         }
         // Once infeasible, the factor changes above are still recorded (the materialized problem's bake
         // resurfaces the infeasibility) but the conflicted state must not be re-propagated. Thread the
@@ -353,35 +328,7 @@ internal class PresolveSession(
     }
 
     // Call only after [passInput], which fixes the [liveIds] this view is keyed against.
-    fun passOccurrence(): SharedIntOccurrence {
-        rebuildOccViewIfDirty()
-        return requireNotNull(occView)
-    }
-
-    // Ascending stable id maps to ascending dense index, matching a from-scratch CSR.
-    private fun rebuildOccViewIfDirty() {
-        if (!occDirty && occView != null) return
-        val denseOf = IntArray(factors.size) { -1 }
-        for (dense in liveIds.indices) denseOf[liveIds[dense]] = dense
-        val offsets = IntArray(base.numIntVars + 1)
-        for (v in 0 until base.numIntVars) {
-            var live = 0
-            val list = intOcc[v]
-            if (list != null) for (k in 0 until list.size) if (denseOf[list[k]] >= 0) live++
-            offsets[v + 1] = offsets[v] + live
-        }
-        val flat = IntArray(offsets[base.numIntVars])
-        val cursor = offsets.copyOf()
-        for (v in 0 until base.numIntVars) {
-            val list = intOcc[v] ?: continue
-            for (k in 0 until list.size) {
-                val dense = denseOf[list[k]]
-                if (dense >= 0) flat[cursor[v]++] = dense
-            }
-        }
-        occView = SharedIntOccurrence(offsets, flat)
-        occDirty = false
-    }
+    fun passOccurrence(): SharedIntOccurrence = occurrences.denseIntegers(liveIds)
 
     // Returns false iff this proved infeasibility.
     fun applyDelta(delta: PassDelta): Boolean {
@@ -444,13 +391,11 @@ internal class PresolveSession(
         liveFactorCount = root.factors.size
         // The stable-id space was rebuilt from scratch, so the occurrence lists — and any pass's replayable
         // change history — must be too; bumping the epoch forces a stale-marked pass to rescan.
-        for (v in 0 until base.numIntVars) intOcc[v]?.clear()
-        for (id in root.factors.indices) recordOccurrences(id, root.factors[id])
+        occurrences.reseed()
         addedLog.clear()
         droppedFactorLog.clear()
         droppedIdLog.clear()
         reseedEpoch++
-        occDirty = true
         accounting.flush()
         state = PropagationState(
             PropagationProblem.forMutablePresolve(root),

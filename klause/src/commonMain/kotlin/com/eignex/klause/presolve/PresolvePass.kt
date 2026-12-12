@@ -253,6 +253,15 @@ enum class PresolvePass(
         override fun applyFinite(problem: BakedProblem, ctx: PresolveContext) = Presolve.foldComparisonClauses(
             problem, ctx.objectiveBoolVars, ctx.cancellation, ctx.keepBinaryComparisons, ctx.objectiveIntVars,
         )
+
+        override fun applyIncremental(
+            problem: BakedProblem,
+            ctx: PresolveContext,
+            occurrences: PresolveOccurrenceIndex,
+        ) = Presolve.foldComparisonClauses(
+            problem, ctx.objectiveBoolVars, ctx.cancellation, ctx.keepBinaryComparisons, ctx.objectiveIntVars,
+            occurrences,
+        )
     },
 
     /**
@@ -647,6 +656,12 @@ enum class PresolvePass(
 
         else -> error("$name is a Stage.PROBLEM pass needing $capability but defines no finite form")
     }
+
+    internal open fun applyIncremental(
+        problem: BakedProblem,
+        ctx: PresolveContext,
+        occurrences: PresolveOccurrenceIndex,
+    ): PassDelta = applyFinite(problem, ctx)
 
     /** Where a pass runs. */
     enum class Stage {
