@@ -97,6 +97,18 @@ class AmoCliqueMergeTest {
     }
 
     @Test
+    fun `clique merging should preserve exclusions from repeated literals`() {
+        checkMerge(
+            3,
+            listOf(
+                atMostOne(pos(0), pos(0), pos(1)),
+                clause(neg(0), neg(2)),
+                clause(neg(1), neg(2)),
+            ),
+        )
+    }
+
+    @Test
     fun `an at-most-one clique plus a matching clause should fold into an exactly-one`() {
         val reduced = checkMerge(
             3,
