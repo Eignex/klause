@@ -97,7 +97,8 @@ are read without changing the model. The CLI uses ordinal column names and
 selects the reader by `.nl` or `--format nl`.
 
 Affine sources use the linear source pipeline. Polynomial bodies, logical
-constraints, common expressions and complementarity use the canonical polynomial
+constraints, common expressions, piecewise-linear terms and complementarity use the
+canonical polynomial
 source. Exponential, logarithmic, trigonometric and hyperbolic functions supported
 by the real-function theory capture the same expression graph with its conditional
 domains. Binary floating-point values retain their encoded precision in either

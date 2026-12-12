@@ -258,6 +258,45 @@ class AmplNlModeTest {
     }
 
     @Test
+    fun `an NL piecewise-linear term should keep its zero anchor between breakpoints`() {
+        val file = File.createTempFile("klause-nl", ".nl").apply {
+            writeText(
+                """
+                g3 1 1 0
+                 1 1 0 0 1
+                 1 0
+                 0 0
+                 1 0 0
+                 0 0 0 1
+                 0 0 0 0 0
+                 0 0
+                 0 0
+                 0 0 0 0 0
+                C0
+                o64
+                2
+                s1
+                n-1
+                s3
+                v0
+                r
+                4 -4
+                b
+                4 -2
+                """.trimIndent(),
+            )
+            deleteOnExit()
+        }
+
+        val output = captureStdout {
+            assertEquals(0, runCli(arrayOf("--exact", "-p", "1", "-e", "cp", file.absolutePath)))
+        }
+
+        assertTrue("s SATISFIABLE" in output.lines(), output)
+        assertTrue("v x0=-2" in output.lines(), output)
+    }
+
+    @Test
     fun `native NL unboundedness should retain its verdict with a witness`() {
         val protocol = LinearSourceOutput(format = SourceFormat.AMPL_NL, analytic = true)
 

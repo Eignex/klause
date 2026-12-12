@@ -90,22 +90,26 @@ internal class NlExpressions(
     }
 
     private fun arity(opcode: Int, line: NlLine): Int = when (opcode) {
-        15, 16, 34, 39, 40, 41, 43, 44, 45, 46 -> 1
-        0, 1, 2, 3, 5, 6, 20, 21, 22, 23, 24, 28, 29, 30, 73 -> 2
+        15, 16, 34, 39, 40, 41, 43, 44, 45, 46, 82 -> 1
+        0, 1, 2, 3, 5, 6, 20, 21, 22, 23, 24, 28, 29, 30, 62, 63, 66, 67, 68, 69, 73 -> 2
         35, 72 -> 3
-        11, 12, 54, 59, 60, 70, 71, 74 -> {
+        11, 12, 54, 59, 60, 64, 70, 71, 74, 75 -> {
             val arity = lines.read("NL operation arity", NlRecordKind.WORD)
             arity.size(1)
             val count = arity.count(0)
             if (count == 0 && opcode in setOf(11, 12, 60)) arity.error("NL operation has no operands")
-            count
+            if (opcode == 64) {
+                if (count !in 2..Int.MAX_VALUE / 2) arity.error("invalid NL slope count")
+                count * 2
+            } else count
         }
 
         else -> line.error("unsupported NL operation $opcode")
     }
 
     private fun evaluate(frame: Frame): ExpressionValue = when (frame.opcode) {
-        20, 21, 22, 23, 24, 28, 29, 30, 34, 70, 71, 72, 73, 74 -> ExpressionValue.Condition(logical(frame))
+        20, 21, 22, 23, 24, 28, 29, 30, 34, 62, 63, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75 ->
+            ExpressionValue.Condition(logical(frame))
         else -> ExpressionValue.Number(numeric(frame))
     }
 
@@ -163,8 +167,36 @@ internal class NlExpressions(
                 })
             }
 
+            64 -> piecewise(frame)
+            82 -> power(number(0), 2)
+
             else -> frame.line.error("unsupported numeric NL operation ${frame.opcode}")
         }
+    }
+
+    private fun piecewise(frame: Frame): PolynomialExpression {
+        val input = frame.values.last().number() as? PolynomialExpression.Variable
+            ?: frame.line.error("NL piecewise-linear terms require a variable operand")
+        fun coefficient(index: Int): BigFraction = rational(frame.values[index].number())
+            ?: frame.line.error("NL slopes and breakpoints must be constant")
+        var previousSlope = coefficient(0)
+        var previousBreak: BigFraction? = null
+        val terms = ArrayList<PolynomialExpression>()
+        terms += product(listOf(constant(previousSlope), input))
+        for (index in 1 until frame.values.lastIndex step 2) {
+            val breakpoint = coefficient(index)
+            if (previousBreak != null && breakpoint < previousBreak) {
+                frame.line.error("NL breakpoints must be nondecreasing")
+            }
+            val slope = coefficient(index + 1)
+            val difference = sum(listOf(input, constant(breakpoint.negated())))
+            val hinge = extremum(difference, ZERO, max = true)
+            val atZero = maxOf(breakpoint.negated(), BigFraction.ZERO)
+            terms += product(listOf(constant(slope - previousSlope), sum(listOf(hinge, constant(atZero.negated())))))
+            previousSlope = slope
+            previousBreak = breakpoint
+        }
+        return sum(terms)
     }
 
     private fun function(op: TranscendentalFunction, value: PolynomialExpression): PolynomialExpression {
@@ -197,11 +229,27 @@ internal class NlExpressions(
             72 -> if (hasNativeFunctions) functions.conditional(condition(0), condition(1), condition(2))
             else PolynomialRealLowering.conditional(condition(0), condition(1), condition(2))
             73 -> equivalent(condition(0), condition(1))
-            74 -> if (frame.values.size < 2) PolynomialRealFormula.Constant(true)
-            else PolynomialDistinct(frame.values.map(LocatedValue::number))
+            62, 63, 66, 67, 68, 69 -> countComparison(frame)
+            74, 75 -> {
+                val distinct = if (frame.values.size < 2) PolynomialRealFormula.Constant(true)
+                else PolynomialDistinct(frame.values.map(LocatedValue::number))
+                if (frame.opcode == 74) distinct else not(distinct)
+            }
 
             else -> frame.line.error("unsupported logical NL operation ${frame.opcode}")
         }
+    }
+
+    private fun countComparison(frame: Frame): PolynomialRealFormula {
+        val comparison = when (frame.opcode) {
+            62 -> PolynomialRelation.GE
+            63 -> PolynomialRelation.LE
+            67 -> PolynomialRelation.LT
+            68 -> PolynomialRelation.GT
+            else -> PolynomialRelation.EQ
+        }
+        val formula = relation(frame.values[1].number(), comparison, frame.values[0].number())
+        return if (frame.opcode == 69) not(formula) else formula
     }
 
     private class Frame(val line: NlLine, val opcode: Int, val arity: Int) {
