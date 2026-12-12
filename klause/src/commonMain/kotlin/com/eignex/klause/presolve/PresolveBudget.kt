@@ -134,7 +134,12 @@ class PresolveBudget(
 
         val minimumEntries = problem.rootConstructionEntries(problem.numFactors.toLong())
         if (minimumEntries > entriesAvailable()) return false
-        val entries = problem.rootConstructionEntries(entryUnits(problem.factors))
+        val entries = if (entryFactors === problem.factors) {
+            problem.rootConstructionEntries(cachedEntryUnits)
+        } else {
+            charge(problem.numFactors.toLong())
+            problem.rootConstructionEntries()
+        }
         return entries <= entriesAvailable()
     }
 
