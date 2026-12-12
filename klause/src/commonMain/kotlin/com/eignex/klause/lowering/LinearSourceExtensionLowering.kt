@@ -21,7 +21,8 @@ internal fun LinearSourceExtension.auxiliaryReals(tolerance: LinearExtensionTole
         else -> operands.size + 1
     }
 
-    is LinearSourceExtension.Extremum -> if (tolerance.valueBandSelectors == 0) 0 else 1
+    is LinearSourceExtension.Extremum, is LinearSourceExtension.Piecewise ->
+        if (tolerance.valueBandSelectors == 0) 0 else 1
     else -> 0
 }
 
@@ -42,7 +43,7 @@ internal fun LinearSourceExtension.selectors(tolerance: LinearExtensionTolerance
     is LinearSourceExtension.AbsoluteSum -> if (tolerance.unrestrictedValue) 0
     else operands.size * 2 + tolerance.valueBandSelectors
     is LinearSourceExtension.BooleanFold -> 0
-    is LinearSourceExtension.Piecewise -> if (segments.size == 1) 0 else segments.size
+    is LinearSourceExtension.Piecewise -> segmentSelectors + tolerance.valueBandSelectors
 }
 
 internal fun LinearSourceExtension.lower(
@@ -57,7 +58,7 @@ internal fun LinearSourceExtension.lower(
     is LinearSourceExtension.Extremum -> lowerSourceExtremum(columns, factors, nextSelector, nextReal, tolerance, stop)
     is LinearSourceExtension.AbsoluteSum -> lowerAbsoluteSum(columns, factors, nextSelector, nextReal, tolerance, stop)
     is LinearSourceExtension.BooleanFold -> lowerBooleanFold(columns, factors, stop)
-    is LinearSourceExtension.Piecewise -> lowerPiecewise(columns, factors, nextSelector, tolerance, stop)
+    is LinearSourceExtension.Piecewise -> lowerPiecewise(columns, factors, nextSelector, nextReal, tolerance, stop)
 
     is LinearSourceExtension.SemiRange -> {
         stop.charge(1L)
@@ -66,10 +67,12 @@ internal fun LinearSourceExtension.lower(
             val term = columns[column]
             factors.addInactiveBound(selector, term, tolerance.absolute)
             lower?.let { bound ->
-                factors += enabledBound(selector, true, term, LinearOp.GE, tolerance.shift(bound, upper = false))
+                val side = tolerance.shift(bound.fraction(), upper = false)
+                factors += enabledBound(selector, true, term, LinearOp.GE, side)
             }
             upper?.let { bound ->
-                factors += enabledBound(selector, true, term, LinearOp.LE, tolerance.shift(bound, upper = true))
+                val side = tolerance.shift(bound.fraction(), upper = true)
+                factors += enabledBound(selector, true, term, LinearOp.LE, side)
             }
             true
         }
@@ -135,11 +138,10 @@ internal class LinearExtensionTolerance(tolerance: SourceTolerance?) {
     }
 
     // A guarded branch can enter exact integer propagation before the float engine reads its row.
-    fun shift(bound: SemanticRational, upper: Boolean): BigFraction {
-        val value = bound.fraction()
-        val relativeSlack = relative * if (value.signum() < 0) value.negated() else value
+    fun shift(bound: BigFraction, upper: Boolean): BigFraction {
+        val relativeSlack = relative * if (bound.signum() < 0) bound.negated() else bound
         val slack = if (relativeSlack > absolute) relativeSlack else absolute
-        return if (upper) value + slack else value - slack
+        return if (upper) bound + slack else bound - slack
     }
 }
 
@@ -168,7 +170,7 @@ private fun LinearSourceExtension.Extremum.lowerSourceExtremum(
     return true
 }
 
-private fun LinearExtensionTolerance.lowerValueBand(
+internal fun LinearExtensionTolerance.lowerValueBand(
     result: Int,
     expected: Int,
     factors: MutableList<Factor>,

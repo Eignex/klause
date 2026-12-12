@@ -29,7 +29,8 @@ internal fun LinearSourceProblem.extensionViolation(
                 ?: return null
             is LinearSourceExtension.AbsoluteSum -> extension.violation(values, absolute, relative, stopped)
                 ?: return null
-            is LinearSourceExtension.Piecewise -> extension.violation(values, absolute, stopped) ?: return null
+            is LinearSourceExtension.Piecewise -> extension.violation(values, absolute, relative, stopped)
+                ?: return null
 
             is LinearSourceExtension.BooleanFold -> {
                 if (!extension.holds(values, stopped)) return null
@@ -131,7 +132,8 @@ internal fun LinearSourceProblem.extensionsPermitRecession(
 
             is LinearSourceExtension.Extremum -> extension.permitsRecession(base, direction, zeroSlack, relative,
                 ::stopped)
-            is LinearSourceExtension.Piecewise -> extension.permitsRecession(base, direction, zeroSlack)
+            is LinearSourceExtension.Piecewise -> extension.permitsRecession(base, direction, zeroSlack, relative,
+                ::stopped)
             is LinearSourceExtension.AbsoluteSum -> extension.permitsRecession(base, direction, zeroSlack, relative,
                 ::stopped)
             is LinearSourceExtension.BooleanFold -> true
@@ -196,7 +198,8 @@ private fun LinearSourceExtension.Extremum.permitsRecession(
 
 private fun LinearSourceExtension.Piecewise.violation(
     values: List<BigFraction>,
-    slack: BigFraction,
+    absolute: BigFraction,
+    relative: BigFraction,
     stopped: () -> Boolean,
 ): BigFraction? {
     val x = values[input]
@@ -208,11 +211,13 @@ private fun LinearSourceExtension.Piecewise.violation(
         val upper = segment.upper
         val lowerMiss = lower?.let { (it - x).positivePart() } ?: BigFraction.ZERO
         val upperMiss = upper?.let { (x - it).positivePart() } ?: BigFraction.ZERO
-        if (lowerMiss > slack || upperMiss > slack) continue
-        val valueMiss = (y - segment.value(x)).magnitude()
+        if (!withinBound(lower, lowerMiss, absolute, relative) || !withinBound(upper, upperMiss, absolute, relative)) {
+            continue
+        }
+        val valueMiss = valueMiss(y, segment.value(x), absolute, relative) ?: continue
         val boundMiss = if (lowerMiss > upperMiss) lowerMiss else upperMiss
         val miss = if (boundMiss > valueMiss) boundMiss else valueMiss
-        if (miss <= slack && (best == null || miss < best)) best = miss
+        if (best == null || miss < best) best = miss
     }
     return best
 }
@@ -220,12 +225,32 @@ private fun LinearSourceExtension.Piecewise.violation(
 private fun LinearSourceExtension.Piecewise.permitsRecession(
     base: List<BigFraction>,
     direction: List<BigFraction>,
-    slack: BigFraction,
+    absolute: BigFraction,
+    relative: BigFraction,
+    stopped: () -> Boolean,
 ): Boolean {
+    val x = base[input]
     val step = direction[input]
-    if (step.isZero) return direction[result].isZero
-    val ray = if (step.signum() > 0) segments.last() else segments.first()
-    return direction[result] == ray.slope * step && (base[result] - ray.value(base[input])).magnitude() <= slack
+    val output = LinearRayValue(base[result], direction[result])
+    for (segment in segments) {
+        if (stopped()) return false
+        if (!segment.containsTail(x, step, absolute, relative)) continue
+        val expected = LinearRayValue(segment.value(x), segment.slope * step)
+        if (output.withinValueBand(expected, absolute, relative)) return true
+    }
+    return false
+}
+
+private fun LinearSourceExtension.Piecewise.Segment.containsTail(
+    origin: BigFraction,
+    slope: BigFraction,
+    absolute: BigFraction,
+    relative: BigFraction,
+): Boolean = when (slope.signum()) {
+    -1 -> lower == null
+    1 -> upper == null
+    else -> withinBound(lower, lower?.let { (it - origin).positivePart() } ?: BigFraction.ZERO, absolute, relative) &&
+        withinBound(upper, upper?.let { (origin - it).positivePart() } ?: BigFraction.ZERO, absolute, relative)
 }
 
 private fun LinearSourceExtension.AbsoluteSum.violation(

@@ -95,4 +95,70 @@ class MipPiecewiseModeTest {
         assertTrue("o 7" in output.lines(), output)
         assertTrue("v MIN=3 Y=7 Z=6" in output.lines(), output)
     }
+
+    @Test
+    fun `relative tolerance should widen the value of an LP piecewise graph`() {
+        val file = File.createTempFile("klause-piecewise", ".lp").apply {
+            writeText(
+                """
+                Maximize y
+                Subject To
+                Bounds
+                    x = 1
+                Generals
+                    x
+                General Constraints
+                    y = PWL ( x ) : (0, 0) (2, 4)
+                End
+                """.trimIndent(),
+            )
+            deleteOnExit()
+        }
+
+        val output = captureStdout {
+            val options = arrayOf("-p", "1", "-e", "cp", "--source-absolute-tolerance", "0",
+                "--source-relative-tolerance", "1/3")
+            assertEquals(0, runCli(options + file.absolutePath))
+        }
+
+        assertTrue("o 4" in output.lines(), output)
+    }
+
+    @Test
+    fun `relative tolerance should admit a piecewise MPS segment near its endpoint`() {
+        val file = File.createTempFile("klause-piecewise", ".mps").apply {
+            writeText(
+                """
+                NAME STEP
+                OBJSENSE MAX
+                ROWS
+                 N OBJ
+                COLUMNS
+                 MARK0 'MARKER' 'INTORG'
+                 X OBJ 0
+                 MARK1 'MARKER' 'INTEND'
+                 Y OBJ 1
+                BOUNDS
+                 FX B X 5
+                GENCONS
+                 PWL GRAPH
+                 X Y
+                    0 0
+                    9 0
+                    9 9
+                    18 9
+                ENDATA
+                """.trimIndent(),
+            )
+            deleteOnExit()
+        }
+
+        val output = captureStdout {
+            val options = arrayOf("-p", "1", "-e", "cp", "--source-absolute-tolerance", "0",
+                "--source-relative-tolerance", "1/3")
+            assertEquals(0, runCli(options + file.absolutePath))
+        }
+
+        assertTrue("v X=6 Y=18" in output.lines(), output)
+    }
 }

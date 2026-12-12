@@ -43,6 +43,8 @@ extrapolation beyond the outer points. Repeated interior breakpoints admit each
 stated ordinate at the common input. Graphs with implicit extrapolation require
 distinct endpoints in the first and last pairs. An LP `Pwl` section states its
 outer slopes explicitly and admits steps at its outer breakpoints.
+Each finite segment endpoint uses tolerance scaled by its magnitude. The graph
+value uses the same absolute or relative band as an extremum.
 
 General constraints with a zero or Euclidean norm, a polynomial, power,
 exponential, logarithmic, logistic or trigonometric function use the exact
