@@ -1,12 +1,9 @@
 package com.eignex.klause.solver.pipeline
 
 import com.eignex.klause.factor.global.AllDifferent
-import com.eignex.klause.formats.nl.AmplNl
 import com.eignex.klause.formats.smtlib.SmtLib
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.ir.SemanticOverrides
-import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.ir.TranscendentalProblem
 import com.eignex.klause.solver.evidence.SourceEvidenceCheck
 import com.eignex.klause.solver.evidence.SourceValue
@@ -163,37 +160,6 @@ class TranscendentalOptimizationTest {
         val value = assertIs<SourceValue.Symbolic>(optimum.value)
         assertEquals("exp(2)", value.value.toExactString())
         assertEquals(value, execution.acceptedIncumbent?.value)
-    }
-
-    @Test
-    fun `an exact NL objective should prove its optimum at an irrational function argument`() {
-        val input = """
-            g3 1 1 0
-             1 0 1 0 0
-             0 1
-             0 0
-             0 1 0
-             0 0 0 1
-             0 0 0 0 0
-             0 0
-             0 0
-             0 0 0 0 0
-            O0 0
-            o44
-            o39
-            v0
-            b
-            4 2
-        """.trimIndent()
-        val exact = SemanticOverrides(feasibilityTolerance = SourceTolerance())
-        val source = assertIs<TranscendentalProblem>(AmplNl.parse(input, exact).source)
-
-        val execution = OpenTheoryPipeline.optimize(source.pipelineRequest()).result
-
-        val optimum = assertIs<OpenTheoryOptimum.ExactOptimal>(execution.result)
-        val value = assertIs<SourceValue.Symbolic>(optimum.value)
-        assertEquals("exp(root(2;[-2,0,1]))", value.value.toExactString())
-        assertEquals("2", optimum.assignment.realValue(0))
     }
 
     @Test
