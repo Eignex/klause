@@ -47,7 +47,9 @@ internal object RedundantConstraints {
         problem: Problem,
         cancellation: ExecutionControl,
         memo: SubsumeMemo? = null,
-    ): SourceDelta = reduce(problem, ColumnRanges.of(problem.intBounds), cancellation, memo?.subsets).asSourceDelta()
+    ): SourceDelta = reduce(
+        problem, ColumnRanges.of(problem.declaredIntDomains), cancellation, memo?.subsets,
+    ).asSourceDelta()
 
     fun intersectLinearRows(problem: Problem, cancellation: ExecutionControl = ExecutionControl.Never): PassDelta =
         SubsumeMemo(linearOnly = true).reconcile(problem, null, cancellation) ?: PassDelta()

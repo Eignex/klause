@@ -15,7 +15,6 @@ import com.eignex.klause.ir.RealConstants
 import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.UnitConsts
 import com.eignex.klause.model.PbOp
-import com.eignex.klause.presolve.PresolveShared
 import com.eignex.util.hash.splitmix64
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
@@ -25,6 +24,7 @@ import com.eignex.util.numbers.abs
 import com.eignex.util.numbers.div
 import com.eignex.util.numbers.fitsLong
 import com.eignex.util.numbers.gcd
+import com.eignex.util.numbers.gcdMagnitude
 import com.eignex.util.numbers.minus
 import com.eignex.util.numbers.plus
 import com.eignex.util.numbers.signum
@@ -194,7 +194,7 @@ internal sealed class ParallelVector(val size: Int) {
                     val coefficient = constants.coeff(index)
                     if (coefficient == 0L) return coalesced(row, visit)
                     if (coefficient == Long.MIN_VALUE) compact = false
-                    if (compact && gcd != 1L) gcd = PresolveShared.gcd(gcd, coefficient)
+                    if (compact && gcd != 1L) gcd = gcdMagnitude(gcd, coefficient).toLong()
                 } else if (exactCoeff(row, index).isZero) {
                     return coalesced(row, visit)
                 }
