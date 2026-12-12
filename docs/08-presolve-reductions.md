@@ -225,8 +225,10 @@ most eight, with separate candidate and literal visit caps. Completed edits rema
 equivalent against the live database, preserving every assignment and objective,
 including arithmetic-shared columns; counting needs no reconstruction.
 
-Implication harvesting probes live, unfixed Boolean candidates; an empty set builds
-no probe root. Mutual-implication cycles merge representatives and transitive binary
+Implication harvesting and finite probing share the propagation sweep over live,
+unfixed Boolean candidates. An empty set builds no probe root. Implication
+harvesting supplies presolve, local search and linear relaxation consumers.
+Mutual-implication cycles merge representatives and transitive binary
 clauses drop. Interrupted reachability restores candidate edges, and unfinished SCC
 discovery publishes no merges.
 
