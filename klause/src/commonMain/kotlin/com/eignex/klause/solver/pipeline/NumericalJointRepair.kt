@@ -60,6 +60,7 @@ internal class NumericalJointRepair(
     private var rootCenter: List<BigFraction>? = null
     private var proposal: ExactNeighborhoodCondition? = null
     private var band: BandAttempt? = null
+    private var bandLeaf: LeafToleranceModel? = null
     private var bandModel: BandModel? = null
     private var bandsUnavailable = false
     private val frontier = ArrayDeque<SourceCondition>()
@@ -214,8 +215,10 @@ internal class NumericalJointRepair(
         val attempt = requireNotNull(band)
         val checking = spending(lifetime or slice)
         val freshCaptureOfferPossible = funding.availableWork < maximumQueryWork
+        val leafWasReady = bandLeaf != null
         val bands = bandModel ?: captureBands(checking) ?: run {
-            if (retryBand(slice, freshCaptureOfferPossible)) return NumericalRepairStep.Paused
+            val leafReady = !leafWasReady && bandLeaf != null
+            if (retryBand(slice, freshCaptureOfferPossible || leafReady)) return NumericalRepairStep.Paused
             bandsUnavailable = true
             return finishBand()
         }
@@ -236,7 +239,7 @@ internal class NumericalJointRepair(
         }
         val accepted = sample != null && (cutoff == null || objective.evaluateExact(sample) < cutoff) &&
             !checking() && checkSource(sample, checking)
-        return if (accepted) {
+        return if (accepted && !checking()) {
             band = null
             NumericalRepairStep.Witness(requireNotNull(sample))
         } else if (retryBand(slice, freshValidationOfferPossible)) NumericalRepairStep.Paused else finishBand()
@@ -246,7 +249,7 @@ internal class NumericalJointRepair(
         slice() || (freshOfferPossible && funding.paused && !funding.exhausted)
 
     private fun captureBands(checking: ExecutionControl): BandModel? {
-        val leaf = requireNotNull(leafToleranceModel)(checking) ?: return null
+        val leaf = bandLeaf ?: requireNotNull(leafToleranceModel)(checking)?.also { bandLeaf = it } ?: return null
         val numerical = NumericalLinearModel.captureRepair(leaf.problem, leaf.objective, funding, checking)
             ?: return null
         if (numerical.context.coordinates.any { it.kind == SourceCoordinate.Kind.Boolean }) return null
