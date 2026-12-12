@@ -8956,6 +8956,8 @@ final class com.eignex.klause.formats.nl/AmplNlFormatException : com.eignex.klau
 }
 
 final class com.eignex.klause.formats.nl/AmplNlModel { // com.eignex.klause.formats.nl/AmplNlModel|null[0]
+    final val isNumericalPolynomial // com.eignex.klause.formats.nl/AmplNlModel.isNumericalPolynomial|{}isNumericalPolynomial[0]
+        final fun <get-isNumericalPolynomial>(): kotlin/Boolean // com.eignex.klause.formats.nl/AmplNlModel.isNumericalPolynomial.<get-isNumericalPolynomial>|<get-isNumericalPolynomial>(){}[0]
     final val objective // com.eignex.klause.formats.nl/AmplNlModel.objective|{}objective[0]
         final fun <get-objective>(): com.eignex.klause.ir/QuadraticObjectiveSpec? // com.eignex.klause.formats.nl/AmplNlModel.objective.<get-objective>|<get-objective>(){}[0]
     final val sense // com.eignex.klause.formats.nl/AmplNlModel.sense|{}sense[0]
@@ -8964,6 +8966,8 @@ final class com.eignex.klause.formats.nl/AmplNlModel { // com.eignex.klause.form
         final fun <get-source>(): com.eignex.klause.ir/SourceSemanticsOwner // com.eignex.klause.formats.nl/AmplNlModel.source.<get-source>|<get-source>(){}[0]
     final val variableCount // com.eignex.klause.formats.nl/AmplNlModel.variableCount|{}variableCount[0]
         final fun <get-variableCount>(): kotlin/Int // com.eignex.klause.formats.nl/AmplNlModel.variableCount.<get-variableCount>|<get-variableCount>(){}[0]
+
+    final fun toNumericalPolynomialSource(com.eignex.klause.util/ExecutionControl = ...): com.eignex.klause.ir/QuadraticSourceProblem? // com.eignex.klause.formats.nl/AmplNlModel.toNumericalPolynomialSource|toNumericalPolynomialSource(com.eignex.klause.util.ExecutionControl){}[0]
 }
 
 final class com.eignex.klause.formats.opb/OpbDocument { // com.eignex.klause.formats.opb/OpbDocument|null[0]
