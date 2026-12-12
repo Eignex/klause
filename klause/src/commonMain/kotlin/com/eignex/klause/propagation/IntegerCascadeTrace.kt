@@ -15,11 +15,33 @@ internal class IntegerCascadeTrace(private val work: () -> Long, private val emi
     private val firstSlice = ArrayList<String>()
     private var firstOmitted = 0
     private var lastBounds: LongArray? = null
+    private var matchedPinAttempt = false
+    private var visitedPin = false
 
     fun observesSelector(): Boolean = slices == 1 && firstLate != null
 
     fun selector(state: PropagationState, detail: String) {
         if (observesSelector()) recordFirst(state, "selector", detail)
+    }
+
+    fun observeNode(): Boolean = observesSelector() && work() in 2055L..2082L
+
+    fun node(state: PropagationState, detail: String) {
+        if (observeNode()) recordFirst(state, "node", detail)
+    }
+
+    fun skipSelectedPin(state: PropagationState, variable: Int, bound: Long): Boolean {
+        if (!matchedPinAttempt || visitedPin || !observesSelector() || variable != 251 || bound != 1L ||
+            work() != 2067L || state.currentLevel != 19 || state.currentFactor != 168 ||
+            state.intDomains[variable].min != 0L || state.intDomains[variable].max != 1L
+        ) return false
+        val factor = state.factorAt(state.currentFactor) as? LearnedIntegerPropagator ?: return false
+        val selected = firstLate ?: return false
+        if (rows[factor.row] != selected) return false
+        visitedPin = true
+        val skip = false
+        recordFirst(state, "pin-intervention", "factor=168 variable=251 lower=true bound=1 skip=$skip")
+        return skip
     }
 
     fun beginSlice() {
@@ -123,6 +145,9 @@ internal class IntegerCascadeTrace(private val work: () -> Long, private val emi
         }
         firstSlice.add("${firstSlice.size}|$kind|${work()}|${state.work}|${state.currentLevel}|${state.undoTop}|" +
             "$domain|$changes|$detail")
+        if (kind == "attempt") matchedPinAttempt = work() == 2066L && state.currentLevel == 0 &&
+            state.undoTop == 29 && domain == -679063690082841348L &&
+            detail == "IntAtLeast(variable=247, lower=1)"
     }
 
     private fun description(row: IntegerConflictRow): String =
