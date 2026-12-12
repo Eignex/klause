@@ -118,7 +118,9 @@ internal class NlExpressions(
 
             5 -> {
                 val exponent = rational(number(1))?.takeIf { it.den == BIG_ONE }?.num?.toString()?.toIntOrNull()
-                if (exponent == null || exponent < 0) frame.line.error("NL powers require a nonnegative integer exponent")
+                if (exponent == null || exponent < 0) {
+                    frame.line.error("NL powers require a nonnegative integer exponent")
+                }
                 power(number(0), exponent)
             }
 

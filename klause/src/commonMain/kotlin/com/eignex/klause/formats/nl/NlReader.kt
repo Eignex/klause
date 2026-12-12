@@ -155,7 +155,9 @@ internal class NlReader(private val lines: NlLines, private val semantics: Effec
     }
 
     private fun validateExpressions() {
-        if (logical.size != header.logicalRows) throw AmplNlFormatException("logical row count does not match the header")
+        if (logical.size != header.logicalRows) {
+            throw AmplNlFormatException("logical row count does not match the header")
+        }
         if (common.size != header.commonExpressions) {
             throw AmplNlFormatException("common expression count does not match the header")
         }
