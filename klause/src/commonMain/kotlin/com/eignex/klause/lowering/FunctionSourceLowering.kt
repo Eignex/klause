@@ -5,6 +5,7 @@ import com.eignex.klause.ir.PolynomialExpression
 import com.eignex.klause.ir.PolynomialRealFormula
 import com.eignex.klause.ir.PolynomialSelection
 import com.eignex.klause.ir.SourceBoolId
+import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.ir.TranscendentalDistinct
 import com.eignex.klause.ir.TranscendentalExpression
 import com.eignex.klause.ir.TranscendentalFormula
@@ -29,7 +30,9 @@ internal class FunctionSourceLowering(
     )
     private val definitions = HashMap<Int, Definition>()
     private val booleanDefinitions = HashMap<Int, BooleanConditional>()
+    private val auxiliaryReals = HashMap<Int, SourceRealId>()
     val boolCount: Int get() = originalBoolCount + booleanDefinitions.size
+    val auxiliaryCount: Int get() = auxiliaryReals.size
     val hasFunctions: Boolean get() = definitions.values.any { it is Definition.Function || it === Definition.Pi }
 
     fun function(function: TranscendentalFunction, argument: PolynomialExpression): PolynomialExpression {
@@ -48,6 +51,12 @@ internal class FunctionSourceLowering(
 
     fun capture(conditional: PolynomialConditional) {
         definitions[conditional.coordinate] = Definition.Conditional(conditional)
+    }
+
+    fun auxiliaryReal(): PolynomialExpression.Variable {
+        val variable = numeric.opaqueReal()
+        auxiliaryReals[variable.id.index] = SourceRealId(originalNumericCount + auxiliaryCount)
+        return variable
     }
 
     fun conditional(
@@ -161,8 +170,10 @@ internal class FunctionSourceLowering(
             )
             Definition.Pi -> TranscendentalExpression.Pi
             null -> {
-                require(node.id.index < originalNumericCount) { "missing original function source coordinate" }
-                TranscendentalExpression.Variable(node.id)
+                val coordinate = auxiliaryReals[node.id.index] ?: node.id.also {
+                    require(it.index < originalNumericCount) { "missing original function source coordinate" }
+                }
+                TranscendentalExpression.Variable(coordinate)
             }
         }
         is PolynomialExpression.Sum -> TranscendentalExpression.Sum(node.operands.map(expressions::getValue))
