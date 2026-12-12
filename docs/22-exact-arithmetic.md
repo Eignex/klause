@@ -5,6 +5,10 @@ values, numerical certificates and private workspace; callers own formula truth,
 strategy and publication. Kernels read no factors, finite domains or solver verdicts
 and charge work to the explicitly bound execution owner.
 
+The shared word-sized GCD returns the exact unsigned magnitude for signed
+operands. Difference edges, tableau cuts and congruence presolve convert that
+magnitude to signed storage where their admitted inputs guarantee it fits.
+
 `util.ArithmeticExecution` separates native work admission from cancellation
 checkpoints. An owned arithmetic operation uses a local cursor: floating proposal
 loops checkpoint after at most 256 admitted units, quadratic certification after at
