@@ -505,9 +505,8 @@ internal class PoolClauseExchange(
 
     override fun onRestart(session: PropagationSession) = metered {
         retainSession(session)
-        val replay = satReplay?.nextDrain(session, cursor)
-        val drained = if (replay != null) replay.entries
-        else if (pool.softLimitBytes == null) pool.drainSince(cursor) else pool.drainSinceFunded(
+        val drained = satReplay?.nextDrain(session, cursor, pool)
+            ?: if (pool.softLimitBytes == null) pool.drainSince(cursor) else pool.drainSinceFunded(
             cursor, { session.cancelRequested }, { session.chargeSharingWork(1L) },
         )
         if (drained == null) {
@@ -516,8 +515,8 @@ internal class PoolClauseExchange(
         }
         cursor = drained.cursor
         var imported = 0
-        val inspected = replay?.inspected ?: drained.clauses.size
-        var duplicates = inspected - drained.clauses.size
+        val inspected = drained.clauses.size
+        var duplicates = 0
         val before = session.work
         session.chargeSharingWork(inspected.toLong())
         var literalVisits = 0L
@@ -526,7 +525,7 @@ internal class PoolClauseExchange(
             // An arm's own clause, re-imported into a rebuilt session, earns it nothing.
             val from = drained.origins[i].takeIf { it != origin } ?: SharedClausePool.NO_ORIGIN
             val admitted = admit(c.key, session)
-            satReplay?.imported(c, from, admitted == true)
+            satReplay?.imported(i, c, from, admitted == true)
             if (admitted == true) {
                 literalVisits += c.boolLits.size + c.atomQuads.size / SharedClause.QUAD
                 session.importClause(c, from)
@@ -622,7 +621,7 @@ internal class PoolClauseExchange(
                 maxScratchEntries = pool.reclamationScratchEntries,
                 stableGenerationOnly = true,
                 cancelled = { session.cancelRequested },
-                charge = { session.chargeSharingWork(1L) },
+                charge = { chargePublicationWork(session) },
             )
             if (published >= 0) {
                 meter?.exported(SharingChannel.Clauses, published)
@@ -634,9 +633,14 @@ internal class PoolClauseExchange(
             fresh,
             origin,
             cancelled = { session.cancelRequested },
-            charge = { session.chargeSharingWork(1L) },
+            charge = { chargePublicationWork(session) },
         )
         meter?.exported(SharingChannel.Clauses, published)
+    }
+
+    private fun chargePublicationWork(session: PropagationSession) {
+        session.chargeSharingWork(1L)
+        satReplay?.publishedWork()
     }
 
     private fun exportLookup(session: PropagationSession): ((Long) -> Boolean?)? {
