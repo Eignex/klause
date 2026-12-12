@@ -4,9 +4,13 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.CheckedLongOverflowException
 
 // Bench applicability only. A checked integral LP optimum does not check finite domains or source factors.
-internal fun screenIntegralComponentOptima(model: LpModel, token: ExecutionControl): LongArray {
-    val grant = token.admission?.quotaAvailable ?: return LongArray(5)
-    if (grant <= 0L || token()) return LongArray(5)
+internal fun screenIntegralComponentOptima(
+    model: LpModel,
+    token: ExecutionControl,
+    checkPreparedScope: (IntArray, LongArray) -> Int?,
+): LongArray {
+    val grant = token.admission?.quotaAvailable ?: return LongArray(7)
+    if (grant <= 0L || token()) return LongArray(7)
     val projection = LpProjectionMeter(grant / 4L, 16L * 1024 * 1024, token)
     val component = try {
         componentLpSolverOrNull(model, token, projection,
@@ -25,18 +29,18 @@ internal fun screenIntegralComponentOptima(model: LpModel, token: ExecutionContr
         null
     } finally {
         token.charge(projection.work)
-    } ?: return LongArray(5)
+    } ?: return LongArray(7)
     return component.use {
         val solveWork = (grant - projection.work) / 2L
-        if (solveWork <= 0L || token()) return LongArray(5)
+        if (solveWork <= 0L || token()) return LongArray(7)
         val iterations = SimplexSolveControl.defaultPivotLimit(model.m, model.numVars)
             .coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
         component.queryAllowance = LpFloatAllowance(solveWork, iterations)
         try {
             component.solve()
-            component.checkedIntegralOptima(token)
+            component.checkedIntegralOptima(token, checkPreparedScope)
         } catch (_: CheckedLongOverflowException) {
-            LongArray(5)
+            LongArray(7)
         }
     }
 }

@@ -6,6 +6,8 @@ import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntDisjointSet
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
+import com.eignex.util.numbers.fitsLong
+import com.eignex.util.numbers.toLongExact
 
 // Blocks of columns coupled by shared rows solve as separate [LpModel]s and stitch into one full-model
 // [FloatLpResult]. Unlike a neighborhood restriction this is exact: no dropped row shares a variable with a kept one,
@@ -933,8 +935,11 @@ internal class ComponentLpSolver(
         return checkedLpWitness(model, point)
     }
 
-    internal fun checkedIntegralOptima(token: ExecutionControl): LongArray {
-        val counts = longArrayOf(parts.count { it.model.n > 0 }.toLong(), 0, 0, 0, 0)
+    internal fun checkedIntegralOptima(
+        token: ExecutionControl,
+        checkPreparedScope: (IntArray, LongArray) -> Int?,
+    ): LongArray {
+        val counts = longArrayOf(parts.count { it.model.n > 0 }.toLong(), 0, 0, 0, 0, 0, 0)
         if (isClosed || activeSolve != null || solvedExactState !== model.exactState || token()) return counts
         val results = blockResults ?: return counts
         val defaults = ReconstructionLimits()
@@ -957,6 +962,14 @@ internal class ComponentLpSolver(
             if (witness.primal.any { it.den != BIG_ONE }) continue
             counts[3]++
             counts[4] += part.model.n.toLong()
+            token.charge(2L * part.model.n)
+            if (token()) return counts
+            if (witness.primal.any { !it.num.fitsLong() }) continue
+            val point = LongArray(part.model.n) { witness.primal[it].num.toLongExact() }
+            val free = checkPreparedScope(part.cols, point) ?: continue
+            if (token()) return counts
+            counts[5]++
+            counts[6] += free.toLong()
         }
         return counts
     }

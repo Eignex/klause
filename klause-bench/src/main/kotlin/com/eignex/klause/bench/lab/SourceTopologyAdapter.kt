@@ -14,6 +14,7 @@ import com.eignex.klause.ir.ProblemSettings
 import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.presolve.PresolveBudget
+import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.solver.pipeline.ExecutionOperation
 import com.eignex.klause.solver.pipeline.FiniteEngine
 import com.eignex.klause.solver.pipeline.FinitePipeline
@@ -140,13 +141,18 @@ internal object SourceTopologySuite : BenchSuite {
             val relaxation = MpsLpAdmission.rootRelaxation(preparation.problem, preparation.objective, false, stop)
             put("root", MpsLpAdmission.shape(relaxation))
             check(!integralOptima || !numerical)
-            if (integralOptima && preparation.problem.numRealVars == 0 && !stop()) {
+            val finite = preparation.problem as? BakedProblem
+            if (integralOptima && finite != null && finite.numRealVars == 0 && !stop()) {
                 val model = relaxation.javaClass.getMethod("getModel").invoke(relaxation)
+                val variables = relaxation.javaClass.getMethod("getColVarId").invoke(relaxation) as IntArray
+                val booleans = relaxation.javaClass.getMethod("getColIsBool").invoke(relaxation) as BooleanArray
                 val run = Class.forName("com.eignex.klause.lp.engine.IntegralComponentOptimumScreenKt")
                     .methods.single { it.name.startsWith("screenIntegralComponentOptima") }
                 val before = budget.spent()
                 val grant = minOf(budget.remaining() / 8L, 32_000_000L)
-                val counts = run.invoke(null, model, budget.slice(grant) or stop) as LongArray
+                val token = budget.slice(grant) or stop
+                val scope = PreparedBlockWitness(finite, variables, booleans, token)
+                val counts = run.invoke(null, model, token, scope::check) as LongArray
                 put("integralOptima", buildJsonObject {
                     put("workOffered", grant)
                     put("workUsed", budget.spent() - before)
@@ -155,6 +161,8 @@ internal object SourceTopologySuite : BenchSuite {
                     put("certifiedOptima", counts[2])
                     put("integralOptima", counts[3])
                     put("integralOptimaColumns", counts[4])
+                    put("preparedScopeChecked", counts[5])
+                    put("unfixedPreparedCoordinates", counts[6])
                 })
             }
         }
