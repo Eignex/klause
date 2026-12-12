@@ -28,7 +28,7 @@ internal fun runSatReplay(
             val terminal = worker.withPublicationBatch(global) {
                 search.runSlice(token, slice.millis, slice.grant) { proposal ->
                     if (!stop) {
-                        replay.offered(search.work, (search as? SliceWorkAccounting)?.repaidWork ?: -1L)
+                        replay.offered(search.work)
                         val verdict = evidence.witness(worker, proposal.sample, proposal.objective)
                         when (verdict) {
                             is Verification.Accepted -> {
@@ -44,8 +44,14 @@ internal fun runSatReplay(
                     }
                 }
             }
-            if (stop || terminal != null || global()) break
-            replay.finish(search.work, (search as? SliceWorkAccounting)?.repaidWork ?: -1L)
+            // The preparation wrapper settles repayment after the search callback returns.
+            val repaid = (search as? SliceWorkAccounting)?.repaidWork ?: -1L
+            if (stop) {
+                replay.finishOfferSlice(repaid)
+                break
+            }
+            if (terminal != null || global()) break
+            replay.finish(search.work, repaid)
         }
     } catch (_: SatReplayMismatch) {
         best = null
