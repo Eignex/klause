@@ -146,7 +146,7 @@ private fun LinearSourceExtension.BooleanFold.lowerBooleanFold(
             if (index == 0) resultId else Term.intVar(terms[arguments[index - 1]])
         }
         val coefficients = IntArray(inputs.size) { if (it == 0) 1 else -1 }
-        factors += if (conjunction) Linear(coefficients, inputs, LinearOp.GE, 1L - arguments.size)
+        factors += if (conjunction) Linear(coefficients, inputs, LinearOp.GE, 1 - arguments.size)
         else Linear(coefficients, inputs, LinearOp.LE, 0)
     }
     return true
