@@ -83,14 +83,11 @@ internal class TranscendentalRelaxationModel(
     }
 
     private fun atom(source: TranscendentalFormula.Atom, guard: PolynomialRealFormula): PolynomialRealFormula {
-        val left = source.left as? TranscendentalExpression.Function
-        val right = source.right as? TranscendentalExpression.Function
-        if (left != null && right != null && left.function == right.function &&
-            (left.function == TranscendentalFunction.EXP || left.function == TranscendentalFunction.LOG)
-        ) {
-            val first = expression(left.argument, guard)
-            val second = expression(right.argument, guard)
-            if (left.function == TranscendentalFunction.LOG) {
+        val applications = source.comparedApplications()
+        if (applications?.increasing == true) {
+            val first = expression(applications.left, guard)
+            val second = expression(applications.right, guard)
+            if (applications.function == TranscendentalFunction.LOG) {
                 enforce(guard, relation(first, PolynomialRelation.GT, constant(BigFraction.ZERO)))
                 enforce(guard, relation(second, PolynomialRelation.GT, constant(BigFraction.ZERO)))
             }
@@ -173,6 +170,21 @@ internal class TranscendentalRelaxationModel(
             guard == PolynomialRealFormula.Constant(true))
         return value
     }
+}
+
+internal class ComparedTranscendentalApplications(
+    val function: TranscendentalFunction,
+    val left: TranscendentalExpression,
+    val right: TranscendentalExpression,
+) {
+    val increasing: Boolean get() = function == TranscendentalFunction.EXP || function == TranscendentalFunction.LOG
+}
+
+internal fun TranscendentalFormula.Atom.comparedApplications(): ComparedTranscendentalApplications? {
+    val left = left as? TranscendentalExpression.Function ?: return null
+    val right = right as? TranscendentalExpression.Function ?: return null
+    return if (left.function == right.function) ComparedTranscendentalApplications(left.function,
+        left.argument, right.argument) else null
 }
 
 internal data class TranscendentalApplication(

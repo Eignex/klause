@@ -1,15 +1,21 @@
 package com.eignex.klause.theory.transcendental
 
+import com.eignex.klause.arithmetic.polynomial.AlgebraicReal
+import com.eignex.klause.arithmetic.real.ExactRealValue
 import com.eignex.klause.arithmetic.transcendental.TranscendentalArithmetic
+import com.eignex.klause.arithmetic.transcendental.TranscendentalResourceLimit
 import com.eignex.klause.ir.PolynomialDistinct
 import com.eignex.klause.ir.PolynomialExpression
 import com.eignex.klause.ir.PolynomialRealFormula
+import com.eignex.klause.ir.PolynomialRelation
 import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.ir.TranscendentalDistinct
 import com.eignex.klause.ir.TranscendentalExpression
 import com.eignex.klause.ir.TranscendentalFormula
+import com.eignex.klause.ir.TranscendentalFunction
 import com.eignex.klause.lowering.PolynomialRealLowering.Companion.constant
 import com.eignex.klause.theory.qfnra.PolynomialAtom
+import com.eignex.klause.theory.qfnra.algebraicFixing
 import com.eignex.util.numbers.BigFraction
 
 internal fun polynomialProposal(
@@ -38,6 +44,49 @@ internal fun polynomialProposal(
         }
     }
     return PolynomialRealFormula.And(atoms)
+}
+
+internal class PolynomialObjectiveCutoff(val formula: PolynomialRealFormula, val coordinates: Int)
+
+internal fun algebraicObjectiveCutoff(
+    cutoff: TranscendentalFormula.Atom,
+    sourceCoordinates: Int,
+    arithmetic: TranscendentalArithmetic,
+): PolynomialObjectiveCutoff? {
+    require(cutoff.relation == PolynomialRelation.LT || cutoff.relation == PolynomialRelation.GT)
+    val applications = cutoff.comparedApplications()
+    val roots = AlgebraicCutoffRoots(sourceCoordinates, arithmetic)
+    val left = polynomial(applications?.left ?: cutoff.left, arithmetic, roots::coordinate) ?: return null
+    val right = polynomial(applications?.right ?: cutoff.right, arithmetic, roots::coordinate) ?: return null
+    if (roots.count == sourceCoordinates) return null
+    val relations = roots.relations
+    if (applications?.function == TranscendentalFunction.LOG) {
+        val zero = constant(BigFraction.ZERO)
+        relations += PolynomialRealFormula.Atom(left, PolynomialRelation.GT, zero)
+        relations += PolynomialRealFormula.Atom(right, PolynomialRelation.GT, zero)
+    }
+    // Equal arguments cannot strictly improve any defined application of the same function.
+    val relation = if (applications?.increasing == false) PolynomialRelation.NE else cutoff.relation
+    relations += PolynomialRealFormula.Atom(left, relation, right)
+    return PolynomialObjectiveCutoff(PolynomialRealFormula.And(relations), roots.count)
+}
+
+private class AlgebraicCutoffRoots(first: Int, private val arithmetic: TranscendentalArithmetic) {
+    private val roots = HashMap<AlgebraicReal, PolynomialExpression.Variable>()
+    val relations = ArrayList<PolynomialRealFormula>()
+    var count: Int = first
+        private set
+
+    fun coordinate(value: ExactRealValue): PolynomialExpression? {
+        val root = value.algebraic ?: return null
+        root.rational?.let { return constant(it) }
+        return roots.getOrPut(root) {
+            if (count == Int.MAX_VALUE) throw TranscendentalResourceLimit()
+            val coordinate = PolynomialExpression.Variable(SourceRealId(count++))
+            relations += algebraicFixing(coordinate, root, arithmetic::step)
+            coordinate
+        }
+    }
 }
 
 internal fun polynomialRegion(
@@ -74,6 +123,7 @@ internal fun polynomialRegion(
 private fun polynomial(
     expression: TranscendentalExpression,
     arithmetic: TranscendentalArithmetic,
+    exactValue: ((ExactRealValue) -> PolynomialExpression?)? = null,
 ): PolynomialExpression? {
     val values = HashMap<TranscendentalExpression, PolynomialExpression>()
     val pending = ArrayDeque<Pair<TranscendentalExpression, Boolean>>()
@@ -96,6 +146,7 @@ private fun polynomial(
         values[node] = when (node) {
             is TranscendentalExpression.Constant -> node.value
             is TranscendentalExpression.Variable -> PolynomialExpression.Variable(node.id)
+            is TranscendentalExpression.ExactValue -> exactValue?.invoke(node.value) ?: return null
             is TranscendentalExpression.Sum -> PolynomialExpression.Sum(children.map(values::getValue))
             is TranscendentalExpression.Product -> PolynomialExpression.Product(children.map(values::getValue))
             is TranscendentalExpression.Power -> PolynomialExpression.Power(values.getValue(node.base), node.exponent)

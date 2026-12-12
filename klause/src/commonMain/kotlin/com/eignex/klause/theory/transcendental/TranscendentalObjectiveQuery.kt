@@ -24,7 +24,7 @@ internal class TranscendentalObjectiveQuery(
 
     val hasNonrationalCutoff: Boolean get() = cutoff?.let { it.rational == null } == true
 
-    fun cutoffFormula(source: TranscendentalFormula, step: () -> Unit): TranscendentalFormula? {
+    fun cutoffFormula(source: TranscendentalFormula, step: () -> Unit): TranscendentalFormula.Atom? {
         val value = cutoff ?: return null
         val rational = value.rational
         val bound = if (rational == null) value.expression.closedExpression(step)

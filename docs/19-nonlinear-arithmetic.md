@@ -749,7 +749,11 @@ Optimization uses one traversal worker. MIXED selects that arm automatically.
 Each accepted value sets a strict cutoff in the original objective direction.
 An exact symbolic cutoff retains its closed expression. The relaxation can
 expose required objective definitions and share applications whose arguments
-are fixed by required equalities. Declared endpoints can propose additional
+are fixed by required equalities. Polynomial completion can bind an algebraic
+cutoff argument by its defining polynomial and isolating interval. Identical
+functions require different arguments for strict improvement. Exponential and
+logarithmic comparisons also preserve the order of the arguments.
+Declared endpoints can propose additional
 incumbents, which undergo the complete original-source check.
 The next query enforces that cutoff in the LP relaxation and checks it again on
 the repaired source point. Interpolation from an incumbent toward an LP proposal
