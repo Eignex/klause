@@ -499,6 +499,10 @@ predicts a strictly higher score at the retained LP point. An earned allowance
 can fund a floating query for missing directions of an observed challenger. Its
 latest compatible gains bound the score any additional check can support, and
 the highest eligible prospect receives the query.
+During the initial counted portfolio slice, strong side initialization requires
+a recent compatible checked parent for the same fractional variable with a
+different bound. A repeated variable admits a probe, and reliable gains still
+come from checked children at distinct parents.
 The same allowance funds initialization of the ordinary variable's missing
 directions until the first candidate would reverse the ordinary order.
 Discarding duplicate evidence at that decision also retires side initialization.

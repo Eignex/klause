@@ -10,6 +10,8 @@ import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.solver.search.VarRef
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.util.collections.MutableIntObjectMap
+import com.eignex.util.collections.storage.referenceCapacity
 import com.eignex.util.numbers.magnitudeBitLength
 import kotlin.math.floor
 import kotlin.math.nextDown
@@ -20,6 +22,7 @@ internal class LpCheckedDirectionalHistory(
     private val observe: (String) -> Unit,
     private val charge: (Long) -> Unit,
 ) {
+    private class OpeningPoint(val anchor: Any, val bound: Double, val visit: Long)
     private class PaidParent(val variable: VarRef, val anchor: Any, val model: ExactLpModel, val bound: Double)
     private class PaidTransition(val previous: PaidParent, val latest: PaidParent, val remainingWork: Long)
 
@@ -28,6 +31,8 @@ internal class LpCheckedDirectionalHistory(
     private var point: LpRelaxation? = null
     private var optimalPoint: LpRelaxation? = null
     private var initializedParent: Any? = null
+    private var openingSlice = false
+    private var openingPoints: MutableIntObjectMap<OpeningPoint>? = null
     private var paidParent: PaidParent? = null
     private var paidTransition: PaidTransition? = null
     private var probeWork = 0L
@@ -39,6 +44,11 @@ internal class LpCheckedDirectionalHistory(
     private var expectedFirst: SearchDecision? = null
     private var proposedVariable: VarRef? = null
     private var expectedVariableAlternatives: List<SearchDecision>? = null
+
+    fun setOpeningSlice(opening: Boolean) {
+        openingSlice = opening
+        if (!opening) openingPoints = null
+    }
 
     fun beginNode(depth: Int, bound: Double) {
         cutoff = bound
@@ -62,6 +72,7 @@ internal class LpCheckedDirectionalHistory(
         val previous = scope
         if (previous == null || !compatible(previous, relaxation)) {
             history.clear(report = previous != null)
+            openingPoints = null
             paidParent = null
             paidTransition = null
             scope = relaxation
@@ -235,7 +246,9 @@ internal class LpCheckedDirectionalHistory(
         val secondIsUp = side(variable, second, split) ?: return alternatives
         if (firstIsUp == secondIsUp) return alternatives
         if (!probesRetired && current === optimalPoint && !history.estimate(variable, value).isFinite()) {
-            initialize(engine, current, variable, value)
+            if (!openingSlice || openingProbeAdmitted(current, variable, value - split, value)) {
+                initialize(engine, current, variable, value)
+            }
         }
         if (!history.hasValueHistory || !engine.ownsCheckedBranchPoint(current.model) ||
             engine.params.cancellation()
@@ -254,6 +267,31 @@ internal class LpCheckedDirectionalHistory(
         report("SIDE_PROPOSAL")
         expectedFirst = if (apply) second else first
         return if (apply) listOf(second, first) else alternatives
+    }
+
+    private fun openingProbeAdmitted(
+        current: LpRelaxation, variable: VarRef, fraction: Double, value: Double,
+    ): Boolean {
+        if (minOf(fraction, 1.0 - fraction) <= 1e-6 || (variable is VarRef.Bool && value !in 0.0..1.0)) {
+            return false
+        }
+        val anchor = current.model.exactState?.boundSnapshotIdentity ?: return false
+        charge(8L)
+        val bound = history.parentBound
+        val key = when (variable) {
+            is VarRef.Bool -> variable.varId.inv()
+            is VarRef.IntVar -> variable.varId
+        }
+        val existing = openingPoints
+        val points = existing ?: MutableIntObjectMap<OpeningPoint>().also { openingPoints = it }
+        val previous = points[key]
+        val capacity = existing?.referenceCapacity ?: 0
+        points[key] = OpeningPoint(anchor, bound, history.visit)
+        if (points.referenceCapacity != capacity) charge(3L * points.referenceCapacity + points.size)
+        val admitted = previous != null && previous.anchor !== anchor && history.isRecentVisit(previous.visit) &&
+            (bound < previous.bound.nextDown() || bound > previous.bound.nextUp())
+        report(if (admitted) "OPENING_PROBE_RECURRENCE" else "OPENING_PROBE_DEFERRED")
+        return admitted
     }
 
     private fun side(variable: VarRef, decision: SearchDecision, split: Double): Boolean? =
@@ -398,6 +436,7 @@ internal class LpCheckedDirectionalHistory(
 
     fun clear() {
         if (scope != null) history.clear()
+        openingPoints = null
         scope = null
         point = null
         optimalPoint = null

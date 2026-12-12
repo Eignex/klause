@@ -207,6 +207,7 @@ internal class ResumableMinimize(
 
     private var clausePrimal: MonotoneClausePrimal? = null
     private var clausePrimalStarted = false
+    private var hasRunPortfolioSlice = false
     private var clausePrimalCandidate: Sample? = null
 
     // The slice allowance includes LP and propagation work, so costly nodes consume more of a slice; atomic
@@ -830,6 +831,10 @@ internal class ResumableMinimize(
             val admitted = slice.begin(sliceMillis, sliceNodes)
             repaidWork = slice.repaidWork
             if (!admitted) return null
+            if (pausable && !scopedSearch) {
+                lpHints?.setOpeningNumericalSlice(!hasRunPortfolioSlice && sliceNodes >= 0L)
+                hasRunPortfolioSlice = true
+            }
             if (scopedSearch && sliceNodes >= 0L) {
                 // Repeated optional LP passes must leave traversal work in the private grant.
                 val lpNodes = (sliceNodes / 2L).coerceAtMost(Long.MAX_VALUE / LP_WORK_PER_NODE)
