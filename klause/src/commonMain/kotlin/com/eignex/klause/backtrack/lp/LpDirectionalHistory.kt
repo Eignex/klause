@@ -11,6 +11,7 @@ internal class LpDirectionalHistory(
     private val maxAge: Long = 256L,
     private val charge: (Long) -> Unit = {},
 ) {
+    class Disagreement(val up: Boolean, val older: Any, val latest: Any, val oldGain: Double, val newGain: Double)
     private class Direction {
         var count = 0
         var latest = 0.0
@@ -77,6 +78,22 @@ internal class LpDirectionalHistory(
     val retainedEntries: Int get() = gains.size + parentCount
 
     val parentBound: Double get() = objective
+
+    val traceVisit: Long get() = stamp
+
+    fun traceDisagreement(variable: VarRef): Disagreement? {
+        val samples = gains[variable] ?: return null
+        val oldest = stamp - maxAge
+        if (samples.down.count < RELIABILITY || samples.up.count < RELIABILITY ||
+            samples.down.previousStamp < oldest || samples.up.previousStamp < oldest ||
+            samples.down.stable == samples.up.stable
+        ) return null
+        val up = !samples.up.stable
+        val direction = if (up) samples.up else samples.down
+        val older = direction.previousScope ?: return null
+        val latest = direction.latestScope ?: return null
+        return Disagreement(up, older, latest, direction.previous, direction.latest)
+    }
 
     val hasReliableHistory: Boolean get() = reliableStamp >= 0L && stamp - reliableStamp <= maxAge
 

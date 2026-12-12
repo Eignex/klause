@@ -39,6 +39,8 @@ internal class LpCheckedDirectionalHistory(
     private var expectedFirst: SearchDecision? = null
     private var proposedVariable: VarRef? = null
     private var expectedVariableAlternatives: List<SearchDecision>? = null
+    private val tracePaid = HashMap<Any, ExactLpModel>()
+    private var traceScope = 0
 
     fun beginNode(depth: Int, bound: Double) {
         cutoff = bound
@@ -61,6 +63,8 @@ internal class LpCheckedDirectionalHistory(
         charge(4L)
         val previous = scope
         if (previous == null || !compatible(previous, relaxation)) {
+            tracePaid.clear()
+            traceScope++
             history.clear(report = previous != null)
             paidParent = null
             paidTransition = null
@@ -112,6 +116,7 @@ internal class LpCheckedDirectionalHistory(
         engine: LpEngine, session: PropagationSession, baseline: VarRef, value: (VarRef) -> Double,
     ): VarRef {
         val current = point ?: return baseline
+        traceDisagreements(engine, session, current, baseline, value)
         if (!history.hasReliableHistory || !engine.ownsCheckedBranchPoint(current.model) ||
             engine.params.cancellation()
         ) return baseline
@@ -308,8 +313,17 @@ internal class LpCheckedDirectionalHistory(
         ) { metrics ->
             probeWork += metrics.work
             metrics.decline?.let { report("PROBE_DECLINE_" + it.name) }
-        } ?: return
+        }
+        if (variable == TRACE_FIRST || variable == TRACE_SECOND) {
+            println(
+                "c relay-paid ${tracePoint()} variable=${variable.varId} direction=$missing " +
+                    "anchor=${anchor.hashCode()} value=$value parent=${history.parentBound} cutoff=$cutoff " +
+                    "down=${checked?.down} up=${checked?.up} allowance=$allowance work=${probeWork - beforeCheck}",
+            )
+        }
+        checked ?: return
         if (!engine.ownsCheckedBranchPoint(current.model) || engine.params.cancellation()) return
+        if (variable == TRACE_FIRST || variable == TRACE_SECOND) tracePaid[anchor] = state.model
         checked.down?.let { history.recordProbe(variable, value, false, it, anchor) }
         checked.up?.let { history.recordProbe(variable, value, true, it, anchor) }
         if (retainDeductions && checked.down != null && checked.up != null && history.hasRecentPair(variable, anchor)) {
@@ -373,6 +387,45 @@ internal class LpCheckedDirectionalHistory(
     private fun sameSide(before: ExactLpSide?, after: ExactLpSide?): Boolean =
         before?.number == after?.number && before?.strict == after?.strict
 
+    private fun tracePoint(): String = "search=${hashCode()} scope=$traceScope visit=${history.traceVisit}"
+
+    private fun traceDisagreements(
+        engine: LpEngine, session: PropagationSession, current: LpRelaxation, ordinary: VarRef,
+        valueAt: (VarRef) -> Double,
+    ) {
+        if (current !== optimalPoint || !engine.ownsCheckedBranchPoint(current.model) || engine.params.cancellation()) return
+        val state = current.model.exactState ?: return
+        val anchor = state.boundSnapshotIdentity
+        for (variable in TRACE_VARIABLES) {
+            val pair = history.traceDisagreement(variable) ?: continue
+            val value = valueAt(variable)
+            val fraction = value - floor(value)
+            val fractional = value.isFinite() && minOf(fraction, 1.0 - fraction) > 1e-6
+            val open = session.needsIntDecision(variable.varId)
+            val distinctTokens = pair.older !== anchor && pair.latest !== anchor
+            val allowance = if (fractional && open && distinctTokens) probeAllowance(engine) else -1L
+            val olderChanges = if (allowance >= MIN_WORK) traceDifferences(tracePaid[pair.older], state.model) else -1
+            val latestChanges = if (allowance >= MIN_WORK) traceDifferences(tracePaid[pair.latest], state.model) else -1
+            println(
+                "c relay-disagreement ${tracePoint()} variable=${variable.varId} ordinary=$ordinary " +
+                    "up=${pair.up} older=${pair.older.hashCode()} latest=${pair.latest.hashCode()} " +
+                    "anchor=${anchor.hashCode()} gains=${pair.oldGain},${pair.newGain} value=$value " +
+                    "open=$open fractional=$fractional allowance=$allowance cutoff=$cutoff " +
+                    "olderChanges=$olderChanges latestChanges=$latestChanges",
+            )
+        }
+    }
+
+    private fun traceDifferences(before: ExactLpModel?, after: ExactLpModel): Int {
+        if (before == null || before.numVars != after.numVars) return -1
+        return (0 until after.numVars).count { index ->
+            val a = before.column(index)
+            val b = after.column(index)
+            a.origin != b.origin || !sameSide(a.bounds.lower, b.bounds.lower) ||
+                !sameSide(a.bounds.upper, b.bounds.upper)
+        }
+    }
+
     private fun compareWork(before: ExactLpNumber?, after: ExactLpNumber?): Long {
         if (before === after || before == null || after == null) return 0L
         val a = before.value
@@ -397,6 +450,7 @@ internal class LpCheckedDirectionalHistory(
     }
 
     fun clear() {
+        tracePaid.clear()
         if (scope != null) history.clear()
         scope = null
         point = null
@@ -413,6 +467,9 @@ internal class LpCheckedDirectionalHistory(
     private fun report(stage: String) = observe("NUMERICAL_CHECKED_HISTORY_" + stage)
 
     private companion object {
+        val TRACE_FIRST = VarRef.IntVar(25)
+        val TRACE_SECOND = VarRef.IntVar(29)
+        val TRACE_VARIABLES = arrayOf(TRACE_FIRST, TRACE_SECOND)
         const val APPLY_VARIABLE = true
         const val WORK_SHARE = 32L
         const val TARGET_WORK = 8L
