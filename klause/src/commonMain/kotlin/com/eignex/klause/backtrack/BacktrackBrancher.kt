@@ -126,7 +126,7 @@ internal class BacktrackBrancher(
     }
 
     override fun onAttempt(decision: SearchDecision, context: SearchContext) {
-        firstIncumbentTrace?.record("attempt") { decision.guidanceText() }
+        firstIncumbentTrace?.attempt(decision)
         branchObserver?.onAttempt(decision, context)
         branchObserver.observeGuidance(PooledGuidanceKind.ATTEMPT) {
             PooledGuidanceObservation(PooledGuidanceKind.ATTEMPT, hint != null,

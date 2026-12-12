@@ -1,9 +1,12 @@
 package com.eignex.klause.backtrack
 
+import com.eignex.klause.factor.codec.FactorCodecs
+import com.eignex.klause.propagation.ArithmeticLearningTrace
 import com.eignex.klause.propagation.ConflictAnalyzer
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.solver.search.LearnedKind
 import com.eignex.klause.solver.search.LearnedStage
+import com.eignex.klause.solver.search.SearchDecision
 
 internal class FirstIncumbentTrace(
     private val session: () -> PropagationSession,
@@ -15,6 +18,51 @@ internal class FirstIncumbentTrace(
     private var complete = false
     private var matchedConflict = false
     private var observedAttachment = false
+    private var proof: ArithmeticLearningTrace? = null
+
+    fun attempt(decision: SearchDecision) {
+        finishProof()
+        record("attempt") { decision.guidanceText() }
+        if (events.size != 112 || work() != 80L || decision !is SearchDecision.IntAtLeast ||
+            decision.variable != 43 || decision.lower != 1L
+        ) return
+        val native = session()
+        val state = native.explanationState
+        if (native.decisionLevel != 55 || native.work != 19027L || state.undoTop != 217) return
+        check(state.arithmeticLearningTrace == null)
+        proof = ArithmeticLearningTrace(maxEvents = 1024, maxWords = 65536, integerProofOnly = true).apply {
+            captureFirstInteger = true
+            captureFirstIntegerAttachment = true
+        }
+        state.arithmeticLearningTrace = proof
+    }
+
+    private fun finishProof() {
+        val captured = proof ?: return
+        val state = session().explanationState
+        state.arithmeticLearningTrace = null
+        proof = null
+        emit("proof-summary truncated=${captured.truncated} cause=${captured.truncationCause} " +
+            "events=${captured.events.size} omittedPayloads=${captured.omittedPayloads} baseFactors=${state.baseFactorCount}")
+        for (event in captured.events) {
+            emit("proof-event ${event.kind} ${event.data.joinToString(",")}")
+        }
+        val factorIds = captured.events.mapNotNull { event ->
+            when (event.kind) {
+                "analysis.seed" -> event.data[0].toInt()
+                "integer.eliminate" -> event.data[1].toInt()
+                else -> null
+            }
+        }.distinct()
+        for (factor in factorIds) {
+            if (factor !in 0 until state.baseFactorCount) continue
+            emit("proof-prepared-factor $factor ${FactorCodecs.builtin.encodeToJsonElement(state.problem.factors[factor])}")
+        }
+        val bounds = (0 until state.problem.numIntVars).joinToString(",") { variable ->
+            state.problem.intDomainOrNull(variable)?.let { "$variable:${it.min}:${it.max}" } ?: "$variable:open"
+        }
+        emit("proof-declared-box $bounds")
+    }
 
     fun record(kind: String, detail: () -> String) {
         if (complete) return
@@ -62,6 +110,7 @@ internal class FirstIncumbentTrace(
 
     fun publish(objective: Double) {
         if (complete) return
+        finishProof()
         record("incumbent") { objective.toString() }
         complete = true
         emit("size|${events.size}|$omitted")
