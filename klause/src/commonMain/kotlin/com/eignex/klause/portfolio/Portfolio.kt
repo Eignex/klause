@@ -661,7 +661,8 @@ class Portfolio(
                             else -> {
                                 val sliceWork = if (checkpoint == null) claim.handleNodes else {
                                     val startupLeft = minOf(checkpoint.sliceWork,
-                                        (checkpoint.workLimit - handle.work).coerceAtLeast(1L))
+                                        checkpoint.workLimit - handle.work,
+                                        checkpoint.decisionWorkLeft() ?: Long.MAX_VALUE).coerceAtLeast(0L)
                                     if (claim.handleNodes < 0L) startupLeft else minOf(startupLeft, claim.handleNodes)
                                 }
                                 handle.runSlice(run.token, millis, sliceWork) { accept(claim, it) }
@@ -705,18 +706,24 @@ class Portfolio(
             if (failure is UnsoundnessException) claim.fault = failure.message
             (terminal as? MinimizeResult.WithSample)?.let { accept(claim, it) }
             check(claim)
-            val startupElapsed = if (checkpoint != null && handle != null && terminal == null &&
-                failure == null && claim.fault == null && !run.token() &&
-                (incumbent.current() != null || handle.work >= checkpoint.workLimit || checkpoint.decisionsSpent())
-            ) {
+            val readyStartup = checkpoint?.takeIf {
+                handle != null && terminal == null && failure == null && claim.fault == null && !run.token() &&
+                    (incumbent.current() != null || handle.work >= it.workLimit || it.decisionWorkLeft() == 0L)
+            }
+            if (readyStartup != null) {
                 pendingStartup = null
                 val started = runTimeSource.markNow()
-                checkpoint.improve(incumbent.current()?.assignment, run.token)?.let { result ->
-                    val value = incumbents.valueOf(result)
-                    if (value != null) run.locked { install(claim, Candidate(result, value), checkpoint.label) }
+                val found = try {
+                    readyStartup.improve(incumbent.current()?.assignment, run.token)
+                } finally {
+                    claim.checkpointTime = started.elapsedNow()
+                    run.locked { run.excludeCheckpointTime(claim) }
                 }
-                started.elapsedNow()
-            } else Duration.ZERO
+                found?.let { result ->
+                    val value = incumbents.valueOf(result)
+                    if (value != null) run.locked { install(claim, Candidate(result, value), readyStartup.label) }
+                }
+            }
             val bounded = handle as? GapBoundedSearch
             // Facts any arm learned after a gap prune reach its peers, so every proof is read below the least gap
             // floor of the run.
@@ -768,7 +775,7 @@ class Portfolio(
                 })
                 claim.checkingNanos += checkingStarted.elapsedNow().inWholeNanoseconds
             }
-            claim.trialTime = evaluationStarted.elapsedNow() - startupElapsed
+            claim.trialTime = evaluationStarted.elapsedNow() - claim.checkpointTime
             run.locked {
                 run.observeContinuation(claim, handle, !opening, work, offeredMillis, terminal, failure)
                 val checkingStarted = runTimeSource.markNow()
@@ -824,7 +831,7 @@ class Portfolio(
                     run.revisitPreparation(arm)
                 }
                 if (handle != null && (worker.family.observable || worker.restartingSearch) &&
-                    terminal == null && !failed &&
+                    terminal == null && !failed && readyStartup == null &&
                     incumbent.current() != null && run.reseedAllowed(arm)
                 ) {
                     if (claim.improved) {
@@ -946,6 +953,8 @@ class Portfolio(
         }
 
         val started = runTimeSource.markNow()
+        var checkpointTime = Duration.ZERO
+        fun armElapsed(): Duration = (started.elapsedNow() - checkpointTime).coerceAtLeast(Duration.ZERO)
 
         var indeterminate = false
         var verificationWork = 0L
@@ -1274,7 +1283,8 @@ class Portfolio(
                     try {
                         segment(claim)
                     } finally {
-                        val spent = started.elapsedNow().inWholeNanoseconds
+                        val spent = (started.elapsedNow() - claim.checkpointTime).coerceAtLeast(Duration.ZERO)
+                            .inWholeNanoseconds
                         locked {
                             busy[claim.arm] = false
                             activeSince[claim.arm] = null
@@ -1397,6 +1407,10 @@ class Portfolio(
                 diagnostics?.onEvent?.invoke(PortfolioEvent.Selected(claim.segment, arm, workers[arm].label,
                     claim.sliceWork))
             }
+        }
+
+        fun excludeCheckpointTime(claim: Claim) {
+            activeSince[claim.arm] = activeSince[claim.arm]?.plus(claim.checkpointTime)
         }
 
         private fun fundedCore(): Int? = if (lanes != 1 || diagnostics != null) null else workers.indices.firstOrNull {
@@ -1649,7 +1663,7 @@ class Portfolio(
             val earned = account.settle(arm, paidWork)
             val settled = PortfolioProgress(arm,
                 if (claim.closedProof) PortfolioPhase.PROOF_CLOSURE else claim.selectedPhase,
-                work, claim.started.elapsedNow().inWholeNanoseconds, claim.verificationWork,
+                work, claim.armElapsed().inWholeNanoseconds, claim.verificationWork,
                 claim.improved, failed, credit, earned,
                 acceptedIncumbents = claim.acceptedIncumbents, refuted = claim.fault != null,
                 checkingNanos = claim.checkingNanos, initializationNanos = claim.initializationNanos,
@@ -1711,7 +1725,7 @@ class Portfolio(
                     diagnostics?.onEvent?.invoke(PortfolioEvent.Rewarded(other, idleReward, 1.0))
                 }
             }
-            log.record(arm, work, claim.started.elapsedNow().inWholeMilliseconds, reward, failed)
+            log.record(arm, work, claim.armElapsed().inWholeMilliseconds, reward, failed)
             if (failed && failure != null && failure !is UnsoundnessException) log.failure(arm, failure, phase)
             // The probe runs at the base slice for every arm, so its cost stays flat in the arm count.
             if (!claim.probing && !claim.preparationRevisit && !unproductiveTrial &&

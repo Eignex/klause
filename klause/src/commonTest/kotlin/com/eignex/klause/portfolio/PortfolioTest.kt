@@ -12,6 +12,7 @@ import com.eignex.klause.localsearch.LocalSearchParams
 import com.eignex.klause.localsearch.LocalSearchSolver
 import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.bake
+import com.eignex.klause.solver.ResumableSearch
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.SolveResult
 import com.eignex.klause.solver.objective.LinearObjective
@@ -24,7 +25,10 @@ import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.TestTimeSource
 
 class PortfolioTest {
     @Test
@@ -141,6 +145,54 @@ class PortfolioTest {
 
         assertEquals(listOf(Double.POSITIVE_INFINITY, 2.0), bounds)
         assertEquals(2.0, assertIs<MinimizeResult.BestFound>(result).objective)
+    }
+
+    @Test
+    fun `a startup first incumbent should retain a restarting worker`() {
+        val improved = Sample(booleanArrayOf(), longArrayOf())
+        var slices = 0
+        val tracker = TrackingResumableSearch(null, onRun = { slices++ })
+        val handle = object : ResumableSearch by tracker {
+            override val work: Long get() = slices.toLong()
+        }
+        val worker = trackingWorker("ordinary", 0, handle).also {
+            it.controlsObjectiveCutoff = true
+            it.restartingSearch = true
+        }
+        val startup = PortfolioStartup("components", 1L) { standing, _ ->
+            assertNull(standing)
+            MinimizeResult.BestFound(improved, 2.0, TerminationReason.BudgetExhausted)
+        }
+
+        Portfolio.thompson(listOf(worker), reseedStaleThreshold = 1).use {
+            it.minimize(ExecutionControl { slices == 2 }, null, PortfolioIncumbents.floating(), startup = startup)
+        }
+
+        assertEquals(1, tracker.closes)
+    }
+
+    @Test
+    fun `private startup time should not be charged to the ordinary worker`() {
+        val clock = TestTimeSource()
+        val settled = ArrayList<Long>()
+        var slices = 0
+        val handle = ScriptedSearch({ false }) {
+            slices++
+            clock += 10.milliseconds
+        }
+        val worker = trackingWorker("ordinary", 0, handle).also { it.controlsObjectiveCutoff = true }
+        val startup = PortfolioStartup("components", 1L) { _, _ ->
+            clock += 100.milliseconds
+            null
+        }
+
+        Portfolio.thompson(listOf(worker), onProgress = {
+            if (it is PortfolioEvent.Progressed) settled += it.progress.nanos
+        }).also { it.runTimeSource = clock }.use {
+            it.minimize(ExecutionControl { slices == 2 }, null, PortfolioIncumbents.floating(), startup = startup)
+        }
+
+        assertEquals(listOf(10.milliseconds.inWholeNanoseconds, 10.milliseconds.inWholeNanoseconds), settled)
     }
 
     @Test

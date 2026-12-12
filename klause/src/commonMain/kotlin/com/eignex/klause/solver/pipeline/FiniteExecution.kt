@@ -542,12 +542,13 @@ internal fun FinitePipeline.solve(
     val componentOption = componentOptions[ExecutionOption.finiteComponentIncumbent]
         ?: (invocation?.source?.semantics?.effective?.format == SourceFormat.MPS &&
             PresolveTiming.MEDIUM in request.presolveConfig.emphasis.timings)
+    val executableProblem = preparation.executableProblem()
     var componentElapsed = Duration.ZERO
     val componentStartup = if (componentOption && request.engine == FiniteEngine.BACKTRACK && request.cores == 1 &&
         request.shape.optimize && request.shape.localSearchObjective == null && !request.solutionSetSensitive &&
         request.lpConfig.resolved(LpTechnique.BOUNDING) && componentOptions[ExecutionOption.dryRunSolver] != true &&
         request.sourceControls == null && linearSource != null && linearSource.quadratic == null &&
-        invocation.source.witnessValidators.isEmpty()
+        invocation.source.witnessValidators.isEmpty() && FiniteComponentIncumbent.applicable(executableProblem)
     ) {
         val objective = preparation.objective
         val budget = request.presolveBudget
@@ -558,10 +559,10 @@ internal fun FinitePipeline.solve(
         if (objective != null && budget != null && mapping?.guarantees?.objective == true &&
             budget.remaining() > 0L && startupDecisions > 0L
         ) {
-            PortfolioStartup(label = "search/components", workLimit = 10_000L, decisionsSpent = {
-                (nodes?.spent ?: 0L) - startNodes >= startupDecisions
+            PortfolioStartup(label = "search/components", workLimit = 10_000L, decisionWorkLeft = {
+                nodes?.let { (startupDecisions - (it.spent - startNodes)).coerceAtLeast(0L) }
             }) { incumbent, searchStop ->
-                val trial = FiniteComponentIncumbent(preparation.executableProblem(), objective, lpSolveContext, budget,
+                val trial = FiniteComponentIncumbent(executableProblem, objective, lpSolveContext, budget,
                     nodes, request.randomSeed ?: 0L, searchStop.includingStop(request.presolveCancellation),
                     request.lpConfig.sourcePreparation ?: LpSourcePreparation.ADMITTED)
                 val offer = trial.offer(incumbent) { sample, token ->
@@ -585,7 +586,7 @@ internal fun FinitePipeline.solve(
     val engineOptions = finiteOptions.without("finite-component-incumbent")
     val execution = execute(
         FiniteExecutionRequest(
-            problem = preparation.executableProblem(),
+            problem = executableProblem,
             preparedPlan = executionPlan,
             engine = request.engine,
             optimize = request.shape.optimize,
