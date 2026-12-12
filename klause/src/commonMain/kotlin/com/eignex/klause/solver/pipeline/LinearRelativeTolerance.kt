@@ -56,8 +56,8 @@ private class RelativeIntegerRows(
             val binary = id in source.binaryColumns
             val widenedLower = widened(variable.lower, upper = false)
             val widenedUpper = widened(variable.upper, upper = true)
-            val lower = if (binary) maxOf(widenedLower ?: BigFraction.ZERO, BigFraction.ZERO) else widenedLower
-            val upper = if (binary) minOf(widenedUpper ?: BigFraction.ONE, BigFraction.ONE) else widenedUpper
+            val lower = if (binary) widenedLower?.takeIf { it > BigFraction.ZERO } ?: BigFraction.ZERO else widenedLower
+            val upper = if (binary) widenedUpper?.takeIf { it < BigFraction.ONE } ?: BigFraction.ONE else widenedUpper
             ranges += Range(lower, upper)
             if (variable.integer) {
                 val replacement = variable.copy(
