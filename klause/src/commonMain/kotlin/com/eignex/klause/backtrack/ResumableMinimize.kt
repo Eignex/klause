@@ -523,6 +523,7 @@ internal class ResumableMinimize(
 
     private lateinit var cp: CpSearchComponent
     private val session: PropagationSession get() = cp.session
+    private val selectorSliceTrace = solver.selectorSliceObservation?.let { SelectorSliceTrace({ session }, { work }, it) }
     private val restart = RestartSchedule.from(params)
     private var decisionLimit = minOf(params.maxDecisions, params.maxInstructions ?: Long.MAX_VALUE)
     private lateinit var brancher: BacktrackBrancher
@@ -682,6 +683,7 @@ internal class ResumableMinimize(
             session, params, sink, restart, LpGuidedBranching(), nativeConflict = { cp.lastConflict },
             leafColumns = params.leafColumns(session, objective),
             preferCompactDiffnEnds = true,
+            selectorSliceTrace = selectorSliceTrace,
         ).also {
             cp.propagationObserver = it::onPropagation
             cp.cascadeConflictObserver = it::onCascadeConflict
@@ -842,6 +844,12 @@ internal class ResumableMinimize(
         // where it polls, and the default cadence is tuned by elapsed time, so the pause would land on a
         // different node on a faster machine and every counter downstream would follow.
         run.fixedCancellationCadence = slice.workBounded
+        if (selectorSliceTrace?.begin(sliceNodes) == true) {
+            cp.observedRowSuppression = selectorSliceTrace::suppressObservedRow
+            cp.publicationTrace = { decision, explanation ->
+                selectorSliceTrace.record("publication", fingerprintDomains = false) { "$decision\t$explanation" }
+            }
+        }
         try {
             if (rebindable) externalCutoff()
             while (true) {
@@ -867,6 +875,12 @@ internal class ResumableMinimize(
         } catch (failure: Throwable) {
             closeAfter(failure)
             throw failure
+        } finally {
+            if (selectorSliceTrace != null) {
+                cp.observedRowSuppression = null
+                cp.publicationTrace = null
+            }
+            selectorSliceTrace?.end()
         }
     }
 
@@ -1319,6 +1333,7 @@ internal class ResumableMinimize(
         if (incumbents.offer(sample, score) !is Publication.Installed) return null
         singleObj?.let { objVarBest = sample.intValue(it.varId) }
         if (!startingWitness) {
+            selectorSliceTrace?.record("incumbent") { "score=${score.display}" }
             brancher.onSolution(sample)
             params.improvedSolutionSink?.invoke(sample, score.display)
             params.onEvent?.invoke(SearchEvent.Incumbent(score.display))

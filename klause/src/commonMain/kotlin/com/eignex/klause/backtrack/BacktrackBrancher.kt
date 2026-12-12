@@ -42,6 +42,7 @@ internal class BacktrackBrancher(
     private val nativeConflict: () -> PropagationResult.Unsat? = { null },
     leafColumns: LeafColumns? = null,
     preferCompactDiffnEnds: Boolean = false,
+    private val selectorSliceTrace: SelectorSliceTrace? = null,
 ) : SearchBrancher,
     SearchBranchAttemptObserver {
     // Node count from which the next restart may count root fixings. The count visits every variable, so it runs
@@ -76,12 +77,11 @@ internal class BacktrackBrancher(
     }
 
     override fun nextBranch(context: SearchContext): List<SearchDecision>? {
-        val baseline = branching.pick(session)
-            ?.takeIf(::isOpen)
-            ?: variables.pick(session, rng)
-            ?: return null
+        val guided = branching.pick(session)?.takeIf(::isOpen)
+        val baseline = guided ?: variables.pick(session, rng) ?: return null
         val variable = if (hint == null) branching.refineVariable(session, baseline).takeIf(::isOpen) ?: baseline
         else baseline
+        selectorSliceTrace?.record("pick") { "guided=${guided != null} baseline=$baseline final=$variable" }
         if (restart.phaseMode() != PhaseMode.UNMANAGED) phase.setManagedMode(restart.phaseMode())
         branching.onBranch(variable)
         val preferred = branching.orderValues(
@@ -125,6 +125,7 @@ internal class BacktrackBrancher(
     }
 
     override fun onAttempt(decision: SearchDecision, context: SearchContext) {
+        selectorSliceTrace?.record("attempt") { "${context.decisionLevel} $decision" }
         branchObserver?.onAttempt(decision, context)
         branchObserver.observeGuidance(PooledGuidanceKind.ATTEMPT) {
             PooledGuidanceObservation(PooledGuidanceKind.ATTEMPT, hint != null,
@@ -133,6 +134,7 @@ internal class BacktrackBrancher(
     }
 
     override fun onCommit(decision: SearchDecision, decisionLevel: Int) {
+        selectorSliceTrace?.record("commit") { "$decisionLevel $decision" }
         branching.onCommit(decision, decisionLevel)
         branchObserver?.onCommit(decision, decisionLevel)
         branchObserver.observeGuidance(PooledGuidanceKind.COMMIT) {
@@ -148,17 +150,21 @@ internal class BacktrackBrancher(
     }
 
     override fun onConflict(decision: SearchDecision?) {
+        selectorSliceTrace?.record("conflict") { "$decision" }
         sink?.search?.observeFail()
         // A prune without a decision, or a refuted hinted decision, shows the replayed point cannot lead further.
         if (decision == null || decision in hinted) clearHint()
         val (variable, value) = decision?.asSelectorDecision() ?: return
         val conflict = nativeConflict()
+        selectorSliceTrace?.conflict(conflict)
         if (conflict == null) variables.onConflict(variable) else variables.onConflict(variable, conflict)
         values.onConflict(variable, value)
         phase.onConflictTick()
     }
 
     fun onCascadeConflict(conflict: PropagationResult.Unsat) {
+        selectorSliceTrace?.record("cascade") { "factors=${conflict.conflictFactors.joinToString(",")}" }
+        selectorSliceTrace?.conflict(conflict)
         sink?.search?.observeFail()
         clearHint()
         variables.onConflict(null, BranchingConflict(conflict.conflictBools, conflict.conflictInts))
@@ -166,6 +172,7 @@ internal class BacktrackBrancher(
     }
 
     fun onPropagation(implied: PropagationResult.Implied) {
+        selectorSliceTrace?.let { trace -> trace.record("deduce") { trace.implications(implied) } }
         variables.onPropagation(implied)
         val count = implied.numBools + implied.numInts + implied.intMinKeys.size + implied.intMaxKeys.size +
             implied.intHoleVarIds.size + implied.intSetKeys.size
@@ -177,6 +184,7 @@ internal class BacktrackBrancher(
     }
 
     override fun onRestart(decisions: Long) {
+        selectorSliceTrace?.record("restart") { "$decisions" }
         branching.onRestart()
         variables.onRestart()
         values.onRestart()

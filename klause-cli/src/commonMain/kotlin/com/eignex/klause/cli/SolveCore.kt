@@ -86,7 +86,22 @@ internal object SolveCore {
         }
         when (val pipeline = rawSolvable.rendering) {
             is SourceRendering.LinearSource -> {
-                solveLinearSource(rawSolvable, pipeline, requireNotNull(sourceControls), common, output, publication)
+                val emit = common.diagnostic
+                val capture = common.verbose && openCores == 1 && "portfolio-progress=true" in common.engineParams
+                val buffered = if (capture) ArrayList<String>() else null
+                var dropped = false
+                if (buffered != null) {
+                    common.diagnostic = { line ->
+                        if (buffered.size < 4096) buffered.add(line) else dropped = true
+                    }
+                }
+                try {
+                    solveLinearSource(rawSolvable, pipeline, requireNotNull(sourceControls), common, output, publication)
+                } finally {
+                    common.diagnostic = emit
+                    buffered?.forEach(emit)
+                    if (dropped) emit("% portfolio diagnostic capture truncated")
+                }
                 return
             }
 
@@ -555,6 +570,7 @@ internal fun describeEvent(e: SearchEvent, t: Long, worker: String? = null): Str
             "selected=${e.selected}${e.role?.let { role -> " role=$role" }.orEmpty()} " +
             "${e.requirements} declines=${e.declines}"
         is SearchEvent.PortfolioDiagnostic -> "portfolio ${e.event}"
+        is SearchEvent.SelectorSliceObservation -> "selector-slice$who ${e.text}"
         is SearchEvent.CompanionComparison -> "companion $e"
     }
 }

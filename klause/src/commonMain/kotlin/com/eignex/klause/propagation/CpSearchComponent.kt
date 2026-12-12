@@ -61,6 +61,8 @@ class CpSearchComponent(
     private val nativeLevelBySharedLevel = IntArrayList().apply { add(0) }
     private var lastResult: PropagationResult? = null
     internal val lastConflict: PropagationResult.Unsat? get() = lastResult as? PropagationResult.Unsat
+    internal var publicationTrace: ((SearchDecision, String) -> Unit)? = null
+    internal var observedRowSuppression: ((ConflictAnalyzer.AnalysisResult.LearnedIntegerRow) -> Boolean)? = null
     internal var propagationObserver: ((PropagationResult.Implied) -> Unit)? = null
     internal var cascadeConflictObserver: ((PropagationResult.Unsat) -> Unit)? = null
     private var sharedContext: com.eignex.klause.solver.search.SearchContext? = null
@@ -475,11 +477,42 @@ class CpSearchComponent(
         session.explanationState.finiteWork.begin()
         return try {
             if (cursor == null) propagationObserver?.invoke(result)
-            publishFixpoint(result, context, skippedVariable, cursor, publish)
+            val observe = publicationTrace
+            if (observe == null) publishFixpoint(result, context, skippedVariable, cursor, publish)
+            else publishFixpoint(result, context, skippedVariable, cursor) { decision, premise ->
+                val outcome = publish(decision, premise)
+                observe(decision, publicationExplanation(decision, premise))
+                outcome
+            }
         } catch (_: FinitePropagationInterrupted) {
             session.explanationState.runCancelled = true
             ComponentResult.Indeterminate
         }
+    }
+
+    private fun publicationExplanation(decision: SearchDecision, premise: SearchAtomPremise): String {
+        val state = session.explanationState
+        fun reason(factor: Int): String = if (factor in 0 until state.totalFactorCount) {
+            val prop = state.factorAt(factor)
+            "$factor:${if (prop is LearnedIntegerPropagator) "retained-integer" else prop::class.simpleName}"
+        } else factor.toString()
+        fun premiseShape(term: SearchAtomPremise): String = when (term) {
+            is SearchAtomPremise.Asserted -> "asserted"
+            is SearchAtomPremise.All -> if (term.replay != null) "deferred" else "all(${term.premises.size})"
+            SearchAtomPremise.Unavailable -> "unavailable"
+        }
+        val reasons = when (decision) {
+            is SearchDecision.IntAtLeast -> cpIntId(decision.variable)?.let { reason(state.intMinReason[it]) }
+            is SearchDecision.IntAtMost -> cpIntId(decision.variable)?.let { reason(state.intMaxReason[it]) }
+            is SearchDecision.IntEqual -> cpIntId(decision.variable)?.let {
+                "${reason(state.intMinReason[it])},${reason(state.intMaxReason[it])}"
+            }
+            else -> null
+        }
+        val detail = if (premise is SearchAtomPremise.All && premise.replay == null) {
+            premise.premises.joinToString(",", transform = ::premiseShape)
+        } else premiseShape(premise)
+        return "reasons=$reasons premises=$detail"
     }
 
     private fun checkPublication() {
@@ -704,7 +737,9 @@ class CpSearchComponent(
                     )
 
                     is ConflictAnalyzer.AnalysisResult.LearnedIntegerRow ->
-                        this@CpSearchComponent.session.addLearnedIntegerRow(learned)
+                        this@CpSearchComponent.session.addLearnedIntegerRow(
+                            learned, observedRowSuppression?.invoke(learned) == true,
+                        )
                 }
             }
             lastResult = result
