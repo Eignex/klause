@@ -28,6 +28,7 @@ internal class LpCheckedDirectionalHistory(
     private var point: LpRelaxation? = null
     private var optimalPoint: LpRelaxation? = null
     private var initializedParent: Any? = null
+    private var strongProbesAllowed = true
     private var paidParent: PaidParent? = null
     private var paidTransition: PaidTransition? = null
     private var probeWork = 0L
@@ -39,6 +40,10 @@ internal class LpCheckedDirectionalHistory(
     private var expectedFirst: SearchDecision? = null
     private var proposedVariable: VarRef? = null
     private var expectedVariableAlternatives: List<SearchDecision>? = null
+
+    fun allowStrongProbes(allowed: Boolean) {
+        strongProbesAllowed = allowed
+    }
 
     fun beginNode(depth: Int, bound: Double) {
         cutoff = bound
@@ -140,7 +145,7 @@ internal class LpCheckedDirectionalHistory(
             }
         }
         if (available) report("VARIABLE_CANDIDATE")
-        if (!available && !variableProbeAttempted) {
+        if (!available && !variableProbeAttempted && strongProbesAllowed) {
             val challenger = initializeChallenger(engine, session, current, baseline, bestScore, value)
             if (challenger != null && history.score(challenger, value(challenger)) > bestScore) best = challenger
         }
@@ -235,7 +240,8 @@ internal class LpCheckedDirectionalHistory(
         val secondIsUp = side(variable, second, split) ?: return alternatives
         if (firstIsUp == secondIsUp) return alternatives
         if (!probesRetired && current === optimalPoint && !history.estimate(variable, value).isFinite()) {
-            initialize(engine, current, variable, value)
+            if (strongProbesAllowed) initialize(engine, current, variable, value)
+            else report("OPENING_PROBE_DEFERRED")
         }
         if (!history.hasValueHistory || !engine.ownsCheckedBranchPoint(current.model) ||
             engine.params.cancellation()

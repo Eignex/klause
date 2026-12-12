@@ -499,6 +499,8 @@ predicts a strictly higher score at the retained LP point. An earned allowance
 can fund a floating query for missing directions of an observed challenger. Its
 latest compatible gains bound the score any additional check can support, and
 the highest eligible prospect receives the query.
+The initial counted portfolio slice collects checked observations, and strong
+initialization starts in a later slice.
 The same allowance funds initialization of the ordinary variable's missing
 directions until the first candidate would reverse the ordinary order.
 Discarding duplicate evidence at that decision also retires side initialization.

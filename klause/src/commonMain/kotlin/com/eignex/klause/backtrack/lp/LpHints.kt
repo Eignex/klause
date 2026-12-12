@@ -63,6 +63,10 @@ internal class LpHints(
         checkedHistory?.record(relaxation, bound)
     }
 
+    fun allowNumericalStrongProbes(allowed: Boolean) {
+        checkedHistory?.allowStrongProbes(allowed)
+    }
+
     fun pickCheckedHistory(engine: LpEngine, session: PropagationSession, baseline: VarRef): VarRef =
         checkedHistory?.pick(engine, session, baseline, ::value) ?: baseline
 
