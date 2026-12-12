@@ -4,7 +4,6 @@ import com.eignex.klause.factor.arithmetic.internals.linearLazyReason
 import com.eignex.klause.ir.Lit
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigInt
-import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.CheckedLongOverflowException
 import com.eignex.util.numbers.abs
 import com.eignex.util.numbers.compareTo
