@@ -48,7 +48,7 @@ internal object MpsPackedComponentCensus {
         }
     }
 
-    private fun shape(model: MpsModel, name: String, packed: String, plain: String): JsonObject {
+    fun shape(model: MpsModel, name: String, packed: String, plain: String): JsonObject {
         val n = model.variables.size
         val m = model.constraints.size
         val connected = IntDisjointSet(n)
