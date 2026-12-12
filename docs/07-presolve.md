@@ -16,6 +16,11 @@ root bake then establishes the propagation fixpoint of the root model; optional
 failed-literal and singleton arc consistency tiers extend it from the presolve lane,
 so the engine never depends on presolve. Finite rounds follow.
 
+Structural reduction and dual fixing share a column view over source declarations
+or root-propagated domains. Source ranges intersect the bounds with any declared
+value set, including its holes. Structural hooks require every integer column
+they read to be closed. Dual fixing needs a finite endpoint in the direction it pins.
+
 For numerical satisfaction and optimization, finite route preparation lowers
 real extrema into rows and private binary selectors. Its source mapping composes
 with finite presolve, so any reconstruction that reads a selector runs before the
