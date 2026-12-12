@@ -12,6 +12,7 @@ internal class PropagationBuffers(
     val boolAssigned: Bits,
     val boolValueBits: Bits,
     val rootDomains: Array<IntDomain>,
+    val rootDomainsRefuted: Boolean,
     val intDomains: Array<IntDomain>,
     val dirtyBools: IntArrayDeque,
     val dirtyInts: IntArrayDeque,
@@ -50,12 +51,16 @@ internal class PropagationBuffers(
             yield(null)
             val boolValueBits = Bits(problem.numBoolVars)
             yield(null)
-            val folded = (problem as? BakedProblem)?.foldedIntDomains
+            val baked = problem as? BakedProblem
+            val folded = baked?.foldedIntDomains
             val roots = if (folded == null) arrayOfNulls<IntDomain>(problem.numIntVars) else null
+            val reader = if (roots != null) RootIntDomainReader(problem) else null
             yield(null)
-            if (roots != null) for (v in roots.indices) {
-                roots[v] = problem.finiteIntDomain(v)
-                if ((v + 1) % PROPAGATION_PREPARATION_BATCH_SIZE == 0) yield(null)
+            if (roots != null && reader != null) {
+                for (v in roots.indices) {
+                    roots[v] = reader.domain(v)
+                    if ((v + 1) % PROPAGATION_PREPARATION_BATCH_SIZE == 0) yield(null)
+                }
             }
             @Suppress("UNCHECKED_CAST")
             val rootDomains = folded ?: (roots as Array<IntDomain>)
@@ -172,6 +177,7 @@ internal class PropagationBuffers(
                 boolAssigned,
                 boolValueBits,
                 rootDomains,
+                baked?.rootDomainsRefuted ?: (reader?.refuted == true),
                 intDomains,
                 dirtyBools,
                 dirtyInts,

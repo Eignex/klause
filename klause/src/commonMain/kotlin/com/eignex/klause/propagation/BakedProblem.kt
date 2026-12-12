@@ -52,6 +52,8 @@ class BakedProblem private constructor(
     private val projectionSelection: ((Problem) -> PreparedFactorProjections)?,
     semantics: EffectiveSourceSemantics,
     trustedRootDeductions: PropagationResult? = null,
+    // A materialized root can carry the result of declaration intersection with its domains.
+    rootDomainRefutation: Boolean? = null,
 ) : Problem(
     settings = settings,
     semantics = semantics,
@@ -77,8 +79,20 @@ class BakedProblem private constructor(
         projectionSelection?.invoke(this) ?: projectionProviders?.prepare(this)
     }
 
-    internal val rootDeductions: PropagationResult =
-        trustedRootDeductions ?: rootBake(this, seedDeductions, cancellation)
+    internal val rootDomainsRefuted: Boolean = rootDomainRefutation
+        ?: (!alreadyFolded && modelBounds != null && intersectRootDomains())
+
+    private fun intersectRootDomains(): Boolean {
+        val reader = RootIntDomainReader(this)
+        for (variable in foldedIntDomains.indices) foldedIntDomains[variable] = reader.domain(variable)
+        return reader.refuted
+    }
+
+    internal val rootDeductions: PropagationResult = when {
+        rootDomainsRefuted -> PropagationResult.Unsat()
+        trustedRootDeductions != null -> trustedRootDeductions
+        else -> rootBake(this, seedDeductions, cancellation)
+    }
 
     /** Time spent building and folding this propagation projection. */
     val bakeElapsed: Duration
@@ -136,6 +150,7 @@ class BakedProblem private constructor(
         projectionProviders: FactorProjectionProviders? = null,
         projectionSelection: ((Problem) -> PreparedFactorProjections)? = null,
         semantics: EffectiveSourceSemantics = defaultIrSemantics,
+        rootDomainRefutation: Boolean? = null,
     ) : this(
         settings = settings,
         semantics = semantics,
@@ -164,6 +179,7 @@ class BakedProblem private constructor(
         cancellation = cancellation,
         projectionProviders = projectionProviders,
         projectionSelection = projectionSelection,
+        rootDomainRefutation = rootDomainRefutation,
     )
 
     internal constructor(
@@ -239,6 +255,7 @@ class BakedProblem private constructor(
             semantics = base.semantics,
             // Source deductions remain valid after strengthening. The traversal owns the augmented fixpoint.
             trustedRootDeductions = base.rootDeductions,
+            rootDomainRefutation = base.rootDomainsRefuted,
         )
 
         // Only for presolve's established root state: domains carry integer deductions and the result
@@ -274,6 +291,7 @@ class BakedProblem private constructor(
             },
             semantics = base.semantics,
             trustedRootDeductions = deductions,
+            rootDomainRefutation = base.rootDomainsRefuted,
         )
     }
 }

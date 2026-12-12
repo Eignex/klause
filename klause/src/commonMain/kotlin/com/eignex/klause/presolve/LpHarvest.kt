@@ -157,9 +157,17 @@ internal fun lpRootBoundsReporting(
         projections = projections,
     )
     val shaved = engine.rootLpBoundsNoBake(cancellation, minimumSpan, maxFruitlessColumns)
-    if (shaved.isEmpty()) return LpRootBoundsResult(problem, sink.snapshot().lp)
+    val stats = sink.snapshot().lp
+    if (shaved.isEmpty()) return LpRootBoundsResult(problem, stats)
     val domains = problem.finiteIntDomains()
-    for (sb in shaved) domains[sb.varId] = domains[sb.varId].withMinAtLeast(sb.lo).withMaxAtMost(sb.hi)
+    val bounds = problem.intBounds.tightening()
+    for (sb in shaved) {
+        val variable = sb.varId
+        val domain = domains[variable].narrowedTo(sb.lo, sb.hi) ?: return LpRootBoundsResult(problem, stats)
+        domains[variable] = domain
+        if (problem.intBounds.hasLower(variable)) bounds.atLeast(variable, domain.min)
+        if (problem.intBounds.hasUpper(variable)) bounds.atMost(variable, domain.max)
+    }
     return LpRootBoundsResult(
         Problem(
             settings = problem.settings,
@@ -174,8 +182,9 @@ internal fun lpRootBoundsReporting(
             // See PresolveShared.rebuildProblem: the open-side marks address a namespace presolve keeps.
             packedOpenIntLo = problem.intBounds.openLowerBits,
             packedOpenIntHi = problem.intBounds.openUpperBits,
+            modelBounds = bounds.build() ?: problem.intBounds,
         ),
-        sink.snapshot().lp,
+        stats,
     )
 }
 

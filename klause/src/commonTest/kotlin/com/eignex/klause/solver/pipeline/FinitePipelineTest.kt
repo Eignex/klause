@@ -9,6 +9,7 @@ import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.factor.symmetry.SymmetryHandling
 import com.eignex.klause.factor.table.Table
 import com.eignex.klause.formats.flatzinc.flatZincSemantics
+import com.eignex.klause.formats.json.ProblemJson
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.IntDomain
@@ -50,6 +51,21 @@ import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class FinitePipelineTest {
+    @Test
+    fun `finite preparation should exclude stated values outside the model bounds`() {
+        val source = ProblemJson.default.decodeFromString(
+            """{"ints":[{"lower":1,"upper":1,"values":[[0,1]]}]}""",
+        )
+
+        val prepared = FinitePipeline.prepare(FinitePipelineRequest(
+            source, FiniteEngine.BACKTRACK, solutionSetSensitive = true,
+        ))
+        val values = BacktrackSolver(prepared.executableProblem()).enumerate()
+            .map { prepared.reconstruct(it).ints.single() }.toList()
+
+        assertEquals(listOf(1L), values)
+    }
+
     @Test
     fun `typed integer optimization should admit symmetry under unused float tolerance`() {
         val source = Problem(
