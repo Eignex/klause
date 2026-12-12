@@ -2,6 +2,7 @@ package com.eignex.klause.solver.pipeline
 
 import com.eignex.klause.backtrack.LP_WORK_PER_NODE
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.lp.SOURCE_LP_ADMISSION_WORK
 import com.eignex.klause.lp.SourceLpBudget
 import com.eignex.klause.lp.SourceLpFunding
 import com.eignex.klause.lp.engine.LpSolveContext
@@ -30,6 +31,9 @@ internal class NumericalJointRepair(
     private val state = OpenTheorySolveState(params)
     private val budget = SourceLpBudget(params.sourceLpOperations, solveContext = { LpSolveContext.finite(true) },
         onWork = state.smt::observeSourceLp, funding = funding)
+    private val affine by lazy {
+        model.withFactors(model.factors.filterNot { it is DifferenceSystem }.toTypedArray())
+    }
     private var selection: JointRepairNeighborhood? = null
     private var search: NumericalLinearSearch? = null
     private var root: SourceCondition? = null
@@ -39,7 +43,8 @@ internal class NumericalJointRepair(
     private var declined = false
     private var proposals = 0L
     private var accepted = 0L
-    val exhausted: Boolean get() = declined || funding.exhausted || budget.operationDenied ||
+    val exhausted: Boolean get() = declined || funding.remainingWork < MINIMUM_QUERY_WORK ||
+        funding.exhausted || budget.operationDenied ||
         params.sourceLpOperations == 0
     private val work: Long get() = funding.spent / LP_WORK_PER_NODE + (selection?.visitedEntries ?: 0L)
 
@@ -87,10 +92,10 @@ internal class NumericalJointRepair(
             return true
         }
         val rootWork = quantum(allowance())
-        if (slice() || rootWork == 0L) return false
+        if (slice() || rootWork < MINIMUM_QUERY_WORK) return false
         val owner = requireNotNull(search)
         val result = funding.withinWorkAllowance(rootWork) {
-            owner.repair(requireNotNull(root), lifetime, rootWork, root = true, cutoff = null)
+            owner.repair(requireNotNull(root), lifetime, slice, rootWork, root = true, cutoff = null)
         }
         if (result == NumericalRepairStep.Paused) return false
         if (lifetime()) return false
@@ -113,15 +118,13 @@ internal class NumericalJointRepair(
 
     private fun capture(slice: ExecutionControl): Boolean {
         val capture = spending(lifetime or slice)
-        val affine = model.withFactors(model.factors.filterNot { it is DifferenceSystem }.toTypedArray())
-        val neighborhoods = JointRepairNeighborhood.prepare(affine, capture)
-        val numerical = if (neighborhoods == null) null else
+        if (selection == null) selection = JointRepairNeighborhood.prepare(affine, capture)
+        val numerical = if (selection == null) null else
             NumericalLinearModel.capture(affine, objective, funding, capture)
         if (numerical == null || numerical.context.coordinates.any { it.kind == SourceCoordinate.Kind.Boolean }) {
-            declined = !slice() || funding.exhausted
+            declined = funding.exhausted || (!slice() && !funding.paused)
             return false
         }
-        selection = neighborhoods
         root = numerical.context.scope.condition
         search = NumericalLinearSearch(numerical, budget, tolerance = null, accept = { sample, stop ->
             accept(sample, spending(stop))
@@ -131,8 +134,8 @@ internal class NumericalJointRepair(
 
     private fun complete(condition: ExactNeighborhoodCondition, slice: ExecutionControl,
         allowance: () -> Long): ExactNeighborhoodResult {
-        val work = allowance()
-        if (slice() || work <= 0L) return ExactNeighborhoodResult.Paused
+        val quantum = quantum(allowance())
+        if (slice() || quantum < MINIMUM_QUERY_WORK) return ExactNeighborhoodResult.Paused
         if (proposal !== condition) {
             val lower = condition.lower.mapKeys { (id, _) -> SourceCoordinate(SourceCoordinate.Kind.Integer, id) }
             val upper = condition.upper.mapKeys { (id, _) -> SourceCoordinate(SourceCoordinate.Kind.Integer, id) }
@@ -142,9 +145,8 @@ internal class NumericalJointRepair(
             proposal = condition
         }
         val frame = frontier.last()
-        val quantum = quantum(work)
         val step = funding.withinWorkAllowance(quantum) {
-            requireNotNull(search).repair(frame, lifetime, quantum, root = false, cutoff = condition.cutoff)
+            requireNotNull(search).repair(frame, lifetime, slice, quantum, root = false, cutoff = condition.cutoff)
         }
         if (step == NumericalRepairStep.Paused) return ExactNeighborhoodResult.Paused
         frontier.removeLast()
@@ -182,3 +184,4 @@ internal class NumericalJointRepair(
 }
 
 private const val ROOT_WORK_QUANTUM = 3_000_000L
+private const val MINIMUM_QUERY_WORK = 2L * SOURCE_LP_ADMISSION_WORK + LP_WORK_PER_NODE
