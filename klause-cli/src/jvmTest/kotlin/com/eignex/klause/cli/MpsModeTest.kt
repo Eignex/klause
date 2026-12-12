@@ -145,6 +145,69 @@ class MpsModeTest {
     }
 
     @Test
+    fun `a numerical MPS leaf should complete overlapping source tolerance bands`() {
+        val text = toleranceBandLeaf("1.000000075", "0.999999925")
+
+        assertTrue("s SATISFIABLE" in text.lines(), text)
+        val value = text.lines().single { it.startsWith("v ") }.substringAfter("R=").toDouble()
+        assertTrue(value in (1.000000075 - 1e-7)..(0.999999925 + 1e-7), text)
+    }
+
+    @Test
+    fun `a numerical MPS leaf should find an interior point when band endpoints round outward`() {
+        val text = toleranceBandLeaf("1.250000075", "1.249999925")
+
+        assertTrue("s SATISFIABLE" in text.lines(), text)
+    }
+
+    @Test
+    fun `a numerical MPS leaf should refute separated source tolerance bands`() {
+        val text = toleranceBandLeaf("1.000000125", "0.999999875")
+
+        assertTrue("s UNSATISFIABLE" in text.lines(), text)
+    }
+
+    @Test
+    fun `an exact MPS leaf should refute overlapping numerical tolerance bands`() {
+        val text = toleranceBandLeaf("1.000000075", "0.999999925", exact = true)
+
+        assertTrue("s UNSATISFIABLE" in text.lines(), text)
+    }
+
+    @Test
+    fun `a numerical MPS real objective should keep the recovered leaf incumbent`() {
+        val text = toleranceBandLeaf("1.000000075", "0.999999925", optimize = true)
+
+        assertTrue("s SATISFIABLE" in text.lines(), text)
+    }
+
+    private fun toleranceBandLeaf(
+        lower: String,
+        upper: String,
+        exact: Boolean = false,
+        optimize: Boolean = false,
+    ): String {
+        val source = File.createTempFile("mps-tolerance-band-leaf", ".mps").apply {
+            val costRow = if (optimize) " N COST\n" else ""
+            val costTerm = if (optimize) " R COST 1\n" else ""
+            writeText(
+                "ROWS\n${costRow} G FLOOR\n L CEILING\nCOLUMNS\n M0 'MARKER' 'INTORG'\n I FLOOR 0\n" +
+                    " M1 'MARKER' 'INTEND'\n R FLOOR 1 CEILING 1\n$costTerm" +
+                    "RHS\n RHS FLOOR $lower CEILING $upper\nBOUNDS\n FX B I 1\nENDATA\n",
+            )
+            deleteOnExit()
+        }
+        val tolerance = if (exact) arrayOf("--exact") else arrayOf(
+            "--source-absolute-tolerance", "1e-7", "--source-relative-tolerance", "0",
+            "--source-tolerance-envelope", "false",
+        )
+        return captureStdout {
+            assertEquals(0, runCli(arrayOf("-e", "cp", "-p", "1", "--param", "bt-arm=first-fail",
+                "--param", "arms=1", "--param", "node-limit=100", *tolerance, source.absolutePath)))
+        }
+    }
+
+    @Test
     fun `a large objective optimum should be reported optimal under either certification policy`() {
         val source = File.createTempFile("mps-large-objective", ".mps").apply {
             writeText(

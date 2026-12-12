@@ -566,7 +566,9 @@ internal fun FinitePipeline.solve(
                 FiniteSourceAcceptance({ check(preparation.reconstruct(it)) }, check.permitsToleranceOptimum(),
                     (check as? FiniteSourceAcceptance)?.objective?.let { score ->
                         { sample -> score(preparation.reconstruct(sample)) }
-                    })
+                    }, leafToleranceModel = if (lpSolveContext.numericalDeductions && check.permitsToleranceOptimum()) {
+                        linearSource?.leafToleranceModel(preparation, request.shape.optimize)
+                    } else null)
             },
             sourceInvocation = request.shape.sourceInvocation,
             sourceMapping = preparation.sourceMapping,
