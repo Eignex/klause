@@ -21,7 +21,8 @@ whole state is visible, so a segment without progress is evidence against its
 family; a backtrack worker can approach a proof while showing nothing, so its
 silence is not.  The policy first draws a family by Thompson sampling, so a
 family's share of time does not grow with its arm count, and then an arm of that
-family by discounted Thompson sampling over the arms' rewards. Family priors come
+family by discounted Thompson sampling over the arms' rewards. Each arm discounts
+success and failure evidence independently before adding the fixed prior. Family priors come
 from the model's class: complete search leads on pseudo-Boolean, continuous and
 open models, local search on finite-CP satisfaction, and clausal, mixed-integer and
 finite-CP optimization models start even. Priors stay fixed while evidence fades

@@ -1,22 +1,22 @@
 package com.eignex.klause.portfolio
 
 import com.eignex.kumulant.bandit.UnivariateBandit
-import com.eignex.kumulant.bandit.univariate.BetaBernoulliTS
-import com.eignex.kumulant.bandit.univariate.MultiArmedBandit
 import com.eignex.kumulant.core.StatState
-import com.eignex.kumulant.stat.summary.BernoulliSumResult
+import com.eignex.util.arrays.argMaxOf
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlin.math.pow
 import kotlin.random.Random
+import com.eignex.util.random.nextBeta as nextDistributionBeta
 
-// State of a [DiscountedThompson]: the inner bandit state and the faded evidence choose rebuilds its arms from.
+// Legacy snapshots carried total trials and the unrestricted sampler's derived state.
 @Serializable
 @SerialName("DiscountedThompsonState")
 internal data class DiscountedThompsonState(
-    val inner: StatState,
+    val inner: StatState? = null,
     val successes: List<Double>,
-    val trials: List<Double>,
+    val trials: List<Double>? = null,
+    val failures: List<Double>? = null,
 ) : StatState
 
 // Beta-Bernoulli Thompson sampling whose evidence fades with the segments the pool runs. Thompson sampling has
@@ -36,87 +36,68 @@ internal class DiscountedThompson(
     private val halfLife: Double,
 ) : UnivariateBandit {
     init {
+        require(nbrArms > 0) { "At least one arm is required" }
         require(halfLife > 0.0) { "halfLife must be > 0" }
     }
 
-    private val inner = MultiArmedBandit(nbrArms, BetaBernoulliTS(PRIOR, PRIOR), random)
     private val successes = DoubleArray(nbrArms)
-    private val trials = DoubleArray(nbrArms)
-    private var selectorDirty = false
+    private val failures = DoubleArray(nbrArms)
 
-    override fun choose(): Int {
-        if (selectorDirty) {
-            for (arm in 0 until nbrArms) {
-                val stat = inner.armStat(arm)
-                stat.reset()
-                stat.merge(BernoulliSumResult(PRIOR + successes[arm], 2 * PRIOR + trials[arm]), 0L)
-            }
-            selectorDirty = false
-        }
-        return inner.choose()
+    override fun choose(): Int = argMaxOf(nbrArms) { arm ->
+        random.nextDistributionBeta(PRIOR + successes[arm], PRIOR + failures[arm])
     }
 
     override fun update(armIndex: Int, value: Double, weight: Double) {
+        require(armIndex in successes.indices) { "arm index out of bounds" }
+        require(value in 0.0..1.0) { "Reward must be in [0, 1]" }
+        require(weight.isFinite() && weight >= 0.0) { "Weight must be finite and nonnegative" }
         fade(2.0.pow(-weight / halfLife))
-        inner.update(armIndex, value, weight)
-        if (weight > 0.0 && weight.isFinite()) {
-            trials[armIndex] += weight
-            successes[armIndex] += value * weight
-        }
+        successes[armIndex] += value * weight
+        failures[armIndex] += (1.0 - value) * weight
     }
 
     override fun reset() {
-        inner.reset()
         successes.fill(0.0)
-        trials.fill(0.0)
-        selectorDirty = false
+        failures.fill(0.0)
     }
 
     override fun exportState(): StatState =
-        DiscountedThompsonState(inner.exportState(), successes.toList(), trials.toList())
+        DiscountedThompsonState(successes = successes.toList(), failures = failures.toList())
 
     override fun validateState(state: StatState) {
-        require(state is DiscountedThompsonState) {
-            "DiscountedThompson cannot restore ${state::class.simpleName}; expected DiscountedThompsonState"
-        }
-        require(state.successes.size == nbrArms && state.trials.size == nbrArms) {
-            "state has ${state.successes.size} successes and ${state.trials.size} trials for $nbrArms arms"
-        }
-        inner.validateState(state.inner)
+        require(state is DiscountedThompsonState) { "Expected a discounted Thompson state" }
+        val remaining = state.failures ?: state.trials
+        require(state.successes.size == nbrArms && remaining?.size == nbrArms)
+        require(state.successes.all { it.isFinite() && it >= 0.0 } &&
+            remaining.all { it.isFinite() && it >= 0.0 })
     }
 
     override fun restoreState(state: StatState) {
         validateState(state)
         val restored = state as DiscountedThompsonState
-        inner.restoreState(restored.inner)
-        for (arm in 0 until nbrArms) {
+        for (arm in successes.indices) {
             successes[arm] = restored.successes[arm]
-            trials[arm] = restored.trials[arm]
+            failures[arm] = restored.failures?.get(arm)
+                ?: (requireNotNull(restored.trials)[arm] - successes[arm]).coerceAtLeast(0.0)
         }
-        selectorDirty = true
     }
 
     fun chooseAmong(arms: Collection<Int>): Int {
         require(arms.isNotEmpty()) { "no arm to choose among" }
-        return arms.maxBy {
-            require(it in successes.indices) { "arm index out of bounds" }
-            val success = PRIOR + successes[it]
-            random.nextBeta(success, 2 * PRIOR + trials[it] - success)
+        return arms.maxBy { arm ->
+            require(arm in successes.indices) { "arm index out of bounds" }
+            random.nextBeta(PRIOR + successes[arm], PRIOR + failures[arm])
         }
     }
 
-    // Keeps the retained share of every arm's evidence; the prior is untouched.
+    // The priors go on after discounting so rounded prior-plus-count totals cannot invent failure evidence.
     fun fade(retained: Double) {
         require(retained in 0.0..1.0) { "retained must be in [0, 1]" }
         if (retained == 1.0) return
-        // Preserve the prior subtraction and rounding of the accumulator's snapshot and merge.
-        for (arm in 0 until nbrArms) {
-            val success = PRIOR + successes[arm]
-            val total = 2 * PRIOR + trials[arm]
-            successes[arm] = (PRIOR + (success - PRIOR) * retained) - PRIOR
-            trials[arm] = (2 * PRIOR + (total - 2 * PRIOR) * retained) - 2 * PRIOR
+        for (arm in successes.indices) {
+            successes[arm] *= retained
+            failures[arm] *= retained
         }
-        selectorDirty = true
     }
 
     private companion object {
