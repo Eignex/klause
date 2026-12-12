@@ -547,7 +547,8 @@ internal fun describeEvent(e: SearchEvent, t: Long, worker: String? = null): Str
                 " point=${e.point} cutoff=${e.cutoff} lowerRows=${e.lowerRows} upperRows=${e.upperRows}" +
                 " tiedRows=${e.tiedRows} uncertainRows=${e.uncertainRows}" +
                 " lowerRepair=${e.lowerRepair} upperRepair=${e.upperRepair}" +
-                " work=${e.work} proposed=${e.proposed} applied=${e.applied}"
+                " work=${e.work} proposed=${e.proposed} applied=${e.applied}" +
+                " structuralWork=${e.structuralWork} structuralDeclined=${e.structuralDeclined}"
         is SearchEvent.BacktrackIncomplete ->
             "[$t ms]$who incomplete optimization: path=${e.path} stop=${e.stopCause}"
         is SearchEvent.BacktrackComponentStop -> e.stop.let {

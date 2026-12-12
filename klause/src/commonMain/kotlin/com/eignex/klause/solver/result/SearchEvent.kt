@@ -28,6 +28,8 @@ sealed interface SearchEvent {
         val work: Long,
         val proposed: Boolean,
         val applied: Boolean,
+        val structuralWork: Long,
+        val structuralDeclined: Boolean,
     ) : SearchEvent
 
     /** Retained component-terminal provenance; it supplies no completeness or retry authority. */

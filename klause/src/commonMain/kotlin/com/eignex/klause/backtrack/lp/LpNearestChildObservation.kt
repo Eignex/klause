@@ -74,9 +74,17 @@ internal class LpNearestChildObservation(
         val coordinates = primal ?: return alternatives
         val column = relaxation.intColOf.getOrElse(variable.varId) { -1 }
         val model = relaxation.model
-        if (column !in 0 until model.n || model.doubleView == null || coordinates.size != model.n) return alternatives
+        val view = model.doubleView ?: return alternatives
+        if (column !in 0 until model.n || coordinates.size != model.n) return alternatives
+        val structuralWork = 1L + view.colPtr[column + 1] - view.colPtr[column]
+        val precheckFunded = canCharge(structuralWork)
+        val structuralDeclined = if (precheckFunded) {
+            charge(structuralWork)
+            val canDisagree = finiteChildRowsCanDisagree(model, column, cancelled) ?: return alternatives
+            !canDisagree
+        } else false
         val work = 2L * model.extent()
-        val funded = canCharge(work)
+        val funded = precheckFunded && !structuralDeclined && canCharge(work)
         val pressure = if (funded) {
             charge(work)
             finiteChildRowPressure(model, coordinates, column, 1.0 - offset, cancelled) ?: return alternatives
@@ -89,7 +97,8 @@ internal class LpNearestChildObservation(
         offer = Offer(if (applied) upper else lower, owner, SearchEvent.FiniteNearestChild(
             funded, variable.varId, lower.upper, point, cutoff,
             pressure.lower, pressure.upper, pressure.tied, pressure.uncertain,
-            pressure.lowerRepair, pressure.upperRepair, work, proposed, applied))
+            pressure.lowerRepair, pressure.upperRepair, work, proposed, applied,
+            if (precheckFunded) structuralWork else 0L, structuralDeclined))
         return if (applied) listOf(upper, lower) else alternatives
     }
 

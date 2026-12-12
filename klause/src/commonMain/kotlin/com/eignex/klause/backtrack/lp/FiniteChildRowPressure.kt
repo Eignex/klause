@@ -13,6 +13,27 @@ internal class FiniteChildRowPressure(
     val upperRepair: Double = 0.0,
 )
 
+internal fun finiteChildRowsCanDisagree(model: LpModel, selected: Int, cancelled: ExecutionControl): Boolean? {
+    val view = model.doubleView ?: return true
+    var lower = false
+    var upper = false
+    model.forEachInColumnD(selected) { row, value ->
+        if (cancelled()) return null
+        if (value == 0.0) return@forEachInColumnD
+        val slack = model.slackCol(row)
+        if (view.hasUpper[slack]) {
+            // Equal steps at a feasible equality differ by at most twice the row tolerance.
+            if (model.upperD(slack) != 0.0) return true
+        } else if (value > 0.0) {
+            lower = true
+        } else {
+            upper = true
+        }
+        if (lower && upper) return true
+    }
+    return false
+}
+
 internal fun finiteChildRowPressure(
     model: LpModel,
     primal: DoubleArray,
@@ -82,6 +103,7 @@ internal fun finiteChildRowPressure(
         lowerRepair = maxOf(lowerRepair, repairFraction(lowerViolation, lowerCapacity, tolerance))
         upperRepair = maxOf(upperRepair, repairFraction(upperViolation, upperCapacity, tolerance))
         when {
+            upperBound == 0.0 -> tied++
             difference > 2.0 * tolerance -> upper++
             difference < -2.0 * tolerance -> lower++
             else -> tied++
