@@ -139,11 +139,14 @@ internal class SatClauseReplay private constructor(
         models++
     }
 
-    fun offered(work: Long, repaid: Long) {
+    fun offered(work: Long) {
         offerWork = work
-        expect(ReplayCheck.Repaid, slices[ordinal - 1].repaid, repaid)
         checkPrefix(offer, work)
         expect(ReplayCheck.DrainsConsumed, drains.size.toLong(), drain.toLong())
+    }
+
+    fun finishOfferSlice(repaid: Long) {
+        expect(ReplayCheck.Repaid, slices[ordinal - 1].repaid, repaid)
     }
 
     fun checked(status: Long) {
