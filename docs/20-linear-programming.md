@@ -678,6 +678,10 @@ the original row count, and root and node separation keep their round, depth, po
 and work allowances. The [portfolio](15-portfolio-scheduling.md#roles-and-the-mixed-roster)
 decides when the aggressive LP emphasis is seated.
 
+The structural half-cut separator orients integer rows and shifts columns by
+their declared lower bounds before rounding. Checked signed arithmetic discards
+an orientation when its coefficients or shifted bound exceed the row width.
+
 Implied-bound separation probes Boolean literals under the active root or node
 separation token. A stopped graph is discarded so a later invocation can retry.
 Only a completed implication graph is retained for reuse within the LP owner.
