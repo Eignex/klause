@@ -299,6 +299,41 @@ class AmplNlModeTest {
     }
 
     @Test
+    fun `an NL fixed fractional power should recover the original base`() {
+        val file = File.createTempFile("klause-nl", ".nl").apply {
+            writeText(
+                """
+                g3 1 1 0
+                 1 1 0 0 1
+                 1 0
+                 0 0
+                 1 0 0
+                 0 0 0 1
+                 0 0 0 0 0
+                 0 0
+                 0 0
+                 0 0 0 0 0
+                C0
+                o5
+                v0
+                n1.5
+                r
+                4 8
+                b
+                0 0 6
+                """.trimIndent(),
+            )
+            deleteOnExit()
+        }
+
+        val output = captureStdout {
+            assertEquals(0, runCli(arrayOf("--exact", "-p", "1", "-e", "cp", file.absolutePath)))
+        }
+
+        assertTrue(output.lines().any { it == "v x0=4" || it == "v x0=root(1;[-64,0,0,1])" }, output)
+    }
+
+    @Test
     fun `an NL quotient should determine its variable divisor`() {
         val file = File.createTempFile("klause-nl", ".nl").apply {
             deleteOnExit()

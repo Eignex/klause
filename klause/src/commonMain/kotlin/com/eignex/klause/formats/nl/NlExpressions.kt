@@ -22,6 +22,8 @@ import com.eignex.klause.lowering.PolynomialRealLowering.Companion.relation
 import com.eignex.klause.lowering.PolynomialRealLowering.Companion.sum
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
+import com.eignex.util.numbers.BigInt
+import com.eignex.util.numbers.unaryMinus
 
 internal class NlExpressions(
     private val lines: NlRecords,
@@ -114,7 +116,7 @@ internal class NlExpressions(
 
     private fun evaluate(frame: Frame): NlExpressionValue = when (frame.opcode) {
         3 -> divide(frame.values[0].number(), frame.values[1].number(), frame.eagerDomain())
-        5 -> integerPower(frame)
+        5 -> fixedPower(frame)
         35 -> NlExpressionValue.Number(selectNumber(frame), frame.conditionalDomain())
         37 -> hyperbolicTangent(frame.values.single())
         38 -> tangent(frame.values.single())
@@ -163,16 +165,86 @@ internal class NlExpressions(
         }
     }
 
-    private fun integerPower(frame: Frame): NlExpressionValue.Number {
+    private fun fixedPower(frame: Frame): NlExpressionValue.Number {
         val base = frame.values[0].number()
-        val exponent = rational(frame.values[1].number())?.takeIf { it.den == BIG_ONE }
-            ?.num?.toString()?.toIntOrNull()
-        if (exponent == null || exponent == Int.MIN_VALUE) {
-            frame.line.error("NL powers require a fixed integer exponent with a representable magnitude")
-        }
+        val exponent = frame.values[1].number()
         val domain = frame.eagerDomain()
-        return if (exponent >= 0) NlExpressionValue.Number(power(base, exponent), domain)
-        else divide(ONE, power(base, -exponent), domain)
+        val fixedBase = rational(base)
+        val fixedExponent = rational(exponent)
+        if (fixedExponent == null) {
+            val constantBase = fixedBase ?: frame.line.error("NL powers require a fixed base or exponent")
+            return fixedBasePower(frame, constantBase, exponent, domain)
+        }
+        val negative = fixedExponent.signum() < 0
+        val numerator = if (negative) -fixedExponent.num else fixedExponent.num
+        if (fixedExponent.isZero || fixedBase == BigFraction.ONE) return NlExpressionValue.Number(ONE, domain)
+        if (fixedBase?.isZero == true) return NlExpressionValue.Number(ZERO, if (negative) FALSE else domain)
+        if (fixedExponent.den == BIG_ONE) {
+            val raised = sourcePower(base, numerator, foldConstant = true)
+            val defined = and(listOf(domain, raised.domain))
+            return if (negative) divide(ONE, raised.expression, defined)
+            else NlExpressionValue.Number(raised.expression, defined)
+        }
+        if (fixedBase != null && fixedBase.signum() < 0) return NlExpressionValue.Number(ZERO, FALSE)
+        val raised = sourcePower(base, numerator)
+        val root = functions.auxiliaryReal()
+        val nonnegative = relation(root, PolynomialRelation.GE, ZERO)
+        val baseDomain = relation(base, if (negative) PolynomialRelation.GT else PolynomialRelation.GE, ZERO)
+        val rootPower = sourcePower(root, fixedExponent.den)
+        val equality = if (negative) relation(product(listOf(rootPower.expression, raised.expression)),
+            PolynomialRelation.EQ, ONE)
+        else relation(rootPower.expression, PolynomialRelation.EQ, raised.expression)
+        return NlExpressionValue.Number(
+            root,
+            and(listOf(domain, baseDomain, nonnegative, rootPower.domain, raised.domain, equality)),
+        )
+    }
+
+    private fun fixedBasePower(
+        frame: Frame,
+        base: BigFraction,
+        exponent: PolynomialExpression,
+        domain: PolynomialRealFormula,
+    ): NlExpressionValue.Number = when {
+        base == BigFraction.ONE -> NlExpressionValue.Number(ONE, domain)
+        base.signum() < 0 -> frame.line.error("NL powers with a negative base require a fixed integer exponent")
+        base.isZero -> {
+            val nonnegative = relation(exponent, PolynomialRelation.GE, ZERO)
+            val zero = relation(exponent, PolynomialRelation.EQ, ZERO)
+            val value = lowering.conditional(zero, ONE, ZERO)
+            NlExpressionValue.Number(value, and(listOf(domain, nonnegative)))
+        }
+        else -> {
+            val scaled = product(listOf(exponent, function(TranscendentalFunction.LOG, constant(base))))
+            NlExpressionValue.Number(function(TranscendentalFunction.EXP, scaled), domain)
+        }
+    }
+
+    private fun sourcePower(
+        base: PolynomialExpression,
+        exponent: BigInt,
+        foldConstant: Boolean = false,
+    ): NlExpressionValue.Number {
+        fun node(value: PolynomialExpression, degree: Int): PolynomialExpression = when (degree) {
+            0 -> ONE
+            1 -> value
+            else -> PolynomialExpression.Power(value, degree)
+        }
+        val digits = exponent.toString()
+        digits.toIntOrNull()?.let { degree ->
+            return NlExpressionValue.Number(if (foldConstant) power(base, degree) else node(base, degree))
+        }
+        val links = ArrayList<PolynomialRealFormula>()
+        fun linked(value: PolynomialExpression): PolynomialExpression.Variable = functions.auxiliaryReal().also {
+            links += relation(it, PolynomialRelation.EQ, value)
+        }
+        val operand = if (base is PolynomialExpression.Variable || base is PolynomialExpression.Constant) base
+        else linked(base)
+        var accumulated: PolynomialExpression = ONE
+        for (digit in digits) {
+            accumulated = linked(product(listOf(node(accumulated, 10), node(operand, digit.digitToInt()))))
+        }
+        return NlExpressionValue.Number(accumulated, and(links))
     }
 
     private fun divide(
