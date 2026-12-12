@@ -35,11 +35,13 @@ import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.CpBranching
 import com.eignex.klause.propagation.CpSearchComponent
+import com.eignex.klause.propagation.IntegerPhaseTiming
 import com.eignex.klause.propagation.PropagationPreparation
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.baked
 import com.eignex.klause.propagation.conditionedRoot
+import com.eignex.klause.propagation.measure
 import com.eignex.klause.solver.GapBoundedSearch
 import com.eignex.klause.solver.ReseedGuard
 import com.eignex.klause.solver.Sample
@@ -849,6 +851,13 @@ internal class ResumableMinimize(
         // different node on a faster machine and every counter downstream would follow.
         run.fixedCancellationCadence = slice.workBounded
         slicePause = pause.takeUnless { it === Cancellation.Never }
+        val traceState = session.explanationState
+        val timing = traceState.integerPhaseTiming
+        val tracePhaseStart = timing?.let { terminalPhaseValues(it) }
+        val traceStarted = if (timing != null) TimeSource.Monotonic.markNow() else null
+        val traceWorkStart = work
+        val traceNativeStart = traceState.work
+        val traceDecisionStart = params.nodeBudget?.allowance?.spent ?: -1L
         try {
             if (rebindable) externalCutoff()
             while (true) {
@@ -876,8 +885,25 @@ internal class ResumableMinimize(
             throw failure
         } finally {
             slicePause = null
+            if (timing != null && tracePhaseStart != null && traceStarted != null) {
+                val elapsed = traceStarted.elapsedNow().inWholeNanoseconds
+                val decisionEnd = params.nodeBudget?.allowance?.spent ?: -1L
+                val phaseEnd = terminalPhaseValues(timing)
+                val deltas = phaseEnd.indices.joinToString(" ") { (phaseEnd[it] - tracePhaseStart[it]).toString() }
+                val identity = traceState.hashCode()
+                println("c integer-terminal-slice $identity $sliceNodes $traceWorkStart $work $traceNativeStart " +
+                    "${traceState.work} $traceDecisionStart $decisionEnd $elapsed $deltas")
+                timing.emitTerminalBranches(identity)
+            }
         }
     }
+
+    private fun terminalPhaseValues(timing: IntegerPhaseTiming): LongArray = longArrayOf(
+        timing.nanos(IntegerPhaseTiming.Phase.Analysis),
+        timing.nanos(IntegerPhaseTiming.Phase.DecisionAssertion),
+        timing.nanos(IntegerPhaseTiming.Phase.NodePolicy),
+        timing.retainedNanos(),
+    )
 
     private fun scopedLpWorkRemaining(): Long? {
         installationWorkAllowance?.let { return it() }
@@ -1842,7 +1868,12 @@ internal class ResumableMinimize(
     }
 
     private inner class LpNodePolicy : SearchNodePolicy {
-        override fun beforeBranch(context: SearchContext): SearchNodeDisposition {
+        override fun beforeBranch(context: SearchContext): SearchNodeDisposition =
+            session.explanationState.integerPhaseTiming.measure(IntegerPhaseTiming.Phase.NodePolicy) {
+                evaluateNode(context)
+            }
+
+        private fun evaluateNode(context: SearchContext): SearchNodeDisposition {
             slice.charge()
             if (pausable && slice.workExpired()) return SearchNodeDisposition.Pause
             when (simplify(context, false)) {

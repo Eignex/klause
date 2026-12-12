@@ -629,6 +629,8 @@ class Portfolio(
                     0L
                 }
                 // A terminal verdict means the arm finished; null means the slice ended with the search paused.
+                val traceSliceStarted = TimeSource.Monotonic.markNow()
+                val traceSliceDecisions = nodeBudget?.spent ?: -1L
                 val outcome = runCatching {
                     worker.withPublicationBatch(run.token) {
                         val millis = remainingMillis(armToken)
@@ -648,6 +650,9 @@ class Portfolio(
                         }
                     }
                 }
+                println("c integer-portfolio-slice ${claim.segment} ${worker.label} ${claim.handleNodes} " +
+                    "$workBefore ${handle.work} $traceSliceDecisions ${nodeBudget?.spent ?: -1L} " +
+                    "${traceSliceStarted.elapsedNow().inWholeNanoseconds} ${outcome.getOrNull() != null}")
                 terminal = outcome.getOrNull()
                 failure = outcome.exceptionOrNull()
                 work = if (worker.acceptsInstructionBudget) {

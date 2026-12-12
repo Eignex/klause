@@ -16,6 +16,8 @@ internal class IntegerPhaseTiming {
         RoundReduction,
         RoundLookup,
         RoundStore,
+        DecisionAssertion,
+        NodePolicy,
         Reduction,
         DuplicateCheck,
         AssertionCheck,
@@ -24,6 +26,26 @@ internal class IntegerPhaseTiming {
     private val nanos = LongArray(Phase.entries.size)
     private val calls = LongArray(Phase.entries.size)
     var insideRow = false
+    var terminalJournal = false
+    private val terminalBranches = ArrayList<String>()
+    private var omittedBranches = 0
+
+    fun branch(kind: String, state: PropagationState, decisions: Long, level: Int, decision: String) {
+        if (terminalBranches.size == 2048) {
+            omittedBranches++
+            return
+        }
+        terminalBranches.add("$kind|${state.work}|${state.workLimit}|$decisions|$level|${state.undo.size}|$decision")
+    }
+
+    fun emitTerminalBranches(session: Int) {
+        if (!terminalJournal) return
+        println("c integer-terminal-journal $session ${terminalBranches.size} $omittedBranches")
+        terminalBranches.forEach { println("c integer-terminal-branch $session $it") }
+        terminalBranches.clear()
+        omittedBranches = 0
+        terminalJournal = false
+    }
 
     fun nanos(phase: Phase): Long = nanos[phase.ordinal]
 

@@ -278,6 +278,13 @@ class CpSearchComponent(
     override fun assert(
         decision: SearchDecision,
         context: com.eignex.klause.solver.search.SearchContext,
+    ): ComponentResult = session.explanationState.integerPhaseTiming.measure(IntegerPhaseTiming.Phase.DecisionAssertion) {
+        assertWithCancellation(decision, context)
+    }
+
+    private fun assertWithCancellation(
+        decision: SearchDecision,
+        context: com.eignex.klause.solver.search.SearchContext,
     ): ComponentResult = session.withCancellation(context.executionControls.cancellation) {
         if (sharedRootLevel == 0 && (context as? SearchSession)?.withholdsNativeBackjumpFor(this) == true) {
             session.explanationState.conflictAnalyzer.withoutUnappliedIntegerRows {

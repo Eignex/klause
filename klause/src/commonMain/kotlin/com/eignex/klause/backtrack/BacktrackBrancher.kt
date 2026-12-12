@@ -55,6 +55,7 @@ internal class BacktrackBrancher(
     private val rng = Random(params.randomSeed ?: Random.Default.nextLong())
     private val onEvent = params.onEvent
     private val branchObserver = params.branchObserver
+    private val traceDecisionBudget = params.nodeBudget?.allowance
     private var restartCount = 0L
 
     // A replayed point leads every value order, restarts included, until a decision it led conflicts.
@@ -125,6 +126,9 @@ internal class BacktrackBrancher(
     }
 
     override fun onAttempt(decision: SearchDecision, context: SearchContext) {
+        val state = session.explanationState
+        state.integerPhaseTiming?.takeIf { it.terminalJournal }
+            ?.branch("attempt", state, traceDecisionBudget?.spent ?: -1L, context.decisionLevel, decision.guidanceText())
         branchObserver?.onAttempt(decision, context)
         branchObserver.observeGuidance(PooledGuidanceKind.ATTEMPT) {
             PooledGuidanceObservation(PooledGuidanceKind.ATTEMPT, hint != null,
@@ -133,6 +137,9 @@ internal class BacktrackBrancher(
     }
 
     override fun onCommit(decision: SearchDecision, decisionLevel: Int) {
+        val state = session.explanationState
+        state.integerPhaseTiming?.takeIf { it.terminalJournal }
+            ?.branch("commit", state, traceDecisionBudget?.spent ?: -1L, decisionLevel, decision.guidanceText())
         branching.onCommit(decision, decisionLevel)
         branchObserver?.onCommit(decision, decisionLevel)
         branchObserver.observeGuidance(PooledGuidanceKind.COMMIT) {
