@@ -61,7 +61,7 @@ class PortfolioPlanTest {
 
     @Test
     fun `diagnostic clause keys preserve elapsed scheduling in the finite plan`() {
-        val options = ExecutionOptions.parse(listOf("diagnostic-sat-donor-keys=1,-2,3,-4,5,-6,7"))
+        val options = ExecutionOptions.parse(listOf("diagnostic-sat-donor-keys=5:1,2:-2,4:3"))
 
         val plan = FinitePipeline.planPortfolio(PortfolioPlanRequest(
             FiniteEngine.MIXED, true, 1, options, 17L, 6, LpConfig.AUTO,
@@ -69,7 +69,7 @@ class PortfolioPlanTest {
         ))
         val scenario = assertIs<PortfolioPlan.Execute>(plan).scenario
 
-        assertEquals(listOf(1L, -2L, 3L, -4L, 5L, -6L, 7L), scenario.satDonorKeys)
+        assertEquals(listOf(5 to 1L, 2 to -2L, 4 to 3L), scenario.satDonorKeys)
         assertEquals(null, scenario.diagnosticWorkLimit)
     }
 

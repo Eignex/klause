@@ -4,15 +4,19 @@ import com.eignex.klause.solver.search.SearchBranchAttemptObserver
 import com.eignex.klause.solver.search.SearchContext
 import com.eignex.klause.solver.search.SearchDecision
 
-// Single-lane observation of the first portable keys in the archived SAT receipt.
-internal class SatDonorTrace(private val watchedKeys: LongArray) : SearchBranchAttemptObserver {
-    private val keyEvents = Array(watchedKeys.size) { Entry() }
+// Single-lane observation of the bounded portable keys and the ordered SAT receipt.
+internal class SatDonorTrace(watched: List<Pair<Int, Long>>) : SearchBranchAttemptObserver {
+    private val watchedKeys = LongArray(watched.size) { watched[it].second }
+    private val donors = IntArray(watched.size) { watched[it].first }
+    private val keyEvents = Array(watched.size) { Entry() }
     private val slices = ArrayList<Slice>(SLICE_LIMIT)
     private val drains = ArrayList<Drain>(DRAIN_LIMIT)
     private var activeSlice: Slice? = null
     private var activeDrain: Drain? = null
     private var segment = -1L
     private var order = 0L
+    private var importCount = 0L
+    private var importHash = 1L
     private var commits = 0L
     private var branchHash = 1L
     private var checkpointHash = 0L
@@ -44,7 +48,9 @@ internal class SatDonorTrace(private val watchedKeys: LongArray) : SearchBranchA
         if (index < 0) return
         val entry = keyEvents[index]
         if (entry.offer == null) entry.offer = Point(segment, ++order, origin)
-        if (origin == DONOR && entry.selectorOffer == null) entry.selectorOffer = Point(segment, ++order, origin)
+        if (origin == donors[index] && entry.donorOffer == null) {
+            entry.donorOffer = Point(segment, ++order, origin)
+        }
     }
 
     fun appended(key: Long, origin: Int, endCursor: Long) {
@@ -64,20 +70,28 @@ internal class SatDonorTrace(private val watchedKeys: LongArray) : SearchBranchA
             droppedDrains++
             return
         }
-        val drain = Drain(++order, slices.size, from, to, sessionWork, commits, branchHash)
+        val drain = Drain(++order, slices.size, from, to, sessionWork, commits, branchHash, importCount, importHash)
         drains.add(drain)
         activeDrain = drain
     }
 
     fun scanned(key: Long, origin: Int, admission: Boolean?) {
         val drain = activeDrain ?: return
+        if (admission == true) {
+            importCount++
+            importHash = mix(mix(importHash, key), origin.toLong())
+            drain.importCountAfter = importCount
+            drain.importHashAfter = importHash
+            if (origin == LP_DEFAULT) drain.lpDefault++
+            if (origin == LP_AGGRESSIVE) drain.lpAggressive++
+        }
         val index = watchedKeys.indexOf(key)
         if (index < 0) return
         val mark = 1L shl index
         if (admission == true) drain.delivered = drain.delivered or mark
         if (admission == false) drain.duplicate = drain.duplicate or mark
         if (admission == null) drain.declined = drain.declined or mark
-        if (origin == DONOR) drain.fromSelector = drain.fromSelector or mark
+        if (origin == donors[index]) drain.fromDonor = drain.fromDonor or mark
     }
 
     override fun onAttempt(decision: SearchDecision, context: SearchContext) = Unit
@@ -110,9 +124,10 @@ internal class SatDonorTrace(private val watchedKeys: LongArray) : SearchBranchA
             for ((index, entry) in keyEvents.withIndex()) {
                 val key = "satDonorKey$index"
                 put(key, watchedKeys[index])
+                put(key + "ExpectedOrigin", donors[index].toLong())
                 put(key + "EndCursor", entry.endCursor)
                 entry.offer?.let { point -> recordPoint(key + "Offer", point) }
-                entry.selectorOffer?.let { point -> recordPoint(key + "SelectorOffer", point) }
+                entry.donorOffer?.let { point -> recordPoint(key + "DonorOffer", point) }
                 entry.append?.let { point -> recordPoint(key + "Append", point) }
             }
             for ((index, slice) in slices.withIndex()) {
@@ -139,7 +154,13 @@ internal class SatDonorTrace(private val watchedKeys: LongArray) : SearchBranchA
                 put(key + "Delivered", drain.delivered)
                 put(key + "Duplicate", drain.duplicate)
                 put(key + "Declined", drain.declined)
-                put(key + "FromSelector", drain.fromSelector)
+                put(key + "FromDonor", drain.fromDonor)
+                put(key + "ImportCountBefore", drain.importCountBefore)
+                put(key + "ImportHashBefore", drain.importHashBefore)
+                put(key + "ImportCountAfter", drain.importCountAfter)
+                put(key + "ImportHashAfter", drain.importHashAfter)
+                put(key + "LpDefault", drain.lpDefault)
+                put(key + "LpAggressive", drain.lpAggressive)
             }
         }
     }
@@ -154,7 +175,7 @@ internal class SatDonorTrace(private val watchedKeys: LongArray) : SearchBranchA
 
     private class Entry {
         var offer: Point? = null
-        var selectorOffer: Point? = null
+        var donorOffer: Point? = null
         var append: Point? = null
         var endCursor = -1L
     }
@@ -176,17 +197,24 @@ internal class SatDonorTrace(private val watchedKeys: LongArray) : SearchBranchA
         val sessionWork: Long,
         val commits: Long,
         val hash: Long,
+        val importCountBefore: Long,
+        val importHashBefore: Long,
     ) {
         var delivered = 0L
         var duplicate = 0L
         var declined = 0L
-        var fromSelector = 0L
+        var fromDonor = 0L
+        var importCountAfter = importCountBefore
+        var importHashAfter = importHashBefore
+        var lpDefault = 0L
+        var lpAggressive = 0L
     }
 
     private companion object {
-        const val DONOR = 5
-        const val SLICE_LIMIT = 3
-        const val DRAIN_LIMIT = 24
-        const val ARCHIVED_COMMITS = 817L
+        const val LP_DEFAULT = 2
+        const val LP_AGGRESSIVE = 4
+        const val SLICE_LIMIT = 6
+        const val DRAIN_LIMIT = 64
+        const val ARCHIVED_COMMITS = 15_363L
     }
 }
