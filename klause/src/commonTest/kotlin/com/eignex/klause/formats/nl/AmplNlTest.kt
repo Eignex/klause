@@ -94,6 +94,33 @@ class AmplNlTest {
     }
 
     @Test
+    fun `a numerical conditional should permit a zero divisor in an inactive nested branch`() {
+        val source = prepareExpression("o35\no29\nv0\nn0\no35\no28\nv0\nn0\no3\nn6\nv0\nn5\nn7", "4 7", "0 -2 2")
+        val point = Sample(booleanArrayOf(), longArrayOf(), doubleArrayOf(0.0))
+
+        assertIs<LinearSourceCheck.Accepted>(source.check(point, ExecutionControl.Never))
+    }
+
+    @Test
+    fun `a numerical conditional should reject a zero divisor in the selected branch`() {
+        val source = prepareExpression("o35\no28\nv0\nn0\no3\nn0\nv0\nn0", "4 0", "0 -2 2")
+        val point = Sample(booleanArrayOf(), longArrayOf(), doubleArrayOf(0.0))
+
+        assertEquals(LinearSourceCheck.Rejected, source.check(point, ExecutionControl.Never))
+    }
+
+    @Test
+    fun `a numerical disjunction should skip an undefined quotient after a true quotient comparison`() {
+        val first = "o24\nv0\nn0"
+        val second = "o24\no3\nn6\nv0\nn3"
+        val last = "o29\no3\nn1\no1\nv0\nn2\nn0"
+        val source = prepareNumericalSource(AmplNl.parse(logicalModel("o71\n3\n$first\n$second\n$last")))
+        val point = Sample(booleanArrayOf(), longArrayOf(), doubleArrayOf(2.0))
+
+        assertIs<LinearSourceCheck.Accepted>(source.check(point, ExecutionControl.Never))
+    }
+
+    @Test
     fun `a numerical conditional should stop when condition checking is cancelled`() {
         val source = prepareExpression("o35\no29\nv0\nn0\nn7\nn11", "4 11", "0 -2 2")
         val point = Sample(booleanArrayOf(), longArrayOf(), doubleArrayOf(1.0))

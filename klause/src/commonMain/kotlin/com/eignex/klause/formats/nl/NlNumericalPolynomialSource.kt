@@ -2,15 +2,18 @@ package com.eignex.klause.formats.nl
 
 import com.eignex.klause.ir.LinearSourceExtension
 import com.eignex.klause.ir.LinearSourceObjective
+import com.eignex.klause.ir.LinearSourcePredicate
 import com.eignex.klause.ir.LinearSourceProblem
 import com.eignex.klause.ir.LinearSourceRow
 import com.eignex.klause.ir.LinearSourceTerm
 import com.eignex.klause.ir.PolynomialExpression
 import com.eignex.klause.ir.PolynomialRealFormula
+import com.eignex.klause.ir.PolynomialRelation
 import com.eignex.klause.ir.QuadraticSourceProblem
 import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceSemanticsOwner
 import com.eignex.klause.lowering.PolynomialQuadraticLifting
+import com.eignex.klause.lowering.PolynomialRealLowering.Companion.and
 import com.eignex.klause.lowering.PolynomialRealLowering.Companion.constant
 import com.eignex.klause.lowering.PolynomialSourceInterrupted
 import com.eignex.klause.lowering.QuadraticSourceBuilder
@@ -40,10 +43,51 @@ internal class NlNumericalPolynomialSource(
         val lifting = PolynomialQuadraticLifting(graph, stop)
         val declared = source.variableValues.size
         val captured = HashMap<Int, Int>()
+        val shared = sharedGuards(stop)
+        val activations = HashMap<NlEvaluationGuard, Int>()
+        val retainedPredicates = HashMap<NlEvaluationGuard, LinearSourceExtension.Logical>()
+        val extensions = ArrayList<LinearSourceExtension>()
+        val unit by lazy { lifting.coordinate(PolynomialQuadraticLifting.Affine(BigFraction.ONE)) }
+        val zero by lazy { lifting.coordinate(PolynomialQuadraticLifting.Affine(BigFraction.ZERO)) }
         var hasSelections = false
         fun capture(expression: PolynomialExpression): PolynomialQuadraticLifting.Affine =
             lifting.capture(expression) { if (it < declared) it else captured.getValue(it) }
         fun isRealColumn(column: Int) = column >= declared || !source.variableValues[column].integer
+        fun logical(condition: PolynomialRealFormula): LinearSourceExtension.Logical =
+            listOf(condition).liftLogicalSource(::capture, ::isRealColumn, stop).single().withLinearDistinct(stop)
+        fun select(condition: LinearSourceExtension.Logical, whenTrue: Int, whenFalse: Int): Int {
+            hasSelections = true
+            return graph.selection(condition, whenTrue, whenFalse)
+        }
+        fun scopedPredicate(
+            scope: NlEvaluationGuard,
+        ): LinearSourceExtension.Logical = retainedPredicates.getOrPut(scope) {
+            val pending = ArrayDeque<NlEvaluationGuard>()
+            var ancestor: NlEvaluationGuard? = scope
+            while (ancestor != null && ancestor !in activations) {
+                stop.polynomialSourceCheckpoint(1L)
+                pending.addLast(ancestor)
+                ancestor = ancestor.parent
+            }
+            var parent = ancestor?.let(activations::getValue)
+            val conditions = ArrayList<PolynomialRealFormula>()
+            fun underParent(): LinearSourceExtension.Logical {
+                val predicate = logical(and(conditions))
+                return parent?.let { predicate.withNonzeroTest(it, implication = false) } ?: predicate
+            }
+            while (pending.isNotEmpty()) {
+                val guard = pending.removeLast()
+                conditions += guard.condition
+                // Materialize a prefix only when another evaluated operand uses it.
+                if (guard !== scope && guard in shared) {
+                    val column = select(underParent(), unit, zero)
+                    activations[guard] = column
+                    parent = column
+                    conditions.clear()
+                }
+            }
+            underParent()
+        }
         fun captureDefinitions(definitions: List<NlNumericalDefinition>) {
             for (definition in definitions) {
                 stop.polynomialSourceCheckpoint(1L)
@@ -52,7 +96,13 @@ internal class NlNumericalPolynomialSource(
                         is NlNumericalDefinition.Quotient -> {
                             val numerator = capture(definition.numerator)
                             val denominator = lifting.coordinate(capture(definition.denominator))
-                            val reciprocal = lifting.variable(graph.reciprocal(denominator))
+                            // The reciprocal stays defined when the original branch is inactive.
+                            val selected = definition.activeWhen?.let { guard ->
+                                val condition = scopedPredicate(guard)
+                                extensions += condition.withNonzeroTest(denominator, implication = true)
+                                select(condition, denominator, unit)
+                            } ?: denominator
+                            val reciprocal = lifting.variable(graph.reciprocal(selected))
                             lifting.coordinate(lifting.multiply(numerator, reciprocal))
                         }
 
@@ -61,14 +111,9 @@ internal class NlNumericalPolynomialSource(
                             graph.extremum(operands, definition.maximum)
                         }
 
-                        is NlNumericalDefinition.Selection -> {
-                            hasSelections = true
-                            val condition = listOf(definition.condition).liftLogicalSource(
-                                ::capture, ::isRealColumn, stop,
-                            ).single().withLinearDistinct(stop)
-                            graph.selection(condition, lifting.coordinate(capture(definition.whenTrue)),
-                                lifting.coordinate(capture(definition.whenFalse)))
-                        }
+                        is NlNumericalDefinition.Selection -> select(logical(definition.condition),
+                            lifting.coordinate(capture(definition.whenTrue)),
+                            lifting.coordinate(capture(definition.whenFalse)))
                     }
                 }
             }
@@ -81,7 +126,6 @@ internal class NlNumericalPolynomialSource(
             return capture(combineNlTerms(number.expression, terms))
         }
         for ((id, definition) in definitions) captured[id] = lifting.coordinate(captureNumber(definition))
-        val extensions = ArrayList<LinearSourceExtension>()
         for (row in logicalRows) captureDefinitions(row.definitions)
         extensions += logicalRows.map { it.formula }.liftLogicalSource(::capture, ::isRealColumn, stop)
         val rows = source.rowValues.mapIndexed { index, row ->
@@ -115,7 +159,30 @@ internal class NlNumericalPolynomialSource(
     } catch (_: PolynomialSourceInterrupted) {
         null
     }
+
+    private fun sharedGuards(stop: ExecutionControl): Set<NlEvaluationGuard> {
+        val scopes = sequenceOf(
+            definitions.values.asSequence().flatMap { it.definitions.asSequence() },
+            bodies.values.asSequence().flatMap { it.definitions.asSequence() },
+            logicalRows.asSequence().flatMap { it.definitions.asSequence() },
+            objective?.definitions.orEmpty().asSequence(),
+        ).flatten()
+        val visited = HashSet<NlEvaluationGuard>()
+        val shared = HashSet<NlEvaluationGuard>()
+        for (definition in scopes) {
+            stop.polynomialSourceCheckpoint(1L)
+            var guard = (definition as? NlNumericalDefinition.Quotient)?.activeWhen
+            while (guard != null && visited.add(guard)) {
+                stop.polynomialSourceCheckpoint(1L)
+                guard = guard.parent
+            }
+            if (guard != null) shared += guard
+        }
+        return shared
+    }
 }
+
+internal class NlEvaluationGuard(val condition: PolynomialRealFormula, val parent: NlEvaluationGuard?)
 
 internal data class NlNumericalExpression(
     val expression: PolynomialExpression,
@@ -135,6 +202,7 @@ internal sealed interface NlNumericalDefinition {
         override val id: Int,
         val numerator: PolynomialExpression,
         val denominator: PolynomialExpression,
+        val activeWhen: NlEvaluationGuard? = null,
     ) : NlNumericalDefinition {
         override val operands: List<PolynomialExpression> get() = listOf(numerator, denominator)
     }
@@ -153,6 +221,20 @@ internal sealed interface NlNumericalDefinition {
     ) : NlNumericalDefinition {
         override val operands: List<PolynomialExpression> get() = listOf(whenTrue, whenFalse)
     }
+}
+
+private fun LinearSourceExtension.Logical.withNonzeroTest(
+    column: Int,
+    implication: Boolean,
+): LinearSourceExtension.Logical {
+    val predicates = nodes.toMutableList()
+    val condition = if (!implication) root else predicates.size.also { predicates += LinearSourcePredicate.Not(root) }
+    val nonzero = predicates.size
+    val operand = LinearSourcePredicate.Affine(listOf(LinearSourceTerm(column, SemanticRational.ONE)), BigFraction.ZERO)
+    predicates += LinearSourcePredicate.Comparison(operand, PolynomialRelation.NE)
+    val result = predicates.size
+    predicates += LinearSourcePredicate.Junction(listOf(condition, nonzero), conjunction = !implication)
+    return LinearSourceExtension.Logical(predicates, result)
 }
 
 private fun SemanticRational.subtract(value: BigFraction): SemanticRational =
