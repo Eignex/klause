@@ -48,6 +48,9 @@ finite filtering and numerical emission. Compact coefficients use the integer LP
 builder; wider coefficients use an exact positive row normalization whose rational
 entries remain certificate authority beside the floating projection. A
 normalization that cannot project to finite nonzero floating values declines.
+Exact rational projections and lattice rows use the same coefficient-map
+conversion. It sorts columns with nonzero coefficients and copies their values
+at the original arithmetic width.
 
 The compact builder combines duplicate terms in source order with checked
 arithmetic. It counts the resulting nonzeros before writing the compressed
@@ -824,7 +827,10 @@ from finite worker recipe options.
 Explicit aggregation combines two to four source rows with positive exact weights
 and normalizes the integer activity by its gcd; complete continuous cancellation
 permits integer rounding, otherwise mixed rounding cites an active bound for each
-remaining continuous coordinate. `source-aggregate-cuts=true`, disabled by default,
+remaining continuous coordinate. Cut mapping and aggregation share exact
+denominator clearing and coefficient divisors, with size and work admission at
+the caller. Cut mapping retains its denominator-cleared scale when it fits the
+target coefficients and bound. `source-aggregate-cuts=true`, disabled by default,
 adds a template policy that pairs rows of opposite sign on a shared continuous
 coordinate, with at least one integer-activity row, and retains at most 64
 proposals. A nonseparating mixed-row seed can continue greedily along one

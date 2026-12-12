@@ -10,6 +10,7 @@ import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.div
 import com.eignex.util.numbers.gcd
+import com.eignex.util.numbers.gcdMagnitude
 import com.eignex.util.numbers.isZero
 import com.eignex.util.numbers.magnitudeBitLength
 import com.eignex.util.numbers.maxOf
@@ -107,21 +108,10 @@ internal fun reconstructIntegerVector(
 
 // Both arguments positive; null on overflow.
 private fun lcm(a: Long, b: Long): Long? {
-    val g = gcd(a, b)
+    val g = gcdMagnitude(a, b).toLong()
     val acc = Int128()
     acc.addProduct(a / g, b)
     return if (acc.fitsLong()) acc.toLong() else null
-}
-
-private fun gcd(a: Long, b: Long): Long {
-    var x = a
-    var y = b
-    while (y != 0L) {
-        val t = x % y
-        x = y
-        y = t
-    }
-    return if (x < 0L) -x else x
 }
 
 // Denominators above this are not plausibly what a float was rounded from: well above the small determinants of a
