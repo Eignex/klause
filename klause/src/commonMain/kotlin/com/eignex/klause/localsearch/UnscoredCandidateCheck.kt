@@ -2,6 +2,7 @@ package com.eignex.klause.localsearch
 
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.ir.SourceIntDomains
 import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.bake
@@ -56,9 +57,10 @@ internal class UnscoredCandidateCheck(
         val points = if (reusable && withinDeclared(source, candidate)) retainedCheck(source, cancellation) else {
             // Singleton integer declarations avoid materializing an open source domain, and leave a value outside
             // the declared domains to the factors alone.
-            val point = source.withIntDomains(Array(source.numIntVars) {
+            val domains = Array(source.numIntVars) {
                 IntDomain(candidate.intValue(it), candidate.intValue(it))
-            })
+            }
+            val point = source.withDeclaredIntDomains(SourceIntDomains.ofDomains(domains))
             FinitePointCheck(uncheckedSelection?.let { point.bake(it.forEngineView(point), cancellation) } ?: point)
         }
         val checked = points.check(Candidate(candidate, Unit), cancellation, assumptions)
