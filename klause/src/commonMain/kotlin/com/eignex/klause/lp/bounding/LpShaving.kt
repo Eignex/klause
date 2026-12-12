@@ -87,11 +87,14 @@ internal fun LpEngine.shaveVariableBounds(token: ExecutionControl): List<ShavedB
  * Judging each drop against the kept constraints means two mutually implied rows are never both removed.
  * The maximisation needs the primal pass ([LpSolver.solvePrimal]); the dual simplex cannot optimise it.
  */
-internal fun LpEngine.redundantConstraints(token: ExecutionControl): List<Int> {
+internal fun LpEngine.redundantConstraints(token: ExecutionControl, componentOnly: Boolean = false): List<Int> {
     if (lpRelaxer == null) return emptyList()
     val removed = IntHashSet()
     var probes = 0
     var canonical = 0
+    var localized = 0
+    var locallyRemoved = 0
+    val components by lazy { preparedComponentImplication(token) }
     for (i in problem.factors.indices) {
         if (probes >= SHAVE_MAX_ITERS || token()) break
         val f = problem.factors[i]
@@ -104,6 +107,16 @@ internal fun LpEngine.redundantConstraints(token: ExecutionControl): List<Int> {
         ) continue
         probes++
         if (f is ExactLinearInterval) canonical++
+        val local = components?.redundant(i, rows, removed)
+        if (local != null) {
+            localized++
+            if (local) {
+                removed.add(i)
+                locallyRemoved++
+            }
+            continue
+        }
+        if (componentOnly) continue
         val kept = problem.factors.filterIndexed { idx, _ -> idx != i && !removed.contains(idx) }
         // The source rewrite keeps the real columns, declared value sets and open-side marks that a kept
         // row may address; restating the integer boxes alone would drop them.
@@ -111,6 +124,10 @@ internal fun LpEngine.redundantConstraints(token: ExecutionControl): List<Int> {
         if (rows.all { redundantSide(others, it, token) }) removed.add(i)
     }
     if (canonical != 0) sink.lp.observePrimalPhase("HARVEST_CANONICAL_ROWS", "PROBED_$canonical", 0L)
+    if (localized != 0) {
+        sink.lp.observePrimalPhase("HARVEST_PREPARED_COMPONENT", "CHECKED_$localized", 0L)
+        sink.lp.observePrimalPhase("HARVEST_PREPARED_COMPONENT", "REMOVED_$locallyRemoved", 0L)
+    }
     return removed.toIntArray().also(IntArray::sort).toList()
 }
 

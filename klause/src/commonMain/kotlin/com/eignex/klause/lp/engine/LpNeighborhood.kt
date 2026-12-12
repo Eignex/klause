@@ -107,6 +107,53 @@ internal inline fun LpModel.forEachUnionEntry(action: (j: Int, i: Int) -> Unit) 
 // A row past the cap is dropped whole, never truncated. Costs are zero; a probing caller installs its objective via
 // [LpModel.withSingleColumnObjective].
 internal fun LpModel.columnNeighborhood(seeds: IntArray, maxRows: Int, rowIndex: LpRowIndex): LpNeighborhood {
+    val support = columnNeighborhoodSupport(seeds, maxRows, rowIndex, null)
+    return restrictTo(support.columns, support.rows, support.columnMap, copyCosts = false)
+}
+
+internal class LpColumnComponent(val columns: IntArray, val part: LpNeighborhood?)
+
+// An admitted component keeps every row and column connected to the seed. Return the visited
+// columns on a decline too so its callers can reuse the structural decision across probes.
+internal fun LpModel.independentColumnComponent(
+    column: Int,
+    rows: LpRowIndex,
+    projection: LpProjectionMeter,
+    accepts: (rows: Long, columns: Int, entries: Long) -> Boolean,
+): LpColumnComponent {
+    val support = columnNeighborhoodSupport(intArrayOf(column), Int.MAX_VALUE, rows, projection)
+    var entries = 0L
+    for (it in 0 until support.rows.size) {
+        projection.reserve(1L, 0L, matrix = true)
+        val row = support.rows[it]
+        entries += rows.rowPtr[row + 1] - rows.rowPtr[row]
+    }
+    val localRows = support.rows.size.toLong()
+    val localColumns = support.columns.size
+    projection.reserve(localColumns.toLong(), 4L * localColumns, matrix = true)
+    val columns = support.columns.toIntArray()
+    val accepted = accepts(localRows, localColumns, entries)
+    if (entries == rows.colIdx.size.toLong() || localRows == 0L || !accepted) {
+        return LpColumnComponent(columns, null)
+    }
+    val dimensions = support.columns.size + localRows
+    projection.reserve(8L * entries + 8L * dimensions + m, 128L * (entries + dimensions) + 4L * m, matrix = true)
+    return LpColumnComponent(columns, restrictTo(support.columns, support.rows, null, copyCosts = false))
+}
+
+private class ColumnNeighborhoodSupport(
+    val columns: IntArrayList,
+    val rows: IntArrayList,
+    val columnMap: IntArray,
+)
+
+private fun LpModel.columnNeighborhoodSupport(
+    seeds: IntArray,
+    maxRows: Int,
+    rowIndex: LpRowIndex,
+    projection: LpProjectionMeter?,
+): ColumnNeighborhoodSupport {
+    projection?.reserve(n.toLong() + seeds.size, 4L * n, matrix = true)
     val colMap = IntArray(n) { -1 }
     val takenRows = IntArrayList()
     val takenCols = IntArrayList()
@@ -114,6 +161,7 @@ internal fun LpModel.columnNeighborhood(seeds: IntArray, maxRows: Int, rowIndex:
     val colQueue = IntArrayDeque()
     fun takeCol(j: Int) {
         if (colMap[j] >= 0) return
+        projection?.reserve(1L, 16L, matrix = true)
         colMap[j] = takenCols.size
         takenCols.add(j)
         colQueue.addLast(j)
@@ -124,10 +172,13 @@ internal fun LpModel.columnNeighborhood(seeds: IntArray, maxRows: Int, rowIndex:
         val j = colQueue.removeFirst()
         // Column→rows over the union sparsity (the double view may carry entries the Long core lacks).
         forEachColumnRow(j) { i ->
+            projection?.reserve(1L, 0L, matrix = true)
             if (i !in rowSeen && !capped) {
                 if (takenRows.size >= maxRows) {
                     capped = true
                 } else {
+                    val width = rowIndex.rowPtr[i + 1] - rowIndex.rowPtr[i]
+                    projection?.reserve(3L + width, 32L, matrix = true)
                     rowSeen.add(i)
                     takenRows.add(i)
                     // Soundness: an accepted row keeps its whole support — every column it touches enters.
@@ -136,7 +187,7 @@ internal fun LpModel.columnNeighborhood(seeds: IntArray, maxRows: Int, rowIndex:
             }
         }
     }
-    return restrictTo(takenCols, takenRows, colMap, copyCosts = false)
+    return ColumnNeighborhoodSupport(takenCols, takenRows, colMap)
 }
 
 // The caller guarantees every taken row's whole support is inside [takenCols]. Without [copyCosts] costs are zero
