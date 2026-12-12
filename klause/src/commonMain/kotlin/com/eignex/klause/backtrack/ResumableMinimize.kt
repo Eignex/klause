@@ -887,7 +887,7 @@ internal class ResumableMinimize(
             if (journal != null) {
                 println("c integer-early-slice $sliceNodes $entryWork $work $entryDecision " +
                     "${params.nodeBudget?.allowance?.spent ?: -1L}")
-                journal.finish()
+                journal.finish(traceState)
             }
         }
     }
