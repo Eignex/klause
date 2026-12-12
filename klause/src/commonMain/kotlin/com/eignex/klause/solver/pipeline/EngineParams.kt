@@ -692,12 +692,17 @@ internal fun buildPortfolioScenario(
     val sliceGrowth = p[ExecutionOption.sliceGrowth]
     val diagnosticWorkLimit = p[ExecutionOption.portfolioWork]
     val satDonorKeys = p[ExecutionOption.satDonorKeys]?.split(',')?.map { value ->
-        value.toLongOrNull() ?: pipelineConfigError("diagnostic-sat-donor-keys requires signed integer keys")
+        val origin = value.substringBefore(':').toIntOrNull()
+        val key = value.substringAfter(':', "").toLongOrNull()
+        if (origin == null || origin < 0 || key == null) {
+            pipelineConfigError("diagnostic-sat-donor-keys requires origin:key pairs")
+        }
+        origin to key
     }.orEmpty()
     if (satDonorKeys.isNotEmpty() &&
-        (cores != 1 || kind != Kind.COP || diagnosticWorkLimit != null || satDonorKeys.size != 7 ||
-            satDonorKeys.distinct().size != 7)
-    ) pipelineConfigError("diagnostic-sat-donor-keys requires seven distinct keys and elapsed single-core optimization")
+        (cores != 1 || kind != Kind.COP || diagnosticWorkLimit != null || satDonorKeys.size > 32 ||
+            satDonorKeys.distinctBy { it.second }.size != satDonorKeys.size)
+    ) pipelineConfigError("diagnostic-sat-donor-keys requires distinct keys and elapsed single-core optimization")
     val rootMaintenance = p[ExecutionOption.rootMaintenance] ?: true
     val sharingMemory = p[ExecutionOption.sharingMemory] ?: false
     val sharingMemoryBytes = p[ExecutionOption.sharingMemoryBytes]
