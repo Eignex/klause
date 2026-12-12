@@ -72,7 +72,7 @@ private class HarvestComponentBounds(
 
     private fun runBounds(result: MutableList<ShavedBound>) {
         val rows = projected { model.rowIndex(projection) }
-        layout("PARENT_\${model.m}_\${model.n}_\${rows.colIdx.size}")
+        layout("PARENT_${model.m}_${model.n}_${rows.colIdx.size}")
         val children = projected {
             projection.reserve(2L * model.n, 12L * model.n, matrix = true)
             arrayOfNulls<LpModel>(model.n)
@@ -99,7 +99,7 @@ private class HarvestComponentBounds(
                 val localCells = count * (cols + count) + entries
                 val fullCells = model.m.toLong() * model.numVars + rows.colIdx.size
                 val paid = minOf(fullCells / 3L, (offer - spent) / 8L)
-                layout("PART_\${count}_\${cols}_\${entries}_\${localCells}_\${paid}")
+                layout("PART_${count}_${cols}_${entries}_${localCells}_${paid}")
                 localCells <= paid
             }
             projection.reserve(block.columns.size.toLong(), 0L, matrix = true)
