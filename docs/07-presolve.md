@@ -15,6 +15,8 @@ equality, before propagation would narrow a wide domain one step per round. The
 root bake then establishes the propagation fixpoint of the root model; optional
 failed-literal and singleton arc consistency tiers extend it from the presolve lane,
 so the engine never depends on presolve. Finite rounds follow.
+For clausal sources, a completed duplicate-clause scan covers the same factor
+occurrences in finite presolve. A change to the factor set admits a fresh scan.
 
 Structural reduction and dual fixing share a column view over source declarations
 or root-propagated domains. Source ranges intersect the bounds with any declared

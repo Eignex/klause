@@ -43,14 +43,14 @@ internal object RedundantConstraints {
         ranges: ColumnRanges,
         incremental: SubsumeIncremental? = null,
         cancellation: ExecutionControl = ExecutionControl.Never,
-    ): PassDelta = reduce(problem, ranges, cancellation, incremental?.memo?.subsets, incremental)
+    ): PassDelta = reduce(problem, ranges, cancellation, incremental?.memo ?: SubsumeMemo(), incremental)
 
     fun removeRedundantSourceConstraints(
         problem: Problem,
         cancellation: ExecutionControl,
         memo: SubsumeMemo? = null,
     ): SourceDelta = reduce(
-        problem, ColumnRanges.of(problem.declaredIntDomains), cancellation, memo?.subsets,
+        problem, ColumnRanges.of(problem.declaredIntDomains), cancellation, memo ?: SubsumeMemo(),
     ).asSourceDelta()
 
     fun intersectLinearRows(problem: Problem, cancellation: ExecutionControl = ExecutionControl.Never): PassDelta =
@@ -60,12 +60,11 @@ internal object RedundantConstraints {
         problem: Problem,
         ranges: ColumnRanges,
         cancellation: ExecutionControl,
-        subsets: SubsetDomination?,
+        memo: SubsumeMemo,
         incremental: SubsumeIncremental? = null,
     ): PassDelta {
         val exact = !problem.semantics.relaxesRows(0) || problem.semantics.usesFeasibilityEnvelope
         val packedCoordinates = problem.coordinatesFitRows()
-        val memo = incremental?.memo ?: SubsumeMemo()
         val quick = memo.reconcile(problem, incremental, cancellation) ?: return PassDelta()
         if (quick.infeasible || problem.impliedFactorMask != null) return quick
         if (!memo.hasNonClauses && problem.numIntVars == 0) return quick
@@ -75,7 +74,7 @@ internal object RedundantConstraints {
             problem.factors.filterIndexed { i, _ -> i !in removed }
         }
         val afterSubsets = if (exact && packedCoordinates) {
-            (subsets ?: memo.subsets).removeDominated(problem, ranges, retained, cancellation)
+            memo.subsets.removeDominated(problem, ranges, retained, cancellation)
         } else retained
         val afterCliques = if (exact && packedCoordinates && problem.numBoolVars > 0) {
             dropCliqueImpliedKnapsacks(afterSubsets, cancellation)
@@ -105,6 +104,8 @@ internal object RedundantConstraints {
         val subsets = SubsetDomination()
         var hasNonClauses = false
             private set
+        var completedClauseScan = false
+            private set
 
         private val duplicateBuckets = MutableLongObjectMap<DuplicateGroup>()
         private val parallelBuckets = MutableLongObjectMap<RowGroup>()
@@ -128,6 +129,7 @@ internal object RedundantConstraints {
             val discrete = envelope || !problem.semantics.relaxesRows(0)
             val real = envelope || !problem.semantics.relaxesRows(1)
             val packed = problem.coordinatesFitRows()
+            completedClauseScan = false
             return try {
                 if (!scan.check()) throw Interrupted()
                 trackOccurrences = changes != null
@@ -153,6 +155,8 @@ internal object RedundantConstraints {
                 }
                 val result = resolve(changes?.liveIds, clauses?.dropped, scan)
                 if (!scan.check()) throw Interrupted()
+                completedClauseScan = changes == null && annotations == null &&
+                    !hasNonClauses && problem.numIntVars == 0 && !result.infeasible
                 result
             } catch (_: Interrupted) {
                 invalid = true

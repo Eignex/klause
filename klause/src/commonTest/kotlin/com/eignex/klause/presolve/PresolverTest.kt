@@ -33,6 +33,22 @@ import kotlin.test.assertTrue
 
 class PresolverTest {
     @Test
+    fun `finite subsume should reuse a completed source clause scan over the same factors`() {
+        val literals = intArrayOf(Lit.make(0, true), Lit.make(1, true))
+        val problem = Problem(2, 0, emptyArray(), listOf(Clause(literals), Clause(literals)))
+        val config = PresolveConfig.parse("off,+subsume").withEffort(maxRounds = 1)
+        val budget = PresolveBudget(Long.MAX_VALUE)
+
+        val reduced = PresolvePipeline.run(
+            problem, null, config, solutionSetSensitive = false, presolveBudget = budget,
+        )
+
+        assertEquals(1, reduced.problem.factors.size)
+        val finite = budget.invocations.single { it.pass == "subsume" && it.lane == PresolveLane.FINITE }
+        assertEquals(PresolveInvocationOutcome.ELIGIBILITY_SKIP, finite.outcome)
+    }
+
+    @Test
     fun `parity should consume pins resolved by a later clause pass in either lane`() {
         val problem = Problem(6, 0, emptyArray(), listOf(
             Xor(intArrayOf(Lit.make(0, true), Lit.make(1, true), Lit.make(2, true)), 0),

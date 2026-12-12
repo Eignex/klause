@@ -138,6 +138,9 @@ internal class PresolveSession(
 
     fun markStale(mark: ChangeMark): Boolean = mark.epoch != reseedEpoch
 
+    fun factorSetChangedSince(mark: ChangeMark): Boolean =
+        markStale(mark) || mark.added != addedLog.size || mark.dropped != droppedFactorLog.size
+
     fun addedIdsSince(mark: ChangeMark): IntArray = IntArray(addedLog.size - mark.added) { addedLog[mark.added + it] }
 
     fun droppedIdsSince(mark: ChangeMark): IntArray =
