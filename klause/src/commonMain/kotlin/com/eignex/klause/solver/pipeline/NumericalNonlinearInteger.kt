@@ -91,7 +91,8 @@ internal fun executeNumericalNonlinearInteger(
     val deferredWitness = if (solved is SolveResult.Unknown && !stop()) component.completeDeferred() else null
     val stats = solved.stats.copy(lp = solved.stats.lp.mergedWith(sink.snapshot()))
     val result = when {
-        solved is SolveResult.Sat && !stop() -> OpenTheoryResult.Sat(OpenTheoryAssignment.Sampled(solved.assignment), stats)
+        solved is SolveResult.Sat && !stop() ->
+            OpenTheoryResult.Sat(OpenTheoryAssignment.Sampled(solved.assignment), stats)
         deferredWitness != null && !stop() -> OpenTheoryResult.Sat(OpenTheoryAssignment.Sampled(deferredWitness), stats)
         solved is SolveResult.Unsat && !stop() && projection.refutesNumerically -> OpenTheoryResult.Unsat(stats)
         else -> OpenTheoryResult.Unknown(when {
@@ -203,7 +204,10 @@ private class NumericalNonlinearIntegerComponent(
         val boolMap = bools.indices.associateWith { bools[it] }
         val condition = source.integerBounds(PolynomialCondition(boolMap, pins, pins), arithmetic)
         val windows = source.integerCoordinates.map { column ->
-            IntegerWindow(condition.lower[column]?.ceilInteger(), condition.upper[column]?.let { -it.negated().ceilInteger() })
+            IntegerWindow(
+                condition.lower[column]?.ceilInteger(),
+                condition.upper[column]?.let { -it.negated().ceilInteger() },
+            )
         }
         if (windows.any { it.empty() }) {
             yield(ComponentCheck.Infeasible())
@@ -232,9 +236,14 @@ private class NumericalNonlinearIntegerComponent(
             witness = candidate
             return true
         }
-        val spatial = NumericalPolynomialSearch(PolynomialTheoryService(source.formula, source.boolCount,
-            source.numericCount), arithmetic, active, sink.certificationObserver(LpRoute.STANDALONE),
-            enterNode = { enter(active) }, remainingWork = { params.maximumWork?.let { (it - scope.work).coerceAtLeast(0L) } })
+        val spatial = NumericalPolynomialSearch(
+            PolynomialTheoryService(source.formula, source.boolCount, source.numericCount),
+            arithmetic,
+            active,
+            sink.certificationObserver(LpRoute.STANDALONE),
+            enterNode = { enter(active) },
+            remainingWork = { params.maximumWork?.let { (it - scope.work).coerceAtLeast(0L) } },
+        )
         yieldAll(search(windows, open, boxes, boolMap, arithmetic, spatial, active, ::checkPoint))
     }
 
@@ -272,12 +281,16 @@ private class NumericalNonlinearIntegerComponent(
                 pinned[column] = NumericalEnvelopeInterval(projected, projected)
             }
             if (representable) {
-                val result = spatial.search(bools, pinned, DoubleArray(0), 0.0, { check(integers, it) }, { false }, { 0.0 })
+                val result = spatial.search(
+                    bools, pinned, DoubleArray(0), 0.0, { check(integers, it) }, { false }, { 0.0 },
+                )
                 if (result == NumericalPolynomialCompletion.WITNESS) {
                     yield(ComponentCheck.Feasible)
                     return@sequence
                 }
-                if (result == NumericalPolynomialCompletion.EXHAUSTED && open.isEmpty() && projection.refutesNumerically) {
+                if (
+                    result == NumericalPolynomialCompletion.EXHAUSTED && open.isEmpty() && projection.refutesNumerically
+                ) {
                     yield(ComponentCheck.Infeasible())
                     return@sequence
                 }

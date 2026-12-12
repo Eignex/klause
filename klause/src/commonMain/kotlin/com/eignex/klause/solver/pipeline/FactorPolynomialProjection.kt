@@ -120,8 +120,9 @@ internal fun Problem.integerPolynomialProjection(
                     definition.whenTrue, definition.whenFalse))
             }
         }
-        val margin = if (ownership != null || numericalFlatZinc) original.semantics.effective.feasibilityTolerance.strictMargin()
-        else BigFraction.ZERO
+        val margin = if (ownership != null || numericalFlatZinc) {
+            original.semantics.effective.feasibilityTolerance.strictMargin()
+        } else BigFraction.ZERO
         val formulas = ArrayList<PolynomialRealFormula>()
         val attributions = ArrayList<EncodingAttribution>()
         fun integer(id: Int) = PolynomialExpression.Variable(SourceRealId(id))

@@ -71,12 +71,15 @@ class NativeSourceExecutionTest : RuntimeInitializedTest() {
 
     @Test
     fun `numerical FlatZinc should find integral factors with open bounds`() {
-        val request = openIntegerProductRequest(null, """
+        val request = openIntegerProductRequest(
+            null,
+            """
             var int: x;
             var int: y;
             constraint int_times(x, y, 6);
             solve satisfy;
-        """.trimIndent())
+            """.trimIndent(),
+        )
 
         val execution = assertIs<SourceExecutionResult.Polynomial>(SourceSetup.execute(request))
         val assignment = assertIs<OpenTheoryResult.Sat>(execution.result.result).assignment
@@ -86,11 +89,14 @@ class NativeSourceExecutionTest : RuntimeInitializedTest() {
 
     @Test
     fun `numerical FlatZinc should find an integral root with open bounds`() {
-        val request = openIntegerProductRequest(null, """
+        val request = openIntegerProductRequest(
+            null,
+            """
             var int: x;
             constraint int_pow(x, 2, 9);
             solve satisfy;
-        """.trimIndent())
+            """.trimIndent(),
+        )
 
         val execution = assertIs<SourceExecutionResult.Polynomial>(SourceSetup.execute(request))
         val assignment = assertIs<OpenTheoryResult.Sat>(execution.result.result).assignment
@@ -100,14 +106,17 @@ class NativeSourceExecutionTest : RuntimeInitializedTest() {
 
     @Test
     fun `numerical open integers should accept a checked rounded real completion`() {
-        val request = openIntegerProductRequest(null, """
+        val request = openIntegerProductRequest(
+            null,
+            """
             var int: x;
             var int: y;
             var 0.0..1.0: r;
             constraint int_times(x, y, 1);
             constraint float_lin_eq([3.0], [r], 1.0);
             solve satisfy;
-        """.trimIndent())
+            """.trimIndent(),
+        )
 
         val execution = assertIs<SourceExecutionResult.Polynomial>(SourceSetup.execute(request))
         val assignment = assertIs<OpenTheoryResult.Sat>(execution.result.result).assignment
@@ -117,14 +126,18 @@ class NativeSourceExecutionTest : RuntimeInitializedTest() {
 
     @Test
     fun `numerical open integers should respect the strict real source margin`() {
-        val request = openIntegerProductRequest(null, """
+        val request = openIntegerProductRequest(
+            null,
+            """
             var int: x;
             var int: y;
             var 0.9999999..0.9999999: r;
             constraint int_times(x, y, 1);
             constraint float_lt(r, 1.0);
             solve satisfy;
-        """.trimIndent(), NodeBudget(12))
+            """.trimIndent(),
+            NodeBudget(12),
+        )
 
         val execution = assertIs<SourceExecutionResult.Polynomial>(SourceSetup.execute(request))
 
@@ -133,13 +146,16 @@ class NativeSourceExecutionTest : RuntimeInitializedTest() {
 
     @Test
     fun `numerical open integer search should continue past a deferred finite peer`() {
-        val request = openIntegerProductRequest(null, """
+        val request = openIntegerProductRequest(
+            null,
+            """
             var int: x;
             var 2..4: a;
             constraint int_pow(x, 2, a);
             constraint nvalue(2, [a,2,4]);
             solve satisfy;
-        """.trimIndent())
+            """.trimIndent(),
+        )
 
         val execution = assertIs<SourceExecutionResult.Polynomial>(SourceSetup.execute(request))
         val assignment = assertIs<OpenTheoryResult.Sat>(execution.result.result).assignment
@@ -151,11 +167,15 @@ class NativeSourceExecutionTest : RuntimeInitializedTest() {
     @Test
     fun `an exhausted open candidate allowance should leave the source undecided`() {
         val budget = NodeBudget(12)
-        val request = openIntegerProductRequest(null, """
+        val request = openIntegerProductRequest(
+            null,
+            """
             var int: x;
             constraint int_pow(x, 2, 2);
             solve satisfy;
-        """.trimIndent(), budget)
+            """.trimIndent(),
+            budget,
+        )
 
         val execution = assertIs<SourceExecutionResult.Polynomial>(SourceSetup.execute(request))
 
