@@ -1370,6 +1370,7 @@ class ExactLiraSearchComponent internal constructor(
                 val variable = decision.literal ushr 1
                 if (incrementalSourceRows) changedSourceBooleans += variable
                 if (completeTraversalObserved && bools[variable] == UNASSIGNED) {
+                    openingPathTrace?.assignment(decision.literal, context.decisionLevel)
                     unassignedBooleans--
                     smtStats?.observeCompleteSearchBooleans(bools.size, unassignedBooleans)
                 }

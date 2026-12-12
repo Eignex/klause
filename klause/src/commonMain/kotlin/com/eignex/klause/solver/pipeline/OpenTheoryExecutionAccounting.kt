@@ -14,9 +14,9 @@ internal class OpenTheoryExecutionAccounting(private val work: OpenTheoryWorkSin
 
     override fun recordDecision(decision: SearchDecision): Boolean = when (decision) {
         is SearchDecision.Bool -> work.boolDecision().also { accepted ->
-            if (accepted && preparedTraceDecisions < 80) {
+            if (accepted && preparedTraceDecisions < 160) {
                 preparedTraceDecisions++
-                println("LPOPEN_PATH|kind=decision|n=$preparedTraceDecisions|literal=${decision.literal}")
+                println("; LPOPEN_PATH|kind=decision|n=$preparedTraceDecisions|literal=${decision.literal}")
             }
         }
         is SearchDecision.IntAtMost, is SearchDecision.IntAtLeast, is SearchDecision.IntEqual -> work.intDecision()
