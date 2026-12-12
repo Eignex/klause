@@ -85,7 +85,7 @@ private class ComponentOptimumScope(
             if (token()) return null
             if (variables.none { it in assigned }) continue
             // An unprojected reader may still join the block to the finite search.
-            if (factor !is Linear && factor !is ExactLinear && factor !is ExactLinearInterval) return null
+            if (factor !is Linear && factor !is ExactLinear && factor !is ExactLinearInterval) continue
             if (factor.boolVars.isNotEmpty() || factor.variables.reals.isNotEmpty() ||
                 variables.any { value(it) == null }
             ) return null
