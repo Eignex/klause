@@ -4437,6 +4437,19 @@ sealed interface com.eignex.klause.solver.evidence/SourceValue { // com.eignex.k
         final fun hashCode(): kotlin/Int // com.eignex.klause.solver.evidence/SourceValue.Rational.hashCode|hashCode(){}[0]
         final fun toString(): kotlin/String // com.eignex.klause.solver.evidence/SourceValue.Rational.toString|toString(){}[0]
     }
+
+    final class Symbolic : com.eignex.klause.solver.evidence/SourceValue.Extension { // com.eignex.klause.solver.evidence/SourceValue.Symbolic|null[0]
+        constructor <init>(com.eignex.klause.arithmetic.real/ExactRealValue) // com.eignex.klause.solver.evidence/SourceValue.Symbolic.<init>|<init>(com.eignex.klause.arithmetic.real.ExactRealValue){}[0]
+
+        final val value // com.eignex.klause.solver.evidence/SourceValue.Symbolic.value|{}value[0]
+            final fun <get-value>(): com.eignex.klause.arithmetic.real/ExactRealValue // com.eignex.klause.solver.evidence/SourceValue.Symbolic.value.<get-value>|<get-value>(){}[0]
+
+        final fun component1(): com.eignex.klause.arithmetic.real/ExactRealValue // com.eignex.klause.solver.evidence/SourceValue.Symbolic.component1|component1(){}[0]
+        final fun copy(com.eignex.klause.arithmetic.real/ExactRealValue = ...): com.eignex.klause.solver.evidence/SourceValue.Symbolic // com.eignex.klause.solver.evidence/SourceValue.Symbolic.copy|copy(com.eignex.klause.arithmetic.real.ExactRealValue){}[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.solver.evidence/SourceValue.Symbolic.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // com.eignex.klause.solver.evidence/SourceValue.Symbolic.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // com.eignex.klause.solver.evidence/SourceValue.Symbolic.toString|toString(){}[0]
+    }
 }
 
 sealed interface com.eignex.klause.solver.pipeline/OpenTheoryAssignment { // com.eignex.klause.solver.pipeline/OpenTheoryAssignment|null[0]
@@ -4612,6 +4625,28 @@ sealed interface com.eignex.klause.solver.pipeline/OpenTheoryOptimum { // com.ei
         final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.solver.pipeline/OpenTheoryOptimum.Bounded.equals|equals(kotlin.Any?){}[0]
         final fun hashCode(): kotlin/Int // com.eignex.klause.solver.pipeline/OpenTheoryOptimum.Bounded.hashCode|hashCode(){}[0]
         final fun toString(): kotlin/String // com.eignex.klause.solver.pipeline/OpenTheoryOptimum.Bounded.toString|toString(){}[0]
+    }
+
+    final class ExactOptimal : com.eignex.klause.solver.pipeline/OpenTheoryOptimum { // com.eignex.klause.solver.pipeline/OpenTheoryOptimum.ExactOptimal|null[0]
+        constructor <init>(com.eignex.klause.solver.pipeline/OpenTheoryAssignment, com.eignex.klause.solver.evidence/SourceValue, com.eignex.klause.solver.result/SolveStats, com.eignex.klause.ir/EffectiveSourceSemantics? = ...) // com.eignex.klause.solver.pipeline/OpenTheoryOptimum.ExactOptimal.<init>|<init>(com.eignex.klause.solver.pipeline.OpenTheoryAssignment;com.eignex.klause.solver.evidence.SourceValue;com.eignex.klause.solver.result.SolveStats;com.eignex.klause.ir.EffectiveSourceSemantics?){}[0]
+
+        final val assignment // com.eignex.klause.solver.pipeline/OpenTheoryOptimum.ExactOptimal.assignment|{}assignment[0]
+            final fun <get-assignment>(): com.eignex.klause.solver.pipeline/OpenTheoryAssignment // com.eignex.klause.solver.pipeline/OpenTheoryOptimum.ExactOptimal.assignment.<get-assignment>|<get-assignment>(){}[0]
+        final val semantics // com.eignex.klause.solver.pipeline/OpenTheoryOptimum.ExactOptimal.semantics|{}semantics[0]
+            final fun <get-semantics>(): com.eignex.klause.ir/EffectiveSourceSemantics? // com.eignex.klause.solver.pipeline/OpenTheoryOptimum.ExactOptimal.semantics.<get-semantics>|<get-semantics>(){}[0]
+        final val stats // com.eignex.klause.solver.pipeline/OpenTheoryOptimum.ExactOptimal.stats|{}stats[0]
+            final fun <get-stats>(): com.eignex.klause.solver.result/SolveStats // com.eignex.klause.solver.pipeline/OpenTheoryOptimum.ExactOptimal.stats.<get-stats>|<get-stats>(){}[0]
+        final val value // com.eignex.klause.solver.pipeline/OpenTheoryOptimum.ExactOptimal.value|{}value[0]
+            final fun <get-value>(): com.eignex.klause.solver.evidence/SourceValue // com.eignex.klause.solver.pipeline/OpenTheoryOptimum.ExactOptimal.value.<get-value>|<get-value>(){}[0]
+
+        final fun component1(): com.eignex.klause.solver.pipeline/OpenTheoryAssignment // com.eignex.klause.solver.pipeline/OpenTheoryOptimum.ExactOptimal.component1|component1(){}[0]
+        final fun component2(): com.eignex.klause.solver.evidence/SourceValue // com.eignex.klause.solver.pipeline/OpenTheoryOptimum.ExactOptimal.component2|component2(){}[0]
+        final fun component3(): com.eignex.klause.solver.result/SolveStats // com.eignex.klause.solver.pipeline/OpenTheoryOptimum.ExactOptimal.component3|component3(){}[0]
+        final fun component4(): com.eignex.klause.ir/EffectiveSourceSemantics? // com.eignex.klause.solver.pipeline/OpenTheoryOptimum.ExactOptimal.component4|component4(){}[0]
+        final fun copy(com.eignex.klause.solver.pipeline/OpenTheoryAssignment = ..., com.eignex.klause.solver.evidence/SourceValue = ..., com.eignex.klause.solver.result/SolveStats = ..., com.eignex.klause.ir/EffectiveSourceSemantics? = ...): com.eignex.klause.solver.pipeline/OpenTheoryOptimum.ExactOptimal // com.eignex.klause.solver.pipeline/OpenTheoryOptimum.ExactOptimal.copy|copy(com.eignex.klause.solver.pipeline.OpenTheoryAssignment;com.eignex.klause.solver.evidence.SourceValue;com.eignex.klause.solver.result.SolveStats;com.eignex.klause.ir.EffectiveSourceSemantics?){}[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.solver.pipeline/OpenTheoryOptimum.ExactOptimal.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // com.eignex.klause.solver.pipeline/OpenTheoryOptimum.ExactOptimal.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // com.eignex.klause.solver.pipeline/OpenTheoryOptimum.ExactOptimal.toString|toString(){}[0]
     }
 
     final class Infeasible : com.eignex.klause.solver.pipeline/OpenTheoryOptimum { // com.eignex.klause.solver.pipeline/OpenTheoryOptimum.Infeasible|null[0]
@@ -20047,6 +20082,7 @@ final val com.eignex.klause.solver.pipeline/sourceQuadraticObjective // com.eign
 final fun (com.eignex.klause.arithmetic.polynomial/AlgebraicReal).com.eignex.klause.arithmetic.real/toExactRealValue(): com.eignex.klause.arithmetic.real/ExactRealValue // com.eignex.klause.arithmetic.real/toExactRealValue|toExactRealValue@com.eignex.klause.arithmetic.polynomial.AlgebraicReal(){}[0]
 final fun (com.eignex.klause.arithmetic.real/ExactRealValue).com.eignex.klause.arithmetic.real/approximate(): kotlin/Double // com.eignex.klause.arithmetic.real/approximate|approximate@com.eignex.klause.arithmetic.real.ExactRealValue(){}[0]
 final fun (com.eignex.klause.arithmetic.real/ExactRealValue).com.eignex.klause.arithmetic.real/compareExactly(com.eignex.klause.arithmetic.real/ExactRealValue): kotlin/Int? // com.eignex.klause.arithmetic.real/compareExactly|compareExactly@com.eignex.klause.arithmetic.real.ExactRealValue(com.eignex.klause.arithmetic.real.ExactRealValue){}[0]
+final fun (com.eignex.klause.arithmetic.real/ExactRealValue).com.eignex.klause.solver.pipeline/toExactString(): kotlin/String // com.eignex.klause.solver.pipeline/toExactString|toExactString@com.eignex.klause.arithmetic.real.ExactRealValue(){}[0]
 final fun (com.eignex.klause.formats.dimacs/CnfDocument).com.eignex.klause.formats.dimacs/toProblem(com.eignex.klause.ir/ProblemSettings = ..., com.eignex.klause.ir/SemanticOverrides = ...): com.eignex.klause.ir/Problem // com.eignex.klause.formats.dimacs/toProblem|toProblem@com.eignex.klause.formats.dimacs.CnfDocument(com.eignex.klause.ir.ProblemSettings;com.eignex.klause.ir.SemanticOverrides){}[0]
 final fun (com.eignex.klause.formats.dimacs/WcnfDocument).com.eignex.klause.formats.dimacs/toProblem(com.eignex.klause.ir/ProblemSettings = ..., com.eignex.klause.ir/SemanticOverrides = ...): com.eignex.klause.formats.dimacs/WcnfProblem // com.eignex.klause.formats.dimacs/toProblem|toProblem@com.eignex.klause.formats.dimacs.WcnfDocument(com.eignex.klause.ir.ProblemSettings;com.eignex.klause.ir.SemanticOverrides){}[0]
 final fun (com.eignex.klause.formats.flatzinc/FlatZincProgram).com.eignex.klause.formats.flatzinc/linearObjective(): com.eignex.klause.solver.objective/LinearObjective? // com.eignex.klause.formats.flatzinc/linearObjective|linearObjective@com.eignex.klause.formats.flatzinc.FlatZincProgram(){}[0]
