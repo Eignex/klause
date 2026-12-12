@@ -21,7 +21,7 @@ import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 
 internal class NlExpressions(
-    private val lines: NlLines,
+    private val lines: NlRecords,
     private val exact: Boolean,
     private val coordinateLimit: Int,
     private val lowering: PolynomialRealLowering,
@@ -33,7 +33,7 @@ internal class NlExpressions(
     private fun read(): LocatedValue {
         val stack = ArrayDeque<Frame>()
         while (true) {
-            val line = lines.read("NL expression")
+            val line = lines.read("NL expression", NlRecordKind.EXPRESSION)
             line.size(1)
             if (line.tag == 'o') {
                 val opcode = line.fields.first().substring(1).toIntOrNull()
@@ -89,7 +89,7 @@ internal class NlExpressions(
         0, 1, 2, 3, 5, 6, 20, 21, 22, 23, 24, 28, 29, 30, 73 -> 2
         35, 72 -> 3
         11, 12, 54, 59, 60, 70, 71, 74 -> {
-            val arity = lines.read("NL operation arity")
+            val arity = lines.read("NL operation arity", NlRecordKind.WORD)
             arity.size(1)
             val count = arity.count(0)
             if (count == 0 && opcode in setOf(11, 12, 60)) arity.error("NL operation has no operands")

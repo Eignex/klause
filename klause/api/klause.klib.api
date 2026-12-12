@@ -19699,7 +19699,9 @@ final object com.eignex.klause.formats.mps/Mps { // com.eignex.klause.formats.mp
 }
 
 final object com.eignex.klause.formats.nl/AmplNl { // com.eignex.klause.formats.nl/AmplNl|null[0]
+    final fun parse(com.eignex.util.io/ByteSource, com.eignex.klause.ir/SemanticOverrides = ...): com.eignex.klause.formats.nl/AmplNlModel // com.eignex.klause.formats.nl/AmplNl.parse|parse(com.eignex.util.io.ByteSource;com.eignex.klause.ir.SemanticOverrides){}[0]
     final fun parse(com.eignex.util.io/CharSource, com.eignex.klause.ir/SemanticOverrides = ...): com.eignex.klause.formats.nl/AmplNlModel // com.eignex.klause.formats.nl/AmplNl.parse|parse(com.eignex.util.io.CharSource;com.eignex.klause.ir.SemanticOverrides){}[0]
+    final fun parse(kotlin/ByteArray, com.eignex.klause.ir/SemanticOverrides = ...): com.eignex.klause.formats.nl/AmplNlModel // com.eignex.klause.formats.nl/AmplNl.parse|parse(kotlin.ByteArray;com.eignex.klause.ir.SemanticOverrides){}[0]
     final fun parse(kotlin/String, com.eignex.klause.ir/SemanticOverrides = ...): com.eignex.klause.formats.nl/AmplNlModel // com.eignex.klause.formats.nl/AmplNl.parse|parse(kotlin.String;com.eignex.klause.ir.SemanticOverrides){}[0]
 }
 

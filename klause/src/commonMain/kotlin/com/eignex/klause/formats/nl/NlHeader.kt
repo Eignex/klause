@@ -11,14 +11,16 @@ internal class NlHeader(
     private val integerBlocks: List<IntRange>,
     val binaryColumns: IntRange,
     val affine: Boolean,
+    val littleEndian: Boolean?,
 ) {
     fun isInteger(column: Int): Boolean = integerBlocks.any { column in it }
 }
 
-internal fun NlLines.readHeader(): NlHeader {
+internal fun NlLines.readHeader(allowBinary: Boolean = false): NlHeader {
     val first = read("NL encoding")
-    if (first.tag == 'b') first.error("binary NL input is unsupported")
-    if (first.tag != 'g') first.error("expected an ASCII NL header")
+    val binaryEncoding = first.tag == 'b'
+    if (binaryEncoding && !allowBinary) first.error("binary NL input requires a byte source")
+    if (!binaryEncoding && first.tag != 'g') first.error("expected an ASCII or binary NL header")
     val options = first.fields.first().substring(1).toIntOrNull()
     if (options == null || options < 0 || first.fields.size - 1 < options) first.error("invalid NL option count")
 
@@ -28,6 +30,7 @@ internal fun NlLines.readHeader(): NlHeader {
     val objectives = dimensions.count(2)
     if (objectives > 1) dimensions.error("multiple NL objectives are unsupported")
     val logical = dimensions.optionalCount(5)
+    if (logical > Int.MAX_VALUE - rows) dimensions.error("NL constraint index overflows")
 
     val nonlinear = read("nonlinear dimensions")
     val nonlinearRows = nonlinear.count(0)
@@ -45,6 +48,13 @@ internal fun NlLines.readHeader(): NlHeader {
     val library = read("function counts and arithmetic flags")
     if (library.count(0) != 0) library.error("NL network variables are unsupported")
     if (library.count(1) != 0) library.error("imported NL functions are unsupported")
+    val littleEndian = if (binaryEncoding) {
+        when (library.optionalCount(2)) {
+            1 -> true
+            2 -> false
+            else -> library.error("unsupported binary NL arithmetic")
+        }
+    } else null
 
     val discrete = read("discrete variable counts")
     val binary = discrete.count(0)
@@ -73,7 +83,7 @@ internal fun NlLines.readHeader(): NlHeader {
     val affine = nonlinearRows == 0 && nonlinearObjectives == 0 && logical == 0 &&
         !hasComplementarity && commonCount == 0L
     return NlHeader(variables, rows, objectives, logical, commonCount.toInt(), jacobian, gradient,
-        discreteBlocks, binaryColumns, affine)
+        discreteBlocks, binaryColumns, affine, littleEndian)
 }
 
 private fun NlLine.requireZero(role: String) {

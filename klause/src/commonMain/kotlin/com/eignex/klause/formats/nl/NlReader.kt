@@ -15,8 +15,11 @@ import com.eignex.klause.lowering.PolynomialRealLowering.Companion.constant
 import com.eignex.klause.lowering.PolynomialRealLowering.Companion.rational
 import com.eignex.util.numbers.BigFraction
 
-internal class NlReader(private val lines: NlLines, private val semantics: EffectiveSourceSemantics) {
-    private val header = lines.readHeader()
+internal class NlReader(
+    private val lines: NlRecords,
+    private val header: NlHeader,
+    private val semantics: EffectiveSourceSemantics,
+) {
     private val exact = !semantics.relaxesFeasibility
     private val bodies = HashMap<Int, PolynomialExpression>()
     private val logical = HashMap<Int, PolynomialRealFormula>()
@@ -108,7 +111,7 @@ internal class NlReader(private val lines: NlLines, private val semantics: Effec
         if (segment.fields.first().length != 1) segment.error("invalid bounds record")
         val bounds = ArrayList<NlBounds>()
         repeat(count) {
-            val bound = lines.read("bound record")
+            val bound = lines.read("bound record", NlRecordKind.BOUND)
             val sides = when (bound.fields.first()) {
                 "0" -> {
                     bound.size(3)
@@ -235,7 +238,7 @@ internal class NlReader(private val lines: NlLines, private val semantics: Effec
         val result = ArrayList<LinearSourceTerm>()
         val seen = HashSet<Int>()
         repeat(count) {
-            val term = lines.read("linear term")
+            val term = lines.read("linear term", NlRecordKind.TERM)
             term.size(2)
             val index = term.index(0, if (commonAllowed) commonLimit else header.variables)
             if (!isDefined(index)) term.error("undefined NL common expression $index")
@@ -252,7 +255,7 @@ internal class NlReader(private val lines: NlLines, private val semantics: Effec
         val count = record.fields.first().substring(1).toIntOrNull()
         if (count != header.variables - 1 || count < 0) record.error("invalid Jacobian column count")
         repeat(count) {
-            val size = lines.read("Jacobian column size")
+            val size = lines.read("Jacobian column size", NlRecordKind.WORD)
             size.size(1)
             size.count(0)
         }
@@ -267,7 +270,7 @@ internal class NlReader(private val lines: NlLines, private val semantics: Effec
         val count = record.fields.first().substring(1).toIntOrNull()?.takeIf { it in 0..limit }
             ?: record.error("invalid number of initial guesses")
         repeat(count) {
-            val guess = lines.read("initial guess")
+            val guess = lines.read("initial guess", NlRecordKind.TERM)
             guess.size(2)
             guess.index(0, limit)
             guess.fraction(1, exact)
@@ -282,12 +285,13 @@ internal class NlReader(private val lines: NlLines, private val semantics: Effec
             ?: record.error("invalid suffix kind")
         val limit = when (kind and 3) {
             0 -> header.variables
-            1 -> header.rows
+            1 -> header.rows + header.logicalRows
             2 -> header.objectives
             else -> 1
         }
+        val valueKind = if (kind and 4 == 0) NlRecordKind.INTEGER_TERM else NlRecordKind.TERM
         repeat(record.count(1)) {
-            val entry = lines.read("suffix value")
+            val entry = lines.read("suffix value", valueKind)
             entry.size(2)
             entry.index(0, limit)
             entry.fraction(1, exact)
