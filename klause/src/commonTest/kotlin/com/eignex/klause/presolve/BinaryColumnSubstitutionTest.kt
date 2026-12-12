@@ -22,10 +22,25 @@ import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.objective.LinearObjective
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class BinaryColumnSubstitutionTest {
+    @Test
+    fun `a rejected binary column should share its readers with finite presolve`() {
+        val connected = Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 5)
+        val problem = Problem(0, 2, arrayOf(IntDomain(0, 1), IntDomain(0, 4)), listOf(connected)).bake()
+        var readers: SharedIntOccurrence? = null
+
+        val substitution = BinaryColumnSubstitution.substitute(problem, emptySet(), BakeConfig.NONE) { readers = it }
+
+        assertNull(substitution)
+        val seed = assertNotNull(readers)
+        assertSame(seed, PresolveSession(problem, initialIntegers = seed).passOccurrence())
+    }
+
     @Test
     fun `a declared binary row should become a clause with a feasible reconstruction`() {
         val source = Linear(longArrayOf(1, 1, 1), intArrayOf(0, 1, 2), LinearOp.GE, 1)

@@ -36,6 +36,7 @@ internal class PresolveSession(
     private val base: BakedProblem,
     private val bakeConfig: BakeConfig = BakeConfig.NONE,
     private val cancellation: ExecutionControl = base.cancellation,
+    initialIntegers: SharedIntOccurrence? = null,
 ) {
 
     // Working factor set indexed by stable id: `[0, base.factors.size)` are the originals, appended
@@ -81,7 +82,10 @@ internal class PresolveSession(
     // a [PassDelta]'s droppedIndices (into that list) map back to the stable ids [apply] tombstones.
     private var liveIds: IntArray = emptyIntArray()
 
-    val occurrences = PresolveOccurrenceIndex(base.numIntVars, base.numBoolVars, factors)
+    val occurrences = PresolveOccurrenceIndex(
+        base.numIntVars, base.numBoolVars, factors,
+        initialIntegers?.takeIf { it.matches(base.factors, base.numIntVars) {} },
+    )
 
     // The view [passInput] last built, reused until the working state changes. Most pass calls on a large
     // model fire nothing, so this skips most per-pass input reconstruction.

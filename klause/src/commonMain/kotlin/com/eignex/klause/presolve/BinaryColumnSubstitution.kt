@@ -47,6 +47,7 @@ internal object BinaryColumnSubstitution {
         bakeConfig: BakeConfig,
         objective: LinearObjective? = null,
         allowMixedObjective: Boolean = false,
+        onUnchangedIndex: ((SharedIntOccurrence) -> Unit)? = null,
     ): Substitution? {
         val view = objective?.let { BinaryObjectiveView.create(problem, it, allowMixedObjective) }
         val protected = when {
@@ -59,7 +60,7 @@ internal object BinaryColumnSubstitution {
                 }
             }
         }
-        return substituteColumns(problem, protected, bakeConfig, view)
+        return substituteColumns(problem, protected, bakeConfig, view, onUnchangedIndex)
     }
 
     private fun substituteColumns(
@@ -67,6 +68,7 @@ internal object BinaryColumnSubstitution {
         objectiveIntVars: Set<Int>,
         bakeConfig: BakeConfig,
         view: BinaryObjectiveView?,
+        onUnchangedIndex: ((SharedIntOccurrence) -> Unit)?,
     ): Substitution? {
         val numInts = problem.numIntVars
         val factors = view?.factors?.toTypedArray() ?: problem.factors
@@ -104,7 +106,10 @@ internal object BinaryColumnSubstitution {
             if (valueLiterals[v] == Lit.NONE) valueLiterals[v] = Lit.make(nextBool++, true)
             columns.add(v)
         }
-        if (columns.isEmpty()) return viewOnly()
+        if (columns.isEmpty()) {
+            if (view == null) onUnchangedIndex?.invoke(occurrence)
+            return viewOnly()
+        }
 
         val out = ArrayList<Factor>(factors.size)
         for (i in factors.indices) {

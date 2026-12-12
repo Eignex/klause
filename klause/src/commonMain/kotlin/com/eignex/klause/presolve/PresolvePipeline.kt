@@ -305,6 +305,7 @@ object PresolvePipeline {
         // Runs on the bake's committed domains, which expose the `{0, 1}` columns, and ahead of the round
         // engine so every round pass reads the model in the lane it will be solved in. It must also precede
         // symmetry breaking, whose handling factor reads columns value-wise and would pin them as integers.
+        var initialIntReaders: SharedIntOccurrence? = null
         val substitution = if (packed.baked is PropagationResult.Unsat ||
             !config.resolved(PresolvePass.SUBSTITUTE_BINARY_COLUMNS, context)
         ) {
@@ -319,6 +320,7 @@ object PresolvePipeline {
                 BinaryColumnSubstitution.substitute(
                     packed, context.objectiveIntVars, bakeConfig, context.linearObjective,
                     allowMixedObjective = config.affinePivotOrder == AffinePivotOrder.REWRITE_COST,
+                    onUnchangedIndex = { initialIntReaders = it },
                 ).also { result ->
                     presolveBudget?.activeInvocation?.fixedColumns = result?.columns ?: 0
                 }
@@ -337,7 +339,8 @@ object PresolvePipeline {
         var infeasible = current.baked is PropagationResult.Unsat
         var round = 0
         while (!infeasible && round++ < MAX_PRESOLVE_HARVEST_ROUNDS && !cancellation()) {
-            val pre = Presolver.run(current, config, context, cancellation)
+            val pre = Presolver.runWithInitialIndex(current, config, context, cancellation, initialIntReaders)
+            initialIntReaders = null
             currentObjective = pre.objective ?: currentObjective
             context = context.withObjective(currentObjective)
             infeasible = infeasible || pre.infeasible

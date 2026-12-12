@@ -32,6 +32,23 @@ import kotlin.test.assertTrue
 
 class PresolveSessionTest {
     @Test
+    fun `seeded integer readers should follow stable factor edits`() {
+        val remove = Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 5)
+        val keep = Linear(intArrayOf(1), intArrayOf(1), LinearOp.LE, 4)
+        val added = Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 1)
+        val problem = Problem(0, 2, arrayOf(IntDomain(0, 1), IntDomain(0, 4)), listOf(remove, keep)).bake()
+        val seed = SharedIntOccurrence.build(problem.factors, problem.numIntVars)
+        val session = PresolveSession(problem, initialIntegers = seed)
+        session.passInput()
+
+        assertTrue(session.applyDelta(PassDelta(droppedIndices = intArrayOf(0), addedFactors = listOf(added))))
+        val index = session.passOccurrence()
+
+        assertEquals(listOf(1), buildList { index.forEach(0) { add(it) } })
+        assertEquals(listOf(0), buildList { index.forEach(1) { add(it) } })
+    }
+
+    @Test
     fun `Boolean occurrence counts should follow factor replacement`() {
         val first = Clause(intArrayOf(Lit.make(0, true)))
         val second = Clause(intArrayOf(Lit.make(1, true)))

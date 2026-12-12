@@ -285,6 +285,14 @@ object Presolver {
         config: PresolveConfig,
         context: PresolveContext = PresolveContext.EMPTY,
         cancellation: ExecutionControl = ExecutionControl.Never,
+    ): Presolved = runWithInitialIndex(problem, config, context, cancellation, null)
+
+    internal fun runWithInitialIndex(
+        problem: BakedProblem,
+        config: PresolveConfig,
+        context: PresolveContext,
+        cancellation: ExecutionControl,
+        initialIntReaders: SharedIntOccurrence?,
     ): Presolved {
         val passes = problemPasses(problem, config, context, PresolvePass.Capability.FINITE)
         val maxRounds = config.maxRounds
@@ -331,6 +339,7 @@ object Presolver {
         if (passes.none { it.timing == PresolveTiming.EXHAUSTIVE }) {
             return runIncremental(
                 problem, passes, maxRounds, ctx, stop, config.abortFraction, config.structuralImpactLimit,
+                initialIntReaders,
             ).also { cancellation() }
         }
 
@@ -433,6 +442,7 @@ object Presolver {
         cancellation: ExecutionControl,
         abortFraction: Double,
         structuralImpactLimit: Int,
+        initialIntReaders: SharedIntOccurrence?,
     ): Presolved {
         var ctx = initialContext
         val session = ctx.presolveBudget.observePreparation(
@@ -442,7 +452,7 @@ object Presolver {
                 observation.preparationInterrupted()
                 return@observePreparation null
             }
-            PresolveSession(problem, ctx.bakeConfig, token).also {
+            PresolveSession(problem, ctx.bakeConfig, token, initialIntReaders).also {
                 if (it.infeasible) observation.preparationRefuted()
             }
         } ?: return Presolved(problem, { it }, infeasible = problem.baked is PropagationResult.Unsat).also {

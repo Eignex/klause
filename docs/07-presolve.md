@@ -16,6 +16,11 @@ root bake then establishes the propagation fixpoint of the root model; optional
 failed-literal and singleton arc consistency tiers extend it from the presolve lane,
 so the engine never depends on presolve. Finite rounds follow.
 
+When binary column substitution leaves the baked model intact, the incremental
+finite session borrows its ordered integer reader lists. Factor additions extend
+the lists with stable slots, and drops hide their slots from readers. A new
+namespace or factor layout uses its own reader index.
+
 Structural reduction and dual fixing share a column view over source declarations
 or root-propagated domains. Source ranges intersect the bounds with any declared
 value set, including its holes. Structural hooks require every integer column

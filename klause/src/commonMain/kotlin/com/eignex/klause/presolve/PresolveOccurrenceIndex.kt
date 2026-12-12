@@ -11,10 +11,13 @@ internal class PresolveOccurrenceIndex(
     numIntVars: Int,
     private val numBoolVars: Int,
     private val factors: List<Factor?>,
+    initialIntegers: SharedIntOccurrence? = null,
     visit: (() -> Unit)? = null,
 ) {
     private val intRows: Array<IntArrayList?> = arrayOfNulls(numIntVars)
-    private var denseInt: SharedIntOccurrence? = null
+    private var rootOffsets = initialIntegers?.offsets
+    private var rootSlots = initialIntegers?.flat
+    private var denseInt = initialIntegers
 
     // A negative entry is a column whose live degree has not been requested.
     private var intUses: IntArray? = null
@@ -25,7 +28,7 @@ internal class PresolveOccurrenceIndex(
     private var classifiedRows: MutableIntObjectMap<Linear?>? = null
 
     init {
-        recordLiveRows(visit)
+        if (initialIntegers == null) recordLiveRows(visit)
     }
 
     fun added(id: Int, factor: Factor, visit: (() -> Unit)? = null) {
@@ -59,6 +62,8 @@ internal class PresolveOccurrenceIndex(
 
     fun reseed() {
         intRows.forEach { it?.clear() }
+        rootOffsets = null
+        rootSlots = null
         denseInt = null
         intUses = null
         boolUses = null
@@ -84,16 +89,25 @@ internal class PresolveOccurrenceIndex(
     }
 
     inline fun forEachIntReader(v: Int, action: (Factor) -> Unit) {
-        val rows = intRows[v] ?: return
-        for (k in 0 until rows.size) {
-            val factor = factors[rows[k]] ?: continue
-            action(factor)
+        forEachIntSlot(v) { id ->
+            factors[id]?.let(action)
         }
+    }
+
+    private inline fun forEachIntSlot(v: Int, action: (Int) -> Unit) {
+        val offsets = rootOffsets
+        if (offsets != null) {
+            val slots = checkNotNull(rootSlots)
+            for (i in offsets[v] until offsets[v + 1]) action(slots[i])
+        }
+        val appended = intRows[v] ?: return
+        for (i in 0 until appended.size) action(appended[i])
     }
 
     inline fun hasOneIntReader(v: Int, visit: (Long) -> Unit): Boolean {
         denseInt?.let { return it.count(v) == 1 }
-        val rows = intRows[v] ?: return false
+        val offsets = rootOffsets
+        if (intRows[v] == null && (offsets == null || offsets[v] == offsets[v + 1])) return false
         val uses = intUses ?: run {
             visit(intRows.size.toLong())
             IntArray(intRows.size) { -1 }.also { intUses = it }
@@ -101,9 +115,9 @@ internal class PresolveOccurrenceIndex(
         val cached = uses[v]
         if (cached >= 0) return cached == 1
         var live = 0
-        for (k in 0 until rows.size) {
+        forEachIntSlot(v) { id ->
             visit(1L)
-            if (factors[rows[k]] != null) live++
+            if (factors[id] != null) live++
         }
         uses[v] = live
         return live == 1
@@ -159,10 +173,9 @@ internal class PresolveOccurrenceIndex(
         for (v in intRows.indices) {
             if (scan?.visit(1L) == false) return null
             var live = 0
-            val rows = intRows[v]
-            if (rows != null) for (k in 0 until rows.size) {
+            forEachIntSlot(v) { id ->
                 if (scan?.visit(1L) == false) return null
-                if (denseOf[rows[k]] >= 0) live++
+                if (denseOf[id] >= 0) live++
             }
             offsets[v + 1] = offsets[v] + live
         }
@@ -170,11 +183,10 @@ internal class PresolveOccurrenceIndex(
         val flat = IntArray(offsets.last())
         for (v in intRows.indices) {
             if (scan?.visit(1L) == false) return null
-            val rows = intRows[v] ?: continue
             var cursor = offsets[v]
-            for (k in 0 until rows.size) {
+            forEachIntSlot(v) { id ->
                 if (scan?.visit(1L) == false) return null
-                val dense = denseOf[rows[k]]
+                val dense = denseOf[id]
                 if (dense >= 0) flat[cursor++] = dense
             }
         }
