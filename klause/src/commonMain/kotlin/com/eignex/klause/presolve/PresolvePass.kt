@@ -314,6 +314,12 @@ enum class PresolvePass(
         // column the source form would have to rebuild from its row.
         override fun applyFinite(problem: BakedProblem, ctx: PresolveContext) =
             Presolve.projectSingletonInequalities(problem, ctx.objectiveIntVars, ctx.cancellation)
+
+        override fun applyIncremental(
+            problem: BakedProblem,
+            ctx: PresolveContext,
+            occurrences: PresolveOccurrenceIndex,
+        ) = Presolve.projectSingletonInequalities(problem, ctx.objectiveIntVars, ctx.cancellation, occurrences)
     },
 
     /** Verified finite variable symmetry preserving the exact current objective. */

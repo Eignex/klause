@@ -148,7 +148,8 @@ object Presolve {
         problem: BakedProblem,
         objectiveIntVars: Set<Int>,
         cancellation: ExecutionControl,
-    ): PassDelta = SingletonInequalityProjection.project(problem, objectiveIntVars, cancellation)
+        occurrences: PresolveOccurrenceIndex? = null,
+    ): PassDelta = SingletonInequalityProjection.project(problem, objectiveIntVars, cancellation, occurrences)
 
     // Drops the row outright for a free column.
     internal fun projectSourceSingletonInequalities(

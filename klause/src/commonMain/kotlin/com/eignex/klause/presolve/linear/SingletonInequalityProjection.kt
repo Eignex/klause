@@ -6,6 +6,7 @@ import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.presolve.ColumnRanges
 import com.eignex.klause.presolve.PassDelta
+import com.eignex.klause.presolve.PresolveOccurrenceIndex
 import com.eignex.klause.presolve.RebuildStep
 import com.eignex.klause.presolve.SourceDelta
 import com.eignex.klause.presolve.SourceRebuilds
@@ -23,6 +24,10 @@ internal object SingletonInequalityProjection {
     private const val PROJECTION_WORK_WEIGHT = 10L
 
     private class Interrupted : RuntimeException()
+
+    private fun interface UniqueReader {
+        fun hasOne(v: Int): Boolean
+    }
 
     private class Projection {
         val dropped = IntArrayList()
@@ -54,8 +59,10 @@ internal object SingletonInequalityProjection {
         problem: BakedProblem,
         objectiveIntVars: Set<Int>,
         cancellation: ExecutionControl = ExecutionControl.Never,
-    ): PassDelta = project(problem, ColumnRanges.of(problem.rootIntDomainsInPlace), objectiveIntVars, cancellation)
-        .asPassDelta(problem.rootIntDomainsInPlace)
+        index: PresolveOccurrenceIndex? = null,
+    ): PassDelta = project(
+        problem, ColumnRanges.of(problem.rootIntDomainsInPlace), objectiveIntVars, cancellation, index,
+    ).asPassDelta(problem.rootIntDomainsInPlace)
 
     // An open best side means `x` can satisfy the row whatever `rest` is, so the row drops and `x` is rebuilt as
     // the extreme integer the row admits, inside its other side when closed. A column with an open side declares
@@ -64,20 +71,28 @@ internal object SingletonInequalityProjection {
         problem: Problem,
         objectiveIntVars: Set<Int>,
         cancellation: ExecutionControl = ExecutionControl.Never,
-    ): SourceDelta = project(problem, ColumnRanges.of(problem.declaredIntDomains), objectiveIntVars, cancellation)
+    ): SourceDelta = project(
+        problem, ColumnRanges.of(problem.declaredIntDomains), objectiveIntVars, cancellation, index = null,
+    )
 
     private fun project(
         problem: Problem,
         ranges: ColumnRanges,
         objectiveIntVars: Set<Int>,
         cancellation: ExecutionControl,
+        index: PresolveOccurrenceIndex?,
     ): SourceDelta {
         val scan = ScanMeter(cancellation)
         val result = Projection()
         try {
             if (!scan.check()) return SourceDelta()
-            val occ = occurrences(problem, scan)
-            result.projectRows(problem, ranges, objectiveIntVars, occ, scan)
+            val readers = if (index == null) {
+                val counts = occurrences(problem, scan)
+                UniqueReader { counts[it] == 1 }
+            } else {
+                UniqueReader { v -> index.hasOneIntReader(v) { visit(scan) } }
+            }
+            result.projectRows(problem, ranges, objectiveIntVars, readers, scan)
         } catch (_: Interrupted) {
             // Only rows published with their reconstruction survive an interrupted scan.
         } finally {
@@ -91,7 +106,7 @@ internal object SingletonInequalityProjection {
         problem: Problem,
         ranges: ColumnRanges,
         objectiveIntVars: Set<Int>,
-        occ: IntArray,
+        readers: UniqueReader,
         scan: ScanMeter,
     ) {
         problem.factors.forEachIndexed { i, factor ->
@@ -104,8 +119,8 @@ internal object SingletonInequalityProjection {
                 visit(scan)
                 val x = f.vars[k]
                 val coefficient = row.coeff(k)
-                occ[x] == 1 && x !in objectiveIntVars && x !in eliminated &&
-                    coefficient != 0L && fitsHalfLong(coefficient)
+                x !in objectiveIntVars && x !in eliminated && coefficient != 0L &&
+                    fitsHalfLong(coefficient) && readers.hasOne(x)
             } ?: return@forEachIndexed
             val x = f.vars[j]
             val a = row.coeff(j)
