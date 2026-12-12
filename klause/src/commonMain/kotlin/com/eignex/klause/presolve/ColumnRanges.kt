@@ -26,6 +26,8 @@ internal interface ColumnRanges {
 
     fun domainOrNull(v: Int): IntDomain? = if (isClosed(v)) IntDomain(min(v), max(v)) else null
 
+    fun hasHoles(v: Int): Boolean = false
+
     // A source reduction that eliminates a binary column takes it from binary-column substitution, leaving
     // a would-be pseudo-Boolean model hybrid, which costs it the lane.
     fun isBinary(v: Int): Boolean = isClosed(v) && min(v) == 0L && max(v) == 1L
@@ -43,6 +45,7 @@ internal interface ColumnRanges {
             override fun min(v: Int): Long = domains[v].min
             override fun max(v: Int): Long = domains[v].max
             override fun domainOrNull(v: Int): IntDomain = domains[v]
+            override fun hasHoles(v: Int): Boolean = domains[v].holeCount != 0L
             override fun allClosed(vars: IntArray): Boolean = true
         }
 
@@ -74,6 +77,8 @@ internal interface ColumnRanges {
 
             override fun domainOrNull(v: Int): IntDomain? =
                 if (isClosed(v)) domains.boundedFiniteDomain(v) else null
+
+            override fun hasHoles(v: Int): Boolean = (domains.declaredOrNull(v)?.holeCount ?: 0L) != 0L
         }
 
         // A column with an open side has no width here, whatever fallback box a lane later materializes for
