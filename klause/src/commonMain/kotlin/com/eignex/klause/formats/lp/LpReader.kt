@@ -50,6 +50,7 @@ private class Column(val name: String, val index: Int) {
     var upper: BigFraction? = null
     var hasLower = false
     var hasUpper = false
+    val binary: Boolean get() = type == ColumnType.BINARY || guard != null
 
     fun setLower(value: BigFraction?) {
         lower = value
@@ -63,7 +64,7 @@ private class Column(val name: String, val index: Int) {
 
     fun declaration(semantics: EffectiveSourceSemantics): LinearSourceVariable {
         if (type == ColumnType.GENERAL) guard?.error("indicator guard '$name' must be binary")
-        if (type == ColumnType.BINARY || guard != null) {
+        if (binary) {
             return LinearSourceVariable(name, true,
                 maxOf(lower ?: BigFraction.ZERO, BigFraction.ZERO).semantic(),
                 minOf(upper ?: BigFraction.ONE, BigFraction.ONE).semantic())
@@ -137,7 +138,8 @@ internal class LpReader(private val tokens: LpTokens, private val semantics: Eff
         }
         if (!hasRowsSection) tokens.error("missing LP constraints section")
         val variables = columns.values.map { it.declaration(semantics) }
-        return LpModel(LinearSourceProblem(variables, rows, objective, semantics), rowNames())
+        val binaryColumns = columns.values.filter { it.binary }.mapTo(HashSet()) { it.index }
+        return LpModel(LinearSourceProblem(variables, rows, objective, semantics, binaryColumns), rowNames())
     }
 
     private fun header(): Pair<List<String>, Section>? {

@@ -49,9 +49,6 @@ private fun tokenize(line: String, number: Int, output: ArrayDeque<LpToken>) {
             line[start] in SYMBOLS -> LpTokenKind.SYMBOL to (start + 1)
             else -> LpTokenKind.NAME to nameEnd(line, start)
         }
-        if (decimal != null && end < line.length && !line[end].isWhitespace() && line[end] !in SYMBOLS) {
-            throw LpFormatException("line $number: a number must be separated from a name")
-        }
         output.addLast(LpToken(line.substring(start, end), kind, number, first))
         first = false
         start = end

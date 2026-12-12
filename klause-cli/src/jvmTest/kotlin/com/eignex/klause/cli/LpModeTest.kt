@@ -1,5 +1,6 @@
 package com.eignex.klause.cli
 
+import com.eignex.klause.ir.SourceFormat
 import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -59,5 +60,36 @@ class LpModeTest {
         assertTrue("o 1/3" in output.lines(), output)
         assertTrue("v x=1/3" in output.lines(), output)
         assertTrue("c optimizationStatus=attained-optimum" in output.lines(), output)
+    }
+
+    @Test
+    fun `a binary column should keep its two values at positive feasibility tolerance`() {
+        val file = File.createTempFile("klause-lp", ".lp").apply {
+            writeText(
+                """
+                Maximize
+                    b
+                Subject To
+                Binaries
+                    b
+                End
+                """.trimIndent(),
+            )
+            deleteOnExit()
+        }
+
+        val output = captureStdout {
+            val options = arrayOf("-p", "1", "-e", "cp", "--source-absolute-tolerance", "1")
+            assertEquals(0, runCli(options + file.absolutePath))
+        }
+
+        assertTrue("v b=1" in output.lines(), output)
+    }
+
+    @Test
+    fun `row scale metadata should distinguish repeated LP labels`() {
+        val scale = linearFeasibilityRowScale(SourceFormat.LP, listOf("row", "row"), mapOf(0 to -12, 1 to 5))
+
+        assertEquals("{\"schema\":\"lp-row-scale-v1\",\"base\":2,\"exponents\":{\"0\":-12,\"1\":5}}", scale)
     }
 }

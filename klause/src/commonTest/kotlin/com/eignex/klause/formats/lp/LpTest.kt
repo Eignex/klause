@@ -22,7 +22,7 @@ class LpTest {
         val source = Lp.parse(
             """
             Maximize
-                profit: 2E+0 x(a,1) + 3
+                profit: 2E+0x(a,1) + 3
                   - .5 x(a,1) \ trailing comment
             Subject To
             End

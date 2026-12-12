@@ -3,6 +3,7 @@ package com.eignex.klause.solver.pipeline
 import com.eignex.klause.ir.EffectiveSourceSemantics
 import com.eignex.klause.ir.LinearSourceProblem
 import com.eignex.klause.ir.LinearSourceRow
+import com.eignex.klause.ir.LinearSourceVariable
 import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.util.ExecutionControl
@@ -29,10 +30,11 @@ internal fun LinearSourceProblem.absoluteToleranceEnvelope(stop: ExecutionContro
         val bound = BigFraction.of(it.numerator, it.denominator) + if (upper) slack else slack.negated()
         SemanticRational.of(bound.num, bound.den)
     }
-    val variables = variableValues.map {
+    val variables = variableValues.mapIndexed { index, variable ->
         stop.charge(1L)
         if (stop()) return null
-        it.copy(lower = shifted(it.lower, false, absolute), upper = shifted(it.upper, true, absolute))
+        variable.copy(lower = shifted(variable.lower, false, absolute), upper = shifted(variable.upper, true, absolute))
+            .withinBinaryDomain(index in binaryColumns)
     }
     val rows = rowValues.mapIndexed { index, row ->
         stop.charge(1L + row.termValues.size)
@@ -45,7 +47,7 @@ internal fun LinearSourceProblem.absoluteToleranceEnvelope(stop: ExecutionContro
     // The widened sides already state the accepted set; a second feasibility band would enlarge it again.
     val interpretation = EffectiveSourceSemantics(semantics.declared,
         semantics.effective.copy(feasibilityTolerance = SourceTolerance()), usesFeasibilityEnvelope = true)
-    return LinearSourceProblem(variables, rows, objective, interpretation)
+    return LinearSourceProblem(variables, rows, objective, interpretation, binaryColumns)
 }
 
 // Exact integer propagation consumes source slack before rounding to the coefficient lattice.
@@ -55,15 +57,17 @@ internal fun LinearSourceProblem.withAbsoluteToleranceOnIntegers(stop: Execution
     val absolute = BigFraction.of(policy.absolute.numerator, policy.absolute.denominator)
     val scale = toleranceRowScale(stop) ?: return null
     var changed = false
-    val variables = variableValues.map { variable ->
+    val variables = variableValues.mapIndexed { index, variable ->
         stop.charge(1L)
         if (stop()) return null
-        if (!variable.integer) return@map variable
+        if (!variable.integer) return@mapIndexed variable
         val lower = variable.lower?.withDiscreteSlack(absolute, BIG_ONE, upper = false)
         val upper = variable.upper?.withDiscreteSlack(absolute, BIG_ONE, upper = true)
-        if (lower == variable.lower && upper == variable.upper) return@map variable
+        if (lower == variable.lower && upper == variable.upper) return@mapIndexed variable
+        val relaxed = variable.copy(lower = lower, upper = upper).withinBinaryDomain(index in binaryColumns)
+        if (relaxed == variable) return@mapIndexed variable
         changed = true
-        variable.copy(lower = lower, upper = upper)
+        relaxed
     }
     val rows = buildList {
         for ((index, row) in rowValues.withIndex()) {
@@ -107,7 +111,7 @@ internal fun LinearSourceProblem.withAbsoluteToleranceOnIntegers(stop: Execution
         }
     }
     if (stop()) return null
-    return if (changed) LinearSourceProblem(variables, rows, objective, semantics) else this
+    return if (changed) LinearSourceProblem(variables, rows, objective, semantics, binaryColumns) else this
 }
 
 private fun SemanticRational.withDiscreteSlack(slack: BigFraction, scale: BigInt, upper: Boolean): SemanticRational {
@@ -115,4 +119,12 @@ private fun SemanticRational.withDiscreteSlack(slack: BigFraction, scale: BigInt
     val scaled = nominal * BigFraction.of(if (upper) -scale else scale, BIG_ONE)
     val relaxed = (scaled - slack * BigFraction.of(scale, BIG_ONE)).ceilInteger()
     return if (relaxed == scaled.ceilInteger()) this else SemanticRational.of(if (upper) -relaxed else relaxed, scale)
+}
+
+private fun LinearSourceVariable.withinBinaryDomain(binary: Boolean): LinearSourceVariable {
+    if (!binary) return this
+    return copy(
+        lower = maxOf(lower ?: SemanticRational.ZERO, SemanticRational.ZERO),
+        upper = minOf(upper ?: SemanticRational.ONE, SemanticRational.ONE),
+    )
 }

@@ -17,6 +17,9 @@ linear source pipeline for lowering, numerical deductions and witness checks. LP
 retains written decimals at zero tolerance and reads binary64 literals at positive
 tolerance. The LP reader reports unsupported sections and expressions as input
 errors. The LP front end declares no MPS magnitude conventions.
+Binary columns keep their exact two-value domain under either policy. LP
+row-scale metadata uses zero-based source row indices so repeated labels retain
+separate exponents.
 
 ## Reading MPS files
 

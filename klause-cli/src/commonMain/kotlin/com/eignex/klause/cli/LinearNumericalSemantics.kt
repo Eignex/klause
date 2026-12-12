@@ -18,7 +18,10 @@ internal fun linearOptimalityTolerance(semantics: EffectiveSourceSemantics): Str
 // tolerance as written. [exponents] maps source row indexes, in row order, into [rowNames].
 internal fun linearFeasibilityRowScale(format: SourceFormat, rowNames: List<String>, exponents: Map<Int, Int>): String {
     val entries = exponents.entries.filter { it.value != 0 }
-        .joinToString(",") { "${jsonString(rowNames[it.key])}:${it.value}" }
+        .joinToString(",") { (index, exponent) ->
+            val key = if (format == SourceFormat.LP) index.toString() else rowNames[index]
+            "${jsonString(key)}:$exponent"
+        }
     return "{\"schema\":\"${format.name.lowercase()}-row-scale-v1\",\"base\":2,\"exponents\":{$entries}}"
 }
 

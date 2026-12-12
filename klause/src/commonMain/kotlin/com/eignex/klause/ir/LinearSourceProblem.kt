@@ -65,18 +65,30 @@ class LinearSourceObjective(
  * Bounds are effective source declarations; [semantics] retains their captured interpretation.
  * Engine views may normalize these rows without changing their original tolerance or objective units.
  */
-class LinearSourceProblem(
+class LinearSourceProblem internal constructor(
     variables: List<LinearSourceVariable>,
     rows: List<LinearSourceRow>,
     /** Original affine objective, or null for satisfaction. */
-    val objective: LinearSourceObjective? = null,
+    val objective: LinearSourceObjective?,
     /** Effective interpretation captured before constructing an engine view. */
-    override val semantics: EffectiveSourceSemantics = defaultIrSemantics,
+    override val semantics: EffectiveSourceSemantics,
+    binaryColumns: Set<Int>,
 ) : SourceSemanticsOwner {
+    /** Capture a source with ordinary integral and continuous declarations. */
+    constructor(
+        variables: List<LinearSourceVariable>,
+        rows: List<LinearSourceRow>,
+        objective: LinearSourceObjective? = null,
+        semantics: EffectiveSourceSemantics = defaultIrSemantics,
+    ) : this(variables, rows, objective, semantics, emptySet())
+
+    internal val binaryColumns: Set<Int> = binaryColumns.toSet()
+
     internal val variableValues: List<LinearSourceVariable> = variables.toList()
     internal val rowValues: List<LinearSourceRow> = rows.toList()
 
     init {
+        require(this.binaryColumns.all { it in variableValues.indices && variableValues[it].integer })
         require(variableValues.map { it.name }.toSet().size == variableValues.size) {
             "linear source declaration names must be unique"
         }

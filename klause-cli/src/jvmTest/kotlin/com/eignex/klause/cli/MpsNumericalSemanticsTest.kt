@@ -2,6 +2,7 @@ package com.eignex.klause.cli
 
 import com.eignex.klause.formats.mps.mpsSemantics
 import com.eignex.klause.ir.SemanticOverrides
+import com.eignex.klause.ir.SourceFormat
 import com.eignex.klause.ir.SourceTolerance
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -37,7 +38,7 @@ class MpsNumericalSemanticsTest {
 
     @Test
     fun `the row scale record should list each nonzero exponent by row name`() {
-        val exported = mpsFeasibilityRowScale(listOf("BIG", "UNIT"), mapOf(0 to -35, 1 to 0))
+        val exported = linearFeasibilityRowScale(SourceFormat.MPS, listOf("BIG", "UNIT"), mapOf(0 to -35, 1 to 0))
 
         assertEquals("{\"schema\":\"mps-row-scale-v1\",\"base\":2,\"exponents\":{\"BIG\":-35}}", exported)
     }
