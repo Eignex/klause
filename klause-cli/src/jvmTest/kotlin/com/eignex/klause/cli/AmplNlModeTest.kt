@@ -795,4 +795,95 @@ class AmplNlModeTest {
         assertTrue("o 3.25" in output.lines(), output)
         assertTrue(output.lines().any { it == "v x0=3/2 x1=1" || it == "v x0=1.5 x1=1" }, output)
     }
+
+    @Test
+    fun `a numerical NL polynomial should retain common definitions and both sparse lists`() {
+        val file = File.createTempFile("klause-nl", ".nl").apply {
+            writeText(
+                """
+                g3 1 1 0
+                 2 1 1 0 0
+                 1 1
+                 0 0
+                 2 2 2
+                 0 0 0 1
+                 0 0 2 0 0
+                 1 1
+                 0 0
+                 0 0 1 0 0
+                V2 1 0
+                1 1
+                o5
+                v0
+                n2
+                C0
+                v2
+                O0 1
+                v2
+                r
+                1 10
+                b
+                0 0 3
+                4 1
+                k1
+                1
+                J0 1
+                0 1
+                G0 1
+                0 2
+                """.trimIndent(),
+            )
+            deleteOnExit()
+        }
+
+        val output = captureStdout {
+            assertEquals(0, runCli(arrayOf("-p", "1", "-e", "cp", "--param", "node-limit=100", file.absolutePath)))
+        }
+
+        assertTrue("s OPTIMUM FOUND" in output.lines(), output)
+        assertTrue("o 9" in output.lines(), output)
+        assertTrue("v x0=2 x1=1" in output.lines(), output)
+    }
+
+    @Test
+    fun `a constant offset should not widen the relative tolerance of a numerical NL row`() {
+        val file = File.createTempFile("klause-nl", ".nl").apply {
+            writeText(
+                """
+                g3 1 1 0
+                 1 2 0 0 0
+                 1 0
+                 0 0
+                 1 0 0
+                 0 0 0 1
+                 0 0 0 1 0
+                 1 0
+                 0 0
+                 0 0 0 0 0
+                C0
+                n1000000
+                C1
+                o5
+                v0
+                n2
+                r
+                1 1000000
+                1 4
+                b
+                4 1
+                k0
+                J0 1
+                0 1
+                """.trimIndent(),
+            )
+            deleteOnExit()
+        }
+
+        val output = captureStdout {
+            assertEquals(0, runCli(arrayOf("-p", "1", "-e", "cp", "--param", "node-limit=100",
+                "--source-relative-tolerance", "0.001", file.absolutePath)))
+        }
+
+        assertTrue("s UNSATISFIABLE" in output.lines(), output)
+    }
 }

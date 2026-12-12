@@ -128,8 +128,14 @@ Function objectives use a private real coordinate linked to the source expressio
 Binary floating-point values retain their encoded precision in either byte order.
 The `z` and `h` encodings use 16-bit operation codes. The `h` reader checks its
 64-bit coordinate indices and dimensions against the model's representable range.
-Nonlinear execution requires zero feasibility tolerance. Unsupported expression
-operations and unsupported suffixes are input errors.
+With a positive feasibility tolerance, polynomial expressions and common
+definitions use shared quadratic lifting and float LP decisions. Source row
+sides receive the configured tolerance, and lifted definitions link their
+operands without additional source slack. Witness checks evaluate those
+definitions from the reported variables and check the original rows and objective.
+Logical rows, conditionals, complementarity, analytic functions and guarded
+domains require zero feasibility tolerance. Unsupported expression operations
+and unsupported suffixes are input errors.
 
 ## Declared policy
 

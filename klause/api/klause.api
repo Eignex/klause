@@ -3098,6 +3098,9 @@ public final class com/eignex/klause/formats/nl/AmplNlModel {
 	public final fun getSense ()Lcom/eignex/klause/ir/ObjectiveSense;
 	public final fun getSource ()Lcom/eignex/klause/ir/SourceSemanticsOwner;
 	public final fun getVariableCount ()I
+	public final fun isNumericalPolynomial ()Z
+	public final fun toNumericalPolynomialSource (Lcom/eignex/klause/util/ExecutionControl;)Lcom/eignex/klause/ir/QuadraticSourceProblem;
+	public static synthetic fun toNumericalPolynomialSource$default (Lcom/eignex/klause/formats/nl/AmplNlModel;Lcom/eignex/klause/util/ExecutionControl;ILjava/lang/Object;)Lcom/eignex/klause/ir/QuadraticSourceProblem;
 }
 
 public final class com/eignex/klause/formats/opb/Opb {

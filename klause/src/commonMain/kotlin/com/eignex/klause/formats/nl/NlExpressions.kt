@@ -234,6 +234,11 @@ internal class NlExpressions(
         digits.toIntOrNull()?.let { degree ->
             return NlExpressionValue.Number(if (foldConstant) power(base, degree) else node(base, degree))
         }
+        if (!exact) {
+            var value: PolynomialExpression = ONE
+            for (digit in digits) value = product(listOf(node(value, 10), node(base, digit.digitToInt())))
+            return NlExpressionValue.Number(value)
+        }
         val links = ArrayList<PolynomialRealFormula>()
         fun linked(value: PolynomialExpression): PolynomialExpression.Variable = functions.auxiliaryReal().also {
             links += relation(it, PolynomialRelation.EQ, value)

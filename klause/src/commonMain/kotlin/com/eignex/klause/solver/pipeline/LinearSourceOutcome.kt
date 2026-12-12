@@ -14,6 +14,7 @@ import com.eignex.klause.solver.objective.closesGap
 import com.eignex.klause.solver.result.QuadraticOptimizationResult
 import com.eignex.klause.solver.validation.LinearSourceCheck
 import com.eignex.klause.solver.validation.LinearSourceWitness
+import com.eignex.klause.solver.validation.EXACT_WITNESS_POWER_BITS
 import com.eignex.klause.solver.validation.capturedSourceSlack
 import com.eignex.klause.solver.validation.checkLinearSourceRecession
 import com.eignex.klause.solver.validation.checkLinearSourceWitness
@@ -21,6 +22,7 @@ import com.eignex.klause.solver.validation.withinOptimalityGap
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
+import com.eignex.util.numbers.magnitudeBitLength
 import com.eignex.util.numbers.parseBigInt
 
 /** Conclusion under the captured linear source certification and acceptance policy. */
@@ -161,10 +163,36 @@ private fun PreparedLinearSource.checkCoordinates(
         if (definition.result >= view.source.variableValues.size) break
         stop.charge(1L)
         if (stop()) return LinearSourceCheck.Declined
-        check(definition is QuadraticSourceDefinition.Product && definition.result == values.size)
-        values += values[definition.left] * values[definition.right]
+        check(definition.result == values.size)
+        values += when (definition) {
+            is QuadraticSourceDefinition.Product ->
+                witnessProduct(values[definition.left], values[definition.right], stop)
+                    ?: return LinearSourceCheck.Declined
+
+            is QuadraticSourceDefinition.Affine -> {
+                var result = BigFraction.of(definition.constant.numerator, definition.constant.denominator)
+                for (term in definition.terms) {
+                    val coefficient = BigFraction.of(term.coefficient.numerator, term.coefficient.denominator)
+                    val contribution = witnessProduct(coefficient, values[term.column], stop)
+                        ?: return LinearSourceCheck.Declined
+                    result += contribution
+                }
+                result
+            }
+
+            is QuadraticSourceDefinition.PrincipalRoot -> error("a source witness requires a rational graph")
+        }
     }
     return checkLinearSourceWitness(view.source, values, stop, quadratic)
+}
+
+private fun witnessProduct(left: BigFraction, right: BigFraction, stop: ExecutionControl): BigFraction? {
+    if (left.isZero || right.isZero) return BigFraction.ZERO
+    val width = left.num.magnitudeBitLength().toLong() + left.den.magnitudeBitLength() +
+        right.num.magnitudeBitLength() + right.den.magnitudeBitLength()
+    stop.charge(width)
+    if (stop() || width > EXACT_WITNESS_POWER_BITS) return null
+    return left * right
 }
 
 private fun Sample.linearSourceReal(id: Int): BigFraction? = when {

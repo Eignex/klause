@@ -7,6 +7,8 @@ import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SemanticRational.Companion.ofLong
 import com.eignex.klause.ir.SourceTolerance
+import com.eignex.klause.util.Cancellation
+import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.io.ByteSource
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
@@ -14,9 +16,41 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class AmplNlTest {
+    @Test
+    fun `numerical polynomial lifting should observe cancellation`() {
+        val model = AmplNl.parse(
+            """
+            g3 1 1 0
+             1 1 0 0 0
+             1 0
+             0 0
+             1 0 0
+             0 0 0 1
+             0 0 0 0 0
+             0 0
+             0 0
+             0 0 0 0 0
+            C0
+            o5
+            v0
+            n2
+            r
+            1 4
+            b
+            0 0 3
+            """.trimIndent(),
+        )
+        var polls = 0
+        val stop = ExecutionControl(Cancellation { ++polls >= 3 })
+
+        assertNull(model.toNumericalPolynomialSource(stop))
+        assertNotNull(model.toNumericalPolynomialSource())
+    }
+
     @Test
     fun `the discrete header should preserve linear variable order`() {
         val model = AmplNl.parse(
