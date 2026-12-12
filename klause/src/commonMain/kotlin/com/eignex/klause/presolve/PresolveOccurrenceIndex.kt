@@ -43,11 +43,16 @@ internal class PresolveOccurrenceIndex(
         for (v in factor.intVars) (intRows[v] ?: IntArrayList(0).also { intRows[v] = it }).add(id)
     }
 
-    inline fun forEachIntReader(v: Int, action: (Factor) -> Unit) {
+    inline fun forEachIntReader(v: Int, action: (Factor) -> Unit) =
+        forEachIntReader(v, {}) { _, factor -> action(factor) }
+
+    inline fun forEachIntReader(v: Int, visit: () -> Unit, action: (Int, Factor) -> Unit) {
         val rows = intRows[v] ?: return
         for (k in 0 until rows.size) {
-            val factor = factors[rows[k]] ?: continue
-            action(factor)
+            visit()
+            val id = rows[k]
+            val factor = factors[id] ?: continue
+            action(id, factor)
         }
     }
 

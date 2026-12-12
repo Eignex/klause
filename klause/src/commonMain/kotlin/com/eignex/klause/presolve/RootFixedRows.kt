@@ -23,6 +23,7 @@ internal fun presolveLinearRows(
     factors: List<Factor>,
     activatedOnly: Boolean = false,
     cancellation: ExecutionControl = ExecutionControl.Never,
+    denseRows: IntArray? = null,
 ): List<Linear> {
     val fixed = HashMap<Int, Boolean>()
     val conflicting = HashSet<Int>()
@@ -36,8 +37,9 @@ internal fun presolveLinearRows(
     }
     for (variable in conflicting) fixed.remove(variable)
     return buildList {
-        for (factor in factors) {
+        for (offset in 0 until (denseRows?.size ?: factors.size)) {
             if (cancellation()) return@buildList
+            val factor = factors[denseRows?.get(offset) ?: offset]
             // A clause has no integer or real columns to specialize.
             if (factor is Clause) continue
             for (row in factor.impliedLinearRows) {

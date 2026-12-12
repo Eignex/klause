@@ -52,6 +52,14 @@ other parked analyses keep their completed misses. These signals are determinist
 spending heuristics, not predictions or proofs of search savings, and cancellation
 and phase allowances still bound optional work.
 
+After a completed miss in the incremental finite lane, coefficient strengthening,
+Diophantine tightening and structural reduction can limit a repeat scan to new factors
+and the live readers of changed root domains, including interior exclusions. The mutable root
+records these changes when it installs a domain. The stable occurrence index supplies
+the readers. A root rebuild invalidates the remembered row scopes. Diophantine
+tightening visits all rows when an asserted Boolean unit changes, since the unit
+can specialize a guarded or mixed row.
+
 Presolve and an LP-relaxation harvest iterate to a joint fixpoint for at most four
 rounds, the harvest rerunning only when it tightened something. Automatic harvest
 skips clausal satisfaction unless rewrites expose cardinalities with stronger LP rows,

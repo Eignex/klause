@@ -2,6 +2,8 @@ package com.eignex.klause.presolve
 
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.presolve.linear.AffineSingletons
+import com.eignex.klause.presolve.linear.CoefficientStrengthening
+import com.eignex.klause.presolve.linear.DiophantineReduction
 import com.eignex.klause.presolve.linear.LinearSubSumAggregation
 import com.eignex.klause.presolve.structural.RedundantConstraints
 import com.eignex.klause.presolve.structural.RedundantConstraints.SubsumeIncremental
@@ -53,6 +55,11 @@ enum class PresolvePass(
         // a finite projection does; the gcd half above is all a declaration alone supports.
         override fun applyFinite(problem: BakedProblem, ctx: PresolveContext) =
             Presolve.strengthenCoefficients(problem, ctx.cancellation)
+
+        override fun applyChangedRows(problem: BakedProblem, ctx: PresolveContext, rows: IntArray) =
+            CoefficientStrengthening.strengthenCoefficients(
+                problem, ctx.cancellation, ColumnRanges.of(problem.rootIntDomainsInPlace), rows,
+            )
     },
 
     /** Modular bound tightening: `Σ aᵢxᵢ = b` confines each `xⱼ` to a residue class mod `gcd(aᵢ : i ≠ j)`. */
@@ -71,6 +78,9 @@ enum class PresolvePass(
         // a declared range alone can only shave off its ends.
         override fun applyFinite(problem: BakedProblem, ctx: PresolveContext) =
             Presolve.reduceDiophantine(problem, ctx.cancellation)
+
+        override fun applyChangedRows(problem: BakedProblem, ctx: PresolveContext, rows: IntArray) =
+            DiophantineReduction.reduce(problem, ctx.cancellation, rows)
     },
 
     /** One-shot GF(2) elimination over xor factors and integer-equality parities, emitting forced units. */
@@ -223,6 +233,9 @@ enum class PresolvePass(
         // the tighter view rather than offering it only to factors over closed columns.
         override fun applyFinite(problem: BakedProblem, ctx: PresolveContext) =
             StructuralReduction.reduce(problem, ctx.cancellation, ctx.preserveStructure)
+
+        override fun applyChangedRows(problem: BakedProblem, ctx: PresolveContext, rows: IntArray) =
+            StructuralReduction.reduce(problem, ctx.cancellation, ctx.preserveStructure, rows)
     },
 
     /** Bounded joint-tuple filtering of overlapping tables and table-to-MDD root composition. */
@@ -612,6 +625,9 @@ enum class PresolvePass(
     internal val tracksLinearInputs: Boolean
         get() = this == STRENGTHEN_COEFFICIENTS || this == SPARSIFY_LINEAR_ROWS
 
+    internal val tracksChangedRows: Boolean
+        get() = this == STRENGTHEN_COEFFICIENTS || this == REDUCE_DIOPHANTINE || this == REDUCE_STRUCTURAL
+
     // Passes whose finite analysis of a model the source lane already analysed rarely reduces more: root
     // domains do not reach their criteria, so a completed source run over the same model stands in for it.
     // Audit runs found no finite reduction after such a source run on symmetry, amo-clique or dual-fix, and
@@ -672,6 +688,9 @@ enum class PresolvePass(
         ctx: PresolveContext,
         occurrences: PresolveOccurrenceIndex,
     ): PassDelta = applyFinite(problem, ctx)
+
+    internal open fun applyChangedRows(problem: BakedProblem, ctx: PresolveContext, rows: IntArray): PassDelta =
+        applyFinite(problem, ctx)
 
     /** Where a pass runs. */
     enum class Stage {

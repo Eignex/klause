@@ -22,10 +22,13 @@ internal object StructuralReduction {
         problem: BakedProblem,
         cancellation: ExecutionControl = ExecutionControl.Never,
         preserveStructure: Boolean = false,
+        denseRows: IntArray? = null,
     ): PassDelta = PresolveScan(cancellation).use { scan ->
         val root = problem.rootIntDomainsInPlace
         var narrowed: Array<IntDomain>? = null
-        val rewrites = reduceWithin(problem, ColumnRanges.of(root), root, scan, preserveStructure) { v, range ->
+        val rewrites = reduceWithin(
+            problem, ColumnRanges.of(root), root, scan, preserveStructure, denseRows,
+        ) { v, range ->
             val current = narrowed?.get(v) ?: root[v]
             val lo = range.first.toLong()
             val hi = range.last.toLong()
@@ -83,13 +86,17 @@ internal object StructuralReduction {
         domains: Array<IntDomain>,
         cancellation: PresolveScan,
         preserveStructure: Boolean,
+        denseRows: IntArray? = null,
         tighten: TightenBounds,
     ): SourceDelta {
         if (cancellation()) return SourceDelta()
         val dropped = IntArrayList()
         val added = ArrayList<Factor>()
-        factorLoop@ for ((i, f) in problem.factors.withIndex()) {
+        val factors = problem.factors
+        factorLoop@ for (offset in 0 until (denseRows?.size ?: factors.size)) {
             if (!visit(cancellation)) break
+            val i = denseRows?.get(offset) ?: offset
+            val f = factors[i]
             // Clause is final and inherits the unchanged hook.
             if (f is Clause || (preserveStructure && f.retainsStructure(problem, cancellation))) continue
             var allClosed = true

@@ -65,10 +65,14 @@ internal object DiophantineReduction {
     }
 
     // The residue classes in row order, plus the first column whose congruence is unsolvable (or -1).
-    private fun residues(factors: List<Factor>, cancellation: ExecutionControl): Pair<List<Residue>, Int> {
+    private fun residues(
+        factors: List<Factor>,
+        cancellation: ExecutionControl,
+        denseRows: IntArray? = null,
+    ): Pair<List<Residue>, Int> {
         val out = ArrayList<Residue>()
         if (cancellation()) return out to -1
-        for (f in presolveLinearRows(factors, cancellation = cancellation)) {
+        for (f in presolveLinearRows(factors, cancellation = cancellation, denseRows = denseRows)) {
             if (cancellation()) return out to -1
             if (f.op != LinearOp.EQ) continue
             cancellation.charge(DIOPHANTINE_WORK_WEIGHT * (1L + f.vars.size))
@@ -143,10 +147,14 @@ internal object DiophantineReduction {
         return if (remainder < 0L) remainder + m else remainder
     }
 
-    fun reduce(problem: BakedProblem, cancellation: ExecutionControl = ExecutionControl.Never): PassDelta {
+    fun reduce(
+        problem: BakedProblem,
+        cancellation: ExecutionControl = ExecutionControl.Never,
+        denseRows: IntArray? = null,
+    ): PassDelta {
         var out: Array<IntDomain>? = null
         val wideBounds = LinkedHashMap<Int, LongRange>()
-        val (found, unsolvable) = residues(problem.factors.asList(), cancellation)
+        val (found, unsolvable) = residues(problem.factors.asList(), cancellation, denseRows)
         if (unsolvable >= 0) return PassDelta(infeasible = true)
         for (r in found) {
             if (cancellation()) break

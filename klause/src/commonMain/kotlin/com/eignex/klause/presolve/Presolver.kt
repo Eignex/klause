@@ -479,6 +479,7 @@ object Presolver {
             // Dup-columns' change-mark at its last firing; a re-run's fast-bail tests only the variables
             // touched since instead of re-signing every column.
             var dupMark: PresolveSession.ChangeMark? = null
+            private val changedRows = ChangedPresolveRows(session)
 
             val reconstructs = ArrayList<(Sample) -> Sample>()
             val rebuilds = ArrayList<SourceRebuilds>()
@@ -505,7 +506,8 @@ object Presolver {
                     token.charge(pass.baseWorkWeight * units)
                     if (token()) return@observeRoundPass PassOutcome.UNCHANGED
                     val base = passContext(pass)
-                    val delta = pass.applyIncremental(input, base.withCancellation(token), session.occurrences)
+                    val delta = runIncrementalPass(pass, input, base.withCancellation(token), invocation)
+                        ?: return@observeRoundPass PassOutcome.UNCHANGED
                     if (delta.infeasible) return@observeRoundPass PassOutcome.INFEASIBLE
                     if (delta.isEmpty) {
                         trackAfterCompletedMiss(pass, invocation) { inputRevision(pass) }
@@ -527,6 +529,29 @@ object Presolver {
                     ctx = ctx.withObjective(delta.objective)
                     PassOutcome.CHANGED
                 }
+            }
+
+            private fun runIncrementalPass(
+                pass: PresolvePass,
+                input: BakedProblem,
+                context: PresolveContext,
+                invocation: PresolveInvocation?,
+            ): PassDelta? {
+                if (!pass.tracksChangedRows) return pass.applyIncremental(input, context, session.occurrences)
+                val stop = RowScanStop(context.cancellation)
+                val call = context.withCancellation(stop)
+                val selection = changedRows.select(pass, stop) ?: return null
+                if (stop.stopped) return null
+                val rows = selection.denseRows
+                val delta = when {
+                    rows == null -> pass.applyIncremental(input, call, session.occurrences)
+                    rows.isEmpty() -> PassDelta()
+                    else -> pass.applyChangedRows(input, call, rows)
+                }
+                if (delta.isEmpty && !stop() && invocation?.interrupted != true) {
+                    changedRows.complete(pass, selection)
+                }
+                return delta
             }
 
             fun incrementalEligible(pass: PresolvePass, token: ExecutionControl): Boolean = when (pass) {

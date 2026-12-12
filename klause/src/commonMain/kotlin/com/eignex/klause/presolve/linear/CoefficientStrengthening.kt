@@ -41,11 +41,12 @@ internal object CoefficientStrengthening {
         problem: Problem,
         cancellation: ExecutionControl = ExecutionControl.Never,
         ranges: ColumnRanges? = null,
+        denseRows: IntArray? = null,
     ): PassDelta {
         val dropped = IntArrayList()
         val added = ArrayList<Factor>()
         // A partial pass is sound: each rewrite preserves the feasible set.
-        scanFactors(problem, cancellation) { index, factor ->
+        scanFactors(problem, cancellation, denseRows) { index, factor ->
             if (indivisibleEquality(factor)) {
                 return PassDelta(dropped.toIntArray(), added, infeasible = true)
             }
@@ -67,10 +68,16 @@ internal object CoefficientStrengthening {
         return PassDelta(dropped.toIntArray(), added)
     }
 
-    private inline fun scanFactors(problem: Problem, cancellation: ExecutionControl, visit: (Int, Factor) -> Unit) {
+    private inline fun scanFactors(
+        problem: Problem,
+        cancellation: ExecutionControl,
+        denseRows: IntArray? = null,
+        visit: (Int, Factor) -> Unit,
+    ) {
         val factors = problem.factors
-        for (index in factors.indices) {
-            if ((index and STRENGTHEN_CANCEL_POLL_MASK) == 0 && cancellation()) return
+        for (offset in 0 until (denseRows?.size ?: factors.size)) {
+            if ((offset and STRENGTHEN_CANCEL_POLL_MASK) == 0 && cancellation()) return
+            val index = denseRows?.get(offset) ?: offset
             val factor = factors[index]
             cancellation.charge(STRENGTHEN_WORK_WEIGHT * (1L + factor.structuralKeyWeight))
             // Clauses have unit coefficients and a positive bound, so neither reduction applies.

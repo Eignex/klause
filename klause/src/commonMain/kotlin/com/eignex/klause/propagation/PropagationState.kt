@@ -130,6 +130,14 @@ class PropagationState private constructor(
     /** Per-int current domain (copy of [rootDomains], narrowed as propagation proceeds). */
     val intDomains: Array<IntDomain> = prepared?.intDomains ?: (Array(problem.numIntVars) { rootDomains[it] })
 
+    internal var onIntDomainChange: ((Int) -> Unit)? = null
+
+    @Suppress("NOTHING_TO_INLINE") // The array write stays in the propagation mutator.
+    internal inline fun installIntDomain(v: Int, domain: IntDomain) {
+        intDomains[v] = domain
+        onIntDomainChange?.invoke(v)
+    }
+
     // Primitive ring buffers avoid autoboxing on every push and poll.
     internal val dirtyBools: IntArrayDeque =
         prepared?.dirtyBools ?: (IntArrayDeque(initialCapacity = problem.numBoolVars.coerceAtLeast(8)))

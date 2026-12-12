@@ -1,5 +1,6 @@
 package com.eignex.klause.presolve
 
+import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.presolve.PresolveShared.problemComplexity
@@ -58,6 +59,13 @@ internal class PresolveSession(
     )
 
     private var accounting = RootWorkAccounting(cancellation, state)
+
+    private var onRootIntChange: ((Int) -> Unit)? = null
+
+    fun observeRootIntChanges(observer: (Int) -> Unit) {
+        onRootIntChange = observer
+        state.onIntDomainChange = observer
+    }
 
     private fun propagate(allFactors: Boolean, initialFactors: IntArray = emptyIntArray()): IntArray? {
         state.cancelFloor = 0
@@ -140,6 +148,10 @@ internal class PresolveSession(
 
     fun addedIdsSince(mark: ChangeMark): IntArray = IntArray(addedLog.size - mark.added) { addedLog[mark.added + it] }
 
+    inline fun forEachAddedIdSince(mark: ChangeMark, action: (Int) -> Unit) {
+        for (i in mark.added until addedLog.size) action(addedLog[i])
+    }
+
     fun droppedIdsSince(mark: ChangeMark): IntArray =
         IntArray(droppedIdLog.size - mark.dropped) { droppedIdLog[mark.dropped + it] }
 
@@ -149,6 +161,22 @@ internal class PresolveSession(
     }
 
     fun factorAt(id: Int): Factor? = factors[id]
+
+    fun changedBooleanUnitsSince(mark: ChangeMark, scan: PresolveScan): Boolean? {
+        for (i in mark.added until addedLog.size) {
+            scan.charge(1L)
+            if (scan.poll()) return null
+            val factor = factors[addedLog[i]]
+            if (factor is Clause && factor.literals.size == 1) return true
+        }
+        for (i in mark.dropped until droppedFactorLog.size) {
+            scan.charge(1L)
+            if (scan.poll()) return null
+            val factor = droppedFactorLog[i]
+            if (factor is Clause && factor.literals.size == 1) return true
+        }
+        return false
+    }
 
     // An untouched variable's factors are unchanged, so its affine candidacy is too.
     fun touchedIntVarsSince(mark: ChangeMark): IntArray {
@@ -402,6 +430,7 @@ internal class PresolveSession(
             (fixings as? PropagationResult.Implied)?.toAssumptions() ?: Assumptions.None,
             incremental = true,
         )
+        state.onIntDomainChange = onRootIntChange
         accounting = RootWorkAccounting(cancellation, state)
         if (!state.seeded || propagate(allFactors = true) != null) {
             infeasible = true

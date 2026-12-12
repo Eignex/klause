@@ -247,7 +247,7 @@ private inline fun PropagationState.tightenBoundImpl(
     } else {
         antecedents
     }
-    intDomains[v] = newDomain
+    installIntDomain(v, newDomain)
     noteLearnedUse(currentFactor)
     arithmeticLearningTrace?.pin(currentFactor, v, if (isMin) newDomain.min else newDomain.max,
         if (isMin) "lower" else "upper", currentLevel)
@@ -309,7 +309,7 @@ internal fun PropagationState.excludeIntValueImpl(v: Int, value: Long, anteceden
         newDomain.max != d.max -> antecedentsAcrossHoles(v, (newDomain.max + 1) until value, antNear)
         else -> antecedents
     }
-    intDomains[v] = newDomain
+    installIntDomain(v, newDomain)
     noteLearnedUse(currentFactor)
     intLevel[v] = maxOf(intLevel[v], currentLevel)
     // Only an interior carve needs the hole record; a bound move stamps each crossed literal's trail slot.
@@ -442,7 +442,7 @@ internal fun PropagationState.excludeIntValues(v: Int, values: LongArray, antece
 
     if (undoLogging) logIntChange(v) // one record restores the full prior domain + bound atoms
 
-    intDomains[v] = newDomain
+    installIntDomain(v, newDomain)
     noteLearnedUse(currentFactor)
     intLevel[v] = maxOf(intLevel[v], currentLevel)
     if (newMin != d.min) {
@@ -490,7 +490,7 @@ internal fun PropagationState.excludeInteriorIntValues(
         reasons.add(antecedents(value))
     }
     if (undoLogging) logIntChange(v)
-    intDomains[v] = newDomain
+    installIntDomain(v, newDomain)
     noteLearnedUse(currentFactor)
     intLevel[v] = maxOf(intLevel[v], currentLevel)
     if (currentFactor >= 0) propagations += interior.size
@@ -562,7 +562,7 @@ internal fun PropagationState.restrictIntToSurvivors(
     }
     if (undoLogging) logIntChange(v) // one record restores the full prior domain + bound atoms
     recordSurvivorRestriction(v, d, newDomain, survivors, antecedents)
-    intDomains[v] = newDomain
+    installIntDomain(v, newDomain)
     noteLearnedUse(currentFactor)
     intLevel[v] = maxOf(intLevel[v], currentLevel)
     var kindMask = IntEvent.VALUE_REMOVED_BIT
