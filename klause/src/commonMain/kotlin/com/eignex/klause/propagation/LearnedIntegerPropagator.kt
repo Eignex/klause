@@ -16,6 +16,7 @@ import com.eignex.util.numbers.subExactOrNull
 import com.eignex.util.numbers.times
 import com.eignex.util.numbers.toLongExact
 import kotlin.math.abs
+import kotlin.time.TimeSource
 
 internal class LearnedIntegerPropagator(
     val row: IntegerConflictRow,
@@ -41,11 +42,27 @@ internal class LearnedIntegerPropagator(
         if (!initial) state.integerRowPostInitialFires++
         val workBefore = state.work
         val propagationsBefore = state.propagations
+        val timing = state.integerPhaseTiming
+        val start = if (timing == null) null else TimeSource.Monotonic.markNow()
+        val nested = timing?.insideRow == true
+        if (timing != null) timing.insideRow = true
+        var completed = false
         var consistent = true
         try {
             consistent = propagateRow(state)
+            completed = true
             return consistent
         } finally {
+            if (timing != null && start != null) {
+                timing.insideRow = nested
+                val phase = when {
+                    !completed -> IntegerPhaseTiming.Phase.RowInterrupted
+                    !consistent -> IntegerPhaseTiming.Phase.RowConflict
+                    state.propagations != propagationsBefore -> IntegerPhaseTiming.Phase.RowDeduction
+                    else -> IntegerPhaseTiming.Phase.RowNoOp
+                }
+                timing.record(phase, start)
+            }
             if (!initial && (!consistent || state.propagations != propagationsBefore)) {
                 state.integerRowPostInitialUsefulFires++
             }
@@ -78,7 +95,7 @@ internal class LearnedIntegerPropagator(
             if (!next.fitsLong()) continue
             val value = next.toLongExact()
             if (if (lower) value <= domain.min else value >= domain.max) continue
-            val reason = explainRow(state, index, state.undo.size)
+            val reason = state.timeRetainedRowReason { explainRow(state, index, state.undo.size) }
             if (lower) {
                 if (!state.tightenIntMin(variable, value, reason)) return false
             } else if (!state.tightenIntMax(variable, value, reason)) return false
@@ -87,7 +104,9 @@ internal class LearnedIntegerPropagator(
     }
 
     override fun conflictReason(state: PropagationState, factorId: Int): IntArray =
-        explainRow(state, -1, state.undo.size)
+        state.integerPhaseTiming.measure(IntegerPhaseTiming.Phase.RowConflictReason) {
+            explainRow(state, -1, state.undo.size)
+        }
 
     private fun compactRow(): LinearPropagator? {
         if (!row.bound.fitsLong() || row.coefficients.any { !it.fitsLong() }) return null
