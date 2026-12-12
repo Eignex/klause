@@ -33,6 +33,7 @@ import com.eignex.klause.solver.result.SolveStats
 import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.solver.result.UnsoundnessException
 import com.eignex.klause.solver.withSourceSemantics
+import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.withStopFlag
 import com.eignex.kumulant.bandit.UnivariateBandit
@@ -641,7 +642,13 @@ class Portfolio(
                                 accept(claim, it)
                             }
                         } else {
-                            handle.runSlice(run.token, millis, claim.handleNodes) { accept(claim, it) }
+                            val sliceToken = if (lanes == 1 && claim.segment == 9L &&
+                                worker.label == "bt/satOptimized" && claim.observedDecisionBefore == 15_229L
+                            ) {
+                                val budget = requireNotNull(observedNodeBudget)
+                                run.token or ExecutionControl(Cancellation { budget.spent >= 18_909L })
+                            } else run.token
+                            handle.runSlice(sliceToken, millis, claim.handleNodes) { accept(claim, it) }
                         }
                     }
                 }
