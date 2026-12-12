@@ -77,19 +77,20 @@ the whole relaxation under the source policy is published, as the
 and harvest continue after an inconclusive or exhausted query.
 [Wide-integer pre-bake bounds](08-presolve-reductions.md#pre-bake-lp-bounds) use a separate safety gate.
 
-The default and aggressive presets let single-core finite backtracking look for a
-starting incumbent after the presolve fixpoint of a captured linear MPS optimization source.
-It partitions Boolean and closed integer columns by the factors that read their unfixed values.
+The default and aggressive presets let single-core finite backtracking try independent
+components of a captured linear MPS optimization source after a bounded ordinary startup.
+The first checked incumbent or the startup allowance pauses the parent search.
+The component trial partitions Boolean and closed integer columns by the factors that read their unfixed values.
 A block containing a majority of both the active factors and the active columns leaves
-the solve to ordinary search. Shared fixed values are copied at the root,
-and the best feasible points from budgeted LP-backed component searches are stitched in
-prepared coordinates. With active Booleans, the stage finds a point in every component
-before it resumes any child to improve its objective. The child searches close before
-the parent starts. The reconstructed objective includes fixed and isolated columns
-once. The prepared factors and the captured source both check the complete point
-before it enters the ordinary incumbent pool. Child LP solves use the source's
-arithmetic mode. Preparation, child search and checking spend a slice of the presolve
-grant, and child decisions count against the solve's node budget.
+the solve to ordinary search. When an incumbent exists, each child starts with its
+projection and can replace just its block with a strict improvement. Otherwise the trial
+joins feasible points from every component. With active Booleans, it finds one point
+in every component before polishing any of them. The reconstructed objective includes
+fixed and isolated columns once. The prepared factors and captured source both check the
+complete point before it enters the ordinary incumbent pool. Child LP solves use the
+source's arithmetic mode. Setup, child search and checking spend the remaining presolve
+grant in a bounded slice, and child decisions count against the solve's node budget.
+The parent resumes its retained state after the children close.
 
 The finite invocation carries its source-template policy through pre-bake LP checks,
 harvest and the consuming workers; disabling templates keeps those LP calls and their
