@@ -76,7 +76,8 @@ solution-set-sensitive queries.
 An integer alias remaps factors that mention the eliminated column with one stored
 source-target pair. Source bound rows carry the eliminated column's effective
 declared endpoints. Other coordinates keep their identities. The working occurrence
-index tracks removal positions for high-degree columns, including repeated references
+index borrows session readers and copies each column when it is first edited. It
+tracks removal positions for high-degree columns, including repeated references
 from the same factor.
 Unrepresentable affine constants, partner coefficients or carried-bound arithmetic
 retain the source definition. A residue projection whose numerator exceeds the

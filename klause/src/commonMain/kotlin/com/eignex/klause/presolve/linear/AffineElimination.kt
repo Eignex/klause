@@ -225,6 +225,7 @@ internal object AffineSingletons {
                 order.onRejected(cand.defIdx)
                 continue
             }
+            if (!ws.preparePivot(cand, cancellation)) break
             val foldCost = ws.degreeOf(cand.x).toLong() * cand.termVars.size
             cancellation.charge(AFFINE_WORK_WEIGHT * (1L + foldCost))
             fillIn += foldCost
@@ -243,6 +244,7 @@ internal object AffineSingletons {
         objectiveRewrite?.protectRemaining(objVars)
         while (domains != null && !cancellation()) {
             val r = findResidueCandidate(ws, eliminated, objVars, domains, cancellation) ?: break
+            if (!ws.prepareDrop(r.defIdx, cancellation)) break
             ws.drop(r.defIdx)
             domains[r.y] = r.restrictedY
             eliminated[r.x] = true
