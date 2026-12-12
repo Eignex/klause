@@ -53,13 +53,16 @@ private class RelativeIntegerRows(
                     if (upper) value.floorInteger() else value.ceilInteger(), BIG_ONE,
                 )
             }
-            val lower = widened(variable.lower, upper = false)
-            val upper = widened(variable.upper, upper = true)
+            val binary = id in source.binaryColumns
+            val widenedLower = widened(variable.lower, upper = false)
+            val widenedUpper = widened(variable.upper, upper = true)
+            val lower = if (binary) maxOf(widenedLower ?: BigFraction.ZERO, BigFraction.ZERO) else widenedLower
+            val upper = if (binary) minOf(widenedUpper ?: BigFraction.ONE, BigFraction.ONE) else widenedUpper
             ranges += Range(lower, upper)
             if (variable.integer) {
                 val replacement = variable.copy(
-                    lower = preserveSide(variable.lower, lower, upper = false),
-                    upper = preserveSide(variable.upper, upper, upper = true),
+                    lower = preserveSide(variable.lower, lower, upper = false) ?: lower?.semantic(),
+                    upper = preserveSide(variable.upper, upper, upper = true) ?: upper?.semantic(),
                 )
                 if (replacement != variable) changed = true
                 columns[id] = replacement
@@ -264,7 +267,7 @@ private class RelativeIntegerRows(
 
     fun finish(): LinearSourceProblem? = when {
         stop() -> null
-        changed -> LinearSourceProblem(columns, rows, source.objective, source.semantics)
+        changed -> LinearSourceProblem(columns, rows, source.objective, source.semantics, source.binaryColumns)
         else -> source
     }
 
