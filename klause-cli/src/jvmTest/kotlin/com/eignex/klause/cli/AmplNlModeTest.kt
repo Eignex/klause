@@ -136,8 +136,51 @@ class AmplNlModeTest {
     @Test
     fun `native NL unboundedness should retain its verdict with a witness`() {
         val protocol = LinearSourceOutput(format = SourceFormat.AMPL_NL)
-        protocol.onSolution("v x0=0", objective = null)
 
-        assertEquals("s UNBOUNDED", protocol.statusLine(Verdict.UNBOUNDED))
+        val output = captureStdout {
+            protocol.onSolution("v x0=0", objective = null)
+            protocol.onComplete(Verdict.UNBOUNDED)
+        }
+
+        assertTrue("s UNBOUNDED" in output.lines(), output)
+    }
+
+    @Test
+    fun `a common NL expression should preserve the mixed integer objective`() {
+        val file = File.createTempFile("klause-nl", ".nl").apply {
+            writeText(
+                """
+                g3 1 1 0
+                 2 0 1 0 0
+                 0 1
+                 0 0
+                 0 2 0
+                 0 0 0 1
+                 0 0 0 0 1
+                 0 0
+                 0 0
+                 0 0 1 0 0
+                V2 1 0
+                1 1
+                o5
+                v0
+                n2
+                O0 0
+                v2
+                b
+                4 2
+                0 1 3
+                """.trimIndent(),
+            )
+            deleteOnExit()
+        }
+
+        val output = captureStdout {
+            assertEquals(0, runCli(arrayOf("--exact", "-p", "1", "-e", "cp", file.absolutePath)))
+        }
+
+        assertTrue("s OPTIMUM FOUND" in output.lines(), output)
+        assertTrue("o 5" in output.lines(), output)
+        assertTrue("v x0=2 x1=1" in output.lines(), output)
     }
 }
