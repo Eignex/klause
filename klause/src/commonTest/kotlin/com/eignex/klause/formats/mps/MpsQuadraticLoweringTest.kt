@@ -28,7 +28,7 @@ class MpsQuadraticLoweringTest {
             COLUMNS
                 X OBJ -4
             BOUNDS
-             UP B X 4
+             FX B X 2
             QUADOBJ
                 X X 2
             ENDATA

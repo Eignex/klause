@@ -177,7 +177,7 @@ private class NumericalPolynomialExecution(
         val goal = (objective?.evaluate(sample) ?: 0.0) * sign
         if (!goal.isFinite() || goal >= value) return false
         if (requireNotNull(acceptance).verify(model.source, sample, feasibility, stop, integerRows = false)
-            !is Verification.Accepted
+                !is Verification.Accepted
         ) {
             return false
         }

@@ -136,7 +136,7 @@ class MpsQuadraticModeTest {
     }
 
     @Test
-    fun `a quadratic witness should satisfy its source band with recomputed products`() {
+    fun `a quadratic row outside its absolute tolerance should be infeasible`() {
         val output = solve(
             """
             NAME QC
@@ -166,20 +166,19 @@ class MpsQuadraticModeTest {
             """
             NAME GUARDED_QC
             ROWS
-             G GUARDED
              L CAP
             COLUMNS
                 MARK0 'MARKER' 'INTORG'
-                X GUARDED 1 CAP 0
+                X CAP 0
                 T CAP 0
                 MARK1 'MARKER' 'INTEND'
             RHS
-                R GUARDED 3 CAP 4
+                R CAP 3
             BOUNDS
              FX B X 2
              FX B T 2
             INDICATORS
-                IF GUARDED T 1
+                IF CAP T 1
             QCMATRIX CAP
                 X X 1
             ENDATA

@@ -67,7 +67,9 @@ private class NumericalSourceBands(
             val magnitude = magnitudes.getOrPut(term.column) { magnitude(term.column) }
             LinearSourceTerm(magnitude.column, (magnitude.coefficient.fraction() * weight).negated().semantic())
         }
-        row.lower?.let { addUpper(row.termValues.map(::negate), it.fraction().negated(), floor, weighted, row.indicator) }
+        row.lower?.let {
+            addUpper(row.termValues.map(::negate), it.fraction().negated(), floor, weighted, row.indicator)
+        }
         row.upper?.let { addUpper(row.termValues, it.fraction(), floor, weighted, row.indicator) }
         return !stop()
     }
