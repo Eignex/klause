@@ -272,6 +272,7 @@ class MpsModel(
     private var parseOverrides: SemanticOverrides? = null
     internal var extensions: MpsExtensions? = null
         private set
+
     internal var quadratics: MpsQuadraticSections? = null
         private set
 
