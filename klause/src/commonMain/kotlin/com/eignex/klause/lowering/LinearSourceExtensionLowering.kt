@@ -1,6 +1,7 @@
 package com.eignex.klause.lowering
 
 import com.eignex.klause.factor.arithmetic.ExactLinear
+import com.eignex.klause.factor.arithmetic.ExactLinearInterval
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.LinearIndicator
 import com.eignex.klause.ir.Factor
@@ -11,6 +12,9 @@ import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.ir.Term
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
+
+internal val LinearSourceExtension.auxiliaryReals: Int
+    get() = if (this is LinearSourceExtension.AbsoluteSum) operands.size else 0
 
 internal val LinearSourceExtension.selectors: Int get() = when (this) {
     is LinearSourceExtension.OrderedSet -> when {
@@ -23,6 +27,7 @@ internal val LinearSourceExtension.selectors: Int get() = when (this) {
     is LinearSourceExtension.Extremum -> extremumSelectors(result, operands.map {
         ExtremumOperand(it.column, it.negated)
     }, constant?.let { BigFraction.of(it.numerator, it.denominator) })
+    is LinearSourceExtension.AbsoluteSum -> operands.size * 2
     is LinearSourceExtension.BooleanFold -> 0
     is LinearSourceExtension.Piecewise -> if (segments.size == 1) 0 else segments.size
 }
@@ -31,6 +36,7 @@ internal fun LinearSourceExtension.lower(
     columns: IntArray,
     factors: MutableList<Factor>,
     nextSelector: () -> Int,
+    nextReal: () -> Int,
     tolerance: LinearExtensionTolerance,
     stop: ExecutionControl,
 ): Boolean = when (this) {
@@ -46,6 +52,7 @@ internal fun LinearSourceExtension.lower(
         }
     }
 
+    is LinearSourceExtension.AbsoluteSum -> lowerAbsoluteSum(columns, factors, nextSelector, nextReal, tolerance, stop)
     is LinearSourceExtension.BooleanFold -> lowerBooleanFold(columns, factors, stop)
     is LinearSourceExtension.Piecewise -> lowerPiecewise(columns, factors, nextSelector, tolerance, stop)
 
@@ -151,5 +158,32 @@ private fun LinearSourceExtension.BooleanFold.lowerBooleanFold(
         factors += if (conjunction) Linear(coefficients, inputs, LinearOp.GE, 1 - arguments.size)
         else Linear(coefficients, inputs, LinearOp.LE, 0)
     }
+    return true
+}
+
+private fun LinearSourceExtension.AbsoluteSum.lowerAbsoluteSum(
+    terms: IntArray,
+    factors: MutableList<Factor>,
+    nextSelector: () -> Int,
+    nextReal: () -> Int,
+    tolerance: LinearExtensionTolerance,
+    stop: ExecutionControl,
+): Boolean {
+    require(tolerance.relative.isZero) { "one-norm constraints require zero relative feasibility tolerance" }
+    val coordinates = IntArray(operands.size + 1)
+    coordinates[0] = terms[result]
+    for ((index, operand) in operands.withIndex()) {
+        stop.charge(1L)
+        if (stop()) return false
+        val argument = terms[operand]
+        val absolute = Term.ofRealVar(nextReal())
+        coordinates[index + 1] = absolute
+        lowerExtremum(absolute, listOf(ExtremumOperand(argument), ExtremumOperand(argument, negated = true)),
+            null, max = true, factors, nextSelector)
+    }
+    val coefficients = List(coordinates.size) { if (it == 0) BigFraction.ONE else BigFraction.MINUS_ONE }
+    val slack = tolerance.absolute
+    factors += if (slack.isZero) ExactLinear.of(coordinates, coefficients, LinearOp.EQ, BigFraction.ZERO)
+    else ExactLinearInterval.of(coordinates, coefficients, slack.negated(), slack)
     return true
 }

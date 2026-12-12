@@ -10,6 +10,7 @@ internal enum class MipGeneralType {
     ABS,
     AND,
     OR,
+    ONE_NORM,
     INFINITY_NORM,
 }
 
@@ -51,6 +52,7 @@ internal class MipGeneralConstraint(
         if (type == MipGeneralType.AND || type == MipGeneralType.OR) {
             return LinearSourceExtension.BooleanFold(resultIndex, inputs, type == MipGeneralType.AND)
         }
+        if (type == MipGeneralType.ONE_NORM) return LinearSourceExtension.AbsoluteSum(resultIndex, inputs)
         val maximum = type != MipGeneralType.MIN
         val operands = inputs.map { LinearSourceExtension.Extremum.Operand(it) }.toMutableList()
         if (type == MipGeneralType.ABS || type == MipGeneralType.INFINITY_NORM) {

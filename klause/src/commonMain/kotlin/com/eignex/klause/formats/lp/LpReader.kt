@@ -414,11 +414,16 @@ internal class LpReader(private val tokens: LpTokens, private val semantics: Eff
         if (name == "NORM") {
             expect("(")
             val order = tokens.take()
-            if (!order.isInfinity()) order.error("only the infinity norm is supported")
             expect(")")
-            return MipGeneralType.INFINITY_NORM
+            return when {
+                order.text == "1" -> MipGeneralType.ONE_NORM
+                order.isInfinity() -> MipGeneralType.INFINITY_NORM
+                else -> order.error("supported norm orders are 1 and INF")
+            }
         }
-        return MipGeneralType.entries.firstOrNull { it.name == name && it != MipGeneralType.INFINITY_NORM }
+        return MipGeneralType.entries.firstOrNull {
+            it.name == name && it != MipGeneralType.INFINITY_NORM && it != MipGeneralType.ONE_NORM
+        }
             ?: operation.error("unsupported general constraint '${operation.text}'")
     }
 

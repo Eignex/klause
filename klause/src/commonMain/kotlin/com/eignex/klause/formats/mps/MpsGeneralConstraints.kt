@@ -58,13 +58,17 @@ internal class MpsGeneralConstraints {
     private fun readType(fields: List<String>): MipGeneralType {
         val operation = fields[0].uppercase()
         if (operation == "NORM") {
-            if (fields.size !in 2..3 || !fields[1].equals("INF", ignoreCase = true)) {
-                mpsError("only the infinity norm is supported")
+            if (fields.size !in 2..3) mpsError("NORM requires an order and an optional constraint name")
+            return when (fields[1].uppercase()) {
+                "1" -> MipGeneralType.ONE_NORM
+                "INF" -> MipGeneralType.INFINITY_NORM
+                else -> mpsError("supported norm orders are 1 and INF")
             }
-            return MipGeneralType.INFINITY_NORM
         }
         if (fields.size > 2) mpsError("unexpected GENCONS fields for '$operation'")
-        return MipGeneralType.entries.firstOrNull { it.name == operation && it != MipGeneralType.INFINITY_NORM }
+        return MipGeneralType.entries.firstOrNull {
+            it.name == operation && it != MipGeneralType.INFINITY_NORM && it != MipGeneralType.ONE_NORM
+        }
             ?: mpsError("unsupported GENCONS type '$operation'")
     }
 
