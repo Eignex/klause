@@ -7,6 +7,7 @@ import com.eignex.klause.bench.report.Reports
 import com.eignex.klause.bench.source.CorpusFiles
 import com.eignex.klause.formats.mps.Mps
 import com.eignex.klause.formats.mps.MpsModel
+import com.eignex.klause.formats.mps.checkMpsWitness
 import com.eignex.klause.formats.mps.toLinearSourceProblem
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.OptimalityTolerance
@@ -37,6 +38,7 @@ import com.eignex.lab.bench.BenchResult
 import com.eignex.lab.bench.BenchStatus
 import com.eignex.lab.bench.BenchSuite
 import com.eignex.util.collections.IntDisjointSet
+import com.eignex.util.numbers.BigFraction
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -54,18 +56,26 @@ internal object SourceTopologySuite : BenchSuite {
     override fun describe() = BenchDescriptor("source-topology", "MPS row connectivity from verified input bytes")
 
     override fun plan(request: BenchRequest): List<BenchCase> {
-        require(request.parameters.keys.all { it in setOf("cases", "preparation") })
+        require(request.parameters.keys.all { it in setOf("cases", "preparation", "solve", "seeds") })
         val preparation = request.parameters["preparation"] ?: "none"
         require(preparation in setOf("none", "exact", "numerical"))
+        val solve = request.parameters["solve"] ?: "none"
+        require(solve in setOf("none", "ordinary", "split") && (solve == "none" || preparation == "exact"))
+        val seeds = request.parameters["seeds"]?.split(',')?.map(String::toLong) ?: listOf(3L)
+        require(seeds.isNotEmpty() && seeds.distinct().size == seeds.size && (solve != "none" || seeds.size == 1))
         val cases = BenchProtocol.json.decodeFromString<List<BenchCase>>(request.parameters.getValue("cases"))
         require(cases.isNotEmpty() && cases.map { it.id }.distinct().size == cases.size)
-        return cases.map { case ->
+        return cases.flatMap { case ->
             val input = case.inputs.single()
             require(input.root == BenchInputRoot.CORPUS && input.role == "model")
             require(input.sha256?.matches(Regex("[a-f0-9]{64}")) == true)
             require(case.attributes.getValue("problem").isNotBlank())
-            case.copy(parameters = mapOf("preparation" to preparation), resources = BenchResources(1, 2048, 120),
-                attributes = case.attributes + ("recordSchema" to "source-topology-v1"))
+            seeds.map { seed ->
+                case.copy(id = if (solve == "none") case.id else "${case.id}/$seed",
+                    parameters = mapOf("preparation" to preparation, "solve" to solve, "seed" to seed.toString()),
+                    resources = BenchResources(1, 2048, 120),
+                    attributes = case.attributes + mapOf("recordSchema" to "source-topology-v1", "seed" to "$seed"))
+            }
         }
     }
 
@@ -76,6 +86,8 @@ internal object SourceTopologySuite : BenchSuite {
         val packed = requireNotNull(input.sha256)
         val name = case.attributes.getValue("problem")
         val preparation = case.parameters.getValue("preparation")
+        val solve = case.parameters.getValue("solve")
+        val seed = case.parameters.getValue("seed").toLong()
         val overrides = if (preparation == "exact") {
             SemanticOverrides(feasibilityTolerance = SourceTolerance(), optimalityTolerance = OptimalityTolerance())
         } else SemanticOverrides()
@@ -88,7 +100,7 @@ internal object SourceTopologySuite : BenchSuite {
             val raw = MpsPackedComponentCensus.shape(parsed, name, packed, plain)
             if (preparation == "none") raw else buildJsonObject {
                 raw.forEach { (key, value) -> put(key, value) }
-                put("prepared", preparedShape(parsed, numerical = preparation == "numerical"))
+                put("prepared", preparedShape(parsed, preparation == "numerical", solve, seed))
             }
         } catch (failure: Exception) {
             buildJsonObject {
@@ -103,11 +115,12 @@ internal object SourceTopologySuite : BenchSuite {
             artifacts = listOf(context.artifact("source-topology.json", "application/json")))
     }
 
-    private fun preparedShape(parsed: MpsModel, numerical: Boolean) = buildJsonObject {
+    private fun preparedShape(parsed: MpsModel, numerical: Boolean, solve: String, seed: Long) = buildJsonObject {
         val stop = ExecutionControl.after(20.seconds)
         val source = parsed.toLinearSourceProblem(cancellation = stop)
         put("revision", Reports.readGitSha())
         put("numerical", numerical)
+        put("searchRequested", solve != "none")
         put("searchExecuted", false)
         if (source == null) {
             put("status", "capture-interrupted")
@@ -131,7 +144,7 @@ internal object SourceTopologySuite : BenchSuite {
         val preparation = FinitePipeline.prepare(FinitePipelineRequest(
             canonical, FiniteEngine.BACKTRACK, MpsLpAdmission.preparedObjective(plan),
             cancellation = stop, solveCancellation = stop, presolveBudget = budget,
-            randomSeed = 3L, preparedPlan = plan, numericalLp = numerical,
+            randomSeed = seed, preparedPlan = plan, numericalLp = numerical,
         ))
         put("work", budget.spent())
         put("allowance", budget.allowance)
@@ -144,6 +157,23 @@ internal object SourceTopologySuite : BenchSuite {
             val problem = preparation.problem as? BakedProblem
             if (problem != null) put("declaredFactorSupport", finiteSupport(problem, stop))
             put("root", MpsLpAdmission.shape(preparation.problem, preparation.objective, false, stop))
+            val objective = preparation.objective
+            if (solve != "none" && problem != null && objective != null && problem.numBoolVars == 0 &&
+                problem.numRealVars == 0 && !problem.intBounds.hasOpenSides && source.variables.all { it.integer }
+            ) {
+                put("searchExecuted", true)
+                val count = source.variables.size
+                put("solve", PreparedFiniteBlockSolve.measure(problem, objective, ExecutionControl.after(20.seconds),
+                    seed, split = solve == "split") { sample, token ->
+                    token.charge(count.toLong() + sample.numIntVars)
+                    if (token()) return@measure null
+                    val restored = preparation.reconstruct(sample)
+                    val values = List(count) { index ->
+                        BigFraction.ofLong(restored.intValue(plan.integerCoordinate(index)))
+                    }
+                    source.checkMpsWitness(values, token)?.objective?.toString()
+                })
+            }
         }
     }
 
