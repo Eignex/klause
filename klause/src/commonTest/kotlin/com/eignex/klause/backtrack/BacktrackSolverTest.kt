@@ -57,6 +57,17 @@ import kotlin.test.assertTrue
 
 class BacktrackSolverTest {
     @Test
+    fun `a funded clausal search defers preparation until its first slice`() {
+        val problem = Problem.of(2, 0, emptyArray(), listOf(Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true)))))
+        val solver = BacktrackSolver(problem.bake())
+        val objective = LinearObjective(boolWeights = longArrayOf(1, 2))
+
+        solver.resumableWithDeferredPreparation(objective, BacktrackParams()).use { search ->
+            assertTrue(search.preparationPending)
+        }
+    }
+
+    @Test
     fun `a finite selector should attach to its session before branching`() {
         for (optimize in listOf(false, true)) {
             val attached = ArrayList<PropagationSession>()

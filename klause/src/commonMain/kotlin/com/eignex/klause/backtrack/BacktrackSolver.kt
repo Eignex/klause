@@ -117,8 +117,12 @@ class BacktrackSolver internal constructor(
         ) {
             ResumableMinimize(this, objective, params)
         } else {
-            PreparingMinimize(this, objective, params)
+            resumableWithDeferredPreparation(objective, params)
         }
+
+    // The first work slice funds installation even for a native clausal model.
+    internal fun resumableWithDeferredPreparation(objective: LinearObjective, params: BacktrackParams): ResumableSearch =
+        PreparingMinimize(this, objective, params)
 
     // One persistent ResumableMinimize, re-seeded per LNS fragment by rebind, so its learned clauses and LP
     // relaxation survive across fragments. The fragment cutoff replaces params' objectiveBoundSupplier.
