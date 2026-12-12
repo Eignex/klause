@@ -14,6 +14,7 @@ internal class LpRelativeObjectiveChildOrder(
     private val observe: (String) -> Unit,
     private val charge: (Long) -> Unit,
     private val canCharge: (Long) -> Boolean,
+    private val secondObjectiveMagnitude: Long?,
 ) {
     private class Offer(
         val decision: SearchDecision,
@@ -81,6 +82,10 @@ internal class LpRelativeObjectiveChildOrder(
             return alternatives
         }
         observe("RELATIVE_CHILD_CHECK")
+        val objectiveMagnitude = secondObjectiveMagnitude
+        if (objectiveMagnitude != null && objectiveMagnitude <= maxComparableCost) {
+            observe("RELATIVE_CHILD_DIAGNOSTIC_ENVELOPE")
+        }
         if (!separated(id, relaxation, session, objective, point, maxComparableCost, cancelled) ||
             cancelled() || owner !== activeOwner()
         ) return alternatives
@@ -103,7 +108,10 @@ internal class LpRelativeObjectiveChildOrder(
     ): Boolean {
         var rivals = 0
         for (id in relaxation.intColOf.indices) {
-            if (cancelled()) return false
+            if (cancelled()) {
+                observe("RELATIVE_CHILD_DIAGNOSTIC_CANCELLED")
+                return false
+            }
             charge(RIVAL_WORK)
             if (id == selected || relaxation.intColOf[id] < 0 || !session.needsIntDecision(id)) continue
             val domain = session.intDomain(id)
@@ -111,9 +119,14 @@ internal class LpRelativeObjectiveChildOrder(
             val offset = point(id) - domain.min.toDouble()
             if (!(offset > SIDE_TOLERANCE && offset < 1.0 - SIDE_TOLERANCE)) continue
             val weight = objective.intCoefficientValues.getOrElse(id) { 0L }
-            if (weight in -maxComparableCost..maxComparableCost) return false
+            if (weight in -maxComparableCost..maxComparableCost) {
+                observe(if (weight == 0L) "RELATIVE_CHILD_DIAGNOSTIC_ZERO_VETO" else
+                    "RELATIVE_CHILD_DIAGNOSTIC_NONZERO_VETO")
+                return false
+            }
             rivals++
         }
+        if (rivals < 2) observe("RELATIVE_CHILD_DIAGNOSTIC_TOO_FEW_RIVALS")
         return rivals >= 2
     }
 
@@ -132,7 +145,9 @@ internal class LpRelativeObjectiveChildOrder(
 
     companion object {
         // The global coefficient range is an upper envelope for every live LP split.
-        fun supports(objective: LinearObjective): Boolean {
+        fun supports(objective: LinearObjective): Boolean = admittedSecondMagnitude(objective) != null
+
+        fun admittedSecondMagnitude(objective: LinearObjective): Long? {
             var smallestPositive = Long.MAX_VALUE
             var largestMagnitude = 0L
             var secondMagnitude = 0L
@@ -146,7 +161,9 @@ internal class LpRelativeObjectiveChildOrder(
                     secondMagnitude = maxOf(secondMagnitude, magnitude)
                 }
             }
-            return smallestPositive <= Long.MAX_VALUE / 2L && secondMagnitude > 2L * smallestPositive
+            return secondMagnitude.takeIf {
+                smallestPositive <= Long.MAX_VALUE / 2L && it > 2L * smallestPositive
+            }
         }
 
         private const val RIVAL_WORK = 2L

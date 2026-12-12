@@ -510,7 +510,7 @@ internal class ResumableMinimize(
             LeafRealResult(LpVerdict.INDETERMINATE, doubleArrayOf())
     }
 
-    private val ordersFiniteLpChild = solver.finiteLpChildOrder && pausable && !rebindable &&
+    private val ordersFiniteLpChild = solver.finiteLpChildSecondMagnitude != null && pausable && !rebindable &&
         !params.lpDirectionalGains && problem.numRealVars == 0
 
     // The engine records each node's LP solution here; the descent reads it for variable and value order.
@@ -523,7 +523,7 @@ internal class ResumableMinimize(
                     problem.numRealVars > 0 && (problem.numIntVars > 0 || problem.numBoolVars > 0),
                 finiteChildOrderAllowance = if (ordersFiniteLpChild) {
                     { work -> !lpEngine.lpWorkAllowanceSpent(work) }
-                } else null)
+                } else null, secondObjectiveMagnitude = solver.finiteLpChildSecondMagnitude)
         } else
             null
 
