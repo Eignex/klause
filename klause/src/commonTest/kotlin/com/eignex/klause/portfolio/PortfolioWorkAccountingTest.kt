@@ -3,6 +3,7 @@ package com.eignex.klause.portfolio
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.backtrack.LS_INSTRUCTIONS_PER_WORK
+import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Factor
@@ -75,6 +76,62 @@ class PortfolioWorkAccountingTest {
         assertEquals(9_000_000L, arm.lifecycle.activeNanos)
         assertEquals(mapOf("segments" to 1L, "offered" to 2L, "coalesced" to 1L,
             "checked" to 1L, "installed" to 1L), arm.sharing.incumbents.filterValues { it > 0L })
+    }
+
+    @Test
+    fun `a discretionary sibling yields decisions for the retained incumbent publisher`() {
+        val budget = NodeBudget(20L)
+        val point = Sample(BooleanArray(0), LongArray(0))
+        var improved = false
+        val sibling = object : ResumableSearch by TrackingResumableSearch(null) {
+            private var probed = false
+
+            override fun runSlice(
+                global: ExecutionControl, sliceMillis: Long, sliceNodes: Long,
+                onIncumbent: (MinimizeResult.WithSample) -> Unit,
+            ): MinimizeResult? {
+                if (!probed) {
+                    probed = true
+                    budget.spend()
+                    onIncumbent(MinimizeResult.BestFound(point, 3.0, TerminationReason.BudgetExhausted))
+                } else {
+                    while (!global()) budget.spend()
+                }
+                return null
+            }
+        }
+        val publisher = object : ResumableSearch by TrackingResumableSearch(null) {
+            private var probed = false
+
+            override fun runSlice(
+                global: ExecutionControl, sliceMillis: Long, sliceNodes: Long,
+                onIncumbent: (MinimizeResult.WithSample) -> Unit,
+            ): MinimizeResult? {
+                if (!probed) {
+                    probed = true
+                    budget.spend()
+                    onIncumbent(MinimizeResult.BestFound(point, 2.0, TerminationReason.BudgetExhausted))
+                } else {
+                    repeat(7) {
+                        if (global()) return null
+                        budget.spend()
+                    }
+                    onIncumbent(MinimizeResult.BestFound(point, 1.0, TerminationReason.BudgetExhausted))
+                    improved = true
+                }
+                return null
+            }
+        }
+        val workers = listOf(trackingWorker("sibling", 0, sibling), trackingWorker("publisher", 1, publisher)).onEach {
+            it.restartingSearch = true
+        }
+        val result = Portfolio(workers, fixedBandit(2, arm = 0)).apply {
+            runTimeSource = TestTimeSource()
+            nodeBudget = budget
+        }.use { it.minimize(ExecutionControl { improved || budget.exhausted() }) }
+
+        assertEquals(1.0, assertIs<MinimizeResult.BestFound>(result).objective)
+        assertEquals(18L, budget.spent)
     }
 
     @Test

@@ -79,6 +79,13 @@ non-interruptible factors, retained-level deductions or LP setup can overrun a
 slice. Local-search arms follow the
 [retained handle contract](13-neighborhoods.md#handles-and-exclusive-ownership).
 
+On a single lane with a solve-wide decision limit, an accepted objective improvement
+by a retained backtrack search reserves one continuation from the remaining decisions.
+The reserve uses the discretionary share after the proof fraction. The existing
+probe, proof and preparation priorities take precedence. Discretionary siblings yield
+at the reserve boundary, and the funded continuation takes the next step of the work
+ladder. The ordinary decision ledger records all completed work.
+
 An open-integer quadratic assertion can retain its exact completion at the
 asserted level. Resuming it completes the same assertion before a decision is
 charged or an alternative is tried.
