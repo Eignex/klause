@@ -57,8 +57,10 @@ class PresolveBudget(
     var entrySizeVisits: Long = 0L
         private set
 
-    internal fun entryUnits(factors: Array<Factor>): Long {
+    internal fun entryUnits(factors: Array<Factor>, token: ExecutionControl): Long? {
         if (entryFactors !== factors) {
+            val available = token.admission?.takeIf { it.quotaOwner === this }?.quotaAvailable ?: remaining()
+            if (factors.size.toLong() >= available) return null
             entrySizeVisits = saturatedSum(entrySizeVisits, factors.size.toLong())
             entryBooleanPins = IntHashSet()
             cachedEntryUnits = passBaseUnits(factors, entryBooleanPins)

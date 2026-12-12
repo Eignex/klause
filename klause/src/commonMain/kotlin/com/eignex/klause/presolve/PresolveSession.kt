@@ -89,13 +89,18 @@ internal class PresolveSession(
     private var inputDirty: Boolean = true
     private var aggregateEntryUnits: Long? = null
 
-    internal fun entryUnits(token: ExecutionControl): Long {
+    internal fun entryUnits(token: ExecutionControl): Long? {
         if (token.accounting == null) return 0L
         aggregateEntryUnits?.let { return it }
         val input = if (addedLog.isEmpty() && droppedFactorLog.isEmpty() && reseedEpoch == 0) base else passInput()
-        return (token.presolveBudget()?.entryUnits(input.factors) ?: passBaseUnits(input.factors)).also {
-            aggregateEntryUnits = it
+        val budget = token.presolveBudget()
+        val units = if (budget != null) {
+            budget.entryUnits(input.factors, token) ?: return null
+        } else {
+            passBaseUnits(input.factors)
         }
+        aggregateEntryUnits = units
+        return units
     }
 
     private fun updateEntryUnits(dropped: IntArray, added: List<Factor>) {
