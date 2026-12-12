@@ -132,6 +132,7 @@ object Presolver {
         config: PresolveConfig,
         context: PresolveContext = PresolveContext.EMPTY,
         cancellation: ExecutionControl = ExecutionControl.Never,
+        captureStructuralCoverage: Boolean = false,
     ): SourcePresolved {
         val passes = problemPasses(problem, config, context, PresolvePass.Capability.SOURCE)
         if (passes.isEmpty() || config.maxRounds == 0) return SourcePresolved(problem)
@@ -143,6 +144,7 @@ object Presolver {
             .withAffinePivotOrder(config.affinePivotOrder)
         val host = object : PresolveRoundEngine.RoundHost {
             var current = problem
+            var structuralCoverage: SourceStructuralCoverage? = null
 
             // In the order the passes fired, which is the order [SourceRebuilds.compose] reverses.
             val rebuilds = ArrayList<SourceRebuilds>()
@@ -178,9 +180,20 @@ object Presolver {
                     invocation.recordEntries(units)
                     token.charge(pass.baseWorkWeight * units)
                     if (token.presolveStopped()) return@observeRoundPass PassOutcome.UNCHANGED
-                    val delta = pass.applySource(current, ctx.withCancellation(token))
+                    val coverageStop = if (captureStructuralCoverage && pass == PresolvePass.REDUCE_STRUCTURAL) {
+                        RowScanStop(token)
+                    } else {
+                        null
+                    }
+                    val delta = pass.applySource(current, ctx.withCancellation(coverageStop ?: token))
                     if (delta.infeasible) return@observeRoundPass PassOutcome.INFEASIBLE
                     if (delta.isEmpty) {
+                        if (coverageStop != null) {
+                            if (coverageStop() || invocation?.interrupted == true) {
+                                return@observeRoundPass PassOutcome.INTERRUPTED
+                            }
+                            structuralCoverage = SourceStructuralCoverage(current, ctx.preserveStructure)
+                        }
                         trackAfterCompletedMiss(pass, invocation) { inputRevision(pass) }
                         return@observeRoundPass PassOutcome.UNCHANGED
                     }
@@ -233,12 +246,31 @@ object Presolver {
             rounds.infeasible,
             SourceRebuilds.compose(host.rebuilds),
             ctx.linearObjective,
+            host.structuralCoverage,
         )
     }
 
     // Read after the entry size is recorded, which the comparison needs, and before the entry charge.
     private fun PresolveBudget?.repeatsSource(pass: PresolvePass, invocation: PresolveInvocation?): Boolean =
         this != null && invocation != null && sourceCovers(pass, invocation.input)
+
+    private fun applyCoveredStructural(
+        input: BakedProblem,
+        context: PresolveContext,
+        coverage: SourceStructuralCoverage,
+    ): PassDelta? {
+        val pass = PresolvePass.REDUCE_STRUCTURAL
+        val stop = RowScanStop(context.cancellation)
+        val selection = coverage.select(input, context.preserveStructure, stop) ?: return null
+        val rows = selection.denseRows
+        val call = context.withCancellation(stop)
+        val delta = when {
+            rows == null -> pass.applyFinite(input, call)
+            rows.isEmpty() -> PassDelta()
+            else -> pass.applyChangedRows(input, call, rows)
+        }
+        return delta.takeUnless { !it.infeasible && it.isEmpty && stop() }
+    }
 
     private fun trackAfterCompletedMiss(
         pass: PresolvePass,
@@ -275,6 +307,14 @@ object Presolver {
         config: PresolveConfig,
         context: PresolveContext = PresolveContext.EMPTY,
         cancellation: ExecutionControl = ExecutionControl.Never,
+    ): Presolved = runPrepared(problem, config, context, cancellation, null)
+
+    internal fun runPrepared(
+        problem: BakedProblem,
+        config: PresolveConfig,
+        context: PresolveContext,
+        cancellation: ExecutionControl,
+        structuralCoverage: SourceStructuralCoverage?,
     ): Presolved {
         val passes = problemPasses(problem, config, context, PresolvePass.Capability.FINITE)
         val maxRounds = config.maxRounds
@@ -321,11 +361,13 @@ object Presolver {
         if (passes.none { it.timing == PresolveTiming.EXHAUSTIVE }) {
             return runIncremental(
                 problem, passes, maxRounds, ctx, stop, config.abortFraction, config.structuralImpactLimit,
+                structuralCoverage,
             ).also { cancellation() }
         }
 
         val host = object : PresolveRoundEngine.RoundHost {
             var current = problem
+            private var sourceStructuralCoverage = structuralCoverage
             val reconstructs = ArrayList<(Sample) -> Sample>()
             val rebuilds = ArrayList<SourceRebuilds>()
             var liftDescribedByRebuild = true
@@ -361,7 +403,15 @@ object Presolver {
                     if (ctx.presolveBudget.repeatsSource(pass, invocation)) return@observeRoundPass PassOutcome.SKIPPED
                     token.charge(pass.baseWorkWeight * units)
                     if (token.presolveStopped()) return@observeRoundPass PassOutcome.UNCHANGED
-                    val delta = pass.applyFinite(current, ctx.withCancellation(token))
+                    val call = ctx.withCancellation(token)
+                    val coverage = sourceStructuralCoverage
+                    val delta = if (coverage != null && pass == PresolvePass.REDUCE_STRUCTURAL) {
+                        sourceStructuralCoverage = null
+                        applyCoveredStructural(current, call, coverage)
+                            ?: return@observeRoundPass PassOutcome.INTERRUPTED
+                    } else {
+                        pass.applyFinite(current, call)
+                    }
                     if (delta.infeasible) return@observeRoundPass PassOutcome.INFEASIBLE
                     if (delta.isEmpty) {
                         trackAfterCompletedMiss(pass, invocation) { inputRevision(pass) }
@@ -423,6 +473,7 @@ object Presolver {
         cancellation: ExecutionControl,
         abortFraction: Double,
         structuralImpactLimit: Int,
+        structuralCoverage: SourceStructuralCoverage?,
     ): Presolved {
         var ctx = initialContext
         val session = ctx.presolveBudget.observePreparation(
@@ -447,6 +498,7 @@ object Presolver {
         // state, and the final materialized problem's bake surfaces the infeasibility.
         val host = object : PresolveRoundEngine.RoundHost {
             var subsumeMark: PresolveSession.ChangeMark? = null
+            private var sourceStructuralCoverage = structuralCoverage
             val booleanPins = PresolveBooleanPins()
             var parityInputs: ParityInputRevision? = null
             val linearInputs = LinkedHashMap<PresolvePass, LinearInputRevision>()
@@ -542,11 +594,17 @@ object Presolver {
                 val call = context.withCancellation(stop)
                 val selection = changedRows.select(pass, stop) ?: return null
                 if (stop.stopped) return null
-                val rows = selection.denseRows
-                val delta = when {
-                    rows == null -> pass.applyIncremental(input, call, session.occurrences)
-                    rows.isEmpty() -> PassDelta()
-                    else -> pass.applyChangedRows(input, call, rows)
+                val coverage = sourceStructuralCoverage
+                val delta = if (coverage != null && pass == PresolvePass.REDUCE_STRUCTURAL) {
+                    sourceStructuralCoverage = null
+                    applyCoveredStructural(input, call, coverage) ?: return null
+                } else {
+                    val rows = selection.denseRows
+                    when {
+                        rows == null -> pass.applyIncremental(input, call, session.occurrences)
+                        rows.isEmpty() -> PassDelta()
+                        else -> pass.applyChangedRows(input, call, rows)
+                    }
                 }
                 if (delta.isEmpty && !stop() && invocation?.interrupted != true) {
                     changedRows.complete(pass, selection)

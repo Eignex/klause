@@ -87,7 +87,10 @@ object PresolvePipeline {
         )
             .withPresolveBudget(presolveBudget)
             .withKeepBinaryComparisons(config.keepsBinaryComparisons(finiteLane))
-        val presolved = Presolver.runSource(problem, config, context, phaseCancellation(cancellation, presolveBudget))
+        val presolved = Presolver.runSource(
+            problem, config, context, phaseCancellation(cancellation, presolveBudget),
+            captureStructuralCoverage = finiteLane,
+        )
         return PreparedSource(
             source = problem,
             problem = presolved.problem,
@@ -99,6 +102,7 @@ object PresolvePipeline {
             config = config,
             elapsed = mark.elapsedNow(),
             transformObjective = rewriteObjective,
+            structuralCoverage = presolved.structuralCoverage,
         )
     }
 
@@ -336,8 +340,10 @@ object PresolvePipeline {
         componentProofStats?.let { harvestStats = harvestStats.mergedWith(it.snapshot()) }
         var infeasible = current.baked is PropagationResult.Unsat
         var round = 0
+        var structuralCoverage = prepared.structuralCoverage
         while (!infeasible && round++ < MAX_PRESOLVE_HARVEST_ROUNDS && !cancellation()) {
-            val pre = Presolver.run(current, config, context, cancellation)
+            val pre = Presolver.runPrepared(current, config, context, cancellation, structuralCoverage)
+            structuralCoverage = null
             currentObjective = pre.objective ?: currentObjective
             context = context.withObjective(currentObjective)
             infeasible = infeasible || pre.infeasible

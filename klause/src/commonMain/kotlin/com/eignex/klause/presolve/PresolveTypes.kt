@@ -37,6 +37,7 @@ internal class SourcePresolved(
     // Recovers eliminated columns in reverse transformation order.
     val rebuild: SourceRebuilds = SourceRebuilds.NONE,
     val objective: LinearObjective? = null,
+    val structuralCoverage: SourceStructuralCoverage? = null,
 )
 
 // A source pass's change to its input. Narrower than [PassDelta]: no finite domains, and reconstruction as

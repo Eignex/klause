@@ -27,6 +27,7 @@ internal class PreparedSource(
     private val config: PresolveConfig = PresolveConfig.NONE,
     internal var elapsed: Duration = Duration.ZERO,
     val transformObjective: Boolean = false,
+    val structuralCoverage: SourceStructuralCoverage? = null,
 ) {
     val mapping: SourceMapping = SourceMapping(source, problem, passesFired.transformationGuarantees(), rebuild)
 
