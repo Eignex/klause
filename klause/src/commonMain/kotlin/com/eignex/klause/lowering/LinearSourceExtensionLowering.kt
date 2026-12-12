@@ -24,6 +24,7 @@ internal val LinearSourceExtension.selectors: Int get() = when (this) {
         ExtremumOperand(it.column, it.negated)
     }, constant?.let { BigFraction.of(it.numerator, it.denominator) })
     is LinearSourceExtension.BooleanFold -> 0
+    is LinearSourceExtension.Piecewise -> if (segments.size == 1) 0 else segments.size
 }
 
 internal fun LinearSourceExtension.lower(
@@ -46,6 +47,7 @@ internal fun LinearSourceExtension.lower(
     }
 
     is LinearSourceExtension.BooleanFold -> lowerBooleanFold(columns, factors, stop)
+    is LinearSourceExtension.Piecewise -> lowerPiecewise(columns, factors, nextSelector, tolerance, stop)
 
     is LinearSourceExtension.SemiRange -> {
         stop.charge(1L)
