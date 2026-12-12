@@ -15,6 +15,7 @@ internal class IntegerConflictLearner(private val state: PropagationState) {
     private val normalized = mutableMapOf<Pair<Any, Boolean>, IntegerConflictRow?>()
     private val eagerMarkers = mutableMapOf<Pair<Int, Boolean>, IntArray?>()
     private val residuals = mutableMapOf<IntegerConflictRow, BigInt>()
+    private val timedReductionInputs = state.integerPhaseTiming?.let { mutableSetOf<Pair<IntegerConflictRow, BigInt>>() }
 
     // Derivation reads a fixed live box. Normalized source rows can recur at several pivots.
     private val liveExcess: (IntegerConflictRow) -> BigInt = { row ->
@@ -305,9 +306,28 @@ internal class IntegerConflictLearner(private val state: PropagationState) {
         val roundedReason = resolution === IntegerConflictRow.ConflictCombination.Nonconflicting
         if (roundedReason) {
             resolution = timing.measure(IntegerPhaseTiming.Phase.QualificationRoundedRetry) {
-                val reduced = sourceRow.reduced(state, sourceRow.coefficient(variable).abs(), budget) ?: return null
-                if (reduced === sourceRow) return null
-                row.resolveConflict(reduced, variable, state, budget, liveExcess)
+                val divisor = sourceRow.coefficient(variable).abs()
+                val repeated = timedReductionInputs?.add(sourceRow to divisor) == false
+                val phase = if (repeated) IntegerPhaseTiming.Phase.RoundRepeatedReduction
+                    else IntegerPhaseTiming.Phase.RoundFirstReduction
+                val reduced = timing.measure(phase) { sourceRow.reduced(state, divisor, budget) }
+                if (reduced == null) {
+                    timing?.count(IntegerPhaseTiming.Phase.RoundReductionDeclined)
+                    return null
+                }
+                if (reduced === sourceRow) {
+                    timing?.count(IntegerPhaseTiming.Phase.RoundReductionUnchanged)
+                    return null
+                }
+                val combined = timing.measure(IntegerPhaseTiming.Phase.RoundSecondCombination) {
+                    row.resolveConflict(reduced, variable, state, budget, liveExcess)
+                }
+                timing?.count(when (combined) {
+                    is IntegerConflictRow.ConflictCombination.Violated -> IntegerPhaseTiming.Phase.RoundSecondViolated
+                    IntegerConflictRow.ConflictCombination.Nonconflicting -> IntegerPhaseTiming.Phase.RoundSecondNonconflicting
+                    null -> IntegerPhaseTiming.Phase.RoundSecondUnsupported
+                })
+                combined
             } ?: return null
         }
         val combination = (resolution as? IntegerConflictRow.ConflictCombination.Violated)?.row ?: return null

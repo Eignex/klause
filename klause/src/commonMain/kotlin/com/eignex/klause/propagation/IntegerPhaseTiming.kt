@@ -17,6 +17,14 @@ internal class IntegerPhaseTiming {
         QualificationProvenance,
         QualificationCombination,
         QualificationRoundedRetry,
+        RoundFirstReduction,
+        RoundRepeatedReduction,
+        RoundReductionUnchanged,
+        RoundReductionDeclined,
+        RoundSecondCombination,
+        RoundSecondViolated,
+        RoundSecondNonconflicting,
+        RoundSecondUnsupported,
         Reduction,
         DuplicateCheck,
         AssertionCheck,
@@ -29,7 +37,11 @@ internal class IntegerPhaseTiming {
     fun record(phase: Phase, start: TimeSource.Monotonic.ValueTimeMark) {
         val index = phase.ordinal
         nanos[index] += start.elapsedNow().inWholeNanoseconds
-        calls[index]++
+        count(phase)
+    }
+
+    fun count(phase: Phase) {
+        calls[phase.ordinal]++
     }
 
     fun snapshot(): Map<String, Long> = buildMap {
