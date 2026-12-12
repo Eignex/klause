@@ -1,8 +1,25 @@
-# 5. MPS and SMT-LIB
+# 5. LP, MPS and SMT-LIB
 
-MPS describes linear and mixed-integer programs with decimal coefficients; SMT-LIB
-describes formulas over exact, potentially unbounded arithmetic. Both capture a
-source interpretation independently of the execution representation.
+LP and MPS describe linear and mixed-integer programs with decimal coefficients.
+SMT-LIB describes formulas over exact, potentially unbounded arithmetic. Each
+captures a source interpretation independently of the execution representation.
+
+## Reading LP files
+
+`Lp.parse` captures the affine objective, linear rows, ranged rows, indicators,
+column bounds and integer declarations in a `LinearSourceProblem`. Terms and
+rows may span lines. An indicator holds when its binary column equals its stated
+value. General integers and continuous columns default to zero lower bounds and
+open upper bounds. The LP format uses explicit infinity tokens for open bounds.
+
+The CLI selects the reader for `.lp` or `--format lp`. LP and MPS use the same
+linear source pipeline for lowering, numerical deductions and witness checks. LP
+retains written decimals at zero tolerance and reads binary64 literals at positive
+tolerance. The LP reader reports unsupported sections and expressions as input
+errors. The LP front end declares no MPS magnitude conventions.
+Binary columns keep their exact two-value domain under either policy. LP
+row-scale metadata uses zero-based source row indices so repeated labels retain
+separate exponents.
 
 ## Reading MPS files
 
@@ -136,7 +153,7 @@ exponents. LP relaxation rows, source and derived, carry no tolerance of their o
 float LP's feasibility tolerance on its equilibrated working rows serves as the row
 tolerance. At a fixed discrete leaf, a numerical contradiction on the nominal model
 can trigger [completion over the original absolute bands](20-linear-programming.md#leaf-completion).
-For binary64 MPS with only integer columns, source preparation widens the working
+For binary64 LP and MPS with only integer columns, source preparation widens the working
 rows and bounds before exact integer propagation when nominal equivalence cannot be
 established and relative tolerance is zero, and solves the widened model in the
 numerical mode. For mixed sources under the same policy, integer declarations and

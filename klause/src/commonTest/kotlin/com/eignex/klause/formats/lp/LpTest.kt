@@ -1,0 +1,133 @@
+package com.eignex.klause.formats.lp
+
+import com.eignex.klause.ir.LinearSourceIndicator
+import com.eignex.klause.ir.LinearSourceTerm
+import com.eignex.klause.ir.LinearSourceVariable
+import com.eignex.klause.ir.NumericAuthority
+import com.eignex.klause.ir.ObjectiveSense
+import com.eignex.klause.ir.SemanticOverrides
+import com.eignex.klause.ir.SemanticRational
+import com.eignex.klause.ir.SemanticRational.Companion.ofLong
+import com.eignex.klause.ir.SourceTolerance
+import com.eignex.util.numbers.bigIntOf
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
+
+class LpTest {
+    @Test
+    fun `a multiline objective should retain its offset and combine repeated terms`() {
+        val source = Lp.parse(
+            """
+            Maximize
+                profit: 2E+0x(a,1) + 3
+                  - .5 x(a,1) \ trailing comment
+            Subject To
+            End
+            """.trimIndent(),
+        ).source
+
+        val objective = assertNotNull(source.objective)
+        assertEquals(ObjectiveSense.MAXIMIZE, objective.sense)
+        assertEquals(listOf(LinearSourceTerm(0, SemanticRational.of(bigIntOf(3), bigIntOf(2)))), objective.terms)
+        assertEquals(ofLong(3), objective.constant)
+        assertEquals("x(a,1)", source.variables.single().name)
+    }
+
+    @Test
+    fun `ranged and equality rows should retain both closed sides`() {
+        val model = Lp.parse(
+            """
+            s.t.
+              interval: 3 >= 2 x
+                - y >= -4
+              tie: y = 1
+              -x <= 8
+            End
+            """.trimIndent(),
+        )
+
+        assertEquals(listOf("interval", "tie", "c1"), model.rowNames)
+        assertEquals(listOf(ofLong(-4), ofLong(1), null), model.source.rows.map { it.lower })
+        assertEquals(listOf(ofLong(3), ofLong(1), ofLong(8)), model.source.rows.map { it.upper })
+    }
+
+    @Test
+    fun `open and integer bounds should retain LP declaration defaults`() {
+        val source = Lp.parse(
+            """
+            Subject To
+            Bounds
+                x free
+                y <= +inf
+                -inf <= z <= -2
+                3 <= u
+                u <= 20
+                b = 1
+            Generals
+                g u
+            Binary
+                b
+            End
+            """.trimIndent(),
+        ).source
+
+        assertEquals(
+            listOf(
+                LinearSourceVariable("x", false),
+                LinearSourceVariable("y", false, ofLong(0)),
+                LinearSourceVariable("z", false, upper = ofLong(-2)),
+                LinearSourceVariable("u", true, ofLong(3), ofLong(20)),
+                LinearSourceVariable("b", true, ofLong(1), ofLong(1)),
+                LinearSourceVariable("g", true, ofLong(0)),
+            ),
+            source.variables,
+        )
+    }
+
+    @Test
+    fun `an indicator should guard only its own row and declare a binary coordinate`() {
+        val source = Lp.parse(
+            """
+            Subject To
+                stop: b = 0 -> x <= 2
+                must: x >= 1
+            End
+            """.trimIndent(),
+        ).source
+
+        assertEquals(listOf(LinearSourceIndicator(0, whenOne = false), null), source.rows.map { it.indicator })
+        assertEquals(LinearSourceVariable("b", true, ofLong(0), ofLong(1)), source.variables.first())
+    }
+
+    @Test
+    fun `an exact parse should retain integers beyond the binary64 consecutive range`() {
+        val source = Lp.parse(
+            """
+            Subject To
+              x = 9007199254740993
+            End
+            """.trimIndent(),
+            SemanticOverrides(feasibilityTolerance = SourceTolerance()),
+        ).source
+
+        assertEquals(NumericAuthority.DECIMAL_LITERALS, source.semantics.declared.numericAuthority)
+        assertEquals(ofLong(9_007_199_254_740_993L), source.rows.single().lower)
+    }
+
+    @Test
+    fun `a quadratic expression should be rejected`() {
+        val error = assertFailsWith<LpFormatException> {
+            Lp.parse("Minimize\n [ x ^ 2 ] / 2\nSubject To\nEnd")
+        }
+
+        assertTrue("line 2: quadratic LP expressions are unsupported" in error.message.orEmpty())
+    }
+
+    @Test
+    fun `a missing end marker should be rejected`() {
+        assertFailsWith<LpFormatException> { Lp.parse("Subject To\n x >= 2") }
+    }
+}

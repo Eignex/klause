@@ -71,24 +71,24 @@ internal fun prepareLinearSource(
     val covers = !numerical || qualification?.verify() == true
     val acceptedBound = if (covers || source.objective == null) null else qualification?.objectiveBound()
     if (stop()) return interrupted()
-    val binary64Mps = semantics.format == SourceFormat.MPS &&
+    val binary64Text = semantics.format.hasLinearTextTolerance &&
         semantics.numericAuthority == NumericAuthority.BINARY64_LITERALS
     val integerEnvelope = !covers && tolerance.relative == SemanticRational.ZERO &&
-        (source.hasTypedIntegerRows || (binary64Mps && source.variableValues.all { it.integer }))
-    val relativeIntegerRows = binary64Mps && !covers && tolerance.relative != SemanticRational.ZERO &&
+        (source.hasTypedIntegerRows || (binary64Text && source.variableValues.all { it.integer }))
+    val relativeIntegerRows = binary64Text && !covers && tolerance.relative != SemanticRational.ZERO &&
         source.variableValues.any { it.integer }
     val envelope = numerical && (explicitWorking != null || integerEnvelope)
     val working = when {
         explicitWorking != null -> explicitWorking
         integerEnvelope -> source.absoluteToleranceEnvelope(stop) ?: return interrupted()
         relativeIntegerRows -> source.withRelativeToleranceOnIntegers(stop) ?: return interrupted()
-        binary64Mps && numerical && !covers && tolerance.relative == SemanticRational.ZERO ->
+        binary64Text && numerical && !covers && tolerance.relative == SemanticRational.ZERO ->
             source.withAbsoluteToleranceOnIntegers(stop) ?: return interrupted()
         else -> source
     }
     val lowered = lowerLinearSource(
         working, request.source.settings, numerical && !envelope, stop,
-        allowIntegralRealBounds = !binary64Mps || covers || envelope,
+        allowIntegralRealBounds = !binary64Text || covers || envelope,
     ) ?: return interrupted()
     val view = lowered.retainOriginalSource(source)
     val objective = view.objective?.toLinearObjective()
@@ -172,3 +172,6 @@ private fun Factor.finiteRowSupported(): Boolean = when (this) {
     is LinearIntervalIndicator -> row.finiteRelaxationSupported()
     else -> true
 }
+
+internal val SourceFormat.hasLinearTextTolerance: Boolean
+    get() = this == SourceFormat.MPS || this == SourceFormat.LP

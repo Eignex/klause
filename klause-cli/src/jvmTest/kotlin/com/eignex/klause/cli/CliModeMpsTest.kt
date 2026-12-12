@@ -103,7 +103,7 @@ class CliModeMpsTest {
 
     @Test
     fun `an MPS objective with a continuous contribution should be reported whole`() {
-        val output = MpsOutput()
+        val output = LinearSourceOutput()
 
         val out = captureStdout { output.onSolution("v x=60.0", objective = 0L, continuousObjective = 60.0) }
 
@@ -113,7 +113,7 @@ class CliModeMpsTest {
 
     @Test
     fun `portfolio telemetry should carry exact discrete and whole continuous objectives`() {
-        val output = MpsOutput()
+        val output = LinearSourceOutput()
 
         val out = captureStdout {
             output.onImprovement("integer", 9_007_199_254_740_993L, elapsedMs = 10)

@@ -1,6 +1,7 @@
 package com.eignex.klause.formats.mps
 
 import com.eignex.klause.formats.FormatException
+import com.eignex.klause.formats.MAX_EXACT_DECIMAL_SCALE
 import com.eignex.klause.formats.splitWhitespace
 import com.eignex.klause.ir.NumericAuthority
 import com.eignex.klause.ir.ObjectiveSense
@@ -14,9 +15,6 @@ import com.eignex.util.numbers.unaryMinus
 
 /** Raised when an MPS file is malformed or uses a construct outside the supported subset. */
 class MpsFormatException(msg: String) : FormatException("MPS", msg)
-
-// Exact decimal powers beyond this scale are disproportionate parser inputs even when Double underflows.
-private const val MAX_EXACT_DECIMAL_SCALE = 100_000
 
 internal fun mpsError(msg: String): Nothing = throw MpsFormatException(msg)
 

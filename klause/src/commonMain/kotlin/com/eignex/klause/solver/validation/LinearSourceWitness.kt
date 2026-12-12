@@ -90,6 +90,7 @@ internal fun checkLinearSourceWitness(
         if (stoppedAfterVisit()) return LinearSourceCheck.Declined
         val value = values[index]
         if (variable.integer && value.den != BIG_ONE) return reject()
+        if (index in source.binaryColumns && value != BigFraction.ZERO && value != BigFraction.ONE) return reject()
         if (!satisfies(value, variable.lower?.fraction(), variable.upper?.fraction(), BigFraction.ZERO, absolute)) {
             return reject()
         }

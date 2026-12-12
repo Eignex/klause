@@ -15,7 +15,7 @@ chapters afterwards. User documentation lives at
 2. [Model representation and ownership](02-model.md): declarations, source relations and engine projections.
 3. [Input semantics and the schema DSL](03-input-semantics.md): what every frontend preserves, route selection and the Kotlin DSL.
 4. [Finite formats and FlatZinc](04-finite-formats.md): DIMACS, WCNF, OPB/WBO, XCSP3 and FlatZinc.
-5. [MPS and SMT-LIB](05-arithmetic-formats.md): decimal sources, tolerances and SMT-LIB logics.
+5. [LP, MPS and SMT-LIB](05-arithmetic-formats.md): decimal sources, tolerances and SMT-LIB logics.
 
 ## Part III — Solving
 

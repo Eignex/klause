@@ -18,10 +18,10 @@ class MpsOutputTest {
         ).toLinearSourceProblem())
         val third = BigFraction.ofLong(3).reciprocal()
         val point = assertNotNull(source.checkMpsWitness(listOf(third, BigFraction.ofLong(2) * third)))
-        val output = MpsOutput()
+        val output = LinearSourceOutput()
 
         val text = captureStdout {
-            output.onArithmeticIncumbent(renderMpsSourceWitness(point),
+            output.onArithmeticIncumbent(renderLinearSourceWitness(point),
                 SourceValue.Rational(assertNotNull(point.objective)))
         }
 
@@ -39,14 +39,14 @@ class MpsOutputTest {
         val residual = assertNotNull(BigFraction.ofDouble(5e-14))
         val point = assertNotNull(source.checkMpsWitness(listOf(BigFraction.ZERO, residual)))
 
-        val rendered = renderMpsSourceWitness(point)
+        val rendered = renderLinearSourceWitness(point)
 
         assertEquals("v I=0 X=$residual", rendered)
     }
 
     @Test
     fun `accepted MPS objectives should retain original units and decimal formatting`() {
-        val output = MpsOutput()
+        val output = LinearSourceOutput()
 
         val text = captureStdout {
             output.onArithmeticIncumbent(
@@ -64,7 +64,7 @@ class MpsOutputTest {
     @Test
     fun `an exact objective with no finite decimal should print as a fraction`() {
         val third = BigFraction.ofLong(3L).reciprocal()
-        val output = MpsOutput()
+        val output = LinearSourceOutput()
 
         val text = captureStdout { output.onExactSolution("v X=1/3", third) }
 
@@ -74,7 +74,7 @@ class MpsOutputTest {
     @Test
     fun `an exact objective with a finite decimal should stay decimal`() {
         val half = BigFraction.ofLong(2L).reciprocal()
-        val output = MpsOutput()
+        val output = LinearSourceOutput()
 
         val text = captureStdout { output.onExactSolution("v X=0.5", half) }
 
@@ -83,7 +83,7 @@ class MpsOutputTest {
 
     @Test
     fun `a feasible verdict without a verified source witness should be unknown`() {
-        val output = MpsOutput()
+        val output = LinearSourceOutput()
 
         val text = captureStdout { output.onComplete(Verdict.OPTIMAL) }
 

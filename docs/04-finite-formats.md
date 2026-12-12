@@ -577,4 +577,4 @@ is disabled by default and spends the invocation's output work and time.
 
 ---
 
-Previous: [3. Input semantics and the schema DSL](03-input-semantics.md) · [Contents](README.md) · Next: [5. MPS and SMT-LIB](05-arithmetic-formats.md)
+Previous: [3. Input semantics and the schema DSL](03-input-semantics.md) · [Contents](README.md) · Next: [5. LP, MPS and SMT-LIB](05-arithmetic-formats.md)

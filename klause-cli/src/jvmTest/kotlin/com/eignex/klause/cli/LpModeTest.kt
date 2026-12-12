@@ -1,0 +1,180 @@
+package com.eignex.klause.cli
+
+import com.eignex.klause.ir.SourceFormat
+import java.io.File
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+
+class LpModeTest {
+    @Test
+    fun `the file extension should select the numerical LP reader`() {
+        val file = File.createTempFile("klause-lp", ".lp").apply {
+            writeText(
+                """
+                Maximize
+                    profit: 3 x + 2 b + 5
+                Subject To
+                    cap: x <= 4
+                    guard: b = 1 -> x <= 2
+                Bounds
+                    0 <= x <= 10
+                Generals
+                    x
+                Binaries
+                    b
+                End
+                """.trimIndent(),
+            )
+            deleteOnExit()
+        }
+
+        val output = captureStdout { assertEquals(0, runCli(arrayOf("-p", "1", "-e", "cp", file.absolutePath))) }
+
+        assertTrue("s OPTIMUM FOUND" in output.lines(), output)
+        assertTrue("o 17" in output.lines(), output)
+        assertTrue("v x=4 b=0" in output.lines(), output)
+        assertTrue("lp-decimal-semantics-v1" in output, output)
+    }
+
+    @Test
+    fun `the explicit format should select LP exact source semantics`() {
+        val file = File.createTempFile("klause-lp", ".txt").apply {
+            writeText(
+                """
+                Minimize
+                    x
+                Subject To
+                    3 x = 1
+                End
+                """.trimIndent(),
+            )
+            deleteOnExit()
+        }
+
+        val output = captureStdout {
+            assertEquals(0, runCli(arrayOf("--format", "lp", "--exact", "-p", "1", "-e", "cp", file.absolutePath)))
+        }
+
+        assertTrue("s OPTIMUM FOUND" in output.lines(), output)
+        assertTrue("o 1/3" in output.lines(), output)
+        assertTrue("v x=1/3" in output.lines(), output)
+        assertTrue("c optimizationStatus=attained-optimum" in output.lines(), output)
+    }
+
+    @Test
+    fun `a binary column should keep its two values at positive feasibility tolerance`() {
+        val file = File.createTempFile("klause-lp", ".lp").apply {
+            writeText(
+                """
+                Maximize
+                    b
+                Subject To
+                Binaries
+                    b
+                End
+                """.trimIndent(),
+            )
+            deleteOnExit()
+        }
+
+        val output = captureStdout {
+            val options = arrayOf("-p", "1", "-e", "cp", "--source-absolute-tolerance", "1")
+            assertEquals(0, runCli(options + file.absolutePath))
+        }
+
+        assertTrue("v b=1" in output.lines(), output)
+        assertTrue("s OPTIMUM FOUND" in output.lines(), output)
+    }
+
+    @Test
+    fun `relative tolerance should leave binary columns within their declared type`() {
+        val file = File.createTempFile("klause-lp", ".lp").apply {
+            writeText(
+                """
+                Maximize
+                    b
+                Subject To
+                Binaries
+                    b
+                End
+                """.trimIndent(),
+            )
+            deleteOnExit()
+        }
+
+        val output = captureStdout {
+            val options = arrayOf("-p", "1", "-e", "cp", "--source-absolute-tolerance", "0",
+                "--source-relative-tolerance", "1")
+            assertEquals(0, runCli(options + file.absolutePath))
+        }
+
+        assertTrue("v b=1" in output.lines(), output)
+        assertTrue("s OPTIMUM FOUND" in output.lines(), output)
+    }
+
+    @Test
+    fun `relative tolerance should keep an integer equality in a mixed LP model`() {
+        val file = File.createTempFile("klause-lp", ".lp").apply {
+            writeText(
+                """
+                Maximize
+                    0
+                Subject To
+                    .9 x - y = 0
+                    r <= 1
+                Bounds
+                    x = 10
+                    y = 9
+                Generals
+                    x y
+                End
+                """.trimIndent(),
+            )
+            deleteOnExit()
+        }
+
+        val output = captureStdout {
+            val options = arrayOf("-p", "1", "-e", "cp", "--source-absolute-tolerance", "0",
+                "--source-relative-tolerance", "1e-7")
+            assertEquals(0, runCli(options + file.absolutePath))
+        }
+
+        assertTrue("s OPTIMUM FOUND" in output.lines(), output)
+    }
+
+    @Test
+    fun `the numerical LP leaf should admit overlapping source tolerance bands`() {
+        val file = File.createTempFile("klause-lp", ".lp").apply {
+            writeText(
+                """
+                Minimize
+                    0
+                Subject To
+                    r >= 1.000000075
+                    r <= .999999925
+                Bounds
+                    i = 0
+                Generals
+                    i
+                End
+                """.trimIndent(),
+            )
+            deleteOnExit()
+        }
+
+        val output = captureStdout {
+            assertEquals(0, runCli(arrayOf("-p", "1", "-e", "cp", file.absolutePath)))
+        }
+
+        assertTrue("s OPTIMUM FOUND" in output.lines(), output)
+        assertTrue(output.lines().any { it.startsWith("v r=") && it.endsWith(" i=0") }, output)
+    }
+
+    @Test
+    fun `row scale metadata should distinguish repeated LP labels`() {
+        val scale = linearFeasibilityRowScale(SourceFormat.LP, listOf("row", "row"), mapOf(0 to -12, 1 to 5))
+
+        assertEquals("{\"schema\":\"lp-row-scale-v1\",\"base\":2,\"exponents\":{\"0\":-12,\"1\":5}}", scale)
+    }
+}
