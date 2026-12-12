@@ -28,12 +28,11 @@ internal fun MpsModel.compileQuadratics(
     val expansion = MpsQuadraticExpansion(source.variableValues)
     val magnitudes = MpsRowCoefficientPolicy(policy.effectiveMpsMagnitudes())
     val sourceRows = constraints.mapTo(HashSet()) { it.name }
-    val missingRow = sections.rows.keys.firstOrNull { it !in sourceRows }
-    if (missingRow != null) throw MpsLoweringException("quadratic matrix references missing row '$missingRow'")
+    sections.rows.keys.firstOrNull { it !in sourceRows }?.let { quadraticInputError("missing row '$it'") }
     val rows = source.rowValues.mapIndexed { index, row ->
         val name = constraints[index].name
         val terms = sections.rows[name] ?: return@mapIndexed row
-        if (row.indicator != null) throw MpsLoweringException("quadratic row '$name' has an indicator")
+        if (row.indicator != null) quadraticInputError("row '$name' has an indicator")
         LinearSourceRow(row.termValues + expansion.linearTerms(terms) { term ->
             magnitudes.retained(term.coefficient, "${term.first} * ${term.second}", name)
         }, row.lower, row.upper)
@@ -42,7 +41,7 @@ internal fun MpsModel.compileQuadratics(
         expansion.defineObjective(objective.termValues + expansion.linearTerms(sections.objective), objective.constant)
     }
     if (sections.objective.isNotEmpty() && objectiveColumn == null) {
-        throw MpsLoweringException("quadratic matrix references missing objective")
+        quadraticInputError("missing objective")
     }
     val extended = LinearSourceProblem(expansion.columns, rows + expansion.links, null, policy,
         source.binaryColumns, source.extensions)
@@ -64,6 +63,8 @@ internal fun MpsModel.compileQuadratics(
         source.objective?.sense == ObjectiveSense.MAXIMIZE, columns, 1L,
         source.variableValues.count { !it.integer }).withLinearSource(extended, null)
 }
+
+private fun quadraticInputError(reason: String): Nothing = throw MpsLoweringException("quadratic matrix: $reason")
 
 private class MpsQuadraticExpansion(original: List<LinearSourceVariable>) {
     val columns = original.toMutableList()
