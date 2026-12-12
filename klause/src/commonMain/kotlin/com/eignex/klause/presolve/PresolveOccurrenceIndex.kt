@@ -17,7 +17,8 @@ internal class PresolveOccurrenceIndex(
     private val intRows: Array<IntArrayList?> = arrayOfNulls(numIntVars)
     private var rootOffsets = initialIntegers?.offsets
     private var rootSlots = initialIntegers?.flat
-    private var denseInt = initialIntegers
+    private var initialOrder = initialIntegers != null
+    private var denseInt: SharedIntOccurrence? = null
 
     // A negative entry is a column whose live degree has not been requested.
     private var intUses: IntArray? = null
@@ -34,6 +35,7 @@ internal class PresolveOccurrenceIndex(
     fun added(id: Int, factor: Factor, visit: (() -> Unit)? = null) {
         addIntRow(id, factor, visit)
         boolRows?.added(id, factor, visit)
+        initialOrder = false
         denseInt = null
         boolUses?.let { uses ->
             for (v in factor.boolVars) {
@@ -44,6 +46,7 @@ internal class PresolveOccurrenceIndex(
     }
 
     fun dropped(id: Int, factor: Factor, visit: (() -> Unit)? = null) {
+        initialOrder = false
         denseInt = null
         intUses?.let { uses ->
             for (v in factor.intVars) {
@@ -64,6 +67,7 @@ internal class PresolveOccurrenceIndex(
         intRows.forEach { it?.clear() }
         rootOffsets = null
         rootSlots = null
+        initialOrder = false
         denseInt = null
         intUses = null
         boolUses = null
@@ -107,6 +111,7 @@ internal class PresolveOccurrenceIndex(
     inline fun hasOneIntReader(v: Int, visit: (Long) -> Unit): Boolean {
         denseInt?.let { return it.count(v) == 1 }
         val offsets = rootOffsets
+        if (initialOrder && offsets != null) return offsets[v + 1] - offsets[v] == 1
         if (intRows[v] == null && (offsets == null || offsets[v] == offsets[v + 1])) return false
         val uses = intUses ?: run {
             visit(intRows.size.toLong())
@@ -156,6 +161,9 @@ internal class PresolveOccurrenceIndex(
 
     fun denseIntegers(liveFactors: Array<Factor>, scan: ScanMeter?): SharedIntOccurrence? {
         denseInt?.let { return it }
+        if (initialOrder) {
+            return bindDenseView(checkNotNull(rootOffsets), checkNotNull(rootSlots), liveFactors)
+        }
         if (scan?.visit(2L * factors.size + intRows.size + 1L + liveFactors.size) == false) return null
         var next = 0
         val denseOf = IntArray(factors.size)
@@ -191,9 +199,18 @@ internal class PresolveOccurrenceIndex(
             }
         }
         if (scan?.check() == false) return null
+        return bindDenseView(offsets, flat, liveFactors, stableOf)
+    }
+
+    private fun bindDenseView(
+        offsets: IntArray,
+        flat: IntArray,
+        liveFactors: Array<Factor>,
+        stableOf: IntArray? = null,
+    ): SharedIntOccurrence {
         val classified = classifiedRows ?: MutableIntObjectMap<Linear?>().also { classifiedRows = it }
         return SharedIntOccurrence(offsets, flat, liveFactors) { dense, visit ->
-            val id = stableOf[dense]
+            val id = stableOf?.get(dense) ?: dense
             val factor = liveFactors[dense]
             if (classified.containsKey(id)) {
                 classified[id]

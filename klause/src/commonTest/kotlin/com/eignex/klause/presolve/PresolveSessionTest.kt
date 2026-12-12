@@ -74,14 +74,18 @@ class PresolveSessionTest {
                 }
         }
         val dropped = Clause(intArrayOf(Lit.make(0, true)))
-        val session = PresolveSession(Problem(1, 2, Array(2) { IntDomain(0, 5) }, listOf(dropped, retained)).bake())
-        session.passOccurrence().integerRows {}
-        assertTrue(session.applyDelta(PassDelta(droppedIndices = intArrayOf(0))))
-        classified = 0
+        val problem = Problem(1, 2, Array(2) { IntDomain(0, 5) }, listOf(dropped, retained)).bake()
+        val seed = SharedIntOccurrence.build(problem.factors, problem.numIntVars)
+        for (initial in listOf(null, seed)) {
+            val session = PresolveSession(problem, initialIntegers = initial)
+            session.passOccurrence().integerRows {}
+            assertTrue(session.applyDelta(PassDelta(droppedIndices = intArrayOf(0))))
+            classified = 0
 
-        session.passOccurrence().integerRows {}
+            session.passOccurrence().integerRows {}
 
-        assertEquals(0, classified)
+            assertEquals(0, classified)
+        }
     }
 
     @Test

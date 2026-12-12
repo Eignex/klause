@@ -38,7 +38,14 @@ class BinaryColumnSubstitutionTest {
 
         assertNull(substitution)
         val seed = assertNotNull(readers)
-        assertSame(seed, PresolveSession(problem, initialIntegers = seed).passOccurrence())
+        val session = PresolveSession(problem, initialIntegers = seed)
+        val input = session.passInput()
+        val retained = session.passOccurrence()
+        var verificationVisits = 0
+        assertTrue(retained.matches(input.factors, input.numIntVars) { verificationVisits++ })
+        assertEquals(0, verificationVisits)
+        assertSame(seed.offsets, retained.offsets)
+        assertSame(seed.flat, retained.flat)
     }
 
     @Test
