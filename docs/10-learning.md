@@ -496,6 +496,10 @@ configurations freeze the proof at publication.
 Foreign unavailable bound premises keep clause analysis. A retained row suppresses a
 new consequence only with identical normalized coefficients, a stronger bound and an
 unconditional or identical guard; a duplicate intermediate can continue its derivation.
+A rounded retry can use a common corner of the live box to certify that the combined
+row admits a value in that box. Repeated retries on one resolvent share its cached
+minimum for the duration of the analysis. The check spends from the derivation
+allowance. A retry without a certificate runs the full exact combination.
 
 Rows keep at most one distinct signed guard; a source needing a different guard
 cannot join the combination. A guarded row asserts only where its guard already holds at both

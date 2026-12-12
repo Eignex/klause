@@ -1544,6 +1544,8 @@ class PropagationSession private constructor(
             "learningIntegerConsumed" to counts.getOrElse("learningIntegerConsumed") { 0L },
             "learningIntegerRetired" to counts.getOrElse("learningIntegerRetired") { 0L },
             "learningIntegerAnalysisWork" to it.integerRowAnalysisWork,
+            "learningIntegerRoundedWitnessChecks" to it.integerRowRoundedWitnessChecks,
+            "learningIntegerRoundedWitnessDeclines" to it.integerRowRoundedWitnessDeclines,
             "learningIntegerRetainedSeedUses" to it.integerRowRetainedSeedUses,
             "learningIntegerRetainedEndpointUses" to it.integerRowRetainedEndpointUses,
             "learningIntegerAttachmentWork" to it.integerRowAttachmentWork,
