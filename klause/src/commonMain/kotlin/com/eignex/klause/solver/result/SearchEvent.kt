@@ -23,6 +23,8 @@ sealed interface SearchEvent {
         val upperRows: Int,
         val tiedRows: Int,
         val uncertainRows: Int,
+        val lowerRepair: Double,
+        val upperRepair: Double,
     ) : SearchEvent
 
     /** Retained component-terminal provenance; it supplies no completeness or retry authority. */
