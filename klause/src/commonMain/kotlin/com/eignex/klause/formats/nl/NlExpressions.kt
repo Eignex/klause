@@ -40,9 +40,9 @@ internal class NlExpressions(
 
     fun number(): NlExpressionValue.Number = read().numberValue()
 
-    fun condition(): PolynomialRealFormula {
+    fun condition(): NlExpressionValue.Condition {
         val value = read()
-        return and(listOf(value.domain, value.condition()))
+        return NlExpressionValue.Condition(value.condition(), value.domain)
     }
 
     private fun read(): LocatedValue {

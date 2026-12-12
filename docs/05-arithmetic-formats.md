@@ -156,9 +156,10 @@ the configured tolerance. Witness checks evaluate the hard definitions from
 the reported variables and check the original rows and objective. Complementarity chooses
 an active variable bound with the corresponding body sign or a zero body.
 It uses the declaration tolerance at an endpoint and checks the body in its
-own units. Logical rows, conditionals, analytic functions and other guarded domains
-require zero feasibility tolerance. Unsupported expression operations and
-unsupported suffixes are input errors.
+own units. Logical rows over total polynomial expressions use reified comparisons
+and Boolean clauses. Logical truth uses the original operands without feasibility
+slack. Guarded logical operands, general conditionals and analytic functions
+require zero feasibility tolerance. Unsupported operations and suffixes are input errors.
 
 ## Declared policy
 

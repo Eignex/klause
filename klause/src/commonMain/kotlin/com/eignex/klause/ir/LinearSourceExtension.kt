@@ -17,6 +17,14 @@ internal sealed interface LinearSourceExtension {
         val upper: SemanticRational?,
     ) : LinearSourceExtension
 
+    class Logical(nodes: List<LinearSourcePredicate>, val root: Int) : LinearSourceExtension {
+        val nodes = nodes.toList()
+
+        fun hasRealComparison(isRealColumn: (Int) -> Boolean): Boolean = nodes.any { node ->
+            node is LinearSourcePredicate.Comparison && node.difference.terms.any { isRealColumn(it.column) }
+        }
+    }
+
     class Extremum(
         val result: Int,
         val operands: List<Operand>,

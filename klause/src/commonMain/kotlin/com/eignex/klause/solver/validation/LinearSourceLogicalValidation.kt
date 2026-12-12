@@ -1,0 +1,98 @@
+package com.eignex.klause.solver.validation
+
+import com.eignex.klause.ir.LinearSourceExtension
+import com.eignex.klause.ir.LinearSourcePredicate
+import com.eignex.klause.ir.PolynomialRelation
+import com.eignex.util.numbers.BigFraction
+
+internal fun LinearSourceExtension.Logical.holds(
+    values: List<BigFraction>,
+    direction: List<BigFraction>? = null,
+    stopped: () -> Boolean,
+): Boolean {
+    // On a ray null records a predicate whose truth is not constant on the entire ray.
+    val truth = arrayOfNulls<Boolean>(nodes.size)
+    for ((index, node) in nodes.withIndex()) {
+        if (stopped()) return false
+        truth[index] = when (node) {
+            is LinearSourcePredicate.Fixed -> node.value
+            is LinearSourcePredicate.Not -> truth[node.operand]?.not()
+            is LinearSourcePredicate.Junction -> {
+                val decisive = !node.conjunction
+                var answer: Boolean? = node.conjunction
+                for (operand in node.operands) {
+                    if (stopped()) return false
+                    val value = truth[operand]
+                    if (value == decisive) {
+                        answer = decisive
+                        break
+                    }
+                    if (value == null) answer = null
+                }
+                answer
+            }
+            is LinearSourcePredicate.Comparison -> {
+                val atBase = node.difference.activity(values, slope = false, stopped) ?: return false
+                val slope = if (direction == null) BigFraction.ZERO
+                else node.difference.activity(direction, slope = true, stopped) ?: return false
+                node.relation.constantTruth(atBase.signum(), slope.signum())
+            }
+            is LinearSourcePredicate.Distinct -> node.distinctTruth(values, direction, stopped)
+        }
+    }
+    return truth[root] == true && !stopped()
+}
+
+private fun LinearSourcePredicate.Affine.activity(
+    values: List<BigFraction>,
+    slope: Boolean,
+    stopped: () -> Boolean,
+): BigFraction? {
+    var activity = if (slope) BigFraction.ZERO else constant
+    for (term in terms) {
+        if (stopped()) return null
+        val coefficient = BigFraction.of(term.coefficient.numerator, term.coefficient.denominator)
+        activity += coefficient * values[term.column]
+    }
+    return activity
+}
+
+private fun PolynomialRelation.constantTruth(atBase: Int, slope: Int): Boolean? {
+    val base = holds(atBase)
+    if (slope == 0) return base
+    if (this == PolynomialRelation.EQ || this == PolynomialRelation.NE) {
+        return base.takeIf { atBase == slope }
+    }
+    return base.takeIf { it == holds(slope) }
+}
+
+private fun PolynomialRelation.holds(sign: Int): Boolean = when (this) {
+    PolynomialRelation.EQ -> sign == 0
+    PolynomialRelation.NE -> sign != 0
+    PolynomialRelation.LT -> sign < 0
+    PolynomialRelation.LE -> sign <= 0
+    PolynomialRelation.GT -> sign > 0
+    PolynomialRelation.GE -> sign >= 0
+}
+
+private fun LinearSourcePredicate.Distinct.distinctTruth(
+    values: List<BigFraction>,
+    direction: List<BigFraction>?,
+    stopped: () -> Boolean,
+): Boolean? {
+    val positions = operands.map { it.activity(values, slope = false, stopped) ?: return null }
+    if (direction == null) return positions.toSet().size == positions.size
+    val slopes = operands.map { it.activity(direction, slope = true, stopped) ?: return null }
+    var truth: Boolean? = true
+    for (first in positions.indices) {
+        for (second in first + 1 until positions.size) {
+            if (stopped()) return null
+            val base = positions[first] - positions[second]
+            val rate = slopes[first] - slopes[second]
+            val unequal = PolynomialRelation.NE.constantTruth(base.signum(), rate.signum())
+            if (unequal == false) return false
+            if (unequal == null) truth = null
+        }
+    }
+    return truth
+}
