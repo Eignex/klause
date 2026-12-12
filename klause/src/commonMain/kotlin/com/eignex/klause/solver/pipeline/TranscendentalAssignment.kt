@@ -11,7 +11,7 @@ class TranscendentalAssignment internal constructor(
 ) : OpenTheoryAssignment {
     override fun boolValue(id: Int): Boolean = sample.boolValue(id)
     override fun intValue(id: Int): String = sample.exactIntValue(id).toString()
-    override fun realValue(id: Int): String = exactRealValue(id).expression.exactRealText()
+    override fun realValue(id: Int): String = exactRealValue(id).toExactString()
 
     /** Immutable exact coordinate, including its algebraic leaves and function applications. */
     fun exactRealValue(id: Int): ExactRealValue = requireNotNull(sample.symbolicReals)[id]
@@ -26,6 +26,9 @@ fun OpenTheoryAssignment.symbolicRealValue(id: Int): ExactRealValue? = when (thi
     is OpenTheoryAssignment.Rebuilt -> base.symbolicRealValue(id)
     else -> null
 }
+
+/** Render the exact expression using its algebraic leaves and named functions. */
+fun ExactRealValue.toExactString(): String = expression.exactRealText()
 
 internal fun ExactRealExpression.exactRealText(): String {
     val pending = ArrayDeque<Pair<ExactRealExpression, Boolean>>()

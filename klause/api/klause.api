@@ -12409,6 +12409,17 @@ public final class com/eignex/klause/solver/evidence/SourceValue$Rational : com/
 	public fun toString ()Ljava/lang/String;
 }
 
+public final class com/eignex/klause/solver/evidence/SourceValue$Symbolic : com/eignex/klause/solver/evidence/SourceValue$Extension {
+	public fun <init> (Lcom/eignex/klause/arithmetic/real/ExactRealValue;)V
+	public final fun component1 ()Lcom/eignex/klause/arithmetic/real/ExactRealValue;
+	public final fun copy (Lcom/eignex/klause/arithmetic/real/ExactRealValue;)Lcom/eignex/klause/solver/evidence/SourceValue$Symbolic;
+	public static synthetic fun copy$default (Lcom/eignex/klause/solver/evidence/SourceValue$Symbolic;Lcom/eignex/klause/arithmetic/real/ExactRealValue;ILjava/lang/Object;)Lcom/eignex/klause/solver/evidence/SourceValue$Symbolic;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getValue ()Lcom/eignex/klause/arithmetic/real/ExactRealValue;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
 public final class com/eignex/klause/solver/incumbent/Candidate {
 	public fun <init> (Ljava/lang/Object;Ljava/lang/Object;)V
 	public final fun component1 ()Ljava/lang/Object;
@@ -13529,6 +13540,25 @@ public final class com/eignex/klause/solver/pipeline/OpenTheoryOptimum$DefaultIm
 	public static fun getLinearResult (Lcom/eignex/klause/solver/pipeline/OpenTheoryOptimum;)Lcom/eignex/klause/solver/result/LinearOptimizationResult;
 }
 
+public final class com/eignex/klause/solver/pipeline/OpenTheoryOptimum$ExactOptimal : com/eignex/klause/solver/pipeline/OpenTheoryOptimum {
+	public fun <init> (Lcom/eignex/klause/solver/pipeline/OpenTheoryAssignment;Lcom/eignex/klause/solver/evidence/SourceValue;Lcom/eignex/klause/solver/result/SolveStats;Lcom/eignex/klause/ir/EffectiveSourceSemantics;)V
+	public synthetic fun <init> (Lcom/eignex/klause/solver/pipeline/OpenTheoryAssignment;Lcom/eignex/klause/solver/evidence/SourceValue;Lcom/eignex/klause/solver/result/SolveStats;Lcom/eignex/klause/ir/EffectiveSourceSemantics;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()Lcom/eignex/klause/solver/pipeline/OpenTheoryAssignment;
+	public final fun component2 ()Lcom/eignex/klause/solver/evidence/SourceValue;
+	public final fun component3 ()Lcom/eignex/klause/solver/result/SolveStats;
+	public final fun component4 ()Lcom/eignex/klause/ir/EffectiveSourceSemantics;
+	public final fun copy (Lcom/eignex/klause/solver/pipeline/OpenTheoryAssignment;Lcom/eignex/klause/solver/evidence/SourceValue;Lcom/eignex/klause/solver/result/SolveStats;Lcom/eignex/klause/ir/EffectiveSourceSemantics;)Lcom/eignex/klause/solver/pipeline/OpenTheoryOptimum$ExactOptimal;
+	public static synthetic fun copy$default (Lcom/eignex/klause/solver/pipeline/OpenTheoryOptimum$ExactOptimal;Lcom/eignex/klause/solver/pipeline/OpenTheoryAssignment;Lcom/eignex/klause/solver/evidence/SourceValue;Lcom/eignex/klause/solver/result/SolveStats;Lcom/eignex/klause/ir/EffectiveSourceSemantics;ILjava/lang/Object;)Lcom/eignex/klause/solver/pipeline/OpenTheoryOptimum$ExactOptimal;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getAssignment ()Lcom/eignex/klause/solver/pipeline/OpenTheoryAssignment;
+	public fun getLinearResult ()Lcom/eignex/klause/solver/result/LinearOptimizationResult;
+	public fun getSemantics ()Lcom/eignex/klause/ir/EffectiveSourceSemantics;
+	public fun getStats ()Lcom/eignex/klause/solver/result/SolveStats;
+	public final fun getValue ()Lcom/eignex/klause/solver/evidence/SourceValue;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
 public final class com/eignex/klause/solver/pipeline/OpenTheoryOptimum$Infeasible : com/eignex/klause/solver/pipeline/OpenTheoryOptimum {
 	public fun <init> (Lcom/eignex/klause/solver/result/SolveStats;Lcom/eignex/klause/solver/result/LinearOptimizationResult;Lcom/eignex/klause/ir/EffectiveSourceSemantics;)V
 	public synthetic fun <init> (Lcom/eignex/klause/solver/result/SolveStats;Lcom/eignex/klause/solver/result/LinearOptimizationResult;Lcom/eignex/klause/ir/EffectiveSourceSemantics;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
@@ -14380,6 +14410,7 @@ public final class com/eignex/klause/solver/pipeline/TranscendentalAssignment : 
 
 public final class com/eignex/klause/solver/pipeline/TranscendentalAssignmentKt {
 	public static final fun symbolicRealValue (Lcom/eignex/klause/solver/pipeline/OpenTheoryAssignment;I)Lcom/eignex/klause/arithmetic/real/ExactRealValue;
+	public static final fun toExactString (Lcom/eignex/klause/arithmetic/real/ExactRealValue;)Ljava/lang/String;
 }
 
 public final class com/eignex/klause/solver/pipeline/TranscendentalOptimizationExecution {

@@ -25,6 +25,7 @@ internal class TranscendentalRelaxationModel(
 ) {
     private val numeric = arithmetic.transcendental
     private val conditions = ArrayList<PolynomialRealFormula>()
+    private val fixed = HashMap<SourceRealId, PolynomialExpression.Constant>()
     private val applications = ArrayList<TranscendentalApplication>()
     private val functionValues = HashMap<Triple<TranscendentalFunction, PolynomialExpression, PolynomialRealFormula>,
         PolynomialExpression.Variable>()
@@ -32,9 +33,24 @@ internal class TranscendentalRelaxationModel(
     val numericCount: Int get() = next
     val functions: List<TranscendentalApplication> get() = applications
 
-    fun formula(source: TranscendentalFormula): PolynomialRealFormula {
+    fun formula(source: TranscendentalFormula, substituteRationalEqualities: Boolean = false): PolynomialRealFormula {
+        if (substituteRationalEqualities) {
+            for (equality in source.requiredEqualities(numeric::step)) {
+                bind(equality.left, equality.right)
+                bind(equality.right, equality.left)
+            }
+        }
         val result = boolean(source, PolynomialRealFormula.Constant(true))
         return and(listOf(result) + conditions)
+    }
+
+    private fun bind(target: TranscendentalExpression, source: TranscendentalExpression) {
+        val variable = target as? TranscendentalExpression.Variable ?: return
+        val value = (source as? TranscendentalExpression.Constant)?.value ?: return
+        if (variable.id in fixed) return
+        fixed[variable.id] = value
+        // The original column remains pinned for candidate reconstruction.
+        conditions += relation(PolynomialExpression.Variable(variable.id), PolynomialRelation.EQ, value)
     }
 
     private fun enforce(guard: PolynomialRealFormula, consequence: PolynomialRealFormula) {
@@ -102,7 +118,7 @@ internal class TranscendentalRelaxationModel(
                 range(it, arithmetic.enclose(source.value, 8))
             }
             is TranscendentalExpression.Constant -> source.value
-            is TranscendentalExpression.Variable -> PolynomialExpression.Variable(source.id)
+            is TranscendentalExpression.Variable -> fixed[source.id] ?: PolynomialExpression.Variable(source.id)
             TranscendentalExpression.Pi -> fresh().also { range(it, numeric.pi(8)) }
             is TranscendentalExpression.Sum -> PolynomialExpression.Sum(source.operands.map { expression(it, guard) })
             is TranscendentalExpression.Product ->

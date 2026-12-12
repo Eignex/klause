@@ -740,13 +740,17 @@ separate preparation causes.
 
 Traversal can minimize or maximize a captured rational polynomial expression in
 the original numeric coordinates. A bound affine or quadratic API objective can
-also weight Boolean coordinates by their zero or one value. An incumbent requires
-an exact rational objective value on the original checked assignment. A symbolic
-coordinate may appear in that assignment if the objective still has a rational
-value. Function-valued objective expressions are outside this operation's scope.
+also weight Boolean coordinates by their zero or one value. An incumbent carries
+the exact objective value on the original checked assignment, including
+algebraic or symbolic values. A source may bind a function expression to an
+objective coordinate through a required equality.
 Optimization uses one traversal worker. MIXED selects that arm automatically.
 
 Each accepted value sets a strict cutoff in the original objective direction.
+An exact symbolic cutoff retains its closed expression. The relaxation can
+expose required objective definitions and share applications whose arguments
+are fixed by required equalities. Declared endpoints can propose additional
+incumbents, which undergo the complete original-source check.
 The next query enforces that cutoff in the LP relaxation and checks it again on
 the repaired source point. Interpolation from an incumbent toward an LP proposal
 can supply additional candidates for the original-function check. Finite

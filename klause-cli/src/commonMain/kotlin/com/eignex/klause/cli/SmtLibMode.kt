@@ -8,6 +8,7 @@ import com.eignex.klause.formats.smtlib.reconstructSessionModel
 import com.eignex.klause.formats.smtlib.smtLibSemantics
 import com.eignex.klause.formats.smtlib.smtRealTerm
 import com.eignex.klause.formats.smtlib.smtRealValue
+import com.eignex.klause.formats.smtlib.smtSymbolicTerm
 import com.eignex.klause.formats.smtlib.solveSmtRecursiveSession
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.solver.Sample
@@ -230,6 +231,7 @@ internal class SmtLibOutput(private val sourceObjective: () -> BigFraction? = { 
 
     override fun formatArithmeticObjective(objective: SourceValue): String = when (objective) {
         is SourceValue.Algebraic -> smtAlgebraicValue(objective.value)
+        is SourceValue.Symbolic -> smtSymbolicTerm(objective.value)
         else -> arithmeticObjectiveText(objective)
     }
 

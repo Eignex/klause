@@ -147,6 +147,8 @@ logarithm of the base. Conditionals and
 short-circuit logical operations guard the domains of their unevaluated operands.
 Free algebraic rows impose no domain constraints.
 Function objectives use a private real coordinate linked to the source expression.
+Exact optimization carries the evaluated value through the strict cutoff and
+reports algebraic and symbolic objective values in original units.
 Binary floating-point values retain their encoded precision in either byte order.
 The `z` and `h` encodings use 16-bit operation codes. The `h` reader checks its
 64-bit coordinate indices and dimensions against the model's representable range.

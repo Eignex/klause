@@ -1,6 +1,7 @@
 package com.eignex.klause.cli
 
 import com.eignex.klause.solver.evidence.SourceValue
+import com.eignex.klause.solver.pipeline.toExactString
 import com.eignex.klause.solver.result.QuadraticIncumbent
 import com.eignex.klause.solver.result.QuadraticOptimizationResult
 
@@ -47,6 +48,7 @@ internal class ArithmeticPublication(private val output: OutputProtocol) {
 internal fun arithmeticObjectiveText(objective: SourceValue): String = when (objective) {
     is SourceValue.Rational -> objective.value.toString()
     is SourceValue.Algebraic -> objective.value.toExactString()
+    is SourceValue.Symbolic -> objective.value.toExactString()
     is SourceValue.Extension -> error("arithmetic objective requires its source renderer")
 }
 

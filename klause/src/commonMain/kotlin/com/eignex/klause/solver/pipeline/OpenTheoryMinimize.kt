@@ -17,6 +17,7 @@ import com.eignex.klause.presolve.PresolvePipeline
 import com.eignex.klause.presolve.closeOpenBounds
 import com.eignex.klause.solver.PreparedFactorProjections
 import com.eignex.klause.solver.Sample
+import com.eignex.klause.solver.evidence.SourceValue
 import com.eignex.klause.solver.incumbent.Publication
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.OptimalityGap
@@ -46,7 +47,8 @@ import kotlin.time.TimeSource
  * What an optimizing open-model route answers.
  *
  * [linearResult] retains exact source bounds, unattained limits and full lattice rays independently of
- * the incumbent. Scalar values use minimized units; linear evidence uses the original objective direction.
+ * the incumbent. Rational scores use minimized units; exact nonrational values and linear evidence
+ * use the original objective direction.
  */
 sealed interface OpenTheoryOptimum {
     /** Source interpretation captured by a model-facing invocation, absent on an unbound value. */
@@ -69,6 +71,16 @@ sealed interface OpenTheoryOptimum {
         override val semantics: EffectiveSourceSemantics? = linearResult?.semantics,
         /** Proved minimized bound when completion used the declared gap; null means exact closure. */
         val gapBound: BigFraction? = null,
+    ) : OpenTheoryOptimum
+
+    /** An attained optimum whose checked value has no rational representation. */
+    data class ExactOptimal(
+        /** The accepted original-source assignment. */
+        val assignment: OpenTheoryAssignment,
+        /** Its exact objective in the original objective direction. */
+        val value: SourceValue,
+        override val stats: SolveStats,
+        override val semantics: EffectiveSourceSemantics? = null,
     ) : OpenTheoryOptimum
 
     /** The model has no feasible assignment, at any objective value. */
