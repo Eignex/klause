@@ -6,6 +6,7 @@ import com.eignex.klause.backtrack.LP_WORK_PER_NODE
 import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.VarRemap
+import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.lp.bounding.LpPlan
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.presolve.PresolveBudget
@@ -41,6 +42,7 @@ internal class FiniteComponentIncumbent(
     private val callerNodes: NodeBudget?,
     private val seed: Long,
     private val cancellation: ExecutionControl,
+    private val lpConfig: LpConfig = LpConfig.AUTO,
 ) {
     private val costs = objective.intCoefficientValues
     private val nodeAllowance = minOf(callerNodes?.decisionsLeft()?.div(2L) ?: NODE_LIMIT, NODE_LIMIT)
@@ -59,15 +61,19 @@ internal class FiniteComponentIncumbent(
         val token = budget.slice(work) or cancellation
         val point = budget.observe("independent-component-incumbent", PresolveLane.FINITE,
             { problem.presolveSize() }, null) { observation ->
-            val components = partition(token) ?: return@observe null
+            val split = partition(token) ?: return@observe null
             val point = try {
-                if (components.size >= 2) complete(components, token) else null
+                if (split.blocks.size >= 2 && !split.dominant) complete(split.blocks, token) else {
+                    observation?.outcome = PresolveInvocationOutcome.ELIGIBILITY_SKIP
+                    null
+                }
             } catch (failure: CancellationException) {
                 if (!token()) throw failure
                 null
             }
-            observation?.structuralImpact = mapOf("blocks" to components.size.toLong(),
+            observation?.structuralImpact = mapOf("blocks" to split.blocks.size.toLong(),
                 "completedBlocks" to completed, "nodes" to usedNodes,
+                "dominantBlock" to if (split.dominant) 1L else 0L,
                 "numericalLp" to if (context.numericalDeductions) 1L else 0L)
             if (point == null || token()) return@observe null
             if (!checkWorkingPoint(point, token) || !checkSource(point, token) || token()) return@observe null
@@ -77,7 +83,9 @@ internal class FiniteComponentIncumbent(
         return FiniteComponentOffer(point, started.elapsedNow())
     }
 
-    private fun partition(token: ExecutionControl): List<IntArrayList>? {
+    private class Partition(val blocks: List<IntArrayList>, val dominant: Boolean)
+
+    private fun partition(token: ExecutionControl): Partition? {
         val work = 2L * problem.numIntVars + 2L * problem.numFactors
         if (!token.fitsPresolveEntry(work)) return null
         token.charge(work)
@@ -95,11 +103,40 @@ internal class FiniteComponentIncumbent(
             }
         }
         val factors = LinkedHashMap<Int, IntArrayList>()
+        var activeFactors = 0
         for ((index, anchor) in anchors.withIndex()) {
             if (token()) return null
-            if (anchor >= 0) factors.getOrPut(connected.find(anchor)) { IntArrayList() }.add(index)
+            if (anchor >= 0) {
+                factors.getOrPut(connected.find(anchor)) { IntArrayList() }.add(index)
+                activeFactors++
+            }
         }
-        return factors.values.toList()
+        val largest = factors.entries.firstOrNull { it.value.size > activeFactors / 2 }
+        val dominant = if (factors.size < 2 || largest == null) false else {
+            hasColumnMajority(largest.key, connected, factors, token) ?: return null
+        }
+        return Partition(factors.values.toList(), dominant)
+    }
+
+    private fun hasColumnMajority(
+        root: Int,
+        connected: IntDisjointSet,
+        factors: Map<Int, IntArrayList>,
+        token: ExecutionControl,
+    ): Boolean? {
+        val work = 2L * problem.numIntVars
+        if (!token.fitsPresolveEntry(work)) return null
+        token.charge(work)
+        var active = 0
+        var owned = 0
+        for (column in 0 until problem.numIntVars) {
+            if (token()) return null
+            val owner = connected.find(column)
+            if (owner !in factors) continue
+            active++
+            if (owner == root) owned++
+        }
+        return owned > active / 2
     }
 
     private fun complete(components: List<IntArrayList>, token: ExecutionControl): Sample? {
@@ -179,7 +216,8 @@ internal class FiniteComponentIncumbent(
         if (workShare <= 0L || nodeShare <= 0L || token()) return null
         val nodes = NodeBudget(nodeShare)
         var best: Sample? = null
-        val params = BacktrackParams(randomSeed = seed, nodeBudget = nodes, lpPlan = LpPlan(bounding = true),
+        val params = BacktrackParams(randomSeed = seed, nodeBudget = nodes, lpConfig = lpConfig,
+            lpPlan = LpPlan(bounding = true),
             cancellation = token)
         return BacktrackSolver(model, context).resumable(objective, params).use { search ->
             try {
