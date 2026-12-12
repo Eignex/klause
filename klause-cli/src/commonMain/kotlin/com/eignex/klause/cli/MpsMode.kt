@@ -4,85 +4,68 @@ import com.eignex.klause.formats.mps.Mps
 import com.eignex.klause.formats.mps.MpsModel
 import com.eignex.klause.formats.mps.mpsSemantics
 import com.eignex.klause.formats.mps.toLinearSourceProblem
+import com.eignex.klause.formats.mps.toProblem
 import com.eignex.klause.ir.LinearSourceProblem
 import com.eignex.klause.ir.ObjectiveSense
-import com.eignex.klause.solver.evidence.SourceValue
-import com.eignex.klause.solver.pipeline.FiniteSolveOutcome
-import com.eignex.klause.solver.pipeline.LinearSourceConclusion
-import com.eignex.klause.solver.pipeline.LinearSourceOutcome
+import com.eignex.klause.ir.SemanticOverrides
+import com.eignex.klause.ir.SourceFormat
+import com.eignex.klause.solver.objective.toQuadraticObjectiveSpec
+import com.eignex.klause.solver.pipeline.OpenTheoryAssignment
 import com.eignex.klause.solver.pipeline.SourceAttachment
-import com.eignex.klause.solver.pipeline.SourceExecutionResult
-import com.eignex.klause.solver.result.SolveStats
 import com.eignex.klause.solver.result.TerminationReason
-import com.eignex.klause.solver.validation.LinearSourceWitness
 import com.eignex.util.io.openTextFile
 import com.eignex.util.io.useSource
-import com.eignex.util.numbers.BIG_ZERO
-import com.eignex.util.numbers.BigFraction
-import com.eignex.util.numbers.bigIntOf
-import com.eignex.util.numbers.div
-import com.eignex.util.numbers.isZero
-import com.eignex.util.numbers.rem
-import com.eignex.util.numbers.times
-import com.eignex.util.numbers.unaryMinus
-import kotlin.math.abs
-import kotlin.math.floor
 import kotlin.time.TimeSource
 
-// Captures numerical declarations, rows and objective once and registers them with the source invocation.
 internal object MpsMode : CliMode {
     override val names = listOf("mps")
     override val extensions = listOf("mps")
     override fun newSession(): ModeSession = Session()
 
-    private class Session : ModeSession {
-        private var outputState = MpsOutputState()
-
-        override fun flags(): List<FlagSpec> = emptyList()
-
+    private class Session : LinearSourceSession(SourceFormat.MPS) {
         override fun load(path: String, common: CommonOptions): Solvable {
             val start = TimeSource.Monotonic.markNow()
-            outputState = MpsOutputState()
+            resetOutput()
             val overrides = common.sourceOverrides(mpsSemantics)
             val parsed = openTextFile(path).useSource { Mps.parse(it, overrides) }
+            if (parsed.isQuadratic) {
+                val elapsed = start.elapsedNow().inWholeMilliseconds
+                val policy = parsed.semantics.resolve(overrides)
+                describeSource(policy, emptyList(), common)
+                if (policy.relaxesFeasibility) return interruptedSolvable(TerminationReason.Unsupported, elapsed)
+                return quadraticSolvable(parsed, common, overrides, elapsed)
+            }
             return common.routingPreparationCancellation().use { scope ->
                 val stop = scope.control
                 val source = parsed.toLinearSourceProblem(cancellation = stop) ?: return interruptedSolvable(
                     if (stop()) TerminationReason.Timeout else TerminationReason.Cancelled,
                     start.elapsedNow().inWholeMilliseconds,
                 )
-                common.sourceSemantics = source.semantics
                 warnDroppedCoefficients(parsed, source, common.diagnostic)
-                println("c numericalSemantics=${mpsNumericalSemantics(source.semantics)}")
-                println("c optimalityTolerance=${mpsOptimalityTolerance(source.semantics)}")
-                val state = MpsOutputState(
-                    source.semantics.declared.undeclaredIntegers != source.semantics.effective.undeclaredIntegers ||
-                        source.semantics.declared.undeclaredReals != source.semantics.effective.undeclaredReals,
-                    parsed.constraints.map { it.name },
-                )
-                outputState = state
-                linearSourceSolvable(
-                    SourceAttachment(source, common.config.problemSettings()),
-                    common,
-                    { witness ->
-                        state.sourceWitness = witness
-                        renderMpsSourceWitness(witness)
-                    },
-                    start.elapsedNow().inWholeMilliseconds,
-                )
+                solveSource(source, parsed.constraints.map { it.name }, common, start.elapsedNow().inWholeMilliseconds)
             }
         }
+    }
+}
 
-        override fun output(common: CommonOptions): OutputProtocol {
-            val state = outputState
-            return MpsOutput(
-                sourceWitness = { state.sourceWitness },
-                effectiveDeclarations = state.effectiveDeclarations,
-                rowNames = state.rowNames,
-                exactEnvelope = common.sourceOptions.linearToleranceEnvelope,
-            )
+private fun quadraticSolvable(
+    parsed: MpsModel,
+    common: CommonOptions,
+    overrides: SemanticOverrides,
+    elapsedMs: Long,
+): Solvable {
+    val compiled = parsed.toProblem(common.config.problemSettings(), overrides)
+    fun render(point: OpenTheoryAssignment): String = buildString {
+        append("v")
+        for (column in compiled.columns) {
+            val value = if (column.real) point.realValue(column.id) else point.intValue(column.id)
+            append(" ${column.name}=$value")
         }
     }
+    return attachedSourceSolvable(SourceAttachment(compiled.model), common, ::render, elapsedMs,
+        sense = if (compiled.maximize) ObjectiveSense.MAXIMIZE else ObjectiveSense.MINIMIZE,
+        quadraticObjective = compiled.objective?.toQuadraticObjectiveSpec(),
+        renderFinite = { render(OpenTheoryAssignment.Sampled(it)) })
 }
 
 // A dropped entry changes the rows every engine and check reads, so the caller learns how many went and how
@@ -99,251 +82,3 @@ private fun warnDroppedCoefficients(parsed: MpsModel, source: LinearSourceProble
             "--source-small-coefficient <N> sets a higher or lower threshold",
     )
 }
-
-private class MpsOutputState(
-    val effectiveDeclarations: Boolean = false,
-    val rowNames: List<String> = emptyList(),
-) {
-    var sourceWitness: LinearSourceWitness? = null
-}
-
-internal fun renderMpsSourceWitness(witness: LinearSourceWitness): String {
-    val variables = witness.source.variables
-    val values = witness.values
-    return buildString {
-        append("v")
-        for (index in variables.indices) append(" ${variables[index].name}=${exactMpsNumber(values[index])}")
-    }
-}
-
-internal class MpsOutput(
-    private val sourceWitness: () -> LinearSourceWitness? = { null },
-    private val effectiveDeclarations: Boolean = false,
-    private val rowNames: List<String> = emptyList(),
-    private val exactEnvelope: Boolean = false,
-) : BufferedBestOutput() {
-    private fun exactSourceWitness(): Boolean? = sourceWitness()?.exact
-
-    private fun witnessQualification(witness: LinearSourceWitness): String = when {
-        !witness.exact -> "MPS source tolerance witness"
-        !exactEnvelope && witness.source.semantics.effective.feasibilityTolerance?.isExact == false ->
-            "numerical $sourceScope MPS source witness with zero violation"
-        else -> "exact $sourceScope MPS source witness"
-    }
-
-    private var bestObjective: Long? = null
-    private var linearSource: LinearSourceOutcome? = null
-    private var nativeOptimumExact = false
-
-    override fun onLinearSourceResult(result: SourceExecutionResult) {
-        val qualified = result.linearSource ?: return
-        linearSource = qualified
-        // Under a positive tolerance a native optimum rests on numerical LP deductions.
-        val certified = qualified.source.semantics.effective.feasibilityTolerance?.isExact != false
-        nativeOptimumExact = if (result is SourceExecutionResult.Finite) {
-            certified && (result.result.outcome as? FiniteSolveOutcome.Completed)?.bestSample?.let {
-                it.numRealVars == 0 || it.exactReals != null
-            } == true
-        } else qualified.nativeConclusion == LinearSourceConclusion.OPTIMAL
-    }
-
-    override fun onSolutionObjective(objective: Long?) {
-        if (objective != null) bestObjective = objective
-    }
-
-    override val commentPrefix: String = "c"
-    override val streamObjective: Boolean = true
-
-    override fun formatObjective(objective: Long): String = objective.toString()
-
-    override fun formatContinuousObjective(objective: Double): String = wholeOrDecimal(objective)
-
-    override fun formatExactObjective(objective: BigFraction): String = exactMpsNumber(objective)
-
-    // A tolerance witness states its largest source-unit violation; one beyond the absolute tolerance, which a row
-    // admits on its equilibrated scale or the relative component admits, also prints a warning naming which can. The
-    // witness lists the nonzero exponents of its rows that miss by more than the absolute tolerance, and none when no
-    // such row has one, so a reader checks every other row against the absolute tolerance as written.
-    override fun arithmeticWitnessPreamble(): List<String> {
-        val witness = sourceWitness() ?: return emptyList()
-        if (witness.exact) return listOf("c ${witnessQualification(witness)}")
-        val violation = witness.violation.toDouble()
-        val lines = mutableListOf("c MPS source tolerance witness", "c sourceViolation=$violation")
-        val exponents = witness.scaledRowExponents
-        if (exponents.values.any { it != 0 }) {
-            lines += "c feasibilityRowScale=${mpsFeasibilityRowScale(rowNames, exponents)}"
-        }
-        val policy = witness.source.semantics.effective.feasibilityTolerance ?: return lines
-        val absolute = BigFraction.of(policy.absolute.numerator, policy.absolute.denominator)
-        if (witness.violation > absolute) {
-            val tolerance = absolute.toDouble()
-            val acceptance = if (policy.relative.numerator.isZero()) "a row accepts it on its equilibrated scale"
-            else "the relative tolerance or a row's equilibrated scale accepts it"
-            lines += "c warning: source violation $violation exceeds the absolute feasibility tolerance $tolerance " +
-                "in source units; $acceptance"
-        }
-        return lines
-    }
-
-    // A satisfaction run prints its point only at completion, with the same lines a streamed witness carries.
-    override fun completionWitnessPreamble(): List<String> = arithmeticWitnessPreamble()
-
-    override fun formatArithmeticObjective(objective: SourceValue): String = when (objective) {
-        is SourceValue.Rational -> exactMpsNumber(objective.value)
-        is SourceValue.Algebraic -> objective.value.rational?.let(::exactMpsNumber)
-            ?: arithmeticObjectiveText(objective)
-        is SourceValue.Extension -> arithmeticObjectiveText(objective)
-    }
-
-    override fun statusLine(verdict: Verdict): String = if (linearSource != null) {
-        when (verdict) {
-            Verdict.OPTIMAL -> if (best == null) "s UNKNOWN" else "s OPTIMUM FOUND"
-            Verdict.SATISFIABLE, Verdict.BEST_FOUND -> if (best == null) "s UNKNOWN" else "s SATISFIABLE"
-            Verdict.UNBOUNDED -> if (best == null) "s UNKNOWN" else "s UNBOUNDED"
-            Verdict.UNSATISFIABLE -> "s UNSATISFIABLE"
-            Verdict.UNKNOWN -> "s UNKNOWN"
-        }
-    } else when (verdict) {
-        Verdict.SATISFIABLE, Verdict.BEST_FOUND, Verdict.OPTIMAL ->
-            when {
-                best == null -> "s UNKNOWN"
-                verdict == Verdict.OPTIMAL -> "s OPTIMUM FOUND"
-                else -> "s SATISFIABLE"
-            }
-
-        Verdict.UNSATISFIABLE -> "s UNSATISFIABLE"
-
-        Verdict.UNBOUNDED, Verdict.UNKNOWN -> "s UNKNOWN"
-    }
-
-    override fun lpStatisticPairs(stats: SolveStats): List<Pair<String, String>> {
-        val pairs = super.lpStatisticPairs(stats)
-        val qualified = linearSource
-        val key = if (qualified != null) when {
-            !qualified.nativeClaimsUnrestricted -> "restrictedModelLpRootBound"
-            qualified.nominalSourceExact && qualified.claimsCoverTolerance -> "lpRootBound"
-            qualified.nominalSourceExact -> "nominalSourceLpRootBound"
-            else -> "workingModelLpRootBound"
-        } else "lpRootBound"
-        val scoped = pairs.map { (name, value) -> (if (name == "lpRootBound") key else name) to value }
-        return if (pairs.any { it.first == "lpRootBound" }) {
-            scoped + ("${key}Scale" to (qualified?.objectiveScale?.toString() ?: "1"))
-        } else pairs
-    }
-
-    override fun keepStat(key: String): Boolean = true
-
-    override fun completionMetadata(verdict: Verdict): List<String> {
-        linearSource?.let { source ->
-            if (best == null) return emptyList()
-            if (verdict == Verdict.OPTIMAL && source.conclusion == LinearSourceConclusion.OPTIMAL) {
-                // The incumbent lies within the optimality gap of a proved bound that need not be attained.
-                source.gapBound?.let { bound ->
-                    val direction = if (source.source.objective?.sense == ObjectiveSense.MAXIMIZE) "upper" else "lower"
-                    return listOf("optimizationStatus=gap-optimum", "objectiveBoundDirection=$direction",
-                        "objectiveBound=${exactMpsNumber(bound)}", "objectiveBoundStrict=false")
-                }
-                val attained = source.incumbent?.objective?.let { it == source.acceptedObjectiveBound } == true ||
-                    (source.nominalSourceExact && source.claimsCoverTolerance && source.incumbent?.exact == true &&
-                        nativeOptimumExact)
-                val status = if (source.numericalClaims && !attained) "tolerance-optimum" else "attained-optimum"
-                return listOf("optimizationStatus=$status")
-            }
-            if (source.nativeConclusion != LinearSourceConclusion.OPTIMAL) return emptyList()
-            val status = when {
-                source.nativeGapBound != null -> "gap-optimum"
-                source.nominalSourceExact && source.incumbent?.exact == true && nativeOptimumExact -> "attained-optimum"
-                else -> "tolerance-optimum"
-            }
-            return listOf("${source.nativeScope()}OptimizationStatus=$status")
-        }
-        if (verdict != Verdict.OPTIMAL || best == null) return emptyList()
-        val status = when (exactSourceWitness()) {
-            true -> "attained-optimum"
-            false -> "tolerance-optimum"
-            null -> return emptyList()
-        }
-        return listOf("optimizationStatus=$status")
-    }
-
-    override fun verdictReason(verdict: Verdict): String? {
-        val cause = super.verdictReason(verdict)
-        linearSource?.let { return linearSourceReason(it, cause) }
-        val witness = sourceWitness()?.let(::witnessQualification)
-        val declarationQualification = if (effectiveDeclarations) {
-            "MPS source scope=effective declaration defaults"
-        } else null
-        return listOfNotNull(declarationQualification, witness, cause)
-            .joinToString("; ").ifEmpty { null }
-    }
-
-    private fun linearSourceReason(source: LinearSourceOutcome, cause: String?): String? {
-        val declaration = if (effectiveDeclarations) "MPS source scope=effective declaration defaults" else null
-        val witness = source.incumbent?.let(::witnessQualification)
-        val scope = when {
-            !source.nativeClaimsUnrestricted -> "restricted-model"
-            source.nominalSourceExact -> "nominal"
-            else -> "working-model"
-        }
-        val qualification = when {
-            !source.nativeClaimsUnrestricted && source.nativeConclusion in setOf(
-                LinearSourceConclusion.OPTIMAL, LinearSourceConclusion.UNSATISFIABLE,
-            ) -> "$scope terminal does not cover the unrestricted source"
-            source.numericalClaims && source.nativeConclusion == LinearSourceConclusion.OPTIMAL &&
-                source.conclusion != LinearSourceConclusion.OPTIMAL ->
-                "$scope optimum lacks a checked consistent terminal source point"
-            source.numericalClaims && source.nativeConclusion == LinearSourceConclusion.UNSATISFIABLE &&
-                source.conclusion != LinearSourceConclusion.UNSATISFIABLE ->
-                "$scope refutation conflicts with an accepted source witness"
-            source.nativeConclusion == LinearSourceConclusion.UNSATISFIABLE &&
-                source.conclusion != LinearSourceConclusion.UNSATISFIABLE ->
-                "$scope refutation; tolerance-accepted feasibility unproved"
-            source.nativeConclusion == LinearSourceConclusion.OPTIMAL &&
-                source.conclusion != LinearSourceConclusion.OPTIMAL ->
-                "$scope optimization result; tolerance-accepted optimality unproved"
-            source.nativeConclusion == LinearSourceConclusion.UNBOUNDED &&
-                source.conclusion != LinearSourceConclusion.UNBOUNDED ->
-                "$scope unboundedness; source recession proof unproved"
-            else -> null
-        }
-        val numerical = if (source.numericalClaims && source.conclusion in setOf(
-                LinearSourceConclusion.OPTIMAL, LinearSourceConclusion.UNSATISFIABLE, LinearSourceConclusion.UNBOUNDED,
-            )) "MPS numerical status under configured tolerances" else null
-        return listOfNotNull(declaration, numerical, qualification, witness, cause)
-            .joinToString("; ").ifEmpty { null }
-    }
-
-    private val sourceScope: String get() = if (effectiveDeclarations) "effective" else "original"
-}
-
-private fun LinearSourceOutcome.nativeScope(): String = when {
-    !nativeClaimsUnrestricted -> "restrictedModel"
-    nominalSourceExact -> "nominalSource"
-    else -> "workingModel"
-}
-
-// Terminating rationals within 64 decimal places print as decimals, others as fractions.
-private fun exactMpsNumber(value: BigFraction): String {
-    val negative = value.signum() < 0
-    val magnitude = if (negative) -value.num else value.num
-    val whole = magnitude / value.den
-    var remainder = magnitude % value.den
-    if (remainder == BIG_ZERO) return "${if (negative) "-" else ""}$whole"
-    val fractional = StringBuilder()
-    repeat(64) {
-        remainder *= bigIntOf(10L)
-        fractional.append(remainder / value.den)
-        remainder %= value.den
-        if (remainder == BIG_ZERO) {
-            return "${if (negative) "-" else ""}$whole.$fractional"
-        }
-    }
-    return value.toString()
-}
-
-// A whole value prints as one, so reals that resolve integrally read the same as a discrete objective.
-private fun wholeOrDecimal(value: Double): String =
-    if (value == floor(value) && abs(value) < MAX_EXACT_WHOLE) value.toLong().toString() else value.toString()
-
-// 2^53: past it the whole-number shortcut would print a rounded neighbour as though it were exact.
-private const val MAX_EXACT_WHOLE = 9.007199254740992E15

@@ -116,11 +116,11 @@ internal object AmoCliqueMerge {
         return true
     }
 
-    // The literal set [f] excludes pairwise when [f] is a pure at-most-one, else null: a `Cardinality` with a
-    // positive lower bound is excluded because the at-most-one would not preserve that bound.
+    // The pairwise footprint must fully represent the factor before a containing clique can replace it.
+    // Positive lower bounds and repeated literals can impose stronger constraints than pairwise exclusion.
     private fun footprint(f: Factor): Set<Int>? = when {
         f is Clause && f.literals.size == 2 -> hashSetOf(Lit.negate(f.literals[0]), Lit.negate(f.literals[1]))
-        f is Cardinality && f.min == 0 && f.max == 1 -> f.literals.toHashSet()
+        f is Cardinality && f.min == 0 && f.max == 1 && !f.hasRepeatedLiterals -> f.literals.toHashSet()
         else -> null
     }
 }

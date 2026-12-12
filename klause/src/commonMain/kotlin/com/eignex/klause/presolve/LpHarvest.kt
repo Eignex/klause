@@ -140,6 +140,7 @@ internal fun lpRootBoundsReporting(
     minimumSpan: Long = 0L,
     projections: PreparedFactorProjections? = (problem as? BakedProblem)?.factorProjections,
     numericalLp: Boolean = false,
+    maxFruitlessColumns: Int = Int.MAX_VALUE,
 ): LpRootBoundsResult {
     val sink = SolveStatsSink(backend = "lp-obbt", lpProbeRoute = LpRoute.ROOT)
     val engine = LpEngine(
@@ -155,7 +156,7 @@ internal fun lpRootBoundsReporting(
         LpSolveContext.finite(numericalLp),
         projections = projections,
     )
-    val shaved = engine.rootLpBoundsNoBake(cancellation, minimumSpan)
+    val shaved = engine.rootLpBoundsNoBake(cancellation, minimumSpan, maxFruitlessColumns)
     if (shaved.isEmpty()) return LpRootBoundsResult(problem, sink.snapshot().lp)
     val domains = problem.finiteIntDomains()
     for (sb in shaved) domains[sb.varId] = domains[sb.varId].withMinAtLeast(sb.lo).withMaxAtMost(sb.hi)

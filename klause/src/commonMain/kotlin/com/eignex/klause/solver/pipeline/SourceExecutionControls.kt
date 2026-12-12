@@ -57,11 +57,10 @@ internal fun bindSourceExecutionControls(
     val owner = if ( cancellation.accounting != null) cancellation else invocation.cancellation
     val stop = invocation.cancellation.withAccounting(owner).includingStop(cancellation).includingStop(timeout)
     val companions = invocation.requestsFiniteNumericalCompanions
+    val numericalRepair = invocation.requestsNumericalJointRepair
     val finiteOptions = options.withoutPresolve().without(
         "node-limit", "dry-run-presolve", "open-linear-incremental",
-    ).let {
-        if (companions) it.withoutSourceCompanionControls() else it
-    }
+    ).withoutSourceCompanionControls(companions, numericalRepair)
         .overriddenBy(ExecutionOptions(ExecutionOption.seed(seed)))
     val finite: (FiniteSolveShape) -> FiniteSolveRequest = { shape ->
         val supplied = finiteRequest?.invoke(shape)
@@ -79,18 +78,20 @@ internal fun bindSourceExecutionControls(
         } else {
             require(supplied.cores == cores) { "finite factory supplied a different lane count" }
             supplied.withSourceControls(finiteOptions, budget, seed, stop, policy, resolvedPresolve, prepareOnly,
-                numericalCompanions = companions)
+                numericalCompanions = companions, numericalRepair = numericalRepair)
         }
     }
     if (kind == SourceExecutionKind.FINITE || kind == SourceExecutionKind.REFUTED) {
         options.validateKnown()
         val defaults = TheoryParams(nodeBudget = budget, randomSeed = seed, timeout = timeout,
             cancellation = stop)
-        val theory = if (companions) defaults.copy(
+        val theory = if (companions || numericalRepair) defaults.copy(
             maxDecisions = reader[ExecutionOption.maxDecisions] ?: defaults.maxDecisions,
             maxFlips = reader[ExecutionOption.maxFlips] ?: defaults.maxFlips,
             maxInstructions = reader[ExecutionOption.maxInstructions],
-        ).withSourceCompanionControls(reader) else defaults
+        ).let {
+            if (companions) it.withSourceCompanionControls(reader) else it.withSourceLpLimits(reader)
+        } else defaults
         return SourceExecutionControls(
             theory,
             PolynomialTheoryParams(),
@@ -230,24 +231,28 @@ private fun ExecutionOptionReader.frontierBranching(): SourceReliabilityBranchin
         else -> pipelineConfigError("engine param source-reliability-branching has unknown value " + policy)
     }
 
-private fun TheoryParams.withSourceCompanionControls(reader: ExecutionOptionReader): TheoryParams = copy(
+private fun TheoryParams.withSourceLpLimits(reader: ExecutionOptionReader): TheoryParams = copy(
     sourceLpWorkLimit = reader.defaulted(ExecutionOption.sourceLpWorkLimit,
         sourceLpWorkLimit) ?: Long.MAX_VALUE,
     sourceLpAllocationLimit = reader.defaulted(ExecutionOption.sourceLpAllocationLimit,
         sourceLpAllocationLimit) ?: Long.MAX_VALUE,
     sourceLpOperations = reader[ExecutionOption.sourceLpOperations] ?: sourceLpOperations,
-    sourceCuts = reader[ExecutionOption.sourceCuts] ?: sourceCuts,
-    sourcePointCuts = reader[ExecutionOption.sourcePointCuts] ?: sourcePointCuts,
-    sourceCutBranching = reader[ExecutionOption.sourceCutBranching] ?: sourceCutBranching,
-    sourceAggregateCuts = reader[ExecutionOption.sourceAggregateCuts] ?: sourceAggregateCuts,
-    sourceIncumbentCompletion = reader[ExecutionOption.sourceIncumbentCompletion]
-        ?: sourceIncumbentCompletion,
-    sourceRefutationCenterStep = reader[ExecutionOption.sourceRefutationCenterStep]
-        ?: sourceRefutationCenterStep,
-    sourceRefutationReuse = reader[ExecutionOption.sourceRefutationReuse] ?: sourceRefutationReuse,
-    sourceRefutationPropagation = reader[ExecutionOption.sourceRefutationPropagation]
-        ?: sourceRefutationPropagation,
 )
+
+private fun TheoryParams.withSourceCompanionControls(reader: ExecutionOptionReader): TheoryParams =
+    withSourceLpLimits(reader).copy(
+        sourceCuts = reader[ExecutionOption.sourceCuts] ?: sourceCuts,
+        sourcePointCuts = reader[ExecutionOption.sourcePointCuts] ?: sourcePointCuts,
+        sourceCutBranching = reader[ExecutionOption.sourceCutBranching] ?: sourceCutBranching,
+        sourceAggregateCuts = reader[ExecutionOption.sourceAggregateCuts] ?: sourceAggregateCuts,
+        sourceIncumbentCompletion = reader[ExecutionOption.sourceIncumbentCompletion]
+            ?: sourceIncumbentCompletion,
+        sourceRefutationCenterStep = reader[ExecutionOption.sourceRefutationCenterStep]
+            ?: sourceRefutationCenterStep,
+        sourceRefutationReuse = reader[ExecutionOption.sourceRefutationReuse] ?: sourceRefutationReuse,
+        sourceRefutationPropagation = reader[ExecutionOption.sourceRefutationPropagation]
+            ?: sourceRefutationPropagation,
+    )
 
 private fun FiniteSolveRequest.withSourceControls(
     options: ExecutionOptions,
@@ -258,6 +263,7 @@ private fun FiniteSolveRequest.withSourceControls(
     resolvedPresolve: PresolveConfig?,
     preparationOnly: Boolean,
     numericalCompanions: Boolean,
+    numericalRepair: Boolean,
 ): FiniteSolveRequest {
     require(sourceControls == null) { "native finite controls must use the typed source execution constructor" }
     require(nodeBudget == null || nodeBudget === budget) { "finite factory supplied a different node allowance" }
@@ -277,9 +283,7 @@ private fun FiniteSolveRequest.withSourceControls(
             engine,
             executionOptions.withoutPresolve().without(
                 "node-limit", "dry-run-presolve", "open-linear-incremental",
-            ).let {
-                if (numericalCompanions) it.withoutSourceCompanionControls() else it
-            }.overriddenBy(options),
+            ).withoutSourceCompanionControls(numericalCompanions, numericalRepair).overriddenBy(options),
         ),
         randomSeed = seed, defaultArms = policy.arms(engine, cores, defaultArms),
         lpConfig = policy.lpConfig(engine, lpConfig),
@@ -292,10 +296,14 @@ private fun FiniteSolveRequest.withSourceControls(
     )
 }
 
-private fun ExecutionOptions.withoutSourceCompanionControls(): ExecutionOptions = without(
-    "source-lp-work-limit", "source-lp-allocation-limit", "source-lp-operations",
-    "source-cuts", "source-point-cuts", "source-cut-branching", "source-aggregate-cuts",
-    "source-proof-learning", "source-reliability-branching",
-    "source-refutation-reuse", "source-refutation-propagation",
-    "source-incumbent-completion", "source-refutation-center-step",
-)
+private fun ExecutionOptions.withoutSourceCompanionControls(exact: Boolean, numerical: Boolean): ExecutionOptions {
+    val limited = if (exact || numerical) {
+        without("source-lp-work-limit", "source-lp-allocation-limit", "source-lp-operations")
+    } else this
+    return if (exact) limited.without(
+        "source-cuts", "source-point-cuts", "source-cut-branching", "source-aggregate-cuts",
+        "source-proof-learning", "source-reliability-branching",
+        "source-refutation-reuse", "source-refutation-propagation",
+        "source-incumbent-completion", "source-refutation-center-step",
+    ) else limited
+}

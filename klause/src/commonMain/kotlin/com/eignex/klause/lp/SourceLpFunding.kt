@@ -19,6 +19,7 @@ internal class SourceLpFunding(
     val remainingWork: Long get() = (minOf(workLimit, scopedLimit) - spent).coerceAtLeast(0L)
     val remainingAllocation: Long get() = (allocationLimit - allocated).coerceAtLeast(0L)
     val availableWork: Long get() = (minOf(workLimit, granted, scopedLimit) - spent).coerceAtLeast(0L)
+    val canOfferMoreWork: Boolean get() = availableWork < (workLimit - spent).coerceAtLeast(0L)
     val exhausted: Boolean get() = spent >= workLimit || allocated >= allocationLimit
     val paused: Boolean get() = exhausted || availableWork == 0L
 

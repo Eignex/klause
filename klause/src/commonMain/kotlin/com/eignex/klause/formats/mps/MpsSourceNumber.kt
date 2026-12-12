@@ -1,14 +1,11 @@
 package com.eignex.klause.formats.mps
 
-import com.eignex.util.numbers.BIG_ONE
-import com.eignex.util.numbers.BIG_TEN
+import com.eignex.klause.formats.decimalFraction
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.signum
-import com.eignex.util.numbers.times
 import com.eignex.util.numbers.unaryMinus
-import kotlin.math.abs
 
 // The editable projection retains its raw bits independently of the source value, even when a sum overflows.
 internal sealed class MpsSourceNumber(val double: Double) {
@@ -114,31 +111,4 @@ internal fun MpsSourceNumber?.finiteMps(infiniteBound: BigFraction): BigFraction
     number.fraction.takeIf {
         number.literalBound || if (it.signum() < 0) it > infiniteBound.negated() else it < infiniteBound
     }
-}
-
-private fun decimalFraction(significand: BigInt, scale: Int): BigFraction = when {
-    scale == 0 -> BigFraction.of(significand, BIG_ONE)
-    scale < 0 -> BigFraction.of(significand, decimalPower(abs(scale)))
-    else -> BigFraction.of(significand * decimalPower(scale), BIG_ONE)
-}
-
-private val smallDecimalPowers: Array<BigInt> = Array(19) { index -> bigIntOf(decimalLongPower(index)) }
-
-private fun decimalLongPower(exponent: Int): Long {
-    var power = 1L
-    repeat(exponent) { power *= 10L }
-    return power
-}
-
-private fun decimalPower(exponent: Int): BigInt {
-    if (exponent < smallDecimalPowers.size) return smallDecimalPowers[exponent]
-    var remaining = exponent
-    var factor = BIG_TEN
-    var result = BIG_ONE
-    while (remaining > 0) {
-        if (remaining and 1 == 1) result *= factor
-        remaining = remaining ushr 1
-        if (remaining > 0) factor *= factor
-    }
-    return result
 }

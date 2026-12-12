@@ -1,6 +1,9 @@
 package com.eignex.klause.solver.pipeline
 
+import com.eignex.klause.factor.arithmetic.indicatedLinearForm
 import com.eignex.klause.ir.IntBounds
+import com.eignex.klause.ir.Problem
+import com.eignex.klause.ir.Term
 import com.eignex.klause.lp.SourceLpBudget
 import com.eignex.klause.solver.evidence.SourceCoordinate
 import com.eignex.klause.solver.evidence.SourceDerivation
@@ -273,8 +276,7 @@ internal class JointRepairNeighborhood private constructor(
                 require(inputs.size <= integers && inputs.all { it in 0 until integers } &&
                     inputs.distinct().size == inputs.size)
             }
-            val rows = ArrayList<IntArray>()
-            val occurrences = arrayOfNulls<IntArrayList>(integers + reals)
+            val topology = Topology(integers + reals)
             var entries = integers + reals
             for (premise in source.premises.values) {
                 cancellation.charge(1)
@@ -293,17 +295,57 @@ internal class JointRepairNeighborhood private constructor(
                     if (cancellation() || ++entries > MAX_INDEX_ENTRIES) return null
                     if (coordinate.id !in columns) columns.add(coordinate.id)
                 }
-                if (columns.size < 2) continue
-                columns.forEach { column ->
-                    val adjacent = occurrences[column] ?: IntArrayList(1).also { occurrences[column] = it }
-                    adjacent.add(rows.size)
-                }
-                rows += columns.toIntArray()
+                topology.add(columns)
             }
-            return if (cancellation()) null else
-                JointRepairNeighborhood(integers, rows,
-                    Array(occurrences.size) { occurrences[it]?.toIntArray() ?: emptyIntArray() }, inputs)
+            return if (cancellation()) null else topology.build(integers, inputs)
         }
+
+        fun prepare(problem: Problem, cancellation: ExecutionControl): JointRepairNeighborhood? {
+            val integers = problem.numIntVars
+            var entries = integers.toLong() + problem.numRealVars
+            if (entries > MAX_INDEX_ENTRIES || cancellation()) return null
+            cancellation.charge(entries)
+            val topology = Topology(entries.toInt())
+            for (factor in problem.factors) {
+                if (cancellation()) return null
+                val indicator = factor.indicatedLinearForm
+                val form = indicator?.form ?: factor.linearForm ?: return null
+                for (row in form.rows) {
+                    val work = row.size.toLong() + if (indicator == null) 1L else 2L
+                    entries += work
+                    cancellation.charge(work)
+                    if (entries > MAX_INDEX_ENTRIES || cancellation()) return null
+                    val columns = IntArrayList()
+                    for (entry in 0 until row.size) {
+                        val reference = row.ref(entry)
+                        when {
+                            Term.isInt(reference) -> columns.add(Term.intVar(reference))
+                            Term.isReal(reference) -> columns.add(integers + Term.realVar(reference))
+                        }
+                    }
+                    if (indicator != null && indicator.indicator !in columns) columns.add(indicator.indicator)
+                    topology.add(columns)
+                }
+            }
+            return if (cancellation()) null else topology.build(integers, null)
+        }
+    }
+
+    private class Topology(columns: Int) {
+        private val rows = ArrayList<IntArray>()
+        private val occurrences = arrayOfNulls<IntArrayList>(columns)
+
+        fun add(columns: IntArrayList) {
+            if (columns.size < 2) return
+            columns.forEach { column ->
+                val adjacent = occurrences[column] ?: IntArrayList(1).also { occurrences[column] = it }
+                adjacent.add(rows.size)
+            }
+            rows += columns.toIntArray()
+        }
+
+        fun build(integers: Int, inputs: IntArray?) = JointRepairNeighborhood(integers, rows,
+            Array(occurrences.size) { occurrences[it]?.toIntArray() ?: emptyIntArray() }, inputs)
     }
 }
 

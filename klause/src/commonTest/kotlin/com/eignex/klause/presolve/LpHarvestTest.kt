@@ -329,6 +329,42 @@ class LpHarvestTest {
         assertEquals(4.0, result.stats.rootPasses.sum)
     }
 
+    @Test
+    fun `prebake bounds should stop after consecutive fruitless columns`() {
+        val problem = Problem(
+            0,
+            3,
+            Array(3) { IntDomain(0, 100L - it) },
+            listOf(Linear(intArrayOf(1), intArrayOf(2), LinearOp.LE, 5)),
+        )
+
+        val result = lpRootBoundsReporting(
+            problem, LinearObjective(), shavingParams, maxFruitlessColumns = 2,
+        )
+
+        assertSame(problem, result.problem)
+    }
+
+    @Test
+    fun `a numerical prebake tightening should renew the bound credit`() {
+        val problem = Problem(
+            0,
+            4,
+            Array(4) { IntDomain(0, 100L - it) },
+            listOf(
+                Linear(intArrayOf(1), intArrayOf(1), LinearOp.LE, 5),
+                Linear(intArrayOf(1), intArrayOf(3), LinearOp.LE, 5),
+            ),
+            semantics = SourceSemantics(SourceFormat.MPS, floats = FloatSemantics.Continuous).resolve(),
+        )
+
+        val result = lpRootBoundsReporting(
+            problem, LinearObjective(), shavingParams, numericalLp = true, maxFruitlessColumns = 2,
+        )
+
+        assertEquals(5L, result.problem.finiteIntDomain(3).max)
+    }
+
     private fun assertSameFeasibleSet(original: Problem, harvested: Problem, hi: Int) {
         val n = original.numIntVars
         val point = IntArray(n)

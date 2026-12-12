@@ -35,6 +35,8 @@ import kotlin.time.ComparableTimeMark
 import kotlin.time.Duration.Companion.nanoseconds
 import kotlin.time.TimeSource.Monotonic
 
+internal const val SOURCE_LP_ADMISSION_WORK = 1024L
+
 internal data class SourceLpInput(
     val rows: List<ExactRationalInequality>,
     val variables: Int,
@@ -258,9 +260,9 @@ internal class SourceLpBudget(
         if (activeCap != null && activeNanos >= activeCap) return null
         if (resumed == null) {
             operations++
-            reservedWork += minOf(1024L, Long.MAX_VALUE - reservedWork)
+            reservedWork += minOf(SOURCE_LP_ADMISSION_WORK, Long.MAX_VALUE - reservedWork)
         }
-        funding?.charge(1024L)
+        funding?.charge(SOURCE_LP_ADMISSION_WORK)
         val outermost = activeStart == null
         if (outermost) activeStart = Monotonic.markNow()
         val start = checkNotNull(activeStart)

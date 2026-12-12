@@ -329,8 +329,8 @@ refutation. A conditioned run keeps the decision level at which it opens; restar
 return there, backjumps below it fall back to chronological traversal, and
 exhaustion is conditional (see [sessions](06-sessions.md)).
 
-For an entirely theory-owned integer difference graph, source-proved relative
-interval proposals precede Boolean choices through arithmetic category priority,
+When the linear theory owns every integer in a difference fragment, source-proved
+relative interval proposals precede Boolean choices through arithmetic category priority,
 registering exact complementary difference predicates; see
 [difference logic](17-theories.md#difference-logic).
 

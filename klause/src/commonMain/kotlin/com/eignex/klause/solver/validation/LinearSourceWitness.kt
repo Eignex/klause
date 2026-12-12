@@ -90,6 +90,7 @@ internal fun checkLinearSourceWitness(
         if (stoppedAfterVisit()) return LinearSourceCheck.Declined
         val value = values[index]
         if (variable.integer && value.den != BIG_ONE) return reject()
+        if (index in source.binaryColumns && value != BigFraction.ZERO && value != BigFraction.ONE) return reject()
         if (!satisfies(value, variable.lower?.fraction(), variable.upper?.fraction(), BigFraction.ZERO, absolute)) {
             return reject()
         }
@@ -113,6 +114,10 @@ internal fun checkLinearSourceWitness(
         val upper = row.upper?.fraction()
         if (!satisfies(activity, lower, upper, magnitude, floor)) return reject()
         if (miss(activity, lower, upper) > absolute) scaledRows[index] = exponent
+    }
+    if (source.extensions.isNotEmpty()) {
+        val missed = source.extensionViolation(values, absolute, relative, ::stoppedAfterVisit) ?: return reject()
+        if (missed > violation) violation = missed
     }
     val objective = source.objective?.let { objective ->
         var value = objective.constant.fraction()

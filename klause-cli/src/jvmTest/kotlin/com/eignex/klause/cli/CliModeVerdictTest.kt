@@ -500,7 +500,7 @@ class CliModeVerdictTest {
             "opb" to { OpbOutput() },
             "wcnf" to { WcnfOutput() },
             "xcsp" to { XcspOutput() },
-            "mps" to { MpsOutput() },
+            "mps" to { LinearSourceOutput() },
             "smtlib" to { SmtLibOutput() },
         )
         for ((name, factory) in modes) {

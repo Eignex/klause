@@ -466,4 +466,4 @@ forwarding live deadlines and work meters to its parent.
 
 ---
 
-Previous: [5. MPS and SMT-LIB](05-arithmetic-formats.md) · [Contents](README.md) · Next: [7. Presolve preparation](07-presolve.md)
+Previous: [5. LP, MPS and SMT-LIB](05-arithmetic-formats.md) · [Contents](README.md) · Next: [7. Presolve preparation](07-presolve.md)

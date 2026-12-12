@@ -1,20 +1,61 @@
-# 5. MPS and SMT-LIB
+# 5. LP, MPS and SMT-LIB
 
-MPS describes linear and mixed-integer programs with decimal coefficients; SMT-LIB
-describes formulas over exact, potentially unbounded arithmetic. Both capture a
-source interpretation independently of the execution representation.
+LP and MPS describe linear and mixed-integer programs with decimal coefficients.
+SMT-LIB describes formulas over exact, potentially unbounded arithmetic. Each
+captures a source interpretation independently of the execution representation.
+
+## Reading LP files
+
+`Lp.parse` captures the affine objective, linear rows, ranged rows, indicators,
+column bounds and integer declarations in a `LinearSourceProblem`. Terms and
+rows may span lines. An indicator holds when its binary column equals its stated
+value. General integers and continuous columns default to zero lower bounds and
+open upper bounds. The LP format uses explicit infinity tokens for open bounds.
+
+The CLI selects the reader for `.lp` or `--format lp`. LP and MPS use the same
+linear source pipeline for lowering, numerical deductions and witness checks. LP
+retains written decimals at zero tolerance and reads binary64 literals at positive
+tolerance. The LP reader reports unsupported sections and expressions as input
+errors. The LP front end declares no MPS magnitude conventions.
+Binary columns keep their exact two-value domain under either policy. LP
+row-scale metadata uses zero-based source row indices so repeated labels retain
+separate exponents.
+
+LP and MPS capture SOS weights in ascending order, with unweighted MPS sets
+using member order. An SOS1 permits one
+nonzero member, and an SOS2 permits two adjacent nonzero members. The shared
+lowering selects a window and fixes its inactive members through indicators.
+Semi-continuous declarations use one selector to admit zero or activate the
+stated range. Source witnesses are checked in the original coordinates and omit
+selectors.
+
+General constraints in LP or the MPS `GENCONS` section can state a minimum,
+maximum, absolute value, one-norm, infinity norm, conjunction or disjunction. Extrema
+share the envelope and selector lowering used for real arithmetic. Conjunctions
+and disjunctions impose binary declarations and use exact integer relations.
+The extremum encoding accepts absolute feasibility tolerance.
+The one-norm sums exact auxiliary absolute values and applies absolute slack
+to the original sum relation.
+
+Piecewise-linear general constraints use one branch per segment and preserve
+extrapolation beyond the outer points. Repeated interior breakpoints admit each
+stated ordinate at the common input. Graphs with implicit extrapolation require
+distinct endpoints in the first and last pairs. An LP `Pwl` section states its
+outer slopes explicitly and admits steps at its outer breakpoints.
 
 ## Reading MPS files
 
 `Mps.parse` reads the standard sections: `NAME`, `OBJSENSE`, `ROWS`, `COLUMNS`,
-`RHS`, `RANGES`, `BOUNDS`, `INDICATORS` and `ENDATA`. Fields are whitespace
+`RHS`, `RANGES`, `BOUNDS`, `INDICATORS`, `SOS`, `GENCONS`, `QUADOBJ`, `QMATRIX`, `QCMATRIX` and `ENDATA`. Fields are whitespace
 separated, so fixed-column files whose names contain spaces are not supported.
 Row types are `N`, `L`, `G` and `E`; the first `N` row is the objective and later
 free rows are ignored. `LAZYCONS` rows are ordinary constraints, `USERCUTS` are
 skipped, and anything after `ENDATA` is ignored.
 
 Columns between `'MARKER'` `INTORG` and `INTEND` lines are integers. `BOUNDS` accepts
-`UP`, `LO`, `FX`, `FR`, `MI`, `PL`, `BV`, `UI` and `LI`. `INDICATORS` lines read
+`UP`, `LO`, `FX`, `FR`, `MI`, `PL`, `BV`, `UI`, `LI`, `SC` and `SI`. The latter two
+declare semi-continuous and semi-integer ranges with an active lower bound of
+one when omitted. `INDICATORS` lines read
 `IF <row> <column> <0|1>`: the row holds when the integer column takes that value and
 is free at every other value of a wider column. The trigger must equal zero or one as
 an exact rational, and a continuous column is malformed.
@@ -28,6 +69,15 @@ coefficient sum or indeterminate range raises
 `MpsFormatException` in this mode. A literal coefficient must project to a finite
 binary64 value. A bound or row side may exceed binary64 and project to an infinity
 marker.
+
+`QUADOBJ` describes one triangle of the objective matrix, while `QMATRIX`
+requires both sides of each off-diagonal entry. Both sections apply a factor of
+one half to the matrix form. `QCMATRIX` names a constraint and requires a symmetric
+matrix with no half multiplier. Constraint magnitude thresholds apply to each
+combined algebraic coefficient. The quadratic expression is added to the linear
+row in `COLUMNS`. `MpsModel.toProblem` links shared product coordinates to their
+operands through the polynomial theory. The CLI runs quadratic models under
+`--exact` and reports `UNKNOWN` under positive feasibility tolerance.
 
 ## Declared policy
 
@@ -108,8 +158,9 @@ zero feasibility tolerance, complete and mixed execution retain exact checks for
 independent components whose rows admit projection. Feasibility connectivity
 excludes the auxiliary objective definition. A refutation settles the conjunction,
 while component satisfaction leaves the unavailable remainder undecided. Positive
-tolerance requires source-wide coverage for a refutation. An infeasible constant
-row stays an explicit contradiction.
+tolerance requires source-wide coverage for a refutation. With absolute tolerance
+alone, MPS source preparation checks a constant row at zero activity. A side that
+excludes zero remains an explicit contradiction under the original guard.
 Under positive tolerance, MPS takes
 [open linear branch-and-bound](18-linear-arithmetic.md#numerical-open-linear-search)
 when bound closure leaves an integer side open.
@@ -135,7 +186,7 @@ exponents. LP relaxation rows, source and derived, carry no tolerance of their o
 float LP's feasibility tolerance on its equilibrated working rows serves as the row
 tolerance. At a fixed discrete leaf, a numerical contradiction on the nominal model
 can trigger [completion over the original absolute bands](20-linear-programming.md#leaf-completion).
-For binary64 MPS with only integer columns, source preparation widens the working
+For binary64 LP and MPS with only integer columns, source preparation widens the working
 rows and bounds before exact integer propagation when nominal equivalence cannot be
 established and relative tolerance is zero, and solves the widened model in the
 numerical mode. For mixed sources under the same policy, integer declarations and

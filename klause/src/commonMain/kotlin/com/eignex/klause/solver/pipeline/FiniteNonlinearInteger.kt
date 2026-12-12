@@ -105,7 +105,7 @@ internal fun executeFiniteNonlinearInteger(
     return PolynomialTheoryExecution(verdict, scope.polynomialStats, scope.resource)
 }
 
-private class FiniteNonlinearIntegerWork(
+internal class FiniteNonlinearIntegerWork(
     private var candidatesLeft: Long,
     private val nodeBudget: NodeBudget?,
 ) {
@@ -231,7 +231,7 @@ private class FiniteNonlinearIntegerComponent(
     }
 }
 
-private fun Assumptions.forFiniteNonlinearPeer(cp: CpProblemProjection): Assumptions {
+internal fun Assumptions.forFiniteNonlinearPeer(cp: CpProblemProjection): Assumptions {
     val finite = intKeys.indices.filter { cp.cpId(intKeys[it]) >= 0 }
     val restrictions = deductions
     fun local(ids: IntArray): IntArray = IntArray(ids.size) {

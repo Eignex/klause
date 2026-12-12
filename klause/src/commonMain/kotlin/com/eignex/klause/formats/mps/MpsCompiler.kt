@@ -111,11 +111,12 @@ class MpsCompiled(
         "columns=$columns, objectiveScale=$objectiveScale, floatColumns=$floatColumns)"
 }
 
-/** Compile one captured MPS source through the shared linear working view under its effective policy. */
+/** Compile one captured MPS source through the shared working view under its effective policy. */
 fun MpsModel.toProblem(
     settings: ProblemSettings = KlauseConfig.current.problemSettings(),
     semanticOverrides: SemanticOverrides = captureOverrides,
 ): MpsCompiled {
+    quadratics?.let { return compileQuadratics(it, settings, semanticOverrides) }
     val source = checkNotNull(toLinearSourceProblem(semanticOverrides))
     return compileMpsView(source, settings,
         allowProjection = !checkNotNull(source.semantics.effective.feasibilityTolerance).isExact)

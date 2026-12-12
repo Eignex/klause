@@ -76,7 +76,8 @@ solution-set-sensitive queries.
 An integer alias remaps factors that mention the eliminated column with one stored
 source-target pair. Source bound rows carry the eliminated column's effective
 declared endpoints. Other coordinates keep their identities. The working occurrence
-index tracks removal positions for high-degree columns, including repeated references
+index borrows session readers and copies each column when it is first edited. It
+tracks removal positions for high-degree columns, including repeated references
 from the same factor.
 Unrepresentable affine constants, partner coefficients or carried-bound arithmetic
 retain the source definition. A residue projection whose numerator exceeds the
@@ -233,8 +234,10 @@ most eight, with separate candidate and literal visit caps. Completed edits rema
 equivalent against the live database, preserving every assignment and objective,
 including arithmetic-shared columns; counting needs no reconstruction.
 
-Implication harvesting probes live, unfixed Boolean candidates; an empty set builds
-no probe root. Mutual-implication cycles merge representatives and transitive binary
+Implication harvesting and finite probing share the propagation sweep over live,
+unfixed Boolean candidates. An empty set builds no probe root. Implication
+harvesting supplies presolve, local search and linear relaxation consumers.
+Mutual-implication cycles merge representatives and transitive binary
 clauses drop. Interrupted reachability restores candidate edges, and unfinished SCC
 discovery publishes no merges.
 
@@ -254,8 +257,10 @@ database or rewrite. BVE also meters its stable initial degree ordering before
 attempting a pivot. Source and finite calls use the same pass token and work units.
 
 At-most-one merging replaces pairwise exclusions with a cardinality when at least
-two factors drop. Default clausal optimization retains exclusions for native SAT
-propagation and learning; `+amo-clique` or aggressive emphasis permits conversion.
+two factors drop. Cardinalities with repeated literals can impose stronger limits
+than pairwise exclusions and stay in the model. Default clausal optimization
+retains exclusions for native SAT propagation and learning. The `+amo-clique` pass
+or aggressive emphasis permits conversion.
 XOR unit derivation uses bounded GF(2) elimination and emits only forced values and
 refutations. Source units and established finite root pins substitute into signed
 parity rows before elimination, alongside fixed integer values. Constant odd rows
@@ -275,7 +280,11 @@ records interruption. Explicit
 integer-probe overrides select the exhaustive tiers or disable the pilot.
 
 Symmetry breaking verifies candidate transpositions by remapping every factor, then
-orders verified orbits while protecting objective columns. Value precedence breaks
+orders verified orbits while protecting objective columns. Source symmetry seeds
+live closed columns with the intersection of their model bounds and declared
+values. It charges for clipped declarations and carries those restrictions
+through the rewrite. Refinement and transposition checks share incidence.
+Value precedence breaks
 value symmetry. Both lanes hold unread integer and Boolean columns fixed, including
 columns retained only for reconstruction. Value-orbit discovery ignores unread
 domains, and value pins and precedence chains use only columns with live factor
@@ -338,6 +347,8 @@ nonfixed integer columns whose spans exceed the large-span threshold, or couples
 wide integer column to a continuous one. It queries at most 64 columns, widest
 first, and every accepted tightening requires an LP bound
 ([numerical or exact](21-lp-engine.md#numerical-and-exact-deductions)).
+Under a presolve allowance, six consecutive queried columns without a retained
+tightening end the bound stage. Each retained tightening renews the credit.
 Each pre-bake LP charges relaxation assembly as rows and columns are emitted.
 If assembly spends the slice, the solve of that relaxation is skipped.
 
@@ -443,8 +454,10 @@ missing coordinates reject the point.
 ### Open and real coordinates
 
 `verifyOpenWitness` checks discrete coverage, declared integer bounds and value sets,
-then every original relation touching a real coordinate, then projects the remaining
-discrete relations into a singleton-domain finite check. An unavailable real checker
+then every original relation touching a real coordinate. With real variables but
+no integer variables, a residual of built-in Boolean clauses is checked directly
+on the complete assignment. Other discrete relations enter a singleton-domain
+finite check. An unavailable real checker
 stays indeterminate. It invents no bounds for open declarations, and
 arbitrary-width integers go to their exact theory checker instead.
 When the arithmetic route has no selected finite propagator, a private point check
