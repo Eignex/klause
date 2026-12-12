@@ -429,8 +429,10 @@ missing coordinates reject the point.
 ### Open and real coordinates
 
 `verifyOpenWitness` checks discrete coverage, declared integer bounds and value sets,
-then every original relation touching a real coordinate, then projects the remaining
-discrete relations into a singleton-domain finite check. An unavailable real checker
+then every original relation touching a real coordinate. With real variables but
+no integer variables, a residual of built-in Boolean clauses is checked directly
+on the complete assignment. Other discrete relations enter a singleton-domain
+finite check. An unavailable real checker
 stays indeterminate. It invents no bounds for open declarations, and
 arbitrary-width integers go to their exact theory checker instead.
 When the arithmetic route has no selected finite propagator, a private point check

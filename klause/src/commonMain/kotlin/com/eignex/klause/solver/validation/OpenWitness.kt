@@ -1,6 +1,8 @@
 package com.eignex.klause.solver.validation
 
+import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.IntDomain
+import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.PropagationProblem
 import com.eignex.klause.solver.Sample
@@ -66,6 +68,13 @@ internal fun verifyOpenWitness(
         if (cancellation()) return Verification.Indeterminate("open witness check cancelled")
         if (model.factors[id].variables.reals.isEmpty()) retained.add(id)
     }
+    val selected = projection.selection
+    if (model.numRealVars > 0 && model.numIntVars == 0 && retained.all {
+            model.factors[it] is Clause && selected?.usesBuiltInPropagation(it) != false
+        }
+    ) {
+        return checkOpenWitnessClauses(model, sample, retained, cancellation)
+    }
     val discrete = model.withFactors(Array(retained.size) { model.factors[retained[it]] })
     cancellation.charge(model.numIntVars.toLong())
     if (cancellation()) return Verification.Indeterminate("open witness check cancelled")
@@ -78,4 +87,23 @@ internal fun verifyOpenWitness(
     } catch (_: CancellationException) {
         Verification.Indeterminate("open witness check cancelled")
     }
+}
+
+private fun checkOpenWitnessClauses(
+    model: Problem,
+    sample: Sample,
+    indices: List<Int>,
+    cancellation: ExecutionControl,
+): Verification<Sample, Unit> {
+    val cancelled = Verification.Indeterminate("open witness check cancelled")
+    for (id in indices) {
+        val clause = model.factors[id] as Clause
+        val satisfied = clause.literals.any { literal ->
+            cancellation.charge(1L)
+            if (cancellation()) return cancelled
+            Lit.evaluate(literal, sample.boolValue(Lit.variable(literal)))
+        }
+        if (!satisfied) return Verification.Rejected("original source clause $id refutes the assignment")
+    }
+    return if (cancellation()) cancelled else Verification.Accepted(Candidate(sample, Unit))
 }
