@@ -1,6 +1,20 @@
 package com.eignex.klause.bench.lab
 
 import com.eignex.klause.bench.source.CorpusFiles
+import com.eignex.klause.formats.json.ProblemJson
+import com.eignex.klause.formats.mps.Mps
+import com.eignex.klause.formats.mps.toLinearSourceProblem
+import com.eignex.klause.ir.LinearSourceProblem
+import com.eignex.klause.ir.ObjectiveSense
+import com.eignex.klause.ir.ProblemSettings
+import com.eignex.klause.ir.SemanticOverrides
+import com.eignex.klause.ir.SemanticRational
+import com.eignex.klause.ir.SourceTolerance
+import com.eignex.klause.solver.pipeline.ExecutionOperation
+import com.eignex.klause.solver.pipeline.FiniteEngine
+import com.eignex.klause.solver.pipeline.SourceAttachment
+import com.eignex.klause.solver.pipeline.SourceSetup
+import com.eignex.klause.solver.pipeline.SourceSetupRequest
 import com.eignex.lab.bench.BenchCase
 import com.eignex.lab.bench.BenchCli
 import com.eignex.lab.bench.BenchContext
@@ -12,6 +26,8 @@ import com.eignex.lab.bench.BenchResources
 import com.eignex.lab.bench.BenchResult
 import com.eignex.lab.bench.BenchStatus
 import com.eignex.lab.bench.BenchSuite
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import java.io.InterruptedIOException
@@ -73,7 +89,71 @@ internal object SourceIdentitySuite : BenchSuite {
             put("solverExecuted", false)
         }
         Files.writeString(report, "$details\n")
-        return BenchResult(case.id, BenchStatus.SUCCESS, details = details,
-            artifacts = listOf(context.artifact("source-identity.json", "application/json")))
+        require(input.path == "klause-generated-3843-v2/lineage-b.mps.zst")
+        val expected = case.attributes.getValue("sourcePlainSha256")
+        val decoded = CorpusFiles.open(LabInputs.path(input, context).toFile()).use { it.readNBytes(262_145) }
+        require(decoded.size <= 262_144)
+        require(HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(decoded)) == expected)
+        val snapshot = originalLinearSnapshot(decoded.decodeToString(), expected)
+        Files.writeString(context.outputDirectory.resolve("original-linear-snapshot.json"), "$snapshot\n")
+        return BenchResult(case.id, BenchStatus.SUCCESS, details = details, artifacts = listOf(
+            context.artifact("source-identity.json", "application/json"),
+            context.artifact("original-linear-snapshot.json", "application/json"),
+        ))
     }
+}
+
+private fun originalLinearSnapshot(text: String, hash: String): String {
+    val exact = SemanticOverrides(feasibilityTolerance = SourceTolerance())
+    val original = Mps.parse(text, exact)
+    val source = checkNotNull(original.toLinearSourceProblem())
+    val ordinary = checkNotNull(Mps.parse(text).toLinearSourceProblem())
+    val rowNames = original.constraints.map { it.name }
+    require(source.variables.all { it.integer } && source.rows.all { it.indicator == null })
+    require(rowNames.size == source.rows.size && rowNames.size == ordinary.rows.size)
+    val declared = sourceSnapshot(source, rowNames)
+    val projected = sourceSnapshot(ordinary, rowNames)
+    val shape = SourceSetup.prepare(SourceSetupRequest(
+        SourceAttachment(ordinary, ProblemSettings()), ExecutionOperation.OPTIMIZE, FiniteEngine.BACKTRACK,
+        maximize = ordinary.objective?.sense == ObjectiveSense.MAXIMIZE,
+    )).finiteShape()
+    return buildJsonObject {
+        put("sourcePlainSha256", hash)
+        put("declared", declared)
+        put("binary64Source", projected)
+        put("canonicalIntegers", buildJsonArray {
+            for (index in source.variables.indices) add(buildJsonObject {
+                put("source", index)
+                put("name", source.variables[index].name)
+                put("canonical", shape.preparedPlan.integerCoordinate(index))
+            })
+        })
+        put("canonical", ProblemJson().encodeToString(shape.problem))
+    }.toString()
+}
+
+private fun rational(value: SemanticRational?): String? = value?.let { "${it.numerator}/${it.denominator}" }
+
+private fun sourceSnapshot(source: LinearSourceProblem, names: List<String>) = buildJsonObject {
+    put("columns", buildJsonArray {
+        for (variable in source.variables) add(buildJsonObject {
+            put("name", variable.name)
+            put("integer", variable.integer)
+            put("lower", rational(variable.lower))
+            put("upper", rational(variable.upper))
+        })
+    })
+    put("rows", buildJsonArray {
+        for ((index, row) in source.rows.withIndex()) add(buildJsonObject {
+            put("name", names[index])
+            put("lower", rational(row.lower))
+            put("upper", rational(row.upper))
+            put("terms", buildJsonArray {
+                for (term in row.terms) add(buildJsonObject {
+                    put("column", term.column)
+                    put("coefficient", rational(term.coefficient))
+                })
+            })
+        })
+    })
 }
