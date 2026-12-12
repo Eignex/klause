@@ -854,12 +854,14 @@ internal class ResumableMinimize(
         // different node on a faster machine and every counter downstream would follow.
         run.fixedCancellationCadence = slice.workBounded
         slicePause = pause.takeUnless { it === Cancellation.Never }
+        val cascadeTrace = if (solver.integerCascadeObservation == null) null else session.explanationState.integerCascadeTrace
+        cascadeTrace?.beginSlice()
         try {
             if (rebindable) externalCutoff()
             while (true) {
                 when (val e = runUntilEvent()) {
                     is StepEvent.Incumbent -> {
-                        session.explanationState.integerCascadeTrace?.incumbent(e.result.objective)
+                        cascadeTrace?.incumbent(e.result.objective)
                         onIncumbent(e.result)
                     }
 
@@ -884,6 +886,7 @@ internal class ResumableMinimize(
             throw failure
         } finally {
             slicePause = null
+            cascadeTrace?.endSlice()
         }
     }
 
