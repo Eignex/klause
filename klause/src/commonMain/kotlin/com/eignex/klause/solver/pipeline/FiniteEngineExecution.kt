@@ -89,6 +89,7 @@ internal class FiniteExecutionRequest(
     val anchoredTour: PreparedAnchoredTour? = null,
     val sourceControls: SourceFiniteControls? = null,
     val numericalCompanionParams: TheoryParams? = null,
+    val numericalRepairCheck: ((Sample, ExecutionControl) -> Boolean)? = null,
     val frontierProofLearning: SourceProofLearning = SourceProofLearning.Automatic,
     val frontierBranching: SourceReliabilityBranching = SourceReliabilityBranching.Automatic,
     val objectiveCoordinates: ObjectiveCoordinateView? = null,
@@ -619,7 +620,8 @@ private fun executePortfolio(
     }
     val tourSeed = if (request.optimize && scenario.engine == EngineMix.MIXED && !scenario.explicitArms &&
         scenario.btPool == null && scenario.lsPool == null && scenario.btEdit == null &&
-        scenario.diagnosticWorkLimit == null && request.numericalCompanionParams == null &&
+        scenario.diagnosticWorkLimit == null && (request.numericalCompanionParams == null ||
+            request.sourceInvocation?.requestsNumericalJointRepair == true) &&
         probePolicy == InitialProbePolicy.ORDINARY && !deferLpProbes && !bufferedPublications
     ) request.seedAnchoredTour(callbacks) else null
     val incumbentReuse = request.executionOptions.reader().let { reader ->
@@ -648,7 +650,8 @@ private fun executePortfolio(
         onSession = request.onPortfolioSession,
         onRootPoint = request.onPortfolioRootPoint,
         numericalCompanions = request.numericalCompanionParams?.let {
-            FiniteNumericalOptions(it, request.frontierProofLearning, request.frontierBranching)
+            FiniteNumericalOptions(it, request.frontierProofLearning, request.frontierBranching,
+                numericalRepairCheck = request.numericalRepairCheck)
         },
         sourceHints = request.sourceInvocation?.let { invocation ->
             { strategies ->

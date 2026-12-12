@@ -1,6 +1,7 @@
 package com.eignex.klause.solver.pipeline
 
 import com.eignex.klause.ir.ObjectiveSense
+import com.eignex.klause.ir.SourceFormat
 import com.eignex.klause.lp.bounding.LpTechnique
 import com.eignex.klause.portfolio.ArmFamily
 import com.eignex.klause.portfolio.EngineMix
@@ -45,6 +46,13 @@ import kotlin.time.TimeSource
 internal val PreparedSourceInvocation.requestsFiniteNumericalCompanions: Boolean
     get() = linearSource?.let {
         it.acceptedModelExact || source.semantics.effective.feasibilityTolerance?.isExact != false
+    } == true
+
+internal val PreparedSourceInvocation.requestsNumericalJointRepair: Boolean
+    get() = operation == ExecutionOperation.OPTIMIZE && linearSource?.let {
+        !it.acceptedModelExact && source.semantics.effective.format == SourceFormat.MPS &&
+            source.semantics.effective.feasibilityTolerance?.isExact == false &&
+            it.view.sourceIntegerCoordinates.isNotEmpty() && it.view.sourceRealCoordinates.isNotEmpty()
     } == true
 
 internal fun finiteNumericalCompanionEligibility(

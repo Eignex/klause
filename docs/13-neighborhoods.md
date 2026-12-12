@@ -326,6 +326,14 @@ A completed candidate must pass the original-source witness check
 before it can update the center or publish an incumbent. Local bounds, refutations
 and exhausted alternatives never leave the heuristic as global claims.
 
+Numerical MPS shares the connected integer neighborhoods and rounded root
+center. Its repair worker advances a floating-point relaxation under the
+neighborhood pins, splitting fractional integer columns and completing the
+continuous residual with every required row enforced for the discrete pose.
+The worker retains its pending floating solve and alternatives across slices.
+Only a point accepted under the original MPS feasibility tolerance can update
+the center or publish an incumbent.
+
 The mixed repair attempt also retains its termination reason, feasible point and
 conditioned bound independently of the driver's improvement verdict. A feasible
 center can accompany a cutoff closure; a slice pause has no terminal reason, while

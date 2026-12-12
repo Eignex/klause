@@ -396,29 +396,28 @@ startup path. Pool membership supplies no proof authority.
 
 ## Numerical companions
 
-A finite portfolio over a linear source can seat two numerical companions beside its
-finite workers: a numerical frontier that traverses the LP relaxation, placed first,
-and a joint-repair local search over integer neighborhoods with residual LP
-completion, placed last. The leading frontier does not shift the finite workers'
-seed positions. `FiniteCompanionArms` owns companion admission, construction, arm
+An exact finite portfolio over a linear source can seat a numerical frontier,
+placed first, and a joint-repair local search over integer neighborhoods with
+residual LP completion, placed last. A numerical MPS portfolio can seat a
+witness-only joint repair using floating-point residuals. The leading frontier
+keeps finite workers at their original seed positions. `FiniteCompanionArms` owns companion admission, construction, arm
 order, preparation telemetry and scheduler shares; the finite portfolio only seats
 the arms it returns.
 
 ### Companion admission
 
-Companions decide their working model exactly, so they run only where that model is the
-source's accepted set and the user asked for exact solving: an exact linear source, or a
-requested absolute-tolerance envelope of a tolerance source. A tolerance source never seats
-them otherwise, including over the envelope binary64 integer MPS takes without a request. Automatic admission appends both companions to curated
+The two-arm companion schedule decides the exact working model. It applies to exact
+linear sources and explicitly requested exact absolute-tolerance envelopes. The
+single-arm numerical repair uses original-source tolerance to check its witnesses.
+Automatic admission uses curated
 sequential mixed optimization with the default arm count over binary integers and continuous columns, with finite
 integer bounds, no Boolean columns, at most 4,096 numeric columns and 16,384 factors,
 and LP bounding enabled. Explicit recipes and arm counts (including an explicit
 default-sized count), source annotations, parallel pools, purely integer models and
 the work diagnostic schedule keep their finite composition. Complete affine capture
-must also be available; a missing capture declines both companions without removing
-finite workers. Capture omits the redundant propagated difference graph from the
-relaxation. The companions keep the ordinary finite recipes, arm identities, seeds,
-sharing channels and completion authority.
+must also be available. Capture omits the redundant propagated difference graph
+from the relaxation. The ordinary finite recipes, identities, seeds, sharing
+channels and completion authority apply alongside repair.
 
 `companion-integers=true` lifts only the binary restriction to general bounded
 integers; every other check remains. `companion-after-incumbent=true` defers both

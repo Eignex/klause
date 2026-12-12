@@ -1,6 +1,6 @@
 package com.eignex.klause.solver.pipeline
 
-import com.eignex.klause.factor.arithmetic.LinearIndicator
+import com.eignex.klause.factor.arithmetic.indicatedLinearForm
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.LinearForm
 import com.eignex.klause.ir.LinearOp
@@ -23,6 +23,7 @@ import com.eignex.klause.solver.evidence.SourceObjective
 import com.eignex.klause.solver.evidence.SourceProofContext
 import com.eignex.klause.solver.evidence.SourceRevision
 import com.eignex.klause.solver.evidence.SourceScope
+import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.validation.ExactRealPoint
 import com.eignex.klause.solver.validation.statesStrictMargin
 import com.eignex.klause.solver.validation.strictMargin
@@ -194,8 +195,14 @@ internal class NumericalLinearModel private constructor(
             problem: Problem,
             funding: SourceLpFunding,
             stop: ExecutionControl,
+        ): NumericalLinearModel? = capture(problem, request.minimizedObjective, funding, stop)
+
+        fun capture(
+            problem: Problem,
+            objective: LinearObjective?,
+            funding: SourceLpFunding,
+            stop: ExecutionControl,
         ): NumericalLinearModel? {
-            val objective = request.minimizedObjective
             val groups = ArrayList<RowGroup>()
             val clauses = ArrayList<Clause>()
             var booleans = problem.numBoolVars
@@ -215,8 +222,8 @@ internal class NumericalLinearModel private constructor(
                     clauses += factor
                     continue
                 }
-                val indicator = factor as? LinearIndicator
-                val form = (indicator?.row ?: factor).linearForm ?: return null
+                val indicator = factor.indicatedLinearForm
+                val form = indicator?.form ?: factor.linearForm ?: return null
                 if (form is LinearForm.Relaxation) return null
                 val alternatives = if (form is LinearForm.Disjunction) {
                     if (form.rows.isEmpty()) return null
@@ -235,7 +242,7 @@ internal class NumericalLinearModel private constructor(
                     rows += SelectedRow(row, problem.numRealVars, side, strictMargin)
                 }
                 groups += RowGroup(rows, alternatives, indicator?.let {
-                    it.indicator to if (it.whenOne) BigFraction.ONE else BigFraction.ZERO
+                    it.indicator to BigFraction.ofLong(it.trigger)
                 }, hasRealColumns = variables.reals.isNotEmpty())
             }
             val real = problem.numRealVars

@@ -142,12 +142,13 @@ internal fun FinitePipeline.portfolioExecutor(
             adaptiveRepair = adaptiveCompanionRepair, onJointRepair = onJointRepair,
             frontierProofLearning = numericalCompanions?.frontierProofLearning ?: SourceProofLearning.Automatic,
             frontierBranching = numericalCompanions?.frontierBranching ?: SourceReliabilityBranching.Automatic,
+            numericalRepairCheck = numericalCompanions?.numericalRepairCheck,
             incumbentReuse = incumbentReuse),
         cancellation, onEvent)
     val finiteFactories = PortfolioBuilder.factories(
         problem, scenario, objective, lsObjective, definitionalSweep, onEvent,
         profile, numericalCompletion, sourceHints, objectiveCoordinates, bufferedPublications, onLpQuery,
-        acceptedIncumbents = companionArms.incumbents?.let { canonical ->
+        acceptedIncumbents = companionArms.guidanceIncumbents?.let { canonical ->
             IncumbentSource { canonical.projected()?.takeIf { it.objective.isFinite() } }
         },
         onGuidance = onGuidance, onSession = onSession, onRootPoint = onRootPoint,
