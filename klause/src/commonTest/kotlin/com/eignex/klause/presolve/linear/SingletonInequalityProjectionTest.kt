@@ -185,11 +185,10 @@ class SingletonInequalityProjectionTest {
         for (lane in PresolveLane.entries) {
             for (phase in listOf("occurrences", "candidates", "rewrite")) {
                 val occurrenceWork = 10L * (1 + width)
-                val validationWork = if (lane == PresolveLane.SOURCE) 10L * width else 0L
                 val allowance = when (phase) {
                     "occurrences" -> 320L
-                    "candidates" -> occurrenceWork + validationWork + 320L
-                    else -> occurrenceWork + validationWork + 10L + 10L + 320L
+                    "candidates" -> occurrenceWork + 320L
+                    else -> occurrenceWork + 10L + 10L + 320L
                 }
                 val budget = PresolveBudget(allowance)
                 val objective = if (phase == "candidates") {
@@ -250,12 +249,7 @@ class SingletonInequalityProjectionTest {
                 assertEquals(listOf(0), delta.droppedIndices.toList(), "$lane $openBelow")
                 assertEquals(if (free) -5L else 2L, ints[0], "$lane $openBelow")
                 assertEquals(if (free) 0 else 1, delta.addedFactors.size, "$lane $openBelow")
-                val expectedWork = when {
-                    lane == PresolveLane.FINITE -> 70L
-                    free -> 100L
-                    else -> 90L
-                }
-                assertEquals(expectedWork, work)
+                assertEquals(70L, work)
                 assertEquals(work, budget.invocations.single().nativeWork)
                 assertEquals(0L, budget.spent())
             }
@@ -322,6 +316,21 @@ class SingletonInequalityProjectionTest {
         assertEquals(listOf(0), delta.droppedIndices.toList())
         assertEquals(8L, (delta.addedFactors.single() as Linear).integerConstants!!.bound, "y <= 10 - 2")
         assertEquals(2L, ints[0])
+    }
+
+    @Test
+    fun `source projection should retain a large coefficient on an untouched column`() {
+        val coefficient = 1L shl 40
+        val source = Problem(
+            0, 2, arrayOf(IntDomain(2, 9), IntDomain(0, 20)),
+            listOf(Linear(longArrayOf(1, coefficient), intArrayOf(0, 1), LinearOp.LE, 10)),
+        )
+
+        val delta = SingletonInequalityProjection.projectSource(source, setOf(1))
+
+        val row = checkNotNull((delta.addedFactors.single() as Linear).integerConstants)
+        assertEquals(coefficient, row.coeff(0))
+        assertEquals(8L, row.bound)
     }
 
     @Test
