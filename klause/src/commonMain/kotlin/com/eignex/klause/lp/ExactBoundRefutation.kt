@@ -158,7 +158,7 @@ private inline fun tightenRow(
         // A wide row is quadratic in big integers and can outlast the whole budget alone, so poll per
         // term; an early exit reads as "not refuted".
         if (cancellation()) return false
-        cancellation.charge(EXACT_REFUTATION_WORK_WEIGHT * row.coeffs.size)
+        var arithmeticCount = 0L
         var restMin: BigInt? = BIG_ZERO
         var restMax: BigInt? = BIG_ZERO
         for ((i, ci) in row.coeffs) {
@@ -166,8 +166,18 @@ private inline fun tightenRow(
             val positive = ci > BIG_ZERO
             val low = if (positive) lo[i] else hi[i]
             val high = if (positive) hi[i] else lo[i]
-            restMin = if (restMin == null || low == null) null else restMin + ci * low
-            restMax = if (restMax == null || high == null) null else restMax + ci * high
+            restMin = if (restMin == null || low == null) {
+                null
+            } else {
+                arithmeticCount++
+                restMin + ci * low
+            }
+            restMax = if (restMax == null || high == null) {
+                null
+            } else {
+                arithmeticCount++
+                restMax + ci * high
+            }
         }
         // Σ c·x ⟨op⟩ bound isolates term j as c·xⱼ ≤ bound − restMin, and an equality also gives
         // c·xⱼ ≥ bound − restMax.
@@ -176,6 +186,9 @@ private inline fun tightenRow(
         val positive = c > BIG_ZERO
         val newHi = if (positive) upper?.let { s -> floorDiv(s, c) } else lower?.let { s -> floorDiv(s, c) }
         val newLo = if (positive) lower?.let { s -> ceilDiv(s, c) } else upper?.let { s -> ceilDiv(s, c) }
+        if (newHi != null) arithmeticCount++
+        if (newLo != null) arithmeticCount++
+        cancellation.charge(REFUTATION_VISIT_WORK * row.coeffs.size + REFUTATION_ARITHMETIC_WORK * arithmeticCount)
         val curHi = hi[j]
         val curLo = lo[j]
         if (newHi != null && (curHi == null || newHi < curHi)) {
@@ -195,6 +208,8 @@ private inline fun tightenRow(
 
 // Work units per big-integer term touched, relative to one simplex op.
 private const val EXACT_REFUTATION_WORK_WEIGHT = 161L
+private const val REFUTATION_VISIT_WORK = 16L
+private const val REFUTATION_ARITHMETIC_WORK = 64L
 
 // Enough sweeps for a long implication chain, few enough that a slowly-converging system still stops.
 private const val MAX_ROUNDS = 64
