@@ -23,6 +23,9 @@ internal class LpDirectionalHistory(
         fun saw(scope: Any): Boolean =
             (count > 0 && latestScope === scope) || (count >= RELIABILITY && previousScope === scope)
 
+        fun latestAt(scope: Any, earliestStamp: Long): Boolean =
+            count > 0 && latestScope === scope && stamp >= earliestStamp
+
         val gain: Double get() = if (count >= RELIABILITY) minOf(latest, previous) else latest
 
         val stable: Boolean get() = count >= RELIABILITY && maxOf(latest, previous) <= minOf(latest, previous) * 2.0
@@ -106,6 +109,12 @@ internal class LpDirectionalHistory(
         val direction = if (up) history.up else history.down
         expire(direction)
         return !direction.stable && !direction.saw(scope)
+    }
+
+    fun hasRecentPair(variable: VarRef, scope: Any): Boolean {
+        val history = gains[variable] ?: return false
+        val earliest = stamp - maxAge
+        return history.down.latestAt(scope, earliest) && history.up.latestAt(scope, earliest)
     }
 
     fun prospectiveScore(variable: VarRef, value: Double): Double {

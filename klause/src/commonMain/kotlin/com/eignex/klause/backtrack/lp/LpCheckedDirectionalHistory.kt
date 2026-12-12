@@ -1,6 +1,8 @@
 package com.eignex.klause.backtrack.lp
 
 import com.eignex.klause.lp.bounding.LpEngine
+import com.eignex.klause.lp.engine.ExactLpModel
+import com.eignex.klause.lp.engine.ExactLpSide
 import com.eignex.klause.lp.engine.LpProbeDirections
 import com.eignex.klause.lp.relaxation.LpRelaxation
 import com.eignex.klause.propagation.PropagationSession
@@ -14,11 +16,14 @@ internal class LpCheckedDirectionalHistory(
     private val observe: (String) -> Unit,
     private val charge: (Long) -> Unit,
 ) {
+    private class PaidParent(val variable: VarRef, val split: Long, val anchor: Any, val model: ExactLpModel)
+
     private val history = LpDirectionalHistory(::report, charge = charge)
     private var scope: LpRelaxation? = null
     private var point: LpRelaxation? = null
     private var optimalPoint: LpRelaxation? = null
     private var initializedParent: Any? = null
+    private var paidParent: PaidParent? = null
     private var probeWork = 0L
     private var probesRetired = false
     private var variableProbeAttempted = false
@@ -50,6 +55,7 @@ internal class LpCheckedDirectionalHistory(
         val previous = scope
         if (previous == null || !compatible(previous, relaxation)) {
             history.clear(report = previous != null)
+            paidParent = null
             scope = relaxation
             scopeCutoff = cutoff
         }
@@ -255,7 +261,8 @@ internal class LpCheckedDirectionalHistory(
     private fun initialize(
         engine: LpEngine, current: LpRelaxation, variable: VarRef, value: Double, retainDeductions: Boolean = true,
     ) {
-        val anchor = current.model.exactState?.boundSnapshotIdentity ?: return
+        val state = current.model.exactState ?: return
+        val anchor = state.boundSnapshotIdentity
         if (initializedParent === anchor || engine.params.cancellation()) return
         val allowance = probeAllowance(engine) - TARGET_WORK
         if (allowance < MIN_WORK) {
@@ -281,10 +288,17 @@ internal class LpCheckedDirectionalHistory(
             else -> return
         }
         initializedParent = anchor
-        report("PROBE_OFFER_" + missing.name)
         val split = floor(value).toLong()
+        val beforeComparison = probeWork
+        val duplicate = repeatsPaidParent(state.model, variable, split, allowance, engine.params.cancellation)
+        if (engine.params.cancellation()) return
+        if (duplicate) {
+            report("PROBE_SAME_EFFECTIVE_PARENT")
+            return
+        }
+        report("PROBE_OFFER_" + missing.name)
         val checked = engine.checkNumericalBranch(
-            current.model, column, split, allowance, missing, retainDeductions,
+            current.model, column, split, allowance - (probeWork - beforeComparison), missing, retainDeductions,
         ) { metrics ->
             probeWork += metrics.work
             metrics.decline?.let { report("PROBE_DECLINE_" + it.name) }
@@ -292,7 +306,37 @@ internal class LpCheckedDirectionalHistory(
         if (!engine.ownsCheckedBranchPoint(current.model) || engine.params.cancellation()) return
         checked.down?.let { history.recordProbe(variable, value, false, it, anchor) }
         checked.up?.let { history.recordProbe(variable, value, true, it, anchor) }
+        if (checked.down != null && checked.up != null && history.hasRecentPair(variable, anchor)) {
+            paidParent = PaidParent(variable, split, anchor, state.model)
+        }
     }
+
+    private fun repeatsPaidParent(
+        model: ExactLpModel, variable: VarRef, split: Long, allowance: Long, cancellation: ExecutionControl,
+    ): Boolean {
+        val previous = paidParent ?: return false
+        if (previous.variable != variable || previous.split != split ||
+            !history.hasRecentPair(variable, previous.anchor) || previous.model.numVars != model.numVars
+        ) return false
+        if (previous.model === model) return true
+        if (BOUND_CHECK_WORK * model.numVars > allowance - MIN_WORK) return false
+        var compared = 0L
+        val equal = (0 until model.numVars).all { index ->
+            if (index % 128 == 0 && cancellation()) return@all false
+            compared++
+            val before = previous.model.column(index)
+            val after = model.column(index)
+            before === after || (before.origin.value == after.origin.value &&
+                sameSide(before.bounds.lower, after.bounds.lower) && sameSide(before.bounds.upper, after.bounds.upper))
+        }
+        val work = BOUND_CHECK_WORK * compared
+        charge(work)
+        probeWork += work
+        return equal
+    }
+
+    private fun sameSide(before: ExactLpSide?, after: ExactLpSide?): Boolean =
+        before?.number?.value == after?.number?.value && before?.strict == after?.strict
 
     private fun probeAllowance(engine: LpEngine): Long {
         val earned = ((engine.totalSolveWork() - probeWork) / WORK_SHARE - probeWork).coerceAtLeast(0L)
@@ -313,6 +357,7 @@ internal class LpCheckedDirectionalHistory(
         point = null
         optimalPoint = null
         initializedParent = null
+        paidParent = null
         variableCensusParent = null
         expectedFirst = null
         proposedVariable = null
@@ -325,6 +370,7 @@ internal class LpCheckedDirectionalHistory(
         const val APPLY_VARIABLE = true
         const val WORK_SHARE = 32L
         const val TARGET_WORK = 8L
+        const val BOUND_CHECK_WORK = 4L
         const val MIN_WORK = 16_384L
         const val MAX_WORK = 125_000L
     }

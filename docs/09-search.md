@@ -488,6 +488,9 @@ gains from checked numerical LP bounds at the parent and its immediate children.
 The history is scoped to the retained model, active rows, objective, cutoff and
 column mapping. Each directional estimate draws its two observations from
 separate parent snapshots.
+The numerical history avoids repaying for the latest fresh, fully checked pair
+at the same split when a funded comparison shows the effective parent bounds
+and origins match.
 
 The ordinary variable supplies the reference score when both directions are
 reliable. An open candidate can replace it when its checked directional history
