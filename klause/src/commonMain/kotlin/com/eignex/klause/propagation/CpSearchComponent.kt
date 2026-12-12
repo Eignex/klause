@@ -678,8 +678,10 @@ class CpSearchComponent(
         return 0
     }
 
-    private inner class CpLearnedConflict(private val learned: ConflictAnalyzer.AnalysisResult.LearnedConstraint) :
-        SearchLearnedConflict {
+    private inner class CpLearnedConflict(
+        private val learned: ConflictAnalyzer.AnalysisResult.LearnedConstraint,
+        private val cascadeOrdinal: Int? = null,
+    ) : SearchLearnedConflict {
         private val factorFamilies = session.explanationState.factorAttribution?.analysisFamilies ?: 0
         override val decisionLevel: Int get() = sharedLevelForNative(learned.backjumpLevel)
         override val lbd: Int get() = learned.lbd
@@ -708,6 +710,8 @@ class CpSearchComponent(
                         this@CpSearchComponent.session.addLearnedIntegerRow(learned)
                 }
             }
+            val state = this@CpSearchComponent.session.explanationState
+            cascadeOrdinal?.let { state.integerCascadeTrace?.applied(it, result, state) }
             lastResult = result
             return when (result) {
                 is PropagationResult.Implied -> {
@@ -737,10 +741,15 @@ class CpSearchComponent(
                         this@CpSearchComponent.session.explanationState.integerCascadeClauseFallbacks++
                         nextNative.fallbackClause
                     } else mappedLearnedConstraint(nextNative)
+                    val ordinal = if (learned is ConflictAnalyzer.AnalysisResult.LearnedIntegerRow &&
+                        nextNative is ConflictAnalyzer.AnalysisResult.LearnedIntegerRow && next != null
+                    ) state.integerCascadeTrace?.choice(
+                        state, result, learned.row, nextNative, next, sharedLevelForNative(next.backjumpLevel),
+                    ) else null
                     when {
                         next == null -> SearchLearnedConflictResult.Chronological
                         next.backjumpLevel == 0 && next.isContradiction -> SearchLearnedConflictResult.Exhausted
-                        else -> SearchLearnedConflictResult.Backjump(CpLearnedConflict(next))
+                        else -> SearchLearnedConflictResult.Backjump(CpLearnedConflict(next, ordinal))
                     }
                 }
             }
