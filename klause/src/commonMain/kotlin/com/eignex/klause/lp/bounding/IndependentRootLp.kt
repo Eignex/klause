@@ -19,7 +19,6 @@ import com.eignex.klause.lp.engine.certifyLpBoundOnly
 import com.eignex.klause.lp.engine.componentLpSolverOrNull
 import com.eignex.klause.lp.engine.componentShare
 import com.eignex.klause.lp.engine.newPersistentLpSolver
-import com.eignex.klause.lp.engine.reconstructCertificate
 import com.eignex.klause.solver.result.LpRoute
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
@@ -81,8 +80,10 @@ private class IndependentRootQuery(
         val timer =
             LpPhaseTimer(engine.sink.lp.certificationObserver(LpRoute.ROOT), LpSolvePhase.INDEPENDENT_ROOT_QUERY)
         try {
-            val point = prepare()?.use(::solve)
-            val checked = point?.let(::check)
+            var checked: IndependentRootCheck? = null
+            val point = prepare()?.use { component ->
+                solve(component)?.also { checked = check(it, component) }
+            }
             if (point != null && checked == null) outcome = "CHECK_DECLINED"
             return IndependentRootLp(point.takeIf { checked != null }, checked?.exactLower, checked?.floatLower,
                 remainingAllowance(), degenerateColumns)
@@ -158,7 +159,7 @@ private class IndependentRootQuery(
         }
     }
 
-    private fun check(point: FloatLpResult): IndependentRootCheck? {
+    private fun check(point: FloatLpResult, component: ComponentLpSolver): IndependentRootCheck? {
         val workLimit = offer - spent
         if (workLimit <= 0L || token()) return null
         if (engine.numericalDeductions) {
@@ -171,20 +172,21 @@ private class IndependentRootQuery(
 
         val policy = engine.solveContext.certificationPolicy
         val defaults = engine.solveContext.reconstructionLimits
-        val limits = defaults.copy(maxWork = minOf(defaults.maxWork, workLimit))
-        val checked = if (harvest) {
-            // A complete float candidate alone cannot replace a harvest feasibility check under exact semantics.
-            reconstructCertificate(model, point.primal, point.duals, point.basis, cancellation = token, limits = limits)
-        } else {
-            certifyLpBoundOnly(model, point.duals, limits, token, engine.rootCertificationObserver(), policy)
+        var remaining = defaults.copy(maxWork = minOf(defaults.maxWork, workLimit))
+        if (harvest) {
+            val witness = component.reconstructComponentPoint(remaining, token) { work, allocation ->
+                remaining = remaining.copy(maxWork = remaining.maxWork - work,
+                    maxAllocation = remaining.maxAllocation - allocation)
+                charge(work)
+            }
+            if (token() || policy.acceptNullable(LpCertifier.EXACT_POINT, witness) == null) return null
+            engine.sink.lp.observePrimalPhase("HARVEST_COMPONENT_POINT", "CHECKED", 0L)
         }
+        val checked = certifyLpBoundOnly(model, point.duals, remaining, token,
+            engine.rootCertificationObserver(), policy)
         charge(checked.metrics.work)
-        if (token() || (harvest && policy.acceptNullable(LpCertifier.EXACT_POINT, checked.witness) == null)) return null
-        val rational = if (harvest) policy.acceptNullable(LpCertifier.RATIONAL, checked.bound) else checked.bound
-        val bound = if (harvest && checked.boundUsesBasis) {
-            policy.acceptNullable(LpCertifier.EXACT_BASIS, rational)
-        } else rational
-        return IndependentRootCheck(exactLower = bound?.value).takeIf { harvest || it.exactLower != null }
+        if (token()) return null
+        return IndependentRootCheck(exactLower = checked.bound?.value).takeIf { harvest || it.exactLower != null }
     }
 
     private fun remainingAllowance(): LpFloatAllowance? {
