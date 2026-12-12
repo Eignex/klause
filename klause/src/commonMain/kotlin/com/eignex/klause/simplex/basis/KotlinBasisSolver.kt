@@ -78,6 +78,11 @@ internal class KotlinBasisSolver private constructor(
             return operationMeter.snapshot()
         }
 
+    internal fun measuredOperationUnits(kind: BasisOperationKind): Long {
+        requireOpen()
+        return operationMeter.measuredUnits(kind)
+    }
+
     init {
         require(updateLimit > 0)
         require(denseDimensionLimit in 0..64)

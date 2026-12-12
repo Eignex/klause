@@ -53,6 +53,14 @@ internal data class BasisOperationWork(
     val update: BasisPhaseWork = BasisPhaseWork(),
     val complete: Boolean = true,
 ) {
+    fun phase(kind: BasisOperationKind): BasisPhaseWork = when (kind) {
+        BasisOperationKind.REFACTORIZATION -> refactorization
+        BasisOperationKind.REPAIR -> repair
+        BasisOperationKind.FTRAN -> ftran
+        BasisOperationKind.BTRAN -> btran
+        BasisOperationKind.UPDATE -> update
+    }
+
     fun mergedWith(other: BasisOperationWork) = BasisOperationWork(
         refactorization.mergedWith(other.refactorization),
         repair.mergedWith(other.repair),
@@ -105,6 +113,21 @@ internal class BasisOperationMeter {
         complete = false
     }
 
+    fun measuredUnits(kind: BasisOperationKind): Long {
+        if (!complete) return UNMEASURED_BASIS_WORK
+        var total = 0L
+        for (phase in phases) {
+            if (phase.attempts == Long.MAX_VALUE || phase.successes == Long.MAX_VALUE ||
+                phase.declines == Long.MAX_VALUE
+            ) {
+                return UNMEASURED_BASIS_WORK
+            }
+            total = saturatedAdd(total, phase.units)
+            if (total == Long.MAX_VALUE) return UNMEASURED_BASIS_WORK
+        }
+        return phases[kind.ordinal].units
+    }
+
     fun snapshot(): BasisOperationWork = BasisOperationWork(
         phase(BasisOperationKind.REFACTORIZATION),
         phase(BasisOperationKind.REPAIR),
@@ -118,6 +141,8 @@ internal class BasisOperationMeter {
         BasisPhaseWork(it.attempts, it.successes, it.units, it.declines)
     }
 }
+
+internal const val UNMEASURED_BASIS_WORK = -1L
 
 internal enum class BasisOperationKind {
     REFACTORIZATION,
