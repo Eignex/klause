@@ -1,6 +1,7 @@
 package com.eignex.klause.lp.cut
 
 import com.eignex.klause.lp.engine.Cut
+import com.eignex.klause.lp.engine.CutAuxiliaryDefinition
 import com.eignex.klause.lp.engine.CutExpression
 import com.eignex.klause.lp.engine.CutFamily
 import com.eignex.klause.lp.engine.CutPremise
@@ -178,11 +179,12 @@ class CutPoolTest {
         val expression = CutExpression(mapOf(x to BigFraction.ONE))
         val map = CutSourceMap(model, 0, listOf(CutColumnSource(x)))
         val pool = CutPool(maxCuts = 1, maxConsecutiveInactive = 1, prepareSources = true)
-        for (rhs in listOf(5L, 6L)) {
-            assertTrue(pool.add(SourceCut(expression, Relation.LE, BigFraction.ofLong(rhs),
+        for ((relation, rhs) in listOf(Relation.GE to 5L, Relation.LE to 6L)) {
+            assertTrue(pool.add(SourceCut(expression, relation, BigFraction.ofLong(rhs),
                 CutProvenance(model, 0,
-                    listOf(CutProofFact(CutPremise.Bound(expression, true, BigFraction.ofLong(rhs)), true)),
-                    conclusion = CutPremise.Row(expression, Relation.LE, BigFraction.ofLong(rhs)))), map))
+                    listOf(CutProofFact(CutPremise.Bound(expression, relation == Relation.LE,
+                        BigFraction.ofLong(rhs)), true)),
+                    conclusion = CutPremise.Row(expression, relation, BigFraction.ofLong(rhs)))), map))
         }
         repeat(2) { pool.remap(map) }
         val before = pool.preparationStorageUnits
@@ -250,6 +252,66 @@ class CutPoolTest {
     }
 
     @Test
+    fun `pool should decline a scaled weaker cut on a continuous coordinate`() {
+        val pool = CutPool()
+        val tight = cut(Relation.LE, 5, 0 to 2L)
+        val weaker = cut(Relation.GE, -6, 0 to -1L, 0 to -1L)
+
+        assertTrue(pool.add(tight))
+        assertFalse(pool.add(weaker))
+
+        assertEquals(listOf(tight), pool.cuts())
+    }
+
+    @Test
+    fun `pool should retain strictly stronger parallel bounds`() {
+        val pool = CutPool()
+        val weaker = cut(Relation.LE, 5, 0 to 2L)
+        val stronger = cut(Relation.LE, 2, 0 to 1L)
+        assertTrue(pool.add(weaker))
+
+        assertTrue(pool.add(stronger))
+
+        assertTrue(stronger in pool.cuts())
+    }
+
+    @Test
+    fun `pool should retire layout only cuts after remap`() {
+        val pool = CutPool(maxCuts = 1)
+        val old = cut(0, 1, 5)
+        pool.add(old)
+        pool.observe(doubleArrayOf(5.0))
+
+        pool.remap(CutSourceMap(Any(), 0, listOf(null)))
+        pool.add(old)
+        pool.retainMostActive()
+
+        assertEquals(listOf(old), pool.cuts())
+    }
+
+    @Test
+    fun `parallel cut admission should distinguish auxiliary source coordinates`() {
+        val first = CutSource(CutSourceKind.AUXILIARY, 0)
+        val second = CutSource(CutSourceKind.AUXILIARY, 1)
+        val definition = CutAuxiliaryDefinition(listOf(1L), emptyList(), 3L, true)
+        val definitions = mapOf(first to definition, second to definition)
+        val model = Any()
+        val map = CutSourceMap(model, 0, listOf(CutColumnSource(first), CutColumnSource(second)),
+            auxiliaryDefinitions = definitions)
+        val proof = CutProvenance(model, 0, emptyList(), auxiliaryDefinitions = definitions)
+        val bound = BigFraction.ONE
+        val single = SourceCut(CutExpression(mapOf(first to BigFraction.ONE)), Relation.LE, bound, proof)
+        val both = SourceCut(CutExpression(mapOf(first to BigFraction.ofLong(2), second to BigFraction.MINUS_ONE)),
+            Relation.LE, bound, proof)
+        val pool = CutPool()
+        pool.add(single, map)
+
+        pool.add(both, map)
+
+        assertEquals(listOf(listOf(0), listOf(0, 1)), pool.cuts().map { it.cols.toList() })
+    }
+
+    @Test
     fun `pool should evict the least active cuts when over the cap`() {
         val pool = CutPool(maxCuts = 2)
         pool.addAll(listOf(cut(0, 1, 5), cut(1, 1, 6), cut(2, 1, 7)))
@@ -301,13 +363,13 @@ class CutPoolTest {
         val source = CutSource(CutSourceKind.INTEGER, 0)
         val token = Any()
         val map = CutSourceMap(token, 0, listOf(CutColumnSource(source)))
-        val expression = CutExpression(mapOf(source to BigFraction.ONE))
+        val expression = CutExpression(mapOf(source to BigFraction.ofLong(2)))
         val portable = SourceCut(
             expression,
             Relation.LE,
-            BigFraction.ofLong(5),
+            BigFraction.ofLong(10),
             CutProvenance(token, 0,
-                listOf(CutProofFact(CutPremise.Bound(expression, true, BigFraction.ofLong(5)), true))),
+                listOf(CutProofFact(CutPremise.Bound(expression, true, BigFraction.ofLong(10)), true))),
         )
         for (portableFirst in listOf(false, true)) {
             val pool = CutPool()
