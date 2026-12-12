@@ -1020,6 +1020,10 @@ internal class LpEngine(
         if (!componentHarvestActive || token.admission?.quotaAvailable == null) return null
         val components = tryIndependentRootLp(relaxation.model, token, nodeWorkBudget(), nodePivotBudget(),
             harvest = true) ?: return null
+        if (components.result != null) {
+            val model = relaxation.model
+            observeNodeWork(true, components.degenerateColumns, model.numVars, model.m)
+        }
         components.exactLower?.let { lower ->
             val variable = objective.singleIntObjective()?.takeIf { it.ascending }
             if (variable != null) {
