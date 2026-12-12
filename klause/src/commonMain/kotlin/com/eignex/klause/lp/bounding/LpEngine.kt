@@ -94,6 +94,7 @@ import com.eignex.klause.solver.validation.permitsToleranceOptimum
 import com.eignex.klause.util.CONSTRUCTION_BATCH_SIZE
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.constructionLongArray
+import com.eignex.klause.util.linearRowActivity
 import com.eignex.util.arrays.emptyDoubleArray
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
@@ -2096,14 +2097,18 @@ internal class LpEngine(
                 lower += BigFraction.ofLong(weight)
             }
         }
-        for (i in 0 until minOf(session.problem.numIntVars, objective.intCoefficientValues.size)) {
-            val coefficient = objective.intCoefficientValues[i]
-            if (coefficient == 0L) continue
-            val domain = session.intDomain(i)
-            val endpoint = if (coefficient > 0L) domain.min else domain.max
-            lower += BigFraction.ofLong(coefficient) * BigFraction.ofLong(endpoint)
+        val integerTerms = minOf(session.problem.numIntVars, objective.intCoefficientValues.size)
+        val activity = linearRowActivity(
+            integerTerms, lower, maximum = false,
+            coefficient = { objective.intCoefficientValues[it] },
+            bound = { index, upper ->
+                val domain = session.intDomain(index)
+                if (upper) domain.max else domain.min
+            },
+        ) { total, coefficient, endpoint ->
+            total + BigFraction.ofLong(coefficient) * BigFraction.ofLong(endpoint)
         }
-        return lower >= cutoff
+        return activity >= cutoff
     }
 
     private inner class LinearBound(override val applicable: Boolean) : RelaxationBound {

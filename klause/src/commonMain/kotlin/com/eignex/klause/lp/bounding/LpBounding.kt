@@ -53,6 +53,7 @@ import com.eignex.klause.solver.objective.floorDouble
 import com.eignex.klause.solver.result.LpRoute
 import com.eignex.klause.solver.result.SolveStatsSink
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.linearRowActivity
 import com.eignex.klause.util.pollStop
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.CheckedLongOverflowException
@@ -61,16 +62,18 @@ import com.eignex.util.numbers.mulExact
 import kotlin.math.nextUp
 
 internal fun LpEngine.linearLowerBound(obj: LinearObjective, session: PropagationSession): Long = try {
-    var total = addExact(obj.constant, boolLowerBoundPart(obj, session))
     val sp = session.problem
     val ni = minOf(sp.numIntVars, obj.intCoefficientValues.size)
-    for (i in 0 until ni) {
-        val c = obj.intCoefficientValues[i]
-        if (c == 0L) continue
-        val d = session.intDomain(i)
-        total = addExact(total, mulExact(c, if (c >= 0L) d.min else d.max))
+    linearRowActivity(
+        ni, addExact(obj.constant, boolLowerBoundPart(obj, session)), maximum = false,
+        coefficient = { obj.intCoefficientValues[it] },
+        bound = { index, upper ->
+            val domain = session.intDomain(index)
+            if (upper) domain.max else domain.min
+        },
+    ) { total, coefficient, endpoint ->
+        addExact(total, mulExact(coefficient, endpoint))
     }
-    total
 } catch (_: CheckedLongOverflowException) {
     // A wrapped accumulation could overshoot the incumbent and prune wrongly; no bound is the
     // sound fallback.

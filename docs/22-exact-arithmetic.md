@@ -9,6 +9,11 @@ The shared word-sized GCD returns the exact unsigned magnitude for signed
 operands. Difference edges, tableau cuts and congruence presolve convert that
 magnitude to signed storage where their admitted inputs guarantee it fits.
 
+Single-sided row activity selects an endpoint from each nonzero coefficient's
+sign. Affine elimination and integer objective bounds use this fold with the
+caller's endpoint authority and arithmetic width. Checked word arithmetic can
+decline a bound, while exact accumulation retains the full result.
+
 `util.ArithmeticExecution` separates native work admission from cancellation
 checkpoints. An owned arithmetic operation uses a local cursor: floating proposal
 loops checkpoint after at most 256 admitted units, quadratic certification after at
