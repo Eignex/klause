@@ -20,7 +20,7 @@ internal class IntegerCascadeTrace(private val work: () -> Long, private val emi
     private var subtreeRow: LearnedIntegerPropagator? = null
     private var scopeUndoFloor = -1
     private var sawPostScopeFire = false
-    private val suspendSubtree = false
+    private val suspendSubtree = true
 
     fun observesSelector(): Boolean = slices == 1 && firstLate != null
 
