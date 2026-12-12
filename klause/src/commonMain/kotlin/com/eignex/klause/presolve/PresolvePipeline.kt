@@ -33,6 +33,9 @@ import kotlin.time.TimeSource
 private const val MAX_PRESOLVE_HARVEST_ROUNDS = 4
 private const val MAX_PRE_PROBING_LP_WORK = 4_000_000L
 private const val COMPONENT_PROOF_PASS = "presolve-component-proof"
+private const val COMPONENT_OPTIMA_PASS = "lp-component-optima"
+private const val COMPONENT_OPTIMA_ENTRY_WEIGHT = 10L
+private val componentOptimaGuarantees = TransformationGuarantees(true, true, true, false, false)
 
 /**
  * The outcome of [PresolvePipeline.run]: the transformed [problem], a [reconstruct] that lifts a solution
@@ -407,8 +410,9 @@ object PresolvePipeline {
         } else {
             reduced
         }
-        val optimumPass = PresolvePass.FIX_LP_COMPONENT_OPTIMA
-        val optimized = if (!infeasible && !numericalLp && config.resolved(optimumPass, context)) {
+        val optimized = if (!infeasible && !numericalLp && !context.solutionSetSensitive &&
+            PresolveTiming.MEDIUM in config.emphasis.timings
+        ) {
             context.linearObjective?.let { objective ->
                 presolveBudget?.fixIntegralOptima(posted, objective, cancellation)
             } ?: posted
@@ -429,7 +433,7 @@ object PresolvePipeline {
         val passes = firedPasses.toList() +
             (if (!harvest.isEmpty) listOf("lp-harvest") else emptyList()) +
             (if (posted !== reduced) listOf(PresolvePass.POST_DIFFERENCE_SYSTEM.id) else emptyList()) +
-            (if (optimized !== posted) listOf(optimumPass.id) else emptyList())
+            (if (optimized !== posted) listOf(COMPONENT_OPTIMA_PASS) else emptyList())
         val stats = PresolveStats(
             passes = passes,
             // Counted against the reduced problem: the appended system is redundant with the rows it
@@ -442,7 +446,7 @@ object PresolvePipeline {
             bakeElapsed = bakeElapsed,
         )
         if (posted !== current) mappings.add(SourceMapping(current, posted, TransformationGuarantees.IDENTITY))
-        if (optimized !== posted) mappings.add(SourceMapping(posted, optimized, optimumPass.guarantees))
+        if (optimized !== posted) mappings.add(SourceMapping(posted, optimized, componentOptimaGuarantees))
         val mapping = mappings.reduce { acc, next -> acc.then(next) }
         return PresolveOutcome(
             optimized,
@@ -466,12 +470,16 @@ private fun PresolveBudget.fixIntegralOptima(
     val token = sliceWithoutStopObservation(offer) or cancellation
     token.charge(objective.intCoefficientValues.size.toLong())
     if (token() || objective.intCoefficientValues.none { it != 0L }) return problem
-    return observeTransform(PresolvePass.FIX_LP_COMPONENT_OPTIMA, problem, token,
-        eligible = { true }, unchanged = { problem }, output = { it }) {
+    var result = problem
+    return observe(COMPONENT_OPTIMA_PASS, PresolveLane.FINITE, { result.presolveSize() }, null) { invocation ->
+        if (token()) return@observe problem
+        val units = PresolveEntrySize(this).units(problem, token)
+        invocation.recordEntries(units)
+        token.charge(COMPONENT_OPTIMA_ENTRY_WEIGHT * units)
         val fixings = integralPresolveOptima(problem, objective, token)
-        if (fixings.isEmpty() || token()) return@observeTransform problem
+        if (fixings.isEmpty() || token()) return@observe problem
         token.charge(problem.numIntVars.toLong() + 2L * fixings.size + problem.numFactors)
-        if (token()) return@observeTransform problem
+        if (token()) return@observe problem
         val domains = problem.rootIntDomains()
         for (fixing in fixings) {
             domains[fixing.variable] = domains[fixing.variable]
@@ -479,8 +487,13 @@ private fun PresolveBudget.fixIntegralOptima(
         }
         val rebuilt = PresolveShared.rebuildProblem(problem, problem.factors.asList(), domains,
             cancellation = token)
-        if (token() || rebuilt.baked is PropagationResult.Unsat) return@observeTransform problem
-        activeInvocation?.fixedColumns = fixings.size
+        if (token() || rebuilt.baked is PropagationResult.Unsat) return@observe problem
+        invocation?.apply {
+            fixedColumns = fixings.size
+            outputOccurrences = null
+            outcome = PresolveInvocationOutcome.CHANGED
+        }
+        result = rebuilt
         rebuilt
     }
 }
