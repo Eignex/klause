@@ -30,10 +30,12 @@ stated range. Source witnesses are checked in the original coordinates and omit
 selectors.
 
 General constraints in LP or the MPS `GENCONS` section can state a minimum,
-maximum, absolute value, infinity norm, conjunction or disjunction. Extrema
+maximum, absolute value, one-norm, infinity norm, conjunction or disjunction. Extrema
 share the envelope and selector lowering used for real arithmetic. Conjunctions
 and disjunctions impose binary declarations and use exact integer relations.
 The extremum encoding accepts absolute feasibility tolerance.
+The one-norm sums exact auxiliary absolute values and applies absolute slack
+to the original sum relation.
 
 Piecewise-linear general constraints use one branch per segment and preserve
 extrapolation beyond the outer points. Repeated interior breakpoints admit each

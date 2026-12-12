@@ -74,10 +74,12 @@ internal fun lowerLinearSource(
         if (variable.integer) sourceIntegers += Term.intVar(columns[index]) else sourceReals += columns[index]
     }
     var nextSelector = integers
+    var nextExtensionReal = reals
     for (extension in source.extensions) {
         stop.charge(1L)
         if (stop()) return null
         integers += extension.selectors
+        reals += extension.auxiliaryReals
     }
     val lower = LongArray(integers)
     val upper = LongArray(integers) { if (it >= nextSelector) 1L else 0L }
@@ -178,7 +180,9 @@ internal fun lowerLinearSource(
         LinearExtensionTolerance(source.semantics.effective.feasibilityTolerance)
     }
     for (extension in source.extensions) {
-        if (!extension.lower(columns, factors, { nextSelector++ }, checkNotNull(extensionTolerance), stop)) return null
+        if (!extension.lower(columns, factors, { nextSelector++ }, { nextExtensionReal++ },
+                checkNotNull(extensionTolerance), stop)
+        ) return null
         if (source.semantics.relaxesFeasibility) exact = false
     }
     val constraintsExact = exact
