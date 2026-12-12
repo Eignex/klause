@@ -10,8 +10,9 @@ import com.eignex.klause.presolve.SourceDelta
 import com.eignex.klause.presolve.presolveLinearRows
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.RowGcds
 import com.eignex.util.collections.LongArrayList
-import kotlin.math.abs
+import com.eignex.util.numbers.gcdMagnitude
 
 // In `Σ aᵢ·xᵢ = b` every other term is a multiple of `m = gcd(aⱼ : j ≠ i)`, so `aᵢ·xᵢ ≡ b (mod m)` confines `xᵢ`
 // to one residue class. The finite form carves off-class values from small domains; the source form moves each
@@ -26,17 +27,6 @@ internal object DiophantineReduction {
     private const val POLL_INTERVAL = 64
 
     private fun fitsHalfLong(v: Long): Boolean = v > -(1L shl 31) && v < (1L shl 31)
-
-    private fun gcd(a: Long, b: Long): Long {
-        var x = abs(a)
-        var y = abs(b)
-        while (y != 0L) {
-            val t = x % y
-            x = y
-            y = t
-        }
-        return x
-    }
 
     // `a·x ≡ b (mod m)` as `x ≡ r (mod mod)`, or null when unsolvable. Requires `|a|, |b|, m` to fit [fitsHalfLong].
     private fun solveCongruence(a: Long, b: Long, m: Long): Pair<Long, Long>? {
@@ -87,20 +77,15 @@ internal object DiophantineReduction {
             }
             if (!fits) continue
             val n = f.vars.size
-            // Prefix / suffix gcd of |coeffs| so `gcd(aⱼ : j ≠ i)` is O(1) per variable.
-            val pre = LongArray(n + 1)
-            val suf = LongArray(n + 1)
-            for (i in 0 until n) {
-                if (i % POLL_INTERVAL == 0 && cancellation()) return out to -1
-                pre[i + 1] = gcd(pre[i], row.coeff(i))
-            }
-            for (i in n - 1 downTo 0) {
-                if (i % POLL_INTERVAL == 0 && cancellation()) return out to -1
-                suf[i] = gcd(suf[i + 1], row.coeff(i))
+            val gcds = RowGcds.of(n, coefficient = { index ->
+                if (index % POLL_INTERVAL == 0 && cancellation()) return out to -1
+                row.coeff(index)
+            }) { left, right ->
+                gcdMagnitude(left, right).toLong()
             }
             for (j in 0 until n) {
                 if (j % POLL_INTERVAL == 0 && cancellation()) return out to -1
-                val m = gcd(pre[j], suf[j + 1])
+                val m = gcds.excluding(j) { left, right -> gcdMagnitude(left, right).toLong() }
                 if (m <= 1L) continue
                 val (root, mod) = solveCongruence(row.coeff(j), row.bound, m) ?: return out to f.vars[j]
                 if (mod > 1L) out.add(Residue(f.vars[j], root, mod))

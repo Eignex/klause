@@ -18,6 +18,7 @@ import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.propagation.baked
+import com.eignex.klause.propagation.reusesBake
 import com.eignex.klause.solver.FactorProjectionProviders
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.objective.LinearObjective
@@ -125,7 +126,10 @@ object FinitePipeline {
     }
 
     /** Apply finite-route presolve policy and return the model ready for engine construction. */
-    fun prepare(request: FinitePipelineRequest): FinitePipelinePreparation {
+    fun prepare(request: FinitePipelineRequest): FinitePipelinePreparation =
+        prepare(request, optionalEngineBake = false)
+
+    internal fun prepare(request: FinitePipelineRequest, optionalEngineBake: Boolean): FinitePipelinePreparation {
         val start = TimeSource.Monotonic.markNow()
         val anchoredTour = request.anchoredTour()
         val requestedConfig = if (request.engine.pureLocalSearch && !request.explicitPresolveConfig) {
@@ -205,6 +209,7 @@ object FinitePipeline {
             request.sourcePreparation,
             request.numericalLp,
         )
+        val sourceToPresolved = sourceMapping?.then(outcome.mapping) ?: outcome.mapping
         val bakedModel = if (outcome.stats.infeasible) {
             outcome.problem
         } else {
@@ -214,12 +219,27 @@ object FinitePipeline {
                 ?: plan.factorProjections.forEngineView(model)
             request.presolveBudget.observePreparation(
                 PresolvePreparationStage.ENGINE_BAKE, PresolveLane.FINITE, model, request.solveCancellation,
-                output = { it },
+                output = { it ?: model },
             ) { token, observation ->
+                val reuse = model is BakedProblem && model.reusesBake(projections.providers, projections)
+                if (optionalEngineBake && !reuse &&
+                    request.presolveBudget?.admitsRootConstruction(model, token) == false
+                ) {
+                    observation.preparationInterrupted()
+                    return@observePreparation null
+                }
                 model.bake(projections, token).also {
                     if (it.baked is PropagationResult.Unsat) observation.preparationRefuted()
                 }
             }
+        }
+        if (bakedModel == null) {
+            return FinitePipelinePreparation(
+                outcome.problem,
+                outcome.objective ?: objective,
+                { sourceToPresolved.reconstructFrom(outcome.problem, it) },
+                outcome.stats.copy(effort = config.effortStats(request.presolveBudget, start.elapsedNow())),
+            ).also { it.sourceMapping = sourceToPresolved }
         }
         val finiteModel = if (!outcome.stats.infeasible && bakedModel is BakedProblem) {
             request.presolveBudget.observePreparation(
@@ -233,7 +253,6 @@ object FinitePipeline {
                 }
             }
         } else bakedModel
-        val sourceToPresolved = sourceMapping?.then(outcome.mapping) ?: outcome.mapping
         // A no-op presolve retains the unbaked model. A source rewrite still needs to lift the engine's witness.
         val rebindMapping = finiteModel !== bakedModel ||
             (sourceMapping != null && sourceToPresolved.target !== finiteModel)

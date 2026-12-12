@@ -79,84 +79,19 @@ class ExactLinear private constructor(
 
     // The key stores decimal digits, and a remap never changes them, so symmetry refinement's repeated
     // rehashing reuses them.
-    private val rhsDigits: IntArray by lazy { decimalDigits(rhs) }
-    private val coefficientDigits: Array<IntArray> by lazy {
-        Array(coefficients.size) { decimalDigits(coefficients[it]) }
-    }
+    private val rhsDigits: IntArray by lazy { exactLinearKeyDigits(rhs) }
+    private val keyTerms by lazy { ExactLinearKeyTerms(references, coefficients::get) }
 
     private fun emitKey(sink: KeySink, mapping: VarRemap?) {
         sink.enum(relation)
         sink.bool(strict)
         sink.int(if (activator == LinearRow.ALWAYS || mapping == null) activator else mapping.bool(activator))
         sink.constInts(rhsDigits)
-        if (mapping == null) {
-            sink.int(size)
-            for (index in references.indices) {
-                val reference = references[index]
-                sink.bool(Term.isReal(reference))
-                sink.int(reference shr 2)
-                sink.constInts(coefficientDigits[index])
-            }
-        } else {
-            emitMappedTerms(sink, mapping)
-        }
-    }
-
-    // A colouring can change order and identify variables. The sink receives their images verbatim.
-    private fun emitMappedTerms(sink: KeySink, mapping: VarRemap) {
-        val n = size
-        val order = LongArray(n)
-        for (index in 0 until n) {
-            val reference = references[index]
-            val real = Term.isReal(reference)
-            val id = if (real) Term.realVar(reference) else Term.intVar(reference)
-            val image = if (real) mapping.real(id) else mapping.int(id)
-            // Bit 62 holds the namespace and bits 30..61 the image offset to unsigned, so ascending keys
-            // are (real, image) order; the low 30 bits carry the term index.
-            val coordinate = (if (real) 1L shl 32 else 0L) or (image.toLong() - Int.MIN_VALUE)
-            order[index] = (coordinate shl TERM_INDEX_BITS) or index.toLong()
-        }
-        order.sort()
-        val kept = LongArray(n)
-        val digits = arrayOfNulls<IntArray>(n)
-        var keptCount = 0
-        var start = 0
-        while (start < n) {
-            val coordinate = order[start] ushr TERM_INDEX_BITS
-            var end = start + 1
-            while (end < n && order[end] ushr TERM_INDEX_BITS == coordinate) end++
-            val first = (order[start] and TERM_INDEX_MASK).toInt()
-            if (end == start + 1) {
-                kept[keptCount] = coordinate
-                digits[keptCount++] = coefficientDigits[first]
-            } else {
-                var sum = coefficients[first]
-                for (k in start + 1 until end) sum += coefficients[(order[k] and TERM_INDEX_MASK).toInt()]
-                if (sum != BIG_ZERO) {
-                    kept[keptCount] = coordinate
-                    digits[keptCount++] = decimalDigits(sum)
-                }
-            }
-            start = end
-        }
-        sink.int(keptCount)
-        for (t in 0 until keptCount) {
-            val coordinate = kept[t]
-            sink.bool(coordinate ushr 32 == 1L)
-            sink.int(((coordinate and 0xFFFF_FFFFL) + Int.MIN_VALUE).toInt())
-            sink.constInts(checkNotNull(digits[t]))
-        }
+        keyTerms.emit(sink, mapping)
     }
 
     /** Exact source construction; positive denominator clearing preserves the comparison direction. */
     companion object {
-        private const val TERM_INDEX_BITS = 30
-        private const val TERM_INDEX_MASK = (1L shl TERM_INDEX_BITS) - 1
-
-        private fun decimalDigits(value: BigInt): IntArray = value.toString().let { text ->
-            IntArray(text.length) { text[it].code }
-        }
-
         private fun termOrder(reference: Int): Int =
             if (Term.isReal(reference)) reference else reference or Int.MIN_VALUE
 

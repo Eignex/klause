@@ -3,8 +3,10 @@ package com.eignex.klause.presolve.structural
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.FactorReduction
+import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.presolve.ColumnRanges
 import com.eignex.klause.presolve.PassDelta
 import com.eignex.klause.presolve.PresolveScan
 import com.eignex.klause.presolve.SourceDelta
@@ -20,105 +22,93 @@ internal object StructuralReduction {
         problem: BakedProblem,
         cancellation: ExecutionControl = ExecutionControl.Never,
         preserveStructure: Boolean = false,
-    ): PassDelta = PresolveScan(cancellation).use { reduceWithin(problem, it, preserveStructure) }
-
-    private fun reduceWithin(
-        problem: BakedProblem,
-        cancellation: PresolveScan,
-        preserveStructure: Boolean,
-    ): PassDelta {
-        if (cancellation()) return PassDelta()
-        val dropped = IntArrayList()
-        val added = ArrayList<Factor>()
+    ): PassDelta = PresolveScan(cancellation).use { scan ->
         val root = problem.rootIntDomainsInPlace
-        var domains: Array<IntDomain>? = null
-        for ((i, f) in problem.factors.withIndex()) {
-            if (!visit(cancellation)) break
-            // Clause is final and inherits the unchanged hook.
-            if (f is Clause || (preserveStructure && f.retainsStructure(problem, cancellation))) continue
-            for (v in f.intVars) {
-                if (!visit(cancellation)) {
-                    return PassDelta(dropped.toIntArray(), added, domains)
-                }
-            }
-            for (v in f.boolVars) {
-                if (!visit(cancellation)) {
-                    return PassDelta(dropped.toIntArray(), added, domains)
-                }
-            }
-            when (val reduction = f.structuralReduce(root)) {
-                FactorReduction.Unchanged -> {}
-
-                is FactorReduction.Rewrite -> {
-                    if (!completeRewrite(reduction, cancellation)) break
-                    dropped.add(i)
-                    added.addAll(reduction.replacement)
-                    for ((v, range) in reduction.tightenedBounds) {
-                        val d = domains ?: root.copyOf().also { domains = it }
-                        d[v] = d[v].withMinAtLeast(range.first.toLong()).withMaxAtMost(range.last.toLong())
-                    }
-                }
-            }
+        var narrowed: Array<IntDomain>? = null
+        val rewrites = reduceWithin(problem, ColumnRanges.of(root), root, scan, preserveStructure) { v, range ->
+            val current = narrowed?.get(v) ?: root[v]
+            val lo = range.first.toLong()
+            val hi = range.last.toLong()
+            if (lo > current.max || hi < current.min || lo > hi) return@reduceWithin false
+            val aboveLower = current.withMinAtLeast(lo)
+            if (hi < aboveLower.min) return@reduceWithin false
+            val next = aboveLower.withMaxAtMost(hi)
+            if (next !== current) (narrowed ?: root.copyOf().also { narrowed = it })[v] = next
+            true
         }
-        if (dropped.isEmpty()) return PassDelta()
-        return PassDelta(dropped.toIntArray(), added, domains)
+        PassDelta(rewrites.droppedIndices, rewrites.addedFactors, narrowed, infeasible = rewrites.infeasible)
     }
 
-    // Offered only to factors whose integer columns are all closed: an invented endpoint on an open column
-    // could let a factor conclude it is vacuous when the model is not. Narrowings are carried as ranges.
     fun reduceSource(
         problem: Problem,
         cancellation: ExecutionControl = ExecutionControl.Never,
         preserveStructure: Boolean = false,
-    ): SourceDelta = PresolveScan(cancellation).use { reduceSourceWithin(problem, it, preserveStructure) }
+    ): SourceDelta = PresolveScan(cancellation).use { scan ->
+        if (scan()) return@use SourceDelta()
+        val ranges = ColumnRanges.of(problem.declaredIntDomains)
+        var clippedDeclarations = false
+        val domains = Array(problem.numIntVars) { v ->
+            if (!visit(scan)) return@use SourceDelta()
+            val domain = ranges.domainOrNull(v)
+            if (domain == null && ranges.isClosed(v)) return@use SourceDelta(infeasible = true)
+            if (domain != null && !clippedDeclarations) {
+                val declared = problem.intDomainOrNull(v)
+                clippedDeclarations = declared != null && domain !== declared
+            }
+            domain ?: OPEN_PLACEHOLDER
+        }
+        var tightening: IntBounds.Tightening? = null
+        val rewrites = reduceWithin(problem, ranges, domains, scan, preserveStructure) { v, range ->
+            val target = tightening ?: problem.intBounds.tightening().also { tightening = it }
+            target.atLeast(v, range.first.toLong())
+            target.atMost(v, range.last.toLong())
+            true
+        }
+        val proved = tightening?.build() ?: when {
+            // A rewrite can consume a condition implied by the clipped value set. Retain the clipping
+            // in the declarations handed to a finite bake.
+            clippedDeclarations && !rewrites.isEmpty -> problem.intBounds
+            else -> return@use rewrites
+        }
+        SourceDelta(rewrites.droppedIndices, rewrites.addedFactors, proved)
+    }
 
-    private fun reduceSourceWithin(
+    private fun interface TightenBounds {
+        fun apply(column: Int, range: IntRange): Boolean
+    }
+
+    private fun reduceWithin(
         problem: Problem,
+        ranges: ColumnRanges,
+        domains: Array<IntDomain>,
         cancellation: PresolveScan,
         preserveStructure: Boolean,
+        tighten: TightenBounds,
     ): SourceDelta {
         if (cancellation()) return SourceDelta()
-        val declared = problem.declaredIntDomains
-        val bounds = problem.intBounds
-        val closed = BooleanArray(problem.numIntVars)
-        // Entries for open columns are never read: only factors over closed columns reach the hook.
-        val domains = Array(problem.numIntVars) { v ->
-            if (!visit(cancellation)) return SourceDelta()
-            closed[v] = bounds.hasLower(v) && bounds.hasUpper(v)
-            if (!closed[v]) {
-                OPEN_PLACEHOLDER
-            } else {
-                declared.declaredOrNull(v) ?: IntDomain(bounds.lower(v), bounds.upper(v))
-            }
-        }
         val dropped = IntArrayList()
         val added = ArrayList<Factor>()
-        val tightening = bounds.tightening()
-        for ((i, f) in problem.factors.withIndex()) {
+        factorLoop@ for ((i, f) in problem.factors.withIndex()) {
             if (!visit(cancellation)) break
+            // Clause is final and inherits the unchanged hook.
             if (f is Clause || (preserveStructure && f.retainsStructure(problem, cancellation))) continue
             var allClosed = true
             for (v in f.intVars) {
-                if (!visit(cancellation)) return SourceDelta(dropped.toIntArray(), added, tightening.build())
-                if (!closed[v]) allClosed = false
+                if (!visit(cancellation)) break@factorLoop
+                if (!ranges.isClosed(v)) allClosed = false
             }
-            for (v in f.boolVars) {
-                if (!visit(cancellation)) {
-                    return SourceDelta(dropped.toIntArray(), added, tightening.build())
-                }
-            }
+            for (v in f.boolVars) if (!visit(cancellation)) break@factorLoop
+            // Passing an invented endpoint to the hook could make a factor appear vacuous.
             if (!allClosed) continue
             val reduction = f.structuralReduce(domains) as? FactorReduction.Rewrite ?: continue
             if (!completeRewrite(reduction, cancellation)) break
             dropped.add(i)
             added.addAll(reduction.replacement)
             for ((v, range) in reduction.tightenedBounds) {
-                tightening.atLeast(v, range.first.toLong())
-                tightening.atMost(v, range.last.toLong())
+                if (!tighten.apply(v, range)) return SourceDelta(infeasible = true)
             }
         }
-        if (dropped.isEmpty()) return SourceDelta()
-        return SourceDelta(dropped.toIntArray(), added, tightening.build())
+        return SourceDelta(dropped.toIntArray(), added)
     }
 
     private val OPEN_PLACEHOLDER = IntDomain(0, 0)
