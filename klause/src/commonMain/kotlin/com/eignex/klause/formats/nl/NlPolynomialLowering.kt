@@ -62,7 +62,7 @@ internal class NlPolynomialModel(
     ): AmplNlModel {
         val objectiveSpec = objective?.let { expression ->
             val coordinate = reals.size + integers.size
-            val term = QuadraticVariable.Real(reals.size)
+            val term = QuadraticVariable.Real(SourceRealId(reals.size))
             reals["objective"] = coordinate
             assertions += relation(variable(coordinate), PolynomialRelation.EQ, expression)
             QuadraticObjectiveSpec(listOf(QuadraticObjectiveTerm(QuadraticCoefficient.ONE, term)))
