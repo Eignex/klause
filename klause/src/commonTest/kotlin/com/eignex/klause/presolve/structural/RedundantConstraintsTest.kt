@@ -201,6 +201,33 @@ class RedundantConstraintsTest {
     }
 
     @Test
+    fun `retry should recover a fusion interrupted before publication`() {
+        val initial = Problem(0, 2, dom(2, 2), listOf(le(2, 0, 1, 1, 1)))
+        val upper = le(1, 0, 1, 1, 1)
+        val lower = Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 1)
+        val updated = Problem(0, 2, dom(2, 2), listOf(upper, lower))
+        val ranges = ColumnRanges.of(initial.intBounds)
+        val memo = SubsumeMemo()
+        val seed = SubsumeIncremental(true, intArrayOf(0), emptyList(), intArrayOf(), memo)
+        RedundantConstraints.removeRedundantConstraints(initial, ranges, seed)
+        val change = SubsumeIncremental(
+            false, intArrayOf(1, 2), listOf(SubsumeFactor(1, upper), SubsumeFactor(2, lower)), intArrayOf(0), memo,
+        )
+        var polls = 0
+        val cancelled = RedundantConstraints.removeRedundantConstraints(
+            updated, ranges, change, ExecutionControl { ++polls >= 2 },
+        )
+        assertTrue(cancelled.isEmpty)
+        assertFalse(cancelled.infeasible)
+
+        val retry = SubsumeIncremental(false, intArrayOf(1, 2), emptyList(), intArrayOf(), memo)
+        val delta = RedundantConstraints.removeRedundantConstraints(updated, ranges, retry)
+
+        val reduced = assertNotNull(updated.withSourcePassDelta(delta.asSourceDelta()))
+        assertEquals(LinearOp.EQ, reduced.factors.single().linearRows.single().relation)
+    }
+
+    @Test
     fun `an unchanged duplicate memo should charge no repeated registration work`() {
         val clause = Clause(intArrayOf(pos(0), pos(1)))
         val problem = Problem(2, 0, emptyArray(), listOf(clause, clause))
