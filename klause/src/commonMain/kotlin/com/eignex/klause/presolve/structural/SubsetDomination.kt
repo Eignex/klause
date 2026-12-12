@@ -19,36 +19,34 @@ import com.eignex.klause.solver.result.PresolveLane
 import com.eignex.klause.solver.result.PresolveSizeStats
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.ScanMeter
+import com.eignex.klause.util.SparseLongRow
 import com.eignex.util.collections.IntHashSet
+import com.eignex.util.collections.MutableIntLongMap
 import com.eignex.util.numbers.CheckedLongOverflowException
 import com.eignex.util.numbers.addExact
 import com.eignex.util.numbers.mulExact
 
 internal class SubsetDomination(private val visitCap: Int = SUBSET_VISIT_CAP) {
-    private data class Signature(val terms: List<Pair<Int, Long>>, val bound: Long)
-    private class Normal(val signature: Signature, val droppable: Boolean) {
-        val coefficients = signature.terms.toMap()
-    }
+    private class Normal(val signature: SparseLongRow, val droppable: Boolean)
     private class Row(val factor: Int, val normal: Normal) {
         val signature get() = normal.signature
-        val coefficients get() = normal.coefficients
         val droppable get() = normal.droppable
-        val width get() = signature.terms.size
-        val anchor get() = signature.terms.first().first
+        val width get() = signature.size
+        val anchor get() = signature.columnAt(0)
     }
 
     // A factor is immutable, so its rows normalize once and the same occurrence reuses them in every later call.
     private class Normalized(val rows: List<Normal>, var call: Long)
-    private data class Activity(val row: Signature, val endpoints: List<Long?>)
+    private data class Activity(val row: SparseLongRow, val endpoints: List<Long?>)
     private class Progress {
         var version = -1L
         var variable = 0
         var row = 0
         var complete = false
-        val tested = HashSet<Signature>()
+        val tested = HashSet<SparseLongRow>()
     }
 
-    private var previous = emptySet<Signature>()
+    private var previous = emptySet<SparseLongRow>()
     private val anchorVersions = HashMap<Int, MutableMap<Int, Long>>()
     private var version = 0L
     private val progress = HashMap<Activity, Progress>()
@@ -98,7 +96,7 @@ internal class SubsetDomination(private val visitCap: Int = SUBSET_VISIT_CAP) {
         version++
         for (signature in changed) {
             if (!scan.track()) return factors
-            anchorVersions.getOrPut(signature.terms.first().first) { HashMap() }[signature.terms.size] = version
+            anchorVersions.getOrPut(signature.columnAt(0)) { HashMap() }[signature.size] = version
         }
         previous = current
         for (row in rows.sortedBy { it.width }) {
@@ -109,8 +107,14 @@ internal class SubsetDomination(private val visitCap: Int = SUBSET_VISIT_CAP) {
         val activities = ArrayList<Pair<Row, Activity>>(candidates.size)
         for (candidate in candidates) {
             if (!scan.track(candidate.width)) return factors
-            val activity = Activity(candidate.signature, candidate.signature.terms.map { (v, coefficient) ->
-                if (!ranges.isClosed(v)) null else if (coefficient >= 0L) ranges.max(v) else ranges.min(v)
+            val signature = candidate.signature
+            val activity = Activity(signature, List(signature.size) { index ->
+                val v = signature.columnAt(index)
+                if (!ranges.isClosed(v)) null else if (signature.coefficientAt(index) >= 0L) {
+                    ranges.max(v)
+                } else {
+                    ranges.min(v)
+                }
             })
             active.add(activity)
             activities.add(candidate to activity)
@@ -129,7 +133,8 @@ internal class SubsetDomination(private val visitCap: Int = SUBSET_VISIT_CAP) {
         for ((candidate, activity) in activities) {
             if (!scan.track(candidate.width)) break
             var stamp = 0L
-            for ((v, _) in candidate.signature.terms) {
+            for (index in 0 until candidate.width) {
+                val v = candidate.signature.columnAt(index)
                 for ((width, changedAt) in anchorVersions[v].orEmpty()) {
                     if (!scan.track()) break
                     if (width < candidate.width) stamp = maxOf(stamp, changedAt)
@@ -162,7 +167,7 @@ internal class SubsetDomination(private val visitCap: Int = SUBSET_VISIT_CAP) {
         invocation: PresolveInvocation?,
     ) {
         while (state.variable < candidate.width) {
-            val anchor = candidate.signature.terms[state.variable].first
+            val anchor = candidate.signature.columnAt(state.variable)
             val possible = byAnchor[anchor].orEmpty()
             while (state.row < possible.size) {
                 val dominator = possible[state.row]
@@ -231,10 +236,16 @@ internal class SubsetDomination(private val visitCap: Int = SUBSET_VISIT_CAP) {
         val coefficients = LongArray(row.size) { row.coeff(it) }
         val gcd = maxOf(1L, PresolveShared.gcdOf(coefficients))
         val sign = if (row.relation == LinearOp.LE) 1L else -1L
-        val terms = (0 until row.size).filter { coefficients[it] != 0L }
-            .map { Term.intVar(row.ref(it)) to sign * (coefficients[it] / gcd) }.sortedBy { it.first }
-        if (terms.isEmpty() || terms.map { it.first }.toSet().size != terms.size) return null
-        return Normal(Signature(terms, (sign * row.bound).floorDiv(gcd)), droppable)
+        val terms = MutableIntLongMap()
+        for (index in coefficients.indices) {
+            val coefficient = coefficients[index]
+            if (coefficient == 0L) continue
+            val variable = Term.intVar(row.ref(index))
+            if (terms.containsKey(variable)) return null
+            terms.put(variable, sign * (coefficient / gcd))
+        }
+        if (terms.isEmpty()) return null
+        return Normal(SparseLongRow.of(terms, upper = (sign * row.bound).floorDiv(gcd)), droppable)
     }
 
     // Strictly smaller supports make implication chains acyclic, including dropped dominators.
@@ -245,21 +256,34 @@ internal class SubsetDomination(private val visitCap: Int = SUBSET_VISIT_CAP) {
     }
 
     private fun dominationWithinBound(ranges: ColumnRanges, a: Row, b: Row): Boolean {
+        val narrower = a.signature
+        val wider = b.signature
         var scale = 0L
-        for ((v, ca) in a.signature.terms) {
-            val cb = b.coefficients[v] ?: return false
+        var widerIndex = 0
+        for (index in 0 until narrower.size) {
+            val variable = narrower.columnAt(index)
+            while (widerIndex < wider.size && wider.columnAt(widerIndex) < variable) widerIndex++
+            if (widerIndex == wider.size || wider.columnAt(widerIndex) != variable) return false
+            val ca = narrower.coefficientAt(index)
+            val cb = wider.coefficientAt(widerIndex++)
             if (cb % ca != 0L) return false
             val ratio = cb / ca
             if (ratio <= 0L || (scale != 0L && scale != ratio)) return false
             scale = ratio
         }
         var extra = 0L
-        for ((v, cb) in b.signature.terms) {
-            if (v in a.coefficients) continue
+        var narrowerIndex = 0
+        for (index in 0 until wider.size) {
+            val v = wider.columnAt(index)
+            if (narrowerIndex < narrower.size && narrower.columnAt(narrowerIndex) == v) {
+                narrowerIndex++
+                continue
+            }
+            val cb = wider.coefficientAt(index)
             if (!ranges.isClosed(v)) return false
             extra = addExact(extra, mulExact(cb, if (cb >= 0L) ranges.max(v) else ranges.min(v)))
         }
-        return addExact(mulExact(scale, a.signature.bound), extra) <= b.signature.bound
+        return addExact(mulExact(scale, checkNotNull(narrower.upper)), extra) <= checkNotNull(wider.upper)
     }
 
     private class Scan(cancellation: ExecutionControl, private val visitCap: Int) {

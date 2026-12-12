@@ -158,7 +158,8 @@ observation excludes cheap duplicate drops. Equal support widths skip comparison
 an anchor-incidence index selects smaller rows. Source and finite rounds retain
 completed comparisons and resume interrupted scans. Changed rows or activities
 invalidate affected comparisons; unrelated changes leave them cached.
-Normalized rows are kept per factor occurrence across calls. Each call bounds row
+Normalized rows are stored as sorted primitive coefficients and interval sides per
+factor occurrence across calls. Each call bounds row
 width, normalization and comparison visits and retained failed pairs; upkeep linear in
 the current rows and candidates is charged outside that cap, so bounded calls over an
 unchanged model reach their comparisons.
