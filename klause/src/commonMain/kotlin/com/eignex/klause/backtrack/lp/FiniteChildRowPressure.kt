@@ -12,6 +12,28 @@ internal class FiniteChildRowPressure(
     val upperRepair: Double = 0.0,
 )
 
+internal class FiniteChildPriceSupport(val lower: Int, val upper: Int)
+
+internal fun finiteChildPriceSupport(model: LpModel, duals: DoubleArray, selected: Int): FiniteChildPriceSupport {
+    val view = model.doubleView ?: return FiniteChildPriceSupport(0, 0)
+    if (selected !in 0 until model.n || duals.size != model.m) return FiniteChildPriceSupport(0, 0)
+    var lower = 0
+    var upper = 0
+    model.forEachInColumnD(selected) { row, value ->
+        val slack = model.slackCol(row)
+        val price = duals[row]
+        if (view.hasUpper[slack] && model.upperD(slack) <= 0.0) return@forEachInColumnD
+        if (price > 0.0 && !view.hasUpper[slack]) return@forEachInColumnD
+        // In A*x + s = b, a signed nonzero price prefers the associated slack endpoint.
+        val contribution = price * value
+        if (contribution.isFinite()) {
+            if (contribution > 1e-8) upper++
+            if (contribution < -1e-8) lower++
+        }
+    }
+    return FiniteChildPriceSupport(lower, upper)
+}
+
 internal fun finiteChildRowPressure(
     model: LpModel,
     primal: DoubleArray,
