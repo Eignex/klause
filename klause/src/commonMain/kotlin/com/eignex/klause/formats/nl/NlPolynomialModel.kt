@@ -63,10 +63,8 @@ internal class NlPolynomialModel(
         semantics: EffectiveSourceSemantics,
     ): AmplNlModel {
         val objectiveSpec = objective?.let { expression ->
-            val coordinate = reals.size + integers.size
             val term = QuadraticVariable.Real(SourceRealId(reals.size))
-            reals["objective"] = coordinate
-            assertions += relation(variable(coordinate), PolynomialRelation.EQ, expression)
+            defineObjective(expression)
             QuadraticObjectiveSpec(listOf(QuadraticObjectiveTerm(QuadraticCoefficient.ONE, term)))
         }
         val formula = lowering.formula(assertions)
@@ -84,11 +82,21 @@ internal class NlPolynomialModel(
         semantics: EffectiveSourceSemantics,
         functions: FunctionSourceLowering,
     ): AmplNlModel {
+        // The native optimizer can bound its objective coordinate while the formula checks the function value.
+        val cost = objective?.let { functions.expression(defineObjective(it)) }
         val source = TranscendentalProblem(
             functions.formula(PolynomialRealFormula.And(assertions)), integers, reals, emptyMap(),
-            objective?.let(functions::expression), sense ?: ObjectiveSense.MINIMIZE, semantics,
+            cost, sense ?: ObjectiveSense.MINIMIZE, semantics,
         )
         return AmplNlModel(source, declarations.size, null, sense)
+    }
+
+    private fun defineObjective(expression: PolynomialExpression): PolynomialExpression {
+        val coordinate = reals.size + integers.size
+        reals["objective"] = coordinate
+        val value = variable(coordinate)
+        assertions += relation(value, PolynomialRelation.EQ, expression)
+        return value
     }
 
     private fun addBounds(expression: PolynomialExpression, lower: BigFraction?, upper: BigFraction?) {

@@ -262,6 +262,40 @@ class AmplNlModeTest {
     }
 
     @Test
+    fun `a function NL objective should optimize in original units`() {
+        val file = File.createTempFile("klause-nl", ".nl").apply {
+            writeText(
+                """
+                g3 1 1 0
+                 1 0 1 0 0
+                 0 1
+                 0 0
+                 0 1 0
+                 0 0 0 1
+                 0 0 0 0 0
+                 0 0
+                 0 0
+                 0 0 0 0 0
+                O0 0
+                o44
+                v0
+                b
+                4 0
+                """.trimIndent(),
+            )
+            deleteOnExit()
+        }
+
+        val output = captureStdout {
+            assertEquals(0, runCli(arrayOf("--exact", "-p", "1", "-e", "cp", file.absolutePath)))
+        }
+
+        assertTrue("s OPTIMUM FOUND" in output.lines(), output)
+        assertTrue("o 1" in output.lines(), output)
+        assertTrue("v x0=0" in output.lines(), output)
+    }
+
+    @Test
     fun `an NL disjunction should leave its unused operands unevaluated`() {
         val file = File.createTempFile("klause-nl", ".nl").apply {
             writeText(

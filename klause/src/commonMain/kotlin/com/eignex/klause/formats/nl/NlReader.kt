@@ -29,7 +29,7 @@ internal class NlReader(
     private val commonLimit = header.variables + header.commonExpressions
     private val conditionals = ArrayList<PolynomialConditional>()
     private val lowering = PolynomialRealLowering(commonLimit + header.objectives) { conditionals += it }
-    private val functions = FunctionSourceLowering(lowering, commonLimit, originalBoolCount = 0)
+    private val functions = FunctionSourceLowering(lowering, commonLimit + header.objectives, originalBoolCount = 0)
     private val expressions = NlExpressions(lines, exact, commonLimit, lowering, functions, ::isDefined)
     private val jacobian = HashMap<Int, List<LinearSourceTerm>>()
     private var gradient: List<LinearSourceTerm>? = null

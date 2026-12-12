@@ -102,6 +102,7 @@ canonical polynomial
 source. Exponential, logarithmic, trigonometric and hyperbolic functions supported
 by the real-function theory capture the same expression graph. Conditionals and
 short-circuit logical operations guard the domains of their unevaluated operands.
+Function objectives use a private real coordinate linked to the source expression.
 Binary floating-point values retain their encoded precision in either
 byte order. Nonlinear execution requires zero feasibility tolerance. Other binary
 variants, unsupported expression operations and unsupported suffixes are input errors.
