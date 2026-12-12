@@ -18,7 +18,9 @@ extraction carry rounded widths for exact authority.
 [SimplexWorkspace](../klause/src/commonMain/kotlin/com/eignex/klause/lp/engine/SimplexWorkspace.kt)
 owns fixed-dimension scratch for one engine, with distinct indexed carriers for
 entering spikes, pivotal rows, RHS and dual solves so a basis backend can reuse the
-form it produced. [SimplexBasisLifecycle](../klause/src/commonMain/kotlin/com/eignex/klause/lp/engine/SimplexBasisLifecycle.kt)
+form it produced. The owner lends its adjusted RHS buffer to the cold opening
+projection and retains one dense view for updates to that buffer.
+[SimplexBasisLifecycle](../klause/src/commonMain/kotlin/com/eignex/klause/lp/engine/SimplexBasisLifecycle.kt)
 owns headings, statuses and the lazy basis backend, and invalidates them on
 retirement even when close fails. `SimplexPricingState` owns Devex weights and
 `SimplexObservations` per-solve counters. `PrimalSimplexPhases` owns feasibility

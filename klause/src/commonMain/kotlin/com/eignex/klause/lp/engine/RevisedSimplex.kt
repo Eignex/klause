@@ -197,6 +197,7 @@ internal class RevisedSimplex(
     private val qualityRhs = workspace.qualityRhs
     private val qualityRhsVector = DenseVector.wrap(qualityRhs)
     private val basicRhs = workspace.basicRhs
+    private val basicRhsVector = DenseVector.wrap(basicRhs)
     private val dualBeta = workspace.dualBeta
     private val primalBeta = workspace.primalBeta
     private val alphaValues = workspace.alphaValues
@@ -846,8 +847,8 @@ internal class RevisedSimplex(
         koblas.scatter(columnViews[column], qualityRhsVector)
     }
 
-    internal fun sparseAxpy(destination: DoubleArray, alpha: Double, column: Int) {
-        koblas.axpy(alpha, columnViews[column], DenseVector.wrap(destination))
+    private fun addBasicRhsColumn(alpha: Double, column: Int) {
+        koblas.axpy(alpha, columnViews[column], basicRhsVector)
     }
 
     private fun ftranDense(
@@ -1736,7 +1737,7 @@ internal class RevisedSimplex(
         // Cached basic values were seated on the real bounds, which an artificial seat does not match.
         val useCached = kept && model.exactState != null && !artificialBounds.active && basicValueCache.restore(
             model, numerical, status, beta, workspace, work, colPtr,
-            accumulate = { rhs, delta, column -> sparseAxpy(rhs, delta, column) },
+            accumulate = { delta, column -> addBasicRhsColumn(delta, column) },
             solve = { rhs, change -> ftranDense(rhs, change, rhsVec, boundUpdateFtran = true) },
         )
         hasImportedParentValues = seeded && useCached
@@ -1784,7 +1785,7 @@ internal class RevisedSimplex(
         // The adjusted RHS visits all statuses, but only structural columns can be nonbasic.
         val scanWork = 2L * (m + colPtr[n].toLong()) + numVars
         if (scanWork >= offered) return true
-        adjustedRhs(basicRhs)
+        adjustedRhs()
         work.add(m.toLong() + numVars)
         var violations = 0
         val violatedRows = BooleanArray(m) { row ->
@@ -1800,7 +1801,7 @@ internal class RevisedSimplex(
         if (violations == 0 || DualLeavingPricing.admitsIndex(m, violations)) return true
         val openingAllowance = offered - (work.ops - before)
         val forward = forwardFeasibilityCrashBasis(
-            numerical, status, basicRhs, feasibilityTolerance, cancellation, openingAllowance, ::sparseAxpy,
+            numerical, status, basicRhs, feasibilityTolerance, cancellation, openingAllowance, ::addBasicRhsColumn,
         )
         work.add(forward.metrics.workOps)
         val basis = forward.basis ?: run {
@@ -1901,15 +1902,15 @@ internal class RevisedSimplex(
         }
 
     // b − Σ_{j nonbasic at upper} A_j·u_j.
-    private fun adjustedRhs(out: DoubleArray) {
+    private fun adjustedRhs() {
         work.add(m)
-        for (i in 0 until m) out[i] = numerical.rhsD(i)
+        for (i in 0 until m) basicRhs[i] = numerical.rhsD(i)
         for (j in 0 until numVars) {
             if (status[j] == VarStatus.BASIC) continue
             val u = currentSeat(status[j], j)
             if (u == 0.0) continue
             work.add(2 * (colPtr[j + 1] - colPtr[j]))
-            sparseAxpy(out, -u, j)
+            addBasicRhsColumn(-u, j)
         }
     }
 
@@ -2856,7 +2857,7 @@ internal class RevisedSimplex(
     }
 
     private fun basicValues(out: DoubleArray): DoubleArray {
-        adjustedRhs(basicRhs)
+        adjustedRhs()
         return ftranDense(basicRhs, out, rhsVec)
     }
 

@@ -190,19 +190,20 @@ internal fun triangularCrashBasis(
 
 // A selected pivot row keeps its logical at the repaired endpoint. Later columns have zero in all
 // selected pivot rows, so ordering the structural block by selection gives a lower triangular basis.
+// The caller lends its adjusted RHS as projection scratch and supplies column updates on that same buffer.
 @Suppress("CyclomaticComplexMethod", "LongMethod", "LongParameterList", "ReturnCount")
 internal fun forwardFeasibilityCrashBasis(
     view: LpScalingView,
     initialSeats: Array<VarStatus>,
-    initialRhs: DoubleArray,
+    projected: DoubleArray,
     tolerance: Double,
     cancellation: ExecutionControl,
     workLimit: Long,
-    addColumn: (DoubleArray, Double, Int) -> Unit,
+    addColumn: (Double, Int) -> Unit,
 ): CrashBasisAttempt {
     require(workLimit > 0L && tolerance >= 0.0)
     val model = view.source
-    require(initialRhs.size == model.m && initialSeats.size == model.numVars)
+    require(projected.size == model.m && initialSeats.size == model.numVars)
     var work = 0L
     var candidates = 0
     var selected = 0
@@ -227,7 +228,7 @@ internal fun forwardFeasibilityCrashBasis(
     if (!charge(sortWork + 3L * model.numVars + 4L * model.m)) {
         return result(decline = CrashBasisDecline.RESOURCE_LIMIT)
     }
-    if (initialRhs.any { !it.isFinite() }) return result(decline = CrashBasisDecline.NO_STRUCTURAL_BASIS)
+    if (projected.any { !it.isFinite() }) return result(decline = CrashBasisDecline.NO_STRUCTURAL_BASIS)
     val headings = IntArray(model.m) { model.slackCol(it) }
     if (headings.any { initialSeats[it] != VarStatus.BASIC || !model.exactCost(it).isZero }) {
         return result(decline = CrashBasisDecline.NONZERO_BASIC_COST)
@@ -264,7 +265,6 @@ internal fun forwardFeasibilityCrashBasis(
         if (eligible[column]) candidates++
     }
 
-    val projected = initialRhs.copyOf()
     val locked = BooleanArray(model.m)
     val order = argsortByIntKey(model.n) { columnPointers[it + 1] - columnPointers[it] }
     val rows = view.rowIdx
@@ -325,7 +325,7 @@ internal fun forwardFeasibilityCrashBasis(
         }
         if (bestRow < 0) continue
         if (!charge(3L * degree + 1L)) break
-        addColumn(projected, -bestDelta, column)
+        addColumn(-bestDelta, column)
         for (entry in start until end) {
             if (!projected[rows[entry]].isFinite()) return result(decline = CrashBasisDecline.NO_STRUCTURAL_BASIS)
         }

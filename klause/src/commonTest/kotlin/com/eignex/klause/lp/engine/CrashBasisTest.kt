@@ -28,10 +28,11 @@ class CrashBasisTest {
         val working = assertNotNull(LpExactState(model).toWorkingModel())
         val view = LpScalingView.create(working, LpScalingOptions(enabled = false))
         val seats = arrayOf(VarStatus.AT_LOWER, VarStatus.BASIC, VarStatus.BASIC)
+        val rhs = DoubleArray(working.m, view::rhsD)
 
         val attempt = forwardFeasibilityCrashBasis(
-            view, seats, DoubleArray(working.m, view::rhsD), 1e-6, ExecutionControl.Never, 10_000L,
-        ) { rhs, delta, structural ->
+            view, seats, rhs, 1e-6, ExecutionControl.Never, 10_000L,
+        ) { delta, structural ->
             view.forEachInColumn(structural) { row, value -> rhs[row] += delta * value }
         }
 
@@ -56,10 +57,11 @@ class CrashBasisTest {
         val working = assertNotNull(LpExactState(model).toWorkingModel())
         val view = LpScalingView.create(working, LpScalingOptions(enabled = false))
         val seats = Array(working.numVars) { if (it < working.n) VarStatus.AT_LOWER else VarStatus.BASIC }
+        val rhs = DoubleArray(working.m, view::rhsD)
 
         val basis = assertNotNull(forwardFeasibilityCrashBasis(
-            view, seats, DoubleArray(working.m, view::rhsD), 1e-6, ExecutionControl.Never, 10_000L,
-        ) { rhs, delta, structural ->
+            view, seats, rhs, 1e-6, ExecutionControl.Never, 10_000L,
+        ) { delta, structural ->
             view.forEachInColumn(structural) { row, value -> rhs[row] += delta * value }
         }.basis)
         val witness = assertNotNull(verifyExactBasis(working, basis).witness)
@@ -76,10 +78,11 @@ class CrashBasisTest {
         val model = builder.build(Sense.MINIMIZE)
         val view = LpScalingView.create(model, LpScalingOptions(enabled = false))
         val seats = arrayOf(VarStatus.AT_LOWER, VarStatus.BASIC, VarStatus.BASIC)
+        val rhs = DoubleArray(model.m, view::rhsD)
 
         val attempt = forwardFeasibilityCrashBasis(
-            view, seats, DoubleArray(model.m, view::rhsD), 1e-6, ExecutionControl.Never, 10_000L,
-        ) { rhs, delta, structural ->
+            view, seats, rhs, 1e-6, ExecutionControl.Never, 10_000L,
+        ) { delta, structural ->
             view.forEachInColumn(structural) { row, value -> rhs[row] += delta * value }
         }
 
