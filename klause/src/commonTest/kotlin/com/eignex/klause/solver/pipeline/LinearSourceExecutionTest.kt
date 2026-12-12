@@ -79,6 +79,35 @@ class LinearSourceExecutionTest {
     }
 
     @Test
+    fun `relative tolerance should admit a point with an empty source row`() {
+        val source = assertNotNull(Mps.parse(
+            """
+            ROWS
+             G EMPTY
+             G MARK
+            COLUMNS
+             M0 'MARKER' 'INTORG'
+             I MARK 1
+             M1 'MARKER' 'INTEND'
+            RHS
+             B EMPTY 1
+            BOUNDS
+             FX B I 0
+            ENDATA
+            """.trimIndent(),
+            SemanticOverrides(feasibilityTolerance = SourceTolerance(relative = SemanticRational.ONE)),
+        ).toLinearSourceProblem())
+        val invocation = SourceSetup.prepare(SourceSetupRequest(SourceAttachment(source, ProblemSettings()),
+            ExecutionOperation.SATISFY, FiniteEngine.FIXED))
+        val points = ArrayList<BigFraction>()
+
+        SourceSetup.execute(SourceExecutionRequest(invocation, ExecutionOptions(), nodeBudget = NodeBudget(100)),
+            SourceExecutionCallbacks(onLinearSourceIncumbent = { points += it.values.single() }))
+
+        assertEquals(listOf(BigFraction.ZERO), points)
+    }
+
+    @Test
     fun `relative tolerance should enumerate the discrete projection once per accepted point`() {
         val tolerance = SourceTolerance(relative = SemanticRational.of(BIG_ONE, bigIntOf(2L)))
         val source = assertNotNull(Mps.parse(
