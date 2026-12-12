@@ -16,6 +16,7 @@ import com.eignex.util.collections.MutableIntLongMap
 import com.eignex.util.numbers.CheckedLongOverflowException
 import com.eignex.util.numbers.addExact
 import com.eignex.util.numbers.mulExact
+import com.eignex.util.numbers.subExact
 
 // {0,½}-Chvátal–Gomory cuts (Caprara and Fischetti, "{0,½}-Chvátal–Gomory cuts", Math. Program. 1996,
 // https://doi.org/10.1007/BF02592196) over single integer rows and pairs. For `≤`-rows over `y_j = x_j − lo_j ≥ 0`,
@@ -111,17 +112,18 @@ internal class AggregationMirSeparator : CutSeparator {
         try {
             val coef = MutableIntLongMap()
             val order = IntArrayList()
-            var b = if (flip) -bound else bound
+            var b = if (flip) subExact(0L, bound) else bound
             for (k in lits.indices) {
                 val col = ctx.relaxation.boolColOf[Lit.variable(lits[k])]
                 if (col < 0) return
-                val w = if (flip) -weightOf(k) else weightOf(k)
+                val weight = weightOf(k)
+                val w = if (flip) subExact(0L, weight) else weight
                 if (!coef.containsKey(col)) order.add(col)
                 if (Lit.isPositive(lits[k])) {
                     coef.put(col, addExact(coef.getOrDefault(col, 0L), w))
                 } else {
-                    coef.put(col, addExact(coef.getOrDefault(col, 0L), -w))
-                    b = addExact(b, -w)
+                    coef.put(col, subExact(coef.getOrDefault(col, 0L), w))
+                    b = subExact(b, w)
                 }
                 loOf.put(col, 0L)
             }
@@ -150,11 +152,12 @@ internal class AggregationMirSeparator : CutSeparator {
         val cols = IntArray(k)
         val a = LongArray(k)
         try {
-            var b = if (flip) -row.bound else row.bound
+            var b = if (flip) subExact(0L, row.bound) else row.bound
             for (idx in 0 until k) {
                 val col = ctx.relaxation.intColOf[factor.vars[idx]]
                 if (col < 0) return
-                val coeff = if (flip) -row.coeff(idx) else row.coeff(idx)
+                val coefficient = row.coeff(idx)
+                val coeff = if (flip) subExact(0L, coefficient) else coefficient
                 cols[idx] = col
                 a[idx] = coeff
                 // A root-box endpoint of a column the model leaves open below is no global lower bound,
@@ -162,7 +165,7 @@ internal class AggregationMirSeparator : CutSeparator {
                 if (!ctx.statesLowerBound(factor.vars[idx])) return
                 val lo = ctx.rootDomain(factor.vars[idx]).min
                 loOf.put(col, lo)
-                b = addExact(b, -mulExact(coeff, lo))
+                b = subExact(b, mulExact(coeff, lo))
             }
             out.add(Row(cols, a, b))
         } catch (_: CheckedLongOverflowException) {
