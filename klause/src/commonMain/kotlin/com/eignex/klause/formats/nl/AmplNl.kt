@@ -11,6 +11,7 @@ import com.eignex.klause.ir.SourceSemantics
 import com.eignex.klause.ir.SourceSemanticsOwner
 import com.eignex.klause.ir.numericalOptimalityTolerance
 import com.eignex.klause.ir.numericalSourceTolerance
+import com.eignex.util.io.ByteSource
 import com.eignex.util.io.CharSource
 import com.eignex.util.io.StringCharSource
 import com.eignex.util.io.lineSequence
@@ -38,17 +39,21 @@ class AmplNlModel internal constructor(
     val sense: ObjectiveSense?,
 )
 
-/** Reads affine and polynomial models in ASCII and IEEE binary AMPL NL representations. */
+/** Reads affine and polynomial models in ASCII and IEEE binary `b` AMPL NL representations. */
 object AmplNl {
     /** Capture the supported declarations, constraints and objective in [text] under [overrides]. */
     fun parse(text: String, overrides: SemanticOverrides = SemanticOverrides()): AmplNlModel =
         parse(StringCharSource(text), overrides)
 
-    /** Capture an ASCII or IEEE binary AMPL NL file from [bytes]. */
+    /** Capture an ASCII or IEEE binary `b` AMPL NL file from [bytes]. */
     fun parse(bytes: ByteArray, overrides: SemanticOverrides = SemanticOverrides()): AmplNlModel {
         var remaining: ByteArray? = bytes
         return parseBytes(NlBytes { remaining.also { remaining = null } }, overrides)
     }
+
+    /** Read ASCII or IEEE binary `b` records from [source], leaving ownership with the caller. */
+    fun parse(source: ByteSource, overrides: SemanticOverrides = SemanticOverrides()): AmplNlModel =
+        parseBytes(NlBytes(source::next), overrides)
 
     /** Capture the AMPL problem from [source] under [overrides]. */
     fun parse(source: CharSource, overrides: SemanticOverrides = SemanticOverrides()): AmplNlModel {

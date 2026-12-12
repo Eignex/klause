@@ -10,8 +10,7 @@ import com.eignex.klause.ir.PolynomialRealProblem
 import com.eignex.klause.ir.SourceFormat
 import com.eignex.klause.solver.pipeline.OpenTheoryAssignment
 import com.eignex.klause.solver.pipeline.SourceAttachment
-import com.eignex.util.io.openTextFile
-import com.eignex.util.io.useSource
+import com.eignex.util.io.openBinaryFile
 import kotlin.time.TimeSource
 
 internal object AmplNlMode : CliMode {
@@ -24,7 +23,7 @@ internal object AmplNlMode : CliMode {
             val start = TimeSource.Monotonic.markNow()
             resetOutput()
             val overrides = common.sourceOverrides(amplNlSemantics)
-            val model = openTextFile(path).useSource { AmplNl.parse(it, overrides) }
+            val model = openBinaryFile(path).use { AmplNl.parse(it, overrides) }
             val elapsed = start.elapsedNow().inWholeMilliseconds
             val source = model.source
             if (source !is LinearSourceProblem) describeSource(source.semantics, emptyList(), common, analytic = true)

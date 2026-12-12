@@ -30,6 +30,7 @@ internal fun NlLines.readHeader(allowBinary: Boolean = false): NlHeader {
     val objectives = dimensions.count(2)
     if (objectives > 1) dimensions.error("multiple NL objectives are unsupported")
     val logical = dimensions.optionalCount(5)
+    if (logical > Int.MAX_VALUE - rows) dimensions.error("NL constraint index overflows")
 
     val nonlinear = read("nonlinear dimensions")
     val nonlinearRows = nonlinear.count(0)

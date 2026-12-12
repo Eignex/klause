@@ -285,7 +285,7 @@ internal class NlReader(
             ?: record.error("invalid suffix kind")
         val limit = when (kind and 3) {
             0 -> header.variables
-            1 -> header.rows
+            1 -> header.rows + header.logicalRows
             2 -> header.objectives
             else -> 1
         }
