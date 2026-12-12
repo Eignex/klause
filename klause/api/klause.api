@@ -2383,6 +2383,11 @@ public class com/eignex/klause/formats/FormatException : java/lang/RuntimeExcept
 	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/Throwable;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 }
 
+public final class com/eignex/klause/formats/MipFunctionSource {
+	public final fun getColumnNames ()Ljava/util/List;
+	public final fun getProblem ()Lcom/eignex/klause/ir/TranscendentalProblem;
+}
+
 public final class com/eignex/klause/formats/ProblemSerializer : kotlinx/serialization/KSerializer {
 	public static final field Companion Lcom/eignex/klause/formats/ProblemSerializer$Companion;
 	public fun <init> ()V
@@ -2882,7 +2887,11 @@ public final class com/eignex/klause/formats/lp/LpKt {
 }
 
 public final class com/eignex/klause/formats/lp/LpModel {
+	public final fun functionSource (Lcom/eignex/klause/ir/ProblemSettings;)Lcom/eignex/klause/formats/MipFunctionSource;
+	public static synthetic fun functionSource$default (Lcom/eignex/klause/formats/lp/LpModel;Lcom/eignex/klause/ir/ProblemSettings;ILjava/lang/Object;)Lcom/eignex/klause/formats/MipFunctionSource;
+	public final fun getHasFunctionConstraints ()Z
 	public final fun getRowNames ()Ljava/util/List;
+	public final fun getSemantics ()Lcom/eignex/klause/ir/EffectiveSourceSemantics;
 	public final fun getSource ()Lcom/eignex/klause/ir/LinearSourceProblem;
 }
 
@@ -2938,6 +2947,8 @@ public final class com/eignex/klause/formats/mps/MpsCompiled : com/eignex/klause
 }
 
 public final class com/eignex/klause/formats/mps/MpsCompilerKt {
+	public static final fun functionSource (Lcom/eignex/klause/formats/mps/MpsModel;Lcom/eignex/klause/ir/ProblemSettings;Lcom/eignex/klause/ir/SemanticOverrides;)Lcom/eignex/klause/formats/MipFunctionSource;
+	public static synthetic fun functionSource$default (Lcom/eignex/klause/formats/mps/MpsModel;Lcom/eignex/klause/ir/ProblemSettings;Lcom/eignex/klause/ir/SemanticOverrides;ILjava/lang/Object;)Lcom/eignex/klause/formats/MipFunctionSource;
 	public static final fun toProblem (Lcom/eignex/klause/formats/mps/MpsModel;Lcom/eignex/klause/ir/ProblemSettings;Lcom/eignex/klause/ir/SemanticOverrides;)Lcom/eignex/klause/formats/mps/MpsCompiled;
 	public static synthetic fun toProblem$default (Lcom/eignex/klause/formats/mps/MpsModel;Lcom/eignex/klause/ir/ProblemSettings;Lcom/eignex/klause/ir/SemanticOverrides;ILjava/lang/Object;)Lcom/eignex/klause/formats/mps/MpsCompiled;
 }
@@ -3004,6 +3015,7 @@ public final class com/eignex/klause/formats/mps/MpsModel {
 	public static synthetic fun copy$default (Lcom/eignex/klause/formats/mps/MpsModel;Ljava/lang/String;Lcom/eignex/klause/ir/ObjectiveSense;Lcom/eignex/klause/formats/mps/MpsObjective;Ljava/util/List;Ljava/util/List;Lcom/eignex/klause/ir/SourceSemantics;ILjava/lang/Object;)Lcom/eignex/klause/formats/mps/MpsModel;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getConstraints ()Ljava/util/List;
+	public final fun getHasFunctionConstraints ()Z
 	public final fun getName ()Ljava/lang/String;
 	public final fun getObjective ()Lcom/eignex/klause/formats/mps/MpsObjective;
 	public final fun getSemantics ()Lcom/eignex/klause/ir/SourceSemantics;

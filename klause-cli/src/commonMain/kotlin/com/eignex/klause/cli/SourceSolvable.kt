@@ -1,5 +1,6 @@
 package com.eignex.klause.cli
 
+import com.eignex.klause.formats.MipFunctionSource
 import com.eignex.klause.ir.BoolFoldDefinition
 import com.eignex.klause.ir.DefinitionHint
 import com.eignex.klause.ir.ObjectiveSense
@@ -203,4 +204,25 @@ internal fun preparedSourceSolvable(
         routingLpStats = routingLpStats,
         routingElapsedMs = routingElapsedMs,
     )
+}
+
+internal fun mipFunctionSolvable(
+    source: MipFunctionSource,
+    common: CommonOptions,
+    elapsedMs: Long,
+): Solvable {
+    val problem = source.problem
+    val integers = problem.intVarNames
+    val reals = problem.realVarNames
+    val render: (OpenTheoryAssignment) -> String = { point ->
+        buildString {
+            append("v")
+            for (name in source.columnNames) {
+                val integer = integers[name]
+                val value = if (integer != null) point.intValue(integer) else point.realValue(reals.getValue(name))
+                append(" $name=$value")
+            }
+        }
+    }
+    return attachedSourceSolvable(SourceAttachment(problem, common.config.problemSettings()), common, render, elapsedMs)
 }

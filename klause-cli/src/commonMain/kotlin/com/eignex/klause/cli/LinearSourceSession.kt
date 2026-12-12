@@ -56,6 +56,7 @@ internal abstract class LinearSourceSession(private val format: SourceFormat) : 
         semantics: EffectiveSourceSemantics,
         rowNames: List<String>,
         common: CommonOptions,
+        analytic: Boolean = false,
     ) {
         common.sourceSemantics = semantics
         println("c numericalSemantics=${linearNumericalSemantics(semantics)}")
@@ -64,6 +65,7 @@ internal abstract class LinearSourceSession(private val format: SourceFormat) : 
             semantics.declared.undeclaredIntegers != semantics.effective.undeclaredIntegers ||
                 semantics.declared.undeclaredReals != semantics.effective.undeclaredReals,
             rowNames,
+            analytic,
         )
     }
 
@@ -73,6 +75,7 @@ internal abstract class LinearSourceSession(private val format: SourceFormat) : 
             sourceWitness = { output.witness },
             effectiveDeclarations = output.effectiveDeclarations,
             rowNames = output.rowNames,
+            analytic = output.analytic,
             exactEnvelope = common.sourceOptions.linearToleranceEnvelope,
             format = format,
         )
@@ -82,6 +85,7 @@ internal abstract class LinearSourceSession(private val format: SourceFormat) : 
 private class LinearSourceOutputState(
     val effectiveDeclarations: Boolean = false,
     val rowNames: List<String> = emptyList(),
+    val analytic: Boolean = false,
 ) {
     var witness: LinearSourceWitness? = null
 }
@@ -101,6 +105,7 @@ internal class LinearSourceOutput(
     private val rowNames: List<String> = emptyList(),
     private val exactEnvelope: Boolean = false,
     private val format: SourceFormat = SourceFormat.MPS,
+    private val analytic: Boolean = false,
 ) : BufferedBestOutput() {
     private fun exactSourceWitness(): Boolean? = sourceWitness()?.exact
 
@@ -198,7 +203,7 @@ internal class LinearSourceOutput(
 
         Verdict.UNSATISFIABLE -> "s UNSATISFIABLE"
 
-        Verdict.UNBOUNDED -> if (quadratic is QuadraticOptimizationResult.Unbounded && best != null) {
+        Verdict.UNBOUNDED -> if ((analytic || quadratic is QuadraticOptimizationResult.Unbounded) && best != null) {
             "s UNBOUNDED"
         } else "s UNKNOWN"
         Verdict.UNKNOWN -> "s UNKNOWN"

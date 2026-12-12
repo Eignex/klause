@@ -180,6 +180,7 @@ object Mps {
         val semiColumns = vars.filter { it.semiRange }.mapTo(HashSet()) { it.name }
         val ordered = orderedSets?.finish(semiColumns)
         val generalConstraints = general?.finish().orEmpty()
+        val functions = general?.functions.orEmpty()
         for (constraint in generalConstraints) {
             for (name in constraint.binaryColumns) {
                 val variable = varByName.getValue(name)
@@ -187,8 +188,10 @@ object Mps {
                 variable.integer = true
             }
         }
-        val extensions = if (ordered != null || semiColumns.isNotEmpty() || generalConstraints.isNotEmpty()) {
-            MpsExtensions(semiColumns, ordered?.orderedSets.orEmpty(), generalConstraints)
+        val hasExtensions = ordered != null || semiColumns.isNotEmpty() || generalConstraints.isNotEmpty() ||
+            functions.isNotEmpty()
+        val extensions = if (hasExtensions) {
+            MpsExtensions(semiColumns, ordered?.orderedSets.orEmpty(), generalConstraints, functions.toList())
         } else null
         return build(name, sense, rows, vars, objectiveRow, keepDecimals)
             .withParseOverrides(semanticOverrides).withExtensions(extensions).withQuadratics(quadratics?.finish())

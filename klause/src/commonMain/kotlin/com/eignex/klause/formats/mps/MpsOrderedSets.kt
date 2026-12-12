@@ -1,5 +1,6 @@
 package com.eignex.klause.formats.mps
 
+import com.eignex.klause.formats.MipFunctionalConstraint
 import com.eignex.klause.formats.MipGeneralRelation
 import com.eignex.klause.formats.MipOrderedSet
 import com.eignex.util.numbers.BigFraction
@@ -8,6 +9,7 @@ internal class MpsExtensions(
     val semiColumns: Set<String>,
     val orderedSets: List<MipOrderedSet>,
     val general: List<MipGeneralRelation> = emptyList(),
+    val functions: List<MipFunctionalConstraint> = emptyList(),
 )
 
 internal class MpsOrderedSets {
