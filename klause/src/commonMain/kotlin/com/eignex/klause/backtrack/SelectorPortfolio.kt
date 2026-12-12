@@ -2,6 +2,7 @@ package com.eignex.klause.backtrack
 
 import com.eignex.klause.backtrack.selector.ValueSelector
 import com.eignex.klause.backtrack.selector.VariableSelector
+import com.eignex.klause.backtrack.selector.ActivityBasedSearch
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.solver.Sample
@@ -40,6 +41,8 @@ internal class SelectorPortfolio(
     private var currentArm: Int = bandit.choose()
     private var conflicts: Int = 0
     private var solutionsFound: Int = 0
+    private var observedSession: PropagationSession? = null
+    private val suspectInts = intArrayOf(101, 216, 239, 241, 273)
 
     val current: Arm get() = arms[currentArm]
 
@@ -48,21 +51,53 @@ internal class SelectorPortfolio(
     val variableSelector: VariableSelector = object : VariableSelector {
         // The portfolio drives arm switching across a single search; not reused across solves.
         override fun fresh() = this
-        override fun pick(session: PropagationSession, rng: Random) = current.variableSelector.pick(session, rng)
+        override fun onSessionCreated(session: PropagationSession) {
+            if (session.explanationState.integerCascadeTrace != null) observedSession = session
+        }
+
+        override fun pick(session: PropagationSession, rng: Random): VarRef? {
+            val state = session.explanationState
+            val trace = state.integerCascadeTrace?.takeIf {
+                it.observesSelector() && state.currentLevel == 0 && state.undoTop == 0
+            }
+            val selector = current.variableSelector
+            selector.observeDiagnosticPick(trace != null)
+            val pick = selector.pick(session, rng)
+            if (trace != null) {
+                trace.selector(state, "kind=pick arm=${current.label} picked=$pick " +
+                    selector.diagnosticPick(session, suspectInts))
+                selector.observeDiagnosticPick(false)
+            }
+            return pick
+        }
         override fun onConflict(varRef: VarRef) {
             conflicts++
+            recordNativeConflict(varRef, intArrayOf(), "")
             current.variableSelector.onConflict(varRef)
         }
         override fun onConflict(varRef: VarRef?, conflict: BranchingConflict) {
             conflicts++
+            recordNativeConflict(varRef, conflict.ints, "")
             current.variableSelector.onConflict(varRef, conflict)
         }
         override fun onConflict(varRef: VarRef, unsat: PropagationResult.Unsat) {
             conflicts++
+            recordNativeConflict(varRef, unsat.conflictInts, unsat.conflictFactors.joinToString(","))
             current.variableSelector.onConflict(varRef, unsat)
         }
         override fun onCommit(varRef: VarRef) = current.variableSelector.onCommit(varRef)
-        override fun onPropagation(implied: PropagationResult.Implied) = current.variableSelector.onPropagation(implied)
+        override fun onPropagation(implied: PropagationResult.Implied) {
+            val state = observedSession?.explanationState
+            val trace = state?.integerCascadeTrace
+            if (state != null && trace?.observesSelector() == true && current.variableSelector is ActivityBasedSearch) {
+                val changed = ArrayList<Int>()
+                implied.forEachInt { id, _ -> if (id in suspectInts) changed.add(id) }
+                if (changed.isNotEmpty()) {
+                    trace.selector(state, "kind=propagation arm=${current.label} ints=${changed.joinToString(",")}")
+                }
+            }
+            current.variableSelector.onPropagation(implied)
+        }
         override fun onSolution(snapshot: Sample) {
             solutionsFound++
             current.variableSelector.onSolution(snapshot)
@@ -88,10 +123,26 @@ internal class SelectorPortfolio(
 
     private fun updateAndSwitch() {
         val reward = rewardFn(RunStats(conflicts, solutionsFound))
+        val previous = current.label
         bandit.update(currentArm, reward)
         currentArm = bandit.choose()
+        val state = observedSession?.explanationState
+        val trace = state?.integerCascadeTrace
+        if (state != null && trace?.observesSelector() == true) {
+            trace.selector(state, "kind=switch previous=$previous next=${current.label} reward=$reward " +
+                "conflicts=$conflicts solutions=$solutionsFound snapshot=${bandit.snapshot()}")
+        }
         conflicts = 0
         solutionsFound = 0
+    }
+
+    private fun recordNativeConflict(variable: VarRef?, ints: IntArray, factors: String) {
+        val state = observedSession?.explanationState ?: return
+        val trace = state.integerCascadeTrace ?: return
+        if (trace.observesSelector()) {
+            trace.selector(state, "kind=native-conflict arm=${current.label} decision=$variable " +
+                "ints=${ints.joinToString(",")} factors=$factors")
+        }
     }
 
     companion object {
