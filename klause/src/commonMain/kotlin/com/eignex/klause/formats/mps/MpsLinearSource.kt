@@ -11,6 +11,7 @@ import com.eignex.klause.ir.LinearSourceVariable
 import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceFormat
+import com.eignex.klause.ir.SourceMagnitudes
 import com.eignex.klause.solver.validation.LinearSourceCheck
 import com.eignex.klause.solver.validation.LinearSourceWitness
 import com.eignex.klause.solver.validation.checkLinearSourceWitness
@@ -28,6 +29,7 @@ fun MpsModel.toLinearSourceProblem(
     cancellation: ExecutionControl = ExecutionControl.Never,
 ): LinearSourceProblem? {
     if (cancellation()) return null
+    if (isQuadratic) throw MpsLoweringException("quadratic terms require MpsModel.toProblem")
     return captureLinearSource(resolveCapture(semanticOverrides), cancellation)
 }
 
@@ -53,33 +55,7 @@ internal fun MpsModel.captureLinearSource(
     val bounds = effectiveVariableBounds(policy, numbers, cancellation, binaryNames) ?: return null
     val magnitudes = policy.effectiveMpsMagnitudes()
     val infinite = magnitudes.infiniteBound.toBigFraction()
-    val small = magnitudes.smallCoefficient.toBigFraction()
-    val large = magnitudes.largeCoefficient?.toBigFraction()
-    val dropsSmall = small.signum() > 0
-    val smallBelowOne = small < BigFraction.ONE
-    val negativeSmall = small.negated()
-    val negativeLarge = large?.negated()
-
-    // Null drops a coefficient the policy reads as zero; a zero threshold keeps every written term.
-    fun retained(fraction: BigFraction, column: Int, row: String): SemanticRational? {
-        if (large == null && !dropsSmall) return SemanticRational.fromFraction(fraction)
-        val sign = fraction.signum()
-        val limit = if (sign < 0) negativeLarge else large
-        if (limit != null && (if (sign < 0) fraction <= limit else fraction >= limit)) {
-            throw MpsLoweringException(
-                "coefficient of '${variables[column].name}' in row '$row' reaches the large coefficient threshold " +
-                    "$large; raise or lift it with `largeCoefficient` " +
-                    "(--source-large-coefficient <N>|none)",
-            )
-        }
-        val drop = when {
-            !dropsSmall -> false
-            smallBelowOne && fraction.den === BIG_ONE -> sign == 0
-            sign < 0 -> fraction >= negativeSmall
-            else -> fraction <= small
-        }
-        return if (drop) null else SemanticRational.fromFraction(fraction)
-    }
+    val coefficients = MpsRowCoefficientPolicy(magnitudes)
     val declarations = ArrayList<LinearSourceVariable>(variables.size)
     val extensionRows = ArrayList<LinearSourceExtension>()
     val semiColumns = extensions?.semiColumns.orEmpty()
@@ -117,8 +93,7 @@ internal fun MpsModel.captureLinearSource(
             cancellation.charge(1L)
             if (cancellation()) return null
             val fraction = if (decimals == null) row.coeffs[entry].binaryMpsFraction() else decimals[entry].fraction
-            val coefficient = retained(fraction, row.indices[entry],
-                row.name) ?: continue
+            val coefficient = coefficients.retained(fraction, variables[row.indices[entry]].name, row.name) ?: continue
             terms += LinearSourceTerm(row.indices[entry], coefficient)
         }
         val (lower, upper) = numbers?.constraintBounds?.get(index)
@@ -195,6 +170,36 @@ private fun MpsModel.captureExtensions(
         }
     }
     return true
+}
+
+internal class MpsRowCoefficientPolicy(magnitudes: SourceMagnitudes) {
+    private val small = magnitudes.smallCoefficient.toBigFraction()
+    private val large = magnitudes.largeCoefficient?.toBigFraction()
+    private val dropsSmall = small.signum() > 0
+    private val smallBelowOne = small < BigFraction.ONE
+    private val negativeSmall = small.negated()
+    private val negativeLarge = large?.negated()
+
+    // Null represents a coefficient the source policy reads as zero.
+    fun retained(fraction: BigFraction, term: String, row: String): SemanticRational? {
+        if (large == null && !dropsSmall) return SemanticRational.fromFraction(fraction)
+        val sign = fraction.signum()
+        val limit = if (sign < 0) negativeLarge else large
+        if (limit != null && (if (sign < 0) fraction <= limit else fraction >= limit)) {
+            throw MpsLoweringException(
+                "coefficient of '$term' in row '$row' reaches the large coefficient threshold " +
+                    "$large; raise or lift it with `largeCoefficient` " +
+                    "(--source-large-coefficient <N>|none)",
+            )
+        }
+        val drop = when {
+            !dropsSmall -> false
+            smallBelowOne && fraction.den === BIG_ONE -> sign == 0
+            sign < 0 -> fraction >= negativeSmall
+            else -> fraction <= small
+        }
+        return if (drop) null else SemanticRational.fromFraction(fraction)
+    }
 }
 
 private fun Map<String, Int>.extensionColumn(name: String, record: String): Int =

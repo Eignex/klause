@@ -273,6 +273,12 @@ class MpsModel(
     internal var extensions: MpsExtensions? = null
         private set
 
+    internal var quadratics: MpsQuadraticSections? = null
+        private set
+
+    /** Whether the source contains quadratic objective or row terms. */
+    val isQuadratic: Boolean get() = quadratics != null
+
     internal val captureOverrides: SemanticOverrides get() = parseOverrides ?: SemanticOverrides()
 
     internal fun resolveCapture(overrides: SemanticOverrides): EffectiveSourceSemantics =
@@ -295,6 +301,7 @@ class MpsModel(
     }
 
     internal fun withExtensions(extensions: MpsExtensions?): MpsModel = apply { this.extensions = extensions }
+    internal fun withQuadratics(sections: MpsQuadraticSections?): MpsModel = apply { quadratics = sections }
 
     internal fun withParseOverrides(overrides: SemanticOverrides): MpsModel = apply { parseOverrides = overrides }
 
@@ -325,7 +332,7 @@ class MpsModel(
         sourceNumbers()?.reconciled(objective, variables, constraints)?.let(copy::withSourceNumbers)
         sourceBinaryRanges()?.reconciled(variables)?.let(copy::withBinaryRanges)
         parseOverrides?.let(copy::withParseOverrides)
-        copy.withExtensions(extensions)
+        copy.withExtensions(extensions).withQuadratics(quadratics)
         return copy
     }
 
@@ -338,7 +345,7 @@ class MpsModel(
     override fun equals(other: Any?): Boolean = other is MpsModel &&
         name == other.name && sense == other.sense && objective == other.objective &&
         variables == other.variables && constraints == other.constraints && semantics == other.semantics &&
-        captureOverrides == other.captureOverrides && extensions == other.extensions
+        captureOverrides == other.captureOverrides && extensions == other.extensions && quadratics == other.quadratics
 
     override fun hashCode(): Int {
         var result = name.hashCode()
@@ -348,7 +355,9 @@ class MpsModel(
         result = 31 * result + constraints.hashCode()
         result = 31 * result + semantics.hashCode()
         result = 31 * result + captureOverrides.hashCode()
-        return extensions?.let { 31 * result + it.hashCode() } ?: result
+        extensions?.let { result = 31 * result + it.hashCode() }
+        quadratics?.let { result = 31 * result + it.hashCode() }
+        return result
     }
 
     override fun toString(): String =

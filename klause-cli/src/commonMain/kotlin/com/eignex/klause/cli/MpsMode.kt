@@ -4,8 +4,14 @@ import com.eignex.klause.formats.mps.Mps
 import com.eignex.klause.formats.mps.MpsModel
 import com.eignex.klause.formats.mps.mpsSemantics
 import com.eignex.klause.formats.mps.toLinearSourceProblem
+import com.eignex.klause.formats.mps.toProblem
 import com.eignex.klause.ir.LinearSourceProblem
+import com.eignex.klause.ir.ObjectiveSense
+import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.klause.ir.SourceFormat
+import com.eignex.klause.solver.objective.toQuadraticObjectiveSpec
+import com.eignex.klause.solver.pipeline.OpenTheoryAssignment
+import com.eignex.klause.solver.pipeline.SourceAttachment
 import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.util.io.openTextFile
 import com.eignex.util.io.useSource
@@ -22,6 +28,13 @@ internal object MpsMode : CliMode {
             resetOutput()
             val overrides = common.sourceOverrides(mpsSemantics)
             val parsed = openTextFile(path).useSource { Mps.parse(it, overrides) }
+            if (parsed.isQuadratic) {
+                val elapsed = start.elapsedNow().inWholeMilliseconds
+                val policy = parsed.semantics.resolve(overrides)
+                describeSource(policy, emptyList(), common)
+                if (policy.relaxesFeasibility) return interruptedSolvable(TerminationReason.Unsupported, elapsed)
+                return quadraticSolvable(parsed, common, overrides, elapsed)
+            }
             return common.routingPreparationCancellation().use { scope ->
                 val stop = scope.control
                 val source = parsed.toLinearSourceProblem(cancellation = stop) ?: return interruptedSolvable(
@@ -33,6 +46,26 @@ internal object MpsMode : CliMode {
             }
         }
     }
+}
+
+private fun quadraticSolvable(
+    parsed: MpsModel,
+    common: CommonOptions,
+    overrides: SemanticOverrides,
+    elapsedMs: Long,
+): Solvable {
+    val compiled = parsed.toProblem(common.config.problemSettings(), overrides)
+    fun render(point: OpenTheoryAssignment): String = buildString {
+        append("v")
+        for (column in compiled.columns) {
+            val value = if (column.real) point.realValue(column.id) else point.intValue(column.id)
+            append(" ${column.name}=$value")
+        }
+    }
+    return attachedSourceSolvable(SourceAttachment(compiled.model), common, ::render, elapsedMs,
+        sense = if (compiled.maximize) ObjectiveSense.MAXIMIZE else ObjectiveSense.MINIMIZE,
+        quadraticObjective = compiled.objective?.toQuadraticObjectiveSpec(),
+        renderFinite = { render(OpenTheoryAssignment.Sampled(it)) })
 }
 
 // A dropped entry changes the rows every engine and check reads, so the caller learns how many went and how
