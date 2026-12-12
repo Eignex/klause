@@ -62,11 +62,7 @@ internal class FiniteComponentIncumbent(
         checkSource: (Sample, ExecutionControl) -> Boolean,
     ): FiniteComponentOffer? {
         val width = boolCount.toLong() + problem.numIntVars
-        if (width > Int.MAX_VALUE || problem.numRealVars != 0 || problem.intBounds.hasOpenSides ||
-            problem.factorProjections?.nativePropagation == false ||
-            problem.factorProjections?.builtInRelaxation == false ||
-            nodeAllowance <= 0L
-        ) return null
+        if (!applicable(problem) || nodeAllowance <= 0L) return null
         val work = minOf(budget.remaining() / 16L, WORK_LIMIT)
         if (work <= 0L || cancellation()) return null
         val started = TimeSource.Monotonic.markNow()
@@ -458,11 +454,17 @@ internal class FiniteComponentIncumbent(
             onPropagationWork = { visits = it }, onWork = token::charge) is Verification.Accepted && !token()
     }
 
-    private companion object {
-        const val UNFIXED: Byte = 0
-        const val FIXED_TRUE: Byte = 1
-        const val FIXED_FALSE: Byte = -1
-        const val WORK_LIMIT = 40_000L * LP_WORK_PER_NODE
-        const val NODE_LIMIT = 2_000L
+    companion object {
+        fun applicable(problem: BakedProblem): Boolean =
+            problem.numBoolVars.toLong() + problem.numIntVars <= Int.MAX_VALUE &&
+                problem.numRealVars == 0 && !problem.intBounds.hasOpenSides &&
+                problem.factorProjections?.nativePropagation != false &&
+                problem.factorProjections?.builtInRelaxation != false
+
+        private const val UNFIXED: Byte = 0
+        private const val FIXED_TRUE: Byte = 1
+        private const val FIXED_FALSE: Byte = -1
+        private const val WORK_LIMIT = 40_000L * LP_WORK_PER_NODE
+        private const val NODE_LIMIT = 2_000L
     }
 }
