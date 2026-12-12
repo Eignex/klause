@@ -83,6 +83,12 @@ internal class LpDirectionalHistory(
 
     val traceVisit: Long get() = stamp
 
+    fun usesOpeningProbe(variable: VarRef): Boolean {
+        val samples = gains[variable] ?: return false
+        fun used(side: Direction): Boolean = side.origin == 2 || side.previousOrigin == 2
+        return used(samples.down) || used(samples.up)
+    }
+
     fun traceEvidence(variable: VarRef): String {
         val samples = gains[variable] ?: return "-"
         fun direction(side: Direction): String =

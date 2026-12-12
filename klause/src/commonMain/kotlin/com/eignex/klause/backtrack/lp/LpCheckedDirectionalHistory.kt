@@ -37,6 +37,7 @@ internal class LpCheckedDirectionalHistory(
     private var scopeCutoff = Double.NaN
     private var cutoff = Double.NaN
     private var expectedFirst: SearchDecision? = null
+    private var expectedSideApplied = false
     private var proposedVariable: VarRef? = null
     private var expectedVariableAlternatives: List<SearchDecision>? = null
     private var traceOpening = false
@@ -114,8 +115,8 @@ internal class LpCheckedDirectionalHistory(
         expectedVariableAlternatives = null
         if (cancelled()) return
         if (decision === expected) {
-            report(if (apply) "SIDE_COMMIT_CHANGED" else "SIDE_COMMIT_WITHHELD")
-            println("c entered-side ${tracePoint()} apply=$apply $traceSideEvidence")
+            report(if (expectedSideApplied) "SIDE_COMMIT_CHANGED" else "SIDE_COMMIT_WITHHELD")
+            println("c entered-side ${tracePoint()} apply=$expectedSideApplied $traceSideEvidence")
         }
         if (variableAlternatives?.any { decision === it } == true) {
             report(if (apply && APPLY_VARIABLE) "VARIABLE_COMMIT_CHANGED" else "VARIABLE_COMMIT_WITHHELD")
@@ -270,8 +271,10 @@ internal class LpCheckedDirectionalHistory(
         if (duplicate) return alternatives
         report("SIDE_PROPOSAL")
         traceSideEvidence = "variable=$variable ${history.traceEvidence(variable)}"
-        expectedFirst = if (apply) second else first
-        return if (apply) listOf(second, first) else alternatives
+        val applySide = apply && (APPLY_OPENING_SIDE || !history.usesOpeningProbe(variable))
+        expectedSideApplied = applySide
+        expectedFirst = if (applySide) second else first
+        return if (applySide) listOf(second, first) else alternatives
     }
 
     private fun side(variable: VarRef, decision: SearchDecision, split: Double): Boolean? =
@@ -438,6 +441,7 @@ internal class LpCheckedDirectionalHistory(
     private fun report(stage: String) = observe("NUMERICAL_CHECKED_HISTORY_" + stage)
 
     private companion object {
+        const val APPLY_OPENING_SIDE = true
         const val APPLY_VARIABLE = true
         const val WORK_SHARE = 32L
         const val TARGET_WORK = 8L
