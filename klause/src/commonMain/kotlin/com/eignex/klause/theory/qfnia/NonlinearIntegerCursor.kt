@@ -407,7 +407,7 @@ internal class NonlinearIntegerCursor(
 private fun integerNear(value: AlgebraicReal, arithmetic: PolynomialArithmetic): BigInt =
     AlgebraicArithmetic(arithmetic).ceilInteger(value)
 
-private fun sourceIntegerHints(formula: PolynomialRealFormula, arithmetic: PolynomialArithmetic): List<BigInt> =
+internal fun sourceIntegerHints(formula: PolynomialRealFormula, arithmetic: PolynomialArithmetic): List<BigInt> =
     arithmetic.execution.operation {
         val hints = linkedSetOf<BigInt>()
         val formulas = ArrayDeque<PolynomialRealFormula>()

@@ -49,12 +49,13 @@ import kotlin.time.Duration
 
 class NativeSourceExecutionTest : RuntimeInitializedTest() {
     @Test
-    fun `numerical FlatZinc should leave an unsupported open integer product undecided`() {
+    fun `numerical FlatZinc should refute a contradictory finite peer with floating LP authority`() {
         val request = openIntegerProductRequest(tolerance = null)
 
-        val result = SourceSetup.execute(request)
+        val execution = assertIs<SourceExecutionResult.Polynomial>(SourceSetup.execute(request))
+        val result = assertIs<OpenTheoryResult.Unsat>(execution.result.result)
 
-        assertEquals(TerminationReason.Unsupported, assertIs<SourceExecutionResult.Declined>(result).reason)
+        assertEquals(0.0, result.stats.lp.exactFarkasRay.attempts.sum)
     }
 
     @Test
@@ -63,12 +64,108 @@ class NativeSourceExecutionTest : RuntimeInitializedTest() {
 
         val execution = assertIs<SourceExecutionResult.Polynomial>(SourceSetup.execute(request))
 
-        assertIs<OpenTheoryResult.Unsat>(execution.result.result)
+        val result = assertIs<OpenTheoryResult.Unsat>(execution.result.result)
+
+        assertTrue(result.stats.lp.exactFarkasRay.attempts.sum > 0.0)
     }
 
-    private fun openIntegerProductRequest(tolerance: SourceTolerance?): SourceExecutionRequest {
-        val source = parseFlatZinc(
-            """
+    @Test
+    fun `numerical FlatZinc should find integral factors with open bounds`() {
+        val request = openIntegerProductRequest(null, """
+            var int: x;
+            var int: y;
+            constraint int_times(x, y, 6);
+            solve satisfy;
+        """.trimIndent())
+
+        val execution = assertIs<SourceExecutionResult.Polynomial>(SourceSetup.execute(request))
+        val assignment = assertIs<OpenTheoryResult.Sat>(execution.result.result).assignment
+
+        assertEquals(6L, assignment.intValue(0).toLong() * assignment.intValue(1).toLong())
+    }
+
+    @Test
+    fun `numerical FlatZinc should find an integral root with open bounds`() {
+        val request = openIntegerProductRequest(null, """
+            var int: x;
+            constraint int_pow(x, 2, 9);
+            solve satisfy;
+        """.trimIndent())
+
+        val execution = assertIs<SourceExecutionResult.Polynomial>(SourceSetup.execute(request))
+        val assignment = assertIs<OpenTheoryResult.Sat>(execution.result.result).assignment
+
+        assertTrue(assignment.intValue(0) in setOf("-3", "3"))
+    }
+
+    @Test
+    fun `numerical open integers should accept a checked rounded real completion`() {
+        val request = openIntegerProductRequest(null, """
+            var int: x;
+            var int: y;
+            var 0.0..1.0: r;
+            constraint int_times(x, y, 1);
+            constraint float_lin_eq([3.0], [r], 1.0);
+            solve satisfy;
+        """.trimIndent())
+
+        val execution = assertIs<SourceExecutionResult.Polynomial>(SourceSetup.execute(request))
+        val assignment = assertIs<OpenTheoryResult.Sat>(execution.result.result).assignment
+
+        assertTrue(kotlin.math.abs(3.0 * assignment.realValue(0).toDouble() - 1.0) <= 1e-7)
+    }
+
+    @Test
+    fun `numerical open integers should respect the strict real source margin`() {
+        val request = openIntegerProductRequest(null, """
+            var int: x;
+            var int: y;
+            var 0.9999999..0.9999999: r;
+            constraint int_times(x, y, 1);
+            constraint float_lt(r, 1.0);
+            solve satisfy;
+        """.trimIndent(), NodeBudget(12))
+
+        val execution = assertIs<SourceExecutionResult.Polynomial>(SourceSetup.execute(request))
+
+        assertIs<OpenTheoryResult.Unknown>(execution.result.result)
+    }
+
+    @Test
+    fun `numerical open integer search should continue past a deferred finite peer`() {
+        val request = openIntegerProductRequest(null, """
+            var int: x;
+            var 2..4: a;
+            constraint int_pow(x, 2, a);
+            constraint nvalue(2, [a,2,4]);
+            solve satisfy;
+        """.trimIndent())
+
+        val execution = assertIs<SourceExecutionResult.Polynomial>(SourceSetup.execute(request))
+        val assignment = assertIs<OpenTheoryResult.Sat>(execution.result.result).assignment
+
+        assertEquals("4", assignment.intValue(1))
+        assertTrue(assignment.intValue(0) in setOf("-2", "2"))
+    }
+
+    @Test
+    fun `an exhausted open candidate allowance should leave the source undecided`() {
+        val budget = NodeBudget(12)
+        val request = openIntegerProductRequest(null, """
+            var int: x;
+            constraint int_pow(x, 2, 2);
+            solve satisfy;
+        """.trimIndent(), budget)
+
+        val execution = assertIs<SourceExecutionResult.Polynomial>(SourceSetup.execute(request))
+
+        assertIs<OpenTheoryResult.Unknown>(execution.result.result)
+        assertTrue(budget.exhausted())
+    }
+
+    private fun openIntegerProductRequest(
+        tolerance: SourceTolerance?,
+        text: String = """
             var int: x;
             var int: y;
             var -10..10: a;
@@ -79,7 +176,11 @@ class NativeSourceExecutionTest : RuntimeInitializedTest() {
             constraint int_lin_le([1,1,1], [a,b,c], 0);
             constraint int_lin_le([-1,-1,-1], [a,b,c], -1);
             solve satisfy;
-            """.trimIndent(),
+        """.trimIndent(),
+        nodeBudget: NodeBudget? = null,
+    ): SourceExecutionRequest {
+        val source = parseFlatZinc(
+            text,
             semanticOverrides = SemanticOverrides(
                 undeclaredIntegers = BoundsOverride(BoundOverride.Open, BoundOverride.Open),
                 feasibilityTolerance = tolerance,
@@ -101,6 +202,7 @@ class NativeSourceExecutionTest : RuntimeInitializedTest() {
             invocation,
             NonlinearIntegerTheoryParams(
                 polynomial = PolynomialTheoryParams(strategy = PolynomialStrategyParams(backtrack = backtrack)),
+                nodeBudget = nodeBudget,
             ),
         )
     }

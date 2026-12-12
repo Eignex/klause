@@ -147,9 +147,17 @@ finite-box exhaustion, including exhaustion of nonempty root sets, claims UNSAT.
 
 With a finite peer, shared traversal can refute the source when every finite
 branch has a proof under its own conditions. An undecided nonlinear completion
-leaves that branch unresolved. Source execution admits this native search only
-under exact feasibility semantics. A positive-tolerance source whose open
-integer relations require this route returns `UNKNOWN`.
+leaves that branch unresolved.
+
+Positive-tolerance FlatZinc sources use numerical nonlinear integer satisfaction.
+Backtracking owns the finite peer, when present, and supplies its Boolean values
+and pinned integers. Arithmetic reads mandatory integer bounds and checks integer
+tuples against the source formula. Tuples expand from source constants and
+integer bounds, under the invocation's work and node allowances. Any residual
+continuous completion and finite-peer LP run in floating point. A checked
+integral tuple and its completed coordinates supply the witness. Exhausting an
+open candidate window leaves the result undecided. Real constraints whose
+source slack exceeds the nominal arithmetic model withhold arithmetic refutations.
 
 #### Quadratic objectives
 
