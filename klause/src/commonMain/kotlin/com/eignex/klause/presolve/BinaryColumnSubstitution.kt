@@ -153,7 +153,7 @@ internal object BinaryColumnSubstitution {
         val rows: Array<Linear?>,
         val channels: IntArray,
         val normalizedBound: Array<Long?>,
-        val occurrence: IntOccurrence,
+        val occurrence: SharedIntOccurrence,
     )
 
     private fun eligibility(
@@ -175,7 +175,7 @@ internal object BinaryColumnSubstitution {
             if (row != null) normalizedBound[i] = normalizedBound(row)
             if (channels[i] != Lit.NONE) normalizedBound[i] = 0L
         }
-        val occurrence = intOccurrence(factors, numIntVars)
+        val occurrence = SharedIntOccurrence.build(factors, numIntVars)
         disqualifyToFixpoint(factors, substitutable, normalizedBound, occurrence)
         return Eligibility(substitutable, rows, channels, normalizedBound, occurrence)
     }
@@ -185,7 +185,7 @@ internal object BinaryColumnSubstitution {
         factors: Array<Factor>,
         substitutable: BooleanArray,
         normalizedBound: Array<Long?>,
-        occurrence: IntOccurrence,
+        occurrence: SharedIntOccurrence,
     ) {
         val pending = IntArrayList()
         fun disqualify(v: Int) {
@@ -264,24 +264,6 @@ internal object BinaryColumnSubstitution {
             if (a < 0L) bound = addExactOrNull(bound, negateOrNull(a) ?: return null) ?: return null
         }
         return bound
-    }
-
-    private fun intOccurrence(factors: Array<Factor>, numIntVars: Int): IntOccurrence {
-        val offsets = IntArray(numIntVars + 1)
-        for (f in factors) for (v in f.intVars) offsets[v + 1]++
-        for (v in 0 until numIntVars) offsets[v + 1] += offsets[v]
-        val cursor = offsets.copyOf()
-        val flat = IntArray(offsets[numIntVars])
-        for (i in factors.indices) for (v in factors[i].intVars) flat[cursor[v]++] = i
-        return IntOccurrence(offsets, flat)
-    }
-
-    private class IntOccurrence(val offsets: IntArray, val flat: IntArray) {
-        fun count(v: Int): Int = offsets[v + 1] - offsets[v]
-
-        inline fun forEach(v: Int, action: (Int) -> Unit) {
-            for (i in offsets[v] until offsets[v + 1]) action(flat[i])
-        }
     }
 
     private fun negateOrNull(a: Long): Long? = if (a == Long.MIN_VALUE) null else -a

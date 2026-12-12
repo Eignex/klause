@@ -136,6 +136,35 @@ class SourceRebuildTest {
     }
 
     @Test
+    fun `a quotient should clamp a numerator that exceeds Long`() {
+        val ints = longArrayOf(0, Long.MIN_VALUE)
+
+        quotient(divisor = 1, roundDown = true, clamp = 5).rebuildInto(BooleanArray(0), ints)
+
+        assertEquals(5L, ints[0])
+    }
+
+    @Test
+    fun `sample reconstruction should retain a quotient outside Long`() {
+        val sample = Sample(booleanArrayOf(), longArrayOf(0, Long.MIN_VALUE))
+        val lift = assertNotNull(quotient(divisor = 1, roundDown = true).asSampleLift())
+
+        val restored = lift(sample)
+
+        assertEquals(bigIntOf(Long.MAX_VALUE) + bigIntOf(4), restored.exactIntValue(0))
+    }
+
+    @Test
+    fun `sample reconstruction should retain an affine value outside Long`() {
+        val sample = Sample(booleanArrayOf(), longArrayOf(0, Long.MAX_VALUE))
+        val rebuild = SourceRebuilds(listOf(RebuildStep.AffineValue(0, 1, intArrayOf(1), longArrayOf(1), 1)))
+
+        val restored = assertNotNull(rebuild.asSampleLift())(sample)
+
+        assertEquals(bigIntOf(Long.MAX_VALUE) + BIG_ONE, restored.exactIntValue(0))
+    }
+
+    @Test
     fun `a quotient should round the same way at arbitrary precision`() {
         val ints = arrayOf(BIG_ZERO, bigIntOf(6))
 

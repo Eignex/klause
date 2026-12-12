@@ -84,6 +84,9 @@ Singleton projection meters occurrence construction, row specialization, candida
 and rewrite scans through the invocation token in both lanes. It polls at bounded
 strides and before publishing each row with its reconstruction; an interrupted
 occurrence index supplies no projection, and completed rows survive a later stop.
+Both lanes share the row scan. A closed relaxing side pins the projected column
+at its domain endpoint and shifts the row bound. An open relaxing side removes
+the inequality and reconstructs the projected column from the remaining terms.
 
 ### Structural reductions
 
@@ -178,9 +181,15 @@ Reconstruction restores their truth after integer reconstruction and
 before source checking, and excludes them from direct search/definition hints.
 Duplicate-column merging replaces matching linear columns by their representable
 sum; an unrepresentable sum declines the merge, and a call that declines every
-merge leaves the model unchanged. Reconstruction computes the feasible split
+merge leaves the model unchanged. Both lanes group eligible columns by the same
+row signatures. Source merging requires the sum to have the representative's
+declared range and reads the actual endpoints of each declared value set.
+Reconstruction computes the feasible split
 interval and difference exactly, including at extreme source endpoints, and undoes
 successive folds last first.
+The quotient used for an open split rounds and clamps before converting to the
+witness representation. A recovered integer outside the machine word stays
+arbitrary precision.
 Dual fixing selects a bound when neither occurrences
 nor the objective prefer the opposite direction. These change the solution set.
 

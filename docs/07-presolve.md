@@ -445,6 +445,9 @@ propagation at its polling boundaries; partial propagation is sound but can forg
 deductions. Cancellation is cooperative, and probe caps do not bound wall time.
 Incremental finite sessions expose their established domains, captured Boolean pins
 and root conflicts through a trusted root view, without another propagation bake.
+They retain integer factor occurrences by stable row id and update cached Boolean
+reader counts on factor changes. Comparison-clause folding counts all factor
+readers, including arithmetic factors that have no finite propagator.
 Every nonempty delta invalidates that view's captured deductions. Final materialization uses
 the same path unless optional probing requires a fresh bake over the live factors;
 an established conflict needs no probing.

@@ -1,6 +1,7 @@
 package com.eignex.klause.arithmetic.difference
 
 import com.eignex.klause.ir.LinearOp
+import com.eignex.util.numbers.gcdMagnitude
 
 internal class DifferenceEdge(
     val source: Int,
@@ -31,7 +32,7 @@ internal fun appendDifferenceEdges(
     for (k in 0 until n) {
         val coefficient = coeff(k)
         if (coefficient == Long.MIN_VALUE) return false
-        g = gcdOf(g, coefficient)
+        g = gcdMagnitude(g, coefficient).toLong()
     }
     if (g == 0L) return false
     val c0 = coeff(0) / g
@@ -103,17 +104,6 @@ internal fun appendNegatedDifferenceEdges(
         appendDifferenceEdges(vars, coeff, LinearOp.LE, bound - 1, zero, guard, out)
 
     else -> false
-}
-
-private fun gcdOf(a: Long, b: Long): Long {
-    var x = if (a < 0) -a else a
-    var y = if (b < 0) -b else b
-    while (y != 0L) {
-        val t = x % y
-        x = y
-        y = t
-    }
-    return x
 }
 
 private fun floorDiv(a: Long, b: Long): Long {
