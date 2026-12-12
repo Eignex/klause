@@ -74,6 +74,8 @@ internal class DomWdeg : VariableSelector {
     override fun diagnosticPick(session: PropagationSession, variables: IntArray): String =
         diagnosticHeapPick(session, heap, variables, pickSkipBuffer)
 
+    fun diagnosticWeights(): String = factorWeights.joinToString(",")
+
     override fun onConflict(varRef: VarRef, unsat: PropagationResult.Unsat) {
         val problem = problemRef
         for (fid in unsat.conflictFactors) {

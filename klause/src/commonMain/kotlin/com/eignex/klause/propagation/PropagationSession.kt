@@ -1871,6 +1871,27 @@ class PropagationSession private constructor(
             bools = state.extractConflictBools(levels)
             ints = state.extractConflictInts(levels)
         }
+        val journal = state.selectorRestartJournal
+        if (journal != null && journal.active && (journal.restart == 5 || journal.restart == 9)) {
+            val seed = state.currentFactor
+            val learnedKind = when (learned) {
+                is ConflictAnalyzer.AnalysisResult.LearnedIntegerRow -> "integer"
+                is ConflictAnalyzer.AnalysisResult.LearnedPb -> "pb"
+                is ConflictAnalyzer.AnalysisResult.Learned -> "clause"
+                else -> "none"
+            }
+            val reasons = factors.joinToString(",") { factor ->
+                val kind = when {
+                    factor in 0 until state.baseFactorCount -> "base"
+                    factor !in 0 until state.totalFactorCount -> "unavailable"
+                    state.factorAt(factor) is LearnedIntegerPropagator -> "integer"
+                    state.factorAt(factor) is LearnedExactPbPropagator -> "pb"
+                    else -> "other"
+                }
+                "$factor:$kind"
+            }
+            journal.event("degree-native", state, "$seed|$learnedKind|$reasons")
+        }
         state.undoTo(levelLast())
         return PropagationResult.Unsat(bools, ints, levels, factors, learned)
     }
