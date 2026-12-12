@@ -57,7 +57,6 @@ internal class FiniteComponentIncumbent(
     private var usedNodes = 0L
     private var completed = 0L
     private var improved = 0L
-    private var continued = 0L
 
     fun offer(
         incumbent: Sample? = null,
@@ -88,8 +87,7 @@ internal class FiniteComponentIncumbent(
                 null
             }
             observation?.structuralImpact = mapOf("blocks" to layout.blocks.size.toLong(),
-                "completedBlocks" to completed, "improvedBlocks" to improved, "continuedBlocks" to continued,
-                "nodes" to usedNodes,
+                "completedBlocks" to completed, "improvedBlocks" to improved, "nodes" to usedNodes,
                 "seeded" to if (seeded) 1L else 0L,
                 "callerStartupDecisions" to callerStartupDecisions,
                 "numericalLp" to if (context.numericalDeductions) 1L else 0L)
@@ -183,6 +181,7 @@ internal class FiniteComponentIncumbent(
         for ((index, factors) in layout.blocks.withIndex()) {
             val remaining = layout.blocks.size - index
             val probing = improved == 0L
+            val exactPilot = probing && !context.numericalDeductions
             val childToken = if (probing) probeToken else searchToken
             val decisions = nodes.decisionsLeft() / remaining
             if (decisions <= 0L || childToken()) break
@@ -190,9 +189,10 @@ internal class FiniteComponentIncumbent(
             childToken.charge(6L * (block.bools.size.toLong() + block.ints.size))
             if (childToken() || !budget.payRootConstruction(block.model, childToken)) break
             val blockWork = remainingSearchWork(searchToken, remaining)
-            // Share the initial grant across multiple probes without thinning it over every block.
+            // Give the exact pilot one uninterrupted slice. Numerical probes can share the initial grant.
             val work = if (probing) {
-                minOf(blockWork, remainingSearchWork(probeToken, minOf(remaining, 3)))
+                val probes = if (exactPilot) 1 else minOf(remaining, 3)
+                minOf(blockWork, remainingSearchWork(probeToken, probes))
             } else blockWork
             if (work <= 0L || childToken()) break
             val objective = localObjective(block, layout.fixedBools)
@@ -202,28 +202,15 @@ internal class FiniteComponentIncumbent(
             val childNodes = nodes.trackedChild(decisions)
             val point = openSearch(block.model, objective, childNodes, searchToken, seed).use { search ->
                 val child = OpenBlock(block, objective, childNodes, search)
-                val workBeforeProbe = search.work
                 runBlock(child, work, decisions, childToken, token, decisionLedger)
-                // An unfinished exact descent that reached branching can use its retained frontier.
-                if (probing && !context.numericalDeductions && !search.isDone &&
-                    childNodes.spent > 0L && !searchToken()) {
-                    val strictGain = child.point?.let {
-                        token.charge(block.bools.size.toLong() + block.ints.size)
-                        objective.evaluateExact(it) < seedScore
-                    } == true
-                    val probeWork = (search.work - workBeforeProbe).coerceAtLeast(0L)
-                    val remainingWork = minOf(blockWork - probeWork, remainingSearchWork(searchToken, 1))
-                    val remainingDecisions = childNodes.decisionsLeft()
-                    if (!strictGain && remainingWork > 0L && remainingDecisions > 0L && !searchToken()) {
-                        continued++
-                        runBlock(child, remainingWork, remainingDecisions, searchToken, token, decisionLedger)
-                    }
-                }
                 child.point
-            } ?: continue
-            val delta = objective.evaluateExact(point) - seedScore
-            completed++
-            if (delta >= BigFraction.ZERO) continue
+            }
+            if (point != null) completed++
+            val delta = if (point == null) BigFraction.ZERO else objective.evaluateExact(point) - seedScore
+            if (point == null || delta >= BigFraction.ZERO) {
+                if (exactPilot) break
+                continue
+            }
             improved++
             score += delta
             block.bools.forEachIndexed { local, column -> bools[column] = point.boolValue(local) }
