@@ -1,6 +1,9 @@
 package com.eignex.klause.lp.optimization
 
+import com.eignex.klause.lp.commonRowDenominator
 import com.eignex.klause.lp.engine.CutFamily
+import com.eignex.klause.lp.rowDivisor
+import com.eignex.klause.lp.scaledRowCoefficient
 import com.eignex.klause.solver.evidence.SourceCoordinate
 import com.eignex.klause.solver.evidence.SourceDerivation
 import com.eignex.klause.solver.evidence.SourceInequality
@@ -9,14 +12,9 @@ import com.eignex.klause.solver.evidence.SourceRoundingLimit
 import com.eignex.klause.solver.evidence.mixedIntegerRounding
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_ONE
-import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigFraction
-import com.eignex.util.numbers.abs
-import com.eignex.util.numbers.div
-import com.eignex.util.numbers.gcd
 import com.eignex.util.numbers.isZero
 import com.eignex.util.numbers.magnitudeBitLength
-import com.eignex.util.numbers.times
 import kotlin.math.abs
 
 internal val CutFamily.isSourceAggregate: Boolean
@@ -137,18 +135,15 @@ internal class LinearAuthorityCuts private constructor(
                     val integerValues = coefficients.filterKeys { it.kind == SourceCoordinate.Kind.Integer }.values
                     if (integerValues.isEmpty()) continue
                     if (mixed) observe("MixedRowsVisited")
-                    var scale = BIG_ONE
-                    for (value in integerValues) {
+                    val scale = commonRowDenominator(
+                        integerValues,
+                        before = { _, _ -> if (cancellation()) return null },
+                        accept = { it.magnitudeBitLength() <= 4096 },
+                    ) ?: continue
+                    val divisor = rowDivisor(integerValues, coefficient = { value ->
                         if (cancellation()) return null
-                        scale = scale / scale.gcd(value.den) * value.den
-                        if (scale.magnitudeBitLength() > 4096) break
-                    }
-                    if (scale.magnitudeBitLength() > 4096) continue
-                    var divisor = BIG_ZERO
-                    for (value in integerValues) {
-                        if (cancellation()) return null
-                        divisor = divisor.gcd((value.num * (scale / value.den)).abs())
-                    }
+                        value.scaledRowCoefficient(scale)
+                    })
                     if (divisor.isZero()) continue
                     val multiplier = BigFraction.of(scale, divisor)
                     val normalized = SourceInequality(coefficients.mapValues { (_, value) -> value * multiplier },
