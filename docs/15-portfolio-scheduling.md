@@ -84,8 +84,9 @@ by a retained backtrack search reserves one continuation when decisions accounte
 most of the productive slice's priced work. Its decisions per unit of work estimate the continuation's
 need at the next step of the work ladder. The discretionary share after the proof
 fraction caps that estimate. The existing probe, proof and preparation priorities
-still take precedence. Discretionary siblings yield at the reserve boundary. The
-ordinary decision ledger records all completed work.
+still take precedence. A sibling that supports a local pause yields at the reserve
+boundary with its pending work intact. The solve-wide stop and decision ledger keep
+their ordinary meanings.
 
 An open-integer quadratic assertion can retain its exact completion at the
 asserted level. Resuming it completes the same assertion before a decision is

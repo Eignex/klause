@@ -42,9 +42,9 @@ import com.eignex.klause.propagation.baked
 import com.eignex.klause.propagation.conditionedRoot
 import com.eignex.klause.solver.GapBoundedSearch
 import com.eignex.klause.solver.ReseedGuard
-import com.eignex.klause.solver.ResumableSearch
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.SearchInitializationCancelled
+import com.eignex.klause.solver.SlicePausableSearch
 import com.eignex.klause.solver.SliceWorkAccounting
 import com.eignex.klause.solver.incumbent.IncumbentSubscription
 import com.eignex.klause.solver.incumbent.Publication
@@ -96,6 +96,7 @@ import com.eignex.klause.solver.withSourceSemantics
 import com.eignex.klause.theory.AbsRealCompletion
 import com.eignex.klause.theory.requiresRealCompletionSearch
 import com.eignex.klause.theory.statesRealChoices
+import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.bindStopControl
 import com.eignex.klause.util.workScheduled
@@ -141,7 +142,7 @@ internal class ResumableMinimize(
     preparationBudget: SliceBudget? = null,
     private val sink: SolveStatsSink = SolveStatsSink(backend = "backtrack"),
     private val deferredInstallation: Boolean = false,
-) : ResumableSearch, ReseedGuard, SliceWorkAccounting, GapBoundedSearch {
+) : SlicePausableSearch, ReseedGuard, SliceWorkAccounting, GapBoundedSearch {
     override var repaidWork: Long = 0L
         private set
 
@@ -200,6 +201,7 @@ internal class ResumableMinimize(
 
     // Slice control without a coroutine: a re-armable deadline plus the current global token.
     private var globalToken: ExecutionControl = params0.cancellation
+    private var slicePause: Cancellation? = null
 
     // Wall-clock anchor for sizing LP sub-budgets against solveBudgetMillis on the one-shot path, where no slice
     // deadline is armed.
@@ -256,7 +258,7 @@ internal class ResumableMinimize(
 
     private fun runDeadline(): ComparableTimeMark? = (if (pausable) globalToken else baseCancellation).deadline()
 
-    private fun sliceExpired(): Boolean = slice.expired()
+    private fun sliceExpired(): Boolean = slice.expired() || slicePause?.isCancelled() == true
 
     // The run's single verified incumbent. Producers only offer into it, so one admission rule and one
     // strict-improvement test decide what stands; the stamped version tells a producer whether it installed the
@@ -815,16 +817,18 @@ internal class ResumableMinimize(
         }
     }
 
-    override fun runSlice(
+    override fun runSliceWithPause(
         global: ExecutionControl,
         sliceMillis: Long,
         sliceNodes: Long,
+        pause: Cancellation,
         onIncumbent: (MinimizeResult.WithSample) -> Unit,
     ): MinimizeResult? {
         repaidWork = 0L
         done?.let { return it }
         check(!closed) { "search is closed" }
-        globalToken = ( baseCancellation.lifetimeCancellation() or global).bindStopControl()
+        if (pause.isCancelled()) return null
+        globalToken = (baseCancellation.lifetimeCancellation() or global).bindStopControl()
         if (!(run.learnedPropagationPending || traversal.restartImports.pending)) guideByClausePrimalCandidate()
         if (!rootIsExhausted) {
             val admitted = slice.begin(sliceMillis, sliceNodes)
@@ -842,6 +846,7 @@ internal class ResumableMinimize(
         // where it polls, and the default cadence is tuned by elapsed time, so the pause would land on a
         // different node on a faster machine and every counter downstream would follow.
         run.fixedCancellationCadence = slice.workBounded
+        slicePause = pause.takeUnless { it === Cancellation.Never }
         try {
             if (rebindable) externalCutoff()
             while (true) {
@@ -867,6 +872,8 @@ internal class ResumableMinimize(
         } catch (failure: Throwable) {
             closeAfter(failure)
             throw failure
+        } finally {
+            slicePause = null
         }
     }
 

@@ -14,6 +14,7 @@ import com.eignex.klause.solver.ResumableSearch
 import com.eignex.klause.solver.ResumableSolve
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.SearchInitializationCancelled
+import com.eignex.klause.solver.SlicePausableSearch
 import com.eignex.klause.solver.SliceWorkAccounting
 import com.eignex.klause.solver.SolveResult
 import com.eignex.klause.solver.incumbent.Candidate
@@ -632,15 +633,18 @@ class Portfolio(
                     worker.withPublicationBatch(run.token) {
                         val millis = remainingMillis(armToken)
                         offeredMillis = millis
-                        val sliceToken = claim.stopAtDecisionReserve(run.token)
-                        if (worker.acceptsInstructionBudget && handle is InstructionSlicedSearch) {
-                            handle.runScheduledSlice(
-                                sliceToken, millis, instructionsOf(claim), claim.handleNodes, lsInstructionsPerWork,
-                            ) {
+                        val pausable = handle as? SlicePausableSearch
+                        val pause = pausable?.let { claim.decisionPause() }
+                        when {
+                            pause != null -> pausable.runSliceWithPause(run.token, millis, claim.handleNodes, pause) {
                                 accept(claim, it)
                             }
-                        } else {
-                            handle.runSlice(sliceToken, millis, claim.handleNodes) { accept(claim, it) }
+                            worker.acceptsInstructionBudget && handle is InstructionSlicedSearch -> {
+                                handle.runScheduledSlice(
+                                    run.token, millis, instructionsOf(claim), claim.handleNodes, lsInstructionsPerWork,
+                                ) { accept(claim, it) }
+                            }
+                            else -> handle.runSlice(run.token, millis, claim.handleNodes) { accept(claim, it) }
                         }
                     }
                 }
@@ -664,7 +668,7 @@ class Portfolio(
                 failure = runCatching {
                     for (r in worker.improvements(
                         workerBound,
-                        claim.stopAtDecisionReserve(armToken),
+                        armToken,
                         warmStart = incumbent.current()?.assignment,
                         maxInstructions = instructionsOf(claim),
                     )) {
@@ -902,10 +906,10 @@ class Portfolio(
         // A negative allowance leaves the bound to the run's token.
         val handleNodes: Long get() = if (whole) -1L else sliceWork
 
-        fun stopAtDecisionReserve(control: ExecutionControl): ExecutionControl {
-            val reserve = decisionReserve ?: return control
+        fun decisionPause(): Cancellation? {
+            val reserve = decisionReserve ?: return null
             val budget = checkNotNull(nodeBudget)
-            return control or ExecutionControl(Cancellation { budget.decisionsLeft() <= reserve })
+            return Cancellation { budget.decisionsLeft() <= reserve }
         }
 
         val started = runTimeSource.markNow()
@@ -1135,7 +1139,7 @@ class Portfolio(
             if (claim.continuationCeiling <= 0L || work <= 0L || claim.fault != null) return
             val worker = workers[claim.arm]
             if (worker.family != ArmFamily.Backtrack || worker.auxiliaryProof) return
-            val search = handles[claim.arm] as? ResumableSearch ?: return
+            val search = handles[claim.arm] as? SlicePausableSearch ?: return
             val decisions = checkNotNull(continuationBudget).spent - claim.decisionStart
             if (search.isDone || decisions <= work - decisions) return
             decisionContinuation = DecisionContinuation(claim.arm, search, claim.continuationCeiling,

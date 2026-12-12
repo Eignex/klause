@@ -5,7 +5,7 @@ import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.baked
 import com.eignex.klause.solver.GapBoundedSearch
 import com.eignex.klause.solver.ReseedGuard
-import com.eignex.klause.solver.ResumableSearch
+import com.eignex.klause.solver.SlicePausableSearch
 import com.eignex.klause.solver.SliceWorkAccounting
 import com.eignex.klause.solver.lifetimeCancellation
 import com.eignex.klause.solver.objective.LinearObjective
@@ -13,6 +13,7 @@ import com.eignex.klause.solver.result.MinimizeResult
 import com.eignex.klause.solver.result.SolveStats
 import com.eignex.klause.solver.result.SolveStatsSink
 import com.eignex.klause.solver.result.TerminationReason
+import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.cancelledWhen
 import com.eignex.klause.util.workScheduled
@@ -23,7 +24,7 @@ internal class PreparingMinimize(
     private val solver: BacktrackSolver,
     private val objective: LinearObjective,
     private val params: BacktrackParams,
-) : ResumableSearch, ReseedGuard, SliceWorkAccounting, GapBoundedSearch {
+) : SlicePausableSearch, ReseedGuard, SliceWorkAccounting, GapBoundedSearch {
     override var repaidWork: Long = 0L
         private set
     private var globalToken = params.cancellation
@@ -68,24 +69,25 @@ internal class PreparingMinimize(
     override val stats: SolveStats get() = search?.stats ?: sink.snapshot()
     override val work: Long get() = search?.work ?: budget.spent()
 
-    override fun runSlice(
+    override fun runSliceWithPause(
         global: ExecutionControl,
         sliceMillis: Long,
         sliceNodes: Long,
+        pause: Cancellation,
         onIncumbent: (MinimizeResult.WithSample) -> Unit,
     ): MinimizeResult? {
         repaidWork = 0L
         terminal?.let { return it }
         val active = search
         if (active?.isDone == true) {
-            val result = active.runSlice(global, sliceMillis, sliceNodes, onIncumbent)
+            val result = active.runSliceWithPause(global, sliceMillis, sliceNodes, pause, onIncumbent)
             repaidWork = active.repaidWork
             return result
         }
         check(!closed) { "search is closed" }
         globalToken = params.cancellation.lifetimeCancellation() or global
         if (active != null) {
-            val result = active.runSlice(global, sliceMillis, sliceNodes, onIncumbent)
+            val result = active.runSliceWithPause(global, sliceMillis, sliceNodes, pause, onIncumbent)
             repaidWork = active.repaidWork
             return result
         }
@@ -95,7 +97,7 @@ internal class PreparingMinimize(
         val before = work
         try {
             val preparing = checkNotNull(preparation)
-            while (!globalToken() && !budget.expired()) {
+            while (!globalToken() && !pause.isCancelled() && !budget.expired()) {
                 val prepared = installing
                 if (prepared != null) {
                     val ready = prepared.advanceInstallation()
@@ -109,14 +111,14 @@ internal class PreparingMinimize(
                     retainedWork = preparing.work
                     retainedPropagationNanos = preparing.propagationNanos
                     preparation = null
-                    if (globalToken() || budget.expired()) return null
+                    if (globalToken() || pause.isCancelled() || budget.expired()) return null
                     val millis = budget.deadline?.let {
                         (it - TimeSource.Monotonic.markNow()).inWholeMilliseconds.coerceAtLeast(0L)
                     } ?: sliceMillis
                     val nodes = if (sliceNodes < 0L) -1L else {
                         (sliceNodes - (preparedWork - before)).coerceAtLeast(0L)
                     }
-                    return prepared.runSlice(global, millis, nodes, onIncumbent).also {
+                    return prepared.runSliceWithPause(global, millis, nodes, pause, onIncumbent).also {
                         repaidWork += minOf(prepared.repaidWork, Long.MAX_VALUE - repaidWork)
                     }
                 }
