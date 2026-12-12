@@ -488,10 +488,11 @@ internal class LpPropagator(
         queryAllowance: (() -> Long?)? = null,
         queryAdmission: ((Boolean) -> Boolean)? = null,
         preparationAllowance: () -> Long? = { null },
+        queryCaps: LpFloatAllowance? = null,
     ): Pair<LpSolver, FloatLpResult?>? =
         solveOwned(token.takeIf { onPreparation != null }, queryAdmission, preparationAllowance) { current ->
             val standard = queryWorkAllowance()
-            val requested = queryAllowance?.invoke()
+            val requested = queryCaps?.work?.takeIf { it > 0L } ?: queryAllowance?.invoke()
             val offered = when {
                 requested == null -> standard
                 standard == null || standard == 0L -> requested
@@ -510,8 +511,11 @@ internal class LpPropagator(
                 ).also { solved = true }
             }
             floatContinuation = 0L
-            val allowance = if (solved || offered != null) {
-                effort().let { LpFloatAllowance((offered ?: it.work).coerceAtLeast(0L), it.iterations) }
+            val allowance = if (solved || offered != null || queryCaps != null) {
+                effort().let { profile ->
+                    LpFloatAllowance((offered ?: queryCaps?.work ?: profile.work).coerceAtLeast(0L),
+                        queryCaps?.iterations ?: profile.iterations)
+                }
             } else null
             // An explicit query allowance uses the scoped owner's retained basis and factors.
             current.solveFloat(if (allowance != null) null else warm, queryToken, allowance).also { solved = true }

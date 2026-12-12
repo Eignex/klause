@@ -1000,26 +1000,36 @@ internal class LpEngine(
             if (retainedRootEnabled) SPARSE_LP_MAX_FACTOR_WORK else Long.MAX_VALUE)
 
     internal val retainedRootEnabled: Boolean get() = sparseTrialActive || params.lpPlan.componentOwnership
-    private var componentHarvestPending = eagerSourcePreparation
+    private var componentHarvestActive = false
     internal var componentHarvestObjectiveFloor: Long? = null
         private set
 
-    internal fun completeComponentHarvest(relaxation: LpRelaxation, token: ExecutionControl): Boolean {
-        if (!componentHarvestPending) return false
-        componentHarvestPending = false
-        if (token.admission?.quotaAvailable == null) return false
+    internal fun rootInfeasible(token: ExecutionControl): Boolean {
+        if (lpRelaxer == null || token()) return false
+        val session = PropagationSession(problem)
+        if (session.isUnsatAtRoot) return false
+        componentHarvestActive = eagerSourcePreparation
+        return try {
+            pruneNode(session, Double.POSITIVE_INFINITY, -1, true)
+        } finally {
+            componentHarvestActive = false
+        }
+    }
+
+    internal fun tryComponentHarvest(relaxation: LpRelaxation, token: ExecutionControl): IndependentRootLp? {
+        if (!componentHarvestActive || token.admission?.quotaAvailable == null) return null
         val components = tryIndependentRootLp(relaxation.model, token, nodeWorkBudget(), nodePivotBudget(),
-            harvest = true) ?: return false
-        if (components.result == null) return false
+            harvest = true) ?: return null
         components.exactLower?.let { lower ->
             val variable = objective.singleIntObjective()?.takeIf { it.ascending }
             if (variable != null) {
                 val coefficient = BigFraction.ofLong(objective.intCoefficientValues[variable.varId])
-                val constants = BigFraction.ofLong(relaxation.objectiveConstant) - BigFraction.ofLong(objective.constant)
-                componentHarvestObjectiveFloor = ((lower + constants) / coefficient).ceilLong()
+                val constants =
+                    BigFraction.ofLong(relaxation.objectiveConstant) - BigFraction.ofLong(objective.constant)
+                componentHarvestObjectiveFloor = ((lower + constants) * coefficient.reciprocal()).ceilLong()
             }
         }
-        return true
+        return components
     }
 
     internal val automaticSparseTrial: Boolean get() = sparseTrialActive && !sparseTrialRequested
