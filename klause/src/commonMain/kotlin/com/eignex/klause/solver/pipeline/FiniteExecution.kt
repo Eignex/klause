@@ -544,7 +544,8 @@ internal fun FinitePipeline.solve(
     val componentOffer = if (componentOption && request.engine == FiniteEngine.BACKTRACK && request.cores == 1 &&
         request.shape.optimize && request.shape.localSearchObjective == null && !request.solutionSetSensitive &&
         request.lpConfig.resolved(LpTechnique.BOUNDING) && componentOptions[ExecutionOption.dryRunSolver] != true &&
-        request.sourceControls == null && linearSource != null && invocation.source.witnessValidators.isEmpty()
+        request.sourceControls == null && linearSource != null && linearSource.quadratic == null &&
+        invocation.source.witnessValidators.isEmpty()
     ) {
         val objective = preparation.objective
         val budget = request.presolveBudget
