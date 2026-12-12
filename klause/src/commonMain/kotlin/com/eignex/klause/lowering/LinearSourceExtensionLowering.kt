@@ -8,6 +8,7 @@ import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.LinearSourceExtension
 import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceTolerance
+import com.eignex.klause.ir.Term
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 
@@ -19,6 +20,10 @@ internal val LinearSourceExtension.selectors: Int get() = when (this) {
     }
 
     is LinearSourceExtension.SemiRange -> 1
+    is LinearSourceExtension.Extremum -> extremumSelectors(result, operands.map {
+        ExtremumOperand(it.column, it.negated)
+    }, constant?.let { BigFraction.of(it.numerator, it.denominator) })
+    is LinearSourceExtension.BooleanFold -> 0
 }
 
 internal fun LinearSourceExtension.lower(
@@ -29,6 +34,19 @@ internal fun LinearSourceExtension.lower(
     stop: ExecutionControl,
 ): Boolean = when (this) {
     is LinearSourceExtension.OrderedSet -> lowerOrderedSet(columns, factors, nextSelector, tolerance, stop)
+    is LinearSourceExtension.Extremum -> {
+        require(tolerance.relative.isZero) { "extremum constraints require zero relative feasibility tolerance" }
+        stop.charge(operands.size.toLong() + 1L)
+        if (stop()) false else {
+            lowerExtremum(columns[result], operands.map { ExtremumOperand(columns[it.column], it.negated) },
+                constant?.let { BigFraction.of(it.numerator, it.denominator) }, maximum, factors, nextSelector,
+                slack = tolerance.absolute)
+            true
+        }
+    }
+
+    is LinearSourceExtension.BooleanFold -> lowerBooleanFold(columns, factors, stop)
+
     is LinearSourceExtension.SemiRange -> {
         stop.charge(1L)
         if (stop()) false else {
@@ -96,7 +114,7 @@ private fun MutableList<Factor>.addInactiveBound(selector: Int, term: Int, slack
 
 internal class LinearExtensionTolerance(tolerance: SourceTolerance?) {
     val absolute: BigFraction = tolerance?.absolute?.fraction() ?: BigFraction.ZERO
-    private val relative: BigFraction = tolerance?.relative?.fraction() ?: BigFraction.ZERO
+    val relative: BigFraction = tolerance?.relative?.fraction() ?: BigFraction.ZERO
 
     // A guarded branch can enter exact integer propagation before the float engine reads its row.
     fun shift(bound: SemanticRational, upper: Boolean): BigFraction {
@@ -108,3 +126,28 @@ internal class LinearExtensionTolerance(tolerance: SourceTolerance?) {
 }
 
 private fun SemanticRational.fraction(): BigFraction = BigFraction.of(numerator, denominator)
+
+private fun LinearSourceExtension.BooleanFold.lowerBooleanFold(
+    terms: IntArray,
+    factors: MutableList<Factor>,
+    stop: ExecutionControl,
+): Boolean {
+    val resultId = Term.intVar(terms[result])
+    val arguments = operands.distinct()
+    val comparison = if (conjunction) LinearOp.LE else LinearOp.GE
+    for (column in arguments) {
+        stop.charge(1L)
+        if (stop()) return false
+        if (column == result) continue
+        factors += Linear(intArrayOf(1, -1), intArrayOf(resultId, Term.intVar(terms[column])), comparison, 0)
+    }
+    if (result !in arguments) {
+        val inputs = IntArray(arguments.size + 1) { index ->
+            if (index == 0) resultId else Term.intVar(terms[arguments[index - 1]])
+        }
+        val coefficients = IntArray(inputs.size) { if (it == 0) 1 else -1 }
+        factors += if (conjunction) Linear(coefficients, inputs, LinearOp.GE, 1 - arguments.size)
+        else Linear(coefficients, inputs, LinearOp.LE, 0)
+    }
+    return true
+}

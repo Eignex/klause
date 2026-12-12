@@ -7,12 +7,10 @@ import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Term
 import com.eignex.util.numbers.BigFraction
+import kotlin.math.nextDown
+import kotlin.math.nextUp
 
-// `result = max(operands ∪ {constant})`, or the minimum, over real columns in its selector form: the result bounds
-// every operand, and exactly one 0/1 selector column per candidate picks the operand the result equals, through an
-// indicator row. Every relation is a linear row or a half-reification of one, so the extremum is decided by branching
-// on the selectors with linear rows at each node, in whichever arithmetic the LP runs, and no candidate-choice
-// disjunction is left for a leaf to settle. [newSelector] allocates one integer column with domain {0, 1}.
+// Every envelope bound is stated once. One selector picks an attaining branch with a reverse indicator bound.
 internal fun lowerRealExtremum(
     result: Int,
     operands: IntArray,
@@ -20,41 +18,85 @@ internal fun lowerRealExtremum(
     max: Boolean,
     factors: MutableList<Factor>,
     newSelector: () -> Int,
+) = lowerExtremum(Term.ofRealVar(result), operands.map { ExtremumOperand(Term.ofRealVar(it)) }, constant, max,
+    factors, newSelector)
+
+internal fun extremumSelectors(result: Int, operands: List<ExtremumOperand>, constant: BigFraction?): Int {
+    val count = operands.toSet().size + if (constant == null) 0 else 1
+    return if (count > 1 && ExtremumOperand(result) !in operands) count else 0
+}
+
+internal fun lowerExtremum(
+    result: Int,
+    operands: List<ExtremumOperand>,
+    constant: BigFraction?,
+    max: Boolean,
+    factors: MutableList<Factor>,
+    newSelector: () -> Int,
+    slack: BigFraction = BigFraction.ZERO,
 ) {
-    require(result >= 0 && operands.all { it >= 0 })
     require(operands.isNotEmpty() || constant != null) { "an extremum needs an operand" }
-    // The result as an operand bounds itself and can always be the one selected, so only the others constrain it.
-    val others = operands.distinct().filter { it != result }
-    if (others.size < operands.distinct().size) {
-        others.forEach { factors += extremumRow(result, it, null, bound(max)) }
-        constant?.let { factors += extremumRow(result, null, it, bound(max)) }
+    val distinct = operands.distinct()
+    val resultOperand = ExtremumOperand(result)
+    if (resultOperand in distinct) {
+        // The result itself can always attain the extremum.
+        distinct.filterNot { it == resultOperand }.forEach {
+            factors += extremumRow(result, it, null, bound(max), slack)
+        }
+        constant?.let { factors += extremumRow(result, null, it, bound(max), slack) }
         return
     }
-    val candidates = others.map { it to null } + listOfNotNull(constant?.let { null to it })
+    val candidates = distinct.map { it to null } + listOfNotNull(constant?.let { null to it })
     if (candidates.size == 1) {
         val (operand, value) = candidates.single()
-        factors += extremumRow(result, operand, value, LinearOp.EQ)
+        if (slack.isZero) {
+            factors += extremumRow(result, operand, value, LinearOp.EQ, slack)
+        } else {
+            factors += extremumRow(result, operand, value, LinearOp.LE, slack)
+            factors += extremumRow(result, operand, value, LinearOp.GE, slack)
+        }
         return
     }
     val selectors = IntArray(candidates.size)
     for ((index, candidate) in candidates.withIndex()) {
         val (operand, value) = candidate
-        factors += extremumRow(result, operand, value, bound(max))
+        factors += extremumRow(result, operand, value, bound(max), slack)
         selectors[index] = newSelector()
         factors += LinearIndicator(selectors[index], whenOne = true,
-            extremumRow(result, operand, value, bound(!max)))
+            extremumRow(result, operand, value, bound(!max), slack))
     }
     factors += Linear(IntArray(selectors.size) { 1 }, selectors, LinearOp.EQ, 1)
 }
 
-// The side on which the result of a maximum lies from each operand, or of a minimum when [max] is false.
 private fun bound(max: Boolean): LinearOp = if (max) LinearOp.GE else LinearOp.LE
 
-// `result op operand` for a column operand, or `result op value` for the constant one.
-private fun extremumRow(result: Int, operand: Int?, value: BigFraction?, op: LinearOp): ExactLinear =
-    if (operand == null) {
-        ExactLinear.of(intArrayOf(Term.ofRealVar(result)), listOf(BigFraction.ONE), op, requireNotNull(value))
+private fun extremumRow(
+    result: Int,
+    operand: ExtremumOperand?,
+    value: BigFraction?,
+    op: LinearOp,
+    slack: BigFraction,
+): ExactLinear {
+    val shift = if (op == LinearOp.GE) slack.negated() else slack
+    return if (operand == null) {
+        val side = requireNotNull(value) + shift
+        val bound = if (!slack.isZero && Term.isReal(result)) side.withinFloatSide(op) else side
+        ExactLinear.of(intArrayOf(result), listOf(BigFraction.ONE), op, bound)
     } else {
-        ExactLinear.of(intArrayOf(Term.ofRealVar(result), Term.ofRealVar(operand)),
-            listOf(BigFraction.ONE, BigFraction.ONE.negated()), op, BigFraction.ZERO)
+        ExactLinear.of(intArrayOf(result, operand.term),
+            listOf(BigFraction.ONE, if (operand.negated) BigFraction.ONE else BigFraction.MINUS_ONE),
+            op, shift)
     }
+}
+
+// A rounded scalar side may include an additional binary64 value just outside the original source band.
+private fun BigFraction.withinFloatSide(op: LinearOp): BigFraction {
+    val value = toDouble()
+    val rounded = BigFraction.ofDouble(value) ?: return this
+    val inner = when {
+        op == LinearOp.LE && rounded > this -> value.nextDown()
+        op == LinearOp.GE && rounded < this -> value.nextUp()
+        else -> value
+    }
+    return BigFraction.ofDouble(inner) ?: this
+}

@@ -49,7 +49,8 @@ internal fun MpsModel.captureLinearSource(
 ): LinearSourceProblem? {
     if (cancellation()) return null
     val numbers = sourceNumbers()
-    val bounds = effectiveVariableBounds(policy, numbers, cancellation) ?: return null
+    val binaryNames = extensions?.general?.flatMapTo(HashSet()) { it.binaryColumns }.orEmpty()
+    val bounds = effectiveVariableBounds(policy, numbers, cancellation, binaryNames) ?: return null
     val magnitudes = policy.effectiveMpsMagnitudes()
     val infinite = magnitudes.infiniteBound.toBigFraction()
     val small = magnitudes.smallCoefficient.toBigFraction()
@@ -82,6 +83,7 @@ internal fun MpsModel.captureLinearSource(
     val declarations = ArrayList<LinearSourceVariable>(variables.size)
     val extensionRows = ArrayList<LinearSourceExtension>()
     val semiColumns = extensions?.semiColumns.orEmpty()
+    val binaryColumns = binaryNames.takeIf { it.isNotEmpty() }?.let { HashSet<Int>(it.size) }
     for ((index, variable) in variables.withIndex()) {
         cancellation.charge(1L)
         if (cancellation()) return null
@@ -90,8 +92,20 @@ internal fun MpsModel.captureLinearSource(
         val upperValue = if (upper === lower) lowerValue
         else upper.finiteMps(infinite)?.let(SemanticRational::fromFraction)
         val declaration = LinearSourceVariable(variable.name, variable.integer, lowerValue, upperValue)
-        declarations += if (variable.name in semiColumns) captureSemiRange(index, declaration, extensionRows)
-        else declaration
+        declarations += when (variable.name) {
+            in binaryNames -> {
+                if (variable.name in semiColumns) {
+                    throw MpsLoweringException("a logical operand cannot be semi-continuous")
+                }
+                checkNotNull(binaryColumns).add(index)
+                declaration.copy(integer = true,
+                    lower = maxOf(lowerValue ?: SemanticRational.ZERO, SemanticRational.ZERO),
+                    upper = minOf(upperValue ?: SemanticRational.ONE, SemanticRational.ONE))
+            }
+
+            in semiColumns -> captureSemiRange(index, declaration, extensionRows)
+            else -> declaration
+        }
     }
     val rows = ArrayList<LinearSourceRow>(constraints.size)
     for ((index, row) in constraints.withIndex()) {
@@ -129,8 +143,8 @@ internal fun MpsModel.captureLinearSource(
         LinearSourceObjective(terms, SemanticRational.fromFraction(constant), sense)
     }
     if (cancellation()) return null
-    if (!captureOrderedSets(extensionRows, cancellation)) return null
-    return LinearSourceProblem(declarations, rows, objective, policy, emptySet(), extensionRows)
+    if (!captureExtensions(extensionRows, cancellation)) return null
+    return LinearSourceProblem(declarations, rows, objective, policy, binaryColumns.orEmpty(), extensionRows)
         .takeUnless { cancellation() }
 }
 
@@ -153,7 +167,7 @@ private fun captureSemiRange(
     return column.copy(lower = SemanticRational.ZERO)
 }
 
-private fun MpsModel.captureOrderedSets(
+private fun MpsModel.captureExtensions(
     target: MutableList<LinearSourceExtension>,
     cancellation: ExecutionControl,
 ): Boolean {
@@ -166,11 +180,22 @@ private fun MpsModel.captureOrderedSets(
     }
     if (written.semiColumns.any { it !in indices }) throw MpsLoweringException("missing semi-continuous column")
     for (set in written.orderedSets) {
+        val record = "ordered set '${set.name}'"
         target += set.capture { name ->
             cancellation.charge(1L)
             if (cancellation()) return false
-            indices[name] ?: throw MpsLoweringException("ordered set '${set.name}' refers to missing column '$name'")
+            indices.extensionColumn(name, record)
+        }
+    }
+    for (constraint in written.general) {
+        cancellation.charge(1L)
+        if (cancellation()) return false
+        target += constraint.capture { name ->
+            indices.extensionColumn(name, "general constraint")
         }
     }
     return true
 }
+
+private fun Map<String, Int>.extensionColumn(name: String, record: String): Int =
+    this[name] ?: throw MpsLoweringException("$record refers to missing column '$name'")

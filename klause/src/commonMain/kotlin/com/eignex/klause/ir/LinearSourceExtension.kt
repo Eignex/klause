@@ -8,4 +8,15 @@ internal sealed interface LinearSourceExtension {
         val lower: SemanticRational?,
         val upper: SemanticRational?,
     ) : LinearSourceExtension
+
+    class Extremum(
+        val result: Int,
+        val operands: List<Operand>,
+        val constant: SemanticRational?,
+        val maximum: Boolean,
+    ) : LinearSourceExtension {
+        data class Operand(val column: Int, val negated: Boolean = false)
+    }
+
+    class BooleanFold(val result: Int, val operands: List<Int>, val conjunction: Boolean) : LinearSourceExtension
 }

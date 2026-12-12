@@ -24,6 +24,14 @@ internal fun LinearSourceProblem.extensionViolation(
 
             is LinearSourceExtension.SemiRange -> extension.violation(values[extension.column], absolute, relative)
                 ?: return null
+
+            is LinearSourceExtension.Extremum -> extension.violation(values, absolute, relative, stopped)
+                ?: return null
+
+            is LinearSourceExtension.BooleanFold -> {
+                if (!extension.holds(values, stopped)) return null
+                BigFraction.ZERO
+            }
         }
         if (missed > violation) violation = missed
     }
@@ -116,6 +124,9 @@ internal fun LinearSourceProblem.extensionsPermitRecession(
                 miss?.isZero == true
             }
 
+            is LinearSourceExtension.Extremum -> extension.permitsRecession(base, direction, zeroSlack, ::stopped)
+            is LinearSourceExtension.BooleanFold -> true
+
             is LinearSourceExtension.SemiRange -> when (direction[extension.column].signum()) {
                 -1 -> extension.lower == null
                 1 -> extension.upper == null
@@ -128,3 +139,58 @@ internal fun LinearSourceProblem.extensionsPermitRecession(
 private fun SemanticRational.fraction(): BigFraction = BigFraction.of(numerator, denominator)
 private fun BigFraction.magnitude(): BigFraction = if (this < BigFraction.ZERO) negated() else this
 private fun BigFraction.positivePart(): BigFraction = if (this < BigFraction.ZERO) BigFraction.ZERO else this
+
+private fun LinearSourceExtension.Extremum.violation(
+    values: List<BigFraction>,
+    absolute: BigFraction,
+    relative: BigFraction,
+    stopped: () -> Boolean,
+): BigFraction? {
+    var extreme = constant?.fraction()
+    for (operand in operands) {
+        if (stopped()) return null
+        val coordinate = values[operand.column]
+        val candidate = if (operand.negated) coordinate.negated() else coordinate
+        if (extreme == null || (candidate > extreme) == maximum) extreme = candidate
+    }
+    val expected = requireNotNull(extreme)
+    val result = values[result]
+    val miss = (result - expected).magnitude()
+    val scale = result.magnitude() + expected.magnitude()
+    return miss.takeIf { it <= absolute || it <= relative * scale }
+}
+
+private fun LinearSourceExtension.BooleanFold.holds(values: List<BigFraction>, stopped: () -> Boolean): Boolean {
+    for (column in operands) {
+        if (stopped()) return false
+        if ((values[column] == BigFraction.ZERO) == conjunction) {
+            return (values[result] == BigFraction.ZERO) == conjunction
+        }
+    }
+    return (values[result] == BigFraction.ONE) == conjunction
+}
+
+private fun LinearSourceExtension.Extremum.permitsRecession(
+    base: List<BigFraction>,
+    direction: List<BigFraction>,
+    slack: BigFraction,
+    stopped: () -> Boolean,
+): Boolean {
+    val resultSlope = direction[result]
+    val resultBase = base[result]
+    var attains = false
+    fun permit(slope: BigFraction, value: BigFraction): Boolean {
+        if (if (maximum) slope > resultSlope else slope < resultSlope) return false
+        if (resultSlope == slope && (resultBase - value).magnitude() <= slack) attains = true
+        return true
+    }
+    for (operand in operands) {
+        if (stopped()) return false
+        val slope = direction[operand.column]
+        val value = base[operand.column]
+        val permitted = if (operand.negated) permit(slope.negated(), value.negated()) else permit(slope, value)
+        if (!permitted) return false
+    }
+    if (constant != null && !permit(BigFraction.ZERO, constant.fraction())) return false
+    return attains
+}
