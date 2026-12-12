@@ -24,7 +24,7 @@ internal class OpeningPathTrace {
 
         fun report(scope: String) {
             println(
-                "LPOPEN_PATH|kind=total|scope=$scope|queries=$queries|ns=$nanos|pivots=$pivots" +
+                "; LPOPEN_PATH|kind=total|scope=$scope|queries=$queries|ns=$nanos|pivots=$pivots" +
                     "|refactors=$refactors|basisWork=$basisWork|work=$work",
             )
         }
@@ -34,6 +34,7 @@ internal class OpeningPathTrace {
     private val later = Work()
     private var pointCaptures = 0
     private var hintConsultations = 0
+    private var assignments = 0
 
     @Suppress("LongParameterList")
     fun query(
@@ -55,34 +56,34 @@ internal class OpeningPathTrace {
         val float = result?.float
         val point = result?.exactPrimal
         println(
-            "LPOPEN_PATH|kind=query|n=$serial|depth=$depth|claim=$claim|ns=$nanos|pivots=${metrics.pivots}" +
+            "; LPOPEN_PATH|kind=query|n=$serial|depth=$depth|claim=$claim|ns=$nanos|pivots=${metrics.pivots}" +
                 "|fpivots=${float?.pivots}|refactors=$builds|frefactors=${float?.refactorizations}" +
                 "|basisWork=${metrics.basisBuildWork}|work=${metrics.workOps}|indexed=${metrics.dualLeavingIndexedSelections}" +
                 "|bound=${result?.lowerBound}|verdict=${result?.verdict?.name}|point=${point?.hashCode()}" +
                 "|basis=${float?.basis?.basicVars?.contentHashCode()}|bools=${booleans.contentHashCode()}",
         )
         if (serial <= 4 && point != null) {
-            println("LPOPEN_PATH|kind=coordinates|n=$serial|values=${point.joinToString(",")}")
+            println("; LPOPEN_PATH|kind=coordinates|n=$serial|values=${point.joinToString(",")}")
         }
         if (serial == 1) {
-            println("LPOPEN_PATH|kind=rootBooleans|values=${booleans.joinToString(",")}")
+            println("; LPOPEN_PATH|kind=rootBooleans|values=${booleans.joinToString(",")}")
         }
     }
 
     fun capture(point: List<BigFraction>, depth: Int, source: Boolean, reused: Boolean) {
         val serial = ++pointCaptures
-        if (serial > 80) return
+        if (serial > 160) return
         println(
-            "LPOPEN_PATH|kind=capture|n=$serial|depth=$depth|query=${root.queries + later.queries}" +
+            "; LPOPEN_PATH|kind=capture|n=$serial|depth=$depth|query=${root.queries + later.queries}" +
                 "|source=$source|reused=$reused|point=${point.hashCode()}",
         )
     }
 
     fun hint(variable: Int, value: Boolean?, available: Boolean, source: Boolean) {
         val serial = ++hintConsultations
-        if (serial > 80) return
+        if (serial > 160) return
         println(
-            "LPOPEN_PATH|kind=hint|n=$serial|variable=$variable|value=$value|available=$available" +
+            "; LPOPEN_PATH|kind=hint|n=$serial|variable=$variable|value=$value|available=$available" +
                 "|source=$source|capture=$pointCaptures|query=${root.queries + later.queries}",
         )
     }
@@ -90,5 +91,11 @@ internal class OpeningPathTrace {
     fun close() {
         root.report("root")
         later.report("advance")
+    }
+
+    fun assignment(literal: Int, depth: Int) {
+        val serial = ++assignments
+        if (serial > 512) return
+        println("; LPOPEN_PATH|kind=assignment|n=$serial|literal=$literal|depth=$depth")
     }
 }

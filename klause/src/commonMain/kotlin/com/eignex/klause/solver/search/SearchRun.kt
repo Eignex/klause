@@ -33,6 +33,7 @@ class SearchRun internal constructor(
     private val frames = ArrayList<Frame>()
     private var queryRoot = minimumDecisionLevel
     private var decisions = 0L
+    private var openingTraceAttempts = 0
     private var decisionsSinceRestart = 0L
     private var sawIndeterminate = false
     private var indeterminateCause: SearchStopCause? = null
@@ -508,6 +509,10 @@ class SearchRun internal constructor(
                 decision = frame.decisions[frame.next++]
                 if (!decision.tightens(session)) continue
                 if (!session.executionControls.canCommitDecision()) return Advance.Budget
+                if (decision is SearchDecision.Bool && openingTraceAttempts < 160) {
+                    openingTraceAttempts++
+                    println("; LPOPEN_PATH|kind=attempt|n=$openingTraceAttempts|literal=${decision.literal}|depth=$level")
+                }
                 branchObserver?.onAttempt(decision, session)
                 result = if (consumedModel) session.pushAfterModelBlock(decision) else session.push(decision)
             }
@@ -552,6 +557,9 @@ class SearchRun internal constructor(
                 }
 
                 is ComponentResult.Conflict -> {
+                    if (decision is SearchDecision.Bool && openingTraceAttempts < 160) {
+                        println("; LPOPEN_PATH|kind=conflict|n=$openingTraceAttempts|literal=${decision.literal}|depth=$level")
+                    }
                     observer.onConflict(decision)
                     val outcome = if (session.hasNativeConflictResolver) {
                         LearnedOutcome.UNAPPLIED
