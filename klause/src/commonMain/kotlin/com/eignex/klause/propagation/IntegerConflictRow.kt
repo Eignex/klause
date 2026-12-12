@@ -143,19 +143,31 @@ internal class IntegerConflictRow private constructor(
 
     fun resolve(other: IntegerConflictRow, variable: Int,
         budget: ArithmeticLearningBudget? = null): IntegerConflictRow? =
-        combine(other, variable, budget) { variables, coefficients, size, bound, guard ->
-            normalizedSorted(variables, coefficients, size, bound, guard, budget)
-        }
+        withPivotScales(other, variable, budget) { left, right -> combine(other, left, right, budget) }
+
+    fun liveExcess(state: PropagationState, budget: ArithmeticLearningBudget?): BigInt {
+        val minimum = minimum(state, budget = budget)
+        scalar(state, budget, minimum, bound)
+        return minimum - bound
+    }
 
     fun resolveConflict(other: IntegerConflictRow, variable: Int, state: PropagationState,
-        budget: ArithmeticLearningBudget? = null): ConflictCombination? =
-        combine(other, variable, budget) { variables, coefficients, size, bound, guard ->
-            // The integer activity is a multiple of the divisor, so flooring the normalized bound preserves violation.
-            if (activity(variables, coefficients, size, state, null, maximum = false, budget) <= bound) {
-                ConflictCombination.Nonconflicting
-            } else {
-                val row = requireNotNull(normalizedSorted(variables, coefficients, size, bound, guard, budget))
-                ConflictCombination.Violated(row)
+        budget: ArithmeticLearningBudget? = null,
+        excess: ((IntegerConflictRow) -> BigInt)? = null): ConflictCombination? =
+        withPivotScales(other, variable, budget) { left, right ->
+            val leftExcess = excess?.invoke(this) ?: liveExcess(state, budget)
+            val rightExcess = excess?.invoke(other) ?: other.liveExcess(state, budget)
+            val minimum = combinationMinimum(other, left, right, leftExcess, rightExcess, state, budget)
+            when (minimum) {
+                CombinationMinimum.Empty -> null
+                CombinationMinimum.Consistent -> {
+                    state.integerRowMinimumRejections++
+                    ConflictCombination.Nonconflicting
+                }
+                // The normalized bound is floored and every combined activity is a multiple of the divisor.
+                CombinationMinimum.Violated -> combine(other, left, right, budget)?.let {
+                    ConflictCombination.Violated(it)
+                }
             }
         }
 
@@ -164,9 +176,79 @@ internal class IntegerConflictRow private constructor(
         class Violated(val row: IntegerConflictRow) : ConflictCombination
     }
 
-    private inline fun <T> combine(other: IntegerConflictRow, variable: Int, budget: ArithmeticLearningBudget?,
-        finish: (IntArray, Array<BigInt>, Int, BigInt, Int) -> T): T? {
+    private enum class CombinationMinimum { Empty, Consistent, Violated }
+
+    private fun combinationMinimum(other: IntegerConflictRow, left: BigInt, right: BigInt, leftExcess: BigInt,
+        rightExcess: BigInt, state: PropagationState, budget: ArithmeticLearningBudget?): CombinationMinimum {
+        val firstExcess = scaled(leftExcess, left, state, budget)
+        val secondExcess = scaled(rightExcess, right, state, budget)
+        scalar(state, budget, firstExcess, secondExcess)
+        var residual = firstExcess + secondExcess
+        var first = 0
+        var second = 0
+        var hasTerm = variables.size != other.variables.size
+        while (first < variables.size && second < other.variables.size) {
+            if (residual > BIG_ZERO) return CombinationMinimum.Violated
+            visit(state, budget)
+            val v = variables[first]
+            val w = other.variables[second]
+            when {
+                v < w -> {
+                    first++
+                    hasTerm = true
+                }
+                v > w -> {
+                    second++
+                    hasTerm = true
+                }
+                else -> {
+                    val a = coefficients[first++]
+                    val b = other.coefficients[second++]
+                    if ((a > BIG_ZERO) == (b > BIG_ZERO)) {
+                        hasTerm = true
+                        continue
+                    }
+                    val live = state.intDomains[v]
+                    if (hasTerm && live.min == live.max) continue
+                    val aMagnitude = scaled(a.abs(), left, state, budget)
+                    val bMagnitude = scaled(b.abs(), right, state, budget)
+                    state.checkIntegerComparisonWork(aMagnitude, bMagnitude, budget)
+                    val order = aMagnitude.compareTo(bMagnitude)
+                    hasTerm = hasTerm || order != 0
+                    if (live.min == live.max) continue
+                    // Opposite signs choose opposite endpoints. The smaller scaled magnitude must move across
+                    // the interval to use the minimizing endpoint of their combined coefficient.
+                    val lower = bigIntOf(live.min)
+                    val upper = bigIntOf(live.max)
+                    scalar(state, budget, upper, lower)
+                    val width = upper - lower
+                    val cancelled = if (order <= 0) aMagnitude else bMagnitude
+                    scalar(state, budget, cancelled, width)
+                    val correction = cancelled * width
+                    scalar(state, budget, residual, correction)
+                    residual += correction
+                }
+            }
+        }
+        if (residual > BIG_ZERO) return CombinationMinimum.Violated
+        return if (hasTerm || first < variables.size || second < other.variables.size) {
+            CombinationMinimum.Consistent
+        } else {
+            CombinationMinimum.Empty
+        }
+    }
+
+    private fun scaled(value: BigInt, scale: BigInt, state: PropagationState,
+        budget: ArithmeticLearningBudget?): BigInt {
+        if (scale == BIG_ONE) return value
+        scalar(state, budget, value, scale)
+        return value * scale
+    }
+
+    private inline fun <T> withPivotScales(other: IntegerConflictRow, variable: Int, budget: ArithmeticLearningBudget?,
+        action: (BigInt, BigInt) -> T?): T? {
         if (guard != Lit.NONE && other.guard != Lit.NONE && guard != other.guard) return null
+        if (variables.size.toLong() + other.variables.size > Int.MAX_VALUE) return null
         val a = coefficient(variable)
         val b = other.coefficient(variable)
         if (a == BIG_ZERO || b == BIG_ZERO || (a > BIG_ZERO) == (b > BIG_ZERO)) return null
@@ -176,9 +258,13 @@ internal class IntegerConflictRow private constructor(
         val divisor = aMagnitude.gcd(bMagnitude)
         val left = if (bMagnitude == divisor) BIG_ONE else bMagnitude / divisor
         val right = if (aMagnitude == divisor) BIG_ONE else aMagnitude / divisor
+        return action(left, right)
+    }
+
+    private fun combine(other: IntegerConflictRow, left: BigInt, right: BigInt,
+        budget: ArithmeticLearningBudget?): IntegerConflictRow? {
         val required = variables.size.toLong() + other.variables.size
         budget?.spend(bytes = required * 16)
-        if (required > Int.MAX_VALUE) return null
         val capacity = required.toInt()
         val mergedVariables = IntArray(capacity)
         val mergedCoefficients = Array(capacity) { BIG_ZERO }
@@ -217,8 +303,8 @@ internal class IntegerConflictRow private constructor(
         val firstBound = if (left == BIG_ONE) bound else bound * left
         val secondBound = if (right == BIG_ONE) other.bound else other.bound * right
         if (size == 0) return null
-        return finish(mergedVariables, mergedCoefficients, size, firstBound + secondBound,
-            if (guard != Lit.NONE) guard else other.guard)
+        return normalizedSorted(mergedVariables, mergedCoefficients, size, firstBound + secondBound,
+            if (guard != Lit.NONE) guard else other.guard, budget)
     }
 
     companion object {
