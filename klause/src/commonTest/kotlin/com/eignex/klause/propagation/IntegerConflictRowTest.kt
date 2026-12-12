@@ -258,6 +258,22 @@ class IntegerConflictRowTest {
     }
 
     @Test
+    fun `opposing coefficient comparison should spend from the allowance on a fixed domain`() {
+        val left = requireNotNull(IntegerConflictRow.source(intArrayOf(0, 1),
+            arrayOf(bigIntOf(1), bigIntOf(1) shl 4096), bigIntOf(-1), useLo = true))
+        val right = requireNotNull(IntegerConflictRow.source(intArrayOf(0, 1),
+            arrayOf(bigIntOf(-1), bigIntOf(-1) shl 4096), bigIntOf(1), useLo = true))
+        val state = PropagationState(Problem(0, 2, Array(2) { IntDomain(0, 0) }, emptyArray()), Assumptions.None)
+        val budget = ArithmeticLearningBudget(state, ArithmeticLearningLimits(work = 16))
+
+        val declined = assertFailsWith<ArithmeticLearningDeclined> {
+            left.resolveConflict(right, 0, state, budget) { if (it === left) bigIntOf(1) else bigIntOf(-1) }
+        }
+
+        assertEquals("work", declined.reason)
+    }
+
+    @Test
     fun `large coefficient arithmetic should observe cancellation before its primitive`() {
         val row = requireNotNull(IntegerConflictRow.source(intArrayOf(0, 1),
             arrayOf(bigIntOf(1) shl 4096, bigIntOf(1)), bigIntOf(0), useLo = true))

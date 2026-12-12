@@ -43,7 +43,15 @@ internal class ArithmeticLearningBudget(
 }
 
 internal fun PropagationState.checkIntegerScalarWork(left: BigInt, right: BigInt = left) {
-    val units = integerWords(left) * integerWords(right)
+    spendIntegerWork(integerWords(left) * integerWords(right))
+}
+
+internal fun PropagationState.checkIntegerComparisonWork(left: BigInt, right: BigInt, budget: ArithmeticLearningBudget?) {
+    val units = maxOf(integerWords(left), integerWords(right))
+    if (budget == null) spendIntegerWork(units) else budget.spend(work = units)
+}
+
+private fun PropagationState.spendIntegerWork(units: Long) {
     if (units > workLimit - work) throw FinitePropagationInterrupted()
     if (units > 64) finiteWork.checkNow() else finiteWork.check()
     work += units
