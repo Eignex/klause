@@ -500,6 +500,22 @@ internal fun FinitePipeline.solve(
         it.source.semantics.effective.feasibilityTolerance?.isExact == false &&
             it.linearSource?.acceptedModelExact != true
     } ?: true
+    val checkLinearSource: ((Sample, ExecutionControl) -> Boolean)? = linearSource?.let {
+        { sample, checking ->
+            it.check(sample, checking) is LinearSourceCheck.Accepted &&
+                request.toleranceCheck?.invoke(sample) != false
+        }
+    }
+    val numericalRepairCheck = invocation?.takeIf { it.requestsNumericalJointRepair }
+        ?.let {
+            val check = requireNotNull(checkLinearSource)
+            val rebuildSteps = preparation.sourceMapping?.stages.orEmpty().sumOf { it.rebuild.steps.size.toLong() }
+            val verify: (Sample, ExecutionControl) -> Boolean = { sample, checking ->
+                checking.charge(rebuildSteps)
+                !checking() && check(preparation.reconstruct(sample), checking)
+            }
+            verify
+        }
     val sourceCheck: ((Sample) -> Boolean)? = if (linearSource == null) {
         (request.toleranceCheck ?: invocation?.let {
             capturedRealAcceptance(it.source.problem, stop)
@@ -509,10 +525,7 @@ internal fun FinitePipeline.solve(
         }
     } else {
         FiniteSourceAcceptance(
-            { sample ->
-                linearSource.check(sample, stop) is LinearSourceCheck.Accepted &&
-                    request.toleranceCheck?.invoke(sample) != false
-            },
+            { sample -> requireNotNull(checkLinearSource)(sample, stop) },
             permitsToleranceOptimum =
             permitsToleranceOptimum &&
                 (request.toleranceCheck == null || request.toleranceCheck.permitsToleranceOptimum()),
@@ -575,6 +588,7 @@ internal fun FinitePipeline.solve(
             anchoredTour = preparation.anchoredTour,
             sourceControls = request.sourceControls,
             numericalCompanionParams = numericalCompanions,
+            numericalRepairCheck = numericalRepairCheck,
             frontierProofLearning = frontierProofLearning,
             frontierBranching = frontierBranching,
             objectiveCoordinates = objectiveCoordinates,

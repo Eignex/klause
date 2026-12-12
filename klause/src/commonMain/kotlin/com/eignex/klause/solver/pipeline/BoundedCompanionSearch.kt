@@ -10,6 +10,8 @@ import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TimeSource
 
+internal const val COMPANION_SLICE_WORK = 5_000L
+
 internal class BoundedCompanionSearch(
     private val search: ResumableSearch,
     private val prefix: String,
@@ -64,5 +66,6 @@ internal class BoundedCompanionSearch(
         return terminal
     }
 
-    private fun boundedWork(work: Long): Long = if (work < 0) 5_000L else minOf(work, 5_000L)
+    private fun boundedWork(work: Long): Long =
+        if (work < 0) COMPANION_SLICE_WORK else minOf(work, COMPANION_SLICE_WORK)
 }

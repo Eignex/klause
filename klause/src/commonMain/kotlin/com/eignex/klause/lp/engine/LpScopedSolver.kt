@@ -738,6 +738,18 @@ internal class LpScopedSolver(
             saturatedAdd(preparationAllocation, grant.allocation))
     }
 
+    internal fun <T> withinPreparation(grant: LpCertificationGrant, block: () -> T): T {
+        val work = preparationWorkLimit
+        val allocation = preparationAllocationLimit
+        restrictPreparation(grant)
+        return try {
+            block()
+        } finally {
+            preparationWorkLimit = work
+            preparationAllocationLimit = allocation
+        }
+    }
+
     private val preparationRestricted: Boolean
         get() = preparationAllocationLimit != Long.MAX_VALUE || preparationWorkLimit != Long.MAX_VALUE
 
