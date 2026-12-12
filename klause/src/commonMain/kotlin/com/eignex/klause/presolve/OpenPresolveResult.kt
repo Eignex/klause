@@ -127,6 +127,7 @@ internal fun Problem.closeOpenBounds(
     return cancellation.presolveBudget().observePreparation(
         PresolvePreparationStage.OPEN_BOUND_ROUTING, PresolveLane.SOURCE, this, cancellation,
         output = { (it as? OpenPresolveResult.Tightened)?.spec ?: this },
+        preserveControl = true,
     ) { token, observation ->
         closeDeclaredIntegerBounds(token, lpStats, refutes, numericalLp).also {
             if (it == OpenPresolveResult.Refuted) observation.preparationRefuted()
@@ -158,6 +159,7 @@ private fun Problem.closeDeclaredIntegerBounds(
     // whose forced values are largest are the ones only this pass reaches.
     if (refutes && budget.observePreparation(
             PresolvePreparationStage.OPEN_BOUND_INTEGER_REFUTATION, PresolveLane.SOURCE, problem, cancellation,
+            preserveControl = true,
         ) { token, observation ->
             exactBoundsInfeasible(declared, intRows, token).also { if (it) observation.preparationRefuted() }
         }
@@ -167,6 +169,7 @@ private fun Problem.closeDeclaredIntegerBounds(
     val lpContext = LpSolveContext.finite(numericalLp)
     if (refutes && !numericalLp && budget.observePreparation(
             PresolvePreparationStage.OPEN_BOUND_LP_FEASIBILITY, PresolveLane.SOURCE, problem, cancellation,
+            preserveControl = true,
         ) { token, observation ->
             openLpInfeasible(declared, intRows, token, lpStats?.certificationObserver(LpRoute.STANDALONE))
                 .also { if (it) observation.preparationRefuted() }
@@ -182,6 +185,7 @@ private fun Problem.closeDeclaredIntegerBounds(
     }
     val tightened = budget.observePreparation(
         PresolvePreparationStage.OPEN_BOUND_TIGHTENING, PresolveLane.SOURCE, problem, cancellation,
+        preserveControl = true,
     ) { token, observation ->
         tightenOpenIntBounds(
             declared,
