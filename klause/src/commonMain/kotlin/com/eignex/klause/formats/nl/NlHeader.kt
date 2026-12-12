@@ -4,15 +4,18 @@ internal class NlHeader(
     val variables: Int,
     val rows: Int,
     val objectives: Int,
-    val binary: Int,
-    val general: Int,
+    val logicalRows: Int,
+    val commonExpressions: Int,
     val jacobianEntries: Long,
     val gradientEntries: Long,
+    private val integerBlocks: List<IntRange>,
+    val binaryColumns: IntRange,
+    val affine: Boolean,
 ) {
-    val continuous: Int get() = variables - binary - general
+    fun isInteger(column: Int): Boolean = integerBlocks.any { column in it }
 }
 
-internal fun NlLines.readAffineHeader(): NlHeader {
+internal fun NlLines.readHeader(): NlHeader {
     val first = read("NL encoding")
     if (first.tag == 'b') first.error("binary NL input is unsupported")
     if (first.tag != 'g') first.error("expected an ASCII NL header")
@@ -24,13 +27,21 @@ internal fun NlLines.readAffineHeader(): NlHeader {
     val rows = dimensions.count(1)
     val objectives = dimensions.count(2)
     if (objectives > 1) dimensions.error("multiple NL objectives are unsupported")
-    if (dimensions.fields.size > 5 && dimensions.count(5) != 0) dimensions.error("logical NL constraints are unsupported")
+    val logical = dimensions.optionalCount(5)
 
     val nonlinear = read("nonlinear dimensions")
-    if (nonlinear.count(0) != 0 || nonlinear.count(1) != 0) nonlinear.error("nonlinear NL expressions are unsupported")
-    if (nonlinear.fields.drop(2).any { it.toIntOrNull() != 0 }) nonlinear.error("NL complementarity is unsupported")
+    val nonlinearRows = nonlinear.count(0)
+    val nonlinearObjectives = nonlinear.count(1)
+    if (nonlinearRows > rows || nonlinearObjectives > objectives) nonlinear.error("invalid nonlinear counts")
+    val hasComplementarity = nonlinear.optionalCount(2) != 0 || nonlinear.optionalCount(3) != 0
     read("network constraint counts").requireZero("NL network constraints")
-    read("nonlinear variable counts").requireZero("nonlinear NL variables")
+    val coordinates = read("nonlinear variable counts")
+    val inConstraints = coordinates.count(0)
+    val inObjectives = coordinates.count(1)
+    val inBoth = coordinates.optionalCount(2)
+    if (inBoth > minOf(inConstraints, inObjectives) || maxOf(inConstraints, inObjectives) > variables) {
+        coordinates.error("invalid nonlinear variable counts")
+    }
     val library = read("function counts and arithmetic flags")
     if (library.count(0) != 0) library.error("NL network variables are unsupported")
     if (library.count(1) != 0) library.error("imported NL functions are unsupported")
@@ -38,8 +49,17 @@ internal fun NlLines.readAffineHeader(): NlHeader {
     val discrete = read("discrete variable counts")
     val binary = discrete.count(0)
     val general = discrete.count(1)
-    if (binary > variables || general > variables - binary) discrete.error("invalid discrete column counts")
-    if (discrete.fields.drop(2).any { it.toIntOrNull() != 0 }) discrete.error("nonlinear NL integers are unsupported")
+    val nonlinearVariables = maxOf(inConstraints, inObjectives)
+    if (binary > variables - nonlinearVariables || general > variables - nonlinearVariables - binary) {
+        discrete.error("invalid linear discrete column counts")
+    }
+    val binaryColumns = (variables - general - binary) until (variables - general)
+    val discreteBlocks = listOf(
+        discrete.integerTail(2, 0, inBoth),
+        discrete.integerTail(3, inBoth, inConstraints),
+        discrete.integerTail(4, inConstraints, nonlinearVariables),
+        (variables - binary - general) until variables,
+    )
 
     val nonzeros = read("Jacobian and gradient counts")
     val jacobian = nonzeros.longCount(0)
@@ -47,10 +67,23 @@ internal fun NlLines.readAffineHeader(): NlHeader {
     val names = read("maximum label lengths")
     names.count(0)
     names.count(1)
-    read("common expression counts").requireZero("NL common expressions")
-    return NlHeader(variables, rows, objectives, binary, general, jacobian, gradient)
+    val common = read("common expression counts")
+    val commonCount = (0..4).sumOf { common.count(it).toLong() }
+    if (commonCount + variables + objectives > Int.MAX_VALUE) common.error("NL coordinate index overflows")
+    val affine = nonlinearRows == 0 && nonlinearObjectives == 0 && logical == 0 &&
+        !hasComplementarity && commonCount == 0L
+    return NlHeader(variables, rows, objectives, logical, commonCount.toInt(), jacobian, gradient,
+        discreteBlocks, binaryColumns, affine)
 }
 
 private fun NlLine.requireZero(role: String) {
     if (fields.any { it.toIntOrNull() != 0 }) error("$role are unsupported")
+}
+
+private fun NlLine.optionalCount(offset: Int): Int = if (fields.size > offset) count(offset) else 0
+
+private fun NlLine.integerTail(offset: Int, first: Int, end: Int): IntRange {
+    val size = optionalCount(offset)
+    if (size > end - first) error("invalid nonlinear integer column counts")
+    return (end - size) until end
 }

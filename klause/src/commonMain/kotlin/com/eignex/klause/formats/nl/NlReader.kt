@@ -7,24 +7,34 @@ import com.eignex.klause.ir.LinearSourceRow
 import com.eignex.klause.ir.LinearSourceTerm
 import com.eignex.klause.ir.LinearSourceVariable
 import com.eignex.klause.ir.ObjectiveSense
+import com.eignex.klause.ir.PolynomialExpression
+import com.eignex.klause.ir.PolynomialRealFormula
 import com.eignex.klause.ir.SemanticRational
+import com.eignex.klause.lowering.PolynomialRealLowering
+import com.eignex.klause.lowering.PolynomialRealLowering.Companion.constant
+import com.eignex.klause.lowering.PolynomialRealLowering.Companion.rational
 import com.eignex.util.numbers.BigFraction
 
 internal class NlReader(private val lines: NlLines, private val semantics: EffectiveSourceSemantics) {
-    private val header = lines.readAffineHeader()
+    private val header = lines.readHeader()
     private val exact = !semantics.relaxesFeasibility
-    private val bodies = HashMap<Int, BigFraction>()
+    private val bodies = HashMap<Int, PolynomialExpression>()
+    private val logical = HashMap<Int, PolynomialRealFormula>()
+    private val common = HashMap<Int, PolynomialExpression>()
+    private val commonLimit = header.variables + header.commonExpressions
+    private val lowering = PolynomialRealLowering(commonLimit + header.objectives)
+    private val expressions = NlExpressions(lines, exact, commonLimit, lowering, ::isDefined)
     private val jacobian = HashMap<Int, List<LinearSourceTerm>>()
     private var gradient: List<LinearSourceTerm>? = null
     private var variableBounds: List<NlBounds>? = null
     private var rowBounds: List<NlBounds>? = null
     private var objectiveSense: ObjectiveSense? = null
-    private var objectiveConstant = BigFraction.ZERO
+    private var objectiveExpression: PolynomialExpression? = null
     private var hasColumnCounts = false
     private var primalGuess = false
     private var dualGuess = false
 
-    fun read(): LinearSourceProblem {
+    fun read(): AmplNlModel {
         var record = lines.next()
         while (record != null) {
             when (record.tag) {
@@ -45,7 +55,9 @@ internal class NlReader(private val lines: NlLines, private val semantics: Effec
                 'k', 'K' -> readColumnCounts(record)
                 'x', 'd' -> readGuess(record)
                 'S' -> readSuffix(record)
-                'L', 'V', 'F' -> record.error("unsupported NL '${record.tag}' record")
+                'L' -> readLogical(record)
+                'V' -> readCommon(record)
+                'F' -> record.error("unsupported NL '${record.tag}' record")
                 else -> record.error("unknown NL '${record.tag}' record")
             }
             record = lines.next()
@@ -53,7 +65,7 @@ internal class NlReader(private val lines: NlLines, private val semantics: Effec
         return capture()
     }
 
-    private fun capture(): LinearSourceProblem {
+    private fun capture(): AmplNlModel {
         val variables = variableBounds ?: if (header.variables == 0) emptyList() else
             throw AmplNlFormatException("missing variable bounds")
         val bounds = rowBounds ?: if (header.rows == 0) emptyList() else
@@ -64,25 +76,31 @@ internal class NlReader(private val lines: NlLines, private val semantics: Effec
         if (gradient.orEmpty().size.toLong() != header.gradientEntries) {
             throw AmplNlFormatException("objective gradient count does not match the header")
         }
-        val binaryColumns = (header.continuous until header.continuous + header.binary).toSet()
+        val binaryColumns = header.binaryColumns.toSet()
         val declarations = variables.mapIndexed { index, range ->
             val lower = range.lower?.semantic()
             val upper = range.upper?.semantic()
             if (index in binaryColumns) LinearSourceVariable("x$index", true,
                 maxOf(lower ?: SemanticRational.ZERO, SemanticRational.ZERO),
                 minOf(upper ?: SemanticRational.ONE, SemanticRational.ONE))
-            else LinearSourceVariable("x$index", index >= header.continuous, lower, upper)
+            else LinearSourceVariable("x$index", header.isInteger(index), lower, upper)
+        }
+        validateExpressions()
+        if (!header.affine || bounds.any { it.complementarity != null }) {
+            return capturePolynomial(declarations, bounds)
         }
         val rows = bounds.mapIndexed { index, range ->
-            val offset = bodies[index] ?: BigFraction.ZERO
+            val offset = bodies[index]?.let { requireNotNull(rational(it)) } ?: BigFraction.ZERO
             LinearSourceRow(jacobian[index].orEmpty(),
                 range.lower?.let { (it - offset).semantic() }, range.upper?.let { (it - offset).semantic() })
         }
         val objective = if (header.objectives == 0) null else {
             val sense = objectiveSense ?: throw AmplNlFormatException("missing objective definition")
-            LinearSourceObjective(gradient.orEmpty(), objectiveConstant.semantic(), sense)
+            val constant = requireNotNull(rational(requireNotNull(objectiveExpression)))
+            LinearSourceObjective(gradient.orEmpty(), constant.semantic(), sense)
         }
-        return LinearSourceProblem(declarations, rows, objective, semantics, binaryColumns)
+        return AmplNlModel(LinearSourceProblem(declarations, rows, objective, semantics, binaryColumns),
+            declarations.size, sense = objective?.sense)
     }
 
     private fun bounds(segment: NlLine, count: Int, variable: Boolean): List<NlBounds> {
@@ -112,7 +130,7 @@ internal class NlReader(private val lines: NlLines, private val semantics: Effec
                     NlBounds(null, null)
                 }
 
-                "5" -> bound.error(if (variable) "invalid variable bound code" else "NL complementarity is unsupported")
+                "5" -> readComplementarity(bound, variable)
                 else -> bound.error("unknown bound code '${bound.fields.first()}'")
             }
             bounds.add(sides)
@@ -120,21 +138,70 @@ internal class NlReader(private val lines: NlLines, private val semantics: Effec
         return bounds
     }
 
-    private fun constant(): BigFraction {
-        val expression = lines.read("expression")
-        if (expression.tag !in setOf('n', 's', 'l')) expression.error("nonconstant NL expression is unsupported")
-        expression.size(1)
-        if (expression.tag != 'n' && expression.fields.first().substring(1).toLongOrNull() == null) {
-            expression.error("invalid integral NL constant")
+
+    private fun capturePolynomial(
+        declarations: List<LinearSourceVariable>,
+        bounds: List<NlBounds>,
+    ): AmplNlModel {
+        val model = NlPolynomialModel(declarations, lowering)
+        common.entries.sortedBy { it.key }.forEach { (index, expression) -> model.define(index, expression) }
+        for ((index, range) in bounds.withIndex()) {
+            val body = combineNlTerms(bodies[index] ?: constant(BigFraction.ZERO), jacobian[index].orEmpty())
+            model.addRow(body, range)
         }
-        return expression.taggedFraction(exact)
+        logical.entries.sortedBy { it.key }.forEach { (_, formula) -> model.addLogical(formula) }
+        val objective = objectiveExpression?.let { combineNlTerms(it, gradient.orEmpty()) }
+        return model.finish(objective, objectiveSense, semantics)
+    }
+
+    private fun validateExpressions() {
+        if (logical.size != header.logicalRows) throw AmplNlFormatException("logical row count does not match the header")
+        if (common.size != header.commonExpressions) {
+            throw AmplNlFormatException("common expression count does not match the header")
+        }
+        if (header.objectives != 0 && objectiveExpression == null) {
+            throw AmplNlFormatException("missing objective definition")
+        }
+        if (header.affine && (bodies.values.any { rational(it) == null } ||
+                objectiveExpression?.let { rational(it) == null } == true)
+        ) {
+            throw AmplNlFormatException("nonconstant expression in an affine NL model")
+        }
+    }
+
+    private fun isDefined(coordinate: Int): Boolean = coordinate < header.variables || coordinate in common
+
+    private fun readComplementarity(record: NlLine, variable: Boolean): NlBounds {
+        if (variable) record.error("invalid variable bound code")
+        record.size(3)
+        val flags = record.count(1)
+        if (flags > 3) record.error("invalid complementarity bound flags")
+        val column = record.count(2) - 1
+        if (column !in 0 until header.variables) record.error("invalid complementary variable id")
+        return NlBounds(null, null, NlComplementarity(column, flags and 1 != 0, flags and 2 != 0))
+    }
+
+    private fun readLogical(record: NlLine) {
+        record.size(1)
+        val index = record.recordIndex(header.logicalRows)
+        if (index in logical) record.error("duplicate logical constraint")
+        logical[index] = expressions.condition()
+    }
+
+    private fun readCommon(record: NlLine) {
+        record.size(3)
+        val index = record.recordIndex(commonLimit)
+        if (index < header.variables || index in common) record.error("invalid common expression id")
+        val affine = terms(record.count(1), commonAllowed = true)
+        record.count(2)
+        common[index] = combineNlTerms(expressions.number(), affine)
     }
 
     private fun readBody(record: NlLine) {
         record.size(1)
         val index = record.recordIndex(header.rows)
         if (index in bodies) record.error("duplicate constraint body")
-        bodies[index] = constant()
+        bodies[index] = expressions.number()
     }
 
     private fun readObjective(record: NlLine) {
@@ -146,7 +213,7 @@ internal class NlReader(private val lines: NlLines, private val semantics: Effec
             1 -> ObjectiveSense.MAXIMIZE
             else -> record.error("invalid objective sense")
         }
-        objectiveConstant = constant()
+        objectiveExpression = expressions.number()
     }
 
     private fun readJacobian(record: NlLine) {
@@ -163,13 +230,14 @@ internal class NlReader(private val lines: NlLines, private val semantics: Effec
         gradient = terms(record.count(1))
     }
 
-    private fun terms(count: Int): List<LinearSourceTerm> {
+    private fun terms(count: Int, commonAllowed: Boolean = false): List<LinearSourceTerm> {
         val result = ArrayList<LinearSourceTerm>()
         val seen = HashSet<Int>()
         repeat(count) {
             val term = lines.read("linear term")
             term.size(2)
-            val index = term.index(0, header.variables)
+            val index = term.index(0, if (commonAllowed) commonLimit else header.variables)
+            if (!isDefined(index)) term.error("undefined NL common expression $index")
             if (!seen.add(index)) term.error("duplicate column in a linear term list")
             result += LinearSourceTerm(index, term.fraction(1, exact).semantic())
         }
@@ -222,7 +290,13 @@ internal class NlReader(private val lines: NlLines, private val semantics: Effec
     }
 }
 
-private data class NlBounds(val lower: BigFraction?, val upper: BigFraction?)
+internal data class NlBounds(
+    val lower: BigFraction?,
+    val upper: BigFraction?,
+    val complementarity: NlComplementarity? = null,
+)
+
+internal data class NlComplementarity(val column: Int, val lower: Boolean, val upper: Boolean)
 
 private fun BigFraction.semantic(): SemanticRational = SemanticRational.of(num, den)
 

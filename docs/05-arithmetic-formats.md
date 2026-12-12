@@ -23,15 +23,18 @@ separate exponents.
 
 ## Reading AMPL NL files
 
-`AmplNl.parse` captures the affine ASCII NL representation. Its header partitions
+`AmplNl.parse` captures ASCII NL models. The header partitions
 declaration-order coordinates by type. Bounds come from the variable and row
-bound records, and a row body or objective combines an expression constant with
+bound records, and a row body or objective combines an expression graph with
 its sparse linear terms. Initial guesses, column counts and advisory suffixes
 are read without changing the model. The CLI uses ordinal column names and
 selects the reader by `.nl` or `--format nl`.
 
-The reader rejects binary NL, nonconstant expressions, logical constraints,
-complementarity, multiple objectives and unsupported suffixes.
+Affine sources use the linear source pipeline. Polynomial bodies, logical
+constraints, common expressions and complementarity use the canonical polynomial
+source. Polynomial execution requires zero feasibility tolerance. The reader
+reports binary NL, unsupported expression operations and unsupported suffixes
+as input errors.
 
 ## Reading MPS files
 

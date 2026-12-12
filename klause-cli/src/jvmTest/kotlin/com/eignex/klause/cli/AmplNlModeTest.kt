@@ -51,4 +51,84 @@ class AmplNlModeTest {
         assertTrue("o 9" in output.lines(), output)
         assertTrue("v x0=1 x1=2" in output.lines(), output)
     }
+
+    @Test
+    fun `a polynomial NL row and a logical row should share the same source coordinate`() {
+        val file = File.createTempFile("klause-nl", ".nl").apply {
+            writeText(
+                """
+                g3 1 1 0
+                 1 1 0 0 1 1
+                 1 0
+                 0 0
+                 1 0 0
+                 0 0 0 1
+                 0 0 0 0 0
+                 1 0
+                 0 0
+                 0 0 0 0 0
+                C0
+                o5
+                v0
+                n2
+                L0
+                o28
+                v0
+                n1
+                r
+                4 4
+                b
+                0 0 2
+                k0
+                J0 1
+                0 0
+                """.trimIndent(),
+            )
+            deleteOnExit()
+        }
+
+        val output = captureStdout {
+            assertEquals(0, runCli(arrayOf("--exact", "-p", "1", "-e", "cp", file.absolutePath)))
+        }
+
+        assertTrue("s SATISFIABLE" in output.lines(), output)
+        assertTrue("v x0=2" in output.lines(), output)
+    }
+
+    @Test
+    fun `an NL complementarity row should enforce its interior equality`() {
+        val file = File.createTempFile("klause-nl", ".nl").apply {
+            writeText(
+                """
+                g3 1 1 0
+                 1 1 0 0 0
+                 0 0 1 0 0 0
+                 0 0
+                 0 0 0
+                 0 0 0 1
+                 0 0 0 0 0
+                 1 0
+                 0 0
+                 0 0 0 0 0
+                C0
+                n-1
+                r
+                5 1 1
+                b
+                2 0
+                k0
+                J0 1
+                0 1
+                """.trimIndent(),
+            )
+            deleteOnExit()
+        }
+
+        val output = captureStdout {
+            assertEquals(0, runCli(arrayOf("--exact", "-p", "1", "-e", "cp", file.absolutePath)))
+        }
+
+        assertTrue("s SATISFIABLE" in output.lines(), output)
+        assertTrue("v x0=1" in output.lines(), output)
+    }
 }

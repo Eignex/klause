@@ -1,5 +1,6 @@
 package com.eignex.klause.formats.nl
 
+import com.eignex.klause.ir.LinearSourceProblem
 import com.eignex.klause.ir.LinearSourceVariable
 import com.eignex.klause.ir.SemanticRational.Companion.ofLong
 import kotlin.test.Test
@@ -35,7 +36,7 @@ class AmplNlTest {
                 LinearSourceVariable("x1", true, ofLong(0), ofLong(1)),
                 LinearSourceVariable("x2", true, ofLong(-7)),
             ),
-            model.variables,
+            (model.source as LinearSourceProblem).variables,
         )
     }
 

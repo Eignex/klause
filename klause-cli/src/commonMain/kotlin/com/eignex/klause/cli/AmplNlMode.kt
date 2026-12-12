@@ -1,8 +1,15 @@
 package com.eignex.klause.cli
 
 import com.eignex.klause.formats.nl.AmplNl
+import com.eignex.klause.formats.nl.AmplNlModel
 import com.eignex.klause.formats.nl.amplNlSemantics
+import com.eignex.klause.ir.LinearSourceProblem
+import com.eignex.klause.ir.NonlinearIntegerProblem
+import com.eignex.klause.ir.ObjectiveSense
+import com.eignex.klause.ir.PolynomialRealProblem
 import com.eignex.klause.ir.SourceFormat
+import com.eignex.klause.solver.pipeline.OpenTheoryAssignment
+import com.eignex.klause.solver.pipeline.SourceAttachment
 import com.eignex.util.io.openTextFile
 import com.eignex.util.io.useSource
 import kotlin.time.TimeSource
@@ -17,8 +24,43 @@ internal object AmplNlMode : CliMode {
             val start = TimeSource.Monotonic.markNow()
             resetOutput()
             val overrides = common.sourceOverrides(amplNlSemantics)
-            val source = openTextFile(path).useSource { AmplNl.parse(it, overrides) }
-            return solveSource(source, emptyList(), common, start.elapsedNow().inWholeMilliseconds)
+            val model = openTextFile(path).useSource { AmplNl.parse(it, overrides) }
+            val elapsed = start.elapsedNow().inWholeMilliseconds
+            common.sourceSemantics = model.source.semantics
+            val settings = common.config.problemSettings()
+            return when (val source = model.source) {
+                is LinearSourceProblem -> solveSource(source, emptyList(), common, elapsed)
+
+                is PolynomialRealProblem -> model.solvePolynomial(SourceAttachment(source, settings),
+                    emptyMap(), source.realVarNames, common, elapsed)
+
+                is NonlinearIntegerProblem -> model.solvePolynomial(SourceAttachment(source, settings),
+                    source.intVarNames, source.realVarNames, common, elapsed)
+
+                else -> error("unknown NL source type")
+            }
         }
     }
+}
+
+private fun AmplNlModel.solvePolynomial(
+    attachment: SourceAttachment,
+    integers: Map<String, Int>,
+    reals: Map<String, Int>,
+    common: CommonOptions,
+    elapsed: Long,
+): Solvable {
+    val render: (OpenTheoryAssignment) -> String = { assignment ->
+        buildString {
+            append("v")
+            for (index in 0 until variableCount) {
+                val name = "x$index"
+                val integer = integers[name]
+                val value = if (integer != null) assignment.intValue(integer) else
+                    assignment.realValue(reals.getValue(name))
+                append(" $name=$value")
+            }
+        }
+    }
+    return attachedSourceSolvable(attachment, common, render, elapsed, objective, sense ?: ObjectiveSense.MINIMIZE)
 }
