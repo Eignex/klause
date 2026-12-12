@@ -1,8 +1,11 @@
 package com.eignex.klause.backtrack
 
 import com.eignex.klause.propagation.ConflictAnalyzer
+import com.eignex.klause.propagation.IntegerConflictRow
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.PropagationSession
+import com.eignex.klause.propagation.integerGuardTrueAt
+import com.eignex.klause.solver.search.SearchDecision
 
 internal class SelectorSliceTrace(
     private val session: () -> PropagationSession,
@@ -15,6 +18,8 @@ internal class SelectorSliceTrace(
     private var omitted = 0
     private var observedBoundary = false
     private var observedSiblingRow = false
+    private var observedRowWork = false
+    private val captureRowWork = false
 
     fun suppressObservedRow(learned: ConflictAnalyzer.AnalysisResult.LearnedIntegerRow): Boolean {
         if (!observing) return false
@@ -52,8 +57,47 @@ internal class SelectorSliceTrace(
         return true
     }
 
+    fun attempt(decision: SearchDecision, level: Int) {
+        record("attempt") { "$level $decision" }
+        if (!observing || !observedSiblingRow || observedRowWork || level != 130 || work() != 1360L ||
+            session().work != 1346109L || decision !is SearchDecision.IntAtMost ||
+            decision.variable != 88 || decision.upper != 0L
+        ) return
+        observedRowWork = true
+        record("repeat-work-trigger") { "capture=$captureRowWork" }
+        if (captureRowWork) session().explanationState.integerRowDiagnostic = ::observeRow
+    }
+
+    private fun observeRow(row: IntegerConflictRow, factor: Int, phase: String, detail: String) {
+        if (row.variables.size != 97 || row.bound.toString() != "2845" || row.coefficient(10).toString() != "378") return
+        val state = session().explanationState
+        record("repeat-work-row", fingerprintDomains = false) {
+            val bounds = row.variables.joinToString(",") { variable ->
+                val domain = state.intDomains[variable]
+                "$variable:${domain.min}:${domain.max}:${domain.holeCount}:" +
+                    "${state.intMinReason[variable]}:${state.intMaxReason[variable]}"
+            }
+            "$phase factor=$factor guard=${row.guard} active=${state.integerGuardTrueAt(row.guard)} " +
+                "propagations=${state.propagations} $detail bounds=$bounds"
+        }
+    }
+
+    fun restart(decisions: Long) {
+        record("restart") { "$decisions" }
+        if (observing) stopRowWork()
+    }
+
+    private fun stopRowWork() {
+        if (!observedRowWork || !captureRowWork) return
+        val state = session().explanationState
+        if (state.integerRowDiagnostic == null) return
+        state.integerRowDiagnostic = null
+        record("repeat-work-stop") { "diagnostic complete" }
+    }
+
     fun end() {
         if (!observing) return
+        stopRowWork()
         record("end") { rowUse() }
         observing = false
         complete = true

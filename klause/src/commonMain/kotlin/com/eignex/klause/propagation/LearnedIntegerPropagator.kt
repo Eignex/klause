@@ -17,6 +17,10 @@ import com.eignex.util.numbers.times
 import com.eignex.util.numbers.toLongExact
 import kotlin.math.abs
 
+internal fun interface IntegerRowDiagnostic {
+    fun record(row: IntegerConflictRow, factor: Int, phase: String, detail: String)
+}
+
 internal class LearnedIntegerPropagator(
     val row: IntegerConflictRow,
     admissionState: PropagationState? = null,
@@ -41,6 +45,8 @@ internal class LearnedIntegerPropagator(
         if (!initial) state.integerRowPostInitialFires++
         val workBefore = state.work
         val propagationsBefore = state.propagations
+        val diagnostic = state.integerRowDiagnostic
+        diagnostic?.record(row, factorId, "propagate.begin", "initial=$initial wordSafe=$wordSafe")
         var consistent = true
         try {
             consistent = propagateRow(state)
@@ -50,6 +56,7 @@ internal class LearnedIntegerPropagator(
                 state.integerRowPostInitialUsefulFires++
             }
             state.integerRowPropagationWork += state.work - workBefore
+            diagnostic?.record(row, factorId, "propagate.end", "consistent=$consistent cancelled=${state.runCancelled}")
         }
     }
 
@@ -86,8 +93,13 @@ internal class LearnedIntegerPropagator(
         return true
     }
 
-    override fun conflictReason(state: PropagationState, factorId: Int): IntArray =
-        explainRow(state, -1, state.undo.size)
+    override fun conflictReason(state: PropagationState, factorId: Int): IntArray {
+        val diagnostic = state.integerRowDiagnostic
+        diagnostic?.record(row, factorId, "reason.begin", "")
+        val reason = explainRow(state, -1, state.undo.size)
+        if (diagnostic != null) diagnostic.record(row, factorId, "reason.end", "literals=${reason.joinToString(",")}")
+        return reason
+    }
 
     private fun compactRow(): LinearPropagator? {
         if (!row.bound.fitsLong() || row.coefficients.any { !it.fitsLong() }) return null

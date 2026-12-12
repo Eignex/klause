@@ -125,7 +125,7 @@ internal class BacktrackBrancher(
     }
 
     override fun onAttempt(decision: SearchDecision, context: SearchContext) {
-        selectorSliceTrace?.record("attempt") { "${context.decisionLevel} $decision" }
+        selectorSliceTrace?.attempt(decision, context.decisionLevel)
         branchObserver?.onAttempt(decision, context)
         branchObserver.observeGuidance(PooledGuidanceKind.ATTEMPT) {
             PooledGuidanceObservation(PooledGuidanceKind.ATTEMPT, hint != null,
@@ -184,7 +184,7 @@ internal class BacktrackBrancher(
     }
 
     override fun onRestart(decisions: Long) {
-        selectorSliceTrace?.record("restart") { "$decisions" }
+        selectorSliceTrace?.restart(decisions)
         branching.onRestart()
         variables.onRestart()
         values.onRestart()
