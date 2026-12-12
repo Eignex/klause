@@ -258,6 +258,44 @@ class AmplNlModeTest {
     }
 
     @Test
+    fun `an NL disjunction should leave its unused operands unevaluated`() {
+        val file = File.createTempFile("klause-nl", ".nl").apply {
+            writeText(
+                """
+                g3 1 1 0
+                 1 0 0 0 0 1
+                 0 0
+                 0 0
+                 0 0 0
+                 0 0 0 1
+                 0 0 0 0 0
+                 0 0
+                 0 0
+                 0 0 0 0 0
+                L0
+                o20
+                o24
+                v0
+                n0
+                o29
+                o43
+                v0
+                n0
+                b
+                4 0
+                """.trimIndent(),
+            )
+            deleteOnExit()
+        }
+
+        val output = captureStdout {
+            assertEquals(0, runCli(arrayOf("--exact", "-p", "1", "-e", "cp", file.absolutePath)))
+        }
+
+        assertTrue("s SATISFIABLE" in output.lines(), output)
+    }
+
+    @Test
     fun `an NL piecewise-linear term should keep its zero anchor between breakpoints`() {
         val file = File.createTempFile("klause-nl", ".nl").apply {
             writeText(

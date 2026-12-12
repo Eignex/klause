@@ -223,8 +223,8 @@ internal class NlExpressions(
             return if (frame.opcode == 30) not(relation) else relation
         }
         return when (frame.opcode) {
-            20, 71 -> or(frame.values.map(LocatedValue::condition))
-            21, 70 -> and(frame.values.map(LocatedValue::condition))
+            20, 71 -> logicalSequence(frame.values, conjunction = false)
+            21, 70 -> logicalSequence(frame.values, conjunction = true)
             34 -> not(condition(0))
             72 -> if (hasNativeFunctions) functions.conditional(condition(0), condition(1), condition(2))
             else PolynomialRealLowering.conditional(condition(0), condition(1), condition(2))
@@ -237,6 +237,18 @@ internal class NlExpressions(
             }
 
             else -> frame.line.error("unsupported logical NL operation ${frame.opcode}")
+        }
+    }
+
+    private fun logicalSequence(operands: List<LocatedValue>, conjunction: Boolean): PolynomialRealFormula {
+        val conditions = operands.map(LocatedValue::condition)
+        if (!hasNativeFunctions) return if (conjunction) and(conditions) else or(conditions)
+        // The NL evaluator visits later operands only if the result still depends on them.
+        val terminal = PolynomialRealFormula.Constant(!conjunction)
+        val identity: PolynomialRealFormula = PolynomialRealFormula.Constant(conjunction)
+        return conditions.foldRight(identity) { first, rest ->
+            if (conjunction) functions.conditional(first, rest, terminal)
+            else functions.conditional(first, terminal, rest)
         }
     }
 

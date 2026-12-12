@@ -100,8 +100,9 @@ Affine sources use the linear source pipeline. Polynomial bodies, logical
 constraints, common expressions, piecewise-linear terms and complementarity use the
 canonical polynomial
 source. Exponential, logarithmic, trigonometric and hyperbolic functions supported
-by the real-function theory capture the same expression graph with its conditional
-domains. Binary floating-point values retain their encoded precision in either
+by the real-function theory capture the same expression graph. Conditionals and
+short-circuit logical operations guard the domains of their unevaluated operands.
+Binary floating-point values retain their encoded precision in either
 byte order. Nonlinear execution requires zero feasibility tolerance. Other binary
 variants, unsupported expression operations and unsupported suffixes are input errors.
 
