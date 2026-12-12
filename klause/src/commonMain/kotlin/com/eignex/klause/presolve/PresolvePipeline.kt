@@ -209,13 +209,15 @@ object PresolvePipeline {
             presolveBudget.observePreparation(
                 PresolvePreparationStage.PRE_BAKE_LP_BOUNDS, PresolveLane.SOURCE, sourceProblem,
                 preBakeSlice(cancellation, presolveBudget), output = { it.problem },
-            ) { token, _ ->
+            ) { token, observation ->
                 lpRootBoundsReporting(
                     sourceProblem, objective, LpPlan(bounding = true, sourcePreparation = sourcePreparation), token,
                     zeroObjectivePricing, randomSeed,
                     minimumSpan = sourceProblem.settings.largeSpanThreshold, projections = sourceProjections,
                     numericalLp = numericalLp,
-                )
+                ).also { result ->
+                    if (result.problem !== sourceProblem) observation?.outcome = PresolveInvocationOutcome.CHANGED
+                }
             }
         } else {
             LpRootBoundsResult(sourceProblem, LpStats())
