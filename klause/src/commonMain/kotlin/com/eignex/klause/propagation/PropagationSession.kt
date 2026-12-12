@@ -1082,6 +1082,7 @@ class PropagationSession private constructor(
     fun enableIntegerRowLearning() {
         check(!state.incremental)
         state.integerRowLearning = true
+        if (state.integerPhaseTiming == null) state.integerPhaseTiming = IntegerPhaseTiming()
         state.integerLearningTrailAtLevel = { level ->
             if (level in 0 until levelTop) levelStates[level]?.undoSize else null
         }
@@ -1553,7 +1554,7 @@ class PropagationSession private constructor(
             "learningIntegerPostInitialUsefulFires" to it.integerRowPostInitialUsefulFires,
             "learningIntegerFirstSubtreeExits" to it.integerRowFirstSubtreeExits,
             "learningIntegerFirstSiblingWakeSkips" to it.integerRowFirstSiblingWakeSkips,
-        ) else counts
+        ) + (it.integerPhaseTiming?.snapshot() ?: emptyMap()) else counts
     } ?: retiredLifecycle
 
     internal fun affineParityStatistics(factorId: Int): Map<String, Long> {
