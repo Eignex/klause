@@ -8,6 +8,7 @@ import com.eignex.klause.lp.engine.ExactLpColumn
 import com.eignex.klause.lp.engine.ExactLpNumber
 import com.eignex.klause.lp.engine.ExactLpSide
 import com.eignex.klause.lp.engine.LpBoundAssertion
+import com.eignex.klause.lp.engine.LpFloatTermination
 import com.eignex.klause.simplex.exact.ExactRationalInequality
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
@@ -16,6 +17,22 @@ import kotlin.test.assertEquals
 import kotlin.test.assertIs
 
 class NumericalLinearLpTest {
+    @Test
+    fun `a full grant below admission work stops the query`() {
+        val funding = SourceLpFunding(Long.MAX_VALUE, Long.MAX_VALUE).also { it.grant(Long.MAX_VALUE) }
+        val budget = SourceLpBudget(maxOperations = 1, funding = funding)
+        val offer = 2L * SOURCE_LP_ADMISSION_WORK
+        val bounds = emptyList<LpBoundAssertion>()
+
+        val result = NumericalLinearLp(emptyList(), emptyList(), budget).use { lp ->
+            funding.withinWorkAllowance(offer) {
+                lp.advance(emptyList(), bounds, ExecutionControl.Never, offer, largerPreparationOfferPossible = false)
+            }
+        }
+
+        assertEquals(NumericalLinearLpResult.Stopped(LpFloatTermination.WORK), result)
+    }
+
     @Test
     fun `a renewed grant completes the same pinned relaxation`() {
         val zero = ExactLpSide(ExactLpNumber.of(BigFraction.ZERO))

@@ -21,14 +21,14 @@ internal class NumericalJointRepair(
     private val objective: LinearObjective,
     private val params: TheoryParams,
     private val accept: (Sample, ExecutionControl) -> Boolean,
-    maximumSliceWork: Long = COMPANION_SLICE_WORK,
+    maximumSliceInstructions: Long = COMPANION_SLICE_WORK,
     private val external: () -> Sample?,
 ) {
     private val lifetime = params.cancellation or params.timeout
 
     // The neighborhood driver reserves one instruction to settle the step.
     private val maximumQueryWork = (minOf(
-        COMPANION_SLICE_WORK, maximumSliceWork, params.maxInstructions ?: Long.MAX_VALUE,
+        COMPANION_SLICE_WORK, maximumSliceInstructions, params.maxInstructions ?: Long.MAX_VALUE,
     ) - 1L).coerceAtLeast(0L) * LP_WORK_PER_NODE
     private val funding = SourceLpFunding(params.sourceLpWorkLimit, params.sourceLpAllocationLimit).also {
         it.grant(it.remainingWork)
@@ -48,7 +48,7 @@ internal class NumericalJointRepair(
     private var declined = false
     private var proposals = 0L
     private var accepted = 0L
-    val exhausted: Boolean get() = declined || funding.exhausted || budget.operationDenied ||
+    val exhausted: Boolean get() = maximumQueryWork == 0L || declined || funding.exhausted || budget.operationDenied ||
         params.sourceLpOperations == 0
     private val work: Long get() = funding.spent / LP_WORK_PER_NODE + (selection?.visitedEntries ?: 0L)
 
@@ -89,7 +89,10 @@ internal class NumericalJointRepair(
     private fun prepare(slice: ExecutionControl, allowance: () -> Long): Boolean {
         val captureWork = quantum(allowance())
         if (slice() || captureWork == 0L) return false
-        if (search == null && !funding.withinWorkAllowance(captureWork) { capture(slice) }) return false
+        if (search == null) {
+            val captured = funding.withinWorkAllowance(captureWork) { capture(slice, captureWork < maximumQueryWork) }
+            if (!captured) return false
+        }
         val offered = external()
         if (offered != null) {
             rootCenter = integers(offered)
@@ -121,13 +124,16 @@ internal class NumericalJointRepair(
         return true
     }
 
-    private fun capture(slice: ExecutionControl): Boolean {
+    private fun capture(slice: ExecutionControl, largerOfferPossible: Boolean): Boolean {
         val capture = spending(lifetime or slice)
+        val selectionWasReady = selection != null
         if (selection == null) selection = JointRepairNeighborhood.prepare(affine, capture)
         val numerical = if (selection == null) null else
-            NumericalLinearModel.capture(affine, objective, funding, capture)
+            NumericalLinearModel.captureRepair(affine, objective, funding, capture)
         if (numerical == null || numerical.context.coordinates.any { it.kind == SourceCoordinate.Kind.Boolean }) {
-            declined = funding.exhausted || (!slice() && !funding.paused)
+            val selectionReady = !selectionWasReady && selection != null
+            declined = funding.exhausted ||
+                (!slice() && (!funding.paused || (!largerOfferPossible && !selectionReady)))
             return false
         }
         root = numerical.context.scope.condition

@@ -1,5 +1,6 @@
 package com.eignex.klause.solver.pipeline
 
+import com.eignex.klause.factor.arithmetic.LinearIndicator
 import com.eignex.klause.factor.arithmetic.indicatedLinearForm
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.LinearForm
@@ -195,13 +196,21 @@ internal class NumericalLinearModel private constructor(
             problem: Problem,
             funding: SourceLpFunding,
             stop: ExecutionControl,
-        ): NumericalLinearModel? = capture(problem, request.minimizedObjective, funding, stop)
+        ): NumericalLinearModel? = capture(problem, request.minimizedObjective, funding, stop, rangedIndicators = false)
 
-        fun capture(
+        fun captureRepair(
             problem: Problem,
             objective: LinearObjective?,
             funding: SourceLpFunding,
             stop: ExecutionControl,
+        ): NumericalLinearModel? = capture(problem, objective, funding, stop, rangedIndicators = true)
+
+        private fun capture(
+            problem: Problem,
+            objective: LinearObjective?,
+            funding: SourceLpFunding,
+            stop: ExecutionControl,
+            rangedIndicators: Boolean,
         ): NumericalLinearModel? {
             val groups = ArrayList<RowGroup>()
             val clauses = ArrayList<Clause>()
@@ -222,7 +231,7 @@ internal class NumericalLinearModel private constructor(
                     clauses += factor
                     continue
                 }
-                val indicator = factor.indicatedLinearForm
+                val indicator = if (rangedIndicators || factor is LinearIndicator) factor.indicatedLinearForm else null
                 val form = indicator?.form ?: factor.linearForm ?: return null
                 if (form is LinearForm.Relaxation) return null
                 val alternatives = if (form is LinearForm.Disjunction) {
