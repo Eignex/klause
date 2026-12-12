@@ -187,8 +187,8 @@ Arithmetic owners complete or refute the coordinates left by finite search.
 A component's partial consistency check or relaxation witness does not accept a
 complete source assignment: every participating owner must finish its required check
 before publication. [Theory contracts](17-theories.md) define the fragment-specific
-checks and evidence. Difference graphs, exact linear systems and polynomial completion
-keep their own state while sharing the traversal's source facts and decision lifetime.
+checks and evidence. Exact linear systems and polynomial completion keep their own
+state while sharing the traversal's source facts and decision lifetime.
 Integer integrality and finite factors cannot be dropped to obtain an arithmetic
 witness.
 
@@ -198,8 +198,8 @@ while the finite owner keeps hole membership, so an arithmetic point outside a s
 value set is withheld rather than accepted on its bound hull. Retraction invalidates
 both peers' scoped outcomes.
 
-Difference components can imply comparison guards from checked active source paths;
-these carry clause-form reasons and enter the shared Boolean fixpoint. See
+The linear integer component can imply comparison guards from checked active difference
+paths. These carry clause-form reasons and enter the shared Boolean fixpoint. See
 [difference proofs](17-theories.md#difference-logic). Open quadratic integer optimization branches
 on exact wide predicates and prunes against certified bounds and checked incumbents,
 without turning objective cutoffs into infeasibility conflicts. See
