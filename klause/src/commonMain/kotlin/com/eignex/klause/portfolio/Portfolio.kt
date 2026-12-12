@@ -481,7 +481,7 @@ class Portfolio(
         terminalCheck: PortfolioTerminalCheck?,
         onAccepted: ((AcceptedPortfolioIncumbent<V>) -> Unit)?,
     ): MinimizeResult {
-        val run = Schedule(cancellation, arrayOfNulls<ResumableSearch>(workers.size))
+        val run = Schedule(cancellation, arrayOfNulls<ResumableSearch>(workers.size), recordDecisions = true)
         val incumbent = incumbents.exchange
         if (incumbent.current() != null) {
             run.endFeasibilityCoverage()
@@ -891,6 +891,10 @@ class Portfolio(
         val segment: Long = 0L,
         private val decisionReserve: Long? = null,
     ) {
+        var tracedRemaining = -1L
+        var tracedOwner = -1L
+        var tracedReserve = 0L
+        var tracedSelection = -1L
         // A negative allowance leaves the bound to the run's token.
         val handleNodes: Long get() = if (whole) -1L else sliceWork
 
@@ -945,7 +949,45 @@ class Portfolio(
     // locked; a handle is advanced only by the lane holding its arm; preparation hints are read only while the arm
     // is idle.
     @Suppress("TooGenericExceptionCaught")
-    private inner class Schedule<H : AutoCloseable>(cancellation: ExecutionControl, val handles: Array<H?>) {
+    private inner class Schedule<H : AutoCloseable>(
+        cancellation: ExecutionControl,
+        val handles: Array<H?>,
+        recordDecisions: Boolean = false,
+    ) {
+        private val decisionTrace = if (recordDecisions && lanes == 1) Array(64) { LongArray(13) } else null
+        private var decisionTraceSize = 0
+
+        private fun recordDecisionTrace(claim: Claim, work: Long) {
+            val trace = decisionTrace ?: return
+            if (decisionTraceSize == trace.size) return
+            val row = trace[decisionTraceSize++]
+            row[0] = claim.segment
+            row[1] = claim.arm.toLong()
+            row[2] = claim.tracedSelection
+            row[3] = claim.handleNodes
+            row[4] = work
+            row[5] = claim.trialTime.inWholeNanoseconds
+            row[6] = claim.tracedRemaining
+            row[7] = nodeBudget?.decisionsLeft() ?: -1L
+            row[8] = claim.tracedOwner
+            row[9] = claim.tracedReserve
+            row[10] = claim.acceptedIncumbents
+            row[11] = decisionContinuation?.arm?.toLong() ?: -1L
+            row[12] = decisionContinuation?.reserve ?: 0L
+        }
+
+        private fun decisionTraceStats(): Map<String, Long> {
+            val trace = decisionTrace ?: return emptyMap()
+            val fields = listOf("Segment", "Arm", "Selection", "Grant", "Work", "Nanos", "Before", "After",
+                "Owner", "Reserve", "Accepted", "NextOwner", "NextReserve")
+            return buildMap {
+                put("reserveTraceSize", decisionTraceSize.toLong())
+                put("reserveTraceTotal", segmentIndex)
+                for (index in 0 until decisionTraceSize) {
+                    for ((column, field) in fields.withIndex()) put("reserveTrace" + index + field, trace[index][column])
+                }
+            }
+        }
         private val scopedReward = if (rewardPolicy is SourceRateReward)
             rewardPolicy.fresh(workers.map { it.family }) else rewardPolicy
         val pricesAcceptedGains: Boolean get() = scopedReward is SourceRateReward
@@ -1291,7 +1333,8 @@ class Portfolio(
             }
             val arm = priority ?: funded?.arm ?: policyPick(eligible)
             if (arm < 0 || retired[arm] || busy[arm]) return@locked null
-            if (decisionContinuation?.arm == arm) decisionContinuation = null
+            val waitingContinuation = decisionContinuation
+            if (waitingContinuation?.arm == arm) decisionContinuation = null
             if (arm == numericalContinuationArm) {
                 numericalContinuationArm = null
                 numericalContinuationSatisfiedOrdinarily = !numericalContinuationOffered
@@ -1337,6 +1380,15 @@ class Portfolio(
                 segment = segmentIndex++,
                 decisionReserve = continuation?.takeIf { arm != it.arm }?.reserve,
             ).also { claim ->
+                claim.tracedRemaining = nodeBudget?.decisionsLeft() ?: -1L
+                claim.tracedOwner = waitingContinuation?.arm?.toLong() ?: -1L
+                claim.tracedReserve = waitingContinuation?.reserve ?: 0L
+                claim.tracedSelection = when {
+                    probe != null -> 0L
+                    priority != null -> 1L
+                    funded != null -> 2L
+                    else -> 3L
+                }
                 claim.selectedPhase = if (feasibilityComplete) PortfolioPhase.IMPROVEMENT
                 else PortfolioPhase.FEASIBILITY
                 diagnostics?.onEvent?.invoke(PortfolioEvent.Selected(claim.segment, arm, workers[arm].label,
@@ -1588,6 +1640,7 @@ class Portfolio(
             contributions?.drain { kind, origin, amount ->
                 if (origin in workers.indices) ledgerFor(origin).credit(origin, kind.signal, amount)
             }
+            recordDecisionTrace(claim, work)
             val paidWork = if (diagnostics == null) work else charge
             val credit = account.pendingCreditOf(arm)
             val earned = account.settle(arm, paidWork)
@@ -1713,6 +1766,7 @@ class Portfolio(
             )
             return stats.copy(
                 lp = lp,
+                search = stats.search.copy(learning = stats.search.learning + decisionTraceStats()),
                 run = stats.run.copy(wallMs = started.elapsedNow().inWholeMilliseconds),
                 portfolio = log.stats(ledger, proofLedger ?: ledger).copy(
                     profile = profile, reseedStaleThreshold = reseedStaleThreshold,
