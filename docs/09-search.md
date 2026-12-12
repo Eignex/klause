@@ -488,6 +488,10 @@ gains from checked numerical LP bounds at the parent and its immediate children.
 The history is scoped to the retained model, active rows, objective, cutoff and
 column mapping. Each directional estimate draws its two observations from
 separate parent snapshots.
+When consecutive paid pairs with equal or adjacent floating bounds would
+reverse the ordinary side, a funded comparison can verify their effective
+parent bounds and origins. Identical parents contribute only the earlier
+observation and keep the ordinary order.
 
 The ordinary variable supplies the reference score when both directions are
 reliable. An open candidate can replace it when its checked directional history

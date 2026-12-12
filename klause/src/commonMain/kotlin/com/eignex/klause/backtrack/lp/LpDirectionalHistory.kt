@@ -23,6 +23,21 @@ internal class LpDirectionalHistory(
         fun saw(scope: Any): Boolean =
             (count > 0 && latestScope === scope) || (count >= RELIABILITY && previousScope === scope)
 
+        fun latestAt(scope: Any, earliestStamp: Long): Boolean =
+            count > 0 && latestScope === scope && stamp >= earliestStamp
+
+        fun hasPair(previous: Any, latest: Any, earliestStamp: Long): Boolean =
+            count >= RELIABILITY && latestAt(latest, earliestStamp) &&
+                previousScope === previous && previousStamp >= earliestStamp
+
+        fun keepPrevious() {
+            latest = previous
+            latestScope = previousScope
+            stamp = previousStamp
+            count = 1
+            previousScope = null
+        }
+
         val gain: Double get() = if (count >= RELIABILITY) minOf(latest, previous) else latest
 
         val stable: Boolean get() = count >= RELIABILITY && maxOf(latest, previous) <= minOf(latest, previous) * 2.0
@@ -60,6 +75,8 @@ internal class LpDirectionalHistory(
     }
 
     val retainedEntries: Int get() = gains.size + parentCount
+
+    val parentBound: Double get() = objective
 
     val hasReliableHistory: Boolean get() = reliableStamp >= 0L && stamp - reliableStamp <= maxAge
 
@@ -106,6 +123,26 @@ internal class LpDirectionalHistory(
         val direction = if (up) history.up else history.down
         expire(direction)
         return !direction.stable && !direction.saw(scope)
+    }
+
+    fun hasRecentPair(variable: VarRef, scope: Any): Boolean {
+        val history = gains[variable] ?: return false
+        val earliest = stamp - maxAge
+        return history.down.latestAt(scope, earliest) && history.up.latestAt(scope, earliest)
+    }
+
+    fun usesPair(variable: VarRef, previous: Any, latest: Any): Boolean {
+        val history = gains[variable] ?: return false
+        val earliest = stamp - maxAge
+        return history.down.hasPair(previous, latest, earliest) && history.up.hasPair(previous, latest, earliest)
+    }
+
+    fun discardDuplicatePair(variable: VarRef, previous: Any, latest: Any): Boolean {
+        if (!usesPair(variable, previous, latest)) return false
+        val history = checkNotNull(gains[variable])
+        history.down.keepPrevious()
+        history.up.keepPrevious()
+        return true
     }
 
     fun prospectiveScore(variable: VarRef, value: Double): Double {
