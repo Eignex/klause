@@ -71,6 +71,15 @@ class FiniteComponentIncumbentTest : RuntimeInitializedTest() {
     }
 
     @Test
+    fun `a block owning most factors and active columns declines independent search`() {
+        val trial = trial(rows + Linear(longArrayOf(1, 1), intArrayOf(0, 5), LinearOp.GE, 2))
+
+        val point = trial.offer { _, _ -> true }?.sample
+
+        assertNull(point)
+    }
+
+    @Test
     fun `streaming exact optimization publishes a source checked component incumbent`() {
         val source = assertNotNull(Mps.parse(
             """
