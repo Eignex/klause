@@ -6,6 +6,7 @@ import com.eignex.klause.backtrack.selector.SolutionGuided
 import com.eignex.klause.backtrack.selector.boundsMidpoint
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.values
+import com.eignex.klause.propagation.IntegerCascadeTrace
 import com.eignex.klause.propagation.LeafColumns
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.PropagationSession
@@ -42,6 +43,7 @@ internal class BacktrackBrancher(
     private val nativeConflict: () -> PropagationResult.Unsat? = { null },
     leafColumns: LeafColumns? = null,
     preferCompactDiffnEnds: Boolean = false,
+    private val cascadeTrace: IntegerCascadeTrace? = null,
 ) : SearchBrancher,
     SearchBranchAttemptObserver {
     // Node count from which the next restart may count root fixings. The count visits every variable, so it runs
@@ -125,6 +127,7 @@ internal class BacktrackBrancher(
     }
 
     override fun onAttempt(decision: SearchDecision, context: SearchContext) {
+        cascadeTrace?.branch(session.explanationState, "attempt", decision.guidanceText())
         branchObserver?.onAttempt(decision, context)
         branchObserver.observeGuidance(PooledGuidanceKind.ATTEMPT) {
             PooledGuidanceObservation(PooledGuidanceKind.ATTEMPT, hint != null,
@@ -133,6 +136,7 @@ internal class BacktrackBrancher(
     }
 
     override fun onCommit(decision: SearchDecision, decisionLevel: Int) {
+        cascadeTrace?.branch(session.explanationState, "commit", decision.guidanceText())
         branching.onCommit(decision, decisionLevel)
         branchObserver?.onCommit(decision, decisionLevel)
         branchObserver.observeGuidance(PooledGuidanceKind.COMMIT) {
