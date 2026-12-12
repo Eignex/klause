@@ -178,6 +178,7 @@ private fun LinearExtensionTolerance.lowerValueBand(
     val selectors = IntArray(valueBandSelectors) { nextSelector() }
     val narrow = BigFraction.ONE - relative
     val wide = BigFraction.ONE + relative
+
     // On either sign of the expected value the relative band is bounded by the same two lines in reverse order.
     fun relativeSide(coefficients: List<BigFraction>, comparison: LinearOp, selector: Int) {
         factors += LinearIndicator(selector, true, ExactLinear.of(terms, coefficients, comparison, BigFraction.ZERO))
