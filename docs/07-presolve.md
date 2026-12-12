@@ -71,7 +71,7 @@ the whole relaxation under the source policy is published, as the
 and harvest continue after an inconclusive or exhausted query.
 [Wide-integer pre-bake bounds](08-presolve-reductions.md#pre-bake-lp-bounds) use a separate safety gate.
 
-After the first finite fixpoint, exact optimization can pin independent blocks
+After finite presolve reaches its fixpoint, exact optimization can pin independent blocks
 whose LP optimum is integral. A checked LP bound and point must attain the same
 objective value. The prepared finite model checks that the point is in its
 declared domains, carries the same objective coefficients and satisfies every

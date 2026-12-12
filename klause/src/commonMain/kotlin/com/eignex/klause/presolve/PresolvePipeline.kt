@@ -342,21 +342,14 @@ object PresolvePipeline {
             currentObjective = pre.objective ?: currentObjective
             context = context.withObjective(currentObjective)
             infeasible = infeasible || pre.infeasible
-            val beforeHarvest = if (!infeasible && round == 1 && !numericalLp &&
-                config.resolved(PresolvePass.FIX_LP_COMPONENT_OPTIMA, context)
-            ) {
-                context.linearObjective?.let { objective ->
-                    presolveBudget?.fixIntegralOptima(pre.problem, objective, cancellation)
-                } ?: pre.problem
-            } else pre.problem
             val harvestResult = if (infeasible) null else harvestPlan?.let {
                 presolveBudget.observeTransform(
-                    PresolvePass.LP_HARVEST, beforeHarvest, cancellation,
+                    PresolvePass.LP_HARVEST, pre.problem, cancellation,
                     // Cardinality rewrites strengthen clause relaxations; propagator-only symmetry adds no LP rows.
                     eligible = {
-                        !automaticClausalSatisfaction || beforeHarvest.factors.any { factor -> factor is Cardinality }
+                        !automaticClausalSatisfaction || pre.problem.factors.any { factor -> factor is Cardinality }
                     },
-                    unchanged = { LpHarvestResult(beforeHarvest, LpHarvestReport(), LpStats()) },
+                    unchanged = { LpHarvestResult(pre.problem, LpHarvestReport(), LpStats()) },
                     output = { result -> result.problem },
                     refuted = { result ->
                         result.report.rootInfeasible ||
@@ -364,7 +357,7 @@ object PresolvePipeline {
                     },
                 ) {
                     lpHarvestReporting(
-                        beforeHarvest,
+                        pre.problem,
                         currentObjective ?: LinearObjective(),
                         it.copy(sourcePreparation = sourcePreparation),
                         bakeConfig,
@@ -383,17 +376,12 @@ object PresolvePipeline {
             harvestResult?.let {
                 harvestStats = harvestStats.mergedWith(it.stats)
             }
-            val harvested = harvestResult?.problem ?: beforeHarvest
+            val harvested = harvestResult?.problem ?: pre.problem
             infeasible = infeasible || harvested.baked is PropagationResult.Unsat ||
                 harvestResult?.report?.rootInfeasible == true
             mappings.add(pre.mapping)
-            if (beforeHarvest !== pre.problem) {
-                val pass = PresolvePass.FIX_LP_COMPONENT_OPTIMA
-                mappings.add(SourceMapping(pre.problem, beforeHarvest, pass.guarantees))
-                firedPasses.add(pass.id)
-            }
-            if (harvested !== beforeHarvest) {
-                mappings.add(SourceMapping(beforeHarvest, harvested, TransformationGuarantees.IDENTITY))
+            if (harvested !== pre.problem) {
+                mappings.add(SourceMapping(pre.problem, harvested, TransformationGuarantees.IDENTITY))
             }
             if (pre.problem === current && harvested === pre.problem) break
             pre.passesFired.forEach { firedPasses.add(it.id) }
@@ -419,8 +407,14 @@ object PresolvePipeline {
         } else {
             reduced
         }
+        val optimumPass = PresolvePass.FIX_LP_COMPONENT_OPTIMA
+        val optimized = if (!infeasible && !numericalLp && config.resolved(optimumPass, context)) {
+            context.linearObjective?.let { objective ->
+                presolveBudget?.fixIntegralOptima(posted, objective, cancellation)
+            } ?: posted
+        } else posted
         if ((current === sourceProblem || onlyBaseBake) && sourceProblem === problem && !infeasible &&
-            posted === reduced
+            posted === reduced && optimized === posted
         ) {
             // The step-0 bake still ran; reporting its time keeps that cost from being misattributed to
             // the rest of the phase on a no-op presolve.
@@ -434,7 +428,8 @@ object PresolvePipeline {
 
         val passes = firedPasses.toList() +
             (if (!harvest.isEmpty) listOf("lp-harvest") else emptyList()) +
-            (if (posted !== reduced) listOf(PresolvePass.POST_DIFFERENCE_SYSTEM.id) else emptyList())
+            (if (posted !== reduced) listOf(PresolvePass.POST_DIFFERENCE_SYSTEM.id) else emptyList()) +
+            (if (optimized !== posted) listOf(optimumPass.id) else emptyList())
         val stats = PresolveStats(
             passes = passes,
             // Counted against the reduced problem: the appended system is redundant with the rows it
@@ -447,13 +442,14 @@ object PresolvePipeline {
             bakeElapsed = bakeElapsed,
         )
         if (posted !== current) mappings.add(SourceMapping(current, posted, TransformationGuarantees.IDENTITY))
+        if (optimized !== posted) mappings.add(SourceMapping(posted, optimized, optimumPass.guarantees))
         val mapping = mappings.reduce { acc, next -> acc.then(next) }
         return PresolveOutcome(
-            posted,
-            { mapping.reconstructFrom(posted, it) },
+            optimized,
+            { mapping.reconstructFrom(optimized, it) },
             stats,
             changed = true,
-            objective = refit(currentObjective, posted),
+            objective = refit(currentObjective, optimized),
         ).also { it.mapping = mapping }
     }
 }
