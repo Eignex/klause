@@ -2,8 +2,10 @@ package com.eignex.klause.formats.lp
 
 import com.eignex.klause.formats.MipGeneralArgument
 import com.eignex.klause.formats.MipGeneralConstraint
+import com.eignex.klause.formats.MipGeneralRelation
 import com.eignex.klause.formats.MipGeneralType
 import com.eignex.klause.formats.MipOrderedSet
+import com.eignex.klause.formats.MipPiecewiseLinear
 import com.eignex.klause.formats.unsignedDecimalFraction
 import com.eignex.klause.ir.EffectiveSourceSemantics
 import com.eignex.klause.ir.LinearSourceExtension
@@ -110,7 +112,7 @@ internal class LpReader(private val tokens: LpTokens, private val semantics: Eff
     private val columns = LinkedHashMap<String, Column>()
     private val rows = ArrayList<LinearSourceRow>()
     private val orderedSets = ArrayList<MipOrderedSet>()
-    private val generalConstraints = ArrayList<MipGeneralConstraint>()
+    private val generalConstraints = ArrayList<MipGeneralRelation>()
     private val labels = ArrayList<String?>()
     private var objective: LinearSourceObjective? = null
     private var hasRowsSection = false
@@ -343,6 +345,10 @@ internal class LpReader(private val tokens: LpTokens, private val semantics: Eff
             val result = readColumn()
             expect("=")
             val operation = tokens.take()
+            if (operation.text.equals("PWL", ignoreCase = true)) {
+                generalConstraints += readPiecewise(result.name, operation)
+                continue
+            }
             val type = generalType(operation)
             expect("(")
             val arguments = ArrayList<MipGeneralArgument>()
@@ -359,6 +365,23 @@ internal class LpReader(private val tokens: LpTokens, private val semantics: Eff
             if (tokens.peek()?.firstOnLine == false) tokens.error("unexpected field after general constraint")
             generalConstraints += MipGeneralConstraint(type, result.name, arguments, start::error)
         }
+    }
+
+    private fun readPiecewise(result: String, operation: LpToken): MipPiecewiseLinear {
+        expect("(")
+        val input = readColumn().name
+        expect(")")
+        expect(":")
+        val points = ArrayList<Pair<BigFraction, BigFraction>>()
+        while (tokens.accept("(")) {
+            val x = number()
+            expect(",")
+            val y = number()
+            expect(")")
+            points += x to y
+        }
+        if (tokens.peek()?.firstOnLine == false) tokens.error("unexpected field after piecewise-linear graph")
+        return MipPiecewiseLinear(input, result, points, operation::error)
     }
 
     private fun generalType(operation: LpToken): MipGeneralType {

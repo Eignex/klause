@@ -13,12 +13,17 @@ internal sealed interface MipGeneralArgument {
     data class Constant(val value: BigFraction) : MipGeneralArgument
 }
 
+internal interface MipGeneralRelation {
+    val binaryColumns: List<String> get() = emptyList()
+    fun capture(column: (String) -> Int): LinearSourceExtension
+}
+
 internal class MipGeneralConstraint(
     private val type: MipGeneralType,
     private val result: String,
     arguments: List<MipGeneralArgument>,
     error: (String) -> Nothing,
-) {
+) : MipGeneralRelation {
     private val columns = arguments.filterIsInstance<MipGeneralArgument.Column>().map { it.name }
     private val constants = arguments.filterIsInstance<MipGeneralArgument.Constant>().map { it.value }
 
@@ -30,12 +35,12 @@ internal class MipGeneralConstraint(
         }
     }
 
-    val binaryColumns: List<String> get() = when (type) {
+    override val binaryColumns: List<String> get() = when (type) {
         MipGeneralType.AND, MipGeneralType.OR -> columns + result
         else -> emptyList()
     }
 
-    fun capture(column: (String) -> Int): LinearSourceExtension {
+    override fun capture(column: (String) -> Int): LinearSourceExtension {
         val resultIndex = column(result)
         val inputs = columns.map(column)
         if (type == MipGeneralType.AND || type == MipGeneralType.OR) {

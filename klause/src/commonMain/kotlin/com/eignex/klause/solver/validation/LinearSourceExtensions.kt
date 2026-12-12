@@ -27,6 +27,7 @@ internal fun LinearSourceProblem.extensionViolation(
 
             is LinearSourceExtension.Extremum -> extension.violation(values, absolute, relative, stopped)
                 ?: return null
+            is LinearSourceExtension.Piecewise -> extension.violation(values, absolute, stopped) ?: return null
 
             is LinearSourceExtension.BooleanFold -> {
                 if (!extension.holds(values, stopped)) return null
@@ -125,6 +126,7 @@ internal fun LinearSourceProblem.extensionsPermitRecession(
             }
 
             is LinearSourceExtension.Extremum -> extension.permitsRecession(base, direction, zeroSlack, ::stopped)
+            is LinearSourceExtension.Piecewise -> extension.permitsRecession(base, direction, zeroSlack)
 
 
             is LinearSourceExtension.BooleanFold -> true
@@ -195,4 +197,38 @@ private fun LinearSourceExtension.Extremum.permitsRecession(
     }
     if (constant != null && !permit(BigFraction.ZERO, constant.fraction())) return false
     return attains
+}
+
+private fun LinearSourceExtension.Piecewise.violation(
+    values: List<BigFraction>,
+    slack: BigFraction,
+    stopped: () -> Boolean,
+): BigFraction? {
+    val x = values[input]
+    val y = values[result]
+    var best: BigFraction? = null
+    for (segment in segments) {
+        if (stopped()) return null
+        val lower = segment.lower
+        val upper = segment.upper
+        val lowerMiss = lower?.let { (it - x).positivePart() } ?: BigFraction.ZERO
+        val upperMiss = upper?.let { (x - it).positivePart() } ?: BigFraction.ZERO
+        if (lowerMiss > slack || upperMiss > slack) continue
+        val valueMiss = (y - segment.value(x)).magnitude()
+        val boundMiss = if (lowerMiss > upperMiss) lowerMiss else upperMiss
+        val miss = if (boundMiss > valueMiss) boundMiss else valueMiss
+        if (miss <= slack && (best == null || miss < best)) best = miss
+    }
+    return best
+}
+
+private fun LinearSourceExtension.Piecewise.permitsRecession(
+    base: List<BigFraction>,
+    direction: List<BigFraction>,
+    slack: BigFraction,
+): Boolean {
+    val step = direction[input]
+    if (step.isZero) return direction[result].isZero
+    val ray = if (step.signum() > 0) segments.last() else segments.first()
+    return direction[result] == ray.slope * step && (base[result] - ray.value(base[input])).magnitude() <= slack
 }

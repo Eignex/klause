@@ -1,0 +1,66 @@
+package com.eignex.klause.cli
+
+import java.io.File
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+
+class MipPiecewiseModeTest {
+    @Test
+    fun `a piecewise LP jump should admit either incident value at the breakpoint`() {
+        val file = File.createTempFile("klause-piecewise", ".lp").apply {
+            writeText(
+                """
+                Maximize y
+                Subject To
+                Bounds
+                    x = 1
+                General Constraints
+                    jump: y = PWL ( x ) : (0, 0) (1, 0) (1, 4) (2, 4)
+                End
+                """.trimIndent(),
+            )
+            deleteOnExit()
+        }
+
+        val output = captureStdout {
+            assertEquals(0, runCli(arrayOf("--exact", "-p", "1", "-e", "cp", file.absolutePath)))
+        }
+
+        assertTrue("s OPTIMUM FOUND" in output.lines(), output)
+        assertTrue("o 4" in output.lines(), output)
+    }
+
+    @Test
+    fun `a piecewise MPS graph should extrapolate along its last segment`() {
+        val file = File.createTempFile("klause-piecewise", ".mps").apply {
+            writeText(
+                """
+                NAME EXTRAPOLATE
+                ROWS
+                 N OBJ
+                COLUMNS
+                 X OBJ 0
+                 Y OBJ 1
+                BOUNDS
+                 FX BND X 3
+                GENCONS
+                 PWL GRAPH
+                    X Y
+                    0 0
+                    1 1
+                    2 4
+                ENDATA
+                """.trimIndent(),
+            )
+            deleteOnExit()
+        }
+
+        val output = captureStdout {
+            assertEquals(0, runCli(arrayOf("--exact", "-p", "1", "-e", "cp", file.absolutePath)))
+        }
+
+        assertTrue("s OPTIMUM FOUND" in output.lines(), output)
+        assertTrue("o 7" in output.lines(), output)
+    }
+}

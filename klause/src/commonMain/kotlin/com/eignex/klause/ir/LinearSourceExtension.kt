@@ -1,4 +1,5 @@
 package com.eignex.klause.ir
+import com.eignex.util.numbers.BigFraction
 
 internal sealed interface LinearSourceExtension {
     class OrderedSet(val columns: List<Int>, val adjacentPair: Boolean) : LinearSourceExtension
@@ -19,4 +20,15 @@ internal sealed interface LinearSourceExtension {
     }
 
     class BooleanFold(val result: Int, val operands: List<Int>, val conjunction: Boolean) : LinearSourceExtension
+
+    class Piecewise(val input: Int, val result: Int, val segments: List<Segment>) : LinearSourceExtension {
+        data class Segment(
+            val lower: BigFraction?,
+            val upper: BigFraction?,
+            val slope: BigFraction,
+            val offset: BigFraction,
+        ) {
+            fun value(point: BigFraction): BigFraction = slope * point + offset
+        }
+    }
 }

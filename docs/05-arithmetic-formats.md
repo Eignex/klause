@@ -35,6 +35,11 @@ share the envelope and selector lowering used for real arithmetic. Conjunctions
 and disjunctions impose binary declarations and use exact integer relations.
 The extremum encoding accepts absolute feasibility tolerance.
 
+Piecewise-linear general constraints use one branch per segment and preserve
+extrapolation beyond the outer points. Repeated interior breakpoints admit each
+stated ordinate at the common input. The first and last pairs must have distinct
+inputs to define their extrapolation slopes.
+
 ## Reading MPS files
 
 `Mps.parse` reads the standard sections: `NAME`, `OBJSENSE`, `ROWS`, `COLUMNS`,

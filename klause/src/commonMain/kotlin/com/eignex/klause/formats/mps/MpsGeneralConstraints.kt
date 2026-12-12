@@ -2,30 +2,55 @@ package com.eignex.klause.formats.mps
 
 import com.eignex.klause.formats.MipGeneralArgument
 import com.eignex.klause.formats.MipGeneralConstraint
+import com.eignex.klause.formats.MipGeneralRelation
 import com.eignex.klause.formats.MipGeneralType
+import com.eignex.klause.formats.MipPiecewiseLinear
 import com.eignex.util.numbers.BigFraction
 
 internal class MpsGeneralConstraints {
-    private val constraints = ArrayList<MipGeneralConstraint>()
+    private val constraints = ArrayList<MipGeneralRelation>()
     private var type: MipGeneralType? = null
     private var result: String? = null
     private val arguments = ArrayList<MipGeneralArgument>()
+    private var piecewise = false
+    private var input: String? = null
+    private val points = ArrayList<Pair<BigFraction, BigFraction>>()
 
     fun read(fields: List<String>, offset: Int, columnExists: (String) -> Boolean, number: (String) -> BigFraction) {
-        val knownOperation = fields[0].uppercase() in OPERATIONS
-        if (type == null || fields.size > 1 || (offset == 1 && knownOperation)) {
+        val fixedHeader = offset == 1 && fields[0].uppercase() in OPERATIONS
+        if (piecewise && !fixedHeader) {
+            readGraph(fields, columnExists, number)
+            return
+        }
+        if (type == null || fields.size > 1 || fixedHeader) {
             finishConstraint()
-            type = readType(fields)
+            if (fields[0].equals("PWL", ignoreCase = true)) {
+                if (fields.size > 2) mpsError("unexpected GENCONS fields for 'PWL'")
+                piecewise = true
+            } else {
+                type = readType(fields)
+            }
             return
         }
         val value = fields.single()
-        if (type == null) mpsError("GENCONS is missing a constraint header before '$value'")
         if (result == null) {
             if (!columnExists(value)) mpsError("GENCONS references unknown result column '$value'")
             result = value
         } else {
             arguments += if (columnExists(value)) MipGeneralArgument.Column(value)
             else MipGeneralArgument.Constant(number(value))
+        }
+    }
+
+    private fun readGraph(fields: List<String>, columnExists: (String) -> Boolean, number: (String) -> BigFraction) {
+        if (fields.size != 2) mpsError("GENCONS PWL rows require two fields")
+        val (first, second) = fields
+        if (input == null) {
+            if (!columnExists(first) || !columnExists(second)) mpsError("GENCONS PWL refers to an unknown column")
+            input = first
+            result = second
+        } else {
+            points += number(first) to number(second)
         }
     }
 
@@ -43,15 +68,24 @@ internal class MpsGeneralConstraints {
     }
 
     fun finishConstraint() {
-        val operation = type ?: return
-        val output = result ?: mpsError("GENCONS is missing the result column for $operation")
-        constraints += MipGeneralConstraint(operation, output, arguments, ::mpsError)
-        type = null
+        if (piecewise) {
+            val x = input ?: mpsError("GENCONS is missing the PWL input column")
+            val y = result ?: mpsError("GENCONS is missing the PWL result column")
+            constraints += MipPiecewiseLinear(x, y, points, ::mpsError)
+            piecewise = false
+            input = null
+            points.clear()
+        } else if (type != null) {
+            val operation = requireNotNull(type)
+            val output = result ?: mpsError("GENCONS is missing the result column for $operation")
+            constraints += MipGeneralConstraint(operation, output, arguments, ::mpsError)
+            type = null
+            arguments.clear()
+        }
         result = null
-        arguments.clear()
     }
 
-    fun finish(): List<MipGeneralConstraint> {
+    fun finish(): List<MipGeneralRelation> {
         finishConstraint()
         return constraints.toList()
     }
