@@ -30,6 +30,7 @@ import kotlin.time.TimeSource
 // A spin guard: the loop normally exits as soon as a harvest tightens nothing.
 private const val MAX_PRESOLVE_HARVEST_ROUNDS = 4
 private const val MAX_PRE_PROBING_LP_WORK = 4_000_000L
+private const val SKIP_PRE_BAKE_LP_BOUNDS = true
 private const val COMPONENT_PROOF_PASS = "presolve-component-proof"
 
 /**
@@ -205,7 +206,7 @@ object PresolvePipeline {
 
         // On coupled wide domains, OBBT ([lpRootBounds]) collapses each domain in one solve per bound so the
         // bake does not narrow it one step per round. Solution-set preserving, so sound before the bake.
-        val rootBounds = if (wideCoupling) {
+        val rootBounds = if (wideCoupling && !SKIP_PRE_BAKE_LP_BOUNDS) {
             presolveBudget.observePreparation(
                 PresolvePreparationStage.PRE_BAKE_LP_BOUNDS, PresolveLane.SOURCE, sourceProblem,
                 preBakeSlice(cancellation, presolveBudget), output = { it.problem },
