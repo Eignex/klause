@@ -9,9 +9,7 @@ class SharedCut internal constructor(internal val source: SourceCut) {
         require(source.provenance.global)
     }
 
-    internal val key: Long = source.key.fold(source.provenance.model.hashCode().toLong()) { hash, c ->
-        hash * 0x100000001b3L + c.code
-    }
+    internal val key = source.intervalKey
 
     internal fun toCut(relaxation: LpRelaxation): Cut? {
         val map = relaxation.sourceMap ?: return null
