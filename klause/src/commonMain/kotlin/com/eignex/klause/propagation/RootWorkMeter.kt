@@ -1,6 +1,8 @@
 package com.eignex.klause.propagation
 
+import com.eignex.klause.factor.table.Table
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.solver.PreparedFactorProjections
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
 
@@ -17,7 +19,7 @@ internal class RootWorkAccounting(
     private var reported = 0L
 
     init {
-        meter?.construction(state.problem.rootConstructionEntries())
+        meter?.construction(state.problem.rootConstructionEntries(state.projection.selection))
         flush()
     }
 
@@ -41,6 +43,19 @@ internal class RootWorkAccounting(
     }
 }
 
-internal fun Problem.rootConstructionEntries(
-    factorEntries: Long = numFactors.toLong() + factors.sumOf { it.structuralKeyWeight.toLong() },
-): Long = numBoolVars.toLong() + numIntVars + numRealVars + factorEntries
+internal fun Problem.rootConstructionEntries(factorEntries: Long): Long =
+    numBoolVars.toLong() + numIntVars + numRealVars + factorEntries
+
+internal fun Problem.rootConstructionEntries(selection: PreparedFactorProjections?): Long {
+    val factorEntries = factors.indices.sumOf { id ->
+        val factor = factors[id]
+        // Multi-column tables register watches during construction and read tuple cells during propagation.
+        val size = if (factor is Table && factor.arity > 1 && selection?.usesBuiltInPropagation(id) != false) {
+            factor.arity
+        } else {
+            factor.structuralKeyWeight
+        }
+        1L + size
+    }
+    return rootConstructionEntries(factorEntries)
+}

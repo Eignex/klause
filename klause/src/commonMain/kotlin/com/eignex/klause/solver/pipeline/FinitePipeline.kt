@@ -223,7 +223,7 @@ object FinitePipeline {
             ) { token, observation ->
                 val reuse = model is BakedProblem && model.reusesBake(projections.providers, projections)
                 if (optionalEngineBake && !reuse &&
-                    request.presolveBudget?.admitsRootConstruction(model, token) == false
+                    request.presolveBudget?.admitsRootConstruction(model, token, projections) == false
                 ) {
                     observation.preparationInterrupted()
                     return@observePreparation null
