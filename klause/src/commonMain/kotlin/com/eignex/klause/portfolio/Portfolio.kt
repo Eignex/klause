@@ -569,6 +569,11 @@ class Portfolio(
         // than [CHECK_SHARE] of the arm's time; whatever still waits is checked as the segment ends.
         fun accept(claim: Claim, r: MinimizeResult.WithSample) {
             if (claim.fault != null) return
+            if (claim.arm == SatDonorTrace.PRODUCER_SLOT) {
+                workers[claim.arm].sharedPools?.clauses?.satDonorTrace?.witnessOffered(
+                    run.handles[claim.arm]?.work ?: -1L,
+                )
+            }
             val value = incumbents.valueOf(r) ?: return
             if (!incumbents.isImproving(value)) return
             val waiting = pending[claim.arm]
