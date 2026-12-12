@@ -827,7 +827,10 @@ from finite worker recipe options.
 Explicit aggregation combines two to four source rows with positive exact weights
 and normalizes the integer activity by its gcd; complete continuous cancellation
 permits integer rounding, otherwise mixed rounding cites an active bound for each
-remaining continuous coordinate. `source-aggregate-cuts=true`, disabled by default,
+remaining continuous coordinate. Cut mapping and aggregation share exact
+denominator clearing and coefficient divisors, with size and work admission at
+the caller. Cut mapping retains its denominator-cleared scale when it fits the
+target coefficients and bound. `source-aggregate-cuts=true`, disabled by default,
 adds a template policy that pairs rows of opposite sign on a shared continuous
 coordinate, with at least one integer-activity row, and retains at most 64
 proposals. A nonseparating mixed-row seed can continue greedily along one
