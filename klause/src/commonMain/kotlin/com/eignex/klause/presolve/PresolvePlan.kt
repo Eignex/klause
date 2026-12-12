@@ -135,7 +135,9 @@ class PresolveConfig(
         if (pass == PresolvePass.FUSE_LINEAR_BOUNDS || (context.solutionSetSensitive && !pass.guarantees.bijection)) {
             return false
         }
-        val compatibility = if (pass == PresolvePass.REMOVE_REDUNDANT) overrides[PresolvePass.FUSE_LINEAR_BOUNDS] else null
+        val compatibility = if (pass == PresolvePass.REMOVE_REDUNDANT) {
+            overrides[PresolvePass.FUSE_LINEAR_BOUNDS]
+        } else null
         return overrides[pass] ?: compatibility ?: auto(pass, context)
     }
 
@@ -236,7 +238,10 @@ class PresolveConfig(
             return PresolveConfig(overrides = PresolvePass.entries.associateWith { it in enabled })
         }
 
-        private fun passOf(id: String): PresolvePass =
-            PresolvePass.fromId(id) ?: error("unknown presolve pass `$id`; expected ${PresolvePass.ids()}")
+        private fun passOf(id: String): PresolvePass = when (val pass = PresolvePass.fromId(id)) {
+            PresolvePass.FUSE_LINEAR_BOUNDS -> PresolvePass.REMOVE_REDUNDANT
+            null -> error("unknown presolve pass `$id`; expected ${PresolvePass.ids()}")
+            else -> pass
+        }
     }
 }

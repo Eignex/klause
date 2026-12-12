@@ -250,7 +250,9 @@ object LpAutoConfig {
                 }
 
                 is PseudoBooleanInterval -> {
-                    val eligible = f.linearForm.rows.count { permitsLongPseudoBoolean(it.constants as IntegralConstants) }
+                    val eligible = f.linearForm.rows.count {
+                        permitsLongPseudoBoolean(it.constants as IntegralConstants)
+                    }
                     pseudoBoolean = pseudoBoolean || eligible > 0
                     rows += eligible
                 }

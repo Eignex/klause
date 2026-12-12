@@ -88,7 +88,12 @@ enum class PresolvePass(
     },
 
     /** Compatibility entry for configurations that enable [REMOVE_REDUNDANT] by the former constant. */
-    FUSE_LINEAR_BOUNDS("fuse-bounds", Stage.PROBLEM, Capability.SOURCE, PresolveTiming.FAST, true, autoEligible = false),
+    FUSE_LINEAR_BOUNDS(
+        "fuse-bounds", Stage.PROBLEM, Capability.SOURCE, PresolveTiming.FAST, true, autoEligible = false,
+    ) {
+        override fun applySource(problem: Problem, ctx: PresolveContext) =
+            RedundantConstraints.intersectLinearRows(problem, ctx.cancellation).asSourceDelta()
+    },
 
     /** Intersects parallel rows and removes other redundant factors. */
     REMOVE_REDUNDANT("subsume", Stage.PROBLEM, Capability.SOURCE, PresolveTiming.FAST, true, autoEligible = true) {
@@ -669,8 +674,7 @@ enum class PresolvePass(
     /** Lookup by serializable [id] and the id listing for spec parsing / errors. */
     companion object {
         /** The pass whose [id] equals [id], or `null` if none matches. */
-        fun fromId(id: String): PresolvePass? =
-            if (id == FUSE_LINEAR_BOUNDS.id) REMOVE_REDUNDANT else entries.firstOrNull { it.id == id }
+        fun fromId(id: String): PresolvePass? = entries.firstOrNull { it.id == id }
 
         /** Canonical pass ids joined for `--help` / error messages: `strengthen | affine | …`. */
         fun ids(): String = entries.filter { it != FUSE_LINEAR_BOUNDS }.joinToString(" | ") { it.id }

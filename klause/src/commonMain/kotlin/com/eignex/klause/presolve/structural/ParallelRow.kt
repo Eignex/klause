@@ -99,7 +99,8 @@ internal sealed class ParallelVector(val size: Int) {
             visit()
             coefficient(it)
         }
-        val integral = lower.bound.den == BIG_ONE && upper.bound.den == BIG_ONE && coefficients.all { it.den == BIG_ONE }
+        val integral = lower.bound.den == BIG_ONE && upper.bound.den == BIG_ONE &&
+            coefficients.all { it.den == BIG_ONE }
         if (integral && refs.all(Term::isBool)) return booleanReplacement(refs, coefficients, lower, upper)
         if (refs.any(Term::isBool)) return null
         return if (lower.bound == upper.bound) {
@@ -156,7 +157,8 @@ internal sealed class ParallelVector(val size: Int) {
     private class IntegralVector(val row: LinearRow, val constants: IntegralConstants, val divisor: BigInt) :
         ParallelVector(row.size) {
         override fun ref(index: Int): Int = row.ref(index)
-        override fun coefficient(index: Int): BigFraction = BigFraction.of(constants.exactCoeff(index) / divisor, BIG_ONE)
+        override fun coefficient(index: Int): BigFraction =
+            BigFraction.of(constants.exactCoeff(index) / divisor, BIG_ONE)
     }
 
     private class RationalVector(val row: LinearRow, val scale: BigFraction) : ParallelVector(row.size) {

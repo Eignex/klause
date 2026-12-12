@@ -43,7 +43,10 @@ internal class PseudoBooleanPayload(
 @Serializable
 internal class PseudoBooleanIntervalPayload(
     val literals: IntArray,
-    val coefficients: List<@Serializable(with = BigIntSerializer::class) BigInt>,
+    val coefficients: List<
+        @Serializable(with = BigIntSerializer::class)
+        BigInt,
+        >,
     @Serializable(with = BigIntSerializer::class) val lower: BigInt,
     @Serializable(with = BigIntSerializer::class) val upper: BigInt,
 )

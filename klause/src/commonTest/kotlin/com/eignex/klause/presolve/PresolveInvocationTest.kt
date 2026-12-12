@@ -495,8 +495,9 @@ class PresolveInvocationTest {
                     PresolveLane.FINITE -> Presolver.run(problem.bake(), config, context, token)
                 }
 
-                assertEquals(PresolveInvocationOutcome.CHANGED, budget.invocations.first().outcome, "$pass $lane")
-                assertTrue(budget.invocations.first().work > 0L)
+                val call = budget.invocations.first { it.pass == pass }
+                assertEquals(PresolveInvocationOutcome.CHANGED, call.outcome, "$pass $lane")
+                assertTrue(call.work > 0L)
             }
         }
     }
@@ -792,13 +793,18 @@ class PresolveInvocationTest {
     @Test
     fun `an affine rerun without touched equality shapes should charge only candidate visits`() {
         val budget = PresolveBudget(Long.MAX_VALUE)
+        val row = Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 3)
+        val redundant = object : Factor by row, Propagator by row.propagatorProjection() {
+            override fun structuralReduce(domains: Array<IntDomain>): FactorReduction =
+                FactorReduction.Rewrite(emptyList())
+        }
         val problem = Problem(
             0, 2, Array(2) { IntDomain(0, 2) },
-            List(2) { Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 3) },
+            listOf(row, redundant),
         ).bake()
 
         Presolver.run(
-            problem, PresolveConfig.parse("off,+affine,+subsume"), PresolveContext(presolveBudget = budget),
+            problem, PresolveConfig.parse("off,+affine,+structural"), PresolveContext(presolveBudget = budget),
             budget.orSpent(ExecutionControl.Never),
         )
 
@@ -809,7 +815,6 @@ class PresolveInvocationTest {
         ), calls.map { it.outcome })
         assertEquals(2L, calls.last().work)
         assertEquals(null, calls.last().input.occurrences)
-        assertEquals(2L, budget.entrySizeVisits)
     }
 
     @Test

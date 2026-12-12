@@ -74,7 +74,9 @@ internal class AggregationMirSeparator : CutSeparator {
                     }
                 }
 
-                is ExactLinearInterval -> if (factor.variables.reals.isEmpty() && !ctx.problem.semantics.relaxesRows(0)) {
+                is ExactLinearInterval -> if (factor.variables.reals.isEmpty() &&
+                    !ctx.problem.semantics.relaxesRows(0)
+                ) {
                     for (side in factor.linearForm.rows) {
                         if (side.relation != LinearOp.GE) addRow(ctx, side, flip = false, loOf, rows)
                         if (side.relation != LinearOp.LE) addRow(ctx, side, flip = true, loOf, rows)

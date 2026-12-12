@@ -49,9 +49,8 @@ internal object RedundantConstraints {
         memo: SubsumeMemo? = null,
     ): SourceDelta = reduce(problem, ColumnRanges.of(problem.intBounds), cancellation, memo?.subsets).asSourceDelta()
 
-    fun intersectLinearRows(problem: Problem): PassDelta {
-        return SubsumeMemo(linearOnly = true).reconcile(problem, null, ExecutionControl.Never) ?: PassDelta()
-    }
+    fun intersectLinearRows(problem: Problem, cancellation: ExecutionControl = ExecutionControl.Never): PassDelta =
+        SubsumeMemo(linearOnly = true).reconcile(problem, null, cancellation) ?: PassDelta()
 
     private fun reduce(
         problem: Problem,
@@ -392,7 +391,9 @@ internal object RedundantConstraints {
             }
             forEach { id, row ->
                 visit(scan)
-                val keep = if (wholeKeeper == Int.MAX_VALUE) id == lowerKeeper || id == upperKeeper else id == wholeKeeper
+                val keep = if (wholeKeeper == Int.MAX_VALUE) {
+                    id == lowerKeeper || id == upperKeeper
+                } else id == wholeKeeper
                 if (row.droppable && !keep) dropped.add(id)
             }
             return true
@@ -422,7 +423,6 @@ internal object RedundantConstraints {
         }
         return true
     }
-
 
     /**
      * Drops a knapsack `Σ wⱼ·lⱼ ≤ b` (positive weights) whose maximal activity, with each at-most-one clique

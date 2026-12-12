@@ -140,7 +140,9 @@ class RedundantConstraintsTest {
             val replaced = Problem(2, 2, dom(2, 2), listOf(clause, loose))
             checkIncrementalAssignments(
                 replaced,
-                SubsumeIncremental(false, intArrayOf(0, 5), listOf(SubsumeFactor(5, loose)), intArrayOf(1, 2, 3, 4), memo),
+                SubsumeIncremental(
+                    false, intArrayOf(0, 5), listOf(SubsumeFactor(5, loose)), intArrayOf(1, 2, 3, 4), memo,
+                ),
             )
             checkIncrementalAssignments(
                 replaced, SubsumeIncremental(false, intArrayOf(0, 5), emptyList(), intArrayOf(6), memo),
