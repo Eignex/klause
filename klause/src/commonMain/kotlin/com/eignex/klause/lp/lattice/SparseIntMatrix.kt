@@ -11,9 +11,22 @@ import com.eignex.util.numbers.plus
 import com.eignex.util.numbers.times
 import com.eignex.util.numbers.unaryMinus
 
-// Sparse because equality blocks hold a few terms per row over many columns. [index] is strictly ascending, [value]
-// index-aligned, and no stored value is zero.
-internal class SparseIntRow(val index: IntArray, val value: Array<BigInt>) {
+// [index] is strictly ascending, [value] is index-aligned, and no stored value is zero.
+// Matrix kernels consume coefficients. Callers keep the relation's optional interval when attaching its sides.
+internal class SparseIntRow(
+    val index: IntArray,
+    val value: Array<BigInt>,
+    val lower: BigInt?,
+    val upper: BigInt?,
+) {
+    constructor(index: IntArray, value: Array<BigInt>) : this(index, value, null, null)
+
+    init {
+        require(index.size == value.size)
+    }
+
+    fun withInterval(lower: BigInt?, upper: BigInt?): SparseIntRow =
+        if (lower === this.lower && upper === this.upper) this else SparseIntRow(index, value, lower, upper)
 
     // [Int.MAX_VALUE] when the row is zero.
     val lead: Int get() = if (index.isEmpty()) Int.MAX_VALUE else index[0]
@@ -33,10 +46,17 @@ internal class SparseIntRow(val index: IntArray, val value: Array<BigInt>) {
     }
 }
 
-internal fun sparseIntRow(entries: Map<Int, BigInt>): SparseIntRow {
-    if (entries.isEmpty()) return SparseIntRow.Zero
+internal fun sparseIntRow(entries: Map<Int, BigInt>): SparseIntRow = sparseIntRow(entries, null, null)
+
+internal fun sparseIntRow(
+    entries: Map<Int, BigInt>,
+    lower: BigInt?,
+    upper: BigInt?,
+): SparseIntRow {
+    if (entries.isEmpty()) return SparseIntRow.Zero.withInterval(lower, upper)
     val (columns, coefficients) = sortedRowTerms(entries, BigInt::isZero)
-    return if (columns.isEmpty()) SparseIntRow.Zero else SparseIntRow(columns, coefficients)
+    if (columns.isEmpty()) return SparseIntRow.Zero.withInterval(lower, upper)
+    return SparseIntRow(columns, coefficients, lower, upper)
 }
 
 // `V` starts as the identity and is touched only by column operations, so column-major storage makes a swap a

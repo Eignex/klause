@@ -39,7 +39,11 @@ layouts and use their bounds directly.
 triangular-block bounds. Its sparse fraction-free elimination polls cancellation
 between row combinations and after bounded chunks of support entries, charging
 only visited work. An interrupted reduction returns no rows, pivots, dependency
-indices or inconsistency claim.
+indices or inconsistency claim. Sparse integer rows carry optional exact interval
+sides. A unimodular column transformation keeps each row's activity interval.
+Open integer refutation assembles these rows after mutable substitutions and
+reads the sorted coefficients and bound sides during divisibility and interval
+checks.
 
 ## Exact source row projections
 
@@ -672,7 +676,12 @@ original premise or witness authority.
 
 Cuts aggregate exact source rows and apply their rounding rule's bound and
 integrality checks. Local cuts keep their substitutions and premises and are
-revalidated after pop or remap. A cut pool can retain a mapping's arithmetic
+revalidated after pop or remap. The pool indexes proportional coefficient vectors
+and intersects their allowed activity intervals within a common source scope.
+Portable keys include the source namespace, required guards, assumptions and
+auxiliary definitions. A layout-only row can be upgraded to an equivalent
+portable row. The cut used by the relaxation keeps its authored scaling and proof.
+A cut pool can retain a mapping's arithmetic
 validation and a projected column layout for an immutable source definition within
 its 262,144-unit ceiling, but every mapping still checks the current namespace,
 assumptions, guards, column geometry and any derived proof, and a projection retains
@@ -682,6 +691,10 @@ integrality, so continuous columns decline. Root harvesting caps retained cuts a
 the original row count, and root and node separation keep their round, depth, pool
 and work allowances. The [portfolio](15-portfolio-scheduling.md#roles-and-the-mixed-roster)
 decides when the aggressive LP emphasis is seated.
+
+The structural half-cut separator orients integer rows and shifts columns by
+their declared lower bounds before rounding. Checked signed arithmetic discards
+an orientation when its coefficients or shifted bound exceed the row width.
 
 Implied-bound separation probes Boolean literals under the active root or node
 separation token. A stopped graph is discarded so a later invocation can retry.
@@ -1000,6 +1013,13 @@ For a positive-tolerance source, a request permitting tolerance acceptance can r
 the leaf through `floatFarkasRay`, using the same numerical check as node pruning.
 The result carries numerical refutation separately from exact conflicts and certificates;
 an empty numerical ray rejects only the current leaf and supplies no learned clause.
+For an absolute-tolerance MPS source whose real rows can admit additional points,
+the leaf rechecks a nominal LP contradiction on the original rows with the same
+discrete assignment. One residual column ranges from zero to one and scales
+each side's absolute slack in source units. Minimizing the residual
+seeks a point inside overlapping bands. The original source checks the returned
+point, and a contradiction from this LP closes only the pinned leaf. A recovered
+point for a real objective is an incumbent with an unresolved objective at the leaf.
 Such a request can also end the leaf as unbounded on the engine's float ray: the ray must move no
 discrete column, and the factors must recede along it from the float point within the source
 tolerance, a non-strict row whose slope is within the rounding of its binary64 sum counting as

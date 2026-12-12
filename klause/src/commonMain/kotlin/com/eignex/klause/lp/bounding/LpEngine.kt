@@ -78,6 +78,7 @@ import com.eignex.klause.lp.relaxation.exactLeafResult
 import com.eignex.klause.lp.relaxation.floatReals
 import com.eignex.klause.lp.relaxation.gatedEnforcement
 import com.eignex.klause.lp.relaxation.observeConsumption
+import com.eignex.klause.lp.relaxation.openLeafToleranceSolve
 import com.eignex.klause.lp.relaxation.prepareSchedulingViews
 import com.eignex.klause.lp.relaxation.toleranceUnboundedLeaf
 import com.eignex.klause.lp.relaxation.withModel
@@ -94,6 +95,7 @@ import com.eignex.klause.solver.validation.permitsToleranceOptimum
 import com.eignex.klause.util.CONSTRUCTION_BATCH_SIZE
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.constructionLongArray
+import com.eignex.klause.util.linearRowActivity
 import com.eignex.util.arrays.emptyDoubleArray
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
@@ -1981,6 +1983,11 @@ internal class LpEngine(
             }
 
             LpVerdict.INFEASIBLE -> {
+                val tolerant = toleranceCheck.openLeafToleranceSolve(
+                    { leafSample(session, DoubleArray(problem.numRealVars)) }, params.cancellation, solveContext,
+                    pricingOptions, params.lpPlan.componentSplit, sink.lp,
+                )
+                if (tolerant != null) return@LpSolveCursor await(tolerant)
                 // The leaf only rejects; the next restart registers the pooled lemma as a permanent clause.
                 val clause = if (certified.floatInfeasibility != null) {
                     certified.floatInfeasibility.takeIf { it.isNotEmpty() }
@@ -2091,14 +2098,18 @@ internal class LpEngine(
                 lower += BigFraction.ofLong(weight)
             }
         }
-        for (i in 0 until minOf(session.problem.numIntVars, objective.intCoefficientValues.size)) {
-            val coefficient = objective.intCoefficientValues[i]
-            if (coefficient == 0L) continue
-            val domain = session.intDomain(i)
-            val endpoint = if (coefficient > 0L) domain.min else domain.max
-            lower += BigFraction.ofLong(coefficient) * BigFraction.ofLong(endpoint)
+        val integerTerms = minOf(session.problem.numIntVars, objective.intCoefficientValues.size)
+        val activity = linearRowActivity(
+            integerTerms, lower, maximum = false,
+            coefficient = { objective.intCoefficientValues[it] },
+            bound = { index, upper ->
+                val domain = session.intDomain(index)
+                if (upper) domain.max else domain.min
+            },
+        ) { total, coefficient, endpoint ->
+            total + BigFraction.ofLong(coefficient) * BigFraction.ofLong(endpoint)
         }
-        return lower >= cutoff
+        return activity >= cutoff
     }
 
     private inner class LinearBound(override val applicable: Boolean) : RelaxationBound {
