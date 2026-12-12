@@ -56,6 +56,12 @@ internal fun lowerQuadraticSource(
                 left = realOperand(definition.left), right = realOperand(definition.right),
             )
             is QuadraticSourceDefinition.Affine -> link(definition.result, definition.terms, definition.constant)
+            is QuadraticSourceDefinition.PrincipalRoot -> {
+                val root = definition.result
+                links += LinearSourceRow(listOf(LinearSourceTerm(root, SemanticRational.ONE)),
+                    SemanticRational.ZERO, null)
+                products += QuadraticSourceDefinition.Product(root, root, definition.radicand)
+            }
         }
     }
     val objectiveColumn = working.objective?.let { objective ->

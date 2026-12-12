@@ -3,6 +3,8 @@ package com.eignex.klause.solver.validation
 import com.eignex.klause.ir.LinearSourceProblem
 import com.eignex.klause.ir.QuadraticSourceProblem
 import com.eignex.klause.ir.SemanticRational
+import com.eignex.klause.ir.SourceEuclideanNorm
+import com.eignex.klause.ir.SourcePolynomialFunction
 import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_ONE
@@ -127,6 +129,12 @@ internal fun checkLinearSourceWitness(
     }
     for (function in quadratic?.functions.orEmpty()) {
         if (stoppedAfterVisit()) return LinearSourceCheck.Declined
+        if (function is SourceEuclideanNorm) {
+            val missed = function.violation(values, absolute, relative, stop) ?: return reject()
+            if (missed > violation) violation = missed
+            continue
+        }
+        check(function is SourcePolynomialFunction)
         val value = values[function.result]
         val expected = function.valueBounds(values, stop) ?: return LinearSourceCheck.Declined
         val lower = expected.lower

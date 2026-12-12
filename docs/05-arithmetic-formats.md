@@ -46,15 +46,18 @@ outer slopes explicitly and admits steps at its outer breakpoints.
 Each finite segment endpoint uses tolerance scaled by its magnitude. The graph
 value uses the same absolute or relative band as an extremum.
 
-Numerical polynomial functions and powers with nonnegative integer exponents
-use the shared quadratic lifting. The result tolerance compares the declared
-result with the evaluated polynomial after its terms have been summed.
+Numerical polynomial functions, powers with nonnegative integer exponents and
+Euclidean norms use the shared quadratic lifting. The result tolerance
+compares the declared result with the evaluated function. A Euclidean norm
+links a nonnegative coordinate to the sum of input squares before applying
+the result band. Witness checks compare the sum of squares with the squared
+endpoints of the admissible intervals.
 Exact general functions, including zero and Euclidean norms, use the
 [real-function theory](19-nonlinear-arithmetic.md#transcendental-real-arithmetic).
 The shared function source retains the ordinary LP or MPS factor view. Zero
 norm counts nonzero coordinates. Euclidean norm enforces its squared equality
 and a nonnegative result. The CLI reports `UNKNOWN` under positive feasibility
-tolerance for functions outside the numerical polynomial fragment. Explicit
+tolerance for functions outside the numerical quadratic lifting. Explicit
 requests for a piecewise function approximation are rejected.
 
 ## Reading MPS files

@@ -8,7 +8,7 @@ import com.eignex.klause.ir.LinearSourceVariable
 import com.eignex.klause.ir.QuadraticSourceDefinition
 import com.eignex.klause.ir.QuadraticSourceProblem
 import com.eignex.klause.ir.SemanticRational
-import com.eignex.klause.ir.SourcePolynomialFunction
+import com.eignex.klause.ir.SourceNumericalFunction
 
 internal class QuadraticSourceBuilder(private val source: LinearSourceProblem) {
     private val columns = source.variableValues.toMutableList()
@@ -27,6 +27,8 @@ internal class QuadraticSourceBuilder(private val source: LinearSourceProblem) {
     fun affine(terms: List<LinearSourceTerm>, constant: SemanticRational): Int =
         add(QuadraticSourceDefinition.Affine(columns.size, terms, constant))
 
+    fun principalRoot(radicand: Int): Int = add(QuadraticSourceDefinition.PrincipalRoot(radicand, columns.size))
+
     private fun add(definition: QuadraticSourceDefinition): Int {
         val id = definition.result
         var name = "_quadratic$id"
@@ -40,7 +42,7 @@ internal class QuadraticSourceBuilder(private val source: LinearSourceProblem) {
         rows: List<LinearSourceRow>,
         objective: LinearSourceObjective?,
         original: QuadraticSourceProblem? = null,
-        functions: List<SourcePolynomialFunction> = emptyList(),
+        functions: List<SourceNumericalFunction> = emptyList(),
     ): QuadraticSourceProblem {
         val lifted = LinearSourceProblem(columns, rows, objective, source.semantics, source.binaryColumns,
             source.extensions)

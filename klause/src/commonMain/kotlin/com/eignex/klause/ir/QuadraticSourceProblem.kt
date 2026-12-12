@@ -9,10 +9,10 @@ class QuadraticSourceProblem internal constructor(
     internal val linearized: LinearSourceProblem,
     definitions: List<QuadraticSourceDefinition>,
     internal val working: LinearSourceProblem = linearized,
-    functions: List<SourcePolynomialFunction> = emptyList(),
+    functions: List<SourceNumericalFunction> = emptyList(),
 ) : SourceSemanticsOwner {
     internal val definitions: List<QuadraticSourceDefinition> = definitions.toList()
-    internal val functions: List<SourcePolynomialFunction> = functions.toList()
+    internal val functions: List<SourceNumericalFunction> = functions.toList()
     internal val originalColumnCount: Int get() = affine.variableValues.size
 
     override val semantics: EffectiveSourceSemantics get() = affine.semantics
@@ -21,14 +21,28 @@ class QuadraticSourceProblem internal constructor(
     val variables: List<LinearSourceVariable> get() = affine.variables
 }
 
-internal class SourcePolynomialFunction(val input: Int?, val result: Int, coefficients: Map<BigInt, BigFraction>) {
+internal sealed interface SourceNumericalFunction {
+    val result: Int
+}
+
+internal class SourcePolynomialFunction(
+    val input: Int?,
+    override val result: Int,
+    coefficients: Map<BigInt, BigFraction>,
+) : SourceNumericalFunction {
     val coefficients: Map<BigInt, BigFraction> = coefficients.toMap()
+}
+
+internal class SourceEuclideanNorm(override val result: Int, inputs: List<Int>) : SourceNumericalFunction {
+    val inputs: List<Int> = inputs.toList()
 }
 
 internal sealed interface QuadraticSourceDefinition {
     val result: Int
 
     data class Product(val left: Int, val right: Int, override val result: Int) : QuadraticSourceDefinition
+
+    data class PrincipalRoot(val radicand: Int, override val result: Int) : QuadraticSourceDefinition
 
     class Affine(override val result: Int, terms: List<LinearSourceTerm>, val constant: SemanticRational) :
         QuadraticSourceDefinition {
