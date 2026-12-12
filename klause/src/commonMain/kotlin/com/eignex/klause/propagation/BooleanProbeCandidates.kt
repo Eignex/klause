@@ -43,3 +43,20 @@ internal fun Problem.freeBooleanProbeCandidates(maxCandidates: Int, cancellation
     }
     return candidates.toIntArray()
 }
+
+// A consumer that proved a failed positive literal can keep its implication without spending the second probe.
+internal inline fun Problem.sweepBooleanProbes(
+    candidates: IntArray,
+    cancellation: ExecutionControl,
+    afterPositive: (Int, PropagationResult) -> Boolean,
+    afterNegative: (Int, PropagationResult, PropagationResult) -> Unit,
+) {
+    for (variable in candidates) {
+        if (cancellation()) break
+        val positive = propagate(Assumptions.None.withBool(variable, true), cancellation)
+        if (!afterPositive(variable, positive)) continue
+        if (cancellation()) break
+        val negative = propagate(Assumptions.None.withBool(variable, false), cancellation)
+        afterNegative(variable, positive, negative)
+    }
+}

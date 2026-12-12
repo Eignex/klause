@@ -99,7 +99,7 @@ internal object AffineSingletons {
     ): SourceDelta {
         val out = run(
             problem,
-            ColumnRanges.of(problem.intBounds),
+            ColumnRanges.of(problem.declaredIntDomains),
             domains = null,
             objectiveIntVars = objectiveIntVars,
             cancellation = cancellation,
@@ -159,7 +159,8 @@ internal object AffineSingletons {
         // refuse, so the finite lane pays no predicate.
         val domainPivotable: ((Int, Int) -> Boolean)? = when {
             domains == null -> { x: Int, _: Int ->
-                ranges.isClosed(x) && !ranges.isBinary(x) && (problem.intDomainOrNull(x)?.holeCount ?: 0L) == 0L
+                ranges.isClosed(x) && ranges.min(x) <= ranges.max(x) && !ranges.isBinary(x) &&
+                    (problem.intDomainOrNull(x)?.holeCount ?: 0L) == 0L
             }
 
             domains.any { it.holeCount > 0L } -> { x: Int, partners: Int ->
@@ -224,6 +225,7 @@ internal object AffineSingletons {
                 order.onRejected(cand.defIdx)
                 continue
             }
+            if (!ws.preparePivot(cand, cancellation)) break
             val foldCost = ws.degreeOf(cand.x).toLong() * cand.termVars.size
             cancellation.charge(AFFINE_WORK_WEIGHT * (1L + foldCost))
             fillIn += foldCost
@@ -242,6 +244,7 @@ internal object AffineSingletons {
         objectiveRewrite?.protectRemaining(objVars)
         while (domains != null && !cancellation()) {
             val r = findResidueCandidate(ws, eliminated, objVars, domains, cancellation) ?: break
+            if (!ws.prepareDrop(r.defIdx, cancellation)) break
             ws.drop(r.defIdx)
             domains[r.y] = r.restrictedY
             eliminated[r.x] = true

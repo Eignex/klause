@@ -128,6 +128,9 @@ iterate available as a bound proposal for downstream checking.
 The floating LP builder coalesces repeated terms in source order and counts and
 fills primitive CSC arrays in row order. Cancelled entries occupy no slot, but
 rounding during coalescing still marks the coefficients inexact for certification.
+Compact row orientation uses checked signed negation of the bound and coefficients.
+When a model already has a floating view, that view retains rows whose sign
+reversal exceeds the compact width.
 
 Pricing, scatter, accumulation and basis residuals pass cached Koblas column views to
 the default engine. Dual leaving

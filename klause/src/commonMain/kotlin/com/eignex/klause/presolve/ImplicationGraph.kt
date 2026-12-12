@@ -6,10 +6,7 @@ import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.VarRemap
-import com.eignex.klause.propagation.Assumptions
-import com.eignex.klause.propagation.PropagationResult
-import com.eignex.klause.propagation.freeBooleanProbeCandidates
-import com.eignex.klause.propagation.propagate
+import com.eignex.klause.propagation.forEachPropagatedImplication
 import com.eignex.klause.propagation.propagatedImplicationGraph
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.PollStride
@@ -102,11 +99,7 @@ internal object ImplicationGraph {
     // contributes no edges; it is left to [Probing]. The round engine re-enters past [maxCandidates].
     private fun harvestImplications(problem: Problem, maxCandidates: Int, cancellation: ExecutionControl): Adjacency {
         val adj = Adjacency(2 * problem.numBoolVars)
-        for (v in problem.freeBooleanProbeCandidates(maxCandidates, cancellation)) {
-            if (cancellation()) break
-            recordPolarity(problem, v, value = true, adj, cancellation)
-            recordPolarity(problem, v, value = false, adj, cancellation)
-        }
+        problem.forEachPropagatedImplication(maxCandidates, cancellation, adj::addEdge)
         return adj
     }
 
@@ -117,20 +110,6 @@ internal object ImplicationGraph {
         maxCandidates: Int,
         cancellation: ExecutionControl = ExecutionControl.Never,
     ): Array<IntArray> = problem.propagatedImplicationGraph(maxCandidates, cancellation)
-
-    private fun recordPolarity(problem: Problem, v: Int, value: Boolean, adj: Adjacency,
-        cancellation: ExecutionControl) {
-        if (cancellation()) return
-        val result = problem.propagate(Assumptions.None.withBool(v, value), cancellation)
-        if (result !is PropagationResult.Implied) return
-        val from = Lit.make(v, value)
-        for (k in result.boolKeys.indices) {
-            cancellation.charge(IMPLICATION_GRAPH_WORK_WEIGHT)
-            if (cancellation()) return
-            val w = result.boolKeys[k]
-            if (w != v) adj.addEdge(from, Lit.make(w, result.boolValues[k]))
-        }
-    }
 
     // Merges `w` into representative `r` (the smallest id in its SCC) when `r+` and `w+` share a
     // component. Only same polarity: `Factor.remap` renames ids and cannot flip polarity, since a

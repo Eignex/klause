@@ -30,6 +30,26 @@ import kotlin.test.assertTrue
 
 class ReifiedLinearPropagatorTest {
     @Test
+    fun `signed limit comparisons derive the indicator from exact activity`() {
+        val edge = 1L shl 62
+        for ((op, bound, domain) in listOf(
+            Triple(LinearOp.LE, Long.MAX_VALUE, IntDomain(edge, edge + 1L)),
+            Triple(LinearOp.GE, Long.MIN_VALUE, IntDomain(-edge - 2L, -edge - 1L)),
+        )) {
+            val problem = Problem(
+                1,
+                1,
+                arrayOf(domain),
+                arrayOf(ReifiedLinear(0, longArrayOf(2L), intArrayOf(0), op, bound)),
+            )
+
+            val session = PropagationSession(problem)
+
+            assertEquals(false, session.boolValue(0))
+        }
+    }
+
+    @Test
     fun `a fixed binary integer should imply its equality indicator with a valid bound reason`() {
         for (op in listOf(LinearOp.EQ, LinearOp.NE)) {
             for (target in listOf(0L, 1L)) {

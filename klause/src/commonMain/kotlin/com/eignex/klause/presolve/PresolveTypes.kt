@@ -51,58 +51,60 @@ internal class SourceDelta(
     val bounds: IntBounds? = null,
     val infeasible: Boolean = false,
     val rebuild: SourceRebuilds = SourceRebuilds.NONE,
+    // Closed declared value sets intersected with their existing model bounds.
+    val clippedValueSets: Map<Int, IntDomain> = emptyMap(),
 ) {
     var objective: LinearObjective? = null
+
+    val changesDeclarations: Boolean get() = bounds != null || clippedValueSets.isNotEmpty()
 
     // [rebuild] counts: an empty delta is never applied, so a pass that only eliminated a column would
     // otherwise lose its reconstruction.
     val isEmpty: Boolean
-        get() = droppedIndices.isEmpty() && addedFactors.isEmpty() && bounds == null && rebuild.isEmpty
+        get() = droppedIndices.isEmpty() && addedFactors.isEmpty() && !changesDeclarations && rebuild.isEmpty
 
     // A proved range reaches the finite lane as a narrowing of [rootDomains]: the lane branches on values,
     // so a bound not folded into a domain would never be enforced. An emptied domain is a refutation.
     fun asPassDelta(rootDomains: Array<IntDomain>): PassDelta {
         val lift = rebuild.asSampleLift()
         val proved = bounds
-            ?: return PassDelta(droppedIndices, addedFactors, reconstruct = lift, infeasible = infeasible)
-                .also {
-                    it.rebuild = rebuild
-                    it.objective = objective
-                }
-        require(proved.size == rootDomains.size) {
-            "proved ranges for ${proved.size} columns over a model of ${rootDomains.size}"
-        }
-        var narrowed: Array<IntDomain>? = null
-        for (v in rootDomains.indices) {
-            val next = rootDomains[v].narrowedBy(proved, v)
-                ?: return PassDelta(droppedIndices, addedFactors, reconstruct = lift, infeasible = true)
-                    .also {
-                        it.rebuild = rebuild
-                        it.objective = objective
-                    }
-            if (next === rootDomains[v]) continue
-            (narrowed ?: rootDomains.copyOf().also { narrowed = it })[v] = next
-        }
-        return PassDelta(droppedIndices, addedFactors, narrowed, lift, infeasible = infeasible)
-            .also {
+        fun result(domains: Array<IntDomain>?, refuted: Boolean = infeasible): PassDelta =
+            PassDelta(droppedIndices, addedFactors, domains, lift, infeasible = refuted).also {
                 it.rebuild = rebuild
                 it.objective = objective
             }
+        var narrowed: Array<IntDomain>? = null
+        if (proved != null) {
+            require(proved.size == rootDomains.size) {
+                "proved ranges for ${proved.size} columns over a model of ${rootDomains.size}"
+            }
+            for (v in rootDomains.indices) {
+                val next = rootDomains[v].narrowedBy(proved, v) ?: return result(null, refuted = true)
+                if (next !== rootDomains[v]) (narrowed ?: rootDomains.copyOf().also { narrowed = it })[v] = next
+            }
+        }
+        for ((v, clipped) in clippedValueSets) {
+            val current = narrowed?.get(v) ?: rootDomains[v]
+            // The root already respects the same declared value set. Only its new interval is needed here.
+            val next = current.narrowedTo(clipped.min, clipped.max) ?: return result(null, refuted = true)
+            if (next !== current) (narrowed ?: rootDomains.copyOf().also { narrowed = it })[v] = next
+        }
+        return result(narrowed)
     }
 }
 
 // Null when nothing remains.
 private fun IntDomain.narrowedBy(bounds: IntBounds, v: Int): IntDomain? {
-    var domain = this
-    if (bounds.hasLower(v) && bounds.lower(v) > domain.min) {
-        if (bounds.lower(v) > domain.max) return null
-        domain = domain.withMinAtLeast(bounds.lower(v))
-    }
-    if (bounds.hasUpper(v) && bounds.upper(v) < domain.max) {
-        if (bounds.upper(v) < domain.min) return null
-        domain = domain.withMaxAtMost(bounds.upper(v))
-    }
-    return domain
+    val lower = if (bounds.hasLower(v)) bounds.lower(v) else min
+    val upper = if (bounds.hasUpper(v)) bounds.upper(v) else max
+    return narrowedTo(lower, upper)
+}
+
+internal fun IntDomain.narrowedTo(lower: Long, upper: Long): IntDomain? {
+    if (lower <= min && upper >= max) return this
+    if (lower > upper || lower > max || upper < min) return null
+    val raised = withMinAtLeast(lower)
+    return if (raised.min > upper) null else raised.withMaxAtMost(upper)
 }
 
 /** A single pass's explicit change to its input problem. */

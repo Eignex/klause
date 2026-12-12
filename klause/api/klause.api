@@ -15696,6 +15696,10 @@ public final class com/eignex/klause/solver/result/PresolvePreparationStage : ja
 	public static final field ENGINE_BAKE Lcom/eignex/klause/solver/result/PresolvePreparationStage;
 	public static final field FINITE_MATERIALIZATION Lcom/eignex/klause/solver/result/PresolvePreparationStage;
 	public static final field FINITE_SESSION Lcom/eignex/klause/solver/result/PresolvePreparationStage;
+	public static final field OPEN_BOUND_INTEGER_REFUTATION Lcom/eignex/klause/solver/result/PresolvePreparationStage;
+	public static final field OPEN_BOUND_LP_FEASIBILITY Lcom/eignex/klause/solver/result/PresolvePreparationStage;
+	public static final field OPEN_BOUND_ROUTING Lcom/eignex/klause/solver/result/PresolvePreparationStage;
+	public static final field OPEN_BOUND_TIGHTENING Lcom/eignex/klause/solver/result/PresolvePreparationStage;
 	public static final field PRE_BAKE_LP_BOUNDS Lcom/eignex/klause/solver/result/PresolvePreparationStage;
 	public static final field PRE_BAKE_LP_FEASIBILITY Lcom/eignex/klause/solver/result/PresolvePreparationStage;
 	public static final field REAL_DIFFERENCE Lcom/eignex/klause/solver/result/PresolvePreparationStage;

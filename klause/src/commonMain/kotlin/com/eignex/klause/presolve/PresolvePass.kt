@@ -257,6 +257,18 @@ enum class PresolvePass(
             problem, ctx.objectiveBoolVars, ctx.cancellation, ctx.keepBinaryComparisons, ctx.objectiveIntVars,
         )
 
+        override fun applyIndexedSource(
+            problem: Problem,
+            ctx: PresolveContext,
+            occurrences: () -> PresolveOccurrenceIndex?,
+        ): SourceDelta {
+            val index = occurrences() ?: return SourceDelta()
+            return Presolve.foldSourceComparisonClauses(
+                problem, ctx.objectiveBoolVars, ctx.cancellation, ctx.keepBinaryComparisons, ctx.objectiveIntVars,
+                index,
+            )
+        }
+
         // Root propagation fixes columns the declarations leave free, and a fixed column is what lets a
         // multi-term row reduce to a single-variable comparison.
         override fun applyFinite(problem: BakedProblem, ctx: PresolveContext) = Presolve.foldComparisonClauses(
@@ -314,6 +326,21 @@ enum class PresolvePass(
         // column the source form would have to rebuild from its row.
         override fun applyFinite(problem: BakedProblem, ctx: PresolveContext) =
             Presolve.projectSingletonInequalities(problem, ctx.objectiveIntVars, ctx.cancellation)
+
+        override fun applyIndexedSource(
+            problem: Problem,
+            ctx: PresolveContext,
+            occurrences: () -> PresolveOccurrenceIndex?,
+        ): SourceDelta {
+            val index = occurrences() ?: return SourceDelta()
+            return Presolve.projectSourceSingletonInequalities(problem, ctx.objectiveIntVars, ctx.cancellation, index)
+        }
+
+        override fun applyIncremental(
+            problem: BakedProblem,
+            ctx: PresolveContext,
+            occurrences: PresolveOccurrenceIndex,
+        ) = Presolve.projectSingletonInequalities(problem, ctx.objectiveIntVars, ctx.cancellation, occurrences)
     },
 
     /** Verified finite variable symmetry preserving the exact current objective. */
@@ -400,10 +427,26 @@ enum class PresolvePass(
                 problem, ctx.objectiveIntCoeffs, ctx.objectiveBoolCoeffs, ctx.cancellation,
             )
 
+        override fun applyIndexedSource(
+            problem: Problem,
+            ctx: PresolveContext,
+            occurrences: () -> PresolveOccurrenceIndex?,
+        ) = DominatedVariables.fixDominatedSourceVariables(
+            problem, ctx.objectiveIntCoeffs, ctx.objectiveBoolCoeffs, ctx.cancellation, occurrences,
+        )
+
         // The finite lane pins into root-propagated domains, which are narrower than the model states,
         // so it fixes columns the declaration alone leaves too wide.
         override fun applyFinite(problem: BakedProblem, ctx: PresolveContext) =
             Presolve.fixDominatedVariables(problem, ctx.objectiveIntCoeffs, ctx.objectiveBoolCoeffs, ctx.cancellation)
+
+        override fun applyIncremental(
+            problem: BakedProblem,
+            ctx: PresolveContext,
+            occurrences: PresolveOccurrenceIndex,
+        ) = DominatedVariables.fixDominatedVariables(
+            problem, ctx.objectiveIntCoeffs, ctx.objectiveBoolCoeffs, ctx.cancellation, occurrences,
+        )
     },
 
     /** Strict-cost replacement across every unconditional ground Table reading a coordinate. */
@@ -672,6 +715,12 @@ enum class PresolvePass(
         ctx: PresolveContext,
         occurrences: PresolveOccurrenceIndex,
     ): PassDelta = applyFinite(problem, ctx)
+
+    internal open fun applyIndexedSource(
+        problem: Problem,
+        ctx: PresolveContext,
+        occurrences: () -> PresolveOccurrenceIndex?,
+    ): SourceDelta = applySource(problem, ctx)
 
     /** Where a pass runs. */
     enum class Stage {

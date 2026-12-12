@@ -4,6 +4,7 @@ import com.eignex.klause.arithmetic.polynomial.PolynomialLimits
 import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.backtrack.SliceBudget
 import com.eignex.klause.ir.NonlinearIntegerProblem
+import com.eignex.klause.ir.SourceFormat
 import com.eignex.klause.portfolio.PortfolioWorker
 import com.eignex.klause.solver.ResumableSolve
 import com.eignex.klause.solver.Sample
@@ -100,6 +101,18 @@ fun OpenTheoryPipeline.execute(
 ): PolynomialTheoryExecution {
     require(cores > 0)
     val projection = (request.preparedPlan.execution as? PreparedExecution.NonlinearInteger)?.projection
+    val semantics = request.preparedPlan.sourceSemantics
+    if (semantics?.relaxesFeasibility == true) {
+        val result = if (projection != null && semantics.effective.format == SourceFormat.FLATZINC &&
+            !engine.pureLocalSearch
+        ) {
+            executeNumericalNonlinearInteger(projection, params)
+        } else {
+            PolynomialTheoryExecution(OpenTheoryResult.Unknown(TerminationReason.Unsupported, SolveStats.EMPTY),
+                PolynomialTheoryStats())
+        }
+        return result.withSourceSemantics(semantics)
+    }
     if (projection?.finiteOwnership != null) {
         return executeFiniteNonlinearInteger(request, projection, params, engine)
             .withSourceSemantics(request.preparedPlan.sourceSemantics)

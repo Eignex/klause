@@ -18,6 +18,7 @@ import com.eignex.klause.presolve.linear.AffineSingletons.CANCEL_POLL_MASK
 import com.eignex.klause.presolve.linear.AffineSingletons.FOLD_ABSORB_CAP
 import com.eignex.klause.presolve.linear.AffineSingletons.FactorOcc
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.ScanMeter
 import com.eignex.klause.util.linearRowActivity
 import com.eignex.util.arrays.binarySearchInt
 import com.eignex.util.collections.IntArrayList
@@ -170,7 +171,8 @@ internal class AffineWorkingSet(
     private val rewriteStructured: Boolean,
 ) : FactorOcc {
     private val slots = ArrayList<Factor?>(base.size + 1).apply { addAll(base) }
-    private val intOcc = AffineOccurrenceIndex(nVars)
+    private val intOcc = AffineOccurrenceIndex(nVars, seed)
+    private val hasBorrowedReaders = seed != null
 
     // A fold can promote a non-candidate into a candidate (`c·x = b` becomes an equality over the definition's
     // partners); those few ids are tracked apart from the pristine [baseEqIds]. Dropped or degraded ids stay and
@@ -203,11 +205,7 @@ internal class AffineWorkingSet(
     private fun isCappable(f: Factor?): Boolean = affineFoldRow(f, rewriteStructured) != null
 
     init {
-        if (seed != null) {
-            for (v in 0 until nVars) {
-                for (k in seed.offsets[v] until seed.offsets[v + 1]) intOcc.add(v, seed.flat[k])
-            }
-        } else {
+        if (seed == null) {
             for (id in base.indices) for (v in base[id].intVars) intOcc.add(v, id)
         }
     }
@@ -217,6 +215,41 @@ internal class AffineWorkingSet(
     override fun factorAt(id: Int): Factor? = slots[id]
 
     fun liveFactors(): List<Factor> = slots.filterNotNull()
+
+    // Every replacement can only refer to the original row's columns and the definition's partners.
+    // Admission may stop before the pivot changes any factors or domains.
+    fun preparePivot(c: AffineCandidate, cancellation: ExecutionControl): Boolean {
+        if (!hasBorrowedReaders) return true
+        return scanReaders(cancellation) { scan ->
+            // Each reader can add one occurrence per partner, plus the two carried bound rows.
+            val growth = (intOcc.size(c.x).toLong() + 2L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+            for (v in c.termVars) if (!scan.visit(1L) || !intOcc.prepare(v, scan, growth)) return@scanReaders false
+            if (c.isAlias) return@scanReaders prepareDrop(c.defIdx, scan, clearedColumn = c.x)
+            val readers = intOcc[c.x]
+            for (k in 0 until readers.size) {
+                if (!scan.visit(1L) || !prepareDrop(readers[k], scan)) return@scanReaders false
+            }
+            true
+        }
+    }
+
+    fun prepareDrop(id: Int, cancellation: ExecutionControl): Boolean =
+        !hasBorrowedReaders || scanReaders(cancellation) { prepareDrop(id, it) }
+
+    private fun prepareDrop(id: Int, scan: ScanMeter, clearedColumn: Int = -1): Boolean {
+        val factor = slots[id] ?: return true
+        for (v in factor.intVars) {
+            if (!scan.visit(1L) || (v != clearedColumn && !intOcc.prepare(v, scan))) return false
+        }
+        return true
+    }
+
+    private inline fun scanReaders(cancellation: ExecutionControl, run: (ScanMeter) -> Boolean): Boolean =
+        ScanMeter(cancellation).use { scan ->
+            val completed = run(scan) && scan.check()
+            if (scan.stopped) cancellation()
+            completed
+        }
 
     fun drop(id: Int) {
         val f = slots[id] ?: return
@@ -243,9 +276,9 @@ internal class AffineWorkingSet(
         for (v in next.intVars) intOcc.add(v, id)
     }
 
-    override fun degreeOf(x: Int): Int = intOcc[x].size
+    override fun degreeOf(x: Int): Int = intOcc.size(x)
 
-    override fun occurrenceAt(x: Int, k: Int): Int = intOcc[x][k]
+    override fun occurrenceAt(x: Int, k: Int): Int = intOcc.get(x, k)
 
     override fun isContained(defIdx: Int, x: Int): Boolean {
         val occ = intOcc[x]

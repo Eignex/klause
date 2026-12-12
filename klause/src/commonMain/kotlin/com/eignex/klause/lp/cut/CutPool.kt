@@ -2,6 +2,10 @@ package com.eignex.klause.lp.cut
 
 import com.eignex.klause.lp.engine.Cut
 import com.eignex.klause.lp.engine.CutFamily
+import com.eignex.klause.lp.engine.CutInterval
+import com.eignex.klause.lp.engine.CutRowKey
+import com.eignex.klause.lp.engine.CutSource
+import com.eignex.klause.lp.engine.CutVector
 import com.eignex.klause.lp.engine.Relation
 import com.eignex.klause.lp.relaxation.CutColumnBinding
 import com.eignex.klause.lp.relaxation.CutColumnLayout
@@ -28,7 +32,13 @@ internal class CutPool(
     private val onPreparationWork: (Long) -> Unit = {},
     private val observe: (CutFamily, String, String) -> Unit = { _, _, _ -> },
 ) {
-    private val seen = HashSet<Any>()
+    private val sourceIntervals = IntervalIndex<ScopedVector>()
+    private val activeSourceIntervals = IntervalIndex<ScopedVector>()
+    private val rawIntervals = IntervalIndex<RawVector>()
+    private val rawGlobals = HashMap<CutRowKey<Int>, Entry>()
+    private val portableGlobals = IntervalIndex<CutVector<Int>>()
+    private var activeSourcesIndexed = true
+    private var portableGlobalsIndexed = false
     private val entries = ArrayList<Entry>()
     private val cosineIndex = MutableIntLongMap()
     private var columnLayout: CutColumnLayout? = null
@@ -38,7 +48,6 @@ internal class CutPool(
 
     private class Entry(
         var cut: Cut?,
-        var key: Any,
         var source: SourceCut? = null,
         // The source a shared cut was imported from, or [NO_ORIGIN] for one derived here.
         val origin: Int = NO_ORIGIN,
@@ -47,6 +56,24 @@ internal class CutPool(
     ) {
         var mappedOnce = false
         var preparation: SourceCutPreparation? = null
+    }
+
+    private data class ScopedVector(val scope: SourceCutScope, val vector: CutVector<CutSource>)
+    private data class RawVector(val global: Boolean, val vector: CutVector<Int>)
+
+    private class IntervalIndex<K> {
+        private val intervals = HashMap<K, CutInterval>()
+
+        fun implies(key: K, candidate: CutInterval): Boolean {
+            val retained = intervals[key] ?: return false
+            return candidate.contains(retained)
+        }
+
+        fun add(key: K, interval: CutInterval) {
+            intervals[key] = intervals[key]?.intersect(interval) ?: interval
+        }
+
+        fun clear() = intervals.clear()
     }
 
     private data class ScoredCut(val cut: Cut, val norm: Double, val score: Double, val origin: Int)
@@ -87,39 +114,81 @@ internal class CutPool(
     }
 
     private fun store(cut: Cut?, source: SourceCut?, origin: Int): Boolean {
-        val key: Any = if (source == null) {
-            checkNotNull(cut).key()
-        } else {
-            source.poolKey
-        }
-        val family = source?.family ?: cut?.family ?: CutFamily.UNSPECIFIED
-        if (key in seen) {
+        val family = source?.family ?: checkNotNull(cut).family
+        if (implied(cut, source)) {
             observe(family, "ADMISSION", "DUPLICATE")
             return false
         }
-        val mixed = if (cut?.global == true) {
-            entries.firstOrNull {
-                (it.source == null) != (source == null) && it.cut?.global == true && it.cut?.key() == cut.key()
+        if (source != null && cut?.global == true && rawGlobals.isNotEmpty()) {
+            val raw = rawGlobals.remove(cut.intervalKey)
+            if (raw != null) {
+                // The indexed global interval is unchanged by replacing its layout-only witness.
+                raw.source = source
+                raw.cut = cut
+                index(raw)
+                return false
             }
-        } else {
-            null
         }
-        if (mixed != null) {
-            if (source != null) {
-                seen.remove(mixed.key)
-                mixed.key = key
-                releasePreparation(mixed)
-                mixed.mappedOnce = false
-                mixed.source = source
-                mixed.cut = cut
-                seen.add(key)
-            }
-            return false
-        }
-        seen.add(key)
-        entries.add(Entry(cut, key, source, origin))
+        val entry = Entry(cut, source, origin)
+        entries.add(entry)
+        index(entry)
         observe(family, "ADMISSION", if (cut == null) "DORMANT" else "ADMITTED")
         return true
+    }
+
+    private fun implied(cut: Cut?, source: SourceCut?): Boolean {
+        if (source != null) {
+            val key = source.intervalKey
+            val index = if (cut == null) sourceIntervals else activeSourceIndex()
+            return index.implies(ScopedVector(key.scope, key.row.vector), key.row.interval)
+        }
+        val raw = checkNotNull(cut)
+        val key = raw.intervalKey
+        return rawIntervals.implies(RawVector(raw.global, key.vector), key.interval) ||
+            (raw.global && portableGlobalIndex().implies(key.vector, key.interval))
+    }
+
+    private fun activeSourceIndex(): IntervalIndex<ScopedVector> {
+        if (!activeSourcesIndexed) {
+            for (entry in entries) {
+                val key = entry.source?.intervalKey ?: continue
+                if (entry.cut != null) activeSourceIntervals.add(ScopedVector(key.scope, key.row.vector),
+                    key.row.interval)
+            }
+            activeSourcesIndexed = true
+        }
+        return activeSourceIntervals
+    }
+
+    private fun portableGlobalIndex(): IntervalIndex<CutVector<Int>> {
+        if (!portableGlobalsIndexed) {
+            for (entry in entries) {
+                if (entry.source == null || entry.cut?.global != true) continue
+                val projected = checkNotNull(entry.cut).intervalKey
+                portableGlobals.add(projected.vector, projected.interval)
+            }
+            portableGlobalsIndexed = true
+        }
+        return portableGlobals
+    }
+
+    private fun index(entry: Entry) {
+        val source = entry.source
+        val cut = entry.cut
+        if (source != null) {
+            val key = source.intervalKey
+            val vector = ScopedVector(key.scope, key.row.vector)
+            sourceIntervals.add(vector, key.row.interval)
+            if (activeSourcesIndexed && cut != null) activeSourceIntervals.add(vector, key.row.interval)
+            if (portableGlobalsIndexed && cut?.global == true) {
+                val projected = cut.intervalKey
+                portableGlobals.add(projected.vector, projected.interval)
+            }
+        } else if (cut != null) {
+            val key = cut.intervalKey
+            rawIntervals.add(RawVector(cut.global, key.vector), key.interval)
+            if (cut.global) rawGlobals[key] = entry
+        }
     }
 
     fun remap(map: CutSourceMap): Map<CutMappingDecline, Int> {
@@ -139,6 +208,10 @@ internal class CutPool(
             if (!wasActive && entry.cut != null) observe(family, "RETRACTION", "REACTIVATED")
             if (mapped is CutMapping.Declined) declines[mapped.reason] = (declines[mapped.reason] ?: 0) + 1
         }
+        entries.removeAll { it.source == null }
+        rawIntervals.clear()
+        rawGlobals.clear()
+        invalidateProjections()
         return declines.toMap()
     }
 
@@ -264,7 +337,7 @@ internal class CutPool(
                 entry.inactiveCount++
             }
         }
-        entries.removeAll {
+        val retired = entries.removeAll {
             (it.inactiveCount >= maxConsecutiveInactive).also { retired ->
                 if (retired) {
                     releasePreparation(it)
@@ -273,7 +346,7 @@ internal class CutPool(
                 }
             }
         }
-        rebuildSeen()
+        if (retired) rebuildIndices()
     }
 
     // The stable sort lets insertion order break activity ties.
@@ -285,12 +358,22 @@ internal class CutPool(
             releasePreparation(entry)
             observe(entry.source?.family ?: entry.cut?.family ?: CutFamily.UNSPECIFIED, "RETIREMENT", "CAPACITY")
         }
-        rebuildSeen()
+        rebuildIndices()
     }
 
-    private fun rebuildSeen() {
-        seen.clear()
-        for (entry in entries) seen.add(entry.key)
+    private fun rebuildIndices() {
+        sourceIntervals.clear()
+        rawIntervals.clear()
+        rawGlobals.clear()
+        invalidateProjections()
+        for (entry in entries) index(entry)
+    }
+
+    private fun invalidateProjections() {
+        activeSourceIntervals.clear()
+        portableGlobals.clear()
+        activeSourcesIndexed = false
+        portableGlobalsIndexed = false
     }
 
     private fun slack(cut: Cut, primal: DoubleArray): Double {
