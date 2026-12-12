@@ -2,6 +2,7 @@ package com.eignex.klause.backtrack
 
 import com.eignex.klause.propagation.ConflictAnalyzer
 import com.eignex.klause.propagation.IntegerConflictRow
+import com.eignex.klause.propagation.IntegerRowDiagnostic
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.integerGuardTrueAt
@@ -65,7 +66,7 @@ internal class SelectorSliceTrace(
         ) return
         observedRowWork = true
         record("repeat-work-trigger") { "capture=$captureRowWork" }
-        if (captureRowWork) session().explanationState.integerRowDiagnostic = ::observeRow
+        if (captureRowWork) session().explanationState.integerRowDiagnostic = IntegerRowDiagnostic(::observeRow)
     }
 
     private fun observeRow(row: IntegerConflictRow, factor: Int, phase: String, detail: String) {
