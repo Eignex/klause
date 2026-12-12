@@ -33,6 +33,9 @@ internal class QuadraticSourceBuilder(private val source: LinearSourceProblem) {
 
     fun reciprocal(argument: Int): Int = add(QuadraticSourceDefinition.Reciprocal(argument, columns.size))
 
+    fun extremum(operands: List<Int>, maximum: Boolean): Int =
+        operands.singleOrNull() ?: add(QuadraticSourceDefinition.Extremum(columns.size, operands, maximum))
+
     private fun add(definition: QuadraticSourceDefinition): Int {
         definitions += definition
         return realColumn()

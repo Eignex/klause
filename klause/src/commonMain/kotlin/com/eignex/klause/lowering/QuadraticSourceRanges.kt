@@ -41,6 +41,7 @@ internal class QuadraticSourceRanges(private val columns: List<LinearSourceVaria
             }
 
             is QuadraticSourceDefinition.Affine -> affine(definition, stop)
+            is QuadraticSourceDefinition.Extremum -> extremum(definition, stop)
         } ?: return
         projected[definition.result] = interval
     }
@@ -56,6 +57,20 @@ internal class QuadraticSourceRanges(private val columns: List<LinearSourceVaria
             result = result.outwardSum(product) ?: return null
         }
         return result
+    }
+
+    private fun extremum(definition: QuadraticSourceDefinition.Extremum, stop: ExecutionControl): FloatInterval? {
+        val first = range(definition.operands.first()) ?: return null
+        var lo = first.lo
+        var hi = first.hi
+        for (index in 1 until definition.operands.size) {
+            stop.charge(1L)
+            if (stop()) return null
+            val interval = range(definition.operands[index]) ?: return null
+            lo = if (definition.maximum) maxOf(lo, interval.lo) else minOf(lo, interval.lo)
+            hi = if (definition.maximum) maxOf(hi, interval.hi) else minOf(hi, interval.hi)
+        }
+        return finiteFloatInterval(lo, hi)
     }
 
     private fun range(id: Int): FloatInterval? = projected[id] ?: columns[id].finiteInterval()

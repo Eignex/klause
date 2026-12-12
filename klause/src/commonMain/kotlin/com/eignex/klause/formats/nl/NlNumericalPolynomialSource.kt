@@ -41,13 +41,22 @@ internal class NlNumericalPolynomialSource(
             number: NlNumericalExpression,
             terms: List<LinearSourceTerm> = emptyList(),
         ): PolynomialQuadraticLifting.Affine {
-            for (quotient in number.quotients) {
+            for (definition in number.definitions) {
                 stop.polynomialSourceCheckpoint(1L)
-                captured.getOrPut(quotient.id) {
-                    val numerator = capture(quotient.numerator)
-                    val denominator = lifting.coordinate(capture(quotient.denominator))
-                    val reciprocal = lifting.variable(graph.reciprocal(denominator))
-                    lifting.coordinate(lifting.multiply(numerator, reciprocal))
+                captured.getOrPut(definition.id) {
+                    when (definition) {
+                        is NlNumericalDefinition.Quotient -> {
+                            val numerator = capture(definition.numerator)
+                            val denominator = lifting.coordinate(capture(definition.denominator))
+                            val reciprocal = lifting.variable(graph.reciprocal(denominator))
+                            lifting.coordinate(lifting.multiply(numerator, reciprocal))
+                        }
+
+                        is NlNumericalDefinition.Extremum -> {
+                            val operands = definition.operands.map { lifting.coordinate(capture(it)) }
+                            graph.extremum(operands, definition.maximum)
+                        }
+                    }
                 }
             }
             return capture(combineNlTerms(number.expression, terms))
@@ -86,14 +95,27 @@ internal class NlNumericalPolynomialSource(
 
 internal data class NlNumericalExpression(
     val expression: PolynomialExpression,
-    val quotients: List<NlNumericalQuotient>,
+    val definitions: List<NlNumericalDefinition>,
 )
 
-internal data class NlNumericalQuotient(
-    val id: Int,
-    val numerator: PolynomialExpression,
-    val denominator: PolynomialExpression,
-)
+internal sealed interface NlNumericalDefinition {
+    val id: Int
+    val operands: List<PolynomialExpression>
+
+    data class Quotient(
+        override val id: Int,
+        val numerator: PolynomialExpression,
+        val denominator: PolynomialExpression,
+    ) : NlNumericalDefinition {
+        override val operands: List<PolynomialExpression> get() = listOf(numerator, denominator)
+    }
+
+    data class Extremum(
+        override val id: Int,
+        override val operands: List<PolynomialExpression>,
+        val maximum: Boolean,
+    ) : NlNumericalDefinition
+}
 
 private fun SemanticRational.subtract(value: BigFraction): SemanticRational =
     (BigFraction.of(numerator, denominator) - value).semantic()

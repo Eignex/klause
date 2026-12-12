@@ -186,6 +186,17 @@ private fun PreparedLinearSource.checkCoordinates(
                 if (value.isZero) return LinearSourceCheck.Rejected
                 value.reciprocal()
             }
+
+            is QuadraticSourceDefinition.Extremum -> {
+                var result = values[definition.operands.first()]
+                for (index in 1 until definition.operands.size) {
+                    stop.charge(1L)
+                    if (stop()) return LinearSourceCheck.Declined
+                    val operand = values[definition.operands[index]]
+                    if (if (definition.maximum) operand > result else operand < result) result = operand
+                }
+                result
+            }
         }
     }
     return checkLinearSourceWitness(view.source, values, stop, quadratic)

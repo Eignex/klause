@@ -2,6 +2,7 @@ package com.eignex.klause.lowering
 
 import com.eignex.klause.factor.arithmetic.ContinuousProduct
 import com.eignex.klause.ir.LinearObjectiveSpec
+import com.eignex.klause.ir.LinearSourceExtension
 import com.eignex.klause.ir.LinearSourceProblem
 import com.eignex.klause.ir.LinearSourceRow
 import com.eignex.klause.ir.LinearSourceTerm
@@ -27,7 +28,8 @@ internal fun lowerQuadraticSource(
     val columns = working.variableValues.toMutableList()
     val names = columns.mapTo(HashSet()) { it.name }
     val needsRanges = source.functions.any { it is SourceRationalPower } || source.definitions.any {
-        it is QuadraticSourceDefinition.Reciprocal || it is QuadraticSourceDefinition.PrincipalRoot
+        it is QuadraticSourceDefinition.Reciprocal || it is QuadraticSourceDefinition.PrincipalRoot ||
+            it is QuadraticSourceDefinition.Extremum
     }
     val nonlinearRanges = if (needsRanges) QuadraticSourceRanges(columns) else null
     fun realColumn(): Int {
@@ -60,6 +62,7 @@ internal fun lowerQuadraticSource(
         links += LinearSourceRow(terms + LinearSourceTerm(target, NEGATIVE_ONE), bound, bound)
     }
     val products = ArrayList<QuadraticSourceDefinition.Product>()
+    val hardExtensions = ArrayList<LinearSourceExtension>()
     for (definition in source.definitions) {
         stop.charge(1L)
         if (stop()) return null
@@ -79,6 +82,15 @@ internal fun lowerQuadraticSource(
             is QuadraticSourceDefinition.Reciprocal -> products += QuadraticSourceDefinition.Product(
                 realOperand(definition.argument), definition.result, unit,
             )
+
+            is QuadraticSourceDefinition.Extremum -> {
+                val operands = definition.operands.map {
+                    stop.charge(1L)
+                    if (stop()) return null
+                    LinearSourceExtension.Extremum.Operand(it)
+                }
+                hardExtensions += LinearSourceExtension.Extremum(definition.result, operands, null, definition.maximum)
+            }
         }
     }
     val objectiveColumn = working.objective?.let { objective ->
@@ -89,7 +101,7 @@ internal fun lowerQuadraticSource(
     val linked = LinearSourceProblem(columns, working.rowValues + source.hardRows + links, null, working.semantics,
         working.binaryColumns, working.extensions)
     val view = lowerLinearSource(linked, settings, numerical = false, stop, allowIntegralRealBounds = false,
-        projectedRealBounds = nonlinearRanges?.projected.orEmpty()) ?: return null
+        projectedRealBounds = nonlinearRanges?.projected.orEmpty(), hardExtensions = hardExtensions) ?: return null
     fun real(id: Int): Int = Term.realVar(view.columns[id])
     val factors = products.map { product ->
         stop.charge(1L)
