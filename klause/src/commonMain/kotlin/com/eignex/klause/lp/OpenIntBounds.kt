@@ -83,17 +83,16 @@ internal fun tightenOpenIntBounds(
         )
     }
 
-    var solves = 0
+    val budget = OpenSideProbeBudget()
     LpProbeSolver(base, cancellation, observer, context).use { probes ->
         for (v in 0 until n) {
-            if (cancellation() || solves >= OBBT_MAX_SIDE_SOLVES) break
+            if (cancellation() || budget.exhausted) break
             val cur = work[v]
             if (cur.lo != null && cur.hi != null) continue
             var newHi = cur.hi
             var newLo = cur.lo
             for (maximize in booleanArrayOf(true, false)) {
                 if (if (maximize) cur.hi != null else cur.lo != null) continue
-                solves++
                 cancellation.charge(LP_CERTIFY_WORK_WEIGHT * certifyUnits(base))
                 val probe = probes.probe(posCol[v], maximize, negCol[v])
                 if (probe != null) {
@@ -111,7 +110,7 @@ internal fun tightenOpenIntBounds(
                     if (maximize) newHi = bound else newLo = bound
                 }
             }
-            work[v] = probedBounds(cur, newLo, newHi)
+            work[v] = probedBounds(cur, newLo, newHi).also { budget.completed(cur, it) }
         }
     }
     return TightenedIntBounds(work)
@@ -128,9 +127,9 @@ private fun tightenByNeighborhoodProbes(
     context: LpSolveContext,
 ): Array<OpenIntBounds> {
     val rowIndex = base.rowIndex()
-    var solves = 0
+    val budget = OpenSideProbeBudget()
     for (v in work.indices) {
-        if (cancellation() || solves >= OBBT_MAX_SIDE_SOLVES) break
+        if (cancellation() || budget.exhausted) break
         val cur = work[v]
         if (cur.lo != null && cur.hi != null) continue
         val seeds = if (negCol[v] >= 0) intArrayOf(posCol[v], negCol[v]) else intArrayOf(posCol[v])
@@ -142,7 +141,6 @@ private fun tightenByNeighborhoodProbes(
         LpProbeSolver(nb.model, cancellation, observer, context).use { probes ->
             for (maximize in booleanArrayOf(true, false)) {
                 if (if (maximize) cur.hi != null else cur.lo != null) continue
-                solves++
                 cancellation.charge(LP_CERTIFY_WORK_WEIGHT * certifyUnits(nb.model))
                 val probe = probes.probe(p, maximize, q)
                 if (probe != null) {
@@ -160,7 +158,7 @@ private fun tightenByNeighborhoodProbes(
                 }
             }
         }
-        work[v] = probedBounds(cur, newLo, newHi)
+        work[v] = probedBounds(cur, newLo, newHi).also { budget.completed(cur, it) }
     }
     return work
 }
@@ -189,6 +187,28 @@ private fun probedBounds(cur: OpenIntBounds, newLo: Long?, newHi: Long?): OpenIn
 
 // Presolve-time OBBT may run with no deadline, and each re-solve refactorizes on a large model.
 private const val OBBT_MAX_SIDE_SOLVES = 128
+
+// Check the yield budget between columns so a crossed pair of tentative bounds never buys more work.
+private const val OBBT_FRUITLESS_SIDE_SOLVES = 32
+
+private class OpenSideProbeBudget {
+    private var solves = 0
+    private var consecutiveMisses = 0
+
+    val exhausted: Boolean
+        get() = solves >= OBBT_MAX_SIDE_SOLVES || consecutiveMisses >= OBBT_FRUITLESS_SIDE_SOLVES
+
+    fun completed(before: OpenIntBounds, after: OpenIntBounds) {
+        val openBelow = before.lo == null
+        val attempts = (if (openBelow) 1 else 0) + (if (before.hi == null) 1 else 0)
+        solves += attempts
+        consecutiveMisses = when {
+            after.lo != before.lo -> 0
+            after.hi != before.hi -> if (openBelow) 1 else 0
+            else -> consecutiveMisses + attempts
+        }
+    }
+}
 
 // Above this the initial factorization alone is an uninterruptible multi-minute call.
 private const val OBBT_MAX_LP_ROWS = 5_000
