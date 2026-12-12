@@ -2,6 +2,7 @@ package com.eignex.klause.presolve.linear
 
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.PseudoBoolean
+import com.eignex.klause.factor.table.Table
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.IntDomain
@@ -13,12 +14,17 @@ import com.eignex.klause.ir.linearRows
 import com.eignex.klause.model.PbOp
 import com.eignex.klause.presolve.BakeConfig
 import com.eignex.klause.presolve.Presolve
+import com.eignex.klause.presolve.PresolveBudget
+import com.eignex.klause.presolve.PresolveConfig
+import com.eignex.klause.presolve.PresolveContext
 import com.eignex.klause.presolve.PresolveShared.withPassDelta
+import com.eignex.klause.presolve.Presolver
 import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.propagation.propagate
+import com.eignex.klause.solver.result.PresolveInvocationOutcome
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.Bits
 import com.eignex.util.numbers.BIG_ZERO
@@ -47,6 +53,45 @@ class CoefficientStrengtheningTest {
         val model = Problem(0, 1, arrayOf(IntDomain(0, 5)), listOf(source))
 
         assertFalse(CoefficientStrengthening.hasIndivisibleEquality(model, ExecutionControl { true }))
+    }
+
+    @Test
+    fun `strengthening work should be independent of unread table cells`() {
+        val charges = listOf(2, 20).map { tuples ->
+            val table = Table(intArrayOf(0, 1), LongArray(tuples * 2) { (it / 2).toLong() })
+            val model = Problem(0, 2, Array(2) { IntDomain(0, 20) }, listOf(table))
+            val budget = PresolveBudget(1_000L)
+
+            CoefficientStrengthening.strengthenCoefficients(model, budget.orSpent(ExecutionControl.Never))
+            budget.spent()
+        }
+
+        assertEquals(charges[0], charges[1])
+    }
+
+    @Test
+    fun `an unfunded early equality scan should yield no refutation`() {
+        val source = Linear(intArrayOf(2), intArrayOf(0), LinearOp.EQ, 3)
+        val model = Problem(0, 1, arrayOf(IntDomain(0, 5)), listOf(source))
+        val budget = PresolveBudget(1L)
+
+        val refutes = CoefficientStrengthening.hasIndivisibleEquality(model, budget.orSpent(ExecutionControl.Never))
+
+        assertFalse(refutes)
+    }
+
+    @Test
+    fun `finite preparation should record an unfunded equality scan as interrupted`() {
+        val source = Linear(intArrayOf(2, 4), intArrayOf(0, 1), LinearOp.LE, 5)
+        val model = Problem(0, 2, Array(2) { IntDomain(0, 5) }, listOf(source)).bake()
+        val budget = PresolveBudget(20L)
+
+        Presolver.run(
+            model, PresolveConfig.parse("off,+strengthen,+bce"), PresolveContext(presolveBudget = budget),
+            budget.orSpent(ExecutionControl.Never),
+        )
+
+        assertEquals(PresolveInvocationOutcome.INTERRUPTED, budget.invocations.first().outcome)
     }
 
     @Test
