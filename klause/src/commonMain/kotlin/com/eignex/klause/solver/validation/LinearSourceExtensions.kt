@@ -124,8 +124,8 @@ internal fun LinearSourceProblem.extensionsPermitRecession(
                 miss?.isZero == true
             }
 
-            is LinearSourceExtension.Extremum -> direction[extension.result].isZero &&
-                extension.operands.all { !stopped() && direction[it.column].isZero }
+            is LinearSourceExtension.Extremum -> extension.permitsRecession(base, direction, zeroSlack, ::stopped)
+
 
             is LinearSourceExtension.BooleanFold -> true
 
@@ -170,4 +170,29 @@ private fun LinearSourceExtension.BooleanFold.holds(values: List<BigFraction>, s
         }
     }
     return (values[result] == BigFraction.ONE) == conjunction
+}
+
+private fun LinearSourceExtension.Extremum.permitsRecession(
+    base: List<BigFraction>,
+    direction: List<BigFraction>,
+    slack: BigFraction,
+    stopped: () -> Boolean,
+): Boolean {
+    val resultSlope = direction[result]
+    val resultBase = base[result]
+    var attains = false
+    fun permit(slope: BigFraction, value: BigFraction): Boolean {
+        if (if (maximum) slope > resultSlope else slope < resultSlope) return false
+        if (resultSlope == slope && (resultBase - value).magnitude() <= slack) attains = true
+        return true
+    }
+    for (operand in operands) {
+        if (stopped()) return false
+        val slope = direction[operand.column]
+        val value = base[operand.column]
+        val permitted = if (operand.negated) permit(slope.negated(), value.negated()) else permit(slope, value)
+        if (!permitted) return false
+    }
+    if (constant != null && !permit(BigFraction.ZERO, constant.fraction())) return false
+    return attains
 }

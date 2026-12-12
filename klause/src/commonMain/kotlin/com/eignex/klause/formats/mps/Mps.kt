@@ -145,7 +145,9 @@ object Mps {
                     parseNum(it, "SOS weight", keepDecimals = true).fraction
                 }
 
-                Section.GENCONS -> checkNotNull(general).read(fields, varByName::containsKey) {
+                Section.GENCONS -> checkNotNull(general).read(
+                    fields, rawLine.indexOfFirst { !it.isWhitespace() }, varByName::containsKey,
+                ) {
                     parseNum(it, "general constraint constant", keepDecimals).fraction
                 }
 

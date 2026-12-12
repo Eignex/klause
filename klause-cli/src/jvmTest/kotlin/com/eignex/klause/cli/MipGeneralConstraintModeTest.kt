@@ -50,7 +50,7 @@ class MipGeneralConstraintModeTest {
                 RHS
                  RHS FORCE 1
                 GENCONS
-                 OR LOGIC
+                 OR
                     R
                     X
                     Y

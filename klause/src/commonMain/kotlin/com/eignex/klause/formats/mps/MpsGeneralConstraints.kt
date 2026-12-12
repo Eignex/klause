@@ -11,8 +11,9 @@ internal class MpsGeneralConstraints {
     private var result: String? = null
     private val arguments = ArrayList<MipGeneralArgument>()
 
-    fun read(fields: List<String>, columnExists: (String) -> Boolean, number: (String) -> BigFraction) {
-        if (fields.size > 1) {
+    fun read(fields: List<String>, offset: Int, columnExists: (String) -> Boolean, number: (String) -> BigFraction) {
+        val knownOperation = fields[0].uppercase() in OPERATIONS
+        if (type == null || fields.size > 1 || (offset == 1 && knownOperation)) {
             finishConstraint()
             type = readType(fields)
             return
@@ -31,12 +32,12 @@ internal class MpsGeneralConstraints {
     private fun readType(fields: List<String>): MipGeneralType {
         val operation = fields[0].uppercase()
         if (operation == "NORM") {
-            if (fields.size != 3 || !fields[1].equals("INF", ignoreCase = true)) {
+            if (fields.size !in 2..3 || !fields[1].equals("INF", ignoreCase = true)) {
                 mpsError("only the infinity norm is supported")
             }
             return MipGeneralType.INFINITY_NORM
         }
-        if (fields.size != 2) mpsError("GENCONS '$operation' requires a constraint name")
+        if (fields.size > 2) mpsError("unexpected GENCONS fields for '$operation'")
         return MipGeneralType.entries.firstOrNull { it.name == operation && it != MipGeneralType.INFINITY_NORM }
             ?: mpsError("unsupported GENCONS type '$operation'")
     }
@@ -55,3 +56,6 @@ internal class MpsGeneralConstraints {
         return constraints.toList()
     }
 }
+
+private val OPERATIONS = setOf("MIN", "MAX", "ABS", "AND", "OR", "NORM", "PWL", "POLY", "POW", "EXP", "EXPA",
+    "LOG", "LOGA", "LOGISTIC", "SIN", "COS", "TAN", "NL")
