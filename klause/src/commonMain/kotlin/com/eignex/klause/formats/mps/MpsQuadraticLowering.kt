@@ -1,7 +1,7 @@
 package com.eignex.klause.formats.mps
 
 import com.eignex.klause.formats.MipFunctionalConstraint
-import com.eignex.klause.formats.mipPolynomialRows
+import com.eignex.klause.formats.mipNumericalFunctionRows
 import com.eignex.klause.ir.EffectiveSourceSemantics
 import com.eignex.klause.ir.LinearSourceObjective
 import com.eignex.klause.ir.LinearSourceRow
@@ -26,7 +26,7 @@ fun MpsModel.toQuadraticSourceProblem(
     return captureQuadraticSource(sections, resolveCapture(semanticOverrides), cancellation)
 }
 
-/** Capture the numerical polynomial functions and quadratic sections, when the graph admits a quadratic lifting. */
+/** Capture the numerical functions and quadratic sections when the graph admits a quadratic lifting. */
 fun MpsModel.numericalFunctionSource(
     semanticOverrides: SemanticOverrides = captureOverrides,
     cancellation: ExecutionControl = ExecutionControl.Never,
@@ -86,7 +86,7 @@ private fun MpsModel.captureQuadraticSource(
     if (!sections?.objective.isNullOrEmpty() && objective == null) quadraticInputError("missing objective")
     val original = expansion.finish(rows, objective)
     if (functions.isEmpty()) return original
-    val functionRows = expansion.mipPolynomialRows(functions, stop) ?: return null
+    val functionRows = expansion.mipNumericalFunctionRows(functions, stop) ?: return null
     return expansion.finish(rows + functionRows.map { it.row }, objective, original, functionRows.map { it.function })
 }
 

@@ -4,6 +4,8 @@ import com.eignex.klause.ir.LinearSourceRow
 import com.eignex.klause.ir.LinearSourceTerm
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.SemanticRational
+import com.eignex.klause.ir.SourceEuclideanNorm
+import com.eignex.klause.ir.SourcePolynomialFunction
 import com.eignex.klause.lp.engine.UNIT_ROUNDOFF
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_ONE
@@ -48,10 +50,13 @@ internal fun checkLinearSourceRecession(
         if ((row.lower != null && sign < 0) || (row.upper != null && sign > 0)) return false
     }
     if (!source.extensionsPermitRecession(values, direction, stop)) return false
+    val tolerance = source.semantics.effective.feasibilityTolerance
     for (function in quadratic?.functions.orEmpty()) {
-        if (!function.permitsRecession(values, direction, source.semantics.effective.feasibilityTolerance, stop)) {
-            return false
+        val permits = when (function) {
+            is SourceEuclideanNorm -> function.permitsRecession(direction, tolerance, stop)
+            is SourcePolynomialFunction -> function.permitsRecession(values, direction, tolerance, stop)
         }
+        if (!permits) return false
     }
     val improvement = slope(objective.termValues, direction, poll)?.value?.signum() ?: return false
     val improves = if (objective.sense == ObjectiveSense.MAXIMIZE) improvement > 0 else improvement < 0

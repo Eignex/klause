@@ -110,6 +110,67 @@ class MipFunctionsModeTest {
     }
 
     @Test
+    fun `a numerical LP Euclidean norm should take slack in result units`() {
+        val output = solveNumerical(
+            ".lp",
+            """
+            Subject To
+            Bounds
+                x = 3
+                y = -4
+                n = 6
+            General Constraints
+                n = NORM ( 2 ) ( x, y )
+            Generals
+                x y n
+            End
+            """.trimIndent(),
+            "--source-absolute-tolerance", "0", "--source-relative-tolerance", "1/11",
+            "--param", "nra-work-limit=100000",
+        )
+
+        assertTrue("v x=3 y=-4 n=6" in output.lines(), output)
+    }
+
+    @Test
+    fun `a numerical MPS Euclidean norm should compose with a quadratic row`() {
+        val output = solveNumerical(
+            ".mps",
+            """
+            NAME EUCLIDEAN
+            ROWS
+             N COST
+             L CAP
+            COLUMNS
+                MARK0 'MARKER' 'INTORG'
+                X COST 0
+                Y COST 0
+                N COST 1
+                MARK1 'MARKER' 'INTEND'
+            RHS
+                B CAP 1
+            BOUNDS
+             FX B X 1
+             FX B Y 1
+             FX B N 1
+            GENCONS
+             NORM 2 LENGTH
+              N
+              X
+              Y
+            QCMATRIX CAP
+               X X 1
+            ENDATA
+            """.trimIndent(),
+            "--source-absolute-tolerance", "0.5",
+            "--param", "nra-work-limit=100000",
+        )
+
+        assertTrue("s OPTIMUM FOUND" in output.lines(), output)
+        assertTrue("v X=1 Y=1 N=1" in output.lines(), output)
+    }
+
+    @Test
     fun `MPS function composition should retain quadratic optimization in source units`() {
         val file = File.createTempFile("klause-function", ".mps").apply {
             writeText(

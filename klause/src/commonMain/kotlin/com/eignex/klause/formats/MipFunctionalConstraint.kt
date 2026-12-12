@@ -25,9 +25,8 @@ internal enum class MipFunctionKind {
 
 internal sealed interface MipFunctionalConstraint {
     fun formula(column: (String) -> TranscendentalExpression): TranscendentalFormula
-    fun polynomial(): MipPolynomialFunction? = null
 
-    class Norm(private val result: String, private val inputs: List<String>, private val count: Boolean) :
+    class Norm(val result: String, val inputs: List<String>, val count: Boolean) :
         MipFunctionalConstraint {
         override fun formula(column: (String) -> TranscendentalExpression): TranscendentalFormula {
             val y = column(result)
@@ -52,7 +51,7 @@ internal sealed interface MipFunctionalConstraint {
         private val parameter: BigFraction? = null,
         private val polynomial: Map<BigInt, BigFraction> = emptyMap(),
     ) : MipFunctionalConstraint {
-        override fun polynomial(): MipPolynomialFunction? {
+        fun polynomial(): MipPolynomialFunction? {
             val coefficients = when (kind) {
                 MipFunctionKind.POLY -> polynomial
                 MipFunctionKind.POW -> {

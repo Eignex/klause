@@ -4,7 +4,7 @@ import com.eignex.klause.formats.FormatException
 import com.eignex.klause.formats.MipFunctionSource
 import com.eignex.klause.formats.MipFunctionalConstraint
 import com.eignex.klause.formats.mipFunctionSource
-import com.eignex.klause.formats.mipPolynomialRows
+import com.eignex.klause.formats.mipNumericalFunctionRows
 import com.eignex.klause.ir.EffectiveSourceSemantics
 import com.eignex.klause.ir.LinearSourceProblem
 import com.eignex.klause.ir.NumericAuthority
@@ -73,13 +73,13 @@ class LpModel internal constructor(
             affineSource.objective?.sense ?: ObjectiveSense.MINIMIZE)
     }
 
-    /** Capture the numerical polynomial functions, when the graph admits a quadratic lifting. */
+    /** Capture the numerical functions when the graph admits a quadratic lifting. */
     fun numericalFunctionSource(cancellation: ExecutionControl = ExecutionControl.Never): QuadraticSourceProblem? {
         if (functions.isEmpty()) return null
         require(semantics.relaxesFeasibility) { "numerical function sources require positive feasibility tolerance" }
         val expansion = QuadraticSourceBuilder(affineSource)
         val original = expansion.finish(affineSource.rowValues, affineSource.objective)
-        val rows = expansion.mipPolynomialRows(functions, cancellation) ?: return null
+        val rows = expansion.mipNumericalFunctionRows(functions, cancellation) ?: return null
         return expansion.finish(affineSource.rowValues + rows.map { it.row }, affineSource.objective,
             original, rows.map { it.function })
     }
