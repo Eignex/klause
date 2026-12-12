@@ -450,7 +450,7 @@ internal class LpHints(
 
     override fun record(relaxation: LpRelaxation, primal: DoubleArray, duals: DoubleArray) {
         componentValues = null
-        nearestChild?.record(relaxation, primal)
+        nearestChild?.record(relaxation, primal, duals)
         if (passiveChoice != null) {
             charge(2L)
             observe("PASSIVE_VARIABLE_POINT")
