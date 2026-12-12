@@ -176,7 +176,7 @@ internal object RedundantConstraints {
             // Nominal scaling, division and intersection can change the accepted set under source slack.
             if (form != null && (!exactDiscrete || (!exactReal && factor.variables.reals.isNotEmpty()))) return
             if (form == null || form is LinearForm.Disjunction ||
-                (!packedCoordinates && !factor.coordinatesFitRows())
+                (!packedCoordinates && !factor.coordinatesFitRows(scan))
             ) {
                 registerOnlyDuplicate(id, factor, scan)
                 return
@@ -506,10 +506,21 @@ internal object RedundantConstraints {
             numIntVars <= Term.MAX_COLUMN + 1 &&
             numRealVars <= Term.MAX_COLUMN + 1
 
-    private fun Factor.coordinatesFitRows(): Boolean =
-        boolVars.all { it <= Term.MAX_BOOL_VAR } &&
-            intVars.all { it <= Term.MAX_COLUMN } &&
-            variables.reals.all { it <= Term.MAX_COLUMN }
+    private fun Factor.coordinatesFitRows(scan: ScanMeter): Boolean {
+        for (variable in boolVars) {
+            visit(scan)
+            if (variable > Term.MAX_BOOL_VAR) return false
+        }
+        for (variable in intVars) {
+            visit(scan)
+            if (variable > Term.MAX_COLUMN) return false
+        }
+        for (variable in variables.reals) {
+            visit(scan)
+            if (variable > Term.MAX_COLUMN) return false
+        }
+        return true
+    }
 
     private fun clauseHash(clause: Clause, scan: ScanMeter): Long {
         var hash = clause.size.toLong()
