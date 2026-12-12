@@ -24,6 +24,7 @@ internal class LpRelativeObjectiveChildOrder(
     private var recorded: LpRelaxation? = null
     private var optimalOwner: LpExactState? = null
     private var offer: Offer? = null
+    private var previousVeto = -1
 
     fun clear() {
         recorded = null
@@ -106,6 +107,10 @@ internal class LpRelativeObjectiveChildOrder(
         maxComparableCost: Long,
         cancelled: ExecutionControl,
     ): Boolean {
+        val cached = previousVeto
+        val canTryCached = cached in relaxation.intColOf.indices && cached != selected
+        val cachedVeto = canTryCached && liveFractionalRival(cached, relaxation, session, point) &&
+            objective.intCoefficientValues.getOrElse(cached) { 0L } in -maxComparableCost..maxComparableCost
         var rivals = 0
         for (id in relaxation.intColOf.indices) {
             if (cancelled()) {
@@ -113,13 +118,15 @@ internal class LpRelativeObjectiveChildOrder(
                 return false
             }
             charge(RIVAL_WORK)
-            if (id == selected || relaxation.intColOf[id] < 0 || !session.needsIntDecision(id)) continue
-            val domain = session.intDomain(id)
-            if (abs(domain.min.toDouble()) >= EXACT_MIDPOINT_LIMIT || domain.max != domain.min + 1L) continue
-            val offset = point(id) - domain.min.toDouble()
-            if (!(offset > SIDE_TOLERANCE && offset < 1.0 - SIDE_TOLERANCE)) continue
+            if (id == selected || !liveFractionalRival(id, relaxation, session, point)) continue
             val weight = objective.intCoefficientValues.getOrElse(id) { 0L }
             if (weight in -maxComparableCost..maxComparableCost) {
+                if (cachedVeto) {
+                    observe("RELATIVE_CHILD_DIAGNOSTIC_MEMO_SAVED_$id")
+                } else {
+                    if (canTryCached && id < cached) observe("RELATIVE_CHILD_DIAGNOSTIC_MEMO_EXTRA")
+                    previousVeto = id
+                }
                 observe(if (weight == 0L) "RELATIVE_CHILD_DIAGNOSTIC_ZERO_VETO" else
                     "RELATIVE_CHILD_DIAGNOSTIC_NONZERO_VETO")
                 return false
@@ -128,6 +135,19 @@ internal class LpRelativeObjectiveChildOrder(
         }
         if (rivals < 2) observe("RELATIVE_CHILD_DIAGNOSTIC_TOO_FEW_RIVALS")
         return rivals >= 2
+    }
+
+    private fun liveFractionalRival(
+        id: Int,
+        relaxation: LpRelaxation,
+        session: PropagationSession,
+        point: (Int) -> Double,
+    ): Boolean {
+        if (relaxation.intColOf.getOrElse(id) { -1 } < 0 || !session.needsIntDecision(id)) return false
+        val domain = session.intDomain(id)
+        if (abs(domain.min.toDouble()) >= EXACT_MIDPOINT_LIMIT || domain.max != domain.min + 1L) return false
+        val offset = point(id) - domain.min.toDouble()
+        return offset > SIDE_TOLERANCE && offset < 1.0 - SIDE_TOLERANCE
     }
 
     fun commit(
