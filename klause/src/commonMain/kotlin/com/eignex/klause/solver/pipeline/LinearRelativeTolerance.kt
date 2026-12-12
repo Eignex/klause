@@ -89,7 +89,7 @@ private class RelativeIntegerRows(
             activity.add(column, value)
             weights.add(column, value.magnitude())
         }
-        if (weights.isEmpty() || activity.keys.any { !columns[it].integer }) {
+        if (activity.keys.any { !columns[it].integer }) {
             rows += row
             return true
         }
