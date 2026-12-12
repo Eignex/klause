@@ -9,13 +9,17 @@ import com.eignex.klause.ir.LinearSourceTerm
 import com.eignex.klause.ir.LinearSourceVariable
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.ir.ProblemSettings
 import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.portfolio.EngineMix
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.objective.LinearObjective
-import com.eignex.klause.solver.pipeline.PreparedSourcePlan
-import com.eignex.klause.solver.pipeline.prepareExecutionPlan
+import com.eignex.klause.solver.pipeline.ExecutionOperation
+import com.eignex.klause.solver.pipeline.FiniteEngine
+import com.eignex.klause.solver.pipeline.SourceAttachment
+import com.eignex.klause.solver.pipeline.SourceSetup
+import com.eignex.klause.solver.pipeline.SourceSetupRequest
 import com.eignex.klause.util.ExecutionControl
 import kotlinx.serialization.json.jsonArray
 import org.junit.jupiter.params.ParameterizedTest
@@ -52,17 +56,17 @@ class MpsLpAdmissionTest {
 
     @Test
     fun `prepared source objective should retain its coefficients and minimization direction`() {
-        val working = LinearObjective(intCoefficients = longArrayOf(7))
-        val model = Problem.of(0, 1, arrayOf(IntDomain(0, 1)), emptyList())
-        val initial = model.prepareExecutionPlan(working, preferFinite = true)
-        val bind = initial.javaClass.methods.single { it.name.startsWith("withLinearSource") }
         for ((sense, expected) in listOf(ObjectiveSense.MINIMIZE to 7L, ObjectiveSense.MAXIMIZE to -7L)) {
             val source = LinearSourceProblem(
                 listOf(LinearSourceVariable("x", true, SemanticRational.ZERO, SemanticRational.ONE)),
                 emptyList(),
                 LinearSourceObjective(listOf(LinearSourceTerm(0, SemanticRational.ofLong(7))), sense = sense),
             )
-            val plan = bind.invoke(initial, source, listOf(0), emptyList<Int>(), working) as PreparedSourcePlan
+            val invocation = SourceSetup.prepare(SourceSetupRequest(
+                SourceAttachment(source, ProblemSettings()), ExecutionOperation.OPTIMIZE, FiniteEngine.BACKTRACK,
+                maximize = sense == ObjectiveSense.MAXIMIZE,
+            ))
+            val plan = assertNotNull(invocation.preparedPlan)
 
             val objective = assertNotNull(MpsLpAdmission.preparedObjective(plan))
 

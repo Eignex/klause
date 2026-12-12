@@ -10,6 +10,7 @@ import com.eignex.klause.ir.NumericAuthority
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.OptimalityTolerance
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.ir.QuadraticSourceProblem
 import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceFormat
 import com.eignex.klause.lowering.LinearSourceView
@@ -33,6 +34,7 @@ internal class PreparedLinearSource(
     // numerical solve reads within its tolerances like any other working model.
     val acceptedModelExact: Boolean = false,
     val toleranceEnvelope: Boolean = false,
+    val quadratic: QuadraticSourceProblem? = null,
 )
 
 internal class IndependentLinearSourceChecks(
@@ -127,11 +129,13 @@ internal fun prepareLinearSource(
 internal val LinearSourceProblem.hasTypedIntegerRows: Boolean
     get() = semantics.effective.floats != null && variableValues.all { it.integer }
 
-private fun LinearSourceView.retainOriginalSource(original: LinearSourceProblem): LinearSourceView {
-    if (source === original) return this
-    val count = original.variableValues.size
+internal fun LinearSourceView.retainOriginalSource(
+    original: LinearSourceProblem,
+    count: Int = original.variableValues.size,
+): LinearSourceView {
+    if (source === original && count == columns.size) return this
     val hasPrivateColumns = count != columns.size
-    val integerCount = if (hasPrivateColumns) original.variableValues.count { it.integer } else 0
+    val integerCount = if (hasPrivateColumns) (0 until count).count { original.variableValues[it].integer } else 0
     return LinearSourceView(
         original, model, objective,
         if (hasPrivateColumns) columns.copyOf(count) else columns,
@@ -141,9 +145,10 @@ private fun LinearSourceView.retainOriginalSource(original: LinearSourceProblem)
     )
 }
 
-private fun PreparedLinearSource.bind(route: SourceProblemRoute): SourceProblemRoute {
+internal fun PreparedLinearSource.bind(route: SourceProblemRoute): SourceProblemRoute {
     fun bound(plan: PreparedSourcePlan): PreparedSourcePlan =
-        plan.withLinearSource(view.source, view.sourceIntegerCoordinates, view.sourceRealCoordinates, objective)
+        plan.withLinearSource(view.source, view.sourceIntegerCoordinates, view.sourceRealCoordinates, objective,
+            identity = quadratic ?: view.source)
     return when (route) {
         is SourceProblemRoute.Finite -> route.copy(preparedPlan = bound(route.preparedPlan))
 
@@ -163,7 +168,7 @@ private fun PreparedLinearSource.bind(route: SourceProblemRoute): SourceProblemR
     }
 }
 
-private fun Problem.finiteRowsSupported(exactIntegerRows: Boolean): Boolean = factors.all {
+internal fun Problem.finiteRowsSupported(exactIntegerRows: Boolean): Boolean = factors.all {
     // Discrete tolerance rows have an exact finite check even when their optional LP projection underflows.
     (exactIntegerRows && it.variables.reals.isEmpty()) || it.finiteRowSupported()
 }

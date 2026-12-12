@@ -1,0 +1,41 @@
+package com.eignex.klause.solver.pipeline
+
+import com.eignex.klause.ir.ObjectiveSense
+import com.eignex.klause.ir.QuadraticSourceProblem
+import com.eignex.klause.lowering.lowerQuadraticSource
+import com.eignex.klause.solver.objective.toLinearObjective
+import com.eignex.klause.solver.result.LpStats
+import com.eignex.klause.solver.result.TerminationReason
+import com.eignex.klause.util.ExecutionControl
+
+internal fun prepareNumericalQuadraticSource(
+    request: SourceSetupRequest,
+    quadratic: QuadraticSourceProblem,
+    stop: ExecutionControl,
+    onLpStats: ((LpStats) -> Unit)?,
+): SourceRouteSelection {
+    if (request.objective != null || request.quadraticObjective != null) {
+        throw PipelineConfigException("a quadratic source binds its original objective in the source snapshot")
+    }
+    fun interrupted(): SourceRouteSelection =
+        SourceRouteSelection(request, SourceProblemRoute.NativeFormula(null), stop)
+    val source = quadratic.linearized
+    val bands = source.numericalSourceBands(stop) ?: return interrupted()
+    val lowered = lowerQuadraticSource(quadratic, bands, request.source.settings, stop) ?: return interrupted()
+    val view = lowered.retainOriginalSource(source, quadratic.originalColumnCount)
+    val objective = view.objective?.toLinearObjective()
+    val prepared = PreparedLinearSource(view, objective, claimsCoverTolerance = false,
+        acceptedObjectiveBound = null, quadratic = quadratic)
+    if (!view.model.finiteRowsSupported(exactIntegerRows = true)) {
+        return SourceRouteSelection(request, SourceProblemRoute.NativeFormula(null, TerminationReason.Unsupported),
+            stop, prepared)
+    }
+    val projections = request.providers.prepare(view.model)
+    val route = view.model.pipelineRoute(
+        projections, objective, source.objective?.sense == ObjectiveSense.MAXIMIZE,
+        request.boundCancellation or stop, stop,
+        onLpStats = onLpStats, routePureRealToTheory = false, numericalLp = true,
+    )
+    if (stop()) return interrupted()
+    return SourceRouteSelection(request, prepared.bind(route), stop, prepared)
+}

@@ -3043,6 +3043,11 @@ public final class com/eignex/klause/formats/mps/MpsObjective {
 	public fun toString ()Ljava/lang/String;
 }
 
+public final class com/eignex/klause/formats/mps/MpsQuadraticLoweringKt {
+	public static final fun toQuadraticSourceProblem (Lcom/eignex/klause/formats/mps/MpsModel;Lcom/eignex/klause/ir/SemanticOverrides;Lcom/eignex/klause/util/ExecutionControl;)Lcom/eignex/klause/ir/QuadraticSourceProblem;
+	public static synthetic fun toQuadraticSourceProblem$default (Lcom/eignex/klause/formats/mps/MpsModel;Lcom/eignex/klause/ir/SemanticOverrides;Lcom/eignex/klause/util/ExecutionControl;ILjava/lang/Object;)Lcom/eignex/klause/ir/QuadraticSourceProblem;
+}
+
 public final class com/eignex/klause/formats/mps/MpsSemanticsKt {
 	public static final fun getMpsSemantics ()Lcom/eignex/klause/ir/SourceSemantics;
 }
@@ -4618,6 +4623,11 @@ public final class com/eignex/klause/ir/QuadraticObjectiveTerm {
 	public final fun getSecond ()Lcom/eignex/klause/ir/QuadraticVariable;
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/eignex/klause/ir/QuadraticSourceProblem : com/eignex/klause/ir/SourceSemanticsOwner {
+	public fun getSemantics ()Lcom/eignex/klause/ir/EffectiveSourceSemantics;
+	public final fun getVariables ()Ljava/util/List;
 }
 
 public abstract interface class com/eignex/klause/ir/QuadraticVariable {
@@ -13185,6 +13195,7 @@ public final class com/eignex/klause/solver/pipeline/LinearSourceOutcome {
 	public final fun getNominalSourceExact ()Z
 	public final fun getNumericalClaims ()Z
 	public final fun getObjectiveScale ()Lcom/eignex/util/numbers/BigFraction;
+	public final fun getQuadraticSource ()Lcom/eignex/klause/ir/QuadraticSourceProblem;
 	public final fun getSource ()Lcom/eignex/klause/ir/LinearSourceProblem;
 }
 
@@ -14009,6 +14020,7 @@ public final class com/eignex/klause/solver/pipeline/SourceAttachment : com/eign
 	public synthetic fun <init> (Lcom/eignex/klause/ir/Problem;Ljava/util/List;Lcom/eignex/klause/ir/SearchHints;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public fun <init> (Lcom/eignex/klause/ir/Problem;[ILjava/util/List;Ljava/util/List;Lcom/eignex/klause/ir/SearchHints;)V
 	public synthetic fun <init> (Lcom/eignex/klause/ir/Problem;[ILjava/util/List;Ljava/util/List;Lcom/eignex/klause/ir/SearchHints;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (Lcom/eignex/klause/ir/QuadraticSourceProblem;Lcom/eignex/klause/ir/ProblemSettings;)V
 	public fun <init> (Lcom/eignex/klause/ir/TranscendentalProblem;Lcom/eignex/klause/ir/ProblemSettings;)V
 	public final fun getDefinitionHints ()Ljava/util/List;
 	public final fun getEmbeddedObjectiveSense ()Lcom/eignex/klause/ir/ObjectiveSense;
@@ -18010,6 +18022,7 @@ public final class com/eignex/klause/solver/search/Vsids : com/eignex/klause/sol
 public final class com/eignex/klause/solver/validation/LinearSourceWitness {
 	public final fun getExact ()Z
 	public final fun getObjective ()Lcom/eignex/util/numbers/BigFraction;
+	public final fun getQuadraticSource ()Lcom/eignex/klause/ir/QuadraticSourceProblem;
 	public final fun getScaledRowExponents ()Ljava/util/Map;
 	public final fun getSource ()Lcom/eignex/klause/ir/LinearSourceProblem;
 	public final fun getValues ()Ljava/util/List;

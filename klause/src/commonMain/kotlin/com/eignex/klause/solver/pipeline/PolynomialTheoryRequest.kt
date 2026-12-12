@@ -4,6 +4,7 @@ import com.eignex.klause.arithmetic.polynomial.PolynomialLimits
 import com.eignex.klause.ir.OptimalityTolerance
 import com.eignex.klause.ir.PolynomialRealProblem
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.ir.QuadraticSourceProblem
 import com.eignex.klause.presolve.PreparedSource
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.SolveResult
@@ -30,7 +31,8 @@ class PolynomialTheoryRequest internal constructor(
         get() = preparedPlan.execution.polynomial?.completion
             .takeIf {
                 preparedPlan.originalSource is Problem ||
-                    preparedPlan.originalSource is com.eignex.klause.ir.LinearSourceProblem
+                    preparedPlan.originalSource is com.eignex.klause.ir.LinearSourceProblem ||
+                    preparedPlan.originalSource is QuadraticSourceProblem
             }
 }
 

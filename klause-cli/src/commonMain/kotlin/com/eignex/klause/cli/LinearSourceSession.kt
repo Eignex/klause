@@ -3,6 +3,7 @@ package com.eignex.klause.cli
 import com.eignex.klause.ir.EffectiveSourceSemantics
 import com.eignex.klause.ir.LinearSourceProblem
 import com.eignex.klause.ir.ObjectiveSense
+import com.eignex.klause.ir.QuadraticSourceProblem
 import com.eignex.klause.ir.SourceFormat
 import com.eignex.klause.solver.evidence.SourceValue
 import com.eignex.klause.solver.pipeline.FiniteSolveOutcome
@@ -38,11 +39,27 @@ internal abstract class LinearSourceSession(private val format: SourceFormat) : 
         rowNames: List<String>,
         common: CommonOptions,
         elapsedMs: Long,
+    ): Solvable = solveCapturedSource(SourceAttachment(source, common.config.problemSettings()),
+        rowNames, common, elapsedMs)
+
+    protected fun solveSource(
+        source: QuadraticSourceProblem,
+        rowNames: List<String>,
+        common: CommonOptions,
+        elapsedMs: Long,
+    ): Solvable = solveCapturedSource(SourceAttachment(source, common.config.problemSettings()),
+        rowNames, common, elapsedMs)
+
+    private fun solveCapturedSource(
+        source: SourceAttachment,
+        rowNames: List<String>,
+        common: CommonOptions,
+        elapsedMs: Long,
     ): Solvable {
         describeSource(source.semantics, rowNames, common)
         val output = state
         return linearSourceSolvable(
-            SourceAttachment(source, common.config.problemSettings()),
+            source,
             common,
             { witness ->
                 output.witness = witness

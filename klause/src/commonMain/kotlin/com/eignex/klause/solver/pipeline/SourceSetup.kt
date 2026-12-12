@@ -94,7 +94,9 @@ class SourceSetupRequest private constructor(
     )
 
     init {
-        require(!linearToleranceEnvelope || source.formula is AttachedSourceFormula.Linear) {
+        require(!linearToleranceEnvelope ||
+            (source.formula is AttachedSourceFormula.Linear && source.formula.quadratic == null)
+        ) {
             "linear tolerance envelopes require a linear source"
         }
         val embedded = source.embeddedObjectiveSense
@@ -150,6 +152,7 @@ object SourceSetup {
         val stop = request.cancellation.encodingPreparationScope()
         request.source.formula?.let { formula ->
             if (formula is AttachedSourceFormula.Linear) {
+                formula.quadratic?.let { return prepareNumericalQuadraticSource(request, it, stop, onLpStats) }
                 return prepareLinearSource(request, formula.problem, stop, onLpStats)
             }
             val route = prepareNativeSource(request, formula, stop)

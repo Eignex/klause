@@ -4,6 +4,7 @@ import com.eignex.klause.ir.LinearSourceProblem
 import com.eignex.klause.ir.NonlinearIntegerProblem
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.PolynomialRealProblem
+import com.eignex.klause.ir.QuadraticSourceProblem
 import com.eignex.klause.ir.SourceSemanticsOwner
 import com.eignex.klause.ir.TranscendentalProblem
 import com.eignex.klause.util.ExecutionControl
@@ -11,8 +12,9 @@ import com.eignex.klause.util.ExecutionControl
 internal sealed interface AttachedSourceFormula {
     val source: SourceSemanticsOwner
 
-    class Linear(val problem: LinearSourceProblem) : AttachedSourceFormula {
-        override val source: SourceSemanticsOwner get() = problem
+    class Linear(val problem: LinearSourceProblem, val quadratic: QuadraticSourceProblem? = null) :
+        AttachedSourceFormula {
+        override val source: SourceSemanticsOwner get() = quadratic ?: problem
     }
 
     class Polynomial(val problem: PolynomialRealProblem) : AttachedSourceFormula {

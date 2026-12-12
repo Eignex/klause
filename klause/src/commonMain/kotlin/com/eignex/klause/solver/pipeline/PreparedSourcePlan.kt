@@ -9,6 +9,8 @@ import com.eignex.klause.ir.PolynomialRealProblem
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.ProblemSettings
 import com.eignex.klause.ir.QuadraticObjectiveSpec
+import com.eignex.klause.ir.QuadraticSourceProblem
+import com.eignex.klause.ir.SourceSemanticsOwner
 import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.TranscendentalProblem
 import com.eignex.klause.presolve.SourceMapping
@@ -229,9 +231,10 @@ class PreparedSourcePlan private constructor(
         integerCoordinates: List<Int>,
         realCoordinates: List<Int>,
         workingObjective: LinearObjective?,
+        identity: SourceSemanticsOwner = source,
     ): PreparedSourcePlan = PreparedSourcePlan(
         PreparedSourceStructure(
-            source, preparation.execution, preparation.components, 0, integerCoordinates.size, realCoordinates.size,
+            identity, preparation.execution, preparation.components, 0, integerCoordinates.size, realCoordinates.size,
             integerCoordinates, realCoordinates,
             preparation.operations, preparation.factorProjections, preparation.sourceModel,
         ),
@@ -242,18 +245,27 @@ class PreparedSourcePlan private constructor(
     )
 
     internal fun bindLinearSource(plan: PreparedSourcePlan): PreparedSourcePlan {
-        val source = originalSource as? LinearSourceProblem ?: return plan
+        val identity = originalSource as? SourceSemanticsOwner ?: return plan
+        val source = when (identity) {
+            is LinearSourceProblem -> identity
+            is QuadraticSourceProblem -> identity.linearized
+            else -> return plan
+        }
         return plan.withLinearSource(
             source,
             preparation.integerCoordinates,
             preparation.realCoordinates,
             workingLinearObjective,
+            identity,
         )
     }
 
+    private val hasLinearSourceCoordinates: Boolean
+        get() = originalSource is LinearSourceProblem || originalSource is QuadraticSourceProblem
+
     /** Bind an immutable linear objective without reselecting source ownership. */
     fun withObjective(objective: LinearObjective, maximize: Boolean = false): PreparedSourcePlan {
-        require(originalSource !is LinearSourceProblem) { "a linear source retains its embedded original objective" }
+        require(!hasLinearSourceCoordinates) { "the source retains its embedded original objective" }
         return PreparedSourcePlan(preparation, PreparedOperationBinding(objective, maximize), finiteSourceMapping)
     }
 
@@ -262,7 +274,7 @@ class PreparedSourcePlan private constructor(
         objective: QuadraticObjectiveSpec,
         sense: ObjectiveSense = ObjectiveSense.MINIMIZE,
     ): PreparedSourcePlan {
-        require(originalSource !is LinearSourceProblem) { "a linear source retains its embedded original objective" }
+        require(!hasLinearSourceCoordinates) { "the source retains its embedded original objective" }
         return PreparedSourcePlan(
             preparation,
             PreparedOperationBinding(quadraticObjective = objective, quadraticSense = sense),
@@ -329,7 +341,7 @@ class PreparedSourcePlan private constructor(
     fun realCoordinate(sourceId: Int): Int {
         require(sourceId in 0 until sourceRealCount)
         val reference = preparation.realCoordinates[sourceId]
-        if (originalSource !is LinearSourceProblem) return reference
+        if (!hasLinearSourceCoordinates) return reference
         require(Term.isReal(reference)) { "source real has an integer backing; use workingCoordinate" }
         return Term.realVar(reference)
     }
@@ -346,7 +358,7 @@ class PreparedSourcePlan private constructor(
         SourceCoordinate.Kind.Real -> {
             require(source.id in 0 until sourceRealCount)
             val reference = preparation.realCoordinates[source.id]
-            if (originalSource !is LinearSourceProblem) {
+            if (!hasLinearSourceCoordinates) {
                 SourceCoordinate(source.kind, reference)
             } else if (Term.isInt(reference)) {
                 SourceCoordinate(SourceCoordinate.Kind.Integer, Term.intVar(reference))
@@ -710,7 +722,7 @@ internal fun PreparedSourcePlan.retainingLinearSource(binding: PreparedSourcePla
     binding.bindLinearSource(this)
 
 internal fun PreparedSourcePlan.linearWorkingPlan(): PreparedSourcePlan {
-    if (originalSource !is LinearSourceProblem) return this
+    if (originalSource !is LinearSourceProblem && originalSource !is QuadraticSourceProblem) return this
     val source = requireNotNull(sourceModel)
     return PreparedSourcePlan(
         source, execution, components, source.numBoolVars, source.numIntVars, source.numRealVars,

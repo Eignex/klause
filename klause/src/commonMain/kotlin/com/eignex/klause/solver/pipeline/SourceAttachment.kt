@@ -9,6 +9,7 @@ import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.PolynomialRealProblem
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.ProblemSettings
+import com.eignex.klause.ir.QuadraticSourceProblem
 import com.eignex.klause.ir.SearchHints
 import com.eignex.klause.ir.SourceSemanticsOwner
 import com.eignex.klause.ir.TranscendentalProblem
@@ -48,6 +49,12 @@ class SourceAttachment private constructor(
     /** Attach original rational linear rows and their captured source-unit interpretation. */
     constructor(problem: LinearSourceProblem, settings: ProblemSettings) :
         this(null, AttachedSourceFormula.Linear(problem), emptyList(), null, settings)
+
+    /** Attach a quadratic source for its numerical feasibility and objective policy. */
+    constructor(problem: QuadraticSourceProblem, settings: ProblemSettings) :
+        this(null, AttachedSourceFormula.Linear(problem.linearized, problem), emptyList(), null, settings) {
+        require(problem.semantics.relaxesFeasibility) { "quadratic source attachment requires positive tolerance" }
+    }
 
     /** Attach an exact real formula without materializing a finite source model. */
     constructor(problem: PolynomialRealProblem, settings: ProblemSettings) :

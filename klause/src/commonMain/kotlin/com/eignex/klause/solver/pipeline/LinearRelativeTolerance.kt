@@ -162,20 +162,8 @@ private class RelativeIntegerRows(
         row.upper?.let { addUpper(terms, it.fraction(), row.indicator) }
     }
 
-    private fun mode(guard: LinearSourceIndicator?): Int {
-        val branch = addColumn(integer = true, BigFraction.ZERO,
-            BigFraction.ofLong(if (guard == null) 1L else 2L))
-        if (guard != null) {
-            // State two is reserved for an inactive source indicator, including nonbinary trigger domains.
-            addUpper(unit(branch), BigFraction.ONE, guard)
-            val enabled = if (guard.whenOne) BigFraction.ONE else BigFraction.ZERO
-            for (relative in listOf(false, true)) {
-                rows += LinearSourceRow(unit(guard.column), enabled.semantic(), enabled.semantic(),
-                    LinearSourceIndicator(branch, relative))
-            }
-        }
-        return branch
-    }
+    private fun mode(guard: LinearSourceIndicator?): Int = addToleranceChoice(guard,
+        { upper -> addColumn(integer = true, BigFraction.ZERO, BigFraction.ofLong(upper)) }, rows::add)
 
     private fun magnitudeRange(weights: Map<Int, BigFraction>): Range? {
         var minimum = BigFraction.ZERO

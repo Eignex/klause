@@ -81,14 +81,18 @@ coefficient sum or indeterminate range raises
 binary64 value. A bound or row side may exceed binary64 and project to an infinity
 marker.
 
-`QUADOBJ` describes one triangle of the objective matrix, while `QMATRIX`
+The CLI recognizes `.mps` and `.qps` files. `QUADOBJ` describes one triangle
+of the objective matrix, while `QMATRIX`
 requires both sides of each off-diagonal entry. Both sections apply a factor of
 one half to the matrix form. `QCMATRIX` names a constraint and requires a symmetric
 matrix with no half multiplier. Constraint magnitude thresholds apply to each
 combined algebraic coefficient. The quadratic expression is added to the linear
 row in `COLUMNS`. `MpsModel.toProblem` links shared product coordinates to their
-operands through the polynomial theory. The CLI runs quadratic models under
-`--exact` and reports `UNKNOWN` under positive feasibility tolerance.
+operands for exact execution. `MpsModel.toQuadraticSourceProblem` captures the
+original rows and objective for a numerical source attachment. Its spatial
+relaxation widens the original sides before linking products and evaluates each
+incumbent in the original coordinates. Generated product and objective links
+carry no additional source slack.
 
 ## Reading AMPL NL files
 
