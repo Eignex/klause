@@ -153,6 +153,10 @@ internal class BacktrackBrancher(
     private fun observeEarlyDecision(kind: String, decision: SearchDecision, level: Int) {
         val state = session.explanationState
         val journal = state.selectorRestartJournal?.takeIf { it.active } ?: return
+        if (kind == "attempt") {
+            val upper = decision as? SearchDecision.IntAtMost
+            journal.attempt(state, level, upper?.variable, upper?.upper)
+        }
         journal.event(kind, state, "$level|${observedDecisionBudget?.spent ?: -1L}|${decision.guidanceText()}")
     }
 
