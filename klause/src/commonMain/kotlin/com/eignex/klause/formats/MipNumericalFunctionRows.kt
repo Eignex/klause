@@ -6,14 +6,15 @@ import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceEuclideanNorm
 import com.eignex.klause.ir.SourceNumericalFunction
 import com.eignex.klause.ir.SourcePolynomialFunction
+import com.eignex.klause.ir.SourceRationalPower
 import com.eignex.klause.lowering.QuadraticSourceBuilder
+import com.eignex.klause.lowering.integerPower
+import com.eignex.klause.lowering.positiveRationalPower
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigFraction
-import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.isZero
-import com.eignex.util.numbers.shr
-import com.eignex.util.numbers.toLong
 
 internal fun QuadraticSourceBuilder.mipNumericalFunctionRows(
     relations: List<MipFunctionalConstraint>,
@@ -24,6 +25,7 @@ internal fun QuadraticSourceBuilder.mipNumericalFunctionRows(
     val row = when (relation) {
         is MipFunctionalConstraint.EuclideanNorm -> euclideanNormRow(relation, stop)
         is MipFunctionalConstraint.Univariate -> relation.polynomial()?.let { polynomialRow(it, stop) }
+            ?: relation.rationalPower()?.let { rationalPowerRow(it, stop) }
     }
     row ?: return null
 }
@@ -39,12 +41,28 @@ private fun QuadraticSourceBuilder.polynomialRow(
         stop.charge(1L)
         if (stop()) return null
         if (degree.isZero() || coefficient.isZero) continue
-        val column = powerColumn(requireNotNull(base), degree, stop) ?: return null
+        val column = integerPower(requireNotNull(base), degree, stop) ?: return null
         terms += LinearSourceTerm(column, SemanticRational.fromFraction(coefficient))
     }
     val constant = SemanticRational.fromFraction(function.coefficients[BIG_ZERO] ?: BigFraction.ZERO)
     val expected = affine(terms, constant)
     return functionRow(SourcePolynomialFunction(base, result, expected, function.coefficients))
+}
+
+private fun QuadraticSourceBuilder.rationalPowerRow(
+    function: MipRationalPower,
+    stop: ExecutionControl,
+): MipNumericalFunctionRow? {
+    val base = requireNotNull(column(function.input))
+    val result = requireNotNull(column(function.result))
+    val exponent = function.exponent
+    val negative = exponent.signum() < 0
+    if (!negative && exponent.den == BIG_ONE) return null
+    constrain(base, lower = SemanticRational.ZERO)
+    val magnitude = if (negative) exponent.negated() else exponent
+    val forward = positiveRationalPower(base, magnitude.num, magnitude.den, stop) ?: return null
+    val expected = if (negative) reciprocal(forward) else forward
+    return functionRow(SourceRationalPower(base, result, expected, exponent))
 }
 
 private fun QuadraticSourceBuilder.euclideanNormRow(
@@ -69,17 +87,3 @@ private fun functionRow(function: SourceNumericalFunction): MipNumericalFunction
 }
 
 internal data class MipNumericalFunctionRow(val row: LinearSourceRow, val function: SourceNumericalFunction)
-
-private fun QuadraticSourceBuilder.powerColumn(base: Int, exponent: BigInt, stop: ExecutionControl): Int? {
-    var power = base
-    var remaining = exponent
-    var result: Int? = null
-    while (!remaining.isZero()) {
-        stop.charge(1L)
-        if (stop()) return null
-        if ((remaining.toLong() and 1L) != 0L) result = result?.let { product(it, power) } ?: power
-        remaining = remaining shr 1
-        if (!remaining.isZero()) power = product(power, power)
-    }
-    return requireNotNull(result)
-}

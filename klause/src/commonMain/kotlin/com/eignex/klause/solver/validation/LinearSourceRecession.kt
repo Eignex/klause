@@ -6,6 +6,7 @@ import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceEuclideanNorm
 import com.eignex.klause.ir.SourcePolynomialFunction
+import com.eignex.klause.ir.SourceRationalPower
 import com.eignex.klause.lp.engine.UNIT_ROUNDOFF
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_ONE
@@ -55,6 +56,7 @@ internal fun checkLinearSourceRecession(
         val permits = when (function) {
             is SourceEuclideanNorm -> function.permitsRecession(direction, tolerance, stop)
             is SourcePolynomialFunction -> function.permitsRecession(values, direction, tolerance, stop)
+            is SourceRationalPower -> function.permitsRecession(values, direction, tolerance, stop)
         }
         if (!permits) return false
     }

@@ -45,6 +45,11 @@ internal sealed interface MipFunctionalConstraint {
         private val parameter: BigFraction? = null,
         private val polynomial: Map<BigInt, BigFraction> = emptyMap(),
     ) : MipFunctionalConstraint {
+        fun rationalPower(): MipRationalPower? {
+            if (kind != MipFunctionKind.POW) return null
+            return MipRationalPower(requireNotNull(input), result, requireNotNull(parameter))
+        }
+
         fun polynomial(): MipPolynomialFunction? {
             val coefficients = when (kind) {
                 MipFunctionKind.POLY -> polynomial
@@ -99,6 +104,8 @@ internal data class MipPolynomialFunction(
     val result: String,
     val coefficients: Map<BigInt, BigFraction>,
 )
+
+internal data class MipRationalPower(val input: String, val result: String, val exponent: BigFraction)
 
 internal fun mipFunctionKind(name: String): MipFunctionKind? = MipFunctionKind.entries.firstOrNull { it.name == name }
 internal fun validateMipFunctionBase(base: BigFraction, logarithm: Boolean, error: (String) -> Nothing) {
