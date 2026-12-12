@@ -2,7 +2,9 @@ package com.eignex.klause.lp.relaxation
 
 import com.eignex.klause.factor.arithmetic.ExactLinear
 import com.eignex.klause.factor.arithmetic.ExactLinearInterval
+import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.LinearIndicator
+import com.eignex.klause.factor.codec.FactorCodecs
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
@@ -11,6 +13,9 @@ import com.eignex.klause.ir.Term
 import com.eignex.klause.lp.engine.LpVerdict
 import com.eignex.klause.lp.engine.authoritativeModel
 import com.eignex.klause.lp.engine.solveAndCertify
+import com.eignex.klause.presolve.Presolve
+import com.eignex.klause.presolve.PresolveShared.withSourcePassDelta
+import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.parseBigInt
@@ -68,6 +73,24 @@ class ExactRelaxationRowsTest {
             BigFraction.of(BIG_ONE, parseBigInt("100000000000000000001")),
             exact.column(exact.n).bounds.upper?.number?.value,
         )
+    }
+
+    @Test
+    fun `intersected source bounds should keep separate LP inequalities after a round trip`() {
+        val columns = intArrayOf(0, 1)
+        val source = Problem(0, 2, Array(2) { IntDomain(0, 3) }, listOf(
+            Linear(intArrayOf(1, 1), columns, LinearOp.GE, 1),
+            Linear(intArrayOf(1, 1), columns, LinearOp.LE, 2),
+        ))
+        val delta = Presolve.removeRedundantSourceConstraints(source, ExecutionControl.Never)
+        val merged = assertNotNull(source.withSourcePassDelta(delta))
+        val codecs = FactorCodecs.builtin
+        val restored = codecs.decodeFromJsonElement(codecs.encodeToJsonElement(merged.factors.single()))
+        val problem = merged.withFactors(arrayOf(restored))
+
+        val relaxation = CpToLpRelaxation(problem, null).build(RootDomains(problem))
+
+        assertEquals(2, assertNotNull(relaxation.model.authoritativeModel()).m)
     }
 
     @Test

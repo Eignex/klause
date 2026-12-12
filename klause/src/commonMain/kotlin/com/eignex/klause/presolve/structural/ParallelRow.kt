@@ -109,7 +109,7 @@ internal sealed class ParallelRow(val size: Int, private val indexedHash: Long =
             }
         } else {
             ExactLinearInterval.of(refs, coefficients, lower.bound, upper.bound,
-                lowerStrict = lower.strict, upperStrict = upper.strict)
+                lowerStrict = lower.strict, upperStrict = upper.strict, preserveLpSides = true)
         }
     }
 

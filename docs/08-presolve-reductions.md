@@ -157,8 +157,8 @@ row can contribute a bound without authorizing removal of its parent factor. Ari
 intersection uses exact working rows and leaves authored tolerance sides intact. Factors
 with variable IDs outside the packed row range use native structural keys.
 Finite rounds reconcile additions and retractions by stable factor occurrence and hash
-only new or replaced rows. Repeated
-references to one immutable factor retain one representative. Clique-implied subsumption admits
+only new or replaced rows. Repeated references to one immutable factor retain one
+representative. Clique-implied subsumption admits
 only unconditional positive Boolean knapsacks and derives activity bounds from
 retained clauses/cardinalities, so a dropped row cannot justify its own removal.
 Strict-subset domination uses checked arithmetic for extra activity and scaled

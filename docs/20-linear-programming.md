@@ -55,6 +55,9 @@ at the original arithmetic width.
 The compact builder combines duplicate terms in source order with checked
 arithmetic. It counts the resulting nonzeros before writing the compressed
 columns, so canceled terms require no matrix storage.
+Authored intervals can use one LP row with a bounded slack. Intervals formed by
+intersecting independent presolve rows share factor storage and retain separate
+LP inequalities.
 
 Exact-linear preparation keeps templates for every source row and original column.
 Unconditional rows are installed up front; guarded, Boolean-dependent and

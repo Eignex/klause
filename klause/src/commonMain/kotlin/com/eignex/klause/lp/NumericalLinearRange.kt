@@ -23,7 +23,8 @@ internal fun ExactLinearInterval.emitExactLpRelaxation(
     indicator: Int = -1,
     trigger: Long = 0L,
 ) {
-    if (builder is ExactRelaxationBuilder && tryEmitRange(builder, indicator, trigger)) return
+    // Intersected source rows keep their independent slacks in the relaxation.
+    if (!preserveLpSides && builder is ExactRelaxationBuilder && tryEmitRange(builder, indicator, trigger)) return
     for (row in linearForm.rows) row.emitExactLpRelaxation(builder, indicator, trigger)
 }
 

@@ -39,6 +39,7 @@ internal class ExactLinearInterval private constructor(
     val interval: LinearRowSet.Interval<BigInt>,
     val lowerDivisor: BigInt,
     val upperDivisor: BigInt,
+    val preserveLpSides: Boolean,
 ) : Factor {
     private val compact = if (interval.lower?.fitsLong() != false && interval.upper?.fitsLong() != false &&
         coefficients.all { it.fitsLong() }
@@ -116,6 +117,7 @@ internal class ExactLinearInterval private constructor(
         lowerDivisor to upperDivisor,
         lowerStrict = interval.lowerStrict,
         upperStrict = interval.upperStrict,
+        preserveLpSides = preserveLpSides,
     )
 
     override fun structuralKey(): StructuralKey = materializeKey(FactorKind.LINEAR_INTERVAL) { emitKey(it, null) }
@@ -149,6 +151,7 @@ internal class ExactLinearInterval private constructor(
             sourceDivisors: Pair<BigInt, BigInt>? = null,
             lowerStrict: Boolean = false,
             upperStrict: Boolean = false,
+            preserveLpSides: Boolean = false,
         ): ExactLinearInterval {
             require(lower != null || upper != null) { "a linear interval must have a finite side" }
             require(!lowerStrict || lower != null)
@@ -182,6 +185,7 @@ internal class ExactLinearInterval private constructor(
                     lowerStrict && terms.hasReal, upperStrict && terms.hasReal),
                 if (lowerStep == BIG_ONE || roundedEquality) BIG_ONE else lowDivisor,
                 if (upperStep == BIG_ONE || roundedEquality) BIG_ONE else highDivisor,
+                preserveLpSides,
             )
         }
 
