@@ -29,6 +29,18 @@ class Vsids(private val decay: Double = 0.95, private val rescaleThreshold: Doub
     private var heap: IndexedMaxHeap? = null
     private var numBoolCached: Int = 0
     private var numIntCached: Int = 0
+    internal var observeDiagnosticPick = false
+    private val diagnosticVisited = ArrayList<Int>()
+
+    internal fun diagnosticPick(variables: IntArray): String {
+        val h = heap ?: return "heap=uninitialized"
+        val detail = variables.filter { it < numIntCached }.joinToString(",") { variable ->
+            val id = numBoolCached + variable
+            "$variable:${h.keyOf(id)}:${h.contains(id)}"
+        }
+        return "keys=$detail increment=$increment visitCount=${diagnosticVisited.size} " +
+            "visited=${diagnosticVisited.take(16).joinToString(",")}"
+    }
 
     // A solve that ends on a leaf or timeout leaves the heap partial, so a pick against a new state
     // re-offers every removed var with its stored activity.
@@ -46,6 +58,7 @@ class Vsids(private val decay: Double = 0.95, private val rescaleThreshold: Doub
     override val tracksUnassign: Boolean get() = true
 
     override fun pick(state: BranchingState, rng: Random): VarRef? {
+        if (observeDiagnosticPick) diagnosticVisited.clear()
         ensureSized(state.numBoolVars, state.numIntVars)
         val h = requireNotNull(heap)
         if (state !== lastState) {
@@ -59,6 +72,7 @@ class Vsids(private val decay: Double = 0.95, private val rescaleThreshold: Doub
         while (true) {
             while (h.size > 0) {
                 val id = h.extractMax()
+                if (observeDiagnosticPick) diagnosticVisited.add(id)
                 if (id < numBoolCached) {
                     if (state.needsBoolDecision(id)) return VarRef.Bool(id)
                 } else {
