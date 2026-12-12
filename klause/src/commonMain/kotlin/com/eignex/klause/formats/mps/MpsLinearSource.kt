@@ -82,7 +82,6 @@ internal fun MpsModel.captureLinearSource(
             in semiColumns -> captureSemiRange(index, declaration, extensionRows)
             else -> declaration
         }
-
     }
     val rows = ArrayList<LinearSourceRow>(constraints.size)
     for ((index, row) in constraints.withIndex()) {
@@ -156,17 +155,18 @@ private fun MpsModel.captureExtensions(
     }
     if (written.semiColumns.any { it !in indices }) throw MpsLoweringException("missing semi-continuous column")
     for (set in written.orderedSets) {
+        val record = "ordered set '${set.name}'"
         target += set.capture { name ->
             cancellation.charge(1L)
             if (cancellation()) return false
-            indices[name] ?: throw MpsLoweringException("ordered set '${set.name}' refers to missing column '$name'")
+            indices.extensionColumn(name, record)
         }
     }
     for (constraint in written.general) {
         cancellation.charge(1L)
         if (cancellation()) return false
         target += constraint.capture { name ->
-            indices[name] ?: throw MpsLoweringException("general constraint refers to missing column '$name'")
+            indices.extensionColumn(name, "general constraint")
         }
     }
     return true
@@ -201,3 +201,7 @@ internal class MpsRowCoefficientPolicy(magnitudes: SourceMagnitudes) {
         return if (drop) null else SemanticRational.fromFraction(fraction)
     }
 }
+/^>>>>>>> feat/mip-piecewise-rows-5104$/d
+private fun Map<String, Int>.extensionColumn(name: String, record: String): Int =
+    this[name] ?: throw MpsLoweringException("$record refers to missing column '$name'")
+>>>>>>> feat/mip-piecewise-rows-5104

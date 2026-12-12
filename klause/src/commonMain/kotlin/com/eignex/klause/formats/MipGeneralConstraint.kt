@@ -5,7 +5,12 @@ import com.eignex.klause.ir.SemanticRational
 import com.eignex.util.numbers.BigFraction
 
 internal enum class MipGeneralType {
-    MIN, MAX, ABS, AND, OR, INFINITY_NORM,
+    MIN,
+    MAX,
+    ABS,
+    AND,
+    OR,
+    INFINITY_NORM,
 }
 
 internal sealed interface MipGeneralArgument {

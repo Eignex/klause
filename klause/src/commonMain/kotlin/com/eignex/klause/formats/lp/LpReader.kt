@@ -30,10 +30,11 @@ private enum class Section(vararg val headers: String) {
     SEMI("semi - continuous", "semicontinuous", "semis", "semi"),
     SOS("sos"),
     GENERAL_CONSTRAINTS("general constraints", "general constraint", "gencons", "g.c."),
+    PWL("pwl"),
     END("end"),
     UNSUPPORTED(
         "pwlobj", "nonlinear objective",
-        "nonlinear constraints", "scenario", "scenarios", "pwl", "user cuts",
+        "nonlinear constraints", "scenario", "scenarios", "user cuts",
     ),
 }
 
@@ -145,6 +146,7 @@ internal class LpReader(private val tokens: LpTokens, private val semantics: Eff
                 Section.SEMI -> readTypes(ColumnType.SEMI)
                 Section.SOS -> readOrderedSets()
                 Section.GENERAL_CONSTRAINTS -> readGeneralConstraints()
+                Section.PWL -> readPiecewiseSection()
                 Section.UNSUPPORTED -> start.error("unsupported LP section '${words.joinToString(" ")}'")
                 Section.END -> {
                     if (tokens.peek() != null) tokens.error("unexpected content after End")
@@ -367,11 +369,35 @@ internal class LpReader(private val tokens: LpTokens, private val semantics: Eff
         }
     }
 
+    private fun readPiecewiseSection() {
+        while (true) {
+            val start = tokens.peek() ?: break
+            val delimiter = tokens.peek(1)?.takeIf { it.line == start.line }?.text
+            if (delimiter != ":" && delimiter != "=" && header() != null) break
+            readLabel()
+            val result = readColumn()
+            expect("=")
+            val input = readColumn()
+            val left = number()
+            val points = readPiecewisePoints()
+            val right = number()
+            if (tokens.peek()?.firstOnLine == false) tokens.error("unexpected field after piecewise-linear graph")
+            generalConstraints += MipPiecewiseLinear(input.name, result.name, points, start::error, left to right)
+        }
+        if (header()?.second != Section.END) tokens.error("the LP piecewise-linear section must be last")
+    }
+
     private fun readPiecewise(result: String, operation: LpToken): MipPiecewiseLinear {
         expect("(")
         val input = readColumn().name
         expect(")")
         expect(":")
+        val points = readPiecewisePoints()
+        if (tokens.peek()?.firstOnLine == false) tokens.error("unexpected field after piecewise-linear graph")
+        return MipPiecewiseLinear(input, result, points, operation::error)
+    }
+
+    private fun readPiecewisePoints(): List<Pair<BigFraction, BigFraction>> {
         val points = ArrayList<Pair<BigFraction, BigFraction>>()
         while (tokens.accept("(")) {
             val x = number()
@@ -380,8 +406,7 @@ internal class LpReader(private val tokens: LpTokens, private val semantics: Eff
             expect(")")
             points += x to y
         }
-        if (tokens.peek()?.firstOnLine == false) tokens.error("unexpected field after piecewise-linear graph")
-        return MipPiecewiseLinear(input, result, points, operation::error)
+        return points
     }
 
     private fun generalType(operation: LpToken): MipGeneralType {
