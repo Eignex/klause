@@ -28,15 +28,17 @@ internal class IntegerConflictLearner(private val state: PropagationState) {
         factorId: Int,
         currentLevel: Int,
         fallback: ConflictAnalyzer.AnalysisResult.Learned,
-    ): ConflictAnalyzer.AnalysisResult.LearnedIntegerRow? = try {
-        derive(factorId, currentLevel, fallback)
-    } catch (stop: ArithmeticLearningDeclined) {
-        decline(stop.reason)
-    } catch (_: CheckedLongOverflowException) {
-        state.arithmeticLearningTrace?.record("integer.decline.overflow")
-        null
-    } finally {
-        state.integerRowAnalysisWork += state.work - initialWork
+    ): ConflictAnalyzer.AnalysisResult.LearnedIntegerRow? = state.integerPhaseTiming.measure(IntegerPhaseTiming.Phase.Analysis) {
+        try {
+            derive(factorId, currentLevel, fallback)
+        } catch (stop: ArithmeticLearningDeclined) {
+            decline(stop.reason)
+        } catch (_: CheckedLongOverflowException) {
+            state.arithmeticLearningTrace?.record("integer.decline.overflow")
+            null
+        } finally {
+            state.integerRowAnalysisWork += state.work - initialWork
+        }
     }
 
     private fun decline(cause: String): Nothing? {
@@ -73,24 +75,31 @@ internal class IntegerConflictLearner(private val state: PropagationState) {
         val used = mutableSetOf<Pair<Int, Int>>()
         while (true) {
             budget.spend()
-            val event = reason(row, used) ?: return decline("no-qualified-endpoint")
+            val timing = state.integerPhaseTiming
+            val event = timing.measure(IntegerPhaseTiming.Phase.Discovery) {
+                reason(row, used)
+            } ?: return decline("no-qualified-endpoint")
             budget.spend(bytes = 48)
             used.add(event.key)
             state.arithmeticLearningTrace?.row("integer.pivot-row", event.row, state, event.trail)
             val combination = event.combination
-            row = combination.reduced(state, budget = budget) ?: combination
+            row = timing.measure(IntegerPhaseTiming.Phase.Reduction) {
+                combination.reduced(state, budget = budget)
+            } ?: combination
             // The endpoint check certifies this combination on the same live bounds.
             if (row !== combination && liveExcess(row) <= BIG_ZERO) {
                 return decline("combination-lost-conflict")
             }
-            val duplicate = state.learned.integerRows?.any {
-                budget.spend()
-                if (it.outsidePublicationSubtree) return@any false
-                if (it.row.directionHash == row.directionHash) budget.spend(row.variables.size.toLong())
-                it.row.subsumes(row)
-            } == true
+            val duplicate = timing.measure(IntegerPhaseTiming.Phase.DuplicateCheck) {
+                state.learned.integerRows?.any {
+                    budget.spend()
+                    if (it.outsidePublicationSubtree) return@any false
+                    if (it.row.directionHash == row.directionHash) budget.spend(row.variables.size.toLong())
+                    it.row.subsumes(row)
+                } == true
+            }
             if (duplicate) continue
-            val asserts = row.assertsAt(state, trail, budget)
+            val asserts = timing.measure(IntegerPhaseTiming.Phase.AssertionCheck) { row.assertsAt(state, trail, budget) }
             state.arithmeticLearningTrace?.record("integer.assertion", target.toLong(), trail.toLong(),
                 if (asserts) 1 else 0)
             if (!asserts) continue
@@ -169,7 +178,10 @@ internal class IntegerConflictLearner(private val state: PropagationState) {
             priorities[0] = priorities[remaining]
             sift(0, remaining)
             budget.spend()
-            qualifiedReason(row, index, (priority shr Int.SIZE_BITS).toInt())?.let { return it }
+            val reason = state.integerPhaseTiming.measure(IntegerPhaseTiming.Phase.Qualification) {
+                qualifiedReason(row, index, (priority shr Int.SIZE_BITS).toInt())
+            }
+            if (reason != null) return reason
         }
         return null
     }
