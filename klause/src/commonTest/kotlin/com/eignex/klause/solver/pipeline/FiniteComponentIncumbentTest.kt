@@ -22,6 +22,7 @@ import com.eignex.klause.lp.engine.LpZeroObjectivePricing
 import com.eignex.klause.presolve.PresolveBudget
 import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.propagation.bake
+import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
@@ -83,6 +84,28 @@ class FiniteComponentIncumbentTest : RuntimeInitializedTest() {
         }?.sample
 
         assertEquals(1, checked)
+        assertNull(point)
+    }
+
+    @Test
+    fun `an improving component preserves the other incumbent coordinates`() {
+        val objective = LinearObjective(intCoefficients = longArrayOf(2, 1, 3, 3, 5, -3), constant = 7L)
+        val problem = Problem.of(0, domains.size, domains, rows).bake()
+        val trial = FiniteComponentIncumbent(problem, objective, LpSolveContext.Production,
+            PresolveBudget(20_000_000L), NodeBudget(100L), 1L, ExecutionControl.Never)
+        val incumbent = Sample(booleanArrayOf(), longArrayOf(4, 0, 2, 3, 3, 6))
+
+        val point = assertNotNull(trial.offer(incumbent) { _, _ -> true }?.sample)
+
+        assertEquals(listOf(0L, 4L, 2L, 3L, 3L, 6L), List(6, point::intValue))
+    }
+
+    @Test
+    fun `a tied component result does not replace an incumbent`() {
+        val incumbent = Sample(booleanArrayOf(), longArrayOf(4, 0, 2, 3, 3, 6))
+
+        val point = trial(rows).offer(incumbent) { _, _ -> true }?.sample
+
         assertNull(point)
     }
 
