@@ -44,21 +44,26 @@ internal fun PreparedLinearSource.leafToleranceModel(
             allowIntegralRealBounds = false) ?: return@prepare null
         val residual = Term.realVar(widened.columns.last())
         val workingReals = preparation.problem.numRealVars
-        val hasAuxiliary = view.model.numRealVars != residual
+        val objectiveCoordinate = widened.model.numRealVars - 1
+        val hasObjectiveCoordinate = workingReals == objectiveCoordinate + 1
         if (!view.columns.indices.all { view.columns[it] == widened.columns[it] } ||
-            workingReals != view.model.numRealVars || (hasAuxiliary && workingReals != residual + 1) || stop()
+            workingReals != view.model.numRealVars || workingReals < objectiveCoordinate ||
+            workingReals > objectiveCoordinate + 1 || view.model.numIntVars != widened.model.numIntVars || stop()
         ) return@prepare null
         val costs = DoubleArray(widened.model.numRealVars)
         costs[residual] = 1.0
         val candidate = LeafToleranceModel(widened.model, LinearObjective(realCoefficients = costs),
-            preparation.reconstruct, witnessOnly = optimize && hasAuxiliary) { pins, reals, active ->
-            val restored = reals.copyOf(workingReals)
-            if (hasAuxiliary) {
+            preparation.reconstruct, witnessOnly = optimize && hasObjectiveCoordinate) { pins, reals, active ->
+            val restored = DoubleArray(workingReals)
+            reals.copyInto(restored, endIndex = residual)
+            // Extension reals follow the source columns in both models, with only the band residual inserted.
+            reals.copyInto(restored, destinationOffset = residual, startIndex = residual + 1)
+            if (hasObjectiveCoordinate) {
                 val point = pins.copy(reals = restored, exactReals = null)
                 val checked = check(point, active) as? LinearSourceCheck.Accepted
                 val value = checked?.witness?.objective?.toDouble()?.takeIf { it.isFinite() }
                     ?: return@LeafToleranceModel null
-                restored[residual] = value
+                restored[objectiveCoordinate] = value
             }
             restored
         }
@@ -93,7 +98,7 @@ private fun LinearSourceProblem.absoluteToleranceLeaf(stop: ExecutionControl): L
         val declaration = LinearSourceRow(listOf(LinearSourceTerm(id, SemanticRational.ONE)),
             variable.lower, variable.upper)
         add(declaration, SemanticRational.of(cap.num, cap.den))
-        variable.copy(name = id.toString(), lower = null, upper = null)
+        variable.copy(name = id.toString(), lower = null, upper = null).withinBinaryDomain(id in binaryColumns)
     } + LinearSourceVariable(residual.toString(), integer = false, SemanticRational.ZERO, SemanticRational.ONE)
     for ((id, row) in rowValues.withIndex()) {
         stop.charge(1L + row.termValues.size)
@@ -105,7 +110,7 @@ private fun LinearSourceProblem.absoluteToleranceLeaf(stop: ExecutionControl): L
             add(row, SemanticRational.of(unit.num, unit.den))
         }
     }
-    return LinearSourceProblem(variables, rows, null, semantics, binaryColumns).takeUnless { stop() }
+    return LinearSourceProblem(variables, rows, null, semantics, binaryColumns, extensions).takeUnless { stop() }
 }
 
 // The source with every side moved outward by the slack acceptance gives it: a bound by the absolute tolerance, and
