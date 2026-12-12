@@ -279,26 +279,36 @@ internal class IntegerConflictLearner(private val state: PropagationState) {
         val sourceRow = normalizedSource(source, useLo) ?: return null
         if ((sourceRow.coefficient(variable) > BIG_ZERO) == lower) return null
         state.arithmeticLearningTrace?.row("integer.endpoint-row", sourceRow, state, marker[2])
-        val proposed = sourceRow.boundFor(state, variable, marker[2], budget)
+        val timing = state.integerPhaseTiming
+        val proposed = timing.measure(IntegerPhaseTiming.Phase.QualificationHistoricalBound) {
+            sourceRow.boundFor(state, variable, marker[2], budget)
+        }
         if (proposed == null) {
             state.arithmeticLearningTrace?.record("integer.endpoint-decline.unavailable-bound")
             return null
         }
-        if (!state.rawIntegerEndpointSupported(variable, lower, proposed, marker[2])) {
+        val supported = timing.measure(IntegerPhaseTiming.Phase.QualificationProvenance) {
+            state.rawIntegerEndpointSupported(variable, lower, proposed, marker[2])
+        }
+        if (!supported) {
             val domain = state.intDomains[variable]
             state.arithmeticLearningTrace?.record("integer.endpoint-decline.raw-endpoint-provenance", proposed,
                 domain.min, domain.max, marker[2].toLong())
             return null
         }
-        var resolution = row.resolveConflict(sourceRow, variable, state, budget, liveExcess) ?: run {
+        var resolution = timing.measure(IntegerPhaseTiming.Phase.QualificationCombination) {
+            row.resolveConflict(sourceRow, variable, state, budget, liveExcess)
+        } ?: run {
             state.arithmeticLearningTrace?.record("integer.endpoint-decline.combination-shape-or-guard")
             return null
         }
         val roundedReason = resolution === IntegerConflictRow.ConflictCombination.Nonconflicting
         if (roundedReason) {
-            val reduced = sourceRow.reduced(state, sourceRow.coefficient(variable).abs(), budget) ?: return null
-            if (reduced === sourceRow) return null
-            resolution = row.resolveConflict(reduced, variable, state, budget, liveExcess) ?: return null
+            resolution = timing.measure(IntegerPhaseTiming.Phase.QualificationRoundedRetry) {
+                val reduced = sourceRow.reduced(state, sourceRow.coefficient(variable).abs(), budget) ?: return null
+                if (reduced === sourceRow) return null
+                row.resolveConflict(reduced, variable, state, budget, liveExcess)
+            } ?: return null
         }
         val combination = (resolution as? IntegerConflictRow.ConflictCombination.Violated)?.row ?: return null
         if (factorId >= state.baseFactorCount) state.integerRowRetainedEndpointUses++
