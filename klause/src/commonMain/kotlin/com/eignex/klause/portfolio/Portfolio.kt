@@ -948,6 +948,24 @@ class Portfolio(
     ) {
         private val rescheduling = if (recordRescheduling && lanes == 1) Array(64) { LongArray(13) } else null
         private var recordedReschedules = 0
+        private val policyRules = rescheduling?.let { LongArray(it.size) { -1L } }
+        private val policyInputs = rescheduling?.let {
+            Array(3) { Array(workers.size) { LongArray(8) { Long.MIN_VALUE } } }
+        }
+
+        private fun recordPolicyChoice(arm: Int, rule: Long): Int {
+            val rules = policyRules
+            if (rules != null && segmentIndex < rules.size) rules[segmentIndex.toInt()] = rule
+            return arm
+        }
+
+        private fun recordPolicyInput(arm: Int, column: Int, value: Double) {
+            val index = segmentIndex - 6L
+            val inputs = policyInputs
+            if (inputs != null && index in 0L until inputs.size.toLong()) {
+                inputs[index.toInt()][arm][column] = value.toBits()
+            }
+        }
 
         private fun recordRescheduling(claim: Claim, work: Long, charge: Long, reward: Double) {
             val rows = rescheduling ?: return
@@ -978,6 +996,17 @@ class Portfolio(
                 put("rescheduleSelector", workers.indexOfFirst { it.label == "bt/selector-switch" }.toLong())
                 for (index in 0 until recordedReschedules) {
                     for ((column, field) in fields.withIndex()) put("reschedule" + index + field, rows[index][column])
+                    put("policyRule" + index, requireNotNull(policyRules)[index])
+                }
+                val inputFields = listOf("SinceIncumbent", "SinceCutoff", "ProofEligible", "ProofDebt",
+                    "BanditSuccess", "BanditFailure", "BanditDraw", "PolicyEligible")
+                for ((index, arms) in requireNotNull(policyInputs).withIndex()) {
+                    for ((arm, inputs) in arms.withIndex()) {
+                        for ((column, input) in inputs.withIndex()) {
+                            if (input != Long.MIN_VALUE) put("policyInput" + (index + 6) + "Arm" + arm +
+                                inputFields[column], input)
+                        }
+                    }
                 }
             }
         }
@@ -1409,30 +1438,31 @@ class Portfolio(
         // family's share does not grow with its arm count, then an arm of that family. An LNS bootstrap competes
         // within local search's feasibility share; a neighborhood needs an incumbent unless it is all that is left.
         private fun policyPick(eligibleArms: List<Int>): Int {
-            owedArm(eligibleArms)?.let { return it }
-            owedCompleteArm(eligibleArms)?.let { return it }
+            for (arm in eligibleArms) recordPolicyInput(arm, 7, 1.0)
+            owedArm(eligibleArms)?.let { return recordPolicyChoice(it, 0) }
+            owedCompleteArm(eligibleArms)?.let { return recordPolicyChoice(it, 1) }
             val funded = fundedCore()
             if (funded != null && funded !in eligibleArms) {
                 eligibleArms.filter {
                     isCoreCoverageWorker(it) && !busy[it] && !retired[it]
-                }.minByOrNull { armWork[it] }?.let { return it }
+                }.minByOrNull { armWork[it] }?.let { return recordPolicyChoice(it, 2) }
             }
             eligibleArms.firstOrNull {
                 workers[it].auxiliaryProof && !busy[it] && !retired[it]
-            }?.let { return it }
+            }?.let { return recordPolicyChoice(it, 3) }
             if (improving) {
                 eligibleArms.firstOrNull {
                     it in incumbentProbeArms && trialStarted[it] && !productive[it] && !busy[it] && !retired[it]
-                }?.let { return it }
+                }?.let { return recordPolicyChoice(it, 4) }
             }
-            owedProofArm(eligibleArms)?.let { return it }
+            owedProofArm(eligibleArms)?.let { return recordPolicyChoice(it, 5) }
             val preparing = continuingPreparation
             if (preparing >= 0 && !busy[preparing]) {
                 if (!retired[preparing] && preparing in eligibleArms &&
                     (handles[preparing] as? ReseedGuard)?.let {
                         it.canContinuePreparation || it.incumbentTrialPending
                     } == true
-                ) return preparing
+                ) return recordPolicyChoice(preparing, 6)
                 continuingPreparation = -1
             }
             val continuation = numericalContinuationArm
@@ -1440,7 +1470,7 @@ class Portfolio(
                 continuation in eligibleArms && !busy[continuation] && !retired[continuation]
             ) {
                 numericalContinuationOffered = true
-                return continuation
+                return recordPolicyChoice(continuation, 7)
             }
             val free = eligibleArms.filter { !busy[it] && !retired[it] }
             if (free.isEmpty()) return -1
@@ -1450,8 +1480,8 @@ class Portfolio(
             val candidates = free.filter { policyFamily(it) == family }
             // Complete-search progress can remain invisible until a leaf; shared deductions do not
             // establish which search will reach the first witness.
-            if (!improving && !family.observable) return candidates.minBy { armWork[it] }
-            return armAmong(candidates)
+            if (!improving && !family.observable) return recordPolicyChoice(candidates.minBy { armWork[it] }, 8)
+            return recordPolicyChoice(armAmong(candidates), 9)
         }
 
         private fun owedProofArm(eligibleArms: List<Int>): Int? {
@@ -1467,15 +1497,19 @@ class Portfolio(
             if (free.isEmpty()) return null
             val elapsed = active.associateWith { (elapsedNanos(it) - baseline[it]).coerceAtLeast(0.0) }
             val total = elapsed.values.sum()
+            for ((arm, spent) in elapsed) recordPolicyInput(arm, 0, spent)
+            for (arm in free) recordPolicyInput(arm, 2, 1.0)
             val cutoffBaseline = cutoffElapsed ?: baseline
             if (cutoffBaseline === baseline) {
                 val owed = total * improvementProofShare / complete.size
+                for (arm in free) recordPolicyInput(arm, 3, owed - elapsed.getValue(arm))
                 return free.minBy { elapsed.getValue(it) }.takeIf { elapsed.getValue(it) < owed }
             }
             val cutoffTime = active.associateWith {
                 (elapsedNanos(it) - cutoffBaseline[it]).coerceAtLeast(0.0)
             }
             val cutoffTotal = cutoffTime.values.sum()
+            for ((arm, spent) in cutoffTime) recordPolicyInput(arm, 1, spent)
             // Retained exhaustive traversal can close a proof without earning a progress signal.
             // Fund it throughout the incumbent epoch so a long competing segment cannot consume its catch-up time.
             val debt = free.associateWith { arm ->
@@ -1484,6 +1518,7 @@ class Portfolio(
                 val spent = (if (boundOnly) cutoffTime else elapsed).getValue(arm)
                 available * improvementProofShare / complete.size - spent
             }
+            for ((arm, deficit) in debt) recordPolicyInput(arm, 3, deficit)
             return free.maxBy { debt.getValue(it) }.takeIf { debt.getValue(it) > 0.0 }
         }
 
@@ -1517,7 +1552,16 @@ class Portfolio(
 
         // A policy that cannot be restricted to candidates is asked until it names one of them.
         private fun armAmong(candidates: List<Int>): Int {
-            (bandit as? DiscountedThompson)?.let { return it.chooseAmong(candidates) }
+            (bandit as? DiscountedThompson)?.let { bandit ->
+                if (policyInputs != null && segmentIndex in 6L..8L) {
+                    return bandit.chooseAmong(candidates) { arm, success, failure, draw ->
+                        recordPolicyInput(arm, 4, success)
+                        recordPolicyInput(arm, 5, failure)
+                        recordPolicyInput(arm, 6, draw)
+                    }
+                }
+                return bandit.chooseAmong(candidates)
+            }
             repeat(workers.size) {
                 val chosen = bandit.choose()
                 if (chosen in candidates) return chosen

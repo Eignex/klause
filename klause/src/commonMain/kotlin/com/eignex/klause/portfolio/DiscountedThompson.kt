@@ -96,12 +96,18 @@ internal class DiscountedThompson(
         selectorDirty = true
     }
 
-    fun chooseAmong(arms: Collection<Int>): Int {
+    fun chooseAmong(
+        arms: Collection<Int>,
+        observe: ((arm: Int, success: Double, failure: Double, draw: Double) -> Unit)? = null,
+    ): Int {
         require(arms.isNotEmpty()) { "no arm to choose among" }
         return arms.maxBy {
             require(it in successes.indices) { "arm index out of bounds" }
             val success = PRIOR + successes[it]
-            random.nextBeta(success, 2 * PRIOR + trials[it] - success)
+            val failure = 2 * PRIOR + trials[it] - success
+            val draw = random.nextBeta(success, failure)
+            observe?.invoke(it, success, failure, draw)
+            draw
         }
     }
 
