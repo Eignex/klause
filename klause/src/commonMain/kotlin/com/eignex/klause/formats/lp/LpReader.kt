@@ -172,7 +172,7 @@ internal class LpReader(private val tokens: LpTokens, private val semantics: Eff
             val left = if (tokens.peek().sense() != null) Affine() else affine()
             val relation = readSense()
             val right = affine(wrapCoefficient = false)
-            val second = tokens.peek()?.takeUnless { it.firstOnLine }.sense()
+            val second = tokens.peek()?.takeUnless { it.firstOnLine && right.coefficients.isEmpty() }.sense()
             val row = if (second == null) {
                 if (right.coefficients.isNotEmpty()) tokens.error("the right side of an LP row must be a number")
                 val bound = project(right.constant - left.constant).semantic()
@@ -234,7 +234,9 @@ internal class LpReader(private val tokens: LpTokens, private val semantics: Eff
     private fun affine(wrapCoefficient: Boolean = true): Affine {
         val result = Affine()
         addTerm(result, wrapCoefficient)
-        while (tokens.peek()?.isTermSeparator(wrapCoefficient) == true) addTerm(result, wrapCoefficient)
+        while (tokens.peek()?.isTermSeparator(wrapCoefficient || result.coefficients.isNotEmpty()) == true) {
+            addTerm(result, wrapCoefficient || result.coefficients.isNotEmpty())
+        }
         return result
     }
 
