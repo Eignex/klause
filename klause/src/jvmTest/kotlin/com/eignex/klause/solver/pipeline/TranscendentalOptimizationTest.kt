@@ -139,7 +139,7 @@ class TranscendentalOptimizationTest {
 
     @Test
     fun `an attained symbolic optimum reaches the function through mandatory objective aliases`() {
-        val source = assertIs<TranscendentalProblem>(SmtLib.parse("""
+        val input = """
             (declare-const a Real)
             (declare-const b Real)
             (declare-const c Real)
@@ -151,7 +151,8 @@ class TranscendentalOptimizationTest {
             (assert (= c (exp x)))
             (maximize a)
             (check-sat)
-        """.trimIndent()).source.originalSource)
+        """.trimIndent()
+        val source = assertIs<TranscendentalProblem>(SmtLib.parse(input).source.originalSource)
 
         val execution = OpenTheoryPipeline.optimize(source.pipelineRequest()).result
 
