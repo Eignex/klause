@@ -24,6 +24,21 @@ class PortfolioDiagnostics(
 
 /** Streamed portfolio events. Work-schedule events and physical lifecycle observations have separate sinks. */
 sealed interface PortfolioEvent {
+    /** Solve-wide decision balance for an ordinary single-lane segment. */
+    data class DecisionLedger(
+        val segment: Long,
+        val arm: Int,
+        val worker: String,
+        val offeredWork: Long,
+        val spentBefore: Long,
+        val spentAfter: Long,
+        val limit: Long,
+        val reserve: Long?,
+    ) : PortfolioEvent
+
+    /** Solve-wide decision balance when the source accepts a strict improvement. */
+    data class IncumbentDecision(val segment: Long, val arm: Int, val spent: Long) : PortfolioEvent
+
     /** Physical worker removal; native observations confer no source proof authority. */
     data class WorkerExit(
         /** Stable worker slot. */
