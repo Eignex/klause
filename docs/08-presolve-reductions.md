@@ -321,6 +321,8 @@ nonfixed integer columns whose spans exceed the large-span threshold, or couples
 wide integer column to a continuous one. It queries at most 64 columns, widest
 first, and every accepted tightening requires an LP bound
 ([numerical or exact](21-lp-engine.md#numerical-and-exact-deductions)).
+Each pre-bake LP charges relaxation assembly as rows and columns are emitted.
+If assembly spends the slice, the solve of that relaxation is skipped.
 
 Numerical pre-bake LP checks and the root harvest take the engine's refutations and
 bounds under its own tolerance, as node and leaf LP reasoning does.
