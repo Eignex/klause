@@ -26,6 +26,7 @@ import com.eignex.klause.portfolio.ArmFault
 import com.eignex.klause.presolve.ObjectiveAdjustment
 import com.eignex.klause.presolve.PresolveBudget
 import com.eignex.klause.presolve.PresolveConfig
+import com.eignex.klause.presolve.PresolveTiming
 import com.eignex.klause.presolve.RebuildStep
 import com.eignex.klause.presolve.effortStats
 import com.eignex.klause.presolve.retainedCoordinates
@@ -536,7 +537,8 @@ internal fun FinitePipeline.solve(
             },
         )
     }
-    val componentOption = request.executionOptions.reader()[ExecutionOption.finiteComponentIncumbent] == true
+    val componentOption = request.executionOptions.reader()[ExecutionOption.finiteComponentIncumbent]
+        ?: (PresolveTiming.MEDIUM in request.presolveConfig.emphasis.timings)
     val componentOffer = if (componentOption && request.engine == FiniteEngine.BACKTRACK && request.cores == 1 &&
         request.shape.optimize && request.shape.localSearchObjective == null && !request.solutionSetSensitive &&
         request.lpConfig.resolved(LpTechnique.BOUNDING) &&
@@ -547,7 +549,8 @@ internal fun FinitePipeline.solve(
         val mapping = preparation.sourceMapping
         if (objective != null && budget != null && mapping?.guarantees?.objective == true) {
             val trial = FiniteComponentIncumbent(preparation.executableProblem(), objective, lpSolveContext, budget,
-                request.nodeBudget, request.randomSeed ?: 0L, stop.includingStop(request.presolveCancellation))
+                request.nodeBudget, request.randomSeed ?: 0L, stop.includingStop(request.presolveCancellation),
+                LpConfig.AUTO.cappedUnder(request.lpConfig))
             trial.offer { sample, token ->
                 token.charge(2L * sample.numIntVars + mapping.stages.sumOf { it.rebuild.steps.size.toLong() })
                 if (token()) return@offer false
