@@ -5,8 +5,8 @@ import com.eignex.klause.solver.search.SearchContext
 import com.eignex.klause.solver.search.SearchDecision
 
 // Single-lane observation of the first portable keys in the archived SAT receipt.
-internal class SatDonorTrace(private val keys: LongArray) : SearchBranchAttemptObserver {
-    private val entries = Array(keys.size) { Entry() }
+internal class SatDonorTrace(private val watchedKeys: LongArray) : SearchBranchAttemptObserver {
+    private val keyEvents = Array(watchedKeys.size) { Entry() }
     private val slices = ArrayList<Slice>(SLICE_LIMIT)
     private val drains = ArrayList<Drain>(DRAIN_LIMIT)
     private var activeSlice: Slice? = null
@@ -40,17 +40,17 @@ internal class SatDonorTrace(private val keys: LongArray) : SearchBranchAttemptO
     }
 
     fun offered(key: Long, origin: Int) {
-        val index = keys.indexOf(key)
+        val index = watchedKeys.indexOf(key)
         if (index < 0) return
-        val entry = entries[index]
+        val entry = keyEvents[index]
         if (entry.offer == null) entry.offer = Point(segment, ++order, origin)
         if (origin == DONOR && entry.selectorOffer == null) entry.selectorOffer = Point(segment, ++order, origin)
     }
 
     fun appended(key: Long, origin: Int, endCursor: Long) {
-        val index = keys.indexOf(key)
+        val index = watchedKeys.indexOf(key)
         if (index < 0) return
-        val entry = entries[index]
+        val entry = keyEvents[index]
         if (entry.append == null) {
             entry.append = Point(segment, ++order, origin)
             entry.endCursor = endCursor
@@ -71,7 +71,7 @@ internal class SatDonorTrace(private val keys: LongArray) : SearchBranchAttemptO
 
     fun scanned(key: Long, origin: Int, admission: Boolean?) {
         val drain = activeDrain ?: return
-        val index = keys.indexOf(key)
+        val index = watchedKeys.indexOf(key)
         if (index < 0) return
         val mark = 1L shl index
         if (admission == true) drain.delivered = drain.delivered or mark
@@ -107,9 +107,9 @@ internal class SatDonorTrace(private val keys: LongArray) : SearchBranchAttemptO
             put("satDonorDroppedDrains", droppedDrains)
             put("satDonorCheckpointHash", checkpointHash)
             put("satDonorCheckpointOrder", checkpointOrder)
-            for ((index, entry) in entries.withIndex()) {
+            for ((index, entry) in keyEvents.withIndex()) {
                 val key = "satDonorKey$index"
-                put(key, keys[index])
+                put(key, watchedKeys[index])
                 put(key + "EndCursor", entry.endCursor)
                 entry.offer?.let { point -> recordPoint(key + "Offer", point) }
                 entry.selectorOffer?.let { point -> recordPoint(key + "SelectorOffer", point) }
