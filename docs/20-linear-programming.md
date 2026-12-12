@@ -39,7 +39,11 @@ layouts and use their bounds directly.
 triangular-block bounds. Its sparse fraction-free elimination polls cancellation
 between row combinations and after bounded chunks of support entries, charging
 only visited work. An interrupted reduction returns no rows, pivots, dependency
-indices or inconsistency claim.
+indices or inconsistency claim. Sparse integer rows carry optional exact interval
+sides. A unimodular column transformation keeps each row's activity interval.
+Open integer refutation assembles these rows after mutable substitutions and
+reads the sorted coefficients and bound sides during divisibility and interval
+checks.
 
 ## Exact source row projections
 
@@ -672,7 +676,12 @@ original premise or witness authority.
 
 Cuts aggregate exact source rows and apply their rounding rule's bound and
 integrality checks. Local cuts keep their substitutions and premises and are
-revalidated after pop or remap. A cut pool can retain a mapping's arithmetic
+revalidated after pop or remap. The pool indexes proportional coefficient vectors
+and intersects their allowed activity intervals within a common source scope.
+Portable keys include the source namespace, required guards, assumptions and
+auxiliary definitions. A layout-only row can be upgraded to an equivalent
+portable row. The cut used by the relaxation keeps its authored scaling and proof.
+A cut pool can retain a mapping's arithmetic
 validation and a projected column layout for an immutable source definition within
 its 262,144-unit ceiling, but every mapping still checks the current namespace,
 assumptions, guards, column geometry and any derived proof, and a projection retains

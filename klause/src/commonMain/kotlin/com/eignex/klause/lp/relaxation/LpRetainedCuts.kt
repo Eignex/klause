@@ -1,6 +1,7 @@
 package com.eignex.klause.lp.relaxation
 
 import com.eignex.klause.lp.cut.SourceCut
+import com.eignex.klause.lp.cut.SourceCutKey
 import com.eignex.klause.lp.cut.orNull
 import com.eignex.klause.lp.engine.Cut
 import com.eignex.klause.lp.engine.CutFamily
@@ -32,9 +33,9 @@ internal class LpCutEdit(
 
 internal class LpRetainedCuts(private val observe: (CutFamily, String) -> Unit = { _, _ -> }) {
     private class Binding(val id: Long, val source: SourceCut, val numeric: Cut) {
-        val numericKey: String = numeric.key()
+        val numericKey = numeric.key()
         val proof: CutProvenance get() = requireNotNull(numeric.provenance)
-        val storageUnits: Long = numeric.cols.size.toLong() * 2L + numericKey.length +
+        val storageUnits: Long = numeric.cols.size.toLong() * 2L + numericKey.vector.terms.size * 3L +
             source.expression.storageUnits + proof.storageUnits + 5L
     }
     private class Change(val depth: Int, val previous: List<Binding>)
@@ -135,7 +136,7 @@ internal class LpRetainedCuts(private val observe: (CutFamily, String) -> Unit =
         val existing = bindings.associateBy { it.source.key }
         val next = ArrayList<Binding>()
         val rows = ArrayList<LpScopedRow>()
-        val seen = HashSet<String>()
+        val seen = HashSet<SourceCutKey>()
         var lastId = state.rows.lastId
         for (source in requested) {
             if (cancellation()) return null

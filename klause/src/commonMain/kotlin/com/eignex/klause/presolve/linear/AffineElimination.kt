@@ -99,7 +99,7 @@ internal object AffineSingletons {
     ): SourceDelta {
         val out = run(
             problem,
-            ColumnRanges.of(problem.intBounds),
+            ColumnRanges.of(problem.declaredIntDomains),
             domains = null,
             objectiveIntVars = objectiveIntVars,
             cancellation = cancellation,
@@ -159,7 +159,8 @@ internal object AffineSingletons {
         // refuse, so the finite lane pays no predicate.
         val domainPivotable: ((Int, Int) -> Boolean)? = when {
             domains == null -> { x: Int, _: Int ->
-                ranges.isClosed(x) && !ranges.isBinary(x) && (problem.intDomainOrNull(x)?.holeCount ?: 0L) == 0L
+                ranges.isClosed(x) && ranges.min(x) <= ranges.max(x) && !ranges.isBinary(x) &&
+                    (problem.intDomainOrNull(x)?.holeCount ?: 0L) == 0L
             }
 
             domains.any { it.holeCount > 0L } -> { x: Int, partners: Int ->

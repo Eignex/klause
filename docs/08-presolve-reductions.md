@@ -74,7 +74,8 @@ These reductions preserve the solution set. Affine singleton elimination and
 singleton inequality projection require reconstruction; projection stays off for
 solution-set-sensitive queries.
 An integer alias remaps factors that mention the eliminated column with one stored
-source-target pair. Other coordinates keep their identities. The working occurrence
+source-target pair. Source bound rows carry the eliminated column's effective
+declared endpoints. Other coordinates keep their identities. The working occurrence
 index borrows session readers and copies each column when it is first edited. It
 tracks removal positions for high-degree columns, including repeated references
 from the same factor.
@@ -82,8 +83,9 @@ Unrepresentable affine constants, partner coefficients or carried-bound arithmet
 retain the source definition. A residue projection whose numerator exceeds the
 signed word retains its equality, since division can still yield a representable
 source value. Partner spans must fit the bounded scan without subtraction overflow.
-Singleton projection meters occurrence construction, row specialization, candidate
-and rewrite scans through the invocation token in both lanes. It polls at bounded
+Singleton projection meters occurrence lookups, row specialization, candidate
+and rewrite scans through the invocation token. Standalone passes meter occurrence
+construction as well. The pass polls at bounded
 strides and before publishing each row with its reconstruction; an interrupted
 occurrence index supplies no projection, and completed rows survive a later stop.
 Both lanes share the row scan. A closed relaxing side pins the projected column
@@ -163,7 +165,8 @@ observation excludes cheap duplicate drops. Equal support widths skip comparison
 an anchor-incidence index selects smaller rows. Source and finite rounds retain
 completed comparisons and resume interrupted scans. Changed rows or activities
 invalidate affected comparisons; unrelated changes leave them cached.
-Normalized rows are kept per factor occurrence across calls. Each call bounds row
+Normalized rows are stored as sorted primitive coefficients and interval sides per
+factor occurrence across calls. Each call bounds row
 width, normalization and comparison visits and retained failed pairs; upkeep linear in
 the current rows and candidates is charged outside that cap, so bounded calls over an
 unchanged model reach their comparisons.

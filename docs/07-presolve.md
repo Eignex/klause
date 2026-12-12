@@ -448,6 +448,8 @@ and root conflicts through a trusted root view, without another propagation bake
 They retain integer factor occurrences by stable row id and update cached Boolean
 reader counts on factor changes. Comparison-clause folding counts all factor
 readers, including arithmetic factors that have no finite propagator.
+Its binary-column check and singleton inequality projection reuse the session's
+integer incidence.
 Every nonempty delta invalidates that view's captured deductions. Final materialization uses
 the same path unless optional probing requires a fresh bake over the live factors;
 an established conflict needs no probing.
