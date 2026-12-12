@@ -73,7 +73,8 @@ internal class LpNearestChildObservation(
         val pressure = finiteChildRowPressure(relaxation.model, coordinates, column, 1.0 - offset)
         offer = Offer(lower, owner, SearchEvent.FiniteNearestChild(
             canCharge(1L), variable.varId, lower.upper, point, cutoff,
-            pressure.lower, pressure.upper, pressure.tied, pressure.uncertain))
+            pressure.lower, pressure.upper, pressure.tied, pressure.uncertain,
+            pressure.lowerRepair, pressure.upperRepair))
     }
 
     fun commit(
