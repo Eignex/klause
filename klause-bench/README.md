@@ -1594,8 +1594,11 @@ an arm has no terminal verdict within its budget, `INVALID` with reasons, or `MI
 cancelled or absent arms. The script exits 1 when a row is invalid or missing, 3 when rows are
 accepted but the declared experiment is only partly verified, and 0 when it is verified.
 
-Checker identities match between arms reporting feasible witnesses or a checker receipt. An unknown arm
-without either makes no checker identity claim; feasible arms with missing or different policies still differ.
+The audit records the job's `bench.sourceValidation` setting and verifies it against a separate request when
+both are available. Checker identities compare observed receipt policies. A requested check without a receipt
+counts as `no-witness` or `missing-check` according to whether the solver retained an assignment. The arm
+keeps its verdict and costs. Without a retained setting, a feasible arm still needs a matching receipt when
+another arm has one, and absent results count as `request-unknown`.
 
 Outcomes keep native claims, checked witnesses and native proofs apart; a valid check whose
 witness digest does not match the retained witness is `valid-unbound`, and no retained record

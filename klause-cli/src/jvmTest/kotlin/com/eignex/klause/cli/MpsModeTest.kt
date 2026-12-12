@@ -26,6 +26,40 @@ class MpsModeTest {
     }
 
     @Test
+    fun `default MPS presolve should solve a ranged row over symmetric integer columns`() {
+        val source = File.createTempFile("mps-ranged-symmetry", ".mps").apply {
+            writeText(
+                """
+                NAME BAND
+                ROWS
+                 L BAND
+                 G FLOOR
+                COLUMNS
+                 M0 'MARKER' 'INTORG'
+                 X BAND 1
+                 Y BAND 1
+                 M1 'MARKER' 'INTEND'
+                 R FLOOR 1
+                RHS
+                 RHS BAND 5
+                RANGES
+                 RG BAND 1
+                BOUNDS
+                 UP B X 5
+                 UP B Y 5
+                 UP B R 1
+                ENDATA
+                """.trimIndent(),
+            )
+            deleteOnExit()
+        }
+
+        val text = captureStdout { assertEquals(0, runCli(arrayOf("-p", "1", source.absolutePath))) }
+
+        assertTrue("s SATISFIABLE" in text.lines(), text)
+    }
+
+    @Test
     fun `disabled source templates should preserve prepared MPS search results`() {
         val relative = "klause-bench/smoke-corpus/lp-component-split/cover-2x3.mps"
         val source = listOf(File(relative), File("../$relative")).first { it.isFile }
