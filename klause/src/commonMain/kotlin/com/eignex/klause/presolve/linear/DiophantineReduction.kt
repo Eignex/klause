@@ -10,6 +10,7 @@ import com.eignex.klause.presolve.SourceDelta
 import com.eignex.klause.presolve.presolveLinearRows
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.RowGcds
 import com.eignex.util.collections.LongArrayList
 import com.eignex.util.numbers.gcdMagnitude
 
@@ -76,20 +77,15 @@ internal object DiophantineReduction {
             }
             if (!fits) continue
             val n = f.vars.size
-            // Prefix / suffix gcd of |coeffs| so `gcd(aⱼ : j ≠ i)` is O(1) per variable.
-            val pre = LongArray(n + 1)
-            val suf = LongArray(n + 1)
-            for (i in 0 until n) {
-                if (i % POLL_INTERVAL == 0 && cancellation()) return out to -1
-                pre[i + 1] = gcdMagnitude(pre[i], row.coeff(i)).toLong()
-            }
-            for (i in n - 1 downTo 0) {
-                if (i % POLL_INTERVAL == 0 && cancellation()) return out to -1
-                suf[i] = gcdMagnitude(suf[i + 1], row.coeff(i)).toLong()
+            val gcds = RowGcds.of(n, coefficient = { index ->
+                if (index % POLL_INTERVAL == 0 && cancellation()) return out to -1
+                row.coeff(index)
+            }) { left, right ->
+                gcdMagnitude(left, right).toLong()
             }
             for (j in 0 until n) {
                 if (j % POLL_INTERVAL == 0 && cancellation()) return out to -1
-                val m = gcdMagnitude(pre[j], suf[j + 1]).toLong()
+                val m = gcds.excluding(j) { left, right -> gcdMagnitude(left, right).toLong() }
                 if (m <= 1L) continue
                 val (root, mod) = solveCongruence(row.coeff(j), row.bound, m) ?: return out to f.vars[j]
                 if (mod > 1L) out.add(Residue(f.vars[j], root, mod))

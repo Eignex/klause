@@ -8,6 +8,9 @@ and charge work to the explicitly bound execution owner.
 The shared word-sized GCD returns the exact unsigned magnitude for signed
 operands. Difference edges, tableau cuts and congruence presolve convert that
 magnitude to signed storage where their admitted inputs guarantee it fits.
+Congruence presolve and LP row-lattice bounds use shared prefix and suffix
+divisors to exclude one coefficient at a time. Each caller retains its own
+cancellation and arithmetic charges.
 
 `util.ArithmeticExecution` separates native work admission from cancellation
 checkpoints. An owned arithmetic operation uses a local cursor: floating proposal
