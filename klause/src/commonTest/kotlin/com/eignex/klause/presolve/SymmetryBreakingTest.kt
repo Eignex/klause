@@ -10,6 +10,7 @@ import com.eignex.klause.factor.global.ValuePrecede
 import com.eignex.klause.factor.symmetry.SymmetryHandling
 import com.eignex.klause.factor.table.Regular
 import com.eignex.klause.factor.table.Table
+import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
@@ -27,6 +28,7 @@ import com.eignex.klause.propagation.conditionedRoot
 import com.eignex.klause.propagation.propagate
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.util.collections.Bits
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.parseBigInt
 import kotlin.test.Test
@@ -665,6 +667,41 @@ class SymmetryBreakingTest {
         ).forEach { problem ->
             assertTrue(Presolve.breakSourceSymmetries(problem).isEmpty)
         }
+    }
+
+    @Test
+    fun `source symmetry breaking should distinguish model bounds on equal value sets`() {
+        val problem = Problem(
+            numBoolVars = 0,
+            numIntVars = 3,
+            intDomains = Array(3) { IntDomain(0, 5) },
+            factors = listOf(Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.EQ, 5)),
+            modelBounds = IntBounds.fromModelBounds(
+                longArrayOf(4, 0, 0), longArrayOf(5, 1, 5), null, Bits(3).also { it.set(2) },
+            ),
+        )
+
+        val delta = Presolve.breakSourceSymmetries(problem)
+
+        assertTrue(delta.isEmpty)
+    }
+
+    @Test
+    fun `source symmetry breaking should retain clipped orbit declarations through the finite bake`() {
+        val problem = Problem(
+            numBoolVars = 0,
+            numIntVars = 3,
+            intDomains = Array(3) { IntDomain(0, 5) },
+            factors = listOf(Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.EQ, 5)),
+            modelBounds = IntBounds.fromModelBounds(
+                longArrayOf(1, 1, 0), longArrayOf(4, 4, 5), null, Bits(3).also { it.set(2) },
+            ),
+        )
+
+        val baked = sourceBroken(problem).bake()
+
+        assertEquals(1L, baked.rootIntDomain(0).min)
+        assertEquals(4L, baked.rootIntDomain(1).max)
     }
 
     @Test

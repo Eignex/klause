@@ -1,6 +1,8 @@
 package com.eignex.klause.presolve
 
+import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.IntDomain
+import com.eignex.klause.ir.intdomain.boundRestrictionWork
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.StructuralKey
 import com.eignex.klause.ir.VarRemap
@@ -116,22 +118,64 @@ internal class FiniteSymmetryColumns(private val problem: BakedProblem) : Symmet
 }
 
 // A column with an open side declares only a range, never read through the box it was stated in.
-internal class SourceSymmetryColumns(problem: Problem) : SymmetryColumns {
-    private val bounds = problem.intBounds
-    private val closed = Array(problem.numIntVars) { v ->
-        if (bounds.hasLower(v) && bounds.hasUpper(v)) {
-            problem.declaredIntDomains.declaredOrNull(v) ?: IntDomain(bounds.lower(v), bounds.upper(v))
-        } else {
-            null
+internal class SourceSymmetryColumns(private val problem: Problem) : SymmetryColumns {
+    private val ranges = ColumnRanges.of(problem.declaredIntDomains)
+    private val closed = arrayOfNulls<IntDomain>(problem.numIntVars)
+    private val clipped = LinkedHashMap<Int, IntDomain>()
+    var infeasible = false
+        private set
+
+    fun captureClosed(activeColumns: ActiveSymmetryColumns, cancellation: ExecutionControl): Boolean =
+        PresolveScan(cancellation).use { scan ->
+            val bounds = problem.intBounds
+            for (v in closed.indices) {
+                if (scan.poll()) return@use false
+                if (!activeColumns.active(v) || !ranges.isClosed(v)) continue
+                scan.charge(1L)
+                if (!capture(v, bounds, scan)) return@use false
+                if (infeasible) break
+            }
+            !scan()
         }
+
+    private fun capture(v: Int, bounds: IntBounds, scan: PresolveScan): Boolean {
+        val declared = problem.intDomainOrNull(v)
+        val work = if (declared != null && (declared.min < bounds.lower(v) || declared.max > bounds.upper(v))) {
+            declared.boundRestrictionWork()
+        } else 0L
+        val remaining = scan.admission?.quotaAvailable
+        if (remaining != null && work > remaining) {
+            scan.presolveBudget()?.activeInvocation?.interrupted = true
+            return false
+        }
+        val domain = ranges.domainOrNull(v)
+        scan.charge(work)
+        if (scan.poll()) return false
+        closed[v] = domain
+        if (domain == null) infeasible = true else if (work > 0) clipped[v] = domain
+        return true
+    }
+
+    fun declarationEdits(cancellation: ExecutionControl): Map<Int, IntDomain>? {
+        if (clipped.isEmpty()) return emptyMap()
+        if (cancellation()) return null
+        val work = problem.numIntVars.toLong()
+        val remaining = cancellation.admission?.quotaAvailable
+        if (remaining != null && work > remaining) {
+            cancellation.presolveBudget()?.activeInvocation?.interrupted = true
+            return null
+        }
+        cancellation.charge(work)
+        return clipped
     }
 
     override fun finite(v: Int): IntDomain? = closed[v]
 
     override fun contains(v: Int, value: Long): Boolean = finite(v)?.contains(value)
         ?: (
-            (!bounds.hasLower(v) || value >= bounds.lower(v)) &&
-                (!bounds.hasUpper(v) || value <= bounds.upper(v))
+            !ranges.isClosed(v) &&
+                (!ranges.hasLower(v) || value >= ranges.min(v)) &&
+                (!ranges.hasUpper(v) || value <= ranges.max(v))
             )
 
     override fun boolSeed(v: Int): RefineKey = FREE_BOOL_SEED
@@ -140,10 +184,10 @@ internal class SourceSymmetryColumns(problem: Problem) : SymmetryColumns {
         longArrayOf(
             SPACE_INT,
             SEED_OPEN_RANGE,
-            if (bounds.hasLower(v)) 1L else 0L,
-            if (bounds.hasLower(v)) bounds.lower(v) else 0L,
-            if (bounds.hasUpper(v)) 1L else 0L,
-            if (bounds.hasUpper(v)) bounds.upper(v) else 0L,
+            if (ranges.hasLower(v)) 1L else 0L,
+            if (ranges.hasLower(v)) ranges.min(v) else 0L,
+            if (ranges.hasUpper(v)) 1L else 0L,
+            if (ranges.hasUpper(v)) ranges.max(v) else 0L,
         ),
     )
 }

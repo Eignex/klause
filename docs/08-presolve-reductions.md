@@ -261,7 +261,11 @@ records interruption. Explicit
 integer-probe overrides select the exhaustive tiers or disable the pilot.
 
 Symmetry breaking verifies candidate transpositions by remapping every factor, then
-orders verified orbits while protecting objective columns. Value precedence breaks
+orders verified orbits while protecting objective columns. Source symmetry seeds
+live closed columns with the intersection of their model bounds and declared
+values. It charges for clipped declarations and carries those restrictions
+through the rewrite. Refinement and transposition checks share incidence.
+Value precedence breaks
 value symmetry. Both lanes hold unread integer and Boolean columns fixed, including
 columns retained only for reconstruction. Value-orbit discovery ignores unread
 domains, and value pins and precedence chains use only columns with live factor
