@@ -13,11 +13,12 @@ import com.eignex.util.numbers.BigFraction
 internal fun LinearSourceProblem.numericalSourceBands(
     originalRows: LinearSourceProblem,
     stop: ExecutionControl,
+    splitGuardedRanges: Boolean = false,
 ): LinearSourceProblem? {
     val policy = requireNotNull(semantics.effective.feasibilityTolerance)
     val rowScale = originalRows.toleranceRowScale(stop) ?: return null
     val absolute = policy.absolute.fraction()
-    val bands = NumericalSourceBands(this, absolute, policy.relative.fraction(), stop)
+    val bands = NumericalSourceBands(this, absolute, policy.relative.fraction(), stop, splitGuardedRanges)
     if (!bands.prepareDeclarations()) return null
     for ((id, row) in rowValues.withIndex()) {
         val floor = if (id < originalRows.rowValues.size) rowScale.absoluteSlack(absolute, rowScale.exponent(id))
@@ -32,6 +33,7 @@ private class NumericalSourceBands(
     private val absolute: BigFraction,
     private val relative: BigFraction,
     private val stop: ExecutionControl,
+    private val splitGuardedRanges: Boolean,
 ) {
     private val columns = ArrayList<LinearSourceVariable>(source.variableValues.size)
     private val names = HashSet<String>()
@@ -59,9 +61,15 @@ private class NumericalSourceBands(
         if (stop()) return false
         if (row.lower == null && row.upper == null) return true
         if (relative.isZero || row.termValues.isEmpty()) {
-            rows += LinearSourceRow(row.termValues,
-                row.lower?.fraction()?.let { (it - fixedSlack(it, floor)).semantic() },
-                row.upper?.fraction()?.let { (it + fixedSlack(it, floor)).semantic() }, row.indicator)
+            val lower = row.lower?.fraction()?.let { (it - fixedSlack(it, floor)).semantic() }
+            val upper = row.upper?.fraction()?.let { (it + fixedSlack(it, floor)).semantic() }
+            val guard = row.indicator
+            if (splitGuardedRanges && guard != null && lower != null && upper != null && lower != upper) {
+                rows += LinearSourceRow(row.termValues, lower = lower, indicator = guard)
+                rows += LinearSourceRow(row.termValues, upper = upper, indicator = guard)
+            } else {
+                rows += LinearSourceRow(row.termValues, lower, upper, guard)
+            }
             return true
         }
         val weighted = row.termValues.mapNotNull { term ->

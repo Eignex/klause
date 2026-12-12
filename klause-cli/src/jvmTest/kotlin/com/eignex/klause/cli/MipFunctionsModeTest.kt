@@ -214,6 +214,35 @@ class MipFunctionsModeTest {
     }
 
     @Test
+    fun `a numerical LP zero norm should admit a nonzero within bound tolerance`() {
+        val output = solveNumerical(
+            ".lp",
+            """
+            Subject To
+                guard: b = 1 -> y = 1
+            Bounds
+                x = 0
+                y = 1
+                n = 1
+                b = 1
+            General Constraints
+                n = NORM ( 0 ) ( x )
+            Generals
+                n
+            Binaries
+                b
+            End
+            """.trimIndent(),
+            "--source-absolute-tolerance", "0.125", "--source-relative-tolerance", "0",
+        )
+
+        assertTrue("s SATISFIABLE" in output.lines(), output)
+        val witness = output.lineSequence().first { it.startsWith("v ") }
+        val x = witness.substringAfter("x=").substringBefore(' ').toDouble()
+        assertTrue(x != 0.0 && x in -0.125..0.125 && "n=1" in witness, output)
+    }
+
+    @Test
     fun `a numerical MPS zero norm should compare relative slack with the count`() {
         val output = solveNumerical(
             ".mps",
