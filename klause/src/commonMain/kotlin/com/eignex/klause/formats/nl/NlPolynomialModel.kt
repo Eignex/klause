@@ -15,6 +15,8 @@ import com.eignex.klause.ir.QuadraticObjectiveTerm
 import com.eignex.klause.ir.QuadraticVariable
 import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceRealId
+import com.eignex.klause.ir.TranscendentalProblem
+import com.eignex.klause.lowering.FunctionSourceLowering
 import com.eignex.klause.lowering.PolynomialRealLowering
 import com.eignex.klause.lowering.PolynomialRealLowering.Companion.and
 import com.eignex.klause.lowering.PolynomialRealLowering.Companion.constant
@@ -74,6 +76,19 @@ internal class NlPolynomialModel(
             NonlinearIntegerProblem(formula, lowering.realCount, 0, integers, reals, emptyMap(), semantics)
         }
         return AmplNlModel(source, declarations.size, objectiveSpec, sense)
+    }
+
+    fun finishFunctions(
+        objective: PolynomialExpression?,
+        sense: ObjectiveSense?,
+        semantics: EffectiveSourceSemantics,
+        functions: FunctionSourceLowering,
+    ): AmplNlModel {
+        val source = TranscendentalProblem(
+            functions.formula(PolynomialRealFormula.And(assertions)), integers, reals, emptyMap(),
+            objective?.let(functions::expression), sense ?: ObjectiveSense.MINIMIZE, semantics,
+        )
+        return AmplNlModel(source, declarations.size, null, sense)
     }
 
     private fun addBounds(expression: PolynomialExpression, lower: BigFraction?, upper: BigFraction?) {

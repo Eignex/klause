@@ -8,6 +8,7 @@ import com.eignex.klause.ir.NonlinearIntegerProblem
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.PolynomialRealProblem
 import com.eignex.klause.ir.SourceFormat
+import com.eignex.klause.ir.TranscendentalProblem
 import com.eignex.klause.solver.pipeline.OpenTheoryAssignment
 import com.eignex.klause.solver.pipeline.SourceAttachment
 import com.eignex.util.io.openBinaryFile
@@ -31,10 +32,13 @@ internal object AmplNlMode : CliMode {
             return when (source) {
                 is LinearSourceProblem -> solveSource(source, emptyList(), common, elapsed)
 
-                is PolynomialRealProblem -> model.solvePolynomial(SourceAttachment(source, settings),
+                is PolynomialRealProblem -> model.solveFormula(SourceAttachment(source, settings),
                     emptyMap(), source.realVarNames, common, elapsed)
 
-                is NonlinearIntegerProblem -> model.solvePolynomial(SourceAttachment(source, settings),
+                is NonlinearIntegerProblem -> model.solveFormula(SourceAttachment(source, settings),
+                    source.intVarNames, source.realVarNames, common, elapsed)
+
+                is TranscendentalProblem -> model.solveFormula(SourceAttachment(source, settings),
                     source.intVarNames, source.realVarNames, common, elapsed)
 
                 else -> error("unknown NL source type")
@@ -43,7 +47,7 @@ internal object AmplNlMode : CliMode {
     }
 }
 
-private fun AmplNlModel.solvePolynomial(
+private fun AmplNlModel.solveFormula(
     attachment: SourceAttachment,
     integers: Map<String, Int>,
     reals: Map<String, Int>,

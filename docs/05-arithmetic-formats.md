@@ -98,9 +98,10 @@ selects the reader by `.nl` or `--format nl`.
 
 Affine sources use the linear source pipeline. Polynomial bodies, logical
 constraints, common expressions and complementarity use the canonical polynomial
-source. Binary floating-point values retain their encoded precision in either
-byte order. Nonlinear execution requires zero feasibility tolerance. The CLI uses
-the shared typed optimization results for polynomial objectives. Other binary
+source. Exponential, logarithmic, trigonometric and hyperbolic functions supported
+by the real-function theory capture the same expression graph with its conditional
+domains. Binary floating-point values retain their encoded precision in either
+byte order. Nonlinear execution requires zero feasibility tolerance. Other binary
 variants, unsupported expression operations and unsupported suffixes are input errors.
 
 ## Declared policy

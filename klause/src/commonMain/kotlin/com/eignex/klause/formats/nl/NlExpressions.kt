@@ -5,6 +5,8 @@ import com.eignex.klause.ir.PolynomialExpression
 import com.eignex.klause.ir.PolynomialRealFormula
 import com.eignex.klause.ir.PolynomialRelation
 import com.eignex.klause.ir.SourceRealId
+import com.eignex.klause.ir.TranscendentalFunction
+import com.eignex.klause.lowering.FunctionSourceLowering
 import com.eignex.klause.lowering.PolynomialRealLowering
 import com.eignex.klause.lowering.PolynomialRealLowering.Companion.and
 import com.eignex.klause.lowering.PolynomialRealLowering.Companion.constant
@@ -25,8 +27,11 @@ internal class NlExpressions(
     private val exact: Boolean,
     private val coordinateLimit: Int,
     private val lowering: PolynomialRealLowering,
+    private val functions: FunctionSourceLowering,
     private val available: (Int) -> Boolean,
 ) {
+    private var hasNativeFunctions = false
+
     fun number(): PolynomialExpression = read().number()
     fun condition(): PolynomialRealFormula = read().condition()
 
@@ -85,7 +90,7 @@ internal class NlExpressions(
     }
 
     private fun arity(opcode: Int, line: NlLine): Int = when (opcode) {
-        15, 16, 34 -> 1
+        15, 16, 34, 39, 40, 41, 43, 44, 45, 46 -> 1
         0, 1, 2, 3, 5, 6, 20, 21, 22, 23, 24, 28, 29, 30, 73 -> 2
         35, 72 -> 3
         11, 12, 54, 59, 60, 70, 71, 74 -> {
@@ -121,7 +126,7 @@ internal class NlExpressions(
                 if (exponent == null || exponent < 0) {
                     frame.line.error("NL powers require a nonnegative integer exponent")
                 }
-                power(number(0), exponent)
+                if (hasNativeFunctions) PolynomialExpression.Power(number(0), exponent) else power(number(0), exponent)
             }
 
             6 -> extremum(sum(listOf(number(0), negate(number(1)))), ZERO, max = true)
@@ -132,6 +137,24 @@ internal class NlExpressions(
             15 -> extremum(number(0), negate(number(0)), max = true)
             16 -> negate(number(0))
             35 -> lowering.conditional(frame.values[0].condition(), number(1), number(2))
+            39 -> {
+                val argument = number(0)
+                val log = function(TranscendentalFunction.LOG, argument)
+                val root = function(TranscendentalFunction.EXP, product(listOf(HALF, log)))
+                lowering.conditional(relation(argument, PolynomialRelation.EQ, ZERO), ZERO, root)
+            }
+
+            40, 45 -> {
+                val argument = number(0)
+                val direct = function(TranscendentalFunction.EXP, argument)
+                val reflected = function(TranscendentalFunction.EXP, negate(argument))
+                product(listOf(HALF, sum(listOf(direct, if (frame.opcode == 40) negate(reflected) else reflected))))
+            }
+
+            41 -> function(TranscendentalFunction.SIN, number(0))
+            43 -> function(TranscendentalFunction.LOG, number(0))
+            44 -> function(TranscendentalFunction.EXP, number(0))
+            46 -> function(TranscendentalFunction.COS, number(0))
             59 -> sum(frame.values.map { lowering.conditional(it.condition(), ONE, ZERO) })
             60 -> {
                 val target = number(0)
@@ -142,6 +165,11 @@ internal class NlExpressions(
 
             else -> frame.line.error("unsupported numeric NL operation ${frame.opcode}")
         }
+    }
+
+    private fun function(op: TranscendentalFunction, value: PolynomialExpression): PolynomialExpression {
+        hasNativeFunctions = true
+        return functions.function(op, value)
     }
 
     private fun extremum(left: PolynomialExpression, right: PolynomialExpression, max: Boolean): PolynomialExpression =
@@ -166,7 +194,8 @@ internal class NlExpressions(
             20, 71 -> or(frame.values.map(LocatedValue::condition))
             21, 70 -> and(frame.values.map(LocatedValue::condition))
             34 -> not(condition(0))
-            72 -> PolynomialRealLowering.conditional(condition(0), condition(1), condition(2))
+            72 -> if (hasNativeFunctions) functions.conditional(condition(0), condition(1), condition(2))
+            else PolynomialRealLowering.conditional(condition(0), condition(1), condition(2))
             73 -> equivalent(condition(0), condition(1))
             74 -> if (frame.values.size < 2) PolynomialRealFormula.Constant(true)
             else PolynomialDistinct(frame.values.map(LocatedValue::number))
@@ -199,3 +228,4 @@ private class LocatedValue(private val line: NlLine, private val value: Expressi
 
 private val ZERO = constant(BigFraction.ZERO)
 private val ONE = constant(BigFraction.ONE)
+private val HALF = constant(BigFraction.ofLong(2L).reciprocal())

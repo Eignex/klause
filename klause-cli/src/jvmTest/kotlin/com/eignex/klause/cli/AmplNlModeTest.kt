@@ -218,6 +218,46 @@ class AmplNlModeTest {
     }
 
     @Test
+    fun `a logarithm in an inactive NL branch should impose no domain restriction`() {
+        val file = File.createTempFile("klause-nl", ".nl").apply {
+            writeText(
+                """
+                g3 1 1 0
+                 1 1 0 0 1
+                 1 0
+                 0 0
+                 1 0 0
+                 0 0 0 1
+                 0 0 0 0 0
+                 0 0
+                 0 0
+                 0 0 0 0 0
+                C0
+                o35
+                o29
+                v0
+                n0
+                o43
+                v0
+                n7
+                r
+                4 7
+                b
+                4 0
+                """.trimIndent(),
+            )
+            deleteOnExit()
+        }
+
+        val output = captureStdout {
+            assertEquals(0, runCli(arrayOf("--exact", "-p", "1", "-e", "cp", file.absolutePath)))
+        }
+
+        assertTrue("s SATISFIABLE" in output.lines(), output)
+        assertTrue("v x0=0" in output.lines(), output)
+    }
+
+    @Test
     fun `native NL unboundedness should retain its verdict with a witness`() {
         val protocol = LinearSourceOutput(format = SourceFormat.AMPL_NL, analytic = true)
 
