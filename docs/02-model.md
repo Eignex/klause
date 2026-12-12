@@ -199,9 +199,12 @@ keeps the extremum leaf-enforced, so ties add no discrete assignments.
 
 ### Exact linear source relations
 
-`Linear`, `ReifiedLinear` and `ExactLinear` keep their terms in column order and
-sum repeated columns when constructing or remapping a row. Integer and real
-columns occupy separate namespaces. A binary64 coefficient retains its original
+`Linear`, `ReifiedLinear`, `ExactLinear` and `ExactLinearInterval` keep their terms
+in column order and sum repeated columns when constructing or remapping a row.
+Integer and real columns occupy separate namespaces. Structural hashing for exact
+comparisons and intervals orders remapped terms by namespace and full column ID,
+coalescing aliases and dropping zero sums. This also handles synthetic IDs used
+in symmetry refinement. A binary64 coefficient retains its original
 contributions when they share a column, so exact arithmetic reads the rational
 sum and source-tolerance checks keep the authored coefficient magnitudes.
 

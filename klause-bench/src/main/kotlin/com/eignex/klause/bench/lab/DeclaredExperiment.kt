@@ -92,7 +92,13 @@ internal object DeclaredExperiment {
             expected = expected,
             cohort = cohort,
             gaps = gaps,
+            sourceValidationRequested = sourceValidation(experiment),
         )
+    }
+
+    fun sourceValidation(experiment: JsonObject?): Boolean? {
+        val bench = experiment?.get("bench") as? JsonObject ?: return null
+        return text(bench, "sourceValidation")?.toBooleanStrict() ?: false
     }
 
     fun plan(text: String): List<BenchCase> =
@@ -156,6 +162,7 @@ internal object DeclaredExperiment {
         declaration: PairedAudit.Declaration,
         prepared: Set<String>?,
         executed: Boolean,
+        executedValidation: Boolean?,
         accepted: Boolean,
     ): DeclaredCoverage {
         val cohort = declaration.cohort?.let { cohort ->
@@ -174,6 +181,9 @@ internal object DeclaredExperiment {
             if (declaration.expected.isEmpty()) add("no request: arm treatments, revisions and cohort are undeclared")
             if (declaration.expected.isNotEmpty() && !executed) {
                 add("executed cases unavailable, so per-arm treatment values are unverified")
+            }
+            if (declaration.sourceValidationRequested != null && executedValidation == null) {
+                add("retained job unavailable, so source validation is unverified")
             }
             val unexecuted = retained.count { !it.executed }
             if (executed && unexecuted > 0) add("$unexecuted retained cases have no executed bench-case.json")

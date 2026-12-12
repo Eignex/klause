@@ -15,6 +15,7 @@ import com.eignex.klause.lp.engine.LpLayoutRemap
 import com.eignex.klause.lp.engine.LpModel
 import com.eignex.klause.lp.engine.LpPricingOptions
 import com.eignex.klause.lp.engine.LpSolveContext
+import com.eignex.klause.lp.engine.LpSolveStep
 import com.eignex.klause.lp.engine.LpVerdict
 import com.eignex.klause.lp.engine.solveAndCertify
 import com.eignex.klause.lp.hasCompleteLpCompletion
@@ -303,6 +304,12 @@ internal fun leafRealFeasibility(
         claim = if (objective == null) LpClaim.FEASIBLE_COMPLETION else LpClaim.ATTAINED_OPTIMUM,
         acceptFloatInfeasibility = toleranceCheck.permitsToleranceOptimum(),
     )
+    if (certified.verdict == LpVerdict.INFEASIBLE) {
+        val retry = toleranceCheck.openLeafToleranceSolve(
+            { sample }, cancellation, context, pricing, componentSplit, sink,
+        )
+        retry?.use { return (it.advance() as LpSolveStep.Completed).value }
+    }
     return relaxation.leafResult(certified, problem, objective, sample, sink)
         .checkedEncoding(encoded, sample, cancellation)
         .also { it.observeConsumption(sink) }
@@ -458,11 +465,10 @@ internal class LeafRealResult(
     // Whether an infeasibility refutation is the engine's numerical one, so no point within the source tolerance
     // completes the leaf either.
     val refutesWithinTolerance: Boolean = false,
-) {
     // Whether the reals are a float point that tolerance semantics accept rather than an exact completion.
-    val toleranceCompletion: Boolean
-        get() = verdict == LpVerdict.TOLERANCE_OPTIMUM || (verdict == LpVerdict.UNBOUNDED && exactReals == null)
-}
+    val toleranceCompletion: Boolean =
+        verdict == LpVerdict.TOLERANCE_OPTIMUM || (verdict == LpVerdict.UNBOUNDED && exactReals == null),
+)
 
 internal fun LeafRealResult.checkedEncoding(
     encoded: Problem,

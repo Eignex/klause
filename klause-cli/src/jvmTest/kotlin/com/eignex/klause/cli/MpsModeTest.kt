@@ -26,6 +26,40 @@ class MpsModeTest {
     }
 
     @Test
+    fun `default MPS presolve should solve a ranged row over symmetric integer columns`() {
+        val source = File.createTempFile("mps-ranged-symmetry", ".mps").apply {
+            writeText(
+                """
+                NAME BAND
+                ROWS
+                 L BAND
+                 G FLOOR
+                COLUMNS
+                 M0 'MARKER' 'INTORG'
+                 X BAND 1
+                 Y BAND 1
+                 M1 'MARKER' 'INTEND'
+                 R FLOOR 1
+                RHS
+                 RHS BAND 5
+                RANGES
+                 RG BAND 1
+                BOUNDS
+                 UP B X 5
+                 UP B Y 5
+                 UP B R 1
+                ENDATA
+                """.trimIndent(),
+            )
+            deleteOnExit()
+        }
+
+        val text = captureStdout { assertEquals(0, runCli(arrayOf("-p", "1", source.absolutePath))) }
+
+        assertTrue("s SATISFIABLE" in text.lines(), text)
+    }
+
+    @Test
     fun `disabled source templates should preserve prepared MPS search results`() {
         val relative = "klause-bench/smoke-corpus/lp-component-split/cover-2x3.mps"
         val source = listOf(File(relative), File("../$relative")).first { it.isFile }
@@ -141,6 +175,79 @@ class MpsModeTest {
 
             assertTrue("s UNSATISFIABLE" in text.lines(), text)
             if (!exact) assertTrue("MPS numerical status under configured tolerances" in text, text)
+        }
+    }
+
+    @Test
+    fun `a numerical MPS leaf should complete overlapping source tolerance bands`() {
+        val text = toleranceBandLeaf("1.000000075", "0.999999925")
+
+        assertTrue("s SATISFIABLE" in text.lines(), text)
+        val value = text.lines().single { it.startsWith("v ") }.substringAfter("R=").toDouble()
+        assertTrue(value in (1.000000075 - 1e-7)..(0.999999925 + 1e-7), text)
+    }
+
+    @Test
+    fun `a numerical MPS leaf should find an interior point when band endpoints round outward`() {
+        val text = toleranceBandLeaf("1.250000075", "1.249999925")
+
+        assertTrue("s SATISFIABLE" in text.lines(), text)
+    }
+
+    @Test
+    fun `a numerical MPS leaf should pin the integer used by the tolerance rows`() {
+        val text = toleranceBandLeaf("1.000000075", "0.999999925", mixedRows = true)
+
+        assertTrue("s SATISFIABLE" in text.lines(), text)
+    }
+
+    @Test
+    fun `a numerical MPS leaf should refute separated source tolerance bands`() {
+        val text = toleranceBandLeaf("1.000000125", "0.999999875")
+
+        assertTrue("s UNSATISFIABLE" in text.lines(), text)
+    }
+
+    @Test
+    fun `an exact MPS leaf should refute overlapping numerical tolerance bands`() {
+        val text = toleranceBandLeaf("1.000000075", "0.999999925", exact = true)
+
+        assertTrue("s UNSATISFIABLE" in text.lines(), text)
+    }
+
+    @Test
+    fun `a numerical MPS real objective should keep the recovered leaf incumbent`() {
+        val text = toleranceBandLeaf("1.000000075", "0.999999925", optimize = true)
+
+        assertTrue("s SATISFIABLE" in text.lines(), text)
+    }
+
+    private fun toleranceBandLeaf(
+        lower: String,
+        upper: String,
+        exact: Boolean = false,
+        optimize: Boolean = false,
+        mixedRows: Boolean = false,
+    ): String {
+        val source = File.createTempFile("mps-tolerance-band-leaf", ".mps").apply {
+            val costRow = if (optimize) " N COST\n" else ""
+            val costTerm = if (optimize) " R COST 1\n" else ""
+            val integerTerms = if (mixedRows) "FLOOR 1 CEILING 1" else "FLOOR 0"
+            val fixedInteger = if (mixedRows) 0 else 1
+            writeText(
+                "ROWS\n$costRow G FLOOR\n L CEILING\nCOLUMNS\n M0 'MARKER' 'INTORG'\n I $integerTerms\n" +
+                    " M1 'MARKER' 'INTEND'\n R FLOOR 1 CEILING 1\n$costTerm" +
+                    "RHS\n RHS FLOOR $lower CEILING $upper\nBOUNDS\n FX B I $fixedInteger\nENDATA\n",
+            )
+            deleteOnExit()
+        }
+        val tolerance = if (exact) arrayOf("--exact") else arrayOf(
+            "--source-absolute-tolerance", "1e-7", "--source-relative-tolerance", "0",
+            "--source-tolerance-envelope", "false",
+        )
+        return captureStdout {
+            assertEquals(0, runCli(arrayOf("-e", "cp", "-p", "1", "--param", "bt-arm=first-fail",
+                "--param", "arms=1", "--param", "node-limit=100", *tolerance, source.absolutePath)))
         }
     }
 

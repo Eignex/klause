@@ -16,6 +16,8 @@ internal class LpSolveSession(
     private val queryOwner = context.onQuery?.let { Any() }
     private var querySequence = 0L
 
+    val lastSolveWork: Long get() = solver?.lastMetrics?.workOps ?: 0L
+
     fun solve(
         model: LpModel,
         cancellation: ExecutionControl = ExecutionControl.Never,
