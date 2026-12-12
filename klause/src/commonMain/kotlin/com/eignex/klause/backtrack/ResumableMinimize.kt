@@ -638,7 +638,7 @@ internal class ResumableMinimize(
             branching = CpBranching.None,
         ).also {
             it.conflictStats = sink.ca
-            it.useClauseForLateIntegerCascade = false
+            it.useClauseForLateIntegerCascade = solver.scopeFirstIntegerRow && !rebindable && params.integerRowAdmission
             it.session.explanationState.integerCascadeTrace = solver.integerCascadeObservation?.let { emit ->
                 com.eignex.klause.propagation.IntegerCascadeTrace({ work }, emit)
             }
