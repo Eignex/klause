@@ -175,14 +175,12 @@ class LinearSourceExecutionTest {
     }
 
     @Test
-    fun `numerical mixed MPS admits witness only repair with an explicit LP limit`() {
+    fun `numerical MPS admits witness only repair for a continuous objective backing`() {
+        val coefficient = assertNotNull(BigFraction.ofDouble(3e-9))
         val source = LinearSourceProblem(
-            listOf(LinearSourceVariable("x", true, SemanticRational.ZERO, SemanticRational.ONE),
-                LinearSourceVariable("r", false, SemanticRational.ZERO, SemanticRational.ONE)),
-            listOf(LinearSourceRow(listOf(LinearSourceTerm(0, SemanticRational.ONE),
-                LinearSourceTerm(1, SemanticRational.ONE)),
-                lower = SemanticRational.of(BIG_ONE, bigIntOf(2)))),
-            LinearSourceObjective(listOf(LinearSourceTerm(0, SemanticRational.ONE))),
+            listOf(LinearSourceVariable("x", true, SemanticRational.ZERO, SemanticRational.ONE)),
+            emptyList(),
+            LinearSourceObjective(listOf(LinearSourceTerm(0, SemanticRational.of(coefficient.num, coefficient.den)))),
             SourceSemantics(SourceFormat.MPS, feasibilityTolerance = SourceTolerance(
                 absolute = SemanticRational.of(BIG_ONE, bigIntOf(10_000_000)))).resolve(),
         )
