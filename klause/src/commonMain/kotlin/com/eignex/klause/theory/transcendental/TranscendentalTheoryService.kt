@@ -223,7 +223,7 @@ internal class TranscendentalTheoryService(
         cutoff: TranscendentalFormula.Atom?,
     ): QfNraQuery {
         val algebraic = cutoff?.takeIf { condition.objective?.hasNonrationalCutoff == true }?.let {
-            algebraicObjectiveCutoff(it, source.numericCount, transcendental)
+            algebraicObjectiveCutoff(it, source.formula, source.numericCount, transcendental)
         }
         val constraints = listOfNotNull(polynomialProposal(formula, transcendental), algebraic?.formula)
         return QfNraQuery(

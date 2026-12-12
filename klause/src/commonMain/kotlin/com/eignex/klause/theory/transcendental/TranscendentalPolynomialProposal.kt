@@ -50,14 +50,33 @@ internal class PolynomialObjectiveCutoff(val formula: PolynomialRealFormula, val
 
 internal fun algebraicObjectiveCutoff(
     cutoff: TranscendentalFormula.Atom,
+    source: TranscendentalFormula,
     sourceCoordinates: Int,
     arithmetic: TranscendentalArithmetic,
 ): PolynomialObjectiveCutoff? {
     require(cutoff.relation == PolynomialRelation.LT || cutoff.relation == PolynomialRelation.GT)
     val applications = cutoff.comparedApplications()
     val roots = AlgebraicCutoffRoots(sourceCoordinates, arithmetic)
-    val left = polynomial(applications?.left ?: cutoff.left, arithmetic, roots::coordinate) ?: return null
-    val right = polynomial(applications?.right ?: cutoff.right, arithmetic, roots::coordinate) ?: return null
+    val required by lazy { source.requiredAtoms(arithmetic::step) { true }.toHashSet() }
+    fun operand(expression: TranscendentalExpression): PolynomialExpression? {
+        var evaluated = expression
+        while (evaluated is TranscendentalExpression.Conditional) {
+            arithmetic.step()
+            val selected = when (val condition = evaluated.condition) {
+                is TranscendentalFormula.Constant -> condition.value
+                is TranscendentalFormula.Atom -> if (condition in required) true else break
+                is TranscendentalFormula.Not -> {
+                    val atom = condition.operand as? TranscendentalFormula.Atom ?: break
+                    if (atom in required) false else break
+                }
+                else -> break
+            }
+            evaluated = if (selected) evaluated.whenTrue else evaluated.whenFalse
+        }
+        return polynomial(evaluated, arithmetic, roots::coordinate)
+    }
+    val left = operand(applications?.left ?: cutoff.left) ?: return null
+    val right = operand(applications?.right ?: cutoff.right) ?: return null
     if (roots.count == sourceCoordinates) return null
     val relations = roots.relations
     if (applications?.function == TranscendentalFunction.LOG) {
