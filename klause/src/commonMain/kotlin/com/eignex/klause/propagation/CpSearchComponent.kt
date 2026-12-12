@@ -678,8 +678,10 @@ class CpSearchComponent(
         return 0
     }
 
-    private inner class CpLearnedConflict(private val learned: ConflictAnalyzer.AnalysisResult.LearnedConstraint) :
-        SearchLearnedConflict {
+    private inner class CpLearnedConflict(
+        private val learned: ConflictAnalyzer.AnalysisResult.LearnedConstraint,
+        private val previousRecoveryWasInteger: Boolean = false,
+    ) : SearchLearnedConflict {
         private val factorFamilies = session.explanationState.factorAttribution?.analysisFamilies ?: 0
         override val decisionLevel: Int get() = sharedLevelForNative(learned.backjumpLevel)
         override val lbd: Int get() = learned.lbd
@@ -730,7 +732,7 @@ class CpSearchComponent(
                 is PropagationResult.Unsat -> {
                     cascadeConflictObserver?.invoke(result)
                     val nextNative = result.learnedClause as? ConflictAnalyzer.AnalysisResult.LearnedConstraint
-                    val next = if (useClauseForIntegerCascade &&
+                    val next = if (useClauseForIntegerCascade && previousRecoveryWasInteger &&
                         learned is ConflictAnalyzer.AnalysisResult.LearnedIntegerRow &&
                         nextNative is ConflictAnalyzer.AnalysisResult.LearnedIntegerRow
                     ) {
@@ -740,7 +742,9 @@ class CpSearchComponent(
                     when {
                         next == null -> SearchLearnedConflictResult.Chronological
                         next.backjumpLevel == 0 && next.isContradiction -> SearchLearnedConflictResult.Exhausted
-                        else -> SearchLearnedConflictResult.Backjump(CpLearnedConflict(next))
+                        else -> SearchLearnedConflictResult.Backjump(CpLearnedConflict(
+                            next, previousRecoveryWasInteger = learned is ConflictAnalyzer.AnalysisResult.LearnedIntegerRow,
+                        ))
                     }
                 }
             }
