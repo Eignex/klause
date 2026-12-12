@@ -6,7 +6,7 @@ import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
 import kotlin.test.assertIs
 
-class RationalPowerSourceValidationTest {
+class RationalPowerCheckTest {
     @Test
     fun `a wide dyadic exponent should accept a point within the absolute band`() {
         val exponent = requireNotNull(BigFraction.ofDouble(0.1))
