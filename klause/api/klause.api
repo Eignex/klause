@@ -2848,6 +2848,27 @@ public final class com/eignex/klause/formats/json/ProblemJson$Companion {
 	public final fun getDefault ()Lcom/eignex/klause/formats/json/ProblemJson;
 }
 
+public final class com/eignex/klause/formats/lp/Lp {
+	public static final field INSTANCE Lcom/eignex/klause/formats/lp/Lp;
+	public final fun parse (Lcom/eignex/util/io/CharSource;Lcom/eignex/klause/ir/SemanticOverrides;)Lcom/eignex/klause/formats/lp/LpModel;
+	public final fun parse (Ljava/lang/String;Lcom/eignex/klause/ir/SemanticOverrides;)Lcom/eignex/klause/formats/lp/LpModel;
+	public static synthetic fun parse$default (Lcom/eignex/klause/formats/lp/Lp;Lcom/eignex/util/io/CharSource;Lcom/eignex/klause/ir/SemanticOverrides;ILjava/lang/Object;)Lcom/eignex/klause/formats/lp/LpModel;
+	public static synthetic fun parse$default (Lcom/eignex/klause/formats/lp/Lp;Ljava/lang/String;Lcom/eignex/klause/ir/SemanticOverrides;ILjava/lang/Object;)Lcom/eignex/klause/formats/lp/LpModel;
+}
+
+public final class com/eignex/klause/formats/lp/LpFormatException : com/eignex/klause/formats/FormatException {
+	public fun <init> (Ljava/lang/String;)V
+}
+
+public final class com/eignex/klause/formats/lp/LpKt {
+	public static final fun getLpSemantics ()Lcom/eignex/klause/ir/SourceSemantics;
+}
+
+public final class com/eignex/klause/formats/lp/LpModel {
+	public final fun getRowNames ()Ljava/util/List;
+	public final fun getSource ()Lcom/eignex/klause/ir/LinearSourceProblem;
+}
+
 public final class com/eignex/klause/formats/minizinc/OznParseException : com/eignex/klause/formats/FormatException {
 	public fun <init> (Ljava/lang/String;)V
 }
@@ -4712,6 +4733,7 @@ public final class com/eignex/klause/ir/SourceFormat : java/lang/Enum {
 	public static final field DIMACS Lcom/eignex/klause/ir/SourceFormat;
 	public static final field FLATZINC Lcom/eignex/klause/ir/SourceFormat;
 	public static final field IR Lcom/eignex/klause/ir/SourceFormat;
+	public static final field LP Lcom/eignex/klause/ir/SourceFormat;
 	public static final field MPS Lcom/eignex/klause/ir/SourceFormat;
 	public static final field OPB Lcom/eignex/klause/ir/SourceFormat;
 	public static final field SCHEMA Lcom/eignex/klause/ir/SourceFormat;
