@@ -10,6 +10,13 @@ internal sealed interface LinearSourceExtension {
         val upper: SemanticRational?,
     ) : LinearSourceExtension
 
+    class Complementarity(
+        val column: Int,
+        val body: Int,
+        val lower: SemanticRational?,
+        val upper: SemanticRational?,
+    ) : LinearSourceExtension
+
     class Extremum(
         val result: Int,
         val operands: List<Operand>,

@@ -23,6 +23,21 @@ import kotlin.test.assertTrue
 
 class LinearSourceRecessionTest {
     @Test
+    fun `a fixed complementarity coordinate should admit a ray crossing the body sign`() {
+        val bound = SemanticRational.ofLong(2)
+        val source = LinearSourceProblem(
+            listOf(LinearSourceVariable("x", false, bound, bound), LinearSourceVariable("y", false)),
+            emptyList(), LinearSourceObjective(listOf(term(1, 1, 1))),
+            lpSemantics.resolve(SemanticOverrides(feasibilityTolerance = SourceTolerance())), emptySet(),
+            listOf(LinearSourceExtension.Complementarity(0, 1, bound, bound)),
+        )
+        val base = witness(source, BigFraction.ofLong(2), BigFraction.ONE)
+
+        assertTrue(checkLinearSourceRecession(base, listOf(BigFraction.ZERO, BigFraction.MINUS_ONE),
+            ExecutionControl.Never))
+    }
+
+    @Test
     fun `a decimal ray keeping every enforced row should prove recession`() {
         val source = LinearSourceProblem(
             listOf(LinearSourceVariable("x", false, lower = SemanticRational.ZERO),

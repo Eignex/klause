@@ -115,12 +115,6 @@ private fun NlComplementarity.lower(
 ): PolynomialRealFormula {
     val lowerBound = declaration.lower?.fraction()
     val upperBound = declaration.upper?.fraction()
-    if (lower != (lowerBound != null) || upper != (upperBound != null)) {
-        throw AmplNlFormatException("complementarity flags disagree with the bounds on '${declaration.name}'")
-    }
-    if (lowerBound != null && lowerBound == upperBound) {
-        throw AmplNlFormatException("complementarity with a fixed variable is unsupported")
-    }
     val x = variable(column)
     val active = ArrayList<PolynomialRealFormula>(3)
     lowerBound?.let {

@@ -130,8 +130,9 @@ selects the reader by `.nl` or `--format nl`.
 
 Affine sources use the linear source pipeline. Polynomial bodies, logical
 constraints, common expressions, piecewise-linear terms and complementarity use the
-canonical polynomial
-source. Square root uses a nonnegative coordinate whose square equals its
+canonical polynomial source. Complementarity at coincident variable bounds
+accepts either sign of the algebraic body while keeping its domain active.
+Square root uses a nonnegative coordinate whose square equals its
 operand. Exponential, logarithmic, trigonometric and hyperbolic functions supported
 by the real-function theory capture the same expression graph. An evaluated quotient
 links a private coordinate to its numerator and nonzero denominator. A negative
@@ -145,13 +146,15 @@ Function objectives use a private real coordinate linked to the source expressio
 Binary floating-point values retain their encoded precision in either byte order.
 The `z` and `h` encodings use 16-bit operation codes. The `h` reader checks its
 64-bit coordinate indices and dimensions against the model's representable range.
-With a positive feasibility tolerance, polynomial expressions, quotients and
-common definitions use shared quadratic lifting and float LP decisions. A
+With a positive feasibility tolerance, polynomial expressions, quotients,
+complementarity and common definitions use shared quadratic lifting and float LP decisions. A
 quotient in an evaluated expression introduces a hard reciprocal relation
 that excludes a zero divisor. Source row sides receive the configured
 tolerance. Witness checks evaluate the hard definitions from the reported
-variables and check the original rows and objective. Logical rows,
-conditionals, complementarity, analytic functions and other guarded domains
+variables and check the original rows and objective. Complementarity chooses
+an active variable bound with the corresponding body sign or a zero body.
+It uses the declaration tolerance at an endpoint and checks the body in its
+own units. Logical rows, conditionals, analytic functions and other guarded domains
 require zero feasibility tolerance. Unsupported expression operations and
 unsupported suffixes are input errors.
 

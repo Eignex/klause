@@ -25,6 +25,9 @@ internal fun LinearSourceProblem.extensionViolation(
             is LinearSourceExtension.SemiRange -> extension.violation(values[extension.column], absolute, relative)
                 ?: return null
 
+            is LinearSourceExtension.Complementarity -> extension.violation(values, absolute, relative)
+                ?: return null
+
             is LinearSourceExtension.Extremum -> extension.violation(values, absolute, relative, stopped)
                 ?: return null
             is LinearSourceExtension.AbsoluteSum -> extension.violation(values, absolute, relative, stopped)
@@ -149,6 +152,9 @@ internal fun LinearSourceProblem.extensionsPermitRecession(
             }
             is LinearSourceExtension.BooleanFold -> true
 
+            is LinearSourceExtension.Complementarity -> extension.permitsRecession(base, direction, zeroSlack,
+                relative)
+
             is LinearSourceExtension.SemiRange -> when (direction[extension.column].signum()) {
                 -1 -> extension.lower == null
                 1 -> extension.upper == null
@@ -156,6 +162,48 @@ internal fun LinearSourceProblem.extensionsPermitRecession(
             }
         }
     }
+}
+
+private fun LinearSourceExtension.Complementarity.violation(
+    values: List<BigFraction>,
+    absolute: BigFraction,
+    relative: BigFraction,
+): BigFraction? {
+    val value = values[column]
+    val activity = values[body]
+    var best: BigFraction? = null
+    fun admit(bound: BigFraction, endpoint: BigFraction, missedSign: BigFraction) {
+        if (!withinBound(bound, endpoint, absolute, relative) ||
+            (missedSign > absolute && relative < BigFraction.ONE)
+        ) return
+        val missed = if (endpoint > missedSign) endpoint else missedSign
+        if (best?.let { missed < it } != false) best = missed
+    }
+    admit(BigFraction.ZERO, BigFraction.ZERO, activity.magnitude())
+    lower?.fraction()?.let { admit(it, (value - it).positivePart(), activity.negated().positivePart()) }
+    upper?.fraction()?.let { admit(it, (it - value).positivePart(), activity.positivePart()) }
+    return best
+}
+
+private fun LinearSourceExtension.Complementarity.permitsRecession(
+    base: List<BigFraction>,
+    direction: List<BigFraction>,
+    absolute: BigFraction,
+    relative: BigFraction,
+): Boolean {
+    val activity = base[body]
+    val activityDirection = direction[body].signum()
+    if (relative >= BigFraction.ONE || (activityDirection == 0 && activity.magnitude() <= absolute)) return true
+    val value = base[column]
+    val valueDirection = direction[column].signum()
+    val lowerBound = lower?.fraction()
+    val upperBound = upper?.fraction()
+    val atLower = lowerBound != null && withinBound(lowerBound, (value - lowerBound).positivePart(), absolute, relative)
+    val atUpper = upperBound != null && withinBound(upperBound, (upperBound - value).positivePart(), absolute, relative)
+    if (atLower && atUpper && valueDirection == 0) return true
+    val lowerRay = atLower && valueDirection <= 0 && activityDirection >= 0 && activity >= absolute.negated()
+    val upperRay = atUpper && valueDirection >= 0 && activityDirection <= 0 && activity <= absolute
+    return lowerRay || upperRay
 }
 
 private fun SemanticRational.fraction(): BigFraction = BigFraction.of(numerator, denominator)
