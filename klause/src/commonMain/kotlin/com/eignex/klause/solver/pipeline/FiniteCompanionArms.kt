@@ -174,7 +174,7 @@ internal class FiniteCompanionArms private constructor(
                 requirements.toString(), declines, selected = declines.isEmpty()))
             if (declines.isNotEmpty()) return null
             return NumericalRepairArm(problem, requireNotNull(objective), params, cancellation, requirements,
-                accept, scenario.companionAfterIncumbent, controls)
+                accept, scenario.companionAfterIncumbent, scenario.maxSliceWork, controls)
         }
 
         private fun reportAdmission(
@@ -205,6 +205,7 @@ private class NumericalRepairArm(
     private val requirements: com.eignex.klause.portfolio.WorkerRequirements,
     private val accept: (Sample, ExecutionControl) -> Boolean,
     private val afterIncumbent: Boolean,
+    private val maximumSliceWork: Long,
     private val controls: FiniteCompanionControls,
 ) {
     val incumbents = PortfolioIncumbents.exact(objective)
@@ -219,7 +220,7 @@ private class NumericalRepairArm(
                 cancellation = cancellation or params.cancellation or slot.cancellation,
                 sourceLpWorkLimit = requireNotNull(cost.lpWorkLimit),
                 sourceLpAllocationLimit = requireNotNull(cost.allocationLimit))
-            val repair = NumericalJointRepair(model, objective, limits, accept) {
+            val repair = NumericalJointRepair(model, objective, limits, accept, maximumSliceWork) {
                 incumbents.exchange.current()?.assignment
             }
             val label = FiniteCompanionArms.JOINT_REPAIR
