@@ -405,7 +405,7 @@ klause-generated-3843-v2/lineage-b
 
 # #3828 first use covers two independent component presolve families and their related encodings.
 # Reservation: https://github.com/Eignex/klause/pull/4750
-# Scope: https://github.com/Eignex/klause/issues/3828#issuecomment-7653502809
-# Protocol freeze SHA-256: 8139d73a8d74150ffa78ffc8cb7c29375ec23ddd74bc9b8634875df202e6b829
+# Scope: https://github.com/Eignex/klause/issues/3828#issuecomment-7653626977
+# Protocol freeze SHA-256: b9acc4a61ce8f824762c9214b160203b816600a18f3005aabf48fca6dc2a0188
 klause-generated-3828-v1/folio-lines
 klause-generated-3828-v1/district-spectrum
