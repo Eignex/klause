@@ -45,8 +45,7 @@ internal fun LpEngine.tryIndependentRootLp(
     if (allowance.iterations < 2) return null
     val containingWork = rootPumpRemainingWork() ?: return null
     // Keep an ordinary solve available if admission, a child solve or the parent check declines.
-    val offer = minOf(containingWork, workLimit.takeIf { it > 0L } ?: containingWork,
-        cancellation.admission?.quotaAvailable ?: containingWork) / 2L
+    val offer = minOf(containingWork, cancellation.admission?.quotaAvailable ?: containingWork, 64_000_000L) / 4L
     if (offer <= model.extent() * LpNodeOverhead.BUILD || cancellation()) return null
     val preparation = componentReusePreparationWork(offer / 2L)
     // Discovery, child materialization, setup and stitching each traverse the projected layout.
