@@ -111,9 +111,11 @@ internal class HarvestSourceComponents(
             numIntVars = group.ints.size,
             intDomains = Array(group.ints.size) { source.finiteIntDomain(group.ints[it]) },
             factors = Array(indices.size) { source.factors[indices[it]].remap(mapping) },
-            modelBounds = IntBounds.fromFiniteBounds(
+            modelBounds = IntBounds.fromModelBounds(
                 LongArray(group.ints.size) { source.intBounds.lower(group.ints[it]) },
                 LongArray(group.ints.size) { source.intBounds.upper(group.ints[it]) },
+                openLo = null,
+                openHi = null,
             ),
             settings = source.settings,
             semantics = source.semantics,
