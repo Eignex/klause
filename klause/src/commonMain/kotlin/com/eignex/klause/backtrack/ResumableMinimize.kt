@@ -523,7 +523,9 @@ internal class ResumableMinimize(
 
     private lateinit var cp: CpSearchComponent
     private val session: PropagationSession get() = cp.session
-    private val selectorSliceTrace = solver.selectorSliceObservation?.let { SelectorSliceTrace({ session }, { work }, it) }
+    private val selectorSliceTrace = solver.selectorSliceObservation?.let {
+        SelectorSliceTrace({ session }, { work }, slice::extendObservedAllowance, it)
+    }
     private val restart = RestartSchedule.from(params)
     private var decisionLimit = minOf(params.maxDecisions, params.maxInstructions ?: Long.MAX_VALUE)
     private lateinit var brancher: BacktrackBrancher

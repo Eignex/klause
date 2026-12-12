@@ -7,6 +7,7 @@ import com.eignex.klause.propagation.PropagationSession
 internal class SelectorSliceTrace(
     private val session: () -> PropagationSession,
     private val work: () -> Long,
+    private val extendAllowance: (Long) -> Unit,
     private val emit: (String) -> Unit,
 ) {
     private val events = ArrayList<String>()
@@ -15,6 +16,8 @@ internal class SelectorSliceTrace(
     private var omitted = 0
     private var observedBoundary = false
     private var observedSiblingRow = false
+    private var observedRestart = false
+    private var offer = 0L
 
     fun suppressObservedRow(learned: ConflictAnalyzer.AnalysisResult.LearnedIntegerRow): Boolean {
         if (!observing) return false
@@ -48,8 +51,22 @@ internal class SelectorSliceTrace(
     fun begin(offer: Long): Boolean {
         if (complete) return false
         observing = true
+        this.offer = offer
         record("begin") { "offer=$offer ${rowUse()}" }
         return true
+    }
+
+    fun restart(decisions: Long) {
+        record("restart") { "$decisions" }
+        if (!observing || !observedSiblingRow || observedRestart || offer != 5000L || decisions != 200L) return
+        val native = session()
+        if (native.decisionLevel != 0 || native.explanationState.undoTop != 0 ||
+            work() != 850L || native.work != 1274234L
+        ) return
+        observedRestart = true
+        val extra = 0L
+        extendAllowance(extra)
+        record("restart-allowance") { "extra=$extra" }
     }
 
     fun end() {

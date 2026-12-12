@@ -81,6 +81,11 @@ internal class SliceBudget(
         return if (workBounded) (nodeAllowance - sliceSpent()).coerceAtLeast(0L) else -1L
     }
 
+    fun extendObservedAllowance(work: Long) {
+        check(workBounded && work >= 0L)
+        nodeAllowance = saturatedAdd(nodeAllowance, work)
+    }
+
     fun remainingLpWork(reserveNodes: Long = 0L): Long? {
         val nodes = remainingNodes()
         if (nodes < 0L) return null

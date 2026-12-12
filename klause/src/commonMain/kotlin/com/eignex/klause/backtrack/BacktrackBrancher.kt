@@ -184,7 +184,7 @@ internal class BacktrackBrancher(
     }
 
     override fun onRestart(decisions: Long) {
-        selectorSliceTrace?.record("restart") { "$decisions" }
+        selectorSliceTrace?.restart(decisions)
         branching.onRestart()
         variables.onRestart()
         values.onRestart()
