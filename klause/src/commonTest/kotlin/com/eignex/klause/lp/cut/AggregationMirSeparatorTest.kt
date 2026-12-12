@@ -95,4 +95,41 @@ class AggregationMirSeparatorTest {
         val (cuts, _) = separate(p, obj) ?: error("LP should solve")
         assertTrue(cuts.isEmpty())
     }
+
+    @Test
+    fun `half cut reversal preserves the equality witness at the signed limit`() {
+        val witness = 1L shl 62
+        val p = Problem(
+            numBoolVars = 0,
+            numIntVars = 1,
+            intDomains = arrayOf(IntDomain(0L, witness)),
+            factors = arrayOf<Factor>(Linear(longArrayOf(-2L), intArrayOf(0), LinearOp.EQ, Long.MIN_VALUE)),
+        )
+        val session = PropagationSession(p)
+        val rel = CpToLpRelaxation(p, LinearObjective(intCoefficients = longArrayOf(1L))).build(session)
+        val primal = DoubleArray(rel.model.n)
+        primal[rel.intColOf[0]] = witness.toDouble()
+
+        val cuts = AggregationMirSeparator().separate(CutContext(p, rel, primal, session))
+
+        assertTrue(cuts.isEmpty())
+    }
+
+    @Test
+    fun `half cut shift preserves the upper boundary witness at the signed limit`() {
+        val p = Problem(
+            numBoolVars = 0,
+            numIntVars = 1,
+            intDomains = arrayOf(IntDomain(-(1L shl 62), 0L)),
+            factors = arrayOf<Factor>(Linear(longArrayOf(2L), intArrayOf(0), LinearOp.LE, 0L)),
+        )
+        val obj = LinearObjective(intCoefficients = longArrayOf(-1L))
+        val session = PropagationSession(p)
+        val rel = CpToLpRelaxation(p.withFactors(emptyList()), obj).build(session)
+        val primal = DoubleArray(rel.model.n)
+
+        val cuts = AggregationMirSeparator().separate(CutContext(p, rel, primal, session))
+
+        assertTrue(cuts.isEmpty())
+    }
 }

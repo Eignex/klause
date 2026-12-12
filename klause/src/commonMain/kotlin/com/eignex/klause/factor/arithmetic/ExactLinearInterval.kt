@@ -4,6 +4,7 @@ import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.FactorKind
 import com.eignex.klause.ir.IntegerConstants
 import com.eignex.klause.ir.IntegralConstants
+import com.eignex.klause.ir.KeySink
 import com.eignex.klause.ir.LinearForm
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.LinearRow
@@ -16,6 +17,8 @@ import com.eignex.klause.ir.VarRemap
 import com.eignex.klause.ir.WideConstants
 import com.eignex.klause.ir.WideConsts
 import com.eignex.klause.ir.constsOf
+import com.eignex.klause.ir.hashRemappedKey
+import com.eignex.klause.ir.materializeKey
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigFraction
@@ -106,23 +109,22 @@ internal class ExactLinearInterval private constructor(
         lowerDivisor to upperDivisor,
     )
 
-    override fun structuralKey(): StructuralKey = StructuralKey.of(FactorKind.LINEAR_INTERVAL) {
-        fun scalar(value: BigInt?) {
-            bool(value != null)
-            if (value != null) {
-                val digits = value.toString()
-                ints(IntArray(digits.length) { digits[it].code })
-            }
+    override fun structuralKey(): StructuralKey = materializeKey(FactorKind.LINEAR_INTERVAL) { emitKey(it, null) }
+
+    override fun remapStructuralHash(mapping: VarRemap): Int =
+        hashRemappedKey(FactorKind.LINEAR_INTERVAL, mapping) { emitKey(it, mapping) }
+
+    private val keyTerms by lazy { ExactLinearKeyTerms(references, ::coefficient) }
+    private val keyScalars by lazy {
+        listOf(interval.lower, interval.upper, lowerDivisor, upperDivisor).map { it?.let(::exactLinearKeyDigits) }
+    }
+
+    internal fun emitKey(sink: KeySink, mapping: VarRemap?) {
+        for (digits in keyScalars) {
+            sink.bool(digits != null)
+            if (digits != null) sink.constInts(digits)
         }
-        scalar(interval.lower)
-        scalar(interval.upper)
-        scalar(lowerDivisor)
-        scalar(upperDivisor)
-        int(size)
-        for (index in references.indices) {
-            int(ref(index))
-            scalar(coefficient(index))
-        }
+        keyTerms.emit(sink, mapping)
     }
 
     companion object {
