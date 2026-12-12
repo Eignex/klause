@@ -156,6 +156,18 @@ class StructuralReductionTest {
     }
 
     @Test
+    fun `a rewrite requiring an excluded value should refute the finite model`() {
+        val factor = Element(idx = 0, result = 1, arr = longArrayOf(42), arrIsVars = false, indexOffset = 1)
+        val problem = BakedProblem(
+            0, 2, arrayOf(IntDomain(0, 2).excludeValue(1), IntDomain(40, 45)), listOf(factor), alreadyFolded = true,
+        )
+
+        val delta = StructuralReduction.reduce(problem)
+
+        assertTrue(delta.infeasible)
+    }
+
+    @Test
     fun `interrupted replacement collection should publish no partial rewrite`() {
         for (source in listOf(true, false)) {
             var reads = 0

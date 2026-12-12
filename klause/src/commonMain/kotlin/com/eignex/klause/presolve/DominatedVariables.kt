@@ -41,30 +41,15 @@ internal object DominatedVariables {
         objectiveBoolCoeffs: Map<Int, Long> = emptyMap(),
         cancellation: ExecutionControl = ExecutionControl.Never,
     ): PassDelta {
-        if (cancellation()) return PassDelta()
-        val safety = scanSafety(problem)
-        // Allocated on the first pin: most rounds on a wide model pin nothing, and staying null keeps a
-        // bool-only fixing a pure-add delta.
+        val root = problem.rootIntDomainsInPlace
         var domains: Array<IntDomain>? = null
-        fun pin(v: Int, value: Long) {
-            val target = domains ?: problem.rootIntDomains().also { domains = it }
+        val extra = fix(
+            problem, ColumnRanges.of(root), objectiveIntCoeffs, objectiveBoolCoeffs, cancellation,
+        ) { v, value ->
+            val target = domains ?: root.copyOf().also { domains = it }
             target[v] = IntDomain(value, value)
         }
-        for (v in 0 until problem.numIntVars) {
-            if (!safety.pinnable(v)) continue
-            val d = problem.rootIntDomain(v)
-            if (d.min == d.max) continue // already fixed
-            val c = objectiveIntCoeffs[v] ?: 0L
-            when {
-                safety.downSafe[v] && c >= 0L -> pin(v, d.min)
-                safety.upSafe[v] && c <= 0L -> pin(v, d.max)
-            }
-        }
-        val extra = safety.boolPins(objectiveBoolCoeffs) +
-            CoverColumnDominance.pins(problem, objectiveBoolCoeffs, cancellation)
-        val pinned = domains
-        if (pinned == null && extra.isEmpty()) return PassDelta()
-        return PassDelta(addedFactors = extra, domains = pinned)
+        return PassDelta(addedFactors = extra, domains = domains)
     }
 
     // The safety scan reads no domain, so a column open on the other side still pins. A column open on its
@@ -77,39 +62,45 @@ internal object DominatedVariables {
         objectiveBoolCoeffs: Map<Int, Long> = emptyMap(),
         cancellation: ExecutionControl = ExecutionControl.Never,
     ): SourceDelta {
-        if (cancellation()) return SourceDelta()
-        val safety = scanSafety(problem)
         val bounds = problem.intBounds
-        // Allocated on the first pin: most rounds on a wide model pin nothing.
         var tightening: IntBounds.Tightening? = null
-        fun pin(v: Int, value: Long) {
+        val extra = fix(
+            problem, ColumnRanges.of(problem.declaredIntDomains), objectiveIntCoeffs, objectiveBoolCoeffs, cancellation,
+        ) { v, value ->
             val target = tightening ?: bounds.tightening().also { tightening = it }
             target.atLeast(v, value)
             target.atMost(v, value)
         }
+        return SourceDelta(addedFactors = extra, bounds = tightening?.build())
+    }
+
+    private fun interface Pin {
+        fun apply(column: Int, value: Long)
+    }
+
+    private fun fix(
+        problem: Problem,
+        ranges: ColumnRanges,
+        objectiveIntCoeffs: Map<Int, Long>,
+        objectiveBoolCoeffs: Map<Int, Long>,
+        cancellation: ExecutionControl,
+        pin: Pin,
+    ): List<Factor> {
+        if (cancellation()) return emptyList()
+        val safety = scanSafety(problem)
         for (v in 0 until problem.numIntVars) {
             if (!safety.pinnable(v)) continue
-            val declared = problem.intDomainOrNull(v)
-            if (fixedColumn(bounds, declared, v)) continue
+            if (ranges.isClosed(v) && ranges.min(v) == ranges.max(v)) continue
             val c = objectiveIntCoeffs[v] ?: 0L
             // Each arm carries its own justification, so falling past an arm whose bound is open to pin on
             // the other is sound.
             when {
-                safety.downSafe[v] && c >= 0L && bounds.hasLower(v) -> pin(v, declared?.min ?: bounds.lower(v))
-                safety.upSafe[v] && c <= 0L && bounds.hasUpper(v) -> pin(v, declared?.max ?: bounds.upper(v))
+                safety.downSafe[v] && c >= 0L && ranges.hasLower(v) -> pin.apply(v, ranges.min(v))
+                safety.upSafe[v] && c <= 0L && ranges.hasUpper(v) -> pin.apply(v, ranges.max(v))
             }
         }
-        val extra = safety.boolPins(objectiveBoolCoeffs) +
+        return safety.boolPins(objectiveBoolCoeffs) +
             CoverColumnDominance.pins(problem, objectiveBoolCoeffs, cancellation)
-        val proved = tightening?.build()
-        if (proved == null && extra.isEmpty()) return SourceDelta()
-        return SourceDelta(addedFactors = extra, bounds = proved)
-    }
-
-    private fun fixedColumn(bounds: IntBounds, declared: IntDomain?, v: Int): Boolean = if (declared != null) {
-        declared.min == declared.max
-    } else {
-        bounds.hasLower(v) && bounds.hasUpper(v) && bounds.lower(v) == bounds.upper(v)
     }
 
     // Decided only by the rows factors declare, so both lanes run the identical scan.
