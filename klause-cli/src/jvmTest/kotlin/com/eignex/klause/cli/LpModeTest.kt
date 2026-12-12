@@ -42,7 +42,7 @@ class LpModeTest {
                 Maximize
                     x
                 Subject To
-                    cap: [ x^2 ] <= 4
+                    cap: [ x^2 ] <= 5
                 Bounds
                     1 <= x <= 3
                 Generals
