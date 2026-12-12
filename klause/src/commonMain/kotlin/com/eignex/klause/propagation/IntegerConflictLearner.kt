@@ -15,6 +15,7 @@ internal class IntegerConflictLearner(private val state: PropagationState) {
     private val normalized = mutableMapOf<Pair<Any, Boolean>, IntegerConflictRow?>()
     private val eagerMarkers = mutableMapOf<Pair<Int, Boolean>, IntArray?>()
     private val residuals = mutableMapOf<IntegerConflictRow, BigInt>()
+    private var roundedSources: MutableMap<Pair<IntegerConflictRow, BigInt>, IntegerConflictRow>? = null
 
     // Derivation reads a fixed live box. Normalized source rows can recur at several pivots.
     private val liveExcess: (IntegerConflictRow) -> BigInt = { row ->
@@ -124,6 +125,21 @@ internal class IntegerConflictLearner(private val state: PropagationState) {
         val row = source.row(useLo, budget)
         normalized[key] = row
         return row
+    }
+
+    private fun roundedSource(row: IntegerConflictRow, divisor: BigInt): IntegerConflictRow? {
+        // Reduction uses the declared box; the conflict check still uses the live row and pivot.
+        val cache = roundedSources ?: run {
+            budget.spend(bytes = 80)
+            mutableMapOf<Pair<IntegerConflictRow, BigInt>, IntegerConflictRow>().also { roundedSources = it }
+        }
+        budget.spend(bytes = 48)
+        val key = row to divisor
+        return cache.getOrPut(key) {
+            val reduced = row.reduced(state, divisor, budget) ?: return null
+            budget.spend(bytes = 64)
+            reduced
+        }
     }
 
     private fun sourceFactor(
@@ -296,7 +312,7 @@ internal class IntegerConflictLearner(private val state: PropagationState) {
         }
         val roundedReason = resolution === IntegerConflictRow.ConflictCombination.Nonconflicting
         if (roundedReason) {
-            val reduced = sourceRow.reduced(state, sourceRow.coefficient(variable).abs(), budget) ?: return null
+            val reduced = roundedSource(sourceRow, sourceRow.coefficient(variable).abs()) ?: return null
             if (reduced === sourceRow) return null
             resolution = row.resolveConflict(reduced, variable, state, budget, liveExcess) ?: return null
         }
