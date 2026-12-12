@@ -3,6 +3,7 @@ package com.eignex.klause.propagation
 import com.eignex.klause.factor.codec.FactorCodecs
 
 private const val WITHHOLD_X88_ROW = true
+private const val REPLAY_X88_FACTOR_WEIGHT = false
 
 internal class SelectorRestartJournal {
     private val events = ArrayList<String>()
@@ -10,12 +11,15 @@ internal class SelectorRestartJournal {
     private var started = false
     private var matchedAttempt = false
     private var matchedAttachment = false
+    private var matchedWeightUpdate = false
     private var proof: ArithmeticLearningTrace? = null
     var active = false
         private set
     var restart = 0
         private set
     var pendingPick = true
+    var pendingAfterX88Pick = false
+        private set
 
     fun begin(): Boolean {
         if (started) return false
@@ -49,6 +53,22 @@ internal class SelectorRestartJournal {
             "${learned.fallbackClause.backjumpLevel}|${row.guard}|${row.bound}|" +
             row.variables.indices.joinToString(",") { "${row.variables[it]}:${row.coefficients[it]}" })
         return WITHHOLD_X88_ROW
+    }
+
+    fun replayWeight(
+        state: PropagationState,
+        unsat: PropagationResult.Unsat,
+        weights: () -> String,
+        bump: (Int) -> Boolean,
+    ) {
+        if (!active || proof == null || matchedWeightUpdate ||
+            unsat.learnedClause !is ConflictAnalyzer.AnalysisResult.LearnedIntegerRow ||
+            225 !in unsat.conflictFactors || 35 in unsat.conflictFactors) return
+        matchedWeightUpdate = true
+        pendingAfterX88Pick = true
+        val before = weights()
+        if (REPLAY_X88_FACTOR_WEIGHT) check(bump(35))
+        event("weight-replay", state, "$REPLAY_X88_FACTOR_WEIGHT|35|$before|${weights()}")
     }
 
     private fun finishProof(state: PropagationState) {
@@ -93,6 +113,15 @@ internal class SelectorRestartJournal {
 
     fun rootPick(state: PropagationState, detail: String) {
         pendingPick = false
+        pick(state, "pick", detail)
+    }
+
+    fun afterX88Pick(state: PropagationState, detail: String) {
+        pendingAfterX88Pick = false
+        pick(state, "after-x88-pick", detail)
+    }
+
+    private fun pick(state: PropagationState, kind: String, detail: String) {
         val box = state.intDomains.joinToString(",") { "${it.min}:${it.max}:${it.holeCount}" }
         val bools = (0 until state.problem.numBoolVars).joinToString("") {
             when (state.boolValues[it]) {
@@ -102,7 +131,7 @@ internal class SelectorRestartJournal {
             }
         }
         val reasons = state.intDomains.indices.joinToString(",") { "${state.intMinReason[it]}:${state.intMaxReason[it]}" }
-        event("pick", state, "$detail|$box|$bools|$reasons")
+        event(kind, state, "$detail|$box|$bools|$reasons")
     }
 
     fun finish(state: PropagationState) {

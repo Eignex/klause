@@ -81,11 +81,18 @@ internal class DomWdeg : VariableSelector {
         for (fid in unsat.conflictFactors) {
             if (problem == null) {
                 pendingBumps.add(fid)
-            } else if (fid in factorWeights.indices) {
-                factorWeights[fid] += 1.0
-                applyFactorBump(problem, fid)
+            } else {
+                bumpInitializedFactor(fid)
             }
         }
+    }
+
+    fun bumpInitializedFactor(fid: Int): Boolean {
+        val problem = problemRef ?: return false
+        if (fid !in factorWeights.indices) return false
+        factorWeights[fid] += 1.0
+        applyFactorBump(problem, fid)
+        return true
     }
 
     private fun applyFactorBump(problem: Problem, fid: Int) {

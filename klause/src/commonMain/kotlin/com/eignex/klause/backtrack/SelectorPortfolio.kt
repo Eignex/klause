@@ -58,7 +58,7 @@ internal class SelectorPortfolio(
 
         override fun pick(session: PropagationSession, rng: Random): VarRef? {
             val state = session.explanationState
-            val journal = state.selectorRestartJournal?.takeIf { it.active && it.pendingPick }
+            val journal = state.selectorRestartJournal?.takeIf { it.active && (it.pendingPick || it.pendingAfterX88Pick) }
             val selector = current.variableSelector
             if (journal == null) return selector.pick(session, rng)
             selector.observeDiagnosticPick(true)
@@ -68,8 +68,10 @@ internal class SelectorPortfolio(
                 selector.observeDiagnosticPick(false)
             }
             val ints = IntArray(session.problem.numIntVars) { it }
-            journal.rootPick(state, "${current.label}|$pick|${selector.diagnosticPick(session, ints)}")
-            if (selector is DomWdeg) {
+            val detail = "${current.label}|$pick|${selector.diagnosticPick(session, ints)}"
+            val followUp = journal.pendingAfterX88Pick
+            if (followUp) journal.afterX88Pick(state, detail) else journal.rootPick(state, detail)
+            if (selector is DomWdeg && !followUp) {
                 val occurrences = ints.joinToString(":") { session.projection.intOccurrences[it].joinToString(",") }
                 journal.event("degree-root", state, "${selector.diagnosticWeights()}|$occurrences")
             }
@@ -92,9 +94,9 @@ internal class SelectorPortfolio(
             selector.onConflict(varRef, unsat)
             if (selector is DomWdeg) {
                 val state = observedSession?.explanationState ?: return
-                state.selectorRestartJournal?.takeIf { it.active }?.event(
-                    "degree-update", state, "${selector.diagnosticWeights()}|${unsat.conflictFactors.joinToString(",")}",
-                )
+                val journal = state.selectorRestartJournal?.takeIf { it.active } ?: return
+                journal.event("degree-update", state, "${selector.diagnosticWeights()}|${unsat.conflictFactors.joinToString(",")}")
+                journal.replayWeight(state, unsat, selector::diagnosticWeights, selector::bumpInitializedFactor)
             }
         }
         override fun onCommit(varRef: VarRef) = current.variableSelector.onCommit(varRef)
