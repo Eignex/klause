@@ -273,6 +273,7 @@ internal class LpCheckedDirectionalHistory(
     private fun initialize(
         engine: LpEngine, current: LpRelaxation, variable: VarRef, value: Double, retainDeductions: Boolean = true,
     ) {
+        if (!INITIALIZE_WITH_PROBES) return
         val state = current.model.exactState ?: return
         val anchor = state.boundSnapshotIdentity
         if (initializedParent === anchor || engine.params.cancellation()) return
@@ -414,6 +415,7 @@ internal class LpCheckedDirectionalHistory(
 
     private companion object {
         const val APPLY_VARIABLE = true
+        const val INITIALIZE_WITH_PROBES = false
         const val WORK_SHARE = 32L
         const val TARGET_WORK = 8L
         const val BOUND_CHECK_WORK = 4L
