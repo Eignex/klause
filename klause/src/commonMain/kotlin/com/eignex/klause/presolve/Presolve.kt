@@ -180,7 +180,10 @@ object Presolve {
         cancellation: ExecutionControl,
         keepBinary: Boolean,
         objectiveIntVars: Set<Int>,
-    ): PassDelta = ComparisonClauseFold.fold(problem, objectiveBoolVars, cancellation, keepBinary, objectiveIntVars)
+        occurrences: PresolveOccurrenceIndex? = null,
+    ): PassDelta = ComparisonClauseFold.fold(
+        problem, objectiveBoolVars, cancellation, keepBinary, objectiveIntVars, occurrences,
+    )
 
     internal fun foldSourceComparisonClauses(
         problem: Problem,

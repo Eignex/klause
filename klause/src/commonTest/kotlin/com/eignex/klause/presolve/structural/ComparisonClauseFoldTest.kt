@@ -5,6 +5,7 @@ import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.factor.arithmetic.ComparisonClause
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.ReifiedLinear
+import com.eignex.klause.factor.arithmetic.ReifiedRealLinear
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
@@ -297,6 +298,25 @@ class ComparisonClauseFoldTest {
         )
         val baked = problem.bake()
         val delta = Presolve.foldComparisonClauses(baked)
+        assertTrue(delta.isEmpty)
+    }
+
+    @Test
+    fun `an indicator shared by an arithmetic only factor should not fold`() {
+        val problem = Problem(
+            numBoolVars = 2,
+            numIntVars = 2,
+            intDomains = Array(2) { IntDomain(0, 3) },
+            factors = listOf(
+                ReifiedRealLinear(0, intArrayOf(0), doubleArrayOf(0.5), intArrayOf(), doubleArrayOf(), LinearOp.LE, 1.0),
+                reif(0, 0, LinearOp.LE, 1),
+                reif(1, 1, LinearOp.LE, 1),
+                Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
+            ),
+        )
+
+        val delta = ComparisonClauseFold.fold(problem.bake())
+
         assertTrue(delta.isEmpty)
     }
 
