@@ -131,6 +131,55 @@ internal class LpContinuationVerification(
     val pointRejection: LpPointRejection? = null,
 )
 
+internal fun continueRetainedExactLp(
+    state: LpExactState,
+    cache: LpExactContinuationCache,
+    cancellation: ExecutionControl,
+    limits: ExactContinuationLimits,
+    fullEffort: Boolean,
+): LpContinuationVerification? {
+    val previous = cache.state ?: return null
+    val headings = cache.headings ?: return null
+    val statuses = cache.statuses ?: return null
+    if (previous === state || previous.baseModel !== state.baseModel || !previous.sameMatrix(state) ||
+        previous.rowRevision != state.rowRevision || previous.objectiveRevision != state.objectiveRevision ||
+        cache.continuation?.canRebind != true || cancellation()
+    ) return null
+
+    val remaining = cache.remaining(limits)
+    val budget = ContinuationBudget(remaining, cancellation)
+    var projection: LpProjectionMeter? = null
+    var declined: ContinuationDecline? = null
+    var basis: Basis? = null
+    var model: LpModel? = null
+    budget.phase = ContinuationPhase.ADMISSION
+    try {
+        val entries = state.model.numVars.toLong() + state.model.m
+        budget.step(entries * 8L, entries * 48L)
+        basis = Basis(headings.toIntArray(), statuses.toTypedArray(), captureEligible = false)
+            .extended(previous.model, state.model)
+        if (basis == null) throw ContinuationStop(ContinuationDecline.INVALID_BASIS)
+        val meter = LpProjectionMeter(remaining.maxWork - budget.work, remaining.maxAllocation - budget.allocation,
+            cancellation)
+        projection = meter
+        model = state.ownerWorkingModel(meter)
+        if (model == null) declined = meter.decline ?: ContinuationDecline.CANDIDATE
+    } catch (stop: ContinuationStop) {
+        declined = stop.reason
+    }
+    val work = saturatedAdd(budget.work, projection?.work ?: 0L)
+    val allocation = saturatedAdd(budget.allocation, projection?.allocation ?: 0L)
+    val elapsed = budget.elapsedNs
+    cache.accountInput(work, allocation, elapsed)
+    val target = ExactContinuationMetrics(
+        work = work, allocation = allocation, elapsedNs = elapsed, phase = ContinuationPhase.ADMISSION,
+        decline = declined, workByPhase = mapOf(ContinuationPhase.ADMISSION to work),
+        allocationByPhase = mapOf(ContinuationPhase.ADMISSION to allocation),
+    )
+    if (model == null || basis == null || declined != null) return LpContinuationVerification(null, null, null, target)
+    return continueExactLp(model, basis, cache, cancellation, limits, fullEffort = fullEffort, targetMetrics = target)
+}
+
 internal fun continueExactLp(
     model: LpModel,
     basis: Basis?,

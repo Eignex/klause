@@ -317,6 +317,18 @@ internal class LpScopedSolver(
             lastFloatTermination = null
             return it
         }
+        if (warm == null && pendingFloat == null && !context.numericalDeductions &&
+            context.certificationPolicy === ProductionLpCertificationPolicy &&
+            (claim == LpClaim.FEASIBLE_COMPLETION || claim == LpClaim.CONTRADICTION)
+        ) {
+            tryRetainedFeasibility(token, continuationLimits, fullContinuation, observer, claim)?.let {
+                lastResult = it
+                lastMetrics = LpSolveMetrics()
+                lastFloatTermination = null
+                return it
+            }
+            if (token()) return null
+        }
         val attempt = solveFloat(warm, token) ?: return null
         val certified = certifyLpResult(
             requireNotNull(state.ownerWorkingModel()),
@@ -347,6 +359,41 @@ internal class LpScopedSolver(
         if (token()) return null
         lastResult = certified
         return certified
+    }
+
+    private fun tryRetainedFeasibility(
+        token: ExecutionControl,
+        limits: ExactContinuationLimits,
+        fullEffort: Boolean,
+        observer: LpCertificationObserver?,
+        claim: LpClaim,
+    ): CertifiedLpResult? {
+        if (continuationCache.continuation?.canRebind != true) return null
+        val observation = observer as? LpClaimObservation ?: observer?.let { LpClaimObservation(claim, it) }
+        val remaining = continuationCache.remaining(limits)
+        val allowance = token.admission?.quotaRemaining?.coerceAtLeast(0L) ?: Long.MAX_VALUE
+        val offered = limits.copy(
+            maxWork = saturatedAdd(continuationCache.usedWork, minOf(remaining.maxWork, allowance) / 4L),
+            maxAllocation = saturatedAdd(continuationCache.usedAllocation, remaining.maxAllocation / 4L),
+        )
+        val continued = continueRetainedExactLp(state, continuationCache, token, offered, fullEffort) ?: return null
+        if (observation == null) {
+            token.charge(continued.metrics.work)
+        } else {
+            observation.observeContinuation(continued.metrics)
+        }
+        val witness = continued.witness.takeIf { claim == LpClaim.FEASIBLE_COMPLETION }
+        val conflict = continued.conflict
+        val accepted = !token() && (witness != null || conflict != null)
+        observation?.observe(LpCertifier.RATIONAL, accepted, LpCertifierCost.Reported)
+        observation?.observePhase(LpPhaseMetrics(LpSolvePhase.EXACT_LADDER,
+            if (accepted) "PREFLOAT_EXACT_RETAINED_ACCEPTED" else "PREFLOAT_EXACT_RETAINED_DECLINED",
+            continued.metrics.elapsedNs, continued.metrics.work))
+        if (!accepted) return null
+        return CertifiedLpResult(null, null, witness, null, conflict, false, { null },
+            conflictSupport = continued.support, continuation = continued.metrics).also {
+            if (observer !is LpClaimObservation) observation?.finish(it)
+        }
     }
 
     fun directionalGains(
