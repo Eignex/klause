@@ -130,7 +130,10 @@ internal class NlExpressions(
                 if (exponent == null || exponent < 0) {
                     frame.line.error("NL powers require a nonnegative integer exponent")
                 }
-                if (hasNativeFunctions) PolynomialExpression.Power(number(0), exponent) else power(number(0), exponent)
+                val base = number(0)
+                if (exponent == 0 && hasNativeFunctions && rational(base) == null) {
+                    PolynomialExpression.Power(base, exponent)
+                } else power(base, exponent)
             }
 
             6 -> extremum(sum(listOf(number(0), negate(number(1)))), ZERO, max = true)
@@ -162,7 +165,8 @@ internal class NlExpressions(
             59 -> sum(frame.values.map { lowering.conditional(it.condition(), ONE, ZERO) })
             60 -> {
                 val target = number(0)
-                sum(frame.values.drop(1).map {
+                if (frame.values.size == 1) lowering.conditional(defined(target), ZERO, ZERO)
+                else sum(frame.values.drop(1).map {
                     lowering.conditional(relation(it.number(), PolynomialRelation.EQ, target), ONE, ZERO)
                 })
             }
@@ -231,14 +235,20 @@ internal class NlExpressions(
             73 -> equivalent(condition(0), condition(1))
             62, 63, 66, 67, 68, 69 -> countComparison(frame)
             74, 75 -> {
-                val distinct = if (frame.values.size < 2) PolynomialRealFormula.Constant(true)
-                else PolynomialDistinct(frame.values.map(LocatedValue::number))
+                val distinct = when (frame.values.size) {
+                    0 -> PolynomialRealFormula.Constant(true)
+                    1 -> defined(frame.values.single().number())
+                    else -> PolynomialDistinct(frame.values.map(LocatedValue::number))
+                }
                 if (frame.opcode == 74) distinct else not(distinct)
             }
 
             else -> frame.line.error("unsupported logical NL operation ${frame.opcode}")
         }
     }
+
+    private fun defined(value: PolynomialExpression): PolynomialRealFormula =
+        relation(value, PolynomialRelation.EQ, value)
 
     private fun logicalSequence(operands: List<LocatedValue>, conjunction: Boolean): PolynomialRealFormula {
         val conditions = operands.map(LocatedValue::condition)
@@ -260,7 +270,7 @@ internal class NlExpressions(
             68 -> PolynomialRelation.GT
             else -> PolynomialRelation.EQ
         }
-        val formula = relation(frame.values[1].number(), comparison, frame.values[0].number())
+        val formula = relation(frame.values[1].countExpression(), comparison, frame.values[0].number())
         return if (frame.opcode == 69) not(formula) else formula
     }
 
@@ -278,6 +288,13 @@ private class LocatedValue(private val line: NlLine, private val value: Expressi
     fun number(): PolynomialExpression = when (value) {
         is ExpressionValue.Number -> value.expression
         is ExpressionValue.Condition -> line.error("expected a numeric NL expression")
+    }
+
+    fun countExpression(): PolynomialExpression {
+        if (line.tag != 'o' || line.fields.first().substring(1).toIntOrNull() != 59) {
+            line.error("expected an NL count expression")
+        }
+        return number()
     }
 
     fun condition(): PolynomialRealFormula = when (value) {

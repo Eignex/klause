@@ -239,7 +239,11 @@ class AmplNlModeTest {
                 n0
                 o43
                 v0
-                n7
+                o3
+                n28
+                o5
+                n2
+                n2
                 r
                 4 7
                 b
@@ -293,6 +297,76 @@ class AmplNlModeTest {
         }
 
         assertTrue("s SATISFIABLE" in output.lines(), output)
+    }
+
+    @Test
+    fun `a singleton NL distinct operation should require a defined operand`() {
+        val file = File.createTempFile("klause-nl", ".nl").apply {
+            writeText(
+                """
+                g3 1 1 0
+                 1 0 0 0 0 1
+                 0 0
+                 0 0
+                 0 0 0
+                 0 0 0 1
+                 0 0 0 0 0
+                 0 0
+                 0 0
+                 0 0 0 0 0
+                L0
+                o74
+                1
+                o43
+                v0
+                b
+                4 0
+                """.trimIndent(),
+            )
+            deleteOnExit()
+        }
+
+        val output = captureStdout {
+            assertEquals(0, runCli(arrayOf("--exact", "-p", "1", "-e", "cp", file.absolutePath)))
+        }
+
+        assertTrue("s UNSATISFIABLE" in output.lines(), output)
+    }
+
+    @Test
+    fun `an empty NL numberof operation should require a defined target`() {
+        val file = File.createTempFile("klause-nl", ".nl").apply {
+            writeText(
+                """
+                g3 1 1 0
+                 1 1 0 0 1
+                 1 0
+                 0 0
+                 1 0 0
+                 0 0 0 1
+                 0 0 0 0 0
+                 0 0
+                 0 0
+                 0 0 0 0 0
+                C0
+                o60
+                1
+                o43
+                v0
+                r
+                4 0
+                b
+                4 0
+                """.trimIndent(),
+            )
+            deleteOnExit()
+        }
+
+        val output = captureStdout {
+            assertEquals(0, runCli(arrayOf("--exact", "-p", "1", "-e", "cp", file.absolutePath)))
+        }
+
+        assertTrue("s UNSATISFIABLE" in output.lines(), output)
     }
 
     @Test
