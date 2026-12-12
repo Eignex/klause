@@ -323,7 +323,9 @@ internal class CpToLpRelaxation(
     ): Iterator<Unit> = sequence {
         // The caller supplies a containing lifetime because this builder spans invocations.
         prepareTemplates(cancellation)
-        Assembler(domains, cancellation = cancellation).preparation(emptyList(), onWork, stopAfterCharge) { relaxation ->
+        Assembler(domains, cancellation = cancellation).preparation(
+            emptyList(), onWork, stopAfterCharge,
+        ) { relaxation ->
             recordConstruction(relaxation, cancellation)
             onComplete(relaxation)
         }
