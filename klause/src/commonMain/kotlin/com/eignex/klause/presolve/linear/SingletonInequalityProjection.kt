@@ -118,6 +118,7 @@ internal object SingletonInequalityProjection {
                 else -> ranges.max(x)
             }
             if (!fitsHalfLong(xBest)) return@forEachIndexed
+            if (ranges.isClosed(x) && ranges.min(x) > ranges.max(x)) return@forEachIndexed
             val restVars = IntArray(f.vars.size - 1)
             val restCoeffs = LongArray(f.vars.size - 1)
             var w = 0
