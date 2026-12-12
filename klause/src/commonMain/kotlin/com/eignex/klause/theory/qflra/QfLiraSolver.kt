@@ -240,6 +240,7 @@ class ExactLiraSearchComponent internal constructor(
     private var gmiAttempted = false
     private var floatCandidate: DoubleArray? = null
     private var pointHintRows: List<PreparedSourceRow>? = null
+    private var pointHintActivators: IntArray? = null
     private var pointHintValues: IntArray? = null
     private var pointHintCacheable = false
     private var pointHintPoint: List<BigFraction>? = null
@@ -449,7 +450,9 @@ class ExactLiraSearchComponent internal constructor(
         pointHintRows = rows.toList()
         pointHintCacheable = rows.none { it.form.hasBooleanTerms }
         pointHintStop = stop
-        return variables.toIntArray() to SearchCandidateHints { variable ->
+        val activators = variables.toIntArray()
+        if (model.numIntVars == 0 && pointHintCacheable) pointHintActivators = activators.copyOf()
+        return activators to SearchCandidateHints { variable ->
             if (pointHintRows == null) return@SearchCandidateHints null
             observeCompleteStage("POINT_HINT_CONSULTED")
             if (!partialPointHintAvailable()) {
@@ -480,6 +483,7 @@ class ExactLiraSearchComponent internal constructor(
     internal fun releasePartialPointHints() {
         defaultDisjunctionHints = false
         pointHintRows = null
+        pointHintActivators = null
         pointHintValues = null
         pointHintPoint = null
         retainedPointHintRowValues = null
@@ -749,8 +753,8 @@ class ExactLiraSearchComponent internal constructor(
         operationAccounting?.charge(point.size.toLong() + 1L)
         val retained = retainedPointHintValues
         val sourcePolarity = useSourcePolarityForRetainedPoint
-        if (pointHintCacheable && retained != null && (sourcePolarity || retained !== SOURCE_POLARITY_HINTS) &&
-            point == pointHintPoint
+        if (pointHintCacheable && retained != null && point == pointHintPoint &&
+            (sourcePolarity || (retained !== SOURCE_POLARITY_HINTS && coversLivePointHintActivators(retained)))
         ) {
             if (hintStop() || operationStop() || pointHintStop()) return
             pointHintLevel = context.decisionLevel
@@ -769,6 +773,7 @@ class ExactLiraSearchComponent internal constructor(
             return
         }
         val values = IntArray(model.numBoolVars) { UNASSIGNED }
+        val liveActivatorsOnly = useSourcePolarityAtOpening && pointHintActivators != null
         val rowValues = if (pointHintCacheable) IntArray(rows.size) { UNASSIGNED } else null
         val previousPoint = pointHintPoint
         val previousRows = retainedPointHintRowValues
@@ -777,6 +782,7 @@ class ExactLiraSearchComponent internal constructor(
             operationAccounting?.charge(1)
             if (hintStop.poll()) return
             val variable = prepared.row.activator
+            if (liveActivatorsOnly && bools[variable] != UNASSIGNED) continue
             if (values[variable] == DECLINED_HINT) continue
             val cached = previousRows?.get(index) ?: UNASSIGNED
             if (rowValues != null && previousPoint != null && cached != UNASSIGNED &&
@@ -812,6 +818,14 @@ class ExactLiraSearchComponent internal constructor(
             }
         }
         publishPointHints(point, context, values, rowValues)
+    }
+
+    private fun coversLivePointHintActivators(values: IntArray): Boolean {
+        if (!useSourcePolarityAtOpening) return true
+        val activators = pointHintActivators ?: return true
+        operationAccounting?.charge(activators.size.toLong())
+        // Retraction can make an omitted activator eligible even when the point coordinates are unchanged.
+        return activators.all { bools[it] != UNASSIGNED || values[it] != UNASSIGNED }
     }
 
     private fun publishPointHints(

@@ -120,7 +120,10 @@ In the default single-lane real feasibility portfolio, the complete worker start
 with source-order Boolean decisions. When the first numerical query supplies a
 point at the partial root, the Boolean branching heuristic supplies polarity until
 a later numerical query updates the retained point. The opening point makes the
-hint provider available without computing per-row Boolean preferences. A traversal
+hint provider available without computing per-row Boolean preferences. Later
+point hints on this route evaluate only unassigned activators when the hint terms
+are Boolean-independent. A cached preference vector covers every currently
+unassigned activator before it can be reused after retraction. A traversal
 that reaches 768 decisions can restart once and use conflict-activity order. The restart repropagates
 retained learned clauses and spends the same solve-wide allowances.
 
