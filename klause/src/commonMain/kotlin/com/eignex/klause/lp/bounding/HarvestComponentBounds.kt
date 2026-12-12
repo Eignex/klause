@@ -16,6 +16,7 @@ import com.eignex.klause.lp.relaxation.LpRelaxation
 import com.eignex.klause.lp.rootDomainOf
 import com.eignex.klause.solver.result.LpRoute
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.util.collections.IntArrayList
 import com.eignex.util.numbers.CheckedLongOverflowException
 import com.eignex.util.numbers.saturatedAdd
 
@@ -45,6 +46,29 @@ private class HarvestComponentBounds(
     private var pivots = 0
     private var solves = 0
     private var components = 0
+
+    private class Candidates(val model: LpModel) {
+        private val variables = IntArrayList()
+        private var widestWidth = -1L
+        private var widest = 0
+        private var next = 0
+
+        fun add(variable: Int, width: Long) {
+            if (width > widestWidth) {
+                widest = variables.size
+                widestWidth = width
+            }
+            variables.add(variable)
+        }
+
+        fun take(): Int = variables[when (next) {
+            0 -> widest
+            widest -> 0
+            else -> next
+        }].also { next++ }
+
+        fun hasMore(): Boolean = next < variables.size
+    }
 
     fun run(): List<ShavedBound> {
         val timer = LpPhaseTimer(engine.sink.lp.certificationObserver(LpRoute.ROOT),
@@ -77,8 +101,32 @@ private class HarvestComponentBounds(
             arrayOfNulls<LpModel>(model.n)
         }
         val local = IntArray(model.n) { -1 }
+        val groups = LinkedHashMap<LpModel, Candidates>()
+        try {
+            collectCandidates(rows, children, local, groups)
+        } catch (_: LpProjectionStop) {
+            // Affordable blocks discovered before a later refusal retain their projected layouts.
+        }
+        val outstanding = ArrayDeque(groups.values)
+        while (outstanding.isNotEmpty() && solves < SHAVE_MAX_ITERS && reserve(4L)) {
+            val candidates = outstanding.removeFirst()
+            val variable = candidates.take()
+            if (candidates.hasMore()) outstanding.addLast(candidates)
+            val column = local[relaxation.intColOf[variable]]
+            val domain = engine.problem.rootDomainOf(variable)
+            val min = bound(candidates.model, column, false)?.coerceAtLeast(domain.min) ?: domain.min
+            val max = bound(candidates.model, column, true)?.coerceAtMost(domain.max) ?: domain.max
+            if (min <= max && (min > domain.min || max < domain.max)) result += ShavedBound(variable, min, max)
+        }
+    }
+
+    private fun collectCandidates(
+        rows: LpRowIndex,
+        children: Array<LpModel?>,
+        local: IntArray,
+        groups: MutableMap<LpModel, Candidates>,
+    ) {
         for (variable in 0 until engine.problem.numIntVars) {
-            if (solves >= SHAVE_MAX_ITERS || spent >= offer || token()) return
             if (!reserve(1L)) return
             val column = relaxation.intColOf[variable]
             if (column < 0 || model.colContinuous[column]) continue
@@ -86,9 +134,9 @@ private class HarvestComponentBounds(
             if (domain.min == domain.max) continue
             if (local[column] == -1) prepare(column, rows, children, local)
             val part = children[column] ?: continue
-            val min = bound(part, local[column], false)?.coerceAtLeast(domain.min) ?: domain.min
-            val max = bound(part, local[column], true)?.coerceAtMost(domain.max) ?: domain.max
-            if (min <= max && (min > domain.min || max < domain.max)) result += ShavedBound(variable, min, max)
+            if (!reserve(4L)) return
+            val span = domain.max - domain.min
+            groups.getOrPut(part) { Candidates(part) }.add(variable, if (span < 0L) Long.MAX_VALUE else span)
         }
     }
 
