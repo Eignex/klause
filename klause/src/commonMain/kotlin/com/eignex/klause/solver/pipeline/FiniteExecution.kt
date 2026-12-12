@@ -557,7 +557,7 @@ internal fun FinitePipeline.solve(
         val startNodes = nodes?.spent ?: 0L
         val startupDecisions = minOf(256L, nodes?.decisionsLeft()?.div(4L) ?: Long.MAX_VALUE)
         if (objective != null && budget != null && mapping?.guarantees?.objective == true &&
-            budget.remaining() > 0L && startupDecisions > 0L
+            FiniteComponentIncumbent.workAllowance(budget) > 0L && startupDecisions > 0L
         ) {
             PortfolioStartup(label = "search/components", workLimit = 10_000L, decisionWorkLeft = {
                 nodes?.let { (startupDecisions - (it.spent - startNodes)).coerceAtLeast(0L) }

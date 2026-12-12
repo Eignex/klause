@@ -63,7 +63,7 @@ internal class FiniteComponentIncumbent(
     ): FiniteComponentOffer? {
         val width = boolCount.toLong() + problem.numIntVars
         if (!applicable(problem) || nodeAllowance <= 0L) return null
-        val work = minOf(budget.remaining() / 16L, WORK_LIMIT)
+        val work = workAllowance(budget)
         if (work <= 0L || cancellation()) return null
         val started = TimeSource.Monotonic.markNow()
         val token = budget.slice(work) or cancellation
@@ -460,6 +460,8 @@ internal class FiniteComponentIncumbent(
                 problem.numRealVars == 0 && !problem.intBounds.hasOpenSides &&
                 problem.factorProjections?.nativePropagation != false &&
                 problem.factorProjections?.builtInRelaxation != false
+
+        fun workAllowance(budget: PresolveBudget): Long = minOf(budget.remaining() / 16L, WORK_LIMIT)
 
         private const val UNFIXED: Byte = 0
         private const val FIXED_TRUE: Byte = 1

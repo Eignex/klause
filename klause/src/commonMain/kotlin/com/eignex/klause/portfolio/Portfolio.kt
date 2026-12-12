@@ -609,8 +609,11 @@ class Portfolio(
                     ?.also { run.handles[arm] = it }
             }
             val handle = opened.getOrNull()
+            val pausable = handle as? SlicePausableSearch
+            val reservePause = pausable?.let { claim.decisionPause() }
             val checkpoint = pendingStartup?.takeIf {
-                handle != null && worker.family == ArmFamily.Backtrack && worker.controlsObjectiveCutoff &&
+                pausable != null && reservePause == null &&
+                    worker.family == ArmFamily.Backtrack && worker.controlsObjectiveCutoff &&
                     !worker.improvementOnly && !worker.auxiliaryProof
             }
             val openingFailure = opened.exceptionOrNull()
@@ -647,26 +650,26 @@ class Portfolio(
                     worker.withPublicationBatch(run.token) {
                         val millis = remainingMillis(armToken)
                         offeredMillis = millis
-                        val pausable = handle as? SlicePausableSearch
-                        val pause = pausable?.let { claim.decisionPause() }
+                        val startupPause = checkpoint?.let {
+                            Cancellation { incumbent.current() != null || it.decisionWorkLeft() == 0L }
+                        }
+                        val sliceWork = if (checkpoint == null) claim.handleNodes else {
+                            val startupLeft = (checkpoint.workLimit - handle.work).coerceAtLeast(0L)
+                            if (claim.handleNodes < 0L) startupLeft else minOf(startupLeft, claim.handleNodes)
+                        }
+                        val pause = reservePause ?: startupPause
                         when {
-                            pause != null -> pausable.runSliceWithPause(run.token, millis, claim.handleNodes, pause) {
-                                accept(claim, it)
+                            pause != null -> {
+                                checkNotNull(pausable).runSliceWithPause(run.token, millis, sliceWork, pause) {
+                                    accept(claim, it)
+                                }
                             }
                             worker.acceptsInstructionBudget && handle is InstructionSlicedSearch -> {
                                 handle.runScheduledSlice(
                                     run.token, millis, instructionsOf(claim), claim.handleNodes, lsInstructionsPerWork,
                                 ) { accept(claim, it) }
                             }
-                            else -> {
-                                val sliceWork = if (checkpoint == null) claim.handleNodes else {
-                                    val startupLeft = minOf(checkpoint.sliceWork,
-                                        checkpoint.workLimit - handle.work,
-                                        checkpoint.decisionWorkLeft() ?: Long.MAX_VALUE).coerceAtLeast(0L)
-                                    if (claim.handleNodes < 0L) startupLeft else minOf(startupLeft, claim.handleNodes)
-                                }
-                                handle.runSlice(run.token, millis, sliceWork) { accept(claim, it) }
-                            }
+                            else -> handle.runSlice(run.token, millis, claim.handleNodes) { accept(claim, it) }
                         }
                     }
                 }
@@ -713,15 +716,17 @@ class Portfolio(
             if (readyStartup != null) {
                 pendingStartup = null
                 val started = runTimeSource.markNow()
-                val found = try {
-                    readyStartup.improve(incumbent.current()?.assignment, run.token)
+                val decisions = nodeBudget?.spent
+                run.locked { run.beginCheckpoint(claim, started) }
+                try {
+                    readyStartup.improve(incumbent.current()?.assignment, run.token)?.let { result ->
+                        val value = incumbents.valueOf(result)
+                        if (value != null) run.locked { install(claim, Candidate(result, value), readyStartup.label) }
+                    }
                 } finally {
                     claim.checkpointTime = started.elapsedNow()
-                    run.locked { run.excludeCheckpointTime(claim) }
-                }
-                found?.let { result ->
-                    val value = incumbents.valueOf(result)
-                    if (value != null) run.locked { install(claim, Candidate(result, value), readyStartup.label) }
+                    claim.checkpointDecisions = decisions?.let { checkNotNull(nodeBudget).spent - it } ?: 0L
+                    run.locked { run.endCheckpoint(claim) }
                 }
             }
             val bounded = handle as? GapBoundedSearch
@@ -954,6 +959,7 @@ class Portfolio(
 
         val started = runTimeSource.markNow()
         var checkpointTime = Duration.ZERO
+        var checkpointDecisions = 0L
         fun armElapsed(): Duration = (started.elapsedNow() - checkpointTime).coerceAtLeast(Duration.ZERO)
 
         var indeterminate = false
@@ -1144,6 +1150,8 @@ class Portfolio(
 
         private val armNanos = LongArray(workers.size)
         private val activeSince = arrayOfNulls<TimeMark>(workers.size)
+        private var checkpointArm = -1
+        private var checkpointStarted: TimeMark? = null
         private val armWork = DoubleArray(workers.size)
         private val siblingWork = LongArray(workers.size)
 
@@ -1182,10 +1190,14 @@ class Portfolio(
             val worker = workers[claim.arm]
             if (worker.family != ArmFamily.Backtrack || worker.auxiliaryProof) return
             val search = handles[claim.arm] as? SlicePausableSearch ?: return
-            val decisions = checkNotNull(continuationBudget).spent - claim.decisionStart
+            val budget = checkNotNull(continuationBudget)
+            val decisions = budget.spent - claim.decisionStart - claim.checkpointDecisions
             if (search.isDone || decisions <= work - decisions) return
-            decisionContinuation = DecisionContinuation(claim.arm, search, claim.continuationCeiling,
-                decisions.toDouble() / work)
+            val ceiling = if (claim.checkpointDecisions == 0L) claim.continuationCeiling else
+                minOf(claim.continuationCeiling, (budget.decisionsLeft() * (1.0 - improvementProofShare)).toLong())
+            if (ceiling > 0L) {
+                decisionContinuation = DecisionContinuation(claim.arm, search, ceiling, decisions.toDouble() / work)
+            }
         }
 
         fun endFeasibilityCoverage() {
@@ -1198,9 +1210,12 @@ class Portfolio(
             if (cutoffChanged || cutoffElapsed == null) cutoffElapsed = elapsed
         }
 
-        private fun elapsedNanos(arm: Int): Double =
-            if (diagnostics != null) armWork[arm] else
-                armNanos[arm].toDouble() + (activeSince[arm]?.elapsedNow()?.inWholeNanoseconds ?: 0L)
+        private fun elapsedNanos(arm: Int): Double {
+            if (diagnostics != null) return armWork[arm]
+            val active = activeSince[arm]?.elapsedNow() ?: Duration.ZERO
+            val excluded = if (arm == checkpointArm) checkpointStarted?.elapsedNow() ?: Duration.ZERO else Duration.ZERO
+            return armNanos[arm].toDouble() + (active - excluded).coerceAtLeast(Duration.ZERO).inWholeNanoseconds
+        }
 
         val allRetired: Boolean get() = remaining == 0
         val workLimitReached: Boolean get() = diagnostics?.let { chargedWork >= it.workLimit } == true
@@ -1409,8 +1424,15 @@ class Portfolio(
             }
         }
 
-        fun excludeCheckpointTime(claim: Claim) {
+        fun beginCheckpoint(claim: Claim, started: TimeMark) {
+            checkpointArm = claim.arm
+            checkpointStarted = started
+        }
+
+        fun endCheckpoint(claim: Claim) {
             activeSince[claim.arm] = activeSince[claim.arm]?.plus(claim.checkpointTime)
+            checkpointArm = -1
+            checkpointStarted = null
         }
 
         private fun fundedCore(): Int? = if (lanes != 1 || diagnostics != null) null else workers.indices.firstOrNull {
