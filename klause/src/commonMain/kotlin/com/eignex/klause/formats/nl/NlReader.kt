@@ -100,7 +100,7 @@ internal class NlReader(private val lines: NlLines, private val semantics: Effec
             LinearSourceObjective(gradient.orEmpty(), constant.semantic(), sense)
         }
         return AmplNlModel(LinearSourceProblem(declarations, rows, objective, semantics, binaryColumns),
-            declarations.size, sense = objective?.sense)
+            declarations.size, objective = null, sense = objective?.sense)
     }
 
     private fun bounds(segment: NlLine, count: Int, variable: Boolean): List<NlBounds> {

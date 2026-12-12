@@ -32,9 +32,9 @@ class AmplNlModel internal constructor(
     /** Count of coordinates in the NL file's variable block. */
     val variableCount: Int,
     /** Objective over a polynomial source. Linear sources capture their objective directly. */
-    val objective: QuadraticObjectiveSpec? = null,
+    val objective: QuadraticObjectiveSpec?,
     /** Source optimization direction, or null for a satisfaction model. */
-    val sense: ObjectiveSense? = null,
+    val sense: ObjectiveSense?,
 )
 
 /** Reads affine and polynomial models in the ASCII AMPL NL representation. */

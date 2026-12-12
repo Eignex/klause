@@ -113,7 +113,7 @@ internal class NlExpressions(
             3 -> {
                 val denominator = rational(number(1)) ?: frame.line.error("NL division requires a constant divisor")
                 if (denominator.isZero) frame.line.error("NL division by zero")
-                product(listOf(number(0), constant(BigFraction.ONE / denominator)))
+                product(listOf(number(0), constant(denominator.reciprocal())))
             }
 
             5 -> {
