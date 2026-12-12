@@ -59,7 +59,9 @@ internal class NlNumericalPolynomialSource(
             hasSelections = true
             return graph.selection(condition, whenTrue, whenFalse)
         }
-        fun scopedPredicate(scope: NlEvaluationGuard): LinearSourceExtension.Logical = retainedPredicates.getOrPut(scope) {
+        fun scopedPredicate(
+            scope: NlEvaluationGuard,
+        ): LinearSourceExtension.Logical = retainedPredicates.getOrPut(scope) {
             val pending = ArrayDeque<NlEvaluationGuard>()
             var ancestor: NlEvaluationGuard? = scope
             while (ancestor != null && ancestor !in activations) {
