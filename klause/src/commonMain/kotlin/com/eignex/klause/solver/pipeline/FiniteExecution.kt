@@ -544,6 +544,7 @@ internal fun FinitePipeline.solve(
         ?: (invocation?.source?.semantics?.effective?.format == SourceFormat.MPS &&
             PresolveTiming.MEDIUM in request.presolveConfig.emphasis.timings)
     val executableProblem = preparation.executableProblem()
+    var componentLayoutMeasured = false
     var componentElapsed = Duration.ZERO
     val componentStartup = if (componentOption && request.engine == FiniteEngine.BACKTRACK && request.cores == 1 &&
         request.shape.optimize && request.shape.localSearchObjective == null && !request.solutionSetSensitive &&
@@ -563,11 +564,14 @@ internal fun FinitePipeline.solve(
             val layoutStarted = TimeSource.Monotonic.markNow()
             val admitted = FiniteComponentLayout.admit(executableProblem, budget, work,
                 request.presolveCancellation.includingStop(stop))
-            componentElapsed = layoutStarted.elapsedNow()
+            preparationElapsed += layoutStarted.elapsedNow()
+            componentLayoutMeasured = true
             admitted
         } else null
-        if (layout != null && objective != null && budget != null && mapping != null) {
-            PortfolioStartup(label = "search/components", workLimit = work / LP_WORK_PER_NODE, decisionWorkLeft = {
+        if (layout != null && layout.remainingWork >= LP_WORK_PER_NODE &&
+            objective != null && budget != null && mapping != null
+        ) {
+            PortfolioStartup(label = "search/components", workLimit = layout.remainingWork / LP_WORK_PER_NODE, decisionWorkLeft = {
                 nodes?.let { (startupDecisions - (it.spent - startNodes)).coerceAtLeast(0L) }
             }) { incumbent, searchStop ->
                 val trial = FiniteComponentIncumbent(layout, objective, lpSolveContext, budget,
@@ -667,7 +671,8 @@ internal fun FinitePipeline.solve(
             },
         ),
     )
-    val componentPhase = if (componentElapsed == Duration.ZERO) preparation.presolve else preparation.presolve?.copy(
+    val componentPhase = if (!componentLayoutMeasured && componentElapsed == Duration.ZERO) preparation.presolve
+    else preparation.presolve?.copy(
         effort = request.presolveConfig.effortStats(request.presolveBudget, preparationElapsed + componentElapsed),
     )
     return result(
