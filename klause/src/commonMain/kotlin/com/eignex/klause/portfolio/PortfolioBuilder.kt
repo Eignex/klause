@@ -111,6 +111,7 @@ object PortfolioBuilder {
         onSession: ((String, PropagationSession) -> Unit)? = null,
         onRootPoint: ((String, LpRootPointObservation) -> Unit)? = null,
         automaticIntegerRows: Boolean = false,
+        satReplay: SatClauseReplay? = null,
     ): List<FinitePortfolioFactory> {
         val facts = ProblemFacts.of(problem, profile, scenario.lpCeiling, objective) { recipe, eligibility ->
             onEvent?.invoke("portfolio", SearchEvent.WorkerAdmission(recipe, eligibility.admitted,
@@ -167,6 +168,7 @@ object PortfolioBuilder {
             clausePeers = (0 until count).count { configs[it % configs.size] is BacktrackWorkerConfig } > 1,
             acceptedIncumbents = acceptedIncumbents,
         )
+        pools?.satReplay = satReplay
         return configs.mapIndexed { armId, config ->
             val family = when (config) {
                 is BacktrackWorkerConfig, is CoreGuidedWorkerConfig -> ArmFamily.Backtrack

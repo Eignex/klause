@@ -33,6 +33,8 @@ internal class SharedPools(
     val identity: ModelIdentity? = null,
     val acceptedIncumbents: IncumbentSource<Sample, Double>? = null,
 ) {
+    var satReplay: SatClauseReplay? = null
+
     fun offerSolution(
         model: ModelIdentity,
         sample: Sample,

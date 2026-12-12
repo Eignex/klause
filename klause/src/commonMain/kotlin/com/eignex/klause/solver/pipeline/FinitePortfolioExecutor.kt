@@ -14,6 +14,7 @@ import com.eignex.klause.portfolio.PortfolioBuilder
 import com.eignex.klause.portfolio.PortfolioDiagnostics
 import com.eignex.klause.portfolio.PortfolioEvent
 import com.eignex.klause.portfolio.PortfolioEvidence
+import com.eignex.klause.portfolio.SatClauseReplay
 import com.eignex.klause.portfolio.PortfolioExecutor
 import com.eignex.klause.portfolio.PortfolioScenario
 import com.eignex.klause.portfolio.PortfolioWorker
@@ -105,6 +106,7 @@ internal fun FinitePipeline.portfolioExecutor(
     onSession: ((String, PropagationSession) -> Unit)? = null,
     onRootPoint: ((String, LpRootPointObservation) -> Unit)? = null,
     automaticIntegerRows: Boolean = false,
+    satReplay: SatClauseReplay? = null,
 ): PortfolioInvocation {
     require(scenario.diagnosticWorkLimit == null || problem.numRealVars == 0) {
         "portfolio-work requires a finite Boolean/integer source without numerical companions"
@@ -152,6 +154,7 @@ internal fun FinitePipeline.portfolioExecutor(
         },
         onGuidance = onGuidance, onSession = onSession, onRootPoint = onRootPoint,
         automaticIntegerRows = automaticIntegerRows,
+        satReplay = satReplay,
     ).map { factory ->
         PortfolioArmFactory(preparedPlan, factory.armId, factory.family, binding = { worker ->
             SourceWorkerBinding(

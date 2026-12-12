@@ -30,6 +30,7 @@ import com.eignex.klause.portfolio.Kind
 import com.eignex.klause.portfolio.LeafRealCompletion
 import com.eignex.klause.portfolio.LocalSearchCatalog
 import com.eignex.klause.portfolio.PortfolioScenario
+import com.eignex.klause.portfolio.SatClauseReplay
 import com.eignex.klause.portfolio.capLp
 import com.eignex.klause.portfolio.editing
 import com.eignex.klause.presolve.SourceMapping
@@ -631,6 +632,15 @@ private fun executePortfolio(
                 reader[ExecutionOption.sourceIncumbentCompletion] == null,
         )
     }
+    val satReplay = request.executionOptions.reader()[ExecutionOption.satClauseReplay]?.let {
+        SatClauseReplay.parse(it)
+    }
+    if (satReplay != null) {
+        require(tourSeed == null && request.optimize && scenario.cores == 1 && scenario.sharingMemoryBytes == null)
+        require(request.problem.numBoolVars == 0 && request.problem.numRealVars == 0 &&
+            request.problem.numIntVars == satReplay.integers && request.problem.numFactors == satReplay.factors)
+        require(scenario.seed == satReplay.seed)
+    }
     val executor = FinitePipeline.portfolioExecutor(
         request.problem,
         scenario,
@@ -677,6 +687,7 @@ private fun executePortfolio(
         privateRebuildBudgetOnly = request.executionOptions.privateRebuildBudgetOnly ||
             privateScenario !== baseScenario,
         automaticIntegerRows = request.admitsAutomaticIntegerRows(scenario, profile),
+        satReplay = satReplay,
     )
     val start = TimeSource.Monotonic.markNow()
     executor.use {
@@ -686,10 +697,10 @@ private fun executePortfolio(
                 callbacks.onImprovement(improvement.toFiniteImprovement(tourSeed?.elapsed ?: Duration.ZERO))
                 streamed++
             }
-            val result = if (tourSeed == null) {
-                it.minimize(request.cancellation, onImprovement)
-            } else {
-                it.minimize(request.cancellation, onImprovement, tourSeed.incumbents)
+            val result = when {
+                satReplay != null -> it.replaySat(satReplay, request.cancellation)
+                tourSeed == null -> it.minimize(request.cancellation, onImprovement)
+                else -> it.minimize(request.cancellation, onImprovement, tourSeed.incumbents)
             }
             executePortfolioOptimize(result, streamed, callbacks, start, tourSeed)
         } else {

@@ -14,6 +14,8 @@ import com.eignex.klause.portfolio.PortfolioIncumbents
 import com.eignex.klause.portfolio.PortfolioRewardPolicy
 import com.eignex.klause.portfolio.PortfolioTerminalCheck
 import com.eignex.klause.portfolio.PortfolioWorker
+import com.eignex.klause.portfolio.SatClauseReplay
+import com.eignex.klause.portfolio.runSatReplay
 import com.eignex.klause.solver.ProblemClass
 import com.eignex.klause.solver.ProblemProfile
 import com.eignex.klause.solver.SolveResult
@@ -78,7 +80,7 @@ internal class PortfolioInvocation(
     val preparedPlan: PreparedSourcePlan,
     factories: List<PortfolioArmFactory>,
     private val controls: PortfolioInvocationControls,
-    evidence: PortfolioEvidence,
+    private val evidence: PortfolioEvidence,
     objective: LinearObjective? = null,
     onFault: ((ArmFault) -> Unit)? = null,
     private val optimizationIncumbents: PortfolioIncumbents<BigFraction>? = null,
@@ -179,6 +181,14 @@ internal class PortfolioInvocation(
     override fun solve(cancellation: ExecutionControl): SolveResult {
         check(!closed) { "portfolio invocation is closed" }
         return withPreparationStats(portfolio.solve(controls.cancellation.includingStop( cancellation)))
+    }
+
+    fun replaySat(replay: SatClauseReplay, cancellation: ExecutionControl): MinimizeResult {
+        check(!closed && workers.size == 6)
+        val worker = workers.first()
+        check(worker.label == "bt/satOptimized")
+        val run = controls.cancellation.includingStop(cancellation)
+        return withPreparationStats(runSatReplay(worker, evidence, replay, run))
     }
 
     override fun minimize(
