@@ -33,9 +33,10 @@ General constraints in LP or the MPS `GENCONS` section can state a minimum,
 maximum, absolute value, one-norm, infinity norm, conjunction or disjunction. Extrema
 share the envelope and selector lowering used for real arithmetic. Conjunctions
 and disjunctions impose binary declarations and use exact integer relations.
-The extremum encoding accepts absolute feasibility tolerance.
-The one-norm sums exact auxiliary absolute values and applies absolute slack
-to the original sum relation.
+Extrema and the one-norm allow absolute slack or relative slack proportional
+to the sum of the magnitudes of the reported result and the expected value.
+Relative tolerance selects a linear band around the expected value. The
+one-norm sums auxiliary absolute values before applying its source tolerance.
 
 Piecewise-linear general constraints use one branch per segment and preserve
 extrapolation beyond the outer points. Repeated interior breakpoints admit each

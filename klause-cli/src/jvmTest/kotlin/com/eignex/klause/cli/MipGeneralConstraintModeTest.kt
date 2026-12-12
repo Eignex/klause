@@ -90,4 +90,54 @@ class MipGeneralConstraintModeTest {
 
         assertTrue("s OPTIMUM FOUND" in output.lines(), output)
     }
+
+    @Test
+    fun `a relative LP extremum should widen around a negative value`() {
+        val file = File.createTempFile("klause-extremum", ".lp").apply {
+            writeText(
+                """
+                Minimize m
+                Subject To
+                Bounds
+                    m free
+                General Constraints
+                    m = MIN ( -8 )
+                End
+                """.trimIndent(),
+            )
+            deleteOnExit()
+        }
+
+        val output = captureStdout {
+            val options = arrayOf("-p", "1", "-e", "cp", "--source-absolute-tolerance", "0",
+                "--source-relative-tolerance", "1/3")
+            assertEquals(0, runCli(options + file.absolutePath))
+        }
+
+        assertTrue("o -16" in output.lines(), output)
+    }
+
+    @Test
+    fun `an LP extremum should retain absolute slack alongside relative tolerance`() {
+        val file = File.createTempFile("klause-extremum", ".lp").apply {
+            writeText(
+                """
+                Maximize m
+                Subject To
+                General Constraints
+                    m = MAX ( 0 )
+                End
+                """.trimIndent(),
+            )
+            deleteOnExit()
+        }
+
+        val output = captureStdout {
+            val options = arrayOf("-p", "1", "-e", "cp", "--source-absolute-tolerance", "2",
+                "--source-relative-tolerance", "1/3")
+            assertEquals(0, runCli(options + file.absolutePath))
+        }
+
+        assertTrue("o 2" in output.lines(), output)
+    }
 }
