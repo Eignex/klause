@@ -159,6 +159,28 @@ internal class IntegerConflictRow private constructor(
             }
         }
 
+    internal fun roundedConflictHasBoxWitness(
+        other: IntegerConflictRow,
+        variable: Int,
+        excess: BigInt,
+        state: PropagationState,
+        budget: ArithmeticLearningBudget,
+    ): Boolean {
+        if (guard != Lit.NONE && other.guard != Lit.NONE && guard != other.guard) return false
+        val a = coefficient(variable)
+        val b = other.coefficient(variable)
+        if (a == BIG_ZERO || b == BIG_ZERO || (a > BIG_ZERO) == (b > BIG_ZERO)) return false
+        val rightActivity = activity(other.variables, other.coefficients, other.variables.size, state,
+            trail = null, maximum = false, budget = budget, endpointWitness = this)
+        budget.scalar(rightActivity, other.bound)
+        val rightExcess = rightActivity - other.bound
+        if (rightExcess >= BIG_ZERO && excess > BIG_ZERO) return false
+        // A live corner satisfying the combination proves that its minimum cannot violate it.
+        budget.scalar(excess, b)
+        budget.scalar(rightExcess, a)
+        return excess * b.abs() <= -rightExcess * a.abs()
+    }
+
     sealed interface ConflictCombination {
         data object Nonconflicting : ConflictCombination
         class Violated(val row: IntegerConflictRow) : ConflictCombination
@@ -317,15 +339,28 @@ internal class IntegerConflictRow private constructor(
             if (coefficient > BIG_ZERO) floorDiv(residual, coefficient) else ceilDiv(residual, coefficient)
 
         private fun activity(variables: IntArray, coefficients: Array<BigInt>, size: Int, state: PropagationState,
-            trail: Int?, maximum: Boolean, budget: ArithmeticLearningBudget?, excluded: Int = -1): BigInt {
+            trail: Int?, maximum: Boolean, budget: ArithmeticLearningBudget?, excluded: Int = -1,
+            endpointWitness: IntegerConflictRow? = null): BigInt {
             var narrow = 0L
             var wide: BigInt? = null
+            var witnessIndex = 0
             for (i in 0 until size) {
                 visit(state, budget)
                 if (i == excluded) continue
                 val domain = domain(state, variables[i], trail)
                 val coefficient = coefficients[i]
-                val endpoint = if ((coefficient > BIG_ZERO) != maximum) domain.min else domain.max
+                var endpointCoefficient = coefficient
+                if (endpointWitness != null) {
+                    val witnessVars = endpointWitness.variables
+                    while (witnessIndex < witnessVars.size && witnessVars[witnessIndex] < variables[i]) {
+                        visit(state, budget)
+                        witnessIndex++
+                    }
+                    if (witnessIndex < witnessVars.size && witnessVars[witnessIndex] == variables[i]) {
+                        endpointCoefficient = endpointWitness.coefficients[witnessIndex]
+                    }
+                }
+                val endpoint = if ((endpointCoefficient > BIG_ZERO) != maximum) domain.min else domain.max
                 if (wide == null && coefficient.fitsLong()) {
                     state.checkIntegerWordWork(budget)
                     val contribution = mulExactOrNull(coefficient.toLongExact(), endpoint)
