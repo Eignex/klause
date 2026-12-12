@@ -171,6 +171,57 @@ class MipFunctionsModeTest {
     }
 
     @Test
+    fun `a numerical LP zero norm should count a negative real coordinate`() {
+        val output = solveNumerical(
+            ".lp",
+            """
+            Subject To
+            Bounds
+                -0.25 <= x <= -0.125
+                n = 1
+            General Constraints
+                n = NORM ( 0 ) ( x )
+            Generals
+                n
+            End
+            """.trimIndent(),
+        )
+
+        assertTrue("s SATISFIABLE" in output.lines(), output)
+    }
+
+    @Test
+    fun `a numerical MPS zero norm should compare relative slack with the count`() {
+        val output = solveNumerical(
+            ".mps",
+            """
+            NAME ZEROCOUNT
+            ROWS
+             N COST
+            COLUMNS
+                MARK0 'MARKER' 'INTORG'
+                X COST 0
+                Y COST 0
+                N COST 1
+                MARK1 'MARKER' 'INTEND'
+            BOUNDS
+             FX B X -1
+             FX B Y 0
+             FX B N 2
+            GENCONS
+             NORM 0 COUNT
+              N
+              X
+              Y
+            ENDATA
+            """.trimIndent(),
+            "--source-absolute-tolerance", "0", "--source-relative-tolerance", "1/3",
+        )
+
+        assertTrue("v X=-1 Y=0 N=2" in output.lines(), output)
+    }
+
+    @Test
     fun `MPS function composition should retain quadratic optimization in source units`() {
         val file = File.createTempFile("klause-function", ".mps").apply {
             writeText(

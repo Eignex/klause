@@ -26,16 +26,10 @@ internal enum class MipFunctionKind {
 internal sealed interface MipFunctionalConstraint {
     fun formula(column: (String) -> TranscendentalExpression): TranscendentalFormula
 
-    class Norm(val result: String, val inputs: List<String>, val count: Boolean) :
+    class EuclideanNorm(val result: String, val inputs: List<String>) :
         MipFunctionalConstraint {
         override fun formula(column: (String) -> TranscendentalExpression): TranscendentalFormula {
             val y = column(result)
-            if (count) {
-                val nonzero = TranscendentalExpression.Sum(inputs.map { name ->
-                    TranscendentalExpression.Conditional(functionEquality(column(name), ZERO), ZERO, ONE)
-                })
-                return functionEquality(y, nonzero)
-            }
             val squares = TranscendentalExpression.Sum(inputs.map { TranscendentalExpression.Power(column(it), 2) })
             return TranscendentalFormula.And(listOf(
                 TranscendentalFormula.Atom(y, PolynomialRelation.GE, ZERO),
@@ -158,13 +152,13 @@ internal fun mipFunctionalNorm(
     result: String,
     arguments: List<MipGeneralArgument>,
     error: (String) -> Nothing,
-): MipFunctionalConstraint.Norm? {
-    if (type != MipGeneralType.ZERO_NORM && type != MipGeneralType.EUCLIDEAN_NORM) return null
+): MipFunctionalConstraint.EuclideanNorm? {
+    if (type != MipGeneralType.EUCLIDEAN_NORM) return null
     val inputs = arguments.map {
         (it as? MipGeneralArgument.Column)?.name ?: error("NORM operands must be columns")
     }
     if (inputs.isEmpty() || inputs.toSet().size != inputs.size) error("NORM requires distinct input columns")
-    return MipFunctionalConstraint.Norm(result, inputs, count = type == MipGeneralType.ZERO_NORM)
+    return MipFunctionalConstraint.EuclideanNorm(result, inputs)
 }
 
 internal fun mipPolynomialDegree(value: BigFraction, error: (String) -> Nothing): BigInt {

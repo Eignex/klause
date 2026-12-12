@@ -5,9 +5,11 @@ import com.eignex.klause.factor.arithmetic.ExactLinearInterval
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.LinearIndicator
 import com.eignex.klause.factor.arithmetic.LinearIntervalIndicator
+import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.LinearSourceExtension
+import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.ir.Term
@@ -21,10 +23,13 @@ internal fun LinearSourceExtension.auxiliaryReals(tolerance: LinearExtensionTole
         else -> operands.size + 1
     }
 
-    is LinearSourceExtension.Extremum, is LinearSourceExtension.Piecewise ->
+    is LinearSourceExtension.Extremum, is LinearSourceExtension.NonzeroCount, is LinearSourceExtension.Piecewise ->
         if (tolerance.valueBandSelectors == 0) 0 else 1
     else -> 0
 }
+
+internal fun LinearSourceExtension.auxiliaryBooleans(tolerance: LinearExtensionTolerance): Int =
+    if (this is LinearSourceExtension.NonzeroCount && !tolerance.unrestrictedValue) operands.size * 2 else 0
 
 internal fun LinearSourceExtension.selectors(tolerance: LinearExtensionTolerance): Int = when (this) {
     is LinearSourceExtension.OrderedSet -> when {
@@ -42,6 +47,8 @@ internal fun LinearSourceExtension.selectors(tolerance: LinearExtensionTolerance
 
     is LinearSourceExtension.AbsoluteSum -> if (tolerance.unrestrictedValue) 0
     else operands.size * 2 + tolerance.valueBandSelectors
+    is LinearSourceExtension.NonzeroCount -> if (tolerance.unrestrictedValue) 0
+    else operands.size * 2 + tolerance.valueBandSelectors
     is LinearSourceExtension.BooleanFold -> 0
     is LinearSourceExtension.Piecewise -> segmentSelectors + tolerance.valueBandSelectors
 }
@@ -51,12 +58,15 @@ internal fun LinearSourceExtension.lower(
     factors: MutableList<Factor>,
     nextSelector: () -> Int,
     nextReal: () -> Int,
+    nextBoolean: () -> Int,
     tolerance: LinearExtensionTolerance,
     stop: ExecutionControl,
 ): Boolean = when (this) {
     is LinearSourceExtension.OrderedSet -> lowerOrderedSet(columns, factors, nextSelector, tolerance, stop)
     is LinearSourceExtension.Extremum -> lowerSourceExtremum(columns, factors, nextSelector, nextReal, tolerance, stop)
     is LinearSourceExtension.AbsoluteSum -> lowerAbsoluteSum(columns, factors, nextSelector, nextReal, tolerance, stop)
+    is LinearSourceExtension.NonzeroCount ->
+        lowerNonzeroCount(columns, factors, nextSelector, nextReal, nextBoolean, tolerance, stop)
     is LinearSourceExtension.BooleanFold -> lowerBooleanFold(columns, factors, stop)
     is LinearSourceExtension.Piecewise -> lowerPiecewise(columns, factors, nextSelector, nextReal, tolerance, stop)
 
@@ -244,6 +254,44 @@ private fun LinearSourceExtension.AbsoluteSum.lowerAbsoluteSum(
         coordinates[index + 1] = absolute
         lowerExtremum(absolute, listOf(ExtremumOperand(argument), ExtremumOperand(argument, negated = true)),
             null, max = true, factors, nextSelector)
+    }
+    val coefficients = List(coordinates.size) { if (it == 0) BigFraction.ONE else BigFraction.MINUS_ONE }
+    val slack = if (tolerance.relative.isZero) tolerance.absolute else BigFraction.ZERO
+    factors += if (slack.isZero) ExactLinear.of(coordinates, coefficients, LinearOp.EQ, BigFraction.ZERO)
+    else ExactLinearInterval.of(coordinates, coefficients, slack.negated(), slack)
+    if (!tolerance.relative.isZero) tolerance.lowerValueBand(sourceResult, coordinates[0], factors, nextSelector)
+    return true
+}
+
+private fun LinearSourceExtension.NonzeroCount.lowerNonzeroCount(
+    terms: IntArray,
+    factors: MutableList<Factor>,
+    nextSelector: () -> Int,
+    nextReal: () -> Int,
+    nextBoolean: () -> Int,
+    tolerance: LinearExtensionTolerance,
+    stop: ExecutionControl,
+): Boolean {
+    if (tolerance.unrestrictedValue) return true
+    val sourceResult = terms[result]
+    val coordinates = IntArray(operands.size * 2 + 1)
+    coordinates[0] = if (tolerance.relative.isZero) sourceResult else Term.ofRealVar(nextReal())
+    for ((index, operand) in operands.withIndex()) {
+        stop.charge(1L)
+        if (stop()) return false
+        val term = intArrayOf(terms[operand])
+        val coefficient = listOf(BigFraction.ONE)
+        val negative = nextBoolean()
+        val positive = nextBoolean()
+        val negativeSelector = nextSelector()
+        val positiveSelector = nextSelector()
+        factors += ExactLinear.of(term, coefficient, LinearOp.LE, BigFraction.ZERO, strict = true, activator = negative)
+        factors += ExactLinear.of(term, coefficient, LinearOp.GE, BigFraction.ZERO, strict = true, activator = positive)
+        factors += Clause(intArrayOf(Lit.make(negative, false), Lit.make(positive, false)))
+        channelBoolTo01(factors, negative, negativeSelector)
+        channelBoolTo01(factors, positive, positiveSelector)
+        coordinates[2 * index + 1] = Term.ofIntVar(negativeSelector)
+        coordinates[2 * index + 2] = Term.ofIntVar(positiveSelector)
     }
     val coefficients = List(coordinates.size) { if (it == 0) BigFraction.ONE else BigFraction.MINUS_ONE }
     val slack = if (tolerance.relative.isZero) tolerance.absolute else BigFraction.ZERO

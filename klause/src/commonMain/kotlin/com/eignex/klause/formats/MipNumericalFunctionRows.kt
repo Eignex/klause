@@ -22,7 +22,7 @@ internal fun QuadraticSourceBuilder.mipNumericalFunctionRows(
     stop.charge(1L)
     if (stop()) return null
     val row = when (relation) {
-        is MipFunctionalConstraint.Norm -> if (relation.count) null else euclideanNormRow(relation, stop)
+        is MipFunctionalConstraint.EuclideanNorm -> euclideanNormRow(relation, stop)
         is MipFunctionalConstraint.Univariate -> relation.polynomial()?.let { polynomialRow(it, stop) }
     }
     row ?: return null
@@ -48,7 +48,7 @@ private fun QuadraticSourceBuilder.polynomialRow(
 }
 
 private fun QuadraticSourceBuilder.euclideanNormRow(
-    relation: MipFunctionalConstraint.Norm,
+    relation: MipFunctionalConstraint.EuclideanNorm,
     stop: ExecutionControl,
 ): MipNumericalFunctionRow? {
     val result = requireNotNull(column(relation.result))
