@@ -5,6 +5,7 @@ import com.eignex.klause.ir.QuadraticSourceProblem
 import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceEuclideanNorm
 import com.eignex.klause.ir.SourcePolynomialFunction
+import com.eignex.klause.ir.SourceRationalPower
 import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_ONE
@@ -132,6 +133,14 @@ internal fun checkLinearSourceWitness(
         if (function is SourceEuclideanNorm) {
             val missed = function.violation(values, absolute, relative, stop) ?: return reject()
             if (missed > violation) violation = missed
+            continue
+        }
+        if (function is SourceRationalPower) {
+            when (val check = function.checkValue(values, absolute, relative, stop)) {
+                is RationalPowerCheck.Accepted -> if (check.violation > violation) violation = check.violation
+                RationalPowerCheck.Rejected -> return reject()
+                null -> return LinearSourceCheck.Declined
+            }
             continue
         }
         check(function is SourcePolynomialFunction)

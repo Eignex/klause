@@ -181,6 +181,11 @@ private fun PreparedLinearSource.checkCoordinates(
             }
 
             is QuadraticSourceDefinition.PrincipalRoot -> error("a source witness requires a rational graph")
+            is QuadraticSourceDefinition.Reciprocal -> {
+                val value = values[definition.argument]
+                if (value.isZero) return LinearSourceCheck.Rejected
+                value.reciprocal()
+            }
         }
     }
     return checkLinearSourceWitness(view.source, values, stop, quadratic)

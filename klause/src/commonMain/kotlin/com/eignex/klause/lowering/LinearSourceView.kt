@@ -18,6 +18,7 @@ import com.eignex.klause.ir.ProblemSettings
 import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.Term
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.FloatInterval
 import com.eignex.util.collections.Bits
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
@@ -49,6 +50,7 @@ internal fun lowerLinearSource(
     numerical: Boolean,
     stop: ExecutionControl,
     allowIntegralRealBounds: Boolean = true,
+    projectedRealBounds: Map<Int, FloatInterval> = emptyMap(),
     negativeZeroBound: ((index: Int, upper: Boolean) -> Boolean)? = null,
 ): LinearSourceView? {
     if (stop()) return null
@@ -250,6 +252,15 @@ internal fun lowerLinearSource(
     if (stop()) return null
     val modelLower = DoubleArray(reals) { if (it < realLower.size) realLower[it] else Double.NEGATIVE_INFINITY }
     val modelUpper = DoubleArray(reals) { if (it < realUpper.size) realUpper[it] else Double.POSITIVE_INFINITY }
+    for ((index, bound) in projectedRealBounds) {
+        stop.charge(1L)
+        if (stop()) return null
+        val reference = columns[index]
+        check(Term.isReal(reference))
+        val id = Term.realVar(reference)
+        modelLower[id] = maxOf(modelLower[id], bound.lo)
+        modelUpper[id] = minOf(modelUpper[id], bound.hi)
+    }
     if (negativeZeroBound != null) for ((index, reference) in columns.withIndex()) {
         if (!Term.isReal(reference)) continue
         val id = Term.realVar(reference)

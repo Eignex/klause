@@ -10,9 +10,11 @@ class QuadraticSourceProblem internal constructor(
     definitions: List<QuadraticSourceDefinition>,
     internal val working: LinearSourceProblem = linearized,
     functions: List<SourceNumericalFunction> = emptyList(),
+    hardRows: List<LinearSourceRow> = emptyList(),
 ) : SourceSemanticsOwner {
     internal val definitions: List<QuadraticSourceDefinition> = definitions.toList()
     internal val functions: List<SourceNumericalFunction> = functions.toList()
+    internal val hardRows: List<LinearSourceRow> = hardRows.toList()
     internal val originalColumnCount: Int get() = affine.variableValues.size
 
     override val semantics: EffectiveSourceSemantics get() = affine.semantics
@@ -43,12 +45,21 @@ internal class SourceEuclideanNorm(
     val inputs: List<Int> = inputs.toList()
 }
 
+internal class SourceRationalPower(
+    val input: Int,
+    override val result: Int,
+    override val expected: Int,
+    val exponent: BigFraction,
+) : SourceNumericalFunction
+
 internal sealed interface QuadraticSourceDefinition {
     val result: Int
 
     data class Product(val left: Int, val right: Int, override val result: Int) : QuadraticSourceDefinition
 
     data class PrincipalRoot(val radicand: Int, override val result: Int) : QuadraticSourceDefinition
+
+    data class Reciprocal(val argument: Int, override val result: Int) : QuadraticSourceDefinition
 
     class Affine(override val result: Int, terms: List<LinearSourceTerm>, val constant: SemanticRational) :
         QuadraticSourceDefinition {

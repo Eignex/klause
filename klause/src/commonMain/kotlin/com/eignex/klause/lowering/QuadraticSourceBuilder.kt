@@ -16,6 +16,7 @@ internal class QuadraticSourceBuilder(private val source: LinearSourceProblem) {
     private val names = columns.mapTo(HashSet()) { it.name }
     private val products = HashMap<Pair<Int, Int>, Int>()
     private val definitions = ArrayList<QuadraticSourceDefinition>()
+    private val hardRows = ArrayList<LinearSourceRow>()
 
     fun column(name: String): Int? = indices[name]
 
@@ -29,13 +30,29 @@ internal class QuadraticSourceBuilder(private val source: LinearSourceProblem) {
 
     fun principalRoot(radicand: Int): Int = add(QuadraticSourceDefinition.PrincipalRoot(radicand, columns.size))
 
+    fun reciprocal(argument: Int): Int = add(QuadraticSourceDefinition.Reciprocal(argument, columns.size))
+
     private fun add(definition: QuadraticSourceDefinition): Int {
-        val id = definition.result
+        definitions += definition
+        return realColumn()
+    }
+
+    fun realColumn(): Int {
+        val id = columns.size
         var name = "_quadratic$id"
         while (!names.add(name)) name += "_"
         columns += LinearSourceVariable(name, integer = false)
-        definitions += definition
         return id
+    }
+
+    fun constrain(column: Int, lower: SemanticRational?, upper: SemanticRational? = null) {
+        hardRows += LinearSourceRow(listOf(LinearSourceTerm(column, SemanticRational.ONE)), lower, upper)
+    }
+
+    fun equate(left: Int, right: Int) {
+        val terms = listOf(LinearSourceTerm(left, SemanticRational.ONE),
+            LinearSourceTerm(right, SemanticRational.ofLong(-1L)))
+        hardRows += LinearSourceRow(terms, SemanticRational.ZERO, SemanticRational.ZERO)
     }
 
     fun finish(
@@ -46,6 +63,6 @@ internal class QuadraticSourceBuilder(private val source: LinearSourceProblem) {
     ): QuadraticSourceProblem {
         val lifted = LinearSourceProblem(columns, rows, objective, source.semantics, source.binaryColumns,
             source.extensions)
-        return QuadraticSourceProblem(source, original?.linearized ?: lifted, definitions, lifted, functions)
+        return QuadraticSourceProblem(source, original?.linearized ?: lifted, definitions, lifted, functions, hardRows)
     }
 }

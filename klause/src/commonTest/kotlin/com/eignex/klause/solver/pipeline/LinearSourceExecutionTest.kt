@@ -4,6 +4,7 @@ import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.formats.lp.Lp
 import com.eignex.klause.formats.mps.Mps
 import com.eignex.klause.formats.mps.mpsMagnitudes
+import com.eignex.klause.formats.mps.numericalFunctionSource
 import com.eignex.klause.formats.mps.toLinearSourceProblem
 import com.eignex.klause.formats.mps.toQuadraticSourceProblem
 import com.eignex.klause.ir.FloatSemantics
@@ -48,6 +49,66 @@ import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class LinearSourceExecutionTest {
+    @Test
+    fun `a fractional LP power should accept the relative result limit`() {
+        val source = Lp.parse(
+            """
+            Subject To
+            Bounds
+                x = 9
+                y = 2.75
+            General Constraints
+                y = POW ( x ^ 0.5 )
+            Generals
+                x
+            End
+            """.trimIndent(),
+            SemanticOverrides(feasibilityTolerance = SourceTolerance(
+                absolute = SemanticRational.ZERO,
+                relative = SemanticRational.of(BIG_ONE, bigIntOf(23L)),
+            )),
+        ).numericalFunctionSource()
+        val invocation = SourceSetup.prepare(SourceSetupRequest(
+            SourceAttachment(assertNotNull(source), ProblemSettings()), ExecutionOperation.SATISFY, FiniteEngine.FIXED,
+        ))
+        val point = Sample(booleanArrayOf(), longArrayOf(9L), doubleArrayOf(2.75))
+
+        assertIs<LinearSourceCheck.Accepted>(
+            assertNotNull(invocation.linearSource).check(point, ExecutionControl.Never),
+        )
+    }
+
+    @Test
+    fun `a numerical MPS power should retain its reciprocal root witness`() {
+        val source = Mps.parse(
+            """
+            NAME FUNCTION
+            ROWS
+             N OBJ
+            COLUMNS
+             X OBJ 0
+             Y OBJ 0
+            BOUNDS
+             FX B X 4
+             FX B Y 0.5
+            GENCONS
+             POW RECIPROOT
+                X Y
+                -0.5
+            ENDATA
+            """.trimIndent(),
+        ).numericalFunctionSource()
+        val invocation = SourceSetup.prepare(SourceSetupRequest(
+            SourceAttachment(assertNotNull(source), ProblemSettings()), ExecutionOperation.OPTIMIZE, FiniteEngine.FIXED,
+        ))
+        val point = Sample(booleanArrayOf(), longArrayOf(), doubleArrayOf(4.0, 0.5))
+
+        val checked = assertIs<LinearSourceCheck.Accepted>(
+            assertNotNull(invocation.linearSource).check(point, ExecutionControl.Never),
+        )
+        assertTrue(checked.witness.exact)
+    }
+
     @Test
     fun `a numerical quadratic incumbent should omit zero norm selectors`() {
         val source = Mps.parse(
