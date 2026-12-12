@@ -13,6 +13,7 @@ internal class ArithmeticLearningTrace(
     private val maxEvents: Int = 128,
     private val maxWords: Int = 8192,
     private val integerProofOnly: Boolean = false,
+    private val packedProofRows: Boolean = false,
 ) {
     class Event(val kind: String, val data: LongArray)
 
@@ -247,6 +248,23 @@ internal class ArithmeticLearningTrace(
         if (!accepting) return
         record("$kind.guard", row.guard.toLong())
         if (row.guard != Lit.NONE) clause("$kind.guard-literal", intArrayOf(row.guard), state)
+        if (packedProofRows && row.variables.all { state.intDomains[it].holeCount == 0L }) {
+            val packed = LongArray(row.variables.size * 7)
+            for (index in row.variables.indices) {
+                val variable = row.variables[index]
+                val domain = if (trail == null) state.intDomains[variable] else state.domainAt(variable, trail)
+                val start = index * 7
+                packed[start] = variable.toLong()
+                packed[start + 1] = row.coefficients[index].toLongExact()
+                packed[start + 2] = domain.min
+                packed[start + 3] = domain.max
+                packed[start + 4] = domain.holeCount
+                packed[start + 5] = state.intMinReason[variable].toLong()
+                packed[start + 6] = state.intMaxReason[variable].toLong()
+            }
+            record("$kind.packed-endpoints", *packed)
+            return
+        }
         for (index in row.variables.indices) {
             if (!accepting) return
             val variable = row.variables[index]

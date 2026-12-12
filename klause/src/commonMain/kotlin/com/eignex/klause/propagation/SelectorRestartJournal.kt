@@ -33,7 +33,9 @@ internal class SelectorRestartJournal {
         derive: () -> ConflictAnalyzer.AnalysisResult.LearnedIntegerRow?,
     ): ConflictAnalyzer.AnalysisResult.LearnedIntegerRow? {
         if (!active || matchedAttempt || state.arithmeticLearningTrace != null) return derive()
-        val trace = ArithmeticLearningTrace(maxEvents = 4096, maxWords = 65536, integerProofOnly = true)
+        val trace = ArithmeticLearningTrace(
+            maxEvents = 1024, maxWords = 65536, integerProofOnly = true, packedProofRows = true,
+        )
         state.arithmeticLearningTrace = trace
         trace.record("analysis.seed", seed.toLong(), level.toLong())
         val result = try {
