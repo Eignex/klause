@@ -110,4 +110,5 @@ internal data class PairedAuditReport(
     val retainedCosts: CaseCosts,
     val attempts: AttemptSummary?,
     val rows: List<AuditedRow>,
+    val sourceValidationRequested: Boolean?,
 )

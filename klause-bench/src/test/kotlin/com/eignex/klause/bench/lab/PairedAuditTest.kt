@@ -161,13 +161,56 @@ class PairedAuditTest {
         assertTrue(report.accepted, report.rows.single().reasons.toString())
     }
 
+    @ParameterizedTest
+    @CsvSource("true, missing-check", "false, no-witness")
+    fun `a missing requested check preserves censored coverage and runtime`(hasWitness: Boolean, state: String) {
+        val (base, candidate) = treated(1)
+        val censored = candidate.with("record.proven", false).with("record.labCheck", null).let {
+            if (hasWitness) it else it.with("record.finalWitness", null)
+        }
+        val report = audit(
+            listOf(base, censored),
+            declared(listOf(base, candidate), sourceValidation = true),
+        )
+
+        assertTrue(report.accepted, report.rows.single().reasons.toString())
+        assertEquals(true, report.sourceValidationRequested)
+        assertEquals(RowState.CENSORED, report.rows.single().state)
+        assertEquals(mapOf(state to 1), report.outcomes.getValue("candidate").checkedWitnesses)
+        assertEquals(100.0, report.costs.getValue("candidate").solverElapsedMs.sum)
+    }
+
+    @Test
+    fun `retained job checking configuration must match the request`() {
+        val cases = treated(1)
+        val job = buildJsonObject {
+            put("experiment", buildJsonObject { put("bench", buildJsonObject { put("sourceValidation", false) }) })
+        }
+
+        val report = audit(cases, declared(cases, sourceValidation = true), job = job)
+
+        assertFalse(report.accepted)
+        assertEquals(listOf("retained job source validation differs from the request"), report.jobErrors)
+    }
+
+    @Test
+    fun `a checking request without a retained job is only partly verified`() {
+        val cases = treated(1)
+
+        val report = audit(cases, declared(cases, sourceValidation = true))
+
+        assertTrue(report.accepted)
+        assertFalse(report.declared.verified)
+        assertEquals(listOf("retained job unavailable, so source validation is unverified"), report.declared.gaps)
+    }
+
     @Test
     fun `an observed checker policy on an unknown arm should still match`() {
         val (base, candidate) = row()
         val unknown = base.with("record.feasible", JsonNull).with("record.proven", false)
             .with("record.labCheck.policy", "other")
 
-        val report = audit(listOf(unknown, candidate))
+        val report = audit(listOf(unknown, candidate), declaration.copy(sourceValidationRequested = true))
 
         assertTrue("undeclared checker difference" in report.rows.single().reasons)
     }
@@ -319,11 +362,16 @@ class PairedAuditTest {
         planned: List<JsonObject>,
         ref: String = COMMIT,
         revisions: Map<String, String> = emptyMap(),
+        sourceValidation: Boolean? = null,
     ): PairedAudit.Declaration {
         val request = Json.parseToJsonElement(
             """{"base":{"ref":"$ref"},"repeats":1,
             "configs":[{"label":"base"},{"label":"candidate","param.presolve":"on"}]}""",
-        ).jsonObject
+        ).jsonObject.let {
+            if (sourceValidation == null) it else it.with("bench", buildJsonObject {
+                put("sourceValidation", sourceValidation)
+            })
+        }
         val plans = declaration.arms.withIndex().associate { (index, arm) ->
             index to planned.filter { it["arm"] == JsonPrimitive(arm) }.map(::benchCase)
         }
@@ -341,10 +389,12 @@ class PairedAuditTest {
         declared: PairedAudit.Declaration = declaration,
         execution: JsonArray? = null,
         executed: Boolean = true,
+        job: JsonObject? = null,
     ) = PairedAudit.audit(
         cases.joinToString("\n").reader(),
         declared,
         execution,
+        job = job,
         executed = cases.associate { it.getValue("index").jsonPrimitive.int to benchCase(it) }.takeIf { executed },
     )
 
