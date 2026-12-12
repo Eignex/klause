@@ -36,9 +36,12 @@ internal class NlExpressions(
 ) {
     private var hasNativeFunctions = false
     private val numericalDefinitions = HashMap<PolynomialRealFormula, NlNumericalDefinition>()
+    private val numericalDomainBranches = HashMap<PolynomialRealFormula, NlDomainBranches>()
     private val totalDomains = HashMap<PolynomialRealFormula, Boolean>()
 
     fun numericalDefinition(domain: PolynomialRealFormula): NlNumericalDefinition? = numericalDefinitions[domain]
+
+    fun numericalBranches(domain: PolynomialRealFormula): NlDomainBranches? = numericalDomainBranches[domain]
 
     fun number(): NlExpressionValue.Number = read().numberValue()
 
@@ -460,18 +463,31 @@ internal class NlExpressions(
     private fun Frame.shortCircuitDomain(conjunction: Boolean): PolynomialRealFormula =
         values.foldRight<LocatedValue, PolynomialRealFormula>(TRUE) { first, rest ->
             val stop = if (conjunction) not(first.condition()) else first.condition()
-            val right = if (!exact && hasTotalDefinitions(rest)) rest else choose(stop, TRUE, rest)
+            val right = domainSelection(stop, TRUE, rest)
             and(listOf(first.domain, right))
         }
 
     private fun Frame.conditionalDomain(): PolynomialRealFormula {
         val (test, whenTrue, whenFalse) = values
-        val selected = if (!exact && hasTotalDefinitions(whenTrue.domain) && hasTotalDefinitions(whenFalse.domain)) {
-            and(listOf(whenTrue.domain, whenFalse.domain))
-        } else {
-            choose(test.condition(), whenTrue.domain, whenFalse.domain)
-        }
+        val selected = domainSelection(test.condition(), whenTrue.domain, whenFalse.domain)
         return and(listOf(test.domain, selected))
+    }
+
+    private fun domainSelection(
+        condition: PolynomialRealFormula,
+        whenTrue: PolynomialRealFormula,
+        whenFalse: PolynomialRealFormula,
+    ): PolynomialRealFormula {
+        if (exact) return choose(condition, whenTrue, whenFalse)
+        if (condition is PolynomialRealFormula.Constant) return if (condition.value) whenTrue else whenFalse
+        if (whenTrue == whenFalse) return whenTrue
+        if (hasTotalDefinitions(whenTrue) && hasTotalDefinitions(whenFalse)) return and(listOf(whenTrue, whenFalse))
+        val domain = PolynomialRealFormula.Or(listOf(
+            PolynomialRealFormula.And(listOf(condition, whenTrue)),
+            PolynomialRealFormula.And(listOf(not(condition), whenFalse)),
+        ))
+        numericalDomainBranches[domain] = NlDomainBranches(condition, whenTrue, whenFalse)
+        return domain
     }
 
     private fun hasTotalDefinitions(domain: PolynomialRealFormula): Boolean {
@@ -514,6 +530,12 @@ internal class NlExpressions(
         val values = ArrayList<LocatedValue>()
     }
 }
+
+internal data class NlDomainBranches(
+    val condition: PolynomialRealFormula,
+    val whenTrue: PolynomialRealFormula,
+    val whenFalse: PolynomialRealFormula,
+)
 
 internal sealed interface NlExpressionValue {
     val domain: PolynomialRealFormula

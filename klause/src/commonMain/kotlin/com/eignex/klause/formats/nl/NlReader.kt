@@ -16,6 +16,7 @@ import com.eignex.klause.lowering.PolynomialConditional
 import com.eignex.klause.lowering.PolynomialRealLowering
 import com.eignex.klause.lowering.PolynomialRealLowering.Companion.and
 import com.eignex.klause.lowering.PolynomialRealLowering.Companion.constant
+import com.eignex.klause.lowering.PolynomialRealLowering.Companion.not
 import com.eignex.util.numbers.BigFraction
 
 internal class NlReader(
@@ -177,22 +178,32 @@ internal class NlReader(
 
     private fun numericalDefinitions(domain: PolynomialRealFormula): List<NlNumericalDefinition> {
         val definitions = ArrayList<NlNumericalDefinition>()
-        val domains = ArrayDeque<PolynomialRealFormula>()
-        val visited = HashSet<PolynomialRealFormula>()
-        domains.addLast(domain)
+        val domains = ArrayDeque<Pair<PolynomialRealFormula, NlEvaluationGuard?>>()
+        val visited = HashSet<Pair<PolynomialRealFormula, NlEvaluationGuard?>>()
+        val always = PolynomialRealFormula.Constant(true)
+        domains.addLast(domain to null)
         while (domains.isNotEmpty()) {
-            val current = domains.removeLast()
-            if (!visited.add(current)) continue
+            val scoped = domains.removeLast()
+            if (!visited.add(scoped)) continue
+            val (current, active) = scoped
             val definition = expressions.numericalDefinition(current)
             if (definition != null) {
-                definitions += definition
+                definitions += if (definition is NlNumericalDefinition.Quotient && active != null) {
+                    definition.copy(activeWhen = active)
+                } else definition
                 continue
             }
-            if (current == PolynomialRealFormula.Constant(true)) continue
-            if (current !is PolynomialRealFormula.And) {
-                nlFormatError("guarded domains require zero feasibility tolerance")
+            if (current == always) continue
+            val branches = expressions.numericalBranches(current)
+            when {
+                branches != null -> {
+                    domains.addLast(branches.whenFalse to NlEvaluationGuard(not(branches.condition), active))
+                    domains.addLast(branches.whenTrue to NlEvaluationGuard(branches.condition, active))
+                }
+                current is PolynomialRealFormula.And ->
+                    for (operand in current.operands.asReversed()) domains.addLast(operand to active)
+                else -> nlFormatError("unsupported NL expression domain under positive feasibility tolerance")
             }
-            domains.addAll(current.operands.asReversed())
         }
         return definitions
     }
@@ -203,9 +214,17 @@ internal class NlReader(
     ) {
         val work = ArrayDeque<PolynomialExpression>()
         val visited = HashSet<PolynomialExpression>()
+        val guards = HashSet<NlEvaluationGuard>()
         val defined = definitions.mapTo(HashSet()) { it.id }
         for (definition in definitions) {
             work.addAll(definition.operands)
+            if (definition is NlNumericalDefinition.Quotient) {
+                var guard = definition.activeWhen
+                while (guard != null && guards.add(guard)) {
+                    work.addAll(numericalLogicalOperands(guard.condition))
+                    guard = guard.parent
+                }
+            }
             if (definition is NlNumericalDefinition.Selection) {
                 work.addAll(numericalLogicalOperands(definition.condition))
             }

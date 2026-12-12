@@ -157,12 +157,13 @@ the configured tolerance. Witness checks evaluate the hard definitions from
 the reported variables and check the original rows and objective. Complementarity chooses
 an active variable bound with the corresponding body sign or a zero body.
 It uses the declaration tolerance at an endpoint and checks the body in its
-own units. Logical rows over total polynomial expressions use reified comparisons
-and Boolean clauses. Logical truth uses the original operands without feasibility
-slack. Counting and numeric conditionals over total expressions use hard selection
-links. The source checker evaluates the condition and takes the selected value.
-Conditionally evaluated partial domains and analytic functions require zero
-feasibility tolerance. Unsupported operations and suffixes are input errors.
+own units. Logical rows use reified comparisons and Boolean clauses. Logical truth
+uses the original operands without feasibility slack. Counting and numeric
+conditionals use hard selection links. A conditional or short-circuited quotient
+selects its original divisor only under the operand's evaluation guard and uses a
+unit divisor outside it. The source checker evaluates the same guards and takes the
+selected value. Analytic functions and other partial domains require zero feasibility
+tolerance. Unsupported operations and suffixes are input errors.
 
 ## Declared policy
 

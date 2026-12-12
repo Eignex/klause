@@ -444,6 +444,46 @@ class AmplNlModeTest {
     }
 
     @Test
+    fun `a numerical NL conditional should refute an active zero divisor`() {
+        val file = File.createTempFile("klause-nl", ".nl").apply {
+            deleteOnExit()
+            writeText(
+                """
+                g3 1 1 0
+                 1 1 0 0 1
+                 1 0
+                 0 0
+                 1 0 0
+                 0 0 0 1
+                 0 0 0 1 0
+                 0 0
+                 0 0
+                 0 0 0 0 0
+                C0
+                o35
+                o28
+                v0
+                n0
+                o3
+                n0
+                v0
+                n0
+                r
+                4 0
+                b
+                4 0
+                """.trimIndent(),
+            )
+        }
+
+        val output = captureStdout {
+            assertEquals(0, runCli(arrayOf("-p", "1", "-e", "cp", file.absolutePath)))
+        }
+
+        assertTrue("s UNSATISFIABLE" in output.lines(), output)
+    }
+
+    @Test
     fun `an NL negative odd power should preserve the sign of its base`() {
         val output = solveExactSingleNlRow("o5\nv0\nn-3", "4 -0.125", "0 -3 -1")
 
