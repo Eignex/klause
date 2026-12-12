@@ -478,7 +478,7 @@ class Portfolio(
         terminalCheck: PortfolioTerminalCheck?,
         onAccepted: ((AcceptedPortfolioIncumbent<V>) -> Unit)?,
     ): MinimizeResult {
-        val run = Schedule(cancellation, arrayOfNulls<ResumableSearch>(workers.size))
+        val run = Schedule(cancellation, arrayOfNulls<ResumableSearch>(workers.size), recordRescheduling = true)
         val incumbent = incumbents.exchange
         if (incumbent.current() != null) {
             run.endFeasibilityCoverage()
@@ -566,9 +566,11 @@ class Portfolio(
             if (claim.fault != null) return
             val value = incumbents.valueOf(r) ?: return
             if (!incumbents.isImproving(value)) return
+            claim.observedProposals++
             val waiting = pending[claim.arm]
             if (waiting == null || incumbents.improves(value, waiting.objective)) {
                 pending[claim.arm] = Candidate(r, value)
+                claim.observedPendingUpdates++
             }
             if (diagnostics != null || claim.checkDue()) check(claim)
         }
@@ -674,6 +676,8 @@ class Portfolio(
             val failed = failure != null && failure !is SearchInitializationCancelled
             if (failure is UnsoundnessException) claim.fault = failure.message
             (terminal as? MinimizeResult.WithSample)?.let { accept(claim, it) }
+            claim.observedPendingAtEnd = pending[arm] != null
+            claim.observedOfferedMillis = offeredMillis ?: -1L
             check(claim)
             val bounded = handle as? GapBoundedSearch
             // Facts any arm learned after a gap prune reach its peers, so every proof is read below the least gap
@@ -895,6 +899,11 @@ class Portfolio(
         var checkingNanos = 0L
         var closedProof = false
         var acceptedIncumbents = 0L
+        var observedProposals = 0L
+        var observedPendingUpdates = 0L
+        var observedPendingAtEnd = false
+        var observedOfferedMillis = -1L
+        var observedSelection = 0L
         var initializationNanos = 0L
         var initializationWork = 0L
         var selectedPhase = PortfolioPhase.FEASIBILITY
@@ -932,7 +941,47 @@ class Portfolio(
     // locked; a handle is advanced only by the lane holding its arm; preparation hints are read only while the arm
     // is idle.
     @Suppress("TooGenericExceptionCaught")
-    private inner class Schedule<H : AutoCloseable>(cancellation: ExecutionControl, val handles: Array<H?>) {
+    private inner class Schedule<H : AutoCloseable>(
+        cancellation: ExecutionControl,
+        val handles: Array<H?>,
+        recordRescheduling: Boolean = false,
+    ) {
+        private val rescheduling = if (recordRescheduling && lanes == 1) Array(64) { LongArray(13) } else null
+        private var recordedReschedules = 0
+
+        private fun recordRescheduling(claim: Claim, work: Long, charge: Long, reward: Double) {
+            val rows = rescheduling ?: return
+            if (recordedReschedules == rows.size) return
+            val row = rows[recordedReschedules++]
+            row[0] = claim.segment
+            row[1] = claim.arm.toLong()
+            row[2] = claim.observedSelection
+            row[3] = claim.handleNodes
+            row[4] = claim.observedOfferedMillis
+            row[5] = work
+            row[6] = charge
+            row[7] = claim.observedProposals
+            row[8] = claim.observedPendingUpdates
+            row[9] = if (claim.observedPendingAtEnd) 1L else 0L
+            row[10] = claim.verificationWork
+            row[11] = claim.acceptedIncumbents
+            row[12] = reward.toBits()
+        }
+
+        private fun reschedulingStats(): Map<String, Long> {
+            val rows = rescheduling ?: return emptyMap()
+            val fields = listOf("Segment", "Arm", "Selection", "Grant", "OfferedMillis", "Work", "Charge",
+                "Proposals", "PendingUpdates", "PendingAtEnd", "Checks", "Accepted", "RewardBits")
+            return buildMap {
+                put("rescheduleSize", recordedReschedules.toLong())
+                put("rescheduleTotal", segmentIndex)
+                put("rescheduleSelector", workers.indexOfFirst { it.label == "bt/selector-switch" }.toLong())
+                for (index in 0 until recordedReschedules) {
+                    for ((column, field) in fields.withIndex()) put("reschedule" + index + field, rows[index][column])
+                }
+            }
+        }
+
         private val scopedReward = if (rewardPolicy is SourceRateReward)
             rewardPolicy.fresh(workers.map { it.family }) else rewardPolicy
         val pricesAcceptedGains: Boolean get() = scopedReward is SourceRateReward
@@ -1304,6 +1353,14 @@ class Portfolio(
                 preparationRevisit = revisiting,
                 segment = segmentIndex++,
             ).also { claim ->
+                claim.observedSelection = when {
+                    dedicated -> 0L
+                    earlyCore != null -> 1L
+                    probe != null -> 2L
+                    owed != null -> 3L
+                    revisit != null -> 4L
+                    else -> 5L
+                }
                 claim.selectedPhase = if (feasibilityComplete) PortfolioPhase.IMPROVEMENT
                 else PortfolioPhase.FEASIBILITY
                 diagnostics?.onEvent?.invoke(PortfolioEvent.Selected(claim.segment, arm, workers[arm].label,
@@ -1573,6 +1630,7 @@ class Portfolio(
                 (scopedReward as? SourceRateReward)?.reward(settled)
                 0.0
             } else rewardFor(settled)
+            recordRescheduling(claim, work, charge, reward)
             if ((!failed && claim.fault == null && earned > 0.0) || claim.improved) productive[arm] = true
             val unproductiveTrial = claim.hadIncumbent && arm in incumbentProbeArms && !productive[arm] &&
                 !failed && claim.fault == null
@@ -1678,6 +1736,7 @@ class Portfolio(
             )
             return stats.copy(
                 lp = lp,
+                search = stats.search.copy(learning = stats.search.learning + reschedulingStats()),
                 run = stats.run.copy(wallMs = started.elapsedNow().inWholeMilliseconds),
                 portfolio = log.stats(ledger, proofLedger ?: ledger).copy(
                     profile = profile, reseedStaleThreshold = reseedStaleThreshold,
