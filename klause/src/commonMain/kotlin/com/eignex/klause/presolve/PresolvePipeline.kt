@@ -27,6 +27,7 @@ import com.eignex.klause.solver.result.PresolveLane
 import com.eignex.klause.solver.result.PresolvePreparationStage
 import com.eignex.klause.solver.result.PresolveStats
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.util.numbers.saturatedMul
 import kotlin.time.TimeSource
 
 // A spin guard: the loop normally exits as soon as a harvest tightens nothing.
@@ -479,7 +480,12 @@ private fun PresolveBudget.fixIntegralOptima(
         if (token()) return@observe problem
         val units = PresolveEntrySize(this).units(problem, token)
         invocation.recordEntries(units)
-        token.charge(COMPONENT_OPTIMA_ENTRY_WEIGHT * units)
+        val entryWork = units?.let { saturatedMul(COMPONENT_OPTIMA_ENTRY_WEIGHT, it) }
+        if (entryWork == null || !token.fitsPresolveEntry(entryWork)) {
+            invocation?.interrupted = true
+            return@observe problem
+        }
+        token.charge(entryWork)
         val fixings = integralPresolveOptima(problem, objective, token)
         if (fixings.isEmpty() || token()) return@observe problem
         token.charge(problem.numIntVars.toLong() + 2L * fixings.size + problem.numFactors)
