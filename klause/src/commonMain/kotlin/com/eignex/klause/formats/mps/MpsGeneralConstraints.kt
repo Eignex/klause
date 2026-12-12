@@ -21,12 +21,18 @@ internal class MpsGeneralConstraints {
     private var input: String? = null
     private val points = ArrayList<Pair<BigFraction, BigFraction>>()
 
-    fun read(fields: List<String>, offset: Int, columnExists: (String) -> Boolean, number: (String) -> BigFraction) {
+    fun read(
+        fields: List<String>,
+        offset: Int,
+        columnExists: (String) -> Boolean,
+        number: (String) -> BigFraction,
+        exactNumber: (String) -> BigFraction,
+    ) {
         val operation = fields[0].uppercase() in OPERATIONS
         val fixedHeader = offset == 1 && operation
         val activeFunction = function
         if (activeFunction != null && (!operation || activeFunction.isOperandRecord(fields, columnExists))) {
-            activeFunction.read(fields, columnExists, number)
+            activeFunction.read(fields, columnExists, number, exactNumber)
             return
         }
         if (piecewise && (!operation || (input == null && fields.size == 2 && fields.all(columnExists)))) {

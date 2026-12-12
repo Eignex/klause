@@ -139,6 +139,7 @@ private class NumericalPolynomialExecution(
         for (id in 0 until model.source.numRealVars) {
             boxes[id] = NumericalEnvelopeInterval(model.source.realLower[id], model.source.realUpper[id])
         }
+        val integerPins = HashMap<Int, Long>()
         for ((variable, column) in model.integerColumns) {
             val integer = leaf.intValue(variable)
             val coordinate = integer.toDouble()
@@ -147,11 +148,13 @@ private class NumericalPolynomialExecution(
                 return NumericalPolynomialCompletion.UNDECIDED
             }
             boxes[column] = NumericalEnvelopeInterval(coordinate, coordinate)
+            integerPins[column] = integer
         }
         val bools = (0 until leaf.numBoolVars).associateWith(leaf::boolValue)
         val discreteCost = (objective?.evaluate(leaf) ?: 0.0) * sign
         if (!discreteCost.isFinite()) return NumericalPolynomialCompletion.UNDECIDED
-        return search.search(bools, boxes, costs, discreteCost, { consider(leaf, it) }, ::closeBound, ::objectiveGap)
+        return search.search(bools, boxes, costs, discreteCost, { consider(leaf, it) },
+            ::closeBound, ::objectiveGap, integerPins)
     }
 
     private fun enterNode(): Boolean {

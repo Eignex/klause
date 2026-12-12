@@ -4,11 +4,13 @@ import com.eignex.klause.formats.FormatException
 import com.eignex.klause.formats.MipFunctionSource
 import com.eignex.klause.formats.MipFunctionalConstraint
 import com.eignex.klause.formats.mipFunctionSource
+import com.eignex.klause.formats.mipPolynomialRows
 import com.eignex.klause.ir.EffectiveSourceSemantics
 import com.eignex.klause.ir.LinearSourceProblem
 import com.eignex.klause.ir.NumericAuthority
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.ProblemSettings
+import com.eignex.klause.ir.QuadraticSourceProblem
 import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceFormat
@@ -17,6 +19,7 @@ import com.eignex.klause.ir.UndeclaredIntegerBounds
 import com.eignex.klause.ir.UndeclaredRealBounds
 import com.eignex.klause.ir.numericalOptimalityTolerance
 import com.eignex.klause.ir.numericalSourceTolerance
+import com.eignex.klause.lowering.QuadraticSourceBuilder
 import com.eignex.klause.lowering.lowerLinearSource
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.io.CharSource
@@ -68,6 +71,17 @@ class LpModel internal constructor(
         }.toMap()
         return mipFunctionSource(view.model, columns, functions, view.objective, view.objectiveScale,
             affineSource.objective?.sense ?: ObjectiveSense.MINIMIZE)
+    }
+
+    /** Capture the numerical polynomial functions, when the graph admits a quadratic lifting. */
+    fun numericalFunctionSource(cancellation: ExecutionControl = ExecutionControl.Never): QuadraticSourceProblem? {
+        if (functions.isEmpty()) return null
+        require(semantics.relaxesFeasibility) { "numerical function sources require positive feasibility tolerance" }
+        val expansion = QuadraticSourceBuilder(affineSource)
+        val original = expansion.finish(affineSource.rowValues, affineSource.objective)
+        val rows = expansion.mipPolynomialRows(functions, cancellation) ?: return null
+        return expansion.finish(affineSource.rowValues + rows.map { it.row }, affineSource.objective,
+            original, rows.map { it.function })
     }
 }
 

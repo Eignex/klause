@@ -298,11 +298,15 @@ coordinates first. Each remaining Boolean region
 uses the shared lifted monomials with binary64 square and McCormick envelopes.
 The float simplex decides regional infeasibility and supplies bounds for affine
 objectives. A proposed incumbent passes the original source tolerance check.
+The engine resolves a comparison of pinned integers before enumerating Boolean
+regions. This keeps inactive indicator branches out of the float relaxation.
 
-A quadratic MPS attachment expands source row and column tolerance bands in
-original units before it adds the product definitions. The witness recomputes
-those products from the original coordinates and evaluates the objective in
-source units.
+An LP or MPS attachment with a quadratic lifting expands source row and column
+tolerance bands in original units before adding hard affine and product
+definitions. A polynomial function compares its result with a coordinate that
+retains the combined polynomial value. The witness checks products and functions
+from the original coordinates and evaluates the objective in source units. Wide
+polynomial values use outward bounds for the source residual check.
 
 The frontier tightens open sides by optimizing individual columns over the envelope.
 For a square, an upper bound on the lifted result also gives a radius for its operand.

@@ -4,6 +4,7 @@ import com.eignex.klause.formats.mps.Mps
 import com.eignex.klause.formats.mps.MpsModel
 import com.eignex.klause.formats.mps.functionSource
 import com.eignex.klause.formats.mps.mpsSemantics
+import com.eignex.klause.formats.mps.numericalFunctionSource
 import com.eignex.klause.formats.mps.toLinearSourceProblem
 import com.eignex.klause.formats.mps.toProblem
 import com.eignex.klause.formats.mps.toQuadraticSourceProblem
@@ -31,24 +32,24 @@ internal object MpsMode : CliMode {
             val overrides = common.sourceOverrides(mpsSemantics)
             val parsed = openTextFile(path).useSource { Mps.parse(it, overrides) }
             if (parsed.hasFunctionConstraints) {
-                val elapsed = start.elapsedNow().inWholeMilliseconds
                 val policy = parsed.semantics.resolve(overrides)
+                if (policy.relaxesFeasibility) {
+                    return solveNumericalQuadraticSource(policy, parsed.constraints.map { it.name }, common, start) {
+                        parsed.numericalFunctionSource(overrides, it)
+                    }
+                }
+                val elapsed = start.elapsedNow().inWholeMilliseconds
                 describeSource(policy, emptyList(), common, analytic = true)
-                if (policy.relaxesFeasibility) return interruptedSolvable(TerminationReason.Unsupported, elapsed)
                 val source = checkNotNull(parsed.functionSource(common.config.problemSettings(), overrides))
                 return mipFunctionSolvable(source, common, elapsed)
             }
             if (parsed.isQuadratic) {
                 val elapsed = start.elapsedNow().inWholeMilliseconds
                 val policy = parsed.semantics.resolve(overrides)
-                if (policy.relaxesFeasibility) return common.routingPreparationCancellation().use { scope ->
-                    val stop = scope.control
-                    val source = parsed.toQuadraticSourceProblem(overrides, stop) ?: return interruptedSolvable(
-                        if (stop()) TerminationReason.Timeout else TerminationReason.Cancelled,
-                        start.elapsedNow().inWholeMilliseconds,
-                    )
-                    solveSource(source, parsed.constraints.map { it.name }, common,
-                        start.elapsedNow().inWholeMilliseconds)
+                if (policy.relaxesFeasibility) {
+                    return solveNumericalQuadraticSource(policy, parsed.constraints.map { it.name }, common, start) {
+                        parsed.toQuadraticSourceProblem(overrides, it)
+                    }
                 }
                 describeSource(policy, emptyList(), common)
                 return quadraticSolvable(parsed, common, overrides, elapsed)

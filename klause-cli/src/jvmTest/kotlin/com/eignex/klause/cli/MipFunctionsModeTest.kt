@@ -56,6 +56,59 @@ class MipFunctionsModeTest {
     }
 
     @Test
+    fun `the numerical LP polynomial should accept relative slack on its evaluated result`() {
+        val output = solveNumerical(
+            ".lp",
+            """
+            Subject To
+            Bounds
+                x = 2
+                y = 9
+            General Constraints
+                curve: y = POLY ( x ^ 3 )
+            Generals
+                x y
+            End
+            """.trimIndent(),
+            "--source-absolute-tolerance", "0", "--source-relative-tolerance", "1/16",
+            "--param", "nra-work-limit=100000",
+        )
+
+        assertTrue("v x=2 y=9" in output.lines(), output)
+    }
+
+    @Test
+    fun `a numerical MPS integer power should compose with a quadratic objective`() {
+        val output = solveNumerical(
+            ".mps",
+            """
+            NAME FUNCTION
+            OBJSENSE MAX
+            ROWS
+             N OBJ
+            COLUMNS
+                MARK0 'MARKER' 'INTORG'
+                X OBJ 3
+                Y OBJ 1
+                MARK1 'MARKER' 'INTEND'
+            BOUNDS
+             FX B X 2
+             FX B Y 8
+            GENCONS
+             POW CUBE
+                X Y
+                3
+            QUADOBJ
+                X X 2
+            ENDATA
+            """.trimIndent(),
+            "--param", "nra-work-limit=100000",
+        )
+
+        assertTrue("o 18" in output.lines(), output)
+    }
+
+    @Test
     fun `MPS function composition should retain quadratic optimization in source units`() {
         val file = File.createTempFile("klause-function", ".mps").apply {
             writeText(
@@ -123,5 +176,16 @@ class MipFunctionsModeTest {
 
         assertTrue("s SATISFIABLE" in output.lines(), output)
         assertTrue("v X=0 Y=1" in output.lines(), output)
+    }
+
+    private fun solveNumerical(suffix: String, text: String, vararg args: String): String {
+        val file = File.createTempFile("klause-function", suffix).apply {
+            writeText(text)
+            deleteOnExit()
+        }
+        return captureStdout {
+            assertEquals(0, runCli(arrayOf("-p", "1", "-e", "cp", "--param", "node-limit=100",
+                *args, file.absolutePath)))
+        }
     }
 }

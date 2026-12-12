@@ -13,7 +13,9 @@ import com.eignex.klause.solver.pipeline.SourceAttachment
 import com.eignex.klause.solver.pipeline.SourceExecutionResult
 import com.eignex.klause.solver.result.QuadraticOptimizationResult
 import com.eignex.klause.solver.result.SolveStats
+import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.solver.validation.LinearSourceWitness
+import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
@@ -24,6 +26,7 @@ import com.eignex.util.numbers.times
 import com.eignex.util.numbers.unaryMinus
 import kotlin.math.abs
 import kotlin.math.floor
+import kotlin.time.TimeMark
 
 internal abstract class LinearSourceSession(private val format: SourceFormat) : ModeSession {
     private var state = LinearSourceOutputState()
@@ -42,13 +45,23 @@ internal abstract class LinearSourceSession(private val format: SourceFormat) : 
     ): Solvable = solveCapturedSource(SourceAttachment(source, common.config.problemSettings()),
         rowNames, common, elapsedMs)
 
-    protected fun solveSource(
-        source: QuadraticSourceProblem,
+    protected fun solveNumericalQuadraticSource(
+        semantics: EffectiveSourceSemantics,
         rowNames: List<String>,
         common: CommonOptions,
-        elapsedMs: Long,
-    ): Solvable = solveCapturedSource(SourceAttachment(source, common.config.problemSettings()),
-        rowNames, common, elapsedMs)
+        start: TimeMark,
+        capture: (ExecutionControl) -> QuadraticSourceProblem?,
+    ): Solvable = common.routingPreparationCancellation().use { scope ->
+        val source = capture(scope.control)
+        val elapsedMs = start.elapsedNow().inWholeMilliseconds
+        if (source == null) {
+            describeSource(semantics, rowNames, common, analytic = true)
+            return@use interruptedSolvable(
+                if (scope.control()) TerminationReason.Timeout else TerminationReason.Unsupported, elapsedMs,
+            )
+        }
+        solveCapturedSource(SourceAttachment(source, common.config.problemSettings()), rowNames, common, elapsedMs)
+    }
 
     private fun solveCapturedSource(
         source: SourceAttachment,

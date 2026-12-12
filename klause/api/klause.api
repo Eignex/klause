@@ -2893,6 +2893,8 @@ public final class com/eignex/klause/formats/lp/LpModel {
 	public final fun getRowNames ()Ljava/util/List;
 	public final fun getSemantics ()Lcom/eignex/klause/ir/EffectiveSourceSemantics;
 	public final fun getSource ()Lcom/eignex/klause/ir/LinearSourceProblem;
+	public final fun numericalFunctionSource (Lcom/eignex/klause/util/ExecutionControl;)Lcom/eignex/klause/ir/QuadraticSourceProblem;
+	public static synthetic fun numericalFunctionSource$default (Lcom/eignex/klause/formats/lp/LpModel;Lcom/eignex/klause/util/ExecutionControl;ILjava/lang/Object;)Lcom/eignex/klause/ir/QuadraticSourceProblem;
 }
 
 public final class com/eignex/klause/formats/minizinc/OznParseException : com/eignex/klause/formats/FormatException {
@@ -3044,6 +3046,8 @@ public final class com/eignex/klause/formats/mps/MpsObjective {
 }
 
 public final class com/eignex/klause/formats/mps/MpsQuadraticLoweringKt {
+	public static final fun numericalFunctionSource (Lcom/eignex/klause/formats/mps/MpsModel;Lcom/eignex/klause/ir/SemanticOverrides;Lcom/eignex/klause/util/ExecutionControl;)Lcom/eignex/klause/ir/QuadraticSourceProblem;
+	public static synthetic fun numericalFunctionSource$default (Lcom/eignex/klause/formats/mps/MpsModel;Lcom/eignex/klause/ir/SemanticOverrides;Lcom/eignex/klause/util/ExecutionControl;ILjava/lang/Object;)Lcom/eignex/klause/ir/QuadraticSourceProblem;
 	public static final fun toQuadraticSourceProblem (Lcom/eignex/klause/formats/mps/MpsModel;Lcom/eignex/klause/ir/SemanticOverrides;Lcom/eignex/klause/util/ExecutionControl;)Lcom/eignex/klause/ir/QuadraticSourceProblem;
 	public static synthetic fun toQuadraticSourceProblem$default (Lcom/eignex/klause/formats/mps/MpsModel;Lcom/eignex/klause/ir/SemanticOverrides;Lcom/eignex/klause/util/ExecutionControl;ILjava/lang/Object;)Lcom/eignex/klause/ir/QuadraticSourceProblem;
 }

@@ -10,14 +10,19 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 
 // Spatial bounds cover the source's feasibility bands. Generated links are added after this projection.
-internal fun LinearSourceProblem.numericalSourceBands(stop: ExecutionControl): LinearSourceProblem? {
+internal fun LinearSourceProblem.numericalSourceBands(
+    originalRows: LinearSourceProblem,
+    stop: ExecutionControl,
+): LinearSourceProblem? {
     val policy = requireNotNull(semantics.effective.feasibilityTolerance)
-    val rowScale = toleranceRowScale(stop) ?: return null
+    val rowScale = originalRows.toleranceRowScale(stop) ?: return null
     val absolute = policy.absolute.fraction()
     val bands = NumericalSourceBands(this, absolute, policy.relative.fraction(), stop)
     if (!bands.prepareDeclarations()) return null
     for ((id, row) in rowValues.withIndex()) {
-        if (!bands.add(row, rowScale.absoluteSlack(absolute, rowScale.exponent(id)))) return null
+        val floor = if (id < originalRows.rowValues.size) rowScale.absoluteSlack(absolute, rowScale.exponent(id))
+        else absolute
+        if (!bands.add(row, floor)) return null
     }
     return bands.finish()
 }

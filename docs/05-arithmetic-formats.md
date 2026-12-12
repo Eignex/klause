@@ -46,13 +46,16 @@ outer slopes explicitly and admits steps at its outer breakpoints.
 Each finite segment endpoint uses tolerance scaled by its magnitude. The graph
 value uses the same absolute or relative band as an extremum.
 
-General constraints with a zero or Euclidean norm, a polynomial, power,
-exponential, logarithmic, logistic or trigonometric function use the exact
+Numerical polynomial functions and powers with nonnegative integer exponents
+use the shared quadratic lifting. The result tolerance compares the declared
+result with the evaluated polynomial after its terms have been summed.
+Exact general functions, including zero and Euclidean norms, use the
 [real-function theory](19-nonlinear-arithmetic.md#transcendental-real-arithmetic).
 The shared function source retains the ordinary LP or MPS factor view. Zero
 norm counts nonzero coordinates. Euclidean norm enforces its squared equality
 and a nonnegative result. The CLI reports `UNKNOWN` under positive feasibility
-tolerance. Explicit requests for a piecewise function approximation are rejected.
+tolerance for functions outside the numerical polynomial fragment. Explicit
+requests for a piecewise function approximation are rejected.
 
 ## Reading MPS files
 

@@ -164,9 +164,9 @@ object Mps {
 
                 Section.GENCONS -> checkNotNull(general).read(
                     fields, rawLine.indexOfFirst { !it.isWhitespace() }, varByName::containsKey,
-                ) {
-                    parseNum(it, "general constraint constant", keepDecimals).fraction
-                }
+                    number = { parseNum(it, "general constraint constant", keepDecimals).fraction },
+                    exactNumber = { parseNum(it, "polynomial degree", keepDecimals = true).fraction },
+                )
 
                 Section.QUADOBJ, Section.QMATRIX, Section.QCMATRIX ->
                     checkNotNull(quadratics).read(fields, varByName::containsKey) {
