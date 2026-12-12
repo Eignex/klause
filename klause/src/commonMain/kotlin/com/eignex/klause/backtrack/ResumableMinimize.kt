@@ -621,6 +621,12 @@ internal class ResumableMinimize(
                 cumulativeUnarySubsets = problem.numRealVars == 0 && params.useCumulativeUnarySubsets,
             )).also {
                 if (params.integerRowLearning) it.enableIntegerRowLearning()
+                if (params.propagationAttribution) params.onEvent?.let { emit ->
+                    it.explanationState.clauseSeedObservation =
+                        com.eignex.klause.propagation.ClauseSeedObservation { row ->
+                            emit(SearchEvent.ClauseSeedObservation(row))
+                        }
+                }
                 it.configureArithmeticLearning(params.arithmeticLearningWork, params.arithmeticLearningAllocationBytes)
                 it.configureIntegerRowAdmission(params.integerRowAdmission, params.integerRowReuse)
                 it.configureFirstIntegerRowSubtree(

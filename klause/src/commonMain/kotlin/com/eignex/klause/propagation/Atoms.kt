@@ -654,3 +654,44 @@ private fun PropagationState.established(
     val decided = if (lower) atomVarGe(v, bound) else atomVarLe(v, bound)
     return BoundEstablishment(level, intArrayOf(Lit.make(decided, false)))
 }
+
+internal fun PropagationState.observedAtomSources(atom: Int, truth: Boolean): String {
+    val variable = atoms.intVar[atom]
+    val value = atoms.threshold[atom]
+    return when (atoms.kind[atom]) {
+        AtomKind.GE -> when {
+            truth -> observedBoundSource(variable, value, lower = true)
+            value > Long.MIN_VALUE -> observedBoundSource(variable, value - 1, lower = false)
+            else -> "outside"
+        }
+        AtomKind.LE -> when {
+            truth -> observedBoundSource(variable, value, lower = false)
+            value < Long.MAX_VALUE -> observedBoundSource(variable, value + 1, lower = true)
+            else -> "outside"
+        }
+        AtomKind.EQ -> when {
+            truth -> observedBoundSource(variable, value, lower = true) + "/" +
+                observedBoundSource(variable, value, lower = false)
+            value < intDomains[variable].min && value < Long.MAX_VALUE ->
+                observedBoundSource(variable, value + 1, lower = true)
+            value > intDomains[variable].max && value > Long.MIN_VALUE ->
+                observedBoundSource(variable, value - 1, lower = false)
+            else -> "hole"
+        }
+    }
+}
+
+private fun PropagationState.observedBoundSource(variable: Int, value: Long, lower: Boolean): String {
+    if (!undoLogging) return "unavailable"
+    val move = movesBefore(variable, value, lower)
+    if (move == 0) return "root"
+    val moves = requireNotNull(boundMoves[variable])
+    val factorId = if (move < moves.size) {
+        if (lower) undo.minReason[moves[move]] else undo.maxReason[moves[move]]
+    } else {
+        if (lower) intMinReason[variable] else intMaxReason[variable]
+    }
+    if (factorId !in 0 until totalFactorCount) return "unattributed@${moves[move - 1]}"
+    return "$factorId@${moves[move - 1]}@${factorId < baseFactorCount}@" +
+        "${factorAt(factorId)::class.simpleName}@${hasIntegerArithmeticSource(factorId)}"
+}

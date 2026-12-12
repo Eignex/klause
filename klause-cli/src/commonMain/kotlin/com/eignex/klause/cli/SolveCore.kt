@@ -556,6 +556,7 @@ internal fun describeEvent(e: SearchEvent, t: Long, worker: String? = null): Str
             "${e.requirements} declines=${e.declines}"
         is SearchEvent.PortfolioDiagnostic -> "portfolio ${e.event}"
         is SearchEvent.CompanionComparison -> "companion $e"
+        is SearchEvent.ClauseSeedObservation -> "clause-seed$who ${e.record}"
     }
 }
 

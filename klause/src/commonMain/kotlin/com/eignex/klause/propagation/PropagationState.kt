@@ -316,6 +316,7 @@ class PropagationState private constructor(
     internal var expiredSubtreeIntegerRowIndex = -1
     internal var arithmeticLearningLimits = ArithmeticLearningLimits()
     internal var factorAttribution: FactorAttribution? = null
+    internal var clauseSeedObservation: ClauseSeedObservation? = null
     internal var historicalTableReasons = false
     internal var reasonPreflight = false
     internal var historicalTableReason: HistoricalTableReason? = null

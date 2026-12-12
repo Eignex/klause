@@ -161,8 +161,10 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
             it.support(family, FactorAttribution.Metric.EagerReasons, seedReason.size)
             it.remember(seedReason, family)
         }
-        return@boundedAnalysis analyzeFromSeed(seedReason, conflictLevelOf(seedReason),
-            seedFactorId = conflictFactorId, integerProbe = integerProbe)
+        val level = conflictLevelOf(seedReason)
+        val analyze = { analyzeFromSeed(seedReason, level, seedFactorId = conflictFactorId, integerProbe = integerProbe) }
+        return@boundedAnalysis state.clauseSeedObservation?.observe(state, conflictFactorId, seedReason, level,
+            integerProbe, analyze) ?: analyze()
     }
 
     // Seeds from an external clause whose literals are all false, such as an LP Farkas certificate over bound
@@ -446,6 +448,7 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
                     return resolvent.finalizeResult(currentLevel)
                 }
             state.factorAttribution?.let { it.participate(it.reasonFamily(antecedents), antecedents.size) }
+            if (resolvent === clauseResolvent) state.clauseSeedObservation?.pivot(state, pivot, antecedents)
             resolvent.resolve(antecedents, currentLevel)
         }
         resolvent.drainFrontier()
