@@ -69,13 +69,15 @@ internal class NumericalLinearLp(
         bounds: List<LpBoundAssertion>,
         cancellation: ExecutionControl,
         quantum: Long,
-    ): NumericalLinearLpResult = consult(rows, bounds, cancellation, quantum)
+        largerPreparationOfferPossible: Boolean,
+    ): NumericalLinearLpResult = consult(rows, bounds, cancellation, quantum, largerPreparationOfferPossible)
 
     private fun consult(
         rows: List<ExactRationalInequality>,
         bounds: List<LpBoundAssertion>,
         cancellation: ExecutionControl,
         quantum: Long?,
+        largerPreparationOfferPossible: Boolean = false,
     ): NumericalLinearLpResult {
         val funding = budget.funding
         if (quantum != null && pendingQuery?.bounds !== bounds && funding != null &&
@@ -96,7 +98,7 @@ internal class NumericalLinearLp(
             reuses++
         }
         val query = pendingQuery?.takeIf { it.bounds === bounds } ?: Query(bounds)
-        val result = solve(retained, query, cancellation, quantum)
+        val result = solve(retained, query, cancellation, quantum, largerPreparationOfferPossible)
         pendingQuery = query.takeIf { result == NumericalLinearLpResult.Paused }
         return result
     }
@@ -147,6 +149,7 @@ internal class NumericalLinearLp(
         query: Query,
         cancellation: ExecutionControl,
         quantum: Long? = null,
+        largerPreparationOfferPossible: Boolean = false,
     ): NumericalLinearLpResult {
         val funding = budget.funding
         val canPause = quantum != null && funding?.canOfferMoreWork == true
@@ -170,8 +173,7 @@ internal class NumericalLinearLp(
                         prepareBounds(owner, query.bounds, active)
                     }
                 }
-                if (!ready) return@resumeSparse if (canPause &&
-                    grant != null && grant.work < policy.preparation.work && !active()
+                if (!ready) return@resumeSparse if (canPause && largerPreparationOfferPossible && !active()
                 ) NumericalLinearLpResult.Paused else NumericalLinearLpResult.Stopped(null)
                 query.boundsInstalled = true
                 val prepared = owner.metrics.preparationWork - preparation.preparationWork

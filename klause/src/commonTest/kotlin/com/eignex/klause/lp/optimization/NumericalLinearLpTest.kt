@@ -24,16 +24,17 @@ class NumericalLinearLpTest {
         val rows = emptyList<ExactRationalInequality>()
         val bounds = listOf(LpBoundAssertion(0, false, one, 0, 1))
         val funding = SourceLpFunding(Long.MAX_VALUE, Long.MAX_VALUE).also { it.grant(Long.MAX_VALUE) }
-        val lp = NumericalLinearLp(columns, listOf(BigFraction.ONE), SourceLpBudget(funding = funding))
+        val budget = SourceLpBudget(maxOperations = 1, funding = funding)
+        val lp = NumericalLinearLp(columns, listOf(BigFraction.ONE), budget)
         val short = 2L * SOURCE_LP_ADMISSION_WORK + 2L
         val full = 100_000L
 
         lp.use {
             val initial = funding.withinWorkAllowance(short) {
-                lp.advance(rows, bounds, ExecutionControl.Never, short)
+                lp.advance(rows, bounds, ExecutionControl.Never, short, largerPreparationOfferPossible = true)
             }
             val resumed = funding.withinWorkAllowance(full) {
-                lp.advance(rows, bounds, ExecutionControl.Never, full)
+                lp.advance(rows, bounds, ExecutionControl.Never, full, largerPreparationOfferPossible = false)
             }
 
             assertEquals(NumericalLinearLpResult.Paused, initial)

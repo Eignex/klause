@@ -24,6 +24,9 @@ internal class NumericalJointRepair(
     private val external: () -> Sample?,
 ) {
     private val lifetime = params.cancellation or params.timeout
+    // The neighborhood driver reserves one instruction to settle the step.
+    private val maximumQueryWork = (minOf(COMPANION_SLICE_WORK, params.maxInstructions ?: Long.MAX_VALUE) - 1L)
+        .coerceAtLeast(0L) * LP_WORK_PER_NODE
     private val funding = SourceLpFunding(params.sourceLpWorkLimit, params.sourceLpAllocationLimit).also {
         it.grant(it.remainingWork)
     }
@@ -93,7 +96,8 @@ internal class NumericalJointRepair(
         if (slice() || rootWork == 0L) return false
         val owner = requireNotNull(search)
         val result = funding.withinWorkAllowance(rootWork) {
-            owner.repair(requireNotNull(root), lifetime, slice, rootWork, root = true, cutoff = null)
+            owner.repair(requireNotNull(root), lifetime, slice, rootWork, rootWork < maximumQueryWork,
+                root = true, cutoff = null)
         }
         if (result == NumericalRepairStep.Paused) return false
         if (lifetime()) return false
@@ -144,7 +148,8 @@ internal class NumericalJointRepair(
         }
         val frame = frontier.last()
         val step = funding.withinWorkAllowance(quantum) {
-            requireNotNull(search).repair(frame, lifetime, slice, quantum, root = false, cutoff = condition.cutoff)
+            requireNotNull(search).repair(frame, lifetime, slice, quantum, quantum < maximumQueryWork,
+                root = false, cutoff = condition.cutoff)
         }
         if (step == NumericalRepairStep.Paused) return ExactNeighborhoodResult.Paused
         frontier.removeLast()
@@ -178,7 +183,5 @@ internal class NumericalJointRepair(
         "numericalJointRepairFundedAllocation" to funding.allocated,
     )))
 
-    private fun quantum(work: Long): Long = minOf(work, ROOT_WORK_QUANTUM / LP_WORK_PER_NODE) * LP_WORK_PER_NODE
+    private fun quantum(work: Long): Long = minOf(work, maximumQueryWork / LP_WORK_PER_NODE) * LP_WORK_PER_NODE
 }
-
-private const val ROOT_WORK_QUANTUM = 3_000_000L

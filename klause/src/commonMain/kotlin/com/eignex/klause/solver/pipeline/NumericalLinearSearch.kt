@@ -165,6 +165,7 @@ internal class NumericalLinearSearch(
         lifetime: ExecutionControl,
         slice: ExecutionControl,
         quantum: Long,
+        largerPreparationOfferPossible: Boolean,
         root: Boolean,
         cutoff: BigFraction?,
     ): NumericalRepairStep {
@@ -173,7 +174,8 @@ internal class NumericalLinearSearch(
             ?: prepareRepair(condition, checking)?.also { repairFrame = it }
             ?: return if (slice() && !lifetime()) NumericalRepairStep.Paused else NumericalRepairStep.Finished
         val point = frame.point ?: run {
-            when (val solved = lp.advance(frame.rows, frame.box.sides, lifetime, quantum)) {
+            when (val solved = lp.advance(frame.rows, frame.box.sides, lifetime, quantum,
+                largerPreparationOfferPossible)) {
                 is NumericalLinearLpResult.Optimal -> solved.point
                 is NumericalLinearLpResult.Unbounded -> solved.point
                 NumericalLinearLpResult.Paused -> return NumericalRepairStep.Paused
