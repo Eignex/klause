@@ -8,6 +8,22 @@ internal class IntegerCascadeTrace(private val work: () -> Long, private val emi
     private var ordinal = 0
     private var firstLate: Int? = null
     private var branches = 0
+    private var slices = 0
+    private var recordingResumed = false
+    private val resumed = ArrayList<String>()
+    private var omitted = 0
+
+    fun beginSlice() {
+        recordingResumed = slices++ == 1
+    }
+
+    fun endSlice() {
+        if (!recordingResumed) return
+        emit("resume-size|${resumed.size}|$omitted")
+        resumed.chunked(32).forEach { emit("resume-batch|" + it.joinToString("~")) }
+        resumed.clear()
+        recordingResumed = false
+    }
 
     fun choice(
         state: PropagationState,
@@ -40,13 +56,23 @@ internal class IntegerCascadeTrace(private val work: () -> Long, private val emi
 
     fun branch(state: PropagationState, kind: String, decision: String) {
         val first = firstLate ?: return
-        if (branches >= 64) return
+        if (recordingResumed) {
+            if (resumed.size >= 8192) {
+                omitted++
+                return
+            }
+        } else if (branches >= 64) return
         var domain = 1L
         for (box in state.intDomains) {
             domain = (domain xor box.min) * 1099511628211L
             domain = (domain xor box.max) * 1099511628211L
             domain = (domain xor box.holeCount) * 1099511628211L
             box.forEachHole { domain = (domain xor it) * 1099511628211L }
+        }
+        if (recordingResumed) {
+            resumed.add("${resumed.size}|$kind|${work()}|${state.work}|${state.currentLevel}|${state.undoTop}|" +
+                "$domain|$decision")
+            return
         }
         emit("branch id=$first index=${branches++} kind=$kind work=${work()} native=${state.work} " +
             "level=${state.currentLevel} undo=${state.undoTop} domain=$domain decision=$decision")
