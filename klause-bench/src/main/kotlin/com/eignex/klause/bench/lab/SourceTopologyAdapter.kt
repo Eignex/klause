@@ -168,7 +168,7 @@ internal object SourceTopologySuite : BenchSuite {
                 val anchor = factorAnchor[index]
                 if (anchor < 0) factorAnchor[index] = column else connected.union(anchor, column)
             }
-            for (variable in variables.bools) attach(variable)
+            for (variable in factor.boolVars) attach(variable)
             for (variable in variables.ints) attach(intOffset + variable)
             for (variable in variables.reals) attach(realOffset + variable)
         }
