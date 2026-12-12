@@ -452,6 +452,7 @@ internal class PoolClauseExchange(
     // An arm learning under pins derives Farkas nogoods that are not globally valid.
     private val shareGlobalNogoods: Boolean = true,
     private val meter: SharingMeter? = null,
+    private val satReplay: SatClauseReplay? = null,
 ) : ClauseExchange {
     private var cursor = 0L
     private val seen = LongHashSet()
@@ -504,7 +505,9 @@ internal class PoolClauseExchange(
 
     override fun onRestart(session: PropagationSession) = metered {
         retainSession(session)
-        val drained = if (pool.softLimitBytes == null) pool.drainSince(cursor) else pool.drainSinceFunded(
+        val replay = satReplay?.nextDrain(session, cursor)
+        val drained = if (replay != null) replay.entries
+        else if (pool.softLimitBytes == null) pool.drainSince(cursor) else pool.drainSinceFunded(
             cursor, { session.cancelRequested }, { session.chargeSharingWork(1L) },
         )
         if (drained == null) {
@@ -513,15 +516,17 @@ internal class PoolClauseExchange(
         }
         cursor = drained.cursor
         var imported = 0
-        var duplicates = 0
+        val inspected = replay?.inspected ?: drained.clauses.size
+        var duplicates = inspected - drained.clauses.size
         val before = session.work
-        session.chargeSharingWork(drained.clauses.size.toLong())
+        session.chargeSharingWork(inspected.toLong())
         var literalVisits = 0L
         for (i in drained.clauses.indices) {
             val c = drained.clauses[i]
             // An arm's own clause, re-imported into a rebuilt session, earns it nothing.
             val from = drained.origins[i].takeIf { it != origin } ?: SharedClausePool.NO_ORIGIN
             val admitted = admit(c.key, session)
+            satReplay?.imported(c, from, admitted == true)
             if (admitted == true) {
                 literalVisits += c.boolLits.size + c.atomQuads.size / SharedClause.QUAD
                 session.importClause(c, from)
@@ -529,7 +534,7 @@ internal class PoolClauseExchange(
             }
             if (admitted == false) duplicates++
         }
-        meter?.clauseCount("inspected", drained.clauses.size.toLong())
+        meter?.clauseCount("inspected", inspected.toLong())
         meter?.clauseCount("translatedLiterals", literalVisits)
         meter?.clauseCount("importWork", session.work - before)
         meter?.clauseMemory(mapOf("drainReferenceSlots" to drained.clauses.size.toLong(),

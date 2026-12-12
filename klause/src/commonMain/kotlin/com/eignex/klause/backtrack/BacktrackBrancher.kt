@@ -13,6 +13,7 @@ import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.result.SearchEvent
 import com.eignex.klause.solver.result.SolveStatsSink
+import com.eignex.klause.solver.search.AssembledSearchModel
 import com.eignex.klause.solver.search.BranchingConflict
 import com.eignex.klause.solver.search.SearchBranchAttemptObserver
 import com.eignex.klause.solver.search.SearchBrancher
@@ -130,6 +131,10 @@ internal class BacktrackBrancher(
             PooledGuidanceObservation(PooledGuidanceKind.ATTEMPT, hint != null,
                 decision = decision.guidanceText(), level = context.decisionLevel)
         }
+    }
+
+    override fun onModel(model: AssembledSearchModel) {
+        branchObserver?.onModel(model)
     }
 
     override fun onCommit(decision: SearchDecision, decisionLevel: Int) {
