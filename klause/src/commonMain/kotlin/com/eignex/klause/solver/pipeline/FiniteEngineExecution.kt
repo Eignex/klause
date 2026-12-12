@@ -30,6 +30,7 @@ import com.eignex.klause.portfolio.Kind
 import com.eignex.klause.portfolio.LeafRealCompletion
 import com.eignex.klause.portfolio.LocalSearchCatalog
 import com.eignex.klause.portfolio.PortfolioIncumbents
+import com.eignex.klause.portfolio.PortfolioStartup
 import com.eignex.klause.portfolio.PortfolioScenario
 import com.eignex.klause.portfolio.capLp
 import com.eignex.klause.portfolio.editing
@@ -40,7 +41,6 @@ import com.eignex.klause.solver.ProblemClass
 import com.eignex.klause.solver.ProblemProfile
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.SolveResult
-import com.eignex.klause.solver.incumbent.Publication
 import com.eignex.klause.solver.objective.IncrementalObjective
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.OptimalityGap
@@ -90,7 +90,7 @@ internal class FiniteExecutionRequest(
     val sourceInvocation: PreparedSourceInvocation? = null,
     val sourceMapping: SourceMapping? = null,
     val anchoredTour: PreparedAnchoredTour? = null,
-    val componentIncumbent: Sample? = null,
+    val componentStartup: PortfolioStartup? = null,
     val sourceControls: SourceFiniteControls? = null,
     val numericalCompanionParams: TheoryParams? = null,
     val numericalRepairCheck: ((Sample, ExecutionControl) -> Boolean)? = null,
@@ -692,24 +692,15 @@ private fun executePortfolio(
     executor.use {
         val completed = if (request.optimize) {
             var streamed = tourSeed?.publications ?: 0L
-            val initial = tourSeed?.incumbents ?: request.componentIncumbent?.let { sample ->
-                val objective = requireNotNull(request.objective)
-                val pool = PortfolioIncumbents.exact(objective)
-                val value = objective.evaluateExact(sample)
-                if (pool.exchange.offer(sample, value) is Publication.Installed) {
-                    callbacks.onImprovement(FiniteImprovement(sample, "presolve/components", 0L, value.toDouble()))
-                    streamed++
-                }
-                pool
-            }
             val onImprovement: (AttributedImprovement) -> Unit = { improvement ->
                 callbacks.onImprovement(improvement.toFiniteImprovement(tourSeed?.elapsed ?: Duration.ZERO))
                 streamed++
             }
-            val result = if (initial == null) {
-                it.minimize(request.cancellation, onImprovement)
-            } else {
-                it.minimize(request.cancellation, onImprovement, initial)
+            val result = when {
+                tourSeed != null -> it.minimize(request.cancellation, onImprovement, tourSeed.incumbents)
+                request.componentStartup != null -> it.minimize(request.cancellation, onImprovement,
+                    PortfolioIncumbents.exact(requireNotNull(request.objective)), startup = request.componentStartup)
+                else -> it.minimize(request.cancellation, onImprovement)
             }
             executePortfolioOptimize(result, streamed, callbacks, start, tourSeed)
         } else {

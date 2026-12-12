@@ -137,7 +137,7 @@ class FiniteComponentIncumbentTest : RuntimeInitializedTest() {
     }
 
     @Test
-    fun `streaming exact optimization publishes a source checked component incumbent`() {
+    fun `component startup preserves an ordinary source checked optimum`() {
         val options = ExecutionOptions(ExecutionOption.finiteComponentIncumbent(true))
         val published = mutableListOf<BigFraction?>()
         val streamed = mutableListOf<Pair<String, BigFraction?>>()
@@ -147,22 +147,21 @@ class FiniteComponentIncumbentTest : RuntimeInitializedTest() {
             finite = FiniteSolveCallbacks({}, { streamed += it.workerLabel to published.lastOrNull() }),
         ))
 
-        assertEquals("presolve/components" to BigFraction.ofLong(18L), streamed.firstOrNull())
+        assertEquals(BigFraction.ofLong(18L), streamed.firstOrNull()?.second)
+        assertTrue(streamed.none { it.first == "search/components" })
     }
 
     @Test
-    fun `exact MPS lifts Boolean components into the original point`() {
+    fun `component startup preserves original coordinates after binary substitution`() {
         val options = ExecutionOptions(ExecutionOption.finiteComponentIncumbent(true))
-        val published = mutableListOf<BigFraction?>()
-        val streamed = mutableListOf<Pair<String, BigFraction?>>()
+        var published: List<BigFraction>? = null
 
         val result = solveMps(options, NodeBudget(100L), SourceExecutionCallbacks(
-            onLinearSourceIncumbent = { published += it.objective },
-            finite = FiniteSolveCallbacks({}, { streamed += it.workerLabel to published.lastOrNull() }),
+            onLinearSourceIncumbent = { published = it.values },
         ), binary = true)
 
         assertTrue(assertIs<SourceExecutionResult.Finite>(result).result.preparation.problem.numBoolVars > 0)
-        assertEquals("presolve/components" to BigFraction.ofLong(5L), streamed.firstOrNull())
+        assertEquals(4, assertNotNull(published).size)
     }
 
     @Test

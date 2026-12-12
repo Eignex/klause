@@ -473,7 +473,10 @@ class Portfolio(
         incumbents: PortfolioIncumbents<V>,
         terminalCheck: PortfolioTerminalCheck? = null,
         onAccepted: ((AcceptedPortfolioIncumbent<V>) -> Unit)? = null,
-    ): MinimizeResult = qualify(minimizeRun(cancellation, onImprovement, incumbents, terminalCheck, onAccepted))
+        startup: PortfolioStartup? = null,
+    ): MinimizeResult = qualify(
+        minimizeRun(cancellation, onImprovement, incumbents, terminalCheck, onAccepted, startup),
+    )
 
     @Suppress("TooGenericExceptionCaught")
     private fun <V> minimizeRun(
@@ -482,6 +485,7 @@ class Portfolio(
         incumbents: PortfolioIncumbents<V>,
         terminalCheck: PortfolioTerminalCheck?,
         onAccepted: ((AcceptedPortfolioIncumbent<V>) -> Unit)?,
+        startup: PortfolioStartup?,
     ): MinimizeResult {
         val run = Schedule(cancellation, arrayOfNulls<ResumableSearch>(workers.size))
         val incumbent = incumbents.exchange
@@ -504,17 +508,18 @@ class Portfolio(
         val stopReasons = ArrayList<TerminationReason>()
         var terminalPublished = false
         var acceptedVersion = 0L
+        var pendingStartup = startup?.takeIf { lanes == 1 && diagnostics == null }
 
         // Install a strictly-improving incumbent and credit it to [claim]'s arm. Called under the run's lock, so the
         // check, the callback and the install are one step: concurrent lanes report improvements in the order they
         // installed and never report one a peer already beat.
-        fun install(claim: Claim, candidate: Candidate<MinimizeResult.WithSample, V>) {
+        fun install(claim: Claim, candidate: Candidate<MinimizeResult.WithSample, V>, startupLabel: String? = null) {
             val r = qualify(candidate.assignment)
             val before = incumbent.current()
             if (!incumbents.isImproving(candidate.objective)) return
             val worker = workers[claim.arm]
             if (incumbent.offer(r.sample, candidate.objective) !is Publication.Installed) return
-            claim.acceptedIncumbents++
+            if (startupLabel == null) claim.acceptedIncumbents++
             run.endFeasibilityCoverage()
             val cutoffChanged = if (finiteCutoffConsumers && before != null) {
                 val previousCutoff = incumbents.bound(before)
@@ -527,11 +532,16 @@ class Portfolio(
             try {
                 acceptedVersion++
                 onAccepted?.invoke(AcceptedPortfolioIncumbent(acceptedVersion, r.sample, candidate.objective))
-                onImprovement?.invoke(AttributedImprovement(worker.label, worker.armId, start.elapsedNow(), r))
+                onImprovement?.invoke(AttributedImprovement(startupLabel ?: worker.label,
+                    worker.armId, start.elapsedNow(), r))
             } catch (failure: Throwable) {
                 callbackFailure = failure
                 run.finish()
                 throw failure
+            }
+            if (startupLabel != null) {
+                if (before == null) run.startImprovementPhase()
+                return
             }
             claim.improved = true
             if (before != null) {
@@ -599,6 +609,10 @@ class Portfolio(
                     ?.also { run.handles[arm] = it }
             }
             val handle = opened.getOrNull()
+            val checkpoint = pendingStartup?.takeIf {
+                handle != null && worker.family == ArmFamily.Backtrack && worker.controlsObjectiveCutoff &&
+                    !worker.improvementOnly && !worker.auxiliaryProof
+            }
             val openingFailure = opened.exceptionOrNull()
             if (opening && (handle != null || openingFailure != null)) {
                 claim.initializationNanos = setup.elapsedNow().inWholeNanoseconds
@@ -644,7 +658,14 @@ class Portfolio(
                                     run.token, millis, instructionsOf(claim), claim.handleNodes, lsInstructionsPerWork,
                                 ) { accept(claim, it) }
                             }
-                            else -> handle.runSlice(run.token, millis, claim.handleNodes) { accept(claim, it) }
+                            else -> {
+                                val sliceWork = if (checkpoint == null) claim.handleNodes else {
+                                    val startupLeft = minOf(checkpoint.sliceWork,
+                                        (checkpoint.workLimit - handle.work).coerceAtLeast(1L))
+                                    if (claim.handleNodes < 0L) startupLeft else minOf(startupLeft, claim.handleNodes)
+                                }
+                                handle.runSlice(run.token, millis, sliceWork) { accept(claim, it) }
+                            }
                         }
                     }
                 }
@@ -684,6 +705,18 @@ class Portfolio(
             if (failure is UnsoundnessException) claim.fault = failure.message
             (terminal as? MinimizeResult.WithSample)?.let { accept(claim, it) }
             check(claim)
+            val startupElapsed = if (checkpoint != null && handle != null && terminal == null &&
+                failure == null && claim.fault == null && !run.token() &&
+                (incumbent.current() != null || handle.work >= checkpoint.workLimit || checkpoint.decisionsSpent())
+            ) {
+                pendingStartup = null
+                val started = runTimeSource.markNow()
+                checkpoint.improve(incumbent.current()?.assignment, run.token)?.let { result ->
+                    val value = incumbents.valueOf(result)
+                    if (value != null) run.locked { install(claim, Candidate(result, value), checkpoint.label) }
+                }
+                started.elapsedNow()
+            } else Duration.ZERO
             val bounded = handle as? GapBoundedSearch
             // Facts any arm learned after a gap prune reach its peers, so every proof is read below the least gap
             // floor of the run.
@@ -735,7 +768,7 @@ class Portfolio(
                 })
                 claim.checkingNanos += checkingStarted.elapsedNow().inWholeNanoseconds
             }
-            claim.trialTime = evaluationStarted.elapsedNow()
+            claim.trialTime = evaluationStarted.elapsedNow() - startupElapsed
             run.locked {
                 run.observeContinuation(claim, handle, !opening, work, offeredMillis, terminal, failure)
                 val checkingStarted = runTimeSource.markNow()

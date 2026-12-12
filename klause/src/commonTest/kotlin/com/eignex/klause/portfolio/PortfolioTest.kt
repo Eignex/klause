@@ -16,6 +16,8 @@ import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.SolveResult
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.result.MinimizeResult
+import com.eignex.klause.solver.result.TerminationReason
+import com.eignex.klause.util.ExecutionControl
 import com.eignex.kumulant.bandit.univariate.MultiArmedBandit
 import com.eignex.kumulant.bandit.univariate.UCB1
 import kotlin.random.Random
@@ -112,6 +114,33 @@ class PortfolioTest {
         val obj = LinearObjective(intCoefficients = longArrayOf(1L, 2L))
         val r = Portfolio.thompson(btArms(problem, 3, obj)).use { it.minimize() }
         assertEquals(3.0, assertIs<MinimizeResult.Optimal>(r).objectiveValue)
+    }
+
+    @Test
+    fun `the ordinary handle should resume with a startup improvement`() {
+        val objective = LinearObjective(intCoefficients = longArrayOf(1))
+        val first = Sample(booleanArrayOf(), longArrayOf(4))
+        val improved = Sample(booleanArrayOf(), longArrayOf(2))
+        val bounds = ArrayList<Double>()
+        var bound: () -> Double = { error("worker has not opened") }
+        val tracker = TrackingResumableSearch(null,
+            incumbent = MinimizeResult.BestFound(first, 4.0, TerminationReason.BudgetExhausted),
+            onRun = { bounds += bound() })
+        val worker = PortfolioWorker.of("ordinary", 0, TrackingResumableOptimizer(tracker).session(),
+            BacktrackParams(), objective, withBound = { params, read -> params.also { bound = read } })
+            .also { it.controlsObjectiveCutoff = true }
+        val startup = PortfolioStartup("components", 4L) { standing, _ ->
+            assertEquals(4L, standing?.intValue(0))
+            MinimizeResult.BestFound(improved, 2.0, TerminationReason.BudgetExhausted)
+        }
+
+        val result = Portfolio.thompson(listOf(worker)).use {
+            it.minimize(ExecutionControl { bounds.size == 2 }, null, PortfolioIncumbents.exact(objective),
+                startup = startup)
+        }
+
+        assertEquals(listOf(Double.POSITIVE_INFINITY, 2.0), bounds)
+        assertEquals(2.0, assertIs<MinimizeResult.BestFound>(result).objective)
     }
 
     @Test

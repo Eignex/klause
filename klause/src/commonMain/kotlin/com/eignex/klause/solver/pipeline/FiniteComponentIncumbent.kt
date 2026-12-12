@@ -74,14 +74,21 @@ internal class FiniteComponentIncumbent(
         val point = budget.observe("independent-component-incumbent", PresolveLane.FINITE,
             { problem.presolveSize() }, null) { observation ->
             val split = partition(width.toInt(), token) ?: return@observe null
+            var seeded = false
             val point = try {
-                when {
-                    split.blocks.size < 2 || split.dominant -> {
-                        observation?.outcome = PresolveInvocationOutcome.ELIGIBILITY_SKIP
-                        null
+                if (split.blocks.size < 2 || split.dominant) {
+                    observation?.outcome = PresolveInvocationOutcome.ELIGIBILITY_SKIP
+                    null
+                } else {
+                    val checkedIncumbent = incumbent?.takeIf {
+                        it.numBoolVars == boolCount && it.numIntVars == problem.numIntVars && checkSource(it, token)
                     }
-                    incumbent != null -> improve(split, width.toInt(), incumbent, token)
-                    else -> complete(split, width.toInt(), token)
+                    seeded = checkedIncumbent != null
+                    when {
+                        token() -> null
+                        checkedIncumbent != null -> improve(split, width.toInt(), checkedIncumbent, token)
+                        else -> complete(split, width.toInt(), token)
+                    }
                 }
             } catch (failure: CancellationException) {
                 if (!token()) throw failure
@@ -89,6 +96,7 @@ internal class FiniteComponentIncumbent(
             }
             observation?.structuralImpact = mapOf("blocks" to split.blocks.size.toLong(),
                 "completedBlocks" to completed, "improvedBlocks" to improved, "nodes" to usedNodes,
+                "seeded" to if (seeded) 1L else 0L,
                 "dominantBlock" to if (split.dominant) 1L else 0L,
                 "numericalLp" to if (context.numericalDeductions) 1L else 0L)
             if (point == null || token()) return@observe null

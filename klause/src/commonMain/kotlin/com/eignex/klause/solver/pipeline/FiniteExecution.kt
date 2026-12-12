@@ -23,6 +23,7 @@ import com.eignex.klause.lp.relaxation.LpSourcePreparation
 import com.eignex.klause.lp.relaxation.provesUnbounded
 import com.eignex.klause.lp.relaxation.provesUnboundedWithinTolerance
 import com.eignex.klause.portfolio.ArmFault
+import com.eignex.klause.portfolio.PortfolioStartup
 import com.eignex.klause.presolve.ObjectiveAdjustment
 import com.eignex.klause.presolve.PresolveBudget
 import com.eignex.klause.presolve.PresolveConfig
@@ -541,7 +542,8 @@ internal fun FinitePipeline.solve(
     val componentOption = componentOptions[ExecutionOption.finiteComponentIncumbent]
         ?: (invocation?.source?.semantics?.effective?.format == SourceFormat.MPS &&
             PresolveTiming.MEDIUM in request.presolveConfig.emphasis.timings)
-    val componentOffer = if (componentOption && request.engine == FiniteEngine.BACKTRACK && request.cores == 1 &&
+    var componentElapsed = Duration.ZERO
+    val componentStartup = if (componentOption && request.engine == FiniteEngine.BACKTRACK && request.cores == 1 &&
         request.shape.optimize && request.shape.localSearchObjective == null && !request.solutionSetSensitive &&
         request.lpConfig.resolved(LpTechnique.BOUNDING) && componentOptions[ExecutionOption.dryRunSolver] != true &&
         request.sourceControls == null && linearSource != null && linearSource.quadratic == null &&
@@ -550,26 +552,36 @@ internal fun FinitePipeline.solve(
         val objective = preparation.objective
         val budget = request.presolveBudget
         val mapping = preparation.sourceMapping
-        if (objective != null && budget != null && mapping?.guarantees?.objective == true) {
-            val trial = FiniteComponentIncumbent(preparation.executableProblem(), objective, lpSolveContext, budget,
-                request.nodeBudget, request.randomSeed ?: 0L, stop.includingStop(request.presolveCancellation),
-                request.lpConfig.sourcePreparation ?: LpSourcePreparation.ADMITTED)
-            trial.offer { sample, token ->
-                token.charge(2L * (sample.numBoolVars.toLong() + sample.numIntVars) +
-                    mapping.stages.sumOf { it.rebuild.steps.size.toLong() })
-                if (token()) return@offer false
-                val lifted = preparation.reconstruct(sample)
-                val checked = linearSource.check(lifted, token) as? LinearSourceCheck.Accepted ?: return@offer false
-                val value = mapping.objectiveAdjustment.sourceValue(objective.evaluateExact(sample))
-                linearSource.workingObjectiveValue(checked.witness) == value &&
-                    request.toleranceCheck?.invoke(lifted) != false
+        val nodes = request.nodeBudget
+        val startNodes = nodes?.spent ?: 0L
+        val startupDecisions = minOf(256L, nodes?.decisionsLeft()?.div(4L) ?: Long.MAX_VALUE)
+        if (objective != null && budget != null && mapping?.guarantees?.objective == true &&
+            budget.remaining() > 0L && startupDecisions > 0L
+        ) {
+            PortfolioStartup(label = "search/components", workLimit = 10_000L, decisionsSpent = {
+                (nodes?.spent ?: 0L) - startNodes >= startupDecisions
+            }) { incumbent, searchStop ->
+                val trial = FiniteComponentIncumbent(preparation.executableProblem(), objective, lpSolveContext, budget,
+                    nodes, request.randomSeed ?: 0L, searchStop.includingStop(request.presolveCancellation),
+                    request.lpConfig.sourcePreparation ?: LpSourcePreparation.ADMITTED)
+                val offer = trial.offer(incumbent) { sample, token ->
+                    token.charge(2L * (sample.numBoolVars.toLong() + sample.numIntVars) +
+                        mapping.stages.sumOf { it.rebuild.steps.size.toLong() })
+                    if (token()) return@offer false
+                    val lifted = preparation.reconstruct(sample)
+                    val checked = linearSource.check(lifted, token) as? LinearSourceCheck.Accepted ?: return@offer false
+                    val value = mapping.objectiveAdjustment.sourceValue(objective.evaluateExact(sample))
+                    linearSource.workingObjectiveValue(checked.witness) == value &&
+                        request.toleranceCheck?.invoke(lifted) != false
+                }
+                componentElapsed = offer?.elapsed ?: Duration.ZERO
+                offer?.sample?.let {
+                    MinimizeResult.BestFound(it, objective.evaluateExact(it).toDouble(),
+                        TerminationReason.SearchExhausted)
+                }
             }
         } else null
     } else null
-    if (componentOffer != null) preparationElapsed += componentOffer.elapsed
-    val componentPhase = if (componentOffer == null) preparation.presolve else preparation.presolve?.copy(
-        effort = request.presolveConfig.effortStats(request.presolveBudget, preparationElapsed),
-    )
     val engineOptions = finiteOptions.without("finite-component-incumbent")
     val execution = execute(
         FiniteExecutionRequest(
@@ -618,7 +630,7 @@ internal fun FinitePipeline.solve(
             sourceInvocation = request.shape.sourceInvocation,
             sourceMapping = preparation.sourceMapping,
             anchoredTour = preparation.anchoredTour,
-            componentIncumbent = componentOffer?.sample,
+            componentStartup = componentStartup,
             sourceControls = request.sourceControls,
             numericalCompanionParams = numericalCompanions,
             numericalRepairCheck = numericalRepairCheck,
@@ -645,6 +657,9 @@ internal fun FinitePipeline.solve(
                 )
             },
         ),
+    )
+    val componentPhase = if (componentElapsed == Duration.ZERO) preparation.presolve else preparation.presolve?.copy(
+        effort = request.presolveConfig.effortStats(request.presolveBudget, preparationElapsed + componentElapsed),
     )
     return result(
         preparation,
