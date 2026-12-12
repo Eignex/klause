@@ -17,7 +17,7 @@ internal class RootWorkAccounting(
     private var reported = 0L
 
     init {
-        meter?.construction(constructionEntries(state.problem))
+        meter?.construction(state.problem.rootConstructionEntries())
         flush()
     }
 
@@ -39,10 +39,8 @@ internal class RootWorkAccounting(
         meter?.propagation(current - reported)
         reported = current
     }
-
-    private fun constructionEntries(problem: Problem): Long {
-        var entries = problem.numBoolVars.toLong() + problem.numIntVars + problem.numRealVars + problem.numFactors
-        for (factor in problem.factors) entries += factor.structuralKeyWeight
-        return entries
-    }
 }
+
+internal fun Problem.rootConstructionEntries(
+    factorEntries: Long = numFactors.toLong() + factors.sumOf { it.structuralKeyWeight.toLong() },
+): Long = numBoolVars.toLong() + numIntVars + numRealVars + factorEntries

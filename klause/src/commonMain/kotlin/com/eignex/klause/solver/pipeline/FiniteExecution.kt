@@ -458,7 +458,7 @@ internal fun FinitePipeline.solve(
     ) {
         val coordinateRequest = request.preparationRequest(stop, protectObjective = true)
         val coordinateStop = coordinateRequest.solveCancellation
-        val coordinates = prepare(coordinateRequest)
+        val coordinates = prepare(coordinateRequest, optionalEngineBake = true)
         val hints = request.objectiveCoordinateHints(coordinates, coordinateStop)
         val view = if (hints == null) null else
             ObjectiveCoordinateView.create(preparation, coordinates, hints, stop)

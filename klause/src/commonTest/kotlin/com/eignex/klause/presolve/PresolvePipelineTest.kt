@@ -300,6 +300,18 @@ class PresolvePipelineTest {
     }
 
     @Test
+    fun `root construction should fit the active slice`() {
+        val budget = PresolveBudget(10_000L)
+        val problem = Problem(1, 0, emptyArray(), emptyList())
+
+        PresolvePipeline.run(
+            problem, null, PresolveConfig.NONE, false, cancellation = budget.slice(50L), presolveBudget = budget,
+        )
+
+        assertEquals(0L, budget.rootConstructionEntries)
+    }
+
+    @Test
     fun `isolated wide output should use root propagation without prebake LP`() {
         val problem = Problem(
             0,
