@@ -74,7 +74,8 @@ These reductions preserve the solution set. Affine singleton elimination and
 singleton inequality projection require reconstruction; projection stays off for
 solution-set-sensitive queries.
 An integer alias remaps factors that mention the eliminated column with one stored
-source-target pair. Other coordinates keep their identities. The working occurrence
+source-target pair. Source bound rows carry the eliminated column's effective
+declared endpoints. Other coordinates keep their identities. The working occurrence
 index tracks removal positions for high-degree columns, including repeated references
 from the same factor.
 Unrepresentable affine constants, partner coefficients or carried-bound arithmetic
