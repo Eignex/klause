@@ -1,8 +1,14 @@
 package com.eignex.klause.lp.bounding
 
+import com.eignex.klause.factor.arithmetic.ExactLinearInterval
 import com.eignex.klause.factor.arithmetic.Linear
+import com.eignex.klause.ir.IntegerConstants
+import com.eignex.klause.ir.LinearForm
 import com.eignex.klause.ir.LinearOp
+import com.eignex.klause.ir.LinearRow
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.ir.Term
+import com.eignex.klause.lp.compactRelaxationSupported
 import com.eignex.klause.lp.engine.LpCertifier
 import com.eignex.klause.lp.engine.LpSolver
 import com.eignex.klause.lp.engine.acceptNullable
@@ -87,34 +93,35 @@ internal fun LpEngine.redundantConstraints(token: ExecutionControl): List<Int> {
     if (lpRelaxer == null) return emptyList()
     val removed = IntHashSet()
     var probes = 0
+    var canonical = 0
     for (i in problem.factors.indices) {
         if (probes >= SHAVE_MAX_ITERS || token()) break
         val f = problem.factors[i]
-        if (f !is Linear) continue
-        val relation = f.op
-        if (relation == LinearOp.NE) continue
-        val row = f.integerConstants ?: continue
+        if (f !is Linear && f !is ExactLinearInterval) continue
+        val rows = (f.linearForm as? LinearForm.Conjunction)?.rows ?: continue
+        if (rows.isEmpty() || rows.any { !it.isIntegerOnly || it.constants !is IntegerConstants ||
+                it.relation == LinearOp.NE || it.strict || it.activator != LinearRow.ALWAYS ||
+                (f is ExactLinearInterval && !it.compactRelaxationSupported())
+            }
+        ) continue
         probes++
+        if (f is ExactLinearInterval) canonical++
         val kept = problem.factors.filterIndexed { idx, _ -> idx != i && !removed.contains(idx) }
         // The source rewrite keeps the real columns, declared value sets and open-side marks that a kept
         // row may address; restating the integer boxes alone would drop them.
         val others = problem.withFactors(kept.toTypedArray())
-        val a = LongArray(problem.numIntVars)
-        for (k in f.vars.indices) a[f.vars[k]] += row.coeff(k)
-        val b = row.bound.toDouble()
-        val redundant = when (relation) {
-            LinearOp.LE -> safeMax(others, a, token)?.let { it <= b } ?: false
-
-            LinearOp.GE -> safeMin(others, a, token)?.let { it >= b } ?: false
-
-            LinearOp.EQ -> {
-                val mx = safeMax(others, a, token)
-                mx != null && mx <= b && (safeMin(others, a, token)?.let { it >= b } ?: false)
-            }
-        }
-        if (redundant) removed.add(i)
+        if (rows.all { redundantSide(others, it, token) }) removed.add(i)
     }
+    if (canonical != 0) sink.lp.observePrimalPhase("HARVEST_CANONICAL_ROWS", "PROBED_$canonical", 0L)
     return removed.toIntArray().also(IntArray::sort).toList()
+}
+
+private fun LpEngine.redundantSide(problem: Problem, row: LinearRow, token: ExecutionControl): Boolean {
+    val coefficients = LongArray(problem.numIntVars)
+    for (term in 0 until row.size) coefficients[Term.intVar(row.ref(term))] += row.coeff(term)
+    val bound = row.bound.toDouble()
+    if (row.relation != LinearOp.GE && safeMax(problem, coefficients, token)?.let { it <= bound } != true) return false
+    return row.relation == LinearOp.LE || safeMin(problem, coefficients, token)?.let { it >= bound } == true
 }
 
 // Two-term unit differences `±(x − y)` whose safe min/max bracket holds exactly one integer `c`, returned as
