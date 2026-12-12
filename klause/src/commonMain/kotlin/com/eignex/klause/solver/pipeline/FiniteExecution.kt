@@ -56,6 +56,8 @@ import com.eignex.util.numbers.BigFraction
 import kotlin.time.Duration
 import kotlin.time.TimeSource
 
+private const val COMPONENT_STARTUP_WORK = 10_000L
+
 /** A complete finite solve request, from model preparation through engine execution. */
 class FiniteSolveRequest(
     /** Source-independent model data supplied by the frontend. */
@@ -571,9 +573,17 @@ internal fun FinitePipeline.solve(
         if (layout != null && layout.remainingWork >= LP_WORK_PER_NODE &&
             objective != null && budget != null && mapping != null
         ) {
-            PortfolioStartup(label = "search/components", workLimit = layout.remainingWork / LP_WORK_PER_NODE, decisionWorkLeft = {
-                nodes?.let { (startupDecisions - (it.spent - startNodes)).coerceAtLeast(0L) }
-            }) { incumbent, searchStop ->
+            val resourceWork = layout.remainingWork / LP_WORK_PER_NODE
+            val rootAllowance = if (lpSolveContext.numericalDeductions || nodes == null) {
+                minOf(resourceWork, COMPONENT_STARTUP_WORK)
+            } else resourceWork
+            PortfolioStartup(
+                label = "search/components",
+                workLimit = rootAllowance,
+                decisionWorkLeft = { nodes?.let { (startupDecisions - (it.spent - startNodes)).coerceAtLeast(0L) } },
+                // Exact root LP work can find a seed before the parent starts branching.
+                pauseForWork = { it >= COMPONENT_STARTUP_WORK && nodes != null && nodes.spent > startNodes },
+            ) { incumbent, searchStop ->
                 val trial = FiniteComponentIncumbent(layout, objective, lpSolveContext, budget,
                     nodes, request.randomSeed ?: 0L, searchStop.includingStop(request.presolveCancellation),
                     request.lpConfig.sourcePreparation ?: LpSourcePreparation.ADMITTED)
