@@ -25,12 +25,9 @@ internal class Cut(
         require(provenance == null || tableau == null)
     }
 
-    // Installation keys retain authored entries because summing repeated columns can round in the LP view.
+    // Both repeated coefficients and the shifted RHS accumulate in authored order in the float view.
     private val rowKey by lazy(LazyThreadSafetyMode.PUBLICATION) {
-        val order = if ((1 until cols.size).all { cols[it - 1] <= cols[it] }) cols.indices else {
-            cols.indices.sortedBy { cols[it] }
-        }
-        val terms = order.map { cols[it] to BigFraction.ofLong(coeffs[it]) }
+        val terms = cols.indices.map { cols[it] to BigFraction.ofLong(coeffs[it]) }
         CutRowKey(CutVector(terms), CutInterval.of(rel, BigFraction.ofLong(rhs)))
     }
 
@@ -38,14 +35,16 @@ internal class Cut(
 
     val intervalKey by lazy(LazyThreadSafetyMode.PUBLICATION) {
         val stored = rowKey
+        val authored = stored.vector.terms
+        val ordered = if ((1 until cols.size).all { cols[it - 1] <= cols[it] }) authored else authored.sortedBy { it.first }
         val terms = ArrayList<Pair<Int, BigFraction>>(cols.size)
-        for ((column, weight) in stored.vector.terms) {
+        for ((column, weight) in ordered) {
             var coefficient = weight
             val last = terms.lastOrNull()
             if (last?.first == column) coefficient += terms.removeAt(terms.lastIndex).second
             if (!coefficient.isZero) terms.add(column to coefficient)
         }
-        val vector = if (terms.size == cols.size) stored.vector else CutVector(terms)
+        val vector = if (ordered === authored && terms.size == authored.size) stored.vector else CutVector(terms)
         CutRowKey(vector, stored.interval).normalized()
     }
 

@@ -269,9 +269,13 @@ class CutPoolTest {
         val wide = 1L shl 53
         val repeated = cut(Relation.LE, 5, 0 to wide, 0 to 1L, 0 to -wide)
         val compact = cut(Relation.LE, 5, 0 to 1L)
+        val ordered = cut(Relation.LE, 0, 0 to wide, 1 to 1L, 2 to -wide)
+        val reordered = cut(Relation.LE, 0, 0 to wide, 2 to -wide, 1 to 1L)
 
-        assertNotEquals(compact.key(), repeated.key())
-        assertEquals(compact.intervalKey, repeated.intervalKey)
+        for ((first, second) in listOf(repeated to compact, ordered to reordered)) {
+            assertNotEquals(first.key(), second.key())
+            assertEquals(first.intervalKey, second.intervalKey)
+        }
     }
 
     @Test
