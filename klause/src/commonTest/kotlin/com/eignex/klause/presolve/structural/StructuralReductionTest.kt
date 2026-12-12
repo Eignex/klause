@@ -11,6 +11,7 @@ import com.eignex.klause.factor.scheduling.Cumulative
 import com.eignex.klause.factor.table.Element
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.FactorReduction
+import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
@@ -20,6 +21,7 @@ import com.eignex.klause.presolve.BakeConfig
 import com.eignex.klause.presolve.Presolve
 import com.eignex.klause.presolve.PresolveBudget
 import com.eignex.klause.presolve.PresolveShared.withPassDelta
+import com.eignex.klause.presolve.PresolveShared.withSourcePassDelta
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.Propagator
 import com.eignex.klause.propagation.bake
@@ -165,6 +167,23 @@ class StructuralReductionTest {
         val delta = StructuralReduction.reduce(problem)
 
         assertTrue(delta.infeasible)
+    }
+
+    @Test
+    fun `a source element rewrite should retain its clipped selector through the finite bake`() {
+        val problem = Problem(
+            numBoolVars = 0,
+            numIntVars = 2,
+            intDomains = arrayOf(IntDomain(0, 1), IntDomain(1, 1)),
+            factors = listOf(Element(idx = 0, result = 1, arr = longArrayOf(0, 1), arrIsVars = false, indexOffset = 0)),
+            modelBounds = IntBounds.fromModelBounds(longArrayOf(1, 1), longArrayOf(1, 1), null, null),
+        )
+
+        val delta = StructuralReduction.reduceSource(problem)
+
+        assertEquals(listOf(0), delta.droppedIndices.toList())
+        val baked = checkNotNull(problem.withSourcePassDelta(delta)).bake()
+        assertEquals(IntDomain(1, 1), baked.rootIntDomain(0))
     }
 
     @Test

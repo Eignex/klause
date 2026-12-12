@@ -90,7 +90,7 @@ internal object DominatedVariables {
         val safety = scanSafety(problem)
         for (v in 0 until problem.numIntVars) {
             if (!safety.pinnable(v)) continue
-            if (ranges.isClosed(v) && ranges.min(v) == ranges.max(v)) continue
+            if (ranges.isClosed(v) && ranges.min(v) >= ranges.max(v)) continue
             val c = objectiveIntCoeffs[v] ?: 0L
             // Each arm carries its own justification, so falling past an arm whose bound is open to pin on
             // the other is sound.

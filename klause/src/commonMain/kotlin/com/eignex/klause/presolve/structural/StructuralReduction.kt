@@ -46,9 +46,16 @@ internal object StructuralReduction {
     ): SourceDelta = PresolveScan(cancellation).use { scan ->
         if (scan()) return@use SourceDelta()
         val ranges = ColumnRanges.of(problem.declaredIntDomains)
+        var clippedDeclarations = false
         val domains = Array(problem.numIntVars) { v ->
             if (!visit(scan)) return@use SourceDelta()
-            ranges.domainOrNull(v) ?: OPEN_PLACEHOLDER
+            val domain = ranges.domainOrNull(v)
+            if (domain == null && ranges.isClosed(v)) return@use SourceDelta(infeasible = true)
+            if (domain != null && !clippedDeclarations) {
+                val declared = problem.intDomainOrNull(v)
+                clippedDeclarations = declared != null && domain !== declared
+            }
+            domain ?: OPEN_PLACEHOLDER
         }
         var tightening: IntBounds.Tightening? = null
         val rewrites = reduceWithin(problem, ranges, domains, scan, preserveStructure) { v, range ->
@@ -57,7 +64,12 @@ internal object StructuralReduction {
             target.atMost(v, range.last.toLong())
             true
         }
-        val proved = tightening?.build() ?: return@use rewrites
+        val proved = tightening?.build() ?: when {
+            // A rewrite can consume a condition implied by the clipped value set. Retain the clipping
+            // in the declarations handed to a finite bake.
+            clippedDeclarations && !rewrites.isEmpty -> problem.intBounds
+            else -> return@use rewrites
+        }
         SourceDelta(rewrites.droppedIndices, rewrites.addedFactors, proved)
     }
 

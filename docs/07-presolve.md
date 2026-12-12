@@ -17,9 +17,9 @@ failed-literal and singleton arc consistency tiers extend it from the presolve l
 so the engine never depends on presolve. Finite rounds follow.
 
 Structural reduction and dual fixing share a column view over source declarations
-or root-propagated domains. A declared value set supplies its own endpoints and
-keeps its holes. Structural hooks require every integer column they read to be
-closed. Dual fixing needs a finite endpoint only in the direction it pins.
+or root-propagated domains. Source ranges intersect the bounds with any declared
+value set, including its holes. Structural hooks require every integer column
+they read to be closed. Dual fixing needs a finite endpoint in the direction it pins.
 
 For numerical satisfaction and optimization, finite route preparation lowers
 real extrema into rows and private binary selectors. Its source mapping composes
