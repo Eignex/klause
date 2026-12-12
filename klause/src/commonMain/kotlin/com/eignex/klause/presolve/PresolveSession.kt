@@ -327,10 +327,7 @@ internal class PresolveSession(
         return input
     }
 
-    fun passOccurrence(): SharedIntOccurrence {
-        val input = passInput()
-        return occurrences.denseIntegers(liveIds, input.factors)
-    }
+    fun passOccurrence(): SharedIntOccurrence = occurrences.denseIntegers(passInput().factors)
 
     // Returns false iff this proved infeasibility.
     fun applyDelta(delta: PassDelta): Boolean {

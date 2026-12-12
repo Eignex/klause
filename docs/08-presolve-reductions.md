@@ -77,8 +77,9 @@ Unrepresentable affine constants, partner coefficients or carried-bound arithmet
 retain the source definition. A residue projection whose numerator exceeds the
 signed word retains its equality, since division can still yield a representable
 source value. Partner spans must fit the bounded scan without subtraction overflow.
-Singleton projection meters occurrence construction, row specialization, candidate
-and rewrite scans through the invocation token in both lanes. It polls at bounded
+Singleton projection meters occurrence lookups, row specialization, candidate
+and rewrite scans through the invocation token. Standalone passes meter occurrence
+construction as well. The pass polls at bounded
 strides and before publishing each row with its reconstruction; an interrupted
 occurrence index supplies no projection, and completed rows survive a later stop.
 Both lanes share the row scan. A closed relaxing side pins the projected column
@@ -194,8 +195,8 @@ nor the objective prefer the opposite direction. These change the solution set.
 Boolean cover dominance extends dual fixing: a positive-cost unfixed Boolean read
 only by positive unconditional cover clauses can be pinned false if a strictly
 cheaper nonnegative-cost column covers every one of its clauses. Other readers,
-unit pins and finite root fixings exclude either column. Bounded incidence indexing
-and exact subset checks select replacements; incomplete indexing publishes nothing.
+unit pins and finite root fixings exclude either column. Exact subset checks use
+the session's stable Boolean readers; incomplete indexing publishes nothing.
 Strictly decreasing costs make replacement chains acyclic, preserving an optimum.
 Like dual fixing, this rule is excluded from complete-coverage queries.
 

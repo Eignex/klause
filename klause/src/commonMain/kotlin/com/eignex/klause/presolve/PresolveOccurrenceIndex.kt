@@ -2,6 +2,7 @@ package com.eignex.klause.presolve
 
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.ir.Factor
+import com.eignex.klause.util.ScanMeter
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.MutableIntObjectMap
 
@@ -10,44 +11,76 @@ internal class PresolveOccurrenceIndex(
     numIntVars: Int,
     private val numBoolVars: Int,
     private val factors: List<Factor?>,
+    visit: (() -> Unit)? = null,
 ) {
     private val intRows: Array<IntArrayList?> = arrayOfNulls(numIntVars)
     private var denseInt: SharedIntOccurrence? = null
+
+    // A negative entry is a column whose live degree has not been requested.
+    private var intUses: IntArray? = null
     private var boolUses: IntArray? = null
+    private var boolRows: BooleanPresolveReaders? = null
 
     // The slot changes only when its factor changes. Rebuilding the dense order preserves its classification.
     private var classifiedRows: MutableIntObjectMap<Linear?>? = null
 
     init {
-        recordLiveRows()
+        recordLiveRows(visit)
     }
 
-    fun added(id: Int, factor: Factor) {
-        addIntRow(id, factor)
+    fun added(id: Int, factor: Factor, visit: (() -> Unit)? = null) {
+        addIntRow(id, factor, visit)
+        boolRows?.added(id, factor, visit)
         denseInt = null
-        boolUses?.let { uses -> for (v in factor.boolVars) uses[v]++ }
+        boolUses?.let { uses ->
+            for (v in factor.boolVars) {
+                visit?.invoke()
+                uses[v]++
+            }
+        }
     }
 
-    fun dropped(id: Int, factor: Factor) {
+    fun dropped(id: Int, factor: Factor, visit: (() -> Unit)? = null) {
         denseInt = null
-        boolUses?.let { uses -> for (v in factor.boolVars) uses[v]-- }
+        intUses?.let { uses ->
+            for (v in factor.intVars) {
+                visit?.invoke()
+                if (uses[v] >= 0) uses[v]--
+            }
+        }
+        boolUses?.let { uses ->
+            for (v in factor.boolVars) {
+                visit?.invoke()
+                uses[v]--
+            }
+        }
         classifiedRows?.remove(id)
     }
 
     fun reseed() {
         intRows.forEach { it?.clear() }
         denseInt = null
+        intUses = null
         boolUses = null
+        boolRows = null
         classifiedRows = null
         recordLiveRows()
     }
 
-    private fun recordLiveRows() {
-        for (i in factors.indices) factors[i]?.let { addIntRow(i, it) }
+    private fun recordLiveRows(visit: (() -> Unit)? = null) {
+        for (i in factors.indices) {
+            visit?.invoke()
+            factors[i]?.let { addIntRow(i, it, visit) }
+        }
     }
 
-    private fun addIntRow(id: Int, factor: Factor) {
-        for (v in factor.intVars) (intRows[v] ?: IntArrayList(0).also { intRows[v] = it }).add(id)
+    private fun addIntRow(id: Int, factor: Factor, visit: (() -> Unit)?) {
+        val uses = intUses
+        for (v in factor.intVars) {
+            visit?.invoke()
+            (intRows[v] ?: IntArrayList(0).also { intRows[v] = it }).add(id)
+            if (uses != null && uses[v] >= 0) uses[v]++
+        }
     }
 
     inline fun forEachIntReader(v: Int, action: (Factor) -> Unit) {
@@ -58,33 +91,97 @@ internal class PresolveOccurrenceIndex(
         }
     }
 
-    // The returned counts are borrowed for one pass. Factor changes maintain them in place.
-    fun booleanUses(): IntArray = boolUses ?: booleanFactorUses(numBoolVars, factors).also { boolUses = it }
+    inline fun hasOneIntReader(v: Int, visit: (Long) -> Unit): Boolean {
+        denseInt?.let { return it.count(v) == 1 }
+        val rows = intRows[v] ?: return false
+        val uses = intUses ?: run {
+            visit(intRows.size.toLong())
+            IntArray(intRows.size) { -1 }.also { intUses = it }
+        }
+        val cached = uses[v]
+        if (cached >= 0) return cached == 1
+        var live = 0
+        for (k in 0 until rows.size) {
+            visit(1L)
+            if (factors[rows[k]] != null) live++
+        }
+        uses[v] = live
+        return live == 1
+    }
 
-    // Dense indices match the pass input's factor order. Keep the view through domain-only changes.
-    fun denseIntegers(liveIds: IntArray, liveFactors: Array<Factor>): SharedIntOccurrence {
+    // The returned counts are borrowed for one pass. Factor changes maintain them in place.
+    fun booleanUses(): IntArray = checkNotNull(booleanUses(null))
+
+    fun booleanUses(scan: ScanMeter?): IntArray? {
+        boolUses?.let { return it }
+        if (scan?.visit(numBoolVars.toLong()) == false) return null
+        val uses = IntArray(numBoolVars)
+        for (factor in factors) {
+            if (scan?.visit(1L) == false) return null
+            if (factor == null) continue
+            for (v in factor.boolVars) {
+                if (scan?.visit(1L) == false) return null
+                uses[v]++
+            }
+        }
+        if (scan?.check() == false) return null
+        return uses.also { boolUses = it }
+    }
+
+    fun booleanReaders(): BooleanPresolveReaders? = boolRows
+
+    fun newBooleanReaders(): BooleanPresolveReaders = BooleanPresolveReaders(factors, numBoolVars)
+
+    fun retainBooleanReaders(readers: BooleanPresolveReaders) {
+        boolRows = readers
+    }
+
+    // Both the pass input and this dense view visit live slots in stable order.
+    fun denseIntegers(liveFactors: Array<Factor>): SharedIntOccurrence =
+        checkNotNull(denseIntegers(liveFactors, null))
+
+    fun denseIntegers(liveFactors: Array<Factor>, scan: ScanMeter?): SharedIntOccurrence? {
         denseInt?.let { return it }
-        val denseOf = IntArray(factors.size) { -1 }
-        for (dense in liveIds.indices) denseOf[liveIds[dense]] = dense
+        if (scan?.visit(2L * factors.size + intRows.size + 1L + liveFactors.size) == false) return null
+        var next = 0
+        val denseOf = IntArray(factors.size)
+        val stableOf = IntArray(liveFactors.size)
+        for (i in factors.indices) {
+            if (scan?.visit(1L) == false) return null
+            if (factors[i] == null) {
+                denseOf[i] = -1
+            } else {
+                stableOf[next] = i
+                denseOf[i] = next++
+            }
+        }
         val offsets = IntArray(intRows.size + 1)
         for (v in intRows.indices) {
+            if (scan?.visit(1L) == false) return null
             var live = 0
             val rows = intRows[v]
-            if (rows != null) for (k in 0 until rows.size) if (denseOf[rows[k]] >= 0) live++
+            if (rows != null) for (k in 0 until rows.size) {
+                if (scan?.visit(1L) == false) return null
+                if (denseOf[rows[k]] >= 0) live++
+            }
             offsets[v + 1] = offsets[v] + live
         }
+        if (scan?.visit(offsets.last().toLong()) == false) return null
         val flat = IntArray(offsets.last())
         for (v in intRows.indices) {
+            if (scan?.visit(1L) == false) return null
             val rows = intRows[v] ?: continue
             var cursor = offsets[v]
             for (k in 0 until rows.size) {
+                if (scan?.visit(1L) == false) return null
                 val dense = denseOf[rows[k]]
                 if (dense >= 0) flat[cursor++] = dense
             }
         }
+        if (scan?.check() == false) return null
         val classified = classifiedRows ?: MutableIntObjectMap<Linear?>().also { classifiedRows = it }
         return SharedIntOccurrence(offsets, flat, liveFactors) { dense, visit ->
-            val id = liveIds[dense]
+            val id = stableOf[dense]
             val factor = liveFactors[dense]
             if (classified.containsKey(id)) {
                 classified[id]

@@ -15,11 +15,13 @@ import com.eignex.klause.presolve.ColumnRanges
 import com.eignex.klause.presolve.PassDelta
 import com.eignex.klause.presolve.PresolveOccurrenceIndex
 import com.eignex.klause.presolve.RebuildStep
+import com.eignex.klause.presolve.SharedIntOccurrence
 import com.eignex.klause.presolve.SourceDelta
 import com.eignex.klause.presolve.SourceRebuilds
 import com.eignex.klause.presolve.booleanFactorUses
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.ScanMeter
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.LongArrayList
@@ -40,6 +42,7 @@ import com.eignex.util.numbers.subExact
 // Not solution-set preserving: dropped indicators are left unconstrained, so a complete enumerator would
 // over-count.
 internal object ComparisonClauseFold {
+    private class IndexInterrupted : RuntimeException()
 
     // Root-propagated domains pin more columns than the declarations do.
     fun fold(
@@ -51,9 +54,13 @@ internal object ComparisonClauseFold {
         occurrences: PresolveOccurrenceIndex? = null,
     ): PassDelta {
         val ranges = ColumnRanges.of(problem.rootIntDomainsInPlace)
-        val substitutable = if (keepBinary) problem.substitutableColumns(ranges, objectiveIntVars) else null
-        return foldAll(problem, ranges, objectiveBoolVars, cancellation, substitutable, occurrences)
-            .asPassDelta(problem.rootIntDomainsInPlace)
+        val substitutable =
+            if (keepBinary) problem.substitutableColumns(ranges, objectiveIntVars, occurrences?.let {
+                { it.denseIntegers(problem.factors) }
+            }) else null
+        return foldAll(problem, ranges, objectiveBoolVars, cancellation, substitutable) {
+            occurrences?.booleanUses() ?: booleanFactorUses(problem.numBoolVars, problem.factors.asList())
+        }.asPassDelta(problem.rootIntDomainsInPlace)
     }
 
     // Only declaration-fixed terms move to the bound; an open column keeps its term, so the row declines
@@ -64,16 +71,31 @@ internal object ComparisonClauseFold {
         cancellation: ExecutionControl = ExecutionControl.Never,
         keepBinary: Boolean = false,
         objectiveIntVars: Set<Int> = emptySet(),
-    ): SourceDelta {
+        occurrences: PresolveOccurrenceIndex? = null,
+    ): SourceDelta = ScanMeter(cancellation).use { scan ->
         val ranges = ColumnRanges.of(problem.intBounds)
-        val substitutable = if (keepBinary) problem.substitutableColumns(ranges, objectiveIntVars) else null
-        return foldAll(problem, ranges, objectiveBoolVars, cancellation, substitutable, occurrences = null)
+        val substitutable =
+            if (keepBinary) problem.substitutableColumns(ranges, objectiveIntVars, occurrences?.let {
+                { it.denseIntegers(problem.factors, scan) ?: throw IndexInterrupted() }
+            }) else null
+        try {
+            foldAll(problem, ranges, objectiveBoolVars, cancellation, substitutable) {
+                if (occurrences == null) booleanFactorUses(problem.numBoolVars, problem.factors.asList())
+                else occurrences.booleanUses(scan) ?: throw IndexInterrupted()
+            }
+        } catch (_: IndexInterrupted) {
+            cancellation()
+            SourceDelta()
+        }
     }
 
-    private fun Problem.substitutableColumns(ranges: ColumnRanges, objectiveIntVars: Set<Int>): Lazy<BooleanArray?> =
-        lazy(LazyThreadSafetyMode.NONE) {
-            BinaryColumnSubstitution.substitutableColumns(factors, numIntVars, ranges, objectiveIntVars)
-        }
+    private fun Problem.substitutableColumns(
+        ranges: ColumnRanges,
+        objectiveIntVars: Set<Int>,
+        occurrence: (() -> SharedIntOccurrence)?,
+    ): Lazy<BooleanArray?> = lazy(LazyThreadSafetyMode.NONE) {
+        BinaryColumnSubstitution.substitutableColumns(factors, numIntVars, ranges, objectiveIntVars, occurrence)
+    }
 
     private fun foldAll(
         problem: Problem,
@@ -81,7 +103,7 @@ internal object ComparisonClauseFold {
         objectiveBoolVars: Set<Int>,
         cancellation: ExecutionControl,
         substitutable: Lazy<BooleanArray?>?,
-        occurrences: PresolveOccurrenceIndex?,
+        booleanUses: () -> IntArray,
     ): SourceDelta {
         val factors = problem.factors
         // A consumed definition must be equivalent to its single reified row.
@@ -94,7 +116,7 @@ internal object ComparisonClauseFold {
         if (defByAux.isEmpty()) return SourceDelta()
 
         // A factor can read an indicator in another engine even when it has no CP propagator.
-        val uses = occurrences?.booleanUses() ?: booleanFactorUses(problem.numBoolVars, factors.asList())
+        val uses = booleanUses()
 
         val dropped = IntArrayList()
         val added = ArrayList<Factor>()
