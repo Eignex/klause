@@ -64,7 +64,7 @@ internal class SelectorSliceTrace(
             work() != 850L || native.work != 1274234L
         ) return
         observedRestart = true
-        val extra = 0L
+        val extra = 196L
         extendAllowance(extra)
         record("restart-allowance") { "extra=$extra" }
     }
