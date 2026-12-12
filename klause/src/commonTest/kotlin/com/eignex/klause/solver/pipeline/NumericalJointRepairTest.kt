@@ -7,6 +7,7 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.result.MinimizeResult
 import com.eignex.klause.solver.result.TerminationReason
+import com.eignex.klause.solver.validation.LeafToleranceModel
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -51,5 +52,30 @@ class NumericalJointRepairTest {
         }
 
         assertIs<MinimizeResult.Unknown>(result)
+    }
+
+    @Test
+    fun `repair completes a pinned pose admitted by the source bands`() {
+        val bounds = IntBounds.fromModelBounds(longArrayOf(0), longArrayOf(1), null, null)
+        fun row(op: LinearOp, rhs: Double) =
+            Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(1.0), op, rhs)
+        val nominal = Problem(0, intBounds = bounds, numRealVars = 1, realLower = doubleArrayOf(0.0),
+            realUpper = doubleArrayOf(2.0), factors = arrayOf(
+                row(LinearOp.GE, 1.000000075), row(LinearOp.LE, 0.999999925),
+            ))
+        val bands = nominal.withFactors(arrayOf(row(LinearOp.EQ, 1.0)))
+        val repair = NumericalJointRepair(nominal, LinearObjective(intCoefficients = longArrayOf(1)),
+            TheoryParams(maxFlips = 1), accept = { sample, _ -> sample.approximateRealValue(0) == 1.0 },
+            leafToleranceModel = {
+                LeafToleranceModel(bands, null, { it }, witnessOnly = false) { _, reals, _ -> reals }
+            }, external = { null })
+
+        val result = repair.neighborhood(adaptive = false).use { search ->
+            while (!search.advance(ExecutionControl.Never, 50_000)) Unit
+            search.minimizeResult(TerminationReason.BudgetExhausted)
+        }
+
+        val sample = assertNotNull(assertIs<MinimizeResult.BestFound>(result).assignment)
+        assertEquals(1.0, sample.approximateRealValue(0))
     }
 }
