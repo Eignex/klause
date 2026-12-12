@@ -43,6 +43,14 @@ stated ordinate at the common input. Graphs with implicit extrapolation require
 distinct endpoints in the first and last pairs. An LP `Pwl` section states its
 outer slopes explicitly and admits steps at its outer breakpoints.
 
+General constraints with a zero or Euclidean norm, a polynomial, power,
+exponential, logarithmic, logistic or trigonometric function use the exact
+[real-function theory](19-nonlinear-arithmetic.md#transcendental-real-arithmetic).
+The shared function source retains the ordinary LP or MPS factor view. Zero
+norm counts nonzero coordinates. Euclidean norm enforces its squared equality
+and a nonnegative result. The CLI reports `UNKNOWN` under positive feasibility
+tolerance. Explicit requests for a piecewise function approximation are rejected.
+
 ## Reading MPS files
 
 `Mps.parse` reads the standard sections: `NAME`, `OBJSENSE`, `ROWS`, `COLUMNS`,

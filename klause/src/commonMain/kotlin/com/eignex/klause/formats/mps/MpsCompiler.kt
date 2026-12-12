@@ -1,6 +1,8 @@
 package com.eignex.klause.formats.mps
 
 import com.eignex.klause.config.KlauseConfig
+import com.eignex.klause.formats.MipFunctionSource
+import com.eignex.klause.formats.mipFunctionSource
 import com.eignex.klause.ir.EffectiveSourceSemantics
 import com.eignex.klause.ir.LinearObjectiveSpec
 import com.eignex.klause.ir.LinearSourceProblem
@@ -116,6 +118,7 @@ fun MpsModel.toProblem(
     settings: ProblemSettings = KlauseConfig.current.problemSettings(),
     semanticOverrides: SemanticOverrides = captureOverrides,
 ): MpsCompiled {
+    if (hasFunctionConstraints) throw MpsLoweringException("function constraints require functionSource")
     quadratics?.let { return compileQuadratics(it, settings, semanticOverrides) }
     val source = checkNotNull(toLinearSourceProblem(semanticOverrides))
     return compileMpsView(source, settings,
@@ -182,4 +185,24 @@ private fun MpsModel.projectionDifference(source: LinearSourceProblem): String? 
 private fun SemanticRational.projectsExactly(): Boolean {
     val value = BigFraction.of(numerator, denominator)
     return BigFraction.ofDouble(value.toDouble()) == value
+}
+
+/** Capture all function constraints and their shared MPS rows, or null for a model without them. */
+fun MpsModel.functionSource(
+    settings: ProblemSettings = KlauseConfig.current.problemSettings(),
+    overrides: SemanticOverrides = captureOverrides,
+): MipFunctionSource? {
+    val functions = extensions?.functions.orEmpty()
+    if (functions.isEmpty()) return null
+    val policy = resolveCapture(overrides)
+    if (policy.relaxesFeasibility) throw MpsLoweringException("function constraints require zero feasibility tolerance")
+    val compiled = quadratics?.let { compileQuadratics(it, settings, overrides) } ?: run {
+        val source = checkNotNull(captureLinearSource(policy, ExecutionControl.Never))
+        compileMpsView(source, settings, allowProjection = false)
+    }
+    val columns = compiled.columns.associate { column ->
+        column.name to (if (column.real) Term.ofRealVar(column.id) else Term.ofIntVar(column.id))
+    }
+    return mipFunctionSource(compiled.model, columns, functions, compiled.objective,
+        BigFraction.ofLong(compiled.objectiveScale), sense)
 }

@@ -3,6 +3,7 @@ package com.eignex.klause.cli
 import com.eignex.klause.formats.lp.Lp
 import com.eignex.klause.formats.lp.lpSemantics
 import com.eignex.klause.ir.SourceFormat
+import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.util.io.openTextFile
 import com.eignex.util.io.useSource
 import kotlin.time.TimeSource
@@ -18,6 +19,13 @@ internal object LpMode : CliMode {
             resetOutput()
             val overrides = common.sourceOverrides(lpSemantics)
             val model = openTextFile(path).useSource { Lp.parse(it, overrides) }
+            if (model.hasFunctionConstraints) {
+                val elapsed = start.elapsedNow().inWholeMilliseconds
+                describeSource(model.semantics, model.rowNames, common, analytic = true)
+                if (model.semantics.relaxesFeasibility) return interruptedSolvable(TerminationReason.Unsupported, elapsed)
+                val source = checkNotNull(model.functionSource(common.config.problemSettings()))
+                return mipFunctionSolvable(source, common, elapsed)
+            }
             return solveSource(model.source, model.rowNames, common, start.elapsedNow().inWholeMilliseconds)
         }
     }

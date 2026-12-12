@@ -8733,10 +8733,15 @@ final class com.eignex.klause.formats.lp/LpFormatException : com.eignex.klause.f
 }
 
 final class com.eignex.klause.formats.lp/LpModel { // com.eignex.klause.formats.lp/LpModel|null[0]
+    final val hasFunctionConstraints // com.eignex.klause.formats.lp/LpModel.hasFunctionConstraints|{}hasFunctionConstraints[0]
+        final fun <get-hasFunctionConstraints>(): kotlin/Boolean // com.eignex.klause.formats.lp/LpModel.hasFunctionConstraints.<get-hasFunctionConstraints>|<get-hasFunctionConstraints>(){}[0]
     final val rowNames // com.eignex.klause.formats.lp/LpModel.rowNames|{}rowNames[0]
         final fun <get-rowNames>(): kotlin.collections/List<kotlin/String> // com.eignex.klause.formats.lp/LpModel.rowNames.<get-rowNames>|<get-rowNames>(){}[0]
+    final val semantics // com.eignex.klause.formats.lp/LpModel.semantics|{}semantics[0]
+        final fun <get-semantics>(): com.eignex.klause.ir/EffectiveSourceSemantics // com.eignex.klause.formats.lp/LpModel.semantics.<get-semantics>|<get-semantics>(){}[0]
     final val source // com.eignex.klause.formats.lp/LpModel.source|{}source[0]
         final fun <get-source>(): com.eignex.klause.ir/LinearSourceProblem // com.eignex.klause.formats.lp/LpModel.source.<get-source>|<get-source>(){}[0]
+    final fun functionSource(com.eignex.klause.ir/ProblemSettings = ...): com.eignex.klause.formats/MipFunctionSource? // com.eignex.klause.formats.lp/LpModel.functionSource|functionSource(com.eignex.klause.ir.ProblemSettings){}[0]
 }
 
 final class com.eignex.klause.formats.minizinc/OznParseException : com.eignex.klause.formats/FormatException { // com.eignex.klause.formats.minizinc/OznParseException|null[0]
@@ -8853,6 +8858,8 @@ final class com.eignex.klause.formats.mps/MpsModel { // com.eignex.klause.format
 
     final val constraints // com.eignex.klause.formats.mps/MpsModel.constraints|{}constraints[0]
         final fun <get-constraints>(): kotlin.collections/List<com.eignex.klause.formats.mps/MpsConstraint> // com.eignex.klause.formats.mps/MpsModel.constraints.<get-constraints>|<get-constraints>(){}[0]
+    final val hasFunctionConstraints // com.eignex.klause.formats.mps/MpsModel.hasFunctionConstraints|{}hasFunctionConstraints[0]
+        final fun <get-hasFunctionConstraints>(): kotlin/Boolean // com.eignex.klause.formats.mps/MpsModel.hasFunctionConstraints.<get-hasFunctionConstraints>|<get-hasFunctionConstraints>(){}[0]
     final val isQuadratic // com.eignex.klause.formats.mps/MpsModel.isQuadratic|{}isQuadratic[0]
         final fun <get-isQuadratic>(): kotlin/Boolean // com.eignex.klause.formats.mps/MpsModel.isQuadratic.<get-isQuadratic>|<get-isQuadratic>(){}[0]
     final val name // com.eignex.klause.formats.mps/MpsModel.name|{}name[0]
@@ -9201,6 +9208,13 @@ final class com.eignex.klause.formats.xcsp3/XmlElement { // com.eignex.klause.fo
     final fun child(kotlin/String): com.eignex.klause.formats.xcsp3/XmlElement? // com.eignex.klause.formats.xcsp3/XmlElement.child|child(kotlin.String){}[0]
     final fun explicitParamIndices(): kotlin.collections/Set<kotlin/Int> // com.eignex.klause.formats.xcsp3/XmlElement.explicitParamIndices|explicitParamIndices(){}[0]
     final fun substituteParams(kotlin.collections/List<kotlin/String>, kotlin.collections/Set<kotlin/Int> = ...): com.eignex.klause.formats.xcsp3/XmlElement // com.eignex.klause.formats.xcsp3/XmlElement.substituteParams|substituteParams(kotlin.collections.List<kotlin.String>;kotlin.collections.Set<kotlin.Int>){}[0]
+}
+
+final class com.eignex.klause.formats/MipFunctionSource { // com.eignex.klause.formats/MipFunctionSource|null[0]
+    final val columnNames // com.eignex.klause.formats/MipFunctionSource.columnNames|{}columnNames[0]
+        final fun <get-columnNames>(): kotlin.collections/List<kotlin/String> // com.eignex.klause.formats/MipFunctionSource.columnNames.<get-columnNames>|<get-columnNames>(){}[0]
+    final val problem // com.eignex.klause.formats/MipFunctionSource.problem|{}problem[0]
+        final fun <get-problem>(): com.eignex.klause.ir/TranscendentalProblem // com.eignex.klause.formats/MipFunctionSource.problem.<get-problem>|<get-problem>(){}[0]
 }
 
 final class com.eignex.klause.ir/BoolFoldDefinition { // com.eignex.klause.ir/BoolFoldDefinition|null[0]
@@ -19960,6 +19974,7 @@ final fun (com.eignex.klause.formats.flatzinc/FlatZincProgram).com.eignex.klause
 final fun (com.eignex.klause.formats.flatzinc/FlatZincProgram).com.eignex.klause.formats.flatzinc/prepareSourceExecution(com.eignex.klause.solver.pipeline/SourceSetupRequest, kotlin/Function1<com.eignex.klause.solver.result/LpStats, kotlin/Unit>): com.eignex.klause.solver.pipeline/PreparedSourceInvocation // com.eignex.klause.formats.flatzinc/prepareSourceExecution|prepareSourceExecution@com.eignex.klause.formats.flatzinc.FlatZincProgram(com.eignex.klause.solver.pipeline.SourceSetupRequest;kotlin.Function1<com.eignex.klause.solver.result.LpStats,kotlin.Unit>){}[0]
 final fun (com.eignex.klause.formats.flatzinc/FlatZincProgram).com.eignex.klause.formats.flatzinc/sourceAttachment(): com.eignex.klause.solver.pipeline/SourceAttachment // com.eignex.klause.formats.flatzinc/sourceAttachment|sourceAttachment@com.eignex.klause.formats.flatzinc.FlatZincProgram(){}[0]
 final fun (com.eignex.klause.formats.flatzinc/FlatZincSearchHints).com.eignex.klause.formats.flatzinc/toSearchHints(): com.eignex.klause.ir/SearchHints // com.eignex.klause.formats.flatzinc/toSearchHints|toSearchHints@com.eignex.klause.formats.flatzinc.FlatZincSearchHints(){}[0]
+final fun (com.eignex.klause.formats.mps/MpsModel).com.eignex.klause.formats.mps/functionSource(com.eignex.klause.ir/ProblemSettings = ..., com.eignex.klause.ir/SemanticOverrides = ...): com.eignex.klause.formats/MipFunctionSource? // com.eignex.klause.formats.mps/functionSource|functionSource@com.eignex.klause.formats.mps.MpsModel(com.eignex.klause.ir.ProblemSettings;com.eignex.klause.ir.SemanticOverrides){}[0]
 final fun (com.eignex.klause.formats.mps/MpsModel).com.eignex.klause.formats.mps/toLinearSourceProblem(com.eignex.klause.ir/SemanticOverrides = ..., com.eignex.klause.util/ExecutionControl = ...): com.eignex.klause.ir/LinearSourceProblem? // com.eignex.klause.formats.mps/toLinearSourceProblem|toLinearSourceProblem@com.eignex.klause.formats.mps.MpsModel(com.eignex.klause.ir.SemanticOverrides;com.eignex.klause.util.ExecutionControl){}[0]
 final fun (com.eignex.klause.formats.mps/MpsModel).com.eignex.klause.formats.mps/toProblem(com.eignex.klause.ir/ProblemSettings = ..., com.eignex.klause.ir/SemanticOverrides = ...): com.eignex.klause.formats.mps/MpsCompiled // com.eignex.klause.formats.mps/toProblem|toProblem@com.eignex.klause.formats.mps.MpsModel(com.eignex.klause.ir.ProblemSettings;com.eignex.klause.ir.SemanticOverrides){}[0]
 final fun (com.eignex.klause.formats.opb/OpbDocument).com.eignex.klause.formats.opb/toProblem(com.eignex.klause.ir/ProblemSettings = ..., com.eignex.klause.ir/SemanticOverrides = ...): com.eignex.klause.formats.opb/OpbProblem // com.eignex.klause.formats.opb/toProblem|toProblem@com.eignex.klause.formats.opb.OpbDocument(com.eignex.klause.ir.ProblemSettings;com.eignex.klause.ir.SemanticOverrides){}[0]

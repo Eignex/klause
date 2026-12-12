@@ -2,6 +2,7 @@ package com.eignex.klause.cli
 
 import com.eignex.klause.formats.mps.Mps
 import com.eignex.klause.formats.mps.MpsModel
+import com.eignex.klause.formats.mps.functionSource
 import com.eignex.klause.formats.mps.mpsSemantics
 import com.eignex.klause.formats.mps.toLinearSourceProblem
 import com.eignex.klause.formats.mps.toProblem
@@ -28,6 +29,14 @@ internal object MpsMode : CliMode {
             resetOutput()
             val overrides = common.sourceOverrides(mpsSemantics)
             val parsed = openTextFile(path).useSource { Mps.parse(it, overrides) }
+            if (parsed.hasFunctionConstraints) {
+                val elapsed = start.elapsedNow().inWholeMilliseconds
+                val policy = parsed.semantics.resolve(overrides)
+                describeSource(policy, emptyList(), common, analytic = true)
+                if (policy.relaxesFeasibility) return interruptedSolvable(TerminationReason.Unsupported, elapsed)
+                val source = checkNotNull(parsed.functionSource(common.config.problemSettings(), overrides))
+                return mipFunctionSolvable(source, common, elapsed)
+            }
             if (parsed.isQuadratic) {
                 val elapsed = start.elapsedNow().inWholeMilliseconds
                 val policy = parsed.semantics.resolve(overrides)

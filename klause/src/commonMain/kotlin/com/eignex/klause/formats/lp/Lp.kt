@@ -1,8 +1,14 @@
 package com.eignex.klause.formats.lp
 
 import com.eignex.klause.formats.FormatException
+import com.eignex.klause.formats.MipFunctionSource
+import com.eignex.klause.formats.MipFunctionalConstraint
+import com.eignex.klause.formats.mipFunctionSource
+import com.eignex.klause.ir.EffectiveSourceSemantics
 import com.eignex.klause.ir.LinearSourceProblem
 import com.eignex.klause.ir.NumericAuthority
+import com.eignex.klause.ir.ObjectiveSense
+import com.eignex.klause.ir.ProblemSettings
 import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceFormat
@@ -11,6 +17,8 @@ import com.eignex.klause.ir.UndeclaredIntegerBounds
 import com.eignex.klause.ir.UndeclaredRealBounds
 import com.eignex.klause.ir.numericalOptimalityTolerance
 import com.eignex.klause.ir.numericalSourceTolerance
+import com.eignex.klause.lowering.lowerLinearSource
+import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.io.CharSource
 import com.eignex.util.io.StringCharSource
 import com.eignex.util.io.lineSequence
@@ -30,11 +38,35 @@ val lpSemantics: SourceSemantics = SourceSemantics(
 
 /** LP declarations, rows and objective in source units. */
 class LpModel internal constructor(
-    /** Source snapshot for the shared linear lowering and execution pipeline. */
-    val source: LinearSourceProblem,
+    private val affineSource: LinearSourceProblem,
     /** Row labels in source order. Unnamed rows have generated labels. */
     val rowNames: List<String>,
-)
+    private val functions: List<MipFunctionalConstraint> = emptyList(),
+) {
+    /** Effective interpretation captured for the full input. */
+    val semantics: EffectiveSourceSemantics get() = affineSource.semantics
+
+    /** Whether the input contains an exact analytic relationship. */
+    val hasFunctionConstraints: Boolean get() = functions.isNotEmpty()
+
+    /** Source snapshot for input expressible in the shared linear pipeline. */
+    val source: LinearSourceProblem get() {
+        if (hasFunctionConstraints) throw LpFormatException("function constraints require functionSource")
+        return affineSource
+    }
+
+    /** Capture the exact function graph and linear factor view, or null for a linear model. */
+    fun functionSource(settings: ProblemSettings = ProblemSettings()): MipFunctionSource? {
+        if (!hasFunctionConstraints) return null
+        if (semantics.relaxesFeasibility) throw LpFormatException("function constraints require zero feasibility tolerance")
+        val view = checkNotNull(lowerLinearSource(affineSource, settings, numerical = false, ExecutionControl.Never))
+        val columns = affineSource.variableValues.mapIndexed { index, variable ->
+            variable.name to view.columns[index]
+        }.toMap()
+        return mipFunctionSource(view.model, columns, functions, view.objective, view.objectiveScale,
+            affineSource.objective?.sense ?: ObjectiveSense.MINIMIZE)
+    }
+}
 
 /** Reads single-objective linear and mixed-integer models in LP format. */
 object Lp {

@@ -1,0 +1,79 @@
+package com.eignex.klause.formats
+
+import com.eignex.klause.ir.LinearObjectiveSpec
+import com.eignex.klause.ir.ObjectiveSense
+import com.eignex.klause.ir.PolynomialExpression
+import com.eignex.klause.ir.PolynomialRelation
+import com.eignex.klause.ir.Problem
+import com.eignex.klause.ir.SourceRealId
+import com.eignex.klause.ir.Term
+import com.eignex.klause.ir.TranscendentalExpression
+import com.eignex.klause.ir.TranscendentalFormula
+import com.eignex.klause.ir.TranscendentalProblem
+import com.eignex.util.numbers.BigFraction
+import com.eignex.util.numbers.times
+
+/** An exact MIP function graph and the declaration order of its original columns. */
+class MipFunctionSource internal constructor(
+    /** Shared factor and exact real-function source with a source-unit objective. */
+    val problem: TranscendentalProblem,
+    /** Original column names in file order. */
+    val columnNames: List<String>,
+)
+
+internal fun mipFunctionSource(
+    factors: Problem,
+    columns: Map<String, Int>,
+    relations: List<MipFunctionalConstraint>,
+    objective: LinearObjectiveSpec?,
+    objectiveScale: BigFraction,
+    sense: ObjectiveSense,
+): MipFunctionSource {
+    require(factors.numBoolVars == 0)
+    val integerNames = arrayOfNulls<String>(factors.numIntVars)
+    val realNames = arrayOfNulls<String>(factors.numRealVars)
+    fun variable(reference: Int): TranscendentalExpression.Variable =
+        if (Term.isReal(reference)) functionVariable(factors.numIntVars + Term.realVar(reference))
+        else functionVariable(Term.intVar(reference))
+    for ((name, reference) in columns) {
+        if (Term.isReal(reference)) realNames[Term.realVar(reference)] = name
+        else integerNames[Term.intVar(reference)] = name
+    }
+    val usedNames = columns.keys.toMutableSet()
+    var next = 0
+    fun names(values: Array<String?>, offset: Int): Map<String, Int> = values.mapIndexed { index, original ->
+        val name = original ?: generateSequence { "_aux${next++}" }.first(usedNames::add)
+        name to (index + offset)
+    }.toMap()
+    val formula = TranscendentalFormula.And(relations.map { relation ->
+        relation.formula { name -> variable(columns.getValue(name)) }
+    })
+    val cost = objective?.let { spec ->
+        val inverseScale = objectiveScale.reciprocal()
+        fun term(coefficient: BigFraction, index: Int): TranscendentalExpression =
+            TranscendentalExpression.Product(listOf(functionConstant(coefficient * inverseScale), functionVariable(index)))
+        val terms = ArrayList<TranscendentalExpression>()
+        if (spec.constant != 0L) terms += functionConstant(BigFraction.ofLong(spec.constant) * inverseScale)
+        spec.intCoefficientValues.forEachIndexed { id, value ->
+            if (value != 0L) terms += term(BigFraction.ofLong(value), id)
+        }
+        spec.realCoefficientValues.forEachIndexed { id, value ->
+            if (value != 0.0) terms += term(requireNotNull(BigFraction.ofDouble(value)), factors.numIntVars + id)
+        }
+        if (terms.isEmpty()) functionConstant(BigFraction.ZERO) else TranscendentalExpression.Sum(terms)
+    }
+    val source = TranscendentalProblem(formula, names(integerNames, 0), names(realNames, factors.numIntVars),
+        emptyMap(), cost, sense, factors.semantics).withFactors(factors)
+    return MipFunctionSource(source, columns.keys.toList())
+}
+
+internal fun functionVariable(index: Int): TranscendentalExpression.Variable =
+    TranscendentalExpression.Variable(SourceRealId(index))
+
+internal fun functionConstant(value: BigFraction): TranscendentalExpression.Constant =
+    TranscendentalExpression.Constant(PolynomialExpression.Constant.of(value.num, value.den))
+
+internal fun functionEquality(
+    left: TranscendentalExpression,
+    right: TranscendentalExpression,
+): TranscendentalFormula = TranscendentalFormula.Atom(left, PolynomialRelation.EQ, right)

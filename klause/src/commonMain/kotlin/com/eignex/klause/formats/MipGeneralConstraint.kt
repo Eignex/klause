@@ -10,6 +10,8 @@ internal enum class MipGeneralType {
     ABS,
     AND,
     OR,
+    ZERO_NORM,
+    EUCLIDEAN_NORM,
     ONE_NORM,
     INFINITY_NORM,
 }
