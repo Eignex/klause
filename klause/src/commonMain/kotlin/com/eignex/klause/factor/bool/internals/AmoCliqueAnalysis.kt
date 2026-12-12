@@ -94,7 +94,7 @@ internal fun mergeCliques(cliques: List<Set<Int>>, cancellation: ExecutionContro
         val clique = cliques[i]
         if (!stopped && (i and CLIQUE_MERGE_CANCEL_POLL_MASK) == 0 && cancellation()) stopped = true
         val cost = if (stopped) Long.MAX_VALUE else graph.extensionCost(clique)
-        if (cost > budget) {
+        if (cost == 0L || cost > budget) {
             grown.add(clique)
             continue
         }
@@ -192,7 +192,9 @@ private class ConflictGraph(private val cliques: List<Set<Int>>) {
         var cost = 0L
         for (u in clique) {
             val pu = positionOf.getOrDefault(u, -1)
-            if (pu >= 0) cost += 2 * visitCost[pu]
+            // A member unique to this clique has no neighbour outside it.
+            if (pu < 0 || cliqueStart[pu + 1] - cliqueStart[pu] == 1) return 0L
+            cost += 2 * visitCost[pu]
         }
         return cost
     }

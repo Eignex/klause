@@ -13,8 +13,10 @@ import com.eignex.klause.ir.ProblemSettings
 import com.eignex.klause.model.PbOp
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.WorkMeter
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 import kotlin.time.Duration
 
 class PresolveSharedTest {
@@ -147,6 +149,18 @@ class PresolveSharedTest {
             listOf(setOf(0, 1, 2), setOf(1, 3), setOf(2, 3)),
         )
         assertEquals(setOf(setOf(0, 1, 2), setOf(1, 2, 3)), merged.toSet())
+    }
+
+    @Test
+    fun `cliques with private members should use linear work to rule out extension`() {
+        val first = (0 until 128).toSet()
+        val second = (127 until 255).toSet()
+        var work = 0L
+        val control = ExecutionControl(accounting = WorkMeter { work += it })
+
+        mergeCliques(listOf(first, second), control)
+
+        assertTrue(work <= 10L * (first.size + second.size), "charged $work units")
     }
 
     @Test
