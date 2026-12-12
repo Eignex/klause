@@ -105,6 +105,7 @@ internal fun FinitePipeline.portfolioExecutor(
     onSession: ((String, PropagationSession) -> Unit)? = null,
     onRootPoint: ((String, LpRootPointObservation) -> Unit)? = null,
     automaticIntegerRows: Boolean = false,
+    satDonorKeys: List<Pair<Int, Long>> = emptyList(),
 ): PortfolioInvocation {
     require(scenario.diagnosticWorkLimit == null || problem.numRealVars == 0) {
         "portfolio-work requires a finite Boolean/integer source without numerical companions"
@@ -152,6 +153,7 @@ internal fun FinitePipeline.portfolioExecutor(
         },
         onGuidance = onGuidance, onSession = onSession, onRootPoint = onRootPoint,
         automaticIntegerRows = automaticIntegerRows,
+        satDonorKeys = satDonorKeys,
     ).map { factory ->
         PortfolioArmFactory(preparedPlan, factory.armId, factory.family, binding = { worker ->
             SourceWorkerBinding(

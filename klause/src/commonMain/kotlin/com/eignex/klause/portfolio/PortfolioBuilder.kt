@@ -104,6 +104,7 @@ object PortfolioBuilder {
         onSession: ((String, PropagationSession) -> Unit)? = null,
         onRootPoint: ((String, LpRootPointObservation) -> Unit)? = null,
         automaticIntegerRows: Boolean = false,
+        satDonorKeys: List<Pair<Int, Long>> = emptyList(),
     ): List<FinitePortfolioFactory> {
         val facts = ProblemFacts.of(problem, profile, scenario.lpCeiling, objective) { recipe, eligibility ->
             onEvent?.invoke("portfolio", SearchEvent.WorkerAdmission(recipe, eligibility.admitted,
@@ -151,6 +152,7 @@ object PortfolioBuilder {
             objective,
             clausePeers = (0 until count).count { configs[it % configs.size] is BacktrackWorkerConfig } > 1,
             acceptedIncumbents = acceptedIncumbents,
+            satDonorKeys = satDonorKeys,
         )
         return configs.mapIndexed { armId, config ->
             val family = when (config) {
@@ -338,6 +340,7 @@ object PortfolioBuilder {
         objective: LinearObjective?,
         clausePeers: Boolean,
         acceptedIncumbents: IncumbentSource<Sample, Double>? = null,
+        satDonorKeys: List<Pair<Int, Long>> = emptyList(),
     ): SharedPools? {
         if (scenario.engine == EngineMix.LOCAL_SEARCH) return null
         val identity = ModelIdentity.of(problem, objective)
@@ -355,7 +358,7 @@ object PortfolioBuilder {
                     shareMaxLen = scenario.clauseShareMaxLen,
                     softLimitBytes = scenario.sharingMemoryBytes,
                     booleanOnly = problem.numIntVars == 0,
-                    satDonorTrace = scenario.satDonorKeys.takeIf { !concurrent && it.isNotEmpty() }
+                    satDonorTrace = satDonorKeys.takeIf { !concurrent && it.isNotEmpty() }
                         ?.let { SatDonorTrace(it) },
                 )
             } else {

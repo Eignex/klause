@@ -691,18 +691,6 @@ internal fun buildPortfolioScenario(
     val maxSliceWork = p[ExecutionOption.sliceMaxWork]
     val sliceGrowth = p[ExecutionOption.sliceGrowth]
     val diagnosticWorkLimit = p[ExecutionOption.portfolioWork]
-    val satDonorKeys = p[ExecutionOption.satDonorKeys]?.split(',')?.map { value ->
-        val origin = value.substringBefore(':').toIntOrNull()
-        val key = value.substringAfter(':', "").toLongOrNull()
-        if (origin == null || origin < 0 || key == null) {
-            pipelineConfigError("diagnostic-sat-donor-keys requires origin:key pairs")
-        }
-        origin to key
-    }.orEmpty()
-    if (satDonorKeys.isNotEmpty() &&
-        (cores != 1 || kind != Kind.COP || satDonorKeys.size > 32 ||
-            satDonorKeys.distinctBy { it.second }.size != satDonorKeys.size)
-    ) pipelineConfigError("diagnostic-sat-donor-keys requires distinct keys and single-core optimization")
     val rootMaintenance = p[ExecutionOption.rootMaintenance] ?: true
     val sharingMemory = p[ExecutionOption.sharingMemory] ?: false
     val sharingMemoryBytes = p[ExecutionOption.sharingMemoryBytes]
@@ -785,7 +773,6 @@ internal fun buildPortfolioScenario(
         maxSliceWork = effectiveMaxSliceWork,
         sliceGrowth = sliceGrowth ?: 1.5,
         diagnosticWorkLimit = diagnosticWorkLimit,
-        satDonorKeys = satDonorKeys,
         sharingMemory = sharingMemory,
         sharingMemoryBytes = sharingMemoryBytes,
         sharingMemoryWork = sharingMemoryWork,

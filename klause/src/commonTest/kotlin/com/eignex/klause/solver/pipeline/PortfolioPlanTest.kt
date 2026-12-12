@@ -67,20 +67,24 @@ class PortfolioPlanTest {
             FiniteEngine.MIXED, true, 1, options, 17L, 6, LpConfig.AUTO,
             LpZeroObjectivePricing.MIN_BOUND_SUPPORT, null, null,
         ))
-        val scenario = assertIs<PortfolioPlan.Execute>(plan).scenario
+        val execution = assertIs<PortfolioPlan.Execute>(plan)
 
-        assertEquals(listOf(5 to 1L, 2 to -2L, 4 to 3L), scenario.satDonorKeys)
-        assertEquals(null, scenario.diagnosticWorkLimit)
+        assertEquals(listOf(5 to 1L, 2 to -2L, 4 to 3L), execution.satDonorKeys)
+        assertEquals(null, execution.scenario.diagnosticWorkLimit)
     }
 
     @Test
     fun `diagnostic clause keys can observe a paid work plan`() {
-        val params = EngineParams(listOf("diagnostic-sat-donor-keys=4:3", "portfolio-work=1500000"))
+        val options = ExecutionOptions.parse(listOf("diagnostic-sat-donor-keys=4:3", "portfolio-work=1500000"))
 
-        val scenario = buildPortfolioScenario(params, 17L, 1, Kind.COP, EngineMix.MIXED, 6)
+        val plan = FinitePipeline.planPortfolio(PortfolioPlanRequest(
+            FiniteEngine.MIXED, true, 1, options, 17L, 6, LpConfig.AUTO,
+            LpZeroObjectivePricing.MIN_BOUND_SUPPORT, null, null,
+        ))
+        val execution = assertIs<PortfolioPlan.Execute>(plan)
 
-        assertEquals(1_500_000L, scenario.diagnosticWorkLimit)
-        assertEquals(listOf(4 to 3L), scenario.satDonorKeys)
+        assertEquals(1_500_000L, execution.scenario.diagnosticWorkLimit)
+        assertEquals(listOf(4 to 3L), execution.satDonorKeys)
     }
 
     @Test
