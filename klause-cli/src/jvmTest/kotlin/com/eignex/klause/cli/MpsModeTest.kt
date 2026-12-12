@@ -162,7 +162,7 @@ class MpsModeTest {
     }
 
     @Test
-    fun `completed native refutations should report under the selected certification policy`() {
+    fun `an empty MPS row should respect the selected feasibility tolerance`() {
         val source = File.createTempFile("mps-tolerated-empty-row", ".mps").apply {
             writeText("ROWS\n N COST\n G R\nCOLUMNS\n X COST 0\nRHS\n RHS R 0.00000005\nENDATA\n")
             deleteOnExit()
@@ -173,8 +173,8 @@ class MpsModeTest {
                 assertEquals(0, runCli(arrayOf("-e", "cp", "-p", "1", *flags, source.absolutePath)))
             }
 
-            assertTrue("s UNSATISFIABLE" in text.lines(), text)
-            if (!exact) assertTrue("MPS numerical status under configured tolerances" in text, text)
+            assertTrue((if (exact) "s UNSATISFIABLE" else "s OPTIMUM FOUND") in text.lines(), text)
+            if (!exact) assertTrue(text.lines().any { it.startsWith("v X=") }, text)
         }
     }
 
@@ -423,6 +423,25 @@ class MpsModeTest {
             "dropped 1 MPS constraint coefficients" in warning && "--source-small-coefficient 0" in warning,
             warning,
         )
+    }
+
+    @Test
+    fun `mixed MPS presolve should keep a witness for an empty row within absolute tolerance`() {
+        val source = File.createTempFile("mps-mixed-tolerated-empty-row", ".mps").apply {
+            writeText(
+                "ROWS\n N COST\n E EMPTY\n G FLOOR\nCOLUMNS\n M0 'MARKER' 'INTORG'\n X COST 1\n" +
+                    " M1 'MARKER' 'INTEND'\n R FLOOR 1\nRHS\n B EMPTY 5e-8\nBOUNDS\n FX B X 10\n" +
+                    " UP B R 1\nENDATA\n",
+            )
+            deleteOnExit()
+        }
+
+        val text = captureStdout {
+            assertEquals(0, runCli(arrayOf("-e", "cp", "-p", "1", source.absolutePath)))
+        }
+
+        assertTrue("s OPTIMUM FOUND" in text.lines(), text)
+        assertTrue(text.lines().any { it.startsWith("v X=10 R=") }, text)
     }
 
     @Test
@@ -845,7 +864,7 @@ class MpsModeTest {
             writeText(
                 "ROWS\n E R\nCOLUMNS\n M0 'MARKER' 'INTORG'\n I R 0\n" +
                     " M1 'MARKER' 'INTEND'\n X R 0.1\n X R 0.2\n X R -0.3\n" +
-                    "RHS\n RHS R 0.00000000000000000001\nBOUNDS\n LI B I -5\n UI B I 5\n FR B X\nENDATA\n",
+                    "RHS\n RHS R 0.00001\nBOUNDS\n LI B I -5\n UI B I 5\n FR B X\nENDATA\n",
             )
             deleteOnExit()
         }
