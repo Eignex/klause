@@ -15,11 +15,14 @@ import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.impliedLinearRows
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.ScanMeter
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.numbers.CheckedLongOverflowException
 import com.eignex.util.numbers.addExact
 
 internal object DominatedVariables {
+
+    private const val SAFETY_VISIT_WORK = 16L
 
     /**
      * Dual fixing: for `min Σ cⱼxⱼ`, a variable that only occurs where lowering it is safe (`≤` rows with a
@@ -87,7 +90,8 @@ internal object DominatedVariables {
         pin: Pin,
     ): List<Factor> {
         if (cancellation()) return emptyList()
-        val safety = scanSafety(problem)
+        val safety = ScanMeter(cancellation).use { scan -> scanSafety(problem, scan) }
+        if (cancellation() || safety == null) return emptyList()
         for (v in 0 until problem.numIntVars) {
             if (!safety.pinnable(v)) continue
             if (ranges.isClosed(v) && ranges.min(v) >= ranges.max(v)) continue
@@ -132,7 +136,7 @@ internal object DominatedVariables {
         }
     }
 
-    private fun scanSafety(problem: Problem): Safety {
+    private fun scanSafety(problem: Problem, scan: ScanMeter): Safety? {
         val n = problem.numIntVars
         val nb = problem.numBoolVars
         val safety = Safety(
@@ -150,8 +154,15 @@ internal object DominatedVariables {
             alreadyPinned = IntHashSet(), // bool vars already forced by a unit clause
         )
         for (f in problem.factors) {
-            for (v in f.boolVars) safety.boolSeen[v] = true
-            for (v in f.intVars) safety.intSeen[v] = true
+            if (!scan.visit(SAFETY_VISIT_WORK)) return null
+            for (v in f.boolVars) {
+                if (!scan.visit(SAFETY_VISIT_WORK)) return null
+                safety.boolSeen[v] = true
+            }
+            for (v in f.intVars) {
+                if (!scan.visit(SAFETY_VISIT_WORK)) return null
+                safety.intSeen[v] = true
+            }
             val rows = f.impliedLinearRows
             val monotoneIntRows = (f.linearForm is LinearForm.Conjunction) && rows.isNotEmpty() &&
                 rows.all {
@@ -161,6 +172,7 @@ internal object DominatedVariables {
                 // Every exact row is monotone ≤/≥, so each variable has one safe direction per row.
                 for (row in rows) {
                     for (i in 0 until row.size) {
+                        if (!scan.visit(SAFETY_VISIT_WORK)) return null
                         if (!Term.isInt(row.ref(i))) continue
                         val a = row.coeff(i)
                         if (a == 0L) continue
@@ -173,53 +185,60 @@ internal object DominatedVariables {
             } else {
                 // An =/≠ row, a factor with no exact integer-linear form, or any other global makes the
                 // single-variable safety undecidable.
-                for (v in f.intVars) safety.intEligible[v] = false
+                for (v in f.intVars) {
+                    if (!scan.visit(SAFETY_VISIT_WORK)) return null
+                    safety.intEligible[v] = false
+                }
             }
-            markBoolSafety(f, safety.trueSafe, safety.falseSafe, safety.boolEligible, safety.alreadyPinned)
+            if (!markBoolSafety(f, safety, scan)) return null
         }
         return safety
     }
 
     // Every row must be an unconditional monotone comparison equivalent to the complete factor.
-    private fun markBoolSafety(
-        f: Factor,
-        trueSafe: BooleanArray,
-        falseSafe: BooleanArray,
-        boolEligible: BooleanArray,
-        alreadyPinned: IntHashSet,
-    ) {
-        if (f is Clause && f.literals.size == 1) alreadyPinned.add(Lit.variable(f.literals[0]))
+    private fun markBoolSafety(f: Factor, safety: Safety, scan: ScanMeter): Boolean {
+        if (f is Clause && f.literals.size == 1) safety.alreadyPinned.add(Lit.variable(f.literals[0]))
         val rows = (f.linearForm as? LinearForm.Conjunction)?.rows
         if (rows == null || rows.isEmpty() || rows.any {
                 !it.isLongUnconditional || (it.relation != LinearOp.LE && it.relation != LinearOp.GE)
             }
         ) {
-            for (v in f.boolVars) boolEligible[v] = false
-            return
+            for (v in f.boolVars) {
+                if (!scan.visit(SAFETY_VISIT_WORK)) return false
+                safety.boolEligible[v] = false
+            }
+            return true
         }
         for (row in rows) {
-            if (row.isVacuousBooleanRow()) continue
+            val vacuous = row.isVacuousBooleanRow(scan) ?: return false
+            if (vacuous) continue
             val riseUnsafe = row.relation == LinearOp.LE
             for (i in 0 until row.size) {
+                if (!scan.visit(SAFETY_VISIT_WORK)) return false
                 if (!Term.isBool(row.ref(i))) continue
                 markBoolMonotoneLiteral(
                     Term.lit(row.ref(i)),
                     row.coeff(i),
                     riseUnsafe,
                     !riseUnsafe,
-                    trueSafe,
-                    falseSafe,
+                    safety.trueSafe,
+                    safety.falseSafe,
                 )
             }
         }
+        return true
     }
 
-    private fun LinearRow.isVacuousBooleanRow(): Boolean {
-        for (k in 0 until size) if (!Term.isBool(ref(k))) return false
+    private fun LinearRow.isVacuousBooleanRow(scan: ScanMeter): Boolean? {
+        for (k in 0 until size) {
+            if (!scan.visit(SAFETY_VISIT_WORK)) return null
+            if (!Term.isBool(ref(k))) return false
+        }
         val upper = relation == LinearOp.LE
         var extreme = 0L
         try {
             for (i in 0 until size) {
+                if (!scan.visit(SAFETY_VISIT_WORK)) return null
                 val coefficient = coeff(i)
                 if ((upper && coefficient > 0L) || (!upper && coefficient < 0L)) {
                     extreme = addExact(extreme, coefficient)
