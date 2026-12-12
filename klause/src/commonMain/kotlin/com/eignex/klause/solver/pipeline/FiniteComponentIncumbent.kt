@@ -26,6 +26,7 @@ import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.result.PresolveInvocationOutcome
 import com.eignex.klause.solver.result.PresolveLane
+import com.eignex.klause.solver.search.SearchInvocationResources
 import com.eignex.klause.solver.validation.FinitePointCheck
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.IntArrayList
@@ -240,25 +241,24 @@ internal class FiniteComponentIncumbent(
         var point: Sample? = null
     }
 
-    @Suppress("TooGenericExceptionCaught") // Each private search must close without hiding a primary failure.
     private fun coverAndImprove(split: Partition, width: Int, token: ExecutionControl): List<BlockPoint>? {
         token.charge(3L * split.blocks.size)
         if (token()) return null
         val nodes = callerNodes?.trackedChild(nodeAllowance) ?: NodeBudget(nodeAllowance)
         val decisionLedger = callerNodes ?: nodes
         val handles = ArrayList<OpenBlock>(split.blocks.size)
-        var primaryFailure: Throwable? = null
-        try {
+        return SearchInvocationResources().use { resources ->
             for ((index, factors) in split.blocks.withIndex()) {
                 val remaining = split.blocks.size - index
                 val block = restrict(factors, split.fixedBools, width, token) ?: return null
                 val objective = localObjective(block, split.fixedBools)
                 val childNodes = nodes.trackedChild()
+                token.charge(handles.size.toLong())
                 if (token() || !budget.payRootConstruction(block.model, token)) return null
                 val work = remainingSearchWork(token, remaining) / 2L
                 val decisions = nodes.decisionsLeft() / remaining
                 if (work <= 0L || decisions <= 0L || token()) return null
-                val search = openSearch(block.model, objective, childNodes, token)
+                val search = resources.own(openSearch(block.model, objective, childNodes, token))
                 val child = OpenBlock(block, objective, childNodes, search)
                 handles.add(child)
                 val firstPoint = token or ExecutionControl { child.point != null }
@@ -276,20 +276,7 @@ internal class FiniteComponentIncumbent(
                 if (work <= 0L || decisions <= 0L || polish()) break
                 runBlock(child, work, decisions, polish, token, decisionLedger)
             }
-            return handles.map { BlockPoint(it.block, it.objective, checkNotNull(it.point)) }
-        } catch (failure: Throwable) {
-            primaryFailure = failure
-            throw failure
-        } finally {
-            var failure = primaryFailure
-            for (child in handles.asReversed()) {
-                try {
-                    child.search.close()
-                } catch (closing: Throwable) {
-                    if (failure == null) failure = closing else if (failure !== closing) failure.addSuppressed(closing)
-                }
-            }
-            if (primaryFailure == null && failure != null) throw failure
+            handles.map { BlockPoint(it.block, it.objective, checkNotNull(it.point)) }
         }
     }
 
