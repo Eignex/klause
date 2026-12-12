@@ -33,7 +33,8 @@ internal object DependentEqualities {
     // Reading a factor or converting one coefficient to exact form, in simplex-operation units. Elimination
     // steps keep the lattice weight, which prices big-integer arithmetic.
     internal const val ROW_READ_WORK_WEIGHT = 45L
-    private const val WORD_PRODUCT_WORK = 300L
+    private const val WORD_PRODUCT_WORK = 120L
+    private const val WORD_PIVOT_WORK = 450L
 
     private val limits = EchelonLimits(maxRowEntries = 4096, maxTotalEntries = 262144, maxBits = 4096)
 
@@ -77,7 +78,8 @@ internal object DependentEqualities {
         if (cancellation()) return SourceDelta()
         if (rows.size < 2) return SourceDelta(droppedIndices = constantDrops.toIntArray())
         val echelon = bareissEchelon(
-            rows, columns.size, rhs.toTypedArray(), cancellation, limits, wordProductWork = WORD_PRODUCT_WORK,
+            rows, columns.size, rhs.toTypedArray(), cancellation, limits,
+            wordProductWork = WORD_PRODUCT_WORK, wordPivotWork = WORD_PIVOT_WORK,
         )
         if (cancellation()) return SourceDelta()
         if (echelon.inconsistent) return SourceDelta(infeasible = true)

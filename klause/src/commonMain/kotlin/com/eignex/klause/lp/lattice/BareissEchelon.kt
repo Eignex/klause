@@ -43,6 +43,7 @@ internal fun bareissEchelon(
     cancellation: ExecutionControl = ExecutionControl.Never,
     limits: EchelonLimits? = null,
     wordProductWork: Long = LATTICE_WORK_WEIGHT,
+    wordPivotWork: Long = LATTICE_WORK_WEIGHT,
 ): BareissEchelon {
     val m = a.size
     if (m == 0 || cols == 0) return BareissEchelon(emptyList(), IntArray(0))
@@ -81,8 +82,11 @@ internal fun bareissEchelon(
         for (q in bucket) {
             if (q == p) continue
             if (cancellation()) return BareissEchelon(emptyList(), IntArray(0))
-            cancellation.charge(LATTICE_WORK_WEIGHT)
             val factor = w[q][c]
+            val pivotWork = if (wordPivotWork != LATTICE_WORK_WEIGHT &&
+                maxOf(pivotValue.magnitudeBitLength(), factor.magnitudeBitLength()) < Long.SIZE_BITS
+            ) wordPivotWork else LATTICE_WORK_WEIGHT
+            cancellation.charge(pivotWork)
             val g = pivotValue.gcd(factor)
             val scaleQ = pivotValue / g
             val scaleP = factor / g
