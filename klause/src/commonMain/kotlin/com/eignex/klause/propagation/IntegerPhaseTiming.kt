@@ -13,6 +13,9 @@ internal class IntegerPhaseTiming {
         Analysis,
         Discovery,
         Qualification,
+        RoundReduction,
+        RoundLookup,
+        RoundStore,
         Reduction,
         DuplicateCheck,
         AssertionCheck,
@@ -21,6 +24,11 @@ internal class IntegerPhaseTiming {
     private val nanos = LongArray(Phase.entries.size)
     private val calls = LongArray(Phase.entries.size)
     var insideRow = false
+
+    fun nanos(phase: Phase): Long = nanos[phase.ordinal]
+
+    fun retainedNanos(): Long = nanos(Phase.RowNoOp) + nanos(Phase.RowDeduction) +
+        nanos(Phase.RowConflict) + nanos(Phase.RowInterrupted)
 
     fun record(phase: Phase, start: TimeSource.Monotonic.ValueTimeMark) {
         val index = phase.ordinal

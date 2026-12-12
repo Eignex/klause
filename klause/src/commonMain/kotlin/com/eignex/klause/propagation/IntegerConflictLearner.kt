@@ -8,6 +8,8 @@ import com.eignex.util.numbers.CheckedLongOverflowException
 import com.eignex.util.numbers.abs
 import com.eignex.util.numbers.compareTo
 
+private const val REUSE_ROUNDED_REASONS = true
+
 internal class IntegerConflictLearner(private val state: PropagationState) {
     private val budget = ArithmeticLearningBudget(state)
     private val initialWork = state.work
@@ -16,6 +18,7 @@ internal class IntegerConflictLearner(private val state: PropagationState) {
     private val eagerMarkers = mutableMapOf<Pair<Int, Boolean>, IntArray?>()
     private val residuals = mutableMapOf<IntegerConflictRow, BigInt>()
     private var roundedSources: MutableMap<Pair<IntegerConflictRow, BigInt>, IntegerConflictRow>? = null
+    private var observedDecline = "interrupted"
 
     // Derivation reads a fixed live box. Normalized source rows can recur at several pivots.
     private val liveExcess: (IntegerConflictRow) -> BigInt = { row ->
@@ -29,20 +32,43 @@ internal class IntegerConflictLearner(private val state: PropagationState) {
         factorId: Int,
         currentLevel: Int,
         fallback: ConflictAnalyzer.AnalysisResult.Learned,
-    ): ConflictAnalyzer.AnalysisResult.LearnedIntegerRow? = state.integerPhaseTiming.measure(IntegerPhaseTiming.Phase.Analysis) {
+    ): ConflictAnalyzer.AnalysisResult.LearnedIntegerRow? {
+        val timing = state.integerPhaseTiming
+        val trail = state.undo.size
+        val candidate = timing.measure(IntegerPhaseTiming.Phase.Analysis) { analyze(factorId, currentLevel, fallback) }
+        if (timing != null) {
+            val row = candidate?.row
+            val outcome = if (row == null) observedDecline else "row/${row.directionHash}/${row.bound.hashCode()}"
+            println("c integer-memo-step ${state.hashCode()} $factorId $currentLevel $trail " +
+                "${fallback.literals.contentHashCode()} ${fallback.backjumpLevel} $initialWork " +
+                "${state.work - initialWork} $outcome ${state.integerRowPropagationWork} ${timing.retainedNanos()} " +
+                "${timing.nanos(IntegerPhaseTiming.Phase.Analysis)} " +
+                "${timing.nanos(IntegerPhaseTiming.Phase.RoundReduction)} " +
+                "${timing.nanos(IntegerPhaseTiming.Phase.RoundLookup)} " +
+                "${timing.nanos(IntegerPhaseTiming.Phase.RoundStore)}")
+        }
+        return candidate
+    }
+
+    private fun analyze(
+        factorId: Int,
+        currentLevel: Int,
+        fallback: ConflictAnalyzer.AnalysisResult.Learned,
+    ): ConflictAnalyzer.AnalysisResult.LearnedIntegerRow? =
         try {
             derive(factorId, currentLevel, fallback)
         } catch (stop: ArithmeticLearningDeclined) {
             decline(stop.reason)
         } catch (_: CheckedLongOverflowException) {
+            observedDecline = "overflow"
             state.arithmeticLearningTrace?.record("integer.decline.overflow")
             null
         } finally {
             state.integerRowAnalysisWork += state.work - initialWork
         }
-    }
 
     private fun decline(cause: String): Nothing? {
+        observedDecline = cause
         state.arithmeticLearningTrace?.record("integer.decline.$cause")
         return null
     }
@@ -128,6 +154,10 @@ internal class IntegerConflictLearner(private val state: PropagationState) {
     }
 
     private fun roundedSource(row: IntegerConflictRow, divisor: BigInt): IntegerConflictRow? {
+        val timing = state.integerPhaseTiming
+        if (!REUSE_ROUNDED_REASONS) {
+            return timing.measure(IntegerPhaseTiming.Phase.RoundReduction) { row.reduced(state, divisor, budget) }
+        }
         // Reduction uses the declared box; the conflict check still uses the live row and pivot.
         val cache = roundedSources ?: run {
             budget.spend(bytes = 80)
@@ -135,11 +165,15 @@ internal class IntegerConflictLearner(private val state: PropagationState) {
         }
         budget.spend(bytes = 48)
         val key = row to divisor
-        return cache.getOrPut(key) {
-            val reduced = row.reduced(state, divisor, budget) ?: return null
+        timing.measure(IntegerPhaseTiming.Phase.RoundLookup) { cache[key] }?.let { return it }
+        val reduced = timing.measure(IntegerPhaseTiming.Phase.RoundReduction) {
+            row.reduced(state, divisor, budget)
+        } ?: return null
+        timing.measure(IntegerPhaseTiming.Phase.RoundStore) {
             budget.spend(bytes = 64)
-            reduced
+            cache[key] = reduced
         }
+        return reduced
     }
 
     private fun sourceFactor(
