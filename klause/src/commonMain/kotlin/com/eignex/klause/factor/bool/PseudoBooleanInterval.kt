@@ -69,7 +69,7 @@ internal class PseudoBooleanInterval private constructor(private val terms: Pseu
     private val lowerDigits: IntArray by lazy { lower.toString().map(Char::code).toIntArray() }
 
     private fun emit(sink: KeySink, source: PseudoBooleanTerms) {
-        sink.ints(lowerDigits)
+        sink.constInts(lowerDigits)
         pseudoBooleanKey(sink, source.constants, source.literals, PbOp.LE)
     }
 
