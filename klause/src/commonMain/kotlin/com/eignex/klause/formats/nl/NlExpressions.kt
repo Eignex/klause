@@ -114,6 +114,7 @@ internal class NlExpressions(
 
     private fun evaluate(frame: Frame): NlExpressionValue = when (frame.opcode) {
         3 -> divide(frame.values[0].number(), frame.values[1].number(), frame.eagerDomain())
+        5 -> integerPower(frame)
         35 -> NlExpressionValue.Number(selectNumber(frame), frame.conditionalDomain())
         39, 43 -> logarithm(frame.values.single(), squareRoot = frame.opcode == 39)
         20, 21, 22, 23, 24, 28, 29, 30, 34, 62, 63, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75 ->
@@ -127,14 +128,6 @@ internal class NlExpressions(
             0, 54 -> sum(frame.values.map(LocatedValue::number))
             1 -> sum(listOf(number(0), negate(number(1))))
             2 -> product(listOf(number(0), number(1)))
-            5 -> {
-                val exponent = rational(number(1))?.takeIf { it.den == BIG_ONE }?.num?.toString()?.toIntOrNull()
-                if (exponent == null || exponent < 0) {
-                    frame.line.error("NL powers require a nonnegative integer exponent")
-                }
-                power(number(0), exponent)
-            }
-
             6 -> extremum(sum(listOf(number(0), negate(number(1)))), ZERO, max = true)
             11, 12 -> frame.values.map(LocatedValue::number).reduce { left, right ->
                 extremum(left, right, max = frame.opcode == 12)
@@ -165,6 +158,18 @@ internal class NlExpressions(
 
             else -> frame.line.error("unsupported numeric NL operation ${frame.opcode}")
         }
+    }
+
+    private fun integerPower(frame: Frame): NlExpressionValue.Number {
+        val base = frame.values[0].number()
+        val exponent = rational(frame.values[1].number())?.takeIf { it.den == BIG_ONE }
+            ?.num?.toString()?.toIntOrNull()
+        if (exponent == null || exponent == Int.MIN_VALUE) {
+            frame.line.error("NL powers require a fixed integer exponent with a representable magnitude")
+        }
+        val domain = frame.eagerDomain()
+        return if (exponent >= 0) NlExpressionValue.Number(power(base, exponent), domain)
+        else divide(ONE, power(base, -exponent), domain)
     }
 
     private fun divide(

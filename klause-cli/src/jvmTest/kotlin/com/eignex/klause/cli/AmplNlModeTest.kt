@@ -372,6 +372,53 @@ class AmplNlModeTest {
     }
 
     @Test
+    fun `an NL negative odd power should preserve the sign of its base`() {
+        val output = solveExactSingleNlRow("o5\nv0\nn-3", "4 -0.125", "0 -3 -1")
+
+        assertTrue(output.lines().any { it == "v x0=-2" || it == "v x0=root(1;[8,0,0,1])" }, output)
+    }
+
+    @Test
+    fun `an evaluated NL negative power should exclude a zero base`() {
+        val output = solveExactSingleNlRow("o5\nv0\nn-2", "4 0", "4 0")
+
+        assertTrue("s UNSATISFIABLE" in output.lines(), output)
+    }
+
+    @Test
+    fun `an inactive NL negative power should permit a zero base`() {
+        val expression = "o35\no29\nv0\nn0\no5\nv0\nn-2\nn7"
+
+        val output = solveExactSingleNlRow(expression, "4 7", "4 0")
+
+        assertTrue("s SATISFIABLE" in output.lines(), output)
+    }
+
+    private fun solveExactSingleNlRow(expression: String, row: String, bound: String): String {
+        val file = File.createTempFile("klause-nl", ".nl").apply {
+            deleteOnExit()
+            writeText(
+                """
+                g3 1 1 0
+                 1 1 0 0 1
+                 1 0
+                 0 0
+                 1 0 0
+                 0 0 0 1
+                 0 0 0 0 0
+                 0 0
+                 0 0
+                 0 0 0 0 0
+                C0
+                """.trimIndent() + "\n$expression\nr\n$row\nb\n$bound\n",
+            )
+        }
+        return captureStdout {
+            assertEquals(0, runCli(arrayOf("--exact", "-p", "1", "-e", "cp", file.absolutePath)))
+        }
+    }
+
+    @Test
     fun `a free NL row should leave its quotient domain unconstrained`() {
         val file = File.createTempFile("klause-nl", ".nl").apply {
             deleteOnExit()
