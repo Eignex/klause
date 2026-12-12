@@ -15,6 +15,7 @@ import com.eignex.klause.solver.validation.LeafToleranceModel
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
 import com.eignex.util.numbers.BigFraction
+import com.eignex.util.numbers.fitsLong
 import kotlin.math.round
 
 internal class NumericalRepairValidation(
@@ -198,7 +199,7 @@ internal class NumericalJointRepair(
             frontier.addLast(if (step.upperFirst) lowerChild else upperChild)
             frontier.addLast(if (step.upperFirst) upperChild else lowerChild)
         }
-        // Local numerical closures never drive refutation guidance or leave the neighborhood.
+        // Local numerical closures only advance the private neighborhood.
         return if (frontier.isEmpty()) ExactNeighborhoodResult.Undecided else ExactNeighborhoodResult.Paused
     }
 
@@ -211,7 +212,7 @@ internal class NumericalJointRepair(
             finishBand()
         }
         val condition = attempt.condition ?: pinBand(attempt, bands.leaf, checking)
-            ?: return NumericalRepairStep.Paused
+            ?: return if (checking()) NumericalRepairStep.Paused else finishBand()
         val remaining = funding.availableWork
         if (remaining == 0L) return NumericalRepairStep.Paused
         val result = bands.search.repair(condition, lifetime, slice, remaining, remaining < maximumQueryWork,
@@ -241,6 +242,7 @@ internal class NumericalJointRepair(
 
     private fun pinBand(attempt: BandAttempt, leaf: LeafToleranceModel, checking: ExecutionControl): SourceCondition? {
         val pose = attempt.pins ?: leaf.reconstruct(attempt.pose).also { attempt.pins = it }
+        if (pose.numIntVars != leaf.problem.numIntVars || pose.exactInts?.any { !it.fitsLong() } == true) return null
         val pins = buildMap {
             for (id in 0 until pose.numIntVars) {
                 if (checking()) return null
@@ -273,17 +275,21 @@ internal class NumericalJointRepair(
         override val accounting = WorkMeter { amount -> funding.charge(amount) }
     }
 
-    private fun stats() = SolveStats(smt = state.smt.snapshot().copy(completeSearchStages = mapOf(
-        "numericalJointRepairGuidedIntegers" to guidedIntegers,
-        "numericalJointRepairProposals" to proposals,
-        "numericalJointRepairSourceChecks" to sourceChecks,
-        "numericalJointRepairAccepted" to accepted,
-        "numericalJointRepairToleranceAttempts" to toleranceAttempts,
-        "numericalJointRepairLpPreparations" to ((search?.preparations ?: 0L) + (bandModel?.search?.preparations ?: 0L)),
-        "numericalJointRepairLpReuses" to ((search?.reuses ?: 0L) + (bandModel?.search?.reuses ?: 0L)),
-        "numericalJointRepairFundedWork" to funding.spent,
-        "numericalJointRepairFundedAllocation" to funding.allocated,
-    )))
+    private fun stats(): SolveStats {
+        val bands = bandModel?.search
+        val stages = mapOf(
+            "numericalJointRepairGuidedIntegers" to guidedIntegers,
+            "numericalJointRepairProposals" to proposals,
+            "numericalJointRepairSourceChecks" to sourceChecks,
+            "numericalJointRepairAccepted" to accepted,
+            "numericalJointRepairToleranceAttempts" to toleranceAttempts,
+            "numericalJointRepairLpPreparations" to ((search?.preparations ?: 0L) + (bands?.preparations ?: 0L)),
+            "numericalJointRepairLpReuses" to ((search?.reuses ?: 0L) + (bands?.reuses ?: 0L)),
+            "numericalJointRepairFundedWork" to funding.spent,
+            "numericalJointRepairFundedAllocation" to funding.allocated,
+        )
+        return SolveStats(smt = state.smt.snapshot().copy(completeSearchStages = stages))
+    }
 
     private fun quantum(work: Long): Long = minOf(work, maximumQueryWork / LP_WORK_PER_NODE) * LP_WORK_PER_NODE
 }

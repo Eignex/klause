@@ -180,8 +180,9 @@ internal class NumericalLinearSearch(
                 is NumericalLinearLpResult.Optimal -> solved.point
                 is NumericalLinearLpResult.Unbounded -> solved.point
                 NumericalLinearLpResult.Paused -> return NumericalRepairStep.Paused
-                NumericalLinearLpResult.Infeasible -> return if (pointOnly) NumericalRepairStep.Finished
-                    else fixedPose(frame.box, condition)
+                NumericalLinearLpResult.Infeasible -> {
+                    return if (pointOnly) NumericalRepairStep.Finished else fixedPose(frame.box, condition)
+                }
                 else -> return NumericalRepairStep.Finished
             }.also { frame.point = it }
         }
