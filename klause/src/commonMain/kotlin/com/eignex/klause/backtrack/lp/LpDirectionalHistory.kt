@@ -78,6 +78,10 @@ internal class LpDirectionalHistory(
 
     val parentBound: Double get() = objective
 
+    val visit: Long get() = stamp
+
+    fun isRecentVisit(visit: Long): Boolean = stamp - visit <= maxAge
+
     val hasReliableHistory: Boolean get() = reliableStamp >= 0L && stamp - reliableStamp <= maxAge
 
     val hasValueHistory: Boolean get() = valueStamp >= 0L && stamp - valueStamp <= maxAge
