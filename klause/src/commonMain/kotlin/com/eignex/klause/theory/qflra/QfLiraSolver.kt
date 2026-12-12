@@ -35,6 +35,7 @@ import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.engine.LpSolveMetrics
 import com.eignex.klause.lp.engine.LpVerdict
 import com.eignex.klause.lp.engine.ProductionLpCertificationPolicy
+import com.eignex.klause.lp.engine.recordExactLpStage
 import com.eignex.klause.lp.exactComparison
 import com.eignex.klause.lp.satisfiesSourceRows
 import com.eignex.klause.simplex.exact.ExactContinuationLimits
@@ -588,7 +589,9 @@ class ExactLiraSearchComponent internal constructor(
 
     private fun derivePartialLinearImplications(current: SearchContext, applyLocally: Boolean): PartialLinearProbe =
         measurePartialLinearPhase({ partialLinearProducerNs += it }) {
-            derivePartialLinearImplicationsWithin(current, applyLocally)
+            recordExactLpStage("source-implications", current.decisionLevel) {
+                derivePartialLinearImplicationsWithin(current, applyLocally)
+            }
         }
 
     private fun derivePartialLinearImplicationsWithin(
@@ -742,7 +745,10 @@ class ExactLiraSearchComponent internal constructor(
         return retain(PartialLinearInputs(comparison.bound, sides))
     }
 
-    private fun capturePointHints(point: List<BigFraction>, context: SearchContext) {
+    private fun capturePointHints(point: List<BigFraction>, context: SearchContext) =
+        recordExactLpStage("source-point-hints", context.decisionLevel) { capturePointHintsWithin(point, context) }
+
+    private fun capturePointHintsWithin(point: List<BigFraction>, context: SearchContext) {
         pointHintValues = null
         val rows = pointHintRows ?: return
         if (point.size != model.numRealVars + model.numIntVars || operationStop() || pointHintStop()) return
@@ -1464,7 +1470,7 @@ class ExactLiraSearchComponent internal constructor(
     private fun assertSource(context: SearchContext): Boolean {
         val previousVisits = sourceRowVisits
         return try {
-            assertSourceWithin(context)
+            recordExactLpStage("source-assertions", context.decisionLevel) { assertSourceWithin(context) }
         } finally {
             if (completeTraversalObserved && incrementalSourceRows) {
                 smtStats?.observeCompleteSearchStage("INCREMENTAL_SOURCE_ROW", sourceRowVisits - previousVisits)
@@ -1648,14 +1654,15 @@ class ExactLiraSearchComponent internal constructor(
         return lp.assertBounds(bounds)
     }
 
-    private fun relax(context: SearchContext): ComponentResult {
-        beginOperation()
-        return try {
-            relaxWithin(context)
-        } finally {
-            endOperation(context)
+    private fun relax(context: SearchContext): ComponentResult =
+        recordExactLpStage("source-relax", context.decisionLevel) {
+            beginOperation()
+            try {
+                relaxWithin(context)
+            } finally {
+                endOperation(context)
+            }
         }
-    }
 
     private fun beginOperation() {
         operationBudgetExhausted = false
@@ -1700,7 +1707,10 @@ class ExactLiraSearchComponent internal constructor(
         ) {
             return ComponentResult.Consistent
         }
-        if (completeTraversalObserved && acceptsRetainedSourcePoint()) {
+        if (completeTraversalObserved && recordExactLpStage("source-point-recheck", context.decisionLevel) {
+                acceptsRetainedSourcePoint()
+            }
+        ) {
             if (!context.consumeCheck()) return ComponentResult.Indeterminate
             candidate = checkNotNull(retainedLpPoint).take(model.numRealVars)
             dirty = false
@@ -1730,7 +1740,7 @@ class ExactLiraSearchComponent internal constructor(
         val retained = retainedLpPoint
         if (retained != null && (model.numIntVars == 0 || model.numRealVars > 0) &&
             solveContext.certificationPolicy === ProductionLpCertificationPolicy &&
-            system.acceptsPoint(retained, lpStop)
+            recordExactLpStage("asserted-point-recheck", context.decisionLevel) { system.acceptsPoint(retained, lpStop) }
         ) {
             candidate = retained.take(model.numRealVars + model.numIntVars)
             dirty = false
@@ -1839,8 +1849,10 @@ class ExactLiraSearchComponent internal constructor(
     }
 
     private fun solvePrimaryLp(claim: LpClaim) =
-        lp.solve(sparsePointRecovery = true, claim = claim).also {
-            primaryLpObserver?.observeDualLeavingPricing(lp.lastMetrics)
+        recordExactLpStage("source-lp-query", lp.state?.depth ?: -1, claim.name) {
+            lp.solve(sparsePointRecovery = true, claim = claim).also {
+                primaryLpObserver?.observeDualLeavingPricing(lp.lastMetrics)
+            }
         }
 
     private fun tryIntegerDifference(context: SearchContext): ComponentResult? {
@@ -2257,7 +2269,10 @@ class ExactLiraSearchComponent internal constructor(
         }
     }
 
-    private fun retractSource(decisionLevel: Int) {
+    private fun retractSource(decisionLevel: Int) =
+        recordExactLpStage("source-retract", decisionLevel) { retractSourceWithin(decisionLevel) }
+
+    private fun retractSourceWithin(decisionLevel: Int) {
         integerDifference?.retract()
         publishedIntegerBoundLevel = publishedIntegerBoundLevel?.takeUnless { it > decisionLevel }
         var invalidated = 0L

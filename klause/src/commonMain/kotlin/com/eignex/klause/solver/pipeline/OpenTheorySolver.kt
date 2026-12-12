@@ -3,6 +3,7 @@ package com.eignex.klause.solver.pipeline
 import com.eignex.klause.arithmetic.polynomial.AlgebraicReal
 import com.eignex.klause.ir.EffectiveSourceSemantics
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.lp.engine.recordExactLpStage
 import com.eignex.klause.presolve.OpenPresolveResult
 import com.eignex.klause.presolve.PreparedSource
 import com.eignex.klause.presolve.PresolveBudget
@@ -351,12 +352,21 @@ class OpenTheoryEngine internal constructor(
     // Stops at the first branch: decided when preparation or the root settles the model, else a run
     // [OpenTheoryRun.advance] drives. [nodePolicy] sees every branch, so a caller that pauses there gets a
     // resumable run; the theory's own checks stop only on [params]' tokens, never on a slice.
-    @Suppress("TooGenericExceptionCaught") // Invocation cleanup preserves an arbitrary primary failure.
     internal fun begin(
         params: TheoryParams,
         state: OpenTheorySolveState,
         nodePolicy: SearchNodePolicy,
         automaticRealLinearScheduling: Boolean = false,
+    ): OpenTheoryStart = recordExactLpStage("theory-open", 0) {
+        beginWithin(params, state, nodePolicy, automaticRealLinearScheduling)
+    }
+
+    @Suppress("TooGenericExceptionCaught") // Invocation cleanup preserves an arbitrary primary failure.
+    private fun beginWithin(
+        params: TheoryParams,
+        state: OpenTheorySolveState,
+        nodePolicy: SearchNodePolicy,
+        automaticRealLinearScheduling: Boolean,
     ): OpenTheoryStart {
         val work = state.work
         val cancellation = params.timeout.withAccounting(params.cancellation).includingStop( params.cancellation)
@@ -366,7 +376,7 @@ class OpenTheoryEngine internal constructor(
         // starts rather than after it.
         if (cancellation()) return OpenTheoryStart.Decided(unknown(params.timeout(), stats = stats, state = state))
         // Preparation runs before the route exists, so its refutation is the model's verdict.
-        val source = prepare(cancellation)
+        val source = recordExactLpStage("theory-prepare-source", 0) { prepare(cancellation) }
         val prepared = source.prepared
         stats.presolve = prepared.stats
         if (cancellation()) return OpenTheoryStart.Decided(unknown(params.timeout(), stats = stats, state = state))
@@ -437,7 +447,8 @@ class OpenTheoryEngine internal constructor(
                 }
             }
             planned.session.bindOpenTheoryWork(work)
-            when (planned.session.initialize()) {
+            val root = recordExactLpStage("theory-initialize-root", 0) { planned.session.initialize() }
+            when (root) {
                 ComponentResult.Consistent -> Unit
 
                 is ComponentResult.Conflict -> return OpenTheoryStart.Decided(
@@ -518,9 +529,13 @@ class OpenTheoryEngine internal constructor(
         val session: com.eignex.klause.solver.search.SearchSession get() = planned.session
 
         // Null when the node policy paused the search.
-        fun advance(): OpenTheoryResult? = when (val event = run.next()) {
+        fun advance(): OpenTheoryResult? = recordExactLpStage("theory-advance", 0) { advanceWithin() }
+
+        private fun advanceWithin(): OpenTheoryResult? = when (val event = run.next()) {
             is SearchRunEvent.Satisfied -> {
-                val assignment = witnesses.assemble(event.model, prepared.mapping)
+                val assignment = recordExactLpStage("theory-source-witness", 0) {
+                    witnesses.assemble(event.model, prepared.mapping)
+                }
                 if (assignment != null) {
                     OpenTheoryResult.Sat(assignment, stats.finish(state, planned.session))
                 } else if (params.timeout() || params.cancellation() || state.work.exhausted) {
