@@ -821,9 +821,9 @@ class AmplNlModeTest {
                 O0 1
                 v2
                 r
-                1 10
+                4 7
                 b
-                0 0 3
+                4 2
                 4 1
                 k1
                 1
@@ -837,7 +837,7 @@ class AmplNlModeTest {
         }
 
         val output = captureStdout {
-            assertEquals(0, runCli(arrayOf("-p", "1", "-e", "cp", "--param", "node-limit=100", file.absolutePath)))
+            assertEquals(0, runCli(arrayOf("-p", "1", "-e", "cp", "--param", "node-limit=20", file.absolutePath)))
         }
 
         assertTrue("s OPTIMUM FOUND" in output.lines(), output)
