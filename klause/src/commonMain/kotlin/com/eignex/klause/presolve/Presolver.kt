@@ -177,7 +177,7 @@ object Presolver {
                     val units = entrySize.units(current, token)
                     booleanPins.seed(entrySize.booleanPins)
                     invocation.recordEntries(units)
-                    token.charge(pass.baseWorkWeight * units)
+                    if (!token.payPresolveEntry(pass, units)) return@observeRoundPass PassOutcome.UNFUNDED
                     if (token.presolveStopped()) return@observeRoundPass PassOutcome.UNCHANGED
                     val delta = applySource(pass, token)
                     if (delta.infeasible) return@observeRoundPass PassOutcome.INFEASIBLE
@@ -296,14 +296,16 @@ object Presolver {
         val stop = if (cancellation.stopPolling == null) cancellation.bindStopControl() else cancellation
         // An indivisible equality is infeasible independent of the session's propagated bounds.
         val earlyRefutation = if (PresolvePass.STRENGTHEN_COEFFICIENTS in passes) {
-            val token = context.presolveBudget?.observeStops(stop) ?: stop
+            val token = context.presolveBudget?.orSpent(stop) ?: stop
             context.presolveBudget.observeRoundPass(
                 PresolvePass.STRENGTHEN_COEFFICIENTS, PresolveLane.FINITE, token,
                 { problem.presolveSize() }, { true },
             ) { invocation ->
                 val units = PresolveEntrySize(context.presolveBudget).units(problem, token)
                 invocation.recordEntries(units)
-                token.charge(PresolvePass.STRENGTHEN_COEFFICIENTS.baseWorkWeight * units)
+                if (!token.payPresolveEntry(PresolvePass.STRENGTHEN_COEFFICIENTS, units)) {
+                    return@observeRoundPass PassOutcome.UNFUNDED
+                }
                 if (CoefficientStrengthening.hasIndivisibleEquality(problem, token)) {
                     PassOutcome.INFEASIBLE
                 } else PassOutcome.UNCHANGED
@@ -367,9 +369,10 @@ object Presolver {
                     { pass.namespaceEligible(current) },
                 ) { invocation ->
                     val units = entrySize.units(current, token)
+                    if (units == null) return@observeRoundPass PassOutcome.UNFUNDED
                     invocation.recordEntries(units)
                     if (ctx.presolveBudget.repeatsSource(pass, invocation)) return@observeRoundPass PassOutcome.SKIPPED
-                    token.charge(pass.baseWorkWeight * units)
+                    if (!token.payPresolveEntry(pass, units)) return@observeRoundPass PassOutcome.UNFUNDED
                     if (token.presolveStopped()) return@observeRoundPass PassOutcome.UNCHANGED
                     val delta = pass.applyFinite(current, ctx.withCancellation(token))
                     if (delta.infeasible) return@observeRoundPass PassOutcome.INFEASIBLE
@@ -510,9 +513,10 @@ object Presolver {
                     // Before the context: [passOccurrence] is keyed against the factor list [passInput] fixes.
                     val input = session.passInput()
                     val units = session.entryUnits(token)
+                    if (units == null) return@observeRoundPass PassOutcome.UNFUNDED
                     invocation.recordEntries(units)
                     if (ctx.presolveBudget.repeatsSource(pass, invocation)) return@observeRoundPass PassOutcome.SKIPPED
-                    token.charge(pass.baseWorkWeight * units)
+                    if (!token.payPresolveEntry(pass, units)) return@observeRoundPass PassOutcome.UNFUNDED
                     if (token()) return@observeRoundPass PassOutcome.UNCHANGED
                     val base = passContext(pass)
                     val delta = pass.applyIncremental(input, base.withCancellation(token), session.occurrences)
