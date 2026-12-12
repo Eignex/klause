@@ -42,6 +42,7 @@ internal fun bareissEchelon(
     rhsIn: Array<BigInt>? = null,
     cancellation: ExecutionControl = ExecutionControl.Never,
     limits: EchelonLimits? = null,
+    wordProductWork: Long = LATTICE_WORK_WEIGHT,
 ): BareissEchelon {
     val m = a.size
     if (m == 0 || cols == 0) return BareissEchelon(emptyList(), IntArray(0))
@@ -89,7 +90,7 @@ internal fun bareissEchelon(
                     !productFits(w[p], scaleP, rhs?.get(p), limits.maxBits))) {
                 return BareissEchelon(emptyList(), IntArray(0))
             }
-            val combined = combine(w[q], scaleQ, w[p], scaleP, cancellation)
+            val combined = combine(w[q], scaleQ, w[p], scaleP, cancellation, wordProductWork)
                 ?: return BareissEchelon(emptyList(), IntArray(0))
             entries += combined.index.size - w[q].index.size
             if (limits != null && (combined.index.size > limits.maxRowEntries || entries > limits.maxTotalEntries)) {
@@ -137,6 +138,7 @@ private fun combine(
     source: SparseIntRow,
     scaleSource: BigInt,
     cancellation: ExecutionControl,
+    wordProductWork: Long,
 ): SparseIntRow? {
     if (cancellation()) return null
     val ti = target.index
@@ -146,11 +148,15 @@ private fun combine(
     var t = 0
     var s = 0
     var n = 0
-    var pending = 0L
+    var pendingEntries = 0L
+    var pendingWork = 0L
+    val targetScaleBits = if (wordProductWork == LATTICE_WORK_WEIGHT) 0 else scaleTarget.magnitudeBitLength()
+    val sourceScaleBits = if (wordProductWork == LATTICE_WORK_WEIGHT) 0 else scaleSource.magnitudeBitLength()
     while (t < ti.size || s < si.size) {
-        if (pending >= SUPPORT_WORK_CHUNK) {
-            cancellation.charge(LATTICE_WORK_WEIGHT * pending)
-            pending = 0L
+        if (pendingEntries >= SUPPORT_WORK_CHUNK) {
+            cancellation.charge(pendingWork)
+            pendingEntries = 0L
+            pendingWork = 0L
             if (cancellation()) return null
         }
         val tc = if (t < ti.size) ti[t] else Int.MAX_VALUE
@@ -160,24 +166,28 @@ private fun combine(
         when {
             tc < sc -> {
                 col = tc
+                pendingWork += productWork(target.value[t], targetScaleBits, wordProductWork)
                 v = scaleTarget * target.value[t]
                 t++
-                pending++
+                pendingEntries++
             }
 
             sc < tc -> {
                 col = sc
+                pendingWork += productWork(source.value[s], sourceScaleBits, wordProductWork)
                 v = -(scaleSource * source.value[s])
                 s++
-                pending++
+                pendingEntries++
             }
 
             else -> {
                 col = tc
+                pendingWork += productWork(target.value[t], targetScaleBits, wordProductWork)
+                pendingWork += productWork(source.value[s], sourceScaleBits, wordProductWork)
                 v = scaleTarget * target.value[t] - scaleSource * source.value[s]
                 t++
                 s++
-                pending += 2
+                pendingEntries += 2
             }
         }
         if (!v.isZero()) {
@@ -186,11 +196,18 @@ private fun combine(
             n++
         }
     }
-    cancellation.charge(LATTICE_WORK_WEIGHT * pending)
+    cancellation.charge(pendingWork)
     if (cancellation()) return null
     if (n == 0) return SparseIntRow.Zero
     return SparseIntRow(index.copyOf(n), Array(n) { value[it]!! })
 }
+
+private fun productWork(value: BigInt, scaleBits: Int, wordProductWork: Long): Long =
+    if (wordProductWork != LATTICE_WORK_WEIGHT && value.magnitudeBitLength() + scaleBits < Long.SIZE_BITS) {
+        wordProductWork
+    } else {
+        LATTICE_WORK_WEIGHT
+    }
 
 private fun content(row: SparseIntRow, extra: BigInt?): BigInt {
     var g = extra?.abs() ?: BIG_ZERO
