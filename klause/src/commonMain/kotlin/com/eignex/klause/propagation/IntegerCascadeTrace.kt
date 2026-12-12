@@ -32,7 +32,7 @@ internal class IntegerCascadeTrace(private val work: () -> Long, private val emi
         val selected = firstLate ?: return false
         if (rows[factor.row] != selected) return false
         visitedPin = true
-        val skip = false
+        val skip = true
         recordFirst(state, "pin-intervention", "factor=168 variable=273 lower=true bound=1 skip=$skip")
         return skip
     }
