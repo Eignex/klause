@@ -402,3 +402,10 @@ klause-generated-3836-v1/lineage-b
 # Signed lab identity readback SHA-256: cf8bb1365acffdd2fbd86c7a6124c292378a4f9d3574b45bdd1f9ad6d147e81e
 klause-generated-3843-v2/lineage-a
 klause-generated-3843-v2/lineage-b
+
+# #3828 first use covers two independent component presolve families and their related encodings.
+# Reservation: https://github.com/Eignex/klause/pull/4750
+# Scope: https://github.com/Eignex/klause/issues/3828#issuecomment-7653502809
+# Protocol freeze SHA-256: 8139d73a8d74150ffa78ffc8cb7c29375ec23ddd74bc9b8634875df202e6b829
+klause-generated-3828-v1/folio-lines
+klause-generated-3828-v1/district-spectrum
