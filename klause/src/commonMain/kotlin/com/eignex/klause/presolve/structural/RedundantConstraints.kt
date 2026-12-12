@@ -472,7 +472,7 @@ internal object RedundantConstraints {
                 if (row.interval == merged && rank < wholeKeeper) wholeKeeper = rank
             }
             if (wholeKeeper == Int.MAX_VALUE && lower != null && upper != null &&
-                (interchangeable > 1 || lower?.bound == upper?.bound)
+                (interchangeable > 1 || lower.bound == upper.bound)
             ) {
                 val replacement = vector.replacement(merged) { visit(scan) }
                 if (replacement != null) {

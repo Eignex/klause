@@ -482,12 +482,12 @@ class RedundantConstraintsTest {
             Cardinality(literals, 0, 1),
         ))
 
-        val reduced = Presolver.runSource(problem, PresolveConfig.parse("off,+subsume")).problem
+        val delta = Presolve.removeRedundantSourceConstraints(problem, ExecutionControl.Never)
 
-        assertEquals(1, reduced.factors.size)
-        for (mask in 0..7) {
-            assertEquals(mask.countOneBits() == 1, isFeasible(reduced, longArrayOf(), mask))
-        }
+        assertEquals(listOf(0, 1), delta.droppedIndices.toList())
+        val equality = delta.addedFactors.single().linearRows.single()
+        assertEquals(LinearOp.EQ, equality.relation)
+        assertEquals(1L, equality.bound)
     }
 
     @Test
