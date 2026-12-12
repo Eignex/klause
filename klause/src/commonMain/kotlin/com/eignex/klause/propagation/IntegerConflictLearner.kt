@@ -15,6 +15,7 @@ internal class IntegerConflictLearner(private val state: PropagationState) {
     private val normalized = mutableMapOf<Pair<Any, Boolean>, IntegerConflictRow?>()
     private val eagerMarkers = mutableMapOf<Pair<Int, Boolean>, IntArray?>()
     private val residuals = mutableMapOf<IntegerConflictRow, BigInt>()
+
     // Derivation reads a fixed live box. Normalized source rows can recur at several pivots.
     private val liveExcess: (IntegerConflictRow) -> BigInt = { row ->
         residuals.getOrPut(row) {

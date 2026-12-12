@@ -46,7 +46,9 @@ internal fun PropagationState.checkIntegerScalarWork(left: BigInt, right: BigInt
     spendIntegerWork(integerWords(left) * integerWords(right))
 }
 
-internal fun PropagationState.checkIntegerComparisonWork(left: BigInt, right: BigInt, budget: ArithmeticLearningBudget?) {
+internal fun PropagationState.checkIntegerComparisonWork(
+    left: BigInt, right: BigInt, budget: ArithmeticLearningBudget?
+) {
     val units = maxOf(integerWords(left), integerWords(right))
     if (budget == null) spendIntegerWork(units) else budget.spend(work = units)
 }

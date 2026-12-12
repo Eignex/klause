@@ -141,7 +141,8 @@ internal class IntegerConflictRow private constructor(
         return false
     }
 
-    fun resolve(other: IntegerConflictRow, variable: Int, budget: ArithmeticLearningBudget? = null): IntegerConflictRow? =
+    fun resolve(other: IntegerConflictRow, variable: Int,
+        budget: ArithmeticLearningBudget? = null): IntegerConflictRow? =
         withPivotScales(other, variable, budget) { left, right -> combine(other, left, right, budget) }
 
     fun liveExcess(state: PropagationState, budget: ArithmeticLearningBudget?): BigInt {
@@ -151,7 +152,8 @@ internal class IntegerConflictRow private constructor(
     }
 
     fun resolveConflict(other: IntegerConflictRow, variable: Int, state: PropagationState,
-        budget: ArithmeticLearningBudget? = null, excess: ((IntegerConflictRow) -> BigInt)? = null): ConflictCombination? =
+        budget: ArithmeticLearningBudget? = null,
+        excess: ((IntegerConflictRow) -> BigInt)? = null): ConflictCombination? =
         withPivotScales(other, variable, budget) { left, right ->
             val leftExcess = excess?.invoke(this) ?: liveExcess(state, budget)
             val rightExcess = excess?.invoke(other) ?: other.liveExcess(state, budget)
@@ -163,7 +165,9 @@ internal class IntegerConflictRow private constructor(
                     ConflictCombination.Nonconflicting
                 }
                 // The normalized bound is floored and every combined activity is a multiple of the divisor.
-                CombinationMinimum.Violated -> combine(other, left, right, budget)?.let { ConflictCombination.Violated(it) }
+                CombinationMinimum.Violated -> combine(other, left, right, budget)?.let {
+                    ConflictCombination.Violated(it)
+                }
             }
         }
 
