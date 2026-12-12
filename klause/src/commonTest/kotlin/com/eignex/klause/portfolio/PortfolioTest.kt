@@ -14,10 +14,12 @@ import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.solver.ResumableSearch
 import com.eignex.klause.solver.Sample
+import com.eignex.klause.solver.SlicePausableSearch
 import com.eignex.klause.solver.SolveResult
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.result.MinimizeResult
 import com.eignex.klause.solver.result.TerminationReason
+import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.kumulant.bandit.univariate.MultiArmedBandit
 import com.eignex.kumulant.bandit.univariate.UCB1
@@ -130,7 +132,7 @@ class PortfolioTest {
         val tracker = TrackingResumableSearch(null,
             incumbent = MinimizeResult.BestFound(first, 4.0, TerminationReason.BudgetExhausted),
             onRun = { bounds += bound() })
-        val worker = PortfolioWorker.of("ordinary", 0, TrackingResumableOptimizer(tracker).session(),
+        val worker = PortfolioWorker.of("ordinary", 0, TrackingResumableOptimizer(locallyPausable(tracker)).session(),
             BacktrackParams(), objective, withBound = { params, read -> params.also { bound = read } })
             .also { it.controlsObjectiveCutoff = true }
         val startup = PortfolioStartup("components", 4L) { standing, _ ->
@@ -155,7 +157,7 @@ class PortfolioTest {
         val handle = object : ResumableSearch by tracker {
             override val work: Long get() = slices.toLong()
         }
-        val worker = trackingWorker("ordinary", 0, handle).also {
+        val worker = trackingWorker("ordinary", 0, locallyPausable(handle)).also {
             it.controlsObjectiveCutoff = true
             it.restartingSearch = true
         }
@@ -180,20 +182,40 @@ class PortfolioTest {
             slices++
             clock += 10.milliseconds
         }
-        val worker = trackingWorker("ordinary", 0, handle).also { it.controlsObjectiveCutoff = true }
+        val worker = trackingWorker("ordinary", 0, locallyPausable(handle)).also { it.controlsObjectiveCutoff = true }
         val startup = PortfolioStartup("components", 1L) { _, _ ->
             clock += 100.milliseconds
-            null
+            MinimizeResult.BestFound(Sample(booleanArrayOf(), longArrayOf()), 2.0, TerminationReason.BudgetExhausted)
         }
 
         Portfolio.thompson(listOf(worker), onProgress = {
             if (it is PortfolioEvent.Progressed) settled += it.progress.nanos
         }).also { it.runTimeSource = clock }.use {
-            it.minimize(ExecutionControl { slices == 2 }, null, PortfolioIncumbents.floating(), startup = startup)
+            it.minimize(ExecutionControl { slices == 2 }, { clock += 50.milliseconds },
+                PortfolioIncumbents.floating(), startup = startup)
         }
 
         assertEquals(listOf(10.milliseconds.inWholeNanoseconds, 10.milliseconds.inWholeNanoseconds), settled)
     }
+
+    private fun locallyPausable(handle: ResumableSearch): SlicePausableSearch =
+        object : SlicePausableSearch, ResumableSearch by handle {
+            override fun runSlice(
+                global: ExecutionControl,
+                sliceMillis: Long,
+                sliceNodes: Long,
+                onIncumbent: (MinimizeResult.WithSample) -> Unit,
+            ): MinimizeResult? = handle.runSlice(global, sliceMillis, sliceNodes, onIncumbent)
+
+            override fun runSliceWithPause(
+                global: ExecutionControl,
+                sliceMillis: Long,
+                sliceNodes: Long,
+                pause: Cancellation,
+                onIncumbent: (MinimizeResult.WithSample) -> Unit,
+            ): MinimizeResult? =
+                if (pause.isCancelled()) null else runSlice(global, sliceMillis, sliceNodes, onIncumbent)
+        }
 
     @Test
     fun `any kumulant policy should also prove the optimum`() {
