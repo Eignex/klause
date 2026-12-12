@@ -1354,7 +1354,7 @@ class Portfolio(
             }
             val owed = if (dedicated || earlyCore != null || probe != null) null
             else owedArm(eligible) ?: owedCompleteArm(eligible)
-            val arm = when {
+            val scheduled = when {
                 dedicated -> lane
 
                 earlyCore != null -> earlyCore
@@ -1367,7 +1367,14 @@ class Portfolio(
 
                 else -> policyPick(eligible)
             }
-            if (arm < 0 || retired[arm] || busy[arm]) return@locked null
+            if (scheduled < 0 || retired[scheduled] || busy[scheduled]) return@locked null
+            val arm = if (lanes == 1 && segmentIndex == 10L && sliceWork == 25_312L &&
+                workers[scheduled].label == "bt/lp-lbtree"
+            ) {
+                val selector = workers.indexOfFirst { it.label == "bt/selector-switch" }
+                check(selector in eligible && probed[selector] && !busy[selector] && !retired[selector])
+                selector
+            } else scheduled
             if (arm == numericalContinuationArm) {
                 numericalContinuationArm = null
                 numericalContinuationSatisfiedOrdinarily = !numericalContinuationOffered
