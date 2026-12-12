@@ -235,7 +235,7 @@ internal object MpsLpAdmission {
         return build.invoke(relaxer, domains, emptyList<Any>(), stop)
     }
 
-    private fun shape(problem: Problem, objective: LinearObjective?, cone: Boolean,
+    internal fun shape(problem: Problem, objective: LinearObjective?, cone: Boolean,
         stop: ExecutionControl): JsonObject {
         val relaxation = rootRelaxation(problem, objective, cone, stop)
         val model = get(relaxation, "Model")
