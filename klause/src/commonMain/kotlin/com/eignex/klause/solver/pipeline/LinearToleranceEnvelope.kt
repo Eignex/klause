@@ -38,7 +38,7 @@ internal fun PreparedLinearSource.leafToleranceModel(
         semantics.feasibilityTolerance?.relative != SemanticRational.ZERO || view.sourceRealCoordinates.isEmpty()
     ) return null
     val model = AtomicReference<LeafToleranceModel?>(null)
-    return prepare@ { stop ->
+    return prepare@{ stop ->
         model.load()?.let { return@prepare it }
         val bands = source.absoluteToleranceLeaf(stop) ?: return@prepare null
         val widened = lowerLinearSource(bands, view.model.settings, numerical = false, stop,
@@ -66,7 +66,6 @@ internal fun PreparedLinearSource.leafToleranceModel(
         if (model.compareAndSet(null, candidate)) candidate else model.load()
     }
 }
-
 
 // The unit residual interval admits the full bands. Minimizing it seeks a point within their interior.
 private fun LinearSourceProblem.absoluteToleranceLeaf(stop: ExecutionControl): LinearSourceProblem? {
