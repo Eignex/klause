@@ -107,9 +107,12 @@ columns can repair violated logical rows in scaled coordinates. Each accepted
 move reduces the projected violation count and seats the displaced logical at
 its bound. Later columns have zero coefficients in the selected pivot rows,
 forming a triangular structural block. The ordinary triangular proposal remains
-available if forward repair declines under the same allowance. Rows outside the
-selected block keep their logical columns. The usual refactor and dual feasibility checks admit the
-proposal within the solve allowance. Source claims still require exact certification.
+available if forward repair declines under the same allowance. One further column
+can move with the selected structural columns after triangular elimination. The
+coupled move must preserve their bounds and leave a violation set that fits the
+packed leaving index. Rows outside the selected block keep their logical columns.
+The usual refactor and dual feasibility checks admit the proposal within the solve
+allowance. Source claims still require exact certification.
 
 Primal feasibility repair minimizes the convex sum of basic-bound violations
 along an entering edge. It passes bound crossings while the directional slope

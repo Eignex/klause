@@ -87,6 +87,27 @@ class CrashBasisTest {
     }
 
     @Test
+    fun `forward repair should allow a coupled move that preserves a seated row`() {
+        val builder = LpBuilder()
+        val first = builder.addVar(0L, 3L)
+        val later = builder.addVar(0L, 3L)
+        builder.addRow(intArrayOf(first, later), longArrayOf(1L, 1L), Relation.EQ, 1L)
+        repeat(63) { builder.addRow(intArrayOf(later), longArrayOf(1L), Relation.GE, 1L) }
+        val model = builder.build(Sense.MINIMIZE)
+        val view = LpScalingView.create(model, LpScalingOptions(enabled = false))
+        val seats = Array(model.numVars) { if (it < model.n) VarStatus.AT_LOWER else VarStatus.BASIC }
+
+        val attempt = forwardFeasibilityCrashBasis(
+            view, seats, DoubleArray(model.m, view::rhsD), 1e-6, ExecutionControl.Never, 10_000L,
+        ) { rhs, delta, structural ->
+            view.forEachInColumn(structural) { row, value -> rhs[row] += delta * value }
+        }
+        val witness = assertNotNull(verifyExactBasis(model, assertNotNull(attempt.basis)).witness)
+
+        assertEquals(listOf(BigFraction.ZERO, BigFraction.ONE), witness.primal)
+    }
+
+    @Test
     fun `triangular columns should replace logicals in source row order`() {
         val builder = LpBuilder()
         val first = builder.addVar(0L, 10L)

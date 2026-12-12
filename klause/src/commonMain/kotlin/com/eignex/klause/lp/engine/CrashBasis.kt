@@ -266,6 +266,8 @@ internal fun forwardFeasibilityCrashBasis(
 
     val projected = initialRhs.copyOf()
     val locked = BooleanArray(model.m)
+    val selectedRows = IntArray(minOf(model.m, model.n))
+    val selectedCoefficients = DoubleArray(selectedRows.size)
     val order = argsortByIntKey(model.n) { columnPointers[it + 1] - columnPointers[it] }
     val rows = view.rowIdx
     val values = view.colVal
@@ -293,6 +295,7 @@ internal fun forwardFeasibilityCrashBasis(
         var bestRow = -1
         var bestGain = 0
         var bestMagnitude = 0.0
+        var bestCoefficient = 0.0
         var bestDelta = 0.0
         var bestUpper = false
         moves@ for (entry in start until end) {
@@ -319,6 +322,7 @@ internal fun forwardFeasibilityCrashBasis(
                 bestRow = row
                 bestGain = gain
                 bestMagnitude = magnitude
+                bestCoefficient = value
                 bestDelta = delta
                 bestUpper = upperSide
             }
@@ -338,6 +342,9 @@ internal fun forwardFeasibilityCrashBasis(
             bestUpper -> VarStatus.AT_UPPER
             else -> VarStatus.AT_LOWER
         }
+        selectedRows[selected] = bestRow
+        selectedCoefficients[selected] = bestCoefficient
+        structuralSeat[column] += bestDelta
         selected++
     }
     if (cancellation()) return result(decline = CrashBasisDecline.CANCELLED)
@@ -345,7 +352,14 @@ internal fun forwardFeasibilityCrashBasis(
         val decline = if (limited) CrashBasisDecline.RESOURCE_LIMIT else CrashBasisDecline.NO_STRUCTURAL_BASIS
         return result(decline = decline)
     }
+    if (!limited && completeForwardCrashBasis(
+        view, cancellation, tolerance, projected, lower, upper, eligible, structuralSeat, status,
+        locked, headings, selectedRows, selectedCoefficients, selected, ::charge, addColumn,
+    )) {
+        selected++
+    }
+    if (cancellation()) return result(decline = CrashBasisDecline.CANCELLED)
     return result(Basis(headings, status, status.none { it == VarStatus.FIXED }))
 }
 
-private const val MIN_CRASH_PIVOT_RATIO = 1e-7
+internal const val MIN_CRASH_PIVOT_RATIO = 1e-7
