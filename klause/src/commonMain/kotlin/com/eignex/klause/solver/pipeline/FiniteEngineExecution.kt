@@ -632,9 +632,7 @@ private fun executePortfolio(
                 reader[ExecutionOption.sourceIncumbentCompletion] == null,
         )
     }
-    val satReplay = request.executionOptions.reader()[ExecutionOption.satClauseReplay]?.let {
-        SatClauseReplay.parse(it)
-    }
+    val satReplay = plan.satClauseReplayInput?.let { SatClauseReplay.parse(it) }
     if (satReplay != null) {
         require(tourSeed == null && request.optimize && scenario.cores == 1 && scenario.sharingMemoryBytes == null)
         require(request.problem.numBoolVars == 0 && request.problem.numRealVars == 0 &&
