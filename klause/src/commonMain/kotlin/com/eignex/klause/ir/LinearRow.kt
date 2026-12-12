@@ -156,6 +156,9 @@ class TaggedLinearRow(
 
 /** Disjoint references to integer columns, Boolean literals and real columns. */
 object Term {
+    internal const val MAX_COLUMN = Int.MAX_VALUE ushr 2
+    internal const val MAX_BOOL_VAR = Int.MAX_VALUE ushr 3
+
     /** Reference to integer variable [v]. */
     fun ofIntVar(v: Int): Int = v shl 2
 

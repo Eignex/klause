@@ -64,6 +64,7 @@ internal object RedundantConstraints {
         incremental: SubsumeIncremental? = null,
     ): PassDelta {
         val exact = !problem.semantics.relaxesRows(0) || problem.semantics.usesFeasibilityEnvelope
+        val packedCoordinates = problem.coordinatesFitRows()
         val memo = incremental?.memo ?: SubsumeMemo()
         val quick = memo.reconcile(problem, incremental, cancellation) ?: return PassDelta()
         if (quick.infeasible || problem.impliedFactorMask != null) return quick
@@ -72,10 +73,10 @@ internal object RedundantConstraints {
             for (index in quick.droppedIndices) removed.add(index)
             problem.factors.filterIndexed { i, _ -> i !in removed }
         }
-        val afterSubsets = if (exact) {
+        val afterSubsets = if (exact && packedCoordinates) {
             (subsets ?: memo.subsets).removeDominated(problem, ranges, retained, cancellation)
         } else retained
-        val afterCliques = if (exact && problem.numBoolVars > 0) {
+        val afterCliques = if (exact && packedCoordinates && problem.numBoolVars > 0) {
             dropCliqueImpliedKnapsacks(afterSubsets, cancellation)
         } else afterSubsets
         val survivors = afterCliques.filterVacuousGlobals(ranges)
@@ -109,6 +110,7 @@ internal object RedundantConstraints {
         private var invalid = true
         private var exactDiscrete = true
         private var exactReal = true
+        private var packedCoordinates = true
         private var trackOccurrences = false
 
         fun reconcile(
@@ -122,14 +124,17 @@ internal object RedundantConstraints {
             val envelope = problem.semantics.usesFeasibilityEnvelope
             val discrete = envelope || !problem.semantics.relaxesRows(0)
             val real = envelope || !problem.semantics.relaxesRows(1)
+            val packed = problem.coordinatesFitRows()
             return try {
                 if (!scan.check()) throw Interrupted()
                 trackOccurrences = changes != null
                 val clauses = if (!linearOnly && changes == null && problem.numBoolVars > 0) {
                     ClauseScan(problem.factors)
                 } else null
-                if (changes == null || changes.rebuild || invalid || discrete != exactDiscrete || real != exactReal) {
-                    reset(discrete, real)
+                if (changes == null || changes.rebuild || invalid ||
+                    discrete != exactDiscrete || real != exactReal || packed != packedCoordinates
+                ) {
+                    reset(discrete, real, packed)
                     for (index in problem.factors.indices) {
                         val factor = problem.factors[index]
                         when {
@@ -154,13 +159,14 @@ internal object RedundantConstraints {
             }
         }
 
-        private fun reset(discrete: Boolean, real: Boolean) {
+        private fun reset(discrete: Boolean, real: Boolean, packed: Boolean) {
             occurrences.clear()
             duplicateBuckets.clear()
             parallelBuckets.clear()
             dirtyGroups.clear()
             exactDiscrete = discrete
             exactReal = real
+            packedCoordinates = packed
             invalid = false
         }
 
@@ -169,7 +175,9 @@ internal object RedundantConstraints {
             val form = if (factor is Clause) null else factor.linearForm
             // Nominal scaling, division and intersection can change the accepted set under source slack.
             if (form != null && (!exactDiscrete || (!exactReal && factor.variables.reals.isNotEmpty()))) return
-            if (form == null || form is LinearForm.Disjunction) {
+            if (form == null || form is LinearForm.Disjunction ||
+                (!packedCoordinates && !factor.coordinatesFitRows())
+            ) {
                 registerOnlyDuplicate(id, factor, scan)
                 return
             }
@@ -491,6 +499,17 @@ internal object RedundantConstraints {
         }
         return true
     }
+
+    // The factor itself can read IDs that do not round-trip through the packed linear row namespace.
+    private fun Problem.coordinatesFitRows(): Boolean =
+        numBoolVars <= Term.MAX_BOOL_VAR + 1 &&
+            numIntVars <= Term.MAX_COLUMN + 1 &&
+            numRealVars <= Term.MAX_COLUMN + 1
+
+    private fun Factor.coordinatesFitRows(): Boolean =
+        boolVars.all { it <= Term.MAX_BOOL_VAR } &&
+            intVars.all { it <= Term.MAX_COLUMN } &&
+            variables.reals.all { it <= Term.MAX_COLUMN }
 
     private fun clauseHash(clause: Clause, scan: ScanMeter): Long {
         var hash = clause.size.toLong()

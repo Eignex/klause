@@ -491,6 +491,20 @@ class RedundantConstraintsTest {
     }
 
     @Test
+    fun `cardinality factors should keep distinct variables beyond the packed row range`() {
+        val high = 1 shl 29
+        val problem = Problem(high + 1, 0, emptyArray(), listOf(
+            Cardinality(intArrayOf(pos(0)), 1, 1),
+            Cardinality(intArrayOf(pos(high)), 0, 0),
+        ))
+
+        val delta = Presolve.removeRedundantSourceConstraints(problem, ExecutionControl.Never)
+
+        assertFalse(delta.infeasible)
+        assertTrue(delta.isEmpty)
+    }
+
+    @Test
     fun `a weighted Boolean interval should enforce both sides after intersecting`() {
         val literals = intArrayOf(pos(0), pos(1))
         val bounds = listOf(
