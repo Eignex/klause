@@ -1048,6 +1048,40 @@ class IntegerConflictLearnerTest : RuntimeInitializedTest() {
     }
 
     @Test
+    fun `a learned upper row should not wake again from its own bound updates`() {
+        for (sign in listOf(-1L, 1L)) {
+            val native = PropagationSession(Problem(0, 2,
+                arrayOf(IntDomain(0, 10), if (sign > 0) IntDomain(0, 10) else IntDomain(-10, 0)),
+                arrayOf(Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 10)))).apply { enableIntegerRowLearning() }
+            val row = requireNotNull(IntegerConflictRow.source(intArrayOf(0, 1),
+                arrayOf(bigIntOf(1), bigIntOf(sign)), bigIntOf(10), useLo = true))
+            assertIs<PropagationResult.Implied>(native.addLearnedIntegerRow(row, lbd = 2))
+
+            assertIs<PropagationResult.Implied>(native.pinIntAtLeast(0, 4))
+
+            val bound = if (sign > 0) native.intDomain(1).max else -native.intDomain(1).min
+            assertEquals(6L, bound)
+            assertEquals(1L, native.learnedLifecycle()["learningIntegerPostInitialFires"])
+        }
+    }
+
+    @Test
+    fun `an external bound update should wake a row admitted below the restored state`() {
+        val native = PropagationSession(Problem(0, 2, Array(2) { IntDomain(0, 10) },
+            arrayOf(Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 10)))).apply { enableIntegerRowLearning() }
+        assertIs<PropagationResult.Implied>(native.pinIntAtLeast(0, 6))
+        assertIs<PropagationResult.Implied>(native.pinIntAtMost(1, 0))
+        val row = requireNotNull(IntegerConflictRow.source(intArrayOf(0, 1),
+            arrayOf(bigIntOf(1), bigIntOf(1)), bigIntOf(10), useLo = true))
+        assertIs<PropagationResult.Implied>(native.addLearnedIntegerRow(row, lbd = 2))
+        native.popLast()
+
+        assertIs<PropagationResult.Implied>(native.pinIntAtMost(1, 8))
+
+        assertEquals(4L, native.intDomain(1).max)
+    }
+
+    @Test
     fun `a subtree scoped row should stop tightening after backtracking below publication`() {
         val native = PropagationSession(Problem(1, 3,
             arrayOf(IntDomain(0, 6), IntDomain(0, 12), IntDomain(0, 24)), arrayOf(

@@ -542,8 +542,10 @@ position before either assertion, and follow their own retention policies. Retai
 row deductions freeze eager historical clause premises, including the signed guard,
 without compactable factor IDs. Arithmetic reuse reconstructs their deduction boundary
 from the bound journal and validates the retained row's raw historical consequence.
-Integer bound event subscriptions wake rows after undo and are remapped or removed on
-forgetting. A live bound reason or a reason saved in undo protects its row from
+External bound events retain their subscriptions. A completed upper row skips its own wake
+from an endpoint update that leaves minimum activity unchanged. Undo rechecks retracted
+learned reasons, and forgetting remaps or removes subscriptions. A live bound reason or a
+reason saved in undo protects its row from
 retirement; after those references retract, retirement removes its guard and endpoint
 subscriptions, and later conflicts use the retained rows' clause explanations. Only
 clauses are shared across arms. Row satisfaction tests the complete maximum activity;

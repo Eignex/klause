@@ -89,6 +89,12 @@ internal class LearnedIntegerPropagator(
     override fun conflictReason(state: PropagationState, factorId: Int): IntArray =
         explainRow(state, -1, state.undo.size)
 
+    fun ignoresOwnIntWake(variable: Int, kind: Int): Boolean = when (kind) {
+        IntEvent.LB_RAISED -> row.coefficient(variable) < BIG_ZERO
+        IntEvent.UB_LOWERED -> row.coefficient(variable) > BIG_ZERO
+        else -> false
+    }
+
     private fun compactRow(): LinearPropagator? {
         if (!row.bound.fitsLong() || row.coefficients.any { !it.fitsLong() }) return null
         val coefficients = LongArray(intVars.size)
