@@ -4,6 +4,7 @@ import com.eignex.klause.ir.PolynomialDistinct
 import com.eignex.klause.ir.PolynomialExpression
 import com.eignex.klause.ir.PolynomialRealFormula
 import com.eignex.klause.ir.PolynomialRelation
+import com.eignex.klause.ir.PolynomialSelection
 import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.ir.TranscendentalFunction
 import com.eignex.klause.lowering.FunctionSourceLowering
@@ -35,6 +36,7 @@ internal class NlExpressions(
 ) {
     private var hasNativeFunctions = false
     private val numericalDefinitions = HashMap<PolynomialRealFormula, NlNumericalDefinition>()
+    private val totalDomains = HashMap<PolynomialRealFormula, Boolean>()
 
     fun numericalDefinition(domain: PolynomialRealFormula): NlNumericalDefinition? = numericalDefinitions[domain]
 
@@ -121,7 +123,9 @@ internal class NlExpressions(
         3 -> divide(frame.values[0].number(), frame.values[1].number(), frame.eagerDomain())
         5 -> fixedPower(frame)
         6, 11, 12, 15 -> extremum(frame)
-        35 -> NlExpressionValue.Number(selectNumber(frame), frame.conditionalDomain())
+        35 -> selectNumber(frame.values[0].condition(), frame.values[1].number(), frame.values[2].number(),
+            frame.conditionalDomain())
+        59, 60 -> count(frame)
         37 -> hyperbolicTangent(frame.values.single())
         38 -> tangent(frame.values.single())
         39 -> squareRoot(frame.values.single())
@@ -149,14 +153,6 @@ internal class NlExpressions(
             41 -> function(TranscendentalFunction.SIN, number(0))
             44 -> function(TranscendentalFunction.EXP, number(0))
             46 -> function(TranscendentalFunction.COS, number(0))
-            59 -> sum(frame.values.map { lowering.conditional(it.condition(), ONE, ZERO) })
-            60 -> {
-                val target = number(0)
-                sum(frame.values.drop(1).map {
-                    lowering.conditional(relation(it.number(), PolynomialRelation.EQ, target), ONE, ZERO)
-                })
-            }
-
             82 -> power(number(0), 2)
 
             else -> frame.line.error("unsupported numeric NL operation ${frame.opcode}")
@@ -277,9 +273,31 @@ internal class NlExpressions(
         return NlExpressionValue.Number(result, and(listOf(operandsDomain, nonzero, link)))
     }
 
-    private fun selectNumber(frame: Frame): PolynomialExpression = lowering.conditional(
-        frame.values[0].condition(), frame.values[1].number(), frame.values[2].number(),
-    )
+    private fun selectNumber(
+        condition: PolynomialRealFormula,
+        whenTrue: PolynomialExpression,
+        whenFalse: PolynomialExpression,
+        domain: PolynomialRealFormula,
+    ): NlExpressionValue.Number {
+        if (exact) return NlExpressionValue.Number(lowering.conditional(condition, whenTrue, whenFalse), domain)
+        if (condition is PolynomialRealFormula.Constant) {
+            return NlExpressionValue.Number(if (condition.value) whenTrue else whenFalse, domain)
+        }
+        val result = functions.auxiliaryReal()
+        val link = PolynomialSelection(result.id, condition, whenTrue, whenFalse)
+        numericalDefinitions[link] = NlNumericalDefinition.Selection(result.id.index, condition, whenTrue, whenFalse)
+        return NlExpressionValue.Number(result, and(listOf(domain, link)))
+    }
+
+    private fun count(frame: Frame): NlExpressionValue.Number {
+        val conditions = if (frame.opcode == 59) frame.values.map(LocatedValue::condition) else {
+            val target = frame.values.first().number()
+            frame.values.drop(1).map { relation(it.number(), PolynomialRelation.EQ, target) }
+        }
+        val selected = conditions.map { selectNumber(it, ONE, ZERO, TRUE) }
+        return NlExpressionValue.Number(sum(selected.map { it.expression }),
+            and(listOf(frame.eagerDomain()) + selected.map { it.domain }))
+    }
 
     private fun squareRoot(operand: LocatedValue): NlExpressionValue.Number {
         val argument = operand.number()
@@ -387,7 +405,7 @@ internal class NlExpressions(
         whenTrue: PolynomialRealFormula,
         whenFalse: PolynomialRealFormula,
     ): PolynomialRealFormula = if (whenTrue == whenFalse) whenTrue
-    else if (hasNativeFunctions) functions.conditional(condition, whenTrue, whenFalse)
+    else if (exact && hasNativeFunctions) functions.conditional(condition, whenTrue, whenFalse)
     else conditional(condition, whenTrue, whenFalse)
 
     private fun logical(frame: Frame): PolynomialRealFormula {
@@ -432,7 +450,7 @@ internal class NlExpressions(
 
     private fun logicalSequence(operands: List<LocatedValue>, conjunction: Boolean): PolynomialRealFormula {
         val conditions = operands.map(LocatedValue::condition)
-        if (!hasNativeFunctions) return if (conjunction) and(conditions) else or(conditions)
+        if (!exact || !hasNativeFunctions) return if (conjunction) and(conditions) else or(conditions)
         val identity: PolynomialRealFormula = if (conjunction) TRUE else FALSE
         return conditions.foldRight(identity) { first, rest ->
             if (conjunction) choose(first, rest, FALSE) else choose(first, TRUE, rest)
@@ -442,13 +460,40 @@ internal class NlExpressions(
     private fun Frame.shortCircuitDomain(conjunction: Boolean): PolynomialRealFormula =
         values.foldRight<LocatedValue, PolynomialRealFormula>(TRUE) { first, rest ->
             val stop = if (conjunction) not(first.condition()) else first.condition()
-            and(listOf(first.domain, choose(stop, TRUE, rest)))
+            val right = if (!exact && hasTotalDefinitions(rest)) rest else choose(stop, TRUE, rest)
+            and(listOf(first.domain, right))
         }
 
     private fun Frame.conditionalDomain(): PolynomialRealFormula {
         val (test, whenTrue, whenFalse) = values
-        val selected = choose(test.condition(), whenTrue.domain, whenFalse.domain)
+        val selected = if (!exact && hasTotalDefinitions(whenTrue.domain) && hasTotalDefinitions(whenFalse.domain)) {
+            and(listOf(whenTrue.domain, whenFalse.domain))
+        } else {
+            choose(test.condition(), whenTrue.domain, whenFalse.domain)
+        }
         return and(listOf(test.domain, selected))
+    }
+
+    private fun hasTotalDefinitions(domain: PolynomialRealFormula): Boolean {
+        val remaining = ArrayDeque<Pair<PolynomialRealFormula, Boolean>>()
+        remaining.addLast(domain to false)
+        while (remaining.isNotEmpty()) {
+            val (node, ready) = remaining.removeLast()
+            if (node in totalDomains) continue
+            val definition = numericalDefinitions[node]
+            if (node is PolynomialRealFormula.And && definition == null && !ready) {
+                remaining.addLast(node to true)
+                for (operand in node.operands) remaining.addLast(operand to false)
+                continue
+            }
+            totalDomains[node] = when {
+                node == TRUE || definition is NlNumericalDefinition.Selection ||
+                    definition is NlNumericalDefinition.Extremum -> true
+                node is PolynomialRealFormula.And && definition == null -> node.operands.all(totalDomains::getValue)
+                else -> false
+            }
+        }
+        return totalDomains.getValue(domain)
     }
 
     private fun Frame.eagerDomain(): PolynomialRealFormula = and(values.map(LocatedValue::domain))

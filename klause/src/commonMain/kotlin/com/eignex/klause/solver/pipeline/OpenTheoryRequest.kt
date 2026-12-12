@@ -147,6 +147,7 @@ sealed interface OpenTheoryExecution {
         override val semantics: EffectiveSourceSemantics? = result.semantics,
     ) : OpenTheoryExecution {
         private var retainedPublication: SourceIncumbentPublication? = null
+        internal var terminalValueMinimized: Boolean = false
         internal var numericalRecessionDirection: List<BigFraction>? = null
 
         /** Latest accepted source point and exact value, separate from a terminal's private witness. */
@@ -154,6 +155,12 @@ sealed interface OpenTheoryExecution {
 
         internal fun retainPublication(publication: SourceIncumbentPublication?) {
             retainedPublication = publication
+        }
+
+        internal fun retainResultMetadata(source: Optimize) {
+            retainPublication(source.acceptedIncumbent)
+            terminalValueMinimized = source.terminalValueMinimized
+            numericalRecessionDirection = source.numericalRecessionDirection
         }
     }
 }

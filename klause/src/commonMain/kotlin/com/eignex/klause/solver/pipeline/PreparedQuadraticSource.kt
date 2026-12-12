@@ -2,6 +2,7 @@ package com.eignex.klause.solver.pipeline
 
 import com.eignex.klause.ir.LinearSourceExtension
 import com.eignex.klause.ir.ObjectiveSense
+import com.eignex.klause.ir.QuadraticSourceDefinition
 import com.eignex.klause.ir.QuadraticSourceProblem
 import com.eignex.klause.ir.Term
 import com.eignex.klause.lowering.lowerQuadraticSource
@@ -34,10 +35,11 @@ internal fun prepareNumericalQuadraticSource(
     val objective = view.objective?.toLinearObjective()
     val prepared = PreparedLinearSource(view, objective, claimsCoverTolerance = false,
         acceptedObjectiveBound = null, quadratic = quadratic, functionReals = functionReals)
-    val hasRealLogic = source.extensions.any { extension ->
-        extension is LinearSourceExtension.Logical &&
-            extension.hasRealComparison { !source.variableValues[it].integer }
-    }
+    val hasRealLogic = quadratic.definitions.any { it is QuadraticSourceDefinition.Selection } ||
+        source.extensions.any { extension ->
+            extension is LinearSourceExtension.Logical &&
+                extension.hasRealComparison { !source.variableValues[it].integer }
+        }
     fun unsupportedRows() = SourceRouteSelection(
         request, SourceProblemRoute.NativeFormula(null, TerminationReason.Unsupported), stop, prepared,
     )

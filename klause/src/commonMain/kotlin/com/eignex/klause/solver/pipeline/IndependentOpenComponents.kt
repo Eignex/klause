@@ -91,7 +91,7 @@ internal fun checkIndependentComponents(
             is OpenTheoryOptimum.Infeasible -> verdict.copy(stats = merged(verdict.stats))
             is OpenTheoryOptimum.Unbounded -> verdict.copy(stats = merged(verdict.stats))
             is OpenTheoryOptimum.Bounded -> verdict.copy(stats = merged(verdict.stats))
-        }, result.semantics).also { it.retainPublication(result.acceptedIncumbent) }
+        }, result.semantics).also { it.retainResultMetadata(result) }
     }
 }
 

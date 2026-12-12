@@ -159,8 +159,10 @@ an active variable bound with the corresponding body sign or a zero body.
 It uses the declaration tolerance at an endpoint and checks the body in its
 own units. Logical rows over total polynomial expressions use reified comparisons
 and Boolean clauses. Logical truth uses the original operands without feasibility
-slack. Guarded logical operands, general conditionals and analytic functions
-require zero feasibility tolerance. Unsupported operations and suffixes are input errors.
+slack. Counting and numeric conditionals over total expressions use hard selection
+links. The source checker evaluates the condition and takes the selected value.
+Conditionally evaluated partial domains and analytic functions require zero
+feasibility tolerance. Unsupported operations and suffixes are input errors.
 
 ## Declared policy
 

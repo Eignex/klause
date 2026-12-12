@@ -36,6 +36,75 @@ import kotlin.test.assertTrue
 
 class AmplNlTest {
     @Test
+    fun `a numerical count should use exact truth at the comparison boundary`() {
+        val source = prepareExpression("o59\n1\no29\nv0\nn1", "4 0", "0 0 2")
+        val atBoundary = Sample(booleanArrayOf(), longArrayOf(), doubleArrayOf(1.0))
+        val aboveBoundary = Sample(booleanArrayOf(), longArrayOf(), doubleArrayOf(1.00000001))
+
+        assertIs<LinearSourceCheck.Accepted>(source.check(atBoundary, ExecutionControl.Never))
+        assertEquals(LinearSourceCheck.Rejected, source.check(aboveBoundary, ExecutionControl.Never))
+    }
+
+    @Test
+    fun `a numerical numberof should preserve repeated operands`() {
+        val source = prepareExpression("o60\n3\nn1\nv0\nv0", "4 2", "0 0 2")
+        val point = Sample(booleanArrayOf(), longArrayOf(), doubleArrayOf(1.0))
+
+        assertIs<LinearSourceCheck.Accepted>(source.check(point, ExecutionControl.Never))
+    }
+
+    @Test
+    fun `a numerical numberof objective should retain its source optimum`() {
+        val header = """
+            g3 1 1 0
+             1 0 1 0 0
+             0 1
+             0 0
+             0 1 0
+             0 0 0 1
+             0 0 0 0 0
+             0 0
+             0 0
+             0 0 0 0 0
+        """.trimIndent()
+        val body = "o60\n2\nn1\nv0\nb\n0 0 2"
+
+        for ((sense, value) in listOf(0 to 0L, 1 to 1L)) {
+            val source = assertNotNull(AmplNl.parse("$header\nO0 $sense\n$body").toNumericalPolynomialSource())
+            val invocation = SourceSetup.prepare(SourceSetupRequest(
+                SourceAttachment(source, ProblemSettings()), ExecutionOperation.OPTIMIZE, FiniteEngine.BACKTRACK,
+                maximize = sense == 1,
+            ))
+
+            val result = assertNotNull(SourceSetup.execute(SourceExecutionRequest(invocation)).linearSource)
+
+            assertEquals(LinearSourceConclusion.OPTIMAL, result.conclusion)
+            assertEquals(BigFraction.ofLong(value), result.incumbent?.objective)
+        }
+    }
+
+    @Test
+    fun `a numerical conditional should use only the selected branch value`() {
+        val source = prepareExpression("o35\no29\nv0\nn0\nn7\nn11", "4 11", "0 -2 2")
+        val negative = Sample(booleanArrayOf(), longArrayOf(), doubleArrayOf(-1.0))
+        val positive = Sample(booleanArrayOf(), longArrayOf(), doubleArrayOf(1.0))
+
+        assertIs<LinearSourceCheck.Accepted>(source.check(negative, ExecutionControl.Never))
+        assertEquals(LinearSourceCheck.Rejected, source.check(positive, ExecutionControl.Never))
+    }
+
+    @Test
+    fun `a numerical conditional should stop when condition checking is cancelled`() {
+        val source = prepareExpression("o35\no29\nv0\nn0\nn7\nn11", "4 11", "0 -2 2")
+        val point = Sample(booleanArrayOf(), longArrayOf(), doubleArrayOf(1.0))
+        var polls = 0
+
+        val result = source.check(point, ExecutionControl { ++polls == 5 })
+
+        assertEquals(LinearSourceCheck.Declined, result)
+    }
+
+    @Test
     fun `a numerical logical row should compare real operands without feasibility slack`() {
         val source = prepareNumericalSource(AmplNl.parse(
             logicalModel("o20\no29\nv0\nn0\no24\nv0\nn-1"),

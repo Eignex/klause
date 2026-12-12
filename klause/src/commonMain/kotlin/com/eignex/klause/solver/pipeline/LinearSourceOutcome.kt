@@ -18,6 +18,7 @@ import com.eignex.klause.solver.validation.LinearSourceWitness
 import com.eignex.klause.solver.validation.capturedSourceSlack
 import com.eignex.klause.solver.validation.checkLinearSourceRecession
 import com.eignex.klause.solver.validation.checkLinearSourceWitness
+import com.eignex.klause.solver.validation.predicateValue
 import com.eignex.klause.solver.validation.withinOptimalityGap
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_ONE
@@ -185,6 +186,14 @@ private fun PreparedLinearSource.checkCoordinates(
                 val value = values[definition.argument]
                 if (value.isZero) return LinearSourceCheck.Rejected
                 value.reciprocal()
+            }
+
+            is QuadraticSourceDefinition.Selection -> {
+                val selected = definition.condition.predicateValue(values) {
+                    stop.charge(1L)
+                    stop()
+                } ?: return LinearSourceCheck.Declined
+                values[if (selected) definition.whenTrue else definition.whenFalse]
             }
 
             is QuadraticSourceDefinition.Extremum -> {
@@ -395,7 +404,8 @@ internal fun executeLinearSource(
                     when (optimum) {
                         is OpenTheoryOptimum.Optimal -> {
                             nativeOptimum = assignment(optimum.assignment)
-                            nativeOptimalValue = if (polynomialRoute && invocation.maximizeSourceObjective) {
+                            val minimized = polynomialRoute || execution.terminalValueMinimized
+                            nativeOptimalValue = if (minimized && invocation.maximizeSourceObjective) {
                                 optimum.value.negated()
                             } else optimum.value
                             nativeGapBound = optimum.gapBound?.let { it * prepared.view.objectiveScale.reciprocal() }

@@ -141,7 +141,7 @@ internal class NumericalLinearSearch(
                 bound = null
             }
         }
-        val witness = offer(point, condition, box, stop)
+        val witness = offer(point, condition, box, rows, stop)
         if (satisfactionComplete) return NumericalLinearStep.Closed
         if (solved is NumericalLinearLpResult.Unbounded && witness != null &&
             confirmRay(witness, solved.direction, stop)
@@ -247,7 +247,7 @@ internal class NumericalLinearSearch(
             val result = lp.margin(rows + cutoff, box.sides, stop)
             if (result is NumericalLinearLpResult.Stopped) return stopped(result)
             if (result is NumericalLinearLpResult.Optimal && result.bound < 0.0) {
-                offer(result.point, condition, box, stop)
+                offer(result.point, condition, box, rows, stop)
                 if (best?.let { closes(bound, it.second) } == true) return retire(bound)
                 split(result.point, box)?.let { return it }
             }
@@ -256,7 +256,7 @@ internal class NumericalLinearSearch(
             is NumericalLinearLpResult.Stopped -> stopped(result)
             is NumericalLinearLpResult.Optimal -> {
                 if (result.bound < 0.0) {
-                    val point = offer(result.point, condition, box, stop)
+                    val point = offer(result.point, condition, box, rows, stop)
                     if (satisfactionComplete) return NumericalLinearStep.Closed
                     if (point != null && solved is NumericalLinearLpResult.Unbounded &&
                         confirmRay(point, solved.direction, stop)
@@ -273,10 +273,11 @@ internal class NumericalLinearSearch(
         point: DoubleArray,
         condition: SourceCondition,
         box: BranchBox,
+        rows: List<ExactRationalInequality>,
         stop: ExecutionControl,
     ): Sample? {
         val sample = sample(point, condition, box) ?: return null
-        if (stop() || !accept(sample, stop) || stop()) return null
+        if (stop() || !checksStrictRows(rows, sample, stop) || !accept(sample, stop) || stop()) return null
         val value = source.context.linearValue(sample, stop) ?: return null
         val standing = best
         if (standing == null || value < standing.second) {
@@ -284,6 +285,28 @@ internal class NumericalLinearSearch(
             publish(sample, value)
         }
         return sample
+    }
+
+    // The LP's closure gives a bound even when its point lies in another branch of the source formula.
+    private fun checksStrictRows(
+        rows: List<ExactRationalInequality>,
+        sample: Sample,
+        stop: ExecutionControl,
+    ): Boolean {
+        val reals = checkNotNull(sample.exactReals)
+        for (row in rows) {
+            if (!row.strict) continue
+            var value = BigFraction.ZERO
+            for ((index, column) in row.columns.withIndex()) {
+                stop.charge(1L)
+                if (stop()) return false
+                val coordinate = if (column < reals.size) reals[column]
+                else BigFraction.of(sample.exactIntValue(column - reals.size), BIG_ONE)
+                value += row.coefficients[index] * coordinate
+            }
+            if (value >= row.rhs) return false
+        }
+        return true
     }
 
     private fun sample(point: DoubleArray, condition: SourceCondition, box: BranchBox): Sample? {

@@ -28,7 +28,7 @@ internal fun OpenTheoryExecution.withSourceSemantics(semantics: EffectiveSourceS
             val qualified = result.withSourceSemantics(semantics)
             if (this.semantics === semantics && qualified === result) this else {
                 copy(result = qualified, semantics = semantics)
-                    .also { it.retainPublication(acceptedIncumbent) }
+                    .also { it.retainResultMetadata(this) }
             }
         }
     }

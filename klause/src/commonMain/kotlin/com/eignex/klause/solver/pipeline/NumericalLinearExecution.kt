@@ -117,6 +117,7 @@ internal fun executeNumericalOpenLinear(
                 )
             }
             OpenTheoryExecution.Optimize(optimum).also {
+                it.terminalValueMinimized = true
                 it.retainPublication(publication.latest)
                 if (recession != null && linear != null) {
                     it.numericalRecessionDirection = originalDirection(recession.second)
