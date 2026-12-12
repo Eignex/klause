@@ -47,7 +47,7 @@ internal fun LinearSourceProblem.absoluteToleranceEnvelope(stop: ExecutionContro
     // The widened sides already state the accepted set; a second feasibility band would enlarge it again.
     val interpretation = EffectiveSourceSemantics(semantics.declared,
         semantics.effective.copy(feasibilityTolerance = SourceTolerance()), usesFeasibilityEnvelope = true)
-    return LinearSourceProblem(variables, rows, objective, interpretation, binaryColumns)
+    return LinearSourceProblem(variables, rows, objective, interpretation, binaryColumns, extensions)
 }
 
 // Exact integer propagation consumes source slack before rounding to the coefficient lattice.
@@ -111,7 +111,7 @@ internal fun LinearSourceProblem.withAbsoluteToleranceOnIntegers(stop: Execution
         }
     }
     if (stop()) return null
-    return if (changed) LinearSourceProblem(variables, rows, objective, semantics, binaryColumns) else this
+    return if (changed) LinearSourceProblem(variables, rows, objective, semantics, binaryColumns, extensions) else this
 }
 
 private fun SemanticRational.withDiscreteSlack(slack: BigFraction, scale: BigInt, upper: Boolean): SemanticRational {

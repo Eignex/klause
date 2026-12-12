@@ -115,6 +115,10 @@ internal fun checkLinearSourceWitness(
         if (!satisfies(activity, lower, upper, magnitude, floor)) return reject()
         if (miss(activity, lower, upper) > absolute) scaledRows[index] = exponent
     }
+    if (source.extensions.isNotEmpty()) {
+        val missed = source.extensionViolation(values, absolute, relative, ::stoppedAfterVisit) ?: return reject()
+        if (missed > violation) violation = missed
+    }
     val objective = source.objective?.let { objective ->
         var value = objective.constant.fraction()
         for (term in objective.termValues) {

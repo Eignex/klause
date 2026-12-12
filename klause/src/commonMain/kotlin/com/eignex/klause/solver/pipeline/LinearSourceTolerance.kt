@@ -14,24 +14,24 @@ internal fun LinearSourceProblem.toleranceQualification(stop: ExecutionControl):
         stop.charge(1L)
         return stop()
     }
-    if (interrupted()) return null
+    if (extensions.isNotEmpty() || interrupted()) return null
     val tolerance = semantics.effective.feasibilityTolerance ?: SourceTolerance()
     val absolute = tolerance.absolute.fraction()
     val scale = if (tolerance.isExact) null else toleranceRowScale(stop) ?: return null
     return LinearToleranceQualification(
         integers = variableValues.map {
-            if (interrupted()) return null
+    if (interrupted()) return null
             it.integer
         },
         variableBounds = variableValues.map {
-            if (interrupted()) return null
+    if (interrupted()) return null
             it.lower?.fraction() to it.upper?.fraction()
         },
         rows = rowValues.mapIndexed { index, row ->
-            if (interrupted()) return null
+    if (interrupted()) return null
             ToleranceLinearRow(
                 row.termValues.map { term ->
-                    if (interrupted()) return null
+    if (interrupted()) return null
                     term.column to term.coefficient.fraction()
                 },
                 row.lower?.fraction(),
@@ -43,7 +43,7 @@ internal fun LinearSourceProblem.toleranceQualification(stop: ExecutionControl):
             )
         },
         objective = objective?.termValues.orEmpty().map { term ->
-            if (interrupted()) return null
+    if (interrupted()) return null
             term.column to term.coefficient.fraction()
         },
         objectiveConstant = objective?.constant?.fraction() ?: BigFraction.ZERO,

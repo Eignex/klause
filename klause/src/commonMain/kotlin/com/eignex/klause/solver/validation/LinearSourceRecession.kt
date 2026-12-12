@@ -45,6 +45,7 @@ internal fun checkLinearSourceRecession(
         val sign = if (withinRounding) slope.roundedSign() else slope.value.signum()
         if ((row.lower != null && sign < 0) || (row.upper != null && sign > 0)) return false
     }
+    if (!source.extensionsPermitRecession(values, direction, stop)) return false
     val improvement = slope(objective.termValues, direction, poll)?.value?.signum() ?: return false
     val improves = if (objective.sense == ObjectiveSense.MAXIMIZE) improvement > 0 else improvement < 0
     return improves && !stop()

@@ -55,7 +55,7 @@ internal fun lowerLinearSource(
     val integralBounds = if (allowIntegralRealBounds) {
         source.integralRealBounds(stop) ?: return null
     } else arrayOfNulls(source.variableValues.size)
-    val floating = numerical && source.variableValues.none { it.integer } && integralBounds.all { it == null } &&
+    val floating = numerical && source.extensions.isEmpty() && source.variableValues.none { it.integer } && integralBounds.all { it == null } &&
         source.canProjectToDouble(stop)
     if (stop()) return null
     var integers = 0
@@ -72,8 +72,14 @@ internal fun lowerLinearSource(
         } else Term.ofRealVar(reals++)
         if (variable.integer) sourceIntegers += Term.intVar(columns[index]) else sourceReals += columns[index]
     }
+    var nextSelector = integers
+    for (extension in source.extensions) {
+        stop.charge(1L)
+        if (stop()) return null
+        integers += extension.selectors
+    }
     val lower = LongArray(integers)
-    val upper = LongArray(integers)
+    val upper = LongArray(integers) { if (it >= nextSelector) 1L else 0L }
     val openLower = Bits(integers)
     val openUpper = Bits(integers)
     val realLower = DoubleArray(reals) { Double.NEGATIVE_INFINITY }
@@ -166,6 +172,9 @@ internal fun lowerLinearSource(
             original.lower?.let { add(it.fraction(), LinearOp.GE) }
             original.upper?.let { add(it.fraction(), LinearOp.LE) }
         }
+    }
+    for (extension in source.extensions) {
+        if (!extension.lower(columns, factors, { nextSelector++ }, stop)) return null
     }
     val constraintsExact = exact
     val constraintFactorCount = factors.size

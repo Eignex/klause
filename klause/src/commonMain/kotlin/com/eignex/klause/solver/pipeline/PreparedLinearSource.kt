@@ -64,6 +64,7 @@ internal fun prepareLinearSource(
         require(semantics.format == SourceFormat.MPS && tolerance != null) {
             "linear tolerance envelopes require an MPS source"
         }
+        require(source.extensions.isEmpty()) { "linear tolerance envelopes require a source without ordered sets or semi-ranges" }
         source.absoluteToleranceEnvelope(stop) ?: return interrupted()
     } else null
     val numerical = tolerance?.isExact == false
@@ -73,7 +74,7 @@ internal fun prepareLinearSource(
     if (stop()) return interrupted()
     val binary64Text = (semantics.format == SourceFormat.MPS || semantics.format == SourceFormat.LP) &&
         semantics.numericAuthority == NumericAuthority.BINARY64_LITERALS
-    val integerEnvelope = !covers && tolerance.relative == SemanticRational.ZERO &&
+    val integerEnvelope = source.extensions.isEmpty() && !covers && tolerance.relative == SemanticRational.ZERO &&
         (source.hasTypedIntegerRows || (binary64Text && source.variableValues.all { it.integer }))
     val envelope = numerical && (explicitWorking != null || integerEnvelope)
     val working = when {

@@ -1,6 +1,7 @@
 package com.eignex.klause.formats.mps
 
 import com.eignex.klause.ir.EffectiveSourceSemantics
+import com.eignex.klause.ir.LinearSourceExtension
 import com.eignex.klause.ir.LinearSourceIndicator
 import com.eignex.klause.ir.LinearSourceObjective
 import com.eignex.klause.ir.LinearSourceProblem
@@ -79,6 +80,8 @@ internal fun MpsModel.captureLinearSource(
         return if (drop) null else SemanticRational.fromFraction(fraction)
     }
     val declarations = ArrayList<LinearSourceVariable>(variables.size)
+    val extensionRows = ArrayList<LinearSourceExtension>()
+    val semiColumns = extensions?.semiColumns.orEmpty()
     for ((index, variable) in variables.withIndex()) {
         cancellation.charge(1L)
         if (cancellation()) return null
@@ -86,7 +89,9 @@ internal fun MpsModel.captureLinearSource(
         val lowerValue = lower.finiteMps(infinite)?.let(SemanticRational::fromFraction)
         val upperValue = if (upper === lower) lowerValue
         else upper.finiteMps(infinite)?.let(SemanticRational::fromFraction)
-        declarations += LinearSourceVariable(variable.name, variable.integer, lowerValue, upperValue)
+        val declaration = LinearSourceVariable(variable.name, variable.integer, lowerValue, upperValue)
+        declarations += if (variable.name in semiColumns) captureSemiRange(index, declaration, extensionRows)
+        else declaration
     }
     val rows = ArrayList<LinearSourceRow>(constraints.size)
     for ((index, row) in constraints.withIndex()) {
@@ -124,9 +129,48 @@ internal fun MpsModel.captureLinearSource(
         LinearSourceObjective(terms, SemanticRational.fromFraction(constant), sense)
     }
     if (cancellation()) return null
-    return LinearSourceProblem(declarations, rows, objective, policy).takeUnless { cancellation() }
+    if (!captureOrderedSets(extensionRows, cancellation)) return null
+    return LinearSourceProblem(declarations, rows, objective, policy, emptySet(), extensionRows)
+        .takeUnless { cancellation() }
 }
 
 private fun Double.binaryMpsFraction(): BigFraction = requireNotNull(BigFraction.ofDouble(this)) {
     "MPS source number must be finite"
+}
+
+private fun captureSemiRange(
+    index: Int,
+    column: LinearSourceVariable,
+    extensions: MutableList<LinearSourceExtension>,
+): LinearSourceVariable {
+    val lower = column.lower
+    val upper = column.upper
+    if (lower == null || lower < SemanticRational.ZERO || (upper != null && upper < SemanticRational.ZERO)) {
+        throw MpsLoweringException("invalid active bounds for semi-continuous column '${column.name}'")
+    }
+    if (lower == SemanticRational.ZERO) return column
+    extensions += LinearSourceExtension.SemiRange(index, lower, upper)
+    return column.copy(lower = SemanticRational.ZERO)
+}
+
+private fun MpsModel.captureOrderedSets(
+    target: MutableList<LinearSourceExtension>,
+    cancellation: ExecutionControl,
+): Boolean {
+    val written = extensions ?: return true
+    val indices = HashMap<String, Int>(variables.size)
+    for ((index, variable) in variables.withIndex()) {
+        cancellation.charge(1L)
+        if (cancellation()) return false
+        indices[variable.name] = index
+    }
+    if (written.semiColumns.any { it !in indices }) throw MpsLoweringException("missing semi-continuous column")
+    for (set in written.orderedSets) {
+        target += set.capture { name ->
+            cancellation.charge(1L)
+            if (cancellation()) return false
+            indices[name] ?: throw MpsLoweringException("ordered set '${set.name}' refers to missing column '$name'")
+        }
+    }
+    return true
 }

@@ -1,7 +1,9 @@
 package com.eignex.klause.formats.lp
 
+import com.eignex.klause.formats.MipOrderedSet
 import com.eignex.klause.formats.unsignedDecimalFraction
 import com.eignex.klause.ir.EffectiveSourceSemantics
+import com.eignex.klause.ir.LinearSourceExtension
 import com.eignex.klause.ir.LinearSourceIndicator
 import com.eignex.klause.ir.LinearSourceObjective
 import com.eignex.klause.ir.LinearSourceProblem
@@ -20,9 +22,11 @@ private enum class Section(vararg val headers: String) {
     BOUNDS("bounds", "bound"),
     GENERAL("general", "generals", "gen", "integer", "integers"),
     BINARY("binary", "binaries", "bin"),
+    SEMI("semi - continuous", "semicontinuous", "semis", "semi"),
+    SOS("sos"),
     END("end"),
     UNSUPPORTED(
-        "semi - continuous", "semicontinuous", "semis", "semi", "sos", "general constraints",
+        "general constraints",
         "general constraint", "gencons", "g.c.", "pwlobj", "nonlinear objective",
         "nonlinear constraints", "scenario", "scenarios", "pwl", "user cuts",
     ),
@@ -41,7 +45,7 @@ private fun LpToken?.sense(): Sense? = when (this?.text) {
     else -> null
 }
 
-private enum class ColumnType { DEFAULT, GENERAL, BINARY }
+private enum class ColumnType { DEFAULT, GENERAL, BINARY, SEMI }
 
 private class Column(val name: String, val index: Int) {
     var type = ColumnType.DEFAULT
@@ -63,7 +67,7 @@ private class Column(val name: String, val index: Int) {
     }
 
     fun declaration(semantics: EffectiveSourceSemantics): LinearSourceVariable {
-        if (type == ColumnType.GENERAL) guard?.error("indicator guard '$name' must be binary")
+        if (type == ColumnType.GENERAL || type == ColumnType.SEMI) guard?.error("indicator guard '$name' must be binary")
         if (binary) {
             return LinearSourceVariable(name, true,
                 (lower?.takeIf { it > BigFraction.ZERO } ?: BigFraction.ZERO).semantic(),
@@ -100,6 +104,7 @@ private class Affine {
 internal class LpReader(private val tokens: LpTokens, private val semantics: EffectiveSourceSemantics) {
     private val columns = LinkedHashMap<String, Column>()
     private val rows = ArrayList<LinearSourceRow>()
+    private val orderedSets = ArrayList<MipOrderedSet>()
     private val labels = ArrayList<String?>()
     private var objective: LinearSourceObjective? = null
     private var hasRowsSection = false
@@ -129,6 +134,8 @@ internal class LpReader(private val tokens: LpTokens, private val semantics: Eff
                 Section.BOUNDS -> readBounds()
                 Section.GENERAL -> readTypes(ColumnType.GENERAL)
                 Section.BINARY -> readTypes(ColumnType.BINARY)
+                Section.SEMI -> readTypes(ColumnType.SEMI)
+                Section.SOS -> readOrderedSets()
                 Section.UNSUPPORTED -> start.error("unsupported LP section '${words.joinToString(" ")}'")
                 Section.END -> {
                     if (tokens.peek() != null) tokens.error("unexpected content after End")
@@ -137,9 +144,24 @@ internal class LpReader(private val tokens: LpTokens, private val semantics: Eff
             }
         }
         if (!hasRowsSection) tokens.error("missing LP constraints section")
-        val variables = columns.values.map { it.declaration(semantics) }
+        val extensions = ArrayList<LinearSourceExtension>()
+        val variables = columns.values.map { column -> captureColumn(column, extensions) }
         val binaryColumns = columns.values.filter { it.binary }.mapTo(HashSet()) { it.index }
-        return LpModel(LinearSourceProblem(variables, rows, objective, semantics, binaryColumns), rowNames())
+        orderedSets.mapTo(extensions) { it.capture { name -> columns.getValue(name).index } }
+        return LpModel(LinearSourceProblem(variables, rows, objective, semantics, binaryColumns, extensions), rowNames())
+    }
+
+    private fun captureColumn(column: Column, extensions: MutableList<LinearSourceExtension>): LinearSourceVariable {
+        val declaration = column.declaration(semantics)
+        if (column.type != ColumnType.SEMI) return declaration
+        val lower = declaration.lower
+        val upper = declaration.upper
+        if (lower == null || lower < SemanticRational.ZERO || (upper != null && upper < SemanticRational.ZERO)) {
+            tokens.error("invalid active bounds for semi-continuous column '${column.name}'")
+        }
+        if (lower == SemanticRational.ZERO) return declaration
+        extensions += LinearSourceExtension.SemiRange(column.index, lower, upper)
+        return declaration.copy(lower = SemanticRational.ZERO)
     }
 
     private fun header(): Pair<List<String>, Section>? {
@@ -294,6 +316,33 @@ internal class LpReader(private val tokens: LpTokens, private val semantics: Eff
         }
     }
 
+    private fun readOrderedSets() {
+        while (moreInSection()) {
+            val start = requireNotNull(tokens.peek())
+            val name = readLabel() ?: start.error("expected a name for the ordered set")
+            val type = tokens.take()
+            if (type.line != start.line) type.error("expected the ordered set type on the same line")
+            val adjacentPair = when (type.text.uppercase()) {
+                "S1" -> false
+                "S2" -> true
+                else -> type.error("expected S1 or S2")
+            }
+            requireOnLine(start.line)
+            if (!tokens.accept("::")) tokens.error("expected '::' after the ordered set type")
+            val members = ArrayList<Pair<String, BigFraction>>()
+            while (tokens.peek()?.line == start.line) {
+                val column = readColumn()
+                requireOnLine(start.line)
+                if (!tokens.accept(":")) tokens.error("expected a weight for '${column.name}'")
+                requireOnLine(start.line)
+                if (tokens.peek()?.text == "+" || tokens.peek()?.text == "-") requireOnLine(start.line, offset = 1)
+                val weight = number(exact = true)
+                members += column.name to weight
+            }
+            orderedSets += MipOrderedSet(name, adjacentPair, members, start::error)
+        }
+    }
+
     private fun readTypes(type: ColumnType) {
         while (moreInSection()) readColumn().type = type
     }
@@ -343,6 +392,10 @@ internal class LpReader(private val tokens: LpTokens, private val semantics: Eff
         }
         if (sense != Sense.LE) column.recordLower(endpoint.value)
         if (sense != Sense.GE) column.recordUpper(endpoint.value)
+    }
+
+    private fun requireOnLine(line: Int, offset: Int = 0) {
+        if (tokens.peek(offset)?.line != line) tokens.error("incomplete ordered set record")
     }
 
     private fun endOfLine(line: Int) {
