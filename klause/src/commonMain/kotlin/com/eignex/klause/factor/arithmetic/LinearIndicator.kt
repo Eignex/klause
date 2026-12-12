@@ -4,11 +4,14 @@ import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.FactorKind
 import com.eignex.klause.ir.GuardedLinearRow
 import com.eignex.klause.ir.GuardedLinearRows
+import com.eignex.klause.ir.KeySink
 import com.eignex.klause.ir.LinearForm
 import com.eignex.klause.ir.LinearRow
 import com.eignex.klause.ir.MixedVars
 import com.eignex.klause.ir.StructuralKey
 import com.eignex.klause.ir.VarRemap
+import com.eignex.klause.ir.hashRemappedKey
+import com.eignex.klause.ir.materializeKey
 
 /** An exact linear source row enforced when an integer indicator equals its declared zero/one trigger. */
 class LinearIndicator(
@@ -64,10 +67,16 @@ internal class LinearIntervalIndicator(val indicator: Int, val whenOne: Boolean,
     override fun remap(mapping: VarRemap): Factor =
         LinearIntervalIndicator(mapping.int(indicator), whenOne, row.remap(mapping))
 
-    override fun structuralKey(): StructuralKey = StructuralKey.of(FactorKind.LINEAR_INTERVAL_INDICATOR) {
-        int(indicator)
-        bool(whenOne)
-        ints(row.structuralKey().toString().map { it.code }.toIntArray())
+    override fun structuralKey(): StructuralKey =
+        materializeKey(FactorKind.LINEAR_INTERVAL_INDICATOR) { emitKey(it, null) }
+
+    override fun remapStructuralHash(mapping: VarRemap): Int =
+        hashRemappedKey(FactorKind.LINEAR_INTERVAL_INDICATOR, mapping) { emitKey(it, mapping) }
+
+    private fun emitKey(sink: KeySink, mapping: VarRemap?) {
+        sink.intVar(indicator)
+        sink.bool(whenOne)
+        row.emitKey(sink, mapping)
     }
 }
 
