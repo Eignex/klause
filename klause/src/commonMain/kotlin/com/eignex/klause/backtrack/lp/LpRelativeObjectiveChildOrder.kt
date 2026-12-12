@@ -20,9 +20,12 @@ internal class LpRelativeObjectiveChildOrder(
         val owner: LpExactState,
     )
 
+    private enum class Rival { NONE, COMPARABLE, COSTLIER }
+
     private var recorded: LpRelaxation? = null
     private var optimalOwner: LpExactState? = null
     private var offer: Offer? = null
+    private var previousVeto = -1
 
     fun clear() {
         recorded = null
@@ -101,20 +104,50 @@ internal class LpRelativeObjectiveChildOrder(
         maxComparableCost: Long,
         cancelled: ExecutionControl,
     ): Boolean {
+        val cached = previousVeto.takeIf { it != selected && it in relaxation.intColOf.indices } ?: -1
         var rivals = 0
-        for (id in relaxation.intColOf.indices) {
+        if (cached >= 0) {
             if (cancelled()) return false
             charge(RIVAL_WORK)
-            if (id == selected || relaxation.intColOf[id] < 0 || !session.needsIntDecision(id)) continue
-            val domain = session.intDomain(id)
-            if (abs(domain.min.toDouble()) >= EXACT_MIDPOINT_LIMIT || domain.max != domain.min + 1L) continue
-            val offset = point(id) - domain.min.toDouble()
-            if (!(offset > SIDE_TOLERANCE && offset < 1.0 - SIDE_TOLERANCE)) continue
-            val weight = objective.intCoefficientValues.getOrElse(id) { 0L }
-            if (weight in -maxComparableCost..maxComparableCost) return false
-            rivals++
+            when (rival(cached, relaxation, session, objective, point, maxComparableCost)) {
+                Rival.COMPARABLE -> return false
+                Rival.COSTLIER -> rivals++
+                Rival.NONE -> Unit
+            }
+        }
+        for (id in relaxation.intColOf.indices) {
+            if (id == cached) continue
+            if (cancelled()) return false
+            charge(RIVAL_WORK)
+            if (id == selected) continue
+            when (rival(id, relaxation, session, objective, point, maxComparableCost)) {
+                Rival.COMPARABLE -> {
+                    previousVeto = id
+                    return false
+                }
+                Rival.COSTLIER -> rivals++
+                Rival.NONE -> Unit
+            }
         }
         return rivals >= 2
+    }
+
+    @Suppress("LongParameterList")
+    private fun rival(
+        id: Int,
+        relaxation: LpRelaxation,
+        session: PropagationSession,
+        objective: LinearObjective,
+        point: (Int) -> Double,
+        maxComparableCost: Long,
+    ): Rival {
+        if (relaxation.intColOf[id] < 0 || !session.needsIntDecision(id)) return Rival.NONE
+        val domain = session.intDomain(id)
+        if (abs(domain.min.toDouble()) >= EXACT_MIDPOINT_LIMIT || domain.max != domain.min + 1L) return Rival.NONE
+        val offset = point(id) - domain.min.toDouble()
+        if (!(offset > SIDE_TOLERANCE && offset < 1.0 - SIDE_TOLERANCE)) return Rival.NONE
+        val weight = objective.intCoefficientValues.getOrElse(id) { 0L }
+        return if (weight in -maxComparableCost..maxComparableCost) Rival.COMPARABLE else Rival.COSTLIER
     }
 
     fun commit(

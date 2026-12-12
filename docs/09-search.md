@@ -487,7 +487,9 @@ when its positive source objective coefficient is less than half the magnitude
 of every comparable fractional integer coefficient and at least two such
 competitors remain open. The immutable objective must admit this separation
 before worker setup enables the scan. Each compared variable has exactly two
-adjacent values. The scan charges the current LP allowance and adds no LP query.
+adjacent values. The scan rechecks the previous comparable rival first against
+the current LP point, domain and objective. Each visited variable slot is charged at
+most once to the current LP allowance. The scan adds no LP query.
 Withholding preserves the scan and ordinary choice. Current owner,
 cancellation and charged commitment determine whether advice is consumed.
 
