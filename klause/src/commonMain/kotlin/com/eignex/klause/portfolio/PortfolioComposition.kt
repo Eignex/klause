@@ -150,6 +150,8 @@ data class PortfolioScenario(
     val numericalLp: Boolean = false,
     /** Gap within which the backtrack arms and the run end minimization; see [BacktrackParams.optimalityGap]. */
     val optimalityGap: OptimalityGap? = null,
+    /** Keys observed during elapsed one-lane clause exchange. */
+    val satDonorKeys: List<Long> = emptyList(),
 ) {
     init {
         require(sharingMemoryWork >= 0L && sharingMemoryScratch >= 0) { "sharing memory limits must be nonnegative" }

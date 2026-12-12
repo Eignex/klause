@@ -60,6 +60,20 @@ class PortfolioPlanTest {
     }
 
     @Test
+    fun `diagnostic clause keys preserve elapsed scheduling in the finite plan`() {
+        val options = ExecutionOptions.parse(listOf("diagnostic-sat-donor-keys=1,-2,3,-4,5,-6,7"))
+
+        val plan = FinitePipeline.planPortfolio(PortfolioPlanRequest(
+            FiniteEngine.MIXED, true, 1, options, 17L, 6, LpConfig.AUTO,
+            LpZeroObjectivePricing.MIN_BOUND_SUPPORT, null, null,
+        ))
+        val scenario = assertIs<PortfolioPlan.Execute>(plan).scenario
+
+        assertEquals(listOf(1L, -2L, 3L, -4L, 5L, -6L, 7L), scenario.satDonorKeys)
+        assertEquals(null, scenario.diagnosticWorkLimit)
+    }
+
+    @Test
     fun `sharing memory controls work without diagnostic scheduling`() {
         val params = EngineParams(listOf("sharing-memory=true", "sharing-memory-work=7", "sharing-memory-scratch=1",
             "sharing-memory-bytes=500"))
