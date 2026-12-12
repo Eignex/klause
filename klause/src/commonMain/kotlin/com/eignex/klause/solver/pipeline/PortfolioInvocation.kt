@@ -184,9 +184,12 @@ internal class PortfolioInvocation(
     }
 
     fun replaySat(replay: SatClauseReplay, cancellation: ExecutionControl): MinimizeResult {
-        check(!closed && workers.size == 6)
+        check(!closed)
+        check(workers.map { it.label } == listOf(
+            "bt/satOptimized", "ls/cbls/fixed", "bt/lp-default",
+            "alns/balanced", "bt/lp-aggressive", "bt/selector-switch",
+        ))
         val worker = workers.first()
-        check(worker.label == "bt/satOptimized")
         val run = controls.cancellation.includingStop(cancellation)
         return withPreparationStats(runSatReplay(worker, evidence, replay, run))
     }
