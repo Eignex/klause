@@ -36,7 +36,9 @@ internal class Cut(
     val intervalKey by lazy(LazyThreadSafetyMode.PUBLICATION) {
         val stored = rowKey
         val authored = stored.vector.terms
-        val ordered = if ((1 until cols.size).all { cols[it - 1] <= cols[it] }) authored else authored.sortedBy { it.first }
+        val ordered = if ((1 until cols.size).all { cols[it - 1] <= cols[it] }) {
+            authored
+        } else authored.sortedBy { it.first }
         val terms = ArrayList<Pair<Int, BigFraction>>(cols.size)
         for ((column, weight) in ordered) {
             var coefficient = weight
