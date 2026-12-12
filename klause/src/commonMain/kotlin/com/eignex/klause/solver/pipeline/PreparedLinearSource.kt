@@ -5,6 +5,7 @@ import com.eignex.klause.factor.arithmetic.ExactLinearInterval
 import com.eignex.klause.factor.arithmetic.LinearIndicator
 import com.eignex.klause.factor.arithmetic.LinearIntervalIndicator
 import com.eignex.klause.ir.Factor
+import com.eignex.klause.ir.LinearSourceExtension
 import com.eignex.klause.ir.LinearSourceProblem
 import com.eignex.klause.ir.NumericAuthority
 import com.eignex.klause.ir.ObjectiveSense
@@ -13,16 +14,20 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.QuadraticSourceProblem
 import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceFormat
+import com.eignex.klause.ir.Term
 import com.eignex.klause.lowering.LinearSourceView
 import com.eignex.klause.lowering.lowerLinearSource
 import com.eignex.klause.lp.finiteRelaxationSupported
 import com.eignex.klause.solver.PreparedFactorProjections
+import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.toLinearObjective
 import com.eignex.klause.solver.result.LpStats
 import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
+import com.eignex.util.numbers.fitsLong
+import com.eignex.util.numbers.toLongExact
 
 internal class PreparedLinearSource(
     val view: LinearSourceView,
@@ -36,7 +41,25 @@ internal class PreparedLinearSource(
     val toleranceEnvelope: Boolean = false,
     val quadratic: QuadraticSourceProblem? = null,
     val functionReals: List<Pair<Int, Int>> = emptyList(),
-)
+) {
+    private val hasFunctionAuxiliaries = !quadratic?.functions.isNullOrEmpty() ||
+        view.source.extensions.any { it is LinearSourceExtension.NonzeroCount }
+
+    fun originalNumericalSample(sample: Sample): Sample {
+        if (!hasFunctionAuxiliaries) return sample
+        // Declarations use the leading IDs of each coordinate type, before selectors and lifted terms.
+        val integerCount = view.columns.count(Term::isInt)
+        val realCount = view.columns.size - integerCount
+        val exactInts = sample.exactInts?.take(integerCount)
+        val integers = when {
+            exactInts == null -> LongArray(integerCount, sample::intValue)
+            exactInts.all { it.fitsLong() } -> LongArray(integerCount) { exactInts[it].toLongExact() }
+            else -> LongArray(0)
+        }
+        return Sample(BooleanArray(0), integers, DoubleArray(realCount, sample::approximateRealValue),
+            sample.exactReals?.take(realCount), exactInts)
+    }
+}
 
 internal class IndependentLinearSourceChecks(
     val projections: PreparedFactorProjections,

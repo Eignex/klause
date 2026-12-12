@@ -5,6 +5,7 @@ import com.eignex.klause.formats.lp.Lp
 import com.eignex.klause.formats.mps.Mps
 import com.eignex.klause.formats.mps.mpsMagnitudes
 import com.eignex.klause.formats.mps.toLinearSourceProblem
+import com.eignex.klause.formats.mps.toQuadraticSourceProblem
 import com.eignex.klause.ir.FloatSemantics
 import com.eignex.klause.ir.LinearSourceIndicator
 import com.eignex.klause.ir.LinearSourceObjective
@@ -47,6 +48,46 @@ import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class LinearSourceExecutionTest {
+    @Test
+    fun `a numerical quadratic incumbent should omit zero norm selectors`() {
+        val source = Mps.parse(
+            """
+            NAME COUNTQ
+            ROWS
+             N OBJ
+            COLUMNS
+             MARK0 'MARKER' 'INTORG'
+             X OBJ 1
+             MARK1 'MARKER' 'INTEND'
+             N OBJ 1
+            BOUNDS
+             FX BND X 1
+             FX BND N 1
+            GENCONS
+             NORM 0 count
+              N
+              X
+            QUADOBJ
+             X X 2
+            ENDATA
+            """.trimIndent(),
+        ).toQuadraticSourceProblem()
+        val invocation = SourceSetup.prepare(SourceSetupRequest(
+            SourceAttachment(assertNotNull(source), ProblemSettings()), ExecutionOperation.OPTIMIZE, FiniteEngine.FIXED,
+        ))
+        val publications = ArrayList<SourceIncumbentPublication>()
+
+        SourceSetup.execute(
+            SourceExecutionRequest(invocation, polynomial = PolynomialTheoryParams(maximumWork = 100_000)),
+            SourceExecutionCallbacks(onLinearIncumbent = publications::add),
+        )
+
+        val sample = publications.last().sample
+        assertEquals(0, sample.numBoolVars)
+        assertEquals(1, sample.numIntVars)
+        assertEquals(1, sample.numRealVars)
+    }
+
     @Test
     fun `a numerical function incumbent should expose only its declared coordinates`() {
         val source = Lp.parse(

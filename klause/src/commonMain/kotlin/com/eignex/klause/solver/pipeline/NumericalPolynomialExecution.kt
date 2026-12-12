@@ -9,7 +9,6 @@ import com.eignex.klause.backtrack.CpSatisfactionTraversal
 import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.backtrack.SearchOutcome
 import com.eignex.klause.ir.OptimalityTolerance
-import com.eignex.klause.ir.Term
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.relaxation.NumericalEnvelopeInterval
 import com.eignex.klause.propagation.bake
@@ -207,17 +206,7 @@ private class NumericalPolynomialExecution(
         val dyadic = BigFraction.ofDouble(rounded) ?: return false
         val upper = if (dyadic < actual) rounded.nextUp() else rounded
         if (!upper.isFinite()) return false
-        val published = if (source.quadratic?.functions.isNullOrEmpty()) sample else {
-            val view = source.view
-            val integers = LongArray(view.sourceIntegerCoordinates.size) {
-                sample.intValue(view.sourceIntegerCoordinates[it])
-            }
-            val reals = DoubleArray(view.sourceRealCoordinates.size) {
-                sample.approximateRealValue(Term.realVar(view.sourceRealCoordinates[it]))
-            }
-            Sample(BooleanArray(0), integers, reals)
-        }
-        return accept(published, actual, upper)
+        return accept(source.originalNumericalSample(sample), actual, upper)
     }
 
     private fun accept(sample: Sample, actual: BigFraction, upper: Double): Boolean {
