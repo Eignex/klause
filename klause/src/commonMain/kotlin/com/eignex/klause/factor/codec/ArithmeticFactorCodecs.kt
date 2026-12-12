@@ -1,6 +1,7 @@
 package com.eignex.klause.factor.codec
 
 import com.eignex.klause.arithmetic.json.BigIntSerializer
+import com.eignex.klause.arithmetic.json.ExactRealBinarySerializer
 import com.eignex.klause.arithmetic.json.ExactRealValueSerializer
 import com.eignex.klause.arithmetic.real.ExactRealValue
 import com.eignex.klause.factor.arithmetic.Abs
@@ -22,6 +23,7 @@ import com.eignex.klause.factor.arithmetic.WideDivMod
 import com.eignex.klause.ir.SourceIntId
 import com.eignex.klause.ir.SourceRealId
 import com.eignex.util.numbers.BigInt
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
 // Integer operands are integer column ids and real operands real column ids unless a field says otherwise.
@@ -156,11 +158,31 @@ internal class ExactRealEqualityPayload(
     @Serializable(with = ExactRealValueSerializer::class) val value: ExactRealValue,
 )
 
+@Serializable
+@SerialName("com.eignex.klause.factor.codec.ExactRealEqualityPayload")
+private class BinaryExactRealEqualityPayload(
+    val real: Int,
+    @Serializable(with = ExactRealBinarySerializer::class) val value: ExactRealValue,
+)
+
+@Serializable
+private class BinaryContinuousProductPayload(
+    val a: Int,
+    val b: Int,
+    val result: Int,
+    val choiceOperand: Int? = null,
+    val choices: PresentCollection<DoubleArray>? = null,
+    val guards: PresentCollection<IntArray>? = null,
+)
+
 internal fun arithmeticFactorCodecs(): List<FactorCodec<*, *>> = listOf(
     factorCodec<ExactRealEquality, ExactRealEqualityPayload>(
         "exactRealEquality",
         { ExactRealEqualityPayload(it.id.index, it.value) },
         { ExactRealEquality(SourceRealId(it.real), it.value) },
+    ).withNonJsonPayload(
+        { BinaryExactRealEqualityPayload(it.real, it.value) },
+        { ExactRealEqualityPayload(it.real, it.value) },
     ),
     factorCodec<Product, ProductPayload>(
         "product",
@@ -186,6 +208,14 @@ internal fun arithmeticFactorCodecs(): List<FactorCodec<*, *>> = listOf(
         "continuousProduct",
         { it.payload() },
         { it.toProduct() },
+    ).withNonJsonPayload(
+        { p ->
+            BinaryContinuousProductPayload(
+                p.a, p.b, p.result, p.choiceOperand, p.choices?.let(::PresentCollection),
+                p.guards?.let(::PresentCollection),
+            )
+        },
+        { p -> ContinuousProductPayload(p.a, p.b, p.result, p.choiceOperand, p.choices?.elements, p.guards?.elements) },
     ),
     factorCodec<Abs, AbsPayload>("abs", { AbsPayload(it.operand, it.result) }, { Abs(it.operand, it.result) }),
     factorCodec<RealAbs, RealAbsPayload>(

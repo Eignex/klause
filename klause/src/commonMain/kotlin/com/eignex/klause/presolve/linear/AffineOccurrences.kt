@@ -19,6 +19,7 @@ import com.eignex.klause.presolve.linear.AffineSingletons.FOLD_ABSORB_CAP
 import com.eignex.klause.presolve.linear.AffineSingletons.FactorOcc
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.ScanMeter
+import com.eignex.klause.util.linearRowActivity
 import com.eignex.util.arrays.binarySearchInt
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
@@ -482,20 +483,27 @@ private fun domainBoundsOnTerms(ranges: ColumnRanges, c: AffineCandidate): List<
 // Extreme activity of the terms over their own ranges; null when unbounded or past Long. A redundant bound row
 // makes a fold that removes one equality leave two rows behind, so rows are skipped when provably implied.
 private fun termActivity(ranges: ColumnRanges, c: AffineCandidate, upper: Boolean): Long? {
-    var total = 0L
-    try {
-        for (k in c.termVars.indices) {
-            val v = c.termVars[k]
-            val a = c.termCoeffs[k]
-            if (a == 0L) continue
-            val takeUpper = (a > 0L) == upper
-            if (if (takeUpper) !ranges.hasUpper(v) else !ranges.hasLower(v)) return null
-            total = addExact(total, mulExact(a, if (takeUpper) ranges.max(v) else ranges.min(v)))
+    return try {
+        val activity: Long = linearRowActivity(
+            c.termVars.size, 0L, maximum = upper,
+            coefficient = { c.termCoeffs[it] },
+            bound = { index, takeUpper ->
+                val variable = c.termVars[index]
+                if (takeUpper) {
+                    if (!ranges.hasUpper(variable)) return null
+                    ranges.max(variable)
+                } else {
+                    if (!ranges.hasLower(variable)) return null
+                    ranges.min(variable)
+                }
+            },
+        ) { total, coefficient, endpoint ->
+            addExact(total, mulExact(coefficient, endpoint))
         }
+        activity
     } catch (_: CheckedLongOverflowException) {
-        return null
+        null
     }
-    return total
 }
 private fun affineFoldRow(factor: Factor?, reified: Boolean): LinearRow? {
     if (reified && factor is ReifiedLinear) {

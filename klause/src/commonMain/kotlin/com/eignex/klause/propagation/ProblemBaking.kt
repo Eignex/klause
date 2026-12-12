@@ -43,17 +43,19 @@ fun Problem.bake(selection: PreparedFactorProjections, cancellation: ExecutionCo
     return bakeSelected(selection.providers, cancellation, selection)
 }
 
+internal fun BakedProblem.reusesBake(
+    providers: FactorProjectionProviders?,
+    selection: PreparedFactorProjections?,
+): Boolean = (selection == null && (providers == null || projectionProviders === providers)) ||
+    (selection != null && selection === factorProjections) ||
+    (projectionProviders == null && providers === FactorProjectionProviders.Default)
+
 private fun Problem.bakeSelected(
     providers: FactorProjectionProviders?,
     cancellation: ExecutionControl,
     selection: PreparedFactorProjections?,
 ): BakedProblem {
-    if (this is BakedProblem) {
-        if (selection == null && (providers == null || projectionProviders === providers)) return this
-        if ((selection != null && selection === factorProjections) ||
-            (projectionProviders == null && providers === FactorProjectionProviders.Default)
-        ) return this
-    }
+    if (this is BakedProblem && reusesBake(providers, selection)) return this
     return BakedProblem(
         settings = this.settings,
         semantics = this.semantics,
