@@ -901,7 +901,7 @@ class Portfolio(
         val probeFraction: Double = 1.0,
         val preparationRevisit: Boolean = false,
         val segment: Long = 0L,
-        private val decisionReserve: Long? = null,
+        val decisionReserve: Long? = null,
     ) {
         // A negative allowance leaves the bound to the run's token.
         val handleNodes: Long get() = if (whole) -1L else sliceWork
@@ -1131,6 +1131,7 @@ class Portfolio(
         fun recordAcceptedImprovement(claim: Claim) {
             hasAcceptedImprovement = true
             val budget = continuationBudget ?: return
+            onProgress?.invoke(PortfolioEvent.IncumbentDecision(claim.segment, claim.arm, budget.spent))
             decisionContinuation = null
             claim.continuationCeiling = (budget.decisionsLeft() * (1.0 - improvementProofShare)).toLong()
         }
@@ -1626,6 +1627,11 @@ class Portfolio(
             recorded[arm] = true
             progressLog.record(settled, claim.checkingNanos)
             onProgress?.invoke(PortfolioEvent.Progressed(settled))
+            if (onProgress != null && continuationBudget != null) {
+                onProgress.invoke(PortfolioEvent.DecisionLedger(claim.segment, arm, workers[arm].label,
+                    claim.handleNodes, claim.decisionStart, continuationBudget.spent, continuationBudget.limit,
+                    claim.decisionReserve))
+            }
             val reward = if (failed || claim.fault != null) {
                 (scopedReward as? SourceRateReward)?.reward(settled)
                 0.0
