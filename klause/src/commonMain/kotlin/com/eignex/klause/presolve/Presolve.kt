@@ -156,7 +156,8 @@ object Presolve {
         problem: Problem,
         objectiveIntVars: Set<Int>,
         cancellation: ExecutionControl,
-    ): SourceDelta = SingletonInequalityProjection.projectSource(problem, objectiveIntVars, cancellation)
+        occurrences: PresolveOccurrenceIndex? = null,
+    ): SourceDelta = SingletonInequalityProjection.projectSource(problem, objectiveIntVars, cancellation, occurrences)
 
     /** Per-factor structural self-reduction via `Factor.structuralReduce`.
      *  See [StructuralReduction]. */
@@ -192,8 +193,10 @@ object Presolve {
         cancellation: ExecutionControl,
         keepBinary: Boolean,
         objectiveIntVars: Set<Int>,
-    ): SourceDelta =
-        ComparisonClauseFold.foldSource(problem, objectiveBoolVars, cancellation, keepBinary, objectiveIntVars)
+        occurrences: PresolveOccurrenceIndex? = null,
+    ): SourceDelta = ComparisonClauseFold.foldSource(
+        problem, objectiveBoolVars, cancellation, keepBinary, objectiveIntVars, occurrences,
+    )
 
     /** Maximal at-most-one cliques (Lit-encoded, at most one satisfied) recognised from [problem]'s
      *  factors — including those implied by pseudo-Boolean knapsacks — and grown into maximal cliques,

@@ -148,6 +148,7 @@ object Presolver {
             var changed = 0L
             val entrySize = PresolveEntrySize(ctx.presolveBudget)
             val booleanPins = PresolveBooleanPins()
+            var sourceOccurrences: SourcePresolveOccurrences? = null
             var parityInputs: ParityInputRevision? = null
             val linearInputs = LinkedHashMap<PresolvePass, LinearInputRevision>()
 
@@ -177,7 +178,7 @@ object Presolver {
                     invocation.recordEntries(units)
                     token.charge(pass.baseWorkWeight * units)
                     if (token.presolveStopped()) return@observeRoundPass PassOutcome.UNCHANGED
-                    val delta = pass.applySource(current, ctx.withCancellation(token))
+                    val delta = applySource(pass, token) ?: return@observeRoundPass PassOutcome.UNCHANGED
                     if (delta.infeasible) return@observeRoundPass PassOutcome.INFEASIBLE
                     if (delta.isEmpty) {
                         trackAfterCompletedMiss(pass, invocation) { inputRevision(pass) }
@@ -203,12 +204,22 @@ object Presolver {
                         )
                     }
                     current = current.withSourcePassDelta(delta) ?: return@observeRoundPass PassOutcome.INFEASIBLE
+                    if (sourceOccurrences?.apply(delta, token) == false) sourceOccurrences = null
                     ctx = ctx.withObjective(delta.objective)
                     booleanPins.record(invocation, delta.addedFactors, entrySize::isBooleanPinned)
                     if (!delta.rebuild.isEmpty) rebuilds.add(delta.rebuild)
                     changed += delta.droppedIndices.size + delta.addedFactors.size + narrowed
                     PassOutcome.CHANGED
                 }
+            }
+
+            fun applySource(pass: PresolvePass, token: ExecutionControl): SourceDelta? {
+                val context = ctx.withCancellation(token)
+                if (!pass.usesSourceOccurrences) return pass.applySource(current, context)
+                val occurrences = sourceOccurrences ?: SourcePresolveOccurrences.build(current, token)
+                    ?.also { sourceOccurrences = it }
+                    ?: return null
+                return pass.applyIndexedSource(current, context, occurrences.index)
             }
 
             override fun complexity(): Long = current.factors.size.toLong()
