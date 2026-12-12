@@ -80,6 +80,49 @@ class AmplNlTest {
     }
 
     @Test
+    fun `a constant offset should not widen the relative tolerance of a numerical NL row`() {
+        val source = assertNotNull(AmplNl.parse(
+            """
+            g3 1 1 0
+             1 2 0 0 0
+             1 0
+             0 0
+             1 0 0
+             0 0 0 1
+             0 0 0 1 0
+             1 0
+             0 0
+             0 0 0 0 0
+            C0
+            n1000000
+            C1
+            o5
+            v0
+            n2
+            r
+            1 1000000
+            1 4
+            b
+            4 1
+            k0
+            J0 1
+            0 1
+            """.trimIndent(),
+            SemanticOverrides(feasibilityTolerance = SourceTolerance(
+                absolute = SemanticRational.ZERO, relative = SemanticRational.of(bigIntOf(1), bigIntOf(1000)),
+            )),
+        ).toNumericalPolynomialSource())
+        val invocation = SourceSetup.prepare(SourceSetupRequest(
+            SourceAttachment(source, ProblemSettings()), ExecutionOperation.SATISFY, FiniteEngine.BACKTRACK,
+        ))
+        val point = Sample(booleanArrayOf(), longArrayOf(1L))
+
+        val result = assertNotNull(invocation.linearSource).check(point, ExecutionControl.Never)
+
+        assertEquals(LinearSourceCheck.Rejected, result)
+    }
+
+    @Test
     fun `numerical polynomial lifting should observe cancellation`() {
         val model = AmplNl.parse(
             """
