@@ -53,7 +53,9 @@ Euclidean norms use the shared quadratic lifting. The result tolerance
 compares the declared result with the evaluated function. A Euclidean norm
 links a nonnegative coordinate to the sum of input squares before applying
 the result band. Witness checks compare the sum of squares with the squared
-endpoints of the admissible intervals.
+endpoints of the admissible intervals. A rejected numerical candidate can
+move a real result toward its working function value and qualify the new
+point against the original source.
 Exact general functions, including Euclidean norms, use the
 [real-function theory](19-nonlinear-arithmetic.md#transcendental-real-arithmetic).
 The shared function source retains the ordinary LP or MPS factor view.

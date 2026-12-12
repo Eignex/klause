@@ -11,7 +11,7 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 
 class EuclideanNormSourceValidationTest {
-    private val norm = SourceEuclideanNorm(2, listOf(0, 1))
+    private val norm = SourceEuclideanNorm(2, 3, listOf(0, 1))
 
     @Test
     fun `a Euclidean norm should accept the relative result boundary`() {

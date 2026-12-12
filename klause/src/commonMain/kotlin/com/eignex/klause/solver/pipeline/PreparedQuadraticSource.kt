@@ -2,6 +2,7 @@ package com.eignex.klause.solver.pipeline
 
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.QuadraticSourceProblem
+import com.eignex.klause.ir.Term
 import com.eignex.klause.lowering.lowerQuadraticSource
 import com.eignex.klause.solver.objective.toLinearObjective
 import com.eignex.klause.solver.result.LpStats
@@ -22,10 +23,16 @@ internal fun prepareNumericalQuadraticSource(
     val source = quadratic.linearized
     val bands = quadratic.working.numericalSourceBands(source, stop) ?: return interrupted()
     val lowered = lowerQuadraticSource(quadratic, bands, request.source.settings, stop) ?: return interrupted()
+    val functionReals = quadratic.functions.mapNotNull { function ->
+        stop.charge(1L)
+        if (stop()) return interrupted()
+        val result = lowered.columns[function.result]
+        if (Term.isReal(result)) Term.realVar(result) to Term.realVar(lowered.columns[function.expected]) else null
+    }
     val view = lowered.retainOriginalSource(source, quadratic.originalColumnCount)
     val objective = view.objective?.toLinearObjective()
     val prepared = PreparedLinearSource(view, objective, claimsCoverTolerance = false,
-        acceptedObjectiveBound = null, quadratic = quadratic)
+        acceptedObjectiveBound = null, quadratic = quadratic, functionReals = functionReals)
     if (!view.model.finiteRowsSupported(exactIntegerRows = true)) {
         return SourceRouteSelection(request, SourceProblemRoute.NativeFormula(null, TerminationReason.Unsupported),
             stop, prepared)

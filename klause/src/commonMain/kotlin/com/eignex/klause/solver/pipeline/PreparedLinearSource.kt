@@ -35,6 +35,7 @@ internal class PreparedLinearSource(
     val acceptedModelExact: Boolean = false,
     val toleranceEnvelope: Boolean = false,
     val quadratic: QuadraticSourceProblem? = null,
+    val functionReals: List<Pair<Int, Int>> = emptyList(),
 )
 
 internal class IndependentLinearSourceChecks(

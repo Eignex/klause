@@ -171,6 +171,29 @@ class MipFunctionsModeTest {
     }
 
     @Test
+    fun `a numerical LP norm should recover a point inside narrow source bands`() {
+        val output = solveNumerical(
+            ".lp",
+            """
+            Subject To
+            Bounds
+                x = 1
+                y = -1
+                n = 1.414214
+            General Constraints
+                n = NORM ( 2 ) ( x, y )
+            Generals
+                x y
+            End
+            """.trimIndent(),
+            "--source-absolute-tolerance", "0.000001",
+            "--param", "nra-work-limit=100000",
+        )
+
+        assertTrue("s SATISFIABLE" in output.lines(), output)
+    }
+
+    @Test
     fun `a numerical LP zero norm should count a negative real coordinate`() {
         val output = solveNumerical(
             ".lp",
