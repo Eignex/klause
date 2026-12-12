@@ -302,11 +302,26 @@ internal class LpCheckedDirectionalHistory(
             else -> return
         }
         initializedParent = anchor
+        val beforeComparison = probeWork
+        val priorPaid = paidParent
+        if (retainDeductions && missing != LpProbeDirections.BOTH && priorPaid?.variable == variable &&
+            adjacentBound(priorPaid.bound, history.parentBound) &&
+            history.hasRecentDirection(variable, missing == LpProbeDirections.UP, priorPaid.anchor)
+        ) {
+            val comparisonAllowance = minOf(allowance, probeAllowance(engine))
+            val cancellation = engine.params.cancellation or ExecutionControl { engine.lpWorkAllowanceSpent() }
+            if (sameEffectiveParent(priorPaid.model, state.model, comparisonAllowance, cancellation) && !cancellation()) {
+                report("PROBE_REPEATED_EFFECTIVE_PARENT_" + missing.name)
+                return
+            }
+        }
+        val remaining = allowance - (probeWork - beforeComparison)
+        if (remaining < MIN_WORK || engine.params.cancellation()) return
         val split = floor(value).toLong()
         report("PROBE_OFFER_" + missing.name)
         val beforeCheck = probeWork
         val checked = engine.checkNumericalBranch(
-            current.model, column, split, allowance, missing, retainDeductions,
+            current.model, column, split, remaining, missing, retainDeductions,
         ) { metrics ->
             probeWork += metrics.work
             metrics.decline?.let { report("PROBE_DECLINE_" + it.name) }
@@ -326,7 +341,7 @@ internal class LpCheckedDirectionalHistory(
         if (missing != LpProbeDirections.BOTH && previous?.variable != variable) return
         val latest = PaidParent(variable, anchor, state.model, history.parentBound)
         if (previous != null && previous.variable == variable) {
-            paidTransition = PaidTransition(previous, latest, missing, allowance - (probeWork - beforeCheck))
+            paidTransition = PaidTransition(previous, latest, missing, remaining - (probeWork - beforeCheck))
         }
         if (missing == LpProbeDirections.BOTH) paidParent = latest
     }
@@ -339,8 +354,7 @@ internal class LpCheckedDirectionalHistory(
             pair.latest.anchor !== current.model.exactState?.boundSnapshotIdentity ||
             !history.usesPair(variable, pair.previous.anchor, pair.latest.anchor, pair.directions)
         ) return false
-        val bound = pair.latest.bound
-        if (pair.previous.bound < bound.nextDown() || pair.previous.bound > bound.nextUp()) return false
+        if (!adjacentBound(pair.previous.bound, pair.latest.bound)) return false
         val allowance = minOf(pair.remainingWork, probeAllowance(engine))
         val cancellation = engine.params.cancellation or ExecutionControl { engine.lpWorkAllowanceSpent() }
         if (!sameEffectiveParent(pair.previous.model, pair.latest.model, allowance, cancellation)) return false
@@ -355,6 +369,9 @@ internal class LpCheckedDirectionalHistory(
         if (pair.directions != LpProbeDirections.BOTH) report("SIDE_DUPLICATE_EFFECTIVE_PARENT_" + pair.directions.name)
         return true
     }
+
+    private fun adjacentBound(previous: Double, latest: Double): Boolean =
+        previous >= latest.nextDown() && previous <= latest.nextUp()
 
     private fun sameEffectiveParent(
         previous: ExactLpModel, model: ExactLpModel, allowance: Long, cancellation: ExecutionControl,
