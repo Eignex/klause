@@ -634,6 +634,7 @@ internal class ResumableMinimize(
             branching = CpBranching.None,
         ).also {
             it.conflictStats = sink.ca
+            it.useClauseForIntegerCascade = solver.scopeFirstIntegerRow && !rebindable && params.integerRowAdmission
             resources.own(AutoCloseable {
                 if (this@ResumableMinimize::run.isInitialized) {
                     run.releasePendingPropagation()

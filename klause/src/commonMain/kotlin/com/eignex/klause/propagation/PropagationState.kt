@@ -303,6 +303,7 @@ class PropagationState private constructor(
     internal var integerRowMixedModelBlockSkips = 0L
     internal var integerRowProbeSkips = 0L
     internal var integerRowAdmissionsDeclined = 0L
+    internal var integerCascadeClauseFallbacks = 0L
     internal var integerRowAnalysisWork = 0L
     internal var integerRowRetainedSeedUses = 0L
     internal var integerRowRetainedEndpointUses = 0L
