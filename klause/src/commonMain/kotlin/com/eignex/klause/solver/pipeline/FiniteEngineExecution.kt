@@ -29,7 +29,6 @@ import com.eignex.klause.portfolio.EngineMix
 import com.eignex.klause.portfolio.Kind
 import com.eignex.klause.portfolio.LeafRealCompletion
 import com.eignex.klause.portfolio.LocalSearchCatalog
-import com.eignex.klause.portfolio.PortfolioIncumbents
 import com.eignex.klause.portfolio.PortfolioScenario
 import com.eignex.klause.portfolio.PortfolioStartup
 import com.eignex.klause.portfolio.capLp
@@ -696,11 +695,10 @@ private fun executePortfolio(
                 callbacks.onImprovement(improvement.toFiniteImprovement(tourSeed?.elapsed ?: Duration.ZERO))
                 streamed++
             }
-            val result = when {
-                tourSeed != null -> it.minimize(request.cancellation, onImprovement, tourSeed.incumbents)
-                request.componentStartup != null -> it.minimize(request.cancellation, onImprovement,
-                    PortfolioIncumbents.exact(requireNotNull(request.objective)), startup = request.componentStartup)
-                else -> it.minimize(request.cancellation, onImprovement)
+            val result = if (tourSeed == null) {
+                it.minimize(request.cancellation, onImprovement, startup = request.componentStartup)
+            } else {
+                it.minimize(request.cancellation, onImprovement, tourSeed.incumbents)
             }
             executePortfolioOptimize(result, streamed, callbacks, start, tourSeed)
         } else {

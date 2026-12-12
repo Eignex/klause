@@ -186,12 +186,18 @@ internal class PortfolioInvocation(
     override fun minimize(
         cancellation: ExecutionControl,
         onImprovement: ((AttributedImprovement) -> Unit)?,
+    ): MinimizeResult = minimize(cancellation, onImprovement, startup = null)
+
+    fun minimize(
+        cancellation: ExecutionControl,
+        onImprovement: ((AttributedImprovement) -> Unit)?,
+        startup: PortfolioStartup?,
     ): MinimizeResult {
         check(!closed) { "portfolio invocation is closed" }
         val incumbents = optimizationIncumbents
-        val result = if (incumbents == null) portfolio.minimize(controls.cancellation
-            .includingStop( cancellation), onImprovement)
-        else portfolio.minimize(controls.cancellation.includingStop( cancellation), onImprovement, incumbents)
+        val stop = controls.cancellation.includingStop(cancellation)
+        val result = if (incumbents == null) portfolio.minimize(stop, onImprovement, startup)
+        else portfolio.minimize(stop, onImprovement, incumbents, startup = startup)
         return withPreparationStats(result)
     }
 

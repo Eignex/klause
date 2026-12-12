@@ -21,6 +21,7 @@ import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.engine.LpZeroObjectivePricing
 import com.eignex.klause.presolve.PresolveBudget
 import com.eignex.klause.presolve.PresolveConfig
+import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.objective.LinearObjective
@@ -65,8 +66,8 @@ class FiniteComponentIncumbentTest : RuntimeInitializedTest() {
             ReifiedLinear(1, longArrayOf(1), intArrayOf(1), LinearOp.GE, 3),
         )
         val problem = Problem.of(6, 2, Array(2) { IntDomain(0, 5) }, factors).bake()
-        val trial = FiniteComponentIncumbent(problem, objective, LpSolveContext.Production,
-            PresolveBudget(20_000_000L), NodeBudget(100L), 1L, ExecutionControl.Never)
+        val budget = PresolveBudget(20_000_000L)
+        val trial = trial(problem, budget, objective)
 
         val point = trial.offer { _, _ -> true }?.sample
 
@@ -91,8 +92,7 @@ class FiniteComponentIncumbentTest : RuntimeInitializedTest() {
     fun `an improving component preserves the other incumbent coordinates`() {
         val objective = LinearObjective(intCoefficients = longArrayOf(2, 1, 3, 3, 5, -3), constant = 7L)
         val problem = Problem.of(0, domains.size, domains, rows).bake()
-        val trial = FiniteComponentIncumbent(problem, objective, LpSolveContext.Production,
-            PresolveBudget(20_000_000L), NodeBudget(100L), 1L, ExecutionControl.Never)
+        val trial = trial(problem, PresolveBudget(20_000_000L), objective)
         val incumbent = Sample(booleanArrayOf(), longArrayOf(4, 0, 2, 3, 3, 6))
 
         val point = assertNotNull(trial.offer(incumbent) { _, _ -> true }?.sample)
@@ -118,8 +118,7 @@ class FiniteComponentIncumbentTest : RuntimeInitializedTest() {
         val problem = Problem.of(0, 2 * blocks, Array(2 * blocks) { IntDomain(0, 4) }, rows).bake()
         val objective = LinearObjective(intCoefficients = LongArray(2 * blocks) { 1L })
         val budget = PresolveBudget(2_000_000L)
-        val trial = FiniteComponentIncumbent(problem, objective, LpSolveContext.Production,
-            budget, NodeBudget(100L), 1L, ExecutionControl.Never)
+        val trial = trial(problem, budget, objective)
         val incumbent = Sample(booleanArrayOf(), LongArray(2 * blocks) { 2L })
 
         trial.offer(incumbent) { _, _ -> true }
@@ -129,21 +128,22 @@ class FiniteComponentIncumbentTest : RuntimeInitializedTest() {
     }
 
     @Test
-    fun `a finite reader joining the blocks prevents a component offer`() {
-        val trial = trial(rows + AllDifferent(intArrayOf(0, 2)))
+    fun `a finite reader joining the blocks declines component admission`() {
+        val problem = Problem.of(0, domains.size, domains, rows + AllDifferent(intArrayOf(0, 2))).bake()
 
-        val point = trial.offer { _, _ -> true }?.sample
+        val layout = layout(problem, PresolveBudget(20_000_000L))
 
-        assertNull(point)
+        assertNull(layout)
     }
 
     @Test
     fun `a block owning most factors and active columns declines independent search`() {
-        val trial = trial(rows + Linear(longArrayOf(1, 1), intArrayOf(0, 5), LinearOp.GE, 2))
+        val problem = Problem.of(0, domains.size, domains,
+            rows + Linear(longArrayOf(1, 1), intArrayOf(0, 5), LinearOp.GE, 2)).bake()
 
-        val point = trial.offer { _, _ -> true }?.sample
+        val layout = layout(problem, PresolveBudget(20_000_000L))
 
-        assertNull(point)
+        assertNull(layout)
     }
 
     @Test
@@ -250,8 +250,14 @@ class FiniteComponentIncumbentTest : RuntimeInitializedTest() {
     private fun trial(
         factors: List<Factor>,
         budget: PresolveBudget = PresolveBudget(20_000_000L),
-    ): FiniteComponentIncumbent = FiniteComponentIncumbent(
-        Problem.of(0, domains.size, domains, factors).bake(), objective, LpSolveContext.Production,
-        budget, NodeBudget(100L), 1L, ExecutionControl.Never,
+    ): FiniteComponentIncumbent = trial(Problem.of(0, domains.size, domains, factors).bake(), budget, objective)
+
+    private fun trial(problem: BakedProblem, budget: PresolveBudget, objective: LinearObjective) = FiniteComponentIncumbent(
+        assertNotNull(layout(problem, budget)), objective, LpSolveContext.Production, budget, NodeBudget(100L),
+        1L, ExecutionControl.Never,
+    )
+
+    private fun layout(problem: BakedProblem, budget: PresolveBudget) = FiniteComponentLayout.admit(
+        problem, budget, FiniteComponentIncumbent.workAllowance(budget), ExecutionControl.Never,
     )
 }
