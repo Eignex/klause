@@ -1,5 +1,6 @@
 package com.eignex.klause.presolve.structural
 
+import com.eignex.klause.factor.arithmetic.ExactLinear
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.bool.Clause
@@ -349,6 +350,27 @@ class RedundantConstraintsTest {
 
         assertFalse(delta.infeasible)
         assertTrue(delta.isEmpty)
+    }
+
+    @Test
+    fun `true constant rows should retain distinct authored bounds`() {
+        val first = ExactLinear.of(intArrayOf(), emptyList(), LinearOp.LE, BigFraction.ONE)
+        val second = ExactLinear.of(intArrayOf(), emptyList(), LinearOp.LE, BigFraction.ofLong(2))
+        val problem = Problem(0, 0, emptyArray(), listOf(first, second, first))
+
+        val delta = Presolve.removeRedundantSourceConstraints(problem, ExecutionControl.Never)
+
+        assertEquals(listOf(2), delta.droppedIndices.toList())
+    }
+
+    @Test
+    fun `a false constant row should refute during subsumption`() {
+        val row = ExactLinear.of(intArrayOf(), emptyList(), LinearOp.GE, BigFraction.ONE)
+        val problem = Problem(0, 0, emptyArray(), listOf(row))
+
+        val delta = Presolve.removeRedundantSourceConstraints(problem, ExecutionControl.Never)
+
+        assertTrue(delta.infeasible)
     }
 
     @Test
