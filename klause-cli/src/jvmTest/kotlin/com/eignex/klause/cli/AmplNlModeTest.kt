@@ -73,7 +73,7 @@ class AmplNlModeTest {
                 v0
                 n2
                 L0
-                o28
+                o23
                 v0
                 n1
                 r
@@ -92,8 +92,7 @@ class AmplNlModeTest {
             assertEquals(0, runCli(arrayOf("--exact", "-p", "1", "-e", "cp", file.absolutePath)))
         }
 
-        assertTrue("s SATISFIABLE" in output.lines(), output)
-        assertTrue("v x0=2" in output.lines(), output)
+        assertTrue("s UNSATISFIABLE" in output.lines(), output)
     }
 
     @Test

@@ -67,14 +67,14 @@ internal class NlReader(private val lines: NlLines, private val semantics: Effec
 
     private fun capture(): AmplNlModel {
         val variables = variableBounds ?: if (header.variables == 0) emptyList() else
-            throw AmplNlFormatException("missing variable bounds")
+            nlFormatError("missing variable bounds")
         val bounds = rowBounds ?: if (header.rows == 0) emptyList() else
-            throw AmplNlFormatException("missing row bounds")
+            nlFormatError("missing row bounds")
         if (jacobian.values.sumOf { it.size.toLong() } != header.jacobianEntries) {
-            throw AmplNlFormatException("Jacobian entry count does not match the header")
+            nlFormatError("Jacobian entry count does not match the header")
         }
         if (gradient.orEmpty().size.toLong() != header.gradientEntries) {
-            throw AmplNlFormatException("objective gradient count does not match the header")
+            nlFormatError("objective gradient count does not match the header")
         }
         val binaryColumns = header.binaryColumns.toSet()
         val declarations = variables.mapIndexed { index, range ->
@@ -95,7 +95,7 @@ internal class NlReader(private val lines: NlLines, private val semantics: Effec
                 range.lower?.let { (it - offset).semantic() }, range.upper?.let { (it - offset).semantic() })
         }
         val objective = if (header.objectives == 0) null else {
-            val sense = objectiveSense ?: throw AmplNlFormatException("missing objective definition")
+            val sense = objectiveSense ?: nlFormatError("missing objective definition")
             val constant = requireNotNull(rational(requireNotNull(objectiveExpression)))
             LinearSourceObjective(gradient.orEmpty(), constant.semantic(), sense)
         }
@@ -138,7 +138,6 @@ internal class NlReader(private val lines: NlLines, private val semantics: Effec
         return bounds
     }
 
-
     private fun capturePolynomial(
         declarations: List<LinearSourceVariable>,
         bounds: List<NlBounds>,
@@ -156,18 +155,18 @@ internal class NlReader(private val lines: NlLines, private val semantics: Effec
 
     private fun validateExpressions() {
         if (logical.size != header.logicalRows) {
-            throw AmplNlFormatException("logical row count does not match the header")
+            nlFormatError("logical row count does not match the header")
         }
         if (common.size != header.commonExpressions) {
-            throw AmplNlFormatException("common expression count does not match the header")
+            nlFormatError("common expression count does not match the header")
         }
         if (header.objectives != 0 && objectiveExpression == null) {
-            throw AmplNlFormatException("missing objective definition")
+            nlFormatError("missing objective definition")
         }
         if (header.affine && (bodies.values.any { rational(it) == null } ||
                 objectiveExpression?.let { rational(it) == null } == true)
         ) {
-            throw AmplNlFormatException("nonconstant expression in an affine NL model")
+            nlFormatError("nonconstant expression in an affine NL model")
         }
     }
 
@@ -252,7 +251,11 @@ internal class NlReader(private val lines: NlLines, private val semantics: Effec
         hasColumnCounts = true
         val count = record.fields.first().substring(1).toIntOrNull()
         if (count != header.variables - 1 || count < 0) record.error("invalid Jacobian column count")
-        repeat(count) { lines.read("Jacobian column size").also { it.size(1); it.count(0) } }
+        repeat(count) {
+            val size = lines.read("Jacobian column size")
+            size.size(1)
+            size.count(0)
+        }
     }
 
     private fun readGuess(record: NlLine) {
@@ -303,3 +306,5 @@ internal data class NlComplementarity(val column: Int, val lower: Boolean, val u
 private fun BigFraction.semantic(): SemanticRational = SemanticRational.of(num, den)
 
 private val ADVISORY_SUFFIXES = setOf("priority", "direction", "sstatus")
+
+private fun nlFormatError(message: String): Nothing = throw AmplNlFormatException(message)
