@@ -50,6 +50,35 @@ import kotlin.test.assertTrue
 
 class LinearSourceExecutionTest {
     @Test
+    fun `a fixed zero should not contribute to a numerical nonzero count`() {
+        val source = Lp.parse(
+            """
+            Subject To
+            Bounds
+                x = 0
+                n = 1
+            General Constraints
+                n = NORM ( 0 ) ( x )
+            Generals
+                n
+            End
+            """.trimIndent(),
+            SemanticOverrides(feasibilityTolerance = SourceTolerance(
+                absolute = SemanticRational.ZERO,
+                relative = SemanticRational.of(BIG_ONE, bigIntOf(16)),
+            )),
+        ).source
+        val invocation = SourceSetup.prepare(SourceSetupRequest(
+            SourceAttachment(source, ProblemSettings()), ExecutionOperation.SATISFY, FiniteEngine.BACKTRACK,
+        ))
+
+        val result = SourceSetup.execute(SourceExecutionRequest(invocation, ExecutionOptions(),
+            nodeBudget = NodeBudget(100)))
+
+        assertEquals(LinearSourceConclusion.UNSATISFIABLE, result.linearSource?.conclusion)
+    }
+
+    @Test
     fun `a fractional LP power should accept the relative result limit`() {
         val source = Lp.parse(
             """

@@ -45,7 +45,8 @@ to the sum of the magnitudes of the reported result and the expected value.
 Relative tolerance selects a linear band around the expected value. The
 one-norm sums auxiliary absolute values before applying its source tolerance.
 The zero norm counts coordinates whose values differ from zero and applies the
-same band to the count.
+same band to the count. With zero absolute tolerance, an operand whose bounds
+are both zero contributes zero to the count.
 
 Piecewise-linear general constraints use one branch per segment and preserve
 extrapolation beyond the outer points. Repeated interior breakpoints admit each

@@ -9,12 +9,33 @@ import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.LinearSourceExtension
+import com.eignex.klause.ir.LinearSourceProblem
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.ir.Term
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
+
+internal fun LinearSourceProblem.extensionsWithFixedZeroCounts(stop: ExecutionControl): List<LinearSourceExtension>? {
+    val absolute = semantics.effective.feasibilityTolerance?.absolute ?: SemanticRational.ZERO
+    if (extensions.isEmpty() || absolute != SemanticRational.ZERO) return extensions
+    return extensions.map { extension ->
+        stop.charge(1L)
+        if (stop()) return null
+        if (extension !is LinearSourceExtension.NonzeroCount) return@map extension
+        val operands = extension.operands.filter { column ->
+            stop.charge(1L)
+            if (stop()) return null
+            val variable = variableValues[column]
+            // Relative declaration tolerance leaves a zero endpoint at zero.
+            variable.lower != SemanticRational.ZERO || variable.upper != SemanticRational.ZERO
+        }
+        if (operands.size == extension.operands.size) extension else {
+            LinearSourceExtension.NonzeroCount(extension.result, operands)
+        }
+    }
+}
 
 internal fun LinearSourceExtension.auxiliaryReals(tolerance: LinearExtensionTolerance): Int = when (this) {
     is LinearSourceExtension.AbsoluteSum -> when {

@@ -59,7 +59,8 @@ internal fun lowerLinearSource(
     val integralBounds = if (allowIntegralRealBounds) {
         source.integralRealBounds(stop) ?: return null
     } else arrayOfNulls(source.variableValues.size)
-    val extensions = if (hardExtensions.isEmpty()) source.extensions else source.extensions + hardExtensions
+    val sourceExtensions = source.extensionsWithFixedZeroCounts(stop) ?: return null
+    val extensions = if (hardExtensions.isEmpty()) sourceExtensions else sourceExtensions + hardExtensions
     val floating = numerical && extensions.isEmpty() && source.variableValues.none { it.integer } &&
         integralBounds.all { it == null } &&
         source.canProjectToDouble(stop)
