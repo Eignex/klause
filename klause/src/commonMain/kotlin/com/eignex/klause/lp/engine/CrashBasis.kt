@@ -266,6 +266,9 @@ internal fun forwardFeasibilityCrashBasis(
 
     val projected = initialRhs.copyOf()
     val locked = BooleanArray(model.m)
+    val visited = BooleanArray(model.n)
+    val selectedRows = IntArray(minOf(model.m, model.n))
+    val selectedCoefficients = DoubleArray(selectedRows.size)
     val order = argsortByIntKey(model.n) { columnPointers[it + 1] - columnPointers[it] }
     val rows = view.rowIdx
     val values = view.colVal
@@ -279,6 +282,7 @@ internal fun forwardFeasibilityCrashBasis(
         val end = columnPointers[column + 1]
         val degree = end - start
         if (!charge(2L * degree + 1L)) break
+        visited[column] = true
         var largest = 0.0
         var originalViolations = 0
         for (entry in start until end) {
@@ -293,6 +297,7 @@ internal fun forwardFeasibilityCrashBasis(
         var bestRow = -1
         var bestGain = 0
         var bestMagnitude = 0.0
+        var bestCoefficient = 0.0
         var bestDelta = 0.0
         var bestUpper = false
         moves@ for (entry in start until end) {
@@ -319,6 +324,7 @@ internal fun forwardFeasibilityCrashBasis(
                 bestRow = row
                 bestGain = gain
                 bestMagnitude = magnitude
+                bestCoefficient = value
                 bestDelta = delta
                 bestUpper = upperSide
             }
@@ -338,9 +344,16 @@ internal fun forwardFeasibilityCrashBasis(
             bestUpper -> VarStatus.AT_UPPER
             else -> VarStatus.AT_LOWER
         }
+        selectedRows[selected] = bestRow
+        selectedCoefficients[selected] = bestCoefficient
+        structuralSeat[column] += bestDelta
         selected++
     }
     if (cancellation()) return result(decline = CrashBasisDecline.CANCELLED)
+    observeForwardOpening(
+        view, cancellation, tolerance, initialRhs, projected, lower, upper, eligible, visited, structuralSeat,
+        status, locked, headings, selectedRows, selectedCoefficients, selected, work, workLimit, limited, addColumn,
+    )
     if (selected == 0) {
         val decline = if (limited) CrashBasisDecline.RESOURCE_LIMIT else CrashBasisDecline.NO_STRUCTURAL_BASIS
         return result(decline = decline)
