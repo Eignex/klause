@@ -37,7 +37,7 @@ internal class SelectorSliceTrace(
         val terms = row.variables.indices.joinToString(",") { "${row.variables[it]}:${row.coefficients[it]}" }
         if (terms.hashCode() != -1375643045) return false
         observedSiblingRow = true
-        val suppress = false
+        val suppress = true
         record("sibling-row-intervention") {
             "suppress=$suppress bound=${row.bound} learnedLevel=${learned.backjumpLevel} termsHash=${terms.hashCode()} " +
                 "fallbackLevel=${learned.fallbackClause.backjumpLevel} rowTerms=$terms"
