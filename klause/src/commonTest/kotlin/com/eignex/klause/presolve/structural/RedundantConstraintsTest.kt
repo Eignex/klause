@@ -337,11 +337,13 @@ class RedundantConstraintsTest {
     @Test
     fun `distinct coefficient vectors with the same hash should keep separate bounds`() {
         // The second coefficient offsets the different second column in the row hash.
-        val large = 690_850_433_501_743_669L
-        val problem = Problem(0, 3, dom(3, 1), listOf(
-            le(0, 0, 1, 1, 1),
-            Linear(longArrayOf(1, large), intArrayOf(0, 2), LinearOp.GE, 1),
-        ))
+        val large = 7_925_958_292_225_258_748L
+        val first = le(0, 0, 1, 1, 1)
+        val second = Linear(longArrayOf(1, large), intArrayOf(0, 2), LinearOp.GE, 1)
+        val firstRow = checkNotNull(ParallelRow.of(first) {})
+        val secondRow = checkNotNull(ParallelRow.of(second) {})
+        check(firstRow.hash {} == secondRow.hash {})
+        val problem = Problem(0, 3, dom(3, 1), listOf(first, second))
 
         val delta = Presolve.removeRedundantSourceConstraints(problem, ExecutionControl.Never)
 
@@ -494,8 +496,8 @@ class RedundantConstraintsTest {
     fun `cardinality factors should keep distinct variables beyond the packed row range`() {
         val high = 1 shl 29
         val problem = Problem(high + 1, 0, emptyArray(), listOf(
-            Cardinality(intArrayOf(pos(0)), 1, 1),
-            Cardinality(intArrayOf(pos(high)), 0, 0),
+            Cardinality(intArrayOf(pos(0), pos(0)), 2, 2),
+            Cardinality(intArrayOf(pos(high), pos(high)), 0, 0),
         ))
 
         val delta = Presolve.removeRedundantSourceConstraints(problem, ExecutionControl.Never)
