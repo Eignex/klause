@@ -1,21 +1,9 @@
 package com.eignex.klause.arithmetic.json
 
-import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
-import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
-import com.eignex.klause.arithmetic.polynomial.PolynomialInterrupted
-import com.eignex.klause.arithmetic.polynomial.PolynomialResourceLimit
-import com.eignex.klause.arithmetic.polynomial.RationalPolynomial
 import com.eignex.klause.arithmetic.polynomial.SparseCoefficients
-import com.eignex.klause.arithmetic.real.ExactRealArithmetic
 import com.eignex.klause.arithmetic.real.ExactRealExpression
 import com.eignex.klause.arithmetic.real.ExactRealFunction
 import com.eignex.klause.arithmetic.real.ExactRealValue
-import com.eignex.klause.arithmetic.real.RealCertificationUnavailable
-import com.eignex.klause.arithmetic.real.RealDomainInvalid
-import com.eignex.klause.arithmetic.transcendental.TranscendentalArithmetic
-import com.eignex.klause.arithmetic.transcendental.TranscendentalInterrupted
-import com.eignex.klause.arithmetic.transcendental.TranscendentalResourceLimit
-import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.MutableIntObjectMap
 import com.eignex.util.numbers.BigFraction
 import kotlinx.serialization.json.*
@@ -34,13 +22,9 @@ object ExactRealJson {
     fun encodeToString(value: ExactRealValue): String = encodeToJsonElement(value).toString()
 
     /** Decode and validate every root selection, exponent and analytic function domain. */
-    fun decodeFromJsonElement(element: JsonElement): ExactRealValue {
-        var polls = 0
-        val stop = ExecutionControl { ++polls > 100000 }
-        val algebraic = AlgebraicArithmetic(PolynomialArithmetic(stop))
-        val arithmetic = ExactRealArithmetic(TranscendentalArithmetic(stop, maximumWork = 100000), algebraic)
+    fun decodeFromJsonElement(element: JsonElement): ExactRealValue = decodeExactReal {
         fun decode(node: JsonElement, depth: Int): ExactRealValue {
-            require(depth <= 128) { "exact real expression is too deep" }
+            requireExactRealDepth(depth)
             if (node is JsonPrimitive) {
                 require(node.isString) { "an exact rational must be a fraction string" }
                 return arithmetic.rational(Json.decodeFromJsonElement(BigFractionSerializer, node))
@@ -54,13 +38,10 @@ object ExactRealJson {
             return when (key) {
                 "root" -> {
                     require(payload is JsonObject) { "root requires a polynomial and index" }
-                    val coefficients = rootCoefficients(payload) { if (stop()) throw PolynomialInterrupted() }
+                    val coefficients = rootCoefficients(payload, ::checkpoint)
                     val index = (payload["index"] as? JsonPrimitive)?.takeUnless { it.isString }?.intOrNull
-                        ?: invalid("root index must be an integer")
-                    require(index > 0) { "root index must be positive" }
-                    val roots = algebraic.roots(RationalPolynomial(coefficients))
-                    require(index <= roots.size) { "root index exceeds the number of distinct real roots" }
-                    arithmetic.scalar(roots[index - 1])
+                        ?: invalidExactReal("root index must be an integer")
+                    root(coefficients, index)
                 }
 
                 "pi" -> {
@@ -80,36 +61,19 @@ object ExactRealJson {
                 "power" -> {
                     require(payload is JsonArray && payload.size == 2) { "power requires a base and exponent" }
                     val exponent = (payload[1] as? JsonPrimitive)?.takeUnless { it.isString }?.intOrNull
-                        ?: invalid("power exponent must be an integer")
+                        ?: invalidExactReal("power exponent must be an integer")
                     require(exponent >= 0) { "power exponent must be nonnegative" }
                     arithmetic.power(decode(payload[0], depth + 1), exponent)
                 }
 
-                else -> invalid("unknown exact real operator '$key'")
+                else -> invalidExactReal("unknown exact real operator '$key'")
             }
         }
-        return try {
-            decode(element, 0)
-        } catch (error: RealDomainInvalid) {
-            invalid("exact real function domain is invalid", error)
-        } catch (error: RealCertificationUnavailable) {
-            invalid("exact real function domain could not be certified", error)
-        } catch (error: PolynomialInterrupted) {
-            invalid("exact real decoding allowance exceeded", error)
-        } catch (error: PolynomialResourceLimit) {
-            invalid("exact real polynomial representation limit exceeded", error)
-        } catch (error: TranscendentalInterrupted) {
-            invalid("exact real decoding allowance exceeded", error)
-        } catch (error: TranscendentalResourceLimit) {
-            invalid("exact real analytic representation limit exceeded", error)
-        }
+        decode(element, 0)
     }
 
     /** Decode JSON text using the same closed expression contract. */
     fun decodeFromString(text: String): ExactRealValue = decodeFromJsonElement(Json.parseToJsonElement(text))
-
-    private fun invalid(message: String, cause: Throwable? = null): Nothing =
-        throw IllegalArgumentException(message, cause)
 
     private fun rootCoefficients(payload: JsonObject, checkpoint: () -> Unit): List<BigFraction> {
         fun fraction(element: JsonElement): BigFraction {
@@ -118,27 +82,20 @@ object ExactRealJson {
             return Json.decodeFromJsonElement(BigFractionSerializer, element)
         }
         if (payload.keys == setOf("terms", "index")) {
-            val terms = payload["terms"] as? JsonArray ?: invalid("root terms must be an array")
+            val terms = payload["terms"] as? JsonArray ?: invalidExactReal("root terms must be an array")
             require(terms.isNotEmpty()) { "root requires a nonempty polynomial" }
-            val coefficients = MutableIntObjectMap<BigFraction>()
-            var greatest = -1
+            val termsByExponent = SparseRootTerms()
             for (term in terms) {
                 require(term is JsonArray && term.size == 2) { "root terms require exponent and coefficient" }
                 val exponent = (term[0] as? JsonPrimitive)?.takeUnless { it.isString }?.intOrNull
-                    ?: invalid("root exponent must be an integer")
-                require(exponent > greatest && exponent < Int.MAX_VALUE) {
-                    "root exponents must be nonnegative, representable and strictly increasing"
-                }
-                val coefficient = fraction(term[1])
-                require(!coefficient.isZero) { "root terms must have nonzero coefficients" }
-                coefficients.put(exponent, coefficient)
-                greatest = exponent
+                    ?: invalidExactReal("root exponent must be an integer")
+                termsByExponent.add(exponent, fraction(term[1]))
             }
-            require(greatest > 0) { "root requires a nonconstant polynomial" }
-            return SparseCoefficients(greatest + 1, BigFraction.ZERO, coefficients)
+            return termsByExponent.toCoefficients()
         }
         require(payload.keys == setOf("coefficients", "index")) { "root requires a polynomial and index" }
-        val coefficients = payload["coefficients"] as? JsonArray ?: invalid("root coefficients must be an array")
+        val coefficients = payload["coefficients"] as? JsonArray
+            ?: invalidExactReal("root coefficients must be an array")
         require(coefficients.size >= 2) { "root requires a nonconstant polynomial" }
         if (coefficients.size <= DENSE_JSON_COEFFICIENTS) {
             return coefficients.map(::fraction).also {

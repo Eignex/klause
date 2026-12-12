@@ -15,14 +15,14 @@ import kotlinx.serialization.serializer
 import kotlin.reflect.KClass
 
 /**
- * JSON representation of one [Factor] class.
+ * Wire representation of one [Factor] class.
  *
- * A factor is written as `{key: payload}`. The payload is a serializable class holding everything the
+ * JSON writes a factor as `{key: payload}`. The payload is a serializable class holding everything the
  * decoding function needs to rebuild an equivalent factor: its variables, constants and options, with no
- * engine projection or cache. Codecs match the factor's exact class, so a subclass without its own codec
- * fails rather than being written as its parent.
+ * engine projection or cache. Codecs match the factor's exact class. A subclass requires
+ * its own codec.
  */
-class FactorCodec<F : Factor, P : Any>(
+class FactorCodec<F : Factor, P : Any> private constructor(
     /** Operator key naming the factor in a document. */
     val key: String,
     /** Exact factor class this codec writes. */
@@ -33,7 +33,18 @@ class FactorCodec<F : Factor, P : Any>(
     val payloadSerializer: KSerializer<P>,
     private val toPayload: (F) -> P,
     private val fromPayload: (P) -> F,
+    private val nonJsonCodec: FactorCodec<F, *>?,
 ) {
+    /** Create a codec using the same payload serializer in every format it supports. */
+    constructor(
+        key: String,
+        factorType: KClass<F>,
+        payloadType: KClass<P>,
+        payloadSerializer: KSerializer<P>,
+        toPayload: (F) -> P,
+        fromPayload: (P) -> F,
+    ) : this(key, factorType, payloadType, payloadSerializer, toPayload, fromPayload, null)
+
     init {
         require(key.isNotEmpty()) { "a factor codec needs a key" }
     }
@@ -43,6 +54,25 @@ class FactorCodec<F : Factor, P : Any>(
 
     @Suppress("UNCHECKED_CAST")
     internal fun decode(payload: Any): Factor = fromPayload(payload as P)
+
+    internal fun forNonJson(): FactorCodec<F, *> = nonJsonCodec ?: this
+
+    internal fun <Q : Any> withNonJsonPayload(
+        type: KClass<Q>,
+        serializer: KSerializer<Q>,
+        encode: (P) -> Q,
+        decode: (Q) -> P,
+    ): FactorCodec<F, P> {
+        val nonJson = FactorCodec(
+            key,
+            factorType,
+            type,
+            serializer,
+            { factor -> encode(toPayload(factor)) },
+            { payload -> fromPayload(decode(payload)) },
+        )
+        return FactorCodec(key, factorType, payloadType, payloadSerializer, toPayload, fromPayload, nonJson)
+    }
 }
 
 /** A [FactorCodec] over the payload's generated serializer. */
@@ -51,6 +81,11 @@ inline fun <reified F : Factor, reified P : Any> factorCodec(
     noinline toPayload: (F) -> P,
     noinline fromPayload: (P) -> F,
 ): FactorCodec<F, P> = FactorCodec(key, F::class, P::class, serializer<P>(), toPayload, fromPayload)
+
+internal inline fun <F : Factor, P : Any, reified Q : Any> FactorCodec<F, P>.withNonJsonPayload(
+    noinline encode: (P) -> Q,
+    noinline decode: (Q) -> P,
+): FactorCodec<F, P> = withNonJsonPayload(Q::class, serializer<Q>(), encode, decode)
 
 /**
  * The factor codecs one vocabulary knows. Keys, factor classes and payload classes are each unique, so a
@@ -117,6 +152,8 @@ class FactorCodecs(codecs: List<FactorCodec<*, *>>) {
             ?: throw MissingFactorCodecException(path, "no factor codec for ${factor::class.simpleName ?: factor}")
         return codec.encode(factor)
     }
+
+    internal fun forNonJson(): FactorCodecs = FactorCodecs(codecs.map { it.forNonJson() })
 
     internal fun codecFor(payload: Any): FactorCodec<*, *> = checkNotNull(byPayload[payload::class])
 
