@@ -60,8 +60,11 @@ internal class NlLine(
     fun count(offset: Int): Int = fields.getOrNull(offset)?.toIntOrNull()?.takeIf { it >= 0 }
         ?: error("expected a nonnegative integer in field ${offset + 1}")
 
-    fun fraction(offset: Int, exact: Boolean): BigFraction =
-        binaryNumbers.getOrNull(offset - firstBinaryNumber) ?: fraction(fields.getOrNull(offset) ?: error("missing numeric field"), exact)
+    fun fraction(offset: Int, exact: Boolean): BigFraction {
+        binaryNumbers.getOrNull(offset - firstBinaryNumber)?.let { return it }
+        val text = fields.getOrNull(offset) ?: error("missing numeric field")
+        return fraction(text, exact)
+    }
 
     fun taggedFraction(exact: Boolean): BigFraction =
         binaryNumbers.firstOrNull() ?: fraction(fields.first().substring(1), exact)
