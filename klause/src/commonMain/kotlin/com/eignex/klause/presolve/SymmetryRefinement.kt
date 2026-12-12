@@ -2,10 +2,10 @@ package com.eignex.klause.presolve
 
 import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.IntDomain
-import com.eignex.klause.ir.intdomain.boundRestrictionWork
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.StructuralKey
 import com.eignex.klause.ir.VarRemap
+import com.eignex.klause.ir.intdomain.boundRestrictionWork
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.baked
