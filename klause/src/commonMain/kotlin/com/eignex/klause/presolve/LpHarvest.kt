@@ -7,7 +7,6 @@ import com.eignex.klause.lp.bounding.LpParams
 import com.eignex.klause.lp.bounding.LpPlan
 import com.eignex.klause.lp.bounding.impliedEqualities
 import com.eignex.klause.lp.bounding.redundantConstraints
-import com.eignex.klause.lp.bounding.rootInfeasible
 import com.eignex.klause.lp.bounding.rootLpBoundsNoBake
 import com.eignex.klause.lp.bounding.rootLpInfeasibleNoBake
 import com.eignex.klause.lp.bounding.rootRelaxationSize

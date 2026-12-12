@@ -245,10 +245,10 @@ private fun LpEngine.standaloneRootLpRelaxationBound(
         retainRootPrimalGuidance(relaxation, point, cancellation)
         return bound
     }
-    if (cancellation()) return Double.NaN
-    val simplex = dualSimplex(relaxation.model, cancellation,
-        components?.remainingWork(workLimit) ?: workLimit,
-        components?.remainingPivots(relaxation.model, pivotLimit) ?: pivotLimit)
+    val remaining = components?.remaining
+    if (components != null && (remaining == null || cancellation())) return Double.NaN
+    val simplex = dualSimplex(relaxation.model, cancellation, remaining?.work ?: workLimit,
+        remaining?.iterations ?: pivotLimit)
     val result = try {
         simplex.solve()
     } finally {

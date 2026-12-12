@@ -16,6 +16,7 @@ import com.eignex.klause.lp.engine.FloatNodeView
 import com.eignex.klause.lp.engine.LpCertificationObserver
 import com.eignex.klause.lp.engine.LpCertifier
 import com.eignex.klause.lp.engine.LpCertifierCost
+import com.eignex.klause.lp.engine.LpFloatAllowance
 import com.eignex.klause.lp.engine.LpClaim
 import com.eignex.klause.lp.engine.LpComponentRefutation
 import com.eignex.klause.lp.engine.LpDeductionCertificate
@@ -139,6 +140,7 @@ internal fun LpEngine.solveNode(
     cancellation: ExecutionControl,
     continuationWorkAllowance: (() -> Long?)? = null,
     queryAdmission: ((Boolean) -> Boolean)? = null,
+    queryCaps: LpFloatAllowance? = null,
 ): Pair<LpSolver, FloatLpResult?>? {
     val scopedAllowance = this::scopedNodeAllowance
     scopedAllowance()?.let { work ->
@@ -151,6 +153,7 @@ internal fun LpEngine.solveNode(
         return propagator.solveFloat(
             warm, cancellation, continuationWorkAllowance,
             queryAllowance = queryAllowance, queryAdmission = queryAdmission, preparationAllowance = scopedAllowance,
+            queryCaps = queryCaps,
         )
     }
     model.authoritativeModel()?.let { exact ->
@@ -160,6 +163,7 @@ internal fun LpEngine.solveNode(
         return propagator.solveFloat(
             warm, cancellation, continuationWorkAllowance,
             queryAllowance = queryAllowance, queryAdmission = queryAdmission, preparationAllowance = scopedAllowance,
+            queryCaps = queryCaps,
         )
     }
     if (queryAdmission?.invoke(false) == false) return null
@@ -168,8 +172,8 @@ internal fun LpEngine.solveNode(
     val fresh = newPersistentLpSolver(
         model,
         cancellation,
-        iterationLimit = nodePivotBudget(),
-        workLimit = nodeQueryWorkBudget() ?: nodeWorkBudget(),
+        iterationLimit = queryCaps?.iterations ?: nodePivotBudget(),
+        workLimit = queryCaps?.work ?: nodeQueryWorkBudget() ?: nodeWorkBudget(),
         trackDegeneracy = adaptiveWork,
         pricing = pricingOptions,
         factory = solveContext.engineFactory,
@@ -450,11 +454,15 @@ internal fun LpEngine.sparseSafePrune(
         sink.lp.observeSolve()
         strictSourcePrune(relaxation, session, bound, sink, cancellation, learn)?.let { return it }
     }
-    if (session.decisionLevel == 0 && satisfactionOnly && completeComponentHarvest(relaxation, cancellation)) {
+    val components = if (session.decisionLevel == 0 && satisfactionOnly) {
+        tryComponentHarvest(relaxation, cancellation)
+    } else null
+    val remaining = components?.remaining
+    if (components != null && (components.result != null || remaining == null || cancellation.pollStop())) {
         return LpNodeOutcome(false, null)
     }
     val attempted = solveNode(model, warm, cancellation,
-        queryAdmission = queryAdmissionFor(session, strictSource))
+        queryAdmission = queryAdmissionFor(session, strictSource), queryCaps = remaining)
     if (nodeQueryDeferred) return LpNodeOutcome(false, null, queryDeferred = true)
     if (!strictSourceCheck) sink.lp.observeSolve()
     if (attempted == null) {
