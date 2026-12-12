@@ -3,6 +3,7 @@ package com.eignex.klause.propagation
 import com.eignex.klause.factor.arithmetic.internals.linearLazyReason
 import com.eignex.klause.ir.Lit
 import com.eignex.util.numbers.BIG_ZERO
+import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.CheckedLongOverflowException
 import com.eignex.util.numbers.abs
 import com.eignex.util.numbers.compareTo
@@ -13,6 +14,14 @@ internal class IntegerConflictLearner(private val state: PropagationState) {
     private val sources = GuardedIntegerSource(state, budget)
     private val normalized = mutableMapOf<Pair<Any, Boolean>, IntegerConflictRow?>()
     private val eagerMarkers = mutableMapOf<Pair<Int, Boolean>, IntArray?>()
+    private val residuals = mutableMapOf<IntegerConflictRow, BigInt>()
+    // Derivation reads a fixed live box. Normalized source rows can recur at several pivots.
+    private val liveExcess: (IntegerConflictRow) -> BigInt = { row ->
+        residuals.getOrPut(row) {
+            budget.spend(bytes = 64)
+            row.liveExcess(state, budget)
+        }
+    }
 
     fun learn(
         factorId: Int,
@@ -50,7 +59,7 @@ internal class IntegerConflictLearner(private val state: PropagationState) {
         var row = when {
             source.hasUpper && source.hasLower -> {
                 val upper = normalizedSource(source, useLo = true) ?: return decline("seed-normalization")
-                if (upper.minimum(state, budget = budget) > upper.bound) upper
+                if (liveExcess(upper) > BIG_ZERO) upper
                 else normalizedSource(source, useLo = false)
             }
             source.hasUpper -> normalizedSource(source, useLo = true)
@@ -58,7 +67,7 @@ internal class IntegerConflictLearner(private val state: PropagationState) {
             else -> null
         } ?: return decline("seed-normalization")
         state.arithmeticLearningTrace?.row("integer.seed-row", row, state)
-        if (row.minimum(state, budget = budget) <= row.bound) return decline("seed-not-conflicting")
+        if (liveExcess(row) <= BIG_ZERO) return decline("seed-not-conflicting")
         if (factorId >= state.baseFactorCount) state.integerRowRetainedSeedUses++
         val used = mutableSetOf<Pair<Int, Int>>()
         while (true) {
@@ -70,7 +79,7 @@ internal class IntegerConflictLearner(private val state: PropagationState) {
             val combination = event.combination
             row = combination.reduced(state, budget = budget) ?: combination
             // The endpoint check certifies this combination on the same live bounds.
-            if (row !== combination && row.minimum(state, budget = budget) <= row.bound) {
+            if (row !== combination && liveExcess(row) <= BIG_ZERO) {
                 return decline("combination-lost-conflict")
             }
             val duplicate = state.learned.integerRows?.any {
@@ -268,7 +277,7 @@ internal class IntegerConflictLearner(private val state: PropagationState) {
                 domain.min, domain.max, marker[2].toLong())
             return null
         }
-        var resolution = row.resolveConflict(sourceRow, variable, state, budget) ?: run {
+        var resolution = row.resolveConflict(sourceRow, variable, state, budget, liveExcess) ?: run {
             state.arithmeticLearningTrace?.record("integer.endpoint-decline.combination-shape-or-guard")
             return null
         }
@@ -276,7 +285,7 @@ internal class IntegerConflictLearner(private val state: PropagationState) {
         if (roundedReason) {
             val reduced = sourceRow.reduced(state, sourceRow.coefficient(variable).abs(), budget) ?: return null
             if (reduced === sourceRow) return null
-            resolution = row.resolveConflict(reduced, variable, state, budget) ?: return null
+            resolution = row.resolveConflict(reduced, variable, state, budget, liveExcess) ?: return null
         }
         val combination = (resolution as? IntegerConflictRow.ConflictCombination.Violated)?.row ?: return null
         if (factorId >= state.baseFactorCount) state.integerRowRetainedEndpointUses++
