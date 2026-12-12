@@ -477,7 +477,13 @@ constructing integer discovery state. A box reduction whose degree already cover
 every coefficient and needs no rounding retains its normalized row without rebuilding
 term storage.
 
-Each combination must remain conflicting. A retained row must propagate against the
+Each combination must remain conflicting. Its live minimum is the sum of the
+scaled premise minima plus a correction for each shared coordinate whose terms
+have opposite signs. The correction is the smaller scaled magnitude times the
+width of the live interval. The fixed box allows an analysis to reuse premise
+minima. All remaining corrections are nonnegative, so a positive partial residual
+already certifies a conflict. The learner materializes conflicting combinations
+and declines an empty result. A retained row must propagate against the
 session's historical domains at its first-UIP clause's native backjump and at the
 mapped shared target, preserving clausal backjump selection. The raw assertion target
 must have been a member of its historical domain: a later carve cannot remove that
