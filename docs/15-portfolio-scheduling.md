@@ -410,7 +410,8 @@ The two-arm companion schedule decides the exact working model. It applies to ex
 linear sources and explicitly requested exact absolute-tolerance envelopes. The
 single-arm numerical repair uses original-source tolerance to check its witnesses.
 Automatic admission uses curated
-sequential mixed optimization with the default arm count over binary integers and continuous columns, with finite
+sequential mixed optimization with the default arm count over binary integers and continuous working columns,
+including an objective backing, with finite
 integer bounds, no Boolean columns, at most 4,096 numeric columns and 16,384 factors,
 and LP bounding enabled. Explicit recipes and arm counts (including an explicit
 default-sized count), source annotations, parallel pools, purely integer models and
