@@ -110,6 +110,16 @@ class FiniteComponentIncumbentTest : RuntimeInitializedTest() {
     }
 
     @Test
+    fun `a tied seed limits initial preparation work`() {
+        val budget = PresolveBudget(80_000L)
+        val incumbent = Sample(booleanArrayOf(), longArrayOf(4, 0, 2, 3, 3, 6))
+
+        trial(rows, budget).offer(incumbent) { _, _ -> true }
+
+        assertTrue(budget.spent() < 600L)
+    }
+
+    @Test
     fun `a finite reader joining the blocks prevents a component offer`() {
         val trial = trial(rows + AllDifferent(intArrayOf(0, 2)))
 
