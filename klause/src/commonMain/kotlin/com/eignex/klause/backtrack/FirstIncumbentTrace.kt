@@ -98,7 +98,7 @@ internal class FirstIncumbentTrace(
     fun withholdMatchedRow(learned: ConflictAnalyzer.AnalysisResult.LearnedIntegerRow): Boolean {
         if (complete || !matchedConflict || observedAttachment) return false
         observedAttachment = true
-        val withhold = false
+        val withhold = true
         val row = learned.row
         record("row-boundary") {
             "withhold=$withhold guard=${row.guard} bound=${row.bound} target=${learned.backjumpLevel} " +
