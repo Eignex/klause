@@ -294,6 +294,11 @@ update a reversible penalty. Before installation is safe, each read scans the
 current assignment. A propagator's effective reason level does not establish that
 the search is at its root.
 
+An integral objective bound can lift to the residue of a defining equality.
+The lift reduces the equality endpoint and the objective bound modulo the divisor
+before applying signs or differences. If the lifted bound exceeds the signed
+domain representation, propagation keeps the available objective bound.
+
 Finite tuple-packing substitution exposes placement selectors as ordinary Boolean
 columns. Per-Table choice rows and shared occupied-value capacities use the core
 cardinality projection, independently of scalar Table hull admission. Native source

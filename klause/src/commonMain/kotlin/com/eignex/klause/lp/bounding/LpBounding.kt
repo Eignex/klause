@@ -57,6 +57,7 @@ import com.eignex.klause.util.pollStop
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.CheckedLongOverflowException
 import com.eignex.util.numbers.addExact
+import com.eignex.util.numbers.addExactOrNull
 import com.eignex.util.numbers.mulExact
 import kotlin.math.nextUp
 
@@ -100,7 +101,8 @@ private fun LpEngine.boolLowerBoundPart(obj: LinearObjective, session: Propagati
 }
 
 // The smallest value `≥ lb` congruent to `r` modulo `g` (`g ≥ 1`, `0 ≤ r < g`).
-internal fun roundUpToResidue(lb: Long, g: Long, r: Long): Long = lb + (r - lb).mod(g)
+internal fun roundUpToResidue(lb: Long, g: Long, r: Long): Long? =
+    addExactOrNull(lb, (r - lb.mod(g)).mod(g))
 
 internal fun LpEngine.dualSimplex(
     model: LpModel,
@@ -743,7 +745,7 @@ internal fun LpEngine.sparseSafePrune(
         // reason lacks the modular premise, so a strict lift is imposed reason-less.
         val mod = objectiveModulus?.takeIf { it.first == objectiveVar }
         val rounded = if (lpFloor != null && mod != null) {
-            roundUpToResidue(lpFloor, mod.second, mod.third)
+            roundUpToResidue(lpFloor, mod.second, mod.third) ?: lpFloor
         } else {
             lpFloor
         }
