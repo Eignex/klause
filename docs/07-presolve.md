@@ -78,7 +78,7 @@ and harvest continue after an inconclusive or exhausted query.
 [Wide-integer pre-bake bounds](08-presolve-reductions.md#pre-bake-lp-bounds) use a separate safety gate.
 
 The default and aggressive presets let single-core finite backtracking look for a
-starting incumbent after the presolve fixpoint of a captured linear optimization source.
+starting incumbent after the presolve fixpoint of a captured MPS optimization source.
 It partitions closed integer columns by the factors that read their unfixed values.
 A block containing a majority of both the active factors and the active columns leaves
 the solve to ordinary search. Shared fixed values are copied at the root,

@@ -6,9 +6,9 @@ import com.eignex.klause.backtrack.LP_WORK_PER_NODE
 import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.VarRemap
-import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.lp.bounding.LpPlan
 import com.eignex.klause.lp.engine.LpSolveContext
+import com.eignex.klause.lp.relaxation.LpSourcePreparation
 import com.eignex.klause.presolve.PresolveBudget
 import com.eignex.klause.presolve.fitsPresolveEntry
 import com.eignex.klause.presolve.observe
@@ -42,7 +42,7 @@ internal class FiniteComponentIncumbent(
     private val callerNodes: NodeBudget?,
     private val seed: Long,
     private val cancellation: ExecutionControl,
-    private val lpConfig: LpConfig = LpConfig.AUTO,
+    private val lpSourcePreparation: LpSourcePreparation = LpSourcePreparation.ADMITTED,
 ) {
     private val costs = objective.intCoefficientValues
     private val nodeAllowance = minOf(callerNodes?.decisionsLeft()?.div(2L) ?: NODE_LIMIT, NODE_LIMIT)
@@ -216,8 +216,8 @@ internal class FiniteComponentIncumbent(
         if (workShare <= 0L || nodeShare <= 0L || token()) return null
         val nodes = NodeBudget(nodeShare)
         var best: Sample? = null
-        val params = BacktrackParams(randomSeed = seed, nodeBudget = nodes, lpConfig = lpConfig,
-            lpPlan = LpPlan(bounding = true),
+        val params = BacktrackParams(randomSeed = seed, nodeBudget = nodes,
+            lpPlan = LpPlan(bounding = true, sourcePreparation = lpSourcePreparation),
             cancellation = token)
         return BacktrackSolver(model, context).resumable(objective, params).use { search ->
             try {
