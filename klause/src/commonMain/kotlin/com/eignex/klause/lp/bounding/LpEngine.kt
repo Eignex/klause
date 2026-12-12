@@ -2067,18 +2067,29 @@ internal class LpEngine(
         if (automaticOrdinaryNodes) sparseRootWork = session.decisionLevel == 0
         lpBackjump = null
         lastPruneBound = effectiveBound
+        lastObservedPruneBounder = null
         for (b in bounds) {
             if (deferSimplex && b is LpSimplexBound) continue
-            if (b.applicable && b.prune(session, effectiveBound, objectiveVar, objectiveAscending)) return true
+            if (b.applicable && b.prune(session, effectiveBound, objectiveVar, objectiveAscending)) {
+                lastObservedPruneBounder = b
+                return true
+            }
         }
         return false
     }
+
+    private var lastObservedPruneBounder: RelaxationBound? = null
+    internal fun observedPruneBounder(): String? = lastObservedPruneBounder?.let { it::class.simpleName }
+
+    internal var observedLinearDominanceBound: Number? = null
+    internal var observeLinearDominanceBound = false
 
     internal fun linearBoundDominates(session: PropagationSession, cutoff: Double): Boolean {
         if (cutoff.isNaN() || cutoff == Double.POSITIVE_INFINITY) return false
         if (cutoff == Double.NEGATIVE_INFINITY) return true
         if (abs(cutoff) < EXACT_LONG_DOUBLE) {
             val lower = linearLowerBound(objective, session)
+            if (observeLinearDominanceBound) observedLinearDominanceBound = lower.takeUnless { it == Long.MIN_VALUE }
             return lower != Long.MIN_VALUE && lower >= cutoff
         }
 
@@ -2088,7 +2099,10 @@ internal class LpEngine(
     internal fun linearBoundDominates(session: PropagationSession, cutoff: BigFraction): Boolean {
         if (session.problem.numBoolVars == 0 && objective.boolWeightValues.isEmpty()) {
             val compact = linearLowerBound(objective, session)
-            if (compact != Long.MIN_VALUE) return BigFraction.ofLong(compact) >= cutoff
+            if (compact != Long.MIN_VALUE) {
+                if (observeLinearDominanceBound) observedLinearDominanceBound = compact
+                return BigFraction.ofLong(compact) >= cutoff
+            }
         }
         var lower = BigFraction.ofLong(objective.constant)
         for (b in 0 until minOf(session.problem.numBoolVars, objective.boolWeightValues.size)) {
@@ -2109,6 +2123,7 @@ internal class LpEngine(
         ) { total, coefficient, endpoint ->
             total + BigFraction.ofLong(coefficient) * BigFraction.ofLong(endpoint)
         }
+        if (observeLinearDominanceBound) observedLinearDominanceBound = activity.toDouble()
         return activity >= cutoff
     }
 
