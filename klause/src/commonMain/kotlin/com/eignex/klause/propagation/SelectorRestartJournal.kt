@@ -3,6 +3,7 @@ package com.eignex.klause.propagation
 import com.eignex.klause.factor.codec.FactorCodecs
 
 private const val WITHHOLD_SECOND_RESTART_TWELVE_ROW = true
+private const val WITHHOLD_REMAINING_RESTART_TWELVE_ROWS = false
 
 internal class SelectorRestartJournal {
     private val events = ArrayList<String>()
@@ -10,6 +11,8 @@ internal class SelectorRestartJournal {
     private var started = false
     private var matchedAttempts = 0
     private var matchedAttachment = false
+    private var recoveryWindow = false
+    private var recoveryRows = 0
     private var proof: ArithmeticLearningTrace? = null
     var active = false
         private set
@@ -45,6 +48,12 @@ internal class SelectorRestartJournal {
     }
 
     fun withhold(state: PropagationState, learned: ConflictAnalyzer.AnalysisResult.LearnedIntegerRow): Boolean {
+        if (recoveryWindow) {
+            recoveryRows++
+            event("window-row", state, "$WITHHOLD_REMAINING_RESTART_TWELVE_ROWS|${learned.backjumpLevel}|" +
+                "${learned.fallbackClause.backjumpLevel}|${learned.row.directionHash}|${learned.row.bound}")
+            return WITHHOLD_REMAINING_RESTART_TWELVE_ROWS
+        }
         if (proof == null || matchedAttachment) return false
         matchedAttachment = true
         val row = learned.row
@@ -52,7 +61,17 @@ internal class SelectorRestartJournal {
         event("proof-boundary", state, "$withhold|${learned.backjumpLevel}|" +
             "${learned.fallbackClause.backjumpLevel}|${row.guard}|${row.bound}|" +
             row.variables.indices.joinToString(",") { "${row.variables[it]}:${row.coefficients[it]}" })
+        if (matchedAttempts == 2) {
+            recoveryWindow = true
+            event("window-open", state, learned.backjumpLevel.toString())
+        }
         return withhold
+    }
+
+    private fun closeRecoveryWindow(state: PropagationState, reason: String) {
+        if (!recoveryWindow) return
+        recoveryWindow = false
+        event("window-close", state, "$reason|$recoveryRows")
     }
 
     private fun finishProof(state: PropagationState) {
@@ -91,6 +110,7 @@ internal class SelectorRestartJournal {
 
     fun switched(state: PropagationState, detail: String) {
         if (!active) return
+        closeRecoveryWindow(state, "root-restart")
         restart++
         pendingPick = true
         event("switch", state, detail)
@@ -112,6 +132,7 @@ internal class SelectorRestartJournal {
 
     fun finish(state: PropagationState) {
         finishProof(state)
+        closeRecoveryWindow(state, "slice-exit")
         active = false
         println("c integer-early-journal ${events.size} $omitted")
         events.forEach { println("c integer-early-event $it") }
