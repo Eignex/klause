@@ -8,7 +8,7 @@ import com.eignex.klause.util.ExecutionControl
 internal class PortfolioStartup(
     val label: String,
     val workLimit: Long,
-    val decisionsSpent: () -> Boolean = { false },
+    val decisionWorkLeft: () -> Long? = { null },
     val improve: (Sample?, ExecutionControl) -> MinimizeResult.WithSample?,
 ) {
     val sliceWork = (workLimit / 4L).coerceAtLeast(1L)
