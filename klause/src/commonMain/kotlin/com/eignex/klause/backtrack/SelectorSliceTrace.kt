@@ -23,7 +23,7 @@ internal class SelectorSliceTrace(
     private var observedSiblingRow = false
     private var observedProof = false
     private var proof: ArithmeticLearningTrace? = null
-    private val captureProof = false
+    private val captureProof = true
 
     fun suppressObservedRow(learned: ConflictAnalyzer.AnalysisResult.LearnedIntegerRow): Boolean {
         if (!observing) return false
