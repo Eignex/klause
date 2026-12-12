@@ -40,16 +40,21 @@ class MipPiecewiseModeTest {
                 ROWS
                  N OBJ
                 COLUMNS
-                 X OBJ 0
+                 MIN OBJ 0
                  Y OBJ 1
+                 Z OBJ 0
                 BOUNDS
-                 FX BND X 3
+                 FX BND MIN 3
                 GENCONS
                  PWL GRAPH
-                    X Y
+                 MIN Y
                     0 0
                     1 1
                     2 4
+                  MIN RESULT
+                    Z
+                    Y
+                    6
                 ENDATA
                 """.trimIndent(),
             )
@@ -62,5 +67,6 @@ class MipPiecewiseModeTest {
 
         assertTrue("s OPTIMUM FOUND" in output.lines(), output)
         assertTrue("o 7" in output.lines(), output)
+        assertTrue("v MIN=3 Y=7 Z=6" in output.lines(), output)
     }
 }

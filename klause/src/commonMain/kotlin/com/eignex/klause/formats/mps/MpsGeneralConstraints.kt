@@ -17,8 +17,9 @@ internal class MpsGeneralConstraints {
     private val points = ArrayList<Pair<BigFraction, BigFraction>>()
 
     fun read(fields: List<String>, offset: Int, columnExists: (String) -> Boolean, number: (String) -> BigFraction) {
-        val fixedHeader = offset == 1 && fields[0].uppercase() in OPERATIONS
-        if (piecewise && !fixedHeader) {
+        val operation = fields[0].uppercase() in OPERATIONS
+        val fixedHeader = offset == 1 && operation
+        if (piecewise && (!operation || (input == null && fields.size == 2 && fields.all(columnExists)))) {
             readGraph(fields, columnExists, number)
             return
         }
