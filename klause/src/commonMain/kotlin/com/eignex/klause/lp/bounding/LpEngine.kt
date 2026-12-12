@@ -2172,6 +2172,7 @@ internal class LpEngine(
 
     private inner class LpSimplexBound : RelaxationBound {
         override val applicable: Boolean get() = lpRelaxer != null
+        private var prefixVisits = 0
 
         override fun prune(
             session: PropagationSession,
@@ -2180,6 +2181,8 @@ internal class LpEngine(
             objectiveAscending: Boolean,
         ): Boolean {
             val lpRelaxerL = lpRelaxer ?: return false
+            val trace = prefixVisits < 192
+            if (trace) prefixVisits++
             if (scopedNodeAllowance() == 0L) return false
             if (lpEffortGovernor.allowanceSpent) return false
             if (rootBoundHandedOff && session.decisionLevel == 0) return false
@@ -2205,6 +2208,8 @@ internal class LpEngine(
                         !lpLadder.shouldRun()
                     )
             ) {
+                if (trace) println("c component-prefix lp $prefixVisits depth=${session.decisionLevel} " +
+                    "declined rung=${lpLadder.rung} credit=${nodeQueryFunding.available}")
                 return false
             }
             val cutsAllowed = lpLadder.cutsEnabled
@@ -2242,6 +2247,7 @@ internal class LpEngine(
                 chargeLateStartup = false
             }
             if (outcome.queryDeferred) {
+                if (trace) println("c component-prefix lp $prefixVisits depth=$depth deferred rung=${lpLadder.rung}")
                 pendingSolveOps = 0L
                 return false
             }
@@ -2267,7 +2273,11 @@ internal class LpEngine(
                     )
                 }
             }
+            val priorRung = lpLadder.rung
             lpLadder.record(outcome.prune)
+            if (trace) println("c component-prefix lp $prefixVisits depth=$depth " +
+                "prune=${outcome.prune} explanation=${outcome.explanation != null} basis=${outcome.basis != null} " +
+                "rung=$priorRung next=${lpLadder.rung} governor=${lpEffortGovernor.isDemoted}")
             return outcome.prune
         }
     }

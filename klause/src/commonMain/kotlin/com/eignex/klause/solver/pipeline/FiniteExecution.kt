@@ -483,6 +483,20 @@ internal fun FinitePipeline.solve(
     } else null
     val invocation = request.shape.sourceInvocation
     val linearSource = invocation?.linearSource
+    val traceView = linearSource?.view
+    val traceMapping = preparation.sourceMapping
+    if (traceView != null && traceMapping != null && traceMapping.source === traceView.model &&
+        traceMapping.target === preparation.problem
+    ) {
+        traceMapping.retainedCoordinates()?.let { retained ->
+            val columns = traceView.columns.mapIndexedNotNull { index, term ->
+                if (Term.isReal(term)) return@mapIndexedNotNull null
+                val target = retained.int(Term.intVar(term))
+                if (target < 0) null else "$target=${traceView.source.variableValues[index].name}"
+            }
+            println("c component-prefix map ${columns.joinToString(" ")}")
+        }
+    }
     val numericalMpsCutControls = lpSolveContext.numericalDeductions &&
         linearSource?.view?.source?.semantics?.effective?.format == SourceFormat.MPS
     val finiteOptions = request.executionOptions.let {

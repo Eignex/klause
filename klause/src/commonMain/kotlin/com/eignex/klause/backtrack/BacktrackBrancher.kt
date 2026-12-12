@@ -56,6 +56,7 @@ internal class BacktrackBrancher(
     private val onEvent = params.onEvent
     private val branchObserver = params.branchObserver
     private var restartCount = 0L
+    private var prefixAttempts = 0
 
     // A replayed point leads every value order, restarts included, until a decision it led conflicts.
     private var hint: Sample? = null
@@ -125,6 +126,18 @@ internal class BacktrackBrancher(
     }
 
     override fun onAttempt(decision: SearchDecision, context: SearchContext) {
+        if (prefixAttempts < 192) {
+            prefixAttempts++
+            val variable = when (decision) {
+                is SearchDecision.IntAtMost -> decision.variable
+                is SearchDecision.IntAtLeast -> decision.variable
+                is SearchDecision.IntEqual -> decision.variable
+                else -> null
+            }
+            val domain = variable?.let { session.intDomain(it) }
+            println("c component-prefix branch $prefixAttempts depth=${context.decisionLevel} " +
+                "${decision.guidanceText()} lower=${domain?.min} upper=${domain?.max}")
+        }
         branchObserver?.onAttempt(decision, context)
         branchObserver.observeGuidance(PooledGuidanceKind.ATTEMPT) {
             PooledGuidanceObservation(PooledGuidanceKind.ATTEMPT, hint != null,
