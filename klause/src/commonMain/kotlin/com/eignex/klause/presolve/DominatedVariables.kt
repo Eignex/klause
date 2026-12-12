@@ -22,7 +22,7 @@ import com.eignex.util.numbers.addExact
 
 internal object DominatedVariables {
 
-    private const val SAFETY_VISIT_WORK = 16L
+    private const val SAFETY_VISIT_WORK = 8L
 
     /**
      * Dual fixing: for `min Σ cⱼxⱼ`, a variable that only occurs where lowering it is safe (`≤` rows with a
