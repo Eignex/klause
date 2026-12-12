@@ -20,6 +20,7 @@ import com.eignex.klause.lp.bounding.LpPropagator
 import com.eignex.klause.lp.bounding.LpSearchPolicy
 import com.eignex.klause.lp.bounding.LpSeparatorGate
 import com.eignex.klause.lp.closeSourceLpOwners
+import com.eignex.klause.lp.engine.CertifiedLpResult
 import com.eignex.klause.lp.engine.ExactBasisMetrics
 import com.eignex.klause.lp.engine.ExactLpModel
 import com.eignex.klause.lp.engine.ExactLpNumber
@@ -191,6 +192,7 @@ class ExactLiraSearchComponent internal constructor(
     private val bools = IntArray(model.numBoolVars) { UNASSIGNED }
     private var unassignedBooleans = model.numBoolVars
     private var completeTraversalObserved = false
+    private var openingPathTrace: OpeningPathTrace? = null
     private var mixedPointCompletion = false
     private var gmiTrialGate: LpSeparatorGate? = null
     private var defaultDisjunctionHints = false
@@ -399,6 +401,7 @@ class ExactLiraSearchComponent internal constructor(
     internal fun observeCompleteTraversal() {
         check(context == null && !completeTraversalObserved)
         completeTraversalObserved = true
+        if (model.numRealVars > 0 && model.numIntVars == 0) openingPathTrace = OpeningPathTrace()
         smtStats?.observeCompleteSearchBooleans(bools.size, unassignedBooleans)
         observeCompleteStage("OPENING")
     }
@@ -454,6 +457,7 @@ class ExactLiraSearchComponent internal constructor(
             observeCompleteStage("POINT_HINT_CONSULTED")
             if (!partialPointHintAvailable()) {
                 observeCompleteStage("POINT_HINT_UNAVAILABLE")
+                openingPathTrace?.hint(variable, null, false, useSourcePolarityForRetainedPoint)
                 null
             } else {
                 val pointHint = if (useSourcePolarityForRetainedPoint) null else pointHintValues?.getOrNull(variable)
@@ -463,6 +467,7 @@ class ExactLiraSearchComponent internal constructor(
                     else -> null
                 }
                 observeCompleteStage(if (preference == null) "POINT_HINT_NO_PREFERENCE" else "POINT_HINT_PREFERRED")
+                openingPathTrace?.hint(variable, preference, true, useSourcePolarityForRetainedPoint)
                 preference
             }
         }
@@ -756,6 +761,7 @@ class ExactLiraSearchComponent internal constructor(
             pointHintLevel = context.decisionLevel
             pointHintValues = retained
             smtStats?.observePointHintCapture()
+            openingPathTrace?.capture(point, context.decisionLevel, sourcePolarity, reused = true)
             observeCompleteStage("POINT_HINT_REUSE")
             return
         }
@@ -831,6 +837,7 @@ class ExactLiraSearchComponent internal constructor(
         pointHintLevel = context.decisionLevel
         pointHintValues = values
         smtStats?.observePointHintCapture()
+        openingPathTrace?.capture(point, context.decisionLevel, values === SOURCE_POLARITY_HINTS, reused = false)
         observeCompleteStage("POINT_HINT_LP_CAPTURE")
     }
 
@@ -1082,6 +1089,8 @@ class ExactLiraSearchComponent internal constructor(
         lp.onRestart(context)
     }
     override fun close() {
+        openingPathTrace?.close()
+        openingPathTrace = null
         integerDifference?.close()
         integerDifference = null
         floatCandidate = null
@@ -1838,10 +1847,17 @@ class ExactLiraSearchComponent internal constructor(
         return ComponentResult.Consistent
     }
 
-    private fun solvePrimaryLp(claim: LpClaim) =
-        lp.solve(sparsePointRecovery = true, claim = claim).also {
-            primaryLpObserver?.observeDualLeavingPricing(lp.lastMetrics)
-        }
+    private fun solvePrimaryLp(claim: LpClaim): CertifiedLpResult? {
+        val trace = openingPathTrace
+        val mark = if (trace != null) TimeSource.Monotonic.markNow() else null
+        val result = lp.solve(sparsePointRecovery = true, claim = claim)
+        val elapsedNs = mark?.elapsedNow()?.inWholeNanoseconds
+        primaryLpObserver?.observeDualLeavingPricing(lp.lastMetrics)
+        if (elapsedNs != null) trace?.query(
+            context?.decisionLevel ?: -1, claim.name, result, lp.lastMetrics, elapsedNs, bools,
+        )
+        return result
+    }
 
     private fun tryIntegerDifference(context: SearchContext): ComponentResult? {
         val difference = integerDifference ?: return null
