@@ -45,6 +45,7 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
@@ -224,10 +225,44 @@ class FinitePipelineTest {
 
         val effort = assertNotNull(assertNotNull(preparation.presolve).effort)
         val bake = effort.preparationStages.single { it.stage == PresolvePreparationStage.ENGINE_BAKE }
+        assertEquals(0L, effort.work)
         assertEquals(PresolveInvocationOutcome.COMPLETE, bake.outcome)
         assertEquals(0L, bake.work)
         assertTrue(bake.nativeWork > 0L)
         assertTrue(effort.invocations.isEmpty())
+    }
+
+    @Test
+    fun `a different projection should defer rebaking an already baked model when the allowance is spent`() {
+        val problem = Problem(1, 0, emptyArray(), emptyList()).bake()
+        val plan = problem.prepareExecutionPlan(FactorProjectionProviders(), preferFinite = true)
+        val budget = PresolveBudget(0L)
+
+        val prepared = FinitePipeline.prepare(
+            FinitePipelineRequest(
+                problem, FiniteEngine.BACKTRACK, presolveConfig = PresolveConfig.NONE,
+                presolveBudget = budget, preparedPlan = plan,
+            ),
+        )
+
+        assertEquals(0L, assertNotNull(prepared.presolve?.effort).work)
+    }
+
+    @Test
+    fun `an auxiliary engine bake should decline when root construction cannot fit`() {
+        val problem = Problem(1, 0, emptyArray(), emptyList())
+        val budget = PresolveBudget(50L)
+        val token = budget.orSpent(ExecutionControl.Never)
+
+        val prepared = FinitePipeline.prepare(
+            FinitePipelineRequest(
+                problem, FiniteEngine.BACKTRACK, presolveConfig = PresolveConfig.NONE,
+                solveCancellation = token, presolveBudget = budget,
+            ),
+            optionalEngineBake = true,
+        )
+
+        assertNull(prepared.executionPlan)
     }
 
     @Test

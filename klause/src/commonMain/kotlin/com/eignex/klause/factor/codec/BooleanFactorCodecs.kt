@@ -68,6 +68,45 @@ internal class ReifiedPseudoBooleanPayload(
     @Serializable(with = BigIntSerializer::class) val wideBound: BigInt? = null,
 )
 
+@Serializable
+private class BinaryPseudoBooleanPayload(
+    val literals: IntArray,
+    val op: PbOp,
+    val coefficients: PresentCollection<LongArray>? = null,
+    val bound: Long? = null,
+    val wideCoefficients: PresentCollection<
+        List<
+            @Serializable(with = BigIntSerializer::class)
+            BigInt,
+            >,
+        >? = null,
+    @Serializable(with = BigIntSerializer::class) val wideBound: BigInt? = null,
+)
+
+@Serializable
+private class BinaryReifiedPseudoBooleanPayload(val reified: Int, val body: BinaryPseudoBooleanPayload)
+
+private fun PseudoBooleanPayload.toBinary() =
+    BinaryPseudoBooleanPayload(
+        literals, op, coefficients?.let(::PresentCollection), bound,
+        wideCoefficients?.let(::PresentCollection), wideBound,
+    )
+
+private fun BinaryPseudoBooleanPayload.toPayload() =
+    PseudoBooleanPayload(literals, op, coefficients?.elements, bound, wideCoefficients?.elements, wideBound)
+
+private fun ReifiedPseudoBooleanPayload.toBinary() = BinaryReifiedPseudoBooleanPayload(
+    reified,
+    PseudoBooleanPayload(literals, op, coefficients, bound, wideCoefficients, wideBound).toBinary(),
+)
+
+private fun BinaryReifiedPseudoBooleanPayload.toPayload(): ReifiedPseudoBooleanPayload {
+    val p = body.toPayload()
+    return ReifiedPseudoBooleanPayload(
+        reified, p.literals, p.op, p.coefficients, p.bound, p.wideCoefficients, p.wideBound,
+    )
+}
+
 private fun Xor.payload(): XorPayload = XorPayload(literals, targetParity)
 
 private fun XorPayload.toXor(): Xor = Xor(literals, parity)
@@ -100,7 +139,7 @@ internal fun booleanFactorCodecs(): List<FactorCodec<*, *>> = listOf(
                 { weights, bound -> PseudoBoolean(weights, p.literals, p.op, bound) },
             )
         },
-    ),
+    ).withNonJsonPayload(PseudoBooleanPayload::toBinary, BinaryPseudoBooleanPayload::toPayload),
     factorCodec<PseudoBooleanInterval, PseudoBooleanIntervalPayload>(
         "pseudoBooleanInterval",
         { row ->
@@ -131,5 +170,5 @@ internal fun booleanFactorCodecs(): List<FactorCodec<*, *>> = listOf(
                 { weights, bound -> ReifiedPseudoBoolean(p.reified, weights, p.literals, p.op, bound) },
             )
         },
-    ),
+    ).withNonJsonPayload(ReifiedPseudoBooleanPayload::toBinary, BinaryReifiedPseudoBooleanPayload::toPayload),
 )

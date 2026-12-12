@@ -605,4 +605,19 @@ class PresolverTest {
 
         assertSame(problem, presolved.problem)
     }
+
+    @Test
+    fun `the finite session should defer construction that exceeds the phase allowance`() {
+        val problem = Problem(1, 0, emptyArray(), emptyList()).bake()
+        val budget = PresolveBudget(50L)
+
+        Presolver.run(
+            problem,
+            PresolveConfig.parse("off,+structural"),
+            PresolveContext.EMPTY.withPresolveBudget(budget),
+            budget.orSpent(ExecutionControl.Never),
+        )
+
+        assertEquals(0L, budget.rootConstructionEntries)
+    }
 }

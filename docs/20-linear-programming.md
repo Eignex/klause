@@ -294,6 +294,11 @@ update a reversible penalty. Before installation is safe, each read scans the
 current assignment. A propagator's effective reason level does not establish that
 the search is at its root.
 
+An integral objective bound can lift to the residue of a defining equality.
+The lift reduces the equality endpoint and the objective bound modulo the divisor
+before applying signs or differences. If the lifted bound exceeds the signed
+domain representation, propagation keeps the available objective bound.
+
 Finite tuple-packing substitution exposes placement selectors as ordinary Boolean
 columns. Per-Table choice rows and shared occupied-value capacities use the core
 cardinality projection, independently of scalar Table hull admission. Native source
@@ -827,7 +832,10 @@ from finite worker recipe options.
 Explicit aggregation combines two to four source rows with positive exact weights
 and normalizes the integer activity by its gcd; complete continuous cancellation
 permits integer rounding, otherwise mixed rounding cites an active bound for each
-remaining continuous coordinate. `source-aggregate-cuts=true`, disabled by default,
+remaining continuous coordinate. Cut mapping and aggregation share exact
+denominator clearing and coefficient divisors, with size and work admission at
+the caller. Cut mapping retains its denominator-cleared scale when it fits the
+target coefficients and bound. `source-aggregate-cuts=true`, disabled by default,
 adds a template policy that pairs rows of opposite sign on a shared continuous
 coordinate, with at least one integer-activity row, and retains at most 64
 proposals. A nonseparating mixed-row seed can continue greedily along one

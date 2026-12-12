@@ -5,6 +5,7 @@ import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.presolve.ColumnRanges
 import com.eignex.klause.presolve.PassDelta
 import com.eignex.klause.presolve.Presolve
 import com.eignex.klause.presolve.RebuildStep
@@ -92,17 +93,7 @@ internal object DuplicateColumns {
             visit(scan)
             problem.rootIntDomain(it)
         }
-        val eligible = eligibleColumns(problem.factors, n, domains, objectiveIntVars, scan)
-        val signatures = columnSignatures(problem.factors, n, eligible, scan)
-        // Ascending-id order: the first member of a class is its representative.
-        val classes = LinkedHashMap<List<Long>, IntArrayList>()
-        for (v in 0 until n) {
-            visit(scan)
-            if (!eligible[v]) continue
-            val sig = signatures[v] ?: continue
-            for (entry in sig) visit(scan)
-            classes.getOrPut(sig) { IntArrayList() }.add(v)
-        }
+        val classes = duplicateClasses(problem, ColumnRanges.of(domains), objectiveIntVars, scan)
         val maxClassSize = classes.values.maxOfOrNull {
             visit(scan)
             it.size
@@ -175,31 +166,9 @@ internal object DuplicateColumns {
     private fun mergeSource(problem: Problem, objectiveIntVars: Set<Int>, scan: ScanMeter): SourceDelta {
         val n = problem.numIntVars
         if (n < 2 || !scan.check()) return SourceDelta()
-        val bounds = problem.intBounds
-        val eligible = BooleanArray(n) { v ->
-            visit(scan)
-            v !in objectiveIntVars &&
-                problem.declaredIntDomains.declaredOrNull(v)?.isContiguous() != false &&
-                (bounds.isOpenLower(v) || fitsSplit(bounds.lower(v))) &&
-                (bounds.isOpenUpper(v) || fitsSplit(bounds.upper(v)))
-        }
+        val ranges = ColumnRanges.of(problem.declaredIntDomains)
+        val classes = duplicateClasses(problem, ranges, objectiveIntVars, scan, sourceBounds = problem.intBounds)
         val factors = problem.factors
-        for (f in factors) {
-            visit(scan)
-            if (f.equivalentLinear { visit(scan) }?.integerConstants != null) continue
-            for (v in f.intVars) {
-                visit(scan)
-                eligible[v] = false
-            }
-        }
-        val signatures = columnSignatures(factors, n, eligible, scan)
-        val classes = LinkedHashMap<List<Long>, IntArrayList>()
-        for (v in 0 until n) {
-            visit(scan)
-            val sig = signatures[v] ?: continue
-            for (entry in sig) visit(scan)
-            classes.getOrPut(sig) { IntArrayList() }.add(v)
-        }
         val keepOf = IntArray(n) {
             visit(scan)
             it
@@ -208,18 +177,18 @@ internal object DuplicateColumns {
         for (members in classes.values) {
             visit(scan)
             if (members.size < 2) continue
-            val rep = sourceRepresentative(members, bounds, scan) ?: continue
+            val rep = sourceRepresentative(members, ranges, scan) ?: continue
             val folded = IntArrayList()
             for (k in 0 until members.size) {
                 visit(scan)
                 val y = members[k]
-                if (y != rep && absorbs(rep, y, bounds)) folded.add(y)
+                if (y != rep && absorbs(rep, y, ranges)) folded.add(y)
             }
             for (k in folded.size - 1 downTo 0) {
                 visit(scan)
                 val y = folded[k]
                 keepOf[y] = rep
-                steps.add(splitStep(rep, y, bounds))
+                steps.add(splitStep(rep, y, ranges))
                 steps.add(RebuildStep.AffineValue(rep, 0L, intArrayOf(rep, y), longArrayOf(1L, -1L), 1L))
             }
         }
@@ -238,20 +207,20 @@ internal object DuplicateColumns {
         return SourceDelta(dropped.toIntArray(), added, rebuild = SourceRebuilds(steps))
     }
 
-    private fun sourceRepresentative(members: IntArrayList, bounds: IntBounds, scan: ScanMeter): Int? {
+    private fun sourceRepresentative(members: IntArrayList, ranges: ColumnRanges, scan: ScanMeter): Int? {
         var best: Int? = null
         var bestCount = 0
         val tried = BooleanArray(OPEN_PATTERNS)
         for (k in 0 until members.size) {
             visit(scan)
             val r = members[k]
-            val pattern = (if (bounds.isOpenLower(r)) 1 else 0) + (if (bounds.isOpenUpper(r)) 2 else 0)
+            val pattern = (if (ranges.hasLower(r)) 0 else 1) + (if (ranges.hasUpper(r)) 0 else 2)
             if (tried[pattern]) continue
             tried[pattern] = true
             var count = 0
             for (j in 0 until members.size) {
                 visit(scan)
-                if (members[j] != r && absorbs(r, members[j], bounds)) count++
+                if (members[j] != r && absorbs(r, members[j], ranges)) count++
             }
             if (count > bestCount) {
                 best = r
@@ -261,33 +230,38 @@ internal object DuplicateColumns {
         return best
     }
 
-    private fun absorbs(rep: Int, y: Int, bounds: IntBounds): Boolean =
-        (bounds.isOpenLower(rep) || (bounds.hasLower(y) && bounds.lower(y) == 0L)) &&
-            (bounds.isOpenUpper(rep) || (bounds.hasUpper(y) && bounds.upper(y) == 0L))
+    private fun absorbs(rep: Int, y: Int, ranges: ColumnRanges): Boolean =
+        (!ranges.hasLower(rep) || (ranges.hasLower(y) && ranges.min(y) == 0L)) &&
+            (!ranges.hasUpper(rep) || (ranges.hasUpper(y) && ranges.max(y) == 0L))
 
     // Recovers `y` before `rep` at the upper end of `[max(lo(y), z − hi(r)), min(hi(y), z − lo(r))]`. With both
     // of those sides open, [absorbs] left `r` open above, so `y` sits at its lower bound, or `0` without one.
-    private fun splitStep(rep: Int, y: Int, bounds: IntBounds): RebuildStep = when {
-        bounds.hasLower(rep) -> RebuildStep.QuotientValue(
+    private fun splitStep(rep: Int, y: Int, ranges: ColumnRanges): RebuildStep = when {
+        ranges.hasLower(rep) -> RebuildStep.QuotientValue(
             y,
-            -bounds.lower(rep),
+            -ranges.min(rep),
             intArrayOf(rep),
             longArrayOf(1L),
             1L,
             roundDown = true,
-            clamp = if (bounds.hasUpper(y)) bounds.upper(y) else null,
+            clamp = if (ranges.hasUpper(y)) ranges.max(y) else null,
         )
 
-        bounds.hasUpper(y) -> RebuildStep.AffineValue(y, bounds.upper(y), IntArray(0), LongArray(0), 1L)
+        ranges.hasUpper(y) -> RebuildStep.AffineValue(y, ranges.max(y), IntArray(0), LongArray(0), 1L)
 
         else -> {
-            val atLower = if (bounds.hasLower(y)) bounds.lower(y) else 0L
+            val atLower = if (ranges.hasLower(y)) ranges.min(y) else 0L
             RebuildStep.AffineValue(y, atLower, IntArray(0), LongArray(0), 1L)
         }
     }
 
     // Leaves room for the `Long` evaluator to subtract the bound from an aggregate value.
     private fun fitsSplit(bound: Long): Boolean = bound > -SPLIT_BOUND_LIMIT && bound < SPLIT_BOUND_LIMIT
+
+    private fun splitBoundsFit(bounds: IntBounds, ranges: ColumnRanges, v: Int): Boolean =
+        (!bounds.hasLower(v) || fitsSplit(bounds.lower(v))) &&
+            (!bounds.hasUpper(v) || fitsSplit(bounds.upper(v))) &&
+            (!ranges.isClosed(v) || ranges.min(v) <= ranges.max(v))
 
     // Dropping a duplicate's term is sound because it carries the same coefficient as its representative.
     private fun aggregateColumns(factor: Factor, keepOf: IntArray, scan: ScanMeter): Factor {
@@ -309,7 +283,7 @@ internal object DuplicateColumns {
         return Linear(keptCoeffs.toLongArray(), keptVars.toIntArray(), linear.op, row.bound)
     }
 
-    // Same test as [eligibleColumns], read off the occurrence index so a barren re-run costs only the
+    // Same finite eligibility test, read off the occurrence index so a barren re-run costs only the
     // touched variables' occurrences.
     private fun anyTouchedColumnEligible(
         touched: IntArray,
@@ -337,16 +311,18 @@ internal object DuplicateColumns {
         return false
     }
 
-    private fun eligibleColumns(
-        factors: Array<Factor>,
-        numIntVars: Int,
-        domains: Array<IntDomain>,
+    private fun duplicateClasses(
+        problem: Problem,
+        ranges: ColumnRanges,
         objectiveIntVars: Set<Int>,
         scan: ScanMeter,
-    ): BooleanArray {
-        val eligible = BooleanArray(numIntVars) { v ->
+        sourceBounds: IntBounds? = null,
+    ): LinkedHashMap<List<Long>, IntArrayList> {
+        val factors = problem.factors
+        val eligible = BooleanArray(problem.numIntVars) { v ->
             visit(scan)
-            v !in objectiveIntVars && domains[v].isContiguous()
+            v !in objectiveIntVars && !ranges.hasHoles(v) &&
+                (sourceBounds == null || splitBoundsFit(sourceBounds, ranges, v))
         }
         for (f in factors) {
             visit(scan)
@@ -358,7 +334,16 @@ internal object DuplicateColumns {
                 eligible[v] = false
             }
         }
-        return eligible
+        val signatures = columnSignatures(factors, eligible.size, eligible, scan)
+        // Ascending column order fixes tie-breaking between equivalent representatives.
+        val classes = LinkedHashMap<List<Long>, IntArrayList>()
+        for (v in signatures.indices) {
+            visit(scan)
+            val sig = signatures[v] ?: continue
+            for (entry in sig) visit(scan)
+            classes.getOrPut(sig) { IntArrayList() }.add(v)
+        }
+        return classes
     }
 
     // (factor id, coefficient) pairs sorted by factor id: equal signatures are duplicate columns.

@@ -94,11 +94,13 @@ import com.eignex.klause.solver.validation.permitsToleranceOptimum
 import com.eignex.klause.util.CONSTRUCTION_BATCH_SIZE
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.constructionLongArray
+import com.eignex.klause.util.linearRowActivity
 import com.eignex.util.arrays.emptyDoubleArray
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.CheckedLongOverflowException
+import com.eignex.util.numbers.gcdMagnitude
 import com.eignex.util.numbers.saturatedAdd
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.math.abs
@@ -1166,27 +1168,21 @@ internal class LpEngine(
             if (vi < 0) continue
             val a = row.coeff(vi)
             if (a != 1L && a != -1L) continue
-            var g = 0L
-            for (j in f.vars.indices) if (j != vi) g = gcdOfLong(g, row.coeff(j))
-            if (g <= 1L) continue
+            var magnitude = 0uL
+            for (j in f.vars.indices) {
+                // The magnitude 2^63 round-trips through Long.MIN_VALUE when the fold continues.
+                if (j != vi) magnitude = gcdMagnitude(magnitude.toLong(), row.coeff(j))
+            }
+            if (magnitude <= 1uL || magnitude > Long.MAX_VALUE.toULong()) continue
+            val g = magnitude.toLong()
             // a = ±1 ⇒ v ≡ a·b (mod g). Keep the largest modulus (tightest rounding).
             if (best != null && g <= best.second) continue
-            val residue = (a * row.bound).mod(g)
+            val residue = (a * row.bound.mod(g)).mod(g)
             best = Triple(v, g, residue)
         }
         return best
     }
 
-    private fun gcdOfLong(a: Long, b: Long): Long {
-        var x = if (a < 0) -a else a
-        var y = if (b < 0) -b else b
-        while (y != 0L) {
-            val t = x % y
-            x = y
-            y = t
-        }
-        return x
-    }
     private var lpCheckCounter = 0
 
     // The count-based lpLadder needs a warmup window of solves to demote, so it cannot shed an LP whose
@@ -2096,14 +2092,18 @@ internal class LpEngine(
                 lower += BigFraction.ofLong(weight)
             }
         }
-        for (i in 0 until minOf(session.problem.numIntVars, objective.intCoefficientValues.size)) {
-            val coefficient = objective.intCoefficientValues[i]
-            if (coefficient == 0L) continue
-            val domain = session.intDomain(i)
-            val endpoint = if (coefficient > 0L) domain.min else domain.max
-            lower += BigFraction.ofLong(coefficient) * BigFraction.ofLong(endpoint)
+        val integerTerms = minOf(session.problem.numIntVars, objective.intCoefficientValues.size)
+        val activity = linearRowActivity(
+            integerTerms, lower, maximum = false,
+            coefficient = { objective.intCoefficientValues[it] },
+            bound = { index, upper ->
+                val domain = session.intDomain(index)
+                if (upper) domain.max else domain.min
+            },
+        ) { total, coefficient, endpoint ->
+            total + BigFraction.ofLong(coefficient) * BigFraction.ofLong(endpoint)
         }
-        return lower >= cutoff
+        return activity >= cutoff
     }
 
     private inner class LinearBound(override val applicable: Boolean) : RelaxationBound {
