@@ -95,7 +95,7 @@ internal class NlExpressions(
     }
 
     private fun arity(opcode: Int, line: NlLine): Int = when (opcode) {
-        15, 16, 34, 39, 40, 41, 43, 44, 45, 46, 82 -> 1
+        15, 16, 34, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 82 -> 1
         0, 1, 2, 3, 5, 6, 20, 21, 22, 23, 24, 28, 29, 30, 62, 63, 66, 67, 68, 69, 73 -> 2
         35, 72 -> 3
         11, 12, 54, 59, 60, 64, 70, 71, 74, 75 -> {
@@ -116,7 +116,10 @@ internal class NlExpressions(
         3 -> divide(frame.values[0].number(), frame.values[1].number(), frame.eagerDomain())
         5 -> integerPower(frame)
         35 -> NlExpressionValue.Number(selectNumber(frame), frame.conditionalDomain())
-        39, 43 -> logarithm(frame.values.single(), squareRoot = frame.opcode == 39)
+        37 -> hyperbolicTangent(frame.values.single())
+        38 -> tangent(frame.values.single())
+        39 -> squareRoot(frame.values.single())
+        42, 43 -> logarithm(frame.values.single(), baseTen = frame.opcode == 42)
         20, 21, 22, 23, 24, 28, 29, 30, 34, 62, 63, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75 ->
             NlExpressionValue.Condition(logical(frame), logicalDomain(frame))
         else -> NlExpressionValue.Number(numeric(frame), frame.eagerDomain())
@@ -193,19 +196,39 @@ internal class NlExpressions(
         frame.values[0].condition(), frame.values[1].number(), frame.values[2].number(),
     )
 
-    private fun logarithm(operand: LocatedValue, squareRoot: Boolean): NlExpressionValue.Number {
+    private fun squareRoot(operand: LocatedValue): NlExpressionValue.Number {
+        val argument = operand.number()
+        val constantSign = rational(argument)?.signum()
+        if (constantSign == 0) return NlExpressionValue.Number(ZERO, operand.domain)
+        if (constantSign != null && constantSign < 0) return NlExpressionValue.Number(ZERO, FALSE)
+        val root = functions.auxiliaryReal()
+        val sign = relation(root, PolynomialRelation.GE, ZERO)
+        val link = relation(power(root, 2), PolynomialRelation.EQ, argument)
+        return NlExpressionValue.Number(root, and(listOf(operand.domain, sign, link)))
+    }
+
+    private fun tangent(operand: LocatedValue): NlExpressionValue.Number {
+        val argument = operand.number()
+        return divide(function(TranscendentalFunction.SIN, argument),
+            function(TranscendentalFunction.COS, argument), operand.domain)
+    }
+
+    private fun hyperbolicTangent(operand: LocatedValue): NlExpressionValue.Number {
+        val doubled = product(listOf(constant(BigFraction.ofLong(2L)), operand.number()))
+        val exponential = function(TranscendentalFunction.EXP, doubled)
+        return divide(sum(listOf(exponential, negate(ONE))), sum(listOf(exponential, ONE)), operand.domain)
+    }
+
+    private fun logarithm(operand: LocatedValue, baseTen: Boolean): NlExpressionValue.Number {
         val argument = operand.number()
         val positive = rational(argument)?.let { PolynomialRealFormula.Constant(it.signum() > 0) }
             ?: relation(argument, PolynomialRelation.GT, ZERO)
         // A dormant graph node must leave all constraints on its operands to their active consumers.
         val safeArgument = lowering.conditional(positive, argument, ONE)
         val log = function(TranscendentalFunction.LOG, safeArgument)
-        if (!squareRoot) return NlExpressionValue.Number(log, and(listOf(operand.domain, positive)))
-        val root = function(TranscendentalFunction.EXP, product(listOf(HALF, log)))
-        val nonnegative = rational(argument)?.let { PolynomialRealFormula.Constant(it.signum() >= 0) }
-            ?: relation(argument, PolynomialRelation.GE, ZERO)
-        return NlExpressionValue.Number(lowering.conditional(positive, root, ZERO),
-            and(listOf(operand.domain, nonnegative)))
+        val domain = and(listOf(operand.domain, positive))
+        if (!baseTen) return NlExpressionValue.Number(log, domain)
+        return divide(log, function(TranscendentalFunction.LOG, constant(BigFraction.ofLong(10L))), domain)
     }
 
     private fun piecewise(frame: Frame): PolynomialExpression {

@@ -263,6 +263,42 @@ class AmplNlModeTest {
     }
 
     @Test
+    fun `an NL square root should determine its operand through an irrational value`() {
+        val file = File.createTempFile("klause-nl", ".nl").apply {
+            writeText(
+                """
+                g3 1 1 0
+                 1 1 0 0 1
+                 1 0
+                 0 0
+                 1 0 0
+                 0 0 0 1
+                 0 0 0 0 0
+                 0 0
+                 0 0
+                 0 0 0 0 0
+                C0
+                o5
+                o39
+                v0
+                n2
+                r
+                4 2
+                b
+                0 0 4
+                """.trimIndent(),
+            )
+            deleteOnExit()
+        }
+
+        val output = captureStdout {
+            assertEquals(0, runCli(arrayOf("--exact", "-p", "1", "-e", "cp", file.absolutePath)))
+        }
+
+        assertTrue("v x0=2" in output.lines(), output)
+    }
+
+    @Test
     fun `an NL quotient should determine its variable divisor`() {
         val file = File.createTempFile("klause-nl", ".nl").apply {
             deleteOnExit()
