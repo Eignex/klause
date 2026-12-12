@@ -14,7 +14,7 @@ import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
-class PresolveComponentOptimaTest : RuntimeInitializedTest() {
+class ComponentOptimumFixingTest : RuntimeInitializedTest() {
     private val objective = LinearObjective(intCoefficients = longArrayOf(1, 2, 1, 2, 1, 2))
     private val rows = arrayOf<Factor>(
         Linear(longArrayOf(1, 1), intArrayOf(0, 1), LinearOp.EQ, 3),

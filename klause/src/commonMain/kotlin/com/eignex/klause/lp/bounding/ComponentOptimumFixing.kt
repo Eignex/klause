@@ -77,8 +77,8 @@ private class ComponentOptimumScope(
             if (value !in domain || assigned.put(variable, value) != null) return null
             if (domain.min != domain.max) fixings.add(ComponentOptimumFixing(variable, value))
         }
-        fun value(variable: Int): Long? = assigned[variable] ?:
-            problem.rootIntDomain(variable).let { it.min.takeIf { lower -> lower == it.max } }
+        fun value(variable: Int): Long? = assigned[variable]
+            ?: problem.rootIntDomain(variable).let { domain -> domain.min.takeIf { it == domain.max } }
         for (factor in problem.factors) {
             val variables = factor.intVars
             token.charge(2L * variables.size + 1L)
