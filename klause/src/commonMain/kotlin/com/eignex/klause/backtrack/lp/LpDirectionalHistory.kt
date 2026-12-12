@@ -83,12 +83,14 @@ internal class LpDirectionalHistory(
 
     val traceVisit: Long get() = stamp
 
-    fun traceEvidence(variable: VarRef): String {
+    fun traceEvidence(variable: VarRef, difference: (Any?, Any?) -> String): String {
         val samples = gains[variable] ?: return "-"
         fun direction(side: Direction): String =
             "${side.count}:${side.previousStamp},${side.previousOrigin},${side.previous},${side.previousScope?.hashCode()};" +
                 "${side.stamp},${side.origin},${side.latest},${side.latestScope?.hashCode()}"
-        return "down=${direction(samples.down)} up=${direction(samples.up)}"
+        fun compare(side: Direction): String = difference(side.previousScope, side.latestScope)
+        return "down=${direction(samples.down)} up=${direction(samples.up)} " +
+            "downBox=${compare(samples.down)} upBox=${compare(samples.up)}"
     }
 
     val hasReliableHistory: Boolean get() = reliableStamp >= 0L && stamp - reliableStamp <= maxAge

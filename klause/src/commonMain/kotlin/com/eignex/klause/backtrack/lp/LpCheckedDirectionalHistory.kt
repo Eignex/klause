@@ -43,6 +43,7 @@ internal class LpCheckedDirectionalHistory(
     private var traceScope = 0L
     private var traceVariableEvidence: String? = null
     private var traceSideEvidence: String? = null
+    private val tracePaidModels = HashMap<Any, ExactLpModel>()
 
     fun traceOpeningSlice(opening: Boolean) {
         traceOpening = opening
@@ -72,6 +73,7 @@ internal class LpCheckedDirectionalHistory(
         val previous = scope
         if (previous == null || !compatible(previous, relaxation)) {
             traceScope++
+            tracePaidModels.clear()
             history.clear(report = previous != null)
             paidParent = null
             paidTransition = null
@@ -164,8 +166,8 @@ internal class LpCheckedDirectionalHistory(
         }
         val selected = if (apply && APPLY_VARIABLE) best else baseline
         proposedVariable = selected
-        traceVariableEvidence =
-            "baseline=$baseline ${history.traceEvidence(baseline)} selected=$best ${history.traceEvidence(best)}"
+        traceVariableEvidence = "baseline=$baseline ${history.traceEvidence(baseline, ::tracePairDifference)} " +
+            "selected=$best ${history.traceEvidence(best, ::tracePairDifference)}"
         report("VARIABLE_PROPOSAL")
         return selected
     }
@@ -269,7 +271,7 @@ internal class LpCheckedDirectionalHistory(
         }
         if (duplicate) return alternatives
         report("SIDE_PROPOSAL")
-        traceSideEvidence = "variable=$variable ${history.traceEvidence(variable)}"
+        traceSideEvidence = "variable=$variable ${history.traceEvidence(variable, ::tracePairDifference)}"
         expectedFirst = if (apply) second else first
         return if (apply) listOf(second, first) else alternatives
     }
@@ -333,6 +335,7 @@ internal class LpCheckedDirectionalHistory(
                 "down=${checked?.down} up=${checked?.up} work=${probeWork - beforeCheck}",
         )
         if (checked == null || !engine.ownsCheckedBranchPoint(current.model) || engine.params.cancellation()) return
+        tracePaidModels[anchor] = state.model
         checked.down?.let { history.recordProbe(variable, value, false, it, anchor, traceOpening) }
         checked.up?.let { history.recordProbe(variable, value, true, it, anchor, traceOpening) }
         if (retainDeductions && checked.down != null && checked.up != null && history.hasRecentPair(variable, anchor)) {
@@ -421,6 +424,7 @@ internal class LpCheckedDirectionalHistory(
 
     fun clear() {
         if (scope != null) history.clear()
+        tracePaidModels.clear()
         scope = null
         point = null
         optimalPoint = null
@@ -434,6 +438,23 @@ internal class LpCheckedDirectionalHistory(
     }
 
     private fun tracePoint(): String = "search=${hashCode()} scope=$traceScope visit=${history.traceVisit}"
+
+    private fun tracePairDifference(earlier: Any?, later: Any?): String {
+        val before = earlier?.let(tracePaidModels::get) ?: return "missing"
+        val after = later?.let(tracePaidModels::get) ?: return "missing"
+        if (before.numVars != after.numVars) return "shape"
+        val changed = ArrayList<Int>()
+        for (index in 0 until after.numVars) {
+            val a = before.column(index)
+            val b = after.column(index)
+            if (a.origin != b.origin || !sameSide(a.bounds.lower, b.bounds.lower) ||
+                !sameSide(a.bounds.upper, b.bounds.upper)
+            ) {
+                changed.add(index)
+            }
+        }
+        return "${changed.size}/${after.numVars}:${changed.joinToString(",")}"
+    }
 
     private fun report(stage: String) = observe("NUMERICAL_CHECKED_HISTORY_" + stage)
 
