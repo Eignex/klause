@@ -200,8 +200,8 @@ nor the objective prefer the opposite direction. These change the solution set.
 Boolean cover dominance extends dual fixing: a positive-cost unfixed Boolean read
 only by positive unconditional cover clauses can be pinned false if a strictly
 cheaper nonnegative-cost column covers every one of its clauses. Other readers,
-unit pins and finite root fixings exclude either column. Bounded incidence indexing
-and exact subset checks select replacements; incomplete indexing publishes nothing.
+unit pins and finite root fixings exclude either column. Exact subset checks use
+the session's stable Boolean readers; incomplete indexing publishes nothing.
 Strictly decreasing costs make replacement chains acyclic, preserving an optimum.
 Like dual fixing, this rule is excluded from complete-coverage queries.
 

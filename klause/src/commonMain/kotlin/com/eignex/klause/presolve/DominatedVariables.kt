@@ -40,6 +40,7 @@ internal object DominatedVariables {
         objectiveIntCoeffs: Map<Int, Long>,
         objectiveBoolCoeffs: Map<Int, Long> = emptyMap(),
         cancellation: ExecutionControl = ExecutionControl.Never,
+        occurrences: PresolveOccurrenceIndex? = null,
     ): PassDelta {
         val root = problem.rootIntDomainsInPlace
         var domains: Array<IntDomain>? = null
@@ -49,7 +50,10 @@ internal object DominatedVariables {
             val target = domains ?: root.copyOf().also { domains = it }
             target[v] = IntDomain(value, value)
         }
-        return PassDelta(addedFactors = extra, domains = domains)
+        val coverPins = CoverColumnDominance.pins(problem, objectiveBoolCoeffs, cancellation, occurrences?.let {
+            { it }
+        })
+        return PassDelta(addedFactors = extra + coverPins, domains = domains)
     }
 
     // The safety scan reads no domain, so a column open on the other side still pins. A column open on its
@@ -61,6 +65,7 @@ internal object DominatedVariables {
         objectiveIntCoeffs: Map<Int, Long>,
         objectiveBoolCoeffs: Map<Int, Long> = emptyMap(),
         cancellation: ExecutionControl = ExecutionControl.Never,
+        occurrences: (() -> PresolveOccurrenceIndex?)? = null,
     ): SourceDelta {
         val bounds = problem.intBounds
         var tightening: IntBounds.Tightening? = null
@@ -71,7 +76,8 @@ internal object DominatedVariables {
             target.atLeast(v, value)
             target.atMost(v, value)
         }
-        return SourceDelta(addedFactors = extra, bounds = tightening?.build())
+        val coverPins = CoverColumnDominance.pins(problem, objectiveBoolCoeffs, cancellation, occurrences)
+        return SourceDelta(addedFactors = extra + coverPins, bounds = tightening?.build())
     }
 
     private fun interface Pin {
@@ -99,8 +105,7 @@ internal object DominatedVariables {
                 safety.upSafe[v] && c <= 0L && ranges.hasUpper(v) -> pin.apply(v, ranges.max(v))
             }
         }
-        return safety.boolPins(objectiveBoolCoeffs) +
-            CoverColumnDominance.pins(problem, objectiveBoolCoeffs, cancellation)
+        return safety.boolPins(objectiveBoolCoeffs)
     }
 
     // Decided only by the rows factors declare, so both lanes run the identical scan.

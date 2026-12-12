@@ -179,7 +179,7 @@ object Presolver {
                     invocation.recordEntries(units)
                     token.charge(pass.baseWorkWeight * units)
                     if (token.presolveStopped()) return@observeRoundPass PassOutcome.UNCHANGED
-                    val delta = applySource(pass, token) ?: return@observeRoundPass PassOutcome.UNCHANGED
+                    val delta = applySource(pass, token)
                     if (delta.infeasible) return@observeRoundPass PassOutcome.INFEASIBLE
                     if (delta.isEmpty) {
                         trackAfterCompletedMiss(pass, invocation) { inputRevision(pass) }
@@ -214,13 +214,12 @@ object Presolver {
                 }
             }
 
-            fun applySource(pass: PresolvePass, token: ExecutionControl): SourceDelta? {
+            fun applySource(pass: PresolvePass, token: ExecutionControl): SourceDelta {
                 val context = ctx.withCancellation(token)
-                if (!pass.usesSourceOccurrences) return pass.applySource(current, context)
-                val occurrences = sourceOccurrences ?: SourcePresolveOccurrences.build(current, token)
-                    ?.also { sourceOccurrences = it }
-                    ?: return null
-                return pass.applyIndexedSource(current, context, occurrences.index)
+                return pass.applyIndexedSource(current, context) {
+                    (sourceOccurrences ?: SourcePresolveOccurrences.build(current, token)
+                        ?.also { sourceOccurrences = it })?.index
+                }
             }
 
             override fun complexity(): Long = current.factors.size.toLong()

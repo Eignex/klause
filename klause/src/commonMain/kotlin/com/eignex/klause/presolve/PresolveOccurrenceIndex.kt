@@ -17,6 +17,7 @@ internal class PresolveOccurrenceIndex(
     // A negative entry is a column whose live degree has not been requested.
     private var intUses: IntArray? = null
     private var boolUses: IntArray? = null
+    private var boolRows: BooleanPresolveReaders? = null
 
     init {
         recordLiveRows(visit)
@@ -24,6 +25,7 @@ internal class PresolveOccurrenceIndex(
 
     fun added(id: Int, factor: Factor, visit: (() -> Unit)? = null) {
         addIntRow(id, factor, visit)
+        boolRows?.added(id, factor, visit)
         denseInt = null
         boolUses?.let { uses ->
             for (v in factor.boolVars) {
@@ -54,6 +56,7 @@ internal class PresolveOccurrenceIndex(
         denseInt = null
         intUses = null
         boolUses = null
+        boolRows = null
         recordLiveRows()
     }
 
@@ -116,6 +119,14 @@ internal class PresolveOccurrenceIndex(
         }
         if (scan?.check() == false) return null
         return uses.also { boolUses = it }
+    }
+
+    fun booleanReaders(): BooleanPresolveReaders? = boolRows
+
+    fun newBooleanReaders(): BooleanPresolveReaders = BooleanPresolveReaders(factors, numBoolVars)
+
+    fun retainBooleanReaders(readers: BooleanPresolveReaders) {
+        boolRows = readers
     }
 
     // Both the pass input and this dense view visit live slots in stable order.
