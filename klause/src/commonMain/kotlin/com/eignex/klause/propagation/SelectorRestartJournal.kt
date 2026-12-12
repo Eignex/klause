@@ -4,6 +4,7 @@ import com.eignex.klause.factor.codec.FactorCodecs
 
 private const val WITHHOLD_SECOND_RESTART_TWELVE_ROW = true
 private const val WITHHOLD_REMAINING_RESTART_TWELVE_ROWS = true
+private const val BYPASS_RESTART_TWELVE_DERIVATION = false
 
 internal class SelectorRestartJournal {
     private val events = ArrayList<String>()
@@ -19,6 +20,8 @@ internal class SelectorRestartJournal {
     var restart = 0
         private set
     var pendingPick = true
+    var pendingFollowup = false
+        private set
 
     fun begin(): Boolean {
         if (started) return false
@@ -47,6 +50,24 @@ internal class SelectorRestartJournal {
         event("proof-anchor", state, "$level|$variable|$upper")
     }
 
+    fun observeCommit(level: Int, variable: Int?, upper: Long?, trail: Int) {
+        if (recoveryWindow && level == 146 && variable == 187 && upper == 0L && trail == 161) pendingFollowup = true
+    }
+
+    fun deriveInWindow(
+        state: PropagationState,
+        seed: Int,
+        level: Int,
+        derive: () -> ConflictAnalyzer.AnalysisResult.LearnedIntegerRow?,
+    ): ConflictAnalyzer.AnalysisResult.LearnedIntegerRow? {
+        if (!recoveryWindow) return derive()
+        val workBefore = state.work
+        val result = if (BYPASS_RESTART_TWELVE_DERIVATION) null else derive()
+        event("window-derive", state, "$BYPASS_RESTART_TWELVE_DERIVATION|$seed|$level|" +
+            "${state.work - workBefore}|${result != null}")
+        return result
+    }
+
     fun withhold(state: PropagationState, learned: ConflictAnalyzer.AnalysisResult.LearnedIntegerRow): Boolean {
         if (recoveryWindow) {
             recoveryRows++
@@ -71,6 +92,7 @@ internal class SelectorRestartJournal {
     private fun closeRecoveryWindow(state: PropagationState, reason: String) {
         if (!recoveryWindow) return
         recoveryWindow = false
+        pendingFollowup = false
         event("window-close", state, "$reason|$recoveryRows")
     }
 
@@ -118,6 +140,15 @@ internal class SelectorRestartJournal {
 
     fun rootPick(state: PropagationState, detail: String) {
         pendingPick = false
+        pick(state, "pick", detail)
+    }
+
+    fun followupPick(state: PropagationState, detail: String) {
+        pendingFollowup = false
+        pick(state, "followup-pick", detail)
+    }
+
+    private fun pick(state: PropagationState, kind: String, detail: String) {
         val box = state.intDomains.joinToString(",") { "${it.min}:${it.max}:${it.holeCount}" }
         val bools = (0 until state.problem.numBoolVars).joinToString("") {
             when (state.boolValues[it]) {
@@ -127,7 +158,7 @@ internal class SelectorRestartJournal {
             }
         }
         val reasons = state.intDomains.indices.joinToString(",") { "${state.intMinReason[it]}:${state.intMaxReason[it]}" }
-        event("pick", state, "$detail|$box|$bools|$reasons")
+        event(kind, state, "$detail|$box|$bools|$reasons")
     }
 
     fun finish(state: PropagationState) {

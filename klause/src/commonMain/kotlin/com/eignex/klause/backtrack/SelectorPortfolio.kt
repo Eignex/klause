@@ -57,7 +57,7 @@ internal class SelectorPortfolio(
 
         override fun pick(session: PropagationSession, rng: Random): VarRef? {
             val state = session.explanationState
-            val journal = state.selectorRestartJournal?.takeIf { it.active && it.pendingPick }
+            val journal = state.selectorRestartJournal?.takeIf { it.active && (it.pendingPick || it.pendingFollowup) }
             val selector = current.variableSelector
             if (journal == null) return selector.pick(session, rng)
             selector.observeDiagnosticPick(true)
@@ -67,7 +67,8 @@ internal class SelectorPortfolio(
                 selector.observeDiagnosticPick(false)
             }
             val ints = IntArray(session.problem.numIntVars) { it }
-            journal.rootPick(state, "${current.label}|$pick|${selector.diagnosticPick(session, ints)}")
+            val detail = "${current.label}|$pick|${selector.diagnosticPick(session, ints)}"
+            if (journal.pendingFollowup) journal.followupPick(state, detail) else journal.rootPick(state, detail)
             return pick
         }
         override fun onConflict(varRef: VarRef) {

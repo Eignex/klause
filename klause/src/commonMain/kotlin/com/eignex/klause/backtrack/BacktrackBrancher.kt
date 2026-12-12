@@ -156,6 +156,9 @@ internal class BacktrackBrancher(
         if (kind == "attempt") {
             val upper = decision as? SearchDecision.IntAtMost
             journal.attempt(state, level, upper?.variable, upper?.upper)
+        } else {
+            val upper = decision as? SearchDecision.IntAtMost
+            journal.observeCommit(level, upper?.variable, upper?.upper, state.undoTop)
         }
         journal.event(kind, state, "$level|${observedDecisionBudget?.spent ?: -1L}|${decision.guidanceText()}")
     }
