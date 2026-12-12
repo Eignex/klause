@@ -507,7 +507,7 @@ object Presolver {
                     if (token()) return@observeRoundPass PassOutcome.UNCHANGED
                     val base = passContext(pass)
                     val delta = runIncrementalPass(pass, input, base.withCancellation(token), invocation)
-                        ?: return@observeRoundPass PassOutcome.UNCHANGED
+                        ?: return@observeRoundPass PassOutcome.INTERRUPTED
                     if (delta.infeasible) return@observeRoundPass PassOutcome.INFEASIBLE
                     if (delta.isEmpty) {
                         trackAfterCompletedMiss(pass, invocation) { inputRevision(pass) }
@@ -548,7 +548,8 @@ object Presolver {
                     rows.isEmpty() -> PassDelta()
                     else -> pass.applyChangedRows(input, call, rows)
                 }
-                if (delta.isEmpty && !stop() && invocation?.interrupted != true) {
+                if (delta.isEmpty) {
+                    if (stop() || invocation?.interrupted == true) return null
                     changedRows.complete(pass, selection)
                 }
                 return delta
