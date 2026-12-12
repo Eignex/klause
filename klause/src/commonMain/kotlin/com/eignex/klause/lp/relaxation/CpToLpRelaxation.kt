@@ -318,11 +318,12 @@ internal class CpToLpRelaxation(
         domains: RelaxationDomains,
         cancellation: ExecutionControl,
         onWork: (Long) -> Unit,
+        stopAfterCharge: Boolean = false,
         onComplete: (LpRelaxation) -> Unit,
     ): Iterator<Unit> = sequence {
         // The caller supplies a containing lifetime because this builder spans invocations.
         prepareTemplates(cancellation)
-        Assembler(domains, cancellation = cancellation).preparation(emptyList(), onWork) { relaxation ->
+        Assembler(domains, cancellation = cancellation).preparation(emptyList(), onWork, stopAfterCharge) { relaxation ->
             recordConstruction(relaxation, cancellation)
             onComplete(relaxation)
         }
@@ -768,13 +769,14 @@ internal class CpToLpRelaxation(
 
         fun assemble(extraCuts: List<Cut>): LpRelaxation {
             var result: LpRelaxation? = null
-            preparation(extraCuts, {}, { result = it }).forEach { }
+            preparation(extraCuts, onWork = {}) { result = it }.forEach { }
             return checkNotNull(result)
         }
 
         fun preparation(
             extraCuts: List<Cut>,
             onWork: (Long) -> Unit,
+            stopAfterCharge: Boolean = false,
             onComplete: (LpRelaxation) -> Unit,
         ): Iterator<Unit> = sequence {
             var charged = 0L
@@ -783,9 +785,13 @@ internal class CpToLpRelaxation(
                 if (size > charged) onWork(size - charged)
                 charged = size
             }
-            try {
-                val result = assembleBody(extraCuts, ::charge)
+            fun checkpoint() {
                 charge()
+                if (stopAfterCharge) checkCancellation()
+            }
+            try {
+                val result = assembleBody(extraCuts, ::checkpoint)
+                checkpoint()
                 onComplete(result)
             } finally {
                 charge()
