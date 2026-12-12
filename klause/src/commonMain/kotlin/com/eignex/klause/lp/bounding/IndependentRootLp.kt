@@ -19,6 +19,7 @@ import com.eignex.klause.lp.engine.certifyLpBoundOnly
 import com.eignex.klause.lp.engine.componentLpSolverOrNull
 import com.eignex.klause.lp.engine.componentShare
 import com.eignex.klause.lp.engine.newPersistentLpSolver
+import com.eignex.klause.lp.engine.reconstructComponentCoordinates
 import com.eignex.klause.solver.result.LpRoute
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
@@ -80,10 +81,8 @@ private class IndependentRootQuery(
         val timer =
             LpPhaseTimer(engine.sink.lp.certificationObserver(LpRoute.ROOT), LpSolvePhase.INDEPENDENT_ROOT_QUERY)
         try {
-            var checked: IndependentRootCheck? = null
-            val point = prepare()?.use { component ->
-                solve(component)?.also { checked = check(it, component) }
-            }
+            val point = prepare()?.use(::solve)
+            val checked = point?.let(::check)
             if (point != null && checked == null) outcome = "CHECK_DECLINED"
             return IndependentRootLp(point.takeIf { checked != null }, checked?.exactLower, checked?.floatLower,
                 remainingAllowance(), degenerateColumns)
@@ -159,7 +158,7 @@ private class IndependentRootQuery(
         }
     }
 
-    private fun check(point: FloatLpResult, component: ComponentLpSolver): IndependentRootCheck? {
+    private fun check(point: FloatLpResult): IndependentRootCheck? {
         val workLimit = offer - spent
         if (workLimit <= 0L || token()) return null
         if (engine.numericalDeductions) {
@@ -174,12 +173,11 @@ private class IndependentRootQuery(
         val defaults = engine.solveContext.reconstructionLimits
         var remaining = defaults.copy(maxWork = minOf(defaults.maxWork, workLimit))
         if (harvest) {
-            val witness = component.reconstructComponentPoint(remaining, token) { work, allocation ->
-                remaining = remaining.copy(maxWork = remaining.maxWork - work,
-                    maxAllocation = remaining.maxAllocation - allocation)
-                charge(work)
-            }
-            if (token() || policy.acceptNullable(LpCertifier.EXACT_POINT, witness) == null) return null
+            val checked = reconstructComponentCoordinates(model, point.primal, remaining, token)
+            remaining = remaining.copy(maxWork = remaining.maxWork - checked.metrics.work,
+                maxAllocation = remaining.maxAllocation - checked.metrics.allocation)
+            charge(checked.metrics.work)
+            if (token() || policy.acceptNullable(LpCertifier.EXACT_POINT, checked.witness) == null) return null
             engine.sink.lp.observePrimalPhase("HARVEST_COMPONENT_POINT", "CHECKED", 0L)
         }
         val checked = certifyLpBoundOnly(model, point.duals, remaining, token,

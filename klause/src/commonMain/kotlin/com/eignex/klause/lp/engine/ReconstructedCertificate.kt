@@ -641,6 +641,28 @@ internal fun reconstructRationalCertificate(
     capture = { ReconstructionAuthority(model, it, includePremises = duals != null || ray != null) },
 )
 
+// Coordinates from independent optima can require unrelated denominators. Their individual
+// proposals gain authority only from the joint check against the parent.
+internal fun reconstructComponentCoordinates(
+    model: LpModel,
+    primal: DoubleArray,
+    limits: ReconstructionLimits,
+    cancellation: ExecutionControl,
+): ReconstructedCertificate = reconstructCandidates(
+    model.n, model.m, primal.size, 0, 0,
+    primal = { meter ->
+        primal.map { coordinate ->
+            meter.step()
+            val ratio = reconstructRational(coordinate) { meter.step() }
+                ?: throw ReconstructionStop(ReconstructionDecline.CANDIDATE)
+            meter.fraction(BigFraction.of(bigIntOf(ratio.numerator), bigIntOf(ratio.denominator)))
+        }
+    },
+    duals = null, ray = null, basis = null, cancellation = cancellation, limits = limits.copy(maxAttempts = 0),
+    capture = { ReconstructionAuthority(model, it, includePremises = false) },
+    goal = ReconstructionGoal.POINT,
+)
+
 private fun reconstructIeee(values: DoubleArray, meter: ReconstructionMeter): List<BigFraction> = values.map {
     meter.fraction(exactDouble(it))
 }
