@@ -51,7 +51,8 @@ internal object ComparisonClauseFold {
         occurrences: PresolveOccurrenceIndex? = null,
     ): PassDelta {
         val ranges = ColumnRanges.of(problem.rootIntDomainsInPlace)
-        val substitutable = if (keepBinary) problem.substitutableColumns(ranges, objectiveIntVars) else null
+        val substitutable =
+            if (keepBinary) problem.substitutableColumns(ranges, objectiveIntVars, occurrences) else null
         return foldAll(problem, ranges, objectiveBoolVars, cancellation, substitutable, occurrences)
             .asPassDelta(problem.rootIntDomainsInPlace)
     }
@@ -70,10 +71,13 @@ internal object ComparisonClauseFold {
         return foldAll(problem, ranges, objectiveBoolVars, cancellation, substitutable, occurrences = null)
     }
 
-    private fun Problem.substitutableColumns(ranges: ColumnRanges, objectiveIntVars: Set<Int>): Lazy<BooleanArray?> =
-        lazy(LazyThreadSafetyMode.NONE) {
-            BinaryColumnSubstitution.substitutableColumns(factors, numIntVars, ranges, objectiveIntVars)
-        }
+    private fun Problem.substitutableColumns(
+        ranges: ColumnRanges,
+        objectiveIntVars: Set<Int>,
+        occurrences: PresolveOccurrenceIndex? = null,
+    ): Lazy<BooleanArray?> = lazy(LazyThreadSafetyMode.NONE) {
+        BinaryColumnSubstitution.substitutableColumns(factors, numIntVars, ranges, objectiveIntVars, occurrences)
+    }
 
     private fun foldAll(
         problem: Problem,

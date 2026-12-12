@@ -11,6 +11,9 @@ internal class PresolveOccurrenceIndex(
 ) {
     private val intRows: Array<IntArrayList?> = arrayOfNulls(numIntVars)
     private var denseInt: SharedIntOccurrence? = null
+
+    // A negative entry is a column whose live degree has not been requested.
+    private var intUses: IntArray? = null
     private var boolUses: IntArray? = null
 
     init {
@@ -25,12 +28,14 @@ internal class PresolveOccurrenceIndex(
 
     fun dropped(factor: Factor) {
         denseInt = null
+        intUses?.let { uses -> for (v in factor.intVars) if (uses[v] >= 0) uses[v]-- }
         boolUses?.let { uses -> for (v in factor.boolVars) uses[v]-- }
     }
 
     fun reseed() {
         intRows.forEach { it?.clear() }
         denseInt = null
+        intUses = null
         boolUses = null
         recordLiveRows()
     }
@@ -40,7 +45,11 @@ internal class PresolveOccurrenceIndex(
     }
 
     private fun addIntRow(id: Int, factor: Factor) {
-        for (v in factor.intVars) (intRows[v] ?: IntArrayList(0).also { intRows[v] = it }).add(id)
+        val uses = intUses
+        for (v in factor.intVars) {
+            (intRows[v] ?: IntArrayList(0).also { intRows[v] = it }).add(id)
+            if (uses != null && uses[v] >= 0) uses[v]++
+        }
     }
 
     inline fun forEachIntReader(v: Int, action: (Factor) -> Unit) {
@@ -51,14 +60,29 @@ internal class PresolveOccurrenceIndex(
         }
     }
 
+    inline fun hasOneIntReader(v: Int, visit: () -> Unit): Boolean {
+        denseInt?.let { return it.count(v) == 1 }
+        val rows = intRows[v] ?: return false
+        val uses = intUses ?: IntArray(intRows.size) { -1 }.also { intUses = it }
+        val cached = uses[v]
+        if (cached >= 0) return cached == 1
+        var live = 0
+        for (k in 0 until rows.size) {
+            visit()
+            if (factors[rows[k]] != null) live++
+        }
+        uses[v] = live
+        return live == 1
+    }
+
     // The returned counts are borrowed for one pass. Factor changes maintain them in place.
     fun booleanUses(): IntArray = boolUses ?: booleanFactorUses(numBoolVars, factors).also { boolUses = it }
 
-    // Dense indices match the pass input's factor order. Keep the view through domain-only changes.
-    fun denseIntegers(liveIds: IntArray): SharedIntOccurrence {
+    // Both the pass input and this dense view visit live slots in stable order.
+    fun denseIntegers(): SharedIntOccurrence {
         denseInt?.let { return it }
-        val denseOf = IntArray(factors.size) { -1 }
-        for (dense in liveIds.indices) denseOf[liveIds[dense]] = dense
+        var next = 0
+        val denseOf = IntArray(factors.size) { if (factors[it] == null) -1 else next++ }
         val offsets = IntArray(intRows.size + 1)
         for (v in intRows.indices) {
             var live = 0
