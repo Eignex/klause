@@ -65,7 +65,7 @@ class PolynomialSourceValidationTest {
 
     @Test
     fun `a high degree near one should have a bounded source value enclosure`() {
-        val function = SourcePolynomialFunction(0, 1, mapOf(bigIntOf(1L shl 30) to BigFraction.ONE))
+        val function = SourcePolynomialFunction(0, 1, 2, mapOf(bigIntOf(1L shl 30) to BigFraction.ONE))
         val argument = requireNotNull(BigFraction.ofDouble(1.0.nextUp()))
 
         val value = assertNotNull(function.valueBounds(listOf(argument), ExecutionControl.Never))
@@ -77,7 +77,7 @@ class PolynomialSourceValidationTest {
 
     @Test
     fun `an affine function should permit a ray on the relative tolerance boundary`() {
-        val function = SourcePolynomialFunction(0, 1, mapOf(BIG_ONE to BigFraction.ofLong(2)))
+        val function = SourcePolynomialFunction(0, 1, 2, mapOf(BIG_ONE to BigFraction.ofLong(2)))
         val origin = listOf(BigFraction.ZERO, BigFraction.ZERO)
         val direction = listOf(BigFraction.ONE, BigFraction.ofLong(4))
         val tolerance = SourceTolerance(relative = SemanticRational.of(BIG_ONE, bigIntOf(3)))

@@ -167,15 +167,11 @@ private class NumericalPolynomialExecution(
         val sample = leaf.copy(reals = point.copyOf(model.source.numRealVars), exactReals = null)
         val source = quadraticSource
         if (source != null) {
-            val witness = (source.check(sample, stop) as? LinearSourceCheck.Accepted)?.witness ?: return false
-            val objectiveValue = witness.objective ?: BigFraction.ZERO
-            val actual = if (invocation.maximizeSourceObjective) objectiveValue.negated() else objectiveValue
-            if (exactValue?.let { actual >= it } == true) return false
-            val rounded = actual.toDouble()
-            val dyadic = BigFraction.ofDouble(rounded) ?: return false
-            val upper = if (dyadic < actual) rounded.nextUp() else rounded
-            if (!upper.isFinite()) return false
-            return accept(sample, actual, upper)
+            val checked = source.check(sample, stop) as? LinearSourceCheck.Accepted
+            if (checked != null) return acceptSource(sample, checked, source)
+            val centered = centerFunctionResults(leaf, point, source) ?: return false
+            val centeredCheck = source.check(centered, stop) as? LinearSourceCheck.Accepted ?: return false
+            return acceptSource(centered, centeredCheck, source)
         }
         val goal = (objective?.evaluate(sample) ?: 0.0) * sign
         if (!goal.isFinite() || goal >= value) return false
@@ -185,6 +181,36 @@ private class NumericalPolynomialExecution(
             return false
         }
         return accept(sample, requireNotNull(BigFraction.ofDouble(goal)), goal)
+    }
+
+    private fun centerFunctionResults(leaf: Sample, point: DoubleArray, source: PreparedLinearSource): Sample? {
+        if (source.functionReals.isEmpty() || stop()) return null
+        val reals = point.copyOf(model.source.numRealVars)
+        var changed = false
+        for ((result, expected) in source.functionReals) {
+            stop.charge(1L)
+            if (stop()) return null
+            val midpoint = point[result] * 0.5 + point[expected] * 0.5
+            if (!midpoint.isFinite() || midpoint == point[result]) continue
+            reals[result] = midpoint
+            changed = true
+        }
+        return if (changed) leaf.copy(reals = reals, exactReals = null) else null
+    }
+
+    private fun acceptSource(
+        sample: Sample,
+        checked: LinearSourceCheck.Accepted,
+        source: PreparedLinearSource,
+    ): Boolean {
+        val objectiveValue = checked.witness.objective ?: BigFraction.ZERO
+        val actual = if (invocation.maximizeSourceObjective) objectiveValue.negated() else objectiveValue
+        if (exactValue?.let { actual >= it } == true) return false
+        val rounded = actual.toDouble()
+        val dyadic = BigFraction.ofDouble(rounded) ?: return false
+        val upper = if (dyadic < actual) rounded.nextUp() else rounded
+        if (!upper.isFinite()) return false
+        return accept(source.originalNumericalSample(sample), actual, upper)
     }
 
     private fun accept(sample: Sample, actual: BigFraction, upper: Double): Boolean {

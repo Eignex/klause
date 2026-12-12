@@ -29,7 +29,6 @@ internal fun mipFunctionSource(
     objectiveScale: BigFraction,
     sense: ObjectiveSense,
 ): MipFunctionSource {
-    require(factors.numBoolVars == 0)
     val integerNames = arrayOfNulls<String>(factors.numIntVars)
     val realNames = arrayOfNulls<String>(factors.numRealVars)
     fun variable(reference: Int): TranscendentalExpression.Variable =
@@ -65,7 +64,7 @@ internal fun mipFunctionSource(
         if (terms.isEmpty()) functionConstant(BigFraction.ZERO) else TranscendentalExpression.Sum(terms)
     }
     val source = TranscendentalProblem(formula, names(integerNames, 0), names(realNames, factors.numIntVars),
-        emptyMap(), cost, sense, factors.semantics).withFactors(factors)
+        names(arrayOfNulls(factors.numBoolVars), 0), cost, sense, factors.semantics).withFactors(factors)
     return MipFunctionSource(source, columns.keys.toList())
 }
 

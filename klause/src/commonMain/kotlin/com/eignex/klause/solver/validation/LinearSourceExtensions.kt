@@ -29,6 +29,10 @@ internal fun LinearSourceProblem.extensionViolation(
                 ?: return null
             is LinearSourceExtension.AbsoluteSum -> extension.violation(values, absolute, relative, stopped)
                 ?: return null
+            is LinearSourceExtension.NonzeroCount -> {
+                val count = extension.countNonzero({ !values[it].isZero }, stopped) ?: return null
+                valueMiss(values[extension.result], count, absolute, relative) ?: return null
+            }
             is LinearSourceExtension.Piecewise -> extension.violation(values, absolute, relative, stopped)
                 ?: return null
 
@@ -136,6 +140,13 @@ internal fun LinearSourceProblem.extensionsPermitRecession(
                 ::stopped)
             is LinearSourceExtension.AbsoluteSum -> extension.permitsRecession(base, direction, zeroSlack, relative,
                 ::stopped)
+            is LinearSourceExtension.NonzeroCount -> {
+                val count = extension.countNonzero({ !base[it].isZero || !direction[it].isZero }, ::stopped)
+                    ?: return false
+                val result = extension.result
+                LinearRayValue(base[result], direction[result])
+                    .withinValueBand(LinearRayValue(count, BigFraction.ZERO), zeroSlack, relative)
+            }
             is LinearSourceExtension.BooleanFold -> true
 
             is LinearSourceExtension.SemiRange -> when (direction[extension.column].signum()) {
@@ -291,6 +302,18 @@ private fun valueMiss(
 ): BigFraction? {
     val miss = (result - expected).magnitude()
     return miss.takeIf { it <= absolute || it <= relative * (result.magnitude() + expected.magnitude()) }
+}
+
+private fun LinearSourceExtension.NonzeroCount.countNonzero(
+    nonzero: (Int) -> Boolean,
+    stopped: () -> Boolean,
+): BigFraction? {
+    var count = 0L
+    for (column in operands) {
+        if (stopped()) return null
+        if (nonzero(column)) count++
+    }
+    return BigFraction.ofLong(count)
 }
 
 // Linear functions of the ray parameter are ordered by slope, then intercept, on the tail of the ray.

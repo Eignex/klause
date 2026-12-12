@@ -23,17 +23,23 @@ class QuadraticSourceProblem internal constructor(
 
 internal sealed interface SourceNumericalFunction {
     val result: Int
+    val expected: Int
 }
 
 internal class SourcePolynomialFunction(
     val input: Int?,
     override val result: Int,
+    override val expected: Int,
     coefficients: Map<BigInt, BigFraction>,
 ) : SourceNumericalFunction {
     val coefficients: Map<BigInt, BigFraction> = coefficients.toMap()
 }
 
-internal class SourceEuclideanNorm(override val result: Int, inputs: List<Int>) : SourceNumericalFunction {
+internal class SourceEuclideanNorm(
+    override val result: Int,
+    override val expected: Int,
+    inputs: List<Int>,
+) : SourceNumericalFunction {
     val inputs: List<Int> = inputs.toList()
 }
 

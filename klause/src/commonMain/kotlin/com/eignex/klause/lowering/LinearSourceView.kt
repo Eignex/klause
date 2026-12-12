@@ -75,6 +75,8 @@ internal fun lowerLinearSource(
     }
     var nextSelector = integers
     var nextExtensionReal = reals
+    var booleans = 0
+    var nextExtensionBoolean = 0
     val extensionTolerance = source.extensions.takeIf { it.isNotEmpty() }?.let {
         LinearExtensionTolerance(source.semantics.effective.feasibilityTolerance)
     }
@@ -84,6 +86,7 @@ internal fun lowerLinearSource(
         val tolerance = checkNotNull(extensionTolerance)
         integers += extension.selectors(tolerance)
         reals += extension.auxiliaryReals(tolerance)
+        booleans += extension.auxiliaryBooleans(tolerance)
     }
     val lower = LongArray(integers)
     val upper = LongArray(integers) { if (it >= nextSelector) 1L else 0L }
@@ -181,12 +184,12 @@ internal fun lowerLinearSource(
         }
     }
     for (extension in source.extensions) {
-        if (!extension.lower(columns, factors, { nextSelector++ }, { nextExtensionReal++ },
+        if (!extension.lower(columns, factors, { nextSelector++ }, { nextExtensionReal++ }, { nextExtensionBoolean++ },
                 checkNotNull(extensionTolerance), stop)
         ) return null
         if (source.semantics.relaxesFeasibility) exact = false
     }
-    check(nextSelector == integers && nextExtensionReal == reals)
+    check(nextSelector == integers && nextExtensionReal == reals && nextExtensionBoolean == booleans)
     val constraintsExact = exact
     val constraintFactorCount = factors.size
     var objectiveScale = BigFraction.ONE
@@ -256,7 +259,7 @@ internal fun lowerLinearSource(
     val model = Problem(
         settings = settings,
         semantics = source.semantics,
-        numBoolVars = 0,
+        numBoolVars = booleans,
         intBounds = IntBounds.fromModelBounds(lower, upper, openLower, openUpper),
         factors = factors.toTypedArray(),
         numRealVars = reals,

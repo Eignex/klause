@@ -68,6 +68,8 @@ internal fun executeNumericalOpenLinear(
         }
 
     val publication = SourcePublicationObserver(onAccepted)
+    fun originalSample(sample: Sample): Sample =
+        (linear?.originalNumericalSample(sample) ?: sample).withSourceSemantics(semantics)
     val controls = params.copy(cancellation = cancellation, timeout = timeout, sourceIncumbentCompletion = false,
         sourceRefutationReuse = false, sourceRefutationPropagation = false)
     return publication.execute {
@@ -78,14 +80,14 @@ internal fun executeNumericalOpenLinear(
             val result = search.run { sample, workingValue ->
                 if (request.objective != null) {
                     val value = if (request.maximize) workingValue.negated() else workingValue
-                    publication.accepted(sample.withSourceSemantics(semantics), SourceValue.Rational(value))
+                    publication.accepted(originalSample(sample), SourceValue.Rational(value))
                 }
             }
             val numerical = checkNotNull(search.numericalSearch)
             val complete = result.reason == TerminationReason.SearchExhausted
             val stats = search.stats
             val assignment = result.incumbent?.let {
-                OpenTheoryAssignment.Sampled(it.withSourceSemantics(semantics))
+                OpenTheoryAssignment.Sampled(originalSample(it))
             }
             if (request.objective == null) {
                 val verdict = when {
@@ -101,7 +103,7 @@ internal fun executeNumericalOpenLinear(
             val recession = numerical.unbounded?.takeIf { complete }
             val optimum = when {
                 recession != null -> OpenTheoryOptimum.Unbounded(
-                    OpenTheoryAssignment.Sampled(recession.first.withSourceSemantics(semantics)),
+                    OpenTheoryAssignment.Sampled(originalSample(recession.first)),
                     checkNotNull(source.context.linearValue(recession.first, ExecutionControl.Never)), stats,
                     semantics = semantics)
                 complete && value == null && !numerical.hasUnresolvedLeaves ->

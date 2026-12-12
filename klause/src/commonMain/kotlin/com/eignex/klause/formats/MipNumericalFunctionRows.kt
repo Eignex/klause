@@ -22,7 +22,7 @@ internal fun QuadraticSourceBuilder.mipNumericalFunctionRows(
     stop.charge(1L)
     if (stop()) return null
     val row = when (relation) {
-        is MipFunctionalConstraint.Norm -> if (relation.count) null else euclideanNormRow(relation, stop)
+        is MipFunctionalConstraint.EuclideanNorm -> euclideanNormRow(relation, stop)
         is MipFunctionalConstraint.Univariate -> relation.polynomial()?.let { polynomialRow(it, stop) }
     }
     row ?: return null
@@ -44,11 +44,11 @@ private fun QuadraticSourceBuilder.polynomialRow(
     }
     val constant = SemanticRational.fromFraction(function.coefficients[BIG_ZERO] ?: BigFraction.ZERO)
     val expected = affine(terms, constant)
-    return functionRow(expected, SourcePolynomialFunction(base, result, function.coefficients))
+    return functionRow(SourcePolynomialFunction(base, result, expected, function.coefficients))
 }
 
 private fun QuadraticSourceBuilder.euclideanNormRow(
-    relation: MipFunctionalConstraint.Norm,
+    relation: MipFunctionalConstraint.EuclideanNorm,
     stop: ExecutionControl,
 ): MipNumericalFunctionRow? {
     val result = requireNotNull(column(relation.result))
@@ -58,12 +58,13 @@ private fun QuadraticSourceBuilder.euclideanNormRow(
         if (stop()) return null
         LinearSourceTerm(product(input, input), SemanticRational.ONE)
     }
-    return functionRow(principalRoot(affine(squares, SemanticRational.ZERO)), SourceEuclideanNorm(result, inputs))
+    val expected = principalRoot(affine(squares, SemanticRational.ZERO))
+    return functionRow(SourceEuclideanNorm(result, expected, inputs))
 }
 
-private fun functionRow(expected: Int, function: SourceNumericalFunction): MipNumericalFunctionRow {
+private fun functionRow(function: SourceNumericalFunction): MipNumericalFunctionRow {
     val terms = listOf(LinearSourceTerm(function.result, SemanticRational.ONE),
-        LinearSourceTerm(expected, SemanticRational.ofLong(-1L)))
+        LinearSourceTerm(function.expected, SemanticRational.ofLong(-1L)))
     return MipNumericalFunctionRow(LinearSourceRow(terms, SemanticRational.ZERO, SemanticRational.ZERO), function)
 }
 

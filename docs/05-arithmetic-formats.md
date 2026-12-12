@@ -30,13 +30,15 @@ stated range. Source witnesses are checked in the original coordinates and omit
 selectors.
 
 General constraints in LP or the MPS `GENCONS` section can state a minimum,
-maximum, absolute value, one-norm, infinity norm, conjunction or disjunction. Extrema
+maximum, absolute value, zero norm, one-norm, infinity norm, conjunction or disjunction. Extrema
 share the envelope and selector lowering used for real arithmetic. Conjunctions
 and disjunctions impose binary declarations and use exact integer relations.
 Extrema and the one-norm allow absolute slack or relative slack proportional
 to the sum of the magnitudes of the reported result and the expected value.
 Relative tolerance selects a linear band around the expected value. The
 one-norm sums auxiliary absolute values before applying its source tolerance.
+The zero norm counts coordinates whose values differ from zero and applies the
+same band to the count.
 
 Piecewise-linear general constraints use one branch per segment and preserve
 extrapolation beyond the outer points. Repeated interior breakpoints admit each
@@ -51,11 +53,13 @@ Euclidean norms use the shared quadratic lifting. The result tolerance
 compares the declared result with the evaluated function. A Euclidean norm
 links a nonnegative coordinate to the sum of input squares before applying
 the result band. Witness checks compare the sum of squares with the squared
-endpoints of the admissible intervals.
-Exact general functions, including zero and Euclidean norms, use the
+endpoints of the admissible intervals. A rejected numerical candidate can
+move a real result toward its working function value and qualify the new
+point against the original source.
+Exact general functions, including Euclidean norms, use the
 [real-function theory](19-nonlinear-arithmetic.md#transcendental-real-arithmetic).
-The shared function source retains the ordinary LP or MPS factor view. Zero
-norm counts nonzero coordinates. Euclidean norm enforces its squared equality
+The shared function source retains the ordinary LP or MPS factor view.
+Euclidean norm enforces its squared equality
 and a nonnegative result. The CLI reports `UNKNOWN` under positive feasibility
 tolerance for functions outside the numerical quadratic lifting. Explicit
 requests for a piecewise function approximation are rejected.
