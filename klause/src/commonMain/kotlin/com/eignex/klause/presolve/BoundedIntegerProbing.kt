@@ -14,6 +14,8 @@ import kotlin.random.Random
 private const val INITIAL_PROBES = 128
 private const val PROBES_PER_REFUTATION = 32
 private const val MAX_PROBE_WORK = 50_000_000L
+private const val INITIAL_PROBE_WORK = 8_000_000L
+private const val WORK_PER_REFUTATION = 4_000_000L
 
 internal object BoundedIntegerProbing {
     fun bake(
@@ -47,7 +49,7 @@ internal object BoundedIntegerProbing {
             }
             if (state.runCancelled || accounting()) return base
             val session = PropagationSession.prepared(state, accounting, null)
-            val result = ProbeRun(problem, base, config, session, accounting).run()
+            val result = ProbeRun(problem, base, config, session, accounting, budget).run()
             if (result is PropagationResult.Unsat) return result
             accounting.charge(problem.numBoolVars.toLong() + problem.numIntVars)
             val extra = state.rootDeductions(base.toAssumptions())
@@ -64,10 +66,13 @@ internal object BoundedIntegerProbing {
         private val config: BakeConfig,
         private val session: PropagationSession,
         private val cancellation: ExecutionControl,
+        private val budget: PresolveBudget,
     ) {
         private val perVar = IntArray(problem.numIntVars)
         private var calls = 0
         private var credit = INITIAL_PROBES
+        private val workAtStart = budget.spent()
+        private var workCredit = INITIAL_PROBE_WORK
         private val weights = DoubleArray(problem.numFactors) { 1.0 }
         private val rng = Random(config.probeSeed)
         private var stopped = false
@@ -117,7 +122,9 @@ internal object BoundedIntegerProbing {
                 cancellation.interruptPresolveInvocation()
                 return false
             }
-            if (calls >= config.probeTotalBudget || credit == 0 || cancellation()) {
+            if (calls >= config.probeTotalBudget || credit == 0 || cancellation() ||
+                budget.spent() - workAtStart >= workCredit
+            ) {
                 cancellation.interruptPresolveInvocation()
                 stopped = true
                 return false
@@ -141,6 +148,7 @@ internal object BoundedIntegerProbing {
                     config.probeTotalBudget.toLong() - calls,
                     credit.toLong() + PROBES_PER_REFUTATION,
                 ).toInt()
+                workCredit = minOf(MAX_PROBE_WORK, workCredit + WORK_PER_REFUTATION)
                 acc = acc.withHole(variable, value)
                 if (!takeCall(variable)) {
                     stopped = true
