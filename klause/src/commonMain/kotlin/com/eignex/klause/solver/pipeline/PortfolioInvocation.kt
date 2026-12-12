@@ -11,8 +11,8 @@ import com.eignex.klause.portfolio.PortfolioEvent
 import com.eignex.klause.portfolio.PortfolioEvidence
 import com.eignex.klause.portfolio.PortfolioExecutor
 import com.eignex.klause.portfolio.PortfolioIncumbents
-import com.eignex.klause.portfolio.PortfolioStartup
 import com.eignex.klause.portfolio.PortfolioRewardPolicy
+import com.eignex.klause.portfolio.PortfolioStartup
 import com.eignex.klause.portfolio.PortfolioTerminalCheck
 import com.eignex.klause.portfolio.PortfolioWorker
 import com.eignex.klause.solver.ProblemClass

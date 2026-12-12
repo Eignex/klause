@@ -30,8 +30,8 @@ import com.eignex.klause.portfolio.Kind
 import com.eignex.klause.portfolio.LeafRealCompletion
 import com.eignex.klause.portfolio.LocalSearchCatalog
 import com.eignex.klause.portfolio.PortfolioIncumbents
-import com.eignex.klause.portfolio.PortfolioStartup
 import com.eignex.klause.portfolio.PortfolioScenario
+import com.eignex.klause.portfolio.PortfolioStartup
 import com.eignex.klause.portfolio.capLp
 import com.eignex.klause.portfolio.editing
 import com.eignex.klause.presolve.SourceMapping
