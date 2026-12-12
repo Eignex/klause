@@ -42,6 +42,27 @@ interface VariableSelector : VariableBranching<PropagationSession> {
 
     /** Called after every successful propagation step with the variables it forced into singletons. */
     fun onPropagation(implied: PropagationResult.Implied) {}
+
+    fun observeDiagnosticPick(enabled: Boolean) {}
+
+    fun diagnosticPick(session: PropagationSession, variables: IntArray): String = ""
+}
+
+internal fun diagnosticHeapPick(
+    session: PropagationSession,
+    heap: IndexedMaxHeap?,
+    variables: IntArray,
+    skip: IntArrayList,
+): String {
+    val h = heap ?: return "heap=uninitialized"
+    val offset = session.problem.numBoolVars
+    val detail = variables.filter { it < session.problem.numIntVars }.joinToString(",") { variable ->
+        val id = variable + offset
+        val score = h.keyOf(id)
+        "$variable:$score:${session.intDomain(variable).valueCount}:${session.needsIntDecision(variable)}"
+    }
+    val visited = (0 until minOf(16, skip.size)).joinToString(",") { skip[it].toString() }
+    return "keys=$detail visitCount=${skip.size} visited=$visited"
 }
 
 // `argmax key(v) / dom(v)` over a heap keyed on the undivided score, with ints stored at `numBool + v`.
