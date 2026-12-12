@@ -13,6 +13,7 @@ internal class PresolveOccurrenceIndex(
 ) {
     private val intRows: Array<IntArrayList?> = arrayOfNulls(numIntVars)
     private var denseInt: SharedIntOccurrence? = null
+
     // A negative entry is a column whose live degree has not been requested.
     private var intUses: IntArray? = null
     private var boolUses: IntArray? = null
