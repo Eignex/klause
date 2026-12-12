@@ -553,6 +553,11 @@ class Portfolio(
             val verification = verifyWitness(workers[claim.arm], r.sample, r.objective)
             claim.verified(verification)
             claim.checkingNanos += started.elapsedNow().inWholeNanoseconds
+            if (claim.arm == SatDonorTrace.PRODUCER_SLOT) {
+                workers[claim.arm].sharedPools?.clauses?.satDonorTrace?.checked(
+                    run.handles[claim.arm]?.work ?: -1L, verification is Verification.Accepted,
+                )
+            }
             if (verification !is Verification.Accepted) return
             claim.checked(started.elapsedNow())
             run.locked { install(claim, candidate) }
@@ -579,9 +584,10 @@ class Portfolio(
             val worker = workers[arm]
             val donorTrace = worker.sharedPools?.clauses?.satDonorTrace
             if (donorTrace != null) {
-                val receiver = arm == 0 && worker.label == "bt/${BacktrackArm.SatOptimized.label}" &&
+                val producer = arm == SatDonorTrace.PRODUCER_SLOT &&
+                    worker.label == "bt/${BacktrackArm.LpAggressive.label}" &&
                     claim.selectedPhase == PortfolioPhase.FEASIBILITY
-                donorTrace.begin(claim.segment, receiver, claim.handleNodes, run.handles[arm]?.work ?: 0L)
+                donorTrace.begin(claim.segment, producer, claim.handleNodes, run.handles[arm]?.work ?: 0L)
             }
             claim.hadIncumbent = incumbent.current() != null
             val opening = run.handles[arm] == null

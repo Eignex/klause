@@ -4,7 +4,7 @@ import com.eignex.klause.solver.search.SearchBranchAttemptObserver
 import com.eignex.klause.solver.search.SearchContext
 import com.eignex.klause.solver.search.SearchDecision
 
-// Single-lane observation of the bounded portable keys and the ordered SAT receipt.
+// Single-lane observation of portable keys at the LP-aggressive producer.
 internal class SatDonorTrace(watched: List<Pair<Int, Long>>) : SearchBranchAttemptObserver {
     private val watchedKeys = LongArray(watched.size) { watched[it].second }
     private val donors = IntArray(watched.size) { watched[it].first }
@@ -19,13 +19,14 @@ internal class SatDonorTrace(watched: List<Pair<Int, Long>>) : SearchBranchAttem
     private var importHash = 1L
     private var commits = 0L
     private var branchHash = 1L
-    private var checkpointHash = 0L
-    private var checkpointOrder = -1L
+    private var exportWork = -1L
+    private var firstCheckWork = -1L
+    private var firstAcceptedCheckWork = -1L
     private var droppedDrains = 0L
 
-    fun begin(segment: Long, receiver: Boolean, grant: Long, work: Long) {
+    fun begin(segment: Long, producer: Boolean, grant: Long, work: Long) {
         this.segment = segment
-        if (!receiver || slices.size == SLICE_LIMIT) return
+        if (!producer || slices.size == SLICE_LIMIT) return
         val slice = Slice(segment, grant, work, commits, branchHash)
         slices.add(slice)
         activeSlice = slice
@@ -41,15 +42,26 @@ internal class SatDonorTrace(watched: List<Pair<Int, Long>>) : SearchBranchAttem
         activeSlice = null
         activeDrain = null
         segment = -1L
+        exportWork = -1L
+    }
+
+    fun beforeExport(origin: Int, sessionWork: Long) {
+        if (origin == PRODUCER_SLOT && activeSlice != null) exportWork = sessionWork
+    }
+
+    fun checked(work: Long, accepted: Boolean) {
+        if (activeSlice == null) return
+        if (firstCheckWork < 0L) firstCheckWork = work
+        if (accepted && firstAcceptedCheckWork < 0L) firstAcceptedCheckWork = work
     }
 
     fun offered(key: Long, origin: Int) {
         val index = watchedKeys.indexOf(key)
         if (index < 0) return
         val entry = keyEvents[index]
-        if (entry.offer == null) entry.offer = Point(segment, ++order, origin)
+        if (entry.offer == null) entry.offer = event(origin)
         if (origin == donors[index] && entry.donorOffer == null) {
-            entry.donorOffer = Point(segment, ++order, origin)
+            entry.donorOffer = event(origin)
         }
     }
 
@@ -58,9 +70,15 @@ internal class SatDonorTrace(watched: List<Pair<Int, Long>>) : SearchBranchAttem
         if (index < 0) return
         val entry = keyEvents[index]
         if (entry.append == null) {
-            entry.append = Point(segment, ++order, origin)
+            entry.append = event(origin)
             entry.endCursor = endCursor
         }
+    }
+
+    private fun event(origin: Int): Point {
+        val sequence = ++order
+        if (origin != PRODUCER_SLOT || activeSlice == null) return Point(segment, sequence, origin)
+        return Point(segment, sequence, origin, slices.size, exportWork, commits, branchHash, importCount, importHash)
     }
 
     fun beginDrain(from: Long, to: Long, sessionWork: Long) {
@@ -83,7 +101,7 @@ internal class SatDonorTrace(watched: List<Pair<Int, Long>>) : SearchBranchAttem
             drain.importCountAfter = importCount
             drain.importHashAfter = importHash
             if (origin == LP_DEFAULT) drain.lpDefault++
-            if (origin == LP_AGGRESSIVE) drain.lpAggressive++
+            if (origin == PRODUCER_SLOT) drain.lpAggressive++
         }
         val index = watchedKeys.indexOf(key)
         if (index < 0) return
@@ -107,10 +125,6 @@ internal class SatDonorTrace(watched: List<Pair<Int, Long>>) : SearchBranchAttem
             is SearchDecision.IntEqual -> mix(mix(mix(prefix, 3), decision.variable.toLong()), decision.value)
             is SearchDecision.Theory -> mix(prefix, 4)
         }
-        if (commits == ARCHIVED_COMMITS) {
-            checkpointHash = branchHash
-            checkpointOrder = ++order
-        }
     }
 
     fun stats(): Map<String, Long> {
@@ -119,8 +133,8 @@ internal class SatDonorTrace(watched: List<Pair<Int, Long>>) : SearchBranchAttem
             put("satDonorSlices", slices.size.toLong())
             put("satDonorDrains", drains.size.toLong())
             put("satDonorDroppedDrains", droppedDrains)
-            put("satDonorCheckpointHash", checkpointHash)
-            put("satDonorCheckpointOrder", checkpointOrder)
+            put("satDonorFirstCheckWork", firstCheckWork)
+            put("satDonorFirstAcceptedCheckWork", firstAcceptedCheckWork)
             for ((index, entry) in keyEvents.withIndex()) {
                 val key = "satDonorKey$index"
                 put(key, watchedKeys[index])
@@ -169,6 +183,13 @@ internal class SatDonorTrace(watched: List<Pair<Int, Long>>) : SearchBranchAttem
         put(key + "Segment", point.segment)
         put(key + "Order", point.order)
         put(key + "Origin", point.origin.toLong())
+        if (point.slice == 0) return
+        put(key + "Slice", point.slice.toLong())
+        put(key + "Work", point.work)
+        put(key + "Commits", point.commits)
+        put(key + "BranchHash", point.branchHash)
+        put(key + "ImportCount", point.importCount)
+        put(key + "ImportHash", point.importHash)
     }
 
     private fun mix(hash: Long, value: Long): Long = (hash xor value) * 1_099_511_628_211L
@@ -180,7 +201,17 @@ internal class SatDonorTrace(watched: List<Pair<Int, Long>>) : SearchBranchAttem
         var endCursor = -1L
     }
 
-    private class Point(val segment: Long, val order: Long, val origin: Int)
+    private class Point(
+        val segment: Long,
+        val order: Long,
+        val origin: Int,
+        val slice: Int = 0,
+        val work: Long = -1L,
+        val commits: Long = -1L,
+        val branchHash: Long = 0L,
+        val importCount: Long = -1L,
+        val importHash: Long = 0L,
+    )
 
     private class Slice(val segment: Long, val grant: Long, val before: Long, val commits: Long, val hash: Long) {
         var end = -1L
@@ -210,11 +241,10 @@ internal class SatDonorTrace(watched: List<Pair<Int, Long>>) : SearchBranchAttem
         var lpAggressive = 0L
     }
 
-    private companion object {
-        const val LP_DEFAULT = 2
-        const val LP_AGGRESSIVE = 4
-        const val SLICE_LIMIT = 6
-        const val DRAIN_LIMIT = 64
-        const val ARCHIVED_COMMITS = 15_363L
+    companion object {
+        const val PRODUCER_SLOT = 4
+        private const val LP_DEFAULT = 2
+        private const val SLICE_LIMIT = 8
+        private const val DRAIN_LIMIT = 80
     }
 }

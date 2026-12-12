@@ -515,7 +515,7 @@ internal class PoolClauseExchange(
             meter?.clauseCount("drainPreparationDeclined", 1L)
             return@metered
         }
-        val donorTrace = pool.satDonorTrace?.takeIf { origin == 0 }
+        val donorTrace = pool.satDonorTrace?.takeIf { origin == SatDonorTrace.PRODUCER_SLOT }
         donorTrace?.beginDrain(cursor, drained.cursor, session.work)
         cursor = drained.cursor
         var imported = 0
@@ -606,6 +606,7 @@ internal class PoolClauseExchange(
         if (!shareGlobalNogoods) return
         metered {
             if (admit(clause.key) == true) {
+                pool.satDonorTrace?.beforeExport(origin, -1L)
                 val published = pool.publish(listOf(clause), origin, isGlobal = true)
                 meter?.exported(SharingChannel.Clauses, published)
             }
@@ -618,6 +619,7 @@ internal class PoolClauseExchange(
         if (retiring && candidates.isNotEmpty() && pool.softLimitBytes == null &&
             !seen.canAddWithoutGrowing(candidates.size)
         ) {
+            pool.satDonorTrace?.beforeExport(origin, session.work)
             val published = pool.publish(candidates, origin,
                 isGlobal = false,
                 maxWork = pool.reclamationWork,
@@ -632,12 +634,14 @@ internal class PoolClauseExchange(
             }
         }
         val fresh = candidates.filter { admit(it.key, session) == true }
-        val published = if (fresh.isEmpty()) 0 else pool.publish(
-            fresh,
-            origin,
-            cancelled = { session.cancelRequested },
-            charge = { session.chargeSharingWork(1L) },
-        )
+        val published = if (fresh.isEmpty()) 0 else {
+            pool.satDonorTrace?.beforeExport(origin, session.work)
+            pool.publish(
+                fresh, origin,
+                cancelled = { session.cancelRequested },
+                charge = { session.chargeSharingWork(1L) },
+            )
+        }
         meter?.exported(SharingChannel.Clauses, published)
     }
 
