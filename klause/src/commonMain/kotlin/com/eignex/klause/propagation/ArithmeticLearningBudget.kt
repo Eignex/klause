@@ -38,6 +38,16 @@ internal class ArithmeticLearningBudget(
     fun scalar(left: BigInt, right: BigInt = left) {
         val leftWords = integerWords(left)
         val rightWords = integerWords(right)
+        spendScalars(leftWords, rightWords)
+    }
+
+    fun wordCombination() {
+        // Two products and their sum charge the same one-word operations as the exact path.
+        repeat(3) { spendScalars(1, 1) }
+        state.integerRowWordSharedTerms++
+    }
+
+    private fun spendScalars(leftWords: Long, rightWords: Long) {
         spend(leftWords * rightWords, 64 + (leftWords + rightWords) * 16)
     }
 }

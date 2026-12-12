@@ -176,6 +176,8 @@ internal class IntegerConflictRow private constructor(
         val divisor = aMagnitude.gcd(bMagnitude)
         val left = if (bMagnitude == divisor) BIG_ONE else bMagnitude / divisor
         val right = if (aMagnitude == divisor) BIG_ONE else aMagnitude / divisor
+        val leftWord = if (left.fitsLong()) left.toLongExact() else null
+        val rightWord = if (right.fitsLong()) right.toLongExact() else null
         val required = variables.size.toLong() + other.variables.size
         budget?.spend(bytes = required * 16)
         if (required > Int.MAX_VALUE) return null
@@ -190,6 +192,21 @@ internal class IntegerConflictRow private constructor(
             val firstVariable = variables.getOrElse(first) { Int.MAX_VALUE }
             val secondVariable = other.variables.getOrElse(second) { Int.MAX_VALUE }
             val nextVariable = minOf(firstVariable, secondVariable)
+            if (firstVariable == secondVariable && first < variables.size && second < other.variables.size &&
+                leftWord != null && rightWord != null
+            ) {
+                val combined = combineWords(coefficients[first], other.coefficients[second], leftWord, rightWord)
+                if (combined != null) {
+                    budget?.wordCombination()
+                    if (combined != 0L) {
+                        mergedVariables[size] = nextVariable
+                        mergedCoefficients[size++] = bigIntOf(combined)
+                    }
+                    first++
+                    second++
+                    continue
+                }
+            }
             var coefficient = BIG_ZERO
             if (first < variables.size && firstVariable == nextVariable) {
                 budget?.scalar(coefficients[first], left)
@@ -219,6 +236,15 @@ internal class IntegerConflictRow private constructor(
         if (size == 0) return null
         return finish(mergedVariables, mergedCoefficients, size, firstBound + secondBound,
             if (guard != Lit.NONE) guard else other.guard)
+    }
+
+    private fun combineWords(first: BigInt, second: BigInt, left: Long, right: Long): Long? {
+        if (!first.fitsLong() || !second.fitsLong()) return null
+        val firstValue = first.toLongExact()
+        val secondValue = second.toLongExact()
+        val firstScaled = if (left == 1L) firstValue else mulExactOrNull(firstValue, left) ?: return null
+        val secondScaled = if (right == 1L) secondValue else mulExactOrNull(secondValue, right) ?: return null
+        return addExactOrNull(firstScaled, secondScaled)
     }
 
     companion object {
