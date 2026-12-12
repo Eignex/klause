@@ -404,7 +404,7 @@ internal fun executeLinearSource(
                     when (optimum) {
                         is OpenTheoryOptimum.Optimal -> {
                             nativeOptimum = assignment(optimum.assignment)
-                            val minimized = polynomialRoute || invocation.usesNumericalOpenLinear
+                            val minimized = polynomialRoute || execution.terminalValueMinimized
                             nativeOptimalValue = if (minimized && invocation.maximizeSourceObjective) {
                                 optimum.value.negated()
                             } else optimum.value
