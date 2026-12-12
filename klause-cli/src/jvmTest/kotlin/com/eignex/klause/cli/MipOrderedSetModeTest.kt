@@ -97,4 +97,37 @@ class MipOrderedSetModeTest {
         assertTrue("s SATISFIABLE" in output.lines(), output)
         assertTrue("v X=1" in output.lines(), output)
     }
+
+    @Test
+    fun `relative tolerance should keep an ordered set in the working source`() {
+        val file = File.createTempFile("klause-sos", ".lp").apply {
+            writeText(
+                """
+                Maximize
+                    a + b
+                Subject To
+                    0.9 x - y = 0
+                Bounds
+                    x = 10
+                    y = 9
+                Binary
+                    a b
+                General
+                    x y
+                SOS
+                    order: S1:: a:1 b:2
+                End
+                """.trimIndent(),
+            )
+            deleteOnExit()
+        }
+
+        val output = captureStdout {
+            val options = arrayOf("-p", "1", "-e", "cp", "--source-absolute-tolerance", "0",
+                "--source-relative-tolerance", "1e-7")
+            assertEquals(0, runCli(options + file.absolutePath))
+        }
+
+        assertTrue("o 1" in output.lines(), output)
+    }
 }

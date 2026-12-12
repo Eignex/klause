@@ -12,6 +12,7 @@ import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.propagation.baked
 import com.eignex.klause.propagation.difference.withDifferenceSystem
+import com.eignex.klause.propagation.reusesBake
 import com.eignex.klause.solver.PreparedFactorProjections
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.isClausal
@@ -221,17 +222,23 @@ object PresolvePipeline {
             LpRootBoundsResult(sourceProblem, LpStats())
         }
         val prebaked = rootBounds.problem
+        val prebakeLpStats = prepared.stats.lpStats.mergedWith(rootInfeasible.stats).mergedWith(rootBounds.stats)
 
         // Step 0: the deferred base bake, after the pre-bake LP steps that must precede it. A no-op for an
-        // already-baked problem.
+        // reusable baked projection.
         val bakeStart = TimeSource.Monotonic.markNow()
         var componentProofStats: LpStatsSink? = null
         var componentRefuted = false
-        val (baked, seeded) = presolveBudget.observePreparation(
+        val bake = presolveBudget.observePreparation(
             PresolvePreparationStage.ROOT_BAKE, PresolveLane.FINITE, prebaked, cancellation,
-            output = { it.second },
+            output = { it?.second ?: prebaked },
         ) { token, observation ->
             val selected = projections?.forEngineView(prebaked)
+            val reuse = prebaked is BakedProblem && prebaked.reusesBake(selected?.providers, selected)
+            if (!reuse && presolveBudget?.admitsRootConstruction(prebaked, token) == false) {
+                observation.preparationInterrupted()
+                return@observePreparation null
+            }
             val root = if (selected == null) prebaked.bake(token) else prebaked.bake(selected, token)
             if (!numericalLp && harvestPlan != null && presolveBudget != null &&
                 (bakeConfig.probeIntBounds || bakeConfig.probeIntHoles) && root.baked is PropagationResult.Implied &&
@@ -257,6 +264,18 @@ object PresolvePipeline {
             root to probed
         }
         val bakeElapsed = bakeStart.elapsedNow()
+        if (bake == null) {
+            val mapping = if (prebaked === sourceProblem) prepared.mapping else
+                prepared.mapping.then(SourceMapping(sourceProblem, prebaked, TransformationGuarantees.IDENTITY))
+            return PresolveOutcome(
+                prebaked,
+                { mapping.reconstructFrom(prebaked, it) },
+                prepared.stats.copy(lpStats = prebakeLpStats, bakeElapsed = bakeElapsed),
+                changed = prebaked !== problem,
+                objective = refit(currentObjective, prebaked),
+            ).also { it.mapping = mapping }
+        }
+        val (baked, seeded) = bake
         val mappings = ArrayList<SourceMapping>()
         mappings.add(prepared.mapping)
         mappings.add(SourceMapping(sourceProblem, seeded, TransformationGuarantees.IDENTITY))
@@ -313,9 +332,7 @@ object PresolvePipeline {
             firedPasses.add(PresolvePass.SUBSTITUTE_BINARY_COLUMNS.id)
         }
         var harvest = LpHarvestReport() // the LP harvest's own contribution, summed over rounds
-        var harvestStats = prepared.stats.lpStats
-            .mergedWith(rootInfeasible.stats)
-            .mergedWith(rootBounds.stats)
+        var harvestStats = prebakeLpStats
         componentProofStats?.let { harvestStats = harvestStats.mergedWith(it.snapshot()) }
         var infeasible = current.baked is PropagationResult.Unsat
         var round = 0

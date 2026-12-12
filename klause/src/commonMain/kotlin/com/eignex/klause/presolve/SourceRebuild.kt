@@ -6,15 +6,25 @@ import com.eignex.klause.solver.Sample
 import com.eignex.util.arrays.emptyLongArray
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigInt
+import com.eignex.util.numbers.CheckedLongOverflowException
+import com.eignex.util.numbers.addExact
 import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.div
 import com.eignex.util.numbers.fitsLong
 import com.eignex.util.numbers.minus
+import com.eignex.util.numbers.mulExact
 import com.eignex.util.numbers.plus
 import com.eignex.util.numbers.signum
 import com.eignex.util.numbers.times
 import com.eignex.util.numbers.toLongExact
+
+private class WideIntegerReconstruction : ArithmeticException("reconstructed integer exceeds Long")
+
+private fun BigInt.toRebuiltLong(): Long {
+    if (!fitsLong()) throw WideIntegerReconstruction()
+    return toLongExact()
+}
 
 // One step of recovering an eliminated column, stated as data rather than a closure so each lane can
 // evaluate it over its own witness representation (the finite lane's `Sample`, an open route's
@@ -129,20 +139,11 @@ internal class SourceRebuilds(
                 continue
             }
             if (step is RebuildStep.AffineValue) {
-                ints[step.variable] = affineValue(step) { bigIntOf(ints[it]) }.toLongExact()
+                ints[step.variable] = affineValue(step) { bigIntOf(ints[it]) }.toRebuiltLong()
                 continue
             }
             if (step is RebuildStep.QuotientValue) {
-                var n = step.constTerm
-                for (k in step.termVars.indices) n += step.termCoeffs[k] * ints[step.termVars[k]]
-                val down = n.floorDiv(step.divisor)
-                val value = if (step.roundDown || down * step.divisor == n) down else down + 1
-                val clamp = step.clamp
-                ints[step.variable] = when {
-                    clamp == null -> value
-                    step.roundDown -> minOf(value, clamp)
-                    else -> maxOf(value, clamp)
-                }
+                ints[step.variable] = quotientValue(step, ints)
                 continue
             }
             rebuildBool(step, bools)
@@ -170,30 +171,44 @@ internal class SourceRebuilds(
                 continue
             }
             if (step is RebuildStep.QuotientValue) {
-                var n = bigIntOf(step.constTerm)
-                for (k in step.termVars.indices) {
-                    n += ints[step.termVars[k]] * bigIntOf(step.termCoeffs[k])
-                }
-                val d = bigIntOf(step.divisor)
-                val truncated = n / d
-                val exact = truncated * d == n
-                // Truncation rounds toward zero; step to the satisfying side when it rounded the wrong way.
-                val negative = (n.signum() < 0) xor (d.signum() < 0)
-                val value = when {
-                    exact -> truncated
-                    step.roundDown -> if (negative) truncated - BIG_ONE else truncated
-                    else -> if (negative) truncated else truncated + BIG_ONE
-                }
-                val clamp = step.clamp?.let { bigIntOf(it) }
-                ints[step.variable] = when {
-                    clamp == null -> value
-                    step.roundDown -> if (value > clamp) clamp else value
-                    else -> if (value < clamp) clamp else value
-                }
+                ints[step.variable] = exactQuotientValue(step) { ints[it] }
                 continue
             }
             rebuildBool(step, bools)
         }
+    }
+
+    private fun quotientValue(step: RebuildStep.QuotientValue, ints: LongArray): Long {
+        try {
+            var n = step.constTerm
+            for (k in step.termVars.indices) n = addExact(n, mulExact(step.termCoeffs[k], ints[step.termVars[k]]))
+            val divisor = step.divisor
+            if (n != Long.MIN_VALUE || divisor != -1L) {
+                val down = n.floorDiv(divisor)
+                val value = if (step.roundDown || n % divisor == 0L) down else down + 1L
+                val clamp = step.clamp ?: return value
+                return if (step.roundDown) minOf(value, clamp) else maxOf(value, clamp)
+            }
+        } catch (_: CheckedLongOverflowException) {
+            // A wide numerator can round or clamp to a representable coordinate.
+        }
+        return exactQuotientValue(step) { bigIntOf(ints[it]) }.toRebuiltLong()
+    }
+
+    private fun exactQuotientValue(step: RebuildStep.QuotientValue, valueAt: (Int) -> BigInt): BigInt {
+        var n = bigIntOf(step.constTerm)
+        for (k in step.termVars.indices) n += valueAt(step.termVars[k]) * bigIntOf(step.termCoeffs[k])
+        val d = bigIntOf(step.divisor)
+        val truncated = n / d
+        val negative = (n.signum() < 0) xor (d.signum() < 0)
+        // Truncation rounds toward zero; step to the satisfying side when it rounded the wrong way.
+        val value = when {
+            truncated * d == n -> truncated
+            step.roundDown -> if (negative) truncated - BIG_ONE else truncated
+            else -> if (negative) truncated else truncated + BIG_ONE
+        }
+        val clamp = step.clamp?.let { bigIntOf(it) } ?: return value
+        return if ((step.roundDown && value > clamp) || (!step.roundDown && value < clamp)) clamp else value
     }
 
     private fun tupleValue(step: RebuildStep.TupleValue, bools: BooleanArray): Long {
@@ -296,8 +311,8 @@ internal class SourceRebuilds(
 internal fun SourceRebuilds.asSampleLift(): ((Sample) -> Sample)? = if (isEmpty) {
     null
 } else {
-    { sample ->
-        val bools = sample.bools
+    lift@{ sample ->
+        var bools = sample.bools
         val sourceBools = sourceBoolVars ?: bools.size
         require(sourceBools <= bools.size) { "reconstruction cannot extend the reduced Boolean namespace" }
         val sourceInts = sourceIntVars ?: sample.numIntVars
@@ -306,19 +321,23 @@ internal fun SourceRebuilds.asSampleLift(): ((Sample) -> Sample)? = if (isEmpty)
         val exact = sample.exactInts
         if (exact == null) {
             val ints = sample.ints
-            rebuildInto(bools, ints)
-            sample.copy(bools = if (sourceBoolsEqual) bools else bools.copyOf(sourceBools),
-                ints = if (sourceInts == ints.size) ints else ints.copyOf(sourceInts))
-        } else {
-            val ints = exact.toTypedArray()
-            rebuildInto(bools, ints)
-            val finite = if ((0 until sourceInts).all { ints[it].fitsLong() }) {
-                LongArray(sourceInts) { ints[it].toLongExact() }
-            } else {
-                emptyLongArray()
+            try {
+                rebuildInto(bools, ints)
+                return@lift sample.copy(bools = if (sourceBoolsEqual) bools else bools.copyOf(sourceBools),
+                    ints = if (sourceInts == ints.size) ints else ints.copyOf(sourceInts))
+            } catch (_: WideIntegerReconstruction) {
+                // Earlier steps may have run before a value exceeded the finite representation.
+                bools = sample.bools
             }
-            sample.copy(bools = if (sourceBoolsEqual) bools else bools.copyOf(sourceBools),
-                ints = finite, exactInts = ints.asList().take(sourceInts))
         }
+        val ints = exact?.toTypedArray() ?: Array(sample.numIntVars, sample::exactIntValue)
+        rebuildInto(bools, ints)
+        val finite = if ((0 until sourceInts).all { ints[it].fitsLong() }) {
+            LongArray(sourceInts) { ints[it].toLongExact() }
+        } else {
+            emptyLongArray()
+        }
+        sample.copy(bools = if (sourceBoolsEqual) bools else bools.copyOf(sourceBools),
+            ints = finite, exactInts = ints.asList().take(sourceInts))
     }
 }

@@ -28,10 +28,27 @@ import com.eignex.util.numbers.plus
 import com.eignex.util.numbers.times
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
 class CoefficientStrengtheningTest {
+    @Test
+    fun `the early equality scan should refute an indivisible bound`() {
+        val source = Linear(intArrayOf(2, 4), intArrayOf(0, 1), LinearOp.EQ, 3)
+        val model = Problem(0, 2, Array(2) { IntDomain(0, 5) }, listOf(source))
+
+        assertTrue(CoefficientStrengthening.hasIndivisibleEquality(model, ExecutionControl.Never))
+    }
+
+    @Test
+    fun `a stopped early equality scan should yield no refutation`() {
+        val source = Linear(intArrayOf(2), intArrayOf(0), LinearOp.EQ, 3)
+        val model = Problem(0, 1, arrayOf(IntDomain(0, 5)), listOf(source))
+
+        assertFalse(CoefficientStrengthening.hasIndivisibleEquality(model, ExecutionControl { true }))
+    }
+
     @Test
     fun `a declared Boolean row should be strengthened without changing its solutions`() {
         val source = PseudoBoolean(longArrayOf(2, 4), intArrayOf(Lit.make(0, true), Lit.make(1, true)), PbOp.LE, 5)
