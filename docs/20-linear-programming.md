@@ -294,6 +294,11 @@ update a reversible penalty. Before installation is safe, each read scans the
 current assignment. A propagator's effective reason level does not establish that
 the search is at its root.
 
+An integral objective bound can lift to the residue of a defining equality.
+The lift reduces the equality endpoint and the objective bound modulo the divisor
+before applying signs or differences. If the lifted bound exceeds the signed
+domain representation, propagation keeps the available objective bound.
+
 Finite tuple-packing substitution exposes placement selectors as ordinary Boolean
 columns. Per-Table choice rows and shared occupied-value capacities use the core
 cardinality projection, independently of scalar Table hull admission. Native source
@@ -678,6 +683,10 @@ the original row count, and root and node separation keep their round, depth, po
 and work allowances. The [portfolio](15-portfolio-scheduling.md#roles-and-the-mixed-roster)
 decides when the aggressive LP emphasis is seated.
 
+The structural half-cut separator orients integer rows and shifts columns by
+their declared lower bounds before rounding. Checked signed arithmetic discards
+an orientation when its coefficients or shifted bound exceed the row width.
+
 Implied-bound separation probes Boolean literals under the active root or node
 separation token. A stopped graph is discarded so a later invocation can retry.
 Only a completed implication graph is retained for reuse within the LP owner.
@@ -827,7 +836,10 @@ from finite worker recipe options.
 Explicit aggregation combines two to four source rows with positive exact weights
 and normalizes the integer activity by its gcd; complete continuous cancellation
 permits integer rounding, otherwise mixed rounding cites an active bound for each
-remaining continuous coordinate. `source-aggregate-cuts=true`, disabled by default,
+remaining continuous coordinate. Cut mapping and aggregation share exact
+denominator clearing and coefficient divisors, with size and work admission at
+the caller. Cut mapping retains its denominator-cleared scale when it fits the
+target coefficients and bound. `source-aggregate-cuts=true`, disabled by default,
 adds a template policy that pairs rows of opposite sign on a shared continuous
 coordinate, with at least one integer-activity row, and retains at most 64
 proposals. A nonseparating mixed-row seed can continue greedily along one
@@ -992,6 +1004,13 @@ For a positive-tolerance source, a request permitting tolerance acceptance can r
 the leaf through `floatFarkasRay`, using the same numerical check as node pruning.
 The result carries numerical refutation separately from exact conflicts and certificates;
 an empty numerical ray rejects only the current leaf and supplies no learned clause.
+For an absolute-tolerance MPS source whose real rows can admit additional points,
+the leaf rechecks a nominal LP contradiction on the original rows with the same
+discrete assignment. One residual column ranges from zero to one and scales
+each side's absolute slack in source units. Minimizing the residual
+seeks a point inside overlapping bands. The original source checks the returned
+point, and a contradiction from this LP closes only the pinned leaf. A recovered
+point for a real objective is an incumbent with an unresolved objective at the leaf.
 Such a request can also end the leaf as unbounded on the engine's float ray: the ray must move no
 discrete column, and the factors must recede along it from the float point within the source
 tolerance, a non-strict row whose slope is within the rounding of its binary64 sum counting as

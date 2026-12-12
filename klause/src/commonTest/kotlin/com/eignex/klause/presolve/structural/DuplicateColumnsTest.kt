@@ -5,6 +5,7 @@ import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.ir.Factor
+import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearForm
 import com.eignex.klause.ir.LinearOp
@@ -29,6 +30,7 @@ import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.SolveResult
 import com.eignex.klause.solver.result.PresolveInvocationOutcome
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.util.collections.Bits
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.plus
@@ -208,6 +210,25 @@ class DuplicateColumnsTest {
         val delta = Presolve.mergeSourceDuplicateColumns(model, emptySet(), ExecutionControl.Never)
 
         assertTrue(delta.isEmpty)
+    }
+
+    @Test
+    fun `source merging should use the declared endpoints of an absorbed column`() {
+        for ((boundLower, valueLower) in listOf(0L to 5L, 5L to 0L)) {
+            val problem = Problem(
+                numBoolVars = 0,
+                numIntVars = 2,
+                intDomains = arrayOf(IntDomain(0, 10), IntDomain(valueLower, 8)),
+                factors = listOf(Linear(longArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 4)),
+                modelBounds = IntBounds.fromModelBounds(
+                    longArrayOf(0, boundLower), longArrayOf(10, 8), null, Bits(2).also { it.set(0) },
+                ),
+            )
+
+            val delta = DuplicateColumns.mergeSourceDuplicateColumns(problem, emptySet())
+
+            assertTrue(delta.isEmpty)
+        }
     }
 
     @Test
