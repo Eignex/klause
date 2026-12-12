@@ -19,20 +19,23 @@ internal class LpNearestChildObservation(
 
     private var recorded: LpRelaxation? = null
     private var primal: DoubleArray? = null
+    private var duals: DoubleArray? = null
     private var optimalOwner: LpExactState? = null
     private var offer: Offer? = null
 
     fun clear() {
         recorded = null
         primal = null
+        duals = null
         optimalOwner = null
         offer = null
     }
 
-    fun record(relaxation: LpRelaxation, point: DoubleArray) {
+    fun record(relaxation: LpRelaxation, point: DoubleArray, prices: DoubleArray) {
         clear()
         recorded = relaxation
         primal = point.copyOf()
+        duals = prices.copyOf()
     }
 
     fun optimum(relaxation: LpRelaxation, objective: Double) {
@@ -69,12 +72,15 @@ internal class LpNearestChildObservation(
         ) return
         val relaxation = recorded ?: return
         val coordinates = primal ?: return
+        val prices = duals ?: return
         val column = relaxation.intColOf.getOrElse(variable.varId) { -1 }
-        val pressure = finiteChildRowPressure(relaxation.model, coordinates, column, 1.0 - offset)
+        val model = relaxation.model
+        val pressure = finiteChildRowPressure(model, coordinates, column, 1.0 - offset)
+        val support = finiteChildPriceSupport(model, prices, column)
         offer = Offer(lower, owner, SearchEvent.FiniteNearestChild(
             canCharge(1L), variable.varId, lower.upper, point, cutoff,
             pressure.lower, pressure.upper, pressure.tied, pressure.uncertain,
-            pressure.lowerRepair, pressure.upperRepair))
+            pressure.lowerRepair, pressure.upperRepair, support.lower, support.upper))
     }
 
     fun commit(
