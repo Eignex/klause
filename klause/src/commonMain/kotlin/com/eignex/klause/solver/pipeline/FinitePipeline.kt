@@ -126,7 +126,8 @@ object FinitePipeline {
     }
 
     /** Apply finite-route presolve policy and return the model ready for engine construction. */
-    fun prepare(request: FinitePipelineRequest): FinitePipelinePreparation = prepare(request, optionalEngineBake = false)
+    fun prepare(request: FinitePipelineRequest): FinitePipelinePreparation =
+        prepare(request, optionalEngineBake = false)
 
     internal fun prepare(request: FinitePipelineRequest, optionalEngineBake: Boolean): FinitePipelinePreparation {
         val start = TimeSource.Monotonic.markNow()
