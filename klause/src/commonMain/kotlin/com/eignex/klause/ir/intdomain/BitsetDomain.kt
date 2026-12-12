@@ -20,6 +20,8 @@ internal class BitsetDomain(
     override fun withStorage(settings: DomainStorageSettings): IntDomain =
         if (storage == settings) this else BitsetDomain(min, max, bitset, bitsetLo, settings)
 
+    val storedWordCount: Int get() = bitset.size
+
     init {
         require(min <= max) { "Empty domain: $min..$max" }
         // The endpoints must be members; a violation means a caller built the bit array wrong (e.g. a span
