@@ -498,7 +498,9 @@ reliable. An open candidate can replace it when its checked directional history
 predicts a strictly higher score at the retained LP point. An earned allowance
 can fund a floating query for missing directions of an observed challenger. Its
 latest compatible gains bound the score any additional check can support, and
-the highest eligible prospect receives the query.
+the highest eligible prospect receives the query. A challenger scan visits the
+cheaper of the LP columns and the retained observations, with equal prospects
+ordered by LP column.
 The same allowance funds initialization of the ordinary variable's missing
 directions until the first candidate would reverse the ordinary order.
 Discarding duplicate evidence at that decision also retires side initialization.

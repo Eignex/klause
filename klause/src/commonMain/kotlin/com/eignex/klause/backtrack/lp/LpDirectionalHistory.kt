@@ -76,6 +76,16 @@ internal class LpDirectionalHistory(
 
     val retainedEntries: Int get() = gains.size + parentCount
 
+    val observedVariables: Int get() = gains.size
+
+    fun forEachObservedVariable(keepGoing: () -> Boolean, visit: (VarRef) -> Unit) {
+        var index = 0
+        for (samples in gains.values) {
+            if (index++ % 128 == 0 && !keepGoing()) return
+            visit(samples.variable)
+        }
+    }
+
     val parentBound: Double get() = objective
 
     val hasReliableHistory: Boolean get() = reliableStamp >= 0L && stamp - reliableStamp <= maxAge

@@ -164,7 +164,10 @@ internal class LpCheckedDirectionalHistory(
             report("VARIABLE_INIT_POINT")
             return null
         }
-        val scan = 8L * current.colVarId.size
+        val columnScan = 8L * current.colVarId.size
+        val historyScan = 12L * history.observedVariables
+        val sparse = historyScan < columnScan
+        val scan = minOf(historyScan, columnScan)
         if (probeAllowance(engine) - scan < MIN_WORK + TARGET_WORK) {
             report("VARIABLE_INIT_BUDGET")
             return null
@@ -174,41 +177,63 @@ internal class LpCheckedDirectionalHistory(
         var fractional = false
         var observed = false
         var chosen: VarRef? = null
+        var chosenColumn = Int.MAX_VALUE
         var bestProspect = referenceScore
-        for (column in current.colVarId.indices) {
-            if (column % 128 == 0 && engine.params.cancellation()) return null
-            val id = current.colVarId[column]
-            if (id < 0) continue
-            val bool = current.colIsBool[column]
-            val candidate = if (bool) VarRef.Bool(id) else VarRef.IntVar(id)
-            if (candidate == baseline) continue
+
+        fun consider(column: Int, candidate: VarRef) {
+            if (candidate == baseline) return
+            val id = candidate.varId
+            val bool = candidate is VarRef.Bool
             val open = if (bool) session.needsBoolDecision(id) else session.needsIntDecision(id)
-            if (!open) continue
+            if (!open) return
             val point = value(candidate)
             val offset = point - floor(point)
             val fraction = minOf(offset, 1.0 - offset)
-            if (!fraction.isFinite() || fraction <= 1e-6 || (bool && point !in 0.0..1.0)) continue
+            if (!fraction.isFinite() || fraction <= 1e-6 || (bool && point !in 0.0..1.0)) return
             fractional = true
             val prospect = history.prospectiveScore(candidate, point)
-            if (!prospect.isFinite()) continue
+            if (!prospect.isFinite()) return
             observed = true
-            if (prospect <= bestProspect) continue
-            if (!history.needsProbe(candidate, false, anchor) && !history.needsProbe(candidate, true, anchor)) continue
+            if (prospect <= referenceScore || prospect < bestProspect ||
+                (prospect == bestProspect && column >= chosenColumn)
+            ) return
+            if (!history.needsProbe(candidate, false, anchor) && !history.needsProbe(candidate, true, anchor)) return
             chosen = candidate
+            chosenColumn = column
             bestProspect = prospect
         }
-        if (chosen == null) {
+        if (sparse) {
+            report("VARIABLE_INIT_SPARSE_CENSUS")
+            history.forEachObservedVariable({ !engine.params.cancellation() }) { candidate ->
+                val column = when (candidate) {
+                    is VarRef.Bool -> current.boolColOf.getOrElse(candidate.varId) { -1 }
+                    is VarRef.IntVar -> current.intColOf.getOrElse(candidate.varId) { -1 }
+                }
+                if (column >= 0) consider(column, candidate)
+            }
+        } else {
+            for (column in current.colVarId.indices) {
+                if (column % 128 == 0 && engine.params.cancellation()) return null
+                val id = current.colVarId[column]
+                if (id < 0) continue
+                val candidate = if (current.colIsBool[column]) VarRef.Bool(id) else VarRef.IntVar(id)
+                consider(column, candidate)
+            }
+        }
+        if (engine.params.cancellation()) return null
+        val selected = chosen
+        if (selected == null) {
             report(when {
                 observed -> "VARIABLE_INIT_NO_STRONGER_PROSPECT"
-                fractional -> "VARIABLE_INIT_NO_HISTORY"
+                sparse || fractional -> "VARIABLE_INIT_NO_HISTORY"
                 else -> "VARIABLE_INIT_NO_RIVAL"
             })
             return null
         }
         variableProbeAttempted = true
         report("VARIABLE_INIT_OFFER")
-        initialize(engine, current, chosen, value(chosen), retainDeductions = false)
-        return chosen
+        initialize(engine, current, selected, value(selected), retainDeductions = false)
+        return selected
     }
 
     fun order(
