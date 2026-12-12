@@ -140,7 +140,7 @@ class RedundantConstraintsTest {
             val replaced = Problem(2, 2, dom(2, 2), listOf(clause, loose))
             checkIncrementalAssignments(
                 replaced,
-                SubsumeIncremental(false, intArrayOf(0, 5), listOf(SubsumeFactor(5, loose)), intArrayOf(4), memo),
+                SubsumeIncremental(false, intArrayOf(0, 5), listOf(SubsumeFactor(5, loose)), intArrayOf(1, 2, 3, 4), memo),
             )
             checkIncrementalAssignments(
                 replaced, SubsumeIncremental(false, intArrayOf(0, 5), emptyList(), intArrayOf(6), memo),
@@ -157,7 +157,7 @@ class RedundantConstraintsTest {
             checkIncrementalAssignments(
                 restored,
                 SubsumeIncremental(
-                    false, intArrayOf(0, 9), listOf(SubsumeFactor(9, loose)), intArrayOf(8), memo,
+                    false, intArrayOf(0, 9), listOf(SubsumeFactor(9, loose)), intArrayOf(5, 7, 8), memo,
                 ),
             )
         }
@@ -195,14 +195,18 @@ class RedundantConstraintsTest {
         )
         val firstWork = budget.spent()
         val reduced = Problem(2, 0, emptyArray(), listOf(clause))
+        RedundantConstraints.removeRedundantConstraints(
+            reduced, ranges, SubsumeIncremental(false, intArrayOf(0), emptyList(), intArrayOf(1), memo), token,
+        )
+        val afterRetraction = budget.spent()
 
         val delta = RedundantConstraints.removeRedundantConstraints(
             reduced, ranges, SubsumeIncremental(false, intArrayOf(0), emptyList(), intArrayOf(), memo), token,
         )
 
         assertTrue(delta.isEmpty)
-        assertEquals(60L, firstWork)
-        assertEquals(firstWork, budget.spent())
+        assertTrue(afterRetraction - firstWork < firstWork)
+        assertEquals(afterRetraction, budget.spent())
     }
 
     private fun dom(n: Int, hi: Int) = Array(n) { IntDomain(0, hi.toLong()) }
@@ -437,6 +441,21 @@ class RedundantConstraintsTest {
     }
 
     private fun pos(v: Int) = Lit.make(v, true)
+
+    @Test
+    fun `a weighted Boolean interval should enforce both sides after intersecting`() {
+        val literals = intArrayOf(pos(0), pos(1))
+        val bounds = listOf(
+            PseudoBoolean(longArrayOf(2L, 3L), literals, PbOp.GE, 2L),
+            PseudoBoolean(longArrayOf(4L, 6L), literals, PbOp.LE, 6L),
+        )
+        val problem = Problem(2, 0, emptyArray(), bounds)
+
+        val reduced = Presolver.runSource(problem, PresolveConfig.parse("off,+subsume")).problem
+
+        assertEquals(1, reduced.factors.size)
+        assertEquals(listOf(false, true, true, false), (0..3).map { isFeasible(reduced, longArrayOf(), it) })
+    }
 
     private fun feasibleCountBools(problem: Problem): Int {
         val b = problem.numBoolVars

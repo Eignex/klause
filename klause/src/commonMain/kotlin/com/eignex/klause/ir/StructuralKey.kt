@@ -111,6 +111,7 @@ internal enum class FactorKind {
     LINEAR_INTERVAL,
     REAL_LINEAR_INTERVAL,
     LINEAR_INTERVAL_INDICATOR,
+    PSEUDO_BOOLEAN_INTERVAL,
 }
 
 // Payload builder for `StructuralKey.of`. Appends scalars and length-prefixed array segments into a

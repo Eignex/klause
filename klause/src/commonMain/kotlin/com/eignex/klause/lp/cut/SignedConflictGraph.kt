@@ -3,6 +3,7 @@ package com.eignex.klause.lp.cut
 import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.bool.PseudoBoolean
+import com.eignex.klause.factor.bool.PseudoBooleanInterval
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.model.PbOp
@@ -41,6 +42,11 @@ internal class SignedConflictGraph(
                 is PseudoBoolean -> {
                     if (factor.op != PbOp.GE) unitAtMostOne(factor, upper = true)?.let { add(it, hasWeight) }
                     if (factor.op != PbOp.LE) unitAtMostOne(factor, upper = false)?.let { add(it, hasWeight) }
+                }
+
+                is PseudoBooleanInterval -> {
+                    unitAtMostOne(factor.upperSide, upper = true)?.let { add(it, hasWeight) }
+                    unitAtMostOne(factor.lowerSide, upper = false)?.let { add(it, hasWeight) }
                 }
             }
         }

@@ -572,7 +572,7 @@ class PresolverTest {
 
         Presolver.run(
             reducibleChain().bake(),
-            PresolveConfig.parse(PresolvePass.FUSE_LINEAR_BOUNDS.id),
+            PresolveConfig.parse(PresolvePass.REDUCE_STRUCTURAL.id),
             PresolveContext.EMPTY.withPresolveBudget(budget),
             budget.orSpent(ExecutionControl.Never),
         )

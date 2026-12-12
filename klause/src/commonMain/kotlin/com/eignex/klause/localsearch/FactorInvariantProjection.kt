@@ -20,6 +20,7 @@ import com.eignex.klause.factor.tree.RootedTreeInvariant
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
+import com.eignex.klause.model.PbOp
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntIntMap
 import com.eignex.util.collections.LongHashSet
@@ -152,6 +153,8 @@ internal fun Factor.buildInvariantProjection(domains: Array<IntDomain>?): Invari
     } else {
         ExactPseudoBooleanInvariant(constants, literals, op)
     }
+
+    is PseudoBooleanInterval -> ExactPseudoBooleanInvariant(constants, literals, PbOp.LE, lower = lower)
 
     is RealAbs -> RealAbsInvariant(operand, result)
     is RealFiniteDomain -> NoInvariant

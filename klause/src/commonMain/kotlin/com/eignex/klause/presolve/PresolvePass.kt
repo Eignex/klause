@@ -87,20 +87,24 @@ enum class PresolvePass(
             Presolve.deriveSourceXorUnits(problem, ctx.cancellation)
     },
 
-    /**
-     * Collapses linear rows on one coefficient vector whose bounds meet into an equality, or refutes when
-     * they cross. Runs before [ELIMINATE_AFFINE_SINGLETONS] so its equalities are pivots the same round.
-     */
-    FUSE_LINEAR_BOUNDS(
-        "fuse-bounds",
-        Stage.PROBLEM,
-        Capability.SOURCE,
-        PresolveTiming.FAST,
-        true,
-        autoEligible = true,
-    ) {
+    /** Compatibility entry for configurations that enable [REMOVE_REDUNDANT] by the former constant. */
+    FUSE_LINEAR_BOUNDS("fuse-bounds", Stage.PROBLEM, Capability.SOURCE, PresolveTiming.FAST, true, autoEligible = false),
+
+    /** Intersects parallel rows and removes other redundant factors. */
+    REMOVE_REDUNDANT("subsume", Stage.PROBLEM, Capability.SOURCE, PresolveTiming.FAST, true, autoEligible = true) {
         override fun applySource(problem: Problem, ctx: PresolveContext) =
-            Presolve.fuseSourceLinearBounds(problem, ctx.cancellation)
+            RedundantConstraints.removeRedundantSourceConstraints(
+                problem, ctx.cancellation, ctx.subsumeIncremental as? RedundantConstraints.SubsumeMemo,
+            )
+
+        // Finite rounds retain the row index by factor occurrence and read the root-propagated domains.
+        override fun applyFinite(problem: BakedProblem, ctx: PresolveContext) =
+            RedundantConstraints.removeRedundantConstraints(
+                problem,
+                ColumnRanges.of(problem.rootIntDomainsInPlace),
+                ctx.subsumeIncremental as? SubsumeIncremental,
+                ctx.cancellation,
+            )
     },
 
     /**
@@ -144,7 +148,7 @@ enum class PresolvePass(
 
     /**
      * Folds a sub-sum that a unit-pivot equality defines as one variable back into every other row holding
-     * it; the defining equality is retained. Runs before [REMOVE_REDUNDANT] so shrunk rows dedup.
+     * it; the defining equality is retained.
      */
     AGGREGATE_SUB_SUMS(
         "aggregate",
@@ -170,24 +174,6 @@ enum class PresolvePass(
     ) {
         override fun applySource(problem: Problem, ctx: PresolveContext) =
             Presolve.sparsifySourceLinearRows(problem, ctx.cancellation)
-    },
-
-    /** Drops duplicate factors and dominated linear inequalities, after the GCD-normalising passes. */
-    REMOVE_REDUNDANT("subsume", Stage.PROBLEM, Capability.SOURCE, PresolveTiming.FAST, true, autoEligible = true) {
-        override fun applySource(problem: Problem, ctx: PresolveContext) =
-            RedundantConstraints.removeRedundantSourceConstraints(
-                problem, ctx.cancellation, ctx.subsumeIncremental as? RedundantConstraints.SubsumeMemo,
-            )
-
-        // The finite lane charges the same phases over root-propagated domains, which are narrower than
-        // the source states, and carries the round engine's persistent phase-1/2 indices.
-        override fun applyFinite(problem: BakedProblem, ctx: PresolveContext) =
-            RedundantConstraints.removeRedundantConstraints(
-                problem,
-                ColumnRanges.of(problem.rootIntDomainsInPlace),
-                ctx.subsumeIncremental as? SubsumeIncremental,
-                ctx.cancellation,
-            )
     },
 
     /**
@@ -626,7 +612,6 @@ enum class PresolvePass(
         ELIMINATE_BOOL_VARS, ELIMINATE_BLOCKED_CLAUSES, IMPLICATION_GRAPH,
         PROBE_FAILED_LITERALS, -> problem.numBoolVars > 0
         ELIMINATE_AFFINE_SINGLETONS, REDUCE_DIOPHANTINE, PROJECT_SINGLETON_INEQUALITIES,
-        FUSE_LINEAR_BOUNDS,
         VALUE_PRECEDENCE, PROBE_INT_BOUNDS, PROBE_INT_HOLES, SUBSTITUTE_BINARY_COLUMNS, -> problem.numIntVars > 0
         MERGE_DUPLICATE_COLUMNS -> problem.numIntVars >= 2
         else -> true
@@ -684,9 +669,10 @@ enum class PresolvePass(
     /** Lookup by serializable [id] and the id listing for spec parsing / errors. */
     companion object {
         /** The pass whose [id] equals [id], or `null` if none matches. */
-        fun fromId(id: String): PresolvePass? = entries.firstOrNull { it.id == id }
+        fun fromId(id: String): PresolvePass? =
+            if (id == FUSE_LINEAR_BOUNDS.id) REMOVE_REDUNDANT else entries.firstOrNull { it.id == id }
 
         /** Canonical pass ids joined for `--help` / error messages: `strengthen | affine | …`. */
-        fun ids(): String = entries.joinToString(" | ") { it.id }
+        fun ids(): String = entries.filter { it != FUSE_LINEAR_BOUNDS }.joinToString(" | ") { it.id }
     }
 }

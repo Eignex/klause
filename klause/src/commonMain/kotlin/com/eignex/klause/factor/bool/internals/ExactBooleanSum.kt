@@ -17,6 +17,7 @@ internal class ExactBooleanSum(constants: IntegralConstants, literals: IntArray)
     val vars: IntArray
     val coeffs: Array<BigInt>
     val bound: BigInt
+    private val offset: BigInt
 
     init {
         val sums = LinkedHashMap<Int, BigInt>()
@@ -31,7 +32,8 @@ internal class ExactBooleanSum(constants: IntegralConstants, literals: IntArray)
         }
         vars = sums.keys.toIntArray()
         coeffs = sums.values.toTypedArray()
-        bound = constants.exactBound - constant
+        offset = constant
+        bound = shiftedBound(constants.exactBound)
     }
 
     fun sum(valueOf: (Int) -> Boolean): BigInt {
@@ -40,14 +42,16 @@ internal class ExactBooleanSum(constants: IntegralConstants, literals: IntArray)
         return sum
     }
 
-    fun holds(sum: BigInt, op: PbOp): Boolean = when (op) {
+    fun shiftedBound(value: BigInt): BigInt = value - offset
+
+    fun holds(sum: BigInt, op: PbOp, bound: BigInt = this.bound): Boolean = when (op) {
         PbOp.LE -> (sum - bound).signum() <= 0
         PbOp.GE -> (sum - bound).signum() >= 0
         PbOp.EQ -> sum == bound
     }
 
-    fun degree(sum: BigInt, op: PbOp, softCap: Int): Int {
-        if (holds(sum, op)) return 0
+    fun degree(sum: BigInt, op: PbOp, softCap: Int, bound: BigInt = this.bound): Int {
+        if (holds(sum, op, bound)) return 0
         val residual = sum - bound
         val magnitude = if (residual.magnitudeBitLength() >= Long.SIZE_BITS) Long.MAX_VALUE
         else if (residual.signum() < 0) (-residual).toLong() else residual.toLong()

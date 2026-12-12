@@ -7,6 +7,7 @@ import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.bool.GaussianXor
 import com.eignex.klause.factor.bool.PseudoBoolean
+import com.eignex.klause.factor.bool.PseudoBooleanInterval
 import com.eignex.klause.factor.bool.Xor
 import com.eignex.klause.model.PbOp
 import com.eignex.util.numbers.BigInt
@@ -37,6 +38,14 @@ internal class PseudoBooleanPayload(
         BigInt,
         >? = null,
     @Serializable(with = BigIntSerializer::class) val wideBound: BigInt? = null,
+)
+
+@Serializable
+internal class PseudoBooleanIntervalPayload(
+    val literals: IntArray,
+    val coefficients: List<@Serializable(with = BigIntSerializer::class) BigInt>,
+    @Serializable(with = BigIntSerializer::class) val lower: BigInt,
+    @Serializable(with = BigIntSerializer::class) val upper: BigInt,
 )
 
 @Serializable
@@ -88,6 +97,15 @@ internal fun booleanFactorCodecs(): List<FactorCodec<*, *>> = listOf(
                 { weights, bound -> PseudoBoolean(weights, p.literals, p.op, bound) },
             )
         },
+    ),
+    factorCodec<PseudoBooleanInterval, PseudoBooleanIntervalPayload>(
+        "pseudoBooleanInterval",
+        { row ->
+            val literals = row.sourceLiterals
+            PseudoBooleanIntervalPayload(literals, List(literals.size) { row.sourceConstants.exactCoeff(it) },
+                row.lower, row.upper)
+        },
+        { row -> PseudoBooleanInterval(row.coefficients.toTypedArray(), row.literals, row.lower, row.upper) },
     ),
     factorCodec<ReifiedCardinality, ReifiedCardinalityPayload>(
         "reifiedCardinality",

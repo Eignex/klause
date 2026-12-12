@@ -27,6 +27,8 @@ import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.div
 import com.eignex.util.numbers.fitsLong
 import com.eignex.util.numbers.gcd
+import com.eignex.util.numbers.minus
+import com.eignex.util.numbers.plus
 import com.eignex.util.numbers.rem
 import com.eignex.util.numbers.times
 import com.eignex.util.numbers.toLongExact
@@ -72,16 +74,21 @@ internal class ExactLinearInterval private constructor(
     private fun sideRows(tolerance: Boolean = false): List<LinearRow> = buildList {
         val lower = interval.lower
         val upper = interval.upper
-        fun row(op: LinearOp, bound: BigInt, divisor: BigInt) {
+        fun row(op: LinearOp, bound: BigInt, divisor: BigInt, strict: Boolean = false) {
             val storage = if (tolerance && divisor != BIG_ONE) sourceConstants(bound, divisor) else constants(bound)
-            add(TaggedLinearRow(references, storage, op))
+            val row = TaggedLinearRow(references, storage, op)
+            add(if (strict) StrictIntervalSide(row) else row)
         }
-        if (lower != null && lower == upper) {
+        if (lower != null && lower == upper && !interval.lowerStrict && !interval.upperStrict) {
             row(LinearOp.EQ, lower, lowerDivisor)
         } else {
-            lower?.let { row(LinearOp.GE, it, lowerDivisor) }
-            upper?.let { row(LinearOp.LE, it, upperDivisor) }
+            lower?.let { row(LinearOp.GE, it, lowerDivisor, interval.lowerStrict) }
+            upper?.let { row(LinearOp.LE, it, upperDivisor, interval.upperStrict) }
         }
+    }
+
+    private class StrictIntervalSide(row: LinearRow) : LinearRow by row {
+        override val strict: Boolean get() = true
     }
 
     // Absolute slack is applied in the individual side's denominator-cleared scale.
@@ -107,6 +114,8 @@ internal class ExactLinearInterval private constructor(
         interval.lower?.let { BigFraction.of(it, BIG_ONE) },
         interval.upper?.let { BigFraction.of(it, BIG_ONE) },
         lowerDivisor to upperDivisor,
+        lowerStrict = interval.lowerStrict,
+        upperStrict = interval.upperStrict,
     )
 
     override fun structuralKey(): StructuralKey = materializeKey(FactorKind.LINEAR_INTERVAL) { emitKey(it, null) }
@@ -125,6 +134,10 @@ internal class ExactLinearInterval private constructor(
             if (digits != null) sink.constInts(digits)
         }
         keyTerms.emit(sink, mapping)
+        if (interval.lowerStrict || interval.upperStrict) {
+            sink.bool(interval.lowerStrict)
+            sink.bool(interval.upperStrict)
+        }
     }
 
     companion object {
@@ -134,8 +147,12 @@ internal class ExactLinearInterval private constructor(
             lower: BigFraction?,
             upper: BigFraction?,
             sourceDivisors: Pair<BigInt, BigInt>? = null,
+            lowerStrict: Boolean = false,
+            upperStrict: Boolean = false,
         ): ExactLinearInterval {
             require(lower != null || upper != null) { "a linear interval must have a finite side" }
+            require(!lowerStrict || lower != null)
+            require(!upperStrict || upper != null)
             val terms = ExactLinear.normalizeTerms(refs, coefficients, BIG_ONE)
             val lowerScale = lower?.let { lcm(terms.denominator, it.den) } ?: BIG_ONE
             val upperScale = upper?.let { lcm(terms.denominator, it.den) } ?: BIG_ONE
@@ -150,12 +167,21 @@ internal class ExactLinearInterval private constructor(
                 require(validSourceDivisor(low, scaled, lowDivisor) && validSourceDivisor(high, scaled, highDivisor)) {
                     "source side scale must divide the interval coefficients and its bound"
                 }
-                require(low != high || lowDivisor == highDivisor) {
+                require(low != high || lowerStrict || upperStrict || lowDivisor == highDivisor) {
                     "an equality must use the same scale on both sides"
                 }
             }
+            val lowerStep = if (!terms.hasReal && lowerStrict) BIG_ONE else BIG_ZERO
+            val upperStep = if (!terms.hasReal && upperStrict) BIG_ONE else BIG_ZERO
+            val storedLower = if (lowerStep == BIG_ONE) checkNotNull(low) + BIG_ONE else low
+            val storedUpper = if (upperStep == BIG_ONE) checkNotNull(high) - BIG_ONE else high
+            val roundedEquality = storedLower == storedUpper && (lowerStep == BIG_ONE || upperStep == BIG_ONE)
             return ExactLinearInterval(
-                terms.references, scaled, LinearRowSet.Interval(low, high), lowDivisor, highDivisor,
+                terms.references, scaled,
+                LinearRowSet.Interval(storedLower, storedUpper,
+                    lowerStrict && terms.hasReal, upperStrict && terms.hasReal),
+                if (lowerStep == BIG_ONE || roundedEquality) BIG_ONE else lowDivisor,
+                if (upperStep == BIG_ONE || roundedEquality) BIG_ONE else highDivisor,
             )
         }
 

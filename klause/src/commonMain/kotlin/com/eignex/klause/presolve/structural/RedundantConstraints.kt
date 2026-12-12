@@ -1,23 +1,18 @@
 package com.eignex.klause.presolve.structural
 
-import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.bool.Clause
-import com.eignex.klause.factor.bool.PseudoBoolean
 import com.eignex.klause.factor.bool.internals.maximalPersistentAmoCliques
 import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.ir.Factor
-import com.eignex.klause.ir.IntegerConstants
 import com.eignex.klause.ir.LinearForm
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.LinearRow
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.StructuralKey
 import com.eignex.klause.ir.Term
-import com.eignex.klause.ir.impliedLinearRows
 import com.eignex.klause.presolve.ColumnRanges
 import com.eignex.klause.presolve.PassDelta
-import com.eignex.klause.presolve.PresolveShared
 import com.eignex.klause.presolve.SourceDelta
 import com.eignex.klause.presolve.SubsumeState
 import com.eignex.klause.presolve.asSourceDelta
@@ -27,195 +22,68 @@ import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.MutableIntLongMap
 import com.eignex.util.collections.MutableIntObjectMap
-import com.eignex.util.collections.MutableLongIntMap
 import com.eignex.util.collections.MutableLongObjectMap
 import com.eignex.util.hash.splitmix64
 import com.eignex.util.numbers.CheckedLongOverflowException
 import com.eignex.util.numbers.addExact
 
-// Lifts bool var ids into a range disjoint from int var ids so the two cannot alias in a shallow key.
 private const val BOOL_VAR_MARK = 1L shl 40
 
 internal object RedundantConstraints {
     private class Interrupted : RuntimeException()
 
-    @Suppress("NOTHING_TO_INLINE") // Scalar scans use the bound cursor without default-argument forwarding.
-
-    private inline fun visit(scan: ScanMeter?, units: Long = SUBSUME_WORK_WEIGHT) {
-        if (scan != null && !scan.visit(units)) throw Interrupted()
+    private fun visit(scan: ScanMeter, units: Long = SUBSUME_WORK_WEIGHT) {
+        if (!scan.visit(units)) throw Interrupted()
     }
 
-    // With [incremental], the phase-1/2 indices persist in [SubsumeIncremental.memo] and only factors added or
-    // dropped since the last run are reprocessed, so a fruitless re-run costs O(delta).
     fun removeRedundantConstraints(
         problem: Problem,
         ranges: ColumnRanges,
         incremental: SubsumeIncremental? = null,
         cancellation: ExecutionControl = ExecutionControl.Never,
-    ): PassDelta {
-        if (incremental == null) return computeFull(problem, ranges, cancellation)
-        val out = incremental.memo.reconcile(problem, incremental, cancellation)
-        val delta = finishAfterPhase2(problem, ranges, out, cancellation, incremental.memo.subsets)
-        // Phases 3–5 drop factors [reconcile] never saw; feed the full drop set back so the memo retracts
-        // every dropped factor's index entry before the next firing.
-        incremental.memo.setPendingSelfDrops(
-            IntArray(delta.droppedIndices.size) { incremental.liveIds[delta.droppedIndices[it]] },
-        )
-        if (SUBSUME_DIFFERENTIAL_CHECK) assertMatchesFull(problem, ranges, delta)
-        return delta
-    }
+    ): PassDelta = reduce(problem, ranges, cancellation, incremental?.memo?.subsets, incremental)
 
-    // Phases 1, 2 and 4 justify each drop by another retained row, never by a column's extent. Phases 3 and 5
-    // charge a column its whole width, so here they decline any row or global mentioning an open column side.
     fun removeRedundantSourceConstraints(
         problem: Problem,
         cancellation: ExecutionControl,
         memo: SubsumeMemo? = null,
-    ): SourceDelta = computeFull(
-        problem, ColumnRanges.of(problem.intBounds), cancellation, memo?.subsets,
-    ).asSourceDelta()
+    ): SourceDelta = reduce(problem, ColumnRanges.of(problem.intBounds), cancellation, memo?.subsets).asSourceDelta()
 
-    // Debug switch: every incremental firing also recomputes the full delta and asserts the two agree.
-    private const val SUBSUME_DIFFERENTIAL_CHECK = false
-
-    private fun assertMatchesFull(problem: Problem, ranges: ColumnRanges, delta: PassDelta) {
-        val full = computeFull(problem, ranges)
-        val a = delta.droppedIndices.toHashSet()
-        val b = full.droppedIndices.toHashSet()
-        require(a == b) { "incremental subsume delta $a != full $b (nfac=${problem.factors.size})" }
+    fun intersectLinearRows(problem: Problem): PassDelta {
+        return SubsumeMemo(linearOnly = true).reconcile(problem, null, ExecutionControl.Never) ?: PassDelta()
     }
 
-    /**
-     * Drops constraints implied by another retained one, preserving the feasible set exactly:
-     *  1. Exact duplicates by `Factor.structuralKey`; unkeyed factors are always kept.
-     *  2. Same-vector domination over [Linear] / [PseudoBoolean] inequalities, each `≥` normalized to `≤`
-     *     and GCD-reduced: among rows sharing a reduced coefficient vector the tightest bound implies the
-     *     rest. An `=` drops looser rows but is never dropped here.
-     *  3. Variable-subset / proportional domination ([SubsetDomination]).
-     *  4. Clique-implied knapsacks ([dropCliqueImpliedKnapsacks]).
-     *  5. Vacuous globals ([isVacuousGlobal]).
-     *
-     * Self-redundant rows are left to coefficient strengthening, so this pass is purely cross-constraint.
-     */
-    private fun computeFull(
+    private fun reduce(
         problem: Problem,
         ranges: ColumnRanges,
-        cancellation: ExecutionControl = ExecutionControl.Never,
-        subsets: SubsetDomination? = null,
+        cancellation: ExecutionControl,
+        subsets: SubsetDomination?,
+        incremental: SubsumeIncremental? = null,
     ): PassDelta {
-        val scan = ScanMeter(cancellation)
-        val survivors = try {
-            survivorsOfPhases1And2(problem, scan)
-        } catch (_: Interrupted) {
-            return PassDelta()
-        } finally {
-            scan.flush()
+        val exact = !problem.semantics.relaxesRows(0) || problem.semantics.usesFeasibilityEnvelope
+        val memo = incremental?.memo ?: SubsumeMemo()
+        val quick = memo.reconcile(problem, incremental, cancellation) ?: return PassDelta()
+        if (quick.infeasible || problem.impliedFactorMask != null) return quick
+        val retained = if (quick.droppedIndices.isEmpty()) problem.factors.asList() else {
+            val removed = IntHashSet()
+            for (index in quick.droppedIndices) removed.add(index)
+            problem.factors.filterIndexed { i, _ -> i !in removed }
         }
-        return finishAfterPhase2(problem, ranges, survivors, cancellation, subsets)
+        val afterSubsets = if (exact) {
+            (subsets ?: memo.subsets).removeDominated(problem, ranges, retained, cancellation)
+        } else retained
+        val afterCliques = if (exact) dropCliqueImpliedKnapsacks(afterSubsets, cancellation) else afterSubsets
+        val survivors = afterCliques.filterNot { isVacuousGlobal(it, ranges) }
+        if (retained.size == survivors.size) return quick
+
+        val dropped = IntArrayList(problem.factors.size - survivors.size)
+        var next = 0
+        for (index in problem.factors.indices) {
+            if (next < survivors.size && problem.factors[index] === survivors[next]) next++ else dropped.add(index)
+        }
+        return PassDelta(dropped.toIntArray(), quick.addedFactors)
     }
 
-    private fun survivorsOfPhases1And2(problem: Problem, scan: ScanMeter): List<Factor> {
-        if (!scan.check()) throw Interrupted()
-        val factors = problem.factors
-        // Phase 1 is two-tier: a cheap [shallowKey] buckets the factors, and the full structural key (a
-        // Table's embeds its whole tuple set) is built only on a collision. True duplicates always collide.
-        val deduped = ArrayList<Factor>(factors.size)
-        val firstByShallow = MutableLongObjectMap<Factor>(factors.size)
-        val keysByShallow = MutableLongObjectMap<HashSet<StructuralKey>>()
-        for (f in factors) {
-            visit(scan)
-            val sk = shallowKey(f, scan)
-            val first = firstByShallow[sk]
-            if (first == null) {
-                firstByShallow.put(sk, f)
-                deduped.add(f)
-                continue
-            }
-            // Shallow collision: the full keys decide. The first factor's key is built once, here.
-            val keys = keysByShallow[sk] ?: hashSetOf(fullKey(first, scan)).also { keysByShallow.put(sk, it) }
-            if (keys.add(fullKey(f, scan))) deduped.add(f)
-        }
-        // Unit-coefficient clause rows have the same bound; their duplicates were removed by keys.
-        if (deduped.all {
-                visit(scan)
-                it is Clause
-            }) {
-            return deduped
-        }
-        // Phase 2: bucket the ≤-normalised Linear inequalities by coefficient vector; the bucket's
-        // tightest bound (and whether an `=` provides it) decides which inequalities are implied.
-        val buckets = HashMap<TermKey, Tightest>(deduped.size)
-        fun offer(key: TermKey, bound: Long, fromEq: Boolean) {
-            val cur = buckets[key]
-            if (cur == null) {
-                buckets[key] = Tightest(bound, fromEq)
-            } else if (bound < cur.bound) {
-                cur.bound = bound
-                cur.fromEq = fromEq
-            } else if (bound == cur.bound && fromEq) {
-                cur.fromEq = true
-            }
-        }
-        for (f in deduped) {
-            visit(scan)
-            // An `=` also offers its opposite direction.
-            for (n in offerForms(f, scan)) {
-                visit(scan)
-                offer(n.key, n.bound, fromEq = n.fromEq)
-                if (n.opposite != null) offer(n.opposite.key, n.opposite.bound, fromEq = true)
-            }
-        }
-        val keptRep = HashSet<TermKey>()
-        val out = ArrayList<Factor>(deduped.size)
-        for (f in deduped) {
-            visit(scan)
-            val n = dropForm(f, scan)
-            // Keep equalities, ≠, and non-(Linear/PseudoBoolean) factors; they are never dropped here.
-            if (n == null || n.fromEq) {
-                out.add(f)
-                continue
-            }
-            val tightest = buckets.getValue(n.key)
-            val keep = when {
-                n.bound > tightest.bound -> false
-
-                tightest.fromEq -> false
-
-                // The first representative at the tightest bound stays.
-                else -> keptRep.add(n.key)
-            }
-            if (keep) out.add(f)
-        }
-        if (!scan.check()) throw Interrupted()
-        return out
-    }
-
-    // [out] holds the phase-1/2 survivors in `Problem.factors` order.
-    private fun finishAfterPhase2(
-        problem: Problem,
-        ranges: ColumnRanges,
-        out: List<Factor>,
-        cancellation: ExecutionControl = ExecutionControl.Never,
-        subsets: SubsetDomination? = null,
-    ): PassDelta {
-        val factors = problem.factors
-        val out3 = (subsets ?: SubsetDomination()).removeDominated(problem, ranges, out, cancellation)
-        val out4 = dropCliqueImpliedKnapsacks(out3, cancellation)
-        // Phase 5: drop globals the current ranges make vacuously satisfied; removing one frees
-        // a variable contained only in it, which the affine pass then projects out (implied-free).
-        val out5 = out4.filterNot { isVacuousGlobal(it, ranges) }
-        if (out5.size == factors.size) return PassDelta()
-        // Survivors are identity-equal to input factors in input order, so a two-pointer walk recovers the
-        // dropped indices.
-        val dropped = IntArrayList(factors.size - out5.size)
-        var p = 0
-        for (i in factors.indices) {
-            if (p < out5.size && factors[i] === out5[p]) p++ else dropped.add(i)
-        }
-        return PassDelta(dropped.toIntArray())
-    }
-
-    // [rebuild] forces a full memo rebuild from the whole live set: first run, or after a reseed invalidated it.
     internal class SubsumeIncremental(
         val rebuild: Boolean,
         val liveIds: IntArray,
@@ -226,205 +94,318 @@ internal object RedundantConstraints {
 
     internal class SubsumeFactor(val id: Int, val factor: Factor)
 
-    // Persistent phase-1/2 indices. Phase 2 keeps at most one representative `≤`-row per bucket, so a re-run
-    // reconciles each bucket against the delta in O(1).
-    //
-    // A dropped row keeps its bucket offer the round it is dropped, as the from-scratch path offers every
-    // deduped row before deciding drops, so it is retracted only on the next firing.
-    internal class SubsumeMemo : SubsumeState {
+    internal class SubsumeMemo(private val linearOnly: Boolean = false) : SubsumeState {
         val subsets = SubsetDomination()
 
-        // Long-keyed so clause-heavy models don't box the shallow key on every lookup.
-        private val shallowSingle = MutableLongObjectMap<SubsumeFactor>()
-        private val shallowMulti = MutableLongObjectMap<HashMap<StructuralKey, SubsumeFactor>>()
-        private val buckets = HashMap<TermKey, Bucket>()
-        private val indexed = MutableIntObjectMap<SubsumeFactor>()
-
-        // Stable occurrence ids keep a duplicate's retraction separate from its retained representative.
-        private var pendingSelfDrops = IntArray(0)
-
-        // A rebuild that bailed on the deadline left the indices cleared, so the next reconcile must rebuild.
-        private var bailedRebuild = false
-
-        private fun clearIndices() {
-            shallowSingle.clear()
-            shallowMulti.clear()
-            buckets.clear()
-            indexed.clear()
-        }
-
-        private class Bucket {
-            val bounds = MutableLongIntMap()
-            val eqBounds = MutableLongIntMap()
-            var rep: SubsumeFactor? = null
-            var repBound = 0L
-
-            fun tightest(): Long? {
-                if (bounds.isEmpty()) return null
-                var min = Long.MAX_VALUE
-                bounds.forEach { key, _ -> if (key < min) min = key }
-                return min
-            }
-            fun eqAtMin(): Boolean = tightest()?.let { eqBounds.containsKey(it) } ?: false
-
-            fun addBound(bound: Long, eq: Boolean) {
-                bounds.addTo(bound, 1)
-                if (eq) eqBounds.addTo(bound, 1)
-            }
-
-            fun removeBound(bound: Long, eq: Boolean) {
-                val c = bounds.getOrDefault(bound, 0) - 1
-                if (c <= 0) bounds.remove(bound) else bounds.put(bound, c)
-                if (eq) {
-                    val e = eqBounds.getOrDefault(bound, 0) - 1
-                    if (e <= 0) eqBounds.remove(bound) else eqBounds.put(bound, e)
-                }
-            }
-        }
+        private val duplicateBuckets = MutableLongObjectMap<MutableList<DuplicateGroup>>()
+        private val parallelBuckets = MutableLongObjectMap<MutableList<RowGroup>>()
+        private val occurrences = MutableIntObjectMap<List<Group>>()
+        private val dirtyGroups = LinkedHashSet<Group>()
+        private var invalid = true
+        private var exactDiscrete = true
+        private var exactReal = true
+        private var trackOccurrences = false
 
         fun reconcile(
             problem: Problem,
-            inc: SubsumeIncremental,
-            cancellation: ExecutionControl = ExecutionControl.Never,
-        ): List<Factor> {
-            val drops = IntHashSet()
-            if (inc.rebuild || bailedRebuild) {
-                clearIndices()
-                pendingSelfDrops = IntArray(0)
-                bailedRebuild = false
-                val factors = problem.factors
-                for (i in factors.indices) {
-                    // The rebuild is O(factors), so it honors the presolve deadline. Bailing leaves a cleared
-                    // (consistent) memo and forces a rebuild next firing; this firing subsumes nothing.
-                    if ((i and REBUILD_CANCEL_POLL_MASK) == 0 && cancellation()) {
-                        clearIndices()
-                        pendingSelfDrops = IntArray(0)
-                        bailedRebuild = true
-                        return factors.asList()
+            incremental: SubsumeIncremental?,
+            cancellation: ExecutionControl,
+        ): PassDelta? {
+            val scan = ScanMeter(cancellation)
+            val annotations = problem.impliedFactorMask
+            val changes = incremental.takeIf { annotations == null }
+            val envelope = problem.semantics.usesFeasibilityEnvelope
+            val discrete = envelope || !problem.semantics.relaxesRows(0)
+            val real = envelope || !problem.semantics.relaxesRows(1)
+            return try {
+                if (!scan.check()) throw Interrupted()
+                trackOccurrences = changes != null
+                if (changes == null || changes.rebuild || invalid || discrete != exactDiscrete || real != exactReal) {
+                    reset(discrete, real)
+                    for (index in problem.factors.indices) {
+                        if (annotations?.get(index) == true) visit(scan) else {
+                            register(changes?.liveIds?.get(index) ?: index, problem.factors[index], scan)
+                        }
                     }
-                    cancellation.charge(SUBSUME_WORK_WEIGHT * (1L + factors[i].structuralKeyWeight))
-                    process(SubsumeFactor(inc.liveIds[i], factors[i]), drops)
+                    invalid = changes == null
+                } else {
+                    for (id in changes.droppedIds) retract(id, scan)
+                    for (entry in changes.addedFactors) register(entry.id, entry.factor, scan)
                 }
-            } else {
-                for (id in pendingSelfDrops) retract(id)
-                for (id in inc.droppedIds) retract(id)
-                for (f in inc.addedFactors) {
-                    cancellation.charge(SUBSUME_WORK_WEIGHT * (1L + f.factor.structuralKeyWeight))
-                    process(f, drops)
-                }
-            }
-            return if (drops.isEmpty()) problem.factors.asList() else
-                problem.factors.filterIndexed { i, _ -> inc.liveIds[i] !in drops }
-        }
-
-        // Later phases also remove indexed occurrences; duplicates have no entry and retract as a no-op.
-        fun setPendingSelfDrops(allDropped: IntArray) {
-            pendingSelfDrops = allDropped
-        }
-
-        // Mirrors the from-scratch two-tier dedup, so the lazy single-survivor slot never computes a key.
-        private fun registerP1(entry: SubsumeFactor): Boolean {
-            val f = entry.factor
-            val sk = shallowKey(f)
-            val multi = shallowMulti[sk]
-            if (multi != null) {
-                val key = f.structuralKey()
-                if (multi.containsKey(key)) return false
-                multi[key] = entry
-                return true
-            }
-            val single = shallowSingle[sk]
-            if (single == null) {
-                shallowSingle.put(sk, entry)
-                return true
-            }
-            val singleKey = single.factor.structuralKey()
-            val fKey = f.structuralKey()
-            if (singleKey == fKey) return false
-            shallowMulti.put(sk, hashMapOf(singleKey to single, fKey to entry))
-            shallowSingle.remove(sk)
-            return true
-        }
-
-        private fun deregisterP1(entry: SubsumeFactor) {
-            val f = entry.factor
-            val sk = shallowKey(f)
-            val multi = shallowMulti[sk]
-            if (multi != null) {
-                val key = f.structuralKey()
-                if (multi[key]?.id == entry.id) multi.remove(key)
-                if (multi.size == 1) {
-                    shallowSingle.put(sk, multi.values.first())
-                    shallowMulti.remove(sk)
-                }
-            } else if (shallowSingle[sk]?.id == entry.id) {
-                shallowSingle.remove(sk)
+                val result = resolve(changes?.liveIds, scan)
+                if (!scan.check()) throw Interrupted()
+                result
+            } catch (_: Interrupted) {
+                invalid = true
+                null
+            } finally {
+                scan.flush()
             }
         }
 
-        // Only the first occurrence of a structural key enters the indices and contributes offers.
-        private fun process(entry: SubsumeFactor, drops: IntHashSet) {
-            if (!registerP1(entry)) {
-                drops.add(entry.id)
+        private fun reset(discrete: Boolean, real: Boolean) {
+            occurrences.clear()
+            duplicateBuckets.clear()
+            parallelBuckets.clear()
+            dirtyGroups.clear()
+            exactDiscrete = discrete
+            exactReal = real
+            invalid = false
+        }
+
+        private fun register(id: Int, factor: Factor, scan: ScanMeter) {
+            visit(scan)
+            val form = if (factor is Clause) null else factor.linearForm
+            // Nominal scaling, division and intersection can change the accepted set under source slack.
+            if (form != null && (!exactDiscrete || (!exactReal && factor.variables.reals.isNotEmpty()))) return
+            if (form == null || form is LinearForm.Disjunction) {
+                registerOnlyDuplicate(id, factor, scan)
                 return
             }
-            indexed.put(entry.id, entry)
-            val f = entry.factor
-
-            // Most factors (every Clause, Xor, plain global) offer nothing to the phase-2 buckets, so the
-            // touched-key set and the row form are derived only once a factor actually offers.
-            @Suppress("DoubleMutabilityForCollection") // deliberately lazily created on the first offer
-            var touched: HashSet<TermKey>? = null
-            forEachOffer(f) { key, bound, eq ->
-                bucketFor(key).addBound(bound, eq)
-                (touched ?: HashSet<TermKey>().also { touched = it }).add(key)
+            val rows = form.rows
+            if (form is LinearForm.Conjunction && rows.size == 1) {
+                visit(scan)
+                val parallel = ParallelVector.of(rows.single()) { visit(scan) }
+                if (parallel == null) {
+                    registerOnlyDuplicate(id, factor, scan)
+                    return
+                }
+                val group = rowGroup(parallel.vector, scan)
+                offer(group, id, parallel.interval, true)
+                if (trackOccurrences) occurrences.put(id, listOf(group))
+                return
             }
-            val keys = touched ?: return
-            val member = dropForm(f)?.takeIf { !it.fromEq }
-            for (key in keys) {
-                val cand = if (member != null && member.key == key) entry else null
-                resolve(buckets.getValue(key), cand, member?.bound ?: 0L, drops)
+            val offers = LinkedHashMap<RowGroup, ParallelInterval>()
+            var complete = form is LinearForm.Conjunction && rows.isNotEmpty()
+            for (row in rows) {
+                visit(scan)
+                val parallel = ParallelVector.of(row) { visit(scan) }
+                if (parallel == null) {
+                    complete = false
+                    continue
+                }
+                val group = rowGroup(parallel.vector, scan)
+                offers[group] = offers[group]?.intersect(parallel.interval) ?: parallel.interval
+            }
+            val interchangeable = complete && offers.size == 1
+            val groups = if (trackOccurrences) ArrayList<Group>(offers.size + 1) else null
+            if (!interchangeable && !linearOnly) {
+                val group = registerDuplicate(id, factor, scan)
+                groups?.add(group)
+            }
+            for ((group, interval) in offers) {
+                offer(group, id, interval, interchangeable)
+                groups?.add(group)
+            }
+            if (!groups.isNullOrEmpty()) occurrences.put(id, groups)
+        }
+
+        private fun registerOnlyDuplicate(id: Int, factor: Factor, scan: ScanMeter) {
+            if (!linearOnly) {
+                val group = registerDuplicate(id, factor, scan)
+                if (trackOccurrences) occurrences.put(id, listOf(group))
             }
         }
 
-        // An occurrence added then dropped between firings, or dropped twice, has no indexed offers.
-        private fun retract(id: Int) {
-            val entry = indexed[id] ?: return
-            indexed.remove(id)
-            val f = entry.factor
-            deregisterP1(entry)
-            forEachOffer(f) { key, bound, eq -> buckets[key]?.removeBound(bound, eq) }
-            forEachOffer(f) { key, _, _ -> buckets[key]?.let { if (it.rep?.id == id) it.rep = null } }
+        private fun offer(group: RowGroup, id: Int, interval: ParallelInterval, interchangeable: Boolean) {
+            group.register(id, RowOffer(interval, interchangeable))
+            if (group.hasPeers || interval.infeasible) dirtyGroups.add(group)
         }
 
-        private fun bucketFor(key: TermKey): Bucket = buckets.getOrPut(key) { Bucket() }
-
-        // Reconcile a bucket's representative against the (at most one) new drop-candidate [cand]: the
-        // earliest row at the tightest bound survives when no equality dominates the bucket, mirroring the
-        // from-scratch `keptRep` rule. The existing representative predates [cand], so it wins ties.
-        private fun resolve(bucket: Bucket, cand: SubsumeFactor?, candBound: Long, drops: IntHashSet) {
-            val t = bucket.tightest() ?: return
-            val dominatedByEq = bucket.eqAtMin()
-            val oldRep = bucket.rep
-            val oldRepQualifies = oldRep != null && !dominatedByEq && bucket.repBound == t
-            val candQualifies = cand != null && !dominatedByEq && candBound == t
-            val newRep = when {
-                oldRepQualifies -> oldRep
-                candQualifies -> cand
-                else -> null
+        private fun registerDuplicate(id: Int, factor: Factor, scan: ScanMeter): Group {
+            val hash = shallowKey(factor, scan)
+            val bucket = duplicateBuckets[hash] ?: ArrayList<DuplicateGroup>(1).also {
+                duplicateBuckets.put(hash, it)
             }
-            if (oldRep != null && oldRep !== newRep) drops.add(oldRep.id)
-            if (cand != null && cand !== newRep) drops.add(cand.id)
-            bucket.rep = newRep
-            if (newRep === cand) bucket.repBound = candBound
+            var key: StructuralKey? = null
+            val group = bucket.firstOrNull { candidate ->
+                visit(scan)
+                when {
+                    candidate.factor === factor -> true
+                    candidate.factor is Clause && factor is Clause -> sameClause(candidate.factor, factor, scan)
+                    candidate.factor is Clause || factor is Clause -> false
+                    else -> {
+                        val comparison = key ?: fullKey(factor, scan).also { key = it }
+                        candidate.structuralKey(scan) == comparison
+                    }
+                }
+            } ?: DuplicateGroup(hash, factor, key).also { bucket.add(it) }
+            group.register(id, Unit)
+            if (group.hasPeers) dirtyGroups.add(group)
+            return group
+        }
+
+        private fun rowGroup(vector: ParallelVector, scan: ScanMeter): RowGroup {
+            val hash = vector.hash { visit(scan) }
+            val bucket = parallelBuckets[hash] ?: ArrayList<RowGroup>(1).also {
+                parallelBuckets.put(hash, it)
+            }
+            return bucket.firstOrNull {
+                visit(scan)
+                it.vector.matches(vector) { visit(scan) }
+            } ?: RowGroup(hash, vector).also { bucket.add(it) }
+        }
+
+        private fun retract(id: Int, scan: ScanMeter) {
+            val groups = occurrences[id] ?: return
+            occurrences.remove(id)
+            for (group in groups) {
+                visit(scan)
+                group.remove(id)
+                if (group.empty) {
+                    dirtyGroups.remove(group)
+                    when (group) {
+                        is DuplicateGroup -> remove(duplicateBuckets, group)
+                        is RowGroup -> remove(parallelBuckets, group)
+                    }
+                } else dirtyGroups.add(group)
+            }
+        }
+
+        private fun <G : Group> remove(buckets: MutableLongObjectMap<MutableList<G>>, group: G) {
+            val bucket = checkNotNull(buckets[group.hash])
+            bucket.remove(group)
+            if (bucket.isEmpty()) buckets.remove(group.hash)
+        }
+
+        private fun resolve(ids: IntArray?, scan: ScanMeter): PassDelta {
+            val dropped = IntHashSet()
+            val added = ArrayList<Factor>()
+            for (group in dirtyGroups) {
+                visit(scan)
+                if (!group.resolve(dropped, added, scan)) return PassDelta(infeasible = true)
+            }
+            dirtyGroups.clear()
+            if (dropped.isEmpty()) return PassDelta(addedFactors = added)
+            val indices = if (ids == null) {
+                dropped.toIntArray().apply { sort() }
+            } else {
+                val out = IntArrayList()
+                for (i in ids.indices) {
+                    visit(scan)
+                    if (ids[i] in dropped) out.add(i)
+                }
+                out.toIntArray()
+            }
+            return PassDelta(indices, added)
         }
     }
 
-    private inline fun forEachOffer(f: Factor, action: (key: TermKey, bound: Long, eq: Boolean) -> Unit) {
-        for (n in offerForms(f)) {
-            action(n.key, n.bound, n.fromEq)
-            n.opposite?.let { action(it.key, it.bound, it.fromEq) }
+    private sealed interface Group {
+        val hash: Long
+        val empty: Boolean
+        fun remove(id: Int)
+        fun resolve(dropped: IntHashSet, added: MutableList<Factor>, scan: ScanMeter): Boolean
+    }
+
+    private sealed class Members<T : Any> : Group {
+        private var firstId = -1
+        private var first: T? = null
+        private var rest: MutableIntObjectMap<T>? = null
+        override val empty: Boolean get() = first == null && rest?.isEmpty() != false
+        protected val single: T? get() = first.takeIf { rest?.isEmpty() != false }
+        val hasPeers: Boolean get() = first != null && rest?.isEmpty() == false
+
+        fun register(id: Int, member: T) {
+            if (first == null) {
+                firstId = id
+                first = member
+            } else {
+                val others = rest ?: MutableIntObjectMap<T>().also { rest = it }
+                others.put(id, member)
+            }
         }
+
+        override fun remove(id: Int) {
+            if (firstId == id) first = null else rest?.remove(id)
+        }
+
+        fun forEach(action: (Int, T) -> Unit) {
+            first?.let { action(firstId, it) }
+            rest?.forEach(action)
+        }
+    }
+
+    private class DuplicateGroup(override val hash: Long, val factor: Factor, key: StructuralKey?) : Members<Unit>() {
+        private var cached = key
+
+        fun structuralKey(scan: ScanMeter): StructuralKey = cached ?: fullKey(factor, scan).also { cached = it }
+
+        override fun resolve(dropped: IntHashSet, added: MutableList<Factor>, scan: ScanMeter): Boolean {
+            if (single != null) return true
+            var keeper = Int.MAX_VALUE
+            forEach { id, _ ->
+                visit(scan)
+                if (id < keeper) {
+                    if (keeper != Int.MAX_VALUE) dropped.add(keeper)
+                    keeper = id
+                } else dropped.add(id)
+            }
+            return true
+        }
+    }
+
+    private class RowOffer(val interval: ParallelInterval, val droppable: Boolean)
+
+    private class RowGroup(override val hash: Long, val vector: ParallelVector) : Members<RowOffer>() {
+        override fun resolve(dropped: IntHashSet, added: MutableList<Factor>, scan: ScanMeter): Boolean {
+            single?.let { return !it.interval.infeasible }
+            var lower: ParallelSide? = null
+            var upper: ParallelSide? = null
+            var lowerKeeper = Int.MAX_VALUE
+            var upperKeeper = Int.MAX_VALUE
+            var interchangeable = 0
+            forEach { id, row ->
+                visit(scan)
+                val interval = row.interval
+                if (row.droppable) interchangeable++
+                val rank = if (row.droppable) id else -1
+                if (interval.lower?.tighterThan(lower, lower = true) == true ||
+                    (interval.lower != null && interval.lower == lower && rank < lowerKeeper)
+                ) {
+                    lower = interval.lower
+                    lowerKeeper = rank
+                }
+                if (interval.upper?.tighterThan(upper, lower = false) == true ||
+                    (interval.upper != null && interval.upper == upper && rank < upperKeeper)
+                ) {
+                    upper = interval.upper
+                    upperKeeper = rank
+                }
+            }
+            val merged = ParallelInterval(lower, upper)
+            if (merged.infeasible) return false
+            var wholeKeeper = Int.MAX_VALUE
+            forEach { id, row ->
+                visit(scan)
+                val rank = if (row.droppable) id else -1
+                if (row.interval == merged && rank < wholeKeeper) wholeKeeper = rank
+            }
+            if (wholeKeeper == Int.MAX_VALUE && lower != null && upper != null &&
+                (interchangeable > 1 || lower?.bound == upper?.bound)
+            ) {
+                val replacement = vector.replacement(merged) { visit(scan) }
+                if (replacement != null) {
+                    added.add(replacement)
+                    wholeKeeper = -1
+                }
+            }
+            forEach { id, row ->
+                visit(scan)
+                val keep = if (wholeKeeper == Int.MAX_VALUE) id == lowerKeeper || id == upperKeeper else id == wholeKeeper
+                if (row.droppable && !keep) dropped.add(id)
+            }
+            return true
+        }
+    }
+
+    private fun sameClause(a: Clause, b: Clause, scan: ScanMeter): Boolean {
+        if (a.literals.size != b.literals.size) return false
+        for (index in a.literals.indices) {
+            visit(scan)
+            if (a.literals[index] != b.literals[index]) return false
+        }
+        return true
     }
 
     // An AllDifferent over pairwise-disjoint `[min, max]` intervals can never prune, for every variant:
@@ -442,7 +423,6 @@ internal object RedundantConstraints {
         return true
     }
 
-    private const val REBUILD_CANCEL_POLL_MASK = 0x3FF
 
     /**
      * Drops a knapsack `Σ wⱼ·lⱼ ≤ b` (positive weights) whose maximal activity, with each at-most-one clique
@@ -508,130 +488,9 @@ internal object RedundantConstraints {
         return activity <= knapsack.bound
     }
 
-    // [fromEq] marks an equality, which also contributes its [opposite] direction and is never dropped.
-    private class IneqForm(val key: TermKey, val bound: Long, val fromEq: Boolean, val opposite: IneqForm? = null) {
-        fun copyWithOpposite(opp: IneqForm) = IneqForm(key, bound, fromEq, opp)
-    }
-
-    private fun offerForms(f: Factor, scan: ScanMeter? = null): List<IneqForm> =
-        f.impliedLinearRows.mapNotNull {
-            visit(scan)
-            rowForm(it, scan)
-        }
-
-    // A multi-row factor offers its rows but is never itself dropped as dominated.
-    private fun dropForm(f: Factor, scan: ScanMeter? = null): IneqForm? =
-        if (f.linearForm is LinearForm.Conjunction) {
-            f.impliedLinearRows.singleOrNull()?.let { rowForm(it, scan) }
-        } else {
-            null
-        }
-
-    // Pure clauses stay out of the buckets so a clause-heavy model is a phase-2 no-op; clause subsumption
-    // belongs to BVE.
-    private fun rowForm(row: LinearRow, scan: ScanMeter?): IneqForm? {
-        visit(scan)
-        if (row.constants !is IntegerConstants) return null
-        if (isPureClause(row, scan)) return null
-        if (row.activator != LinearRow.ALWAYS || row.strict || row.bound == Long.MIN_VALUE ||
-            (0 until row.size).any {
-                visit(scan)
-                Term.isReal(row.ref(it))
-            } ||
-            (0 until row.size).any {
-                visit(scan)
-                row.coeff(it) == Long.MIN_VALUE
-            }
-        ) {
-            return null
-        }
-        val refs = IntArray(row.size) {
-            visit(scan)
-            row.ref(it)
-        }
-        val coeffs = LongArray(row.size) {
-            visit(scan)
-            row.coeff(it)
-        }
-        return when (row.relation) {
-            LinearOp.LE -> reducedIneq(refs, coeffs, row.bound, fromEq = false, scan)
-
-            LinearOp.GE -> reducedIneq(refs, negated(coeffs, scan), -row.bound, fromEq = false, scan)
-
-            LinearOp.EQ -> reducedIneq(refs, coeffs, row.bound, fromEq = true, scan).copyWithOpposite(
-                reducedIneq(refs, negated(coeffs, scan), -row.bound, fromEq = true, scan),
-            )
-
-            LinearOp.NE -> null
-        }
-    }
-
-    private fun isPureClause(row: LinearRow, scan: ScanMeter?): Boolean {
-        if (row.relation != LinearOp.GE || row.bound != 1L) return false
-        for (k in 0 until row.size) {
-            visit(scan)
-            if (!Term.isBool(row.ref(k)) || row.coeff(k) != 1L) return false
-        }
-        return true
-    }
-
-    private fun negated(xs: LongArray, scan: ScanMeter? = null): LongArray =
-        LongArray(xs.size) {
-            visit(scan)
-            -xs[it]
-        }
-
-    // GCD reduction lets proportional rows share a bucket. Flooring the bound is exact: the left side is a
-    // multiple of `g`, so `Σ c·t ≤ b ⟺ Σ (c/g)·t ≤ ⌊b/g⌋`.
-    private fun reducedIneq(
-        refs: IntArray,
-        coeffs: LongArray,
-        bound: Long,
-        fromEq: Boolean,
-        scan: ScanMeter?,
-    ): IneqForm {
-        val g = PresolveShared.gcdOf(coeffs) { visit(scan) }
-        return if (g <= 1L) {
-            IneqForm(refKey(refs, coeffs, scan), bound, fromEq)
-        } else {
-            val reduced = LongArray(coeffs.size) {
-                visit(scan)
-                coeffs[it] / g
-            }
-            IneqForm(refKey(refs, reduced, scan), bound.floorDiv(g), fromEq)
-        }
-    }
-
-    // `(ref, coeff)` pairs sorted by ref. Disjoint integer and Boolean ref tags keep the two kinds apart, and
-    // a literal's polarity is part of its ref.
-    private class TermKey(private val terms: LongArray) {
-        private val hash = terms.contentHashCode()
-
-        override fun hashCode() = hash
-
-        override fun equals(other: Any?) = other is TermKey && hash == other.hash && terms.contentEquals(other.terms)
-    }
-
-    private class Tightest(var bound: Long, var fromEq: Boolean)
-
-    private fun refKey(refs: IntArray, coeffs: LongArray, scan: ScanMeter?): TermKey {
-        // Each entry packs a ref above its position, so an ascending sort orders by ref and keeps ties in place.
-        val order = LongArray(refs.size) { ((refs[it].toLong() - Int.MIN_VALUE) shl 32) or it.toLong() }
-        order.sort()
-        visit(scan, SUBSUME_WORK_WEIGHT * order.size)
-        val terms = LongArray(refs.size * 2)
-        for (k in order.indices) {
-            visit(scan)
-            val i = (order[k] and 0xFFFF_FFFFL).toInt()
-            terms[2 * k] = refs[i].toLong()
-            terms[2 * k + 1] = coeffs[i]
-        }
-        return TermKey(terms)
-    }
-
     // Order-invariant so full structural-key equality implies it: a Linear's key compares its terms as a
     // var→coeff map, not positionally. Collisions only fall through to the full-key comparison.
-    private fun shallowKey(f: Factor, scan: ScanMeter? = null): Long {
+    private fun shallowKey(f: Factor, scan: ScanMeter): Long {
         var vsum = 0L
         for (v in f.intVars) {
             visit(scan)

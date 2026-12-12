@@ -1,11 +1,16 @@
 package com.eignex.klause.lp.cut
 
+import com.eignex.klause.factor.arithmetic.ExactLinearInterval
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.bool.PseudoBoolean
+import com.eignex.klause.factor.bool.PseudoBooleanInterval
 import com.eignex.klause.factor.bool.internals.permitsLongPseudoBoolean
+import com.eignex.klause.ir.IntegerConstants
 import com.eignex.klause.ir.LinearOp
+import com.eignex.klause.ir.LinearRow
 import com.eignex.klause.ir.Lit
+import com.eignex.klause.ir.Term
 import com.eignex.klause.lp.engine.Cut
 import com.eignex.klause.lp.engine.CutFamily
 import com.eignex.klause.lp.engine.Relation
@@ -16,6 +21,7 @@ import com.eignex.util.collections.MutableIntLongMap
 import com.eignex.util.numbers.CheckedLongOverflowException
 import com.eignex.util.numbers.addExact
 import com.eignex.util.numbers.mulExact
+import com.eignex.util.numbers.subExact
 
 // {0,½}-Chvátal–Gomory cuts (Caprara and Fischetti, "{0,½}-Chvátal–Gomory cuts", Math. Program. 1996,
 // https://doi.org/10.1007/BF02592196) over single integer rows and pairs. For `≤`-rows over `y_j = x_j − lo_j ≥ 0`,
@@ -68,6 +74,13 @@ internal class AggregationMirSeparator : CutSeparator {
                     }
                 }
 
+                is ExactLinearInterval -> if (factor.realVars.isEmpty() && !ctx.problem.semantics.relaxesRows(0)) {
+                    for (side in factor.linearForm.rows) {
+                        if (side.relation != LinearOp.GE) addRow(ctx, side, flip = false, loOf, rows)
+                        if (side.relation != LinearOp.LE) addRow(ctx, side, flip = true, loOf, rows)
+                    }
+                }
+
                 is PseudoBoolean -> {
                     if (!permitsLongPseudoBoolean(factor.constants)) continue
                     val lits = factor.literals
@@ -82,6 +95,13 @@ internal class AggregationMirSeparator : CutSeparator {
                             addBoolRow(ctx, lits, w, b, flip = false, loOf, rows)
                             addBoolRow(ctx, lits, w, b, flip = true, loOf, rows)
                         }
+                    }
+                }
+
+                is PseudoBooleanInterval -> for (side in listOf(factor.upperSide, factor.lowerSide)) {
+                    if (permitsLongPseudoBoolean(side.constants)) {
+                        addBoolRow(ctx, side.literals, side.weights::get, side.bound,
+                            flip = side.op == PbOp.GE, loOf, rows)
                     }
                 }
 
@@ -140,29 +160,30 @@ internal class AggregationMirSeparator : CutSeparator {
 
     private fun addRow(
         ctx: CutContext,
-        factor: Linear,
+        factor: LinearRow,
         flip: Boolean,
         loOf: MutableIntLongMap,
         out: MutableList<Row>,
     ) {
-        val row = factor.integerConstants ?: return
-        val k = factor.vars.size
+        val row = factor.constants as? IntegerConstants ?: return
+        val k = factor.size
         val cols = IntArray(k)
         val a = LongArray(k)
         try {
-            var b = if (flip) -row.bound else row.bound
+            var b = if (flip) subExact(0L, row.bound) else row.bound
             for (idx in 0 until k) {
-                val col = ctx.relaxation.intColOf[factor.vars[idx]]
+                val variable = Term.intVar(factor.ref(idx))
+                val col = ctx.relaxation.intColOf[variable]
                 if (col < 0) return
-                val coeff = if (flip) -row.coeff(idx) else row.coeff(idx)
+                val coeff = if (flip) subExact(0L, row.coeff(idx)) else row.coeff(idx)
                 cols[idx] = col
                 a[idx] = coeff
                 // A root-box endpoint of a column the model leaves open below is no global lower bound,
                 // so the shift would not hold.
-                if (!ctx.statesLowerBound(factor.vars[idx])) return
-                val lo = ctx.rootDomain(factor.vars[idx]).min
+                if (!ctx.statesLowerBound(variable)) return
+                val lo = ctx.rootDomain(variable).min
                 loOf.put(col, lo)
-                b = addExact(b, -mulExact(coeff, lo))
+                b = subExact(b, mulExact(coeff, lo))
             }
             out.add(Row(cols, a, b))
         } catch (_: CheckedLongOverflowException) {

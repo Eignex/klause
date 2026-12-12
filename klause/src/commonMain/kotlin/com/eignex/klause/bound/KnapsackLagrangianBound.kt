@@ -1,6 +1,7 @@
 package com.eignex.klause.bound
 
 import com.eignex.klause.factor.bool.PseudoBoolean
+import com.eignex.klause.factor.bool.PseudoBooleanInterval
 import com.eignex.klause.factor.bool.internals.permitsLongPseudoBoolean
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
@@ -57,7 +58,13 @@ internal class KnapsackLagrangianBound(
         var visits = 0
         val pbs = ArrayList<PseudoBoolean>()
         if (objective != null) for (factor in problem.factors) {
-            if (factor is PseudoBoolean && permitsLongPseudoBoolean(factor.constants)) pbs.add(factor)
+            when (factor) {
+                is PseudoBoolean -> if (permitsLongPseudoBoolean(factor.constants)) pbs.add(factor)
+                is PseudoBooleanInterval -> {
+                    if (permitsLongPseudoBoolean(factor.upperSide.constants)) pbs.add(factor.upperSide)
+                    if (permitsLongPseudoBoolean(factor.lowerSide.constants)) pbs.add(factor.lowerSide)
+                }
+            }
             if (++visits % CONSTRUCTION_BATCH_SIZE == 0) yield(Unit)
         }
         var chosen: PseudoBoolean? = null

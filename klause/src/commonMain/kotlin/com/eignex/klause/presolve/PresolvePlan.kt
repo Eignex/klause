@@ -131,8 +131,13 @@ class PresolveConfig(
     )
 
     /** Whether [pass] runs under [context]. */
-    fun resolved(pass: PresolvePass, context: PresolveContext): Boolean =
-        (!context.solutionSetSensitive || pass.guarantees.bijection) && (overrides[pass] ?: auto(pass, context))
+    fun resolved(pass: PresolvePass, context: PresolveContext): Boolean {
+        if (pass == PresolvePass.FUSE_LINEAR_BOUNDS || (context.solutionSetSensitive && !pass.guarantees.bijection)) {
+            return false
+        }
+        val compatibility = if (pass == PresolvePass.REMOVE_REDUNDANT) overrides[PresolvePass.FUSE_LINEAR_BOUNDS] else null
+        return overrides[pass] ?: compatibility ?: auto(pass, context)
+    }
 
     // A comparison over a `{0, 1}` column left reified is carried into the Boolean lane by binary-column
     // substitution, where search branches on it and conflict analysis learns from it; folding it would hold

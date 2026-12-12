@@ -1,6 +1,7 @@
 package com.eignex.klause.lp.cut
 
 import com.eignex.klause.factor.bool.PseudoBoolean
+import com.eignex.klause.factor.bool.PseudoBooleanInterval
 import com.eignex.klause.factor.bool.internals.permitsLongPseudoBoolean
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.lp.engine.Cut
@@ -26,10 +27,13 @@ internal class KnapsackCoverSeparator : CutSeparator {
     override fun separate(ctx: CutContext): List<Cut> {
         val cuts = ArrayList<Cut>()
         val conflict by lazy(LazyThreadSafetyMode.NONE) { ConflictGraph(ctx.problem) }
-        for (factor in ctx.problem.factors) {
-            if (factor !is PseudoBoolean || !permitsLongPseudoBoolean(factor.constants) ||
-                factor.op != PbOp.LE
-            ) continue
+        for (source in ctx.problem.factors) {
+            val factor = when (source) {
+                is PseudoBoolean -> source
+                is PseudoBooleanInterval -> source.upperSide
+                else -> continue
+            }
+            if (factor.op != PbOp.LE || !permitsLongPseudoBoolean(factor.constants)) continue
             if (factor.weights.any { it <= 0 } || factor.literals.any { !Lit.isPositive(it) }) continue
             val k = factor.literals.size
             if (k < 2) continue

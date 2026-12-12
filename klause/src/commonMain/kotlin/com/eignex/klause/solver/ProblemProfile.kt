@@ -9,6 +9,7 @@ import com.eignex.klause.factor.arithmetic.ReifiedLinear
 import com.eignex.klause.factor.arithmetic.ReifiedPseudoBoolean
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.bool.PseudoBoolean
+import com.eignex.klause.factor.bool.PseudoBooleanInterval
 import com.eignex.klause.factor.scheduling.Cumulative
 import com.eignex.klause.factor.scheduling.Diffn
 import com.eignex.klause.ir.Problem
@@ -84,6 +85,7 @@ data class ProblemProfile(
                     (it is ExactLinear && it.constants is WideConstants) ||
                     (it is ExactLinearInterval && it.coefficientStorage is WideConstants) ||
                     (it is PseudoBoolean && it.constants is WideConstants) ||
+                    (it is PseudoBooleanInterval && it.linearForm.rows.any { row -> row.constants is WideConstants }) ||
                     (it is ReifiedPseudoBoolean && it.constants is WideConstants) ||
                     (it is LinearIndicator && it.row.constants is WideConstants) ||
                     (it is LinearIntervalIndicator && it.row.coefficientStorage is WideConstants)

@@ -36,7 +36,7 @@ import kotlin.test.assertTrue
 class PresolveInvocationTest {
     @Test
     fun `full model passes should stop before analysis when entry charging exhausts the allowance`() {
-        for (id in listOf("dup-columns", "fuse-bounds", "subsume", "structural")) {
+        for (id in listOf("dup-columns", "subsume", "structural")) {
             for (lane in PresolveLane.entries) {
                 var reads = 0
                 val row = Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 10)
@@ -82,7 +82,7 @@ class PresolveInvocationTest {
 
     @Test
     fun `full model passes should bound factor reads after a midscan stop in either lane`() {
-        val passes = listOf(PresolvePass.MERGE_DUPLICATE_COLUMNS, PresolvePass.FUSE_LINEAR_BOUNDS,
+        val passes = listOf(PresolvePass.MERGE_DUPLICATE_COLUMNS,
             PresolvePass.REMOVE_REDUNDANT, PresolvePass.REDUCE_STRUCTURAL)
         for (pass in passes) {
             for (lane in PresolveLane.entries) {
@@ -124,7 +124,7 @@ class PresolveInvocationTest {
 
     @Test
     fun `row analyses should stop inside a long term scan in either lane`() {
-        for (pass in listOf(PresolvePass.MERGE_DUPLICATE_COLUMNS, PresolvePass.FUSE_LINEAR_BOUNDS,
+        for (pass in listOf(PresolvePass.MERGE_DUPLICATE_COLUMNS,
             PresolvePass.REMOVE_REDUNDANT)) {
             for (lane in PresolveLane.entries) {
                 var refs = 0
@@ -141,9 +141,8 @@ class PresolveInvocationTest {
                 }
                 val problem = BakedProblem(0, 256, Array(256) { IntDomain(0, 2) }, listOf(factor), alreadyFolded = true)
                 val allowance = when (pass) {
-                    PresolvePass.FUSE_LINEAR_BOUNDS -> 1_500L
                     PresolvePass.MERGE_DUPLICATE_COLUMNS -> if (lane == PresolveLane.FINITE) 6_000L else 3_500L
-                    else -> 3_500L
+                    else -> 1_500L
                 }
                 val budget = PresolveBudget(allowance)
                 val context = PresolveContext(cancellation = budget.orSpent(ExecutionControl.Never))
@@ -167,7 +166,7 @@ class PresolveInvocationTest {
         val problem = BakedProblem(0, count, Array(count) { IntDomain(0, 10) },
             List(count) { Linear(intArrayOf(1, 1), intArrayOf(it, (it + 1) % count), LinearOp.LE, 10) },
             alreadyFolded = true)
-        for (pass in listOf(PresolvePass.MERGE_DUPLICATE_COLUMNS, PresolvePass.FUSE_LINEAR_BOUNDS,
+        for (pass in listOf(PresolvePass.MERGE_DUPLICATE_COLUMNS,
             PresolvePass.REMOVE_REDUNDANT)) {
             for (lane in PresolveLane.entries) {
                 var polls = 0
@@ -194,7 +193,7 @@ class PresolveInvocationTest {
 
     @Test
     fun `a live stop should end row scans within one poll stride in either lane`() {
-        for (pass in listOf(PresolvePass.MERGE_DUPLICATE_COLUMNS, PresolvePass.FUSE_LINEAR_BOUNDS,
+        for (pass in listOf(PresolvePass.MERGE_DUPLICATE_COLUMNS,
             PresolvePass.REMOVE_REDUNDANT)) {
             for (lane in PresolveLane.entries) {
                 var reads = 0
@@ -228,7 +227,7 @@ class PresolveInvocationTest {
         val cases = listOf(
             PresolvePass.MERGE_DUPLICATE_COLUMNS to BakedProblem(0, 2, Array(2) { IntDomain(0, 2) },
                 listOf(upper), openIntHi = booleanArrayOf(true, false), alreadyFolded = true),
-            PresolvePass.FUSE_LINEAR_BOUNDS to BakedProblem(0, 2, Array(2) { IntDomain(0, 2) },
+            PresolvePass.REMOVE_REDUNDANT to BakedProblem(0, 2, Array(2) { IntDomain(0, 2) },
                 listOf(upper, Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 3)), alreadyFolded = true),
             PresolvePass.REMOVE_REDUNDANT to BakedProblem(0, 2, Array(2) { IntDomain(0, 2) },
                 listOf(upper, upper), alreadyFolded = true),
@@ -368,7 +367,7 @@ class PresolveInvocationTest {
         for (lane in PresolveLane.entries) {
             val budget = PresolveBudget(Long.MAX_VALUE)
             val token = budget.orSpent(ExecutionControl.Never)
-            val config = PresolveConfig.parse("off,+probe-open,+fuse-bounds,+dependent-rows,+sparsify")
+            val config = PresolveConfig.parse("off,+probe-open,+dependent-rows,+sparsify")
             val context = PresolveContext(presolveBudget = budget)
 
             when (lane) {
@@ -376,7 +375,7 @@ class PresolveInvocationTest {
                 PresolveLane.FINITE -> Presolver.run(problem.bake(), config, context, token)
             }
 
-            assertEquals(if (lane == PresolveLane.SOURCE) 4 else 3, budget.invocations.size)
+            assertEquals(if (lane == PresolveLane.SOURCE) 3 else 2, budget.invocations.size)
             assertTrue(budget.invocations.all { it.outcome == PresolveInvocationOutcome.ELIGIBILITY_SKIP })
             assertTrue(budget.invocations.all { it.work == 0L && it.input.occurrences == null })
             assertEquals(0L, budget.entrySizeVisits)
@@ -471,7 +470,7 @@ class PresolveInvocationTest {
     fun `integer row analyses should retain productive calls in either lane`() {
         val equality = Linear(intArrayOf(1, 1, 1), intArrayOf(0, 1, 2), LinearOp.EQ, 3)
         val cases = listOf(
-            "fuse-bounds" to listOf(
+            "subsume" to listOf(
                 Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 3),
                 Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 3),
             ),

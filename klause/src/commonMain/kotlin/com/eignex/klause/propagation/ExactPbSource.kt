@@ -23,7 +23,7 @@ internal fun ExactPseudoBooleanPropagator.loadArithmeticReason(
         budget.spend()
         constants.exactCoeff(it)
     }
-    return PbArithmeticSource(weights, literals, constants.exactBound, op, auxBoolVar)
+    return PbArithmeticSource(weights, literals, constants.exactBound, op, auxBoolVar, lowerBound)
         .load(target, forced, state, budget)
 }
 
@@ -47,8 +47,13 @@ private class PbArithmeticSource(
     val bound: BigInt,
     val op: PbOp,
     val indicator: Int,
+    val lower: BigInt? = null,
 ) {
     fun load(target: PbAccumulator, forced: Int, state: PropagationState, budget: ArithmeticLearningBudget): Boolean {
+        if (lower != null) {
+            target.loadPb(weights, literals, lower)
+            if (selectGeSide(target, forced, state)) return true
+        }
         var relation = op
         var rhs = bound
         var guard = Lit.NONE
@@ -77,7 +82,7 @@ private class PbArithmeticSource(
         val ge = when (relation) {
             PbOp.GE -> true
             PbOp.LE -> false
-            PbOp.EQ -> geEqualitySide(target, forced, state)
+            PbOp.EQ -> selectGeSide(target, forced, state)
         }
         if (!ge) {
             var total = BIG_ZERO
@@ -93,7 +98,7 @@ private class PbArithmeticSource(
         return true
     }
 
-    private fun geEqualitySide(target: PbAccumulator, forced: Int, state: PropagationState): Boolean {
+    private fun selectGeSide(target: PbAccumulator, forced: Int, state: PropagationState): Boolean {
         if (forced != Lit.NONE && Lit.variable(forced) != indicator) {
             return (target.coefOf(Lit.variable(forced)) > BIG_ZERO) == Lit.isPositive(forced)
         }

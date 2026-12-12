@@ -162,7 +162,7 @@ internal object PresolveShared {
         return widest
     }
 
-    private fun gcd(a: Long, b: Long): Long {
+    fun gcd(a: Long, b: Long): Long {
         var x = if (a < 0) -a else a
         var y = if (b < 0) -b else b
         while (y != 0L) {

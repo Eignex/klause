@@ -78,6 +78,8 @@ internal class ExactLinearIntervalPayload(
     @Serializable(with = BigIntSerializer::class) val upper: BigInt? = null,
     @Serializable(with = BigIntSerializer::class) val lowerDivisor: BigInt = BIG_ONE,
     @Serializable(with = BigIntSerializer::class) val upperDivisor: BigInt = BIG_ONE,
+    val lowerStrict: Boolean = false,
+    val upperStrict: Boolean = false,
 )
 
 @Serializable
@@ -184,6 +186,7 @@ private fun ExactLinearPayload.toExactLinear(): ExactLinear {
 
 private fun ExactLinearInterval.payload() = ExactLinearIntervalPayload(
     IntArray(size, ::ref), List(size, ::coefficient), interval.lower, interval.upper, lowerDivisor, upperDivisor,
+    interval.lowerStrict, interval.upperStrict,
 )
 
 private fun ExactLinearIntervalPayload.toInterval(): ExactLinearInterval = ExactLinearInterval.of(
@@ -192,6 +195,8 @@ private fun ExactLinearIntervalPayload.toInterval(): ExactLinearInterval = Exact
     lower?.let { BigFraction.of(it, BIG_ONE) },
     upper?.let { BigFraction.of(it, BIG_ONE) },
     lowerDivisor to upperDivisor,
+    lowerStrict,
+    upperStrict,
 )
 
 internal fun linearFactorCodecs(): List<FactorCodec<*, *>> = listOf(

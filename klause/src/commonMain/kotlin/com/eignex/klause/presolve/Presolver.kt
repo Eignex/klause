@@ -74,7 +74,6 @@ internal val PresolvePass.baseWorkWeight: Long
         PresolvePass.SUBSTITUTE_TABLE_VALUES, -> 0L
         PresolvePass.REMOVE_REDUNDANT -> 63L
         PresolvePass.FOLD_COMPARISON_CLAUSES -> 18L
-        PresolvePass.FUSE_LINEAR_BOUNDS -> 16L
         PresolvePass.BREAK_SYMMETRIES, PresolvePass.BREAK_OBJECTIVE_SYMMETRIES -> 16L
         PresolvePass.AGGREGATE_SUB_SUMS -> 11L
         PresolvePass.REDUCE_DIOPHANTINE, PresolvePass.DUAL_FIX -> 10L
@@ -501,6 +500,7 @@ object Presolver {
                     token.charge(pass.baseWorkWeight * units)
                     if (token()) return@observeRoundPass PassOutcome.UNCHANGED
                     val base = passContext(pass)
+                    if (pass == PresolvePass.REMOVE_REDUNDANT) subsumeMark = session.changeMark()
                     val delta = pass.applyFinite(input, base.withCancellation(token))
                     if (delta.infeasible) return@observeRoundPass PassOutcome.INFEASIBLE
                     if (delta.isEmpty) {
@@ -557,10 +557,9 @@ object Presolver {
                 return passCtx
             }
 
-            // Advance each incremental pass's mark past its own delta so the next firing sees only what
-            // other passes changed since (a pass's own output is folded into its persistent index/scan).
+            // Affine and duplicate-column scans fold their own outputs into their analysis. The
+            // subsume index instead reads all edits since the input mark, including its replacements.
             override fun afterPass(pass: PresolvePass) {
-                if (pass == PresolvePass.REMOVE_REDUNDANT) subsumeMark = session.changeMark()
                 if (pass == PresolvePass.ELIMINATE_AFFINE_SINGLETONS) affineMark = session.changeMark()
                 if (pass == PresolvePass.MERGE_DUPLICATE_COLUMNS) dupMark = session.changeMark()
             }

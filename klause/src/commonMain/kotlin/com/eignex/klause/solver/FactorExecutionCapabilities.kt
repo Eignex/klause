@@ -131,7 +131,7 @@ private val symmetryRestriction = redundantRows.copy(
 // SOUND declares a relaxation family; its engine still applies domain, resource and feature gates.
 internal fun Factor.builtInExecutionCapabilities(): FactorExecutionCapabilities? {
     if (this is Clause || this is Cardinality || this is PseudoBoolean ||
-        this is ReifiedCardinality || this is ReifiedPseudoBoolean
+        this is ReifiedCardinality || this is ReifiedPseudoBoolean || this is PseudoBooleanInterval
     ) return filteringRelaxation
     return generalExecutionCapabilities()
 }

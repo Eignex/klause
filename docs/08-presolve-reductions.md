@@ -144,9 +144,17 @@ the final `Clause` type's unchanged hook before visiting its columns, retaining 
 factor-level charge and cancellation poll. Other factor types retain their hooks.
 Small ground tables allocate survivor storage on the first rejected tuple,
 copying the retained prefix once; unchanged tables keep their tuple payload.
-Redundancy and subsumption use indexes maintained across rounds. Duplicate removal and index
-retraction identify stable factor occurrences, so repeated references to one immutable
-factor retain one representative. Clique-implied subsumption admits
+The `subsume` pass hashes canonical term vectors without their bounds and compares
+coefficients exactly on a hash match. Parallel rows intersect their allowed activity
+intervals. Disjoint intervals refute, and a single point can become an equality before
+affine elimination. Integer activity rounds a divided endpoint in its valid direction.
+Ranged arithmetic and weighted Boolean factors share the same terms across both sides.
+Rows with real coordinates keep exact rational endpoints and strict sides. An implied
+row can contribute a bound without authorizing removal of its parent factor. Arithmetic
+intersection uses exact working rows and leaves authored tolerance sides intact.
+Finite rounds reconcile additions
+and retractions by stable factor occurrence and hash only new or replaced rows. Repeated
+references to one immutable factor retain one representative. Clique-implied subsumption admits
 only unconditional positive Boolean knapsacks and derives activity bounds from
 retained clauses/cardinalities, so a dropped row cannot justify its own removal.
 Strict-subset domination uses checked arithmetic for extra activity and scaled

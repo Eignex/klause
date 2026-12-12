@@ -43,6 +43,8 @@ internal class MixedExactLinearScore(
     private val bound = BigFraction.of(constants.exactBound, scale).toDouble()
     private val lower = interval?.lower?.let { BigFraction.of(it, scale).toDouble() }
     private val upper = interval?.upper?.let { BigFraction.of(it, scale).toDouble() }
+    private val lowerStrict = interval?.lowerStrict == true
+    private val upperStrict = interval?.upperStrict == true
     private val index = IntIntMap.build(IntArray(row.size) { row.ref(it) }, IntArray(row.size) { it }, absent = -1)
     private val leaves = run {
         var size = 1
@@ -104,6 +106,7 @@ internal class MixedExactLinearScore(
             val residual = when {
                 lower != null && activity < lower -> lower - activity
                 upper != null && activity > upper -> activity - upper
+                (lowerStrict && activity == lower) || (upperStrict && activity == upper) -> return 1
                 activity.isFinite() -> return 0
                 else -> return state.violationSoftCap
             }

@@ -18,8 +18,14 @@ internal class ExactPseudoBooleanPropagator(
     val literals: IntArray,
     val op: PbOp,
     val auxBoolVar: Int = -1,
+    val lowerBound: BigInt? = null,
 ) : Propagator {
     private val body = ExactBooleanSum(constants, literals)
+    private val lower = lowerBound?.let(body::shiftedBound)
+
+    init {
+        require(lowerBound == null || (op == PbOp.LE && auxBoolVar < 0))
+    }
 
     override fun propagate(state: PropagationState, factorId: Int): Boolean {
         var lo = BIG_ZERO
@@ -67,13 +73,13 @@ internal class ExactPseudoBooleanPropagator(
 
     private fun possible(lo: BigInt, hi: BigInt, truth: Boolean): Boolean = if (truth) {
         when (op) {
-            PbOp.LE -> lo <= body.bound
+            PbOp.LE -> lo <= body.bound && (lower == null || hi >= lower)
             PbOp.GE -> hi >= body.bound
             PbOp.EQ -> lo <= body.bound && hi >= body.bound
         }
     } else {
         when (op) {
-            PbOp.LE -> hi > body.bound
+            PbOp.LE -> hi > body.bound || (lower != null && lo < lower)
             PbOp.GE -> lo < body.bound
             PbOp.EQ -> lo != body.bound || hi != body.bound
         }

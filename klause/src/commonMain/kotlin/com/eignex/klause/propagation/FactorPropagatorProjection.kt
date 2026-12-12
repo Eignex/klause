@@ -18,6 +18,7 @@ import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntegerConstants
 import com.eignex.klause.ir.RealConstants
 import com.eignex.klause.ir.WideConstants
+import com.eignex.klause.model.PbOp
 import com.eignex.klause.propagation.difference.DifferenceSystem
 import com.eignex.klause.propagation.difference.DifferenceSystemPropagator
 import com.eignex.klause.util.PermutationGroup
@@ -152,6 +153,8 @@ internal fun Factor.buildPropagatorProjection(preparation: FactorProjectionPrepa
     } else {
         ExactPseudoBooleanPropagator(constants, literals, op)
     }
+
+    is PseudoBooleanInterval -> ExactPseudoBooleanPropagator(constants, literals, PbOp.LE, lowerBound = lower)
 
     is RealAbs -> NoPropagator
     is RealArrayMinMax -> if (leafEnforced) NoPropagator else error("extremum without leaf enforcement")

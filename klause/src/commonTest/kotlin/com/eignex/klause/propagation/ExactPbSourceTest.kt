@@ -3,6 +3,7 @@ package com.eignex.klause.propagation
 import com.eignex.klause.factor.arithmetic.ReifiedPseudoBoolean
 import com.eignex.klause.factor.arithmetic.ReifiedPseudoBooleanPropagator
 import com.eignex.klause.factor.bool.ExactPseudoBooleanPropagator
+import com.eignex.klause.factor.bool.PseudoBooleanInterval
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.model.PbOp
@@ -12,10 +13,27 @@ import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.plus
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertIs
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 class ExactPbSourceTest {
     private val state = PropagationState(Problem(3, 0, emptyArray(), emptyArray()), Assumptions.None)
+
+    @Test
+    fun `a weighted interval should expose the violated lower bound to arithmetic learning`() {
+        val literals = intArrayOf(Lit.make(0, true), Lit.make(1, true))
+        val source = PseudoBooleanInterval(arrayOf(bigIntOf(2L), bigIntOf(3L)), literals, bigIntOf(3L), bigIntOf(4L))
+        val propagator = assertIs<ExactPseudoBooleanPropagator>(source.propagatorProjection())
+        state.boolValues[0] = false
+        state.boolValues[1] = false
+        val target = PbAccumulator()
+
+        assertTrue(propagator.loadArithmeticReason(target, Lit.NONE, state, ArithmeticLearningBudget(state)))
+
+        assertTrue(target.conflicting(state))
+        assertEquals(bigIntOf(3L), assertNotNull(target.materialize()).degree)
+    }
 
     @Test
     fun `every reified source direction should preserve all feasible Boolean assignments`() {

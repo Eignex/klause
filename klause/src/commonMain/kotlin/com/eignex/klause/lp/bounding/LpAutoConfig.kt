@@ -17,6 +17,7 @@ import com.eignex.klause.factor.arithmetic.ReifiedRealLinear
 import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.bool.PseudoBoolean
+import com.eignex.klause.factor.bool.PseudoBooleanInterval
 import com.eignex.klause.factor.bool.internals.permitsLongPseudoBoolean
 import com.eignex.klause.factor.circuit.Circuit
 import com.eignex.klause.factor.global.AllDifferent
@@ -28,6 +29,7 @@ import com.eignex.klause.factor.table.Element
 import com.eignex.klause.factor.table.Mdd
 import com.eignex.klause.factor.table.Regular
 import com.eignex.klause.factor.table.Table
+import com.eignex.klause.ir.IntegralConstants
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.lp.ElementLpChoices
 import com.eignex.klause.lp.HullFamily
@@ -245,6 +247,12 @@ object LpAutoConfig {
                     if (!permitsLongPseudoBoolean(f.constants)) continue
                     pseudoBoolean = true
                     rows += 1
+                }
+
+                is PseudoBooleanInterval -> {
+                    val eligible = f.linearForm.rows.count { permitsLongPseudoBoolean(it.constants as IntegralConstants) }
+                    pseudoBoolean = pseudoBoolean || eligible > 0
+                    rows += eligible
                 }
 
                 is Circuit -> circuit = true

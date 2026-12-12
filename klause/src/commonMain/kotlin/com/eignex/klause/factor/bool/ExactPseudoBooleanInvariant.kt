@@ -17,8 +17,10 @@ internal class ExactPseudoBooleanInvariant(
     literals: IntArray,
     private val op: PbOp,
     private val auxBoolVar: Int = -1,
+    lower: BigInt? = null,
 ) : Invariant {
     private val body = ExactBooleanSum(constants, literals)
+    private val lower = lower?.let(body::shiftedBound)
     private val index = IntIntMap.build(body.vars, IntArray(body.vars.size) { it }, absent = -1)
 
     override fun initialize(state: LocalSearchState, factorId: Int) {
@@ -27,9 +29,14 @@ internal class ExactPseudoBooleanInvariant(
 
     private fun sum(state: LocalSearchState, factorId: Int): BigInt = state.refPayload[factorId] as BigInt
 
-    private fun holds(sum: BigInt): Boolean = body.holds(sum, op)
+    private fun holds(sum: BigInt): Boolean = body.holds(sum, op) &&
+        (lower == null || body.holds(sum, PbOp.GE, lower))
 
-    private fun bodyDegree(sum: BigInt, softCap: Int): Int = body.degree(sum, op, softCap)
+    private fun bodyDegree(sum: BigInt, softCap: Int): Int {
+        val bound = lower
+        return if (bound != null && !body.holds(sum, PbOp.GE, bound)) body.degree(sum, PbOp.GE, softCap, bound)
+        else body.degree(sum, op, softCap)
+    }
 
     private fun aux(state: LocalSearchState): Boolean = auxBoolVar < 0 || state.assignment.boolValue(auxBoolVar)
 

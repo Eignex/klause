@@ -2,6 +2,7 @@ package com.eignex.klause.lp.bounding
 
 import com.eignex.klause.config.KlauseConfig
 import com.eignex.klause.factor.arithmetic.Linear
+import com.eignex.klause.factor.bool.PseudoBooleanInterval
 import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.factor.global.NValue
 import com.eignex.klause.factor.scheduling.Cumulative
@@ -10,6 +11,7 @@ import com.eignex.klause.factor.table.Table
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
+import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.ProblemSettings
 import com.eignex.klause.lp.relaxation.CpToLpRelaxation
@@ -17,6 +19,7 @@ import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.result.SolveStatsSink
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.util.numbers.bigIntOf
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -156,6 +159,18 @@ class LpAutoConfigTest {
         assertFalse(r.flowCoverCuts)
         assertFalse(r.lagrangian)
         assertFalse(r.energeticReasoning)
+    }
+
+    @Test
+    fun `compact weighted Boolean intervals should admit LP bounding`() {
+        val interval = PseudoBooleanInterval(arrayOf(bigIntOf(2L), bigIntOf(3L)),
+            intArrayOf(Lit.make(0, true), Lit.make(1, true)), bigIntOf(2L), bigIntOf(3L))
+        val problem = Problem(2, 0, emptyArray(), listOf(interval))
+
+        val result = LpAutoConfig.admission(problem, LpConfig.AUTO, LpPlan())
+
+        assertTrue(result.plan.bounding)
+        assertEquals(2L, result.estimatedRows)
     }
 
     @Test

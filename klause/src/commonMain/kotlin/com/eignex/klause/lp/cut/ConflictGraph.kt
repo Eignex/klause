@@ -3,6 +3,7 @@ package com.eignex.klause.lp.cut
 import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.bool.PseudoBoolean
+import com.eignex.klause.factor.bool.PseudoBooleanInterval
 import com.eignex.klause.factor.bool.internals.permitsLongPseudoBoolean
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.Lit
@@ -143,6 +144,8 @@ private fun conflictLiterals(factor: Factor): IntArray? = when (factor) {
     } else {
         null
     }
+
+    is PseudoBooleanInterval -> conflictLiterals(factor.upperSide)
 
     else -> null
 }
