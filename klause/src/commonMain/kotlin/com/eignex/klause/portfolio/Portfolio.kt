@@ -1137,7 +1137,7 @@ class Portfolio(
             if (worker.family != ArmFamily.Backtrack || worker.auxiliaryProof) return
             val search = handles[claim.arm] as? ResumableSearch ?: return
             val decisions = checkNotNull(continuationBudget).spent - claim.decisionStart
-            if (search.isDone || decisions <= 0L) return
+            if (search.isDone || decisions <= work - decisions) return
             decisionContinuation = DecisionContinuation(claim.arm, search, claim.continuationCeiling,
                 decisions.toDouble() / work)
         }
@@ -1306,7 +1306,7 @@ class Portfolio(
             val resumptionWork = grow(sliceWork, maxSliceWork)
             val reserve = continuation?.decisionDemand(resumptionWork)
             val funded = reserve != null && checkNotNull(continuationBudget).decisionsLeft() <= reserve
-            val arm = priority ?: (if (funded) continuation?.arm else null) ?: policyPick(eligible)
+            val arm = priority ?: (if (funded) continuation.arm else null) ?: policyPick(eligible)
             if (arm < 0 || retired[arm] || busy[arm]) return@locked null
             if (decisionContinuation?.arm == arm) decisionContinuation = null
             if (arm == numericalContinuationArm) {
@@ -1352,7 +1352,7 @@ class Portfolio(
                     available.filter { !workers[it].auxiliaryProof }, initialProbeWeights) else 1.0,
                 preparationRevisit = revisiting,
                 segment = segmentIndex++,
-                decisionReserve = reserve?.takeIf { arm != continuation?.arm },
+                decisionReserve = reserve?.takeIf { arm != continuation.arm },
             ).also { claim ->
                 claim.decisionStart = continuationBudget?.spent ?: 0L
                 claim.selectedPhase = if (feasibilityComplete) PortfolioPhase.IMPROVEMENT

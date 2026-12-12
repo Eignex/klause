@@ -80,8 +80,8 @@ slice. Local-search arms follow the
 [retained handle contract](13-neighborhoods.md#handles-and-exclusive-ownership).
 
 On a single lane with a solve-wide decision limit, an accepted objective improvement
-by a retained backtrack search reserves one continuation from the remaining decisions.
-The productive slice's decisions per unit of priced work estimate the continuation's
+by a retained backtrack search reserves one continuation when decisions accounted for
+most of the productive slice's priced work. Its decisions per unit of work estimate the continuation's
 need at the next step of the work ladder. The discretionary share after the proof
 fraction caps that estimate. The existing probe, proof and preparation priorities
 still take precedence. Discretionary siblings yield at the reserve boundary. The

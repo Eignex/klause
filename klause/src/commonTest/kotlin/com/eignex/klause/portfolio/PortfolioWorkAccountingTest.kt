@@ -154,7 +154,7 @@ class PortfolioWorkAccountingTest {
                     budget.spend()
                     3.0
                 } else {
-                    repeat(70) {
+                    repeat(97) {
                         if (global()) return null
                         budget.spend()
                     }
