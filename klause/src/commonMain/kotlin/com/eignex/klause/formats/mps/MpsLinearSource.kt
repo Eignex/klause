@@ -1,6 +1,7 @@
 package com.eignex.klause.formats.mps
 
 import com.eignex.klause.ir.EffectiveSourceSemantics
+import com.eignex.klause.ir.LinearSourceExtension
 import com.eignex.klause.ir.LinearSourceIndicator
 import com.eignex.klause.ir.LinearSourceObjective
 import com.eignex.klause.ir.LinearSourceProblem
@@ -10,6 +11,7 @@ import com.eignex.klause.ir.LinearSourceVariable
 import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceFormat
+import com.eignex.klause.ir.SourceMagnitudes
 import com.eignex.klause.solver.validation.LinearSourceCheck
 import com.eignex.klause.solver.validation.LinearSourceWitness
 import com.eignex.klause.solver.validation.checkLinearSourceWitness
@@ -27,6 +29,7 @@ fun MpsModel.toLinearSourceProblem(
     cancellation: ExecutionControl = ExecutionControl.Never,
 ): LinearSourceProblem? {
     if (cancellation()) return null
+    if (isQuadratic) throw MpsLoweringException("quadratic terms require MpsModel.toProblem")
     return captureLinearSource(resolveCapture(semanticOverrides), cancellation)
 }
 
@@ -48,37 +51,15 @@ internal fun MpsModel.captureLinearSource(
 ): LinearSourceProblem? {
     if (cancellation()) return null
     val numbers = sourceNumbers()
-    val bounds = effectiveVariableBounds(policy, numbers, cancellation) ?: return null
+    val binaryNames = extensions?.general?.flatMapTo(HashSet()) { it.binaryColumns }.orEmpty()
+    val bounds = effectiveVariableBounds(policy, numbers, cancellation, binaryNames) ?: return null
     val magnitudes = policy.effectiveMpsMagnitudes()
     val infinite = magnitudes.infiniteBound.toBigFraction()
-    val small = magnitudes.smallCoefficient.toBigFraction()
-    val large = magnitudes.largeCoefficient?.toBigFraction()
-    val dropsSmall = small.signum() > 0
-    val smallBelowOne = small < BigFraction.ONE
-    val negativeSmall = small.negated()
-    val negativeLarge = large?.negated()
-
-    // Null drops a coefficient the policy reads as zero; a zero threshold keeps every written term.
-    fun retained(fraction: BigFraction, column: Int, row: String): SemanticRational? {
-        if (large == null && !dropsSmall) return SemanticRational.fromFraction(fraction)
-        val sign = fraction.signum()
-        val limit = if (sign < 0) negativeLarge else large
-        if (limit != null && (if (sign < 0) fraction <= limit else fraction >= limit)) {
-            throw MpsLoweringException(
-                "coefficient of '${variables[column].name}' in row '$row' reaches the large coefficient threshold " +
-                    "$large; raise or lift it with `largeCoefficient` " +
-                    "(--source-large-coefficient <N>|none)",
-            )
-        }
-        val drop = when {
-            !dropsSmall -> false
-            smallBelowOne && fraction.den === BIG_ONE -> sign == 0
-            sign < 0 -> fraction >= negativeSmall
-            else -> fraction <= small
-        }
-        return if (drop) null else SemanticRational.fromFraction(fraction)
-    }
+    val coefficients = MpsRowCoefficientPolicy(magnitudes)
     val declarations = ArrayList<LinearSourceVariable>(variables.size)
+    val extensionRows = ArrayList<LinearSourceExtension>()
+    val semiColumns = extensions?.semiColumns.orEmpty()
+    val binaryColumns = binaryNames.takeIf { it.isNotEmpty() }?.let { HashSet<Int>(it.size) }
     for ((index, variable) in variables.withIndex()) {
         cancellation.charge(1L)
         if (cancellation()) return null
@@ -86,7 +67,21 @@ internal fun MpsModel.captureLinearSource(
         val lowerValue = lower.finiteMps(infinite)?.let(SemanticRational::fromFraction)
         val upperValue = if (upper === lower) lowerValue
         else upper.finiteMps(infinite)?.let(SemanticRational::fromFraction)
-        declarations += LinearSourceVariable(variable.name, variable.integer, lowerValue, upperValue)
+        val declaration = LinearSourceVariable(variable.name, variable.integer, lowerValue, upperValue)
+        declarations += when (variable.name) {
+            in binaryNames -> {
+                if (variable.name in semiColumns) {
+                    throw MpsLoweringException("a logical operand cannot be semi-continuous")
+                }
+                checkNotNull(binaryColumns).add(index)
+                declaration.copy(integer = true,
+                    lower = maxOf(lowerValue ?: SemanticRational.ZERO, SemanticRational.ZERO),
+                    upper = minOf(upperValue ?: SemanticRational.ONE, SemanticRational.ONE))
+            }
+
+            in semiColumns -> captureSemiRange(index, declaration, extensionRows)
+            else -> declaration
+        }
     }
     val rows = ArrayList<LinearSourceRow>(constraints.size)
     for ((index, row) in constraints.withIndex()) {
@@ -98,8 +93,7 @@ internal fun MpsModel.captureLinearSource(
             cancellation.charge(1L)
             if (cancellation()) return null
             val fraction = if (decimals == null) row.coeffs[entry].binaryMpsFraction() else decimals[entry].fraction
-            val coefficient = retained(fraction, row.indices[entry],
-                row.name) ?: continue
+            val coefficient = coefficients.retained(fraction, variables[row.indices[entry]].name, row.name) ?: continue
             terms += LinearSourceTerm(row.indices[entry], coefficient)
         }
         val (lower, upper) = numbers?.constraintBounds?.get(index)
@@ -124,9 +118,89 @@ internal fun MpsModel.captureLinearSource(
         LinearSourceObjective(terms, SemanticRational.fromFraction(constant), sense)
     }
     if (cancellation()) return null
-    return LinearSourceProblem(declarations, rows, objective, policy).takeUnless { cancellation() }
+    if (!captureExtensions(extensionRows, cancellation)) return null
+    return LinearSourceProblem(declarations, rows, objective, policy, binaryColumns.orEmpty(), extensionRows)
+        .takeUnless { cancellation() }
 }
 
 private fun Double.binaryMpsFraction(): BigFraction = requireNotNull(BigFraction.ofDouble(this)) {
     "MPS source number must be finite"
 }
+
+private fun captureSemiRange(
+    index: Int,
+    column: LinearSourceVariable,
+    extensions: MutableList<LinearSourceExtension>,
+): LinearSourceVariable {
+    val lower = column.lower
+    val upper = column.upper
+    if (lower == null || lower < SemanticRational.ZERO || (upper != null && upper < SemanticRational.ZERO)) {
+        throw MpsLoweringException("invalid active bounds for semi-continuous column '${column.name}'")
+    }
+    if (lower == SemanticRational.ZERO) return column
+    extensions += LinearSourceExtension.SemiRange(index, lower, upper)
+    return column.copy(lower = SemanticRational.ZERO)
+}
+
+private fun MpsModel.captureExtensions(
+    target: MutableList<LinearSourceExtension>,
+    cancellation: ExecutionControl,
+): Boolean {
+    val written = extensions ?: return true
+    val indices = HashMap<String, Int>(variables.size)
+    for ((index, variable) in variables.withIndex()) {
+        cancellation.charge(1L)
+        if (cancellation()) return false
+        indices[variable.name] = index
+    }
+    if (written.semiColumns.any { it !in indices }) throw MpsLoweringException("missing semi-continuous column")
+    for (set in written.orderedSets) {
+        val record = "ordered set '${set.name}'"
+        target += set.capture { name ->
+            cancellation.charge(1L)
+            if (cancellation()) return false
+            indices.extensionColumn(name, record)
+        }
+    }
+    for (constraint in written.general) {
+        cancellation.charge(1L)
+        if (cancellation()) return false
+        target += constraint.capture { name ->
+            indices.extensionColumn(name, "general constraint")
+        }
+    }
+    return true
+}
+
+internal class MpsRowCoefficientPolicy(magnitudes: SourceMagnitudes) {
+    private val small = magnitudes.smallCoefficient.toBigFraction()
+    private val large = magnitudes.largeCoefficient?.toBigFraction()
+    private val dropsSmall = small.signum() > 0
+    private val smallBelowOne = small < BigFraction.ONE
+    private val negativeSmall = small.negated()
+    private val negativeLarge = large?.negated()
+
+    // Null represents a coefficient the source policy reads as zero.
+    fun retained(fraction: BigFraction, term: String, row: String): SemanticRational? {
+        if (large == null && !dropsSmall) return SemanticRational.fromFraction(fraction)
+        val sign = fraction.signum()
+        val limit = if (sign < 0) negativeLarge else large
+        if (limit != null && (if (sign < 0) fraction <= limit else fraction >= limit)) {
+            throw MpsLoweringException(
+                "coefficient of '$term' in row '$row' reaches the large coefficient threshold " +
+                    "$large; raise or lift it with `largeCoefficient` " +
+                    "(--source-large-coefficient <N>|none)",
+            )
+        }
+        val drop = when {
+            !dropsSmall -> false
+            smallBelowOne && fraction.den === BIG_ONE -> sign == 0
+            sign < 0 -> fraction >= negativeSmall
+            else -> fraction <= small
+        }
+        return if (drop) null else SemanticRational.fromFraction(fraction)
+    }
+}
+
+private fun Map<String, Int>.extensionColumn(name: String, record: String): Int =
+    this[name] ?: throw MpsLoweringException("$record refers to missing column '$name'")

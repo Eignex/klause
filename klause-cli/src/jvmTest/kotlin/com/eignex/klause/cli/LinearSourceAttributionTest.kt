@@ -67,7 +67,7 @@ class LinearSourceAttributionTest(
         val points = mutableListOf<BigFraction>()
         val attributed = mutableListOf<BigFraction>()
         var retained: SourceExecutionResult? = null
-        val output = object : OutputProtocol by MpsOutput() {
+        val output = object : OutputProtocol by LinearSourceOutput() {
             override fun onArithmeticIncumbent(rendered: String, objective: SourceValue): Boolean {
                 points += assertIs<SourceValue.Rational>(objective).value
                 return accepted

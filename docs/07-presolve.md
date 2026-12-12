@@ -40,6 +40,10 @@ columns, existing units and finite root fixings do not. Empty and interrupted ca
 keep their cost, and only completed misses can park a pass. Unmetered calls use the
 1% threshold without accounting scans.
 
+A metered pass starts only if its slice covers its entry charge and leaves work
+for analysis. An unaffordable entry leaves the remaining work available to other
+passes and keeps any already measured sizing cost.
+
 Three passes track the premises of a completed miss instead, in both lanes, and wake
 when a relevant revision changes while unrelated factor, pin and range changes keep
 them parked: parity elimination watches XOR and integral equality rows, participating

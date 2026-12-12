@@ -226,6 +226,8 @@ excludes a point. Ranged MPS rows share one coefficient vector across both sides
 while the source record retains the authored terms and endpoints for witness
 checking. Finite propagation computes an activity range once and records which
 side justified each inference.
+Reified integer comparisons use wide propagation when their complement or
+the compact activity arithmetic can exceed its signed width.
 
 `LinearIndicator` and ranged indicators retain one integer trigger and the exact
 comparison it enables. The disabled branch leaves the terms unrestricted. Finite

@@ -14,7 +14,7 @@ internal fun LinearSourceProblem.toleranceQualification(stop: ExecutionControl):
         stop.charge(1L)
         return stop()
     }
-    if (interrupted()) return null
+    if (extensions.isNotEmpty() || interrupted()) return null
     val tolerance = semantics.effective.feasibilityTolerance ?: SourceTolerance()
     val absolute = tolerance.absolute.fraction()
     val scale = if (tolerance.isExact) null else toleranceRowScale(stop) ?: return null

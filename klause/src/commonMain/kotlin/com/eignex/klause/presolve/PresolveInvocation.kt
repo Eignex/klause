@@ -13,6 +13,7 @@ import com.eignex.klause.solver.result.PresolveSizeStats
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.pollStop
 import com.eignex.util.collections.IntHashSet
+import com.eignex.util.numbers.saturatedMul
 import kotlin.time.Duration
 import kotlin.time.TimeSource
 
@@ -22,10 +23,14 @@ internal class PresolveEntrySize(private val budget: PresolveBudget?) {
     var booleanPins: IntHashSet? = null
         private set
 
-    fun units(problem: Problem, token: ExecutionControl): Long {
+    fun units(problem: Problem, token: ExecutionControl): Long? {
         if (budget == null && token.accounting == null) return 0L
         if (factors !== problem.factors) {
-            entries = budget?.entryUnits(problem.factors) ?: passBaseUnits(problem.factors)
+            entries = if (budget != null) {
+                budget.entryUnits(problem.factors, token) ?: return null
+            } else {
+                passBaseUnits(problem.factors)
+            }
             booleanPins = budget?.entryBooleanPins
             factors = problem.factors
         }
@@ -134,7 +139,7 @@ internal fun PresolveInvocation?.record(outcome: PassOutcome) {
     this?.outcome = when (outcome) {
         PassOutcome.UNCHANGED -> PresolveInvocationOutcome.COMPLETE_MISS
         PassOutcome.SKIPPED -> PresolveInvocationOutcome.ELIGIBILITY_SKIP
-        PassOutcome.INTERRUPTED -> PresolveInvocationOutcome.INTERRUPTED
+        PassOutcome.INTERRUPTED, PassOutcome.UNFUNDED, -> PresolveInvocationOutcome.INTERRUPTED
         PassOutcome.CHANGED -> PresolveInvocationOutcome.CHANGED
         PassOutcome.INFEASIBLE -> PresolveInvocationOutcome.REFUTED
     }
@@ -185,8 +190,12 @@ internal fun <T> PresolveBudget?.observeTransform(
             else -> {
                 val units = PresolveEntrySize(this).units(input, cancellation)
                 invocation.recordEntries(units)
-                cancellation.charge(pass.baseWorkWeight * units)
-                action()
+                if (cancellation.payPresolveEntry(pass, units)) {
+                    action()
+                } else {
+                    invocation?.interrupted = true
+                    unchanged()
+                }
             }
         }
         current = output(result)
@@ -209,8 +218,22 @@ internal fun ExecutionControl.presolveStopped(): Boolean {
     return true
 }
 
-internal fun PresolveInvocation?.recordEntries(units: Long) {
-    if (this == null) return
+// Entry work buys an analysis, so keep a unit in the slice for the first poll in that analysis.
+internal fun ExecutionControl.fitsPresolveEntry(work: Long): Boolean {
+    val available = admission?.quotaAvailable ?: presolveBudget()?.remaining() ?: return true
+    return work < available
+}
+
+internal fun ExecutionControl.payPresolveEntry(pass: PresolvePass, units: Long?): Boolean {
+    if (units == null) return false
+    val work = saturatedMul(pass.baseWorkWeight, units)
+    if (!fitsPresolveEntry(work)) return false
+    charge(work)
+    return true
+}
+
+internal fun PresolveInvocation?.recordEntries(units: Long?) {
+    if (this == null || units == null) return
     val occurrences = units - input.factors
     input = PresolveSizeStats(input.factors, input.booleans, input.integers, occurrences, input.reals)
     outputOccurrences = occurrences

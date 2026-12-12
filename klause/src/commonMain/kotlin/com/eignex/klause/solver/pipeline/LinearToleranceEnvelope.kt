@@ -6,7 +6,6 @@ import com.eignex.klause.ir.LinearSourceRow
 import com.eignex.klause.ir.LinearSourceTerm
 import com.eignex.klause.ir.LinearSourceVariable
 import com.eignex.klause.ir.SemanticRational
-import com.eignex.klause.ir.SourceFormat
 import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.ir.Term
 import com.eignex.klause.lowering.lowerLinearSource
@@ -34,7 +33,7 @@ internal fun PreparedLinearSource.leafToleranceModel(
 ): ((ExecutionControl) -> LeafToleranceModel?)? {
     val source = view.source
     val semantics = source.semantics.effective
-    if (claimsCoverTolerance || toleranceEnvelope || semantics.format != SourceFormat.MPS ||
+    if (claimsCoverTolerance || toleranceEnvelope || !semantics.format.hasLinearTextTolerance ||
         semantics.feasibilityTolerance?.relative != SemanticRational.ZERO || view.sourceRealCoordinates.isEmpty()
     ) return null
     val model = AtomicReference<LeafToleranceModel?>(null)
@@ -45,21 +44,26 @@ internal fun PreparedLinearSource.leafToleranceModel(
             allowIntegralRealBounds = false) ?: return@prepare null
         val residual = Term.realVar(widened.columns.last())
         val workingReals = preparation.problem.numRealVars
-        val hasAuxiliary = view.model.numRealVars != residual
+        val objectiveCoordinate = widened.model.numRealVars - 1
+        val hasObjectiveCoordinate = workingReals == objectiveCoordinate + 1
         if (!view.columns.indices.all { view.columns[it] == widened.columns[it] } ||
-            workingReals != view.model.numRealVars || (hasAuxiliary && workingReals != residual + 1) || stop()
+            workingReals != view.model.numRealVars || workingReals < objectiveCoordinate ||
+            workingReals > objectiveCoordinate + 1 || view.model.numIntVars != widened.model.numIntVars || stop()
         ) return@prepare null
         val costs = DoubleArray(widened.model.numRealVars)
         costs[residual] = 1.0
         val candidate = LeafToleranceModel(widened.model, LinearObjective(realCoefficients = costs),
-            preparation.reconstruct, witnessOnly = optimize && hasAuxiliary) { pins, reals, active ->
-            val restored = reals.copyOf(workingReals)
-            if (hasAuxiliary) {
+            preparation.reconstruct, witnessOnly = optimize && hasObjectiveCoordinate) { pins, reals, active ->
+            val restored = DoubleArray(workingReals)
+            reals.copyInto(restored, endIndex = residual)
+            // Extension reals follow the source columns in both models, with only the band residual inserted.
+            reals.copyInto(restored, destinationOffset = residual, startIndex = residual + 1)
+            if (hasObjectiveCoordinate) {
                 val point = pins.copy(reals = restored, exactReals = null)
                 val checked = check(point, active) as? LinearSourceCheck.Accepted
                 val value = checked?.witness?.objective?.toDouble()?.takeIf { it.isFinite() }
                     ?: return@LeafToleranceModel null
-                restored[residual] = value
+                restored[objectiveCoordinate] = value
             }
             restored
         }
@@ -94,7 +98,7 @@ private fun LinearSourceProblem.absoluteToleranceLeaf(stop: ExecutionControl): L
         val declaration = LinearSourceRow(listOf(LinearSourceTerm(id, SemanticRational.ONE)),
             variable.lower, variable.upper)
         add(declaration, SemanticRational.of(cap.num, cap.den))
-        variable.copy(name = id.toString(), lower = null, upper = null)
+        variable.copy(name = id.toString(), lower = null, upper = null).withinBinaryDomain(id in binaryColumns)
     } + LinearSourceVariable(residual.toString(), integer = false, SemanticRational.ZERO, SemanticRational.ONE)
     for ((id, row) in rowValues.withIndex()) {
         stop.charge(1L + row.termValues.size)
@@ -106,7 +110,7 @@ private fun LinearSourceProblem.absoluteToleranceLeaf(stop: ExecutionControl): L
             add(row, SemanticRational.of(unit.num, unit.den))
         }
     }
-    return LinearSourceProblem(variables, rows, null, semantics).takeUnless { stop() }
+    return LinearSourceProblem(variables, rows, null, semantics, binaryColumns, extensions).takeUnless { stop() }
 }
 
 // The source with every side moved outward by the slack acceptance gives it: a bound by the absolute tolerance, and
@@ -124,10 +128,11 @@ internal fun LinearSourceProblem.absoluteToleranceEnvelope(stop: ExecutionContro
         val bound = BigFraction.of(it.numerator, it.denominator) + if (upper) slack else slack.negated()
         SemanticRational.of(bound.num, bound.den)
     }
-    val variables = variableValues.map {
+    val variables = variableValues.mapIndexed { index, variable ->
         stop.charge(1L)
         if (stop()) return null
-        it.copy(lower = shifted(it.lower, false, absolute), upper = shifted(it.upper, true, absolute))
+        variable.copy(lower = shifted(variable.lower, false, absolute), upper = shifted(variable.upper, true, absolute))
+            .withinBinaryDomain(index in binaryColumns)
     }
     val rows = rowValues.mapIndexed { index, row ->
         stop.charge(1L + row.termValues.size)
@@ -140,7 +145,7 @@ internal fun LinearSourceProblem.absoluteToleranceEnvelope(stop: ExecutionContro
     // The widened sides already state the accepted set; a second feasibility band would enlarge it again.
     val interpretation = EffectiveSourceSemantics(semantics.declared,
         semantics.effective.copy(feasibilityTolerance = SourceTolerance()), usesFeasibilityEnvelope = true)
-    return LinearSourceProblem(variables, rows, objective, interpretation)
+    return LinearSourceProblem(variables, rows, objective, interpretation, binaryColumns, extensions)
 }
 
 // Exact integer propagation consumes source slack before rounding to the coefficient lattice.
@@ -150,15 +155,17 @@ internal fun LinearSourceProblem.withAbsoluteToleranceOnIntegers(stop: Execution
     val absolute = BigFraction.of(policy.absolute.numerator, policy.absolute.denominator)
     val scale = toleranceRowScale(stop) ?: return null
     var changed = false
-    val variables = variableValues.map { variable ->
+    val variables = variableValues.mapIndexed { index, variable ->
         stop.charge(1L)
         if (stop()) return null
-        if (!variable.integer) return@map variable
+        if (!variable.integer) return@mapIndexed variable
         val lower = variable.lower?.withDiscreteSlack(absolute, BIG_ONE, upper = false)
         val upper = variable.upper?.withDiscreteSlack(absolute, BIG_ONE, upper = true)
-        if (lower == variable.lower && upper == variable.upper) return@map variable
+        if (lower == variable.lower && upper == variable.upper) return@mapIndexed variable
+        val relaxed = variable.copy(lower = lower, upper = upper).withinBinaryDomain(index in binaryColumns)
+        if (relaxed == variable) return@mapIndexed variable
         changed = true
-        variable.copy(lower = lower, upper = upper)
+        relaxed
     }
     val rows = buildList {
         for ((index, row) in rowValues.withIndex()) {
@@ -208,7 +215,7 @@ internal fun LinearSourceProblem.withAbsoluteToleranceOnIntegers(stop: Execution
         }
     }
     if (stop()) return null
-    return if (changed) LinearSourceProblem(variables, rows, objective, semantics) else this
+    return if (changed) LinearSourceProblem(variables, rows, objective, semantics, binaryColumns, extensions) else this
 }
 
 private fun LinearSourceRow.reduceConstant(slack: BigFraction): LinearSourceRow? {
@@ -229,4 +236,12 @@ private fun SemanticRational.withDiscreteSlack(slack: BigFraction, scale: BigInt
     val scaled = nominal * BigFraction.of(if (upper) -scale else scale, BIG_ONE)
     val relaxed = (scaled - slack * BigFraction.of(scale, BIG_ONE)).ceilInteger()
     return if (relaxed == scaled.ceilInteger()) this else SemanticRational.of(if (upper) -relaxed else relaxed, scale)
+}
+
+private fun LinearSourceVariable.withinBinaryDomain(binary: Boolean): LinearSourceVariable {
+    if (!binary) return this
+    return copy(
+        lower = maxOf(lower ?: SemanticRational.ZERO, SemanticRational.ZERO),
+        upper = minOf(upper ?: SemanticRational.ONE, SemanticRational.ONE),
+    )
 }

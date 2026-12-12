@@ -168,19 +168,7 @@ internal fun Factor.buildPropagatorProjection(preparation: FactorProjectionPrepa
 
     is ReifiedCardinality -> ReifiedCardinalityPropagator(auxBoolVar, literals, min, max, boolVars, intVars)
 
-    is ReifiedLinear -> when (val c = constants) {
-        is WideConstants -> WideReifiedLinearPropagator(
-            auxBoolVar,
-            boolVars,
-            intVars,
-            c.coefficients.toTypedArray(),
-            vars,
-            op,
-            c.bound,
-        )
-
-        is IntegerConstants -> ReifiedLinearPropagator(auxBoolVar, boolVars, intVars, c.coeffs, vars, op, c.bound)
-    }
+    is ReifiedLinear -> propagationView()
 
     is ReifiedPseudoBoolean -> if (permitsLongPseudoBoolean(constants)) {
         ReifiedPseudoBooleanPropagator(auxBoolVar, weights, literals, op, bound, boolVars, intVars)
