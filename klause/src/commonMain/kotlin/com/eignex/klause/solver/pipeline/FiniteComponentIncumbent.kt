@@ -189,8 +189,11 @@ internal class FiniteComponentIncumbent(
             val block = restrict(factors, layout.fixedBools, width, childToken) ?: break
             childToken.charge(6L * (block.bools.size.toLong() + block.ints.size))
             if (childToken() || !budget.payRootConstruction(block.model, childToken)) break
+            val blockWork = remainingSearchWork(searchToken, remaining)
             // Share the initial grant across multiple probes without thinning it over every block.
-            val work = remainingSearchWork(childToken, if (probing) minOf(remaining, 3) else remaining)
+            val work = if (probing) {
+                minOf(blockWork, remainingSearchWork(probeToken, minOf(remaining, 3)))
+            } else blockWork
             if (work <= 0L || childToken()) break
             val objective = localObjective(block, layout.fixedBools)
             val seed = Sample(BooleanArray(block.bools.size) { bools[block.bools[it]] },
@@ -199,14 +202,19 @@ internal class FiniteComponentIncumbent(
             val childNodes = nodes.trackedChild(decisions)
             val point = openSearch(block.model, objective, childNodes, searchToken, seed).use { search ->
                 val child = OpenBlock(block, objective, childNodes, search)
+                val workBeforeProbe = search.work
                 runBlock(child, work, decisions, childToken, token, decisionLedger)
                 // An unfinished exact descent that reached branching can use its retained frontier.
                 if (probing && !context.numericalDeductions && !search.isDone &&
-                    child.point == null && childNodes.spent > 0L && !searchToken()
-                ) {
-                    val remainingWork = remainingSearchWork(searchToken, remaining)
+                    childNodes.spent > 0L && !searchToken()) {
+                    val strictGain = child.point?.let {
+                        token.charge(block.bools.size.toLong() + block.ints.size)
+                        objective.evaluateExact(it) < seedScore
+                    } == true
+                    val probeWork = (search.work - workBeforeProbe).coerceAtLeast(0L)
+                    val remainingWork = minOf(blockWork - probeWork, remainingSearchWork(searchToken, 1))
                     val remainingDecisions = childNodes.decisionsLeft()
-                    if (remainingWork > 0L && remainingDecisions > 0L) {
+                    if (!strictGain && remainingWork > 0L && remainingDecisions > 0L && !searchToken()) {
                         continued++
                         runBlock(child, remainingWork, remainingDecisions, searchToken, token, decisionLedger)
                     }
