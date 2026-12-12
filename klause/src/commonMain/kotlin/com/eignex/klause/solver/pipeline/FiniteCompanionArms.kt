@@ -14,6 +14,7 @@ import com.eignex.klause.solver.incumbent.EngineInvocation
 import com.eignex.klause.solver.incumbent.ModelIdentity
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.OptimalityGap
+import com.eignex.klause.solver.resources.LS_INSTRUCTIONS_PER_WORK
 import com.eignex.klause.solver.result.SearchEvent
 import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.util.ExecutionControl
@@ -173,8 +174,9 @@ internal class FiniteCompanionArms private constructor(
             onEvent?.invoke("portfolio", SearchEvent.WorkerAdmission(JOINT_REPAIR, declines.isEmpty(),
                 requirements.toString(), declines, selected = declines.isEmpty()))
             if (declines.isNotEmpty()) return null
+            val maximumSliceInstructions = (scenario.maxSliceWork * LS_INSTRUCTIONS_PER_WORK).toLong().coerceAtLeast(1L)
             return NumericalRepairArm(problem, requireNotNull(objective), params, cancellation, requirements,
-                validation, scenario.companionAfterIncumbent, scenario.maxSliceWork, controls)
+                validation, scenario.companionAfterIncumbent, maximumSliceInstructions, controls)
         }
 
         private fun reportAdmission(
@@ -205,7 +207,7 @@ private class NumericalRepairArm(
     private val requirements: com.eignex.klause.portfolio.WorkerRequirements,
     private val validation: NumericalRepairValidation,
     private val afterIncumbent: Boolean,
-    private val maximumSliceWork: Long,
+    private val maximumSliceInstructions: Long,
     private val controls: FiniteCompanionControls,
 ) {
     val incumbents = PortfolioIncumbents.exact(objective)
@@ -221,7 +223,8 @@ private class NumericalRepairArm(
                 sourceLpWorkLimit = requireNotNull(cost.lpWorkLimit),
                 sourceLpAllocationLimit = requireNotNull(cost.allocationLimit))
             val repair = NumericalJointRepair(model, objective, limits, validation.accept,
-                maximumSliceWork = maximumSliceWork, leafToleranceModel = validation.leafToleranceModel) {
+                maximumSliceInstructions = maximumSliceInstructions,
+                leafToleranceModel = validation.leafToleranceModel) {
                 incumbents.exchange.current()?.assignment
             }
             val label = FiniteCompanionArms.JOINT_REPAIR

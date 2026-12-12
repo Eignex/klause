@@ -199,10 +199,13 @@ internal class NumericalLinearSearch(
         if (branch is NumericalLinearStep.Stopped) return NumericalRepairStep.Finished
         val sample = sample(point, condition, frame.box) ?: return NumericalRepairStep.Finished
         val value = source.context.linearValue(sample, checking)
+        val freshOfferPossible =
+            largerPreparationOfferPossible || (budget.funding?.availableWork ?: quantum) < quantum
         val checked = value != null && (cutoff == null || value < cutoff) && !checking() && accept(sample, checking)
         return when {
             checked && !checking() -> NumericalRepairStep.Witness(sample)
-            checking() || budget.paused -> NumericalRepairStep.Paused
+            checking() || (budget.paused && freshOfferPossible) -> NumericalRepairStep.Paused
+            budget.paused -> NumericalRepairStep.Finished
             value != null && (cutoff == null || value < cutoff) -> NumericalRepairStep.FixedPose(sample)
             else -> NumericalRepairStep.Finished
         }

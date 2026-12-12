@@ -80,14 +80,19 @@ internal class NumericalLinearLp(
         largerPreparationOfferPossible: Boolean = false,
     ): NumericalLinearLpResult {
         val funding = budget.funding
+        val admissionWork = 2L * SOURCE_LP_ADMISSION_WORK
+        val largerAdmissionPossible = quantum != null && funding?.canOfferMoreWork == true &&
+            (largerPreparationOfferPossible || funding.availableWork < quantum)
         if (quantum != null && pendingQuery?.bounds !== bounds && funding != null &&
-            funding.availableWork <= 2L * SOURCE_LP_ADMISSION_WORK && funding.canOfferMoreWork && !cancellation()
-        ) return NumericalLinearLpResult.Paused
+            funding.availableWork <= admissionWork && !cancellation()
+        ) return if (largerAdmissionPossible && (largerPreparationOfferPossible || quantum > admissionWork)) {
+            NumericalLinearLpResult.Paused
+        } else NumericalLinearLpResult.Stopped(LpFloatTermination.WORK)
         var retained = region
         if (retained == null || retained.rows !== rows) {
             close()
             retained = prepare(rows, costs, margin = false, cancellation) ?: return if (quantum != null &&
-                preparationNeedsWork && budget.funding?.canOfferMoreWork == true && !cancellation()
+                preparationNeedsWork && largerAdmissionPossible && !cancellation()
             ) NumericalLinearLpResult.Paused else declinedPreparation()
             region = retained
         } else if (pendingQuery?.bounds !== bounds || quantum == null) {
@@ -153,8 +158,12 @@ internal class NumericalLinearLp(
     ): NumericalLinearLpResult {
         val funding = budget.funding
         val canPause = quantum != null && funding?.canOfferMoreWork == true
-        if (canPause && requireNotNull(funding).availableWork <= SOURCE_LP_ADMISSION_WORK && !cancellation()) {
-            return NumericalLinearLpResult.Paused
+        if (quantum != null && funding != null &&
+            funding.availableWork <= SOURCE_LP_ADMISSION_WORK && !cancellation()
+        ) {
+            return if (canPause && (largerPreparationOfferPossible || quantum > SOURCE_LP_ADMISSION_WORK)) {
+                NumericalLinearLpResult.Paused
+            } else NumericalLinearLpResult.Stopped(LpFloatTermination.WORK)
         }
         return budget.resumeSparse(region.admission, cancellation) { _, active ->
             currentStop = active
@@ -173,8 +182,13 @@ internal class NumericalLinearLp(
                         prepareBounds(owner, query.bounds, active)
                     }
                 }
-                if (!ready) return@resumeSparse if (canPause && largerPreparationOfferPossible && !active()
-                ) NumericalLinearLpResult.Paused else NumericalLinearLpResult.Stopped(null)
+                if (!ready) {
+                    val largerBoundsOfferPossible = largerPreparationOfferPossible ||
+                        (quantum != null && grant != null && grant.work < quantum - SOURCE_LP_ADMISSION_WORK)
+                    return@resumeSparse if (canPause && largerBoundsOfferPossible && !active()) {
+                        NumericalLinearLpResult.Paused
+                    } else NumericalLinearLpResult.Stopped(null)
+                }
                 query.boundsInstalled = true
                 val prepared = owner.metrics.preparationWork - preparation.preparationWork
                 val available = funding?.availableWork?.minus(prepared)?.coerceAtLeast(0L) ?: policy.floating.work
