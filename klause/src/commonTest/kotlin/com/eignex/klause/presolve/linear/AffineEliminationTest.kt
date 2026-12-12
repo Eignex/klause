@@ -36,6 +36,23 @@ import kotlin.test.assertTrue
 
 class AffineEliminationTest {
     @Test
+    fun `source affine elimination should carry the declared pivot endpoints`() {
+        val source = Problem(
+            numBoolVars = 0,
+            numIntVars = 2,
+            intDomains = arrayOf(IntDomain(1, 3), IntDomain(0, 4)),
+            factors = listOf(Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.EQ, 0)),
+            modelBounds = IntBounds.fromModelBounds(longArrayOf(0, 0), longArrayOf(4, 4), openLo = null, openHi = null),
+        )
+
+        val delta = AffineSingletons.eliminateSourceAffineSingletons(source, objectiveIntVars = setOf(1))
+        val reduced = assertNotNull(source.withSourcePassDelta(delta)).bake()
+
+        assertTrue(delta.droppedIndices.contentEquals(intArrayOf(0)))
+        assertEquals(IntDomain(1, 3), reduced.rootIntDomain(1))
+    }
+
+    @Test
     fun `unit affine views should retain native comparison disjunctions and source reconstruction`() {
         for (finite in listOf(false, true)) {
             for (scale in listOf(-1, 1)) {

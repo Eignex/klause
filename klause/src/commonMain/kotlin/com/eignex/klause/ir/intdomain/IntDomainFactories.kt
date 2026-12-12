@@ -132,3 +132,12 @@ internal fun IntDomain.runBounds(): LongArray = when (this) {
         runs.toLongArray()
     }
 }
+
+// Two endpoint restrictions may copy storage, scan the surviving members and repack them.
+internal fun IntDomain.boundRestrictionWork(): Long = when (this) {
+    is ContiguousDomain -> 2L
+    is RunsDomain -> 8L * storedEndpointCount + (storage.bitsetThreshold.coerceAtLeast(0).toLong() + 63L) / 64L
+    is SurvivorsDomain -> 8L * size + (storage.bitsetThreshold.coerceAtLeast(0).toLong() + 63L) / 64L
+    is BitsetDomain -> 8L * storedWordCount
+    else -> 8L * (spanOrNull()?.size ?: Int.MAX_VALUE)
+}

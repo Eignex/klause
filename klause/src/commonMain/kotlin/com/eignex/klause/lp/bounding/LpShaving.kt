@@ -9,7 +9,9 @@ import com.eignex.klause.lp.engine.acceptNullable
 import com.eignex.klause.lp.engine.integerFarkasRay
 import com.eignex.klause.lp.engine.newTableauCutSolver
 import com.eignex.klause.lp.engine.numericalRefutationRay
+import com.eignex.klause.lp.relaxation.CpToLpRelaxation
 import com.eignex.klause.lp.relaxation.LpAssemblyCancelled
+import com.eignex.klause.lp.relaxation.LpRelaxation
 import com.eignex.klause.lp.relaxation.RootDomains
 import com.eignex.klause.lp.rootDomainOf
 import com.eignex.klause.propagation.PropagationProblem
@@ -182,13 +184,13 @@ private fun LpEngine.safeMax(prob: Problem, coeffs: LongArray, token: ExecutionC
 // Builds from the declared domains without the O(span) bake, for pre-bake OBBT on wide domains.
 private fun LpEngine.safeMinNoBake(coeffs: LongArray, token: ExecutionControl): Double? {
     val relaxation = try {
-        primalRelaxer(LinearObjective(intCoefficients = coeffs)).build(RootDomains(problem), cancellation = token)
+        primalRelaxer(LinearObjective(intCoefficients = coeffs)).buildPreBake(RootDomains(problem), token)
     } catch (_: CheckedLongOverflowException) {
         return null
     } catch (_: LpAssemblyCancelled) {
         return null
     }
-    if (relaxation.model.n == 0) return null
+    if (relaxation.model.n == 0 || token()) return null
     val simplex = dualSimplex(relaxation.model, token)
     val result = try {
         simplex.solvePrimal()
@@ -254,13 +256,13 @@ internal fun LpEngine.rootLpInfeasibleNoBake(token: ExecutionControl): Boolean {
     val relaxer = lpRelaxer ?: return false
     if (token()) return false
     val model = try {
-        relaxer.build(RootDomains(problem), cancellation = token).model
+        relaxer.buildPreBake(RootDomains(problem), token).model
     } catch (_: CheckedLongOverflowException) {
         return false
     } catch (_: LpAssemblyCancelled) {
         return false
     }
-    if (model.n == 0) return false
+    if (model.n == 0 || token()) return false
     val simplex = newTableauCutSolver(
         model,
         token,
@@ -282,6 +284,15 @@ internal fun LpEngine.rootLpInfeasibleNoBake(token: ExecutionControl): Boolean {
             integerFarkasRay(model, floatRay, observer = rootCertificationObserver()),
         ) != null
     }
+}
+
+private fun CpToLpRelaxation.buildPreBake(domains: RootDomains, token: ExecutionControl): LpRelaxation {
+    if (token.accounting == null) return build(domains, cancellation = token)
+    var result: LpRelaxation? = null
+    prepareBuild(domains, token, onWork = { token.charge(it * LpNodeOverhead.BUILD) }, stopAfterCharge = true) {
+        result = it
+    }.forEach { }
+    return checkNotNull(result)
 }
 
 internal class RootRelaxationSize(val cols: Int, val rows: Int, val nnz: Int) {

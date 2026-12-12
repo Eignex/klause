@@ -1,22 +1,25 @@
 package com.eignex.klause.presolve.linear
 
-import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.ir.Factor
+import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.ir.intdomain.boundRestrictionWork
+import com.eignex.klause.presolve.ColumnRanges
 import com.eignex.klause.presolve.PassDelta
 import com.eignex.klause.presolve.SourceDelta
+import com.eignex.klause.presolve.presolveBudget
 import com.eignex.klause.presolve.presolveLinearRows
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.RowGcds
 import com.eignex.util.collections.LongArrayList
+import com.eignex.util.numbers.addExactOrNull
 import com.eignex.util.numbers.gcdMagnitude
 
 // In `Σ aᵢ·xᵢ = b` every other term is a multiple of `m = gcd(aⱼ : j ≠ i)`, so `aᵢ·xᵢ ≡ b (mod m)` confines `xᵢ`
-// to one residue class. The finite form carves off-class values from small domains; the source form moves each
-// closed side inward to the nearest in-class value. Values are gated to `|v| < 2³¹` so the arithmetic cannot
-// overflow.
+// to one residue class. Both lanes move closed sides inward. Small finite domains can also carve off-class values.
 internal object DiophantineReduction {
 
     private const val SIZE_CAP = 4096
@@ -53,7 +56,13 @@ internal object DiophantineReduction {
         return root to mod
     }
 
-    private class Residue(val column: Int, val root: Long, val mod: Long)
+    private class Residue(val column: Int, val root: Long, val mod: Long) {
+        fun contains(value: Long): Boolean = floorMod(value, mod) == root
+
+        fun lower(value: Long): Long? = addExactOrNull(value, floorMod(root - floorMod(value, mod), mod))
+
+        fun upper(value: Long): Long? = addExactOrNull(value, -floorMod(floorMod(value, mod) - root, mod))
+    }
 
     // The residue classes in row order, plus the first column whose congruence is unsolvable (or -1).
     private fun residues(factors: List<Factor>, cancellation: ExecutionControl): Pair<List<Residue>, Int> {
@@ -76,20 +85,15 @@ internal object DiophantineReduction {
             }
             if (!fits) continue
             val n = f.vars.size
-            // Prefix / suffix gcd of |coeffs| so `gcd(aⱼ : j ≠ i)` is O(1) per variable.
-            val pre = LongArray(n + 1)
-            val suf = LongArray(n + 1)
-            for (i in 0 until n) {
-                if (i % POLL_INTERVAL == 0 && cancellation()) return out to -1
-                pre[i + 1] = gcdMagnitude(pre[i], row.coeff(i)).toLong()
-            }
-            for (i in n - 1 downTo 0) {
-                if (i % POLL_INTERVAL == 0 && cancellation()) return out to -1
-                suf[i] = gcdMagnitude(suf[i + 1], row.coeff(i)).toLong()
+            val gcds = RowGcds.of(n, coefficient = { index ->
+                if (index % POLL_INTERVAL == 0 && cancellation()) return out to -1
+                row.coeff(index)
+            }) { left, right ->
+                gcdMagnitude(left, right).toLong()
             }
             for (j in 0 until n) {
                 if (j % POLL_INTERVAL == 0 && cancellation()) return out to -1
-                val m = gcdMagnitude(pre[j], suf[j + 1]).toLong()
+                val m = gcds.excluding(j) { left, right -> gcdMagnitude(left, right).toLong() }
                 if (m <= 1L) continue
                 val (root, mod) = solveCongruence(row.coeff(j), row.bound, m) ?: return out to f.vars[j]
                 if (mod > 1L) out.add(Residue(f.vars[j], root, mod))
@@ -98,85 +102,101 @@ internal object DiophantineReduction {
         return out to -1
     }
 
-    // Sides that cross refute; the caller reads that off the crossed range.
     fun reduceSource(problem: Problem, cancellation: ExecutionControl = ExecutionControl.Never): SourceDelta {
         val (found, unsolvable) = residues(problem.factors.asList(), cancellation)
         if (unsolvable >= 0) return SourceDelta(infeasible = true)
         if (found.isEmpty()) return SourceDelta()
+        val ranges = ColumnRanges.of(problem.declaredIntDomains)
         val bounds = problem.intBounds
         // The tightening has no getters, so the narrowed sides are tracked here as each residue applies.
         val lo = HashMap<Int, Long>()
         val hi = HashMap<Int, Long>()
-        val tightening = bounds.tightening()
+        var tightening: IntBounds.Tightening? = null
+        fun target(): IntBounds.Tightening =
+            tightening ?: bounds.tightening().also { tightening = it }
         for (r in found) {
             if (cancellation()) break
             cancellation.charge(1)
             val v = r.column
-            if (bounds.hasLower(v)) {
-                val current = lo[v] ?: bounds.lower(v)
-                if (fitsHalfLong(current)) {
-                    val next = current + floorMod(r.root - current, r.mod)
-                    if (next > current) {
-                        lo[v] = next
-                        tightening.atLeast(v, next)
-                    }
-                }
+            val lower = if (ranges.hasLower(v)) lo[v] ?: ranges.min(v) else null
+            val upper = if (ranges.hasUpper(v)) hi[v] ?: ranges.max(v) else null
+            val nextLower = if (lower == null) null else r.lower(lower)
+            val nextUpper = if (upper == null) null else r.upper(upper)
+            // An unrepresentable bound on an open range still leaves integers on its open side.
+            if (lower != null && upper != null && (nextLower == null || nextUpper == null || nextLower > nextUpper)) {
+                return SourceDelta(infeasible = true)
             }
-            if (bounds.hasUpper(v)) {
-                val current = hi[v] ?: bounds.upper(v)
-                if (fitsHalfLong(current)) {
-                    val next = current - floorMod(current - r.root, r.mod)
-                    if (next < current) {
-                        hi[v] = next
-                        tightening.atMost(v, next)
-                    }
-                }
+            if (nextLower != null && nextLower > (lo[v] ?: bounds.lower(v))) {
+                lo[v] = nextLower
+                target().atLeast(v, nextLower)
+            }
+            if (nextUpper != null && nextUpper < (hi[v] ?: bounds.upper(v))) {
+                hi[v] = nextUpper
+                target().atMost(v, nextUpper)
             }
         }
-        return SourceDelta(bounds = tightening.build())
+        return SourceDelta(bounds = tightening?.build())
     }
 
-    private fun floorMod(x: Long, m: Long): Long = ((x % m) + m) % m
+    private fun floorMod(x: Long, m: Long): Long {
+        val remainder = x % m
+        return if (remainder < 0L) remainder + m else remainder
+    }
 
     fun reduce(problem: BakedProblem, cancellation: ExecutionControl = ExecutionControl.Never): PassDelta {
         var out: Array<IntDomain>? = null
+        val wideBounds = LinkedHashMap<Int, LongRange>()
         val (found, unsolvable) = residues(problem.factors.asList(), cancellation)
-        if (unsolvable >= 0) return contradiction(problem, unsolvable)
+        if (unsolvable >= 0) return PassDelta(infeasible = true)
         for (r in found) {
             if (cancellation()) break
-            val root = r.root
-            val mod = r.mod
             val v = r.column
             val dom = out?.get(v) ?: problem.rootIntDomain(v)
-            // Interior holes are what bound propagation cannot make. Iterating live values keeps this O(size).
-            val live = dom.spanOrNull(SIZE_CAP.toLong()) ?: continue
-            if (!fitsHalfLong(dom.min) || !fitsHalfLong(dom.max)) continue
+            val live = dom.spanOrNull(SIZE_CAP.toLong())
+            if (live == null) {
+                cancellation.charge(1)
+                val before = wideBounds[v]
+                val priorLo = before?.first ?: dom.min
+                val priorHi = before?.last ?: dom.max
+                val lo = r.lower(priorLo) ?: return PassDelta(infeasible = true)
+                val hi = r.upper(priorHi) ?: return PassDelta(infeasible = true)
+                if (lo > hi) return PassDelta(infeasible = true)
+                if (lo != priorLo || hi != priorHi) wideBounds[v] = lo..hi
+                continue
+            }
+            // Iterating the live members keeps hole carving proportional to their count.
             val remove = LongArrayList()
             var scanned = 0
             while (scanned < live.size) {
                 val end = minOf(scanned + POLL_INTERVAL, live.size)
                 for (k in scanned until end) {
                     val x = live.valueAt(k)
-                    if (floorMod(x - root, mod) != 0L) remove.add(x)
+                    if (!r.contains(x)) remove.add(x)
                 }
                 cancellation.charge((end - scanned).toLong())
                 if (cancellation()) return if (out == null) PassDelta() else PassDelta(domains = out)
                 scanned = end
             }
             if (remove.isEmpty()) continue
-            if (out == null) out = problem.rootIntDomains()
-            out[v] = out[v].excludeValues(remove.toLongArray()) ?: return contradiction(problem, v)
+            val next = dom.excludeValues(remove.toLongArray()) ?: return PassDelta(infeasible = true)
+            (out ?: problem.rootIntDomains().also { out = it })[v] = next
+        }
+        // Clip each wide domain once, after accumulating the bounds proved for it.
+        for ((v, range) in wideBounds) {
+            if (cancellation()) break
+            val dom = problem.rootIntDomain(v)
+            val work = dom.boundRestrictionWork()
+            val remaining = cancellation.admission?.quotaAvailable
+            if (remaining != null && work > remaining) {
+                cancellation.presolveBudget()?.activeInvocation?.interrupted = true
+                continue
+            }
+            val raised = dom.withMinAtLeast(range.first)
+            cancellation.charge(work)
+            if (raised.min > range.last) return PassDelta(infeasible = true)
+            val next = raised.withMaxAtMost(range.last)
+            (out ?: problem.rootIntDomains().also { out = it })[v] = next
         }
         return if (out == null) PassDelta() else PassDelta(domains = out)
-    }
-
-    private fun contradiction(problem: BakedProblem, v: Int): PassDelta {
-        val c = problem.rootIntDomain(v).min
-        return PassDelta(
-            addedFactors = listOf<Factor>(
-                Linear(longArrayOf(1L), intArrayOf(v), LinearOp.EQ, c),
-                Linear(longArrayOf(1L), intArrayOf(v), LinearOp.EQ, c + 1),
-            ),
-        )
     }
 }

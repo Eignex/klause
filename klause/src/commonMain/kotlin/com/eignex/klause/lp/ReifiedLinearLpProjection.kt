@@ -2,6 +2,7 @@ package com.eignex.klause.lp
 
 import com.eignex.klause.factor.arithmetic.internals.predecessorOrNull
 import com.eignex.klause.factor.arithmetic.internals.successorOrNull
+import com.eignex.klause.ir.IntegerConstants
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.LinearRow
 import com.eignex.util.numbers.CheckedLongOverflowException
@@ -10,8 +11,7 @@ import com.eignex.util.numbers.mulExact
 import com.eignex.util.numbers.subExact
 
 internal fun LinearRow.emitReifiedIntegerLpRelaxation(builder: RelaxationBuilder) {
-    val coeffs = integerCoeffs ?: return
-    val row = IntegerRow(coeffs, requireNotNull(integerBound))
+    val row = constants as? IntegerConstants ?: return
     try {
         if (emitExactBinaryEquality(builder, row)) return
         emitBigMRows(builder, row)
@@ -22,10 +22,10 @@ internal fun LinearRow.emitReifiedIntegerLpRelaxation(builder: RelaxationBuilder
 
 // Exact hull of `aux ⇔ (c·v == bound)` over a two-value root box. The box must be the model's own: over
 // an invented endpoint the linearized equality would hold only inside the search box.
-private fun LinearRow.emitExactBinaryEquality(builder: RelaxationBuilder, row: IntegerRow): Boolean {
+private fun LinearRow.emitExactBinaryEquality(builder: RelaxationBuilder, row: IntegerConstants): Boolean {
     val variables = intVars
     if (relation != LinearOp.EQ || variables.size != 1) return false
-    val c = row.coeffs[0]
+    val c = row.coeff(0)
     if (c == 0L) return false
     if (!builder.statesBothBounds(variables[0])) return false
     val dec = builder.rootDomain(variables[0])
@@ -57,12 +57,12 @@ private fun LinearRow.emitExactBinaryEquality(builder: RelaxationBuilder, row: I
 // Big-M indicator rows. `lMin`/`lMax` are the big-M, so each side is emitted only when the activity bound it
 // reads is stated by the model; an invented endpoint makes the slack hold inside the search box only.
 // Dropping one side only weakens the relaxation.
-private fun LinearRow.emitBigMRows(builder: RelaxationBuilder, row: IntegerRow) {
+private fun LinearRow.emitBigMRows(builder: RelaxationBuilder, row: IntegerConstants) {
     val variables = intVars
     var maxStated = true
     var minStated = true
     for (k in variables.indices) {
-        val c = row.coeffs[k]
+        val c = row.coeff(k)
         if (c == 0L) continue
         val v = variables[k]
         maxStated = maxStated && if (c > 0L) builder.statesUpperBound(v) else builder.statesLowerBound(v)
@@ -76,7 +76,7 @@ private fun LinearRow.emitBigMRows(builder: RelaxationBuilder, row: IntegerRow) 
     var lMinD = 0L
     var lMaxD = 0L
     for (k in variables.indices) {
-        val c = row.coeffs[k]
+        val c = row.coeff(k)
         val v = variables[k]
         val dom = builder.liveDomain(v)
         val dec = builder.rootDomain(v)
@@ -97,7 +97,7 @@ private fun LinearRow.emitBigMRows(builder: RelaxationBuilder, row: IntegerRow) 
         val vals = LongArray(variables.size + 1)
         for (k in variables.indices) {
             cols[k] = builder.intColumn(variables[k])
-            vals[k] = row.coeffs[k]
+            vals[k] = row.coeff(k)
         }
         cols[variables.size] = a
         vals[variables.size] = auxCoeff
@@ -154,5 +154,3 @@ private fun LinearRow.emitBigMRows(builder: RelaxationBuilder, row: IntegerRow) 
         }
     }
 }
-
-private class IntegerRow(val coeffs: LongArray, val bound: Long)

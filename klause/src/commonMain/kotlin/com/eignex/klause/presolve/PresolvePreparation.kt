@@ -12,11 +12,12 @@ internal fun <T> PresolveBudget?.observePreparation(
     input: Problem,
     cancellation: ExecutionControl,
     output: (T) -> Problem = { input },
+    preserveControl: Boolean = false,
     action: (ExecutionControl, PresolveInvocation?) -> T,
 ): T {
     var current = input
     return observe(stage.name, lane, { current.presolveSize() }, stage) { invocation ->
-        val token = this?.preparationCancellation(cancellation) ?: cancellation
+        val token = if (preserveControl) cancellation else this?.preparationCancellation(cancellation) ?: cancellation
         val result = action(token, invocation)
         current = output(result)
         result

@@ -10,6 +10,7 @@ import com.eignex.klause.solver.Sample
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
+import com.eignex.util.numbers.gcdMagnitude
 
 internal object PresolveShared {
 
@@ -142,11 +143,12 @@ internal object PresolveShared {
         return RootBaker.reseed(base, bakeConfig)
     }
 
+    // The Long.MIN_VALUE bit pattern carries the unsigned divisor (2^63) through the compact fold.
     fun gcdOf(xs: LongArray, visit: () -> Unit = {}): Long {
         var g = 0L
         for (x in xs) {
             visit()
-            g = gcd(g, x)
+            g = gcdMagnitude(g, x).toLong()
         }
         return g
     }
@@ -160,17 +162,6 @@ internal object PresolveShared {
             widest = maxOf(widest, if (span < 0L) Long.MAX_VALUE else span)
         }
         return widest
-    }
-
-    private fun gcd(a: Long, b: Long): Long {
-        var x = if (a < 0) -a else a
-        var y = if (b < 0) -b else b
-        while (y != 0L) {
-            val t = x % y
-            x = y
-            y = t
-        }
-        return x
     }
 
     fun divAll(xs: LongArray, g: Long): LongArray = LongArray(xs.size) { xs[it] / g }

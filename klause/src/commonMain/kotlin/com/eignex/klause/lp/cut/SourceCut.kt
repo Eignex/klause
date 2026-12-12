@@ -1,15 +1,19 @@
 package com.eignex.klause.lp.cut
 
+import com.eignex.klause.lp.commonRowDenominator
 import com.eignex.klause.lp.engine.Cut
 import com.eignex.klause.lp.engine.CutAuxiliaryDefinition
 import com.eignex.klause.lp.engine.CutExpression
 import com.eignex.klause.lp.engine.CutFamily
+import com.eignex.klause.lp.engine.CutInterval
 import com.eignex.klause.lp.engine.CutPremise
 import com.eignex.klause.lp.engine.CutProofFact
 import com.eignex.klause.lp.engine.CutProvenance
 import com.eignex.klause.lp.engine.CutRoundingRule
+import com.eignex.klause.lp.engine.CutRowKey
 import com.eignex.klause.lp.engine.CutSource
 import com.eignex.klause.lp.engine.CutSourceKind
+import com.eignex.klause.lp.engine.CutVector
 import com.eignex.klause.lp.engine.CutWeightedRow
 import com.eignex.klause.lp.engine.LpModel
 import com.eignex.klause.lp.engine.Relation
@@ -21,18 +25,15 @@ import com.eignex.klause.lp.relaxation.CutColumnLayout
 import com.eignex.klause.lp.relaxation.CutSourceMap
 import com.eignex.klause.lp.relaxation.LpRelaxation
 import com.eignex.klause.lp.relaxation.layoutFor
-import com.eignex.util.numbers.BIG_ONE
-import com.eignex.util.numbers.BIG_ZERO
+import com.eignex.klause.lp.rowDivisor
+import com.eignex.klause.lp.scaledRowCoefficient
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
-import com.eignex.util.numbers.abs
 import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.div
-import com.eignex.util.numbers.gcd
 import com.eignex.util.numbers.isZero
 import com.eignex.util.numbers.magnitudeBitLength
-import com.eignex.util.numbers.times
 import com.eignex.util.numbers.toLongExact
 
 internal enum class CutMappingDecline {
@@ -181,6 +182,24 @@ private class PreparedSourceCutProjection(
 internal fun SourceCutPreparation.withoutProjection(): SourceCutPreparation =
     (this as? PreparedSourceCutProjection)?.input ?: this
 
+internal class SourceCutScope(
+    private val model: Any,
+    private val guards: Set<CutProofFact>,
+    private val assumptions: Set<String>,
+    private val definitions: Map<CutSource, CutAuxiliaryDefinition>,
+) {
+    private val hash = (((model.hashCode() * 31 + guards.hashCode()) * 31) + assumptions.hashCode()) * 31 +
+        definitions.hashCode()
+
+    override fun hashCode(): Int = hash
+
+    override fun equals(other: Any?): Boolean = this === other || (other is SourceCutScope &&
+        model === other.model && guards == other.guards && assumptions == other.assumptions &&
+        definitions == other.definitions)
+}
+
+internal data class SourceCutKey(val scope: SourceCutScope, val row: CutRowKey<CutSource>)
+
 internal class SourceCut(
     val expression: CutExpression,
     val relation: Relation,
@@ -192,27 +211,20 @@ internal class SourceCut(
     internal val projectedPreparationUnits: Long
         get() = SourceCutPreparation.STORAGE_UNITS + expression.storageUnits + 8L
 
-    val key: String by lazy(LazyThreadSafetyMode.PUBLICATION) {
-        val definitions = provenance.auxiliaryDefinitions
-        expression.terms.entries.map { (source, coefficient) ->
-            val identity = if (source.kind == CutSourceKind.AUXILIARY) {
-                "${source.kind}:{${definitions[source]?.identityKey ?: "missing:${source.id}"}}"
-            } else {
-                "${source.kind}:${source.id}"
-            }
-            "$identity:$coefficient"
-        }.sorted().joinToString(",") + "|$relation|${rhs - expression.constant}"
+    private val rowKey: CutRowKey<CutSource> by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        val ordered = expression.terms.entries.sortedWith(compareBy({ it.key.kind }, { it.key.id }))
+            .map { it.key to it.value }
+        CutRowKey(CutVector(ordered), CutInterval.of(relation, rhs - expression.constant))
     }
 
-    val poolKey: Any by lazy(LazyThreadSafetyMode.PUBLICATION) {
-        val definitions = provenance.auxiliaryDefinitions
-        val ordered = definitions.values.distinct().sortedBy { it.identityKey }
-        val canonical = ordered.withIndex().associate { it.value to CutSource(CutSourceKind.AUXILIARY, it.index) }
-        val mapping = definitions.mapValues { requireNotNull(canonical[it.value]) }
-        listOf(key, provenance.model, provenance.facts.filter { !it.global }.mapTo(HashSet()) {
-            it.copy(premise = it.premise.remapSources(mapping))
-        }, provenance.assumptions, ordered)
+    private val scope by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        // A layout may bind two source IDs with the same auxiliary definition to distinct columns.
+        SourceCutScope(provenance.model, provenance.facts.filter { it.requiresActiveCheck() }.toSet(),
+            provenance.assumptions, provenance.auxiliaryDefinitions)
     }
+
+    val key by lazy(LazyThreadSafetyMode.PUBLICATION) { SourceCutKey(scope, rowKey) }
+    val intervalKey by lazy(LazyThreadSafetyMode.PUBLICATION) { SourceCutKey(scope, rowKey.normalized()) }
 
     fun toCut(
         map: CutSourceMap,
@@ -286,12 +298,9 @@ internal class SourceCut(
         }
         val values = coefficients.filterValues { !it.isZero }
         val all = values.values.toList() + bound
-        var scale = BIG_ONE
-        for (value in all) {
-            scale = scale / scale.gcd(value.den) * value.den
-            if (scale.magnitudeBitLength() > limits.bits) return CutMapping.Declined(CutMappingDecline.ARITHMETIC_LIMIT)
-        }
-        val scaledIntegers = all.map { it.num * (scale / it.den) }
+        val scale = commonRowDenominator(all, accept = { it.magnitudeBitLength() <= limits.bits })
+            ?: return CutMapping.Declined(CutMappingDecline.ARITHMETIC_LIMIT)
+        val scaledIntegers = all.map { it.scaledRowCoefficient(scale) }
         val min = bigIntOf(Long.MIN_VALUE)
         val max = bigIntOf(Long.MAX_VALUE)
         fun representable(value: BigInt): Boolean =
@@ -300,7 +309,7 @@ internal class SourceCut(
         val integers = if (scaledIntegers.all { representable(it) }) {
             scaledIntegers
         } else {
-            val divisor = scaledIntegers.fold(BIG_ZERO) { gcd, value -> gcd.gcd(value.abs()) }
+            val divisor = rowDivisor(scaledIntegers, coefficient = { it })
             if (divisor.isZero()) scaledIntegers else scaledIntegers.map { it / divisor }
         }
         if (integers.any { !representable(it) }) {
