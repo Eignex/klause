@@ -539,16 +539,15 @@ internal fun FinitePipeline.solve(
     val componentOption = request.executionOptions.reader()[ExecutionOption.finiteComponentIncumbent] == true
     val componentOffer = if (componentOption && request.engine == FiniteEngine.BACKTRACK && request.cores == 1 &&
         request.shape.optimize && request.shape.localSearchObjective == null && !request.solutionSetSensitive &&
+        request.lpConfig.resolved(LpTechnique.BOUNDING) &&
         request.sourceControls == null && linearSource != null && invocation.source.witnessValidators.isEmpty()
     ) {
         val objective = preparation.objective
         val budget = request.presolveBudget
         val mapping = preparation.sourceMapping
         if (objective != null && budget != null && mapping?.guarantees?.objective == true) {
-            val childContext = LpSolveContext.finite(lpSolveContext.numericalDeductions ||
-                invocation.source.semantics.relaxesFeasibility)
-            val trial = FiniteComponentIncumbent(preparation.executableProblem(), objective, childContext, budget,
-                request.nodeBudget, request.randomSeed ?: 0L, stop)
+            val trial = FiniteComponentIncumbent(preparation.executableProblem(), objective, lpSolveContext, budget,
+                request.nodeBudget, request.randomSeed ?: 0L, stop.includingStop(request.presolveCancellation))
             trial.offer { sample, token ->
                 token.charge(2L * sample.numIntVars + mapping.stages.sumOf { it.rebuild.steps.size.toLong() })
                 if (token()) return@offer false
