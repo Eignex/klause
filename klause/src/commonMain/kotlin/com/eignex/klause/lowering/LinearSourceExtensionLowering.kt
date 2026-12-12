@@ -28,8 +28,11 @@ internal fun LinearSourceExtension.auxiliaryReals(tolerance: LinearExtensionTole
     else -> 0
 }
 
-internal fun LinearSourceExtension.auxiliaryBooleans(tolerance: LinearExtensionTolerance): Int =
-    if (this is LinearSourceExtension.NonzeroCount && !tolerance.unrestrictedValue) operands.size * 2 else 0
+internal fun LinearSourceExtension.auxiliaryBooleans(tolerance: LinearExtensionTolerance): Int = when (this) {
+    is LinearSourceExtension.NonzeroCount -> if (tolerance.unrestrictedValue) 0 else operands.size * 2
+    is LinearSourceExtension.Logical -> auxiliaryBooleans()
+    else -> 0
+}
 
 internal fun LinearSourceExtension.selectors(tolerance: LinearExtensionTolerance): Int = when (this) {
     is LinearSourceExtension.OrderedSet -> when {
@@ -50,7 +53,7 @@ internal fun LinearSourceExtension.selectors(tolerance: LinearExtensionTolerance
     else operands.size * 2 + tolerance.valueBandSelectors
     is LinearSourceExtension.NonzeroCount -> if (tolerance.unrestrictedValue) 0
     else operands.size * 2 + tolerance.valueBandSelectors
-    is LinearSourceExtension.BooleanFold -> 0
+    is LinearSourceExtension.BooleanFold, is LinearSourceExtension.Logical -> 0
     is LinearSourceExtension.Piecewise -> segmentSelectors + tolerance.valueBandSelectors
 }
 
@@ -71,6 +74,7 @@ internal fun LinearSourceExtension.lower(
     is LinearSourceExtension.BooleanFold -> lowerBooleanFold(columns, factors, stop)
     is LinearSourceExtension.Piecewise -> lowerPiecewise(columns, factors, nextSelector, nextReal, tolerance, stop)
     is LinearSourceExtension.Complementarity -> lowerComplementarity(columns, factors, nextSelector, tolerance, stop)
+    is LinearSourceExtension.Logical -> lower(columns, factors, nextBoolean, stop)
 
     is LinearSourceExtension.SemiRange -> {
         stop.charge(1L)
@@ -110,14 +114,14 @@ private fun LinearSourceExtension.Complementarity.lowerComplementarity(
     if (tolerance.unrestrictedValue || (lower != null && lower == upper)) return true
     val bodyTerm = terms[body]
     val slack = tolerance.absolute
-    val interval = ExactLinearInterval.of(intArrayOf(bodyTerm), listOf(BigFraction.ONE), slack.negated(), slack)
     if (lower == null && upper == null) {
-        factors += interval
+        factors += ExactLinearInterval.of(intArrayOf(bodyTerm), listOf(BigFraction.ONE), slack.negated(), slack)
         return true
     }
     val choices = ArrayList<Int>(complementaritySelectors(tolerance))
     val stationary = nextSelector().also { choices += it }
-    factors += LinearIntervalIndicator(stationary, true, interval)
+    factors += enabledBound(stationary, true, bodyTerm, LinearOp.GE, slack.negated())
+    factors += enabledBound(stationary, true, bodyTerm, LinearOp.LE, slack)
     lower?.let {
         val selector = nextSelector().also { choices += it }
         factors += enabledBound(selector, true, terms[column], LinearOp.LE, tolerance.shift(it.fraction(), true))

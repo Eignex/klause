@@ -212,9 +212,10 @@ internal fun Problem.pipelineRoute(
     routePureRealToTheory: Boolean = true,
     allowExtremumSelectors: Boolean = true,
     numericalLp: Boolean = semantics.effective.feasibilityTolerance?.isExact == false,
+    routeLinearToTheory: Boolean = false,
 ): SourceProblemRoute = pipelineRouteObserved(
     objective, maximize, routePureRealToTheory, boundCancellation, onLpStats,
-    false,
+    routeLinearToTheory,
     projections.providers, projections, polynomialCancellation = polynomialCancellation,
     preparationCancellation = preparationCancellation,
     allowExtremumSelectors = allowExtremumSelectors,

@@ -1,5 +1,6 @@
 package com.eignex.klause.solver.pipeline
 
+import com.eignex.klause.ir.LinearSourceExtension
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.QuadraticSourceProblem
 import com.eignex.klause.ir.Term
@@ -33,16 +34,25 @@ internal fun prepareNumericalQuadraticSource(
     val objective = view.objective?.toLinearObjective()
     val prepared = PreparedLinearSource(view, objective, claimsCoverTolerance = false,
         acceptedObjectiveBound = null, quadratic = quadratic, functionReals = functionReals)
-    if (!view.model.finiteRowsSupported(exactIntegerRows = true)) {
-        return SourceRouteSelection(request, SourceProblemRoute.NativeFormula(null, TerminationReason.Unsupported),
-            stop, prepared)
+    val hasRealLogic = source.extensions.any { extension ->
+        extension is LinearSourceExtension.Logical &&
+            extension.hasRealComparison { !source.variableValues[it].integer }
     }
+    fun unsupportedRows() = SourceRouteSelection(
+        request, SourceProblemRoute.NativeFormula(null, TerminationReason.Unsupported), stop, prepared,
+    )
+    if (!hasRealLogic && !view.model.finiteRowsSupported(exactIntegerRows = true)) return unsupportedRows()
     val projections = request.providers.prepare(view.model)
+    // The open numerical lane can find an interior point for a strict real comparison.
     val route = view.model.pipelineRoute(
         projections, objective, source.objective?.sense == ObjectiveSense.MAXIMIZE,
         request.boundCancellation or stop, stop,
-        onLpStats = onLpStats, routePureRealToTheory = false, numericalLp = true,
+        onLpStats = onLpStats, routePureRealToTheory = hasRealLogic, numericalLp = true,
+        routeLinearToTheory = hasRealLogic,
     )
     if (stop()) return interrupted()
+    if (hasRealLogic && route is SourceProblemRoute.Finite &&
+        !view.model.finiteRowsSupported(exactIntegerRows = true)
+    ) return unsupportedRows()
     return SourceRouteSelection(request, prepared.bind(route), stop, prepared)
 }

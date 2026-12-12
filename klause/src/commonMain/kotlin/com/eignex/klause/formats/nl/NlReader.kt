@@ -7,12 +7,14 @@ import com.eignex.klause.ir.LinearSourceRow
 import com.eignex.klause.ir.LinearSourceTerm
 import com.eignex.klause.ir.LinearSourceVariable
 import com.eignex.klause.ir.ObjectiveSense
+import com.eignex.klause.ir.PolynomialDistinct
 import com.eignex.klause.ir.PolynomialExpression
 import com.eignex.klause.ir.PolynomialRealFormula
 import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.lowering.FunctionSourceLowering
 import com.eignex.klause.lowering.PolynomialConditional
 import com.eignex.klause.lowering.PolynomialRealLowering
+import com.eignex.klause.lowering.PolynomialRealLowering.Companion.and
 import com.eignex.klause.lowering.PolynomialRealLowering.Companion.constant
 import com.eignex.util.numbers.BigFraction
 
@@ -23,7 +25,7 @@ internal class NlReader(
 ) {
     private val exact = !semantics.relaxesFeasibility
     private val bodies = HashMap<Int, NlExpressionValue.Number>()
-    private val logical = HashMap<Int, PolynomialRealFormula>()
+    private val logical = HashMap<Int, NlExpressionValue.Condition>()
     private val common = LinkedHashMap<Int, NlExpressionValue.Number>()
     private val commonLimit = header.variables + header.commonExpressions
     private val conditionals = ArrayList<PolynomialConditional>()
@@ -119,7 +121,13 @@ internal class NlReader(
         binaryColumns: Set<Int>,
         bounds: List<NlBounds>,
     ): AmplNlModel {
-        if (logical.isNotEmpty()) nlFormatError("logical rows require zero feasibility tolerance")
+        val logicalRows = logical.entries.sortedBy { it.key }.map { (_, row) ->
+            if (row.domain != PolynomialRealFormula.Constant(true)) {
+                nlFormatError("guarded logical row domains require zero feasibility tolerance")
+            }
+            validateNumericalLogic(row.formula)
+            row.formula
+        }
         val definitions = common.mapValues { (_, definition) -> definition.numericalPolynomial() }
         val constrainedBodies = LinkedHashMap<Int, NlNumericalExpression>()
         val complementaryRows = LinkedHashMap<Int, NlComplementarity>()
@@ -132,9 +140,33 @@ internal class NlReader(
         }
         val affineCost = objectiveSense?.let { LinearSourceObjective(gradient.orEmpty(), sense = it) }
         val affine = LinearSourceProblem(declarations, rows, affineCost, semantics, binaryColumns)
-        val source = NlNumericalPolynomialSource(affine, definitions, constrainedBodies, complementaryRows,
+        val source = NlNumericalPolynomialSource(affine, definitions, constrainedBodies, complementaryRows, logicalRows,
             objectiveExpression?.numericalPolynomial())
         return AmplNlModel(source, declarations.size, objective = null, sense = objectiveSense)
+    }
+
+    private fun validateNumericalLogic(formula: PolynomialRealFormula) {
+        val work = ArrayDeque<PolynomialRealFormula>()
+        val visited = HashSet<PolynomialRealFormula>()
+        val operands = ArrayList<PolynomialExpression>()
+        work.addLast(formula)
+        while (work.isNotEmpty()) {
+            val node = work.removeLast()
+            if (!visited.add(node)) continue
+            when (node) {
+                is PolynomialRealFormula.Constant -> Unit
+                is PolynomialRealFormula.Not -> work.addLast(node.operand)
+                is PolynomialRealFormula.And -> work.addAll(node.operands)
+                is PolynomialRealFormula.Or -> work.addAll(node.operands)
+                is PolynomialRealFormula.Atom -> {
+                    operands += node.left
+                    operands += node.right
+                }
+                is PolynomialDistinct -> operands += node.operands
+                else -> nlFormatError("unsupported numerical logical row")
+            }
+        }
+        validateNumericalCoordinates(operands, emptyList())
     }
 
     private fun NlExpressionValue.Number.numericalPolynomial(): NlNumericalExpression {
@@ -157,20 +189,20 @@ internal class NlReader(
             domains.addAll(current.operands.asReversed())
         }
         if (conditionals.isNotEmpty() || functions.hasFunctions || definitions.isNotEmpty()) {
-            validateNumericalCoordinates(expression, definitions)
+            validateNumericalCoordinates(listOf(expression), definitions)
         }
         return NlNumericalExpression(expression, definitions)
     }
 
     private fun validateNumericalCoordinates(
-        expression: PolynomialExpression,
+        expressions: List<PolynomialExpression>,
         definitions: List<NlNumericalDefinition>,
     ) {
         val work = ArrayDeque<PolynomialExpression>()
         val visited = HashSet<PolynomialExpression>()
         val defined = definitions.mapTo(HashSet()) { it.id }
         for (definition in definitions) work.addAll(definition.operands)
-        work.addLast(expression)
+        work.addAll(expressions)
         while (work.isNotEmpty()) {
             val node = work.removeLast()
             if (!visited.add(node)) continue
@@ -237,7 +269,9 @@ internal class NlReader(
             val body = combineNlTerms(expression?.expression ?: constant(BigFraction.ZERO), jacobian[index].orEmpty())
             model.addRow(body, range)
         }
-        logical.entries.sortedBy { it.key }.forEach { (_, formula) -> model.addLogical(formula) }
+        logical.entries.sortedBy { it.key }.forEach { (_, row) ->
+            model.addLogical(and(listOf(row.domain, row.formula)))
+        }
         val objective = objectiveExpression?.let {
             model.addLogical(it.domain)
             combineNlTerms(it.expression, gradient.orEmpty())

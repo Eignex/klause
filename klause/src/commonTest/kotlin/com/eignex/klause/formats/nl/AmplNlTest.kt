@@ -12,11 +12,14 @@ import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.pipeline.ExecutionOperation
 import com.eignex.klause.solver.pipeline.FiniteEngine
+import com.eignex.klause.solver.pipeline.LinearSourceConclusion
 import com.eignex.klause.solver.pipeline.PreparedLinearSource
 import com.eignex.klause.solver.pipeline.SourceAttachment
+import com.eignex.klause.solver.pipeline.SourceExecutionRequest
 import com.eignex.klause.solver.pipeline.SourceSetup
 import com.eignex.klause.solver.pipeline.SourceSetupRequest
 import com.eignex.klause.solver.pipeline.check
+import com.eignex.klause.solver.pipeline.execute
 import com.eignex.klause.solver.validation.LinearSourceCheck
 import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
@@ -32,6 +35,118 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class AmplNlTest {
+    @Test
+    fun `a numerical logical row should compare real operands without feasibility slack`() {
+        val source = prepareNumericalSource(AmplNl.parse(
+            logicalModel("o20\no29\nv0\nn0\no24\nv0\nn-1"),
+            SemanticOverrides(feasibilityTolerance = SourceTolerance(absolute = ofLong(1))),
+        ))
+        val negative = Sample(booleanArrayOf(), longArrayOf(), doubleArrayOf(-0.03125))
+        val positive = Sample(booleanArrayOf(), longArrayOf(), doubleArrayOf(0.03125))
+
+        assertEquals(LinearSourceCheck.Rejected, source.check(negative, ExecutionControl.Never))
+        assertIs<LinearSourceCheck.Accepted>(source.check(positive, ExecutionControl.Never))
+    }
+
+    @Test
+    fun `a numerical logical row should find a witness for a strict decimal comparison`() {
+        val result = solveNumericalSource(logicalModel("o29\nv0\nn0.1", "0 1 2"))
+
+        assertEquals(LinearSourceConclusion.SATISFIABLE, result)
+    }
+
+    @Test
+    fun `a numerical real comparison should compose with discrete distinctness`() {
+        val text = """
+            g3 1 1 0
+             3 0 0 0 0 2
+             0 0
+             0 0
+             3 0 0
+             0 0 0 1
+             0 0 0 2 0
+             0 0
+             0 0
+             0 0 0 0 0
+            L0
+            o29
+            v0
+            n0.1
+            L1
+            o74
+            2
+            v1
+            v2
+            b
+            0 1 2
+            0 0 1
+            0 0 1
+        """.trimIndent()
+
+        val result = solveNumericalSource(text)
+
+        assertEquals(LinearSourceConclusion.SATISFIABLE, result)
+    }
+
+    @Test
+    fun `a numerical real comparison should compose with bounded complementarity`() {
+        val text = """
+            g3 1 1 0
+             1 1 0 0 0 1
+             0 0 1 0 0 0
+             0 0
+             1 0 0
+             0 0 0 1
+             0 0 0 0 0
+             0 0
+             0 0
+             0 0 0 0 0
+            C0
+            n0
+            L0
+            o29
+            v0
+            n0.1
+            r
+            5 3 1
+            b
+            0 1 2
+        """.trimIndent()
+
+        val result = solveNumericalSource(text)
+
+        assertEquals(LinearSourceConclusion.SATISFIABLE, result)
+    }
+
+    private fun solveNumericalSource(text: String): LinearSourceConclusion? {
+        val source = assertNotNull(AmplNl.parse(text).toNumericalPolynomialSource())
+        val invocation = SourceSetup.prepare(SourceSetupRequest(
+            SourceAttachment(source, ProblemSettings()), ExecutionOperation.SATISFY, FiniteEngine.BACKTRACK,
+        ))
+        return SourceSetup.execute(SourceExecutionRequest(invocation)).linearSource?.conclusion
+    }
+
+    @Test
+    fun `a numerical logical row should reject an undefined operand domain`() {
+        assertFailsWith<AmplNlFormatException> {
+            AmplNl.parse(logicalModel("o22\no39\nn-1\nn0"))
+        }
+    }
+
+    private fun logicalModel(body: String, bound: String = "0 -2 2"): String = """
+        g3 1 1 0
+         1 0 0 0 0 1
+         0 0
+         0 0
+         1 0 0
+         0 0 0 1
+         0 0 0 0 0
+         0 0
+         0 0
+         0 0 0 0 0
+        L0
+    """.trimIndent() + "\n$body\nb\n$bound\n"
+
     @Test
     fun `an exact complementarity row should accept coincident variable bounds`() {
         val text = """

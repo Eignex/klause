@@ -6,6 +6,7 @@ import com.eignex.klause.ir.LinearSourceProblem
 import com.eignex.klause.ir.LinearSourceRow
 import com.eignex.klause.ir.LinearSourceTerm
 import com.eignex.klause.ir.PolynomialExpression
+import com.eignex.klause.ir.PolynomialRealFormula
 import com.eignex.klause.ir.QuadraticSourceProblem
 import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceSemanticsOwner
@@ -13,6 +14,7 @@ import com.eignex.klause.lowering.PolynomialQuadraticLifting
 import com.eignex.klause.lowering.PolynomialRealLowering.Companion.constant
 import com.eignex.klause.lowering.PolynomialSourceInterrupted
 import com.eignex.klause.lowering.QuadraticSourceBuilder
+import com.eignex.klause.lowering.liftLogicalSource
 import com.eignex.klause.lowering.polynomialSourceCheckpoint
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
@@ -22,11 +24,13 @@ internal class NlNumericalPolynomialSource(
     definitions: Map<Int, NlNumericalExpression>,
     bodies: Map<Int, NlNumericalExpression>,
     complementaryRows: Map<Int, NlComplementarity>,
+    logicalRows: List<PolynomialRealFormula>,
     private val objective: NlNumericalExpression?,
 ) : SourceSemanticsOwner {
     private val definitions = definitions.toMap()
     private val bodies = bodies.toMap()
     private val complementaryRows = complementaryRows.toMap()
+    private val logicalRows = logicalRows.toList()
     override val semantics get() = source.semantics
 
     fun capture(stop: ExecutionControl): QuadraticSourceProblem? = try {
@@ -62,7 +66,10 @@ internal class NlNumericalPolynomialSource(
             return capture(combineNlTerms(number.expression, terms))
         }
         for ((id, definition) in definitions) captured[id] = lifting.coordinate(captureNumber(definition))
-        val extensions = ArrayList<LinearSourceExtension>(complementaryRows.size)
+        val extensions = ArrayList<LinearSourceExtension>()
+        extensions += logicalRows.liftLogicalSource(
+            ::capture, { it >= declared || !source.variableValues[it].integer }, stop,
+        )
         val rows = source.rowValues.mapIndexed { index, row ->
             stop.polynomialSourceCheckpoint(1L + row.termValues.size)
             val body = bodies[index]

@@ -16,6 +16,11 @@ internal fun LinearSourceProblem.extensionViolation(
     for (extension in extensions) {
         if (stopped()) return null
         val missed = when (extension) {
+            is LinearSourceExtension.Logical -> {
+                if (!extension.holds(values, stopped = stopped)) return null
+                BigFraction.ZERO
+            }
+
             is LinearSourceExtension.OrderedSet -> {
                 val miss = extension.requiredZeroSlack({ values[it].magnitude() }, stopped) ?: return null
                 if (miss > absolute) return null
@@ -129,6 +134,8 @@ internal fun LinearSourceProblem.extensionsPermitRecession(
     return extensions.all { extension ->
         if (stopped()) return false
         when (extension) {
+            is LinearSourceExtension.Logical -> extension.holds(base, direction, ::stopped)
+
             is LinearSourceExtension.OrderedSet -> {
                 val miss = extension.requiredZeroSlack({ column ->
                     if (direction[column].isZero && base[column].magnitude() <= zeroSlack) BigFraction.ZERO
