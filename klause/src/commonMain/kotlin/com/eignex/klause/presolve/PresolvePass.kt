@@ -253,8 +253,6 @@ enum class PresolvePass(
         preservesSolutionSet = false,
         autoEligible = true,
     ) {
-        override val usesSourceOccurrences: Boolean get() = true
-
         override fun applySource(problem: Problem, ctx: PresolveContext) = Presolve.foldSourceComparisonClauses(
             problem, ctx.objectiveBoolVars, ctx.cancellation, ctx.keepBinaryComparisons, ctx.objectiveIntVars,
         )
@@ -262,11 +260,14 @@ enum class PresolvePass(
         override fun applyIndexedSource(
             problem: Problem,
             ctx: PresolveContext,
-            occurrences: PresolveOccurrenceIndex,
-        ) = Presolve.foldSourceComparisonClauses(
-            problem, ctx.objectiveBoolVars, ctx.cancellation, ctx.keepBinaryComparisons, ctx.objectiveIntVars,
-            occurrences,
-        )
+            occurrences: () -> PresolveOccurrenceIndex?,
+        ): SourceDelta {
+            val index = occurrences() ?: return SourceDelta()
+            return Presolve.foldSourceComparisonClauses(
+                problem, ctx.objectiveBoolVars, ctx.cancellation, ctx.keepBinaryComparisons, ctx.objectiveIntVars,
+                index,
+            )
+        }
 
         // Root propagation fixes columns the declarations leave free, and a fixed column is what lets a
         // multi-term row reduce to a single-variable comparison.
@@ -318,8 +319,6 @@ enum class PresolvePass(
         preservesSolutionSet = false,
         autoEligible = true,
     ) {
-        override val usesSourceOccurrences: Boolean get() = true
-
         override fun applySource(problem: Problem, ctx: PresolveContext) =
             Presolve.projectSourceSingletonInequalities(problem, ctx.objectiveIntVars, ctx.cancellation)
 
@@ -331,8 +330,11 @@ enum class PresolvePass(
         override fun applyIndexedSource(
             problem: Problem,
             ctx: PresolveContext,
-            occurrences: PresolveOccurrenceIndex,
-        ) = Presolve.projectSourceSingletonInequalities(problem, ctx.objectiveIntVars, ctx.cancellation, occurrences)
+            occurrences: () -> PresolveOccurrenceIndex?,
+        ): SourceDelta {
+            val index = occurrences() ?: return SourceDelta()
+            return Presolve.projectSourceSingletonInequalities(problem, ctx.objectiveIntVars, ctx.cancellation, index)
+        }
 
         override fun applyIncremental(
             problem: BakedProblem,
@@ -425,10 +427,26 @@ enum class PresolvePass(
                 problem, ctx.objectiveIntCoeffs, ctx.objectiveBoolCoeffs, ctx.cancellation,
             )
 
+        override fun applyIndexedSource(
+            problem: Problem,
+            ctx: PresolveContext,
+            occurrences: () -> PresolveOccurrenceIndex?,
+        ) = DominatedVariables.fixDominatedSourceVariables(
+            problem, ctx.objectiveIntCoeffs, ctx.objectiveBoolCoeffs, ctx.cancellation, occurrences,
+        )
+
         // The finite lane pins into root-propagated domains, which are narrower than the model states,
         // so it fixes columns the declaration alone leaves too wide.
         override fun applyFinite(problem: BakedProblem, ctx: PresolveContext) =
             Presolve.fixDominatedVariables(problem, ctx.objectiveIntCoeffs, ctx.objectiveBoolCoeffs, ctx.cancellation)
+
+        override fun applyIncremental(
+            problem: BakedProblem,
+            ctx: PresolveContext,
+            occurrences: PresolveOccurrenceIndex,
+        ) = DominatedVariables.fixDominatedVariables(
+            problem, ctx.objectiveIntCoeffs, ctx.objectiveBoolCoeffs, ctx.cancellation, occurrences,
+        )
     },
 
     /** Strict-cost replacement across every unconditional ground Table reading a coordinate. */
@@ -698,12 +716,10 @@ enum class PresolvePass(
         occurrences: PresolveOccurrenceIndex,
     ): PassDelta = applyFinite(problem, ctx)
 
-    internal open val usesSourceOccurrences: Boolean get() = false
-
     internal open fun applyIndexedSource(
         problem: Problem,
         ctx: PresolveContext,
-        occurrences: PresolveOccurrenceIndex,
+        occurrences: () -> PresolveOccurrenceIndex?,
     ): SourceDelta = applySource(problem, ctx)
 
     /** Where a pass runs. */
