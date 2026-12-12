@@ -68,6 +68,7 @@ internal object RedundantConstraints {
         val memo = incremental?.memo ?: SubsumeMemo()
         val quick = memo.reconcile(problem, incremental, cancellation) ?: return PassDelta()
         if (quick.infeasible || problem.impliedFactorMask != null) return quick
+        if (!memo.hasNonClauses && problem.numIntVars == 0) return quick
         val retained = if (quick.droppedIndices.isEmpty()) problem.factors.asList() else {
             val removed = IntHashSet()
             for (index in quick.droppedIndices) removed.add(index)
@@ -79,7 +80,7 @@ internal object RedundantConstraints {
         val afterCliques = if (exact && packedCoordinates && problem.numBoolVars > 0) {
             dropCliqueImpliedKnapsacks(afterSubsets, cancellation)
         } else afterSubsets
-        val survivors = afterCliques.filterVacuousGlobals(ranges)
+        val survivors = if (problem.numIntVars > 0) afterCliques.filterVacuousGlobals(ranges) else afterCliques
         if (retained.size == survivors.size) return quick
 
         val dropped = IntArrayList(problem.factors.size - survivors.size)
@@ -102,6 +103,8 @@ internal object RedundantConstraints {
 
     internal class SubsumeMemo(private val linearOnly: Boolean = false) : SubsumeState {
         val subsets = SubsetDomination()
+        var hasNonClauses = false
+            private set
 
         private val duplicateBuckets = MutableLongObjectMap<DuplicateGroup>()
         private val parallelBuckets = MutableLongObjectMap<RowGroup>()
@@ -167,12 +170,18 @@ internal object RedundantConstraints {
             exactDiscrete = discrete
             exactReal = real
             packedCoordinates = packed
+            hasNonClauses = false
             invalid = false
         }
 
         private fun register(id: Int, factor: Factor, scan: ScanMeter) {
             visit(scan)
-            val form = if (factor is Clause) null else factor.linearForm
+            if (factor is Clause) {
+                registerOnlyDuplicate(id, factor, scan)
+                return
+            }
+            hasNonClauses = true
+            val form = factor.linearForm
             // Nominal scaling, division and intersection can change the accepted set under source slack.
             if (form != null && (!exactDiscrete || (!exactReal && factor.variables.reals.isNotEmpty()))) return
             if (form == null || form is LinearForm.Disjunction ||
@@ -190,7 +199,7 @@ internal object RedundantConstraints {
                     return
                 }
                 val group = rowGroup(parallel, scan)
-                offer(group, id, SingleRowOffer(parallel))
+                offer(group, id, parallel)
                 if (trackOccurrences) occurrences.put(id, listOf(group))
                 return
             }
@@ -227,7 +236,7 @@ internal object RedundantConstraints {
             }
         }
 
-        private fun offer(group: RowGroup, id: Int, offer: RowOffer) {
+        private fun offer(group: RowGroup, id: Int, offer: ParallelOffer) {
             group.register(id, offer)
             if (group.hasPeers || offer.emptyInterval) dirtyGroups.add(group)
         }
@@ -413,23 +422,10 @@ internal object RedundantConstraints {
         }
     }
 
-    private sealed interface RowOffer {
-        val interval: ParallelInterval
-        val droppable: Boolean
-        val emptyInterval: Boolean
-    }
-
-    private class SingleRowOffer(private val row: ParallelRow) : RowOffer {
-        private var computed: ParallelInterval? = null
-        override val droppable get() = true
-        override val emptyInterval get() = row.emptyInterval
-        override val interval get() = computed ?: row.interval.also { computed = it }
-    }
-
     private class CombinedRowOffer(
         override val interval: ParallelInterval,
         override val droppable: Boolean,
-    ) : RowOffer {
+    ) : ParallelOffer {
         override val emptyInterval get() = interval.infeasible
     }
 
@@ -437,7 +433,7 @@ internal object RedundantConstraints {
         override val hash: Long,
         val vector: ParallelRow,
         override var next: RowGroup?,
-    ) : Members<RowOffer>(), CollisionLink<RowGroup> {
+    ) : Members<ParallelOffer>(), CollisionLink<RowGroup> {
         override fun resolve(dropped: IntHashSet, added: MutableList<Factor>, scan: ScanMeter): Boolean {
             single?.let { return !it.emptyInterval }
             var lower: ParallelSide? = null

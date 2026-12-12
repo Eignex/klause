@@ -53,9 +53,17 @@ internal data class ParallelInterval(val lower: ParallelSide?, val upper: Parall
     }
 }
 
-internal sealed class ParallelRow(val size: Int, private val indexedHash: Long = 0L) {
-    abstract val interval: ParallelInterval
-    abstract val emptyInterval: Boolean
+internal interface ParallelOffer {
+    val interval: ParallelInterval
+    val emptyInterval: Boolean
+    val droppable: Boolean
+}
+
+internal sealed class ParallelRow(val size: Int, private val indexedHash: Long = 0L) : ParallelOffer {
+    private var computedInterval: ParallelInterval? = null
+    final override val interval get() = computedInterval ?: normalizeInterval().also { computedInterval = it }
+    final override val droppable get() = true
+    protected abstract fun normalizeInterval(): ParallelInterval
     abstract fun ref(index: Int): Int
     abstract fun coefficient(index: Int): BigFraction
 
@@ -160,7 +168,7 @@ internal sealed class ParallelRow(val size: Int, private val indexedHash: Long =
         override fun coefficient(index: Int): BigFraction = BigFraction.ofLong(longCoeff(index))
         override fun coefficientHash(index: Int): Long = longCoeff(index)
         override val emptyInterval get() = row.relation == LinearOp.EQ && constants.bound % divisor != 0L
-        override val interval get() = compactInterval(row, constants.bound, divisor)
+        override fun normalizeInterval() = compactInterval(row, constants.bound, divisor)
     }
 
     private class IntegralVector(val row: LinearRow, val constants: IntegralConstants, val divisor: BigInt) :
@@ -169,7 +177,7 @@ internal sealed class ParallelRow(val size: Int, private val indexedHash: Long =
         override fun coefficient(index: Int): BigFraction =
             BigFraction.of(constants.exactCoeff(index) / divisor, BIG_ONE)
         override val emptyInterval get() = row.relation == LinearOp.EQ && interval.infeasible
-        override val interval get() = normalize(row, BigFraction.of(constants.exactBound, divisor),
+        override fun normalizeInterval() = normalize(row, BigFraction.of(constants.exactBound, divisor),
             divisor.signum() < 0, discrete = true)
     }
 
@@ -177,16 +185,17 @@ internal sealed class ParallelRow(val size: Int, private val indexedHash: Long =
         override fun ref(index: Int): Int = row.ref(index)
         override fun coefficient(index: Int): BigFraction = exactCoeff(row, index) * scale
         override val emptyInterval get() = row.relation == LinearOp.EQ && row.strict
-        override val interval get() = normalize(row, exactBound(row) * scale, scale.signum() < 0, discrete = false)
+        override fun normalizeInterval() = normalize(row, exactBound(row) * scale, scale.signum() < 0, discrete = false)
     }
 
     private class OwnedVector(
         private val terms: List<Pair<Int, BigFraction>>,
-        override val interval: ParallelInterval,
+        private val normalized: ParallelInterval,
     ) : ParallelRow(terms.size) {
         override fun ref(index: Int): Int = terms[index].first
         override fun coefficient(index: Int): BigFraction = terms[index].second
-        override val emptyInterval get() = interval.infeasible
+        override val emptyInterval get() = normalized.infeasible
+        override fun normalizeInterval() = normalized
     }
 
     companion object {
