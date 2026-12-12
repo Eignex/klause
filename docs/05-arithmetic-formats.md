@@ -150,9 +150,10 @@ With a positive feasibility tolerance, polynomial expressions, quotients,
 extrema, complementarity and common definitions use shared quadratic lifting
 and float LP decisions. An evaluated quotient introduces a hard reciprocal
 relation that excludes a zero divisor. Minimum, maximum, absolute value and
-the positive part of a difference use hard extremum links. Source row sides
-receive the configured tolerance. Witness checks evaluate the hard definitions from the reported
-variables and check the original rows and objective. Complementarity chooses
+the positive part of a difference use hard extremum links. Piecewise-linear
+terms use those links and keep their zero anchor. Source row sides receive
+the configured tolerance. Witness checks evaluate the hard definitions from
+the reported variables and check the original rows and objective. Complementarity chooses
 an active variable bound with the corresponding body sign or a zero body.
 It uses the declaration tolerance at an endpoint and checks the body in its
 own units. Logical rows, conditionals, analytic functions and other guarded domains

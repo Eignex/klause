@@ -157,6 +157,14 @@ class AmplNlTest {
         assertEquals(LinearSourceCheck.Rejected, source.check(point, ExecutionControl.Never))
     }
 
+    @Test
+    fun `a numerical piecewise term should preserve the zero anchor across a negative breakpoint`() {
+        val source = prepareExpression("o64\n2\ns1\nn-1\ns3\nv0", row = "4 -4", bound = "4 -2")
+        val point = Sample(booleanArrayOf(), longArrayOf(), doubleArrayOf(-2.0))
+
+        assertIs<LinearSourceCheck.Accepted>(source.check(point, ExecutionControl.Never))
+    }
+
     private fun prepareExpression(body: String, row: String, bound: String): PreparedLinearSource {
         val header = """
             g3 1 1 0

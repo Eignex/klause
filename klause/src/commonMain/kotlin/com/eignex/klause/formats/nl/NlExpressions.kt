@@ -126,6 +126,7 @@ internal class NlExpressions(
         38 -> tangent(frame.values.single())
         39 -> squareRoot(frame.values.single())
         42, 43 -> logarithm(frame.values.single(), baseTen = frame.opcode == 42)
+        64 -> piecewise(frame)
         20, 21, 22, 23, 24, 28, 29, 30, 34, 62, 63, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75 ->
             NlExpressionValue.Condition(logical(frame), logicalDomain(frame))
         else -> NlExpressionValue.Number(numeric(frame), frame.eagerDomain())
@@ -156,7 +157,6 @@ internal class NlExpressions(
                 })
             }
 
-            64 -> piecewise(frame)
             82 -> power(number(0), 2)
 
             else -> frame.line.error("unsupported numeric NL operation ${frame.opcode}")
@@ -316,7 +316,7 @@ internal class NlExpressions(
         return divide(log, function(TranscendentalFunction.LOG, constant(BigFraction.ofLong(10L))), domain)
     }
 
-    private fun piecewise(frame: Frame): PolynomialExpression {
+    private fun piecewise(frame: Frame): NlExpressionValue.Number {
         val input = frame.values.last().number() as? PolynomialExpression.Variable
             ?: frame.line.error("NL piecewise-linear terms require a variable operand")
         fun coefficient(index: Int): BigFraction = rational(frame.values[index].number())
@@ -324,6 +324,7 @@ internal class NlExpressions(
         var previousSlope = coefficient(0)
         var previousBreak: BigFraction? = null
         val terms = ArrayList<PolynomialExpression>()
+        val domains = arrayListOf(frame.eagerDomain())
         terms += product(listOf(constant(previousSlope), input))
         for (index in 1 until frame.values.lastIndex step 2) {
             val breakpoint = coefficient(index)
@@ -332,13 +333,15 @@ internal class NlExpressions(
             }
             val slope = coefficient(index + 1)
             val difference = sum(listOf(input, constant(breakpoint.negated())))
-            val hinge = conditionalExtremum(difference, ZERO, maximum = true)
+            val hinge = extremum(listOf(difference, ZERO), TRUE, maximum = true)
+            domains += hinge.domain
             val atZero = if (breakpoint.signum() < 0) breakpoint.negated() else BigFraction.ZERO
-            terms += product(listOf(constant(slope - previousSlope), sum(listOf(hinge, constant(atZero.negated())))))
+            val offset = sum(listOf(hinge.expression, constant(atZero.negated())))
+            terms += product(listOf(constant(slope - previousSlope), offset))
             previousSlope = slope
             previousBreak = breakpoint
         }
-        return sum(terms)
+        return NlExpressionValue.Number(sum(terms), and(domains))
     }
 
     private fun extremum(frame: Frame): NlExpressionValue.Number {
@@ -348,8 +351,14 @@ internal class NlExpressions(
             15 -> listOf(arguments.single(), negate(arguments.single()))
             else -> arguments
         }
-        val domain = frame.eagerDomain()
-        val maximum = frame.opcode != 11
+        return extremum(operands, frame.eagerDomain(), maximum = frame.opcode != 11)
+    }
+
+    private fun extremum(
+        operands: List<PolynomialExpression>,
+        domain: PolynomialRealFormula,
+        maximum: Boolean,
+    ): NlExpressionValue.Number {
         if (exact || operands.size == 1) {
             val value = operands.reduce { left, right -> conditionalExtremum(left, right, maximum) }
             return NlExpressionValue.Number(value, domain)
