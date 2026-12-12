@@ -489,8 +489,9 @@ internal fun FinitePipeline.solve(
         traceMapping.target === preparation.problem
     ) {
         traceMapping.retainedCoordinates()?.let { retained ->
-            val columns = traceView.columns.mapIndexedNotNull { index, term ->
-                if (Term.isReal(term)) return@mapIndexedNotNull null
+            val columns = traceView.columns.indices.mapNotNull { index ->
+                val term = traceView.columns[index]
+                if (Term.isReal(term)) return@mapNotNull null
                 val target = retained.int(Term.intVar(term))
                 if (target < 0) null else "$target=${traceView.source.variableValues[index].name}"
             }
