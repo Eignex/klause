@@ -55,8 +55,12 @@ internal class FiniteComponentIncumbent(
     private val nodeAllowance = minOf(callerNodes?.decisionsLeft()?.div(2L) ?: NODE_LIMIT, NODE_LIMIT)
     private var usedNodes = 0L
     private var completed = 0L
+    private var improved = 0L
 
-    fun offer(checkSource: (Sample, ExecutionControl) -> Boolean): FiniteComponentOffer? {
+    fun offer(
+        incumbent: Sample? = null,
+        checkSource: (Sample, ExecutionControl) -> Boolean,
+    ): FiniteComponentOffer? {
         val width = boolCount.toLong() + problem.numIntVars
         if (width > Int.MAX_VALUE || problem.numRealVars != 0 || problem.intBounds.hasOpenSides ||
             problem.factorProjections?.nativePropagation == false ||
@@ -71,16 +75,20 @@ internal class FiniteComponentIncumbent(
             { problem.presolveSize() }, null) { observation ->
             val split = partition(width.toInt(), token) ?: return@observe null
             val point = try {
-                if (split.blocks.size >= 2 && !split.dominant) complete(split, width.toInt(), token) else {
-                    observation?.outcome = PresolveInvocationOutcome.ELIGIBILITY_SKIP
-                    null
+                when {
+                    split.blocks.size < 2 || split.dominant -> {
+                        observation?.outcome = PresolveInvocationOutcome.ELIGIBILITY_SKIP
+                        null
+                    }
+                    incumbent != null -> improve(split, width.toInt(), incumbent, token)
+                    else -> complete(split, width.toInt(), token)
                 }
             } catch (failure: CancellationException) {
                 if (!token()) throw failure
                 null
             }
             observation?.structuralImpact = mapOf("blocks" to split.blocks.size.toLong(),
-                "completedBlocks" to completed, "nodes" to usedNodes,
+                "completedBlocks" to completed, "improvedBlocks" to improved, "nodes" to usedNodes,
                 "dominantBlock" to if (split.dominant) 1L else 0L,
                 "numericalLp" to if (context.numericalDeductions) 1L else 0L)
             if (point == null || token()) return@observe null
@@ -232,6 +240,49 @@ internal class FiniteComponentIncumbent(
 
     private class BlockPoint(val block: Block, val objective: LinearObjective, val point: Sample)
 
+    private fun improve(split: Partition, width: Int, incumbent: Sample, token: ExecutionControl): Sample? {
+        token.charge(4L * width)
+        if (token()) return null
+        val bools = BooleanArray(boolCount, incumbent::boolValue)
+        val ints = LongArray(problem.numIntVars, incumbent::intValue)
+        val initialScore = objective.evaluateExact(incumbent)
+        var score = initialScore
+        val nodes = callerNodes?.trackedChild(nodeAllowance) ?: NodeBudget(nodeAllowance)
+        val decisionLedger = callerNodes ?: nodes
+        // A joined point still needs space for prepared and original-source validation.
+        val searchToken = budget.sliceWithoutStopObservation((token.admission?.quotaAvailable ?: 0L) / 2L) or token
+        for ((index, factors) in split.blocks.withIndex()) {
+            val remaining = split.blocks.size - index
+            val decisions = nodes.decisionsLeft() / remaining
+            if (decisions <= 0L || searchToken()) break
+            val block = restrict(factors, split.fixedBools, width, searchToken) ?: break
+            token.charge(6L * (block.bools.size.toLong() + block.ints.size))
+            if (searchToken() || !budget.payRootConstruction(block.model, searchToken)) break
+            val work = remainingSearchWork(searchToken, remaining)
+            if (work <= 0L || searchToken()) break
+            val objective = localObjective(block, split.fixedBools)
+            val seed = Sample(BooleanArray(block.bools.size) { bools[block.bools[it]] },
+                LongArray(block.ints.size) { ints[block.ints[it]] })
+            val seedScore = objective.evaluateExact(seed)
+            val childNodes = nodes.trackedChild(decisions)
+            val point = openSearch(block.model, objective, childNodes, searchToken, seed).use { search ->
+                val child = OpenBlock(block, objective, childNodes, search)
+                runBlock(child, work, decisions, searchToken, token, decisionLedger)
+                child.point
+            } ?: continue
+            val delta = objective.evaluateExact(point) - seedScore
+            completed++
+            if (delta >= BigFraction.ZERO) continue
+            improved++
+            score += delta
+            block.bools.forEachIndexed { local, column -> bools[column] = point.boolValue(local) }
+            block.ints.forEachIndexed { local, column -> ints[column] = point.intValue(local) }
+        }
+        if (score >= initialScore || token()) return null
+        val point = Sample(bools, ints)
+        return point.takeIf { objective.evaluateExact(it) == score }
+    }
+
     private class OpenBlock(
         val block: Block,
         val objective: LinearObjective,
@@ -374,10 +425,11 @@ internal class FiniteComponentIncumbent(
         objective: LinearObjective,
         nodes: NodeBudget,
         token: ExecutionControl,
+        initialCandidate: Sample? = null,
     ): ResumableSearch {
         val params = BacktrackParams(randomSeed = seed, nodeBudget = nodes,
             lpPlan = LpPlan(bounding = true, sourcePreparation = lpSourcePreparation), cancellation = token)
-        return BacktrackSolver(model, context).resumableWithDeferredPreparation(objective, params)
+        return BacktrackSolver(model, context).resumableWithDeferredPreparation(objective, params, initialCandidate)
     }
 
     private fun debitSearch(work: Long, nodes: Long, token: ExecutionControl) {
