@@ -10,6 +10,7 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.presolve.PresolveShared.problemComplexity
 import com.eignex.klause.presolve.PresolveShared.withPassDelta
 import com.eignex.klause.presolve.PresolveShared.withSourcePassDelta
+import com.eignex.klause.presolve.linear.CoefficientStrengthening
 import com.eignex.klause.presolve.structural.RedundantConstraints.SubsumeFactor
 import com.eignex.klause.presolve.structural.RedundantConstraints.SubsumeIncremental
 import com.eignex.klause.presolve.structural.RedundantConstraints.SubsumeMemo
@@ -283,10 +284,7 @@ object Presolver {
             }
         }
         val stop = if (cancellation.stopPolling == null) cancellation.bindStopControl() else cancellation
-        // A gcd-indivisible equality (`Σ cᵢ·xᵢ = b`, `gcd(cᵢ) ∤ b`) is infeasible independent of the
-        // variable bounds, so refuting it here in O(factors) reports the verdict without the session ever
-        // seeding its state over the model. Only the infeasible case short-circuits; a feasible
-        // strengthening is recomputed (idempotently) by the round engine below.
+        // An indivisible equality is infeasible independent of the session's propagated bounds.
         val earlyRefutation = if (PresolvePass.STRENGTHEN_COEFFICIENTS in passes) {
             val token = context.presolveBudget?.observeStops(stop) ?: stop
             context.presolveBudget.observeRoundPass(
@@ -296,7 +294,7 @@ object Presolver {
                 val units = PresolveEntrySize(context.presolveBudget).units(problem, token)
                 invocation.recordEntries(units)
                 token.charge(PresolvePass.STRENGTHEN_COEFFICIENTS.baseWorkWeight * units)
-                if (Presolve.strengthenCoefficients(problem, token).infeasible) {
+                if (CoefficientStrengthening.hasIndivisibleEquality(problem, token)) {
                     PassOutcome.INFEASIBLE
                 } else PassOutcome.UNCHANGED
             } == PassOutcome.INFEASIBLE
