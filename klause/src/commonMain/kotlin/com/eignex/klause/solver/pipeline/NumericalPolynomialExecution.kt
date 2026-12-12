@@ -9,6 +9,7 @@ import com.eignex.klause.backtrack.CpSatisfactionTraversal
 import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.backtrack.SearchOutcome
 import com.eignex.klause.ir.OptimalityTolerance
+import com.eignex.klause.ir.Term
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.relaxation.NumericalEnvelopeInterval
 import com.eignex.klause.propagation.bake
@@ -168,10 +169,10 @@ private class NumericalPolynomialExecution(
         val source = quadraticSource
         if (source != null) {
             val checked = source.check(sample, stop) as? LinearSourceCheck.Accepted
-            if (checked != null) return acceptSource(sample, checked)
+            if (checked != null) return acceptSource(sample, checked, source)
             val centered = centerFunctionResults(leaf, point, source) ?: return false
             val centeredCheck = source.check(centered, stop) as? LinearSourceCheck.Accepted ?: return false
-            return acceptSource(centered, centeredCheck)
+            return acceptSource(centered, centeredCheck, source)
         }
         val goal = (objective?.evaluate(sample) ?: 0.0) * sign
         if (!goal.isFinite() || goal >= value) return false
@@ -198,7 +199,7 @@ private class NumericalPolynomialExecution(
         return if (changed) leaf.copy(reals = reals, exactReals = null) else null
     }
 
-    private fun acceptSource(sample: Sample, checked: LinearSourceCheck.Accepted): Boolean {
+    private fun acceptSource(sample: Sample, checked: LinearSourceCheck.Accepted, source: PreparedLinearSource): Boolean {
         val objectiveValue = checked.witness.objective ?: BigFraction.ZERO
         val actual = if (invocation.maximizeSourceObjective) objectiveValue.negated() else objectiveValue
         if (exactValue?.let { actual >= it } == true) return false
@@ -206,7 +207,17 @@ private class NumericalPolynomialExecution(
         val dyadic = BigFraction.ofDouble(rounded) ?: return false
         val upper = if (dyadic < actual) rounded.nextUp() else rounded
         if (!upper.isFinite()) return false
-        return accept(sample, actual, upper)
+        val published = if (source.quadratic?.functions.isNullOrEmpty()) sample else {
+            val view = source.view
+            val integers = LongArray(view.sourceIntegerCoordinates.size) {
+                sample.intValue(view.sourceIntegerCoordinates[it])
+            }
+            val reals = DoubleArray(view.sourceRealCoordinates.size) {
+                sample.approximateRealValue(Term.realVar(view.sourceRealCoordinates[it]))
+            }
+            Sample(BooleanArray(0), integers, reals)
+        }
+        return accept(published, actual, upper)
     }
 
     private fun accept(sample: Sample, actual: BigFraction, upper: Double): Boolean {

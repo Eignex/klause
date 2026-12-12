@@ -1,6 +1,7 @@
 package com.eignex.klause.solver.pipeline
 
 import com.eignex.klause.backtrack.NodeBudget
+import com.eignex.klause.formats.lp.Lp
 import com.eignex.klause.formats.mps.Mps
 import com.eignex.klause.formats.mps.mpsMagnitudes
 import com.eignex.klause.formats.mps.toLinearSourceProblem
@@ -46,6 +47,38 @@ import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class LinearSourceExecutionTest {
+    @Test
+    fun `a numerical function incumbent should expose only its declared coordinates`() {
+        val source = Lp.parse(
+            """
+            Minimize
+                n
+            Subject To
+            Bounds
+                x = 1
+                n = 1
+            General Constraints
+                n = POLY ( x ^ 2 )
+            Generals
+                x
+            End
+            """.trimIndent(),
+        ).numericalFunctionSource()
+        val invocation = SourceSetup.prepare(SourceSetupRequest(
+            SourceAttachment(assertNotNull(source), ProblemSettings()), ExecutionOperation.OPTIMIZE, FiniteEngine.FIXED,
+        ))
+        val publications = ArrayList<SourceIncumbentPublication>()
+
+        SourceSetup.execute(
+            SourceExecutionRequest(invocation, polynomial = PolynomialTheoryParams(maximumWork = 100_000)),
+            SourceExecutionCallbacks(onLinearIncumbent = publications::add),
+        )
+
+        val sample = publications.last().sample
+        assertEquals(1, sample.numIntVars)
+        assertEquals(1, sample.numRealVars)
+    }
+
     @Test
     fun `numerical mixed MPS presolve should retain a tolerated integer equality`() {
         val preparation = prepareMixedMpsIntegerEquality(y = 9)
