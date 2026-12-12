@@ -31,6 +31,7 @@ internal class IndependentRootLp(
     val exactLower: BigFraction?,
     val floatLower: Double?,
     val remaining: LpFloatAllowance?,
+    val degenerateColumns: Int,
 )
 
 internal fun LpEngine.tryIndependentRootLp(
@@ -72,6 +73,7 @@ private class IndependentRootQuery(
     private var spent = 0L
     private var pivots = 0
     private var children = 0
+    private var degenerateColumns = 0
     private var reservedScaling = 0L
     private var initialScaling = 0L
 
@@ -83,10 +85,10 @@ private class IndependentRootQuery(
             val checked = point?.let(::check)
             if (point != null && checked == null) outcome = "CHECK_DECLINED"
             return IndependentRootLp(point.takeIf { checked != null }, checked?.exactLower, checked?.floatLower,
-                remainingAllowance())
+                remainingAllowance(), degenerateColumns)
         } catch (_: CheckedLongOverflowException) {
             outcome = "SCALAR_WIDTH"
-            return IndependentRootLp(null, null, null, remainingAllowance())
+            return IndependentRootLp(null, null, null, remainingAllowance(), 0)
         } finally {
             val purpose = if (harvest) "HARVEST" else "SEARCH"
             timer.finish("${purpose}_$outcome", spent, pivots, children)
@@ -103,6 +105,7 @@ private class IndependentRootQuery(
                 projection.reserve(part.extent() * LpNodeOverhead.SETUP + scaling, 0L, matrix = false)
                 reservedScaling += scaling
                 newPersistentLpSolver(part, childToken, factory = engine.solveContext.engineFactory,
+                    trackDegeneracy = engine.adaptiveWork,
                     pricing = engine.pricingOptions.componentShare(part.n, model.n, rowOnlyRows)).also { child ->
                     initialScaling += child.takePendingPreparationWork()
                 }
@@ -149,6 +152,7 @@ private class IndependentRootQuery(
             val metrics = component.lastMetrics
             pivots = metrics.pivots
             children = metrics.componentSolves
+            degenerateColumns = component.lastDegenerateColumns
             spent = saturatedAdd(spent, engine.observeRootSolve(component, metrics.copy(preparationOps = 0L)))
             charge(metrics.preparationOps)
         }
