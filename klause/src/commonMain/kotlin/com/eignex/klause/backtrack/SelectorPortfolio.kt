@@ -2,6 +2,7 @@ package com.eignex.klause.backtrack
 
 import com.eignex.klause.backtrack.selector.ValueSelector
 import com.eignex.klause.backtrack.selector.VariableSelector
+import com.eignex.klause.backtrack.selector.DomWdeg
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.SelectorRestartJournal
@@ -68,6 +69,10 @@ internal class SelectorPortfolio(
             }
             val ints = IntArray(session.problem.numIntVars) { it }
             journal.rootPick(state, "${current.label}|$pick|${selector.diagnosticPick(session, ints)}")
+            if (selector is DomWdeg) {
+                val occurrences = ints.joinToString(":") { session.projection.intOccurrences[it].joinToString(",") }
+                journal.event("degree-root", state, "${selector.diagnosticWeights()}|$occurrences")
+            }
             return pick
         }
         override fun onConflict(varRef: VarRef) {
@@ -83,7 +88,14 @@ internal class SelectorPortfolio(
         override fun onConflict(varRef: VarRef, unsat: PropagationResult.Unsat) {
             conflicts++
             observedConflict(varRef, unsat.conflictInts, unsat.conflictFactors)
-            current.variableSelector.onConflict(varRef, unsat)
+            val selector = current.variableSelector
+            selector.onConflict(varRef, unsat)
+            if (selector is DomWdeg) {
+                val state = observedSession?.explanationState ?: return
+                state.selectorRestartJournal?.takeIf { it.active }?.event(
+                    "degree-update", state, "${selector.diagnosticWeights()}|${unsat.conflictFactors.joinToString(",")}",
+                )
+            }
         }
         override fun onCommit(varRef: VarRef) = current.variableSelector.onCommit(varRef)
         override fun onPropagation(implied: PropagationResult.Implied) = current.variableSelector.onPropagation(implied)
