@@ -80,7 +80,7 @@ and harvest continue after an inconclusive or exhausted query.
 With `finite-component-incumbent`, single-core finite optimization can look for a
 starting incumbent after the presolve fixpoint. It partitions closed integer columns by
 the factors that read their unfixed values. Shared fixed values are copied at the root,
-and the first feasible points from independent LP-backed searches are stitched in
+and the best feasible points from budgeted LP-backed component searches are stitched in
 prepared coordinates. The reconstructed objective includes fixed and isolated columns
 once. The prepared factors and the captured source both check the complete point
 before it enters the ordinary incumbent pool. Child LP solves use the source's
