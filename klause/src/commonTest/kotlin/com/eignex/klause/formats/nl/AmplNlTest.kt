@@ -11,6 +11,7 @@ import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.pipeline.ExecutionOperation
 import com.eignex.klause.solver.pipeline.FiniteEngine
+import com.eignex.klause.solver.pipeline.PreparedLinearSource
 import com.eignex.klause.solver.pipeline.SourceAttachment
 import com.eignex.klause.solver.pipeline.SourceSetup
 import com.eignex.klause.solver.pipeline.SourceSetupRequest
@@ -30,6 +31,68 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class AmplNlTest {
+    @Test
+    fun `a numerical quotient should accept a negative divisor`() {
+        val source = prepareQuotient("o3\nn6\nv0", row = "4 -3", bound = "4 -2")
+        val point = Sample(booleanArrayOf(), longArrayOf(), doubleArrayOf(-2.0))
+
+        assertIs<LinearSourceCheck.Accepted>(source.check(point, ExecutionControl.Never))
+    }
+
+    @Test
+    fun `a numerical quotient should resolve its nested divisor`() {
+        val source = prepareQuotient("o3\nn6\no3\nn2\nv0", row = "4 -9", bound = "4 -3")
+        val point = Sample(booleanArrayOf(), longArrayOf(), doubleArrayOf(-3.0))
+
+        assertIs<LinearSourceCheck.Accepted>(source.check(point, ExecutionControl.Never))
+    }
+
+    @Test
+    fun `an evaluated zero product should require its quotient to be defined`() {
+        for (divisor in listOf("v0", "n0")) {
+            val source = prepareQuotient("o2\nn0\no3\nn6\n$divisor", row = "4 0", bound = "4 0")
+            val point = Sample(booleanArrayOf(), longArrayOf(), doubleArrayOf(0.0))
+
+            assertEquals(LinearSourceCheck.Rejected, source.check(point, ExecutionControl.Never))
+        }
+    }
+
+    @Test
+    fun `a zero divisor should not admit an unsupported sibling domain`() {
+        assertFailsWith<AmplNlFormatException> {
+            prepareQuotient("o0\no3\nn6\nn0\no39\nn-1", row = "4 0", bound = "4 0")
+        }
+    }
+
+    @Test
+    fun `a free numerical row should leave its quotient domain unconstrained`() {
+        val source = prepareQuotient("o3\nn6\nv0", row = "3", bound = "4 0")
+        val point = Sample(booleanArrayOf(), longArrayOf(), doubleArrayOf(0.0))
+
+        assertIs<LinearSourceCheck.Accepted>(source.check(point, ExecutionControl.Never))
+    }
+
+    private fun prepareQuotient(body: String, row: String, bound: String): PreparedLinearSource {
+        val header = """
+            g3 1 1 0
+             1 1 0 0 0
+             1 0
+             0 0
+             1 0 0
+             0 0 0 1
+             0 0 0 0 0
+             0 0
+             0 0
+             0 0 0 0 0
+        """.trimIndent()
+        val model = AmplNl.parse(listOf(header, "C0", body, "r", row, "b", bound).joinToString("\n"))
+        val source = assertNotNull(model.toNumericalPolynomialSource())
+        val invocation = SourceSetup.prepare(SourceSetupRequest(
+            SourceAttachment(source, ProblemSettings()), ExecutionOperation.SATISFY, FiniteEngine.BACKTRACK,
+        ))
+        return assertNotNull(invocation.linearSource)
+    }
+
     @Test
     fun `a numerical polynomial witness should retain common definitions and both sparse lists`() {
         val source = assertNotNull(AmplNl.parse(

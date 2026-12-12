@@ -3,10 +3,12 @@ package com.eignex.klause.lowering
 import com.eignex.klause.ir.LinearSourceVariable
 import com.eignex.klause.ir.QuadraticSourceDefinition
 import com.eignex.klause.ir.SemanticRational
+import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.FloatInterval
 import com.eignex.klause.util.finiteFloatInterval
 import com.eignex.klause.util.outwardInterval
 import com.eignex.klause.util.outwardProduct
+import com.eignex.klause.util.outwardSum
 import com.eignex.util.numbers.BigFraction
 import kotlin.math.nextDown
 import kotlin.math.nextUp
@@ -15,11 +17,11 @@ import kotlin.math.sqrt
 internal class QuadraticSourceRanges(private val columns: List<LinearSourceVariable>) {
     val projected = HashMap<Int, FloatInterval>()
 
-    fun alias(target: Int, source: Int) {
+    fun seedColumn(target: Int, source: Int = target) {
         range(source)?.let { projected[target] = it }
     }
 
-    fun seed(definition: QuadraticSourceDefinition) {
+    fun seed(definition: QuadraticSourceDefinition, stop: ExecutionControl) {
         val interval = when (definition) {
             is QuadraticSourceDefinition.Product -> {
                 val first = range(definition.left) ?: return
@@ -28,18 +30,42 @@ internal class QuadraticSourceRanges(private val columns: List<LinearSourceVaria
             }
 
             is QuadraticSourceDefinition.PrincipalRoot -> range(definition.radicand)?.principalRoot()
-            is QuadraticSourceDefinition.Reciprocal -> range(definition.argument)?.reciprocal()
-            is QuadraticSourceDefinition.Affine -> null
+            is QuadraticSourceDefinition.Reciprocal -> {
+                val id = definition.argument
+                val argument = range(id) ?: return
+                if (!columns[id].integer && argument.isSingleton && argument.lo == 0.0) {
+                    // The unit product can refute a fixed zero without bounding its reciprocal.
+                    projected[id] = argument
+                }
+                argument.reciprocal()
+            }
+
+            is QuadraticSourceDefinition.Affine -> affine(definition, stop)
         } ?: return
         projected[definition.result] = interval
+    }
+
+    private fun affine(definition: QuadraticSourceDefinition.Affine, stop: ExecutionControl): FloatInterval? {
+        var result = definition.constant.outwardInterval() ?: return null
+        for (term in definition.terms) {
+            stop.charge(1L)
+            if (stop()) return null
+            val coordinate = range(term.column) ?: return null
+            val coefficient = term.coefficient.outwardInterval() ?: return null
+            val product = coordinate.outwardProduct(coefficient) ?: return null
+            result = result.outwardSum(product) ?: return null
+        }
+        return result
     }
 
     private fun range(id: Int): FloatInterval? = projected[id] ?: columns[id].finiteInterval()
 }
 
 private fun LinearSourceVariable.finiteInterval(): FloatInterval? {
-    val lo = lower?.outwardInterval()?.lo ?: return null
-    val hi = upper?.outwardInterval()?.hi ?: return null
+    val lowerBound = lower?.fraction() ?: return null
+    val upperBound = upper?.fraction() ?: return null
+    val lo = (if (integer) lowerBound.integerCeiling() else lowerBound).outwardInterval()?.lo ?: return null
+    val hi = (if (integer) upperBound.integerFloor() else upperBound).outwardInterval()?.hi ?: return null
     return finiteFloatInterval(lo, hi)
 }
 
@@ -53,5 +79,6 @@ private fun FloatInterval.reciprocal(): FloatInterval? {
     return finiteFloatInterval((1.0 / hi).nextDown(), (1.0 / lo).nextUp())
 }
 
-private fun SemanticRational.outwardInterval(): FloatInterval? =
-    BigFraction.of(numerator, denominator).outwardInterval()
+private fun SemanticRational.outwardInterval(): FloatInterval? = fraction().outwardInterval()
+
+private fun SemanticRational.fraction(): BigFraction = BigFraction.of(numerator, denominator)

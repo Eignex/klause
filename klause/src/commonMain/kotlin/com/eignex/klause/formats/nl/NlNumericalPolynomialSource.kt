@@ -3,6 +3,7 @@ package com.eignex.klause.formats.nl
 import com.eignex.klause.ir.LinearSourceObjective
 import com.eignex.klause.ir.LinearSourceProblem
 import com.eignex.klause.ir.LinearSourceRow
+import com.eignex.klause.ir.LinearSourceTerm
 import com.eignex.klause.ir.PolynomialExpression
 import com.eignex.klause.ir.QuadraticSourceProblem
 import com.eignex.klause.ir.SemanticRational
@@ -17,9 +18,9 @@ import com.eignex.util.numbers.BigFraction
 
 internal class NlNumericalPolynomialSource(
     private val source: LinearSourceProblem,
-    definitions: Map<Int, PolynomialExpression>,
-    bodies: Map<Int, PolynomialExpression>,
-    private val objective: PolynomialExpression?,
+    definitions: Map<Int, NlNumericalExpression>,
+    bodies: Map<Int, NlNumericalExpression>,
+    private val objective: NlNumericalExpression?,
 ) : SourceSemanticsOwner {
     private val definitions = definitions.toMap()
     private val bodies = bodies.toMap()
@@ -30,20 +31,35 @@ internal class NlNumericalPolynomialSource(
         val graph = QuadraticSourceBuilder(source)
         val lifting = PolynomialQuadraticLifting(graph, stop)
         val declared = source.variableValues.size
-        val common = HashMap<Int, Int>()
+        val captured = HashMap<Int, Int>()
         fun capture(expression: PolynomialExpression): PolynomialQuadraticLifting.Affine =
-            lifting.capture(expression) { if (it < declared) it else common.getValue(it) }
-        for ((id, definition) in definitions) common[id] = lifting.coordinate(capture(definition))
+            lifting.capture(expression) { if (it < declared) it else captured.getValue(it) }
+        fun captureNumber(
+            number: NlNumericalExpression,
+            terms: List<LinearSourceTerm> = emptyList(),
+        ): PolynomialQuadraticLifting.Affine {
+            for (quotient in number.quotients) {
+                stop.polynomialSourceCheckpoint(1L)
+                captured.getOrPut(quotient.id) {
+                    val numerator = capture(quotient.numerator)
+                    val denominator = lifting.coordinate(capture(quotient.denominator))
+                    val reciprocal = lifting.variable(graph.reciprocal(denominator))
+                    lifting.coordinate(lifting.multiply(numerator, reciprocal))
+                }
+            }
+            return capture(combineNlTerms(number.expression, terms))
+        }
+        for ((id, definition) in definitions) captured[id] = lifting.coordinate(captureNumber(definition))
         val rows = source.rowValues.mapIndexed { index, row ->
             stop.polynomialSourceCheckpoint(1L + row.termValues.size)
             if (row.lower == null && row.upper == null) return@mapIndexed row
             val body = bodies[index] ?: return@mapIndexed row
-            val value = capture(combineNlTerms(body, row.termValues))
+            val value = captureNumber(body, row.termValues)
             LinearSourceRow(value.terms(stop), row.lower?.subtract(value.constant), row.upper?.subtract(value.constant))
         }
         val cost = source.objective?.let { affine ->
-            val body = objective ?: constant(BigFraction.ZERO)
-            val value = capture(combineNlTerms(body, affine.termValues))
+            val value = if (objective != null) captureNumber(objective, affine.termValues)
+            else capture(combineNlTerms(constant(BigFraction.ZERO), affine.termValues))
             LinearSourceObjective(value.terms(stop), value.constant.semantic(), affine.sense)
         }
         val lifted = graph.finish(rows, cost)
@@ -53,6 +69,17 @@ internal class NlNumericalPolynomialSource(
         null
     }
 }
+
+internal data class NlNumericalExpression(
+    val expression: PolynomialExpression,
+    val quotients: List<NlNumericalQuotient>,
+)
+
+internal data class NlNumericalQuotient(
+    val id: Int,
+    val numerator: PolynomialExpression,
+    val denominator: PolynomialExpression,
+)
 
 private fun SemanticRational.subtract(value: BigFraction): SemanticRational =
     (BigFraction.of(numerator, denominator) - value).semantic()

@@ -26,7 +26,10 @@ internal fun lowerQuadraticSource(
     if (stop()) return null
     val columns = working.variableValues.toMutableList()
     val names = columns.mapTo(HashSet()) { it.name }
-    val powerRanges = if (source.functions.any { it is SourceRationalPower }) QuadraticSourceRanges(columns) else null
+    val needsRanges = source.functions.any { it is SourceRationalPower } || source.definitions.any {
+        it is QuadraticSourceDefinition.Reciprocal || it is QuadraticSourceDefinition.PrincipalRoot
+    }
+    val nonlinearRanges = if (needsRanges) QuadraticSourceRanges(columns) else null
     fun realColumn(): Int {
         val id = columns.size
         var name = "_quadratic$id"
@@ -37,6 +40,7 @@ internal fun lowerQuadraticSource(
     val unit by lazy {
         val id = realColumn()
         columns[id] = columns[id].copy(lower = SemanticRational.ONE, upper = SemanticRational.ONE)
+        nonlinearRanges?.seedColumn(id)
         id
     }
     val links = ArrayList<LinearSourceRow>()
@@ -45,7 +49,7 @@ internal fun lowerQuadraticSource(
         if (!columns[id].integer) return id
         return integers.getOrPut(id) {
             val real = realColumn()
-            powerRanges?.alias(real, id)
+            nonlinearRanges?.seedColumn(real, id)
             val terms = listOf(LinearSourceTerm(id, SemanticRational.ONE), LinearSourceTerm(real, NEGATIVE_ONE))
             links += LinearSourceRow(terms, SemanticRational.ZERO, SemanticRational.ZERO)
             real
@@ -59,7 +63,7 @@ internal fun lowerQuadraticSource(
     for (definition in source.definitions) {
         stop.charge(1L)
         if (stop()) return null
-        powerRanges?.seed(definition)
+        nonlinearRanges?.seed(definition, stop)
         when (definition) {
             is QuadraticSourceDefinition.Product -> products += definition.copy(
                 left = realOperand(definition.left), right = realOperand(definition.right),
@@ -85,7 +89,7 @@ internal fun lowerQuadraticSource(
     val linked = LinearSourceProblem(columns, working.rowValues + source.hardRows + links, null, working.semantics,
         working.binaryColumns, working.extensions)
     val view = lowerLinearSource(linked, settings, numerical = false, stop, allowIntegralRealBounds = false,
-        projectedRealBounds = powerRanges?.projected.orEmpty()) ?: return null
+        projectedRealBounds = nonlinearRanges?.projected.orEmpty()) ?: return null
     fun real(id: Int): Int = Term.realVar(view.columns[id])
     val factors = products.map { product ->
         stop.charge(1L)
