@@ -14,7 +14,7 @@ import com.eignex.util.runtime.diagnostics.startHeapPeakSampler
 // Matched in order by `--format` name or file extension. MiniZinc is the fallback because MiniZinc
 // invokes this binary with `.fzn` files and standard flags.
 internal val MODES: List<CliMode> =
-    listOf(MiniZincMode, Xcsp3Mode, SmtLibMode, DimacsMode, OpbMode, WcnfMode, MpsMode, LpMode)
+    listOf(MiniZincMode, Xcsp3Mode, SmtLibMode, DimacsMode, OpbMode, WcnfMode, MpsMode, LpMode, AmplNlMode)
 
 /** Solves one instance; the front-end is chosen by `--format`, else by file extension, else MiniZinc. */
 fun main(args: Array<String>) {

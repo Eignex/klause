@@ -7,7 +7,7 @@ import com.eignex.klause.ir.SourceSemantics
 
 // Existing source checkers require these policy keys. The optimality gap has its own record.
 internal fun linearNumericalSemantics(semantics: EffectiveSourceSemantics): String =
-    "{\"schema\":\"${semantics.effective.format.name.lowercase()}-decimal-semantics-v1\"," +
+    "{\"schema\":\"${semantics.effective.format.schemaPrefix}-decimal-semantics-v1\"," +
         "\"declared\":${linearPolicy(semantics.declared)}," +
         "\"effective\":${linearPolicy(semantics.effective)}}"
 
@@ -20,11 +20,13 @@ internal fun linearOptimalityTolerance(semantics: EffectiveSourceSemantics): Str
 internal fun linearFeasibilityRowScale(format: SourceFormat, rowNames: List<String>, exponents: Map<Int, Int>): String {
     val entries = exponents.entries.filter { it.value != 0 }
         .joinToString(",") { (index, exponent) ->
-            val key = if (format == SourceFormat.LP) index.toString() else rowNames[index]
+            val key = if (format == SourceFormat.MPS) rowNames[index] else index.toString()
             "${jsonString(key)}:$exponent"
         }
-    return "{\"schema\":\"${format.name.lowercase()}-row-scale-v1\",\"base\":2,\"exponents\":{$entries}}"
+    return "{\"schema\":\"${format.schemaPrefix}-row-scale-v1\",\"base\":2,\"exponents\":{$entries}}"
 }
+
+private val SourceFormat.schemaPrefix: String get() = name.lowercase().replace('_', '-')
 
 private fun jsonString(value: String): String = buildString {
     append('"')
@@ -48,13 +50,15 @@ private fun linearGap(policy: SourceSemantics): String = policy.optimalityTolera
 
 private fun linearPolicy(policy: SourceSemantics): String {
     val tolerance = checkNotNull(policy.feasibilityTolerance)
-    val integers = checkNotNull(policy.undeclaredIntegers)
-    val reals = checkNotNull(policy.undeclaredReals)
+    val integers = policy.undeclaredIntegers
+    val reals = policy.undeclaredReals
     fun integer(value: Long?): String = value?.let { "\"$it\"" } ?: "null"
+    val intBounds = integers?.let { "{\"lower\":${integer(it.lower)},\"upper\":${integer(it.upper)}}" }
+    val realBounds = reals?.let { "{\"lower\":${rational(it.lower)},\"upper\":${rational(it.upper)}}" }
     return "{\"numericAuthority\":\"${policy.numericAuthority}\"," +
         "\"feasibilityTolerance\":{\"absolute\":${rational(tolerance.absolute)}," +
         "\"relative\":${rational(tolerance.relative)}}," +
-        "\"undeclaredIntegers\":{\"lower\":${integer(integers.lower)},\"upper\":${integer(integers.upper)}}," +
-        "\"undeclaredReals\":{\"lower\":${rational(reals.lower)},\"upper\":${rational(reals.upper)}}," +
+        "\"undeclaredIntegers\":$intBounds," +
+        "\"undeclaredReals\":$realBounds," +
         "\"integrality\":\"exact\",\"objective\":\"exact\"}"
 }

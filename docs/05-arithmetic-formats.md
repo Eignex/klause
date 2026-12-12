@@ -21,6 +21,18 @@ Binary columns keep their exact two-value domain under either policy. LP
 row-scale metadata uses zero-based source row indices so repeated labels retain
 separate exponents.
 
+## Reading AMPL NL files
+
+`AmplNl.parse` captures the affine ASCII NL representation. Its header partitions
+declaration-order coordinates by type. Bounds come from the variable and row
+bound records, and a row body or objective combines an expression constant with
+its sparse linear terms. Initial guesses, column counts and advisory suffixes
+are read without changing the model. The CLI uses ordinal column names and
+selects the reader by `.nl` or `--format nl`.
+
+The reader rejects binary NL, nonconstant expressions, logical constraints,
+complementarity, multiple objectives and unsupported suffixes.
+
 ## Reading MPS files
 
 `Mps.parse` reads the standard sections: `NAME`, `OBJSENSE`, `ROWS`, `COLUMNS`,
