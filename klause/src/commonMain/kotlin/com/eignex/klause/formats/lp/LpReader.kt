@@ -1,0 +1,376 @@
+package com.eignex.klause.formats.lp
+
+import com.eignex.klause.formats.unsignedDecimalFraction
+import com.eignex.klause.ir.EffectiveSourceSemantics
+import com.eignex.klause.ir.LinearSourceIndicator
+import com.eignex.klause.ir.LinearSourceObjective
+import com.eignex.klause.ir.LinearSourceProblem
+import com.eignex.klause.ir.LinearSourceRow
+import com.eignex.klause.ir.LinearSourceTerm
+import com.eignex.klause.ir.LinearSourceVariable
+import com.eignex.klause.ir.ObjectiveSense
+import com.eignex.klause.ir.SemanticRational
+import com.eignex.util.numbers.BigFraction
+
+private enum class Section(vararg val headers: String) {
+    MINIMIZE("minimize", "minimum", "min"),
+    MAXIMIZE("maximize", "maximum", "max"),
+    ROWS("subject to", "such that", "s.t.", "s.t", "st.", "st"),
+    LAZY("lazy constraints", "lazy constraint"),
+    BOUNDS("bounds", "bound"),
+    GENERAL("general", "generals", "gen", "integer", "integers"),
+    BINARY("binary", "binaries", "bin"),
+    END("end"),
+    UNSUPPORTED(
+        "semi - continuous", "semicontinuous", "semis", "semi", "sos", "general constraints",
+        "general constraint", "gencons", "g.c.", "pwlobj", "nonlinear objective",
+        "nonlinear constraints", "scenario", "scenarios", "pwl", "user cuts",
+    ),
+}
+
+private val headers = Section.entries.flatMap { section ->
+    section.headers.map { it.split(' ') to section }
+}.groupBy { it.first.first() }.mapValues { (_, options) -> options.sortedByDescending { it.first.size } }
+
+private enum class Sense { LE, EQ, GE }
+
+private fun LpToken?.sense(): Sense? = when (this?.text) {
+    "<", "<=", "=<" -> Sense.LE
+    ">", ">=", "=>" -> Sense.GE
+    "=" -> Sense.EQ
+    else -> null
+}
+
+private enum class ColumnType { DEFAULT, GENERAL, BINARY }
+
+private class Column(val name: String, val index: Int) {
+    var type = ColumnType.DEFAULT
+    var guard: LpToken? = null
+    var lower: BigFraction? = BigFraction.ZERO
+    var upper: BigFraction? = null
+    var hasLower = false
+    var hasUpper = false
+
+    fun setLower(value: BigFraction?) {
+        lower = value
+        hasLower = true
+    }
+
+    fun setUpper(value: BigFraction?) {
+        upper = value
+        hasUpper = true
+    }
+
+    fun declaration(semantics: EffectiveSourceSemantics): LinearSourceVariable {
+        if (type == ColumnType.GENERAL) guard?.error("indicator guard '$name' must be binary")
+        if (type == ColumnType.BINARY || guard != null) {
+            return LinearSourceVariable(name, true,
+                maxOf(lower ?: BigFraction.ZERO, BigFraction.ZERO).semantic(),
+                minOf(upper ?: BigFraction.ONE, BigFraction.ONE).semantic())
+        }
+        val integer = type == ColumnType.GENERAL
+        if (hasLower || hasUpper) return LinearSourceVariable(name, integer, lower?.semantic(), upper?.semantic())
+        val policy = semantics.effective
+        return if (integer) {
+            val range = requireNotNull(policy.undeclaredIntegers)
+            LinearSourceVariable(name, true, range.lower?.let(SemanticRational::ofLong),
+                range.upper?.let(SemanticRational::ofLong))
+        } else {
+            val range = requireNotNull(policy.undeclaredReals)
+            LinearSourceVariable(name, false, range.lower, range.upper)
+        }
+    }
+}
+
+private class Affine {
+    val coefficients = LinkedHashMap<Int, BigFraction>()
+    var constant: BigFraction = BigFraction.ZERO
+        private set
+
+    fun add(column: Column?, coefficient: BigFraction) {
+        if (column == null) {
+            constant += coefficient
+        } else {
+            coefficients[column.index] = (coefficients[column.index] ?: BigFraction.ZERO) + coefficient
+        }
+    }
+}
+
+internal class LpReader(private val tokens: LpTokens, private val semantics: EffectiveSourceSemantics) {
+    private val columns = LinkedHashMap<String, Column>()
+    private val rows = ArrayList<LinearSourceRow>()
+    private val labels = ArrayList<String?>()
+    private var objective: LinearSourceObjective? = null
+    private var hasRowsSection = false
+
+    fun read(): LpModel {
+        while (true) {
+            val start = tokens.peek() ?: tokens.error("missing LP End statement")
+            val header = header() ?: start.error("expected an LP section header, found '${start.text}'")
+            val (words, section) = header
+            repeat(words.size) { tokens.take() }
+            when (section) {
+                Section.MINIMIZE, Section.MAXIMIZE -> readObjective(section, start)
+                Section.ROWS -> {
+                    hasRowsSection = true
+                    readRows()
+                }
+
+                Section.LAZY -> {
+                    if (tokens.peek()?.line == start.line) {
+                        val level = tokens.take()
+                        if (level.text !in setOf("1", "2", "3")) level.error("invalid lazy constraint level")
+                        endOfLine(level.line)
+                    }
+                    readRows()
+                }
+
+                Section.BOUNDS -> readBounds()
+                Section.GENERAL -> readTypes(ColumnType.GENERAL)
+                Section.BINARY -> readTypes(ColumnType.BINARY)
+                Section.UNSUPPORTED -> start.error("unsupported LP section '${words.joinToString(" ")}'")
+                Section.END -> {
+                    if (tokens.peek() != null) tokens.error("unexpected content after End")
+                    break
+                }
+            }
+        }
+        if (!hasRowsSection) tokens.error("missing LP constraints section")
+        val variables = columns.values.map { it.declaration(semantics) }
+        return LpModel(LinearSourceProblem(variables, rows, objective, semantics), rowNames())
+    }
+
+    private fun header(): Pair<List<String>, Section>? {
+        val token = tokens.peek() ?: return null
+        if (!token.firstOnLine) return null
+        return headers[token.text.lowercase()]?.firstOrNull { (words, _) ->
+            words.indices.all { offset ->
+                val word = tokens.peek(offset)
+                word?.line == token.line && word.text.equals(words[offset], ignoreCase = true)
+            }
+        }
+    }
+
+    private fun moreInSection(): Boolean = tokens.peek() != null && header() == null
+
+    private fun readObjective(section: Section, start: LpToken) {
+        if (objective != null || hasRowsSection) start.error("misplaced or repeated objective section")
+        if (tokens.peek()?.let { it.text.equals("multi", ignoreCase = true) && it.line == start.line } == true &&
+            tokens.peek(1)?.text == "-" && tokens.peek(2)?.text?.equals("objectives", ignoreCase = true) == true
+        ) start.error("multiple objectives are unsupported")
+        readLabel()
+        val expression = affine()
+        val sense = if (section == Section.MINIMIZE) ObjectiveSense.MINIMIZE else ObjectiveSense.MAXIMIZE
+        objective = LinearSourceObjective(terms(expression), project(expression.constant).semantic(), sense)
+        if (moreInSection()) unexpectedExpressionToken()
+    }
+
+    private fun readRows() {
+        while (moreInSection()) {
+            val label = readLabel()
+            val indicator = readIndicator()
+            val left = if (tokens.peek().sense() != null) Affine() else affine()
+            val relation = readSense()
+            val right = affine(wrapCoefficient = false)
+            val second = tokens.peek()?.takeUnless { it.firstOnLine }.sense()
+            val row = if (second == null) {
+                if (right.coefficients.isNotEmpty()) tokens.error("the right side of an LP row must be a number")
+                val bound = project(right.constant - left.constant).semantic()
+                when (relation) {
+                    Sense.LE -> LinearSourceRow(terms(left), upper = bound, indicator = indicator)
+                    Sense.EQ -> LinearSourceRow(terms(left), bound, bound, indicator)
+                    Sense.GE -> LinearSourceRow(terms(left), lower = bound, indicator = indicator)
+                }
+            } else {
+                tokens.take()
+                readRangedRow(left, relation, right, second, indicator)
+            }
+            if (tokens.peek()?.firstOnLine == false) unexpectedExpressionToken()
+            labels.add(label)
+            rows.add(row)
+        }
+    }
+
+    private fun readIndicator(): LinearSourceIndicator? {
+        val trigger = tokens.peek()?.takeIf { it.kind == LpTokenKind.NAME } ?: return null
+        if (tokens.peek(1)?.text != "=") return null
+        val sign = tokens.peek(2)?.text.let { it == "-" || it == "+" }
+        if (tokens.peek(if (sign) 4 else 3)?.text != "->") return null
+        val column = readColumn()
+        tokens.take()
+        val value = number(exact = true)
+        tokens.take()
+        if (value != BigFraction.ZERO && value != BigFraction.ONE) trigger.error("indicator value must be 0 or 1")
+        column.guard = trigger
+        return LinearSourceIndicator(column.index, value == BigFraction.ONE)
+    }
+
+    private fun readRangedRow(
+        left: Affine,
+        first: Sense,
+        middle: Affine,
+        second: Sense,
+        indicator: LinearSourceIndicator?,
+    ): LinearSourceRow {
+        if (left.coefficients.isNotEmpty() || first == Sense.EQ || first != second) {
+            tokens.error("expected two numeric endpoints oriented in the same direction")
+        }
+        val last = number()
+        val firstSide = project(left.constant - middle.constant).semantic()
+        val lastSide = project(last - middle.constant).semantic()
+        return if (first == Sense.LE) LinearSourceRow(terms(middle), firstSide, lastSide, indicator)
+        else LinearSourceRow(terms(middle), lastSide, firstSide, indicator)
+    }
+
+    private fun readLabel(): String? {
+        val name = tokens.peek()?.takeIf { it.kind == LpTokenKind.NAME } ?: return null
+        val colon = tokens.peek(1)
+        if (colon?.text != ":" || colon.line != name.line) return null
+        tokens.take()
+        tokens.take()
+        return name.text
+    }
+
+    private fun affine(wrapCoefficient: Boolean = true): Affine {
+        val result = Affine()
+        addTerm(result, wrapCoefficient)
+        while (tokens.peek()?.isTermSeparator(wrapCoefficient) == true) addTerm(result, wrapCoefficient)
+        return result
+    }
+
+    private fun addTerm(result: Affine, wrapCoefficient: Boolean) {
+        val negative = readSign()
+        if (!moreInSection()) tokens.error("expected an LP expression term")
+        val token = tokens.peek() ?: tokens.error("expected an LP expression term")
+        when (token.kind) {
+            LpTokenKind.NAME -> result.add(readColumn(), if (negative) BigFraction.MINUS_ONE else BigFraction.ONE)
+            LpTokenKind.NUMBER -> {
+                tokens.take()
+                val next = tokens.peek()
+                val column = if (next?.kind == LpTokenKind.NAME && header() == null &&
+                    (wrapCoefficient || next.line == token.line)
+                ) readColumn() else null
+                val coefficient = numericValue(token)
+                result.add(column, if (negative) coefficient.negated() else coefficient)
+            }
+
+            LpTokenKind.SYMBOL -> unexpectedExpressionToken()
+        }
+    }
+
+    private fun terms(expression: Affine): List<LinearSourceTerm> = expression.coefficients.mapNotNull { (index, sum) ->
+        val coefficient = project(sum)
+        if (coefficient == BigFraction.ZERO) null else LinearSourceTerm(index, coefficient.semantic())
+    }
+
+    private fun readBounds() {
+        while (moreInSection()) {
+            val start = requireNotNull(tokens.peek())
+            if (start.kind == LpTokenKind.NAME && !start.isInfinity()) {
+                val column = readColumn()
+                if (tokens.accept("free")) {
+                    column.setLower(null)
+                    column.setUpper(null)
+                } else {
+                    val sense = readSense()
+                    setBound(column, sense, readEndpoint())
+                }
+            } else {
+                val bound = readEndpoint()
+                val sense = readSense()
+                val column = readColumn()
+                setBound(column, sense.reversed(), bound)
+                tokens.peek()?.takeIf { it.line == start.line && it.sense() != null }?.let {
+                    val second = readSense()
+                    if (second == Sense.EQ || second != sense) it.error("invalid two-sided LP bound")
+                    setBound(column, second, readEndpoint())
+                }
+            }
+            endOfLine(start.line)
+        }
+    }
+
+    private fun readTypes(type: ColumnType) {
+        while (moreInSection()) readColumn().type = type
+    }
+
+    private fun readColumn(): Column {
+        val token = tokens.take()
+        if (token.kind != LpTokenKind.NAME || token.isInfinity()) token.error("expected a column name")
+        return columns.getOrPut(token.text) { Column(token.text, columns.size) }
+    }
+
+    private fun readSense(): Sense {
+        val token = tokens.take()
+        return token.sense() ?: token.error("expected an LP comparison, found '${token.text}'")
+    }
+
+    private fun readSign(): Boolean = if (tokens.accept("-")) true else {
+        tokens.accept("+")
+        false
+    }
+
+    private fun number(exact: Boolean = !semantics.relaxesFeasibility): BigFraction {
+        val negative = readSign()
+        val token = tokens.take()
+        val value = numericValue(token, exact)
+        return if (negative) value.negated() else value
+    }
+
+    private fun numericValue(token: LpToken, exact: Boolean = !semantics.relaxesFeasibility): BigFraction {
+        if (token.kind != LpTokenKind.NUMBER) token.error("expected a number, found '${token.text}'")
+        return if (exact) unsignedDecimalFraction(token.text) ?: token.error("unsupported decimal '${token.text}'")
+        else token.text.toDoubleOrNull()?.let(BigFraction::ofDouble) ?: token.error("nonfinite number '${token.text}'")
+    }
+
+    private fun project(value: BigFraction): BigFraction = if (!semantics.relaxesFeasibility) value else
+        BigFraction.ofDouble(value.toDouble()) ?: tokens.error("a sum of LP terms exceeds the finite numerical range")
+
+    private fun readEndpoint(): Endpoint {
+        val negative = readSign()
+        val token = tokens.take()
+        val value = if (token.isInfinity()) null else numericValue(token)
+        return Endpoint(if (negative) value?.negated() else value, negative, token)
+    }
+
+    private fun setBound(column: Column, sense: Sense, endpoint: Endpoint) {
+        if (endpoint.value == null && (sense == Sense.EQ || (sense == Sense.GE) != endpoint.negative)) {
+            endpoint.token.error("infinity has the wrong direction for this bound")
+        }
+        if (sense != Sense.LE) column.setLower(endpoint.value)
+        if (sense != Sense.GE) column.setUpper(endpoint.value)
+    }
+
+    private fun endOfLine(line: Int) {
+        tokens.peek()?.takeIf { it.line == line }?.error("unexpected '${tokens.peek()?.text}' at end of record")
+    }
+
+    private fun unexpectedExpressionToken(): Nothing {
+        val token = tokens.peek() ?: tokens.error("unexpected end of expression")
+        if (token.text in setOf("[", "*", "^")) token.error("quadratic LP expressions are unsupported")
+        token.error("unexpected '${token.text}' after an LP expression")
+    }
+
+    private fun rowNames(): List<String> {
+        val used = labels.filterNotNull().toHashSet()
+        var next = 1
+        return labels.map { label ->
+            label ?: generateSequence { "c${next++}" }.first(used::add)
+        }
+    }
+}
+
+private class Endpoint(val value: BigFraction?, val negative: Boolean, val token: LpToken)
+
+private fun Sense.reversed(): Sense = when (this) {
+    Sense.LE -> Sense.GE
+    Sense.EQ -> Sense.EQ
+    Sense.GE -> Sense.LE
+}
+
+private fun LpToken.isTermSeparator(wrapped: Boolean): Boolean = (!firstOnLine || wrapped) && (text == "+" || text == "-")
+
+private fun LpToken.isInfinity(): Boolean =
+    text.equals("inf", ignoreCase = true) || text.equals("infinity", ignoreCase = true)
+
+private fun BigFraction.semantic(): SemanticRational = SemanticRational.of(num, den)

@@ -25,8 +25,8 @@ class MpsNumericalSemanticsTest {
             MpsMode.newSession().load(source.absolutePath, options)
 
             assertEquals(
-                "c numericalSemantics=${mpsNumericalSemantics(checkNotNull(options.sourceSemantics))}\n" +
-                    "c optimalityTolerance=${mpsOptimalityTolerance(checkNotNull(options.sourceSemantics))}\n",
+                "c numericalSemantics=${linearNumericalSemantics(checkNotNull(options.sourceSemantics))}\n" +
+                    "c optimalityTolerance=${linearOptimalityTolerance(checkNotNull(options.sourceSemantics))}\n",
                 bytes.toString().replace("\r\n", "\n"),
             )
         } finally {
@@ -50,7 +50,7 @@ class MpsNumericalSemanticsTest {
             "\"undeclaredReals\":{\"lower\":\"0/1\",\"upper\":null}," +
             "\"integrality\":\"exact\",\"objective\":\"exact\"}"
 
-        val exported = mpsNumericalSemantics(mpsSemantics.resolve())
+        val exported = linearNumericalSemantics(mpsSemantics.resolve())
 
         assertEquals("{\"schema\":\"mps-decimal-semantics-v1\",\"declared\":$policy,\"effective\":$policy}", exported)
     }
@@ -59,7 +59,7 @@ class MpsNumericalSemanticsTest {
     fun `zero tolerance override should preserve declared defaults separately`() {
         val policy = mpsSemantics.resolve(SemanticOverrides(feasibilityTolerance = SourceTolerance()))
 
-        val exported = mpsNumericalSemantics(policy)
+        val exported = linearNumericalSemantics(policy)
 
         assertContains(exported.substringBefore("\"effective\":"),
             "\"feasibilityTolerance\":{\"absolute\":\"1/10000000\",\"relative\":\"0/1\"}")
@@ -69,7 +69,7 @@ class MpsNumericalSemanticsTest {
 
     @Test
     fun `default MPS policy should declare a relative optimality gap with the feasibility floor`() {
-        val exported = mpsOptimalityTolerance(mpsSemantics.resolve())
+        val exported = linearOptimalityTolerance(mpsSemantics.resolve())
 
         val gap = "{\"absolute\":\"1/10000000\",\"relative\":\"1/10000\"}"
         assertEquals(2, Regex.fromLiteral(gap).findAll(exported).count())
@@ -81,7 +81,7 @@ class MpsNumericalSemanticsTest {
 
         options.sourceOverrides(mpsSemantics)
 
-        val exported = mpsOptimalityTolerance(checkNotNull(options.sourceSemantics))
+        val exported = linearOptimalityTolerance(checkNotNull(options.sourceSemantics))
         assertContains(exported.substringAfter("\"effective\":"),
             "{\"absolute\":\"0/1\",\"relative\":\"0/1\"}")
     }

@@ -1,8 +1,22 @@
-# 5. MPS and SMT-LIB
+# 5. LP, MPS and SMT-LIB
 
-MPS describes linear and mixed-integer programs with decimal coefficients; SMT-LIB
-describes formulas over exact, potentially unbounded arithmetic. Both capture a
-source interpretation independently of the execution representation.
+LP and MPS describe linear and mixed-integer programs with decimal coefficients.
+SMT-LIB describes formulas over exact, potentially unbounded arithmetic. Each
+captures a source interpretation independently of the execution representation.
+
+## Reading LP files
+
+`Lp.parse` captures the affine objective, linear rows, ranged rows, indicators,
+column bounds and integer declarations in a `LinearSourceProblem`. Terms and
+rows may span lines. An indicator holds when its binary column equals its stated
+value. General integers and continuous columns default to zero lower bounds and
+open upper bounds. The LP format uses explicit infinity tokens for open bounds.
+
+The CLI selects the reader for `.lp` or `--format lp`. LP and MPS use the same
+linear source pipeline for lowering, numerical deductions and witness checks. LP
+retains written decimals at zero tolerance and reads binary64 literals at positive
+tolerance. The LP reader reports unsupported sections and expressions as input
+errors. The LP front end declares no MPS magnitude conventions.
 
 ## Reading MPS files
 

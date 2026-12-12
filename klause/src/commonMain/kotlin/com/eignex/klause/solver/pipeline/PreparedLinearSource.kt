@@ -71,21 +71,21 @@ internal fun prepareLinearSource(
     val covers = !numerical || qualification?.verify() == true
     val acceptedBound = if (covers || source.objective == null) null else qualification?.objectiveBound()
     if (stop()) return interrupted()
-    val binary64Mps = semantics.format == SourceFormat.MPS &&
+    val binary64Text = (semantics.format == SourceFormat.MPS || semantics.format == SourceFormat.LP) &&
         semantics.numericAuthority == NumericAuthority.BINARY64_LITERALS
     val integerEnvelope = !covers && tolerance.relative == SemanticRational.ZERO &&
-        (source.hasTypedIntegerRows || (binary64Mps && source.variableValues.all { it.integer }))
+        (source.hasTypedIntegerRows || (binary64Text && source.variableValues.all { it.integer }))
     val envelope = numerical && (explicitWorking != null || integerEnvelope)
     val working = when {
         explicitWorking != null -> explicitWorking
         integerEnvelope -> source.absoluteToleranceEnvelope(stop) ?: return interrupted()
-        binary64Mps && numerical && !covers && tolerance.relative == SemanticRational.ZERO ->
+        binary64Text && numerical && !covers && tolerance.relative == SemanticRational.ZERO ->
             source.withAbsoluteToleranceOnIntegers(stop) ?: return interrupted()
         else -> source
     }
     val lowered = lowerLinearSource(
         working, request.source.settings, numerical && !envelope, stop,
-        allowIntegralRealBounds = !binary64Mps || covers || envelope,
+        allowIntegralRealBounds = !binary64Text || covers || envelope,
     ) ?: return interrupted()
     val view = if (working === source) lowered else LinearSourceView(source, lowered.model, lowered.objective,
         lowered.columns, lowered.sourceIntegerCoordinates, lowered.sourceRealCoordinates, false, false,
