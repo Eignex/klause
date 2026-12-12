@@ -8,6 +8,7 @@ import com.eignex.klause.ir.RealConstants
 import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.complemented
 import com.eignex.klause.simplex.exact.ExactRationalInequality
+import com.eignex.klause.util.sortedRowTerms
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
@@ -222,9 +223,9 @@ internal class ExactOrderedTerms(terms: Map<Int, BigFraction>) {
     private val negated: List<BigFraction>
 
     init {
-        val ordered = terms.entries.filter { !it.value.isZero }.sortedBy { it.key }
-        columns = IntArray(ordered.size) { ordered[it].key }
-        coefficients = ordered.map { it.value }
+        val (orderedColumns, orderedCoefficients) = sortedRowTerms(terms, BigFraction::isZero)
+        columns = orderedColumns
+        coefficients = orderedCoefficients.asList()
         negated = coefficients.map { it.negated() }
     }
 
@@ -240,8 +241,8 @@ internal fun exactRow(
     bound: BigFraction,
     strict: Boolean = false,
 ): ExactRationalInequality {
-    val ordered = terms.entries.filter { !it.value.isZero }.sortedBy { it.key }
-    return ExactRationalInequality(ordered.map { it.key }.toIntArray(), ordered.map { it.value }, bound, strict)
+    val (columns, coefficients) = sortedRowTerms(terms, BigFraction::isZero)
+    return ExactRationalInequality(columns, coefficients.asList(), bound, strict)
 }
 
 internal fun exactColumnLower(column: Int, bound: BigFraction): ExactRationalInequality =
