@@ -95,7 +95,8 @@ private class PbArithmeticSource(
             target.loadPb(weights, IntArray(literals.size) { literals[it] xor 1 }, total - rhs)
         }
         target.guardedBy(guard)
-        return true
+        // An interval can reject both values of a free variable while each whole side has support.
+        return lower == null || forced != Lit.NONE || target.conflicting(state)
     }
 
     private fun selectGeSide(target: PbAccumulator, forced: Int, state: PropagationState): Boolean {

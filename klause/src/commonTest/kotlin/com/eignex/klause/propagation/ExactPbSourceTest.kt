@@ -13,6 +13,7 @@ import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.plus
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
@@ -33,6 +34,21 @@ class ExactPbSourceTest {
 
         assertTrue(target.conflicting(state))
         assertEquals(bigIntOf(3L), assertNotNull(target.materialize()).degree)
+    }
+
+    @Test
+    fun `a split interval conflict should decline a single arithmetic side`() {
+        val source = PseudoBooleanInterval(longArrayOf(5L, 1L, 2L, 3L).map(::bigIntOf).toTypedArray(),
+            IntArray(4) { Lit.make(it, true) }, bigIntOf(4L), bigIntOf(5L))
+        val propagator = assertIs<ExactPseudoBooleanPropagator>(source.propagatorProjection())
+        val state = PropagationState(Problem(4, 0, emptyArray(), emptyArray()), Assumptions.None)
+        state.boolValues[2] = true
+        state.boolValues[3] = false
+        assertFalse(propagator.propagate(state, 0))
+
+        val loaded = propagator.loadArithmeticReason(PbAccumulator(), Lit.NONE, state, ArithmeticLearningBudget(state))
+
+        assertFalse(loaded)
     }
 
     @Test
