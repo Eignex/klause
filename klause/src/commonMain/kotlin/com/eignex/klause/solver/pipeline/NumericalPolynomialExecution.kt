@@ -198,7 +198,11 @@ private class NumericalPolynomialExecution(
         return if (changed) leaf.copy(reals = reals, exactReals = null) else null
     }
 
-    private fun acceptSource(sample: Sample, checked: LinearSourceCheck.Accepted, source: PreparedLinearSource): Boolean {
+    private fun acceptSource(
+        sample: Sample,
+        checked: LinearSourceCheck.Accepted,
+        source: PreparedLinearSource,
+    ): Boolean {
         val objectiveValue = checked.witness.objective ?: BigFraction.ZERO
         val actual = if (invocation.maximizeSourceObjective) objectiveValue.negated() else objectiveValue
         if (exactValue?.let { actual >= it } == true) return false
