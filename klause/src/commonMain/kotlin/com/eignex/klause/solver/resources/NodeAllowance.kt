@@ -31,7 +31,7 @@ internal class NodeAllowance private constructor(
         if (work > 0L) record(nodes = work, instructions = 0L)
     }
 
-    internal fun trackedChild(): NodeAllowance = NodeAllowance(Long.MAX_VALUE, ledger, this)
+    internal fun trackedChild(limit: Long): NodeAllowance = NodeAllowance(limit, ledger, this)
 
     internal fun spendMoves(count: Long) {
         if (count > 0L) record(nodes = 0L, instructions = count)
