@@ -54,7 +54,7 @@ internal class NlPolynomialModel(
     }
 
     fun addLogical(formula: PolynomialRealFormula) {
-        assertions += formula
+        if (formula != PolynomialRealFormula.Constant(true)) assertions += formula
     }
 
     fun finish(
@@ -86,7 +86,7 @@ internal class NlPolynomialModel(
         val cost = objective?.let { functions.expression(defineObjective(it)) }
         val source = TranscendentalProblem(
             functions.formula(PolynomialRealFormula.And(assertions)), integers, reals, emptyMap(),
-            cost, sense ?: ObjectiveSense.MINIMIZE, semantics,
+            cost, sense ?: ObjectiveSense.MINIMIZE, semantics, auxiliaryCount = functions.auxiliaryCount,
         )
         return AmplNlModel(source, declarations.size, null, sense)
     }

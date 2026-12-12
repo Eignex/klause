@@ -7,14 +7,12 @@ import com.eignex.klause.ir.LinearSourceRow
 import com.eignex.klause.ir.LinearSourceTerm
 import com.eignex.klause.ir.LinearSourceVariable
 import com.eignex.klause.ir.ObjectiveSense
-import com.eignex.klause.ir.PolynomialExpression
 import com.eignex.klause.ir.PolynomialRealFormula
 import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.lowering.FunctionSourceLowering
 import com.eignex.klause.lowering.PolynomialConditional
 import com.eignex.klause.lowering.PolynomialRealLowering
 import com.eignex.klause.lowering.PolynomialRealLowering.Companion.constant
-import com.eignex.klause.lowering.PolynomialRealLowering.Companion.rational
 import com.eignex.util.numbers.BigFraction
 
 internal class NlReader(
@@ -23,9 +21,9 @@ internal class NlReader(
     private val semantics: EffectiveSourceSemantics,
 ) {
     private val exact = !semantics.relaxesFeasibility
-    private val bodies = HashMap<Int, PolynomialExpression>()
+    private val bodies = HashMap<Int, NlExpressionValue.Number>()
     private val logical = HashMap<Int, PolynomialRealFormula>()
-    private val common = HashMap<Int, PolynomialExpression>()
+    private val common = HashMap<Int, NlExpressionValue.Number>()
     private val commonLimit = header.variables + header.commonExpressions
     private val conditionals = ArrayList<PolynomialConditional>()
     private val lowering = PolynomialRealLowering(commonLimit + header.objectives) { conditionals += it }
@@ -36,7 +34,7 @@ internal class NlReader(
     private var variableBounds: List<NlBounds>? = null
     private var rowBounds: List<NlBounds>? = null
     private var objectiveSense: ObjectiveSense? = null
-    private var objectiveExpression: PolynomialExpression? = null
+    private var objectiveExpression: NlExpressionValue.Number? = null
     private var hasColumnCounts = false
     private var primalGuess = false
     private var dualGuess = false
@@ -97,13 +95,13 @@ internal class NlReader(
             return capturePolynomial(declarations, bounds)
         }
         val rows = bounds.mapIndexed { index, range ->
-            val offset = bodies[index]?.let { requireNotNull(rational(it)) } ?: BigFraction.ZERO
+            val offset = bodies[index]?.let { requireNotNull(it.affineConstant()) } ?: BigFraction.ZERO
             LinearSourceRow(jacobian[index].orEmpty(),
                 range.lower?.let { (it - offset).semantic() }, range.upper?.let { (it - offset).semantic() })
         }
         val objective = if (header.objectives == 0) null else {
             val sense = objectiveSense ?: nlFormatError("missing objective definition")
-            val constant = requireNotNull(rational(requireNotNull(objectiveExpression)))
+            val constant = requireNotNull(objectiveExpression?.affineConstant())
             LinearSourceObjective(gradient.orEmpty(), constant.semantic(), sense)
         }
         return AmplNlModel(LinearSourceProblem(declarations, rows, objective, semantics, binaryColumns),
@@ -150,13 +148,22 @@ internal class NlReader(
         bounds: List<NlBounds>,
     ): AmplNlModel {
         val model = NlPolynomialModel(declarations, lowering)
-        common.entries.sortedBy { it.key }.forEach { (index, expression) -> model.define(index, expression) }
+        common.entries.sortedBy { it.key }.forEach { (index, expression) ->
+            model.addLogical(expression.domain)
+            model.define(index, expression.expression)
+        }
         for ((index, range) in bounds.withIndex()) {
-            val body = combineNlTerms(bodies[index] ?: constant(BigFraction.ZERO), jacobian[index].orEmpty())
+            if (range.lower == null && range.upper == null && range.complementarity == null) continue
+            val expression = bodies[index]
+            expression?.let { model.addLogical(it.domain) }
+            val body = combineNlTerms(expression?.expression ?: constant(BigFraction.ZERO), jacobian[index].orEmpty())
             model.addRow(body, range)
         }
         logical.entries.sortedBy { it.key }.forEach { (_, formula) -> model.addLogical(formula) }
-        val objective = objectiveExpression?.let { combineNlTerms(it, gradient.orEmpty()) }
+        val objective = objectiveExpression?.let {
+            model.addLogical(it.domain)
+            combineNlTerms(it.expression, gradient.orEmpty())
+        }
         if (functions.hasFunctions) {
             conditionals.forEach(functions::capture)
             return model.finishFunctions(objective, objectiveSense, semantics, functions)
@@ -174,8 +181,8 @@ internal class NlReader(
         if (header.objectives != 0 && objectiveExpression == null) {
             nlFormatError("missing objective definition")
         }
-        if (header.affine && (bodies.values.any { rational(it) == null } ||
-                objectiveExpression?.let { rational(it) == null } == true)
+        if (header.affine && (bodies.values.any { it.affineConstant() == null } ||
+                objectiveExpression?.let { it.affineConstant() == null } == true)
         ) {
             nlFormatError("nonconstant expression in an affine NL model")
         }
@@ -206,7 +213,8 @@ internal class NlReader(
         if (index < header.variables || index in common) record.error("invalid common expression id")
         val affine = terms(record.count(1), commonAllowed = true)
         record.count(2)
-        common[index] = combineNlTerms(expressions.number(), affine)
+        val value = expressions.number()
+        common[index] = value.copy(expression = combineNlTerms(value.expression, affine))
     }
 
     private fun readBody(record: NlLine) {

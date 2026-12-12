@@ -262,6 +262,187 @@ class AmplNlModeTest {
     }
 
     @Test
+    fun `an NL quotient should determine its variable divisor`() {
+        val file = File.createTempFile("klause-nl", ".nl").apply {
+            deleteOnExit()
+            writeText(
+                """
+                g3 1 1 0
+                 1 1 0 0 1
+                 1 0
+                 0 0
+                 1 0 0
+                 0 0 0 1
+                 0 0 0 0 0
+                 0 0
+                 0 0
+                 0 0 0 0 0
+                C0
+                o3
+                n6
+                v0
+                r
+                4 3
+                b
+                0 -3 3
+                """.trimIndent(),
+            )
+        }
+
+        val output = captureStdout {
+            assertEquals(0, runCli(arrayOf("--exact", "-p", "1", "-e", "cp", file.absolutePath)))
+        }
+
+        assertTrue("v x0=2" in output.lines(), output)
+    }
+
+    @Test
+    fun `an evaluated NL quotient should require a nonzero divisor`() {
+        val file = File.createTempFile("klause-nl", ".nl").apply {
+            deleteOnExit()
+            writeText(
+                """
+                g3 1 1 0
+                 1 1 0 0 1
+                 1 0
+                 0 0
+                 1 0 0
+                 0 0 0 1
+                 0 0 0 0 0
+                 0 0
+                 0 0
+                 0 0 0 0 0
+                C0
+                o3
+                n0
+                v0
+                r
+                4 0
+                b
+                4 0
+                """.trimIndent(),
+            )
+        }
+
+        val output = captureStdout {
+            assertEquals(0, runCli(arrayOf("--exact", "-p", "1", "-e", "cp", file.absolutePath)))
+        }
+
+        assertTrue("s UNSATISFIABLE" in output.lines(), output)
+    }
+
+    @Test
+    fun `an inactive NL quotient should permit a zero divisor`() {
+        val file = File.createTempFile("klause-nl", ".nl").apply {
+            deleteOnExit()
+            writeText(
+                """
+                g3 1 1 0
+                 1 1 0 0 1
+                 1 0
+                 0 0
+                 1 0 0
+                 0 0 0 1
+                 0 0 0 0 0
+                 0 0
+                 0 0
+                 0 0 0 0 0
+                C0
+                o35
+                o29
+                v0
+                n0
+                o3
+                n6
+                v0
+                n7
+                r
+                4 7
+                b
+                4 0
+                """.trimIndent(),
+            )
+        }
+
+        val output = captureStdout {
+            assertEquals(0, runCli(arrayOf("--exact", "-p", "1", "-e", "cp", file.absolutePath)))
+        }
+
+        assertTrue("s SATISFIABLE" in output.lines(), output)
+    }
+
+    @Test
+    fun `a free NL row should leave its quotient domain unconstrained`() {
+        val file = File.createTempFile("klause-nl", ".nl").apply {
+            deleteOnExit()
+            writeText(
+                """
+                g3 1 1 0
+                 1 1 0 0 1
+                 1 0
+                 0 0
+                 1 0 0
+                 0 0 0 1
+                 0 0 0 0 0
+                 0 0
+                 0 0
+                 0 0 0 0 0
+                C0
+                o3
+                n1
+                v0
+                r
+                3
+                b
+                4 0
+                """.trimIndent(),
+            )
+        }
+
+        val output = captureStdout {
+            assertEquals(0, runCli(arrayOf("--exact", "-p", "1", "-e", "cp", file.absolutePath)))
+        }
+
+        assertTrue("s SATISFIABLE" in output.lines(), output)
+    }
+
+    @Test
+    fun `an NL quotient should share coordinates with real functions`() {
+        val file = File.createTempFile("klause-nl", ".nl").apply {
+            deleteOnExit()
+            writeText(
+                """
+                g3 1 1 0
+                 1 1 0 0 1
+                 1 0
+                 0 0
+                 1 0 0
+                 0 0 0 1
+                 0 0 0 0 0
+                 0 0
+                 0 0
+                 0 0 0 0 0
+                C0
+                o3
+                n6
+                o44
+                v0
+                r
+                4 6
+                b
+                4 0
+                """.trimIndent(),
+            )
+        }
+
+        val output = captureStdout {
+            assertEquals(0, runCli(arrayOf("--exact", "-p", "1", "-e", "cp", file.absolutePath)))
+        }
+
+        assertTrue("v x0=0" in output.lines(), output)
+    }
+
+    @Test
     fun `a function NL objective should optimize in original units`() {
         val file = File.createTempFile("klause-nl", ".nl").apply {
             writeText(

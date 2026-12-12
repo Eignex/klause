@@ -9,6 +9,7 @@ import com.eignex.klause.ir.TranscendentalFunction
 import com.eignex.klause.lowering.FunctionSourceLowering
 import com.eignex.klause.lowering.PolynomialRealLowering
 import com.eignex.klause.lowering.PolynomialRealLowering.Companion.and
+import com.eignex.klause.lowering.PolynomialRealLowering.Companion.conditional
 import com.eignex.klause.lowering.PolynomialRealLowering.Companion.constant
 import com.eignex.klause.lowering.PolynomialRealLowering.Companion.equivalent
 import com.eignex.klause.lowering.PolynomialRealLowering.Companion.negate
@@ -32,8 +33,12 @@ internal class NlExpressions(
 ) {
     private var hasNativeFunctions = false
 
-    fun number(): PolynomialExpression = read().number()
-    fun condition(): PolynomialRealFormula = read().condition()
+    fun number(): NlExpressionValue.Number = read().numberValue()
+
+    fun condition(): PolynomialRealFormula {
+        val value = read()
+        return and(listOf(value.domain, value.condition()))
+    }
 
     private fun read(): LocatedValue {
         val stack = ArrayDeque<Frame>()
@@ -75,13 +80,13 @@ internal class NlExpressions(
                 if (line.tag != 'n' && line.fields.first().substring(1).toLongOrNull() == null) {
                     line.error("invalid integral NL constant")
                 }
-                ExpressionValue.Number(constant(line.taggedFraction(exact)))
+                NlExpressionValue.Number(constant(line.taggedFraction(exact)))
             }
 
             'v' -> {
                 val id = line.recordIndex(coordinateLimit)
                 if (!available(id)) line.error("undefined NL common expression $id")
-                ExpressionValue.Number(PolynomialExpression.Variable(SourceRealId(id)))
+                NlExpressionValue.Number(PolynomialExpression.Variable(SourceRealId(id)))
             }
 
             else -> line.error("unsupported NL expression '${line.tag}'")
@@ -107,10 +112,13 @@ internal class NlExpressions(
         else -> line.error("unsupported NL operation $opcode")
     }
 
-    private fun evaluate(frame: Frame): ExpressionValue = when (frame.opcode) {
+    private fun evaluate(frame: Frame): NlExpressionValue = when (frame.opcode) {
+        3 -> divide(frame.values[0].number(), frame.values[1].number(), frame.eagerDomain())
+        35 -> NlExpressionValue.Number(selectNumber(frame), frame.conditionalDomain())
+        39, 43 -> logarithm(frame.values.single(), squareRoot = frame.opcode == 39)
         20, 21, 22, 23, 24, 28, 29, 30, 34, 62, 63, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75 ->
-            ExpressionValue.Condition(logical(frame))
-        else -> ExpressionValue.Number(numeric(frame))
+            NlExpressionValue.Condition(logical(frame), logicalDomain(frame))
+        else -> NlExpressionValue.Number(numeric(frame), frame.eagerDomain())
     }
 
     private fun numeric(frame: Frame): PolynomialExpression {
@@ -119,21 +127,12 @@ internal class NlExpressions(
             0, 54 -> sum(frame.values.map(LocatedValue::number))
             1 -> sum(listOf(number(0), negate(number(1))))
             2 -> product(listOf(number(0), number(1)))
-            3 -> {
-                val denominator = rational(number(1)) ?: frame.line.error("NL division requires a constant divisor")
-                if (denominator.isZero) frame.line.error("NL division by zero")
-                product(listOf(number(0), constant(denominator.reciprocal())))
-            }
-
             5 -> {
                 val exponent = rational(number(1))?.takeIf { it.den == BIG_ONE }?.num?.toString()?.toIntOrNull()
                 if (exponent == null || exponent < 0) {
                     frame.line.error("NL powers require a nonnegative integer exponent")
                 }
-                val base = number(0)
-                if (exponent == 0 && hasNativeFunctions && rational(base) == null) {
-                    PolynomialExpression.Power(base, exponent)
-                } else power(base, exponent)
+                power(number(0), exponent)
             }
 
             6 -> extremum(sum(listOf(number(0), negate(number(1)))), ZERO, max = true)
@@ -143,14 +142,6 @@ internal class NlExpressions(
 
             15 -> extremum(number(0), negate(number(0)), max = true)
             16 -> negate(number(0))
-            35 -> lowering.conditional(frame.values[0].condition(), number(1), number(2))
-            39 -> {
-                val argument = number(0)
-                val log = function(TranscendentalFunction.LOG, argument)
-                val root = function(TranscendentalFunction.EXP, product(listOf(HALF, log)))
-                lowering.conditional(relation(argument, PolynomialRelation.EQ, ZERO), ZERO, root)
-            }
-
             40, 45 -> {
                 val argument = number(0)
                 val direct = function(TranscendentalFunction.EXP, argument)
@@ -159,14 +150,12 @@ internal class NlExpressions(
             }
 
             41 -> function(TranscendentalFunction.SIN, number(0))
-            43 -> function(TranscendentalFunction.LOG, number(0))
             44 -> function(TranscendentalFunction.EXP, number(0))
             46 -> function(TranscendentalFunction.COS, number(0))
             59 -> sum(frame.values.map { lowering.conditional(it.condition(), ONE, ZERO) })
             60 -> {
                 val target = number(0)
-                if (frame.values.size == 1) lowering.conditional(defined(target), ZERO, ZERO)
-                else sum(frame.values.drop(1).map {
+                sum(frame.values.drop(1).map {
                     lowering.conditional(relation(it.number(), PolynomialRelation.EQ, target), ONE, ZERO)
                 })
             }
@@ -176,6 +165,42 @@ internal class NlExpressions(
 
             else -> frame.line.error("unsupported numeric NL operation ${frame.opcode}")
         }
+    }
+
+    private fun divide(
+        numerator: PolynomialExpression,
+        denominator: PolynomialExpression,
+        operandsDomain: PolynomialRealFormula,
+    ): NlExpressionValue.Number {
+        val divisor = rational(denominator)
+        if (divisor != null) {
+            if (divisor.isZero) return NlExpressionValue.Number(ZERO, FALSE)
+            return NlExpressionValue.Number(product(listOf(numerator, constant(divisor.reciprocal()))), operandsDomain)
+        }
+        val nonzero = relation(denominator, PolynomialRelation.NE, ZERO)
+        val result = functions.auxiliaryReal()
+        val link = relation(product(listOf(denominator, result)), PolynomialRelation.EQ, numerator)
+        // A selected expression needs both a nonzero denominator and a value for its private quotient.
+        return NlExpressionValue.Number(result, and(listOf(operandsDomain, nonzero, link)))
+    }
+
+    private fun selectNumber(frame: Frame): PolynomialExpression = lowering.conditional(
+        frame.values[0].condition(), frame.values[1].number(), frame.values[2].number(),
+    )
+
+    private fun logarithm(operand: LocatedValue, squareRoot: Boolean): NlExpressionValue.Number {
+        val argument = operand.number()
+        val positive = rational(argument)?.let { PolynomialRealFormula.Constant(it.signum() > 0) }
+            ?: relation(argument, PolynomialRelation.GT, ZERO)
+        // A dormant graph node must leave all constraints on its operands to their active consumers.
+        val safeArgument = lowering.conditional(positive, argument, ONE)
+        val log = function(TranscendentalFunction.LOG, safeArgument)
+        if (!squareRoot) return NlExpressionValue.Number(log, and(listOf(operand.domain, positive)))
+        val root = function(TranscendentalFunction.EXP, product(listOf(HALF, log)))
+        val nonnegative = rational(argument)?.let { PolynomialRealFormula.Constant(it.signum() >= 0) }
+            ?: relation(argument, PolynomialRelation.GE, ZERO)
+        return NlExpressionValue.Number(lowering.conditional(positive, root, ZERO),
+            and(listOf(operand.domain, nonnegative)))
     }
 
     private fun piecewise(frame: Frame): PolynomialExpression {
@@ -203,14 +228,22 @@ internal class NlExpressions(
         return sum(terms)
     }
 
+    private fun extremum(left: PolynomialExpression, right: PolynomialExpression, max: Boolean): PolynomialExpression =
+        lowering.conditional(relation(left, if (max) PolynomialRelation.GE else PolynomialRelation.LE, right),
+            left, right)
+
     private fun function(op: TranscendentalFunction, value: PolynomialExpression): PolynomialExpression {
         hasNativeFunctions = true
         return functions.function(op, value)
     }
 
-    private fun extremum(left: PolynomialExpression, right: PolynomialExpression, max: Boolean): PolynomialExpression =
-        lowering.conditional(relation(left, if (max) PolynomialRelation.GE else PolynomialRelation.LE, right),
-            left, right)
+    private fun choose(
+        condition: PolynomialRealFormula,
+        whenTrue: PolynomialRealFormula,
+        whenFalse: PolynomialRealFormula,
+    ): PolynomialRealFormula = if (whenTrue == whenFalse) whenTrue
+    else if (hasNativeFunctions) functions.conditional(condition, whenTrue, whenFalse)
+    else conditional(condition, whenTrue, whenFalse)
 
     private fun logical(frame: Frame): PolynomialRealFormula {
         fun condition(index: Int) = frame.values[index].condition()
@@ -230,15 +263,14 @@ internal class NlExpressions(
             20, 71 -> logicalSequence(frame.values, conjunction = false)
             21, 70 -> logicalSequence(frame.values, conjunction = true)
             34 -> not(condition(0))
-            72 -> if (hasNativeFunctions) functions.conditional(condition(0), condition(1), condition(2))
-            else PolynomialRealLowering.conditional(condition(0), condition(1), condition(2))
+            72 -> choose(condition(0), condition(1), condition(2))
             73 -> equivalent(condition(0), condition(1))
             62, 63, 66, 67, 68, 69 -> countComparison(frame)
             74, 75 -> {
-                val distinct = when (frame.values.size) {
-                    0 -> PolynomialRealFormula.Constant(true)
-                    1 -> defined(frame.values.single().number())
-                    else -> PolynomialDistinct(frame.values.map(LocatedValue::number))
+                val values = frame.values.map(LocatedValue::number)
+                val distinct = when (values.size) {
+                    0, 1 -> TRUE
+                    else -> PolynomialDistinct(values)
                 }
                 if (frame.opcode == 74) distinct else not(distinct)
             }
@@ -247,20 +279,34 @@ internal class NlExpressions(
         }
     }
 
-    private fun defined(value: PolynomialExpression): PolynomialRealFormula =
-        relation(value, PolynomialRelation.EQ, value)
+    private fun logicalDomain(frame: Frame): PolynomialRealFormula = when (frame.opcode) {
+        20, 21, 70, 71 -> frame.shortCircuitDomain(conjunction = frame.opcode == 21 || frame.opcode == 70)
+        72 -> frame.conditionalDomain()
+        else -> frame.eagerDomain()
+    }
 
     private fun logicalSequence(operands: List<LocatedValue>, conjunction: Boolean): PolynomialRealFormula {
         val conditions = operands.map(LocatedValue::condition)
         if (!hasNativeFunctions) return if (conjunction) and(conditions) else or(conditions)
-        // The NL evaluator visits later operands only if the result still depends on them.
-        val terminal = PolynomialRealFormula.Constant(!conjunction)
-        val identity: PolynomialRealFormula = PolynomialRealFormula.Constant(conjunction)
+        val identity: PolynomialRealFormula = if (conjunction) TRUE else FALSE
         return conditions.foldRight(identity) { first, rest ->
-            if (conjunction) functions.conditional(first, rest, terminal)
-            else functions.conditional(first, terminal, rest)
+            if (conjunction) choose(first, rest, FALSE) else choose(first, TRUE, rest)
         }
     }
+
+    private fun Frame.shortCircuitDomain(conjunction: Boolean): PolynomialRealFormula =
+        values.foldRight<LocatedValue, PolynomialRealFormula>(TRUE) { first, rest ->
+            val stop = if (conjunction) not(first.condition()) else first.condition()
+            and(listOf(first.domain, choose(stop, TRUE, rest)))
+        }
+
+    private fun Frame.conditionalDomain(): PolynomialRealFormula {
+        val (test, whenTrue, whenFalse) = values
+        val selected = choose(test.condition(), whenTrue.domain, whenFalse.domain)
+        return and(listOf(test.domain, selected))
+    }
+
+    private fun Frame.eagerDomain(): PolynomialRealFormula = and(values.map(LocatedValue::domain))
 
     private fun countComparison(frame: Frame): PolynomialRealFormula {
         val comparison = when (frame.opcode) {
@@ -279,16 +325,25 @@ internal class NlExpressions(
     }
 }
 
-private sealed interface ExpressionValue {
-    data class Number(val expression: PolynomialExpression) : ExpressionValue
-    data class Condition(val formula: PolynomialRealFormula) : ExpressionValue
+internal sealed interface NlExpressionValue {
+    val domain: PolynomialRealFormula
+
+    data class Number(val expression: PolynomialExpression, override val domain: PolynomialRealFormula = TRUE) :
+        NlExpressionValue {
+        fun affineConstant(): BigFraction? = if (domain == TRUE) rational(expression) else null
+    }
+
+    data class Condition(val formula: PolynomialRealFormula, override val domain: PolynomialRealFormula) :
+        NlExpressionValue
 }
 
-private class LocatedValue(private val line: NlLine, private val value: ExpressionValue) {
-    fun number(): PolynomialExpression = when (value) {
-        is ExpressionValue.Number -> value.expression
-        is ExpressionValue.Condition -> line.error("expected a numeric NL expression")
-    }
+private class LocatedValue(private val line: NlLine, private val value: NlExpressionValue) {
+    val domain: PolynomialRealFormula get() = value.domain
+
+    fun number(): PolynomialExpression = numberValue().expression
+
+    fun numberValue(): NlExpressionValue.Number = value as? NlExpressionValue.Number
+        ?: line.error("expected a numeric NL expression")
 
     fun countExpression(): PolynomialExpression {
         if (line.tag != 'o' || line.fields.first().substring(1).toIntOrNull() != 59) {
@@ -298,11 +353,13 @@ private class LocatedValue(private val line: NlLine, private val value: Expressi
     }
 
     fun condition(): PolynomialRealFormula = when (value) {
-        is ExpressionValue.Condition -> value.formula
-        is ExpressionValue.Number -> not(relation(value.expression, PolynomialRelation.EQ, ZERO))
+        is NlExpressionValue.Condition -> value.formula
+        is NlExpressionValue.Number -> not(relation(value.expression, PolynomialRelation.EQ, ZERO))
     }
 }
 
+private val TRUE = PolynomialRealFormula.Constant(true)
+private val FALSE = PolynomialRealFormula.Constant(false)
 private val ZERO = constant(BigFraction.ZERO)
 private val ONE = constant(BigFraction.ONE)
 private val HALF = constant(BigFraction.ofLong(2L).reciprocal())
