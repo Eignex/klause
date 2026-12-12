@@ -222,6 +222,27 @@ class MipFunctionsModeTest {
     }
 
     @Test
+    fun `a numerical LP zero norm should leave a zero coordinate uncounted`() {
+        val output = solveNumerical(
+            ".lp",
+            """
+            Subject To
+            Bounds
+                x = 0
+                n = 1
+            General Constraints
+                n = NORM ( 0 ) ( x )
+            Generals
+                x n
+            End
+            """.trimIndent(),
+            "--source-absolute-tolerance", "0", "--source-relative-tolerance", "1/16",
+        )
+
+        assertTrue("s UNSATISFIABLE" in output.lines(), output)
+    }
+
+    @Test
     fun `MPS function composition should retain quadratic optimization in source units`() {
         val file = File.createTempFile("klause-function", ".mps").apply {
             writeText(
