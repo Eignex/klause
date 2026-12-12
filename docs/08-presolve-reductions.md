@@ -380,6 +380,10 @@ source into a supported fragment. Source rewrites reselect encoders against the 
 canonical factors; original value sets, reconstruction and assertion premises stay
 authoritative after selection.
 
+Source bound closing reports separate presolve observations for integer refutation,
+LP feasibility and interval and LP bound tightening. The containing routing
+observation covers the remaining row preparation, structural bounds and publication.
+
 An unchanged source can reuse its captured open component plan only with the
 identical model object and factor-projection binding. A certified source deletion
 can retain built-in descriptors and completed immutable linear or difference rows

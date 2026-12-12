@@ -19,6 +19,8 @@ import com.eignex.klause.lp.tightenOpenIntBounds
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.result.LpRoute
 import com.eignex.klause.solver.result.LpStatsSink
+import com.eignex.klause.solver.result.PresolveLane
+import com.eignex.klause.solver.result.PresolvePreparationStage
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.Bits
 
@@ -121,11 +123,28 @@ internal fun Problem.closeOpenBounds(
     refutes: Boolean = true,
     numericalLp: Boolean = semantics.effective.feasibilityTolerance?.isExact == false,
 ): OpenPresolveResult {
+    if (numIntVars == 0) return OpenPresolveResult.Tightened(this, closedSides = 0)
+    return cancellation.presolveBudget().observePreparation(
+        PresolvePreparationStage.OPEN_BOUND_ROUTING, PresolveLane.SOURCE, this, cancellation,
+        output = { (it as? OpenPresolveResult.Tightened)?.spec ?: this },
+    ) { token, observation ->
+        closeDeclaredIntegerBounds(token, lpStats, refutes, numericalLp).also {
+            if (it == OpenPresolveResult.Refuted) observation.preparationRefuted()
+        }
+    }
+}
+
+private fun Problem.closeDeclaredIntegerBounds(
+    cancellation: ExecutionControl,
+    lpStats: LpStatsSink?,
+    refutes: Boolean,
+    numericalLp: Boolean,
+): OpenPresolveResult {
     val problem = this
     val unclosed = OpenPresolveResult.Tightened(problem, closedSides = 0)
     val refuted = if (refutes) OpenPresolveResult.Refuted else unclosed
     val columns = problem.numIntVars
-    if (columns == 0) return unclosed
+    val budget = cancellation.presolveBudget()
     val declared = Array(columns) { v ->
         OpenIntBounds(
             if (problem.intBounds.hasLower(v)) problem.intBounds.lower(v) else null,
@@ -137,12 +156,21 @@ internal fun Problem.closeOpenBounds(
     // Exact arithmetic refutes ahead of the tightening below, which reads the same rows in `Long` and
     // `Double`. A coefficient times an open bound is the product that leaves 64 bits, so the systems
     // whose forced values are largest are the ones only this pass reaches.
-    if (refutes && exactBoundsInfeasible(declared, intRows, cancellation)) return OpenPresolveResult.Refuted
+    if (refutes && budget.observePreparation(
+            PresolvePreparationStage.OPEN_BOUND_INTEGER_REFUTATION, PresolveLane.SOURCE, problem, cancellation,
+        ) { token, observation ->
+            exactBoundsInfeasible(declared, intRows, token).also { if (it) observation.preparationRefuted() }
+        }
+    ) return OpenPresolveResult.Refuted
     // The projected rows can merge distinct integer coefficients in binary64. Only exact mode certifies an LP
     // refutation at source routing, before the open solve owns the terminal verdict.
     val lpContext = LpSolveContext.finite(numericalLp)
-    if (refutes && !numericalLp && openLpInfeasible(declared, intRows, cancellation,
-            lpStats?.certificationObserver(LpRoute.STANDALONE))
+    if (refutes && !numericalLp && budget.observePreparation(
+            PresolvePreparationStage.OPEN_BOUND_LP_FEASIBILITY, PresolveLane.SOURCE, problem, cancellation,
+        ) { token, observation ->
+            openLpInfeasible(declared, intRows, token, lpStats?.certificationObserver(LpRoute.STANDALONE))
+                .also { if (it) observation.preparationRefuted() }
+        }
     ) {
         return OpenPresolveResult.Refuted
     }
@@ -152,16 +180,20 @@ internal fun Problem.closeOpenBounds(
     if (declared.none { it.lo == null || it.hi == null }) {
         return unclosed
     }
-    val tightened = tightenOpenIntBounds(
-        declared,
-        intRows,
-        cancellation = cancellation,
-        realConstraints = rows.filter { it.realVars.isNotEmpty() },
-        realLower = problem.realLower,
-        realUpper = problem.realUpper,
-        observer = lpStats?.certificationObserver(LpRoute.STANDALONE),
-        context = lpContext,
-    )
+    val tightened = budget.observePreparation(
+        PresolvePreparationStage.OPEN_BOUND_TIGHTENING, PresolveLane.SOURCE, problem, cancellation,
+    ) { token, observation ->
+        tightenOpenIntBounds(
+            declared,
+            intRows,
+            cancellation = token,
+            realConstraints = rows.filter { it.realVars.isNotEmpty() },
+            realLower = problem.realLower,
+            realUpper = problem.realUpper,
+            observer = lpStats?.certificationObserver(LpRoute.STANDALONE),
+            context = lpContext,
+        ).also { if (it.refuted) observation.preparationRefuted() }
+    }
     if (tightened.refuted) return refuted
 
     val bounds = fillFromStructure(tightened.bounds, intRows, cancellation)
