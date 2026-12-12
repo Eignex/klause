@@ -36,6 +36,9 @@ internal class MipGeneralConstraint(
     init {
         if (type == MipGeneralType.ABS && arguments.size != 1) error("ABS requires one column")
         if (arguments.isEmpty()) error("$type requires at least one operand")
+        if ((type == MipGeneralType.ONE_NORM || type == MipGeneralType.INFINITY_NORM) &&
+            columns.toSet().size != columns.size
+        ) error("NORM operands must be distinct columns")
         if (constants.isNotEmpty() && type != MipGeneralType.MIN && type != MipGeneralType.MAX) {
             error("$type operands must be columns")
         }

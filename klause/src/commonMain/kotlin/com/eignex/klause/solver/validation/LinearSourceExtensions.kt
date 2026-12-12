@@ -128,7 +128,7 @@ internal fun LinearSourceProblem.extensionsPermitRecession(
 
             is LinearSourceExtension.Extremum -> extension.permitsRecession(base, direction, zeroSlack, ::stopped)
             is LinearSourceExtension.Piecewise -> extension.permitsRecession(base, direction, zeroSlack)
-            is LinearSourceExtension.AbsoluteSum -> extension.permitsRecession(base, direction, ::stopped)
+            is LinearSourceExtension.AbsoluteSum -> extension.permitsRecession(base, direction, zeroSlack, ::stopped)
             is LinearSourceExtension.BooleanFold -> true
 
             is LinearSourceExtension.SemiRange -> when (direction[extension.column].signum()) {
@@ -249,15 +249,22 @@ private fun LinearSourceExtension.AbsoluteSum.violation(
 private fun LinearSourceExtension.AbsoluteSum.permitsRecession(
     base: List<BigFraction>,
     direction: List<BigFraction>,
+    slack: BigFraction,
     stopped: () -> Boolean,
 ): Boolean {
     var slope = BigFraction.ZERO
+    var limitingNorm = BigFraction.ZERO
     for (column in operands) {
         if (stopped()) return false
         val step = direction[column]
-        if (!step.isZero && !base[column].isZero && step.signum() != base[column].signum()) return false
+        val origin = base[column]
+        limitingNorm += when (step.signum()) {
+            -1 -> origin.negated()
+            1 -> origin
+            else -> origin.magnitude()
+        }
         slope += step.magnitude()
     }
-    // Each operand stays on one affine branch for the entire accepted ray.
-    return direction[result] == slope
+    // With equal asymptotic slopes, the residual increases from the already accepted base point.
+    return direction[result] == slope && (base[result] - limitingNorm).magnitude() <= slack
 }

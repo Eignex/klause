@@ -7,6 +7,44 @@ import kotlin.test.assertTrue
 
 class MipOneNormModeTest {
     @Test
+    fun `the numerical MPS one norm should apply slack to the sum once`() {
+        val file = File.createTempFile("klause-one-norm", ".mps").apply {
+            writeText(
+                """
+                NAME NORM
+                OBJSENSE MAX
+                ROWS
+                 N OBJ
+                COLUMNS
+                 MARK0 'MARKER' 'INTORG'
+                 X OBJ 0
+                 Y OBJ 0
+                 MARK1 'MARKER' 'INTEND'
+                 N OBJ 1
+                BOUNDS
+                 FX B X -2
+                 FX B Y 3
+                GENCONS
+                 NORM 1
+                    N
+                    X
+                    Y
+                ENDATA
+                """.trimIndent(),
+            )
+            deleteOnExit()
+        }
+
+        val output = captureStdout {
+            val options = arrayOf("-p", "1", "-e", "cp", "--source-absolute-tolerance", "0.125")
+            assertEquals(0, runCli(options + file.absolutePath))
+        }
+
+        assertTrue("s OPTIMUM FOUND" in output.lines(), output)
+        assertTrue("v X=-2 Y=3 N=5.125" in output.lines(), output)
+    }
+
+    @Test
     fun `the LP one norm should sum the magnitudes of signed coordinates`() {
         val file = File.createTempFile("klause-one-norm", ".lp").apply {
             writeText(
