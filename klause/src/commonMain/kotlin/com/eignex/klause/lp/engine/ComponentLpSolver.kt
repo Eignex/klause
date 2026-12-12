@@ -932,6 +932,49 @@ internal class ComponentLpSolver(
         return checkedLpWitness(model, point)
     }
 
+    // Independent blocks need not fit one float-to-rational denominator search. Reconstruct each
+    // proposal, then check every lifted coordinate against the parent relaxation.
+    internal fun reconstructComponentPoint(
+        limits: ReconstructionLimits,
+        token: ExecutionControl,
+        onWork: (Long, Long) -> Unit,
+    ): ExactLpWitness? {
+        if (isClosed || activeSolve != null || solvedExactState !== model.exactState || token()) return null
+        val results = blockResults ?: return null
+        var remaining = limits
+        fun charge(work: Long, allocation: Long) {
+            remaining = remaining.copy(maxWork = remaining.maxWork - work,
+                maxAllocation = remaining.maxAllocation - allocation)
+            onWork(work, allocation)
+        }
+        val copyWork = 8L * model.n + parts.size
+        val storage = 16L * model.n
+        if (copyWork >= remaining.maxWork || storage >= remaining.maxAllocation) return null
+        charge(copyWork, storage)
+        val point = MutableList(model.n) { BigFraction.ZERO }
+        for (index in parts.indices) {
+            if (token() || remaining.maxWork == 0L || remaining.maxAllocation == 0L) return null
+            val result = results[index]?.takeIf { it.optimal } ?: return null
+            val part = parts[index]
+            val checked = reconstructCertificate(part.model, primal = result.primal, basis = result.basis,
+                cancellation = token, limits = remaining, claim = LpClaim.FEASIBLE_COMPLETION)
+            charge(checked.metrics.work, checked.metrics.allocation)
+            val child = checked.witness ?: return null
+            for (column in part.cols.indices) {
+                if (column % 256 == 0 && token()) return null
+                point[part.cols[column]] = child.primal[column]
+            }
+        }
+        for (column in isolated) {
+            if (token()) return null
+            point[column] = model.exactShift(column) + (isolatedValue(column) ?: return null)
+        }
+        if (token() || remaining.maxWork == 0L || remaining.maxAllocation == 0L) return null
+        val checked = reconstructRationalCertificate(model, point, cancellation = token, limits = remaining)
+        charge(checked.metrics.work, checked.metrics.allocation)
+        return checked.witness?.takeUnless { token() }
+    }
+
     private fun currentAuthority(): Boolean = !isClosed && activeSolve == null && if (model.exactState != null) {
         solvedExactState === model.exactState
     } else {
