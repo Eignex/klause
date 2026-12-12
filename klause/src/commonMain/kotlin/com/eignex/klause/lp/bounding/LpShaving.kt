@@ -5,12 +5,12 @@ import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.lp.engine.LpCertifier
 import com.eignex.klause.lp.engine.LpSolver
-import com.eignex.klause.lp.engine.SimplexSolveControl
 import com.eignex.klause.lp.engine.acceptNullable
 import com.eignex.klause.lp.engine.integerFarkasRay
 import com.eignex.klause.lp.engine.newTableauCutSolver
 import com.eignex.klause.lp.engine.numericalRefutationRay
 import com.eignex.klause.lp.relaxation.LpAssemblyCancelled
+import com.eignex.klause.lp.relaxation.LpRelaxation
 import com.eignex.klause.lp.relaxation.RootDomains
 import com.eignex.klause.lp.rootDomainOf
 import com.eignex.klause.propagation.PropagationProblem
@@ -160,20 +160,7 @@ private fun LpEngine.safeMin(prob: Problem, coeffs: LongArray, token: ExecutionC
         return null
     }
     if (relaxation.model.n == 0) return null
-    val work = nodeWorkBudget()
-    val pivots = nodePivotBudget()
-    val local = tryHarvestObjectiveComponent(relaxation.model, token, work, pivots)
-    local?.lower?.let { return it + relaxation.objectiveConstant.toDouble() }
-    if (local != null && token()) return null
-    val remainingWork = if (local == null || work == 0L) work else work - local.work
-    val remainingPivots = if (local == null) pivots else {
-        val limit = if (pivots > 0) pivots else SimplexSolveControl.defaultPivotLimit(
-            relaxation.model.m, relaxation.model.numVars,
-        ).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
-        limit - local.pivots
-    }
-    if (local != null && ((work > 0L && remainingWork <= 0L) || remainingPivots <= 0)) return null
-    val simplex = dualSimplex(relaxation.model, token, remainingWork, remainingPivots)
+    val simplex = dualSimplex(relaxation.model, token)
     val result = try {
         simplex.solvePrimal()
     } catch (_: CheckedLongOverflowException) {
@@ -303,18 +290,17 @@ internal class RootRelaxationSize(val cols: Int, val rows: Int, val nnz: Int) {
     val cost: Long get() = rows.toLong() * (cols + rows) + nnz
 }
 
-internal fun LpEngine.rootRelaxationSize(): RootRelaxationSize? {
+internal fun LpEngine.rootRelaxationForHarvest(): LpRelaxation? {
     val relaxer = lpRelaxer ?: return null
     val session = PropagationSession(problem)
     if (session.isUnsatAtRoot) return null
-    val model = try {
-        relaxer.build(session, cancellation = params.cancellation).model
+    return try {
+        relaxer.build(session, cancellation = params.cancellation)
     } catch (_: CheckedLongOverflowException) {
         return null
     } catch (_: LpAssemblyCancelled) {
         return null
     }
-    return RootRelaxationSize(model.n, model.m, model.csc.colPtr[model.n])
 }
 
 private fun LpEngine.infeasibleUnder(v: Int, bound: Long, atMost: Boolean, token: ExecutionControl): Boolean {
@@ -325,7 +311,7 @@ private fun LpEngine.infeasibleUnder(v: Int, bound: Long, atMost: Boolean, token
 }
 
 // Probe cap for each shaving, redundancy and implied-equality pass.
-private const val SHAVE_MAX_ITERS = 64
+internal const val SHAVE_MAX_ITERS = 64
 
 // Caps pre-bake OBBT cost (two LP solves per variable); the root bake and harvest cover the rest.
 private const val OBBT_MAX_VARS = 64
