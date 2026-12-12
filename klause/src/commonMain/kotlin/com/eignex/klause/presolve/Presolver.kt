@@ -548,7 +548,7 @@ object Presolver {
                     rows.isEmpty() -> PassDelta()
                     else -> pass.applyChangedRows(input, call, rows)
                 }
-                if (delta.isEmpty) {
+                if (!delta.infeasible && delta.isEmpty) {
                     if (stop() || invocation?.interrupted == true) return null
                     changedRows.complete(pass, selection)
                 }
