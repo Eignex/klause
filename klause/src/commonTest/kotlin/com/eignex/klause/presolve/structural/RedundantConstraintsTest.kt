@@ -100,6 +100,20 @@ class RedundantConstraintsTest {
         }
     }
 
+    @Test
+    fun `deduplication should preserve clauses whose variables differ beyond the linear term range`() {
+        val high = 1 shl 29
+        val problem = Problem(high + 1, 0, emptyArray(), listOf(
+            Clause(intArrayOf(pos(0))),
+            Clause(intArrayOf(pos(high))),
+            Clause(intArrayOf(pos(high))),
+        ))
+
+        val delta = Presolve.removeRedundantSourceConstraints(problem, ExecutionControl.Never)
+
+        assertEquals(listOf(2), delta.droppedIndices.toList())
+    }
+
     private fun checkIncrementalAssignments(problem: Problem, incremental: SubsumeIncremental): Problem {
         val ranges = ColumnRanges.of(problem.intBounds)
         val full = RedundantConstraints.removeRedundantConstraints(problem, ranges)

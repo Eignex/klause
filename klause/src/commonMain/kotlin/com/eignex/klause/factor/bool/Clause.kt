@@ -48,6 +48,8 @@ class Clause(literals: IntArray) :
 
     override fun structuralKey(): StructuralKey = materializeKey(FactorKind.CLAUSE) { it.boolLits(canonical) }
 
+    internal fun canonicalLiteralAt(index: Int): Int = canonical[index]
+
     override fun remapStructuralHash(mapping: VarRemap): Int = hashRemappedKey(FactorKind.CLAUSE, mapping) {
         it.constInts(distinctLiterals(mapping.lits(canonical)))
     }

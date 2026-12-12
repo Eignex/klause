@@ -487,7 +487,7 @@ internal object RedundantConstraints {
         if (a.size != b.size) return false
         for (index in 0 until a.size) {
             visit(scan)
-            if (a.ref(index) != b.ref(index)) return false
+            if (a.canonicalLiteralAt(index) != b.canonicalLiteralAt(index)) return false
         }
         return true
     }
@@ -496,7 +496,7 @@ internal object RedundantConstraints {
         var hash = clause.size.toLong()
         for (index in 0 until clause.size) {
             visit(scan)
-            hash = splitmix64(hash xor clause.ref(index).toLong())
+            hash = splitmix64(hash xor clause.canonicalLiteralAt(index).toLong())
         }
         return hash
     }
