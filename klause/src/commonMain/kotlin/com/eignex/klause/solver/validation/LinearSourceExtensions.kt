@@ -125,8 +125,6 @@ internal fun LinearSourceProblem.extensionsPermitRecession(
             }
 
             is LinearSourceExtension.Extremum -> extension.permitsRecession(base, direction, zeroSlack, ::stopped)
-
-
             is LinearSourceExtension.BooleanFold -> true
 
             is LinearSourceExtension.SemiRange -> when (direction[extension.column].signum()) {

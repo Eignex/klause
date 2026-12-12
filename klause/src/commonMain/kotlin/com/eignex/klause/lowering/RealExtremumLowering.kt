@@ -10,8 +10,6 @@ import com.eignex.util.numbers.BigFraction
 import kotlin.math.nextDown
 import kotlin.math.nextUp
 
-internal data class ExtremumOperand(val term: Int, val negated: Boolean = false)
-
 // Every envelope bound is stated once. One selector picks an attaining branch with a reverse indicator bound.
 internal fun lowerRealExtremum(
     result: Int,
