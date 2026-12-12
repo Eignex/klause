@@ -164,23 +164,24 @@ class MpsQuadraticModeTest {
     fun `a relative band should keep a guarded quadratic source row inactive at another integer value`() {
         val output = solve(
             """
-            NAME GUARDED_QC
+            NAME GUARDED_QP
             ROWS
-             L CAP
+             N OBJ
+             G GUARDED
             COLUMNS
                 MARK0 'MARKER' 'INTORG'
-                X CAP 0
-                T CAP 0
+                X OBJ -4 GUARDED 1
+                T GUARDED 0
                 MARK1 'MARKER' 'INTEND'
             RHS
-                R CAP 3
+                R GUARDED 3
             BOUNDS
              FX B X 2
              FX B T 2
             INDICATORS
-                IF CAP T 1
-            QCMATRIX CAP
-                X X 1
+                IF GUARDED T 1
+            QUADOBJ
+                X X 2
             ENDATA
             """.trimIndent(),
             "--source-absolute-tolerance", "0", "--source-relative-tolerance", "1/16",

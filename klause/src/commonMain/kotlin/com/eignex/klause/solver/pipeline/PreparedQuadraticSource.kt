@@ -33,7 +33,8 @@ internal fun prepareNumericalQuadraticSource(
     val projections = request.providers.prepare(view.model)
     val route = view.model.pipelineRoute(
         projections, objective, source.objective?.sense == ObjectiveSense.MAXIMIZE,
-        request.boundCancellation or stop, stop, onLpStats = onLpStats, routePureRealToTheory = false, numericalLp = true,
+        request.boundCancellation or stop, stop,
+        onLpStats = onLpStats, routePureRealToTheory = false, numericalLp = true,
     )
     if (stop()) return interrupted()
     return SourceRouteSelection(request, prepared.bind(route), stop, prepared)
