@@ -17,6 +17,10 @@ internal class IntegerCascadeTrace(private val work: () -> Long, private val emi
     private var lastBounds: LongArray? = null
     private var matchedPinAttempt = false
     private var visitedPin = false
+    private var subtreeRow: LearnedIntegerPropagator? = null
+    private var scopeUndoFloor = -1
+    private var sawPostScopeFire = false
+    private val suspendSubtree = false
 
     fun observesSelector(): Boolean = slices == 1 && firstLate != null
 
@@ -41,7 +45,36 @@ internal class IntegerCascadeTrace(private val work: () -> Long, private val emi
         visitedPin = true
         val skip = true
         recordFirst(state, "pin-intervention", "factor=168 variable=251 lower=true bound=1 skip=$skip")
+        if (state.undoTop == 30 && undoIsAnchor(state)) {
+            subtreeRow = factor
+            scopeUndoFloor = state.undoTop
+            recordFirst(state, "scope-open", "factor=168 variable=247 lower=1 undoFloor=$scopeUndoFloor")
+        }
         return skip
+    }
+
+    private fun undoIsAnchor(state: PropagationState): Boolean =
+        !state.undoIsBoolAt(state.undoTop - 1) && state.undoVarAt(state.undoTop - 1) == 247 &&
+            state.intDomains[247].min == 1L
+
+    fun skipSelectedSubtreeFire(state: PropagationState, factor: LearnedIntegerPropagator, factorId: Int): Boolean {
+        if (subtreeRow !== factor) return false
+        if (scopeUndoFloor >= 0) {
+            check(state.undoTop >= scopeUndoFloor && state.intDomains[247].min == 1L)
+            recordFirst(state, "scope-fire", "factor=$factorId undoFloor=$scopeUndoFloor skip=$suspendSubtree")
+            return suspendSubtree
+        }
+        if (!sawPostScopeFire) {
+            sawPostScopeFire = true
+            recordFirst(state, "scope-resume", "factor=$factorId")
+        }
+        return false
+    }
+
+    fun subtreeRestored(state: PropagationState) {
+        if (scopeUndoFloor < 0 || state.undoTop >= scopeUndoFloor && state.intDomains[247].min == 1L) return
+        recordFirst(state, "scope-exit", "factor=168 undoFloor=$scopeUndoFloor")
+        scopeUndoFloor = -1
     }
 
     fun beginSlice() {

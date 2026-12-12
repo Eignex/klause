@@ -36,6 +36,7 @@ internal class LearnedIntegerPropagator(
 
     override fun propagate(state: PropagationState, factorId: Int): Boolean {
         if (outsidePublicationSubtree) return true
+        if (state.integerCascadeTrace?.skipSelectedSubtreeFire(state, this, factorId) == true) return true
         val initial = !fired
         fired = true
         if (!initial) state.integerRowPostInitialFires++

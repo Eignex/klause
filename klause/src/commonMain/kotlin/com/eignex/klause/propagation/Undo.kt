@@ -145,6 +145,7 @@ internal fun PropagationState.undoTo(mark: PropagationState.LevelMark) {
     lastDecisionConflictVar = -1
     currentLevel = 0
     currentFactor = -1
+    integerCascadeTrace?.subtreeRestored(this)
 }
 
 // The replay passes of [undoTo] are separate functions: each is a loop over its own log, and one body holding
