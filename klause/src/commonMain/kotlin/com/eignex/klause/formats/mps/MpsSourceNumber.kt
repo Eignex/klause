@@ -1,6 +1,6 @@
 package com.eignex.klause.formats.mps
-import com.eignex.klause.formats.decimalFraction
 
+import com.eignex.klause.formats.decimalFraction
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.bigIntOf

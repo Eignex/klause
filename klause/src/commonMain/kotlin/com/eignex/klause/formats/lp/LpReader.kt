@@ -372,7 +372,8 @@ private fun Sense.reversed(): Sense = when (this) {
     Sense.GE -> Sense.LE
 }
 
-private fun LpToken.isTermSeparator(wrapped: Boolean): Boolean = (!firstOnLine || wrapped) && (text == "+" || text == "-")
+private fun LpToken.isTermSeparator(wrapped: Boolean): Boolean =
+    (!firstOnLine || wrapped) && (text == "+" || text == "-")
 
 private fun LpToken.isInfinity(): Boolean =
     text.equals("inf", ignoreCase = true) || text.equals("infinity", ignoreCase = true)

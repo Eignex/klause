@@ -7,7 +7,8 @@ import com.eignex.klause.ir.SourceSemantics
 
 // Existing source checkers require these policy keys. The optimality gap has its own record.
 internal fun linearNumericalSemantics(semantics: EffectiveSourceSemantics): String =
-    "{\"schema\":\"${semantics.effective.format.name.lowercase()}-decimal-semantics-v1\",\"declared\":${linearPolicy(semantics.declared)}," +
+    "{\"schema\":\"${semantics.effective.format.name.lowercase()}-decimal-semantics-v1\"," +
+        "\"declared\":${linearPolicy(semantics.declared)}," +
         "\"effective\":${linearPolicy(semantics.effective)}}"
 
 internal fun linearOptimalityTolerance(semantics: EffectiveSourceSemantics): String =

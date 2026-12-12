@@ -33,6 +33,7 @@ enum class SourceFormat {
 
     /** Weighted conjunctive normal form. */
     WCNF,
+
     /** Algebraic LP model syntax. */
     LP,
 }
