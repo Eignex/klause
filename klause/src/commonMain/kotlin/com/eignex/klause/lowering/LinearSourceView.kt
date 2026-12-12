@@ -179,6 +179,7 @@ internal fun lowerLinearSource(
     }
     for (extension in source.extensions) {
         if (!extension.lower(columns, factors, { nextSelector++ }, checkNotNull(extensionTolerance), stop)) return null
+        if (source.semantics.relaxesFeasibility) exact = false
     }
     val constraintsExact = exact
     val constraintFactorCount = factors.size
