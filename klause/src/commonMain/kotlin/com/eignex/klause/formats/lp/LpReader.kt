@@ -182,8 +182,6 @@ internal class LpReader(private val tokens: LpTokens, private val semantics: Eff
         val token = tokens.peek() ?: return null
         if (!token.firstOnLine) return null
         return headers[token.text.lowercase()]?.firstOrNull { (words, _) ->
-            val next = tokens.peek(words.size)
-            if (next?.line == token.line && (next.text == ":" || next.sense() != null)) return@firstOrNull false
             words.indices.all { offset ->
                 val word = tokens.peek(offset)
                 word?.line == token.line && word.text.equals(words[offset], ignoreCase = true)
@@ -372,8 +370,10 @@ internal class LpReader(private val tokens: LpTokens, private val semantics: Eff
     }
 
     private fun readPiecewiseSection() {
-        while (moreInSection()) {
-            val start = requireNotNull(tokens.peek())
+        while (true) {
+            val start = tokens.peek() ?: break
+            val delimiter = tokens.peek(1)?.takeIf { it.line == start.line }?.text
+            if (delimiter != ":" && delimiter != "=" && header() != null) break
             readLabel()
             val result = readColumn()
             expect("=")
