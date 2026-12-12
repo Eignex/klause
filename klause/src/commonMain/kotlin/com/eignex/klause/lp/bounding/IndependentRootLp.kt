@@ -40,7 +40,7 @@ internal fun LpEngine.tryIndependentRootLp(
     pivotLimit: Int,
     harvest: Boolean = false,
 ): IndependentRootLp? {
-    if (retainedRootEnabled || problem.numRealVars != 0 || problem.intBounds.hasOpenSides ||
+    if (!harvest || retainedRootEnabled || problem.numRealVars != 0 || problem.intBounds.hasOpenSides ||
         (!numericalDeductions && problem.semantics.relaxesFeasibility)
     ) return null
     val entries = (model.doubleView?.colPtr ?: model.csc.colPtr)[model.n]
