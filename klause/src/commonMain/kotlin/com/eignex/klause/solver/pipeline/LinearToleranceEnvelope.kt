@@ -3,9 +3,15 @@ package com.eignex.klause.solver.pipeline
 import com.eignex.klause.ir.EffectiveSourceSemantics
 import com.eignex.klause.ir.LinearSourceProblem
 import com.eignex.klause.ir.LinearSourceRow
+import com.eignex.klause.ir.LinearSourceTerm
 import com.eignex.klause.ir.LinearSourceVariable
 import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceTolerance
+import com.eignex.klause.ir.Term
+import com.eignex.klause.lowering.lowerLinearSource
+import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.solver.validation.LeafToleranceModel
+import com.eignex.klause.solver.validation.LinearSourceCheck
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
@@ -14,6 +20,93 @@ import com.eignex.util.numbers.div
 import com.eignex.util.numbers.gcd
 import com.eignex.util.numbers.times
 import com.eignex.util.numbers.unaryMinus
+import kotlin.concurrent.atomics.AtomicReference
+import kotlin.concurrent.atomics.ExperimentalAtomicApi
+import kotlin.math.nextUp
+
+// Keep the nominal working model for optimization. A failed nominal leaf can query the original absolute
+// bands with the same discrete values, before it rejects the leaf or learns a conflict.
+@OptIn(ExperimentalAtomicApi::class)
+internal fun PreparedLinearSource.leafToleranceModel(
+    preparation: FinitePipelinePreparation,
+    optimize: Boolean,
+): ((ExecutionControl) -> LeafToleranceModel?)? {
+    val source = view.source
+    val semantics = source.semantics.effective
+    if (claimsCoverTolerance || toleranceEnvelope || !semantics.format.hasLinearTextTolerance ||
+        semantics.feasibilityTolerance?.relative != SemanticRational.ZERO || view.sourceRealCoordinates.isEmpty()
+    ) return null
+    val model = AtomicReference<LeafToleranceModel?>(null)
+    return prepare@{ stop ->
+        model.load()?.let { return@prepare it }
+        val bands = source.absoluteToleranceLeaf(stop) ?: return@prepare null
+        val widened = lowerLinearSource(bands, view.model.settings, numerical = false, stop,
+            allowIntegralRealBounds = false) ?: return@prepare null
+        val residual = Term.realVar(widened.columns.last())
+        val workingReals = preparation.problem.numRealVars
+        val hasAuxiliary = view.model.numRealVars != residual
+        if (!view.columns.indices.all { view.columns[it] == widened.columns[it] } ||
+            workingReals != view.model.numRealVars || (hasAuxiliary && workingReals != residual + 1) || stop()
+        ) return@prepare null
+        val costs = DoubleArray(widened.model.numRealVars)
+        costs[residual] = 1.0
+        val candidate = LeafToleranceModel(widened.model, LinearObjective(realCoefficients = costs),
+            preparation.reconstruct, witnessOnly = optimize && hasAuxiliary) { pins, reals, active ->
+            val restored = reals.copyOf(workingReals)
+            if (hasAuxiliary) {
+                val point = pins.copy(reals = restored, exactReals = null)
+                val checked = check(point, active) as? LinearSourceCheck.Accepted
+                val value = checked?.witness?.objective?.toDouble()?.takeIf { it.isFinite() }
+                    ?: return@LeafToleranceModel null
+                restored[residual] = value
+            }
+            restored
+        }
+        if (model.compareAndSet(null, candidate)) candidate else model.load()
+    }
+}
+
+// The unit residual interval admits the full bands. Minimizing it seeks a point within their interior.
+private fun LinearSourceProblem.absoluteToleranceLeaf(stop: ExecutionControl): LinearSourceProblem? {
+    val policy = requireNotNull(semantics.effective.feasibilityTolerance)
+    val limit = BigFraction.of(policy.absolute.numerator, policy.absolute.denominator)
+    val rounded = limit.toDouble()
+    val dyadic = BigFraction.ofDouble(rounded) ?: return null
+    val cap = if (dyadic >= limit) dyadic else BigFraction.ofDouble(rounded.nextUp()) ?: return null
+    val scale = toleranceRowScale(stop) ?: return null
+    val residual = variableValues.size
+    val rows = ArrayList<LinearSourceRow>()
+    fun add(row: LinearSourceRow, unit: SemanticRational) {
+        row.lower?.let {
+            rows += LinearSourceRow(row.termValues + LinearSourceTerm(residual, unit),
+                lower = it, indicator = row.indicator)
+        }
+        row.upper?.let {
+            val negative = SemanticRational.of(-unit.numerator, unit.denominator)
+            rows += LinearSourceRow(row.termValues + LinearSourceTerm(residual, negative),
+                upper = it, indicator = row.indicator)
+        }
+    }
+    val variables = variableValues.mapIndexed { id, variable ->
+        stop.charge(1L)
+        if (stop()) return null
+        val declaration = LinearSourceRow(listOf(LinearSourceTerm(id, SemanticRational.ONE)),
+            variable.lower, variable.upper)
+        add(declaration, SemanticRational.of(cap.num, cap.den))
+        variable.copy(name = id.toString(), lower = null, upper = null)
+    } + LinearSourceVariable(residual.toString(), integer = false, SemanticRational.ZERO, SemanticRational.ONE)
+    for ((id, row) in rowValues.withIndex()) {
+        stop.charge(1L + row.termValues.size)
+        if (stop()) return null
+        if (row.termValues.all { it.coefficient == SemanticRational.ZERO }) {
+            rows += row
+        } else {
+            val unit = scale.absoluteSlack(cap, scale.exponent(id))
+            add(row, SemanticRational.of(unit.num, unit.den))
+        }
+    }
+    return LinearSourceProblem(variables, rows, null, semantics, binaryColumns).takeUnless { stop() }
+}
 
 // The source with every side moved outward by the slack acceptance gives it: a bound by the absolute tolerance, and
 // row `i` by the absolute tolerance on its equilibrated scale, `absolute * 2^-p(i)`.

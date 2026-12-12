@@ -10,7 +10,7 @@ schema frontend. The next two chapters cover file formats.
 | Source | Detailed contract |
 |---|---|
 | Kotlin schema DSL | [Schema lowering](#schema-lowering): float representation, exact products and refused contexts |
-| Problem JSON | [Problem JSON](#problem-json): lossless interchange of any `Problem` and its captured semantics |
+| Problem serialization | [Problem serialization](#problem-serialization) preserves any `Problem` and its captured semantics |
 | DIMACS, WCNF, OPB/WBO and XCSP3 | [Finite formats](04-finite-formats.md): encodings and objectives |
 | FlatZinc | [FlatZinc semantics](04-finite-formats.md#flatzinc): Boolean channels, source real arithmetic and reconstruction |
 | MPS | [MPS semantics](05-arithmetic-formats.md): decimal correspondence, exact certification and tolerances |
@@ -120,7 +120,14 @@ fallback policy and solution guidance. Frontends translate syntax into these gro
 before finite execution; real columns never enter integer branch groups, and
 backtracking owns selector allocation.
 
-## Problem JSON
+## Problem serialization
+
+`formats.ProblemSerializer` implements `KSerializer<Problem>` for native problem
+interchange. Pass `ProblemSerializer.default` to CBOR or ProtoBuf with default options,
+or register it contextually for a `@Contextual Problem` field in a serializable record.
+The binary formats carry the document fields and typed factor payloads, with exact-real
+expressions encoded as typed operations. Construct a `ProblemSerializer` with the same
+custom registry for both writing and reading when a model uses additional factors.
 
 `formats.json.ProblemJson` writes a `Problem` as one document and reads it back
 unchanged, whether the model came from the IR, the schema compiler or a file format.
@@ -214,7 +221,7 @@ The DSL reaches every factor a `Problem` can hold. `factor(relation, bools, ints
 reals)` posts any factor built over local ids `0 until n` of each namespace, binding
 id `i` to the `i`-th declared variable of the matching list; `factor(node, …)` takes
 the same relation as a factor-codec JSON node. The schema stores the node in the
-[problem JSON](#problem-json) factor vocabulary, and compilation decodes it with the
+[problem document](#problem-serialization) factor vocabulary, and compilation decodes it with the
 registry passed as `compile(factorCodecs = …)`, renames the ids to the compiled
 columns and posts the factor unchanged. A native factor is asserted at the top level
 only.

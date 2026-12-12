@@ -6,6 +6,7 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.arrays.binarySearchInt
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.LongArrayList
+import com.eignex.util.numbers.gcdMagnitude
 
 internal class BoardSwapCoverage {
     private var assumptions: Assumptions? = null
@@ -201,19 +202,8 @@ internal class BoardSwapCoverage {
 
         private fun coprimeStride(state: LocalSearchState, pairs: Long): Long {
             var step = state.rng.nextLong(1L, pairs)
-            while (gcd(step, pairs) != 1L) step++
+            while (gcdMagnitude(step, pairs) != 1uL) step++
             return step
-        }
-
-        private fun gcd(first: Long, second: Long): Long {
-            var a = first
-            var b = second
-            while (b != 0L) {
-                val remainder = a % b
-                a = b
-                b = remainder
-            }
-            return a
         }
 
         private fun pairsBefore(size: Int, left: Int): Long = left.toLong() * (2L * size - left - 1L) / 2

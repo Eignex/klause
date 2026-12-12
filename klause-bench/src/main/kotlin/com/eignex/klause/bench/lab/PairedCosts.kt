@@ -9,7 +9,7 @@ import kotlinx.serialization.json.jsonObject
 
 // Each case and attempt is counted once per scope.
 internal object PairedCosts {
-    fun outcomes(rows: List<AuditedRow>, arm: String): ArmOutcomes {
+    fun outcomes(rows: List<AuditedRow>, arm: String, sourceValidationRequested: Boolean?): ArmOutcomes {
         val records = rows.filter { it.state in ACCEPTED }
             .flatMap { row -> row.cases.filter { it.arm == arm && it.status == PairedRows.DONE } }
         val native = records.groupingBy { case ->
@@ -26,7 +26,11 @@ internal object PairedCosts {
         }.eachCount().toSortedMap()
         val witnesses = records.groupingBy { case ->
             when {
-                case.checkState == null -> "unrequested"
+                case.checkState == null -> when (sourceValidationRequested) {
+                    true -> if (case.witnessPresent) "missing-check" else "no-witness"
+                    false -> "unrequested"
+                    null -> "request-unknown"
+                }
                 case.checkState == "valid" && !case.witnessBound -> "valid-unbound"
                 else -> case.checkState
             }

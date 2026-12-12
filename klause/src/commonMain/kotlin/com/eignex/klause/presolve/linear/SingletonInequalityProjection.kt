@@ -4,11 +4,11 @@ import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.presolve.ColumnRanges
 import com.eignex.klause.presolve.PassDelta
 import com.eignex.klause.presolve.RebuildStep
 import com.eignex.klause.presolve.SourceDelta
 import com.eignex.klause.presolve.SourceRebuilds
-import com.eignex.klause.presolve.asSampleLift
 import com.eignex.klause.presolve.equivalentLinear
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.util.ExecutionControl
@@ -54,74 +54,8 @@ internal object SingletonInequalityProjection {
         problem: BakedProblem,
         objectiveIntVars: Set<Int>,
         cancellation: ExecutionControl = ExecutionControl.Never,
-    ): PassDelta {
-        val scan = ScanMeter(cancellation)
-        val result = Projection()
-        try {
-            if (!scan.check()) return PassDelta()
-            val occ = occurrences(problem, scan)
-            result.projectRows(problem, objectiveIntVars, occ, scan)
-        } catch (_: Interrupted) {
-            // Only rows published with their reconstruction survive an interrupted scan.
-        } finally {
-            scan.flush()
-        }
-        if (result.dropped.isEmpty()) return PassDelta()
-        val rebuild = SourceRebuilds(result.steps)
-        return PassDelta(result.dropped.toIntArray(), result.added, reconstruct = rebuild.asSampleLift())
-            .also { it.rebuild = rebuild }
-    }
-
-    private fun Projection.projectRows(
-        problem: BakedProblem,
-        objectiveIntVars: Set<Int>,
-        occ: IntArray,
-        scan: ScanMeter,
-    ) {
-        problem.factors.forEachIndexed { i, factor ->
-            visit(scan)
-            val f = factor.equivalentLinear { visit(scan) } ?: return@forEachIndexed
-            if ((f.op != LinearOp.LE && f.op != LinearOp.GE) || f.vars.size < 2) {
-                return@forEachIndexed
-            }
-            val row = f.integerConstants ?: return@forEachIndexed
-            if (!fitsHalfLong(row.bound)) return@forEachIndexed
-            val j = f.vars.indices.firstOrNull { k ->
-                visit(scan)
-                val x = f.vars[k]
-                occ[x] == 1 && x !in objectiveIntVars && x !in eliminated &&
-                    row.coeff(k) != 0L && fitsHalfLong(row.coeff(k))
-            } ?: return@forEachIndexed
-            val x = f.vars[j]
-            val a = row.coeff(j)
-            val dom = problem.rootIntDomain(x)
-            if (!fitsHalfLong(dom.min) || !fitsHalfLong(dom.max)) return@forEachIndexed
-            // The bound of x that leaves `rest` the widest feasible region.
-            val xBest = when (f.op) {
-                LinearOp.LE -> if (a > 0L) dom.min else dom.max
-                else -> if (a > 0L) dom.max else dom.min
-            }
-            val restVars = IntArray(f.vars.size - 1)
-            val restCoeffs = LongArray(f.vars.size - 1)
-            var w = 0
-            for (k in f.vars.indices) {
-                visit(scan)
-                if (k != j) {
-                    restVars[w] = f.vars[k]
-                    restCoeffs[w] = row.coeff(k)
-                    w++
-                }
-            }
-            val replacement = Linear(restCoeffs, restVars, f.op, row.bound - a * xBest)
-            val step = RebuildStep.AffineValue(x, xBest, IntArray(0), LongArray(0), 1L)
-            if (!scan.check()) throw Interrupted()
-            dropped.add(i)
-            added.add(replacement)
-            steps.add(step)
-            eliminated.add(x)
-        }
-        scan.check()
-    }
+    ): PassDelta = project(problem, ColumnRanges.of(problem.rootIntDomainsInPlace), objectiveIntVars, cancellation)
+        .asPassDelta(problem.rootIntDomainsInPlace)
 
     // An open best side means `x` can satisfy the row whatever `rest` is, so the row drops and `x` is rebuilt as
     // the extreme integer the row admits, inside its other side when closed. A column with an open side declares
@@ -130,13 +64,20 @@ internal object SingletonInequalityProjection {
         problem: Problem,
         objectiveIntVars: Set<Int>,
         cancellation: ExecutionControl = ExecutionControl.Never,
+    ): SourceDelta = project(problem, ColumnRanges.of(problem.declaredIntDomains), objectiveIntVars, cancellation)
+
+    private fun project(
+        problem: Problem,
+        ranges: ColumnRanges,
+        objectiveIntVars: Set<Int>,
+        cancellation: ExecutionControl,
     ): SourceDelta {
         val scan = ScanMeter(cancellation)
         val result = Projection()
         try {
             if (!scan.check()) return SourceDelta()
             val occ = occurrences(problem, scan)
-            result.projectSourceRows(problem, objectiveIntVars, occ, scan)
+            result.projectRows(problem, ranges, objectiveIntVars, occ, scan)
         } catch (_: Interrupted) {
             // Only rows published with their reconstruction survive an interrupted scan.
         } finally {
@@ -146,66 +87,62 @@ internal object SingletonInequalityProjection {
         return SourceDelta(result.dropped.toIntArray(), result.added, rebuild = SourceRebuilds(result.steps))
     }
 
-    private fun Projection.projectSourceRows(
+    private fun Projection.projectRows(
         problem: Problem,
+        ranges: ColumnRanges,
         objectiveIntVars: Set<Int>,
         occ: IntArray,
         scan: ScanMeter,
     ) {
-        val bounds = problem.intBounds
         problem.factors.forEachIndexed { i, factor ->
             visit(scan)
             val f = factor.equivalentLinear { visit(scan) } ?: return@forEachIndexed
             if ((f.op != LinearOp.LE && f.op != LinearOp.GE) || f.vars.size < 2) return@forEachIndexed
             val row = f.integerConstants ?: return@forEachIndexed
-            if (!fitsHalfLong(row.bound) || f.vars.indices.any {
-                    visit(scan)
-                    !fitsHalfLong(row.coeff(it))
-                }
-            ) {
-                return@forEachIndexed
-            }
+            if (!fitsHalfLong(row.bound)) return@forEachIndexed
             val j = f.vars.indices.firstOrNull { k ->
                 visit(scan)
                 val x = f.vars[k]
-                occ[x] == 1 && x !in objectiveIntVars && x !in eliminated && row.coeff(k) != 0L
+                val coefficient = row.coeff(k)
+                occ[x] == 1 && x !in objectiveIntVars && x !in eliminated &&
+                    coefficient != 0L && fitsHalfLong(coefficient)
             } ?: return@forEachIndexed
             val x = f.vars[j]
             val a = row.coeff(j)
             // Which side of x gives `rest` the most room: its lower side when shrinking `a·x` relaxes the row.
             val relaxesDown = (f.op == LinearOp.LE) == (a > 0L)
+            val relaxingSideOpen = if (relaxesDown) !ranges.hasLower(x) else !ranges.hasUpper(x)
+            val xBest = when {
+                relaxingSideOpen -> 0L
+                relaxesDown -> ranges.min(x)
+                else -> ranges.max(x)
+            }
+            if (!fitsHalfLong(xBest)) return@forEachIndexed
+            if (ranges.isClosed(x) && ranges.min(x) > ranges.max(x)) return@forEachIndexed
             val restVars = IntArray(f.vars.size - 1)
             val restCoeffs = LongArray(f.vars.size - 1)
             var w = 0
             for (k in f.vars.indices) {
                 visit(scan)
                 if (k != j) {
+                    val coefficient = row.coeff(k)
+                    if (relaxingSideOpen && !fitsHalfLong(coefficient)) return@forEachIndexed
                     restVars[w] = f.vars[k]
-                    restCoeffs[w] = row.coeff(k)
+                    restCoeffs[w] = if (relaxingSideOpen) -coefficient else coefficient
                     w++
                 }
             }
-            val bestOpen = if (relaxesDown) bounds.isOpenLower(x) else bounds.isOpenUpper(x)
             val replacement: Factor?
             val step: RebuildStep
-            if (bestOpen) {
+            if (relaxingSideOpen) {
                 val clamp = when {
-                    relaxesDown -> if (bounds.hasUpper(x)) bounds.upper(x) else null
-                    else -> if (bounds.hasLower(x)) bounds.lower(x) else null
-                }
-                val negated = LongArray(restCoeffs.size) {
-                    visit(scan)
-                    -restCoeffs[it]
+                    relaxesDown && ranges.hasUpper(x) -> ranges.max(x)
+                    !relaxesDown && ranges.hasLower(x) -> ranges.min(x)
+                    else -> null
                 }
                 replacement = null
-                step = RebuildStep.QuotientValue(x, row.bound, restVars, negated, a, relaxesDown, clamp)
+                step = RebuildStep.QuotientValue(x, row.bound, restVars, restCoeffs, a, relaxesDown, clamp)
             } else {
-                val declared = problem.declaredIntDomains.declaredOrNull(x)
-                val xBest = when {
-                    relaxesDown -> declared?.min ?: bounds.lower(x)
-                    else -> declared?.max ?: bounds.upper(x)
-                }
-                if (!fitsHalfLong(xBest)) return@forEachIndexed
                 replacement = Linear(restCoeffs, restVars, f.op, row.bound - a * xBest)
                 step = RebuildStep.AffineValue(x, xBest, IntArray(0), LongArray(0), 1L)
             }
