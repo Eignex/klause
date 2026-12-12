@@ -1147,6 +1147,11 @@ independent LP blocks before integer probing. `REFUTED` is a whole-parent contra
 `INCONCLUSIVE` solved at least one block without one, `SOURCE_DECLINED` stopped at the
 source screen, `DECLINED` found no admissible block or work, and `INTERRUPTED` observed
 a stop. Its steps count block solves, and its work is the presolve allowance it spent.
+`INDEPENDENT_ROOT_QUERY_ROOT` records closed discrete component queries from the
+finite harvest and standalone search root. The outcome names the caller and
+whether it declined at admission, stopped, or returned a checked result. Work
+includes the partition, children and result checks. These are nested costs
+within their enclosing root or presolve observations.
 
 ## Worker admission qualification
 
