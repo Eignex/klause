@@ -102,6 +102,7 @@ class PortfolioWorkAccountingTest {
         }
         val publisher = object : ResumableSearch by TrackingResumableSearch(null) {
             private var probed = false
+            override var work = 0L
 
             override fun runSlice(
                 global: ExecutionControl, sliceMillis: Long, sliceNodes: Long,
@@ -110,11 +111,13 @@ class PortfolioWorkAccountingTest {
                 if (!probed) {
                     probed = true
                     budget.spend()
+                    work++
                     onIncumbent(MinimizeResult.BestFound(point, 2.0, TerminationReason.BudgetExhausted))
                 } else {
                     repeat(7) {
                         if (global()) return null
                         budget.spend()
+                        work++
                     }
                     onIncumbent(MinimizeResult.BestFound(point, 1.0, TerminationReason.BudgetExhausted))
                     improved = true
@@ -132,6 +135,50 @@ class PortfolioWorkAccountingTest {
 
         assertEquals(1.0, assertIs<MinimizeResult.BestFound>(result).objective)
         assertEquals(18L, budget.spent)
+    }
+
+    @Test
+    fun `a low decision publisher leaves decisions available to a productive sibling`() {
+        val budget = NodeBudget(100L)
+        val point = Sample(BooleanArray(0), LongArray(0))
+        var finished = false
+        val sibling = object : ResumableSearch by TrackingResumableSearch(null) {
+            private var probed = false
+
+            override fun runSlice(
+                global: ExecutionControl, sliceMillis: Long, sliceNodes: Long,
+                onIncumbent: (MinimizeResult.WithSample) -> Unit,
+            ): MinimizeResult? {
+                val objective = if (!probed) {
+                    probed = true
+                    budget.spend()
+                    3.0
+                } else {
+                    repeat(70) {
+                        if (global()) return null
+                        budget.spend()
+                    }
+                    finished = true
+                    1.0
+                }
+                onIncumbent(MinimizeResult.BestFound(point, objective, TerminationReason.BudgetExhausted))
+                return null
+            }
+        }
+        var publisherSlices = 0
+        val publisher = ScriptedSearch(offers = { it == 0 }, start = 3.0) {
+            budget.spend()
+            if (++publisherSlices > 1) finished = true
+        }
+        val workers = listOf(trackingWorker("sibling", 0, sibling), trackingWorker("publisher", 1, publisher)).onEach {
+            it.restartingSearch = true
+        }
+        val result = Portfolio(workers, fixedBandit(2, arm = 0)).apply {
+            runTimeSource = TestTimeSource()
+            nodeBudget = budget
+        }.use { it.minimize(ExecutionControl { finished || budget.exhausted() }) }
+
+        assertEquals(1.0, assertIs<MinimizeResult.BestFound>(result).objective)
     }
 
     @Test

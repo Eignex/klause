@@ -42,6 +42,7 @@ import com.eignex.util.concurrent.parallelRun
 import com.eignex.util.numbers.saturatedAdd
 import kotlin.concurrent.atomics.AtomicBoolean
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
+import kotlin.math.ceil
 import kotlin.random.Random
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
@@ -533,7 +534,7 @@ class Portfolio(
             }
             claim.improved = true
             if (before != null) {
-                run.recordAcceptedImprovement(claim.arm)
+                run.recordAcceptedImprovement(claim)
                 if (claim.hadIncumbent || run.pricesAcceptedGains) {
                     val reward = incumbents.gain(before.objective, candidate.objective)
                     run.recordAcceptedGain(claim.arm, reward)
@@ -877,7 +878,14 @@ class Portfolio(
         return if (reason == null) Verification.Accepted(Candidate(sample, value)) else Verification.Rejected(reason)
     }
 
-    private data class DecisionContinuation(val arm: Int, val search: ResumableSearch, val reserve: Long)
+    private data class DecisionContinuation(
+        val arm: Int,
+        val search: ResumableSearch,
+        val ceiling: Long,
+        val decisionsPerWork: Double,
+    ) {
+        fun decisionDemand(work: Long): Long = minOf(ceiling, ceil(work * decisionsPerWork).toLong())
+    }
 
     // A whole segment is the arm's share of the entire solve, run on a lane of its own until the run ends.
     private inner class Claim(
@@ -912,6 +920,8 @@ class Portfolio(
         var initializationWork = 0L
         var selectedPhase = PortfolioPhase.FEASIBILITY
         var includesWorkRepayment = false
+        var decisionStart = 0L
+        var continuationCeiling = 0L
 
         fun verified(verdict: Verification<*, *>?) {
             if (verdict != null && verificationWork < Long.MAX_VALUE) verificationWork++
@@ -1114,15 +1124,22 @@ class Portfolio(
         private val continuationBudget = nodeBudget.takeIf { lanes == 1 && diagnostics == null }
         private var decisionContinuation: DecisionContinuation? = null
 
-        fun recordAcceptedImprovement(arm: Int) {
+        fun recordAcceptedImprovement(claim: Claim) {
             hasAcceptedImprovement = true
             val budget = continuationBudget ?: return
             decisionContinuation = null
-            val worker = workers[arm]
+            claim.continuationCeiling = (budget.decisionsLeft() * (1.0 - improvementProofShare)).toLong()
+        }
+
+        private fun recordDecisionContinuation(claim: Claim, work: Long) {
+            if (claim.continuationCeiling <= 0L || work <= 0L || claim.fault != null) return
+            val worker = workers[claim.arm]
             if (worker.family != ArmFamily.Backtrack || worker.auxiliaryProof) return
-            val search = handles[arm] as? ResumableSearch ?: return
-            val reserve = (budget.decisionsLeft() * (1.0 - improvementProofShare)).toLong()
-            if (!search.isDone && reserve > 0) decisionContinuation = DecisionContinuation(arm, search, reserve)
+            val search = handles[claim.arm] as? ResumableSearch ?: return
+            val decisions = checkNotNull(continuationBudget).spent - claim.decisionStart
+            if (search.isDone || decisions <= 0L) return
+            decisionContinuation = DecisionContinuation(claim.arm, search, claim.continuationCeiling,
+                decisions.toDouble() / work)
         }
 
         fun endFeasibilityCoverage() {
@@ -1286,10 +1303,10 @@ class Portfolio(
             val continuation = if (priority != null) null else decisionContinuation?.takeIf {
                 it.arm in eligible && !retired[it.arm] && !busy[it.arm] && handles[it.arm] === it.search
             }
-            val funded = continuation?.takeIf {
-                checkNotNull(continuationBudget).decisionsLeft() <= it.reserve
-            }
-            val arm = priority ?: funded?.arm ?: policyPick(eligible)
+            val resumptionWork = grow(sliceWork, maxSliceWork)
+            val reserve = continuation?.decisionDemand(resumptionWork)
+            val funded = reserve != null && checkNotNull(continuationBudget).decisionsLeft() <= reserve
+            val arm = priority ?: (if (funded) continuation?.arm else null) ?: policyPick(eligible)
             if (arm < 0 || retired[arm] || busy[arm]) return@locked null
             if (decisionContinuation?.arm == arm) decisionContinuation = null
             if (arm == numericalContinuationArm) {
@@ -1314,7 +1331,7 @@ class Portfolio(
             val ordinaryAllowance = when {
                 continuingCore -> maxOf(sliceWork, continuationWork)
                 baseAllowance -> baseSliceWork
-                funded != null -> grow(sliceWork, maxSliceWork)
+                funded -> resumptionWork
                 else -> sliceWork
             }
             val allowance = if (diagnostics == null) ordinaryAllowance else
@@ -1335,8 +1352,9 @@ class Portfolio(
                     available.filter { !workers[it].auxiliaryProof }, initialProbeWeights) else 1.0,
                 preparationRevisit = revisiting,
                 segment = segmentIndex++,
-                decisionReserve = continuation?.takeIf { arm != it.arm }?.reserve,
+                decisionReserve = reserve?.takeIf { arm != continuation?.arm },
             ).also { claim ->
+                claim.decisionStart = continuationBudget?.spent ?: 0L
                 claim.selectedPhase = if (feasibilityComplete) PortfolioPhase.IMPROVEMENT
                 else PortfolioPhase.FEASIBILITY
                 diagnostics?.onEvent?.invoke(PortfolioEvent.Selected(claim.segment, arm, workers[arm].label,
@@ -1588,6 +1606,7 @@ class Portfolio(
             contributions?.drain { kind, origin, amount ->
                 if (origin in workers.indices) ledgerFor(origin).credit(origin, kind.signal, amount)
             }
+            if (!failed) recordDecisionContinuation(claim, work)
             val paidWork = if (diagnostics == null) work else charge
             val credit = account.pendingCreditOf(arm)
             val earned = account.settle(arm, paidWork)
