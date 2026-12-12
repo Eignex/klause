@@ -109,7 +109,7 @@ class FiniteComponentIncumbentTest : RuntimeInitializedTest() {
                 FiniteSolveRequest(
                     shape, FiniteEngine.BACKTRACK, PresolveConfig.NONE, true, false, ExecutionControl.Never,
                     presolveBudget = budget, cores = 1, executionOptions = options, randomSeed = 1, defaultArms = 1,
-                    lpConfig = LpConfig.OFF, zeroObjectivePricing = LpZeroObjectivePricing.MIN_BOUND_SUPPORT,
+                    lpConfig = LpConfig.AUTO, zeroObjectivePricing = LpZeroObjectivePricing.MIN_BOUND_SUPPORT,
                     nodeBudget = nodes, solveBudgetMillis = null, allSolutions = true, solutionCap = null,
                     deadlineExceeded = { false }, onEvent = null, onPortfolioEvent = null,
                 )
