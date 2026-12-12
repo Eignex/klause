@@ -18,7 +18,7 @@ import com.eignex.klause.presolve.PassDelta
 import com.eignex.klause.presolve.PresolveShared
 import com.eignex.klause.presolve.equivalentLinear
 import com.eignex.klause.presolve.equivalentPseudoBoolean
-import com.eignex.klause.presolve.interruptPresolveInvocation
+import com.eignex.klause.presolve.presolveBudget
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.numbers.CheckedLongOverflowException
@@ -80,7 +80,7 @@ internal object CoefficientStrengthening {
             val work = STRENGTHEN_WORK_WEIGHT * (1L + rowWork)
             val available = admission?.quotaAvailable
             if (available != null && work >= available) {
-                cancellation.interruptPresolveInvocation()
+                cancellation.presolveBudget()?.activeInvocation?.interrupted = true
                 return
             }
             cancellation.charge(work)
