@@ -25,6 +25,7 @@ internal object AmoCliqueMerge {
 
     // Per factor visited and per literal compared against a candidate clique, in simplex-operation units.
     private const val MATCH_WORK_WEIGHT = 5L
+    private const val INDEX_WORK_PER_LITERAL = 48L
 
     fun mergeAmoCliques(problem: Problem, cancellation: ExecutionControl = ExecutionControl.Never): PassDelta {
         val factors = problem.factors
@@ -35,7 +36,12 @@ internal object AmoCliqueMerge {
         // Index cliques by member literal so each factor is matched only against the cliques that could
         // contain its footprint, rather than all of them.
         val litToCliques = MutableIntObjectMap<IntArrayList>()
-        for (ci in cliques.indices) for (l in cliques[ci]) litToCliques.getOrPut(l) { IntArrayList() }.add(ci)
+        for (ci in cliques.indices) {
+            if ((ci and 0x3F) == 0 && cancellation()) return PassDelta()
+            val clique = cliques[ci]
+            if (!cancellation.payIndexing(clique.size)) return PassDelta()
+            for (l in clique) litToCliques.getOrPut(l) { IntArrayList() }.add(ci)
+        }
 
         // A clause whose literal set equals a clique is that clique's at-least-one; combined with the
         // clique's at-most-one it forms an exactly-one. Indexed by literal set for O(1) lookup per clique.
@@ -47,7 +53,10 @@ internal object AmoCliqueMerge {
         for (i in factors.indices) {
             if ((i and 0x3F) == 0 && cancellation()) return PassDelta()
             val f = factors[i]
-            if (f is Clause && f.literals.size >= MIN_CLIQUE_SIZE) atLeastOne.getOrPut(f.literals.toHashSet()) { i }
+            if (f is Clause && f.literals.size >= MIN_CLIQUE_SIZE) {
+                if (!cancellation.payIndexing(f.literals.size)) return PassDelta()
+                atLeastOne.getOrPut(f.literals.toHashSet()) { i }
+            }
             cancellation.charge(MATCH_WORK_WEIGHT)
             val fp = footprint(f) ?: continue
             val cand = litToCliques[fp.first()] ?: continue
@@ -95,11 +104,23 @@ internal object AmoCliqueMerge {
         return PassDelta(droppedIndices = dropped.toIntArray(), addedFactors = added)
     }
 
-    // The literal set [f] excludes pairwise when [f] is a pure at-most-one, else null: a `Cardinality` with a
-    // positive lower bound is excluded because the at-most-one would not preserve that bound.
+    private fun ExecutionControl.payIndexing(literals: Int): Boolean {
+        if (accounting == null) return true
+        val work = literals * INDEX_WORK_PER_LITERAL
+        val available = admission?.quotaAvailable
+        if (available != null && work >= available) {
+            presolveBudget()?.activeInvocation?.interrupted = true
+            return false
+        }
+        charge(work)
+        return true
+    }
+
+    // The pairwise footprint must fully represent the factor before a containing clique can replace it.
+    // Positive lower bounds and repeated literals can impose stronger constraints than pairwise exclusion.
     private fun footprint(f: Factor): Set<Int>? = when {
         f is Clause && f.literals.size == 2 -> hashSetOf(Lit.negate(f.literals[0]), Lit.negate(f.literals[1]))
-        f is Cardinality && f.min == 0 && f.max == 1 -> f.literals.toHashSet()
+        f is Cardinality && f.min == 0 && f.max == 1 && !f.hasRepeatedLiterals -> f.literals.toHashSet()
         else -> null
     }
 }

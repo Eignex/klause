@@ -31,6 +31,7 @@ import kotlin.time.TimeSource
 // A spin guard: the loop normally exits as soon as a harvest tightens nothing.
 private const val MAX_PRESOLVE_HARVEST_ROUNDS = 4
 private const val MAX_PRE_PROBING_LP_WORK = 4_000_000L
+private const val MAX_FRUITLESS_PRE_BAKE_COLUMNS = 6
 private const val COMPONENT_PROOF_PASS = "presolve-component-proof"
 
 /**
@@ -210,13 +211,16 @@ object PresolvePipeline {
             presolveBudget.observePreparation(
                 PresolvePreparationStage.PRE_BAKE_LP_BOUNDS, PresolveLane.SOURCE, sourceProblem,
                 preBakeSlice(cancellation, presolveBudget), output = { it.problem },
-            ) { token, _ ->
+            ) { token, observation ->
                 lpRootBoundsReporting(
                     sourceProblem, objective, LpPlan(bounding = true, sourcePreparation = sourcePreparation), token,
                     zeroObjectivePricing, randomSeed,
                     minimumSpan = sourceProblem.settings.largeSpanThreshold, projections = sourceProjections,
                     numericalLp = numericalLp,
-                )
+                    maxFruitlessColumns = if (presolveBudget != null) MAX_FRUITLESS_PRE_BAKE_COLUMNS else Int.MAX_VALUE,
+                ).also { result ->
+                    if (result.problem !== sourceProblem) observation?.outcome = PresolveInvocationOutcome.CHANGED
+                }
             }
         } else {
             LpRootBoundsResult(sourceProblem, LpStats())

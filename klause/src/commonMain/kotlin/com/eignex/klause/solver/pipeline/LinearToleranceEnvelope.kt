@@ -181,8 +181,15 @@ internal fun LinearSourceProblem.withAbsoluteToleranceOnIntegers(stop: Execution
                 val sum = (terms[term.column] ?: BigFraction.ZERO) + value
                 if (sum.isZero) terms.remove(term.column) else terms[term.column] = sum
             }
-            if (terms.isEmpty() || terms.keys.any { !variableValues[it].integer }) {
+            if (terms.keys.any { !variableValues[it].integer }) {
                 add(row)
+                continue
+            }
+            val slack = scale.absoluteSlack(absolute, scale.exponent(index))
+            if (terms.isEmpty()) {
+                val reduced = row.reduceConstant(slack)
+                if (reduced != null) add(reduced)
+                if (reduced !== row) changed = true
                 continue
             }
             var denominator = BIG_ONE
@@ -191,7 +198,6 @@ internal fun LinearSourceProblem.withAbsoluteToleranceOnIntegers(stop: Execution
                 if (stop()) return null
                 denominator = denominator / denominator.gcd(coefficient.den) * coefficient.den
             }
-            val slack = scale.absoluteSlack(absolute, scale.exponent(index))
             val lower = row.lower?.withDiscreteSlack(slack, denominator, upper = false)
             val upper = row.upper?.withDiscreteSlack(slack, denominator, upper = true)
             if (lower == row.lower && upper == row.upper) {
@@ -211,6 +217,19 @@ internal fun LinearSourceProblem.withAbsoluteToleranceOnIntegers(stop: Execution
     if (stop()) return null
     return if (changed) LinearSourceProblem(variables, rows, objective, semantics, binaryColumns, extensions) else this
 }
+
+private fun LinearSourceRow.reduceConstant(slack: BigFraction): LinearSourceRow? {
+    val accepted = acceptsZero(slack)
+    return when {
+        termValues.isEmpty() && (!accepted || acceptsZero(BigFraction.ZERO)) -> this
+        accepted -> null
+        else -> LinearSourceRow(emptyList(), lower = SemanticRational.ONE, indicator = indicator)
+    }
+}
+
+private fun LinearSourceRow.acceptsZero(slack: BigFraction): Boolean =
+    lower?.let { BigFraction.of(it.numerator, it.denominator) <= slack } != false &&
+        upper?.let { BigFraction.of(it.numerator, it.denominator) >= slack.negated() } != false
 
 private fun SemanticRational.withDiscreteSlack(slack: BigFraction, scale: BigInt, upper: Boolean): SemanticRational {
     val nominal = BigFraction.of(numerator, denominator)

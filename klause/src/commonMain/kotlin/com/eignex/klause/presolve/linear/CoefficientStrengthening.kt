@@ -18,6 +18,7 @@ import com.eignex.klause.presolve.PassDelta
 import com.eignex.klause.presolve.PresolveShared
 import com.eignex.klause.presolve.equivalentLinear
 import com.eignex.klause.presolve.equivalentPseudoBoolean
+import com.eignex.klause.presolve.presolveBudget
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.numbers.CheckedLongOverflowException
@@ -69,12 +70,21 @@ internal object CoefficientStrengthening {
 
     private inline fun scanFactors(problem: Problem, cancellation: ExecutionControl, visit: (Int, Factor) -> Unit) {
         val factors = problem.factors
+        val admission = cancellation.admission
         for (index in factors.indices) {
             if ((index and STRENGTHEN_CANCEL_POLL_MASK) == 0 && cancellation()) return
             val factor = factors[index]
-            cancellation.charge(STRENGTHEN_WORK_WEIGHT * (1L + factor.structuralKeyWeight))
             // Clauses have unit coefficients and a positive bound, so neither reduction applies.
-            if (factor !is Clause) visit(index, factor)
+            val hasRows = factor !is Clause && factor.linearForm != null
+            val rowWork = if (hasRows) factor.structuralKeyWeight else 0
+            val work = STRENGTHEN_WORK_WEIGHT * (1L + rowWork)
+            val available = admission?.quotaAvailable
+            if (available != null && work >= available) {
+                cancellation.presolveBudget()?.activeInvocation?.interrupted = true
+                return
+            }
+            cancellation.charge(work)
+            if (hasRows) visit(index, factor)
         }
     }
 

@@ -13,11 +13,10 @@ import com.eignex.klause.ir.impliedLinearRows
 import com.eignex.klause.lp.IntervalBounds
 import com.eignex.klause.lp.propagateRow
 import com.eignex.klause.lp.rowRefuted
-import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.freeBooleanProbeCandidates
-import com.eignex.klause.propagation.propagate
+import com.eignex.klause.propagation.sweepBooleanProbes
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.PollStride
 import com.eignex.util.collections.DynamicBits
@@ -44,25 +43,21 @@ internal object Probing {
         val units = ArrayList<Factor>()
         val domains = problem.rootIntDomains()
         var domainsChanged = false
-        for (v in candidates) {
-            if (cancellation()) break
-            val tryTrue = problem.propagate(Assumptions.None.withBool(v, true), cancellation)
-            if (tryTrue is PropagationResult.Unsat) {
-                units.add(Clause(intArrayOf(Lit.make(v, false))))
-                continue
-            }
-            if (cancellation()) break
-            val tryFalse = problem.propagate(Assumptions.None.withBool(v, false), cancellation)
+        problem.sweepBooleanProbes(candidates, cancellation, { v, tryTrue ->
+            val failed = tryTrue is PropagationResult.Unsat
+            if (failed) units.add(Clause(intArrayOf(Lit.make(v, false))))
+            !failed
+        }) { v, tryTrue, tryFalse ->
             if (tryFalse is PropagationResult.Unsat) {
                 units.add(Clause(intArrayOf(Lit.make(v, true))))
-                continue
+            } else {
+                domainsChanged = harvestCommonBounds(
+                    tryTrue as PropagationResult.Implied,
+                    tryFalse as PropagationResult.Implied,
+                    problem,
+                    domains,
+                ) || domainsChanged
             }
-            domainsChanged = harvestCommonBounds(
-                tryTrue as PropagationResult.Implied,
-                tryFalse as PropagationResult.Implied,
-                problem,
-                domains,
-            ) || domainsChanged
         }
 
         if (units.isEmpty() && !domainsChanged) return PassDelta()

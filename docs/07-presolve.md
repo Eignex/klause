@@ -38,6 +38,10 @@ columns, existing units and finite root fixings do not. Empty and interrupted ca
 keep their cost, and only completed misses can park a pass. Unmetered calls use the
 1% threshold without accounting scans.
 
+A metered pass starts only if its slice covers its entry charge and leaves work
+for analysis. An unaffordable entry leaves the remaining work available to other
+passes and keeps any already measured sizing cost.
+
 Three passes track the premises of a completed miss instead, in both lanes, and wake
 when a relevant revision changes while unrelated factor, pin and range changes keep
 them parked: parity elimination watches XOR and integral equality rows, participating
@@ -448,6 +452,10 @@ and root conflicts through a trusted root view, without another propagation bake
 They retain integer factor occurrences by stable row id and update cached Boolean
 reader counts on factor changes. Comparison-clause folding counts all factor
 readers, including arithmetic factors that have no finite propagator.
+Its binary-column check and singleton inequality projection reuse the session's
+integer incidence.
+The source round host captures its index on the first reader and updates stable
+slots through source factor edits. An interrupted update discards the index.
 Every nonempty delta invalidates that view's captured deductions. Final materialization uses
 the same path unless optional probing requires a fresh bake over the live factors;
 an established conflict needs no probing.

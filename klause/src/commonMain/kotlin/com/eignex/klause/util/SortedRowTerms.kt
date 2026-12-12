@@ -1,6 +1,7 @@
 package com.eignex.klause.util
 
 import com.eignex.util.collections.IntArrayList
+import com.eignex.util.collections.MutableIntLongMap
 
 internal inline fun <reified T> sortedRowTerms(
     coefficients: Map<Int, T>,
@@ -16,4 +17,13 @@ private fun <T> sortedNonzeroColumns(coefficients: Map<Int, T>, isZero: (T) -> B
         if (!isZero(coefficient)) columns.add(column)
     }
     return columns.toIntArray().apply { sort() }
+}
+
+internal fun sortedRowTerms(coefficients: MutableIntLongMap): Pair<IntArray, LongArray> {
+    val nonzero = IntArrayList()
+    coefficients.forEach { column, coefficient ->
+        if (coefficient != 0L) nonzero.add(column)
+    }
+    val columns = nonzero.toIntArray().apply { sort() }
+    return columns to LongArray(columns.size) { coefficients.getOrDefault(columns[it], 0L) }
 }

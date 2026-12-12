@@ -23,10 +23,11 @@ class DoubleBoundedReductionTest {
         val x = reduced.recover(y)
 
         for (index in original.indices) {
-            val sourceActivity = activity(original[index].coefficients, x)
-            val transformedActivity = activity(reduced.rows[index].coefficients, y)
+            val sourceActivity = activity(original[index], x)
+            val transformedActivity = activity(reduced.rows[index], y)
             assertEquals(sourceActivity, transformedActivity)
-            assertTrue(sourceActivity >= original[index].lower && sourceActivity <= original[index].upper)
+            assertTrue(sourceActivity >= checkNotNull(original[index].lower) &&
+                sourceActivity <= checkNotNull(original[index].upper))
         }
     }
 
@@ -35,11 +36,18 @@ class DoubleBoundedReductionTest {
         assertNull(doubleBoundedReduction(listOf(row(longArrayOf(1, 1), 0, 2)), 2, ExecutionControl { true }))
     }
 
-    private fun row(coefficients: LongArray, lower: Long, upper: Long): DoubleBoundedRow = DoubleBoundedRow(
-        sparseIntRow(coefficients.indices.associateWith { bigIntOf(coefficients[it]) }),
-        bigIntOf(lower),
-        bigIntOf(upper),
-    )
+    @Test
+    fun `a transformed row should retain both exact sides`() {
+        val source = row(longArrayOf(2L, 3L), -9L, 14L)
+
+        val result = assertNotNull(doubleBoundedReduction(listOf(source), 2)).rows.single()
+
+        assertEquals(source.lower to source.upper, result.lower to result.upper)
+    }
+
+    private fun row(coefficients: LongArray, lower: Long, upper: Long): SparseIntRow =
+        sparseIntRow(coefficients.indices.associateWith { bigIntOf(coefficients[it]) })
+            .withInterval(bigIntOf(lower), bigIntOf(upper))
 
     private fun activity(row: SparseIntRow, values: Array<BigInt>): BigInt {
         var sum = BIG_ZERO

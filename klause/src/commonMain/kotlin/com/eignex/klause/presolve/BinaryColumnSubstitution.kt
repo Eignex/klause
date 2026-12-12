@@ -146,7 +146,8 @@ internal object BinaryColumnSubstitution {
         numIntVars: Int,
         ranges: ColumnRanges,
         objectiveIntVars: Set<Int>,
-    ): BooleanArray? = eligibility(factors, numIntVars, ranges, objectiveIntVars)?.substitutable
+        indexedOccurrence: (() -> SharedIntOccurrence)? = null,
+    ): BooleanArray? = eligibility(factors, numIntVars, ranges, objectiveIntVars, indexedOccurrence)?.substitutable
 
     private class Eligibility(
         val substitutable: BooleanArray,
@@ -161,6 +162,7 @@ internal object BinaryColumnSubstitution {
         numIntVars: Int,
         ranges: ColumnRanges,
         objectiveIntVars: Set<Int>,
+        indexedOccurrence: (() -> SharedIntOccurrence)? = null,
     ): Eligibility? {
         val substitutable = BooleanArray(numIntVars) { ranges.isBinary(it) && it !in objectiveIntVars }
         if (substitutable.none { it }) return null
@@ -175,7 +177,7 @@ internal object BinaryColumnSubstitution {
             if (row != null) normalizedBound[i] = normalizedBound(row)
             if (channels[i] != Lit.NONE) normalizedBound[i] = 0L
         }
-        val occurrence = SharedIntOccurrence.build(factors, numIntVars)
+        val occurrence = indexedOccurrence?.invoke() ?: SharedIntOccurrence.build(factors, numIntVars)
         disqualifyToFixpoint(factors, substitutable, normalizedBound, occurrence)
         return Eligibility(substitutable, rows, channels, normalizedBound, occurrence)
     }

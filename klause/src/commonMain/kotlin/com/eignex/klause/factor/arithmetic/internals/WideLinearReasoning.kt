@@ -3,6 +3,7 @@ package com.eignex.klause.factor.arithmetic.internals
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.propagation.PropagationState
+import com.eignex.klause.util.linearRowExtrema
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigInt
@@ -50,19 +51,17 @@ internal fun wideSideReason(
     return if (out.size == 0) null else out.toIntArray()
 }
 
-internal fun wideSumRange(state: PropagationState, vars: IntArray, coeffs: Array<BigInt>): Pair<BigInt, BigInt> {
-    var sumLo = BIG_ZERO
-    var sumHi = BIG_ZERO
-    for (i in vars.indices) {
-        val d = state.intDomains[vars[i]]
-        val c = coeffs[i]
-        val a = c * bigIntOf(d.min)
-        val b = c * bigIntOf(d.max)
-        sumLo += if (a <= b) a else b
-        sumHi += if (a <= b) b else a
-    }
-    return sumLo to sumHi
-}
+internal fun wideSumRange(state: PropagationState, vars: IntArray, coeffs: Array<BigInt>): Pair<BigInt, BigInt> =
+    linearRowExtrema(
+        size = vars.size,
+        initial = BIG_ZERO,
+        coefficient = { coeffs[it] },
+        bounds = { state.intDomains[vars[it]] },
+        nonNegative = { it >= BIG_ZERO },
+        endpoint = { domain, upper -> if (upper) domain.max else domain.min },
+        addProduct = { sum, coefficient, bound -> sum + coefficient * bigIntOf(bound) },
+        finish = { minimum, maximum -> minimum to maximum },
+    )
 
 internal fun wideAlwaysHolds(op: LinearOp, sumLo: BigInt, sumHi: BigInt, bound: BigInt): Boolean = when (op) {
     LinearOp.LE -> sumHi <= bound

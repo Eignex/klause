@@ -27,6 +27,8 @@ class Cardinality private constructor(private val terms: CountedLiterals, val mi
     /** The sorted input literals with multiplicity, for counting consumers. */
     val literals: IntArray get() = terms.withMultiplicity()
 
+    internal val hasRepeatedLiterals: Boolean get() = terms.distinct.size != terms.count
+
     constructor(literals: IntArray, min: Int, max: Int) : this(CountedLiterals.of(literals), min, max)
 
     init {
@@ -58,7 +60,7 @@ class Cardinality private constructor(private val terms: CountedLiterals, val mi
             LinearRow.ofBools(terms.distinct, terms.weights, LinearOp.GE, min.toLong()),
             LinearRow.ofBools(terms.distinct, terms.weights, LinearOp.LE, max.toLong()),
         )
-        if (terms.distinct.size == terms.count) LinearForm.Conjunction(rows) else LinearForm.Conjunction(rows) {
+        if (!hasRepeatedLiterals) LinearForm.Conjunction(rows) else LinearForm.Conjunction(rows) {
             listOf(
                 LinearRow.ofBools(literals, LinearOp.GE, min.toLong()),
                 LinearRow.ofBools(literals, LinearOp.LE, max.toLong()),

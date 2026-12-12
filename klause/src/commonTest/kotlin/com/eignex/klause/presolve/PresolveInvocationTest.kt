@@ -35,7 +35,7 @@ import kotlin.test.assertTrue
 
 class PresolveInvocationTest {
     @Test
-    fun `full model passes should stop before analysis when entry charging exhausts the allowance`() {
+    fun `full model passes should leave their slice when the entry cost cannot fit`() {
         for (id in listOf("dup-columns", "fuse-bounds", "subsume", "structural")) {
             for (lane in PresolveLane.entries) {
                 var reads = 0
@@ -62,7 +62,7 @@ class PresolveInvocationTest {
                 val source = Problem(0, 2, Array(2) { IntDomain(0, 10) }, List(8) { factor })
                 val problem = if (lane == PresolveLane.FINITE) source.bake() else source
                 reads = 0
-                val budget = PresolveBudget(if (lane == PresolveLane.FINITE) 2L else 1L)
+                val budget = PresolveBudget(40L)
                 val token = budget.orSpent(ExecutionControl.Never)
                 val context = PresolveContext(presolveBudget = budget)
                 val config = PresolveConfig.parse(if (lane == PresolveLane.SOURCE) "off,+$id" else "off,+$id,+bce")
@@ -75,9 +75,24 @@ class PresolveInvocationTest {
                 assertEquals(0, reads, "$id $lane")
                 val call = budget.invocations.first { it.pass == id }
                 assertEquals(PresolveInvocationOutcome.INTERRUPTED, call.outcome)
-                assertEquals(8L + 24L * PresolvePass.entries.single { it.id == id }.baseWorkWeight, call.work)
+                assertEquals(8L, call.work)
+                assertTrue(budget.spent() <= budget.allowance)
             }
         }
+    }
+
+    @Test
+    fun `finite strengthening should honor the contextual budget when sizing its entry`() {
+        val row = Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 10)
+        val problem = Problem(0, 2, Array(2) { IntDomain(0, 10) }, List(8) { row }).bake()
+        val budget = PresolveBudget(2L)
+        val config = PresolveConfig.parse("off,+strengthen,+bce")
+
+        Presolver.run(problem, config, PresolveContext(presolveBudget = budget))
+
+        assertEquals(2L, budget.remaining())
+        assertEquals(0L, budget.entrySizeVisits)
+        assertEquals(PresolveInvocationOutcome.INTERRUPTED, budget.invocations.first().outcome)
     }
 
     @Test
@@ -308,9 +323,10 @@ class PresolveInvocationTest {
         val budget = PresolveBudget(Long.MAX_VALUE)
         val pins = PresolveBooleanPins()
         val unit = Clause(intArrayOf(0))
-        budget.entryUnits(arrayOf(unit))
+        val token = budget.orSpent(ExecutionControl.Never)
+        budget.entryUnits(arrayOf(unit), token)
         pins.seed(budget.entryBooleanPins)
-        budget.entryUnits(emptyArray())
+        budget.entryUnits(emptyArray(), token)
         val invocation = PresolveInvocation("probe", PresolveLane.SOURCE, PresolveSizeStats(0, 1, 0))
 
         pins.record(invocation, listOf(unit)) { false }
@@ -599,7 +615,7 @@ class PresolveInvocationTest {
     }
 
     @Test
-    fun `SAT passes should skip database reads when entry accounting exhausts the allowance`() {
+    fun `SAT passes should skip database reads when entry sizing cannot fit`() {
         for (id in listOf("bve", "bce")) {
             for (lane in PresolveLane.entries) {
                 var reads = 0
@@ -628,7 +644,7 @@ class PresolveInvocationTest {
                 assertEquals(0, reads, "$id $lane")
                 val invocation = budget.invocations.single()
                 assertEquals(PresolveInvocationOutcome.INTERRUPTED, invocation.outcome)
-                assertEquals(84L, budget.spent())
+                assertEquals(0L, budget.spent())
                 assertEquals(budget.spent(), invocation.work)
             }
         }

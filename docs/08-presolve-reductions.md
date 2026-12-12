@@ -30,7 +30,10 @@ overflow declines the lift and retains any completed gcd reduction. Activity and
 clamp eligibility are scanned without term-sized scratch; output arrays are allocated
 only when a nonfixed coefficient exceeds the threshold. Diophantine tightening
 restricts each coordinate of `sum(a_i * x_i) = b` to its implied residue class,
-narrowing bounds and, in finite state, carving off-class values.
+narrowing closed bounds even on wide domains. Wide finite domains intersect their
+existing value set with the accumulated bounds, charging for the storage they
+copy. Small finite domains can remove interior off-class values as well.
+The equality stays to enforce the remaining relation.
 
 Dependent-equality removal uses fraction-free elimination over unconditional exact
 integer, real and mixed equalities and refutes rationally inconsistent blocks. Tagged
@@ -71,15 +74,18 @@ These reductions preserve the solution set. Affine singleton elimination and
 singleton inequality projection require reconstruction; projection stays off for
 solution-set-sensitive queries.
 An integer alias remaps factors that mention the eliminated column with one stored
-source-target pair. Other coordinates keep their identities. The working occurrence
-index tracks removal positions for high-degree columns, including repeated references
+source-target pair. Source bound rows carry the eliminated column's effective
+declared endpoints. Other coordinates keep their identities. The working occurrence
+index borrows session readers and copies each column when it is first edited. It
+tracks removal positions for high-degree columns, including repeated references
 from the same factor.
 Unrepresentable affine constants, partner coefficients or carried-bound arithmetic
 retain the source definition. A residue projection whose numerator exceeds the
 signed word retains its equality, since division can still yield a representable
 source value. Partner spans must fit the bounded scan without subtraction overflow.
-Singleton projection meters occurrence construction, row specialization, candidate
-and rewrite scans through the invocation token in both lanes. It polls at bounded
+Singleton projection meters occurrence lookups, row specialization, candidate
+and rewrite scans through the invocation token. Standalone passes meter occurrence
+construction as well. The pass polls at bounded
 strides and before publishing each row with its reconstruction; an interrupted
 occurrence index supplies no projection, and completed rows survive a later stop.
 Both lanes share the row scan. A closed relaxing side pins the projected column
@@ -159,7 +165,8 @@ observation excludes cheap duplicate drops. Equal support widths skip comparison
 an anchor-incidence index selects smaller rows. Source and finite rounds retain
 completed comparisons and resume interrupted scans. Changed rows or activities
 invalidate affected comparisons; unrelated changes leave them cached.
-Normalized rows are kept per factor occurrence across calls. Each call bounds row
+Normalized rows are stored as sorted primitive coefficients and interval sides per
+factor occurrence across calls. Each call bounds row
 width, normalization and comparison visits and retained failed pairs; upkeep linear in
 the current rows and candidates is charged outside that cap, so bounded calls over an
 unchanged model reach their comparisons.
@@ -194,8 +201,8 @@ nor the objective prefer the opposite direction. These change the solution set.
 Boolean cover dominance extends dual fixing: a positive-cost unfixed Boolean read
 only by positive unconditional cover clauses can be pinned false if a strictly
 cheaper nonnegative-cost column covers every one of its clauses. Other readers,
-unit pins and finite root fixings exclude either column. Bounded incidence indexing
-and exact subset checks select replacements; incomplete indexing publishes nothing.
+unit pins and finite root fixings exclude either column. Exact subset checks use
+the session's stable Boolean readers; incomplete indexing publishes nothing.
 Strictly decreasing costs make replacement chains acyclic, preserving an optimum.
 Like dual fixing, this rule is excluded from complete-coverage queries.
 
@@ -226,8 +233,10 @@ most eight, with separate candidate and literal visit caps. Completed edits rema
 equivalent against the live database, preserving every assignment and objective,
 including arithmetic-shared columns; counting needs no reconstruction.
 
-Implication harvesting probes live, unfixed Boolean candidates; an empty set builds
-no probe root. Mutual-implication cycles merge representatives and transitive binary
+Implication harvesting and finite probing share the propagation sweep over live,
+unfixed Boolean candidates. An empty set builds no probe root. Implication
+harvesting supplies presolve, local search and linear relaxation consumers.
+Mutual-implication cycles merge representatives and transitive binary
 clauses drop. Interrupted reachability restores candidate edges, and unfinished SCC
 discovery publishes no merges.
 
@@ -247,8 +256,10 @@ database or rewrite. BVE also meters its stable initial degree ordering before
 attempting a pivot. Source and finite calls use the same pass token and work units.
 
 At-most-one merging replaces pairwise exclusions with a cardinality when at least
-two factors drop. Default clausal optimization retains exclusions for native SAT
-propagation and learning; `+amo-clique` or aggressive emphasis permits conversion.
+two factors drop. Cardinalities with repeated literals can impose stronger limits
+than pairwise exclusions and stay in the model. Default clausal optimization
+retains exclusions for native SAT propagation and learning. The `+amo-clique` pass
+or aggressive emphasis permits conversion.
 XOR unit derivation uses bounded GF(2) elimination and emits only forced values and
 refutations. Source units and established finite root pins substitute into signed
 parity rows before elimination, alongside fixed integer values. Constant odd rows
@@ -268,7 +279,11 @@ records interruption. Explicit
 integer-probe overrides select the exhaustive tiers or disable the pilot.
 
 Symmetry breaking verifies candidate transpositions by remapping every factor, then
-orders verified orbits while protecting objective columns. Value precedence breaks
+orders verified orbits while protecting objective columns. Source symmetry seeds
+live closed columns with the intersection of their model bounds and declared
+values. It charges for clipped declarations and carries those restrictions
+through the rewrite. Refinement and transposition checks share incidence.
+Value precedence breaks
 value symmetry. Both lanes hold unread integer and Boolean columns fixed, including
 columns retained only for reconstruction. Value-orbit discovery ignores unread
 domains, and value pins and precedence chains use only columns with live factor
@@ -331,6 +346,8 @@ nonfixed integer columns whose spans exceed the large-span threshold, or couples
 wide integer column to a continuous one. It queries at most 64 columns, widest
 first, and every accepted tightening requires an LP bound
 ([numerical or exact](21-lp-engine.md#numerical-and-exact-deductions)).
+Under a presolve allowance, six consecutive queried columns without a retained
+tightening end the bound stage. Each retained tightening renews the credit.
 Each pre-bake LP charges relaxation assembly as rows and columns are emitted.
 If assembly spends the slice, the solve of that relaxation is skipped.
 
@@ -376,6 +393,12 @@ phase can forgo reductions, but never skips a required encoder or turns an uncov
 source into a supported fragment. Source rewrites reselect encoders against the new
 canonical factors; original value sets, reconstruction and assertion premises stay
 authoritative after selection.
+
+Source bound closing reports separate presolve observations for integer refutation,
+LP feasibility and interval and LP bound tightening. The containing routing
+observation covers the remaining row preparation, structural bounds and publication.
+A step that returns under a containing stop can be recorded as complete when the
+presolve allowance did not observe that stop.
 
 An unchanged source can reuse its captured open component plan only with the
 identical model object and factor-projection binding. A certified source deletion
@@ -430,8 +453,10 @@ missing coordinates reject the point.
 ### Open and real coordinates
 
 `verifyOpenWitness` checks discrete coverage, declared integer bounds and value sets,
-then every original relation touching a real coordinate, then projects the remaining
-discrete relations into a singleton-domain finite check. An unavailable real checker
+then every original relation touching a real coordinate. With real variables but
+no integer variables, a residual of built-in Boolean clauses is checked directly
+on the complete assignment. Other discrete relations enter a singleton-domain
+finite check. An unavailable real checker
 stays indeterminate. It invents no bounds for open declarations, and
 arbitrary-width integers go to their exact theory checker instead.
 When the arithmetic route has no selected finite propagator, a private point check

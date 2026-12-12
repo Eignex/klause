@@ -3,11 +3,11 @@ package com.eignex.klause.portfolio
 import com.eignex.klause.lp.cut.CutExchange
 import com.eignex.klause.lp.cut.CutSharing
 import com.eignex.klause.lp.cut.SharedCut
+import com.eignex.klause.lp.cut.SourceCutKey
 import com.eignex.klause.solver.result.SharingChannel
 import com.eignex.kumulant.core.Concurrency
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.IntArrayList
-import com.eignex.util.collections.LongHashSet
 import com.eignex.util.concurrent.Mutex
 
 /**
@@ -17,7 +17,7 @@ import com.eignex.util.concurrent.Mutex
  */
 internal class SharedCutPool(private val lock: Mutex = Mutex(concurrent = false), private val cap: Int = DEFAULT_CAP) {
     private val cuts = ArrayList<SharedCut>()
-    private val keys = LongHashSet()
+    private val keys = HashSet<SourceCutKey>()
 
     private val origins = IntArrayList()
 
@@ -62,7 +62,7 @@ internal class PoolCutExchange(
     private val meter: SharingMeter? = null,
 ) : CutExchange {
     private var cursor = 0
-    private val seen = LongHashSet()
+    private val seen = HashSet<SourceCutKey>()
 
     override fun exchange(sharing: CutSharing) {
         val m = meter

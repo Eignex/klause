@@ -12,6 +12,7 @@ import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.model.PbOp
+import com.eignex.klause.presolve.PresolveShared.withSourcePassDelta
 import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.bake
@@ -36,6 +37,38 @@ class CoverColumnDominanceTest {
 
         assertEquals(listOf(Lit.make(0, false)), source.addedFactors.map { (it as Clause).literals.single() })
         assertEquals(listOf(Lit.make(0, false)), finite.addedFactors.map { (it as Clause).literals.single() })
+    }
+
+    @Test
+    fun `cover dominance should ignore a dropped unsupported reader`() {
+        val blocker = Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true)))
+        val covered = Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true)))
+        val privateReader = Clause(intArrayOf(Lit.make(1, true), Lit.make(2, true)))
+        val problem = Problem(3, 0, emptyArray(), listOf(blocker, covered, privateReader))
+        val costs = mapOf(0 to 2L, 1 to 1L)
+        val token = ExecutionControl.Never
+        val occurrences = assertNotNull(SourcePresolveOccurrences.build(problem, token))
+        assertTrue(CoverColumnDominance.pins(problem, costs, token) { occurrences.index }.isEmpty())
+        val delta = SourceDelta(droppedIndices = intArrayOf(0))
+        assertTrue(occurrences.apply(delta, token))
+        val reduced = assertNotNull(problem.withSourcePassDelta(delta))
+
+        val pins = CoverColumnDominance.pins(reduced, costs, token) { occurrences.index }
+
+        assertEquals(listOf(Lit.make(0, false)), pins.map { (it as Clause).literals.single() })
+    }
+
+    @Test
+    fun `source dual fixing should pin cheaply without acquiring cover readers for negative costs`() {
+        val row = Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true)))
+        val problem = Problem(2, 0, emptyArray(), listOf(row))
+        val context = PresolveContext(objectiveBoolCoeffs = mapOf(0 to -1L, 1 to 0L))
+
+        val delta = PresolvePass.DUAL_FIX.applyIndexedSource(problem, context) {
+            error("a cover scan needs positive costs")
+        }
+
+        assertTrue(delta.addedFactors.any { it is Clause && it.literals.contentEquals(intArrayOf(Lit.make(0, true))) })
     }
 
     @Test

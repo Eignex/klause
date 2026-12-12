@@ -7,10 +7,16 @@ import com.eignex.klause.ir.LinearForm
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.linearRows
+import com.eignex.klause.presolve.PassOutcome
 import com.eignex.klause.presolve.PresolveBudget
+import com.eignex.klause.presolve.PresolvePass
+import com.eignex.klause.presolve.observeRoundPass
+import com.eignex.klause.presolve.presolveSize
+import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.Propagator
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.propagation.propagatorProjection
+import com.eignex.klause.solver.result.PresolveLane
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -185,6 +191,38 @@ class DiophantineReductionTest {
         assertTrue(3L !in domain && 4L !in domain)
         assertTrue(2L in domain && 5L in domain)
         assertTrue(delta.droppedIndices.isEmpty())
+    }
+
+    @Test
+    fun `a wide finite domain should tighten to its in-class endpoints`() {
+        val problem = BakedProblem(
+            0, 2, arrayOf(IntDomain(0, 10_000), IntDomain(0, 10_000)),
+            listOf(Linear(longArrayOf(1, 2), intArrayOf(0, 1), LinearOp.EQ, 10_001)),
+            alreadyFolded = true,
+        )
+
+        val delta = DiophantineReduction.reduce(problem)
+
+        assertEquals(IntDomain(1, 9_999), assertNotNull(delta.domains)[0])
+    }
+
+    @Test
+    fun `an unfunded wide domain clip should leave the pass interrupted`() {
+        val problem = BakedProblem(
+            0, 2, arrayOf(IntDomain(0, 10_000), IntDomain(0, 10_000)),
+            listOf(Linear(longArrayOf(1, 2), intArrayOf(0, 1), LinearOp.EQ, 10_001)),
+            alreadyFolded = true,
+        )
+        val budget = PresolveBudget(32L)
+        val token = budget.orSpent(ExecutionControl.Never)
+
+        val result = budget.observeRoundPass(
+            PresolvePass.REDUCE_DIOPHANTINE, PresolveLane.FINITE, token, { problem.presolveSize() }, { true },
+        ) {
+            if (DiophantineReduction.reduce(problem, token).isEmpty) PassOutcome.UNCHANGED else PassOutcome.CHANGED
+        }
+
+        assertEquals(PassOutcome.INTERRUPTED, result)
     }
 
     private fun problem(domains: Array<IntDomain>, vararg factors: Factor) =

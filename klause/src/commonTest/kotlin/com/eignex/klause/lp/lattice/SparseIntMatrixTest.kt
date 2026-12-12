@@ -21,6 +21,16 @@ class SparseIntMatrixTest {
     )
 
     @Test
+    fun `an empty coefficient row should keep its finite interval side`() {
+        val bound = bigIntOf(2)
+
+        val row = sparseIntRow(mapOf(0 to BIG_ZERO), lower = bound, upper = null)
+
+        assertTrue(row.isZero)
+        assertEquals(bound to null, row.lower to row.upper)
+    }
+
+    @Test
     fun `sparse elimination should find the rank and pivot columns of a rank deficient matrix`() {
         val e = bareissEchelon(rankDeficient, COLS)
 
