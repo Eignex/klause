@@ -1,5 +1,6 @@
 package com.eignex.klause.solver.validation
 
+import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceEuclideanNorm
 import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.util.ExecutionControl
@@ -43,7 +44,7 @@ internal fun SourceEuclideanNorm.permitsRecession(
     tolerance: SourceTolerance?,
     stop: ExecutionControl,
 ): Boolean {
-    if (tolerance != null && tolerance.relative.numerator >= tolerance.relative.denominator) return true
+    if (tolerance != null && tolerance.relative >= SemanticRational.ONE) return true
     if (!direction[result].isZero) return false
     for (input in inputs) {
         stop.charge(1L)
