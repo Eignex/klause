@@ -39,8 +39,10 @@ internal class LpCheckedDirectionalHistory(
     private var expectedFirst: SearchDecision? = null
     private var proposedVariable: VarRef? = null
     private var expectedVariableAlternatives: List<SearchDecision>? = null
+    private var diagnosticVisit = 0L
 
     fun beginNode(depth: Int, bound: Double) {
+        diagnosticVisit++
         cutoff = bound
         expectedFirst = null
         proposedVariable = null
@@ -165,7 +167,8 @@ internal class LpCheckedDirectionalHistory(
             return null
         }
         val scan = 8L * current.colVarId.size
-        if (probeAllowance(engine) - scan < MIN_WORK + TARGET_WORK) {
+        val allowance = probeAllowance(engine)
+        if (allowance - scan < MIN_WORK + TARGET_WORK) {
             report("VARIABLE_INIT_BUDGET")
             return null
         }
@@ -198,6 +201,7 @@ internal class LpCheckedDirectionalHistory(
             bestProspect = prospect
         }
         if (chosen == null) {
+            reportCensus(baseline, null, scan, allowance)
             report(when {
                 observed -> "VARIABLE_INIT_NO_STRONGER_PROSPECT"
                 fractional -> "VARIABLE_INIT_NO_HISTORY"
@@ -206,6 +210,7 @@ internal class LpCheckedDirectionalHistory(
             return null
         }
         variableProbeAttempted = true
+        reportCensus(baseline, chosen, scan, allowance)
         report("VARIABLE_INIT_OFFER")
         initialize(engine, current, chosen, value(chosen), retainDeductions = false)
         return chosen
@@ -302,6 +307,8 @@ internal class LpCheckedDirectionalHistory(
         initializedParent = anchor
         val split = floor(value).toLong()
         report("PROBE_OFFER_" + missing.name)
+        println("c census-probe visit=$diagnosticVisit variable=$variable split=$split directions=$missing " +
+            "cutoff=$cutoff bound=${history.parentBound} allowance=$allowance primary=$retainDeductions")
         val beforeCheck = probeWork
         val checked = engine.checkNumericalBranch(
             current.model, column, split, allowance, missing, retainDeductions,
@@ -411,6 +418,11 @@ internal class LpCheckedDirectionalHistory(
     }
 
     private fun report(stage: String) = observe("NUMERICAL_CHECKED_HISTORY_" + stage)
+
+    private fun reportCensus(baseline: VarRef, candidate: VarRef?, work: Long, allowance: Long) {
+        println("c challenger-census visit=$diagnosticVisit baseline=$baseline candidate=$candidate " +
+            "cutoff=$cutoff bound=${history.parentBound} work=$work allowance=$allowance")
+    }
 
     private companion object {
         const val APPLY_VARIABLE = true
