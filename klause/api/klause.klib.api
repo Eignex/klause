@@ -8853,6 +8853,8 @@ final class com.eignex.klause.formats.mps/MpsModel { // com.eignex.klause.format
 
     final val constraints // com.eignex.klause.formats.mps/MpsModel.constraints|{}constraints[0]
         final fun <get-constraints>(): kotlin.collections/List<com.eignex.klause.formats.mps/MpsConstraint> // com.eignex.klause.formats.mps/MpsModel.constraints.<get-constraints>|<get-constraints>(){}[0]
+    final val isQuadratic // com.eignex.klause.formats.mps/MpsModel.isQuadratic|{}isQuadratic[0]
+        final fun <get-isQuadratic>(): kotlin/Boolean // com.eignex.klause.formats.mps/MpsModel.isQuadratic.<get-isQuadratic>|<get-isQuadratic>(){}[0]
     final val name // com.eignex.klause.formats.mps/MpsModel.name|{}name[0]
         final fun <get-name>(): kotlin/String // com.eignex.klause.formats.mps/MpsModel.name.<get-name>|<get-name>(){}[0]
     final val objective // com.eignex.klause.formats.mps/MpsModel.objective|{}objective[0]

@@ -28,6 +28,7 @@ fun MpsModel.toLinearSourceProblem(
     cancellation: ExecutionControl = ExecutionControl.Never,
 ): LinearSourceProblem? {
     if (cancellation()) return null
+    if (isQuadratic) throw MpsLoweringException("quadratic terms require MpsModel.toProblem")
     return captureLinearSource(resolveCapture(semanticOverrides), cancellation)
 }
 

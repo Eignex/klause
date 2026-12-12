@@ -44,6 +44,9 @@ object Mps {
         INDICATORS,
         SOS,
         GENCONS,
+        QUADOBJ,
+        QMATRIX,
+        QCMATRIX,
         ENDATA,
     }
 
@@ -84,6 +87,7 @@ object Mps {
         val varByName = HashMap<String, Var>()
         var orderedSets: MpsOrderedSets? = null
         var general: MpsGeneralConstraints? = null
+        var quadratics: MpsQuadraticReader? = null
         var name = ""
         var sense = ObjectiveSense.MINIMIZE
         var objectiveRow: Row? = null
@@ -112,6 +116,19 @@ object Mps {
                 // OBJSENSE may state MAX/MAXIMIZE on the header line itself.
                 if (section == Section.OBJSENSE && isMaximize(fields.getOrNull(1))) sense = ObjectiveSense.MAXIMIZE
                 if (objectiveRow == null) objectiveRow = rows.firstOrNull { it.type == RowType.OBJECTIVE }
+                if (section == Section.QUADOBJ || section == Section.QMATRIX || section == Section.QCMATRIX) {
+                    val matrices = quadratics ?: MpsQuadraticReader(keepDecimals).also { quadratics = it }
+                    val rowName = if (section == Section.QCMATRIX) matrixRow(fields, rowByName) else null
+                    val matrix = when (section) {
+                        Section.QUADOBJ -> MpsMatrixKind.TRIANGULAR_OBJECTIVE
+                        Section.QMATRIX -> MpsMatrixKind.SYMMETRIC_OBJECTIVE
+                        else -> MpsMatrixKind.CONSTRAINT
+                    }
+                    if (rowName == null && (fields.size != 1 || objectiveRow == null)) {
+                        mpsError("quadratic objective section requires an objective row")
+                    }
+                    matrices.start(matrix, rowName)
+                }
                 continue
             }
 
@@ -151,6 +168,11 @@ object Mps {
                     parseNum(it, "general constraint constant", keepDecimals).fraction
                 }
 
+                Section.QUADOBJ, Section.QMATRIX, Section.QCMATRIX ->
+                    checkNotNull(quadratics).read(fields, varByName::containsKey) {
+                        parseNum(it, "quadratic coefficient", keepDecimals).fraction
+                    }
+
                 else -> Unit // NAME data / ENDATA / NONE
             }
         }
@@ -169,7 +191,7 @@ object Mps {
             MpsExtensions(semiColumns, ordered?.orderedSets.orEmpty(), generalConstraints)
         } else null
         return build(name, sense, rows, vars, objectiveRow, keepDecimals)
-            .withParseOverrides(semanticOverrides).withExtensions(extensions)
+            .withParseOverrides(semanticOverrides).withExtensions(extensions).withQuadratics(quadratics?.finish())
     }
 
     private fun openSection(fields: List<String>): Section = when (fields[0].uppercase()) {
@@ -185,8 +207,21 @@ object Mps {
         "INDICATORS" -> Section.INDICATORS
         "SOS" -> Section.SOS
         "GENCONS" -> Section.GENCONS
+        "QUADOBJ" -> Section.QUADOBJ
+        "QMATRIX" -> Section.QMATRIX
+        "QCMATRIX" -> Section.QCMATRIX
         "ENDATA" -> Section.ENDATA
         else -> throw MpsFormatException("unknown section header '${fields[0]}'")
+    }
+
+    private fun matrixRow(fields: List<String>, rows: Map<String, Row>): String {
+        if (fields.size != 2) mpsError("QCMATRIX requires one constraint name")
+        val name = fields[1]
+        val row = rows[name] ?: mpsError("QCMATRIX references unknown constraint '$name'")
+        if (row.type == RowType.OBJECTIVE || row.type == RowType.FREE) {
+            mpsError("QCMATRIX requires a bounded constraint row")
+        }
+        return name
     }
 
     private fun isMaximize(token: String?): Boolean =

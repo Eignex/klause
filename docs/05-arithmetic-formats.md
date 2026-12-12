@@ -43,7 +43,7 @@ inputs to define their extrapolation slopes.
 ## Reading MPS files
 
 `Mps.parse` reads the standard sections: `NAME`, `OBJSENSE`, `ROWS`, `COLUMNS`,
-`RHS`, `RANGES`, `BOUNDS`, `INDICATORS`, `SOS`, `GENCONS` and `ENDATA`. Fields are whitespace
+`RHS`, `RANGES`, `BOUNDS`, `INDICATORS`, `SOS`, `GENCONS`, `QUADOBJ`, `QMATRIX`, `QCMATRIX` and `ENDATA`. Fields are whitespace
 separated, so fixed-column files whose names contain spaces are not supported.
 Row types are `N`, `L`, `G` and `E`; the first `N` row is the objective and later
 free rows are ignored. `LAZYCONS` rows are ordinary constraints, `USERCUTS` are
@@ -66,6 +66,14 @@ coefficient sum or indeterminate range raises
 `MpsFormatException` in this mode. A literal coefficient must project to a finite
 binary64 value. A bound or row side may exceed binary64 and project to an infinity
 marker.
+
+`QUADOBJ` describes one triangle of the objective matrix, while `QMATRIX`
+requires both sides of each off-diagonal entry. Both sections apply a factor of
+one half to the matrix form. `QCMATRIX` names a constraint and requires a symmetric
+matrix with no half multiplier. Its quadratic expression is added to the linear
+row in `COLUMNS`. `MpsModel.toProblem` links shared product coordinates to their
+operands through the polynomial theory. The CLI runs quadratic models under
+`--exact` and reports `UNKNOWN` under positive feasibility tolerance.
 
 ## Declared policy
 
