@@ -240,6 +240,11 @@ class ComponentPlan internal constructor(
         appended: Boolean,
         cancellation: ExecutionControl = ExecutionControl.Never,
     ): ComponentPlan {
+        if (!appended && spec === source && theoryPipeline == ProblemPipeline.EXACT_LRA &&
+            encodingDecline == null && encodingFailure == null
+        ) {
+            return this
+        }
         val prefix = factorOwners.size - if (appended) 1 else 0
         requireSamePrefix(spec, prefix)
         require(spec.factors.size == factorOwners.size) { "objective round changed the factor count" }
