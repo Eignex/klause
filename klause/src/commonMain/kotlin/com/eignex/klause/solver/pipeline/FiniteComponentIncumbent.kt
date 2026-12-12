@@ -275,7 +275,7 @@ internal class FiniteComponentIncumbent(
         val params = BacktrackParams(randomSeed = seed, nodeBudget = nodes,
             lpPlan = LpPlan(bounding = true, sourcePreparation = lpSourcePreparation),
             cancellation = token)
-        return BacktrackSolver(model, context).resumable(objective, params).use { search ->
+        return BacktrackSolver(model, context).resumableWithDeferredPreparation(objective, params).use { search ->
             try {
                 val terminal = search.runSlice(token, Long.MAX_VALUE, workShare) { best = it.sample }
                 terminal?.assignment ?: best
