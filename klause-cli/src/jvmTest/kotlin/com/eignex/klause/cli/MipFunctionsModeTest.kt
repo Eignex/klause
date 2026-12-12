@@ -105,6 +105,7 @@ class MipFunctionsModeTest {
             "--param", "nra-work-limit=100000",
         )
 
+        assertTrue("s OPTIMUM FOUND" in output.lines(), output)
         assertTrue("o 18" in output.lines(), output)
     }
 

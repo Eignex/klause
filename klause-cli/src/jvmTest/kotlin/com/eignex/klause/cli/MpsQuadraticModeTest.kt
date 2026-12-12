@@ -211,6 +211,38 @@ class MpsQuadraticModeTest {
         assertTrue("s UNKNOWN" in output.lines(), output)
     }
 
+    @Test
+    fun `a pinned numerical quadratic indicator should enforce its active real row`() {
+        val output = solve(
+            """
+            NAME GUARDED_QC
+            ROWS
+             L GUARDED
+             L CAP
+            COLUMNS
+                MARK0 'MARKER' 'INTORG'
+                X CAP 0
+                T CAP 0
+                MARK1 'MARKER' 'INTEND'
+                Y GUARDED 1
+            RHS
+                R GUARDED 1 CAP 4
+            BOUNDS
+             FX B X 2
+             FX B T 1
+             FX B Y 2
+            INDICATORS
+                IF GUARDED T 1
+            QCMATRIX CAP
+                X X 1
+            ENDATA
+            """.trimIndent(),
+            "--param", "nra-work-limit=100000",
+        )
+
+        assertTrue("s UNSATISFIABLE" in output.lines(), output)
+    }
+
     private fun solve(text: String, vararg args: String, suffix: String = ".mps"): String {
         val file = File.createTempFile("klause-quadratic", suffix).apply {
             writeText(text)
