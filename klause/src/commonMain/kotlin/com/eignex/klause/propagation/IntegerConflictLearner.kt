@@ -2,12 +2,14 @@ package com.eignex.klause.propagation
 
 import com.eignex.klause.factor.arithmetic.internals.linearLazyReason
 import com.eignex.klause.ir.Lit
+import com.eignex.klause.propagation.IntegerLearningTiming.Phase
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.CheckedLongOverflowException
 import com.eignex.util.numbers.abs
 import com.eignex.util.numbers.compareTo
 
 internal class IntegerConflictLearner(private val state: PropagationState) {
+    private val timing = state.integerLearningTiming
     private val budget = ArithmeticLearningBudget(state)
     private val initialWork = state.work
     private val sources = GuardedIntegerSource(state, budget)
@@ -19,10 +21,10 @@ internal class IntegerConflictLearner(private val state: PropagationState) {
         currentLevel: Int,
         fallback: ConflictAnalyzer.AnalysisResult.Learned,
     ): ConflictAnalyzer.AnalysisResult.LearnedIntegerRow? {
-        val timing = state.integerLearningTiming
         val started = timing?.start()
+        var succeeded = false
         return try {
-            derive(factorId, currentLevel, fallback)
+            derive(factorId, currentLevel, fallback).also { succeeded = it != null }
         } catch (stop: ArithmeticLearningDeclined) {
             decline(stop.reason)
         } catch (_: CheckedLongOverflowException) {
@@ -30,7 +32,25 @@ internal class IntegerConflictLearner(private val state: PropagationState) {
             null
         } finally {
             state.integerRowAnalysisWork += state.work - initialWork
-            if (timing != null && started != null) timing.derivationNanos += started.elapsedNow().inWholeNanoseconds
+            if (timing != null && started != null) {
+                val elapsed = started.elapsedNow().inWholeNanoseconds
+                timing.derivationNanos += elapsed
+                timing.derivations++
+                if (!succeeded) {
+                    timing.failedDerivationNanos += elapsed
+                    timing.failedDerivations++
+                }
+            }
+        }
+    }
+
+    private inline fun <T> measure(phase: Phase, run: () -> T): T {
+        val observed = timing ?: return run()
+        val started = observed.start()
+        return try {
+            run()
+        } finally {
+            observed.notePhase(phase, started.elapsedNow().inWholeNanoseconds)
         }
     }
 
@@ -68,12 +88,12 @@ internal class IntegerConflictLearner(private val state: PropagationState) {
         val used = mutableSetOf<Pair<Int, Int>>()
         while (true) {
             budget.spend()
-            val event = reason(row, used) ?: return decline("no-qualified-endpoint")
+            val event = measure(Phase.Reason) { reason(row, used) } ?: return decline("no-qualified-endpoint")
             budget.spend(bytes = 48)
             used.add(event.key)
             state.arithmeticLearningTrace?.row("integer.pivot-row", event.row, state, event.trail)
             val combination = event.combination
-            row = combination.reduced(state, budget = budget) ?: combination
+            row = measure(Phase.Reduction) { combination.reduced(state, budget = budget) } ?: combination
             // The endpoint check certifies this combination on the same live bounds.
             if (row !== combination && row.minimum(state, budget = budget) <= row.bound) {
                 return decline("combination-lost-conflict")
@@ -85,7 +105,7 @@ internal class IntegerConflictLearner(private val state: PropagationState) {
                 it.row.subsumes(row)
             } == true
             if (duplicate) continue
-            val asserts = row.assertsAt(state, trail, budget)
+            val asserts = measure(Phase.Assertion) { row.assertsAt(state, trail, budget) }
             state.arithmeticLearningTrace?.record("integer.assertion", target.toLong(), trail.toLong(),
                 if (asserts) 1 else 0)
             if (!asserts) continue
@@ -107,7 +127,7 @@ internal class IntegerConflictLearner(private val state: PropagationState) {
         val key = source.identity to useLo
         if (normalized.containsKey(key)) return normalized[key]
         budget.spend(bytes = 80)
-        val row = source.row(useLo, budget)
+        val row = measure(Phase.Normalization) { source.row(useLo, budget) }
         normalized[key] = row
         return row
     }
@@ -164,7 +184,9 @@ internal class IntegerConflictLearner(private val state: PropagationState) {
             priorities[0] = priorities[remaining]
             sift(0, remaining)
             budget.spend()
-            qualifiedReason(row, index, (priority shr Int.SIZE_BITS).toInt())?.let { return it }
+            measure(Phase.Qualification) {
+                qualifiedReason(row, index, (priority shr Int.SIZE_BITS).toInt())
+            }?.let { return it }
         }
         return null
     }
@@ -262,7 +284,7 @@ internal class IntegerConflictLearner(private val state: PropagationState) {
         val sourceRow = normalizedSource(source, useLo) ?: return null
         if ((sourceRow.coefficient(variable) > BIG_ZERO) == lower) return null
         state.arithmeticLearningTrace?.row("integer.endpoint-row", sourceRow, state, marker[2])
-        val proposed = sourceRow.boundFor(state, variable, marker[2], budget)
+        val proposed = measure(Phase.Endpoint) { sourceRow.boundFor(state, variable, marker[2], budget) }
         if (proposed == null) {
             state.arithmeticLearningTrace?.record("integer.endpoint-decline.unavailable-bound")
             return null
@@ -273,15 +295,17 @@ internal class IntegerConflictLearner(private val state: PropagationState) {
                 domain.min, domain.max, marker[2].toLong())
             return null
         }
-        var resolution = row.resolveConflict(sourceRow, variable, state, budget) ?: run {
+        var resolution = measure(Phase.Combination) { row.resolveConflict(sourceRow, variable, state, budget) } ?: run {
             state.arithmeticLearningTrace?.record("integer.endpoint-decline.combination-shape-or-guard")
             return null
         }
         val roundedReason = resolution === IntegerConflictRow.ConflictCombination.Nonconflicting
         if (roundedReason) {
-            val reduced = sourceRow.reduced(state, sourceRow.coefficient(variable).abs(), budget) ?: return null
+            val reduced = measure(Phase.Reduction) {
+                sourceRow.reduced(state, sourceRow.coefficient(variable).abs(), budget)
+            } ?: return null
             if (reduced === sourceRow) return null
-            resolution = row.resolveConflict(reduced, variable, state, budget) ?: return null
+            resolution = measure(Phase.Combination) { row.resolveConflict(reduced, variable, state, budget) } ?: return null
         }
         val combination = (resolution as? IntegerConflictRow.ConflictCombination.Violated)?.row ?: return null
         if (factorId >= state.baseFactorCount) state.integerRowRetainedEndpointUses++
