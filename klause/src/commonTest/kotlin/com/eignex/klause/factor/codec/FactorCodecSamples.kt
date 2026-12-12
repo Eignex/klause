@@ -30,6 +30,7 @@ import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.bool.GaussianXor
 import com.eignex.klause.factor.bool.PseudoBoolean
+import com.eignex.klause.factor.bool.PseudoBooleanInterval
 import com.eignex.klause.factor.bool.Xor
 import com.eignex.klause.factor.circuit.Circuit
 import com.eignex.klause.factor.global.AllDifferent
@@ -83,6 +84,9 @@ internal fun factorCodecSamples(): List<Pair<String, Factor>> = listOf(
     "xor" to Xor(intArrayOf(lit(0), lit(1), lit(2, false)), 1),
     "gaussianXor" to GaussianXor(listOf(Xor(intArrayOf(lit(0), lit(1)), 1), Xor(intArrayOf(lit(1), lit(2)), 0))),
     "pseudoBoolean" to PseudoBoolean(longArrayOf(3, -5), intArrayOf(lit(0), lit(1, false)), PbOp.LE, 2),
+    "pseudoBooleanInterval" to PseudoBooleanInterval(
+        arrayOf(wide, bigIntOf(-3)), intArrayOf(lit(0), lit(1, false)), BIG_ONE, wide,
+    ),
     "reifiedCardinality" to ReifiedCardinality(5, intArrayOf(lit(0), lit(1)), 1, 2),
     "reifiedPseudoBoolean" to ReifiedPseudoBoolean(
         5, arrayOf(wide, bigIntOf(-3)), intArrayOf(lit(0), lit(1)), PbOp.GE, bigIntOf(7),
@@ -106,6 +110,7 @@ internal fun factorCodecSamples(): List<Pair<String, Factor>> = listOf(
         listOf(BigFraction.ONE, ratio(1, 3)),
         ratio(1, 2),
         ratio(5, 2),
+        lowerStrict = true,
     ),
     "realLinearInterval" to RealLinearInterval.of(
         intArrayOf(2, 0, 2), doubleArrayOf(0.5, -1.25, 0.125), -2.0, 3.0,

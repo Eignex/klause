@@ -567,7 +567,7 @@ class PresolverTest {
     )
 
     @Test
-    fun `a pass that charges nothing itself should still spend the budget`() {
+    fun `running a scheduled presolve pass should consume work`() {
         val budget = PresolveBudget(Long.MAX_VALUE)
 
         Presolver.run(
