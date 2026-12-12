@@ -75,7 +75,8 @@ class PreparedSourceTest {
         assertSame(budget, prepared.budget)
         val effort = assertNotNull(prepared.stats.effort)
         assertEquals(1L, effort.allowance)
-        assertEquals(0L, effort.work)
+        assertEquals(0L, budget.spent())
+        assertEquals(budget.spent(), effort.work)
         assertEquals(PresolveInvocationOutcome.INTERRUPTED, effort.invocations.single().outcome)
         assertEquals(budget.passCalls, effort.passCalls)
     }
