@@ -32,10 +32,20 @@ internal sealed interface NumericalLinearStep {
     data class Stopped(val reason: TerminationReason) : NumericalLinearStep
 }
 
+internal sealed interface NumericalRepairStep {
+    data object Paused : NumericalRepairStep
+    data object Finished : NumericalRepairStep
+    data class RelaxedPoint(val point: DoubleArray) : NumericalRepairStep
+    data class Branch(val coordinate: SourceCoordinate, val threshold: BigFraction,
+        val upperFirst: Boolean) : NumericalRepairStep
+    data class FixedPose(val sample: Sample) : NumericalRepairStep
+    data class Witness(val sample: Sample) : NumericalRepairStep
+}
+
 // Numerical node receipts never enter the exact source-proof journal.
 internal class NumericalLinearSearch(
     private val source: NumericalLinearModel,
-    budget: SourceLpBudget,
+    private val budget: SourceLpBudget,
     private val tolerance: OptimalityTolerance?,
     private val accept: (Sample, ExecutionControl) -> Boolean,
     private val checkRay: (Sample, List<BigFraction>, ExecutionControl) -> Boolean,
@@ -46,6 +56,7 @@ internal class NumericalLinearSearch(
     private var region: Region? = null
     private var lowestRetiredBound: BigFraction? = null
     private var retiredWithoutBound = false
+    private var repairFrame: RepairFrame? = null
     var best: Pair<Sample, BigFraction>? = null
         private set
     var unbounded: Pair<Sample, List<BigFraction>>? = null
@@ -58,6 +69,15 @@ internal class NumericalLinearSearch(
         val indicators: List<NumericalLinearModel.IndicatorState>,
         val rows: List<ExactRationalInequality>,
     )
+
+    private class RepairFrame(
+        val condition: SourceCondition,
+        val box: BranchBox,
+        val indicators: List<NumericalLinearModel.IndicatorState>,
+        val rows: List<ExactRationalInequality>,
+    ) {
+        var point: DoubleArray? = null
+    }
 
     val satisfactionComplete: Boolean get() = !objective && best != null
     val hasUnresolvedLeaves: Boolean get() = retiredWithoutBound || lowestRetiredBound != null
@@ -98,10 +118,7 @@ internal class NumericalLinearSearch(
         val box = box(condition, stop) ?: return declined()
         if (box.empty) return NumericalLinearStep.Closed
         val indicators = source.indicatorStates(condition, stop) ?: return declined()
-        val rows = region?.takeIf { it.booleans == condition.bools && it.indicators == indicators }?.rows
-            ?: (source.rows(condition, indicators, stop) ?: return declined()).also {
-                region = Region(condition.bools, indicators, it)
-            }
+        val rows = rows(condition, indicators, stop) ?: return declined()
         val offset = source.context.objective.entries.fold(source.constant) { sum, (coordinate, weight) ->
             if (coordinate.kind == SourceCoordinate.Kind.Boolean && condition.bools.getValue(coordinate.id)) {
                 sum + weight
@@ -113,6 +130,7 @@ internal class NumericalLinearSearch(
         when (solved) {
             NumericalLinearLpResult.Infeasible -> return NumericalLinearStep.Closed
             is NumericalLinearLpResult.Stopped -> return stopped(solved)
+            NumericalLinearLpResult.Paused -> error("synchronous LP consultation paused")
             is NumericalLinearLpResult.Optimal -> {
                 point = solved.point
                 bound = (BigFraction.ofDouble(solved.bound) ?: return declined()) + offset
@@ -133,6 +151,84 @@ internal class NumericalLinearSearch(
         source.indicatorSplit(condition, indicators)?.let { return NumericalLinearStep.Split(it.first, it.second) }
         if (rows.none { it.strict } || witness != null) return retire(bound)
         return interior(rows, solved, condition, box, bound, stop)
+    }
+
+    private fun rows(
+        condition: SourceCondition,
+        indicators: List<NumericalLinearModel.IndicatorState>,
+        stop: ExecutionControl,
+    ): List<ExactRationalInequality>? =
+        region?.takeIf { it.booleans == condition.bools && it.indicators == indicators }?.rows
+            ?: source.rows(condition, indicators, stop)?.also { region = Region(condition.bools, indicators, it) }
+
+    fun repair(
+        condition: SourceCondition,
+        lifetime: ExecutionControl,
+        slice: ExecutionControl,
+        quantum: Long,
+        largerPreparationOfferPossible: Boolean,
+        pointOnly: Boolean,
+        cutoff: BigFraction?,
+    ): NumericalRepairStep {
+        val checking = lifetime or slice
+        val frame = repairFrame?.takeIf { it.condition === condition }
+            ?: prepareRepair(condition, checking)?.also { repairFrame = it }
+            ?: return if (slice() && !lifetime()) NumericalRepairStep.Paused else NumericalRepairStep.Finished
+        val point = frame.point ?: run {
+            when (val solved = lp.advance(frame.rows, frame.box.sides, lifetime, quantum,
+                largerPreparationOfferPossible)) {
+                is NumericalLinearLpResult.Optimal -> solved.point
+                is NumericalLinearLpResult.Unbounded -> solved.point
+                NumericalLinearLpResult.Paused -> return NumericalRepairStep.Paused
+                NumericalLinearLpResult.Infeasible -> {
+                    return if (pointOnly) NumericalRepairStep.Finished else fixedPose(frame.box, condition)
+                }
+                else -> return NumericalRepairStep.Finished
+            }.also { frame.point = it }
+        }
+        if (pointOnly) return NumericalRepairStep.RelaxedPoint(point)
+        if (checking()) return NumericalRepairStep.Paused
+
+        val branch = split(point, frame.box) ?: source.indicatorSplit(condition, frame.indicators)
+            ?.let { (coordinate, threshold) -> NumericalLinearStep.Split(coordinate, threshold) }
+        if (branch is NumericalLinearStep.Split) {
+            val value = point[source.problem.numRealVars + branch.coordinate.id]
+            return NumericalRepairStep.Branch(branch.coordinate, branch.threshold,
+                upperFirst = round(value) <= branch.threshold.toDouble())
+        }
+        if (branch is NumericalLinearStep.Stopped) return NumericalRepairStep.Finished
+        val sample = sample(point, condition, frame.box) ?: return NumericalRepairStep.Finished
+        val value = source.context.linearValue(sample, checking)
+        val freshOfferPossible =
+            largerPreparationOfferPossible || (budget.funding?.availableWork ?: quantum) < quantum
+        val checked = value != null && (cutoff == null || value < cutoff) && !checking() && accept(sample, checking)
+        return when {
+            checked && !checking() -> NumericalRepairStep.Witness(sample)
+            checking() || (budget.paused && freshOfferPossible) -> NumericalRepairStep.Paused
+            budget.paused -> NumericalRepairStep.Finished
+            value != null && (cutoff == null || value < cutoff) -> NumericalRepairStep.FixedPose(sample)
+            else -> NumericalRepairStep.Finished
+        }
+    }
+
+    private fun fixedPose(box: BranchBox, condition: SourceCondition): NumericalRepairStep {
+        val model = source.problem
+        val integers = LongArray(model.numIntVars)
+        for (id in integers.indices) {
+            val value = box.lower[id] ?: return NumericalRepairStep.Finished
+            if (value != box.upper[id] || !value.num.fitsLong()) return NumericalRepairStep.Finished
+            integers[id] = value.num.toLongExact()
+        }
+        val bools = BooleanArray(model.numBoolVars) { condition.bools.getValue(it) }
+        return NumericalRepairStep.FixedPose(Sample(bools, integers, DoubleArray(model.numRealVars)))
+    }
+
+    private fun prepareRepair(condition: SourceCondition, stop: ExecutionControl): RepairFrame? {
+        if (source.hasInvalidChoice(condition)) return null
+        val box = box(condition, stop)?.takeUnless { it.empty } ?: return null
+        val indicators = source.indicatorStates(condition, stop) ?: return null
+        val rows = rows(condition, indicators, stop) ?: return null
+        return RepairFrame(condition, box, indicators, rows)
     }
 
     private fun interior(
@@ -179,6 +275,18 @@ internal class NumericalLinearSearch(
         box: BranchBox,
         stop: ExecutionControl,
     ): Sample? {
+        val sample = sample(point, condition, box) ?: return null
+        if (stop() || !accept(sample, stop) || stop()) return null
+        val value = source.context.linearValue(sample, stop) ?: return null
+        val standing = best
+        if (standing == null || value < standing.second) {
+            best = sample to value
+            publish(sample, value)
+        }
+        return sample
+    }
+
+    private fun sample(point: DoubleArray, condition: SourceCondition, box: BranchBox): Sample? {
         val model = source.problem
         val reals = point.copyOfRange(0, model.numRealVars)
         val exactlyReals = reals.map { BigFraction.ofDouble(it) ?: return null }
@@ -193,16 +301,8 @@ internal class NumericalLinearSearch(
         }
         val booleans = BooleanArray(model.numBoolVars) { condition.bools.getValue(it) }
         val narrow = ints.all { it.fitsLong() }
-        val sample = Sample(booleans, if (narrow) LongArray(ints.size) { ints[it].toLongExact() } else LongArray(0),
+        return Sample(booleans, if (narrow) LongArray(ints.size) { ints[it].toLongExact() } else LongArray(0),
             reals, exactlyReals, if (narrow) null else ints)
-        if (stop() || !accept(sample, stop) || stop()) return null
-        val value = source.context.linearValue(sample, stop) ?: return null
-        val standing = best
-        if (standing == null || value < standing.second) {
-            best = sample to value
-            publish(sample, value)
-        }
-        return sample
     }
 
     private fun confirmRay(sample: Sample, raw: DoubleArray, stop: ExecutionControl): Boolean {

@@ -256,6 +256,24 @@ class LinearSourceExecutionTest {
     }
 
     @Test
+    fun `numerical MPS admits witness only repair for a continuous objective backing`() {
+        val coefficient = assertNotNull(BigFraction.ofDouble(3e-9))
+        val source = LinearSourceProblem(
+            listOf(LinearSourceVariable("x", true, SemanticRational.ZERO, SemanticRational.ONE)),
+            emptyList(),
+            LinearSourceObjective(listOf(LinearSourceTerm(0, SemanticRational.of(coefficient.num, coefficient.den)))),
+            SourceSemantics(SourceFormat.MPS, feasibilityTolerance = SourceTolerance(
+                absolute = SemanticRational.of(BIG_ONE, bigIntOf(10_000_000)))).resolve(),
+        )
+
+        val invocation = SourceSetup.prepare(SourceSetupRequest(SourceAttachment(source, ProblemSettings()),
+            ExecutionOperation.OPTIMIZE, FiniteEngine.MIXED))
+
+        assertTrue(invocation.requestsNumericalJointRepair)
+        assertFalse(invocation.requestsFiniteNumericalCompanions)
+    }
+
+    @Test
     fun `linear source finite companions should consume checked numerical completion`() {
         for (sense in ObjectiveSense.entries) {
             val source = LinearSourceProblem(
