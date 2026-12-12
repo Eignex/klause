@@ -182,6 +182,8 @@ internal class LpReader(private val tokens: LpTokens, private val semantics: Eff
         val token = tokens.peek() ?: return null
         if (!token.firstOnLine) return null
         return headers[token.text.lowercase()]?.firstOrNull { (words, _) ->
+            val next = tokens.peek(words.size)
+            if (next?.line == token.line && (next.text == ":" || next.sense() != null)) return@firstOrNull false
             words.indices.all { offset ->
                 val word = tokens.peek(offset)
                 word?.line == token.line && word.text.equals(words[offset], ignoreCase = true)

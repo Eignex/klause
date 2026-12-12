@@ -42,7 +42,7 @@ class MipPiecewiseModeTest {
                 Bounds
                     x = 2
                 Pwl
-                    curve: y = x 0.5 (3, 1) (3, 3) (5, 4) (5, 5) -1
+                    bounds: y = x 0.5 (3, 1) (3, 3) (5, 4) (5, 5) -1
                 End
                 """.trimIndent(),
             )
