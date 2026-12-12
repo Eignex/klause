@@ -43,6 +43,12 @@ internal fun BigFraction.outwardInterval(): FloatInterval? {
         if (rounded < this) value.nextUp() else value)
 }
 
+internal fun FloatInterval.outwardSum(other: FloatInterval): FloatInterval? = when {
+    this == ZERO_FLOAT_INTERVAL -> other
+    other == ZERO_FLOAT_INTERVAL -> this
+    else -> finiteFloatInterval((lo + other.lo).nextDown(), (hi + other.hi).nextUp())
+}
+
 internal fun FloatInterval.outwardProduct(other: FloatInterval): FloatInterval? {
     if (this == ZERO_FLOAT_INTERVAL || other == ZERO_FLOAT_INTERVAL) return ZERO_FLOAT_INTERVAL
     if (this == ONE_FLOAT_INTERVAL) return other

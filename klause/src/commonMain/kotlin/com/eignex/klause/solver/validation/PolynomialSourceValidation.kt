@@ -5,9 +5,9 @@ import com.eignex.klause.ir.SourcePolynomialFunction
 import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.FloatInterval
-import com.eignex.klause.util.finiteFloatInterval
 import com.eignex.klause.util.outwardInterval
 import com.eignex.klause.util.outwardProduct
+import com.eignex.klause.util.outwardSum
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigFraction
@@ -18,8 +18,6 @@ import com.eignex.util.numbers.isZero
 import com.eignex.util.numbers.magnitudeBitLength
 import com.eignex.util.numbers.shr
 import com.eignex.util.numbers.toLong
-import kotlin.math.nextDown
-import kotlin.math.nextUp
 
 internal fun SourcePolynomialFunction.valueBounds(
     values: List<BigFraction>,
@@ -119,12 +117,6 @@ private inline fun <T> power(
 }
 
 private fun BigFraction.width(): Long = num.magnitudeBitLength().toLong() + den.magnitudeBitLength()
-
-private fun FloatInterval.outwardSum(other: FloatInterval): FloatInterval? = when {
-    this == FLOAT_ZERO -> other
-    other == FLOAT_ZERO -> this
-    else -> finiteFloatInterval((lo + other.lo).nextDown(), (hi + other.hi).nextUp())
-}
 
 private val FLOAT_ZERO = FloatInterval(0.0, 0.0)
 private val FLOAT_ONE = FloatInterval(1.0, 1.0)

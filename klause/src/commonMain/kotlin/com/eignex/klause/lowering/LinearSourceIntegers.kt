@@ -93,5 +93,5 @@ internal fun LinearSourceProblem.integralRealBounds(
 }
 
 private fun SemanticRational.fraction(): BigFraction = BigFraction.of(numerator, denominator)
-private fun BigFraction.integerCeiling(): BigFraction = BigFraction.of(ceilInteger(), BIG_ONE)
-private fun BigFraction.integerFloor(): BigFraction = negated().integerCeiling().negated()
+internal fun BigFraction.integerCeiling(): BigFraction = BigFraction.of(ceilInteger(), BIG_ONE)
+internal fun BigFraction.integerFloor(): BigFraction = negated().integerCeiling().negated()

@@ -120,7 +120,7 @@ internal class NlReader(
             nlFormatError("complementarity requires zero feasibility tolerance")
         }
         val definitions = common.mapValues { (_, definition) -> definition.numericalPolynomial() }
-        val constrainedBodies = LinkedHashMap<Int, PolynomialExpression>()
+        val constrainedBodies = LinkedHashMap<Int, NlNumericalExpression>()
         val rows = bounds.mapIndexed { id, sides ->
             if (sides.lower != null || sides.upper != null) {
                 bodies[id]?.let { constrainedBodies[id] = it.numericalPolynomial() }
@@ -134,24 +134,46 @@ internal class NlReader(
         return AmplNlModel(source, declarations.size, objective = null, sense = objectiveSense)
     }
 
-    private fun NlExpressionValue.Number.numericalPolynomial(): PolynomialExpression {
-        if (domain != PolynomialRealFormula.Constant(true)) {
-            nlFormatError("guarded domains require zero feasibility tolerance")
+    private fun NlExpressionValue.Number.numericalPolynomial(): NlNumericalExpression {
+        val quotients = ArrayList<NlNumericalQuotient>()
+        val domains = ArrayDeque<PolynomialRealFormula>()
+        val visited = HashSet<PolynomialRealFormula>()
+        domains.addLast(domain)
+        while (domains.isNotEmpty()) {
+            val current = domains.removeLast()
+            if (!visited.add(current)) continue
+            val quotient = expressions.numericalQuotient(current)
+            if (quotient != null) {
+                quotients += quotient
+                continue
+            }
+            if (current == PolynomialRealFormula.Constant(true)) continue
+            if (current !is PolynomialRealFormula.And) {
+                nlFormatError("guarded domains require zero feasibility tolerance")
+            }
+            domains.addAll(current.operands.asReversed())
         }
-        if (conditionals.isNotEmpty() || functions.hasFunctions) validateNumericalCoordinates(expression)
-        return expression
+        if (conditionals.isNotEmpty() || functions.hasFunctions || quotients.isNotEmpty()) {
+            validateNumericalCoordinates(expression, quotients)
+        }
+        return NlNumericalExpression(expression, quotients)
     }
 
-    private fun validateNumericalCoordinates(expression: PolynomialExpression) {
+    private fun validateNumericalCoordinates(expression: PolynomialExpression, quotients: List<NlNumericalQuotient>) {
         val work = ArrayDeque<PolynomialExpression>()
         val visited = HashSet<PolynomialExpression>()
+        val quotientIds = quotients.mapTo(HashSet()) { it.id }
+        for (quotient in quotients) {
+            work.addLast(quotient.numerator)
+            work.addLast(quotient.denominator)
+        }
         work.addLast(expression)
         while (work.isNotEmpty()) {
             val node = work.removeLast()
             if (!visited.add(node)) continue
             when (node) {
                 is PolynomialExpression.Constant -> Unit
-                is PolynomialExpression.Variable -> if (node.id.index >= commonLimit) {
+                is PolynomialExpression.Variable -> if (node.id.index >= commonLimit && node.id.index !in quotientIds) {
                     nlFormatError("conditionals and analytic functions require zero feasibility tolerance")
                 }
                 is PolynomialExpression.Sum -> work.addAll(node.operands)

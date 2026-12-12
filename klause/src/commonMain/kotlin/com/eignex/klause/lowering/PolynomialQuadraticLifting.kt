@@ -65,7 +65,7 @@ internal class PolynomialQuadraticLifting(
         return Affine(constant, terms)
     }
 
-    private fun multiply(left: Affine, right: Affine): Affine = when {
+    fun multiply(left: Affine, right: Affine): Affine = when {
         left.coefficients.isEmpty() -> right.scale(left.constant, stop)
         right.coefficients.isEmpty() -> left.scale(right.constant, stop)
         else -> variable(graph.product(coordinate(left), coordinate(right)))
@@ -86,7 +86,7 @@ internal class PolynomialQuadraticLifting(
         return variable(checkNotNull(result))
     }
 
-    private fun variable(column: Int) = Affine(BigFraction.ZERO, mapOf(column to BigFraction.ONE))
+    fun variable(column: Int) = Affine(BigFraction.ZERO, mapOf(column to BigFraction.ONE))
 
     internal class Affine(val constant: BigFraction, val coefficients: Map<Int, BigFraction> = emptyMap()) {
         fun terms(stop: ExecutionControl): List<LinearSourceTerm> = coefficients.map { (id, value) ->

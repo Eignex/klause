@@ -34,6 +34,9 @@ internal class NlExpressions(
     private val available: (Int) -> Boolean,
 ) {
     private var hasNativeFunctions = false
+    private val numericalQuotients = HashMap<PolynomialRealFormula, NlNumericalQuotient>()
+
+    fun numericalQuotient(domain: PolynomialRealFormula): NlNumericalQuotient? = numericalQuotients[domain]
 
     fun number(): NlExpressionValue.Number = read().numberValue()
 
@@ -259,13 +262,22 @@ internal class NlExpressions(
     ): NlExpressionValue.Number {
         val divisor = rational(denominator)
         if (divisor != null) {
-            if (divisor.isZero) return NlExpressionValue.Number(ZERO, FALSE)
-            return NlExpressionValue.Number(product(listOf(numerator, constant(divisor.reciprocal()))), operandsDomain)
+            if (!divisor.isZero) {
+                return NlExpressionValue.Number(
+                    product(listOf(numerator, constant(divisor.reciprocal()))), operandsDomain,
+                )
+            }
+            if (exact) return NlExpressionValue.Number(ZERO, FALSE)
         }
         val nonzero = relation(denominator, PolynomialRelation.NE, ZERO)
         val result = functions.auxiliaryReal()
         val link = relation(product(listOf(denominator, result)), PolynomialRelation.EQ, numerator)
         // A selected expression needs both a nonzero denominator and a value for its private quotient.
+        if (!exact) {
+            val quotientDomain = and(listOf(nonzero, link))
+            numericalQuotients[quotientDomain] = NlNumericalQuotient(result.id.index, numerator, denominator)
+            return NlExpressionValue.Number(result, and(listOf(operandsDomain, quotientDomain)))
+        }
         return NlExpressionValue.Number(result, and(listOf(operandsDomain, nonzero, link)))
     }
 
