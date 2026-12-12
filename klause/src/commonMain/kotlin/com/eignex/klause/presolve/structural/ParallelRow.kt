@@ -48,6 +48,7 @@ internal data class ParallelInterval(val lower: ParallelSide?, val upper: Parall
     )
 
     companion object {
+        val UNBOUNDED = ParallelInterval(null, null)
         val EMPTY = ParallelInterval(ParallelSide(BigFraction.ZERO, true), ParallelSide(BigFraction.ZERO, true))
     }
 }
@@ -268,7 +269,7 @@ internal sealed class ParallelRow(val size: Int, private val indexedHash: Long =
             return IntegralVector(row, constants, divisor)
         }
 
-        private fun coalesced(row: LinearRow, visit: () -> Unit): ParallelRow? {
+        private fun coalesced(row: LinearRow, visit: () -> Unit): ParallelRow {
             val sums = HashMap<Int, BigFraction>()
             for (index in 0 until row.size) {
                 visit()
@@ -297,14 +298,13 @@ internal sealed class ParallelRow(val size: Int, private val indexedHash: Long =
             return OwnedVector(coefficients, normalize(row, exactBound(row) * scale, scale.signum() < 0, discrete))
         }
 
-        private fun emptyRow(row: LinearRow): ParallelRow? {
+        private fun emptyRow(row: LinearRow): ParallelRow {
             val interval = normalize(row, exactBound(row), flip = false, discrete = false)
             val zero = ParallelSide(BigFraction.ZERO, false)
-            if (interval.intersect(ParallelInterval(zero, zero)).infeasible) {
-                return OwnedVector(emptyList(), ParallelInterval.EMPTY)
-            }
-            // A true constant row has no coefficient direction. Its authored form can still have exact duplicates.
-            return null
+            val accepted = !interval.intersect(ParallelInterval(zero, zero)).infeasible
+            return OwnedVector(emptyList(), if (accepted) ParallelInterval.UNBOUNDED else {
+                ParallelInterval.EMPTY
+            })
         }
 
         private fun normalize(row: LinearRow, bound: BigFraction, flip: Boolean, discrete: Boolean): ParallelInterval {

@@ -380,14 +380,15 @@ class RedundantConstraintsTest {
     }
 
     @Test
-    fun `true constant rows should retain distinct authored bounds`() {
+    fun `true constant rows should retain one equivalent row`() {
         val first = ExactLinear.of(intArrayOf(), emptyList(), LinearOp.LE, BigFraction.ONE)
         val second = ExactLinear.of(intArrayOf(), emptyList(), LinearOp.LE, BigFraction.ofLong(2))
-        val problem = Problem(0, 0, emptyArray(), listOf(first, second, first))
+        val problem = Problem(0, 0, emptyArray(), listOf(first, second))
 
         val delta = Presolve.removeRedundantSourceConstraints(problem, ExecutionControl.Never)
 
-        assertEquals(listOf(2), delta.droppedIndices.toList())
+        val reduced = assertNotNull(problem.withSourcePassDelta(delta))
+        assertEquals(1, reduced.factors.size)
     }
 
     @Test
