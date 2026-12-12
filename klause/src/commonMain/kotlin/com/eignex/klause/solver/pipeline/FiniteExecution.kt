@@ -539,6 +539,31 @@ internal fun FinitePipeline.solve(
             },
         )
     }
+    val componentOption = request.executionOptions.reader()[ExecutionOption.finiteComponentIncumbent] == true
+    val componentOffer = if (componentOption && request.engine == FiniteEngine.BACKTRACK && request.cores == 1 &&
+        request.shape.optimize && request.shape.localSearchObjective == null && !request.solutionSetSensitive &&
+        !request.allSolutions && request.sourceControls == null && numericalCompanions == null &&
+        checkLinearSource != null && invocation?.source?.witnessValidators?.isNotEmpty() != true
+    ) {
+        val objective = preparation.objective
+        val budget = request.presolveBudget
+        if (objective != null && budget != null) {
+            val childContext = LpSolveContext.finite(lpSolveContext.numericalDeductions ||
+                invocation?.source?.semantics?.relaxesFeasibility == true)
+            val trial = FiniteComponentIncumbent(preparation.executableProblem(), objective, childContext, budget,
+                request.nodeBudget, request.randomSeed ?: 0L, stop)
+            trial.offer { sample, token ->
+                token.charge(sample.numIntVars.toLong() +
+                    preparation.sourceMapping?.stages.orEmpty().sumOf { it.rebuild.steps.size.toLong() })
+                !token() && checkLinearSource(preparation.reconstruct(sample), token)
+            }
+        } else null
+    } else null
+    if (componentOffer != null) preparationElapsed += componentOffer.elapsed
+    val componentPhase = if (componentOffer == null) preparation.presolve else preparation.presolve?.copy(
+        effort = request.presolveConfig.effortStats(request.presolveBudget, preparationElapsed),
+    )
+    val engineOptions = finiteOptions.without("finite-component-incumbent")
     val execution = execute(
         FiniteExecutionRequest(
             problem = preparation.executableProblem(),
@@ -554,7 +579,7 @@ internal fun FinitePipeline.solve(
             // completion in the incomplete workers would refuse the points the complete ones publish.
             executionOptions = if (linearSource == null &&
                 (invocation == null || !sourceCheck.permitsToleranceOptimum())
-            ) finiteOptions else finiteOptions.withNumericalCompletion(),
+            ) engineOptions else engineOptions.withNumericalCompletion(),
             randomSeed = request.randomSeed,
             defaultArms = request.defaultArms,
             lpConfig = request.lpConfigForNumericalMpsCuts(preparation, stop),
@@ -586,6 +611,7 @@ internal fun FinitePipeline.solve(
             sourceInvocation = request.shape.sourceInvocation,
             sourceMapping = preparation.sourceMapping,
             anchoredTour = preparation.anchoredTour,
+            componentIncumbent = componentOffer?.sample,
             sourceControls = request.sourceControls,
             numericalCompanionParams = numericalCompanions,
             numericalRepairCheck = numericalRepairCheck,
@@ -622,7 +648,7 @@ internal fun FinitePipeline.solve(
             request.shape.linearObjective,
         )
             .toSolveOutcome(preparation.sourceMapping?.objectiveAdjustment)
-            .withPresolve(preparation.presolve, acceptedRootPhase),
+            .withPresolve(componentPhase, acceptedRootPhase),
         (execution as? FiniteExecutionResult.Completed)?.nativeSourceResult,
         (execution as? FiniteExecutionResult.Completed)?.nativeSourceMinimum,
         (execution as? FiniteExecutionResult.Completed)?.completeSearchAdmitted,
