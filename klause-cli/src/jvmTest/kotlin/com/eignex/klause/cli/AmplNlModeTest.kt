@@ -43,7 +43,7 @@ class AmplNlModeTest {
         }
 
         assertTrue("s SATISFIABLE" in output.lines(), output)
-        assertTrue(output.lines().any { it.startsWith("v x0=") }, output)
+        assertTrue("v x0=2" in output.lines(), output)
     }
 
     @Test

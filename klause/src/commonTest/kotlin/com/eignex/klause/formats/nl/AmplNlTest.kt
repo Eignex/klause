@@ -4,9 +4,10 @@ import com.eignex.klause.ir.LinearSourceProblem
 import com.eignex.klause.ir.LinearSourceVariable
 import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.klause.ir.SemanticRational
-import com.eignex.klause.ir.SourceTolerance
-import com.eignex.util.numbers.BigFraction
 import com.eignex.klause.ir.SemanticRational.Companion.ofLong
+import com.eignex.klause.ir.SourceTolerance
+import com.eignex.util.io.ByteSource
+import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -64,8 +65,14 @@ class AmplNlTest {
                  0 0 0 0 0
             """.trimIndent().encodeToByteArray() + 10.toByte()
             val overrides = SemanticOverrides(feasibilityTolerance = SourceTolerance())
+            val bytes = (header + body.hexToByteArray()).iterator()
+            val chunks = object : ByteSource {
+                override fun next(): ByteArray? = if (bytes.hasNext()) byteArrayOf(bytes.nextByte()) else null
 
-            val source = AmplNl.parse(header + body.hexToByteArray(), overrides).source as LinearSourceProblem
+                override fun close() = Unit
+            }
+
+            val source = chunks.use { AmplNl.parse(it, overrides) }.source as LinearSourceProblem
 
             val expected = SemanticRational.fromFraction(requireNotNull(BigFraction.ofDouble(0.1)))
             assertEquals(LinearSourceVariable("x0", false, expected, expected), source.variables.single())
