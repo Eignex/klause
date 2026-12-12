@@ -537,12 +537,13 @@ internal fun FinitePipeline.solve(
             },
         )
     }
-    val componentOption = request.executionOptions.reader()[ExecutionOption.finiteComponentIncumbent]
+    val componentOptions = request.executionOptions.reader()
+    val componentOption = componentOptions[ExecutionOption.finiteComponentIncumbent]
         ?: (invocation?.source?.semantics?.effective?.format == SourceFormat.MPS &&
             PresolveTiming.MEDIUM in request.presolveConfig.emphasis.timings)
     val componentOffer = if (componentOption && request.engine == FiniteEngine.BACKTRACK && request.cores == 1 &&
         request.shape.optimize && request.shape.localSearchObjective == null && !request.solutionSetSensitive &&
-        request.lpConfig.resolved(LpTechnique.BOUNDING) &&
+        request.lpConfig.resolved(LpTechnique.BOUNDING) && componentOptions[ExecutionOption.dryRunSolver] != true &&
         request.sourceControls == null && linearSource != null && invocation.source.witnessValidators.isEmpty()
     ) {
         val objective = preparation.objective

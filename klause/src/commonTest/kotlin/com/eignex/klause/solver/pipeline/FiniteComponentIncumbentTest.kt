@@ -80,7 +80,40 @@ class FiniteComponentIncumbentTest : RuntimeInitializedTest() {
     }
 
     @Test
+    fun `child construction waits for a sufficient preparation grant`() {
+        val budget = PresolveBudget(3_200L)
+
+        trial(rows, budget).offer { _, _ -> true }
+
+        assertEquals(0L, budget.rootConstructionEntries)
+    }
+
+    @Test
     fun `streaming exact optimization publishes a source checked component incumbent`() {
+        val options = ExecutionOptions(ExecutionOption.finiteComponentIncumbent(true))
+        val published = mutableListOf<BigFraction?>()
+        val streamed = mutableListOf<Pair<String, BigFraction?>>()
+
+        solveMps(options, NodeBudget(100L), SourceExecutionCallbacks(
+            onLinearSourceIncumbent = { published += it.objective },
+            finite = FiniteSolveCallbacks({}, { streamed += it.workerLabel to published.lastOrNull() }),
+        ))
+
+        assertEquals("presolve/components" to BigFraction.ofLong(18L), streamed.firstOrNull())
+    }
+
+    @Test
+    fun `solver dry run preserves the decision allowance on separable optimization`() {
+        val options = ExecutionOptions(ExecutionOption.finiteComponentIncumbent(true),
+            ExecutionOption.dryRunSolver(true))
+        val nodes = NodeBudget(100L)
+
+        solveMps(options, nodes, SourceExecutionCallbacks())
+
+        assertEquals(0L, nodes.spent)
+    }
+
+    private fun solveMps(options: ExecutionOptions, nodes: NodeBudget, callbacks: SourceExecutionCallbacks) {
         val source = assertNotNull(Mps.parse(
             """
             ROWS
@@ -107,11 +140,7 @@ class FiniteComponentIncumbentTest : RuntimeInitializedTest() {
         ).toLinearSourceProblem())
         val invocation = SourceSetup.prepare(SourceSetupRequest(SourceAttachment(source, ProblemSettings()),
             ExecutionOperation.OPTIMIZE, FiniteEngine.BACKTRACK))
-        val options = ExecutionOptions(ExecutionOption.finiteComponentIncumbent(true))
-        val nodes = NodeBudget(100L)
         val budget = PresolveBudget(20_000_000L)
-        val published = mutableListOf<BigFraction?>()
-        val streamed = mutableListOf<Pair<String, BigFraction?>>()
 
         SourceSetup.execute(
             SourceExecutionRequest(invocation, options, finiteRequest = { shape ->
@@ -123,17 +152,15 @@ class FiniteComponentIncumbentTest : RuntimeInitializedTest() {
                     deadlineExceeded = { false }, onEvent = null, onPortfolioEvent = null,
                 )
             }, nodeBudget = nodes),
-            SourceExecutionCallbacks(
-                onLinearSourceIncumbent = { published += it.objective },
-                finite = FiniteSolveCallbacks({}, { streamed += it.workerLabel to published.lastOrNull() }),
-            ),
+            callbacks,
         )
-
-        assertEquals("presolve/components" to BigFraction.ofLong(18L), streamed.firstOrNull())
     }
 
-    private fun trial(factors: List<Factor>): FiniteComponentIncumbent = FiniteComponentIncumbent(
+    private fun trial(
+        factors: List<Factor>,
+        budget: PresolveBudget = PresolveBudget(20_000_000L),
+    ): FiniteComponentIncumbent = FiniteComponentIncumbent(
         Problem.of(0, domains.size, domains, factors).bake(), objective, LpSolveContext.Production,
-        PresolveBudget(20_000_000L), NodeBudget(100L), 1L, ExecutionControl.Never,
+        budget, NodeBudget(100L), 1L, ExecutionControl.Never,
     )
 }

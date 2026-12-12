@@ -201,7 +201,7 @@ internal class FiniteComponentIncumbent(
         val model = Problem.of(0, columns.size, Array(columns.size) { problem.rootIntDomain(columns[it]) },
             Array(factors.size) { problem.factors[factors[it]].remap(remap) }, settings = problem.settings,
             semantics = problem.semantics)
-        if (token()) return null
+        if (token() || !budget.admitsRootConstruction(model, token) || token()) return null
         return Block(model.bake(token), columns.toIntArray()).takeUnless { token() }
     }
 
@@ -211,9 +211,10 @@ internal class FiniteComponentIncumbent(
         remainingBlocks: Int,
         token: ExecutionControl,
     ): Sample? {
-        val workShare = (token.admission?.quotaAvailable ?: return null) / LP_WORK_PER_NODE / remainingBlocks
         val nodeShare = (nodeAllowance - usedNodes) / remainingBlocks
-        if (workShare <= 0L || nodeShare <= 0L || token()) return null
+        if (nodeShare <= 0L || token() || !budget.payRootConstruction(model, token)) return null
+        val workShare = (token.admission?.quotaAvailable ?: return null) / LP_WORK_PER_NODE / remainingBlocks
+        if (workShare <= 0L || token()) return null
         val nodes = NodeBudget(nodeShare)
         var best: Sample? = null
         val params = BacktrackParams(randomSeed = seed, nodeBudget = nodes,
@@ -237,7 +238,7 @@ internal class FiniteComponentIncumbent(
             (visits?.invoke() ?: 0L) >= (token.admission?.quotaAvailable ?: 0L)
         }
         token.charge(problem.numFactors.toLong() + 2L * problem.numIntVars)
-        if (stop()) return false
+        if (stop() || !budget.payRootConstruction(problem, token) || stop()) return false
         return FinitePointCheck(problem).check(Candidate(point, objective.evaluateExact(point)), stop,
             assumptions = Assumptions.None,
             onPropagationWork = { visits = it }, onWork = token::charge) is Verification.Accepted && !token()
