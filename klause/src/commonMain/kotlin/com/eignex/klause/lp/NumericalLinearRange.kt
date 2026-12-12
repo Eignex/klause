@@ -23,7 +23,6 @@ internal fun ExactLinearInterval.emitExactLpRelaxation(
     indicator: Int = -1,
     trigger: Long = 0L,
 ) {
-    if (builder is ExactRelaxationBuilder && tryEmitRange(builder, indicator, trigger)) return
     for (row in linearForm.rows) row.emitExactLpRelaxation(builder, indicator, trigger)
 }
 
