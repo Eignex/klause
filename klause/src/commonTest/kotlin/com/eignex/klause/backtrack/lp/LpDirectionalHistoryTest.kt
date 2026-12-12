@@ -1,5 +1,6 @@
 package com.eignex.klause.backtrack.lp
 
+import com.eignex.klause.lp.engine.LpProbeDirections
 import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.solver.search.VarRef
 import kotlin.math.sqrt
@@ -75,6 +76,35 @@ class LpDirectionalHistoryTest {
         history.discardDuplicatePair(variable, previous, duplicate)
 
         assertNull(history.preferGainDirection(variable, 0.5))
+    }
+
+    @Test
+    fun `discarding one duplicate direction preserves the independent opposite samples`() {
+        val history = LpDirectionalHistory({})
+        val variable = VarRef.IntVar(0)
+        val previous = Any()
+        val duplicate = Any()
+        history.beginNode(0)
+        val initial = Any()
+        history.record(0.0, initial)
+        history.recordProbe(variable, 0.5, false, 4.0, initial)
+        history.beginNode(0)
+        history.record(0.0, previous)
+        history.recordProbe(variable, 0.5, false, 4.0, previous)
+        history.recordProbe(variable, 0.5, true, 1.0, previous)
+        history.beginNode(0)
+        history.record(0.0, duplicate)
+        history.recordProbe(variable, 0.5, true, 1.0, duplicate)
+        assertEquals(true, history.preferGainDirection(variable, 0.5))
+
+        assertTrue(history.discardDuplicatePair(variable, previous, duplicate, LpProbeDirections.UP))
+        assertNull(history.preferGainDirection(variable, 0.5))
+
+        val independent = Any()
+        history.beginNode(0)
+        history.record(0.0, independent)
+        history.recordProbe(variable, 0.5, true, 1.0, independent)
+        assertEquals(true, history.preferGainDirection(variable, 0.5))
     }
 
     @Test

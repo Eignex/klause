@@ -1,5 +1,6 @@
 package com.eignex.klause.backtrack.lp
 
+import com.eignex.klause.lp.engine.LpProbeDirections
 import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.solver.search.VarRef
 import kotlin.math.abs
@@ -131,17 +132,20 @@ internal class LpDirectionalHistory(
         return history.down.latestAt(scope, earliest) && history.up.latestAt(scope, earliest)
     }
 
-    fun usesPair(variable: VarRef, previous: Any, latest: Any): Boolean {
+    fun usesPair(variable: VarRef, previous: Any, latest: Any, directions: LpProbeDirections): Boolean {
         val history = gains[variable] ?: return false
         val earliest = stamp - maxAge
-        return history.down.hasPair(previous, latest, earliest) && history.up.hasPair(previous, latest, earliest)
+        return (directions == LpProbeDirections.UP || history.down.hasPair(previous, latest, earliest)) &&
+            (directions == LpProbeDirections.DOWN || history.up.hasPair(previous, latest, earliest))
     }
 
-    fun discardDuplicatePair(variable: VarRef, previous: Any, latest: Any): Boolean {
-        if (!usesPair(variable, previous, latest)) return false
+    fun discardDuplicatePair(
+        variable: VarRef, previous: Any, latest: Any, directions: LpProbeDirections = LpProbeDirections.BOTH,
+    ): Boolean {
+        if (!usesPair(variable, previous, latest, directions)) return false
         val history = checkNotNull(gains[variable])
-        history.down.keepPrevious()
-        history.up.keepPrevious()
+        if (directions != LpProbeDirections.UP) history.down.keepPrevious()
+        if (directions != LpProbeDirections.DOWN) history.up.keepPrevious()
         return true
     }
 
