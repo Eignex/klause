@@ -235,7 +235,20 @@ private fun LpEngine.standaloneRootLpRelaxationBound(
     LpRowGeneration.eligibleRows(relaxation.model, relaxation.rowFactorIds)
         ?.takeIf { LpRowGeneration.affordable(relaxation.model, workLimit) }
         ?.let { omissible -> return rowGenerationRootBound(relaxation, omissible, workLimit, cancellation) }
-    val simplex = dualSimplex(relaxation.model, cancellation, workLimit)
+    val pivotLimit = nodePivotBudget()
+    val components = tryIndependentRootLp(relaxation.model, cancellation, workLimit, pivotLimit)
+    components?.result?.let { point ->
+        val exact = components.exactLower?.let { lower ->
+            if (relaxation.model.hasIntegralObjective()) lower.ceilLong()?.let(BigFraction::ofLong) ?: lower else lower
+        }
+        val bound = projectCertifiedLowerBound(relaxation, exact?.lowerBoundDouble() ?: components.floatLower)
+        retainRootPrimalGuidance(relaxation, point, cancellation)
+        return bound
+    }
+    if (cancellation()) return Double.NaN
+    val simplex = dualSimplex(relaxation.model, cancellation,
+        components?.remainingWork(workLimit) ?: workLimit,
+        components?.remainingPivots(relaxation.model, pivotLimit) ?: pivotLimit)
     val result = try {
         simplex.solve()
     } finally {

@@ -31,9 +31,11 @@ internal fun LpEngine.shaveObjectiveLb(objectiveVar: Int, ascending: Boolean, to
     if (!ascending || objectiveVar < 0 || lpRelaxer == null) return null
     val root = PropagationSession(problem)
     if (root.isUnsatAtRoot) return null
-    var candidate = root.intDomain(objectiveVar).min
-    var improved: Long? = null
+    val domain = root.intDomain(objectiveVar)
+    var improved = componentHarvestObjectiveFloor?.takeIf { it > domain.min && it <= domain.max }
+    var candidate = improved ?: domain.min
     var iters = 0
+    if (improved == domain.max) return improved
     while (iters++ < SHAVE_MAX_ITERS && !token()) {
         val s = PropagationSession(problem)
         if (s.isUnsatAtRoot) break
