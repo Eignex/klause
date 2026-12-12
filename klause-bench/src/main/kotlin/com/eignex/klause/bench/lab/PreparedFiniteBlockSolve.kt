@@ -31,6 +31,7 @@ internal object PreparedFiniteBlockSolve {
     ): JsonObject {
         val budget = PresolveBudget(40_000_000L)
         val stop = budget.orSpent(cancellation)
+        val search = SearchFunding(40_000L)
         val nodeAllowance = 2_000L
         var spentNodes = 0L
         val started = TimeSource.Monotonic.markNow()
@@ -41,9 +42,9 @@ internal object PreparedFiniteBlockSolve {
         var aggregated: BigFraction? = null
         if (!stop() && !split) {
             val nodes = NodeBudget(nodeAllowance)
-            val result = optimize(problem, objective, nodes, seed, stop)
+            val result = search.optimize(problem, objective, nodes, seed, stop)
             spentNodes = nodes.spent
-            combined = result.assignment
+            combined = result?.assignment
             completedBlocks = if (combined == null) 0 else 1
             optimalBlocks = if (result is MinimizeResult.Optimal) 1 else 0
         } else if (splitBlocks != null && splitBlocks.size >= 2 && !stop()) {
@@ -62,9 +63,9 @@ internal object PreparedFiniteBlockSolve {
                     if (problem.rootIntDomain(id).isFixed) 0L else costs.getOrElse(id) { 0L }
                 })
                 val nodes = NodeBudget(((nodeAllowance - spentNodes) / (splitBlocks.size - index)).coerceAtLeast(0L))
-                val result = optimize(block.model, localCost, nodes, seed, stop)
+                val result = search.optimize(block.model, localCost, nodes, seed, stop)
                 spentNodes += nodes.spent
-                val point = result.assignment ?: break
+                val point = result?.assignment ?: break
                 stop.charge(2L * block.columns.size)
                 if (stop()) break
                 for ((local, id) in block.columns.withIndex()) {
@@ -101,20 +102,39 @@ internal object PreparedFiniteBlockSolve {
             put("acceptedPoint", originalValue != null)
             put("work", budget.spent())
             put("workAllowance", budget.allowance)
+            put("searchWork", search.spent)
+            put("searchWorkAllowance", search.allowance)
             put("nodes", spentNodes)
             put("nodeAllowance", nodeAllowance)
             put("elapsedNs", started.elapsedNow().inWholeNanoseconds)
         }
     }
 
-    private fun optimize(
-        problem: BakedProblem,
-        objective: LinearObjective,
-        nodes: NodeBudget,
-        seed: Long,
-        stop: ExecutionControl,
-    ): MinimizeResult = BacktrackSolver(problem).minimize(objective,
-        BacktrackParams(randomSeed = seed, nodeBudget = nodes, lpPlan = LpPlan(bounding = true), cancellation = stop))
+    private class SearchFunding(val allowance: Long) {
+        var spent = 0L
+            private set
+
+        fun optimize(
+            problem: BakedProblem,
+            objective: LinearObjective,
+            nodes: NodeBudget,
+            seed: Long,
+            stop: ExecutionControl,
+        ): MinimizeResult? {
+            val remaining = allowance - spent
+            if (remaining <= 0L || stop()) return null
+            val params = BacktrackParams(randomSeed = seed, nodeBudget = nodes,
+                lpPlan = LpPlan(bounding = true), cancellation = stop)
+            return BacktrackSolver(problem).resumable(objective, params).use { search ->
+                var accepted: MinimizeResult.WithSample? = null
+                try {
+                    search.runSlice(stop, Long.MAX_VALUE, remaining) { accepted = it } ?: accepted
+                } finally {
+                    spent += search.work
+                }
+            }
+        }
+    }
 
     private fun supports(problem: BakedProblem, stop: ExecutionControl): List<List<Int>>? {
         stop.charge(problem.numIntVars.toLong() + problem.numFactors)
