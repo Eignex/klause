@@ -43,6 +43,7 @@ internal class LpCheckedDirectionalHistory(
     private var traceScope = 0L
     private var traceVariableEvidence: String? = null
     private var traceSideEvidence: String? = null
+    private var traceSideParent: String? = null
     private val tracePaidModels = HashMap<Any, ExactLpModel>()
 
     fun traceOpeningSlice(opening: Boolean) {
@@ -56,6 +57,7 @@ internal class LpCheckedDirectionalHistory(
         expectedVariableAlternatives = null
         traceVariableEvidence = null
         traceSideEvidence = null
+        traceSideParent = null
         point = null
         optimalPoint = null
         paidTransition = null
@@ -118,6 +120,7 @@ internal class LpCheckedDirectionalHistory(
         if (decision === expected) {
             report(if (apply) "SIDE_COMMIT_CHANGED" else "SIDE_COMMIT_WITHHELD")
             println("c entered-side ${tracePoint()} apply=$apply $traceSideEvidence")
+            println("c entered-side-parent ${tracePoint()} apply=$apply $traceSideParent")
         }
         if (variableAlternatives?.any { decision === it } == true) {
             report(if (apply && APPLY_VARIABLE) "VARIABLE_COMMIT_CHANGED" else "VARIABLE_COMMIT_WITHHELD")
@@ -272,6 +275,8 @@ internal class LpCheckedDirectionalHistory(
         if (duplicate) return alternatives
         report("SIDE_PROPOSAL")
         traceSideEvidence = "variable=$variable ${history.traceEvidence(variable, ::tracePairDifference)}"
+        traceSideParent = "variable=$variable split=${split.toLong()} ordinaryUp=$firstIsUp adviceUp=$preferUp " +
+            "cutoff=$cutoff bound=${history.parentBound} ${traceCheckedParent(current)}"
         expectedFirst = if (apply) second else first
         return if (apply) listOf(second, first) else alternatives
     }
@@ -332,7 +337,8 @@ internal class LpCheckedDirectionalHistory(
         println(
             "c funded-numerical-sample ${tracePoint()} opening=$traceOpening variable=$variable " +
                 "anchor=${anchor.hashCode()} value=$value parent=${history.parentBound} cutoff=$cutoff " +
-                "down=${checked?.down} up=${checked?.up} work=${probeWork - beforeCheck}",
+                "down=${checked?.down} up=${checked?.up} work=${probeWork - beforeCheck} " +
+                "directions=$missing allowance=$allowance retainDeductions=$retainDeductions",
         )
         if (checked == null || !engine.ownsCheckedBranchPoint(current.model) || engine.params.cancellation()) return
         tracePaidModels[anchor] = state.model
@@ -438,6 +444,32 @@ internal class LpCheckedDirectionalHistory(
     }
 
     private fun tracePoint(): String = "search=${hashCode()} scope=$traceScope visit=${history.traceVisit}"
+
+    private fun traceCheckedParent(current: LpRelaxation): String {
+        val model = checkNotNull(current.model.exactState).model
+        val objective = model.objective
+        val layout = buildString {
+            append("${model.n}|${model.m}|${current.objectiveConstant}|${objective.sense}|")
+            append("${objective.constant.value}|${objective.scale.value}|${objective.externalConstant.value}|")
+            for (row in 0 until model.m) {
+                append("${model.rhs(row).value}:${model.row(row).global}:${model.row(row).strict};")
+            }
+            for (column in 0 until model.numVars) {
+                append("${objective.cost(column).value}|${current.colVarId.getOrNull(column)}|")
+                append("${current.colIsBool.getOrNull(column)}|")
+                if (column < model.n) {
+                    for (entry in model.columnEntries(column)) append("${entry.row}:${entry.number.value},")
+                }
+                append(';')
+            }
+        }
+        val box = (0 until model.numVars).joinToString(";") { index ->
+            val column = model.column(index)
+            "${column.origin.value},${column.bounds.lower?.number?.value},${column.bounds.lower?.strict}," +
+                "${column.bounds.upper?.number?.value},${column.bounds.upper?.strict}"
+        }
+        return "layout=${layout.hashCode()} boxHash=${box.hashCode()} box=$box"
+    }
 
     private fun tracePairDifference(earlier: Any?, later: Any?): String {
         val before = earlier?.let(tracePaidModels::get) ?: return "missing"
