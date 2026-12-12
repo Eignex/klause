@@ -66,7 +66,8 @@ internal sealed interface MipFunctionalConstraint {
                 MipFunctionKind.LOGA -> functionEquality(product(y, logBase()), fn(TranscendentalFunction.LOG))
                 MipFunctionKind.LOGISTIC -> {
                     val reversed = product(functionConstant(BigFraction.MINUS_ONE), x)
-                    val denominator = TranscendentalExpression.Sum(listOf(ONE, fn(TranscendentalFunction.EXP, reversed)))
+                    val exponent = fn(TranscendentalFunction.EXP, reversed)
+                    val denominator = TranscendentalExpression.Sum(listOf(ONE, exponent))
                     functionEquality(product(y, denominator), ONE)
                 }
 

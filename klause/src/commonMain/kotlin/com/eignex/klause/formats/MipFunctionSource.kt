@@ -50,8 +50,10 @@ internal fun mipFunctionSource(
     })
     val cost = objective?.let { spec ->
         val inverseScale = objectiveScale.reciprocal()
-        fun term(coefficient: BigFraction, index: Int): TranscendentalExpression =
-            TranscendentalExpression.Product(listOf(functionConstant(coefficient * inverseScale), functionVariable(index)))
+        fun term(coefficient: BigFraction, index: Int): TranscendentalExpression {
+            val scaled = functionConstant(coefficient * inverseScale)
+            return TranscendentalExpression.Product(listOf(scaled, functionVariable(index)))
+        }
         val terms = ArrayList<TranscendentalExpression>()
         if (spec.constant != 0L) terms += functionConstant(BigFraction.ofLong(spec.constant) * inverseScale)
         spec.intCoefficientValues.forEachIndexed { id, value ->

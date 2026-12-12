@@ -58,7 +58,9 @@ class LpModel internal constructor(
     /** Capture the exact function graph and linear factor view, or null for a linear model. */
     fun functionSource(settings: ProblemSettings = ProblemSettings()): MipFunctionSource? {
         if (!hasFunctionConstraints) return null
-        if (semantics.relaxesFeasibility) throw LpFormatException("function constraints require zero feasibility tolerance")
+        if (semantics.relaxesFeasibility) {
+            throw LpFormatException("function constraints require zero feasibility tolerance")
+        }
         val view = checkNotNull(lowerLinearSource(affineSource, settings, numerical = false, ExecutionControl.Never,
             allowIntegralRealBounds = false))
         val columns = affineSource.variableValues.mapIndexed { index, variable ->

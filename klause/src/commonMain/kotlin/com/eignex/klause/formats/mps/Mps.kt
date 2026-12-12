@@ -188,7 +188,9 @@ object Mps {
                 variable.integer = true
             }
         }
-        val extensions = if (ordered != null || semiColumns.isNotEmpty() || generalConstraints.isNotEmpty() || functions.isNotEmpty()) {
+        val hasExtensions = ordered != null || semiColumns.isNotEmpty() || generalConstraints.isNotEmpty() ||
+            functions.isNotEmpty()
+        val extensions = if (hasExtensions) {
             MpsExtensions(semiColumns, ordered?.orderedSets.orEmpty(), generalConstraints, functions.toList())
         } else null
         return build(name, sense, rows, vars, objectiveRow, keepDecimals)

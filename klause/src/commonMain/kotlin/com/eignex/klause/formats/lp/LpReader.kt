@@ -11,9 +11,9 @@ import com.eignex.klause.formats.MipPiecewiseLinear
 import com.eignex.klause.formats.mipFunctionKind
 import com.eignex.klause.formats.mipFunctionalNorm
 import com.eignex.klause.formats.mipPolynomialDegree
+import com.eignex.klause.formats.unsignedDecimalFraction
 import com.eignex.klause.formats.validateMipFunctionBase
 import com.eignex.klause.formats.validateMipFunctionMode
-import com.eignex.klause.formats.unsignedDecimalFraction
 import com.eignex.klause.ir.EffectiveSourceSemantics
 import com.eignex.klause.ir.LinearSourceExtension
 import com.eignex.klause.ir.LinearSourceIndicator
@@ -466,7 +466,11 @@ internal class LpReader(private val tokens: LpTokens, private val semantics: Eff
                 !tokens.accept("^") -> BIG_ONE
                 else -> mipPolynomialDegree(number(exact = true), operation::error)
             }
-            val value = magnitude ?: if (operand != null) BigFraction.ONE else tokens.error("expected a polynomial term")
+            val value = magnitude ?: if (operand != null) {
+                BigFraction.ONE
+            } else {
+                tokens.error("expected a polynomial term")
+            }
             polynomial[degree] = (polynomial[degree] ?: BigFraction.ZERO) + if (negative) value.negated() else value
         }
         if (first) operation.error("POLY requires a polynomial expression")
@@ -658,4 +662,5 @@ private fun LpToken.isInfinity(): Boolean =
 
 private fun BigFraction.semantic(): SemanticRational = SemanticRational.of(num, den)
 
-private val FUNCTION_ATTRIBUTES = setOf("FUNCPIECES", "FUNCPIECELENGTH", "FUNCPIECEERROR", "FUNCPIECERATIO", "FUNCNONLINEAR")
+private val FUNCTION_ATTRIBUTES =
+    setOf("FUNCPIECES", "FUNCPIECELENGTH", "FUNCPIECEERROR", "FUNCPIECERATIO", "FUNCNONLINEAR")

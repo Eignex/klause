@@ -22,7 +22,9 @@ internal object LpMode : CliMode {
             if (model.hasFunctionConstraints) {
                 val elapsed = start.elapsedNow().inWholeMilliseconds
                 describeSource(model.semantics, model.rowNames, common, analytic = true)
-                if (model.semantics.relaxesFeasibility) return interruptedSolvable(TerminationReason.Unsupported, elapsed)
+                if (model.semantics.relaxesFeasibility) {
+                    return interruptedSolvable(TerminationReason.Unsupported, elapsed)
+                }
                 val source = checkNotNull(model.functionSource(common.config.problemSettings()))
                 return mipFunctionSolvable(source, common, elapsed)
             }
