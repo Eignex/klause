@@ -35,9 +35,10 @@ internal sealed interface NumericalLinearStep {
 internal sealed interface NumericalRepairStep {
     data object Paused : NumericalRepairStep
     data object Finished : NumericalRepairStep
-    data class Root(val point: DoubleArray) : NumericalRepairStep
+    data class RelaxedPoint(val point: DoubleArray) : NumericalRepairStep
     data class Branch(val coordinate: SourceCoordinate, val threshold: BigFraction,
         val upperFirst: Boolean) : NumericalRepairStep
+    data class FixedPose(val sample: Sample) : NumericalRepairStep
     data class Witness(val sample: Sample) : NumericalRepairStep
 }
 
@@ -166,7 +167,7 @@ internal class NumericalLinearSearch(
         slice: ExecutionControl,
         quantum: Long,
         largerPreparationOfferPossible: Boolean,
-        root: Boolean,
+        pointOnly: Boolean,
         cutoff: BigFraction?,
     ): NumericalRepairStep {
         val checking = lifetime or slice
@@ -179,10 +180,13 @@ internal class NumericalLinearSearch(
                 is NumericalLinearLpResult.Optimal -> solved.point
                 is NumericalLinearLpResult.Unbounded -> solved.point
                 NumericalLinearLpResult.Paused -> return NumericalRepairStep.Paused
+                NumericalLinearLpResult.Infeasible -> {
+                    return if (pointOnly) NumericalRepairStep.Finished else fixedPose(frame.box, condition)
+                }
                 else -> return NumericalRepairStep.Finished
             }.also { frame.point = it }
         }
-        if (root) return NumericalRepairStep.Root(point)
+        if (pointOnly) return NumericalRepairStep.RelaxedPoint(point)
         if (checking()) return NumericalRepairStep.Paused
 
         val branch = split(point, frame.box) ?: source.indicatorSplit(condition, frame.indicators)
@@ -201,8 +205,22 @@ internal class NumericalLinearSearch(
         return when {
             checked && !checking() -> NumericalRepairStep.Witness(sample)
             checking() || (budget.paused && freshOfferPossible) -> NumericalRepairStep.Paused
+            budget.paused -> NumericalRepairStep.Finished
+            value != null && (cutoff == null || value < cutoff) -> NumericalRepairStep.FixedPose(sample)
             else -> NumericalRepairStep.Finished
         }
+    }
+
+    private fun fixedPose(box: BranchBox, condition: SourceCondition): NumericalRepairStep {
+        val model = source.problem
+        val integers = LongArray(model.numIntVars)
+        for (id in integers.indices) {
+            val value = box.lower[id] ?: return NumericalRepairStep.Finished
+            if (value != box.upper[id] || !value.num.fitsLong()) return NumericalRepairStep.Finished
+            integers[id] = value.num.toLongExact()
+        }
+        val bools = BooleanArray(model.numBoolVars) { condition.bools.getValue(it) }
+        return NumericalRepairStep.FixedPose(Sample(bools, integers, DoubleArray(model.numRealVars)))
     }
 
     private fun prepareRepair(condition: SourceCondition, stop: ExecutionControl): RepairFrame? {

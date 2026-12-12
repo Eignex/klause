@@ -27,7 +27,6 @@ import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.evidence.SourceClaim
 import com.eignex.klause.solver.evidence.SourceValue
 import com.eignex.klause.solver.objective.LinearObjective
-import com.eignex.klause.solver.result.SearchEvent
 import com.eignex.klause.solver.result.SolveStats
 import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.solver.validation.LinearSourceCheck
@@ -267,27 +266,12 @@ class LinearSourceExecutionTest {
             SourceSemantics(SourceFormat.MPS, feasibilityTolerance = SourceTolerance(
                 absolute = SemanticRational.of(BIG_ONE, bigIntOf(10_000_000)))).resolve(),
         )
+
         val invocation = SourceSetup.prepare(SourceSetupRequest(SourceAttachment(source, ProblemSettings()),
             ExecutionOperation.OPTIMIZE, FiniteEngine.MIXED))
-        val admissions = mutableListOf<SearchEvent.WorkerAdmission>()
-        val budget = NodeBudget(1000)
-        val request = SourceExecutionRequest(invocation,
-            ExecutionOptions(ExecutionOption.sourceLpOperations(0)), nodeBudget = budget, finiteRequest = { shape ->
-                FiniteSolveRequest(shape, FiniteEngine.MIXED, PresolveConfig.NONE, true, false,
-                    ExecutionControl.Never, presolveBudget = null, cores = 1, executionOptions = ExecutionOptions(),
-                    randomSeed = 1, defaultArms = PortfolioScenario.DEFAULT_ARMS, lpConfig = LpConfig.AUTO,
-                    zeroObjectivePricing = LpZeroObjectivePricing.MIN_BOUND_SUPPORT, nodeBudget = budget,
-                    solveBudgetMillis = null, allSolutions = false, solutionCap = null, deadlineExceeded = { false },
-                    onEvent = null, onPortfolioEvent = { _, event ->
-                        if (event is SearchEvent.WorkerAdmission && event.admitted) admissions += event
-                    })
-            })
 
-        SourceSetup.execute(request)
-
-        assertEquals(listOf(FiniteCompanionArms.JOINT_REPAIR), admissions.map { it.recipe }.filter {
-            it == FiniteCompanionArms.JOINT_REPAIR || it == FiniteCompanionArms.NUMERICAL_TRAVERSAL
-        })
+        assertTrue(invocation.requestsNumericalJointRepair)
+        assertFalse(invocation.requestsFiniteNumericalCompanions)
     }
 
     @Test

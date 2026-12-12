@@ -331,6 +331,8 @@ center. Its repair worker advances a floating-point relaxation under the
 neighborhood pins, splitting fractional integer columns and completing the
 continuous residual with every required row enforced for the discrete pose.
 The worker retains its pending floating solve and alternatives across slices.
+An all-pinned pose that the nominal rows cannot complete can use the shared
+absolute-tolerance leaf completion when the source provides it.
 Only a point accepted under the original MPS feasibility tolerance can update
 the center or publish an incumbent.
 

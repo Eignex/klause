@@ -46,6 +46,7 @@ import com.eignex.klause.solver.result.MinimizeResult
 import com.eignex.klause.solver.result.SearchEvent
 import com.eignex.klause.solver.result.SolveStats
 import com.eignex.klause.solver.result.TerminationReason
+import com.eignex.klause.solver.validation.FiniteSourceAcceptance
 import com.eignex.klause.solver.result.terminationReason
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.includingStop
@@ -651,7 +652,10 @@ private fun executePortfolio(
         onRootPoint = request.onPortfolioRootPoint,
         numericalCompanions = request.numericalCompanionParams?.let {
             FiniteNumericalOptions(it, request.frontierProofLearning, request.frontierBranching,
-                numericalRepairCheck = request.numericalRepairCheck)
+                numericalRepairCheck = request.numericalRepairCheck?.let { check ->
+                    NumericalRepairValidation(check, (request.toleranceCheck as? FiniteSourceAcceptance)
+                        ?.leafToleranceModel)
+                })
         },
         sourceHints = request.sourceInvocation?.let { invocation ->
             { strategies ->

@@ -25,7 +25,7 @@ internal class FiniteNumericalOptions(
     val params: TheoryParams = TheoryParams(),
     val frontierProofLearning: SourceProofLearning = SourceProofLearning.Automatic,
     val frontierBranching: SourceReliabilityBranching = SourceReliabilityBranching.Automatic,
-    val numericalRepairCheck: ((Sample, ExecutionControl) -> Boolean)? = null,
+    val numericalRepairCheck: NumericalRepairValidation? = null,
 )
 
 internal class FiniteCompanionControls(
@@ -38,7 +38,7 @@ internal class FiniteCompanionControls(
     val incumbentReuse: FiniteIncumbentReuseControls = FiniteIncumbentReuseControls(),
     val frontierProofLearning: SourceProofLearning = SourceProofLearning.Automatic,
     val frontierBranching: SourceReliabilityBranching = SourceReliabilityBranching.Automatic,
-    val numericalRepairCheck: ((Sample, ExecutionControl) -> Boolean)? = null,
+    val numericalRepairCheck: NumericalRepairValidation? = null,
 )
 
 // Admission, construction, arm order, preparation telemetry and scheduler shares of the companions; the finite
@@ -160,7 +160,7 @@ internal class FiniteCompanionArms private constructor(
 
         private fun prepareNumericalRepair(problem: BakedProblem, scenario: PortfolioScenario,
             objective: LinearObjective?, controls: FiniteCompanionControls, cancellation: ExecutionControl,
-            accept: (Sample, ExecutionControl) -> Boolean, onEvent: ((String, SearchEvent) -> Unit)?,
+            validation: NumericalRepairValidation, onEvent: ((String, SearchEvent) -> Unit)?,
         ): NumericalRepairArm? {
             val params = requireNotNull(controls.params)
             val eligibility = finiteNumericalCompanionEligibility(problem, scenario, objective, params)
@@ -176,7 +176,7 @@ internal class FiniteCompanionArms private constructor(
             if (declines.isNotEmpty()) return null
             val maximumSliceInstructions = (scenario.maxSliceWork * LS_INSTRUCTIONS_PER_WORK).toLong().coerceAtLeast(1L)
             return NumericalRepairArm(problem, requireNotNull(objective), params, cancellation, requirements,
-                accept, scenario.companionAfterIncumbent, maximumSliceInstructions, controls)
+                validation, scenario.companionAfterIncumbent, maximumSliceInstructions, controls)
         }
 
         private fun reportAdmission(
@@ -205,7 +205,7 @@ private class NumericalRepairArm(
     private val params: TheoryParams,
     private val cancellation: ExecutionControl,
     private val requirements: com.eignex.klause.portfolio.WorkerRequirements,
-    private val accept: (Sample, ExecutionControl) -> Boolean,
+    private val validation: NumericalRepairValidation,
     private val afterIncumbent: Boolean,
     private val maximumSliceInstructions: Long,
     private val controls: FiniteCompanionControls,
@@ -222,7 +222,9 @@ private class NumericalRepairArm(
                 cancellation = cancellation or params.cancellation or slot.cancellation,
                 sourceLpWorkLimit = requireNotNull(cost.lpWorkLimit),
                 sourceLpAllocationLimit = requireNotNull(cost.allocationLimit))
-            val repair = NumericalJointRepair(model, objective, limits, accept, maximumSliceInstructions) {
+            val repair = NumericalJointRepair(model, objective, limits, validation.accept,
+                maximumSliceInstructions = maximumSliceInstructions,
+                leafToleranceModel = validation.leafToleranceModel) {
                 incumbents.exchange.current()?.assignment
             }
             val label = FiniteCompanionArms.JOINT_REPAIR
