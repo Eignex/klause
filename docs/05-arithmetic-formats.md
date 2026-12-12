@@ -37,8 +37,9 @@ The extremum encoding accepts absolute feasibility tolerance.
 
 Piecewise-linear general constraints use one branch per segment and preserve
 extrapolation beyond the outer points. Repeated interior breakpoints admit each
-stated ordinate at the common input. The first and last pairs must have distinct
-inputs to define their extrapolation slopes.
+stated ordinate at the common input. Graphs with implicit extrapolation require
+distinct endpoints in the first and last pairs. An LP `Pwl` section states its
+outer slopes explicitly and admits steps at its outer breakpoints.
 
 ## Reading MPS files
 

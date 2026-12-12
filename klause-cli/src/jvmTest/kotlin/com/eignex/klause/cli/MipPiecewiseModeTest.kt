@@ -32,6 +32,32 @@ class MipPiecewiseModeTest {
     }
 
     @Test
+    fun `the LP PWL section should use its stated extrapolation slope`() {
+        val file = File.createTempFile("klause-piecewise", ".lp").apply {
+            writeText(
+                """
+                Maximize
+                    y
+                Subject To
+                Bounds
+                    x = 2
+                Pwl
+                    curve: y = x 0.5 (3, 1) (3, 3) (5, 4) (5, 5) -1
+                End
+                """.trimIndent(),
+            )
+            deleteOnExit()
+        }
+
+        val output = captureStdout {
+            assertEquals(0, runCli(arrayOf("--exact", "-p", "1", "-e", "cp", file.absolutePath)))
+        }
+
+        assertTrue("s OPTIMUM FOUND" in output.lines(), output)
+        assertTrue("o 0.5" in output.lines(), output)
+    }
+
+    @Test
     fun `a piecewise MPS graph should extrapolate along its last segment`() {
         val file = File.createTempFile("klause-piecewise", ".mps").apply {
             writeText(
