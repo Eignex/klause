@@ -6,6 +6,7 @@ import com.eignex.klause.propagation.baked
 import com.eignex.klause.solver.GapBoundedSearch
 import com.eignex.klause.solver.ReseedGuard
 import com.eignex.klause.solver.ResumableSearch
+import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.SliceWorkAccounting
 import com.eignex.klause.solver.lifetimeCancellation
 import com.eignex.klause.solver.objective.LinearObjective
@@ -23,6 +24,7 @@ internal class PreparingMinimize(
     private val solver: BacktrackSolver,
     private val objective: LinearObjective,
     private val params: BacktrackParams,
+    private var initialCandidate: Sample? = null,
 ) : ResumableSearch, ReseedGuard, SliceWorkAccounting, GapBoundedSearch {
     override var repaidWork: Long = 0L
         private set
@@ -138,8 +140,10 @@ internal class PreparingMinimize(
                     installing = ResumableMinimize(
                         solver, objective, params.withCancellation(propagationToken),
                         preparedSession = session, preparationBudget = budget, sink = sink,
+                        initialCandidate = initialCandidate,
                         deferredInstallation = true,
                     )
+                    initialCandidate = null
                 }
             }
             budget.noteOverspend()
@@ -171,6 +175,7 @@ internal class PreparingMinimize(
             retainedPropagationNanos = propagationNanos
             preparation = null
             installing = null
+            initialCandidate = null
             if (pending) {
                 sink.search.learning = { completedLearning }
                 sink.search.propagationWork = { completedWork }
