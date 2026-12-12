@@ -20,12 +20,14 @@ import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.result.LpRoute
 import com.eignex.klause.solver.result.SolveStatsSink
 import com.eignex.klause.solver.result.TerminationReason
+import com.eignex.klause.solver.validation.LinearSourceCheck
 import com.eignex.klause.solver.validation.RealToleranceScope
 import com.eignex.klause.theory.qfnra.NumericalPolynomialCompletion
 import com.eignex.klause.theory.qfnra.NumericalPolynomialSearch
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 import kotlin.math.abs
+import kotlin.math.nextUp
 
 internal fun executeNumericalPolynomial(
     request: SourceExecutionRequest,
@@ -85,10 +87,12 @@ private class NumericalPolynomialExecution(
     private val relativeGap = tolerance?.relative?.let {
         BigFraction.of(it.numerator, it.denominator).toDouble()
     } ?: 0.0
-    private val acceptance = RealToleranceScope.of(model.source)
+    private val quadraticSource = invocation.linearSource?.takeIf { it.quadratic != null }
+    private val acceptance = if (quadraticSource == null) RealToleranceScope.of(model.source) else null
     private val feasibility = requireNotNull(model.source.semantics.effective.feasibilityTolerance)
     private var incumbent: Sample? = null
     private var value = Double.POSITIVE_INFINITY
+    private var exactValue: BigFraction? = null
     private var closedBound = Double.POSITIVE_INFINITY
 
     fun traverse(backtrack: BacktrackParams): Boolean {
@@ -158,15 +162,35 @@ private class NumericalPolynomialExecution(
 
     private fun consider(leaf: Sample, point: DoubleArray): Boolean {
         val sample = leaf.copy(reals = point.copyOf(model.source.numRealVars), exactReals = null)
+        val source = quadraticSource
+        if (source != null) {
+            val witness = (source.check(sample, stop) as? LinearSourceCheck.Accepted)?.witness ?: return false
+            val objectiveValue = witness.objective ?: BigFraction.ZERO
+            val actual = if (invocation.maximizeSourceObjective) objectiveValue.negated() else objectiveValue
+            if (exactValue?.let { actual >= it } == true) return false
+            val rounded = actual.toDouble()
+            val dyadic = BigFraction.ofDouble(rounded) ?: return false
+            val upper = if (dyadic < actual) rounded.nextUp() else rounded
+            if (!upper.isFinite()) return false
+            return accept(sample, actual, upper)
+        }
         val goal = (objective?.evaluate(sample) ?: 0.0) * sign
         if (!goal.isFinite() || goal >= value) return false
-        if (acceptance.verify(model.source, sample, feasibility, stop, integerRows = false) !is Verification.Accepted) {
+        if (requireNotNull(acceptance).verify(model.source, sample, feasibility, stop, integerRows = false)
+            !is Verification.Accepted
+        ) {
             return false
         }
+        return accept(sample, requireNotNull(BigFraction.ofDouble(goal)), goal)
+    }
+
+    private fun accept(sample: Sample, actual: BigFraction, upper: Double): Boolean {
         incumbent = sample
-        value = goal
+        exactValue = actual
+        value = upper
         if (objective != null) {
-            publication.accepted(sample, SourceValue.Rational(requireNotNull(BigFraction.ofDouble(sign * goal))))
+            val original = if (invocation.maximizeSourceObjective) actual.negated() else actual
+            publication.accepted(sample, SourceValue.Rational(original))
         }
         return objective == null
     }
@@ -201,7 +225,7 @@ private class NumericalPolynomialExecution(
                 PolynomialTheoryExecution(result, PolynomialTheoryStats(workSpent = native.work),
                     nativeWorkScope = "numerical-polynomial"))
         }
-        val goal = BigFraction.ofDouble(value)
+        val goal = exactValue
         val result = when {
             complete && point != null && goal != null -> OpenTheoryOptimum.Optimal(point, goal, stats,
                 semantics = semantics, gapBound = closedBound.takeIf { it < value }?.let { BigFraction.ofDouble(it) })

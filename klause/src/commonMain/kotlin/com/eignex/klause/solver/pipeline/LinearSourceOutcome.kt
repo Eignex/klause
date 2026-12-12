@@ -3,6 +3,7 @@ package com.eignex.klause.solver.pipeline
 import com.eignex.klause.arithmetic.polynomial.AlgebraicReal
 import com.eignex.klause.ir.LinearSourceProblem
 import com.eignex.klause.ir.ObjectiveSense
+import com.eignex.klause.ir.QuadraticSourceProblem
 import com.eignex.klause.ir.Term
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.evidence.SourceClaim
@@ -44,7 +45,7 @@ enum class LinearSourceConclusion {
 
 /** Immutable original-unit qualification beside the complete retained native result. */
 class LinearSourceOutcome internal constructor(
-    /** Original source snapshot. */
+    /** Affine portion of the original source snapshot. */
     val source: LinearSourceProblem,
     /** Accepted original declaration coordinates and objective, if one was checked. */
     val incumbent: LinearSourceWitness?,
@@ -77,6 +78,8 @@ class LinearSourceOutcome internal constructor(
      * direction, whether or not the source outcome confirms it; null for an exact native optimum or none.
      */
     val nativeGapBound: BigFraction? = null,
+    /** Captured quadratic source, when the result belongs to one. */
+    val quadraticSource: QuadraticSourceProblem? = null,
 ) {
     /** Whether terminal statuses use numerical tolerance policy rather than exact source certification. */
     val numericalClaims: Boolean get() = source.semantics.effective.feasibilityTolerance?.isExact == false
@@ -84,9 +87,11 @@ class LinearSourceOutcome internal constructor(
 
 internal fun PreparedLinearSource.check(sample: Sample, stop: ExecutionControl): LinearSourceCheck {
     val values = ArrayList<BigFraction>(view.columns.size)
-    for (reference in view.columns) {
+    val originals = quadratic?.originalColumnCount ?: view.columns.size
+    for (index in 0 until originals) {
         stop.charge(1L)
         if (stop()) return LinearSourceCheck.Declined
+        val reference = view.columns[index]
         val value = if (Term.isInt(reference)) {
             val id = Term.intVar(reference)
             if (id >= sample.numIntVars) return LinearSourceCheck.Rejected
@@ -98,7 +103,7 @@ internal fun PreparedLinearSource.check(sample: Sample, stop: ExecutionControl):
         }
         values += value
     }
-    return checkLinearSourceWitness(view.source, values, stop)
+    return checkCoordinates(values, stop)
 }
 
 internal fun PreparedLinearSource.check(assignment: OpenTheoryAssignment, stop: ExecutionControl): LinearSourceCheck {
@@ -116,9 +121,11 @@ internal fun PreparedLinearSource.check(assignment: OpenTheoryAssignment, stop: 
         else -> null
     }
     val values = ArrayList<BigFraction>(view.columns.size)
-    for (reference in view.columns) {
+    val originals = quadratic?.originalColumnCount ?: view.columns.size
+    for (index in 0 until originals) {
         stop.charge(1L)
         if (stop()) return LinearSourceCheck.Declined
+        val reference = view.columns[index]
         val value = if (Term.isInt(reference)) {
             BigFraction.of(parseBigInt(assignment.intValue(Term.intVar(reference))), BIG_ONE)
         } else {
@@ -142,7 +149,20 @@ internal fun PreparedLinearSource.check(assignment: OpenTheoryAssignment, stop: 
         }
         values += value
     }
-    return checkLinearSourceWitness(view.source, values, stop)
+    return checkCoordinates(values, stop)
+}
+
+private fun PreparedLinearSource.checkCoordinates(
+    values: MutableList<BigFraction>,
+    stop: ExecutionControl,
+): LinearSourceCheck {
+    for (product in quadratic?.products.orEmpty()) {
+        stop.charge(1L)
+        if (stop()) return LinearSourceCheck.Declined
+        check(product.result == values.size)
+        values += values[product.left] * values[product.right]
+    }
+    return checkLinearSourceWitness(view.source, values, stop, quadratic)
 }
 
 private fun Sample.linearSourceReal(id: Int): BigFraction? = when {
@@ -465,10 +485,10 @@ internal fun executeLinearSource(
     val sourceGapBound = nativeGapBound?.let { if (sourceMaximizes) it.negated() else it }
     val gapBound = sourceGapBound?.takeIf { conclusion == LinearSourceConclusion.OPTIMAL && !acceptedOptimal }
     val snapshot = LinearSourceOutcome(
-        prepared.view.source, incumbent, native, conclusion,
+        prepared.quadratic?.affine ?: prepared.view.source, incumbent, native, conclusion,
         prepared.view.exact, prepared.view.constraintsExact, prepared.claimsCoverTolerance,
         prepared.acceptedObjectiveBound,
-        nativeClaimsUnrestricted, prepared.view.objectiveScale, bound, gapBound, sourceGapBound,
+        nativeClaimsUnrestricted, prepared.view.objectiveScale, bound, gapBound, sourceGapBound, prepared.quadratic,
     )
     return when (result) {
         is SourceExecutionResult.Prepared -> result
@@ -502,13 +522,12 @@ private fun PreparedLinearSource.matchesNativeObjective(
     if (feasibility == null || feasibility.isExact || view.objective?.realCoefficientValues?.isEmpty() != false) {
         return false
     }
-    val values = point.values
     var terms = BigFraction.ZERO
     for (term in objective.termValues) {
         stop.charge(1L)
         if (stop()) return false
-        terms += (BigFraction.of(term.coefficient.numerator, term.coefficient.denominator) * values[term.column])
-            .magnitude()
+        val coordinate = point.evaluatedCoordinate(term.column)
+        terms += (BigFraction.of(term.coefficient.numerator, term.coefficient.denominator) * coordinate).magnitude()
     }
     if (samePoint) return withinOptimalityGap(semantics.optimalityTolerance, value, native, terms) && !stop()
     val constant = BigFraction.of(objective.constant.numerator, objective.constant.denominator).magnitude()

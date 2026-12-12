@@ -299,6 +299,11 @@ uses the shared lifted monomials with binary64 square and McCormick envelopes.
 The float simplex decides regional infeasibility and supplies bounds for affine
 objectives. A proposed incumbent passes the original source tolerance check.
 
+A quadratic MPS attachment expands source row and column tolerance bands in
+original units before it adds the product definitions. The witness recomputes
+those products from the original coordinates and evaluates the objective in
+source units.
+
 The frontier tightens open sides by optimizing individual columns over the envelope.
 For a square, an upper bound on the lifted result also gives a radius for its operand.
 Each split covers its parent with two closed intervals and rebuilds the envelopes over

@@ -6,6 +6,7 @@ import com.eignex.klause.formats.mps.functionSource
 import com.eignex.klause.formats.mps.mpsSemantics
 import com.eignex.klause.formats.mps.toLinearSourceProblem
 import com.eignex.klause.formats.mps.toProblem
+import com.eignex.klause.formats.mps.toQuadraticSourceProblem
 import com.eignex.klause.ir.LinearSourceProblem
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.SemanticOverrides
@@ -20,7 +21,7 @@ import kotlin.time.TimeSource
 
 internal object MpsMode : CliMode {
     override val names = listOf("mps")
-    override val extensions = listOf("mps")
+    override val extensions = listOf("mps", "qps")
     override fun newSession(): ModeSession = Session()
 
     private class Session : LinearSourceSession(SourceFormat.MPS) {
@@ -40,8 +41,16 @@ internal object MpsMode : CliMode {
             if (parsed.isQuadratic) {
                 val elapsed = start.elapsedNow().inWholeMilliseconds
                 val policy = parsed.semantics.resolve(overrides)
+                if (policy.relaxesFeasibility) return common.routingPreparationCancellation().use { scope ->
+                    val stop = scope.control
+                    val source = parsed.toQuadraticSourceProblem(overrides, stop) ?: return interruptedSolvable(
+                        if (stop()) TerminationReason.Timeout else TerminationReason.Cancelled,
+                        start.elapsedNow().inWholeMilliseconds,
+                    )
+                    solveSource(source, parsed.constraints.map { it.name }, common,
+                        start.elapsedNow().inWholeMilliseconds)
+                }
                 describeSource(policy, emptyList(), common)
-                if (policy.relaxesFeasibility) return interruptedSolvable(TerminationReason.Unsupported, elapsed)
                 return quadraticSolvable(parsed, common, overrides, elapsed)
             }
             return common.routingPreparationCancellation().use { scope ->

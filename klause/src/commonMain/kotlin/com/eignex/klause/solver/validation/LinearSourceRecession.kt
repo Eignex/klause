@@ -24,6 +24,7 @@ internal fun checkLinearSourceRecession(
     stop: ExecutionControl,
     withinRounding: Boolean = false,
 ): Boolean {
+    if (base.quadraticSource?.products?.isNotEmpty() == true) return false
     val source = base.source
     val objective = source.objective ?: return false
     if (direction.size != source.variableValues.size || stop()) return false

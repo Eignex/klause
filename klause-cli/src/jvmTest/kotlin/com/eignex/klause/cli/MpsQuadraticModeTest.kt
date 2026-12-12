@@ -86,7 +86,112 @@ class MpsQuadraticModeTest {
     }
 
     @Test
-    fun `a numerical quadratic instance can decline without an exact solve`() {
+    fun `a numerical quadratic objective should publish the original value`() {
+        val output = solve(
+            """
+            NAME QP
+            ROWS
+             N OBJ
+            COLUMNS
+                MARK0 'MARKER' 'INTORG'
+                X OBJ -4
+                MARK1 'MARKER' 'INTEND'
+            BOUNDS
+             UP B X 4
+            QMATRIX
+                X X 2
+            ENDATA
+            """.trimIndent(),
+            suffix = ".qps",
+        )
+
+        assertTrue("s OPTIMUM FOUND" in output.lines(), output)
+        assertTrue("o -4" in output.lines(), output)
+        assertTrue("v X=2" in output.lines(), output)
+    }
+
+    @Test
+    fun `a numerical quadratic row should use the original activity for relative tolerance`() {
+        val output = solve(
+            """
+            NAME QC
+            ROWS
+             L CAP
+            COLUMNS
+                MARK0 'MARKER' 'INTORG'
+                X CAP 0
+                MARK1 'MARKER' 'INTEND'
+            RHS
+                R CAP 3.75
+            BOUNDS
+             FX B X 2
+            QCMATRIX CAP
+                X X 1
+            ENDATA
+            """.trimIndent(),
+            "--source-absolute-tolerance", "0", "--source-relative-tolerance", "1/16",
+        )
+
+        assertTrue("v X=2" in output.lines(), output)
+    }
+
+    @Test
+    fun `a quadratic witness should satisfy its source band with recomputed products`() {
+        val output = solve(
+            """
+            NAME QC
+            ROWS
+             L CAP
+            COLUMNS
+                MARK0 'MARKER' 'INTORG'
+                X CAP 0
+                MARK1 'MARKER' 'INTEND'
+            RHS
+                R CAP 3.25
+            BOUNDS
+             FX B X 2
+            QCMATRIX CAP
+                X X 1
+            ENDATA
+            """.trimIndent(),
+            "--source-absolute-tolerance", "1/2",
+        )
+
+        assertTrue("s UNSATISFIABLE" in output.lines(), output)
+    }
+
+    @Test
+    fun `a relative band should keep a guarded quadratic source row inactive at another integer value`() {
+        val output = solve(
+            """
+            NAME GUARDED_QC
+            ROWS
+             G GUARDED
+             L CAP
+            COLUMNS
+                MARK0 'MARKER' 'INTORG'
+                X GUARDED 1 CAP 0
+                T CAP 0
+                MARK1 'MARKER' 'INTEND'
+            RHS
+                R GUARDED 3 CAP 4
+            BOUNDS
+             FX B X 2
+             FX B T 2
+            INDICATORS
+                IF GUARDED T 1
+            QCMATRIX CAP
+                X X 1
+            ENDATA
+            """.trimIndent(),
+            "--source-absolute-tolerance", "0", "--source-relative-tolerance", "1/16",
+        )
+
+        assertTrue("v X=2 T=2" in output.lines(), output)
+    }
+
+    @Test
+    fun `a stopped numerical spatial solve should withhold a quadratic verdict`() {
         val output = solve(
             """
             NAME QP
@@ -96,17 +201,18 @@ class MpsQuadraticModeTest {
                 X OBJ -4
             BOUNDS
              UP B X 4
-            QMATRIX
+            QUADOBJ
                 X X 2
             ENDATA
             """.trimIndent(),
+            "--param", "nra-work-limit=0",
         )
 
         assertTrue("s UNKNOWN" in output.lines(), output)
     }
 
-    private fun solve(text: String, vararg args: String): String {
-        val file = File.createTempFile("klause-quadratic", ".mps").apply {
+    private fun solve(text: String, vararg args: String, suffix: String = ".mps"): String {
+        val file = File.createTempFile("klause-quadratic", suffix).apply {
             writeText(text)
             deleteOnExit()
         }

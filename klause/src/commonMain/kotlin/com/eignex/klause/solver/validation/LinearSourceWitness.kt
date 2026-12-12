@@ -1,6 +1,7 @@
 package com.eignex.klause.solver.validation
 
 import com.eignex.klause.ir.LinearSourceProblem
+import com.eignex.klause.ir.QuadraticSourceProblem
 import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.util.ExecutionControl
@@ -9,7 +10,7 @@ import com.eignex.util.numbers.BigFraction
 
 /** Checked declaration-order coordinates and their original source objective value. */
 class LinearSourceWitness internal constructor(
-    /** Source whose original rows and tolerance accepted this point. */
+    /** Affine portion of the source whose original rows and tolerance accepted this point. */
     val source: LinearSourceProblem,
     values: List<BigFraction>,
     /** Exact original-unit objective value, or null for satisfaction. */
@@ -28,11 +29,15 @@ class LinearSourceWitness internal constructor(
      * source units; every row absent here is within the absolute tolerance as written. Empty when [exact].
      */
     val scaledRowExponents: Map<Int, Int>,
+    /** Captured quadratic source, when the checked point belongs to one. */
+    val quadraticSource: QuadraticSourceProblem? = null,
 ) {
     private val coordinates = values.toList()
 
     /** Independent coordinate container in original declaration order. */
-    val values: List<BigFraction> get() = coordinates.toList()
+    val values: List<BigFraction> get() = coordinates.take(source.variableValues.size)
+
+    internal fun evaluatedCoordinate(id: Int): BigFraction = coordinates[id]
 }
 
 internal sealed interface LinearSourceCheck {
@@ -48,6 +53,7 @@ internal fun checkLinearSourceWitness(
     source: LinearSourceProblem,
     values: List<BigFraction>,
     stop: ExecutionControl,
+    quadratic: QuadraticSourceProblem? = null,
 ): LinearSourceCheck {
     if (stop()) return LinearSourceCheck.Declined
     fun reject(): LinearSourceCheck = if (stop()) LinearSourceCheck.Declined else LinearSourceCheck.Rejected
@@ -130,7 +136,8 @@ internal fun checkLinearSourceWitness(
     return if (stop()) {
         LinearSourceCheck.Declined
     } else {
-        val witness = LinearSourceWitness(source, values, objective, violation.isZero, violation, scaledRows)
+        val witness = LinearSourceWitness(quadratic?.affine ?: source, values, objective,
+            violation.isZero, violation, scaledRows, quadratic)
         LinearSourceCheck.Accepted(witness)
     }
 }

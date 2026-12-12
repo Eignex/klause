@@ -3,9 +3,11 @@ package com.eignex.klause.cli
 import com.eignex.klause.formats.MipFunctionSource
 import com.eignex.klause.ir.BoolFoldDefinition
 import com.eignex.klause.ir.DefinitionHint
+import com.eignex.klause.ir.LinearSourceProblem
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.QuadraticObjectiveSpec
+import com.eignex.klause.ir.QuadraticSourceProblem
 import com.eignex.klause.ir.SearchHints
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.objective.LinearObjective
@@ -141,7 +143,7 @@ internal fun linearSourceSolvable(
     render: (com.eignex.klause.solver.validation.LinearSourceWitness) -> String,
     admissionElapsedMs: Long = 0L,
 ): Solvable {
-    require(source.originalSource is com.eignex.klause.ir.LinearSourceProblem)
+    require(source.originalSource is LinearSourceProblem || source.originalSource is QuadraticSourceProblem)
     val start = TimeSource.Monotonic.markNow()
     val operation = when {
         source.embeddedObjectiveSense != null -> ExecutionOperation.OPTIMIZE

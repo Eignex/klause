@@ -113,7 +113,10 @@ class MpsCompiled(
         "columns=$columns, objectiveScale=$objectiveScale, floatColumns=$floatColumns)"
 }
 
-/** Compile one captured MPS source through the shared working view under its effective policy. */
+/**
+ * Compile one captured MPS source through the shared working view under its effective policy.
+ * Positive-tolerance quadratics use [toQuadraticSourceProblem] to retain original residual checks.
+ */
 fun MpsModel.toProblem(
     settings: ProblemSettings = KlauseConfig.current.problemSettings(),
     semanticOverrides: SemanticOverrides = captureOverrides,

@@ -5,6 +5,7 @@ import com.eignex.klause.ir.NonlinearIntegerProblem
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.QuadraticObjectiveSpec
+import com.eignex.klause.ir.QuadraticSourceProblem
 import com.eignex.klause.ir.QuadraticVariable
 import com.eignex.klause.ir.TranscendentalProblem
 import com.eignex.klause.solver.PreparedFactorProjections
@@ -164,7 +165,12 @@ internal class PreparedOperationBinding(
             return objective == null && quadraticObjective == null &&
                 requireNotNull(execution.source.objective).supportsTranscendentalObjective()
         }
-        if ((source.originalSource as? LinearSourceProblem)?.objective != null) {
+        val liftedObjective = when (val original = source.originalSource) {
+            is LinearSourceProblem -> original.objective
+            is QuadraticSourceProblem -> original.linearized.objective
+            else -> null
+        }
+        if (liftedObjective != null) {
             val working = workingLinearObjective ?: return false
             val model = execution.model ?: return false
             return working.boolWeightValues.size <= model.numBoolVars &&
