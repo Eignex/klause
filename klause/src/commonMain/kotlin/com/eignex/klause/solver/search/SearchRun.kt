@@ -34,6 +34,7 @@ class SearchRun internal constructor(
     private var queryRoot = minimumDecisionLevel
     private var decisions = 0L
     private var openingTraceAttempts = 0
+    private var openingTraceConsequences = 0
     private var decisionsSinceRestart = 0L
     private var sawIndeterminate = false
     private var indeterminateCause: SearchStopCause? = null
@@ -681,6 +682,14 @@ class SearchRun internal constructor(
             }
             learnedApplied = true
             params.restart.recordConflict(conflict.lbd, session.decisionLevel)
+            if (openingTraceConsequences < 8) {
+                openingTraceConsequences++
+                println(
+                    "; LPOPEN_PATH|kind=learned|n=$openingTraceConsequences|depth=${session.decisionLevel}" +
+                        "|backjump=${conflict.decisionLevel}|lbd=${conflict.lbd}" +
+                        "|clause=${conflict.guardLiterals.joinToString(",")}",
+                )
+            }
             observer.onLearnedConflict(conflict)
             session.popTo(conflict.decisionLevel)
             while (frames.isNotEmpty() && frames.last().level >= conflict.decisionLevel) frames.removeLast()

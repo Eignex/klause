@@ -1,7 +1,12 @@
 package com.eignex.klause.theory.qflra
 
 import com.eignex.klause.lp.engine.CertifiedLpResult
+import com.eignex.klause.lp.engine.ExactLpPremises
+import com.eignex.klause.lp.engine.LpExactSupport
 import com.eignex.klause.lp.engine.LpSolveMetrics
+import com.eignex.klause.solver.search.SearchAtomPremise
+import com.eignex.klause.solver.search.SearchDecision
+import com.eignex.klause.solver.search.SearchExplanation
 import com.eignex.util.numbers.BigFraction
 
 internal class OpeningPathTrace {
@@ -35,6 +40,7 @@ internal class OpeningPathTrace {
     private var pointCaptures = 0
     private var hintConsultations = 0
     private var assignments = 0
+    private var refutations = 0
 
     @Suppress("LongParameterList")
     fun query(
@@ -97,5 +103,80 @@ internal class OpeningPathTrace {
         val serial = ++assignments
         if (serial > 512) return
         println("; LPOPEN_PATH|kind=assignment|n=$serial|literal=$literal|depth=$depth")
+    }
+
+    @Suppress("LongParameterList")
+    fun refutation(
+        result: CertifiedLpResult,
+        support: LpExactSupport?,
+        margin: Boolean,
+        depth: Int,
+        booleans: IntArray,
+        boundPremise: (Long) -> SearchAtomPremise,
+    ) {
+        val serial = ++refutations
+        if (serial > 2) return
+        val route = when {
+            margin -> "margin"
+            result.boundConflict != null -> "crossed"
+            result.farkasRay != null -> "integer-ray"
+            result.rationalConflict != null -> "rational-conflict"
+            else -> "other"
+        }
+        val rational = result.rationalConflict
+        val multipliers = rational?.rows?.indices?.joinToString(",") { i ->
+            "${rational.rows[i]}:${rational.multipliers[i]}"
+        }
+        val integer = result.farkasRay?.let { ray ->
+            ray.indices.asSequence().filter { ray[it] != 0L }.take(256).joinToString(",") { "$it:${ray[it]}" }
+        }
+        println(
+            "; LPOPEN_PATH|kind=refutation|n=$serial|query=${root.queries + later.queries}|depth=$depth" +
+                "|route=$route|rows=${support?.rows?.size}|sides=${support?.sides?.size}" +
+                "|rational=$multipliers|integer=$integer|bools=${booleans.joinToString(",")}",
+        )
+        if (support == null) return
+        for ((row, metadata) in support.rows.take(128)) {
+            println(
+                "; LPOPEN_PATH|kind=citedRow|n=$serial|row=$row|rhs=${support.state.model.rhs(row).value}" +
+                    "|strict=${metadata.strict}|global=${metadata.global}|premise=${explicit(metadata.premises)}",
+            )
+        }
+        for (cited in support.sides.take(128)) {
+            val witness = cited.witness
+            val source = if (witness != null && witness >= 0L) raw(boundPremise(witness)) else "root"
+            println(
+                "; LPOPEN_PATH|kind=citedSide|n=$serial|column=${cited.column}|upper=${cited.upper}" +
+                    "|number=${cited.side.number.value}|strict=${cited.side.strict}|witness=$witness" +
+                    "|source=$source|premise=${explicit(cited.side.premises)}",
+            )
+        }
+    }
+
+    fun explanation(explanation: SearchExplanation?) {
+        if (refutations > 2) return
+        println("; LPOPEN_PATH|kind=explanation|n=$refutations|clause=${explanation?.literals?.joinToString(",")}")
+    }
+
+    private fun explicit(premises: ExactLpPremises?): String = if (premises == null) "none" else
+        premises.literalEntries().joinToString(",") + ":" +
+            premises.boundEntries().joinToString(",") { "${it.variable}:${it.upper}:${it.threshold.value}" }
+
+    private fun raw(premise: SearchAtomPremise): String {
+        val remaining = ArrayDeque<SearchAtomPremise>()
+        val recorded = ArrayList<String>()
+        remaining.add(premise)
+        var allowance = 128
+        while (remaining.isNotEmpty() && allowance-- > 0) {
+            when (val current = remaining.removeFirst()) {
+                is SearchAtomPremise.Asserted ->
+                    recorded += (current.decision as? SearchDecision.Bool)?.literal?.toString() ?: "theory"
+                is SearchAtomPremise.All -> if (current.replay != null) recorded += "deferred"
+                else remaining.addAll(current.premises.take(allowance))
+                SearchAtomPremise.Unavailable -> recorded += "unavailable"
+            }
+        }
+        if (remaining.isNotEmpty()) recorded += "truncated"
+        return recorded.joinToString(",")
     }
 }
