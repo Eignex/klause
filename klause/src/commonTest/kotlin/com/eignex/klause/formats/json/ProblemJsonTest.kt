@@ -41,6 +41,7 @@ import com.eignex.util.collections.LongArrayList
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.bigIntOf
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -274,6 +275,35 @@ class ProblemJsonTest {
     }
 
     @Test
+    fun `encoding a malformed custom factor should name its position`() {
+        val codec = factorCodec<Parity, ParityPayload>(
+            "parity",
+            { throw SerializationException("unsupported parity") },
+            { Parity(it.x, it.even) },
+        )
+        val problemJson = ProblemJson(FactorCodecs.builtin + codec)
+
+        val error = assertFailsWith<JsonFormatException> { problemJson.encodeToString(problem(Parity(0, even = true))) }
+
+        assertTrue("$.factors[0]: unsupported parity" in error.message.orEmpty(), error.message)
+    }
+
+    @Test
+    fun `decoding a malformed custom factor should name its position and key`() {
+        val codec = factorCodec<Parity, ParityPayload>(
+            "parity",
+            { ParityPayload(it.x, it.even) },
+            { throw SerializationException("unsupported parity") },
+        )
+        val problemJson = ProblemJson(FactorCodecs.builtin + codec)
+        val document = factorDocument("""{"parity":{"x":0,"even":true}}""")
+
+        val error = assertFailsWith<JsonFormatException> { problemJson.decodeFromString(document) }
+
+        assertTrue("$.factors[0].parity: unsupported parity" in error.message.orEmpty(), error.message)
+    }
+
+    @Test
     fun `malformed documents should fail at their path`() {
         val cases = listOf(
             """{"ints": [{"lower": 3, "upper": 0}]}""" to "$.ints[0]:",
@@ -303,7 +333,7 @@ class ProblemJsonTest {
     }
 }
 
-private class Parity(val x: Int, val even: Boolean) : Factor {
+internal class Parity(val x: Int, val even: Boolean) : Factor {
     override val variables: VarList = IntVars(intArrayOf(x))
 
     override fun remap(mapping: VarRemap): Factor = Parity(mapping.int(x), even)
@@ -315,9 +345,9 @@ private class Parity(val x: Int, val even: Boolean) : Factor {
 }
 
 @Serializable
-private class ParityPayload(val x: Int, val even: Boolean)
+internal class ParityPayload(val x: Int, val even: Boolean)
 
-private val parityCodec = factorCodec<Parity, ParityPayload>(
+internal val parityCodec = factorCodec<Parity, ParityPayload>(
     "parity",
     { ParityPayload(it.x, it.even) },
     { Parity(it.x, it.even) },
