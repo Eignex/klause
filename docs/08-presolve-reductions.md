@@ -30,7 +30,10 @@ overflow declines the lift and retains any completed gcd reduction. Activity and
 clamp eligibility are scanned without term-sized scratch; output arrays are allocated
 only when a nonfixed coefficient exceeds the threshold. Diophantine tightening
 restricts each coordinate of `sum(a_i * x_i) = b` to its implied residue class,
-narrowing bounds and, in finite state, carving off-class values.
+narrowing closed bounds even on wide domains. Wide finite domains intersect their
+existing value set with the accumulated bounds, charging for the storage they
+copy. Small finite domains can remove interior off-class values as well.
+The equality stays to enforce the remaining relation.
 
 Dependent-equality removal uses fraction-free elimination over unconditional exact
 integer, real and mixed equalities and refutes rationally inconsistent blocks. Tagged
