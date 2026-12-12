@@ -1,5 +1,6 @@
 package com.eignex.klause.backtrack.lp
 
+import com.eignex.klause.lp.bounding.extent
 import com.eignex.klause.lp.engine.LpExactState
 import com.eignex.klause.lp.relaxation.LpRelaxation
 import com.eignex.klause.solver.result.SearchEvent
@@ -9,7 +10,9 @@ import com.eignex.klause.util.ExecutionControl
 import kotlin.math.abs
 
 internal class LpNearestChildObservation(
+    private val apply: Boolean,
     private val canCharge: (Long) -> Boolean,
+    private val charge: (Long) -> Unit,
 ) {
     private class Offer(
         val decision: SearchDecision,
@@ -47,40 +50,58 @@ internal class LpNearestChildObservation(
         offer = null
     }
 
-    fun observe(
+    fun order(
         variable: VarRef,
         point: Double,
         cutoff: Double,
         alternatives: List<SearchDecision>,
         cancelled: ExecutionControl,
         activeOwner: () -> LpExactState?,
-    ) {
+    ): List<SearchDecision> {
         clearOffer()
-        val owner = optimalOwner ?: return
+        val owner = optimalOwner ?: return alternatives
         if (variable !is VarRef.IntVar || !point.isFinite() || !cutoff.isFinite() ||
             alternatives.size != 2 || cancelled() || owner !== activeOwner()
-        ) return
-        val lower = alternatives[0] as? SearchDecision.IntAtMost ?: return
-        val upper = alternatives[1] as? SearchDecision.IntAtLeast ?: return
+        ) return alternatives
+        val lower = alternatives[0] as? SearchDecision.IntAtMost ?: return alternatives
+        val upper = alternatives[1] as? SearchDecision.IntAtLeast ?: return alternatives
         if (lower.variable != variable.varId || upper.variable != variable.varId ||
             abs(lower.upper.toDouble()) >= EXACT_MIDPOINT_LIMIT || upper.lower != lower.upper + 1
-        ) return
+        ) return alternatives
 
         val offset = point - lower.upper.toDouble()
         if (offset <= 0.5 + SIDE_TOLERANCE || offset >= 1.0 - SIDE_TOLERANCE ||
             cancelled() || owner !== activeOwner()
-        ) return
-        val relaxation = recorded ?: return
-        val coordinates = primal ?: return
-        val prices = duals ?: return
+        ) return alternatives
+        val relaxation = recorded ?: return alternatives
+        val coordinates = primal ?: return alternatives
+        val prices = duals ?: return alternatives
         val column = relaxation.intColOf.getOrElse(variable.varId) { -1 }
         val model = relaxation.model
-        val pressure = finiteChildRowPressure(model, coordinates, column, 1.0 - offset)
-        val support = finiteChildPriceSupport(model, prices, column)
-        offer = Offer(lower, owner, SearchEvent.FiniteNearestChild(
-            canCharge(1L), variable.varId, lower.upper, point, cutoff,
+        val view = model.doubleView ?: return alternatives
+        if (column !in 0 until model.n || coordinates.size != model.n || prices.size != model.m) return alternatives
+        val priceWork = 1L + view.colPtr[column + 1] - view.colPtr[column]
+        if (!canCharge(priceWork)) return alternatives
+        charge(priceWork)
+        val support = finiteChildPriceSupport(model, prices, column, cancelled) ?: return alternatives
+        val priceDeclined = support.lower == 0 || support.upper == 0
+        val work = 2L * model.extent()
+        val funded = !priceDeclined && canCharge(work)
+        val pressure = if (funded) {
+            charge(work)
+            finiteChildRowPressure(model, coordinates, column, 1.0 - offset, cancelled) ?: return alternatives
+        } else FiniteChildRowPressure(0, 0, 0, 0)
+        if (cancelled() || owner !== activeOwner()) return alternatives
+
+        val proposed = funded && pressure.lower > 0 && pressure.upper > 0 && pressure.uncertain == 0 &&
+            pressure.lowerRepair >= 0.001 && pressure.upperRepair < pressure.lowerRepair / 2.0
+        val applied = proposed && apply
+        offer = Offer(if (applied) upper else lower, owner, SearchEvent.FiniteNearestChild(
+            funded, variable.varId, lower.upper, point, cutoff,
             pressure.lower, pressure.upper, pressure.tied, pressure.uncertain,
-            pressure.lowerRepair, pressure.upperRepair, support.lower, support.upper))
+            pressure.lowerRepair, pressure.upperRepair, support.lower, support.upper,
+            work, proposed, applied, priceWork, priceDeclined))
+        return if (applied) listOf(upper, lower) else alternatives
     }
 
     fun commit(

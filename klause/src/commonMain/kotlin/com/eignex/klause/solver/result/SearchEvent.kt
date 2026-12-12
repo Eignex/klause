@@ -27,6 +27,11 @@ sealed interface SearchEvent {
         val upperRepair: Double,
         val pricedLower: Int,
         val pricedUpper: Int,
+        val work: Long,
+        val proposed: Boolean,
+        val applied: Boolean,
+        val priceWork: Long,
+        val priceDeclined: Boolean,
     ) : SearchEvent
 
     /** Retained component-terminal provenance; it supplies no completeness or retry authority. */
