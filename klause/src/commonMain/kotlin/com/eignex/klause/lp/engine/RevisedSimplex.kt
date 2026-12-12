@@ -1804,7 +1804,7 @@ internal class RevisedSimplex(
         val scanWork = 2L * (m + colPtr[n].toLong()) + numVars
         if (scanWork >= offered) return true
         val depth = model.exactState?.depth ?: -1
-        recordExactLpStage("opening-adjusted-rhs", depth) { adjustedRhs(basicRhs) }
+        recordExactLpStage("opening-adjusted-rhs", depth) { adjustedRhs(basicRhs, observeOpening = true) }
         work.add(m.toLong() + numVars)
         var violations = 0
         val violatedRows = BooleanArray(m) { row ->
@@ -1925,15 +1925,28 @@ internal class RevisedSimplex(
         }
 
     // b − Σ_{j nonbasic at upper} A_j·u_j.
-    private fun adjustedRhs(out: DoubleArray) {
+    private fun adjustedRhs(out: DoubleArray, observeOpening: Boolean = false) {
         work.add(m)
-        for (i in 0 until m) out[i] = numerical.rhsD(i)
+        val finishCopy = if (observeOpening) beginExactLpStage("opening-rhs-copy", 0, "") else null
+        try {
+            for (i in 0 until m) out[i] = numerical.rhsD(i)
+        } finally {
+            finishCopy?.invoke()
+        }
+        var firstNonzeroSeat = observeOpening
         for (j in 0 until numVars) {
             if (status[j] == VarStatus.BASIC) continue
             val u = currentSeat(status[j], j)
             if (u == 0.0) continue
             work.add(2 * (colPtr[j + 1] - colPtr[j]))
-            sparseAxpy(out, -u, j)
+            if (firstNonzeroSeat) {
+                firstNonzeroSeat = false
+                recordExactLpStage("opening-rhs-first-axpy", 0, (colPtr[j + 1] - colPtr[j]).toString()) {
+                    sparseAxpy(out, -u, j)
+                }
+            } else {
+                sparseAxpy(out, -u, j)
+            }
         }
     }
 
