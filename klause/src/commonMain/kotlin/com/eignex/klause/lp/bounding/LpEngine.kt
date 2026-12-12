@@ -63,6 +63,7 @@ import com.eignex.klause.lp.engine.LpSolveStep
 import com.eignex.klause.lp.engine.LpSolver
 import com.eignex.klause.lp.engine.LpVerdict
 import com.eignex.klause.lp.engine.PersistentLpSolver
+import com.eignex.klause.lp.engine.ceilLong
 import com.eignex.klause.lp.engine.newPersistentLpSolver
 import com.eignex.klause.lp.lpHullFamily
 import com.eignex.klause.lp.lpHullGroupKey
@@ -999,6 +1000,28 @@ internal class LpEngine(
             if (retainedRootEnabled) SPARSE_LP_MAX_FACTOR_WORK else Long.MAX_VALUE)
 
     internal val retainedRootEnabled: Boolean get() = sparseTrialActive || params.lpPlan.componentOwnership
+    private var componentHarvestPending = eagerSourcePreparation
+    internal var componentHarvestObjectiveFloor: Long? = null
+        private set
+
+    internal fun completeComponentHarvest(relaxation: LpRelaxation, token: ExecutionControl): Boolean {
+        if (!componentHarvestPending) return false
+        componentHarvestPending = false
+        if (token.admission?.quotaAvailable == null) return false
+        val components = tryIndependentRootLp(relaxation.model, token, nodeWorkBudget(), nodePivotBudget(),
+            harvest = true) ?: return false
+        if (components.result == null) return false
+        components.exactLower?.let { lower ->
+            val variable = objective.singleIntObjective()?.takeIf { it.ascending }
+            if (variable != null) {
+                val coefficient = BigFraction.ofLong(objective.intCoefficientValues[variable.varId])
+                val constants = BigFraction.ofLong(relaxation.objectiveConstant) - BigFraction.ofLong(objective.constant)
+                componentHarvestObjectiveFloor = ((lower + constants) / coefficient).ceilLong()
+            }
+        }
+        return true
+    }
+
     internal val automaticSparseTrial: Boolean get() = sparseTrialActive && !sparseTrialRequested
 
     private val auxiliarySources = LpAuxiliarySources()
