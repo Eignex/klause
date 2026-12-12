@@ -144,6 +144,34 @@ class LpModeTest {
     }
 
     @Test
+    fun `the numerical LP leaf should admit overlapping source tolerance bands`() {
+        val file = File.createTempFile("klause-lp", ".lp").apply {
+            writeText(
+                """
+                Minimize
+                    0
+                Subject To
+                    r >= 1.000000075
+                    r <= .999999925
+                Bounds
+                    i = 0
+                Generals
+                    i
+                End
+                """.trimIndent(),
+            )
+            deleteOnExit()
+        }
+
+        val output = captureStdout {
+            assertEquals(0, runCli(arrayOf("-p", "1", "-e", "cp", file.absolutePath)))
+        }
+
+        assertTrue("s OPTIMUM FOUND" in output.lines(), output)
+        assertTrue(output.lines().any { it.startsWith("v r=") && it.endsWith(" i=0") }, output)
+    }
+
+    @Test
     fun `row scale metadata should distinguish repeated LP labels`() {
         val scale = linearFeasibilityRowScale(SourceFormat.LP, listOf("row", "row"), mapOf(0 to -12, 1 to 5))
 

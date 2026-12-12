@@ -6,7 +6,6 @@ import com.eignex.klause.ir.LinearSourceRow
 import com.eignex.klause.ir.LinearSourceTerm
 import com.eignex.klause.ir.LinearSourceVariable
 import com.eignex.klause.ir.SemanticRational
-import com.eignex.klause.ir.SourceFormat
 import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.ir.Term
 import com.eignex.klause.lowering.lowerLinearSource
@@ -34,7 +33,7 @@ internal fun PreparedLinearSource.leafToleranceModel(
 ): ((ExecutionControl) -> LeafToleranceModel?)? {
     val source = view.source
     val semantics = source.semantics.effective
-    if (claimsCoverTolerance || toleranceEnvelope || semantics.format != SourceFormat.MPS ||
+    if (claimsCoverTolerance || toleranceEnvelope || !semantics.format.hasLinearTextTolerance ||
         semantics.feasibilityTolerance?.relative != SemanticRational.ZERO || view.sourceRealCoordinates.isEmpty()
     ) return null
     val model = AtomicReference<LeafToleranceModel?>(null)
@@ -106,7 +105,7 @@ private fun LinearSourceProblem.absoluteToleranceLeaf(stop: ExecutionControl): L
             add(row, SemanticRational.of(unit.num, unit.den))
         }
     }
-    return LinearSourceProblem(variables, rows, null, semantics).takeUnless { stop() }
+    return LinearSourceProblem(variables, rows, null, semantics, binaryColumns).takeUnless { stop() }
 }
 
 // The source with every side moved outward by the slack acceptance gives it: a bound by the absolute tolerance, and

@@ -71,7 +71,7 @@ internal fun prepareLinearSource(
     val covers = !numerical || qualification?.verify() == true
     val acceptedBound = if (covers || source.objective == null) null else qualification?.objectiveBound()
     if (stop()) return interrupted()
-    val binary64Text = (semantics.format == SourceFormat.MPS || semantics.format == SourceFormat.LP) &&
+    val binary64Text = semantics.format.hasLinearTextTolerance &&
         semantics.numericAuthority == NumericAuthority.BINARY64_LITERALS
     val integerEnvelope = !covers && tolerance.relative == SemanticRational.ZERO &&
         (source.hasTypedIntegerRows || (binary64Text && source.variableValues.all { it.integer }))
@@ -172,3 +172,6 @@ private fun Factor.finiteRowSupported(): Boolean = when (this) {
     is LinearIntervalIndicator -> row.finiteRelaxationSupported()
     else -> true
 }
+
+internal val SourceFormat.hasLinearTextTolerance: Boolean
+    get() = this == SourceFormat.MPS || this == SourceFormat.LP
