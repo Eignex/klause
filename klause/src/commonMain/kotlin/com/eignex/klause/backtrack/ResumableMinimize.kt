@@ -849,11 +849,19 @@ internal class ResumableMinimize(
         // different node on a faster machine and every counter downstream would follow.
         run.fixedCancellationCadence = slice.workBounded
         slicePause = pause.takeUnless { it === Cancellation.Never }
+        val traceState = session.explanationState
+        val journal = traceState.selectorRestartJournal?.takeIf { it.begin() }
+        val entryWork = work
+        val entryDecision = params.nodeBudget?.allowance?.spent ?: -1L
         try {
             if (rebindable) externalCutoff()
             while (true) {
                 when (val e = runUntilEvent()) {
-                    is StepEvent.Incumbent -> onIncumbent(e.result)
+                    is StepEvent.Incumbent -> {
+                        journal?.event("incumbent", traceState, "${e.result.objective}|$work|" +
+                            "${params.nodeBudget?.allowance?.spent ?: -1L}")
+                        onIncumbent(e.result)
+                    }
 
                     is StepEvent.Terminal -> return e.result
 
@@ -876,6 +884,11 @@ internal class ResumableMinimize(
             throw failure
         } finally {
             slicePause = null
+            if (journal != null) {
+                println("c integer-early-slice $sliceNodes $entryWork $work $entryDecision " +
+                    "${params.nodeBudget?.allowance?.spent ?: -1L}")
+                journal.finish()
+            }
         }
     }
 

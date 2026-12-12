@@ -40,6 +40,13 @@ private class NeutralVariableSelector(private val branching: VariableBranching<B
 
     override fun pick(session: PropagationSession, rng: Random): VarRef? = branching.pick(viewFor(session), rng)
 
+    override fun observeDiagnosticPick(enabled: Boolean) {
+        (branching as? NeutralVsids)?.observeDiagnosticPick = enabled
+    }
+
+    override fun diagnosticPick(session: PropagationSession, variables: IntArray): String =
+        (branching as? NeutralVsids)?.diagnosticPick(variables) ?: ""
+
     override fun fresh(): VariableSelector = NeutralVariableSelector(branching.fresh())
 
     override fun onConflict(varRef: VarRef) {

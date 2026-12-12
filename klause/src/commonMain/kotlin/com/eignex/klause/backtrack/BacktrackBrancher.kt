@@ -55,6 +55,7 @@ internal class BacktrackBrancher(
     private val rng = Random(params.randomSeed ?: Random.Default.nextLong())
     private val onEvent = params.onEvent
     private val branchObserver = params.branchObserver
+    private val observedDecisionBudget = params.nodeBudget?.allowance
     private var restartCount = 0L
 
     // A replayed point leads every value order, restarts included, until a decision it led conflicts.
@@ -125,6 +126,7 @@ internal class BacktrackBrancher(
     }
 
     override fun onAttempt(decision: SearchDecision, context: SearchContext) {
+        observeEarlyDecision("attempt", decision, context.decisionLevel)
         branchObserver?.onAttempt(decision, context)
         branchObserver.observeGuidance(PooledGuidanceKind.ATTEMPT) {
             PooledGuidanceObservation(PooledGuidanceKind.ATTEMPT, hint != null,
@@ -133,6 +135,7 @@ internal class BacktrackBrancher(
     }
 
     override fun onCommit(decision: SearchDecision, decisionLevel: Int) {
+        observeEarlyDecision("commit", decision, decisionLevel)
         branching.onCommit(decision, decisionLevel)
         branchObserver?.onCommit(decision, decisionLevel)
         branchObserver.observeGuidance(PooledGuidanceKind.COMMIT) {
@@ -145,6 +148,12 @@ internal class BacktrackBrancher(
         phase.capture(variable, session)
         phase.captureTargetIfDeeper(session, decisionLevel)
         sink?.search?.observeNode(decisionLevel)
+    }
+
+    private fun observeEarlyDecision(kind: String, decision: SearchDecision, level: Int) {
+        val state = session.explanationState
+        val journal = state.selectorRestartJournal?.takeIf { it.active } ?: return
+        journal.event(kind, state, "$level|${observedDecisionBudget?.spent ?: -1L}|${decision.guidanceText()}")
     }
 
     override fun onConflict(decision: SearchDecision?) {

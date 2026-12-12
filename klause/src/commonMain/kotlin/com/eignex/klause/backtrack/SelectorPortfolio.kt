@@ -4,6 +4,7 @@ import com.eignex.klause.backtrack.selector.ValueSelector
 import com.eignex.klause.backtrack.selector.VariableSelector
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.PropagationSession
+import com.eignex.klause.propagation.SelectorRestartJournal
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.search.BranchingConflict
 import com.eignex.klause.solver.search.VarRef
@@ -40,6 +41,7 @@ internal class SelectorPortfolio(
     private var currentArm: Int = bandit.choose()
     private var conflicts: Int = 0
     private var solutionsFound: Int = 0
+    private var observedSession: PropagationSession? = null
 
     val current: Arm get() = arms[currentArm]
 
@@ -48,17 +50,39 @@ internal class SelectorPortfolio(
     val variableSelector: VariableSelector = object : VariableSelector {
         // The portfolio drives arm switching across a single search; not reused across solves.
         override fun fresh() = this
-        override fun pick(session: PropagationSession, rng: Random) = current.variableSelector.pick(session, rng)
+        override fun onSessionCreated(session: PropagationSession) {
+            observedSession = session
+            session.explanationState.selectorRestartJournal = SelectorRestartJournal()
+        }
+
+        override fun pick(session: PropagationSession, rng: Random): VarRef? {
+            val state = session.explanationState
+            val journal = state.selectorRestartJournal?.takeIf { it.active && it.pendingPick }
+            val selector = current.variableSelector
+            if (journal == null) return selector.pick(session, rng)
+            selector.observeDiagnosticPick(true)
+            val pick = try {
+                selector.pick(session, rng)
+            } finally {
+                selector.observeDiagnosticPick(false)
+            }
+            val ints = IntArray(session.problem.numIntVars) { it }
+            journal.rootPick(state, "${current.label}|$pick|${selector.diagnosticPick(session, ints)}")
+            return pick
+        }
         override fun onConflict(varRef: VarRef) {
             conflicts++
+            observedConflict(varRef, intArrayOf(), intArrayOf())
             current.variableSelector.onConflict(varRef)
         }
         override fun onConflict(varRef: VarRef?, conflict: BranchingConflict) {
             conflicts++
+            observedConflict(varRef, conflict.ints, intArrayOf())
             current.variableSelector.onConflict(varRef, conflict)
         }
         override fun onConflict(varRef: VarRef, unsat: PropagationResult.Unsat) {
             conflicts++
+            observedConflict(varRef, unsat.conflictInts, unsat.conflictFactors)
             current.variableSelector.onConflict(varRef, unsat)
         }
         override fun onCommit(varRef: VarRef) = current.variableSelector.onCommit(varRef)
@@ -88,10 +112,20 @@ internal class SelectorPortfolio(
 
     private fun updateAndSwitch() {
         val reward = rewardFn(RunStats(conflicts, solutionsFound))
+        val previous = current.label
         bandit.update(currentArm, reward)
         currentArm = bandit.choose()
+        val state = observedSession?.explanationState
+        state?.selectorRestartJournal?.takeIf { it.active }?.switched(state,
+            "$previous|${current.label}|$reward|$conflicts|$solutionsFound|${bandit.snapshot()}")
         conflicts = 0
         solutionsFound = 0
+    }
+
+    private fun observedConflict(variable: VarRef?, ints: IntArray, factors: IntArray) {
+        val state = observedSession?.explanationState ?: return
+        state.selectorRestartJournal?.takeIf { it.active }?.event("conflict", state,
+            "${current.label}|$variable|${ints.joinToString(",")}|${factors.joinToString(",")}")
     }
 
     companion object {

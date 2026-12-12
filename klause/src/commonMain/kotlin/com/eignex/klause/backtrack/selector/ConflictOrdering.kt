@@ -48,6 +48,11 @@ internal class ConflictOrdering(private val base: VariableSelector) : VariableSe
         return best ?: base.pick(session, rng)
     }
 
+    override fun diagnosticPick(session: PropagationSession, variables: IntArray): String {
+        val detail = variables.joinToString(",") { "$it:${intStamp.getOrElse(it) { 0L }}" }
+        return "stamps=$detail counter=$counter " + base.diagnosticPick(session, variables)
+    }
+
     override fun onConflict(varRef: VarRef) {
         counter++
         stamp(varRef)
