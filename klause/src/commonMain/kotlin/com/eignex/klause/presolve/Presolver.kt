@@ -22,6 +22,7 @@ import com.eignex.klause.solver.result.PresolveLane
 import com.eignex.klause.solver.result.PresolvePreparationStage
 import com.eignex.klause.solver.result.PresolveSizeStats
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.ScanMeter
 import com.eignex.klause.util.bindStopControl
 import com.eignex.util.collections.IntHashSet
 
@@ -135,12 +136,14 @@ object Presolver {
         if (passes.isEmpty() || config.maxRounds == 0) return SourcePresolved(problem)
         if (cancellation()) return SourcePresolved(problem)
         val stop = if (cancellation.stopPolling == null) cancellation.bindStopControl() else cancellation
+        val subsumeMemo = SubsumeMemo()
         var ctx = context.copy(preserveStructure = config.preserveStructure).withCancellation(stop)
             .withPresolveBudget(context.presolveBudget)
-            .withSubsumeIncremental(SubsumeMemo())
+            .withSubsumeIncremental(subsumeMemo)
             .withAffinePivotOrder(config.affinePivotOrder)
         val host = object : PresolveRoundEngine.RoundHost {
             var current = problem
+            var uniqueClauseFactors: Array<Factor>? = null
 
             // In the order the passes fired, which is the order [SourceRebuilds.compose] reverses.
             val rebuilds = ArrayList<SourceRebuilds>()
@@ -178,7 +181,9 @@ object Presolver {
                     if (token.presolveStopped()) return@observeRoundPass PassOutcome.UNCHANGED
                     val delta = pass.applySource(current, ctx.withCancellation(token))
                     if (delta.infeasible) return@observeRoundPass PassOutcome.INFEASIBLE
+                    val checkedClauses = pass == PresolvePass.REMOVE_REDUNDANT && subsumeMemo.completedClauseScan
                     if (delta.isEmpty) {
+                        if (checkedClauses) uniqueClauseFactors = current.factors
                         trackAfterCompletedMiss(pass, invocation) { inputRevision(pass) }
                         return@observeRoundPass PassOutcome.UNCHANGED
                     }
@@ -202,6 +207,7 @@ object Presolver {
                         )
                     }
                     current = current.withSourcePassDelta(delta) ?: return@observeRoundPass PassOutcome.INFEASIBLE
+                    if (checkedClauses) uniqueClauseFactors = current.factors
                     ctx = ctx.withObjective(delta.objective)
                     booleanPins.record(invocation, delta.addedFactors, entrySize::isBooleanPinned)
                     if (!delta.rebuild.isEmpty) rebuilds.add(delta.rebuild)
@@ -231,6 +237,7 @@ object Presolver {
             rounds.infeasible,
             SourceRebuilds.compose(host.rebuilds),
             ctx.linearObjective,
+            uniqueClauses = host.uniqueClauseFactors === host.current.factors,
         )
     }
 
@@ -273,6 +280,14 @@ object Presolver {
         config: PresolveConfig,
         context: PresolveContext = PresolveContext.EMPTY,
         cancellation: ExecutionControl = ExecutionControl.Never,
+    ): Presolved = run(problem, config, context, cancellation, null)
+
+    internal fun run(
+        problem: BakedProblem,
+        config: PresolveConfig,
+        context: PresolveContext,
+        cancellation: ExecutionControl,
+        sourceClauses: Array<Factor>?,
     ): Presolved {
         val passes = problemPasses(problem, config, context, PresolvePass.Capability.FINITE)
         val maxRounds = config.maxRounds
@@ -282,6 +297,8 @@ object Presolver {
             }
         }
         val stop = if (cancellation.stopPolling == null) cancellation.bindStopControl() else cancellation
+        val sourceClausesUnique = sourceClauses != null && problem.impliedFactorMask == null &&
+            sameFactorOccurrences(sourceClauses, problem.factors, stop)
         // A gcd-indivisible equality (`Σ cᵢ·xᵢ = b`, `gcd(cᵢ) ∤ b`) is infeasible independent of the
         // variable bounds, so refuting it here in O(factors) reports the verdict without the session ever
         // seeding its state over the model. Only the infeasible case short-circuits; a feasible
@@ -322,6 +339,7 @@ object Presolver {
         if (passes.none { it.timing == PresolveTiming.EXHAUSTIVE }) {
             return runIncremental(
                 problem, passes, maxRounds, ctx, stop, config.abortFraction, config.structuralImpactLimit,
+                sourceClausesUnique,
             ).also { cancellation() }
         }
 
@@ -355,7 +373,9 @@ object Presolver {
                 return ctx.presolveBudget.observeRoundPass(
                     pass, PresolveLane.FINITE, token,
                     { current.presolveSize() },
-                    { pass.namespaceEligible(current) },
+                    { pass.namespaceEligible(current) &&
+                        (pass != PresolvePass.REMOVE_REDUNDANT || !sourceClausesUnique ||
+                            current.factors !== problem.factors) },
                 ) { invocation ->
                     val units = entrySize.units(current, token)
                     invocation.recordEntries(units)
@@ -414,6 +434,17 @@ object Presolver {
         }
     }
 
+    private fun sameFactorOccurrences(first: Array<Factor>, second: Array<Factor>, stop: ExecutionControl): Boolean {
+        if (first === second) return true
+        if (first.size != second.size) return false
+        return ScanMeter(stop).use { scan ->
+            for (index in first.indices) {
+                if (!scan.visit(1) || first[index] !== second[index]) return false
+            }
+            scan.check()
+        }
+    }
+
     // [run]'s scheduling, but a persistent [PresolveSession] absorbs each firing pass's delta and the solver
     // `Problem` is materialized once at the end.
     private fun runIncremental(
@@ -424,6 +455,7 @@ object Presolver {
         cancellation: ExecutionControl,
         abortFraction: Double,
         structuralImpactLimit: Int,
+        sourceClausesUnique: Boolean,
     ): Presolved {
         var ctx = initialContext
         val session = ctx.presolveBudget.observePreparation(
@@ -442,6 +474,7 @@ object Presolver {
         // Persistent subsume indices + the change-mark at subsume's last firing, so each re-run reprocesses
         // only the factors other passes changed in between instead of rescanning the whole live set.
         val subsumeMemo = SubsumeMemo()
+        val sourceClauseMark = if (sourceClausesUnique) session.changeMark() else null
         // Infeasibility does not stop the loop, mirroring the fresh path: a pass still fires and records
         // its factors on an already-infeasible problem (e.g. xor-units emitting contradictory units).
         // [PresolveSession.applyDelta] tracks those factor changes but skips re-propagating a conflicted
@@ -532,6 +565,8 @@ object Presolver {
             }
 
             fun incrementalEligible(pass: PresolvePass, token: ExecutionControl): Boolean = when (pass) {
+                PresolvePass.REMOVE_REDUNDANT ->
+                    sourceClauseMark == null || session.factorSetChangedSince(sourceClauseMark)
                 PresolvePass.ELIMINATE_AFFINE_SINGLETONS -> session.anyTouchedFactor(affineMark, token) {
                     it.equivalentLinear()?.let { row ->
                         row.integerConstants != null && row.op == LinearOp.EQ && row.vars.size >= 2

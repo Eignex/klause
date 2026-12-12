@@ -99,6 +99,7 @@ object PresolvePipeline {
             config = config,
             elapsed = mark.elapsedNow(),
             transformObjective = rewriteObjective,
+            uniqueClauses = presolved.uniqueClauses,
         )
     }
 
@@ -336,8 +337,9 @@ object PresolvePipeline {
         componentProofStats?.let { harvestStats = harvestStats.mergedWith(it.snapshot()) }
         var infeasible = current.baked is PropagationResult.Unsat
         var round = 0
+        val sourceClauses = sourceProblem.factors.takeIf { prepared.uniqueClauses }
         while (!infeasible && round++ < MAX_PRESOLVE_HARVEST_ROUNDS && !cancellation()) {
-            val pre = Presolver.run(current, config, context, cancellation)
+            val pre = Presolver.run(current, config, context, cancellation, sourceClauses)
             currentObjective = pre.objective ?: currentObjective
             context = context.withObjective(currentObjective)
             infeasible = infeasible || pre.infeasible

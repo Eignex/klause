@@ -27,6 +27,7 @@ internal class PreparedSource(
     private val config: PresolveConfig = PresolveConfig.NONE,
     internal var elapsed: Duration = Duration.ZERO,
     val transformObjective: Boolean = false,
+    val uniqueClauses: Boolean = false,
 ) {
     val mapping: SourceMapping = SourceMapping(source, problem, passesFired.transformationGuarantees(), rebuild)
 
