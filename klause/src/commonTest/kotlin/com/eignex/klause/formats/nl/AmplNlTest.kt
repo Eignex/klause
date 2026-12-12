@@ -1,6 +1,7 @@
 package com.eignex.klause.formats.nl
 
 import com.eignex.klause.ir.LinearSourceProblem
+import com.eignex.klause.ir.LinearSourceTerm
 import com.eignex.klause.ir.LinearSourceVariable
 import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.klause.ir.SemanticRational
@@ -8,9 +9,11 @@ import com.eignex.klause.ir.SemanticRational.Companion.ofLong
 import com.eignex.klause.ir.SourceTolerance
 import com.eignex.util.io.ByteSource
 import com.eignex.util.numbers.BigFraction
+import com.eignex.util.numbers.bigIntOf
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 class AmplNlTest {
@@ -53,7 +56,7 @@ class AmplNlTest {
         )
         for ((index, body) in bodies.withIndex()) {
             val header = """
-                b3 1 1 0
+                ${if (index == 0) 'b' else 'B'}3 1 1 0
                  1 0 0 0 0
                  0 0
                  0 0
@@ -78,6 +81,92 @@ class AmplNlTest {
             assertEquals(LinearSourceVariable("x0", false, expected, expected), source.variables.single())
         }
     }
+
+    @Test
+    fun `compact binary objective records should retain the source objective in either byte order`() {
+        val bodies = listOf(
+            "43000000007300004f00000000000000006f00006c7011010073ffff72340000000000000040" +
+                "6234000000000000f03f3400000000000000404b0100000001000000" +
+                "4a000000000100000000000000000000000000004047000000000100000001000000000000000000f83f",
+            "43000000007300004f00000000000000006f00006c0001117073ffff72344000000000000000" +
+                "62343ff00000000000003440000000000000004b0000000100000001" +
+                "4a0000000000000001000000004000000000000000470000000000000001000000013ff8000000000000",
+        )
+        for ((index, body) in bodies.withIndex()) {
+            val header = """
+                ${if (index == 0) 'z' else 'Z'}3 1 1 0
+                 2 1 1 0 1
+                 0 0
+                 0 0
+                 0 0 0
+                 0 0 ${index + 1} 1
+                 0 0 0 0 0
+                 1 1
+                 0 0
+                 0 0 0 0 0
+            """.trimIndent().encodeToByteArray() + 10.toByte()
+
+            val source = AmplNl.parse(header + body.hexToByteArray()).source as LinearSourceProblem
+
+            val objective = assertNotNull(source.objective)
+            assertEquals(ofLong(69_999), objective.constant)
+            assertEquals(listOf(LinearSourceTerm(1, SemanticRational.of(bigIntOf(3), bigIntOf(2)))), objective.terms)
+        }
+    }
+
+    @Test
+    fun `wide binary Jacobian entries should preserve coefficients with explicit offsets`() {
+        val body = "430000000000000000730000723400000000000000406233" +
+            "4a00000000000000000100000000000000000000000000000000000000000000000000000000000440"
+        val term = LinearSourceTerm(0, SemanticRational.of(bigIntOf(5), bigIntOf(2)))
+
+        val source = AmplNl.parse(singleRowHeader('h', 1).encodeToByteArray() + body.hexToByteArray())
+            .source as LinearSourceProblem
+
+        assertEquals(listOf(term), source.rows.single().terms)
+    }
+
+    @Test
+    fun `text Jacobian entries should accept omitted column metadata`() {
+        val body = "C0\nn0\nr\n4 2\nb\n3\nJ0 1\n0 2.5\n"
+
+        val source = AmplNl.parse(singleRowHeader('g', 0) + body).source as LinearSourceProblem
+
+        assertEquals(listOf(LinearSourceTerm(0, SemanticRational.of(bigIntOf(5), bigIntOf(2)))),
+            source.rows.single().terms)
+    }
+
+    @Test
+    fun `wide binary record indices should reject values outside the declared range`() {
+        val error = assertFailsWith<AmplNlFormatException> {
+            AmplNl.parse(singleRowHeader('h', 1).encodeToByteArray() + "430000000001000000".hexToByteArray())
+        }
+
+        assertTrue("index 4294967296 is outside the declared range" in error.message.orEmpty())
+    }
+
+    @Test
+    fun `binary suffix records should reject oversized names from the length prefix`() {
+        val body = "53000000000000000001000000000000007f000000".hexToByteArray()
+        val error = assertFailsWith<AmplNlFormatException> {
+            AmplNl.parse(singleRowHeader('h', 1).encodeToByteArray() + body)
+        }
+
+        assertTrue("invalid binary NL suffix name length" in error.message.orEmpty())
+    }
+
+    private fun singleRowHeader(encoding: Char, arithmetic: Int): String = """
+        ${encoding}3 1 1 0
+         1 1 0 0 0
+         0 0
+         0 0
+         0 0 0
+         0 0 $arithmetic 1
+         0 0 0 0 0
+         1 0
+         0 0
+         0 0 0 0 0
+    """.trimIndent() + "\n"
 
     @Test
     fun `character sources should reject binary input explicitly`() {

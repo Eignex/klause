@@ -39,19 +39,19 @@ class AmplNlModel internal constructor(
     val sense: ObjectiveSense?,
 )
 
-/** Reads affine and polynomial models in ASCII and IEEE binary `b` AMPL NL representations. */
+/** Reads affine and polynomial models in ASCII and IEEE binary AMPL NL representations. */
 object AmplNl {
     /** Capture the supported declarations, constraints and objective in [text] under [overrides]. */
     fun parse(text: String, overrides: SemanticOverrides = SemanticOverrides()): AmplNlModel =
         parse(StringCharSource(text), overrides)
 
-    /** Capture an ASCII or IEEE binary `b` AMPL NL file from [bytes]. */
+    /** Capture an ASCII or IEEE binary AMPL NL file from [bytes]. */
     fun parse(bytes: ByteArray, overrides: SemanticOverrides = SemanticOverrides()): AmplNlModel {
         var remaining: ByteArray? = bytes
         return parseBytes(NlBytes { remaining.also { remaining = null } }, overrides)
     }
 
-    /** Read ASCII or IEEE binary `b` records from [source], leaving ownership with the caller. */
+    /** Read ASCII or IEEE binary records from [source], leaving ownership with the caller. */
     fun parse(source: ByteSource, overrides: SemanticOverrides = SemanticOverrides()): AmplNlModel =
         parseBytes(NlBytes(source::next), overrides)
 
@@ -64,8 +64,8 @@ object AmplNl {
     private fun parseBytes(bytes: NlBytes, overrides: SemanticOverrides): AmplNlModel {
         val lines = NlLines(bytes.lines())
         val header = lines.readHeader(allowBinary = true)
-        val records = header.littleEndian?.let { NlBinaryRecords(bytes, it) } ?: lines
-        return NlReader(records, header, semantics(overrides, binary = header.littleEndian != null)).read()
+        val records = header.binary?.let { NlBinaryRecords(bytes, it) } ?: lines
+        return NlReader(records, header, semantics(overrides, binary = header.binary != null)).read()
     }
 
     private fun semantics(overrides: SemanticOverrides, binary: Boolean): EffectiveSourceSemantics {

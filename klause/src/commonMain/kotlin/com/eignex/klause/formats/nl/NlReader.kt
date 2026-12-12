@@ -240,7 +240,7 @@ internal class NlReader(
         record.size(2)
         val index = record.recordIndex(header.rows)
         if (index in jacobian) record.error("duplicate Jacobian row")
-        jacobian[index] = terms(record.count(1))
+        jacobian[index] = terms(record.count(1), jacobianOffsets = !hasColumnCounts)
     }
 
     private fun readGradient(record: NlLine) {
@@ -250,16 +250,26 @@ internal class NlReader(
         gradient = terms(record.count(1))
     }
 
-    private fun terms(count: Int, commonAllowed: Boolean = false): List<LinearSourceTerm> {
+    private fun terms(
+        count: Int,
+        commonAllowed: Boolean = false,
+        jacobianOffsets: Boolean = false,
+    ): List<LinearSourceTerm> {
         val result = ArrayList<LinearSourceTerm>()
         val seen = HashSet<Int>()
+        val kind = if (jacobianOffsets) NlRecordKind.TERM_WITH_OFFSET else NlRecordKind.TERM
         repeat(count) {
-            val term = lines.read("linear term", NlRecordKind.TERM)
-            term.size(2)
+            val term = lines.read("linear term", kind)
+            val hasOffset = jacobianOffsets && (header.binary != null || term.fields.size == 3)
+            val coefficientField = if (hasOffset) 2 else 1
+            term.size(coefficientField + 1)
             val index = term.index(0, if (commonAllowed) commonLimit else header.variables)
             if (!isDefined(index)) term.error("undefined NL common expression $index")
             if (!seen.add(index)) term.error("duplicate column in a linear term list")
-            result += LinearSourceTerm(index, term.fraction(1, exact).semantic())
+            if (hasOffset && term.longCount(1) >= header.jacobianEntries) {
+                term.error("Jacobian offset is outside the declared range")
+            }
+            result += LinearSourceTerm(index, term.fraction(coefficientField, exact).semantic())
         }
         return result
     }
@@ -273,7 +283,7 @@ internal class NlReader(
         repeat(count) {
             val size = lines.read("Jacobian column size", NlRecordKind.WORD)
             size.size(1)
-            size.count(0)
+            size.longCount(0)
         }
     }
 

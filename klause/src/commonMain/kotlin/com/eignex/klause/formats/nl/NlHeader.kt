@@ -11,16 +11,17 @@ internal class NlHeader(
     private val integerBlocks: List<IntRange>,
     val binaryColumns: IntRange,
     val affine: Boolean,
-    val littleEndian: Boolean?,
+    val binary: NlBinaryFormat?,
 ) {
     fun isInteger(column: Int): Boolean = integerBlocks.any { column in it }
 }
 
 internal fun NlLines.readHeader(allowBinary: Boolean = false): NlHeader {
     val first = read("NL encoding")
-    val binaryEncoding = first.tag == 'b'
+    val encoding = first.tag.lowercaseChar()
+    val binaryEncoding = encoding in "bzh"
     if (binaryEncoding && !allowBinary) first.error("binary NL input requires a byte source")
-    if (!binaryEncoding && first.tag != 'g') first.error("expected an ASCII or binary NL header")
+    if (!binaryEncoding && encoding != 'g') first.error("expected an ASCII or binary NL header")
     val options = first.fields.first().substring(1).toIntOrNull()
     if (options == null || options < 0 || first.fields.size - 1 < options) first.error("invalid NL option count")
 
@@ -48,12 +49,14 @@ internal fun NlLines.readHeader(allowBinary: Boolean = false): NlHeader {
     val library = read("function counts and arithmetic flags")
     if (library.count(0) != 0) library.error("NL network variables are unsupported")
     if (library.count(1) != 0) library.error("imported NL functions are unsupported")
-    val littleEndian = if (binaryEncoding) {
-        when (library.optionalCount(2)) {
+    val binaryFormat = if (binaryEncoding) {
+        val littleEndian = when (library.optionalCount(2)) {
             1 -> true
             2 -> false
             else -> library.error("unsupported binary NL arithmetic")
         }
+        NlBinaryFormat(littleEndian, integerBytes = if (encoding == 'h') 8 else 4,
+            opcodeBytes = if (encoding == 'b') 4 else 2)
     } else null
 
     val discrete = read("discrete variable counts")
@@ -83,7 +86,7 @@ internal fun NlLines.readHeader(allowBinary: Boolean = false): NlHeader {
     val affine = nonlinearRows == 0 && nonlinearObjectives == 0 && logical == 0 &&
         !hasComplementarity && commonCount == 0L
     return NlHeader(variables, rows, objectives, logical, commonCount.toInt(), jacobian, gradient,
-        discreteBlocks, binaryColumns, affine, littleEndian)
+        discreteBlocks, binaryColumns, affine, binaryFormat)
 }
 
 private fun NlLine.requireZero(role: String) {

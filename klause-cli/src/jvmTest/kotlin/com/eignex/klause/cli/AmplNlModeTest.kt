@@ -11,27 +11,28 @@ import kotlin.test.assertTrue
 
 class AmplNlModeTest {
     @Test
-    fun `the CLI should read a compressed binary NL file with a logical row suffix`() {
+    fun `the CLI should read a compressed wide binary NL file with a logical row suffix`() {
         val file = File.createTempFile("klause-nl", ".nl.gz").apply {
             deleteOnExit()
         }
         val header = """
-            b3 1 1 0
+            H3 1 1 0
              1 0 0 0 0 1
              0 0
              0 0
              0 0 0
-             0 0 1 1
+             0 0 2 1
              0 0 0 0 0
              0 0
              0 0
              0 0 0 0 0
         """.trimIndent().encodeToByteArray() + 10.toByte()
-        val records = ByteBuffer.allocate(64).order(ByteOrder.LITTLE_ENDIAN).apply {
+        val records = ByteBuffer.allocate(96).order(ByteOrder.BIG_ENDIAN).apply {
             val suffix = "sstatus".encodeToByteArray()
-            put('S'.code.toByte()).putInt(1).putInt(1).putInt(suffix.size).put(suffix).putInt(0).putInt(3)
-            put('L'.code.toByte()).putInt(0).put('s'.code.toByte()).putShort(1)
-            put('b'.code.toByte()).put('4'.code.toByte()).putDouble(2.0)
+            put('S'.code.toByte()).putLong(1).putLong(1).putInt(suffix.size).put(suffix).putLong(0).putLong(3)
+            put('L'.code.toByte()).putLong(0).put('o'.code.toByte()).putShort(24)
+            put('v'.code.toByte()).putLong(0).put('l'.code.toByte()).putInt(70_000)
+            put('b'.code.toByte()).put('4'.code.toByte()).putDouble(70_000.0)
         }
         GZIPOutputStream(file.outputStream()).use {
             it.write(header)
@@ -43,7 +44,7 @@ class AmplNlModeTest {
         }
 
         assertTrue("s SATISFIABLE" in output.lines(), output)
-        assertTrue("v x0=2" in output.lines(), output)
+        assertTrue("v x0=70000" in output.lines(), output)
     }
 
     @Test
