@@ -260,9 +260,11 @@ database or rewrite. BVE also meters its stable initial degree ordering before
 attempting a pivot. Source and finite calls use the same pass token and work units.
 
 At-most-one merging replaces pairwise exclusions with a cardinality when at least
-two factors drop. A clique with a member absent from every other base clique needs
-no extension search. Default clausal optimization retains exclusions for native SAT
-propagation and learning; `+amo-clique` or aggressive emphasis permits conversion.
+two factors drop. Cardinalities with repeated literals can impose stronger limits
+than pairwise exclusions and stay in the model. A clique with a member absent from
+every other base clique needs no extension search. Default clausal optimization
+retains exclusions for native SAT propagation and learning. The `+amo-clique` pass
+or aggressive emphasis permits conversion.
 XOR unit derivation uses bounded GF(2) elimination and emits only forced values and
 refutations. Source units and established finite root pins substitute into signed
 parity rows before elimination, alongside fixed integer values. Constant odd rows
