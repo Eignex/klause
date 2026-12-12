@@ -636,9 +636,16 @@ class Portfolio(
                         val millis = remainingMillis(armToken)
                         offeredMillis = millis
                         val pausable = handle as? SlicePausableSearch
-                        val pause = pausable?.let { claim.decisionPause() }
+                        val defaultPause = pausable?.let { claim.decisionPause() }
+                        val match = REPLAY_SELECTOR_DECISION_DEBIT && pausable != null &&
+                            claim.segment == 5L && worker.label == "bt/selector-switch" &&
+                            claim.handleNodes == 5_000L && traceSliceDecisions == 7_373L
+                        val pause = if (match) {
+                            val budget = checkNotNull(nodeBudget)
+                            Cancellation { budget.spent >= 9_367L || defaultPause?.isCancelled() == true }
+                        } else defaultPause
                         when {
-                            pause != null -> pausable.runSliceWithPause(run.token, millis, claim.handleNodes, pause) {
+                            pause != null && pausable != null -> pausable.runSliceWithPause(run.token, millis, claim.handleNodes, pause) {
                                 accept(claim, it)
                             }
                             worker.acceptsInstructionBudget && handle is InstructionSlicedSearch -> {
@@ -1929,6 +1936,7 @@ class Portfolio(
 
 // The share of the time a run has left that its arms' next segments may take together; see `Portfolio.segmentToken`.
 private const val REMAINING_SHARE = 0.5
+private const val REPLAY_SELECTOR_DECISION_DEBIT = false
 
 private const val AUXILIARY_SEARCH_WORK_ALLOWANCES = 12
 private const val AUXILIARY_SEARCH_TIME_ALLOWANCES = 4

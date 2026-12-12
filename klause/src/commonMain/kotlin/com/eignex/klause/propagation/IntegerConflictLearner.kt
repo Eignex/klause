@@ -38,7 +38,7 @@ internal class IntegerConflictLearner(private val state: PropagationState) {
         val candidate = timing.measure(IntegerPhaseTiming.Phase.Analysis) { analyze(factorId, currentLevel, fallback) }
         if (timing != null) {
             if (factorId == 33 && currentLevel == 145 && trail == 210 &&
-                fallback.literals.contentHashCode() == -1334986566) timing.terminalJournal = true
+                fallback.literals.contentHashCode() == 1673147495) timing.terminalJournal = true
             val row = candidate?.row
             val outcome = if (row == null) observedDecline else "row/${row.directionHash}/${row.bound.hashCode()}"
             println("c integer-memo-step ${state.hashCode()} $factorId $currentLevel $trail " +
