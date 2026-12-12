@@ -315,6 +315,7 @@ class SearchRun internal constructor(
                     }
 
                     is ComponentCheck.Infeasible -> {
+                        observer.onObservedLeafRefutation(result.explanation)
                         observer.onConflict(null)
                         when (resolveExplainedConflict(result.explanation)) {
                             LearnedOutcome.RESUMED -> {
@@ -898,6 +899,8 @@ interface SearchRunObserver {
 
     /** A branch assertion or candidate leaf was refuted. */
     fun onConflict(decision: SearchDecision?) {}
+
+    fun onObservedLeafRefutation(explanation: SearchExplanation?) {}
 
     /** A node policy supplied an asserting learned consequence. */
     fun onLearnedNodeBackjump() {}

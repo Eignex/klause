@@ -223,6 +223,7 @@ private inline fun PropagationState.tightenBoundImpl(
 ): Boolean {
     val d = intDomains[v]
     if (if (isMin) bound <= d.min else bound >= d.max) return true
+    if (isMin && integerCascadeTrace?.skipSelectedPin(this, v, bound) == true) return true
     if (if (isMin) bound > d.max else bound < d.min) {
         // The opposite bound's reason and the current factor both seed the core.
         recordConflictLevels(intLevel[v], currentLevel)

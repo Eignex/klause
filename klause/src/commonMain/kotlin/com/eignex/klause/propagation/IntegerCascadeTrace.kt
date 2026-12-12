@@ -15,6 +15,27 @@ internal class IntegerCascadeTrace(private val work: () -> Long, private val emi
     private val firstSlice = ArrayList<String>()
     private var firstOmitted = 0
     private var lastBounds: LongArray? = null
+    private var matchedPinAttempt = false
+    private var visitedPin = false
+
+    fun observeNode(): Boolean = slices == 1 && firstLate != null && work() in 1815L..1880L
+
+    fun node(state: PropagationState, detail: String) {
+        if (observeNode()) recordFirst(state, "node", detail)
+    }
+
+    fun skipSelectedPin(state: PropagationState, variable: Int, bound: Long): Boolean {
+        if (!matchedPinAttempt || visitedPin || variable != 273 || bound != 1L || work() != 1826L ||
+            state.currentLevel != 22 || state.currentFactor != 168 || state.intDomains[variable].max != 1L
+        ) return false
+        val factor = state.factorAt(state.currentFactor) as? LearnedIntegerPropagator ?: return false
+        val selected = firstLate ?: return false
+        if (rows[factor.row] != selected) return false
+        visitedPin = true
+        val skip = false
+        recordFirst(state, "pin-intervention", "factor=168 variable=273 lower=true bound=1 skip=$skip")
+        return skip
+    }
 
     fun beginSlice() {
         recordingResumed = slices++ == 1
@@ -117,6 +138,8 @@ internal class IntegerCascadeTrace(private val work: () -> Long, private val emi
         }
         firstSlice.add("${firstSlice.size}|$kind|${work()}|${state.work}|${state.currentLevel}|${state.undoTop}|" +
             "$domain|$changes|$detail")
+        if (kind == "attempt") matchedPinAttempt = work() == 1825L && state.currentLevel == 21 &&
+            domain == 5702080064491485529L && detail == "IntAtMost(variable=252, upper=0)"
     }
 
     private fun description(row: IntegerConflictRow): String =

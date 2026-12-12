@@ -1856,8 +1856,14 @@ internal class ResumableMinimize(
         override fun beforeBranch(context: SearchContext): SearchNodeDisposition {
             slice.charge()
             if (pausable && slice.workExpired()) return SearchNodeDisposition.Pause
+            val state = session.explanationState
+            val trace = state.integerCascadeTrace?.takeIf { it.observeNode() }
+            val observedBox = if (trace != null) state.intDomains.getOrNull(273) else null
             when (simplify(context, false)) {
-                SearchRunDisposition.Exhausted -> return SearchNodeDisposition.Prune
+                SearchRunDisposition.Exhausted -> {
+                    trace?.node(state, "kind=root-simplify")
+                    return SearchNodeDisposition.Prune
+                }
                 SearchRunDisposition.Pause -> return SearchNodeDisposition.Pause
                 SearchRunDisposition.Indeterminate -> return SearchNodeDisposition.Indeterminate
                 SearchRunDisposition.Continue -> Unit
@@ -1872,10 +1878,16 @@ internal class ResumableMinimize(
                     localExact == null || externalExact < localExact -> externalExact
                     else -> localExact
                 }
+                lpEngine.observeLinearDominanceBound = trace != null
+                lpEngine.observedLinearDominanceBound = null
                 val dominated = if (exactBound != null)
                     lpEngine.linearBoundDominates(session, exactBound)
                 else
                     lpEngine.linearBoundDominates(session, effectiveBound)
+                lpEngine.observeLinearDominanceBound = false
+                trace?.node(state, "kind=linear-dominance dominated=$dominated " +
+                    "lower=${lpEngine.observedLinearDominanceBound} cutoff=${exactBound ?: effectiveBound} " +
+                    "x273=${observedBox?.min}:${observedBox?.max} weight=${objective.intCoefficientValues.getOrNull(273)}")
                 if (dominated) return SearchNodeDisposition.Prune
             }
             // Persistent LP fixings may use only a cutoff that survives every later repair. Elsewhere a node whose
@@ -1901,6 +1913,9 @@ internal class ResumableMinimize(
                 singleObj?.ascending ?: true, deferSimplex = deferSimplex)
             lpEngine.fixingCutoff = Double.NaN
             lpHints?.finishNode(lpEngine.cpAdapter.currentModel?.exactState)
+            trace?.node(state, "kind=lp-bound pruned=$pruned bounder=${lpEngine.observedPruneBounder()} " +
+                "lower=${lpEngine.lastPruneBound} cutoff=$lpBound incumbent=$effectiveBound " +
+                "x273=${observedBox?.min}:${observedBox?.max} weight=${objective.intCoefficientValues.getOrNull(273)}")
             // Fixings read the incumbent's own cutoff, so only a prune whose bound stays below that cutoff relies on
             // the gap; it and everything learned from it hold only for points below the recorded bound.
             val gap = params.optimalityGap

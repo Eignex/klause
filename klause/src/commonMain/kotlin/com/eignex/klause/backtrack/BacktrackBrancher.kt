@@ -164,6 +164,13 @@ internal class BacktrackBrancher(
         phase.onConflictTick()
     }
 
+    override fun onObservedLeafRefutation(explanation: com.eignex.klause.solver.search.SearchExplanation?) {
+        val trace = cascadeTrace ?: return
+        if (trace.observeNode()) {
+            trace.node(session.explanationState, "kind=leaf-infeasible explanation=${explanation?.let { it::class.simpleName }}")
+        }
+    }
+
     fun onCascadeConflict(conflict: PropagationResult.Unsat) {
         cascadeTrace?.firstConflict(session.explanationState, "cascade", "factors=${conflict.conflictFactors.joinToString(",")}")
         sink?.search?.observeFail()
