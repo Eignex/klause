@@ -1936,7 +1936,7 @@ class Portfolio(
 
 // The share of the time a run has left that its arms' next segments may take together; see `Portfolio.segmentToken`.
 private const val REMAINING_SHARE = 0.5
-private const val REPLAY_SELECTOR_DECISION_DEBIT = false
+private const val REPLAY_SELECTOR_DECISION_DEBIT = true
 
 private const val AUXILIARY_SEARCH_WORK_ALLOWANCES = 12
 private const val AUXILIARY_SEARCH_TIME_ALLOWANCES = 4
