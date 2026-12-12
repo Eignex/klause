@@ -136,7 +136,7 @@ internal class ArithmeticLearningTrace(
     private fun keepProofEvent(kind: String): Boolean = kind.startsWith("integer.seed-row") ||
         kind.startsWith("integer.pivot-row") || kind.startsWith("integer.derived") ||
         kind.startsWith("attachment.") || kind.startsWith("consumer.") ||
-        kind == "analysis.begin" || kind == "analysis.seed" ||
+        kind == "analysis.begin" || kind == "analysis.seed" || kind == "integer.effective-seed" ||
         kind == "analysis.mapped-target" || kind == "integer.eliminate" || kind == "integer.assertion" ||
         kind == "integer.fallback-target" || kind == "integer.native-target" || kind == "integer.stored"
 

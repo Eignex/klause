@@ -3,6 +3,7 @@ package com.eignex.klause.propagation
 import com.eignex.klause.factor.codec.FactorCodecs
 
 private const val WITHHOLD_X88_ROW = false
+private const val REPLAY_X88_ORIGINAL_SEED = false
 
 internal class SelectorRestartJournal {
     private val events = ArrayList<String>()
@@ -10,6 +11,7 @@ internal class SelectorRestartJournal {
     private var started = false
     private var matchedAttempt = false
     private var matchedAttachment = false
+    private var matchedArithmeticSeed = false
     private var proof: ArithmeticLearningTrace? = null
     var active = false
         private set
@@ -22,6 +24,16 @@ internal class SelectorRestartJournal {
         started = true
         active = true
         return true
+    }
+
+    fun arithmeticSeed(state: PropagationState, seed: Int, level: Int): Int {
+        val trace = proof ?: return seed
+        if (matchedArithmeticSeed || seed != 225 || level != 131) return seed
+        matchedArithmeticSeed = true
+        val chosen = if (REPLAY_X88_ORIGINAL_SEED) 35 else seed
+        trace.record("integer.effective-seed", chosen.toLong())
+        event("proof-seed-choice", state, "$seed|$chosen|$level")
+        return chosen
     }
 
     fun attempt(state: PropagationState, level: Int, variable: Int?, upper: Long?) {
@@ -61,6 +73,7 @@ internal class SelectorRestartJournal {
         val factors = captured.events.mapNotNull { event ->
             when (event.kind) {
                 "analysis.seed" -> event.data[0].toInt()
+                "integer.effective-seed" -> event.data[0].toInt()
                 "integer.eliminate" -> event.data[1].toInt()
                 else -> null
             }

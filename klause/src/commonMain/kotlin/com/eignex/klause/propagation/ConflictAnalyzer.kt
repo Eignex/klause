@@ -274,7 +274,9 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
                     lastResolvent = clauseResolvent
                     return it
                 }
-                IntegerConflictLearner(state).learn(seedFactorId, currentLevel, it)
+                val arithmeticSeed = state.selectorRestartJournal?.arithmeticSeed(state, seedFactorId, currentLevel)
+                    ?: seedFactorId
+                IntegerConflictLearner(state).learn(arithmeticSeed, currentLevel, it)
             }
             if (fallback !is AnalysisResult.Learned) {
                 state.arithmeticLearningTrace?.record("integer.decline.no-clausal-fallback")
