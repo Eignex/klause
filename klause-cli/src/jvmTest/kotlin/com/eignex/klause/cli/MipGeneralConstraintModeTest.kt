@@ -61,10 +61,33 @@ class MipGeneralConstraintModeTest {
         }
 
         val output = captureStdout {
-            assertEquals(0, runCli(arrayOf("--exact", "-p", "1", "-e", "cp", file.absolutePath)))
+            val options = arrayOf("--exact", "-p", "1", "-e", "cp", "--unbounded-int-hi", "0")
+            assertEquals(0, runCli(options + file.absolutePath))
         }
 
         assertTrue("s OPTIMUM FOUND" in output.lines(), output)
         assertTrue("o 1" in output.lines(), output)
+    }
+
+    @Test
+    fun `a numerical scalar extremum should retain a source accepted optimum`() {
+        val file = File.createTempFile("klause-extremum", ".lp").apply {
+            writeText(
+                """
+                Maximize m
+                Subject To
+                General Constraints
+                    m = MAX ( 1 )
+                End
+                """.trimIndent(),
+            )
+            deleteOnExit()
+        }
+
+        val output = captureStdout {
+            assertEquals(0, runCli(arrayOf("-p", "1", "-e", "cp", file.absolutePath)))
+        }
+
+        assertTrue("s OPTIMUM FOUND" in output.lines(), output)
     }
 }

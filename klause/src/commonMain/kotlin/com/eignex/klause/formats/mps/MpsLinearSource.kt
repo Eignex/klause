@@ -49,7 +49,8 @@ internal fun MpsModel.captureLinearSource(
 ): LinearSourceProblem? {
     if (cancellation()) return null
     val numbers = sourceNumbers()
-    val bounds = effectiveVariableBounds(policy, numbers, cancellation) ?: return null
+    val binaryNames = extensions?.general?.flatMapTo(HashSet()) { it.binaryColumns }.orEmpty()
+    val bounds = effectiveVariableBounds(policy, numbers, cancellation, binaryNames) ?: return null
     val magnitudes = policy.effectiveMpsMagnitudes()
     val infinite = magnitudes.infiniteBound.toBigFraction()
     val small = magnitudes.smallCoefficient.toBigFraction()
@@ -82,8 +83,7 @@ internal fun MpsModel.captureLinearSource(
     val declarations = ArrayList<LinearSourceVariable>(variables.size)
     val extensionRows = ArrayList<LinearSourceExtension>()
     val semiColumns = extensions?.semiColumns.orEmpty()
-    val binaryNames = extensions?.general.orEmpty().flatMapTo(HashSet()) { it.binaryColumns }
-    val binaryColumns = HashSet<Int>()
+    val binaryColumns = binaryNames.takeIf { it.isNotEmpty() }?.let { HashSet<Int>(it.size) }
     for ((index, variable) in variables.withIndex()) {
         cancellation.charge(1L)
         if (cancellation()) return null
@@ -97,7 +97,7 @@ internal fun MpsModel.captureLinearSource(
                 if (variable.name in semiColumns) {
                     throw MpsLoweringException("a logical operand cannot be semi-continuous")
                 }
-                binaryColumns += index
+                checkNotNull(binaryColumns).add(index)
                 declaration.copy(integer = true,
                     lower = maxOf(lowerValue ?: SemanticRational.ZERO, SemanticRational.ZERO),
                     upper = minOf(upperValue ?: SemanticRational.ONE, SemanticRational.ONE))
@@ -145,7 +145,7 @@ internal fun MpsModel.captureLinearSource(
     }
     if (cancellation()) return null
     if (!captureExtensions(extensionRows, cancellation)) return null
-    return LinearSourceProblem(declarations, rows, objective, policy, binaryColumns, extensionRows)
+    return LinearSourceProblem(declarations, rows, objective, policy, binaryColumns.orEmpty(), extensionRows)
         .takeUnless { cancellation() }
 }
 

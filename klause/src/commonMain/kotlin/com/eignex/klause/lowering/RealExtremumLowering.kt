@@ -7,6 +7,8 @@ import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Term
 import com.eignex.util.numbers.BigFraction
+import kotlin.math.nextDown
+import kotlin.math.nextUp
 
 internal data class ExtremumOperand(val term: Int, val negated: Boolean = false)
 
@@ -79,10 +81,24 @@ private fun extremumRow(
 ): ExactLinear {
     val shift = if (op == LinearOp.GE) slack.negated() else slack
     return if (operand == null) {
-        ExactLinear.of(intArrayOf(result), listOf(BigFraction.ONE), op, requireNotNull(value) + shift)
+        val side = requireNotNull(value) + shift
+        val bound = if (!slack.isZero && Term.isReal(result)) side.withinFloatSide(op) else side
+        ExactLinear.of(intArrayOf(result), listOf(BigFraction.ONE), op, bound)
     } else {
         ExactLinear.of(intArrayOf(result, operand.term),
             listOf(BigFraction.ONE, if (operand.negated) BigFraction.ONE else BigFraction.MINUS_ONE),
             op, shift)
     }
+}
+
+// A rounded scalar side may include an additional binary64 value just outside the original source band.
+private fun BigFraction.withinFloatSide(op: LinearOp): BigFraction {
+    val value = toDouble()
+    val rounded = BigFraction.ofDouble(value) ?: return this
+    val inner = when {
+        op == LinearOp.LE && rounded > this -> value.nextDown()
+        op == LinearOp.GE && rounded < this -> value.nextUp()
+        else -> value
+    }
+    return BigFraction.ofDouble(inner) ?: this
 }

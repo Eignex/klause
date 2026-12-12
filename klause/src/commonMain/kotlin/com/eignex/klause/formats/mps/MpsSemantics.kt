@@ -50,6 +50,7 @@ internal fun MpsModel.effectiveVariableBounds(
     policy: EffectiveSourceSemantics,
     numbers: MpsSourceNumbers?,
     cancellation: ExecutionControl,
+    binaryNames: Set<String>,
 ): List<Pair<MpsSourceNumber?, MpsSourceNumber?>>? {
     val bounds = ArrayList<Pair<MpsSourceNumber?, MpsSourceNumber?>>(variables.size)
     val infinite = policy.effectiveMpsMagnitudes().infiniteBound.toBigFraction()
@@ -63,7 +64,8 @@ internal fun MpsModel.effectiveVariableBounds(
         } else {
             variable.lower.toRowBoundSource() to variable.upper.toRowBoundSource()
         }
-        if (numbers?.explicitVariableRanges?.get(index) ?: (origin != MpsRangeOrigin.IMPLICIT)) {
+        val explicitRange = numbers?.explicitVariableRanges?.get(index) ?: (origin != MpsRangeOrigin.IMPLICIT)
+        if (explicitRange || variable.name in binaryNames) {
             bounds += original
             continue
         }
