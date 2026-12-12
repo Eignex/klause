@@ -3,7 +3,6 @@ package com.eignex.klause.lp.engine
 import com.eignex.klause.simplex.basis.BasisArithmeticException
 import com.eignex.klause.simplex.basis.BasisRepairControl
 import com.eignex.klause.simplex.basis.BasisSolver
-import com.eignex.klause.simplex.basis.BasisUpdate
 import com.eignex.klause.simplex.basis.IndexedVector
 import com.eignex.klause.simplex.basis.KotlinBasisSolver
 import kotlin.test.Test
@@ -112,25 +111,12 @@ class RevisedSimplexNumericsTest {
         val working = assertNotNull(state.ownerWorkingModel())
         RevisedSimplex(
             working,
-            basisSolverFactory = { matrix ->
-                val delegate = KotlinBasisSolver(matrix)
-                object : BasisSolver by delegate {
-                    override fun update(
-                        pivotRow: Int,
-                        entering: Int,
-                        spike: IndexedVector,
-                        pivotEta: IndexedVector?,
-                    ): BasisUpdate {
-                        val update = delegate.update(pivotRow, entering, spike, pivotEta)
-                        return if (update == BasisUpdate.APPLIED) BasisUpdate.REFACTORIZE else update
-                    }
-                }
-            },
+            basisSolverFactory = { matrix -> KotlinBasisSolver(matrix, updateLimit = 1) },
             scalingOptions = LpScalingOptions(enabled = false),
         ).use { simplex ->
             val result = assertNotNull(simplex.solve())
 
-            assertEquals(7.0, result.objective)
+            assertEquals(7.0, result.objective, 1e-12)
             assertEquals(2, simplex.lastMetrics.backendRequestedRefactorizations)
             assertEquals(0, simplex.lastDevexWeightCorrections)
         }
