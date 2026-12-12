@@ -108,9 +108,9 @@ zero feasibility tolerance, complete and mixed execution retain exact checks for
 independent components whose rows admit projection. Feasibility connectivity
 excludes the auxiliary objective definition. A refutation settles the conjunction,
 while component satisfaction leaves the unavailable remainder undecided. Positive
-tolerance requires source-wide coverage for a refutation. Before presolve, a constant
-row is checked at zero activity against its source tolerance. A side that excludes zero
-remains an explicit contradiction under the original guard.
+tolerance requires source-wide coverage for a refutation. With absolute tolerance
+alone, MPS source preparation checks a constant row at zero activity. A side that
+excludes zero remains an explicit contradiction under the original guard.
 Under positive tolerance, MPS takes
 [open linear branch-and-bound](18-linear-arithmetic.md#numerical-open-linear-search)
 when bound closure leaves an integer side open.
