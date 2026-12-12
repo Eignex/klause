@@ -2,13 +2,17 @@ package com.eignex.klause.portfolio
 
 import com.eignex.klause.backtrack.WitnessOrigin
 import com.eignex.klause.backtrack.WitnessOriginObserver
+import com.eignex.klause.propagation.SharedClause
 import com.eignex.klause.solver.result.MinimizeResult
 import com.eignex.klause.solver.search.AssembledSearchModel
 import com.eignex.klause.solver.search.SearchContext
 import com.eignex.klause.solver.search.SearchDecision
 
 // Retain feasibility slice boundaries and the first offer and check without walking or copying root state.
-internal class FirstOfferTrace(private val label: String) : WitnessOriginObserver {
+internal class FirstOfferTrace(
+    private val label: String,
+    private val frontier: ClauseFrontierTrace? = null,
+) : WitnessOriginObserver {
     private val slices = ArrayList<Slice>(MAX_SLICES)
     private var active: Slice? = null
     private var firstCandidate: MinimizeResult.WithSample? = null
@@ -28,6 +32,7 @@ internal class FirstOfferTrace(private val label: String) : WitnessOriginObserve
             return
         }
         active = Slice(segment, grant, prefix(work), opening).also { slices.add(it) }
+        frontier?.begin(slices.size)
     }
 
     override fun onAttempt(decision: SearchDecision, context: SearchContext) = Unit
@@ -56,10 +61,16 @@ internal class FirstOfferTrace(private val label: String) : WitnessOriginObserve
         active?.origin = origin
     }
 
-    fun imported(key: Long, origin: Int) {
+    fun draining(before: Long, after: Long, inspected: Int, work: Long) {
+        if (active == null) return
+        frontier?.drain(before, after, inspected, work, branches, branchHash)
+    }
+
+    fun imported(clause: SharedClause, origin: Int, index: Int) {
         if (active == null) return
         clauses++
-        clauseHash = mix(mix(clauseHash, key), origin.toLong())
+        clauseHash = mix(mix(clauseHash, clause.key), origin.toLong())
+        frontier?.imported(clause, origin, index)
     }
 
     fun offered(candidate: MinimizeResult.WithSample, work: Long) {
@@ -113,6 +124,7 @@ internal class FirstOfferTrace(private val label: String) : WitnessOriginObserve
             putPrefix(row + "Offer", slice.offer)
             putPrefix(row + "Check", slice.check)
         }
+        frontier?.let { putAll(it.stats()) }
     }
 
     private fun prefix(work: Long): Prefix = Prefix(work, branches, branchHash, clauses, clauseHash, models)

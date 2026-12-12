@@ -186,7 +186,7 @@ internal class BacktrackWorkerConfig(
         val sharing = HashSet<Contribution>()
         val firstOffer = if (objective != null && params.branchObserver == null && matchedPools?.clauses != null) {
             when (recipe.label) {
-                BacktrackArm.SatOptimized.label -> FirstOfferTrace("Sat")
+                BacktrackArm.SatOptimized.label -> FirstOfferTrace("Sat", ClauseFrontierTrace())
                 BacktrackArm.LpAggressive.label -> FirstOfferTrace("Lp")
                 else -> null
             }
