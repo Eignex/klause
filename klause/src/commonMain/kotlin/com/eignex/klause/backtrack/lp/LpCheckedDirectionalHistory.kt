@@ -37,6 +37,7 @@ internal class LpCheckedDirectionalHistory(
     private var scopeCutoff = Double.NaN
     private var cutoff = Double.NaN
     private var expectedFirst: SearchDecision? = null
+    private var expectedSideApplied = false
     private var proposedVariable: VarRef? = null
     private var expectedVariableAlternatives: List<SearchDecision>? = null
     private var traceOpening = false
@@ -118,9 +119,9 @@ internal class LpCheckedDirectionalHistory(
         expectedVariableAlternatives = null
         if (cancelled()) return
         if (decision === expected) {
-            report(if (apply) "SIDE_COMMIT_CHANGED" else "SIDE_COMMIT_WITHHELD")
-            println("c entered-side ${tracePoint()} apply=$apply $traceSideEvidence")
-            println("c entered-side-parent ${tracePoint()} apply=$apply $traceSideParent")
+            report(if (expectedSideApplied) "SIDE_COMMIT_CHANGED" else "SIDE_COMMIT_WITHHELD")
+            println("c entered-side ${tracePoint()} apply=$expectedSideApplied $traceSideEvidence")
+            println("c entered-side-parent ${tracePoint()} apply=$expectedSideApplied $traceSideParent")
         }
         if (variableAlternatives?.any { decision === it } == true) {
             report(if (apply && APPLY_VARIABLE) "VARIABLE_COMMIT_CHANGED" else "VARIABLE_COMMIT_WITHHELD")
@@ -277,8 +278,10 @@ internal class LpCheckedDirectionalHistory(
         traceSideEvidence = "variable=$variable ${history.traceEvidence(variable, ::tracePairDifference)}"
         traceSideParent = "variable=$variable split=${split.toLong()} ordinaryUp=$firstIsUp adviceUp=$preferUp " +
             "cutoff=$cutoff bound=${history.parentBound} ${traceCheckedParent(current)}"
-        expectedFirst = if (apply) second else first
-        return if (apply) listOf(second, first) else alternatives
+        val withhold = traceScope == 4L && history.traceVisit == 1242L && traceSideParent.hashCode() == 1607382053
+        expectedSideApplied = apply && !withhold
+        expectedFirst = if (expectedSideApplied) second else first
+        return if (expectedSideApplied) listOf(second, first) else alternatives
     }
 
     private fun side(variable: VarRef, decision: SearchDecision, split: Double): Boolean? =
