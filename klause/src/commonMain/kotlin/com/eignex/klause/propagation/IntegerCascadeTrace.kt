@@ -16,6 +16,12 @@ internal class IntegerCascadeTrace(private val work: () -> Long, private val emi
     private var firstOmitted = 0
     private var lastBounds: LongArray? = null
 
+    fun observesSelector(): Boolean = slices == 1 && firstLate != null
+
+    fun selector(state: PropagationState, detail: String) {
+        if (observesSelector()) recordFirst(state, "selector", detail)
+    }
+
     fun beginSlice() {
         recordingResumed = slices++ == 1
     }
