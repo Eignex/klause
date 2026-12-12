@@ -437,6 +437,11 @@ Rebinding publishes only complete seats and retains cumulative work, allocation
 and pivot spending. Changed layouts and incomplete imports use fresh continuation.
 Every returned point or conflict is verified against the current source authority
 and premises; retained feasibility supplies no prior proof package.
+For exact scoped feasibility, the existing complete tableau can try a compatible
+bound update before a floating re-solve, after the caller has checked its retained
+point. The attempt uses a portion of the remaining continuation grant. A current
+checked point or refutation can finish the query; an undecided attempt leaves the
+ordinary floating validation path available under the remaining allowance.
 
 The exact tableau stores `[A | I | b]`. Pivoted logical columns already contain
 `B^-1 I` and supply the Farkas multipliers, sharing storage with the constraint
