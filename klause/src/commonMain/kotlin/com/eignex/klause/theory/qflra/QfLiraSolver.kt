@@ -1823,7 +1823,9 @@ class ExactLiraSearchComponent internal constructor(
         val marginConflict = system.usesStrictMargin && result.lowerBound?.let { it >= BigFraction.ZERO } == true
         if (result.verdict == LpVerdict.INFEASIBLE || marginConflict) {
             val support = if (marginConflict) result.bound?.support else result.conflictSupport
+            openingPathTrace?.refutation(result, support, marginConflict, context.decisionLevel, bools, lp::boundPremise)
             val explanation = lp.explainConflict(support, context)
+            openingPathTrace?.explanation(explanation)
             smtStats?.observeConflict(explanation)
             outcome = ComponentCheck.Infeasible(explanation)
             LpClaim.CONTRADICTION.consumed(primaryLpObserver)
