@@ -615,7 +615,7 @@ class PresolveInvocationTest {
     }
 
     @Test
-    fun `SAT passes should skip database reads when entry accounting exhausts the allowance`() {
+    fun `SAT passes should skip database reads when entry sizing cannot fit`() {
         for (id in listOf("bve", "bce")) {
             for (lane in PresolveLane.entries) {
                 var reads = 0
@@ -644,7 +644,7 @@ class PresolveInvocationTest {
                 assertEquals(0, reads, "$id $lane")
                 val invocation = budget.invocations.single()
                 assertEquals(PresolveInvocationOutcome.INTERRUPTED, invocation.outcome)
-                assertEquals(84L, budget.spent())
+                assertEquals(0L, budget.spent())
                 assertEquals(budget.spent(), invocation.work)
             }
         }
