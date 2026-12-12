@@ -76,6 +76,16 @@ internal class LpDirectionalHistory(
 
     val retainedEntries: Int get() = gains.size + parentCount
 
+    val bilateralChallengerCheckWork: Long get() = 2L * gains.size
+
+    fun hasBilateralChallenger(baseline: VarRef, current: () -> Boolean): Boolean {
+        for ((variable, gain) in gains) {
+            if (!current()) return true
+            if (variable != baseline && gain.down.count > 0 && gain.up.count > 0) return true
+        }
+        return false
+    }
+
     val parentBound: Double get() = objective
 
     val hasReliableHistory: Boolean get() = reliableStamp >= 0L && stamp - reliableStamp <= maxAge

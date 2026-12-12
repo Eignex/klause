@@ -172,6 +172,18 @@ internal class LpCheckedDirectionalHistory(
             report("VARIABLE_INIT_BUDGET")
             return null
         }
+        val screen = history.bilateralChallengerCheckWork
+        if (screen < scan && screen <= allowance - scan - MIN_WORK - TARGET_WORK) {
+            charge(screen)
+            probeWork += screen
+            val hasChallenger = history.hasBilateralChallenger(baseline) { !engine.params.cancellation() }
+            if (engine.params.cancellation()) return null
+            if (!hasChallenger) {
+                reportCensus(baseline, null, screen, allowance)
+                report("VARIABLE_INIT_NO_BILATERAL_CHALLENGER")
+                return null
+            }
+        }
         charge(scan)
         probeWork += scan
         var fractional = false
