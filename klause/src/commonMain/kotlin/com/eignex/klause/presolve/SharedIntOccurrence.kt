@@ -32,9 +32,11 @@ class SharedIntOccurrence internal constructor(
     }
 
     // Specialize each complete integer row once in the factor order captured by this index.
-    internal fun integerRows(visit: () -> Unit): IndexedIntegerRows? {
+    internal fun integerRows(visit: () -> Unit): IndexedIntegerRows? = integerRows(null, visit)
+
+    internal fun integerRows(normalized: Array<Linear?>?, visit: () -> Unit): IndexedIntegerRows? {
         integerRows?.let { return it }
-        val rows = Array(sourceFactors.size) { id ->
+        val rows = normalized ?: Array(sourceFactors.size) { id ->
             visit()
             if (normalizedRowAt == null) {
                 sourceFactors[id].equivalentLinear(visit)?.takeIf { it.integerConstants != null }

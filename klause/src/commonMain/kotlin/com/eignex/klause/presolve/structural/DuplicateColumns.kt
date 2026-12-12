@@ -332,8 +332,16 @@ internal object DuplicateColumns {
             v !in objectiveIntVars && !ranges.hasHoles(v) &&
                 (sourceBounds == null || splitBoundsFit(sourceBounds, ranges, v))
         }
-        val occurrence = sharedIntOcc ?: SharedIntOccurrence.build(factors, eligible.size) { visit(scan) }
-        val indexed = occurrence.integerRows { visit(scan) } ?: return emptyMap()
+        val indexed = if (sharedIntOcc != null) {
+            sharedIntOcc.integerRows { visit(scan) }
+        } else {
+            val normalized = Array(factors.size) { id ->
+                visit(scan)
+                factors[id].equivalentLinear { visit(scan) }?.takeIf { it.integerConstants != null }
+            }
+            val occurrence = SharedIntOccurrence.build(factors, eligible.size) { visit(scan) }
+            occurrence.integerRows(normalized) { visit(scan) }
+        } ?: return emptyMap()
         for (id in factors.indices) {
             visit(scan)
             // Only integer [Linear] columns are aggregatable; a variable in any other factor — including a
