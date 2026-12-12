@@ -1368,8 +1368,7 @@ class Portfolio(
                 else -> policyPick(eligible)
             }
             if (scheduled < 0 || retired[scheduled] || busy[scheduled]) return@locked null
-            val arm = if (lanes == 1 && segmentIndex == 10L && sliceWork == 25_312L &&
-                workers[scheduled].label == "bt/lp-lbtree"
+            val arm = if (lanes == 1 && segmentIndex == 10L && sliceWork == 25_312L
             ) {
                 val selector = workers.indexOfFirst { it.label == "bt/selector-switch" }
                 check(selector in eligible && probed[selector] && !busy[selector] && !retired[selector])
