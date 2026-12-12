@@ -249,6 +249,7 @@ private inline fun PropagationState.tightenBoundImpl(
     }
     intDomains[v] = newDomain
     noteLearnedUse(currentFactor)
+    integerCascadeTrace?.pin(this, currentFactor, v, isMin, if (isMin) newDomain.min else newDomain.max)
     arithmeticLearningTrace?.pin(currentFactor, v, if (isMin) newDomain.min else newDomain.max,
         if (isMin) "lower" else "upper", currentLevel)
     intLevel[v] = maxOf(intLevel[v], currentLevel)
