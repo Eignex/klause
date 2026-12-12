@@ -10,6 +10,4 @@ internal class PortfolioStartup(
     val workLimit: Long,
     val decisionWorkLeft: () -> Long? = { null },
     val improve: (Sample?, ExecutionControl) -> MinimizeResult.WithSample?,
-) {
-    val sliceWork = (workLimit / 4L).coerceAtLeast(1L)
-}
+)
