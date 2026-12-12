@@ -3,7 +3,7 @@ package com.eignex.klause.propagation
 import com.eignex.klause.factor.codec.FactorCodecs
 
 private const val WITHHOLD_X88_ROW = false
-private const val REPLAY_X88_ORIGINAL_SEED = false
+private const val REPLAY_X88_ORIGINAL_SEED = true
 
 internal class SelectorRestartJournal {
     private val events = ArrayList<String>()
