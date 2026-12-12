@@ -21,32 +21,49 @@ Binary columns keep their exact two-value domain under either policy. LP
 row-scale metadata uses zero-based source row indices so repeated labels retain
 separate exponents.
 
-## Reading AMPL NL files
+LP and MPS capture SOS weights in ascending order, with unweighted MPS sets
+using member order. An SOS1 permits one
+nonzero member, and an SOS2 permits two adjacent nonzero members. The shared
+lowering selects a window and fixes its inactive members through indicators.
+Semi-continuous declarations use one selector to admit zero or activate the
+stated range. Source witnesses are checked in the original coordinates and omit
+selectors.
 
-`AmplNl.parse` captures ASCII NL models. The header partitions
-declaration-order coordinates by type. Bounds come from the variable and row
-bound records, and a row body or objective combines an expression graph with
-its sparse linear terms. Initial guesses, column counts and advisory suffixes
-are read without changing the model. The CLI uses ordinal column names and
-selects the reader by `.nl` or `--format nl`.
+General constraints in LP or the MPS `GENCONS` section can state a minimum,
+maximum, absolute value, one-norm, infinity norm, conjunction or disjunction. Extrema
+share the envelope and selector lowering used for real arithmetic. Conjunctions
+and disjunctions impose binary declarations and use exact integer relations.
+The extremum encoding accepts absolute feasibility tolerance.
+The one-norm sums exact auxiliary absolute values and applies absolute slack
+to the original sum relation.
 
-Affine sources use the linear source pipeline. Polynomial bodies, logical
-constraints, common expressions and complementarity use the canonical polynomial
-source. Polynomial execution requires zero feasibility tolerance. The reader
-reports binary NL, unsupported expression operations and unsupported suffixes
-as input errors.
+Piecewise-linear general constraints use one branch per segment and preserve
+extrapolation beyond the outer points. Repeated interior breakpoints admit each
+stated ordinate at the common input. Graphs with implicit extrapolation require
+distinct endpoints in the first and last pairs. An LP `Pwl` section states its
+outer slopes explicitly and admits steps at its outer breakpoints.
+
+General constraints with a zero or Euclidean norm, a polynomial, power,
+exponential, logarithmic, logistic or trigonometric function use the exact
+[real-function theory](19-nonlinear-arithmetic.md#transcendental-real-arithmetic).
+The shared function source retains the ordinary LP or MPS factor view. Zero
+norm counts nonzero coordinates. Euclidean norm enforces its squared equality
+and a nonnegative result. The CLI reports `UNKNOWN` under positive feasibility
+tolerance. Explicit requests for a piecewise function approximation are rejected.
 
 ## Reading MPS files
 
 `Mps.parse` reads the standard sections: `NAME`, `OBJSENSE`, `ROWS`, `COLUMNS`,
-`RHS`, `RANGES`, `BOUNDS`, `INDICATORS` and `ENDATA`. Fields are whitespace
+`RHS`, `RANGES`, `BOUNDS`, `INDICATORS`, `SOS`, `GENCONS`, `QUADOBJ`, `QMATRIX`, `QCMATRIX` and `ENDATA`. Fields are whitespace
 separated, so fixed-column files whose names contain spaces are not supported.
 Row types are `N`, `L`, `G` and `E`; the first `N` row is the objective and later
 free rows are ignored. `LAZYCONS` rows are ordinary constraints, `USERCUTS` are
 skipped, and anything after `ENDATA` is ignored.
 
 Columns between `'MARKER'` `INTORG` and `INTEND` lines are integers. `BOUNDS` accepts
-`UP`, `LO`, `FX`, `FR`, `MI`, `PL`, `BV`, `UI` and `LI`. `INDICATORS` lines read
+`UP`, `LO`, `FX`, `FR`, `MI`, `PL`, `BV`, `UI`, `LI`, `SC` and `SI`. The latter two
+declare semi-continuous and semi-integer ranges with an active lower bound of
+one when omitted. `INDICATORS` lines read
 `IF <row> <column> <0|1>`: the row holds when the integer column takes that value and
 is free at every other value of a wider column. The trigger must equal zero or one as
 an exact rational, and a continuous column is malformed.
@@ -60,6 +77,30 @@ coefficient sum or indeterminate range raises
 `MpsFormatException` in this mode. A literal coefficient must project to a finite
 binary64 value. A bound or row side may exceed binary64 and project to an infinity
 marker.
+
+`QUADOBJ` describes one triangle of the objective matrix, while `QMATRIX`
+requires both sides of each off-diagonal entry. Both sections apply a factor of
+one half to the matrix form. `QCMATRIX` names a constraint and requires a symmetric
+matrix with no half multiplier. Constraint magnitude thresholds apply to each
+combined algebraic coefficient. The quadratic expression is added to the linear
+row in `COLUMNS`. `MpsModel.toProblem` links shared product coordinates to their
+operands through the polynomial theory. The CLI runs quadratic models under
+`--exact` and reports `UNKNOWN` under positive feasibility tolerance.
+
+## Reading AMPL NL files
+
+`AmplNl.parse` captures ASCII NL models. The header partitions
+declaration-order coordinates by type. Bounds come from the variable and row
+bound records, and a row body or objective combines an expression graph with
+its sparse linear terms. Initial guesses, column counts and advisory suffixes
+are read without changing the model. The CLI uses ordinal column names and
+selects the reader by `.nl` or `--format nl`.
+
+Affine sources use the linear source pipeline. Polynomial bodies, logical
+constraints, common expressions and complementarity use the canonical polynomial
+source. Polynomial execution requires zero feasibility tolerance. The CLI uses
+the shared typed optimization results for polynomial objectives. Binary NL,
+unsupported expression operations and unsupported suffixes are input errors.
 
 ## Declared policy
 

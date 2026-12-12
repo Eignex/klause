@@ -1,7 +1,21 @@
 package com.eignex.klause.formats.lp
 
+import com.eignex.klause.formats.MipFunctionKind
+import com.eignex.klause.formats.MipFunctionalConstraint
+import com.eignex.klause.formats.MipGeneralArgument
+import com.eignex.klause.formats.MipGeneralConstraint
+import com.eignex.klause.formats.MipGeneralRelation
+import com.eignex.klause.formats.MipGeneralType
+import com.eignex.klause.formats.MipOrderedSet
+import com.eignex.klause.formats.MipPiecewiseLinear
+import com.eignex.klause.formats.mipFunctionKind
+import com.eignex.klause.formats.mipFunctionalNorm
+import com.eignex.klause.formats.mipPolynomialDegree
 import com.eignex.klause.formats.unsignedDecimalFraction
+import com.eignex.klause.formats.validateMipFunctionBase
+import com.eignex.klause.formats.validateMipFunctionMode
 import com.eignex.klause.ir.EffectiveSourceSemantics
+import com.eignex.klause.ir.LinearSourceExtension
 import com.eignex.klause.ir.LinearSourceIndicator
 import com.eignex.klause.ir.LinearSourceObjective
 import com.eignex.klause.ir.LinearSourceProblem
@@ -10,7 +24,10 @@ import com.eignex.klause.ir.LinearSourceTerm
 import com.eignex.klause.ir.LinearSourceVariable
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.SemanticRational
+import com.eignex.util.numbers.BIG_ONE
+import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigFraction
+import com.eignex.util.numbers.BigInt
 
 private enum class Section(vararg val headers: String) {
     MINIMIZE("minimize", "minimum", "min"),
@@ -20,11 +37,14 @@ private enum class Section(vararg val headers: String) {
     BOUNDS("bounds", "bound"),
     GENERAL("general", "generals", "gen", "integer", "integers"),
     BINARY("binary", "binaries", "bin"),
+    SEMI("semi - continuous", "semicontinuous", "semis", "semi"),
+    SOS("sos"),
+    GENERAL_CONSTRAINTS("general constraints", "general constraint", "gencons", "g.c."),
+    PWL("pwl"),
     END("end"),
     UNSUPPORTED(
-        "semi - continuous", "semicontinuous", "semis", "semi", "sos", "general constraints",
-        "general constraint", "gencons", "g.c.", "pwlobj", "nonlinear objective",
-        "nonlinear constraints", "scenario", "scenarios", "pwl", "user cuts",
+        "pwlobj", "nonlinear objective",
+        "nonlinear constraints", "scenario", "scenarios", "user cuts",
     ),
 }
 
@@ -41,7 +61,7 @@ private fun LpToken?.sense(): Sense? = when (this?.text) {
     else -> null
 }
 
-private enum class ColumnType { DEFAULT, GENERAL, BINARY }
+private enum class ColumnType { DEFAULT, GENERAL, BINARY, SEMI }
 
 private class Column(val name: String, val index: Int) {
     var type = ColumnType.DEFAULT
@@ -63,7 +83,9 @@ private class Column(val name: String, val index: Int) {
     }
 
     fun declaration(semantics: EffectiveSourceSemantics): LinearSourceVariable {
-        if (type == ColumnType.GENERAL) guard?.error("indicator guard '$name' must be binary")
+        if (type == ColumnType.GENERAL || type == ColumnType.SEMI) {
+            guard?.error("indicator guard '$name' must be binary")
+        }
         if (binary) {
             return LinearSourceVariable(name, true,
                 (lower?.takeIf { it > BigFraction.ZERO } ?: BigFraction.ZERO).semantic(),
@@ -100,6 +122,9 @@ private class Affine {
 internal class LpReader(private val tokens: LpTokens, private val semantics: EffectiveSourceSemantics) {
     private val columns = LinkedHashMap<String, Column>()
     private val rows = ArrayList<LinearSourceRow>()
+    private val orderedSets = ArrayList<MipOrderedSet>()
+    private val generalConstraints = ArrayList<MipGeneralRelation>()
+    private val functionConstraints = ArrayList<MipFunctionalConstraint>()
     private val labels = ArrayList<String?>()
     private var objective: LinearSourceObjective? = null
     private var hasRowsSection = false
@@ -129,6 +154,10 @@ internal class LpReader(private val tokens: LpTokens, private val semantics: Eff
                 Section.BOUNDS -> readBounds()
                 Section.GENERAL -> readTypes(ColumnType.GENERAL)
                 Section.BINARY -> readTypes(ColumnType.BINARY)
+                Section.SEMI -> readTypes(ColumnType.SEMI)
+                Section.SOS -> readOrderedSets()
+                Section.GENERAL_CONSTRAINTS -> readGeneralConstraints()
+                Section.PWL -> readPiecewiseSection()
                 Section.UNSUPPORTED -> start.error("unsupported LP section '${words.joinToString(" ")}'")
                 Section.END -> {
                     if (tokens.peek() != null) tokens.error("unexpected content after End")
@@ -137,9 +166,27 @@ internal class LpReader(private val tokens: LpTokens, private val semantics: Eff
             }
         }
         if (!hasRowsSection) tokens.error("missing LP constraints section")
-        val variables = columns.values.map { it.declaration(semantics) }
+        val extensions = ArrayList<LinearSourceExtension>()
+        applyBinaryTypes()
+        val variables = columns.values.map { column -> captureColumn(column, extensions) }
         val binaryColumns = columns.values.filter { it.binary }.mapTo(HashSet()) { it.index }
-        return LpModel(LinearSourceProblem(variables, rows, objective, semantics, binaryColumns), rowNames())
+        orderedSets.mapTo(extensions) { it.capture { name -> columns.getValue(name).index } }
+        generalConstraints.mapTo(extensions) { it.capture { name -> columns.getValue(name).index } }
+        val source = LinearSourceProblem(variables, rows, objective, semantics, binaryColumns, extensions)
+        return LpModel(source, rowNames(), functionConstraints.toList())
+    }
+
+    private fun captureColumn(column: Column, extensions: MutableList<LinearSourceExtension>): LinearSourceVariable {
+        val declaration = column.declaration(semantics)
+        if (column.type != ColumnType.SEMI) return declaration
+        val lower = declaration.lower
+        val upper = declaration.upper
+        if (lower == null || lower < SemanticRational.ZERO || (upper != null && upper < SemanticRational.ZERO)) {
+            tokens.error("invalid active bounds for semi-continuous column '${column.name}'")
+        }
+        if (lower == SemanticRational.ZERO) return declaration
+        extensions += LinearSourceExtension.SemiRange(column.index, lower, upper)
+        return declaration.copy(lower = SemanticRational.ZERO)
     }
 
     private fun header(): Pair<List<String>, Section>? {
@@ -294,6 +341,237 @@ internal class LpReader(private val tokens: LpTokens, private val semantics: Eff
         }
     }
 
+    private fun applyBinaryTypes() {
+        for (constraint in generalConstraints) {
+            for (name in constraint.binaryColumns) {
+                val column = columns.getValue(name)
+                if (column.type == ColumnType.SEMI) tokens.error("a logical operand cannot be semi-continuous")
+                column.type = ColumnType.BINARY
+            }
+        }
+    }
+
+    private fun readGeneralConstraints() {
+        while (moreInSection()) {
+            val start = requireNotNull(tokens.peek())
+            readLabel()
+            val attributes = readFunctionAttributes()
+            val result = readColumn()
+            expect("=")
+            val operation = tokens.take()
+            val kind = lpFunctionKind(operation)
+            if (kind != null) {
+                readFunction(result.name, operation, kind, attributes)
+                continue
+            }
+            if (attributes.isNotEmpty()) start.error("attributes require a function constraint")
+            if (operation.text.equals("PWL", ignoreCase = true)) {
+                generalConstraints += readPiecewise(result.name, operation)
+                continue
+            }
+            val type = generalType(operation)
+            expect("(")
+            val arguments = ArrayList<MipGeneralArgument>()
+            if (!tokens.accept(")")) {
+                do {
+                    val token = tokens.peek() ?: tokens.error("missing operand in general constraint")
+                    val argument = if (token.kind == LpTokenKind.NAME) {
+                        MipGeneralArgument.Column(readColumn().name)
+                    } else MipGeneralArgument.Constant(number())
+                    arguments.add(argument)
+                } while (tokens.accept(","))
+                expect(")")
+            }
+            if (tokens.peek()?.firstOnLine == false) tokens.error("unexpected field after general constraint")
+            val norm = mipFunctionalNorm(type, result.name, arguments, start::error)
+            if (norm == null) generalConstraints += MipGeneralConstraint(type, result.name, arguments, start::error)
+            else functionConstraints += norm
+        }
+    }
+
+    private fun readFunctionAttributes(): Map<String, BigFraction> {
+        if (!tokens.accept("(")) return emptyMap()
+        val attributes = HashMap<String, BigFraction>()
+        while (!tokens.accept(")")) {
+            val name = tokens.take()
+            val key = name.text.uppercase()
+            if (key !in FUNCTION_ATTRIBUTES) name.error("unsupported function attribute '${name.text}'")
+            expect("=")
+            val value = number(exact = true)
+            if (attributes.put(key, value) != null) name.error("duplicate function attribute '${name.text}'")
+        }
+        return attributes
+    }
+
+    private fun lpFunctionKind(operation: LpToken): MipFunctionKind? {
+        val name = operation.text.uppercase()
+        return if (name.startsWith("LOG_")) MipFunctionKind.LOGA else mipFunctionKind(name)
+    }
+
+    private fun readFunction(
+        result: String,
+        operation: LpToken,
+        kind: MipFunctionKind,
+        attributes: Map<String, BigFraction>,
+    ) {
+        attributes["FUNCNONLINEAR"]?.let { validateMipFunctionMode(it, operation::error) }
+        expect("(")
+        val constraint = when (kind) {
+            MipFunctionKind.POLY -> readPolynomialFunction(result, operation)
+            MipFunctionKind.EXPA -> {
+                val base = number(exact = true)
+                validateMipFunctionBase(base, logarithm = false, operation::error)
+                expect("^")
+                MipFunctionalConstraint.Univariate(kind, readColumn().name, result, base)
+            }
+
+            MipFunctionKind.POW -> {
+                val operand = readColumn()
+                expect("^")
+                MipFunctionalConstraint.Univariate(kind, operand.name, result, number(exact = true))
+            }
+
+            MipFunctionKind.LOGA -> {
+                val base = unsignedDecimalFraction(operation.text.uppercase().removePrefix("LOG_"))
+                    ?: operation.error("expected a logarithm base after LOG_")
+                validateMipFunctionBase(base, logarithm = true, operation::error)
+                MipFunctionalConstraint.Univariate(kind, readColumn().name, result, base)
+            }
+
+            else -> MipFunctionalConstraint.Univariate(kind, readColumn().name, result)
+        }
+        expect(")")
+        if (tokens.peek()?.firstOnLine == false) tokens.error("unexpected field after function constraint")
+        functionConstraints += constraint
+    }
+
+    private fun readPolynomialFunction(result: String, operation: LpToken): MipFunctionalConstraint.Univariate {
+        val polynomial = LinkedHashMap<BigInt, BigFraction>()
+        var input: String? = null
+        var first = true
+        while (tokens.peek()?.text != ")") {
+            val negative = when {
+                tokens.accept("-") -> true
+                tokens.accept("+") || first -> false
+                else -> tokens.error("expected a sign before an LP polynomial term")
+            }
+            first = false
+            val magnitude = if (tokens.peek()?.kind == LpTokenKind.NUMBER) numericValue(tokens.take(), exact = true)
+            else null
+            val operand = if (tokens.peek()?.kind == LpTokenKind.NAME) readColumn().name else null
+            if (operand != null && input != null && operand != input) operation.error("POLY requires one input column")
+            if (operand != null) input = operand
+            val degree = when {
+                operand == null -> BIG_ZERO
+                !tokens.accept("^") -> BIG_ONE
+                else -> mipPolynomialDegree(number(exact = true), operation::error)
+            }
+            val value = magnitude ?: if (operand != null) {
+                BigFraction.ONE
+            } else {
+                tokens.error("expected a polynomial term")
+            }
+            polynomial[degree] = (polynomial[degree] ?: BigFraction.ZERO) + if (negative) value.negated() else value
+        }
+        if (first) operation.error("POLY requires a polynomial expression")
+        return MipFunctionalConstraint.Univariate(MipFunctionKind.POLY, input, result, polynomial = polynomial)
+    }
+
+    private fun readPiecewiseSection() {
+        while (true) {
+            val start = tokens.peek() ?: break
+            val delimiter = tokens.peek(1)?.takeIf { it.line == start.line }?.text
+            if (delimiter != ":" && delimiter != "=" && header() != null) break
+            readLabel()
+            val result = readColumn()
+            expect("=")
+            val input = readColumn()
+            val left = number()
+            val points = readPiecewisePoints()
+            val right = number()
+            if (tokens.peek()?.firstOnLine == false) tokens.error("unexpected field after piecewise-linear graph")
+            generalConstraints += MipPiecewiseLinear(input.name, result.name, points, start::error, left to right)
+        }
+        if (header()?.second != Section.END) tokens.error("the LP piecewise-linear section must be last")
+    }
+
+    private fun readPiecewise(result: String, operation: LpToken): MipPiecewiseLinear {
+        expect("(")
+        val input = readColumn().name
+        expect(")")
+        expect(":")
+        val points = readPiecewisePoints()
+        if (tokens.peek()?.firstOnLine == false) tokens.error("unexpected field after piecewise-linear graph")
+        return MipPiecewiseLinear(input, result, points, operation::error)
+    }
+
+    private fun readPiecewisePoints(): List<Pair<BigFraction, BigFraction>> {
+        val points = ArrayList<Pair<BigFraction, BigFraction>>()
+        while (tokens.accept("(")) {
+            val x = number()
+            expect(",")
+            val y = number()
+            expect(")")
+            points += x to y
+        }
+        return points
+    }
+
+    private fun generalType(operation: LpToken): MipGeneralType {
+        val name = operation.text.uppercase()
+        if (name == "NORM") {
+            expect("(")
+            val order = tokens.take()
+            expect(")")
+            return when {
+                order.text == "0" -> MipGeneralType.ZERO_NORM
+                order.text == "2" -> MipGeneralType.EUCLIDEAN_NORM
+                order.text == "1" -> MipGeneralType.ONE_NORM
+                order.isInfinity() -> MipGeneralType.INFINITY_NORM
+                else -> order.error("supported norm orders are 0, 1, 2 and INF")
+            }
+        }
+        return MipGeneralType.entries.firstOrNull {
+            it.name == name && !it.name.endsWith("_NORM")
+        }
+            ?: operation.error("unsupported general constraint '${operation.text}'")
+    }
+
+    private fun expect(text: String) {
+        if (!tokens.accept(text)) tokens.error("expected '$text'")
+    }
+
+    private fun readOrderedSets() {
+        while (moreInSection()) {
+            val start = requireNotNull(tokens.peek())
+            val name = readLabel() ?: "SOS${orderedSets.size + 1}"
+            val type = tokens.take()
+            if (type.line != start.line) type.error("expected the ordered set type on the same line")
+            val adjacentPair = when (type.text.uppercase()) {
+                "S1" -> false
+                "S2" -> true
+                else -> type.error("expected S1 or S2")
+            }
+            requireOnLine(start.line)
+            if (!tokens.accept("::")) tokens.error("expected '::' after the ordered set type")
+            val members = ArrayList<Pair<String, BigFraction>>()
+            while (moreInSection() && !startsOrderedSet()) {
+                val column = readColumn()
+                if (!tokens.accept(":")) tokens.error("expected a weight for '${column.name}'")
+                val weight = number(exact = true)
+                members += column.name to weight
+            }
+            orderedSets += MipOrderedSet(name, adjacentPair, members, start::error)
+        }
+    }
+
+    private fun startsOrderedSet(): Boolean {
+        if (tokens.peek()?.firstOnLine != true) return false
+        val offset = if (tokens.peek(1)?.text == ":") 2 else 0
+        val type = tokens.peek(offset)?.text?.uppercase()
+        return (type == "S1" || type == "S2") && tokens.peek(offset + 1)?.text == "::"
+    }
+
     private fun readTypes(type: ColumnType) {
         while (moreInSection()) readColumn().type = type
     }
@@ -345,6 +623,10 @@ internal class LpReader(private val tokens: LpTokens, private val semantics: Eff
         if (sense != Sense.GE) column.recordUpper(endpoint.value)
     }
 
+    private fun requireOnLine(line: Int) {
+        if (tokens.peek()?.line != line) tokens.error("incomplete ordered set record")
+    }
+
     private fun endOfLine(line: Int) {
         tokens.peek()?.takeIf { it.line == line }?.error("unexpected '${tokens.peek()?.text}' at end of record")
     }
@@ -379,3 +661,6 @@ private fun LpToken.isInfinity(): Boolean =
     text.equals("inf", ignoreCase = true) || text.equals("infinity", ignoreCase = true)
 
 private fun BigFraction.semantic(): SemanticRational = SemanticRational.of(num, den)
+
+private val FUNCTION_ATTRIBUTES =
+    setOf("FUNCPIECES", "FUNCPIECELENGTH", "FUNCPIECEERROR", "FUNCPIECERATIO", "FUNCNONLINEAR")

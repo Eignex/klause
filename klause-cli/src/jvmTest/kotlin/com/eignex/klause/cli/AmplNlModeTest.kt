@@ -180,7 +180,7 @@ class AmplNlModeTest {
 
     @Test
     fun `native NL unboundedness should retain its verdict with a witness`() {
-        val protocol = LinearSourceOutput(format = SourceFormat.AMPL_NL)
+        val protocol = LinearSourceOutput(format = SourceFormat.AMPL_NL, analytic = true)
 
         val output = captureStdout {
             protocol.onSolution("v x0=0", objective = null)

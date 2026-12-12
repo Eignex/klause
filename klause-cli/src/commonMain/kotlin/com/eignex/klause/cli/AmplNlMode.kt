@@ -26,9 +26,10 @@ internal object AmplNlMode : CliMode {
             val overrides = common.sourceOverrides(amplNlSemantics)
             val model = openTextFile(path).useSource { AmplNl.parse(it, overrides) }
             val elapsed = start.elapsedNow().inWholeMilliseconds
-            common.sourceSemantics = model.source.semantics
+            val source = model.source
+            if (source !is LinearSourceProblem) describeSource(source.semantics, emptyList(), common, analytic = true)
             val settings = common.config.problemSettings()
-            return when (val source = model.source) {
+            return when (source) {
                 is LinearSourceProblem -> solveSource(source, emptyList(), common, elapsed)
 
                 is PolynomialRealProblem -> model.solvePolynomial(SourceAttachment(source, settings),

@@ -1,5 +1,6 @@
 package com.eignex.klause.cli
 
+import com.eignex.klause.ir.EffectiveSourceSemantics
 import com.eignex.klause.ir.LinearSourceProblem
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.SourceFormat
@@ -38,15 +39,8 @@ internal abstract class LinearSourceSession(private val format: SourceFormat) : 
         common: CommonOptions,
         elapsedMs: Long,
     ): Solvable {
-        common.sourceSemantics = source.semantics
-        println("c numericalSemantics=${linearNumericalSemantics(source.semantics)}")
-        println("c optimalityTolerance=${linearOptimalityTolerance(source.semantics)}")
-        val output = LinearSourceOutputState(
-            source.semantics.declared.undeclaredIntegers != source.semantics.effective.undeclaredIntegers ||
-                source.semantics.declared.undeclaredReals != source.semantics.effective.undeclaredReals,
-            rowNames,
-        )
-        state = output
+        describeSource(source.semantics, rowNames, common)
+        val output = state
         return linearSourceSolvable(
             SourceAttachment(source, common.config.problemSettings()),
             common,
@@ -58,12 +52,30 @@ internal abstract class LinearSourceSession(private val format: SourceFormat) : 
         )
     }
 
+    protected fun describeSource(
+        semantics: EffectiveSourceSemantics,
+        rowNames: List<String>,
+        common: CommonOptions,
+        analytic: Boolean = false,
+    ) {
+        common.sourceSemantics = semantics
+        println("c numericalSemantics=${linearNumericalSemantics(semantics)}")
+        println("c optimalityTolerance=${linearOptimalityTolerance(semantics)}")
+        state = LinearSourceOutputState(
+            semantics.declared.undeclaredIntegers != semantics.effective.undeclaredIntegers ||
+                semantics.declared.undeclaredReals != semantics.effective.undeclaredReals,
+            rowNames,
+            analytic,
+        )
+    }
+
     final override fun output(common: CommonOptions): OutputProtocol {
         val output = state
         return LinearSourceOutput(
             sourceWitness = { output.witness },
             effectiveDeclarations = output.effectiveDeclarations,
             rowNames = output.rowNames,
+            analytic = output.analytic,
             exactEnvelope = common.sourceOptions.linearToleranceEnvelope,
             format = format,
         )
@@ -73,6 +85,7 @@ internal abstract class LinearSourceSession(private val format: SourceFormat) : 
 private class LinearSourceOutputState(
     val effectiveDeclarations: Boolean = false,
     val rowNames: List<String> = emptyList(),
+    val analytic: Boolean = false,
 ) {
     var witness: LinearSourceWitness? = null
 }
@@ -92,6 +105,7 @@ internal class LinearSourceOutput(
     private val rowNames: List<String> = emptyList(),
     private val exactEnvelope: Boolean = false,
     private val format: SourceFormat = SourceFormat.MPS,
+    private val analytic: Boolean = false,
 ) : BufferedBestOutput() {
     private fun exactSourceWitness(): Boolean? = sourceWitness()?.exact
 
@@ -105,7 +119,7 @@ internal class LinearSourceOutput(
     private var bestObjective: Long? = null
     private var linearSource: LinearSourceOutcome? = null
     private var nativeOptimumExact = false
-    private var unattained: QuadraticOptimizationResult.UnattainedLimit? = null
+    private var quadratic: QuadraticOptimizationResult? = null
 
     override fun onLinearSourceResult(result: SourceExecutionResult) {
         val qualified = result.linearSource ?: return
@@ -120,20 +134,7 @@ internal class LinearSourceOutput(
     }
 
     override fun onQuadraticResult(rendered: String?, result: QuadraticOptimizationResult) {
-        if (format != SourceFormat.AMPL_NL) return
-        unattained = result as? QuadraticOptimizationResult.UnattainedLimit
-    }
-
-    private fun unattainedMetadata(): List<String>? = unattained?.let { result ->
-        val minimize = result.sense == ObjectiveSense.MINIMIZE
-        val status = if (minimize) "unattained-infimum" else "unattained-supremum"
-        val direction = if (minimize) "lower" else "upper"
-        listOf(
-            "optimizationStatus=$status",
-            "objectiveBoundDirection=$direction",
-            "objectiveBound=${formatArithmeticObjective(SourceValue.Algebraic(result.bound.value))}",
-            "objectiveBoundStrict=${result.bound.strict}",
-        )
+        quadratic = result
     }
 
     override fun onSolutionObjective(objective: Long?) {
@@ -202,7 +203,9 @@ internal class LinearSourceOutput(
 
         Verdict.UNSATISFIABLE -> "s UNSATISFIABLE"
 
-        Verdict.UNBOUNDED -> if (format == SourceFormat.AMPL_NL && best != null) "s UNBOUNDED" else "s UNKNOWN"
+        Verdict.UNBOUNDED -> if ((analytic || quadratic is QuadraticOptimizationResult.Unbounded) && best != null) {
+            "s UNBOUNDED"
+        } else "s UNKNOWN"
         Verdict.UNKNOWN -> "s UNKNOWN"
     }
 
@@ -224,7 +227,18 @@ internal class LinearSourceOutput(
     override fun keepStat(key: String): Boolean = true
 
     override fun completionMetadata(verdict: Verdict): List<String> {
-        unattainedMetadata()?.let { return it }
+        val result = quadratic
+        if (result is QuadraticOptimizationResult.UnattainedLimit) {
+            val minimize = result.sense == ObjectiveSense.MINIMIZE
+            val status = if (minimize) "unattained-infimum" else "unattained-supremum"
+            val direction = if (minimize) "lower" else "upper"
+            return listOf("optimizationStatus=$status", "objectiveBoundDirection=$direction",
+                "objectiveBound=${formatArithmeticObjective(SourceValue.Algebraic(result.bound.value))}",
+                "objectiveBoundStrict=${result.bound.strict}")
+        }
+        if (result is QuadraticOptimizationResult.Optimal && !result.gapClosed && best != null) {
+            return listOf("optimizationStatus=attained-optimum")
+        }
         linearSource?.let { source ->
             if (best == null) return emptyList()
             if (verdict == Verdict.OPTIMAL && source.conclusion == LinearSourceConclusion.OPTIMAL) {

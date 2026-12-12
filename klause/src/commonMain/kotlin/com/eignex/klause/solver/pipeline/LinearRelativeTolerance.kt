@@ -267,7 +267,8 @@ private class RelativeIntegerRows(
 
     fun finish(): LinearSourceProblem? = when {
         stop() -> null
-        changed -> LinearSourceProblem(columns, rows, source.objective, source.semantics, source.binaryColumns)
+        changed -> LinearSourceProblem(columns, rows, source.objective, source.semantics,
+            source.binaryColumns, source.extensions)
         else -> source
     }
 

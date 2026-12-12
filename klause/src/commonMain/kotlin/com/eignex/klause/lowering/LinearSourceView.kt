@@ -55,7 +55,8 @@ internal fun lowerLinearSource(
     val integralBounds = if (allowIntegralRealBounds) {
         source.integralRealBounds(stop) ?: return null
     } else arrayOfNulls(source.variableValues.size)
-    val floating = numerical && source.variableValues.none { it.integer } && integralBounds.all { it == null } &&
+    val floating = numerical && source.extensions.isEmpty() && source.variableValues.none { it.integer } &&
+        integralBounds.all { it == null } &&
         source.canProjectToDouble(stop)
     if (stop()) return null
     var integers = 0
@@ -72,8 +73,16 @@ internal fun lowerLinearSource(
         } else Term.ofRealVar(reals++)
         if (variable.integer) sourceIntegers += Term.intVar(columns[index]) else sourceReals += columns[index]
     }
+    var nextSelector = integers
+    var nextExtensionReal = reals
+    for (extension in source.extensions) {
+        stop.charge(1L)
+        if (stop()) return null
+        integers += extension.selectors
+        reals += extension.auxiliaryReals
+    }
     val lower = LongArray(integers)
-    val upper = LongArray(integers)
+    val upper = LongArray(integers) { if (it >= nextSelector) 1L else 0L }
     val openLower = Bits(integers)
     val openUpper = Bits(integers)
     val realLower = DoubleArray(reals) { Double.NEGATIVE_INFINITY }
@@ -166,6 +175,15 @@ internal fun lowerLinearSource(
             original.lower?.let { add(it.fraction(), LinearOp.GE) }
             original.upper?.let { add(it.fraction(), LinearOp.LE) }
         }
+    }
+    val extensionTolerance = source.extensions.takeIf { it.isNotEmpty() }?.let {
+        LinearExtensionTolerance(source.semantics.effective.feasibilityTolerance)
+    }
+    for (extension in source.extensions) {
+        if (!extension.lower(columns, factors, { nextSelector++ }, { nextExtensionReal++ },
+                checkNotNull(extensionTolerance), stop)
+        ) return null
+        if (source.semantics.relaxesFeasibility) exact = false
     }
     val constraintsExact = exact
     val constraintFactorCount = factors.size

@@ -1,0 +1,127 @@
+package com.eignex.klause.cli
+
+import java.io.File
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+
+class MipFunctionsModeTest {
+    @Test
+    fun `the LP polynomial should evaluate over the original operand`() {
+        val file = File.createTempFile("klause-function", ".lp").apply {
+            writeText(
+                """
+                Subject To
+                    y = 9
+                Bounds
+                    x = 2
+                General Constraints
+                    curve: ( FuncNonlinear=1 ) y = POLY ( 2 x ^ 2 + 1 )
+                End
+                """.trimIndent(),
+            )
+            deleteOnExit()
+        }
+
+        val output = captureStdout {
+            assertEquals(0, runCli(arrayOf("--exact", "-p", "1", "-e", "cp", file.absolutePath)))
+        }
+
+        assertTrue("s SATISFIABLE" in output.lines(), output)
+        assertTrue("v y=9 x=2" in output.lines(), output)
+    }
+
+    @Test
+    fun `the LP negative power should admit an arbitrarily small positive base`() {
+        val file = File.createTempFile("klause-function", ".lp").apply {
+            writeText(
+                """
+                Subject To
+                    y = 100000000000
+                Bounds
+                    x = 0.00000000001
+                General Constraints
+                    y = POW ( x ^ -1 )
+                End
+                """.trimIndent(),
+            )
+            deleteOnExit()
+        }
+
+        val output = captureStdout {
+            assertEquals(0, runCli(arrayOf("--exact", "-p", "1", "-e", "cp", file.absolutePath)))
+        }
+
+        assertTrue("s SATISFIABLE" in output.lines(), output)
+    }
+
+    @Test
+    fun `MPS function composition should retain quadratic optimization in source units`() {
+        val file = File.createTempFile("klause-function", ".mps").apply {
+            writeText(
+                """
+                NAME FUNCTION
+                OBJSENSE MAX
+                ROWS
+                 N OBJ
+                COLUMNS
+                 X OBJ 3
+                 Y OBJ 1
+                RHS
+                 RHS0 OBJ -5
+                BOUNDS
+                 FX B X 2
+                GENCONS
+                 POLY IDENTITY
+                    Options  0  0.01  0.001  -1  1
+                    X Y
+                    1 1
+                QUADOBJ
+                    X X 2
+                ENDATA
+                """.trimIndent(),
+            )
+            deleteOnExit()
+        }
+
+        val output = captureStdout {
+            assertEquals(0, runCli(arrayOf("--exact", "-p", "1", "-e", "cp", file.absolutePath)))
+        }
+
+        assertTrue("s OPTIMUM FOUND" in output.lines(), output)
+        assertTrue("o 17" in output.lines(), output)
+        assertTrue("v X=2 Y=2" in output.lines(), output)
+    }
+
+    @Test
+    fun `an MPS exponential should share its arguments with ordinary rows`() {
+        val file = File.createTempFile("klause-function", ".mps").apply {
+            writeText(
+                """
+                NAME FUNCTION
+                ROWS
+                 E INPUT
+                 E RESULT
+                COLUMNS
+                 X INPUT 1
+                 Y RESULT 1
+                RHS
+                 RHS0 INPUT 0 RESULT 1
+                GENCONS
+                 EXP EXAMPLE
+                    Options  0  0.01  0.001  -1  1
+                    X Y
+                ENDATA
+                """.trimIndent(),
+            )
+            deleteOnExit()
+        }
+
+        val output = captureStdout {
+            assertEquals(0, runCli(arrayOf("--exact", "-p", "1", "-e", "cp", file.absolutePath)))
+        }
+
+        assertTrue("s SATISFIABLE" in output.lines(), output)
+        assertTrue("v X=0 Y=1" in output.lines(), output)
+    }
+}
