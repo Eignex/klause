@@ -19,6 +19,7 @@ import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.bake
+import com.eignex.klause.solver.ResumableSearch
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.incumbent.Candidate
 import com.eignex.klause.solver.incumbent.Verification
@@ -89,7 +90,12 @@ internal class FiniteComponentIncumbent(
         return FiniteComponentOffer(point, started.elapsedNow())
     }
 
-    private class Partition(val blocks: List<IntArrayList>, val fixedBools: ByteArray, val dominant: Boolean)
+    private class Partition(
+        val blocks: List<IntArrayList>,
+        val fixedBools: ByteArray,
+        val dominant: Boolean,
+        val hasActiveBooleans: Boolean,
+    )
 
     private fun partition(width: Int, token: ExecutionControl): Partition? {
         val work = 2L * width + 2L * problem.numFactors + 2L * boolCount
@@ -102,6 +108,7 @@ internal class FiniteComponentIncumbent(
         }
         val connected = IntDisjointSet(width)
         val anchors = IntArray(problem.numFactors) { -1 }
+        var hasActiveBooleans = false
         for ((index, factor) in problem.factors.withIndex()) {
             val ints = factor.intVars
             val bools = factor.boolVars
@@ -110,6 +117,7 @@ internal class FiniteComponentIncumbent(
             var anchor = -1
             for (column in bools) {
                 if (fixedBools[column] != UNFIXED) continue
+                hasActiveBooleans = true
                 if (anchor < 0) anchor = column else connected.union(anchor, column)
             }
             for (column in ints) {
@@ -132,7 +140,7 @@ internal class FiniteComponentIncumbent(
         val dominant = if (factors.size < 2 || largest == null) false else {
             hasColumnMajority(largest.key, connected, factors, width, token) ?: return null
         }
-        return Partition(factors.values.toList(), fixedBools, dominant)
+        return Partition(factors.values.toList(), fixedBools, dominant, hasActiveBooleans)
     }
 
     private fun hasColumnMajority(
@@ -160,6 +168,7 @@ internal class FiniteComponentIncumbent(
     private fun complete(split: Partition, width: Int, token: ExecutionControl): Sample? {
         token.charge(3L * width)
         if (token()) return null
+        val retained = if (split.hasActiveBooleans) coverAndImprove(split, width, token) ?: return null else null
         val bools = BooleanArray(boolCount) { column ->
             val fixed = split.fixedBools[column]
             fixed == FIXED_TRUE || (fixed == UNFIXED && boolCosts.getOrElse(column) { 0L } < 0L)
@@ -172,18 +181,10 @@ internal class FiniteComponentIncumbent(
         var value = BigFraction.ofLong(objective.constant)
         for ((index, factors) in split.blocks.withIndex()) {
             val remaining = split.blocks.size - index
-            val block = restrict(factors, split.fixedBools, width, token) ?: return null
-            val localObjective = LinearObjective(
-                boolWeights = LongArray(block.bools.size) {
-                    val column = block.bools[it]
-                    if (split.fixedBools[column] != UNFIXED) 0L else boolCosts.getOrElse(column) { 0L }
-                },
-                intCoefficients = LongArray(block.ints.size) {
-                    val column = block.ints[it]
-                    if (problem.rootIntDomain(column).isFixed) 0L else intCosts.getOrElse(column) { 0L }
-                },
-            )
-            val point = bestPoint(block.model, localObjective, remaining, token) ?: return null
+            val saved = retained?.get(index)
+            val block = saved?.block ?: restrict(factors, split.fixedBools, width, token) ?: return null
+            val localObjective = saved?.objective ?: localObjective(block, split.fixedBools)
+            val point = saved?.point ?: bestPoint(block.model, localObjective, remaining, token) ?: return null
             token.charge(2L * (block.bools.size.toLong() + block.ints.size))
             if (token()) return null
             for ((local, column) in block.bools.withIndex()) {
@@ -200,7 +201,7 @@ internal class FiniteComponentIncumbent(
                 ints[column] = point.intValue(local)
             }
             value += localObjective.evaluateExact(point)
-            completed++
+            if (retained == null) completed++
         }
         token.charge(3L * width)
         if (token()) return null
@@ -216,6 +217,100 @@ internal class FiniteComponentIncumbent(
     }
 
     private class Block(val model: BakedProblem, val bools: IntArray, val ints: IntArray)
+
+    private fun localObjective(block: Block, fixedBools: ByteArray): LinearObjective = LinearObjective(
+        boolWeights = LongArray(block.bools.size) {
+            val column = block.bools[it]
+            if (fixedBools[column] != UNFIXED) 0L else boolCosts.getOrElse(column) { 0L }
+        },
+        intCoefficients = LongArray(block.ints.size) {
+            val column = block.ints[it]
+            if (problem.rootIntDomain(column).isFixed) 0L else intCosts.getOrElse(column) { 0L }
+        },
+    )
+
+    private class BlockPoint(val block: Block, val objective: LinearObjective, val point: Sample)
+
+    private class OpenBlock(
+        val block: Block,
+        val objective: LinearObjective,
+        val nodes: NodeBudget,
+        val search: ResumableSearch,
+    ) {
+        var point: Sample? = null
+    }
+
+    @Suppress("TooGenericExceptionCaught") // Each private search must close without hiding a primary failure.
+    private fun coverAndImprove(split: Partition, width: Int, token: ExecutionControl): List<BlockPoint>? {
+        token.charge(3L * split.blocks.size)
+        if (token()) return null
+        val nodes = NodeBudget(nodeAllowance)
+        val handles = ArrayList<OpenBlock>(split.blocks.size)
+        var primaryFailure: Throwable? = null
+        try {
+            for ((index, factors) in split.blocks.withIndex()) {
+                val remaining = split.blocks.size - index
+                val block = restrict(factors, split.fixedBools, width, token) ?: return null
+                val objective = localObjective(block, split.fixedBools)
+                val childNodes = nodes.trackedChild()
+                if (token() || !budget.payRootConstruction(block.model, token)) return null
+                val work = remainingSearchWork(token, remaining) / 2L
+                val decisions = nodes.decisionsLeft() / remaining
+                if (work <= 0L || decisions <= 0L || token()) return null
+                val search = openSearch(block.model, objective, childNodes, token)
+                val child = OpenBlock(block, objective, childNodes, search)
+                handles.add(child)
+                runBlock(child, work, decisions, token or ExecutionControl { child.point != null }, token)
+                if (child.point == null) return null
+                completed++
+            }
+            // Leave room for reconstructing and checking the point even if optional improvement stops at its limit.
+            val polish = budget.sliceWithoutStopObservation((token.admission?.quotaAvailable ?: 0L) / 2L) or token
+            val unfinished = handles.filterNot { it.search.isDone }
+            for ((index, child) in unfinished.withIndex()) {
+                val remaining = unfinished.size - index
+                val work = remainingSearchWork(polish, remaining)
+                val decisions = nodes.decisionsLeft() / remaining
+                if (work <= 0L || decisions <= 0L || polish()) break
+                runBlock(child, work, decisions, polish, token)
+            }
+            return handles.map { BlockPoint(it.block, it.objective, checkNotNull(it.point)) }
+        } catch (failure: Throwable) {
+            primaryFailure = failure
+            throw failure
+        } finally {
+            var failure = primaryFailure
+            for (child in handles.asReversed()) {
+                try {
+                    child.search.close()
+                } catch (closing: Throwable) {
+                    if (failure == null) failure = closing else if (failure !== closing) failure.addSuppressed(closing)
+                }
+            }
+            if (primaryFailure == null && failure != null) throw failure
+        }
+    }
+
+    private fun remainingSearchWork(token: ExecutionControl, remaining: Int): Long =
+        (token.admission?.quotaAvailable ?: 0L) / LP_WORK_PER_NODE / remaining
+
+    private fun runBlock(
+        child: OpenBlock,
+        work: Long,
+        decisions: Long,
+        stop: ExecutionControl,
+        token: ExecutionControl,
+    ) {
+        val beforeWork = child.search.work
+        val beforeNodes = child.nodes.spent
+        val sliceStop = stop or ExecutionControl { child.nodes.spent - beforeNodes >= decisions }
+        try {
+            val terminal = child.search.runSlice(sliceStop, Long.MAX_VALUE, work) { child.point = it.sample }
+            terminal?.assignment?.let { child.point = it }
+        } finally {
+            debitSearch((child.search.work - beforeWork).coerceAtLeast(0L), child.nodes.spent - beforeNodes, token)
+        }
+    }
 
     private fun restrict(factors: IntArrayList, fixedBools: ByteArray, width: Int, token: ExecutionControl): Block? {
         val work = 2L * width + factors.size
@@ -268,23 +363,35 @@ internal class FiniteComponentIncumbent(
     ): Sample? {
         val nodeShare = (nodeAllowance - usedNodes) / remainingBlocks
         if (nodeShare <= 0L || token() || !budget.payRootConstruction(model, token)) return null
-        val workShare = (token.admission?.quotaAvailable ?: return null) / LP_WORK_PER_NODE / remainingBlocks
+        val workShare = remainingSearchWork(token, remainingBlocks)
         if (workShare <= 0L || token()) return null
         val nodes = NodeBudget(nodeShare)
         var best: Sample? = null
-        val params = BacktrackParams(randomSeed = seed, nodeBudget = nodes,
-            lpPlan = LpPlan(bounding = true, sourcePreparation = lpSourcePreparation),
-            cancellation = token)
-        return BacktrackSolver(model, context).resumableWithDeferredPreparation(objective, params).use { search ->
+        return openSearch(model, objective, nodes, token).use { search ->
             try {
                 val terminal = search.runSlice(token, Long.MAX_VALUE, workShare) { best = it.sample }
                 terminal?.assignment ?: best
             } finally {
-                token.charge(saturatedMul(search.work, LP_WORK_PER_NODE))
-                usedNodes += nodes.spent
-                callerNodes?.allowance?.spendWork(nodes.spent)
+                debitSearch(search.work, nodes.spent, token)
             }
         }
+    }
+
+    private fun openSearch(
+        model: BakedProblem,
+        objective: LinearObjective,
+        nodes: NodeBudget,
+        token: ExecutionControl,
+    ): ResumableSearch {
+        val params = BacktrackParams(randomSeed = seed, nodeBudget = nodes,
+            lpPlan = LpPlan(bounding = true, sourcePreparation = lpSourcePreparation), cancellation = token)
+        return BacktrackSolver(model, context).resumableWithDeferredPreparation(objective, params)
+    }
+
+    private fun debitSearch(work: Long, nodes: Long, token: ExecutionControl) {
+        token.charge(saturatedMul(work, LP_WORK_PER_NODE))
+        usedNodes += nodes
+        callerNodes?.allowance?.spendWork(nodes)
     }
 
     private fun checkWorkingPoint(point: Sample, token: ExecutionControl): Boolean {
