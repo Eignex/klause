@@ -21,7 +21,8 @@ whole state is visible, so a segment without progress is evidence against its
 family; a backtrack worker can approach a proof while showing nothing, so its
 silence is not.  The policy first draws a family by Thompson sampling, so a
 family's share of time does not grow with its arm count, and then an arm of that
-family by discounted Thompson sampling over the arms' rewards. Family priors come
+family by discounted Thompson sampling over the arms' rewards. Each arm discounts
+success and failure evidence independently before adding the fixed prior. Family priors come
 from the model's class: complete search leads on pseudo-Boolean, continuous and
 open models, local search on finite-CP satisfaction, and clausal, mixed-integer and
 finite-CP optimization models start even. Priors stay fixed while evidence fades
@@ -77,6 +78,15 @@ pin. The conversion is not an elapsed-time guarantee: immutable domain construct
 non-interruptible factors, retained-level deductions or LP setup can overrun a
 slice. Local-search arms follow the
 [retained handle contract](13-neighborhoods.md#handles-and-exclusive-ownership).
+
+On a single lane with a solve-wide decision limit, an accepted objective improvement
+by a retained backtrack search reserves one continuation when decisions accounted for
+most of the productive slice's priced work. Its decisions per unit of work estimate the continuation's
+need at the next step of the work ladder. The discretionary share after the proof
+fraction caps that estimate. The existing probe, proof and preparation priorities
+still take precedence. A sibling that supports a local pause yields at the reserve
+boundary with its pending work intact. The solve-wide stop and decision ledger keep
+their ordinary meanings.
 
 An open-integer quadratic assertion can retain its exact completion at the
 asserted level. Resuming it completes the same assertion before a decision is

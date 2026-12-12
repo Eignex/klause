@@ -3,6 +3,7 @@ package com.eignex.klause.portfolio
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.backtrack.LS_INSTRUCTIONS_PER_WORK
+import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Factor
@@ -18,6 +19,7 @@ import com.eignex.klause.solver.ResumableSearch
 import com.eignex.klause.solver.ResumableSolve
 import com.eignex.klause.solver.ResumableSolver
 import com.eignex.klause.solver.Sample
+import com.eignex.klause.solver.SlicePausableSearch
 import com.eignex.klause.solver.SolveResult
 import com.eignex.klause.solver.StatelessSession
 import com.eignex.klause.solver.incumbent.IncumbentExchange
@@ -28,6 +30,7 @@ import com.eignex.klause.solver.result.LocalSearchStats
 import com.eignex.klause.solver.result.MinimizeResult
 import com.eignex.klause.solver.result.SolveStats
 import com.eignex.klause.solver.result.TerminationReason
+import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.kumulant.stat.summary.SumResult
 import kotlin.random.Random
@@ -75,6 +78,129 @@ class PortfolioWorkAccountingTest {
         assertEquals(9_000_000L, arm.lifecycle.activeNanos)
         assertEquals(mapOf("segments" to 1L, "offered" to 2L, "coalesced" to 1L,
             "checked" to 1L, "installed" to 1L), arm.sharing.incumbents.filterValues { it > 0L })
+    }
+
+    @Test
+    fun `a discretionary sibling resumes after yielding to the incumbent publisher`() {
+        val budget = NodeBudget(24L)
+        val point = Sample(BooleanArray(0), LongArray(0))
+        var improved = false
+        var finished = false
+        val sibling = object : SlicePausableSearch {
+            private var slices = 0
+            override var isDone = false
+                private set
+            override val stats = SolveStats.EMPTY
+
+            override fun runSliceWithPause(
+                global: ExecutionControl, sliceMillis: Long, sliceNodes: Long, pause: Cancellation,
+                onIncumbent: (MinimizeResult.WithSample) -> Unit,
+            ): MinimizeResult? {
+                when (++slices) {
+                    1 -> {
+                        budget.spend()
+                        onIncumbent(MinimizeResult.BestFound(point, 3.0, TerminationReason.BudgetExhausted))
+                    }
+                    2 -> {
+                        while (!global() && !pause.isCancelled()) budget.spend()
+                        if (global()) {
+                            isDone = true
+                            return MinimizeResult.Unknown(TerminationReason.Cancelled)
+                        }
+                    }
+                    else -> {
+                        assertTrue(improved)
+                        budget.spend()
+                        onIncumbent(MinimizeResult.BestFound(point, 0.0, TerminationReason.BudgetExhausted))
+                        finished = true
+                    }
+                }
+                return null
+            }
+        }
+        val publisher = object : SlicePausableSearch {
+            private var probed = false
+            override val isDone = false
+            override val stats = SolveStats.EMPTY
+            override var work = 0L
+
+            override fun runSliceWithPause(
+                global: ExecutionControl, sliceMillis: Long, sliceNodes: Long, pause: Cancellation,
+                onIncumbent: (MinimizeResult.WithSample) -> Unit,
+            ): MinimizeResult? {
+                if (!probed) {
+                    probed = true
+                    budget.spend()
+                    work++
+                    onIncumbent(MinimizeResult.BestFound(point, 2.0, TerminationReason.BudgetExhausted))
+                } else {
+                    repeat(7) {
+                        if (global()) return null
+                        budget.spend()
+                        work++
+                    }
+                    onIncumbent(MinimizeResult.BestFound(point, 1.0, TerminationReason.BudgetExhausted))
+                    improved = true
+                }
+                return null
+            }
+        }
+        val workers = listOf(trackingWorker("sibling", 0, sibling), trackingWorker("publisher", 1, publisher)).onEach {
+            it.restartingSearch = true
+        }
+        val result = Portfolio(workers, fixedBandit(2, arm = 0)).apply {
+            runTimeSource = TestTimeSource()
+            nodeBudget = budget
+        }.use { it.minimize(ExecutionControl { finished || budget.exhausted() }) }
+
+        assertEquals(0.0, assertIs<MinimizeResult.BestFound>(result).objective)
+        assertEquals(21L, budget.spent)
+    }
+
+    @Test
+    fun `a low decision publisher leaves decisions available to a productive sibling`() {
+        val budget = NodeBudget(100L)
+        val point = Sample(BooleanArray(0), LongArray(0))
+        var finished = false
+        val sibling = object : SlicePausableSearch {
+            private var probed = false
+            override val isDone = false
+            override val stats = SolveStats.EMPTY
+
+            override fun runSliceWithPause(
+                global: ExecutionControl, sliceMillis: Long, sliceNodes: Long, pause: Cancellation,
+                onIncumbent: (MinimizeResult.WithSample) -> Unit,
+            ): MinimizeResult? {
+                val objective = if (!probed) {
+                    probed = true
+                    budget.spend()
+                    3.0
+                } else {
+                    repeat(97) {
+                        if (global() || pause.isCancelled()) return null
+                        budget.spend()
+                    }
+                    finished = true
+                    1.0
+                }
+                onIncumbent(MinimizeResult.BestFound(point, objective, TerminationReason.BudgetExhausted))
+                return null
+            }
+        }
+        var publisherSlices = 0
+        val publisher = ScriptedSearch(offers = { it == 0 }, start = 3.0) {
+            budget.spend()
+            if (++publisherSlices > 1) finished = true
+        }
+        val workers = listOf(trackingWorker("sibling", 0, sibling), trackingWorker("publisher", 1, publisher)).onEach {
+            it.restartingSearch = true
+        }
+        val result = Portfolio(workers, fixedBandit(2, arm = 0)).apply {
+            runTimeSource = TestTimeSource()
+            nodeBudget = budget
+        }.use { it.minimize(ExecutionControl { finished || budget.exhausted() }) }
+
+        assertEquals(1.0, assertIs<MinimizeResult.BestFound>(result).objective)
     }
 
     @Test

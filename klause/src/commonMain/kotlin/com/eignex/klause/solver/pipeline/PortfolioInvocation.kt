@@ -132,6 +132,7 @@ internal class PortfolioInvocation(
         ).also {
             it.workerExitReporting = controls.onProgress != null
             it.invocationStarted = started
+            it.nodeBudget = controls.nodeBudget
             it.exactLinearObjective = objective
             it.evidenceVerification = evidence
             it.reserveBeforeIncumbentOnly = selected.reserveBeforeIncumbentOnly

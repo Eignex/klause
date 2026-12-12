@@ -2,6 +2,7 @@
 
 package com.eignex.klause.portfolio
 
+import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.ir.EffectiveSourceSemantics
 import com.eignex.klause.solver.GapBoundedSearch
 import com.eignex.klause.solver.IncumbentBootstrapSearch
@@ -13,6 +14,7 @@ import com.eignex.klause.solver.ResumableSearch
 import com.eignex.klause.solver.ResumableSolve
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.SearchInitializationCancelled
+import com.eignex.klause.solver.SlicePausableSearch
 import com.eignex.klause.solver.SliceWorkAccounting
 import com.eignex.klause.solver.SolveResult
 import com.eignex.klause.solver.incumbent.Candidate
@@ -32,6 +34,7 @@ import com.eignex.klause.solver.result.SolveStats
 import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.solver.result.UnsoundnessException
 import com.eignex.klause.solver.withSourceSemantics
+import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.withStopFlag
 import com.eignex.kumulant.bandit.UnivariateBandit
@@ -40,6 +43,7 @@ import com.eignex.util.concurrent.parallelRun
 import com.eignex.util.numbers.saturatedAdd
 import kotlin.concurrent.atomics.AtomicBoolean
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
+import kotlin.math.ceil
 import kotlin.random.Random
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
@@ -143,6 +147,7 @@ class Portfolio(
     internal var runTimeSource: TimeSource.WithComparableMarks = TimeSource.Monotonic
     internal var workerExitReporting: Boolean = onProgress != null
     internal var invocationStarted: TimeMark? = null
+    internal var nodeBudget: NodeBudget? = null
     internal var reserveBeforeIncumbentOnly: Boolean = false
     internal var disjointBooleanProof: Boolean = false
     internal var disjointBooleanProbe: Boolean = false
@@ -530,7 +535,7 @@ class Portfolio(
             }
             claim.improved = true
             if (before != null) {
-                run.recordAcceptedImprovement()
+                run.recordAcceptedImprovement(claim)
                 if (claim.hadIncumbent || run.pricesAcceptedGains) {
                     val reward = incumbents.gain(before.objective, candidate.objective)
                     run.recordAcceptedGain(claim.arm, reward)
@@ -628,14 +633,18 @@ class Portfolio(
                     worker.withPublicationBatch(run.token) {
                         val millis = remainingMillis(armToken)
                         offeredMillis = millis
-                        if (worker.acceptsInstructionBudget && handle is InstructionSlicedSearch) {
-                            handle.runScheduledSlice(
-                                run.token, millis, instructionsOf(claim), claim.handleNodes, lsInstructionsPerWork,
-                            ) {
+                        val pausable = handle as? SlicePausableSearch
+                        val pause = pausable?.let { claim.decisionPause() }
+                        when {
+                            pause != null -> pausable.runSliceWithPause(run.token, millis, claim.handleNodes, pause) {
                                 accept(claim, it)
                             }
-                        } else {
-                            handle.runSlice(run.token, millis, claim.handleNodes) { accept(claim, it) }
+                            worker.acceptsInstructionBudget && handle is InstructionSlicedSearch -> {
+                                handle.runScheduledSlice(
+                                    run.token, millis, instructionsOf(claim), claim.handleNodes, lsInstructionsPerWork,
+                                ) { accept(claim, it) }
+                            }
+                            else -> handle.runSlice(run.token, millis, claim.handleNodes) { accept(claim, it) }
                         }
                     }
                 }
@@ -873,6 +882,15 @@ class Portfolio(
         return if (reason == null) Verification.Accepted(Candidate(sample, value)) else Verification.Rejected(reason)
     }
 
+    private data class DecisionContinuation(
+        val arm: Int,
+        val search: ResumableSearch,
+        val ceiling: Long,
+        val decisionsPerWork: Double,
+    ) {
+        fun decisionDemand(work: Long): Long = minOf(ceiling, ceil(work * decisionsPerWork).toLong())
+    }
+
     // A whole segment is the arm's share of the entire solve, run on a lane of its own until the run ends.
     private inner class Claim(
         val arm: Int,
@@ -883,9 +901,16 @@ class Portfolio(
         val probeFraction: Double = 1.0,
         val preparationRevisit: Boolean = false,
         val segment: Long = 0L,
+        private val decisionReserve: Long? = null,
     ) {
         // A negative allowance leaves the bound to the run's token.
         val handleNodes: Long get() = if (whole) -1L else sliceWork
+
+        fun decisionPause(): Cancellation? {
+            val reserve = decisionReserve ?: return null
+            val budget = checkNotNull(nodeBudget)
+            return Cancellation { budget.decisionsLeft() <= reserve }
+        }
 
         val started = runTimeSource.markNow()
 
@@ -899,6 +924,8 @@ class Portfolio(
         var initializationWork = 0L
         var selectedPhase = PortfolioPhase.FEASIBILITY
         var includesWorkRepayment = false
+        var decisionStart = 0L
+        var continuationCeiling = 0L
 
         fun verified(verdict: Verification<*, *>?) {
             if (verdict != null && verificationWork < Long.MAX_VALUE) verificationWork++
@@ -1098,8 +1125,25 @@ class Portfolio(
         private var incumbentElapsed: DoubleArray? = null
         private var cutoffElapsed: DoubleArray? = null
 
-        fun recordAcceptedImprovement() {
+        private val continuationBudget = nodeBudget.takeIf { lanes == 1 && diagnostics == null }
+        private var decisionContinuation: DecisionContinuation? = null
+
+        fun recordAcceptedImprovement(claim: Claim) {
             hasAcceptedImprovement = true
+            val budget = continuationBudget ?: return
+            decisionContinuation = null
+            claim.continuationCeiling = (budget.decisionsLeft() * (1.0 - improvementProofShare)).toLong()
+        }
+
+        private fun recordDecisionContinuation(claim: Claim, work: Long) {
+            if (claim.continuationCeiling <= 0L || work <= 0L || claim.fault != null) return
+            val worker = workers[claim.arm]
+            if (worker.family != ArmFamily.Backtrack || worker.auxiliaryProof) return
+            val search = handles[claim.arm] as? SlicePausableSearch ?: return
+            val decisions = checkNotNull(continuationBudget).spent - claim.decisionStart
+            if (search.isDone || decisions <= work - decisions) return
+            decisionContinuation = DecisionContinuation(claim.arm, search, claim.continuationCeiling,
+                decisions.toDouble() / work)
         }
 
         fun endFeasibilityCoverage() {
@@ -1247,7 +1291,7 @@ class Portfolio(
             }
             val owed = if (dedicated || earlyCore != null || probe != null) null
             else owedArm(eligible) ?: owedCompleteArm(eligible)
-            val arm = when {
+            val priority = when {
                 dedicated -> lane
 
                 earlyCore != null -> earlyCore
@@ -1258,9 +1302,17 @@ class Portfolio(
 
                 revisit != null -> revisit
 
-                else -> policyPick(eligible)
+                else -> priorityPick(eligible)
             }
+            val continuation = if (priority != null) null else decisionContinuation?.takeIf {
+                it.arm in eligible && !retired[it.arm] && !busy[it.arm] && handles[it.arm] === it.search
+            }
+            val resumptionWork = grow(sliceWork, maxSliceWork)
+            val reserve = continuation?.decisionDemand(resumptionWork)
+            val funded = reserve != null && checkNotNull(continuationBudget).decisionsLeft() <= reserve
+            val arm = priority ?: (if (funded) continuation.arm else null) ?: policyPick(eligible)
             if (arm < 0 || retired[arm] || busy[arm]) return@locked null
+            if (decisionContinuation?.arm == arm) decisionContinuation = null
             if (arm == numericalContinuationArm) {
                 numericalContinuationArm = null
                 numericalContinuationSatisfiedOrdinarily = !numericalContinuationOffered
@@ -1283,6 +1335,7 @@ class Portfolio(
             val ordinaryAllowance = when {
                 continuingCore -> maxOf(sliceWork, continuationWork)
                 baseAllowance -> baseSliceWork
+                funded -> resumptionWork
                 else -> sliceWork
             }
             val allowance = if (diagnostics == null) ordinaryAllowance else
@@ -1303,7 +1356,9 @@ class Portfolio(
                     available.filter { !workers[it].auxiliaryProof }, initialProbeWeights) else 1.0,
                 preparationRevisit = revisiting,
                 segment = segmentIndex++,
+                decisionReserve = reserve?.takeIf { arm != continuation.arm },
             ).also { claim ->
+                claim.decisionStart = continuationBudget?.spent ?: 0L
                 claim.selectedPhase = if (feasibilityComplete) PortfolioPhase.IMPROVEMENT
                 else PortfolioPhase.FEASIBILITY
                 diagnostics?.onEvent?.invoke(PortfolioEvent.Selected(claim.segment, arm, workers[arm].label,
@@ -1348,10 +1403,7 @@ class Portfolio(
             }
         }
 
-        // The free arm furthest below its owed share, else the policy's pick among free arms: a family first, so a
-        // family's share does not grow with its arm count, then an arm of that family. An LNS bootstrap competes
-        // within local search's feasibility share; a neighborhood needs an incumbent unless it is all that is left.
-        private fun policyPick(eligibleArms: List<Int>): Int {
+        private fun priorityPick(eligibleArms: List<Int>): Int? {
             owedArm(eligibleArms)?.let { return it }
             owedCompleteArm(eligibleArms)?.let { return it }
             val funded = fundedCore()
@@ -1385,6 +1437,10 @@ class Portfolio(
                 numericalContinuationOffered = true
                 return continuation
             }
+            return null
+        }
+
+        private fun policyPick(eligibleArms: List<Int>): Int {
             val free = eligibleArms.filter { !busy[it] && !retired[it] }
             if (free.isEmpty()) return -1
             val present = free.mapTo(LinkedHashSet()) { policyFamily(it) }
@@ -1554,6 +1610,7 @@ class Portfolio(
             contributions?.drain { kind, origin, amount ->
                 if (origin in workers.indices) ledgerFor(origin).credit(origin, kind.signal, amount)
             }
+            if (!failed) recordDecisionContinuation(claim, work)
             val paidWork = if (diagnostics == null) work else charge
             val credit = account.pendingCreditOf(arm)
             val earned = account.settle(arm, paidWork)
@@ -1653,6 +1710,7 @@ class Portfolio(
         fun retire(arm: Int, cause: String) {
             if (retired[arm]) return
             retired[arm] = true
+            if (decisionContinuation?.arm == arm) decisionContinuation = null
             lifecycle(arm, PortfolioLifecycleKind.RETIRED)
             emitExit(arm, cause)
             diagnostics?.onEvent?.invoke(PortfolioEvent.Retired(arm))

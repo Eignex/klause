@@ -9,12 +9,15 @@ import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.propagation.ClauseExchange
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.bake
+import com.eignex.klause.solver.SlicePausableSearch
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.result.MinimizeResult
+import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class ResumableMinimizeNodeSliceTest {
@@ -67,6 +70,23 @@ class ResumableMinimizeNodeSliceTest {
         search.use { it.runSlice(ExecutionControl.Never, sliceMillis = 60_000, sliceNodes = 8L) { } }
 
         assertEquals(listOf("end"), events)
+    }
+
+    @Test
+    fun `a local pause stops before the next shared decision`() {
+        val budget = NodeBudget(1_000L)
+        val search = BacktrackSolver(problem().bake()).resumable(
+            objective(), BacktrackParams(randomSeed = 0L, nodeBudget = budget),
+        )
+
+        assertIs<SlicePausableSearch>(search).use {
+            val result = it.runSliceWithPause(ExecutionControl.Never, 60_000L, 1_000L,
+                Cancellation { budget.spent >= 2L }) { }
+
+            assertNull(result)
+            assertEquals(2L, budget.spent)
+            assertIs<MinimizeResult.Optimal>(it.runSlice(ExecutionControl.Never, 60_000L, -1L) { })
+        }
     }
 
     @Test

@@ -1,6 +1,7 @@
 package com.eignex.klause.solver
 
 import com.eignex.klause.solver.result.MinimizeResult
+import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 
 @Suppress("TooGenericExceptionCaught") // The search failure remains primary when releasing ownership also fails.
@@ -94,8 +95,31 @@ private class OwnedInstructionSearch(private val instructionSource: InstructionS
     }
 }
 
-internal fun ownSearch(source: ResumableSearch, release: () -> Unit): ResumableSearch =
-    if (source is InstructionSlicedSearch) OwnedInstructionSearch(source, release) else OwnedSearch(source, release)
+private class OwnedPausableSearch(private val pausableSource: SlicePausableSearch, release: () -> Unit) :
+    OwnedSearch(pausableSource, release), SlicePausableSearch {
+    override fun runSlice(
+        global: ExecutionControl,
+        sliceMillis: Long,
+        sliceNodes: Long,
+        onIncumbent: (MinimizeResult.WithSample) -> Unit,
+    ): MinimizeResult? = super<OwnedSearch>.runSlice(global, sliceMillis, sliceNodes, onIncumbent)
+
+    override fun runSliceWithPause(
+        global: ExecutionControl,
+        sliceMillis: Long,
+        sliceNodes: Long,
+        pause: Cancellation,
+        onIncumbent: (MinimizeResult.WithSample) -> Unit,
+    ): MinimizeResult? = advance {
+        pausableSource.runSliceWithPause(global, sliceMillis, sliceNodes, pause, onIncumbent)
+    }
+}
+
+internal fun ownSearch(source: ResumableSearch, release: () -> Unit): ResumableSearch = when (source) {
+    is InstructionSlicedSearch -> OwnedInstructionSearch(source, release)
+    is SlicePausableSearch -> OwnedPausableSearch(source, release)
+    else -> OwnedSearch(source, release)
+}
 
 private open class OwnedSolve(protected val source: ResumableSolve, release: () -> Unit) : ResumableSolve by source {
     private val ownership = HandleOwnership<SolveResult>(source, release)

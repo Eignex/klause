@@ -5,6 +5,7 @@ import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.result.MinimizeResult
 import com.eignex.klause.solver.result.SolveStats
 import com.eignex.klause.solver.result.TerminationReason
+import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 import kotlin.coroutines.cancellation.CancellationException
@@ -67,6 +68,24 @@ interface ResumableSearch : AutoCloseable {
     val preparationPending: Boolean get() = false
 
     override fun close() {}
+}
+
+// A pause ends the current slice while preserving traversal and unfinished completions.
+internal interface SlicePausableSearch : ResumableSearch {
+    override fun runSlice(
+        global: ExecutionControl,
+        sliceMillis: Long,
+        sliceNodes: Long,
+        onIncumbent: (MinimizeResult.WithSample) -> Unit,
+    ): MinimizeResult? = runSliceWithPause(global, sliceMillis, sliceNodes, Cancellation.Never, onIncumbent)
+
+    fun runSliceWithPause(
+        global: ExecutionControl,
+        sliceMillis: Long,
+        sliceNodes: Long,
+        pause: Cancellation,
+        onIncumbent: (MinimizeResult.WithSample) -> Unit,
+    ): MinimizeResult?
 }
 
 internal interface ReseedGuard {

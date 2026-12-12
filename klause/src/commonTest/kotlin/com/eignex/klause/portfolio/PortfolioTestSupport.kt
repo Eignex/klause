@@ -14,12 +14,14 @@ import com.eignex.klause.solver.ResumableSearch
 import com.eignex.klause.solver.ResumableSolve
 import com.eignex.klause.solver.ResumableSolver
 import com.eignex.klause.solver.Sample
+import com.eignex.klause.solver.SlicePausableSearch
 import com.eignex.klause.solver.SolveResult
 import com.eignex.klause.solver.Solver
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.result.MinimizeResult
 import com.eignex.klause.solver.result.SolveStats
 import com.eignex.klause.solver.result.TerminationReason
+import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.kumulant.bandit.UnivariateBandit
 import com.eignex.kumulant.core.StatState
@@ -115,17 +117,19 @@ internal class ScriptedSearch(
     start: Double = 1_000.0,
     private val perSlice: Int = 1,
     private val onSlice: () -> Unit,
-) : ResumableSearch {
+) : SlicePausableSearch {
     private var spent = 0L
     private var slices = 0
     private var objective = start
 
-    override fun runSlice(
+    override fun runSliceWithPause(
         global: ExecutionControl,
         sliceMillis: Long,
         sliceNodes: Long,
+        pause: Cancellation,
         onIncumbent: (MinimizeResult.WithSample) -> Unit,
     ): MinimizeResult? {
+        if (pause.isCancelled()) return null
         onSlice()
         spent += if (sliceNodes < 0L) 1L else sliceNodes
         if (offers(slices++)) {
