@@ -54,6 +54,52 @@ class AmplNlModeTest {
     }
 
     @Test
+    fun `affine NL leaves should recover a point inside the original absolute bands`() {
+        val file = File.createTempFile("klause-nl", ".nl").apply {
+            writeText(
+                """
+                g3 1 1 0
+                 2 2 1 0 0
+                 0 0
+                 0 0
+                 0 0 0
+                 0 0 0 1
+                 0 1 0 0 0
+                 2 0
+                 0 0
+                 0 0 0 0 0
+                C0
+                n0
+                C1
+                n0
+                O0 0
+                n0
+                r
+                2 1.000000075
+                1 0.999999925
+                b
+                2 0
+                4 0
+                k1
+                2
+                J0 1
+                0 1
+                J1 1
+                0 1
+                """.trimIndent(),
+            )
+            deleteOnExit()
+        }
+
+        val output = captureStdout {
+            assertEquals(0, runCli(arrayOf("-p", "1", "-e", "cp", file.absolutePath)))
+        }
+
+        assertTrue("s OPTIMUM FOUND" in output.lines(), output)
+        assertTrue(output.lines().any { it.startsWith("v x0=") && it.endsWith(" x1=0") }, output)
+    }
+
+    @Test
     fun `a polynomial NL row and a logical row should share the same source coordinate`() {
         val file = File.createTempFile("klause-nl", ".nl").apply {
             writeText(
