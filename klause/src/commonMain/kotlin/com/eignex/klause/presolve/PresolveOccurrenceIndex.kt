@@ -1,8 +1,10 @@
 package com.eignex.klause.presolve
 
+import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.util.ScanMeter
 import com.eignex.util.collections.IntArrayList
+import com.eignex.util.collections.MutableIntObjectMap
 
 // The session owns the stable slots. Integer lists keep insertion order, and a dropped slot is skipped.
 internal class PresolveOccurrenceIndex(
@@ -18,6 +20,9 @@ internal class PresolveOccurrenceIndex(
     private var intUses: IntArray? = null
     private var boolUses: IntArray? = null
     private var boolRows: BooleanPresolveReaders? = null
+
+    // The slot changes only when its factor changes. Rebuilding the dense order preserves its classification.
+    private var classifiedRows: MutableIntObjectMap<Linear?>? = null
 
     init {
         recordLiveRows(visit)
@@ -35,7 +40,7 @@ internal class PresolveOccurrenceIndex(
         }
     }
 
-    fun dropped(factor: Factor, visit: (() -> Unit)? = null) {
+    fun dropped(id: Int, factor: Factor, visit: (() -> Unit)? = null) {
         denseInt = null
         intUses?.let { uses ->
             for (v in factor.intVars) {
@@ -49,6 +54,7 @@ internal class PresolveOccurrenceIndex(
                 uses[v]--
             }
         }
+        classifiedRows?.remove(id)
     }
 
     fun reseed() {
@@ -57,6 +63,7 @@ internal class PresolveOccurrenceIndex(
         intUses = null
         boolUses = null
         boolRows = null
+        classifiedRows = null
         recordLiveRows()
     }
 
@@ -130,16 +137,23 @@ internal class PresolveOccurrenceIndex(
     }
 
     // Both the pass input and this dense view visit live slots in stable order.
-    fun denseIntegers(): SharedIntOccurrence = checkNotNull(denseIntegers(null))
+    fun denseIntegers(liveFactors: Array<Factor>): SharedIntOccurrence =
+        checkNotNull(denseIntegers(liveFactors, null))
 
-    fun denseIntegers(scan: ScanMeter?): SharedIntOccurrence? {
+    fun denseIntegers(liveFactors: Array<Factor>, scan: ScanMeter?): SharedIntOccurrence? {
         denseInt?.let { return it }
-        if (scan?.visit(2L * factors.size + intRows.size + 1L) == false) return null
+        if (scan?.visit(2L * factors.size + intRows.size + 1L + liveFactors.size) == false) return null
         var next = 0
         val denseOf = IntArray(factors.size)
+        val stableOf = IntArray(liveFactors.size)
         for (i in factors.indices) {
             if (scan?.visit(1L) == false) return null
-            denseOf[i] = if (factors[i] == null) -1 else next++
+            if (factors[i] == null) {
+                denseOf[i] = -1
+            } else {
+                stableOf[next] = i
+                denseOf[i] = next++
+            }
         }
         val offsets = IntArray(intRows.size + 1)
         for (v in intRows.indices) {
@@ -165,7 +179,18 @@ internal class PresolveOccurrenceIndex(
             }
         }
         if (scan?.check() == false) return null
-        return SharedIntOccurrence(offsets, flat).also { denseInt = it }
+        val classified = classifiedRows ?: MutableIntObjectMap<Linear?>().also { classifiedRows = it }
+        return SharedIntOccurrence(offsets, flat, liveFactors) { dense, visit ->
+            val id = stableOf[dense]
+            val factor = liveFactors[dense]
+            if (classified.containsKey(id)) {
+                classified[id]
+            } else {
+                factor.equivalentLinear(visit)?.takeIf { it.integerConstants != null }.also {
+                    if (factors.getOrNull(id) === factor) classified.put(id, it)
+                }
+            }
+        }.also { denseInt = it }
     }
 }
 

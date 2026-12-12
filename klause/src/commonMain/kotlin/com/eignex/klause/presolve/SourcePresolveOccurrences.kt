@@ -21,7 +21,7 @@ internal class SourcePresolveOccurrences private constructor(
                 visit()
                 val slot = liveIds[position]
                 val removed = slots[slot] ?: continue
-                index.dropped(removed, visit)
+                index.dropped(slot, removed, visit)
                 slots[slot] = null
             }
             if (delta.droppedIndices.isNotEmpty()) {

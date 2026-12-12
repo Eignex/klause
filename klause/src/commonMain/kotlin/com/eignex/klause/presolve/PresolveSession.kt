@@ -218,7 +218,7 @@ internal class PresolveSession(
         if (!infeasible) snapshotFeasibleDomains()
         for (id in delta.droppedIds) {
             factors[id]?.let {
-                occurrences.dropped(it)
+                occurrences.dropped(id, it)
                 droppedFactorLog.add(it)
                 droppedIdLog.add(id)
                 liveFactorCount--
@@ -332,7 +332,7 @@ internal class PresolveSession(
         return input
     }
 
-    fun passOccurrence(): SharedIntOccurrence = occurrences.denseIntegers()
+    fun passOccurrence(): SharedIntOccurrence = occurrences.denseIntegers(passInput().factors)
 
     // Returns false iff this proved infeasibility.
     fun applyDelta(delta: PassDelta): Boolean {

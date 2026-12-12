@@ -19,7 +19,6 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.ScanMeter
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.LongArrayList
-import com.eignex.util.collections.MutableIntLongMap
 import com.eignex.util.numbers.addExactOrNull
 import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.compareTo
@@ -80,10 +79,11 @@ internal object DuplicateColumns {
     ): PassDelta {
         if (problem.numIntVars < 2 || !scan.check()) return PassDelta()
         val n = problem.numIntVars
+        val occurrence = sharedIntOcc?.takeIf { it.matches(problem.factors, n) { visit(scan) } }
         // A class collapses fully when the pass fires, so a new class can only form on a touched variable;
         // with none column-eligible the full scan would find only singletons.
-        if (incrementalTouchedVars != null && sharedIntOcc != null &&
-            !anyTouchedColumnEligible(incrementalTouchedVars, sharedIntOcc, problem, objectiveIntVars, scan)
+        if (incrementalTouchedVars != null && occurrence != null &&
+            !anyTouchedColumnEligible(incrementalTouchedVars, occurrence, problem, objectiveIntVars, scan)
         ) {
             return PassDelta()
         }
@@ -93,7 +93,7 @@ internal object DuplicateColumns {
             visit(scan)
             problem.rootIntDomain(it)
         }
-        val classes = duplicateClasses(problem, ColumnRanges.of(domains), objectiveIntVars, scan)
+        val classes = duplicateClasses(problem, ColumnRanges.of(domains), objectiveIntVars, scan, occurrence)
         val maxClassSize = classes.values.maxOfOrNull {
             visit(scan)
             it.size
@@ -311,74 +311,68 @@ internal object DuplicateColumns {
         return false
     }
 
+    private class ColumnSignature(private val rows: IntArray, private val coefficients: LongArray) {
+        override fun hashCode(): Int = 31 * rows.contentHashCode() + coefficients.contentHashCode()
+
+        override fun equals(other: Any?): Boolean = other is ColumnSignature &&
+            rows.contentEquals(other.rows) && coefficients.contentEquals(other.coefficients)
+    }
+
     private fun duplicateClasses(
         problem: Problem,
         ranges: ColumnRanges,
         objectiveIntVars: Set<Int>,
         scan: ScanMeter,
+        sharedIntOcc: SharedIntOccurrence? = null,
         sourceBounds: IntBounds? = null,
-    ): LinkedHashMap<List<Long>, IntArrayList> {
+    ): Map<ColumnSignature, IntArrayList> {
         val factors = problem.factors
         val eligible = BooleanArray(problem.numIntVars) { v ->
             visit(scan)
             v !in objectiveIntVars && !ranges.hasHoles(v) &&
                 (sourceBounds == null || splitBoundsFit(sourceBounds, ranges, v))
         }
-        for (f in factors) {
+        val indexed = if (sharedIntOcc != null) {
+            sharedIntOcc.integerRows { visit(scan) }
+        } else {
+            val normalized = Array(factors.size) { id ->
+                visit(scan)
+                factors[id].equivalentLinear { visit(scan) }?.takeIf { it.integerConstants != null }
+            }
+            val occurrence = SharedIntOccurrence.build(factors, eligible.size) { visit(scan) }
+            occurrence.integerRows(normalized) { visit(scan) }
+        } ?: return emptyMap()
+        for (id in factors.indices) {
             visit(scan)
             // Only integer [Linear] columns are aggregatable; a variable in any other factor — including a
             // continuous (real-bearing) Linear, whose reals the integer rewrite would drop — is ineligible.
-            if (f.equivalentLinear { visit(scan) }?.integerConstants != null) continue
-            for (v in f.intVars) {
+            if (indexed.rows[id] != null) continue
+            for (v in factors[id].intVars) {
                 visit(scan)
                 eligible[v] = false
             }
         }
-        val signatures = columnSignatures(factors, eligible.size, eligible, scan)
         // Ascending column order fixes tie-breaking between equivalent representatives.
-        val classes = LinkedHashMap<List<Long>, IntArrayList>()
-        for (v in signatures.indices) {
+        val classes = LinkedHashMap<ColumnSignature, IntArrayList>()
+        for (v in eligible.indices) {
             visit(scan)
-            val sig = signatures[v] ?: continue
-            for (entry in sig) visit(scan)
-            classes.getOrPut(sig) { IntArrayList() }.add(v)
+            if (!eligible[v]) continue
+            val size = indexed.readerCount(v)
+            if (size == 0) continue
+            val rows = IntArray(size)
+            val coefficients = LongArray(size)
+            var count = 0
+            indexed.forEach(v, { visit(scan) }) { id, coefficient ->
+                visit(scan)
+                rows[count] = id
+                coefficients[count++] = coefficient
+            }
+            if (count == 0) continue
+            val signature = if (count == size) ColumnSignature(rows, coefficients) else
+                ColumnSignature(rows.copyOf(count), coefficients.copyOf(count))
+            classes.getOrPut(signature) { IntArrayList() }.add(v)
         }
         return classes
-    }
-
-    // (factor id, coefficient) pairs sorted by factor id: equal signatures are duplicate columns.
-    // Ineligible variables get a null signature and never match.
-    private fun columnSignatures(
-        factors: Array<Factor>,
-        numIntVars: Int,
-        eligible: BooleanArray,
-        scan: ScanMeter,
-    ): Array<List<Long>?> {
-        val entries = Array(numIntVars) {
-            visit(scan)
-            if (eligible[it]) ArrayList<Long>() else null
-        }
-        factors.forEachIndexed { fid, factor ->
-            visit(scan)
-            val f = factor.equivalentLinear { visit(scan) } ?: return@forEachIndexed
-            val row = f.integerConstants ?: return@forEachIndexed
-            val coeffByVar = MutableIntLongMap(f.vars.size)
-            for (i in f.vars.indices) {
-                visit(scan)
-                coeffByVar.put(f.vars[i], row.coeff(i))
-            }
-            for (v in f.intVars) {
-                visit(scan)
-                entries[v]?.apply {
-                    add(fid.toLong())
-                    add(coeffByVar.getOrDefault(v, 0L))
-                }
-            }
-        }
-        return Array(numIntVars) {
-            visit(scan)
-            entries[it]?.takeIf { e -> e.isNotEmpty() }
-        }
     }
 
     private fun IntDomain.isContiguous(): Boolean = holeCount == 0L

@@ -56,7 +56,7 @@ internal object ComparisonClauseFold {
         val ranges = ColumnRanges.of(problem.rootIntDomainsInPlace)
         val substitutable =
             if (keepBinary) problem.substitutableColumns(ranges, objectiveIntVars, occurrences?.let {
-                { it.denseIntegers() }
+                { it.denseIntegers(problem.factors) }
             }) else null
         return foldAll(problem, ranges, objectiveBoolVars, cancellation, substitutable) {
             occurrences?.booleanUses() ?: booleanFactorUses(problem.numBoolVars, problem.factors.asList())
@@ -76,7 +76,7 @@ internal object ComparisonClauseFold {
         val ranges = ColumnRanges.of(problem.intBounds)
         val substitutable =
             if (keepBinary) problem.substitutableColumns(ranges, objectiveIntVars, occurrences?.let {
-                { it.denseIntegers(scan) ?: throw IndexInterrupted() }
+                { it.denseIntegers(problem.factors, scan) ?: throw IndexInterrupted() }
             }) else null
         try {
             foldAll(problem, ranges, objectiveBoolVars, cancellation, substitutable) {
