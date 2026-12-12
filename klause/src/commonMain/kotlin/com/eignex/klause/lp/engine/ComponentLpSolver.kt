@@ -4,6 +4,7 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.arrays.binarySearchInt
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntDisjointSet
+import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 
 // Blocks of columns coupled by shared rows solve as separate [LpModel]s and stitch into one full-model
@@ -930,6 +931,34 @@ internal class ComponentLpSolver(
             point[column] += isolatedValue(column) ?: return null
         }
         return checkedLpWitness(model, point)
+    }
+
+    internal fun checkedIntegralOptima(token: ExecutionControl): LongArray {
+        val counts = longArrayOf(parts.count { it.model.n > 0 }.toLong(), 0, 0, 0, 0)
+        if (isClosed || activeSolve != null || solvedExactState !== model.exactState || token()) return counts
+        val results = blockResults ?: return counts
+        val defaults = ReconstructionLimits()
+        var storage = defaults.maxAllocation
+        for (index in parts.indices) {
+            val part = parts[index]
+            if (part.model.n == 0) continue
+            val result = results[index]?.takeIf { it.optimal } ?: continue
+            counts[1]++
+            val work = minOf(token.admission?.quotaAvailable ?: 0L, defaults.maxWork)
+            if (work <= 0L || storage <= 0L || token()) return counts
+            val checked = reconstructCertificate(part.model, result.primal, result.duals, result.basis,
+                cancellation = token, limits = defaults.copy(maxWork = work, maxAllocation = storage))
+            token.charge(checked.metrics.work)
+            storage -= checked.metrics.allocation
+            if (token()) return counts
+            val witness = checked.witness ?: continue
+            if (witness.objective != checked.bound?.value) continue
+            counts[2]++
+            if (witness.primal.any { it.den != BIG_ONE }) continue
+            counts[3]++
+            counts[4] += part.model.n.toLong()
+        }
+        return counts
     }
 
     private fun currentAuthority(): Boolean = !isClosed && activeSolve == null && if (model.exactState != null) {

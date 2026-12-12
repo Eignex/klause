@@ -51,7 +51,7 @@ internal object SourceTopologySuite : BenchSuite {
     override fun plan(request: BenchRequest): List<BenchCase> {
         require(request.parameters.keys.all { it in setOf("cases", "preparation") })
         val preparation = request.parameters["preparation"] ?: "none"
-        require(preparation in setOf("none", "exact", "numerical"))
+        require(preparation in setOf("none", "exact", "numerical", "exact-optima"))
         val cases = BenchProtocol.json.decodeFromString<List<BenchCase>>(request.parameters.getValue("cases"))
         require(cases.isNotEmpty() && cases.map { it.id }.distinct().size == cases.size)
         return cases.map { case ->
@@ -71,7 +71,7 @@ internal object SourceTopologySuite : BenchSuite {
         val packed = requireNotNull(input.sha256)
         val name = case.attributes.getValue("problem")
         val preparation = case.parameters.getValue("preparation")
-        val overrides = if (preparation == "exact") {
+        val overrides = if (preparation == "exact" || preparation == "exact-optima") {
             SemanticOverrides(feasibilityTolerance = SourceTolerance(), optimalityTolerance = OptimalityTolerance())
         } else SemanticOverrides()
         LabInputs.verify(case, context, cacheDirectory = null)
@@ -83,7 +83,8 @@ internal object SourceTopologySuite : BenchSuite {
             val raw = MpsPackedComponentCensus.shape(parsed, name, packed, plain)
             if (preparation == "none") raw else buildJsonObject {
                 raw.forEach { (key, value) -> put(key, value) }
-                put("prepared", preparedShape(parsed, numerical = preparation == "numerical"))
+                put("prepared", preparedShape(parsed, numerical = preparation == "numerical",
+                    integralOptima = preparation == "exact-optima"))
             }
         } catch (failure: Exception) {
             buildJsonObject {
@@ -98,7 +99,7 @@ internal object SourceTopologySuite : BenchSuite {
             artifacts = listOf(context.artifact("source-topology.json", "application/json")))
     }
 
-    private fun preparedShape(parsed: MpsModel, numerical: Boolean) = buildJsonObject {
+    private fun preparedShape(parsed: MpsModel, numerical: Boolean, integralOptima: Boolean) = buildJsonObject {
         val stop = ExecutionControl.after(20.seconds)
         val source = parsed.toLinearSourceProblem(cancellation = stop)
         put("revision", Reports.readGitSha())
@@ -136,7 +137,26 @@ internal object SourceTopologySuite : BenchSuite {
             else -> "prepared"
         })
         if (preparation.presolve?.infeasible != true && !stop()) {
-            put("root", MpsLpAdmission.shape(preparation.problem, preparation.objective, false, stop))
+            val relaxation = MpsLpAdmission.rootRelaxation(preparation.problem, preparation.objective, false, stop)
+            put("root", MpsLpAdmission.shape(relaxation))
+            check(!integralOptima || !numerical)
+            if (integralOptima && preparation.problem.numRealVars == 0 && !stop()) {
+                val model = relaxation.javaClass.getMethod("getModel").invoke(relaxation)
+                val run = Class.forName("com.eignex.klause.lp.engine.IntegralComponentOptimumScreenKt")
+                    .methods.single { it.name.startsWith("screenIntegralComponentOptima") }
+                val before = budget.spent()
+                val grant = minOf(budget.remaining() / 8L, 32_000_000L)
+                val counts = run.invoke(null, model, budget.slice(grant) or stop) as LongArray
+                put("integralOptima", buildJsonObject {
+                    put("workOffered", grant)
+                    put("workUsed", budget.spent() - before)
+                    put("components", counts[0])
+                    put("floatComplete", counts[1])
+                    put("certifiedOptima", counts[2])
+                    put("integralOptima", counts[3])
+                    put("integralOptimaColumns", counts[4])
+                })
+            }
         }
     }
 }
