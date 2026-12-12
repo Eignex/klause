@@ -488,6 +488,10 @@ gains from checked numerical LP bounds at the parent and its immediate children.
 The history is scoped to the retained model, active rows, objective, cutoff and
 column mapping. Each directional estimate draws its two observations from
 separate parent snapshots.
+When consecutive paid side-initialization pairs with equal or adjacent
+floating bounds would reverse the ordinary side, the remaining LP allowance
+can verify their effective parent bounds and origins. Identical parents
+contribute only the earlier observation and keep the ordinary order.
 
 The ordinary variable supplies the reference score when both directions are
 reliable. An open candidate can replace it when its checked directional history
@@ -496,8 +500,9 @@ can fund a floating query for missing directions of an observed challenger. Its
 latest compatible gains bound the score any additional check can support, and
 the highest eligible prospect receives the query.
 The same allowance funds initialization of the ordinary variable's missing
-directions until the first actionable child-order recommendation. The lower
-predicted gain leads the adjacent pair around the LP point. The search runner
+directions until the first candidate would reverse the ordinary order.
+Discarding duplicate evidence at that decision also retires side initialization.
+The lower predicted gain leads the adjacent pair around the LP point. The search runner
 keeps both alternatives and records a changed choice with the first charged
 decision. Pooled point replay keeps precedence. `lp-directional-advice=false`
 pays for the same advice while keeping ordinary choices.
