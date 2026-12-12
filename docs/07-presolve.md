@@ -75,6 +75,14 @@ the whole relaxation under the source policy is published, as the
 and harvest continue after an inconclusive or exhausted query.
 [Wide-integer pre-bake bounds](08-presolve-reductions.md#pre-bake-lp-bounds) use a separate safety gate.
 
+After finite presolve reaches its fixpoint, exact optimization can pin independent blocks
+whose LP optimum is integral. A checked LP bound and point must attain the same
+objective value. The prepared finite model checks that the point is in its
+declared domains, carries the same objective coefficients and satisfies every
+factor reading the block without requiring a choice outside it. The pins keep the
+coordinate identities and one reachable optimum. Assembly, solving, checking
+and rebuilding share the presolve grant.
+
 The finite invocation carries its source-template policy through pre-bake LP checks,
 harvest and the consuming workers; disabling templates keeps those LP calls and their
 allowances but skips template capture and use. Harvest eagerly prepares compatible

@@ -4,6 +4,7 @@ import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.lp.bounding.LpPlan
 import com.eignex.klause.lp.bounding.admitsPresolveComponentProof
+import com.eignex.klause.lp.bounding.integralPresolveOptima
 import com.eignex.klause.lp.bounding.presolveComponentProof
 import com.eignex.klause.lp.engine.LpZeroObjectivePricing
 import com.eignex.klause.lp.relaxation.LpSourcePreparation
@@ -33,6 +34,9 @@ private const val MAX_PRESOLVE_HARVEST_ROUNDS = 4
 private const val MAX_PRE_PROBING_LP_WORK = 4_000_000L
 private const val MAX_FRUITLESS_PRE_BAKE_COLUMNS = 6
 private const val COMPONENT_PROOF_PASS = "presolve-component-proof"
+private const val COMPONENT_OPTIMA_PASS = "lp-component-optima"
+private const val COMPONENT_OPTIMA_ENTRY_WEIGHT = 10L
+private val componentOptimaGuarantees = TransformationGuarantees(true, true, true, false, false)
 
 /**
  * The outcome of [PresolvePipeline.run]: the transformed [problem], a [reconstruct] that lifts a solution
@@ -410,8 +414,15 @@ object PresolvePipeline {
         } else {
             reduced
         }
+        val optimized = if (!infeasible && !numericalLp && !context.solutionSetSensitive &&
+            PresolveTiming.MEDIUM in config.emphasis.timings
+        ) {
+            context.linearObjective?.let { objective ->
+                presolveBudget?.fixIntegralOptima(posted, objective, cancellation)
+            } ?: posted
+        } else posted
         if ((current === sourceProblem || onlyBaseBake) && sourceProblem === problem && !infeasible &&
-            posted === reduced
+            posted === reduced && optimized === posted
         ) {
             // The step-0 bake still ran; reporting its time keeps that cost from being misattributed to
             // the rest of the phase on a no-op presolve.
@@ -425,7 +436,8 @@ object PresolvePipeline {
 
         val passes = firedPasses.toList() +
             (if (!harvest.isEmpty) listOf("lp-harvest") else emptyList()) +
-            (if (posted !== reduced) listOf(PresolvePass.POST_DIFFERENCE_SYSTEM.id) else emptyList())
+            (if (posted !== reduced) listOf(PresolvePass.POST_DIFFERENCE_SYSTEM.id) else emptyList()) +
+            (if (optimized !== posted) listOf(COMPONENT_OPTIMA_PASS) else emptyList())
         val stats = PresolveStats(
             passes = passes,
             // Counted against the reduced problem: the appended system is redundant with the rows it
@@ -438,14 +450,59 @@ object PresolvePipeline {
             bakeElapsed = bakeElapsed,
         )
         if (posted !== current) mappings.add(SourceMapping(current, posted, TransformationGuarantees.IDENTITY))
+        if (optimized !== posted) mappings.add(SourceMapping(posted, optimized, componentOptimaGuarantees))
         val mapping = mappings.reduce { acc, next -> acc.then(next) }
         return PresolveOutcome(
-            posted,
-            { mapping.reconstructFrom(posted, it) },
+            optimized,
+            { mapping.reconstructFrom(optimized, it) },
             stats,
             changed = true,
-            objective = refit(currentObjective, posted),
+            objective = refit(currentObjective, optimized),
         ).also { it.mapping = mapping }
+    }
+}
+
+private fun PresolveBudget.fixIntegralOptima(
+    problem: BakedProblem,
+    objective: LinearObjective,
+    cancellation: ExecutionControl,
+): BakedProblem {
+    val offer = minOf(remaining() / 16L, 4_000_000L)
+    if (offer <= 0L || problem.numRealVars != 0 || problem.semantics.relaxesFeasibility ||
+        problem.intBounds.hasOpenSides
+    ) return problem
+    val token = sliceWithoutStopObservation(offer) or cancellation
+    token.charge(objective.intCoefficientValues.size.toLong())
+    if (token() || objective.intCoefficientValues.none { it != 0L }) return problem
+    var result = problem
+    return observe(COMPONENT_OPTIMA_PASS, PresolveLane.FINITE, { result.presolveSize() }, null) { invocation ->
+        if (token()) return@observe problem
+        val units = PresolveEntrySize(this).units(problem, token)
+        invocation.recordEntries(units)
+        token.charge(COMPONENT_OPTIMA_ENTRY_WEIGHT * units)
+        val fixings = integralPresolveOptima(problem, objective, token)
+        if (fixings.isEmpty() || token()) return@observe problem
+        token.charge(problem.numIntVars.toLong() + 2L * fixings.size + problem.numFactors)
+        if (token()) return@observe problem
+        val domains = problem.rootIntDomains()
+        for (fixing in fixings) {
+            domains[fixing.variable] = domains[fixing.variable]
+                .withMinAtLeast(fixing.value).withMaxAtMost(fixing.value)
+        }
+        val rebuilt = PresolveShared.rebuildProblem(problem, problem.factors.asList(), domains,
+            cancellation = token)
+        if (token() || rebuilt.baked is PropagationResult.Unsat) return@observe problem
+        println("c component-prefix pins ${fixings.joinToString(" ") { fixing ->
+            val cost = objective.intCoefficientValues.getOrElse(fixing.variable) { 0L }
+            "${fixing.variable}=${fixing.value}@${cost}"
+        }}")
+        invocation?.apply {
+            fixedColumns = fixings.size
+            outputOccurrences = null
+            outcome = PresolveInvocationOutcome.CHANGED
+        }
+        result = rebuilt
+        rebuilt
     }
 }
 
