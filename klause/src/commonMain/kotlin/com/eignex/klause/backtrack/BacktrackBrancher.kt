@@ -78,12 +78,15 @@ internal class BacktrackBrancher(
     }
 
     override fun nextBranch(context: SearchContext): List<SearchDecision>? {
-        val baseline = branching.pick(session)
-            ?.takeIf(::isOpen)
-            ?: variables.pick(session, rng)
+        val guidance = branching.pick(session)?.takeIf(::isOpen)
+        val baseline = guidance ?: variables.pick(session, rng)
             ?: return null
         val variable = if (hint == null) branching.refineVariable(session, baseline).takeIf(::isOpen) ?: baseline
         else baseline
+        val state = session.explanationState
+        if (state.currentLevel == 0 && state.undoTop == 0) {
+            cascadeTrace?.selector(state, "kind=consumer guidance=$guidance baseline=$baseline final=$variable")
+        }
         if (restart.phaseMode() != PhaseMode.UNMANAGED) phase.setManagedMode(restart.phaseMode())
         branching.onBranch(variable)
         val preferred = branching.orderValues(

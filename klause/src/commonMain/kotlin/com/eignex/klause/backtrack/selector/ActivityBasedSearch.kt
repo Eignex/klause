@@ -50,6 +50,9 @@ internal class ActivityBasedSearch(
         )
     }
 
+    override fun diagnosticPick(session: PropagationSession, variables: IntArray): String =
+        "increment=$increment " + diagnosticHeapPick(session, heap, variables, pickSkipBuffer)
+
     override fun onPropagation(implied: PropagationResult.Implied) {
         val h = heap ?: return
         implied.forEachBool { id, _ ->
