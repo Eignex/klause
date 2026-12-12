@@ -96,11 +96,13 @@ carry no additional source slack.
 
 ## Reading AMPL NL files
 
-`AmplNl.parse` captures ASCII and IEEE binary `b` NL models. The header partitions
+`AmplNl.parse` captures ASCII and IEEE binary `b`, `z` and `h` NL models,
+including the uppercase variants. The header partitions
 declaration-order coordinates by type. Bounds come from the variable and row
 bound records, and a row body or objective combines an expression graph with
-its sparse linear terms. Initial guesses, column counts and advisory suffixes
-are read without changing the model. The CLI uses ordinal column names and
+its sparse linear terms. Jacobian entries can carry explicit positions when
+the column counts are absent. Initial guesses and advisory suffixes are read
+without changing the model. The CLI uses ordinal column names and
 selects the reader by `.nl` or `--format nl`.
 
 Affine sources use the linear source pipeline. Polynomial bodies, logical
@@ -113,9 +115,11 @@ fixed integer power takes the reciprocal of the corresponding positive power. Co
 short-circuit logical operations guard the domains of their unevaluated operands.
 Free algebraic rows impose no domain constraints.
 Function objectives use a private real coordinate linked to the source expression.
-Binary floating-point values retain their encoded precision in either
-byte order. Nonlinear execution requires zero feasibility tolerance. Other binary
-variants, unsupported expression operations and unsupported suffixes are input errors.
+Binary floating-point values retain their encoded precision in either byte order.
+The `z` and `h` encodings use 16-bit operation codes. The `h` reader checks its
+64-bit coordinate indices and dimensions against the model's representable range.
+Nonlinear execution requires zero feasibility tolerance. Unsupported expression
+operations and unsupported suffixes are input errors.
 
 ## Declared policy
 

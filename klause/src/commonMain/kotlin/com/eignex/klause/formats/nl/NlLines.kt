@@ -13,6 +13,7 @@ internal enum class NlRecordKind {
     BOUND,
     WORD,
     TERM,
+    TERM_WITH_OFFSET,
     INTEGER_TERM,
     EXPRESSION,
 }
@@ -49,16 +50,19 @@ internal class NlLine(
     }
 
     fun recordIndex(limit: Int): Int {
-        val index = fields.first().substring(1).toIntOrNull() ?: error("expected a record index")
-        if (index !in 0 until limit) error("index $index is outside the declared range")
-        return index
+        val index = fields.first().substring(1).toLongOrNull() ?: error("expected a record index")
+        if (index < 0 || index >= limit) error("index $index is outside the declared range")
+        return index.toInt()
     }
 
     fun longCount(offset: Int): Long = fields.getOrNull(offset)?.toLongOrNull()?.takeIf { it >= 0 }
         ?: error("expected a nonnegative integer in field ${offset + 1}")
 
-    fun count(offset: Int): Int = fields.getOrNull(offset)?.toIntOrNull()?.takeIf { it >= 0 }
-        ?: error("expected a nonnegative integer in field ${offset + 1}")
+    fun count(offset: Int): Int {
+        val value = longCount(offset)
+        if (value > Int.MAX_VALUE) error("integer in field ${offset + 1} exceeds the supported index range")
+        return value.toInt()
+    }
 
     fun fraction(offset: Int, exact: Boolean): BigFraction {
         binaryNumbers.getOrNull(offset - firstBinaryNumber)?.let { return it }

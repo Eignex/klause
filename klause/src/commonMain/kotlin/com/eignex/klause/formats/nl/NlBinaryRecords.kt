@@ -2,7 +2,9 @@ package com.eignex.klause.formats.nl
 
 import com.eignex.util.numbers.BigFraction
 
-internal class NlBinaryRecords(private val bytes: NlBytes, private val littleEndian: Boolean) : NlRecords {
+internal data class NlBinaryFormat(val littleEndian: Boolean, val integerBytes: Int, val opcodeBytes: Int)
+
+internal class NlBinaryRecords(private val bytes: NlBytes, private val format: NlBinaryFormat) : NlRecords {
     override fun next(): NlLine? {
         val location = bytes.location
         val tag = bytes.next()?.toChar() ?: return null
@@ -22,6 +24,8 @@ internal class NlBinaryRecords(private val bytes: NlBytes, private val littleEnd
             NlRecordKind.BOUND -> bound(location)
             NlRecordKind.WORD -> NlLine(listOf(word().toString()), location)
             NlRecordKind.TERM -> NlLine(listOf(word().toString(), ""), location, listOf(real()), 1)
+            NlRecordKind.TERM_WITH_OFFSET ->
+                NlLine(listOf(word().toString(), word().toString(), ""), location, listOf(real()), 2)
             NlRecordKind.INTEGER_TERM -> NlLine(listOf(word().toString(), word().toString()), location)
             NlRecordKind.EXPRESSION -> expression(location, description)
         }
@@ -37,22 +41,29 @@ internal class NlBinaryRecords(private val bytes: NlBytes, private val littleEnd
     private fun expression(location: String, description: String): NlLine {
         val tag = bytes.next()?.toChar() ?: throw AmplNlFormatException("$location: missing $description")
         return when (tag) {
-            'v', 'o', 'l' -> NlLine(listOf(taggedWord(tag)), location)
-            's' -> NlLine(listOf("$tag${bits(2).toShort()}"), location)
+            'v' -> NlLine(listOf(taggedWord(tag)), location)
+            'o' -> NlLine(listOf("$tag${signed(format.opcodeBytes)}"), location)
+            'l' -> NlLine(listOf("$tag${signed(4)}"), location)
+            's' -> NlLine(listOf("$tag${signed(2)}"), location)
             'n' -> NlLine(listOf(tag.toString()), location, listOf(real()))
             else -> NlLine(listOf(tag.toString()), location)
         }
     }
 
     private fun taggedWord(tag: Char): String = "$tag${word()}"
-    private fun word(): Int = bits(4).toInt()
+    private fun word(): Long = signed(format.integerBytes)
+
+    private fun signed(size: Int): Long {
+        val shift = Long.SIZE_BITS - size * Byte.SIZE_BITS
+        return (bits(size) shl shift) shr shift
+    }
 
     private fun real(): BigFraction = BigFraction.ofDouble(Double.fromBits(bits(8)))
         ?: bytes.error("nonfinite binary NL number")
 
     private fun name(): String {
-        val length = word()
-        if (length < 0) bytes.error("invalid binary NL name length")
+        val length = bits(4).toInt()
+        if (length !in 0 until 127) bytes.error("invalid binary NL suffix name length")
         return buildString {
             repeat(length) { append(bytes.read().toChar()) }
         }
@@ -61,7 +72,7 @@ internal class NlBinaryRecords(private val bytes: NlBytes, private val littleEnd
     private fun bits(size: Int): Long {
         var result = 0L
         for (index in 0 until size) {
-            val shift = if (littleEndian) index else size - index - 1
+            val shift = if (format.littleEndian) index else size - index - 1
             result = result or (bytes.read().toLong() shl (8 * shift))
         }
         return result
