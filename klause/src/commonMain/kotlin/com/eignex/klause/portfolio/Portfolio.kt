@@ -1153,7 +1153,7 @@ class Portfolio(
         private var incumbentElapsed: DoubleArray? = null
         private var cutoffElapsed: DoubleArray? = null
 
-        private val continuationBudget = nodeBudget.takeIf { lanes == 1 && diagnostics == null }
+        private val continuationBudget: NodeBudget? = null
         private var decisionContinuation: DecisionContinuation? = null
 
         fun recordAcceptedImprovement(arm: Int) {
