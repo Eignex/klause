@@ -11,6 +11,8 @@ internal class SelectorRestartJournal {
     private var matchedAttempt = false
     private var matchedAttachment = false
     private var proof: ArithmeticLearningTrace? = null
+    private var ancestryId = 0
+    private val ancestryFactors = HashSet<Int>()
     var active = false
         private set
     var restart = 0
@@ -22,6 +24,46 @@ internal class SelectorRestartJournal {
         started = true
         active = true
         return true
+    }
+
+    fun captureAncestry(
+        state: PropagationState,
+        seed: Int,
+        level: Int,
+        derive: () -> ConflictAnalyzer.AnalysisResult.LearnedIntegerRow?,
+    ): ConflictAnalyzer.AnalysisResult.LearnedIntegerRow? {
+        if (!active || matchedAttempt || state.arithmeticLearningTrace != null) return derive()
+        val trace = ArithmeticLearningTrace(maxEvents = 4096, maxWords = 65536, integerProofOnly = true)
+        state.arithmeticLearningTrace = trace
+        trace.record("analysis.seed", seed.toLong(), level.toLong())
+        val result = try {
+            derive()
+        } finally {
+            state.arithmeticLearningTrace = null
+        } ?: return null
+        trace.row("integer.derived", result.row, state)
+        trace.record("integer.native-target", result.backjumpLevel.toLong())
+        val id = ++ancestryId
+        println("c integer-ancestry-proof $id|$restart|${state.work}|$level|${state.undoTop}|" +
+            "${trace.truncated}|${trace.truncationCause}|${trace.events.size}|${trace.omittedPayloads}|${state.baseFactorCount}")
+        trace.events.forEach { println("c integer-ancestry-event $id ${it.kind} ${it.data.joinToString(",")}") }
+        trace.events.forEach { evidence ->
+            val factor = when (evidence.kind) {
+                "analysis.seed" -> evidence.data[0].toInt()
+                "integer.eliminate" -> evidence.data[1].toInt()
+                else -> -1
+            }
+            if (factor in 0 until state.baseFactorCount && ancestryFactors.add(factor)) {
+                println("c integer-ancestry-factor $factor ${FactorCodecs.builtin.encodeToJsonElement(state.problem.factors[factor])}")
+            }
+        }
+        return result
+    }
+
+    fun ancestryAttachment(state: PropagationState, row: IntegerConflictRow, factor: Int, level: Int) {
+        if (!active || matchedAttempt) return
+        val terms = row.variables.indices.joinToString(",") { "${row.variables[it]}:${row.coefficients[it]}" }
+        println("c integer-ancestry-store $restart|${state.work}|$level|${state.undoTop}|$factor|${row.guard}|${row.bound}|$terms")
     }
 
     fun attempt(state: PropagationState, level: Int, variable: Int?, upper: Long?) {

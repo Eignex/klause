@@ -1096,6 +1096,7 @@ class PropagationSession private constructor(
             val before = state.work
             try {
                 val factor = state.addLearnedIntegerRow(row, lbd)
+                state.selectorRestartJournal?.ancestryAttachment(state, row, factor, decisionLevel)
                 if (scopeNextIntegerRow) {
                     scopeNextIntegerRow = false
                     if (decisionLevel > 0) {
