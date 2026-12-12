@@ -1,5 +1,6 @@
 package com.eignex.klause.lp.bounding
 
+import com.eignex.klause.lp.engine.Basis
 import com.eignex.klause.lp.engine.ComponentLpSolver
 import com.eignex.klause.lp.engine.FloatDeductionCertificate
 import com.eignex.klause.lp.engine.FloatLpResult
@@ -28,6 +29,7 @@ internal class IndependentRootLp(
     val exactLower: BigFraction?,
     val floatLower: Double?,
     val remaining: LpFloatAllowance?,
+    val warmFallback: Basis? = null,
 )
 
 internal fun LpEngine.tryIndependentRootLp(
@@ -78,17 +80,32 @@ private class IndependentRootQuery(
         val timer =
             LpPhaseTimer(engine.sink.lp.certificationObserver(LpRoute.ROOT), LpSolvePhase.INDEPENDENT_ROOT_QUERY)
         try {
-            val point = prepare()?.use(::solve)
+            var warmFallback: Basis? = null
+            val point = prepare()?.use { component ->
+                solve(component).also { result ->
+                    if (result == null && (outcome == "WORK" || outcome == "PIVOTS") && children > 0) {
+                        warmFallback = completedBlockWarmStart(component)
+                    }
+                }
+            }
             val checked = point?.let(::check)
             if (point != null && checked == null) outcome = "CHECK_DECLINED"
             return IndependentRootLp(point.takeIf { checked != null }, checked?.exactLower, checked?.floatLower,
-                remainingAllowance())
+                remainingAllowance(), warmFallback)
         } catch (_: CheckedLongOverflowException) {
             outcome = "SCALAR_WIDTH"
             return IndependentRootLp(null, null, null, remainingAllowance())
         } finally {
             timer.finish("SEARCH_$outcome", spent, pivots, children)
         }
+    }
+
+    private fun completedBlockWarmStart(component: ComponentLpSolver): Basis? {
+        val work = 6L * (model.n.toLong() + model.m) + 2L * model.m
+        val remaining = minOf(offer - spent, token.admission?.quotaAvailable ?: Long.MAX_VALUE)
+        if (remaining < work || token()) return null
+        charge(work)
+        return component.completedBlockWarmStart(token)
     }
 
     private fun prepare(): ComponentLpSolver? = try {

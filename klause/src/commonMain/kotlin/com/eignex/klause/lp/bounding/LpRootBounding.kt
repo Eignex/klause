@@ -249,11 +249,16 @@ private fun LpEngine.standaloneRootLpRelaxationBound(
     if (components != null && (remaining == null || cancellation())) return Double.NaN
     val simplex = dualSimplex(relaxation.model, cancellation, remaining?.work ?: workLimit,
         remaining?.iterations ?: pivotLimit)
+    val warm = components?.warmFallback
     val result = try {
-        simplex.solve()
+        simplex.solve(warm)
     } finally {
         try {
             observeRootSolve(simplex)
+            if (warm != null) {
+                sink.lp.observePrimalPhase("INDEPENDENT_ROOT_FALLBACK",
+                    if (simplex.lastWarmStarted) "REUSED" else "DECLINED", 0L)
+            }
         } finally {
             simplex.close()
         }

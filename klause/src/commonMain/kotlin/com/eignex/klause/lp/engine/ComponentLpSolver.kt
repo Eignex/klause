@@ -1022,6 +1022,40 @@ internal class ComponentLpSolver(
         }
     }
 
+    // Finished blocks and logical starts for unfinished blocks form a full numerical proposal.
+    // The parent must refactor it and establish its own solve result.
+    internal fun completedBlockWarmStart(token: ExecutionControl): Basis? {
+        if (isClosed || activeSolve != null || solvedExactState !== model.exactState || token()) return null
+        if (lastTermination != LpFloatTermination.WORK && lastTermination != LpFloatTermination.PIVOTS) return null
+        val results = blockResults ?: return null
+        if (results.none { it?.optimal == true }) return null
+        val status = Array(model.numVars) { column ->
+            when {
+                column >= model.n -> VarStatus.BASIC
+                model.fixed(column) -> VarStatus.FIXED
+                model.hasFiniteUpper(column) && model.costD(column) < 0.0 -> VarStatus.AT_UPPER
+                model.hasFiniteLower(column) -> VarStatus.AT_LOWER
+                model.hasFiniteUpper(column) -> VarStatus.AT_UPPER
+                else -> VarStatus.FREE
+            }
+        }
+        val basic = IntArray(model.m, model::slackCol)
+        for (index in parts.indices) {
+            if (token()) return null
+            val basis = results[index]?.takeIf { it.optimal }?.basis ?: continue
+            val part = parts[index]
+            val sub = part.model
+            for (column in 0 until sub.n) status[part.cols[column]] = basis.status[column]
+            for (row in part.rows.indices) {
+                status[model.slackCol(part.rows[row])] = basis.status[sub.slackCol(row)]
+                val heading = basis.basicVars[row]
+                basic[part.rows[row]] = if (heading < sub.n) part.cols[heading] else
+                    model.slackCol(part.rows[heading - sub.n])
+            }
+        }
+        return Basis(basic, status, captureEligible = false).takeUnless { token() }
+    }
+
     private fun componentBasis(): Basis {
         val status = Array(model.numVars) { column ->
             when {
