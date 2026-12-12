@@ -355,6 +355,8 @@ object PortfolioBuilder {
                     shareMaxLen = scenario.clauseShareMaxLen,
                     softLimitBytes = scenario.sharingMemoryBytes,
                     booleanOnly = problem.numIntVars == 0,
+                    satDonorTrace = scenario.satDonorKeys.takeIf { !concurrent && it.isNotEmpty() }
+                        ?.let { SatDonorTrace(it.toLongArray()) },
                 )
             } else {
                 null
