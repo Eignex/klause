@@ -3,9 +3,11 @@ package com.eignex.klause.propagation
 import com.eignex.klause.factor.arithmetic.internals.linearLazyReason
 import com.eignex.klause.ir.Lit
 import com.eignex.util.numbers.BIG_ZERO
+import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.CheckedLongOverflowException
 import com.eignex.util.numbers.abs
 import com.eignex.util.numbers.compareTo
+import com.eignex.util.numbers.minus
 
 internal class IntegerConflictLearner(private val state: PropagationState) {
     private val budget = ArithmeticLearningBudget(state)
@@ -13,6 +15,8 @@ internal class IntegerConflictLearner(private val state: PropagationState) {
     private val sources = GuardedIntegerSource(state, budget)
     private val normalized = mutableMapOf<Pair<Any, Boolean>, IntegerConflictRow?>()
     private val eagerMarkers = mutableMapOf<Pair<Int, Boolean>, IntArray?>()
+    private var roundedWitnessRow: IntegerConflictRow? = null
+    private var roundedWitnessExcess: BigInt? = null
 
     fun learn(
         factorId: Int,
@@ -276,6 +280,7 @@ internal class IntegerConflictLearner(private val state: PropagationState) {
         if (roundedReason) {
             val reduced = sourceRow.reduced(state, sourceRow.coefficient(variable).abs(), budget) ?: return null
             if (reduced === sourceRow) return null
+            if (roundedRetryHasWitness(row, reduced, variable)) return null
             resolution = row.resolveConflict(reduced, variable, state, budget) ?: return null
         }
         val combination = (resolution as? IntegerConflictRow.ConflictCombination.Violated)?.row ?: return null
@@ -283,6 +288,24 @@ internal class IntegerConflictLearner(private val state: PropagationState) {
         state.arithmeticLearningTrace?.record("integer.eliminate", variable.toLong(), factorId.toLong(),
             marker[2].toLong(), if (roundedReason) 1L else 0L)
         return BoundEvent(sourceRow, marker[2], key, combination)
+    }
+
+    private fun roundedRetryHasWitness(row: IntegerConflictRow, other: IntegerConflictRow, variable: Int): Boolean {
+        if (row !== roundedWitnessRow) {
+            roundedWitnessRow = row
+            roundedWitnessExcess = null
+            return false
+        }
+        // The native box stays fixed during analysis. A second retry can amortize the live minimum over the row.
+        val excess = roundedWitnessExcess ?: run {
+            val minimum = row.minimum(state, budget = budget)
+            budget.scalar(minimum, row.bound)
+            (minimum - row.bound).also { roundedWitnessExcess = it }
+        }
+        state.integerRowRoundedWitnessChecks++
+        if (!row.roundedConflictHasBoxWitness(other, variable, excess, state, budget)) return false
+        state.integerRowRoundedWitnessDeclines++
+        return true
     }
 
     private class BoundEvent(

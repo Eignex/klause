@@ -218,6 +218,22 @@ class IntegerConflictRowTest {
     }
 
     @Test
+    fun `a rounded retry witness should use one shared corner`() {
+        val left = requireNotNull(IntegerConflictRow.source(intArrayOf(0, 1),
+            arrayOf(bigIntOf(1), bigIntOf(2)), bigIntOf(-1), useLo = true))
+        val state = PropagationState(Problem(0, 2,
+            arrayOf(IntDomain(0, 1), IntDomain(0, 1)), emptyArray()), Assumptions.None)
+
+        for ((bound, hasWitness) in listOf(-1 to false, 1 to true)) {
+            val right = requireNotNull(IntegerConflictRow.source(intArrayOf(0, 1),
+                arrayOf(bigIntOf(-1), bigIntOf(-1)), bigIntOf(bound), useLo = true))
+            val actual = left.roundedConflictHasBoxWitness(right, 0, bigIntOf(1), state, ArithmeticLearningBudget(state))
+
+            assertEquals(hasWitness, actual)
+        }
+    }
+
+    @Test
     fun `conflict resolution should preserve violation across negative bound rounding`() {
         val left = requireNotNull(IntegerConflictRow.source(intArrayOf(0, 1),
             arrayOf(bigIntOf(1), bigIntOf(2)), bigIntOf(-1), useLo = true))
