@@ -30,7 +30,12 @@ internal fun LpEngine.harvestIndependentComponentBounds(
     val work = minOf((token.admission?.quotaAvailable ?: return emptyList()) / 8L,
         32L * LP_HARVEST_MAX_RELAXATION_COST)
     if (work / 4L < 4L * model.extent() || token()) return emptyList()
-    return HarvestComponentBounds(this, relaxation, token, work).run()
+    val compact = CompactHarvestRelaxation(this, token, work / 4L)
+    val prepared = compact.prepare(relaxation)
+    sink.lp.observePrimalPhase("HARVEST_COMPACT_RELAXATION", if (prepared != null) "ADMITTED" else "DECLINED", 0L)
+    val remaining = work - compact.spent
+    if (remaining <= 0L || token()) return emptyList()
+    return HarvestComponentBounds(this, prepared ?: relaxation, token, remaining).run()
 }
 
 private class HarvestComponentBounds(
