@@ -24,7 +24,8 @@ internal fun checkLinearSourceRecession(
     stop: ExecutionControl,
     withinRounding: Boolean = false,
 ): Boolean {
-    if (base.quadraticSource?.products?.isNotEmpty() == true) return false
+    val quadratic = base.quadraticSource
+    if (quadratic != null && quadratic.linearized.variableValues.size > quadratic.originalColumnCount) return false
     val source = base.source
     val objective = source.objective ?: return false
     if (direction.size != source.variableValues.size || stop()) return false
@@ -47,6 +48,11 @@ internal fun checkLinearSourceRecession(
         if ((row.lower != null && sign < 0) || (row.upper != null && sign > 0)) return false
     }
     if (!source.extensionsPermitRecession(values, direction, stop)) return false
+    for (function in quadratic?.functions.orEmpty()) {
+        if (!function.permitsRecession(values, direction, source.semantics.effective.feasibilityTolerance, stop)) {
+            return false
+        }
+    }
     val improvement = slope(objective.termValues, direction, poll)?.value?.signum() ?: return false
     val improves = if (objective.sense == ObjectiveSense.MAXIMIZE) improvement > 0 else improvement < 0
     return improves && !stop()

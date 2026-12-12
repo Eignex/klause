@@ -7,6 +7,7 @@ import com.eignex.klause.ir.TranscendentalFunction
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
+import com.eignex.util.numbers.signum
 import com.eignex.util.numbers.unaryMinus
 
 internal enum class MipFunctionKind {
@@ -24,6 +25,7 @@ internal enum class MipFunctionKind {
 
 internal sealed interface MipFunctionalConstraint {
     fun formula(column: (String) -> TranscendentalExpression): TranscendentalFormula
+    fun polynomial(): MipPolynomialFunction? = null
 
     class Norm(private val result: String, private val inputs: List<String>, private val count: Boolean) :
         MipFunctionalConstraint {
@@ -50,6 +52,19 @@ internal sealed interface MipFunctionalConstraint {
         private val parameter: BigFraction? = null,
         private val polynomial: Map<BigInt, BigFraction> = emptyMap(),
     ) : MipFunctionalConstraint {
+        override fun polynomial(): MipPolynomialFunction? {
+            val coefficients = when (kind) {
+                MipFunctionKind.POLY -> polynomial
+                MipFunctionKind.POW -> {
+                    val exponent = requireNotNull(parameter)
+                    if (exponent.den != BIG_ONE || exponent.num.signum() < 0) return null
+                    mapOf(exponent.num to BigFraction.ONE)
+                }
+                else -> return null
+            }
+            return MipPolynomialFunction(input, result, coefficients)
+        }
+
         override fun formula(column: (String) -> TranscendentalExpression): TranscendentalFormula {
             val y = column(result)
             val x = input?.let(column) ?: ZERO
@@ -85,6 +100,12 @@ internal sealed interface MipFunctionalConstraint {
         }
     }
 }
+
+internal data class MipPolynomialFunction(
+    val input: String?,
+    val result: String,
+    val coefficients: Map<BigInt, BigFraction>,
+)
 
 internal fun mipFunctionKind(name: String): MipFunctionKind? = MipFunctionKind.entries.firstOrNull { it.name == name }
 internal fun validateMipFunctionBase(base: BigFraction, logarithm: Boolean, error: (String) -> Nothing) {

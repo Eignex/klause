@@ -20,7 +20,7 @@ internal fun prepareNumericalQuadraticSource(
     fun interrupted(): SourceRouteSelection =
         SourceRouteSelection(request, SourceProblemRoute.NativeFormula(null), stop)
     val source = quadratic.linearized
-    val bands = source.numericalSourceBands(stop) ?: return interrupted()
+    val bands = quadratic.working.numericalSourceBands(source, stop) ?: return interrupted()
     val lowered = lowerQuadraticSource(quadratic, bands, request.source.settings, stop) ?: return interrupted()
     val view = lowered.retainOriginalSource(source, quadratic.originalColumnCount)
     val objective = view.objective?.toLinearObjective()

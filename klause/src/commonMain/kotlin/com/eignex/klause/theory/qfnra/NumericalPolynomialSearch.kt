@@ -23,8 +23,9 @@ internal class NumericalPolynomialSearch(
         accept: (DoubleArray) -> Boolean,
         canClose: (Double) -> Boolean,
         objectiveGap: (Double) -> Double,
+        integerPins: Map<Int, Long> = emptyMap(),
     ): NumericalPolynomialCompletion {
-        val conditioned = PolynomialBooleanCondition.apply(service.formula, bools, arithmetic::step)
+        val conditioned = PolynomialBooleanCondition.apply(service.formula, bools, arithmetic::step, integerPins)
         val formula = PolynomialFormula.normalize(conditioned, arithmetic, sharePredicates = false)
         val regions = formula.booleanRegions(arithmetic, arithmeticPruning = false)
         var undecided = false

@@ -3,6 +3,7 @@ package com.eignex.klause.solver.pipeline
 import com.eignex.klause.arithmetic.polynomial.AlgebraicReal
 import com.eignex.klause.ir.LinearSourceProblem
 import com.eignex.klause.ir.ObjectiveSense
+import com.eignex.klause.ir.QuadraticSourceDefinition
 import com.eignex.klause.ir.QuadraticSourceProblem
 import com.eignex.klause.ir.Term
 import com.eignex.klause.solver.Sample
@@ -156,11 +157,12 @@ private fun PreparedLinearSource.checkCoordinates(
     values: MutableList<BigFraction>,
     stop: ExecutionControl,
 ): LinearSourceCheck {
-    for (product in quadratic?.products.orEmpty()) {
+    for (definition in quadratic?.definitions.orEmpty()) {
+        if (definition.result >= view.source.variableValues.size) break
         stop.charge(1L)
         if (stop()) return LinearSourceCheck.Declined
-        check(product.result == values.size)
-        values += values[product.left] * values[product.right]
+        check(definition is QuadraticSourceDefinition.Product && definition.result == values.size)
+        values += values[definition.left] * values[definition.right]
     }
     return checkLinearSourceWitness(view.source, values, stop, quadratic)
 }

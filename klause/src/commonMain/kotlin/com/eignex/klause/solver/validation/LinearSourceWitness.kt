@@ -18,7 +18,7 @@ class LinearSourceWitness internal constructor(
     /** Whether every original bound and active row holds without tolerance. */
     val exact: Boolean,
     /**
-     * Largest amount, in source units, by which an original bound or active row misses its side. Zero exactly when
+     * Upper bound in source units on the largest miss of an original bound or active relation. Zero exactly when
      * [exact]. Rows accept a point within the absolute tolerance of their equilibrated scale, so this amount can
      * exceed the absolute tolerance on a row of large coefficients.
      */
@@ -125,6 +125,24 @@ internal fun checkLinearSourceWitness(
         val missed = source.extensionViolation(values, absolute, relative, ::stoppedAfterVisit) ?: return reject()
         if (missed > violation) violation = missed
     }
+    for (function in quadratic?.functions.orEmpty()) {
+        if (stoppedAfterVisit()) return LinearSourceCheck.Declined
+        val value = values[function.result]
+        val expected = function.valueBounds(values, stop) ?: return LinearSourceCheck.Declined
+        val lower = expected.lower
+        val upper = expected.upper
+        val distanceLower = (value - lower).magnitude()
+        val distanceUpper = (value - upper).magnitude()
+        val farthest = if (distanceLower >= distanceUpper) distanceLower else distanceUpper
+        val expectedMagnitude = minimumMagnitude(lower, upper)
+        if (farthest > slack(absolute, BigFraction.ZERO, value.magnitude() + expectedMagnitude)) {
+            val closest = minimumMagnitude(lower - value, upper - value)
+            val maximumMagnitude = if (lower.magnitude() >= upper.magnitude()) lower.magnitude() else upper.magnitude()
+            if (closest > slack(absolute, BigFraction.ZERO, value.magnitude() + maximumMagnitude)) return reject()
+            return LinearSourceCheck.Declined
+        }
+        if (farthest > violation) violation = farthest
+    }
     val objective = source.objective?.let { objective ->
         var value = objective.constant.fraction()
         for (term in objective.termValues) {
@@ -140,6 +158,12 @@ internal fun checkLinearSourceWitness(
             violation.isZero, violation, scaledRows, quadratic)
         LinearSourceCheck.Accepted(witness)
     }
+}
+
+private fun minimumMagnitude(lower: BigFraction, upper: BigFraction): BigFraction = when {
+    lower.signum() > 0 -> lower
+    upper.signum() < 0 -> upper.negated()
+    else -> BigFraction.ZERO
 }
 
 private const val SOURCE_POINT_POLL_BATCH = 64

@@ -1,18 +1,18 @@
 package com.eignex.klause.formats.mps
 
+import com.eignex.klause.formats.MipFunctionalConstraint
+import com.eignex.klause.formats.mipPolynomialRows
 import com.eignex.klause.ir.EffectiveSourceSemantics
 import com.eignex.klause.ir.LinearSourceObjective
-import com.eignex.klause.ir.LinearSourceProblem
 import com.eignex.klause.ir.LinearSourceRow
 import com.eignex.klause.ir.LinearSourceTerm
-import com.eignex.klause.ir.LinearSourceVariable
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.ProblemSettings
 import com.eignex.klause.ir.QuadraticSourceProblem
-import com.eignex.klause.ir.QuadraticSourceProduct
 import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.Term
+import com.eignex.klause.lowering.QuadraticSourceBuilder
 import com.eignex.klause.lowering.lowerQuadraticSource
 import com.eignex.klause.util.ExecutionControl
 
@@ -24,6 +24,18 @@ fun MpsModel.toQuadraticSourceProblem(
     if (hasFunctionConstraints) throw MpsLoweringException("function constraints require functionSource")
     val sections = quadratics ?: throw MpsLoweringException("the MPS model has no quadratic terms")
     return captureQuadraticSource(sections, resolveCapture(semanticOverrides), cancellation)
+}
+
+/** Capture the numerical polynomial functions and quadratic sections, when the graph admits a quadratic lifting. */
+fun MpsModel.numericalFunctionSource(
+    semanticOverrides: SemanticOverrides = captureOverrides,
+    cancellation: ExecutionControl = ExecutionControl.Never,
+): QuadraticSourceProblem? {
+    val functions = extensions?.functions.orEmpty()
+    if (functions.isEmpty()) return null
+    val policy = resolveCapture(semanticOverrides)
+    require(policy.relaxesFeasibility) { "numerical function sources require positive feasibility tolerance" }
+    return captureQuadraticSource(quadratics, policy, cancellation, functions)
 }
 
 internal fun MpsModel.compileQuadratics(
@@ -46,20 +58,21 @@ internal fun MpsModel.compileQuadratics(
 }
 
 private fun MpsModel.captureQuadraticSource(
-    sections: MpsQuadraticSections,
+    sections: MpsQuadraticSections?,
     policy: EffectiveSourceSemantics,
     stop: ExecutionControl,
+    functions: List<MipFunctionalConstraint> = emptyList(),
 ): QuadraticSourceProblem? {
     val source = captureLinearSource(policy, stop) ?: return null
-    val expansion = MpsQuadraticExpansion(source.variableValues)
+    val expansion = QuadraticSourceBuilder(source)
     val magnitudes = MpsRowCoefficientPolicy(policy.effectiveMpsMagnitudes())
     val sourceRows = constraints.mapTo(HashSet()) { it.name }
-    sections.rows.keys.firstOrNull { it !in sourceRows }?.let { quadraticInputError("missing row '$it'") }
+    sections?.rows?.keys?.firstOrNull { it !in sourceRows }?.let { quadraticInputError("missing row '$it'") }
     val rows = source.rowValues.mapIndexed { index, row ->
         stop.charge(1L)
         if (stop()) return null
         val name = constraints[index].name
-        val terms = sections.rows[name] ?: return@mapIndexed row
+        val terms = sections?.rows?.get(name) ?: return@mapIndexed row
         if (row.indicator != null) quadraticInputError("row '$name' has an indicator")
         val lifted = expansion.linearTerms(terms, stop) { term ->
             magnitudes.retained(term.coefficient, "${term.first} * ${term.second}", name)
@@ -67,43 +80,27 @@ private fun MpsModel.captureQuadraticSource(
         LinearSourceRow(row.termValues + lifted, row.lower, row.upper)
     }
     val objective = source.objective?.let { objective ->
-        val lifted = expansion.linearTerms(sections.objective, stop) ?: return null
+        val lifted = expansion.linearTerms(sections?.objective.orEmpty(), stop) ?: return null
         LinearSourceObjective(objective.termValues + lifted, objective.constant, objective.sense)
     }
-    if (sections.objective.isNotEmpty() && objective == null) quadraticInputError("missing objective")
-    val lifted = LinearSourceProblem(expansion.columns, rows, objective, policy, source.binaryColumns,
-        source.extensions)
-    return QuadraticSourceProblem(source, lifted, expansion.products.values.toList())
+    if (!sections?.objective.isNullOrEmpty() && objective == null) quadraticInputError("missing objective")
+    val original = expansion.finish(rows, objective)
+    if (functions.isEmpty()) return original
+    val functionRows = expansion.mipPolynomialRows(functions, stop) ?: return null
+    return expansion.finish(rows + functionRows.map { it.row }, objective, original, functionRows.map { it.function })
 }
 
 private fun quadraticInputError(reason: String): Nothing = throw MpsLoweringException("quadratic matrix: $reason")
 
-private class MpsQuadraticExpansion(original: List<LinearSourceVariable>) {
-    val columns = original.toMutableList()
-    val products = LinkedHashMap<Pair<Int, Int>, QuadraticSourceProduct>()
-    private val indices = original.mapIndexed { index, column -> column.name to index }.toMap()
-    private val names = original.mapTo(HashSet()) { it.name }
-
-    fun linearTerms(
-        terms: List<MpsQuadraticTerm>,
-        stop: ExecutionControl,
-        coefficient: (MpsQuadraticTerm) -> SemanticRational? = { SemanticRational.fromFraction(it.coefficient) },
-    ): List<LinearSourceTerm>? = terms.mapNotNull { term ->
-        stop.charge(1L)
-        if (stop()) return null
-        val retained = coefficient(term) ?: return@mapNotNull null
-        val first = column(term.first)
-        val second = column(term.second)
-        val product = products.getOrPut(first to second) {
-            val id = columns.size
-            var name = "_quadratic$id"
-            while (!names.add(name)) name += "_"
-            columns += LinearSourceVariable(name, integer = false)
-            QuadraticSourceProduct(first, second, id)
-        }
-        LinearSourceTerm(product.result, retained)
-    }
-
-    private fun column(name: String): Int = indices[name]
-        ?: throw MpsLoweringException("quadratic matrix references missing column '$name'")
+private fun QuadraticSourceBuilder.linearTerms(
+    terms: List<MpsQuadraticTerm>,
+    stop: ExecutionControl,
+    coefficient: (MpsQuadraticTerm) -> SemanticRational? = { SemanticRational.fromFraction(it.coefficient) },
+): List<LinearSourceTerm>? = terms.mapNotNull { term ->
+    stop.charge(1L)
+    if (stop()) return null
+    val retained = coefficient(term) ?: return@mapNotNull null
+    val first = column(term.first) ?: quadraticInputError("references missing column '${term.first}'")
+    val second = column(term.second) ?: quadraticInputError("references missing column '${term.second}'")
+    LinearSourceTerm(product(first, second), retained)
 }

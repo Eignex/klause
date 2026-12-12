@@ -7,6 +7,7 @@ import com.eignex.klause.ir.LinearSourceRow
 import com.eignex.klause.ir.LinearSourceTerm
 import com.eignex.klause.ir.LinearSourceVariable
 import com.eignex.klause.ir.ProblemSettings
+import com.eignex.klause.ir.QuadraticSourceDefinition
 import com.eignex.klause.ir.QuadraticSourceProblem
 import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.Term
@@ -42,16 +43,24 @@ internal fun lowerQuadraticSource(
             real
         }
     }
-    val operands = source.products.map { product ->
+    fun link(target: Int, terms: List<LinearSourceTerm>, constant: SemanticRational) {
+        val bound = SemanticRational.of(-constant.numerator, constant.denominator)
+        links += LinearSourceRow(terms + LinearSourceTerm(target, NEGATIVE_ONE), bound, bound)
+    }
+    val products = ArrayList<QuadraticSourceDefinition.Product>()
+    for (definition in source.definitions) {
         stop.charge(1L)
         if (stop()) return null
-        realOperand(product.left) to realOperand(product.right)
+        when (definition) {
+            is QuadraticSourceDefinition.Product -> products += definition.copy(
+                left = realOperand(definition.left), right = realOperand(definition.right),
+            )
+            is QuadraticSourceDefinition.Affine -> link(definition.result, definition.terms, definition.constant)
+        }
     }
     val objectiveColumn = working.objective?.let { objective ->
         val id = realColumn()
-        val offset = objective.constant
-        val bound = SemanticRational.of(-offset.numerator, offset.denominator)
-        links += LinearSourceRow(objective.termValues + LinearSourceTerm(id, NEGATIVE_ONE), bound, bound)
+        link(id, objective.termValues, objective.constant)
         id
     }
     val linked = LinearSourceProblem(columns, working.rowValues + links, null, working.semantics,
@@ -59,17 +68,16 @@ internal fun lowerQuadraticSource(
     val view = lowerLinearSource(linked, settings, numerical = false, stop, allowIntegralRealBounds = false)
         ?: return null
     fun real(id: Int): Int = Term.realVar(view.columns[id])
-    val products = source.products.mapIndexed { index, product ->
+    val factors = products.map { product ->
         stop.charge(1L)
         if (stop()) return null
-        val (left, right) = operands[index]
-        ContinuousProduct(real(left), real(right), real(product.result))
+        ContinuousProduct(real(product.left), real(product.right), real(product.result))
     }
     val objective = objectiveColumn?.let { column ->
         val id = real(column)
         LinearObjectiveSpec(realCoefficients = DoubleArray(view.model.numRealVars) { if (it == id) 1.0 else 0.0 })
     }
-    val model = view.model.withFactors(view.model.factors.toList() + products)
+    val model = view.model.withFactors(view.model.factors.toList() + factors)
     return LinearSourceView(view.source, model, objective, view.columns, view.sourceIntegerCoordinates,
         view.sourceRealCoordinates, view.exact, view.constraintsExact, BigFraction.ONE, model.numFactors)
 }

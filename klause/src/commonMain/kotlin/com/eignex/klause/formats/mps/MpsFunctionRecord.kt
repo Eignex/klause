@@ -20,7 +20,12 @@ internal class MpsFunctionRecord(private val kind: MipFunctionKind) {
     fun isOperandRecord(fields: List<String>, columnExists: (String) -> Boolean): Boolean =
         input == null && fields.size == 2 && fields.all(columnExists)
 
-    fun read(fields: List<String>, columnExists: (String) -> Boolean, number: (String) -> BigFraction) {
+    fun read(
+        fields: List<String>,
+        columnExists: (String) -> Boolean,
+        number: (String) -> BigFraction,
+        exactNumber: (String) -> BigFraction,
+    ) {
         if (input == null) {
             if (fields[0].equals("Options", ignoreCase = true) && !isOperandRecord(fields, columnExists)) {
                 if (options || fields.size !in 5..6) mpsError("invalid GENCONS function options")
@@ -35,7 +40,7 @@ internal class MpsFunctionRecord(private val kind: MipFunctionKind) {
             return
         }
         if (kind == MipFunctionKind.POLY) {
-            readMonomial(fields, number)
+            readMonomial(fields, number, exactNumber)
         } else {
             if (!parameterized || fields.size != 1 || parameter != null) mpsError("unexpected GENCONS function data")
             parameter = number(fields.single()).also {
@@ -52,9 +57,13 @@ internal class MpsFunctionRecord(private val kind: MipFunctionKind) {
         return MipFunctionalConstraint.Univariate(kind, operand, target, parameter, polynomial.toMap())
     }
 
-    private fun readMonomial(fields: List<String>, number: (String) -> BigFraction) {
+    private fun readMonomial(
+        fields: List<String>,
+        number: (String) -> BigFraction,
+        exactNumber: (String) -> BigFraction,
+    ) {
         if (fields.size != 2) mpsError("GENCONS POLY requires a coefficient and degree per record")
-        val degree = mipPolynomialDegree(number(fields[1]), ::mpsError)
+        val degree = mipPolynomialDegree(exactNumber(fields[1]), ::mpsError)
         val last = previous
         if (last != null && degree >= last) mpsError("GENCONS polynomial degrees must be strictly decreasing")
         polynomial[degree] = number(fields[0])

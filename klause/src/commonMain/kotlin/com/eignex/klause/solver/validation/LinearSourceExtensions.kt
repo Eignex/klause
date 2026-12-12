@@ -294,7 +294,7 @@ private fun valueMiss(
 }
 
 // Linear functions of the ray parameter are ordered by slope, then intercept, on the tail of the ray.
-private class LinearRayValue(private val origin: BigFraction, private val slope: BigFraction) :
+internal class LinearRayValue(private val origin: BigFraction, private val slope: BigFraction) :
     Comparable<LinearRayValue> {
     override fun compareTo(other: LinearRayValue): Int = slope.compareTo(other.slope).takeIf { it != 0 }
         ?: origin.compareTo(other.origin)

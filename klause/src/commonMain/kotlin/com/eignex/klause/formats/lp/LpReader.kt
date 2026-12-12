@@ -428,7 +428,7 @@ internal class LpReader(private val tokens: LpTokens, private val semantics: Eff
             MipFunctionKind.POW -> {
                 val operand = readColumn()
                 expect("^")
-                MipFunctionalConstraint.Univariate(kind, operand.name, result, number(exact = true))
+                MipFunctionalConstraint.Univariate(kind, operand.name, result, number())
             }
 
             MipFunctionKind.LOGA -> {
@@ -456,7 +456,7 @@ internal class LpReader(private val tokens: LpTokens, private val semantics: Eff
                 else -> tokens.error("expected a sign before an LP polynomial term")
             }
             first = false
-            val magnitude = if (tokens.peek()?.kind == LpTokenKind.NUMBER) numericValue(tokens.take(), exact = true)
+            val magnitude = if (tokens.peek()?.kind == LpTokenKind.NUMBER) numericValue(tokens.take())
             else null
             val operand = if (tokens.peek()?.kind == LpTokenKind.NAME) readColumn().name else null
             if (operand != null && input != null && operand != input) operation.error("POLY requires one input column")
@@ -474,7 +474,8 @@ internal class LpReader(private val tokens: LpTokens, private val semantics: Eff
             polynomial[degree] = (polynomial[degree] ?: BigFraction.ZERO) + if (negative) value.negated() else value
         }
         if (first) operation.error("POLY requires a polynomial expression")
-        return MipFunctionalConstraint.Univariate(MipFunctionKind.POLY, input, result, polynomial = polynomial)
+        return MipFunctionalConstraint.Univariate(MipFunctionKind.POLY, input, result,
+            polynomial = polynomial.mapValues { project(it.value) })
     }
 
     private fun readPiecewiseSection() {

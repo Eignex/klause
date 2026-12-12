@@ -458,13 +458,11 @@ private class ToleranceWitness(
         }
     }
 
-    // `result = base^exponent` read as a residual row. A power wider than [POWER_WIDTH] bits is never formed: a
-    // power far above the result, or far below the slack the result leaves, decides the row from bit lengths alone,
-    // and one of comparable magnitude is bracketed by directed rounding, which decides every row but an exact tie
-    // with the slack.
+    // `result = base^exponent` read as a residual row. Beyond [EXACT_WITNESS_POWER_BITS], bit lengths can resolve
+    // powers far from the result's slack. Comparable magnitudes use directed rounding to bracket the power.
     private fun powerResidual(result: BigFraction, base: BigFraction, exponent: Int): Boolean? {
         val magnitude = base.magnitude()
-        if (magnitude.isZero || magnitude == BigFraction.ONE || base.width() * exponent <= POWER_WIDTH) {
+        if (magnitude.isZero || magnitude == BigFraction.ONE || base.width() * exponent <= EXACT_WITNESS_POWER_BITS) {
             return residual(result, rationalPower(base, exponent, cancellation) ?: return null)
         }
         val absolute = BigFraction.of(policy.absolute.numerator, policy.absolute.denominator)
@@ -480,7 +478,7 @@ private class ToleranceWitness(
         if (target < alone && high <= (alone - target).log2Floor()) return true
         if (target > alone && high + 1 <= (target - alone).log2Floor()) return false
         var bits = POWER_BRACKET_BITS
-        while (bits <= POWER_WIDTH) {
+        while (bits <= EXACT_WITNESS_POWER_BITS) {
             val bracket = powerBracket(magnitude, exponent, bits, cancellation) ?: return null
             val negative = base.signum() < 0 && exponent and 1 != 0
             val lowest = if (negative) bracket.second.negated() else bracket.first
@@ -580,7 +578,7 @@ private class Dyadic(val mantissa: BigInt, val exponent: Long) {
 private fun BigFraction.log2Floor(): Long = num.magnitudeBitLength().toLong() - den.magnitudeBitLength() - 1
 
 // Powers up to this many bits are formed exactly; wider ones are bracketed from this many significant bits upward.
-private const val POWER_WIDTH = 1L shl 16
+internal const val EXACT_WITNESS_POWER_BITS = 1L shl 16
 private const val POWER_BRACKET_BITS = 128
 
 // The binary exponents a bracket may reach: a power this far from one is decided from bit lengths before bracketing.
