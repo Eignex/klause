@@ -18,6 +18,7 @@ import com.eignex.klause.presolve.PassDelta
 import com.eignex.klause.presolve.PresolveShared
 import com.eignex.klause.presolve.equivalentLinear
 import com.eignex.klause.presolve.equivalentPseudoBoolean
+import com.eignex.klause.presolve.interruptPresolveInvocation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.numbers.CheckedLongOverflowException
@@ -39,13 +40,21 @@ internal object CoefficientStrengthening {
         val added = ArrayList<Factor>()
         var infeasible = false
         val factors = problem.factors
+        val admission = cancellation.admission
         for (i in factors.indices) {
             // A partial pass is sound: each rewrite preserves the feasible set.
             if ((i and STRENGTHEN_CANCEL_POLL_MASK) == 0 && cancellation()) break
             val factor = factors[i]
-            cancellation.charge(STRENGTHEN_WORK_WEIGHT * (1L + factor.structuralKeyWeight))
             // Clauses have unit coefficients and a positive bound, so neither reduction applies.
-            if (factor is Clause) continue
+            val hasRows = factor !is Clause && factor.linearForm != null
+            val work = STRENGTHEN_WORK_WEIGHT * (1L + if (hasRows) factor.structuralKeyWeight else 0)
+            val available = admission?.quotaAvailable
+            if (available != null && work >= available) {
+                cancellation.interruptPresolveInvocation()
+                break
+            }
+            cancellation.charge(work)
+            if (!hasRows) continue
             if (indivisibleEquality(factor)) {
                 infeasible = true
                 break
