@@ -42,6 +42,23 @@ class LpDirectionalHistoryTest {
     }
 
     @Test
+    fun `a paid pair stops suppressing probes after its samples age out`() {
+        val history = LpDirectionalHistory({}, maxAge = 1L)
+        val variable = VarRef.IntVar(0)
+        val parent = Any()
+        history.beginNode(0)
+        history.record(0.0, parent)
+        history.recordProbe(variable, 0.5, false, 1.0, parent)
+        history.recordProbe(variable, 0.5, true, 1.0, parent)
+        history.beginNode(0)
+        assertTrue(history.hasRecentPair(variable, parent))
+
+        history.beginNode(0)
+
+        assertFalse(history.hasRecentPair(variable, parent))
+    }
+
+    @Test
     fun `candidate visits include each mature positive variable once`() {
         val history = LpDirectionalHistory({})
         val variables = (0 until 20).map { VarRef.Bool(it) }
