@@ -3068,8 +3068,10 @@ public final class com/eignex/klause/formats/nl/AmplNl {
 	public static final field INSTANCE Lcom/eignex/klause/formats/nl/AmplNl;
 	public final fun parse (Lcom/eignex/util/io/CharSource;Lcom/eignex/klause/ir/SemanticOverrides;)Lcom/eignex/klause/formats/nl/AmplNlModel;
 	public final fun parse (Ljava/lang/String;Lcom/eignex/klause/ir/SemanticOverrides;)Lcom/eignex/klause/formats/nl/AmplNlModel;
+	public final fun parse ([BLcom/eignex/klause/ir/SemanticOverrides;)Lcom/eignex/klause/formats/nl/AmplNlModel;
 	public static synthetic fun parse$default (Lcom/eignex/klause/formats/nl/AmplNl;Lcom/eignex/util/io/CharSource;Lcom/eignex/klause/ir/SemanticOverrides;ILjava/lang/Object;)Lcom/eignex/klause/formats/nl/AmplNlModel;
 	public static synthetic fun parse$default (Lcom/eignex/klause/formats/nl/AmplNl;Ljava/lang/String;Lcom/eignex/klause/ir/SemanticOverrides;ILjava/lang/Object;)Lcom/eignex/klause/formats/nl/AmplNlModel;
+	public static synthetic fun parse$default (Lcom/eignex/klause/formats/nl/AmplNl;[BLcom/eignex/klause/ir/SemanticOverrides;ILjava/lang/Object;)Lcom/eignex/klause/formats/nl/AmplNlModel;
 }
 
 public final class com/eignex/klause/formats/nl/AmplNlFormatException : com/eignex/klause/formats/FormatException {

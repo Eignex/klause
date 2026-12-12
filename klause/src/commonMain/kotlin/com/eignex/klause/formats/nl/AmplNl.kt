@@ -1,6 +1,7 @@
 package com.eignex.klause.formats.nl
 
 import com.eignex.klause.formats.FormatException
+import com.eignex.klause.ir.EffectiveSourceSemantics
 import com.eignex.klause.ir.NumericAuthority
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.QuadraticObjectiveSpec
@@ -25,7 +26,7 @@ val amplNlSemantics: SourceSemantics = SourceSemantics(
     optimalityTolerance = numericalOptimalityTolerance,
 )
 
-/** Captured source and objective for an ASCII NL model. */
+/** Captured source and objective for an AMPL NL model. */
 class AmplNlModel internal constructor(
     /** Linear or polynomial source with its declaration interpretation. */
     val source: SourceSemanticsOwner,
@@ -37,16 +38,35 @@ class AmplNlModel internal constructor(
     val sense: ObjectiveSense?,
 )
 
-/** Reads affine and polynomial models in the ASCII AMPL NL representation. */
+/** Reads affine and polynomial models in ASCII and IEEE binary AMPL NL representations. */
 object AmplNl {
     /** Capture the supported declarations, constraints and objective in [text] under [overrides]. */
     fun parse(text: String, overrides: SemanticOverrides = SemanticOverrides()): AmplNlModel =
         parse(StringCharSource(text), overrides)
 
+    /** Capture an ASCII or IEEE binary AMPL NL file from [bytes]. */
+    fun parse(bytes: ByteArray, overrides: SemanticOverrides = SemanticOverrides()): AmplNlModel {
+        var remaining: ByteArray? = bytes
+        return parseBytes(NlBytes { remaining.also { remaining = null } }, overrides)
+    }
+
     /** Capture the AMPL problem from [source] under [overrides]. */
     fun parse(source: CharSource, overrides: SemanticOverrides = SemanticOverrides()): AmplNlModel {
-        val declared = if (amplNlSemantics.resolve(overrides).relaxesFeasibility) amplNlSemantics
+        val lines = NlLines(source.lineSequence())
+        return NlReader(lines, lines.readHeader(), semantics(overrides, binary = false)).read()
+    }
+
+    private fun parseBytes(bytes: NlBytes, overrides: SemanticOverrides): AmplNlModel {
+        val lines = NlLines(bytes.lines())
+        val header = lines.readHeader(allowBinary = true)
+        val records = header.littleEndian?.let { NlBinaryRecords(bytes, it) } ?: lines
+        return NlReader(records, header, semantics(overrides, binary = header.littleEndian != null)).read()
+    }
+
+    private fun semantics(overrides: SemanticOverrides, binary: Boolean): EffectiveSourceSemantics {
+        val numerical = amplNlSemantics.resolve(overrides).relaxesFeasibility
+        val declared = if (binary || numerical) amplNlSemantics
         else amplNlSemantics.copy(numericAuthority = NumericAuthority.DECIMAL_LITERALS)
-        return NlReader(NlLines(source.lineSequence()), declared.resolve(overrides)).read()
+        return declared.resolve(overrides)
     }
 }
