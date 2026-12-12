@@ -79,7 +79,9 @@ sealed class PortfolioPlan {
     class Execute(
         /** Scenario to execute through the finite portfolio executor. */
         val scenario: PortfolioScenario,
-    ) : PortfolioPlan()
+    ) : PortfolioPlan() {
+        internal var satDonorKeys: List<Pair<Int, Long>> = emptyList()
+    }
 
     /** Render the resolved local-search recipes instead of executing them. */
     class LocalSearchDryRun(
@@ -202,6 +204,19 @@ fun FinitePipeline.planPortfolio(request: PortfolioPlanRequest): PortfolioPlan {
         return PortfolioPlan.BacktrackDryRun(pool, kind, request.zeroObjectivePricing)
     }
 
+    val satDonorKeys = params[ExecutionOption.satDonorKeys]?.split(',')?.map { value ->
+        val origin = value.substringBefore(':').toIntOrNull()
+        val key = value.substringAfter(':', "").toLongOrNull()
+        if (origin == null || origin < 0 || key == null) {
+            pipelineConfigError("diagnostic-sat-donor-keys requires origin:key pairs")
+        }
+        origin to key
+    }.orEmpty()
+    if (satDonorKeys.isNotEmpty() &&
+        (request.cores != 1 || !request.optimize || satDonorKeys.size > 32 ||
+            satDonorKeys.distinctBy { it.second }.size != satDonorKeys.size)
+    ) pipelineConfigError("diagnostic-sat-donor-keys requires distinct keys and single-core optimization")
+
     return PortfolioPlan.Execute(
         buildPortfolioScenario(
             p = params,
@@ -221,5 +236,5 @@ fun FinitePipeline.planPortfolio(request: PortfolioPlanRequest): PortfolioPlan {
                 zeroObjectivePricing = request.zeroObjectivePricing,
             ),
         ).copy(toleranceCheck = request.toleranceCheck),
-    )
+    ).also { it.satDonorKeys = satDonorKeys }
 }
