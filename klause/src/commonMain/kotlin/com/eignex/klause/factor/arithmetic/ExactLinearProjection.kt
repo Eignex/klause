@@ -27,22 +27,30 @@ import com.eignex.util.numbers.unaryMinus
 internal fun ExactLinear.propagationView(): Propagator {
     if (variables.reals.isNotEmpty()) return NoPropagator
     val vars = IntArray(size) { Term.intVar(ref(it)) }
-    val integer = (constants as? IntegerConstants)?.takeIf {
-        it.permitsCompactPropagation(activator != LinearRow.ALWAYS)
+    if (activator != LinearRow.ALWAYS) {
+        return constants.reifiedPropagationView(activator, variables.boolVars, intVars, vars, relation)
     }
-    return when {
-        integer != null && activator == LinearRow.ALWAYS ->
-            LinearPropagator(variables.boolVars, intVars, integer.coeffs, vars, relation, integer.bound)
-        integer != null -> ReifiedLinearPropagator(
-            activator, variables.boolVars, intVars, integer.coeffs, vars, relation, integer.bound,
-        )
-        activator != LinearRow.ALWAYS -> WideReifiedLinearPropagator(
-            activator, variables.boolVars, intVars, Array(size) { constants.exactCoeff(it) },
-            vars, relation, constants.exactBound,
-        )
-        else -> WideLinearPropagator(intVars, vars, Array(size) { constants.exactCoeff(it) },
-            relation, constants.exactBound)
+    val integer = (constants as? IntegerConstants)?.takeIf { it.permitsCompactPropagation(reified = false) }
+    return if (integer != null) {
+        LinearPropagator(variables.boolVars, intVars, integer.coeffs, vars, relation, integer.bound)
+    } else {
+        WideLinearPropagator(intVars, vars, Array(size) { constants.exactCoeff(it) }, relation, constants.exactBound)
     }
+}
+
+internal fun ReifiedLinear.propagationView(): Propagator =
+    constants.reifiedPropagationView(auxBoolVar, boolVars, intVars, vars, op)
+
+private fun IntegralConstants.reifiedPropagationView(
+    activator: Int,
+    boolVars: IntArray,
+    intVars: IntArray,
+    vars: IntArray,
+    relation: LinearOp,
+): Propagator = if (this is IntegerConstants && permitsCompactPropagation(reified = true)) {
+    ReifiedLinearPropagator(activator, boolVars, intVars, coeffs, vars, relation, bound)
+} else {
+    WideReifiedLinearPropagator(activator, boolVars, intVars, Array(vars.size) { exactCoeff(it) }, vars, relation, exactBound)
 }
 
 internal fun IntegerConstants.permitsCompactPropagation(reified: Boolean): Boolean {
