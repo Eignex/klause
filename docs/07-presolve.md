@@ -83,10 +83,11 @@ The first checked incumbent or the startup allowance pauses the parent search.
 The component trial partitions Boolean and closed integer columns by the factors that read their unfixed values.
 A block containing a majority of both the active factors and the active columns leaves
 the solve to ordinary search. When an incumbent exists, each child starts with its
-projection and can replace just its block with a strict improvement. Otherwise the trial
-joins feasible points from every component. With active Booleans, it finds one point
-in every component before polishing any of them. The reconstructed objective includes
-fixed and isolated columns once. The prepared factors and captured source both check the
+projection and can replace just its block with a strict improvement. An initial work
+slice funds the child probes until the first strict improvement earns the wider grant.
+Without an incumbent, the trial joins feasible points from every component. With active
+Booleans, it finds one point in every component before polishing any of them. The
+reconstructed objective includes fixed and isolated columns once. The prepared factors and captured source both check the
 complete point before it enters the ordinary incumbent pool. Child LP solves use the
 source's arithmetic mode. Setup, child search and checking spend the remaining presolve
 grant in a bounded slice, and child decisions count against the solve's node budget.

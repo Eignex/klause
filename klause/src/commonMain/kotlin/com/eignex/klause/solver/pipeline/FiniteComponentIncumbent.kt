@@ -59,6 +59,7 @@ internal class FiniteComponentIncumbent(
 
     fun offer(
         incumbent: Sample? = null,
+        startupDecisions: Long = 0L,
         checkSource: (Sample, ExecutionControl) -> Boolean,
     ): FiniteComponentOffer? {
         val width = boolCount.toLong() + problem.numIntVars
@@ -93,6 +94,7 @@ internal class FiniteComponentIncumbent(
             observation?.structuralImpact = mapOf("blocks" to split.blocks.size.toLong(),
                 "completedBlocks" to completed, "improvedBlocks" to improved, "nodes" to usedNodes,
                 "seeded" to if (seeded) 1L else 0L,
+                "startupDecisions" to startupDecisions,
                 "dominantBlock" to if (split.dominant) 1L else 0L,
                 "numericalLp" to if (context.numericalDeductions) 1L else 0L)
             if (point == null || token()) return@observe null
@@ -255,23 +257,28 @@ internal class FiniteComponentIncumbent(
         val decisionLedger = callerNodes ?: nodes
         // A joined point still needs space for prepared and original-source validation.
         val searchToken = budget.sliceWithoutStopObservation((token.admission?.quotaAvailable ?: 0L) / 2L) or token
+        val probeToken = budget.sliceWithoutStopObservation((searchToken.admission?.quotaAvailable ?: 0L) / 8L) or
+            searchToken
         for ((index, factors) in split.blocks.withIndex()) {
             val remaining = split.blocks.size - index
+            val probing = improved == 0L
+            val childToken = if (probing) probeToken else searchToken
             val decisions = nodes.decisionsLeft() / remaining
-            if (decisions <= 0L || searchToken()) break
-            val block = restrict(factors, split.fixedBools, width, searchToken) ?: break
-            token.charge(6L * (block.bools.size.toLong() + block.ints.size))
-            if (searchToken() || !budget.payRootConstruction(block.model, searchToken)) break
-            val work = remainingSearchWork(searchToken, remaining)
-            if (work <= 0L || searchToken()) break
+            if (decisions <= 0L || childToken()) break
+            val block = restrict(factors, split.fixedBools, width, childToken) ?: break
+            childToken.charge(6L * (block.bools.size.toLong() + block.ints.size))
+            if (childToken() || !budget.payRootConstruction(block.model, childToken)) break
+            // Share the initial grant across multiple probes without thinning it over every block.
+            val work = remainingSearchWork(childToken, if (probing) minOf(remaining, 3) else remaining)
+            if (work <= 0L || childToken()) break
             val objective = localObjective(block, split.fixedBools)
             val seed = Sample(BooleanArray(block.bools.size) { bools[block.bools[it]] },
                 LongArray(block.ints.size) { ints[block.ints[it]] })
             val seedScore = objective.evaluateExact(seed)
             val childNodes = nodes.trackedChild(decisions)
-            val point = openSearch(block.model, objective, childNodes, searchToken, seed).use { search ->
+            val point = openSearch(block.model, objective, childNodes, childToken, seed).use { search ->
                 val child = OpenBlock(block, objective, childNodes, search)
-                runBlock(child, work, decisions, searchToken, token, decisionLedger)
+                runBlock(child, work, decisions, childToken, token, decisionLedger)
                 child.point
             } ?: continue
             val delta = objective.evaluateExact(point) - seedScore
