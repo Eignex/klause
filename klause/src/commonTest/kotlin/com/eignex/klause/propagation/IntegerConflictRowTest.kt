@@ -241,6 +241,23 @@ class IntegerConflictRowTest {
     }
 
     @Test
+    fun `conflict resolution should account for opposing terms over the full signed domain`() {
+        val left = requireNotNull(IntegerConflictRow.source(intArrayOf(0, 1, 2),
+            arrayOf(bigIntOf(1), bigIntOf(2), bigIntOf(1)), bigIntOf(-1), useLo = true))
+        val right = requireNotNull(IntegerConflictRow.source(intArrayOf(0, 1),
+            arrayOf(bigIntOf(-1), bigIntOf(-2)), bigIntOf(0), useLo = true))
+        val state = PropagationState(Problem(0, 3,
+            arrayOf(IntDomain(0, 0), IntDomain(Long.MIN_VALUE, Long.MAX_VALUE), IntDomain(0, 0)),
+            emptyArray()), Assumptions.None)
+
+        val result = left.resolveConflict(right, 0, state)
+
+        assertTrue(result is IntegerConflictRow.ConflictCombination.Violated)
+        assertEquals(listOf(2), result.row.variables.toList())
+        assertEquals(bigIntOf(-1), result.row.bound)
+    }
+
+    @Test
     fun `large coefficient arithmetic should observe cancellation before its primitive`() {
         val row = requireNotNull(IntegerConflictRow.source(intArrayOf(0, 1),
             arrayOf(bigIntOf(1) shl 4096, bigIntOf(1)), bigIntOf(0), useLo = true))
