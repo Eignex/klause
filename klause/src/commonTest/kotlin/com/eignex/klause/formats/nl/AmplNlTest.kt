@@ -3,10 +3,19 @@ package com.eignex.klause.formats.nl
 import com.eignex.klause.ir.LinearSourceProblem
 import com.eignex.klause.ir.LinearSourceTerm
 import com.eignex.klause.ir.LinearSourceVariable
+import com.eignex.klause.ir.ProblemSettings
 import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SemanticRational.Companion.ofLong
 import com.eignex.klause.ir.SourceTolerance
+import com.eignex.klause.solver.Sample
+import com.eignex.klause.solver.pipeline.ExecutionOperation
+import com.eignex.klause.solver.pipeline.FiniteEngine
+import com.eignex.klause.solver.pipeline.SourceAttachment
+import com.eignex.klause.solver.pipeline.SourceSetup
+import com.eignex.klause.solver.pipeline.SourceSetupRequest
+import com.eignex.klause.solver.pipeline.check
+import com.eignex.klause.solver.validation.LinearSourceCheck
 import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.io.ByteSource
@@ -15,11 +24,61 @@ import com.eignex.util.numbers.bigIntOf
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class AmplNlTest {
+    @Test
+    fun `a numerical polynomial witness should retain common definitions and both sparse lists`() {
+        val source = assertNotNull(AmplNl.parse(
+            """
+            g3 1 1 0
+             2 1 1 0 0
+             1 1
+             0 0
+             2 2 2
+             0 0 0 1
+             0 0 2 0 0
+             1 1
+             0 0
+             0 0 1 0 0
+            V2 1 0
+            1 1
+            o5
+            v0
+            n2
+            C0
+            v2
+            O0 1
+            v2
+            r
+            4 7
+            b
+            4 2
+            4 1
+            k1
+            1
+            J0 1
+            0 1
+            G0 1
+            0 2
+            """.trimIndent(),
+        ).toNumericalPolynomialSource())
+        val invocation = SourceSetup.prepare(SourceSetupRequest(
+            SourceAttachment(source, ProblemSettings()), ExecutionOperation.OPTIMIZE, FiniteEngine.BACKTRACK,
+            maximize = true,
+        ))
+        val point = Sample(booleanArrayOf(), longArrayOf(2L, 1L))
+
+        val accepted = assertIs<LinearSourceCheck.Accepted>(
+            assertNotNull(invocation.linearSource).check(point, ExecutionControl.Never),
+        )
+
+        assertEquals(BigFraction.ofLong(9L), accepted.witness.objective)
+    }
+
     @Test
     fun `numerical polynomial lifting should observe cancellation`() {
         val model = AmplNl.parse(

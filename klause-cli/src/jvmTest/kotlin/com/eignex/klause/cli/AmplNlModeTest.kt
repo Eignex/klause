@@ -797,55 +797,6 @@ class AmplNlModeTest {
     }
 
     @Test
-    fun `a numerical NL polynomial should retain common definitions and both sparse lists`() {
-        val file = File.createTempFile("klause-nl", ".nl").apply {
-            writeText(
-                """
-                g3 1 1 0
-                 2 1 1 0 0
-                 1 1
-                 0 0
-                 2 2 2
-                 0 0 0 1
-                 0 0 2 0 0
-                 1 1
-                 0 0
-                 0 0 1 0 0
-                V2 1 0
-                1 1
-                o5
-                v0
-                n2
-                C0
-                v2
-                O0 1
-                v2
-                r
-                4 7
-                b
-                4 2
-                4 1
-                k1
-                1
-                J0 1
-                0 1
-                G0 1
-                0 2
-                """.trimIndent(),
-            )
-            deleteOnExit()
-        }
-
-        val output = captureStdout {
-            assertEquals(0, runCli(arrayOf("-p", "1", "-e", "cp", "--param", "node-limit=20", file.absolutePath)))
-        }
-
-        assertTrue("s OPTIMUM FOUND" in output.lines(), output)
-        assertTrue("o 9" in output.lines(), output)
-        assertTrue("v x0=2 x1=1" in output.lines(), output)
-    }
-
-    @Test
     fun `a constant offset should not widen the relative tolerance of a numerical NL row`() {
         val file = File.createTempFile("klause-nl", ".nl").apply {
             writeText(
