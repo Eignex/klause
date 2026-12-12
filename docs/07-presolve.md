@@ -79,7 +79,7 @@ and harvest continue after an inconclusive or exhausted query.
 
 The default and aggressive presets let single-core finite backtracking look for a
 starting incumbent after the presolve fixpoint of a captured MPS optimization source.
-It partitions closed integer columns by the factors that read their unfixed values.
+It partitions Boolean and closed integer columns by the factors that read their unfixed values.
 A block containing a majority of both the active factors and the active columns leaves
 the solve to ordinary search. Shared fixed values are copied at the root,
 and the best feasible points from budgeted LP-backed component searches are stitched in

@@ -4,6 +4,8 @@ import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.backtrack.LP_WORK_PER_NODE
 import com.eignex.klause.backtrack.NodeBudget
+import com.eignex.klause.factor.bool.Clause
+import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.VarRemap
 import com.eignex.klause.lp.bounding.LpPlan
@@ -15,6 +17,7 @@ import com.eignex.klause.presolve.observe
 import com.eignex.klause.presolve.presolveSize
 import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.BakedProblem
+import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.incumbent.Candidate
@@ -44,13 +47,16 @@ internal class FiniteComponentIncumbent(
     private val cancellation: ExecutionControl,
     private val lpSourcePreparation: LpSourcePreparation = LpSourcePreparation.ADMITTED,
 ) {
-    private val costs = objective.intCoefficientValues
+    private val boolCount = problem.numBoolVars
+    private val intCosts = objective.intCoefficientValues
+    private val boolCosts = objective.boolWeightValues
     private val nodeAllowance = minOf(callerNodes?.decisionsLeft()?.div(2L) ?: NODE_LIMIT, NODE_LIMIT)
     private var usedNodes = 0L
     private var completed = 0L
 
     fun offer(checkSource: (Sample, ExecutionControl) -> Boolean): FiniteComponentOffer? {
-        if (problem.numBoolVars != 0 || problem.numRealVars != 0 || problem.intBounds.hasOpenSides ||
+        val width = boolCount.toLong() + problem.numIntVars
+        if (width > Int.MAX_VALUE || problem.numRealVars != 0 || problem.intBounds.hasOpenSides ||
             problem.factorProjections?.nativePropagation == false ||
             problem.factorProjections?.builtInRelaxation == false ||
             nodeAllowance <= 0L
@@ -61,9 +67,9 @@ internal class FiniteComponentIncumbent(
         val token = budget.slice(work) or cancellation
         val point = budget.observe("independent-component-incumbent", PresolveLane.FINITE,
             { problem.presolveSize() }, null) { observation ->
-            val split = partition(token) ?: return@observe null
+            val split = partition(width.toInt(), token) ?: return@observe null
             val point = try {
-                if (split.blocks.size >= 2 && !split.dominant) complete(split.blocks, token) else {
+                if (split.blocks.size >= 2 && !split.dominant) complete(split, width.toInt(), token) else {
                     observation?.outcome = PresolveInvocationOutcome.ELIGIBILITY_SKIP
                     null
                 }
@@ -83,24 +89,35 @@ internal class FiniteComponentIncumbent(
         return FiniteComponentOffer(point, started.elapsedNow())
     }
 
-    private class Partition(val blocks: List<IntArrayList>, val dominant: Boolean)
+    private class Partition(val blocks: List<IntArrayList>, val fixedBools: ByteArray, val dominant: Boolean)
 
-    private fun partition(token: ExecutionControl): Partition? {
-        val work = 2L * problem.numIntVars + 2L * problem.numFactors
+    private fun partition(width: Int, token: ExecutionControl): Partition? {
+        val work = 2L * width + 2L * problem.numFactors + 2L * boolCount
         if (!token.fitsPresolveEntry(work)) return null
         token.charge(work)
         if (token()) return null
-        val connected = IntDisjointSet(problem.numIntVars)
+        val fixedBools = ByteArray(boolCount)
+        (problem.rootDeductions as? PropagationResult.Implied)?.forEachBool { id, value ->
+            fixedBools[id] = if (value) FIXED_TRUE else FIXED_FALSE
+        }
+        val connected = IntDisjointSet(width)
         val anchors = IntArray(problem.numFactors) { -1 }
         for ((index, factor) in problem.factors.withIndex()) {
-            val columns = factor.intVars
-            token.charge(1L + 2L * columns.size)
+            val ints = factor.intVars
+            val bools = factor.boolVars
+            token.charge(1L + 2L * (ints.size.toLong() + bools.size))
             if (token()) return null
-            for (column in columns) {
-                if (problem.rootIntDomain(column).isFixed) continue
-                val anchor = anchors[index]
-                if (anchor < 0) anchors[index] = column else connected.union(anchor, column)
+            var anchor = -1
+            for (column in bools) {
+                if (fixedBools[column] != UNFIXED) continue
+                if (anchor < 0) anchor = column else connected.union(anchor, column)
             }
+            for (column in ints) {
+                if (problem.rootIntDomain(column).isFixed) continue
+                val slot = boolCount + column
+                if (anchor < 0) anchor = slot else connected.union(anchor, slot)
+            }
+            anchors[index] = anchor
         }
         val factors = LinkedHashMap<Int, IntArrayList>()
         var activeFactors = 0
@@ -113,23 +130,24 @@ internal class FiniteComponentIncumbent(
         }
         val largest = factors.entries.firstOrNull { it.value.size > activeFactors / 2 }
         val dominant = if (factors.size < 2 || largest == null) false else {
-            hasColumnMajority(largest.key, connected, factors, token) ?: return null
+            hasColumnMajority(largest.key, connected, factors, width, token) ?: return null
         }
-        return Partition(factors.values.toList(), dominant)
+        return Partition(factors.values.toList(), fixedBools, dominant)
     }
 
     private fun hasColumnMajority(
         root: Int,
         connected: IntDisjointSet,
         factors: Map<Int, IntArrayList>,
+        width: Int,
         token: ExecutionControl,
     ): Boolean? {
-        val work = 2L * problem.numIntVars
+        val work = 2L * width
         if (!token.fitsPresolveEntry(work)) return null
         token.charge(work)
         var active = 0
         var owned = 0
-        for (column in 0 until problem.numIntVars) {
+        for (column in 0 until width) {
             if (token()) return null
             val owner = connected.find(column)
             if (owner !in factors) continue
@@ -139,70 +157,107 @@ internal class FiniteComponentIncumbent(
         return owned > active / 2
     }
 
-    private fun complete(components: List<IntArrayList>, token: ExecutionControl): Sample? {
-        token.charge(3L * problem.numIntVars)
+    private fun complete(split: Partition, width: Int, token: ExecutionControl): Sample? {
+        token.charge(3L * width)
         if (token()) return null
-        val coordinates = LongArray(problem.numIntVars) {
-            val domain = problem.rootIntDomain(it)
-            if (costs.getOrElse(it) { 0L } < 0L) domain.max else domain.min
+        val bools = BooleanArray(boolCount) { column ->
+            val fixed = split.fixedBools[column]
+            fixed == FIXED_TRUE || (fixed == UNFIXED && boolCosts.getOrElse(column) { 0L } < 0L)
         }
-        val assigned = BooleanArray(coordinates.size)
+        val ints = LongArray(problem.numIntVars) {
+            val domain = problem.rootIntDomain(it)
+            if (intCosts.getOrElse(it) { 0L } < 0L) domain.max else domain.min
+        }
+        val assigned = BooleanArray(width)
         var value = BigFraction.ofLong(objective.constant)
-        for ((index, factors) in components.withIndex()) {
-            val remaining = components.size - index
-            val block = restrict(factors, token) ?: return null
-            val localObjective = LinearObjective(intCoefficients = LongArray(block.columns.size) {
-                val column = block.columns[it]
-                if (problem.rootIntDomain(column).isFixed) 0L else costs.getOrElse(column) { 0L }
-            })
+        for ((index, factors) in split.blocks.withIndex()) {
+            val remaining = split.blocks.size - index
+            val block = restrict(factors, split.fixedBools, width, token) ?: return null
+            val localObjective = LinearObjective(
+                boolWeights = LongArray(block.bools.size) {
+                    val column = block.bools[it]
+                    if (split.fixedBools[column] != UNFIXED) 0L else boolCosts.getOrElse(column) { 0L }
+                },
+                intCoefficients = LongArray(block.ints.size) {
+                    val column = block.ints[it]
+                    if (problem.rootIntDomain(column).isFixed) 0L else intCosts.getOrElse(column) { 0L }
+                },
+            )
             val point = bestPoint(block.model, localObjective, remaining, token) ?: return null
-            token.charge(2L * block.columns.size)
+            token.charge(2L * (block.bools.size.toLong() + block.ints.size))
             if (token()) return null
-            for ((local, column) in block.columns.withIndex()) {
-                if (problem.rootIntDomain(column).isFixed) continue
+            for ((local, column) in block.bools.withIndex()) {
+                if (split.fixedBools[column] != UNFIXED) continue
                 if (assigned[column]) return null
                 assigned[column] = true
-                coordinates[column] = point.intValue(local)
+                bools[column] = point.boolValue(local)
+            }
+            for ((local, column) in block.ints.withIndex()) {
+                if (problem.rootIntDomain(column).isFixed) continue
+                val slot = boolCount + column
+                if (assigned[slot]) return null
+                assigned[slot] = true
+                ints[column] = point.intValue(local)
             }
             value += localObjective.evaluateExact(point)
             completed++
         }
-        token.charge(3L * coordinates.size)
+        token.charge(3L * width)
         if (token()) return null
-        for (column in coordinates.indices) {
-            if (assigned[column]) continue
-            value += BigFraction.ofLong(costs.getOrElse(column) { 0L }) * BigFraction.ofLong(coordinates[column])
+        for (column in bools.indices) {
+            if (!assigned[column] && bools[column]) value += BigFraction.ofLong(boolCosts.getOrElse(column) { 0L })
         }
-        val point = Sample(BooleanArray(0), coordinates)
+        for (column in ints.indices) {
+            if (assigned[boolCount + column]) continue
+            value += BigFraction.ofLong(intCosts.getOrElse(column) { 0L }) * BigFraction.ofLong(ints[column])
+        }
+        val point = Sample(bools, ints)
         return point.takeIf { objective.evaluateExact(it) == value }
     }
 
-    private class Block(val model: BakedProblem, val columns: IntArray)
+    private class Block(val model: BakedProblem, val bools: IntArray, val ints: IntArray)
 
-    private fun restrict(factors: IntArrayList, token: ExecutionControl): Block? {
-        val work = 2L * problem.numIntVars + factors.size
+    private fun restrict(factors: IntArrayList, fixedBools: ByteArray, width: Int, token: ExecutionControl): Block? {
+        val work = 2L * width + factors.size
         if (!token.fitsPresolveEntry(work)) return null
         token.charge(work)
         if (token()) return null
-        val local = IntArray(problem.numIntVars) { -1 }
-        val columns = IntArrayList()
+        val localBools = IntArray(boolCount) { -1 }
+        val localInts = IntArray(problem.numIntVars) { -1 }
+        val bools = IntArrayList()
+        val ints = IntArrayList()
         factors.forEach { index ->
             val factor = problem.factors[index]
-            val variables = factor.intVars
-            token.charge(1L + 2L * variables.size + factor.structuralKeyWeight)
+            val boolVars = factor.boolVars
+            val intVars = factor.intVars
+            token.charge(1L + 2L * (boolVars.size.toLong() + intVars.size) + factor.structuralKeyWeight)
             if (token()) return null
-            for (column in variables) {
-                if (local[column] >= 0) continue
-                local[column] = columns.size
-                columns.add(column)
+            for (column in boolVars) {
+                if (localBools[column] >= 0) continue
+                localBools[column] = bools.size
+                bools.add(column)
+            }
+            for (column in intVars) {
+                if (localInts[column] >= 0) continue
+                localInts[column] = ints.size
+                ints.add(column)
             }
         }
-        val remap = VarRemap(IntArray(0), local)
-        val model = Problem.of(0, columns.size, Array(columns.size) { problem.rootIntDomain(columns[it]) },
-            Array(factors.size) { problem.factors[factors[it]].remap(remap) }, settings = problem.settings,
+        val remap = VarRemap(localBools, localInts)
+        token.charge(2L * bools.size)
+        if (token()) return null
+        val pins = buildList {
+            bools.forEach { column ->
+                val fixed = fixedBools[column]
+                if (fixed != UNFIXED) add(Clause(intArrayOf(Lit.make(remap.bool(column), fixed == FIXED_TRUE))))
+            }
+        }
+        val remappedFactors = Array(factors.size) { problem.factors[factors[it]].remap(remap) }
+        val model = Problem.of(bools.size, ints.size, Array(ints.size) { problem.rootIntDomain(ints[it]) },
+            if (pins.isEmpty()) remappedFactors else remappedFactors + pins, settings = problem.settings,
             semantics = problem.semantics)
         if (token() || !budget.admitsRootConstruction(model, token) || token()) return null
-        return Block(model.bake(token), columns.toIntArray()).takeUnless { token() }
+        return Block(model.bake(token), bools.toIntArray(), ints.toIntArray()).takeUnless { token() }
     }
 
     private fun bestPoint(
@@ -237,7 +292,7 @@ internal class FiniteComponentIncumbent(
         val stop = token or ExecutionControl {
             (visits?.invoke() ?: 0L) >= (token.admission?.quotaAvailable ?: 0L)
         }
-        token.charge(problem.numFactors.toLong() + 2L * problem.numIntVars)
+        token.charge(problem.numFactors.toLong() + 2L * (boolCount.toLong() + problem.numIntVars))
         if (stop() || !budget.payRootConstruction(problem, token) || stop()) return false
         return FinitePointCheck(problem).check(Candidate(point, objective.evaluateExact(point)), stop,
             assumptions = Assumptions.None,
@@ -245,6 +300,9 @@ internal class FiniteComponentIncumbent(
     }
 
     private companion object {
+        const val UNFIXED: Byte = 0
+        const val FIXED_TRUE: Byte = 1
+        const val FIXED_FALSE: Byte = -1
         const val WORK_LIMIT = 40_000L * LP_WORK_PER_NODE
         const val NODE_LIMIT = 2_000L
     }
