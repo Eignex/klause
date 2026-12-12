@@ -208,19 +208,17 @@ internal class IntegerConflictRow private constructor(
                     if (hasTerm && live.min == live.max) continue
                     val aMagnitude = scaled(a.abs(), left, state, budget)
                     val bMagnitude = scaled(b.abs(), right, state, budget)
-                    if (live.min == live.max) {
-                        state.checkIntegerComparisonWork(aMagnitude, bMagnitude, budget)
-                        hasTerm = aMagnitude != bMagnitude
-                        continue
-                    }
-                    hasTerm = hasTerm || aMagnitude != bMagnitude
+                    state.checkIntegerComparisonWork(aMagnitude, bMagnitude, budget)
+                    val order = aMagnitude.compareTo(bMagnitude)
+                    hasTerm = hasTerm || order != 0
+                    if (live.min == live.max) continue
                     // Opposite signs choose opposite endpoints. The smaller scaled magnitude must move across
                     // the interval to use the minimizing endpoint of their combined coefficient.
                     val lower = bigIntOf(live.min)
                     val upper = bigIntOf(live.max)
                     scalar(state, budget, upper, lower)
                     val width = upper - lower
-                    val cancelled = minOf(aMagnitude, bMagnitude)
+                    val cancelled = if (order <= 0) aMagnitude else bMagnitude
                     scalar(state, budget, cancelled, width)
                     val correction = cancelled * width
                     scalar(state, budget, residual, correction)
