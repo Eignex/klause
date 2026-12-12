@@ -19,6 +19,7 @@ import com.eignex.klause.presolve.SourceDelta
 import com.eignex.klause.presolve.SourceRebuilds
 import com.eignex.klause.presolve.asSampleLift
 import com.eignex.klause.presolve.equivalentLinear
+import com.eignex.klause.presolve.presolveBudget
 import com.eignex.klause.presolve.protectedStructureColumns
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.solver.objective.LinearObjective
@@ -199,6 +200,7 @@ internal object AffineSingletons {
             }
             if (!hasCandidate) return null
         }
+        if (!fundWorkingSet(problem, sharedIntOcc, cancellation)) return null
         val ws = AffineWorkingSet(
             problem.factors, eliminated.size, sharedIntOcc,
             pivotOrder == AffinePivotOrder.REWRITE_COST)
@@ -250,6 +252,28 @@ internal object AffineSingletons {
         if (subs.isEmpty()) return null
         return Eliminated(ws.liveFactors(), subs, objectiveRewrite?.result())
     }
+
+    private fun fundWorkingSet(problem: Problem, shared: SharedIntOccurrence?, token: ExecutionControl): Boolean {
+        if (token.accounting == null) return true
+        var occurrences = shared?.flat?.size?.toLong() ?: 0L
+        if (shared == null) {
+            for (id in problem.factors.indices) {
+                if ((id and CANCEL_POLL_MASK) == 0 && token()) return false
+                token.charge(1L)
+                occurrences += problem.factors[id].intVars.size
+            }
+        }
+        val work = WORKING_SET_WORK * (problem.numFactors.toLong() + problem.numIntVars + occurrences)
+        val available = token.admission?.quotaAvailable
+        if (available != null && work >= available) {
+            token.presolveBudget()?.activeInvocation?.interrupted = true
+            return false
+        }
+        token.charge(work)
+        return !token()
+    }
+
+    private const val WORKING_SET_WORK = 48L
 
     // Every candidate is vetted by [candidateInFactor]; stopping early is sound since an unfolded variable stays.
     internal interface PivotOrder {
