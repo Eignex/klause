@@ -18,8 +18,12 @@ internal class LpCheckedDirectionalHistory(
 ) {
     private val history = LpDirectionalHistory(::report, trace = { println("c observation-flow $it") }, charge = charge)
     private class EffectiveParent(val anchor: Any, val model: ExactLpModel)
+    private class EffectivePair(
+        val variable: VarRef, val current: EffectiveParent, val previous: EffectiveParent, val remainingWork: Long,
+    )
 
     private val effectiveParents = HashMap<VarRef, EffectiveParent>()
+    private var effectivePair: EffectivePair? = null
     private var scope: LpRelaxation? = null
     private var point: LpRelaxation? = null
     private var optimalPoint: LpRelaxation? = null
@@ -41,6 +45,7 @@ internal class LpCheckedDirectionalHistory(
         expectedVariableAlternatives = null
         point = null
         optimalPoint = null
+        effectivePair = null
         history.beginNode(depth)
     }
 
@@ -60,6 +65,7 @@ internal class LpCheckedDirectionalHistory(
         if (mismatch != null) {
             history.clear(report = previous != null, traceReason = mismatch)
             effectiveParents.clear()
+            effectivePair = null
             scope = relaxation
             scopeCutoff = cutoff
         }
@@ -244,6 +250,8 @@ internal class LpCheckedDirectionalHistory(
         report("SIDE_RELIABLE")
         history.traceSideOrder(variable, value, firstIsUp, preferUp)
         if (preferUp == firstIsUp || engine.params.cancellation()) return alternatives
+        traceOrderedParent(current, variable, engine.params.cancellation)
+        if (engine.params.cancellation()) return alternatives
         if (!probesRetired) {
             probesRetired = true
             report("PROBES_RETIRED")
@@ -313,18 +321,25 @@ internal class LpCheckedDirectionalHistory(
         }
         if (checked.down != null && checked.up != null) {
             val currentState = checkNotNull(current.model.exactState)
-            val then = effectiveParents.put(variable, EffectiveParent(anchor, currentState.model))
+            val now = EffectiveParent(anchor, currentState.model)
+            val then = effectiveParents.put(variable, now)
             if (then != null) {
-                val work = 4L * currentState.model.numVars
-                if (work <= allowance - (probeWork - beforeCheck)) {
-                    charge(work)
-                    probeWork += work
-                    traceEffectiveParent(variable, anchor, then, currentState.model, engine.params.cancellation)
-                }
+                effectivePair = EffectivePair(variable, now, then, allowance - (probeWork - beforeCheck))
             }
         }
         checked.down?.let { history.recordProbe(variable, value, false, it, anchor) }
         checked.up?.let { history.recordProbe(variable, value, true, it, anchor) }
+    }
+
+    private fun traceOrderedParent(current: LpRelaxation, variable: VarRef, cancelled: ExecutionControl) {
+        val pair = effectivePair ?: return
+        if (pair.variable != variable || pair.current.anchor !== current.model.exactState?.boundSnapshotIdentity) return
+        val work = 4L * pair.current.model.numVars
+        if (cancelled() || work > pair.remainingWork) return
+        effectivePair = null
+        charge(work)
+        probeWork += work
+        traceEffectiveParent(variable, pair.current.anchor, pair.previous, pair.current.model, cancelled)
     }
 
     private fun traceEffectiveParent(
@@ -364,6 +379,7 @@ internal class LpCheckedDirectionalHistory(
     fun clear() {
         if (scope != null) history.clear()
         effectiveParents.clear()
+        effectivePair = null
         scope = null
         point = null
         optimalPoint = null
