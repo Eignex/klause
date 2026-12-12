@@ -131,8 +131,10 @@ object Presolver {
         config: PresolveConfig,
         context: PresolveContext = PresolveContext.EMPTY,
         cancellation: ExecutionControl = ExecutionControl.Never,
+        deferAmoCliques: Boolean = false,
     ): SourcePresolved {
-        val passes = problemPasses(problem, config, context, PresolvePass.Capability.SOURCE)
+        val sourcePasses = problemPasses(problem, config, context, PresolvePass.Capability.SOURCE)
+        val passes = if (deferAmoCliques) sourcePasses - PresolvePass.MERGE_AMO_CLIQUES else sourcePasses
         if (passes.isEmpty() || config.maxRounds == 0) return SourcePresolved(problem)
         if (cancellation()) return SourcePresolved(problem)
         val stop = if (cancellation.stopPolling == null) cancellation.bindStopControl() else cancellation

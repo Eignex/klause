@@ -86,7 +86,12 @@ object PresolvePipeline {
         )
             .withPresolveBudget(presolveBudget)
             .withKeepBinaryComparisons(config.keepsBinaryComparisons(finiteLane))
-        val presolved = Presolver.runSource(problem, config, context, phaseCancellation(cancellation, presolveBudget))
+        val deferAmoCliques = finiteLane && linearObjective == null && problem.numBoolVars > 0 &&
+            problem.numIntVars > 0 && !problem.intBounds.hasOpenSides &&
+            runsAutomaticIntegerProbing(config, linearObjective) && PresolvePass.MERGE_AMO_CLIQUES !in config.overrides
+        val presolved = Presolver.runSource(
+            problem, config, context, phaseCancellation(cancellation, presolveBudget), deferAmoCliques,
+        )
         return PreparedSource(
             source = problem,
             problem = presolved.problem,
@@ -249,10 +254,11 @@ object PresolvePipeline {
             }
             val explicit = if (componentRefuted) RootBaker.provenInfeasible(root, bakeConfig)
             else RootBaker.reseed(root, bakeConfig)
-            val boundedProbing = config.emphasis == PresolveEmphasis.DEFAULT && currentObjective == null &&
-                config.overrides[PresolvePass.PROBE_INT_HOLES] == null &&
-                config.overrides[PresolvePass.PROBE_INT_BOUNDS] == null
-            val probed = if (boundedProbing) RootBaker.reseedBounded(explicit, bakeConfig) else explicit
+            val probed = if (runsAutomaticIntegerProbing(config, currentObjective)) {
+                RootBaker.reseedBounded(explicit, bakeConfig)
+            } else {
+                explicit
+            }
             if (probed.baked is PropagationResult.Unsat) observation.preparationRefuted()
             root to probed
         }
@@ -462,6 +468,11 @@ private fun needsWideDomainLp(problem: Problem): Boolean {
 private fun preBakeSlice(cancellation: ExecutionControl, budget: PresolveBudget?): ExecutionControl = budget?.let {
     it.slice(it.remaining() / 2) or cancellation
 } ?: cancellation
+
+private fun runsAutomaticIntegerProbing(config: PresolveConfig, objective: LinearObjective?): Boolean =
+    config.emphasis == PresolveEmphasis.DEFAULT && objective == null &&
+        config.overrides[PresolvePass.PROBE_INT_HOLES] == null &&
+        config.overrides[PresolvePass.PROBE_INT_BOUNDS] == null
 
 private fun hasBinaryCandidate(problem: BakedProblem, objective: Set<Int>, cancellation: ExecutionControl): Boolean {
     for (v in 0 until problem.numIntVars) {
