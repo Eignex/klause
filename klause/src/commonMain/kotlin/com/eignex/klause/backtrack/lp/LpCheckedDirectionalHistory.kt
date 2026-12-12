@@ -2,6 +2,7 @@ package com.eignex.klause.backtrack.lp
 
 import com.eignex.klause.lp.bounding.LpEngine
 import com.eignex.klause.lp.engine.ExactLpModel
+import com.eignex.klause.lp.engine.ExactLpNumber
 import com.eignex.klause.lp.engine.ExactLpSide
 import com.eignex.klause.lp.engine.LpProbeDirections
 import com.eignex.klause.lp.relaxation.LpRelaxation
@@ -9,6 +10,7 @@ import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.solver.search.VarRef
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.util.numbers.magnitudeBitLength
 import kotlin.math.floor
 import kotlin.math.nextDown
 import kotlin.math.nextUp
@@ -239,11 +241,13 @@ internal class LpCheckedDirectionalHistory(
             engine.params.cancellation()
         ) return alternatives
         val preferUp = history.preferGainDirection(variable, value) ?: return alternatives
-        val duplicate = preferUp != firstIsUp && discardRepeatedPaidEvidence(current, variable, engine.params.cancellation)
+        val duplicate = preferUp != firstIsUp && discardRepeatedPaidEvidence(engine, current, variable)
         if (!duplicate) report("SIDE_RELIABLE")
         if (preferUp == firstIsUp || engine.params.cancellation()) return alternatives
         if (!probesRetired) {
             probesRetired = true
+            paidParent = null
+            paidTransition = null
             report("PROBES_RETIRED")
         }
         if (duplicate) return alternatives
@@ -308,7 +312,7 @@ internal class LpCheckedDirectionalHistory(
         if (!engine.ownsCheckedBranchPoint(current.model) || engine.params.cancellation()) return
         checked.down?.let { history.recordProbe(variable, value, false, it, anchor) }
         checked.up?.let { history.recordProbe(variable, value, true, it, anchor) }
-        if (checked.down != null && checked.up != null && history.hasRecentPair(variable, anchor)) {
+        if (retainDeductions && checked.down != null && checked.up != null && history.hasRecentPair(variable, anchor)) {
             val latest = PaidParent(variable, anchor, state.model, history.parentBound)
             val previous = paidParent
             if (previous != null && previous.variable == variable) {
@@ -319,16 +323,21 @@ internal class LpCheckedDirectionalHistory(
     }
 
     private fun discardRepeatedPaidEvidence(
-        current: LpRelaxation, variable: VarRef, cancellation: ExecutionControl,
+        engine: LpEngine, current: LpRelaxation, variable: VarRef,
     ): Boolean {
         val pair = paidTransition ?: return false
-        if (pair.latest.variable != variable || pair.latest.anchor !== current.model.exactState?.boundSnapshotIdentity ||
+        if (pair.latest.variable != variable ||
+            pair.latest.anchor !== current.model.exactState?.boundSnapshotIdentity ||
             !history.usesPair(variable, pair.previous.anchor, pair.latest.anchor)
         ) return false
         val bound = pair.latest.bound
         if (pair.previous.bound < bound.nextDown() || pair.previous.bound > bound.nextUp()) return false
-        if (!sameEffectiveParent(pair.previous.model, pair.latest.model, pair.remainingWork, cancellation)) return false
-        if (cancellation() || !history.discardDuplicatePair(variable, pair.previous.anchor, pair.latest.anchor)) return false
+        val allowance = minOf(pair.remainingWork, probeAllowance(engine))
+        val cancellation = engine.params.cancellation or ExecutionControl { engine.lpWorkAllowanceSpent() }
+        if (!sameEffectiveParent(pair.previous.model, pair.latest.model, allowance, cancellation)) return false
+        if (cancellation() || !history.discardDuplicatePair(variable, pair.previous.anchor, pair.latest.anchor)) {
+            return false
+        }
         paidParent = pair.previous
         paidTransition = null
         report("SIDE_DUPLICATE_EFFECTIVE_PARENT")
@@ -340,23 +349,39 @@ internal class LpCheckedDirectionalHistory(
     ): Boolean {
         if (previous === model) return true
         if (previous.numVars != model.numVars || BOUND_CHECK_WORK * model.numVars > allowance) return false
-        var compared = 0L
+        var work = 0L
         val equal = (0 until model.numVars).all { index ->
             if (index % 128 == 0 && cancellation()) return@all false
-            compared++
             val before = previous.column(index)
             val after = model.column(index)
-            before === after || (before.origin.value == after.origin.value &&
-                sameSide(before.bounds.lower, after.bounds.lower) && sameSide(before.bounds.upper, after.bounds.upper))
+            work += BOUND_CHECK_WORK
+            if (before === after) return@all true
+            val comparing = compareWork(before.origin, after.origin) +
+                compareWork(before.bounds.lower?.number, after.bounds.lower?.number) +
+                compareWork(before.bounds.upper?.number, after.bounds.upper?.number)
+            val reserved = BOUND_CHECK_WORK * (model.numVars - 1 - index)
+            if (comparing + reserved > allowance - work) return@all false
+            work += comparing
+            before.origin == after.origin &&
+                sameSide(before.bounds.lower, after.bounds.lower) && sameSide(before.bounds.upper, after.bounds.upper)
         }
-        val work = BOUND_CHECK_WORK * compared
         charge(work)
         probeWork += work
         return equal
     }
 
     private fun sameSide(before: ExactLpSide?, after: ExactLpSide?): Boolean =
-        before?.number?.value == after?.number?.value && before?.strict == after?.strict
+        before?.number == after?.number && before?.strict == after?.strict
+
+    private fun compareWork(before: ExactLpNumber?, after: ExactLpNumber?): Long {
+        if (before === after || before == null || after == null) return 0L
+        val a = before.value
+        val b = after.value
+        val numeratorBits = maxOf(a.num.magnitudeBitLength(), b.num.magnitudeBitLength())
+        val denominatorBits = maxOf(a.den.magnitudeBitLength(), b.den.magnitudeBitLength())
+        return (numeratorBits.toLong() + Int.SIZE_BITS - 1) / Int.SIZE_BITS +
+            (denominatorBits.toLong() + Int.SIZE_BITS - 1) / Int.SIZE_BITS
+    }
 
     private fun probeAllowance(engine: LpEngine): Long {
         val earned = ((engine.totalSolveWork() - probeWork) / WORK_SHARE - probeWork).coerceAtLeast(0L)
