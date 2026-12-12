@@ -500,8 +500,9 @@ or the reversed equivalent. Free columns require zero aggregate coefficient and
 one-sided columns a finite supported endpoint; equality is contradictory when a
 selected contribution is strict. Bounds and scoped rows contribute their premises.
 Direct state-ray certification checks the required sides while accumulating the
-exact box minimum. Publication resolves the checked sides against that state's
-premises and retains the same dense-candidate and verification charges.
+exact box minimum. It tests a reconstructed integer ray before allocating a
+rounded candidate. Publication resolves the checked sides against that state's
+premises and retains the dense-candidate and verification charges.
 Integer rays over exact columns accumulate the active integral products in
 `Int128`. A fractional coefficient or overflow uses the full rational sum before
 the certificate selects a bound side.
