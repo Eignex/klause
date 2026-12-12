@@ -59,7 +59,7 @@ internal class FiniteComponentIncumbent(
 
     fun offer(
         incumbent: Sample? = null,
-        startupDecisions: Long = 0L,
+        callerStartupDecisions: Long = 0L,
         checkSource: (Sample, ExecutionControl) -> Boolean,
     ): FiniteComponentOffer? {
         val width = boolCount.toLong() + problem.numIntVars
@@ -94,7 +94,7 @@ internal class FiniteComponentIncumbent(
             observation?.structuralImpact = mapOf("blocks" to split.blocks.size.toLong(),
                 "completedBlocks" to completed, "improvedBlocks" to improved, "nodes" to usedNodes,
                 "seeded" to if (seeded) 1L else 0L,
-                "startupDecisions" to startupDecisions,
+                "callerStartupDecisions" to callerStartupDecisions,
                 "dominantBlock" to if (split.dominant) 1L else 0L,
                 "numericalLp" to if (context.numericalDeductions) 1L else 0L)
             if (point == null || token()) return@observe null
