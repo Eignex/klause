@@ -17,6 +17,9 @@ internal enum class PassOutcome {
     // Analysis stopped without a completed reduction.
     INTERRUPTED,
 
+    // The slice could not pay to start the pass.
+    UNFUNDED,
+
     CHANGED,
 
     INFEASIBLE,
@@ -112,7 +115,8 @@ internal object PresolveRoundEngine {
                     }
 
                     PassOutcome.UNCHANGED -> if (pass.skipAfterEmpty) exhausted[pass] = host.inputRevision(pass)
-                    PassOutcome.SKIPPED, PassOutcome.INTERRUPTED -> Unit
+                    PassOutcome.SKIPPED, PassOutcome.INTERRUPTED, -> Unit
+                    PassOutcome.UNFUNDED -> continue
                 }
                 if (infeasible) break
                 if (pass.timing != PresolveTiming.FAST) {
