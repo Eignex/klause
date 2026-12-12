@@ -52,12 +52,12 @@ private class Column(val name: String, val index: Int) {
     var hasUpper = false
     val binary: Boolean get() = type == ColumnType.BINARY || guard != null
 
-    fun setLower(value: BigFraction?) {
+    fun recordLower(value: BigFraction?) {
         lower = value
         hasLower = true
     }
 
-    fun setUpper(value: BigFraction?) {
+    fun recordUpper(value: BigFraction?) {
         upper = value
         hasUpper = true
     }
@@ -273,8 +273,8 @@ internal class LpReader(private val tokens: LpTokens, private val semantics: Eff
             if (start.kind == LpTokenKind.NAME && !start.isInfinity()) {
                 val column = readColumn()
                 if (tokens.accept("free")) {
-                    column.setLower(null)
-                    column.setUpper(null)
+                    column.recordLower(null)
+                    column.recordUpper(null)
                 } else {
                     val sense = readSense()
                     setBound(column, sense, readEndpoint())
@@ -341,8 +341,8 @@ internal class LpReader(private val tokens: LpTokens, private val semantics: Eff
         if (endpoint.value == null && (sense == Sense.EQ || (sense == Sense.GE) != endpoint.negative)) {
             endpoint.token.error("infinity has the wrong direction for this bound")
         }
-        if (sense != Sense.LE) column.setLower(endpoint.value)
-        if (sense != Sense.GE) column.setUpper(endpoint.value)
+        if (sense != Sense.LE) column.recordLower(endpoint.value)
+        if (sense != Sense.GE) column.recordUpper(endpoint.value)
     }
 
     private fun endOfLine(line: Int) {
