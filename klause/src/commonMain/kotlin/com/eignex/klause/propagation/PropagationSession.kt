@@ -1540,6 +1540,7 @@ class PropagationSession private constructor(
             "learningIntegerMixedModelBlockSkips" to it.integerRowMixedModelBlockSkips,
             "learningIntegerProbeSkips" to it.integerRowProbeSkips,
             "learningIntegerAdmissionDeclined" to it.integerRowAdmissionsDeclined,
+            "learningIntegerCascadeClauseFallbacks" to it.integerCascadeClauseFallbacks,
             "learningIntegerAdmitted" to counts.getOrElse("learningIntegerAdmitted") { 0L },
             "learningIntegerConsumed" to counts.getOrElse("learningIntegerConsumed") { 0L },
             "learningIntegerRetired" to counts.getOrElse("learningIntegerRetired") { 0L },
