@@ -118,7 +118,7 @@ internal class FiniteComponentIncumbent(
                 val column = block.columns[it]
                 if (problem.rootIntDomain(column).isFixed) 0L else costs.getOrElse(column) { 0L }
             })
-            val point = firstPoint(block.model, localObjective, remaining, token) ?: return null
+            val point = bestPoint(block.model, localObjective, remaining, token) ?: return null
             token.charge(2L * block.columns.size)
             if (token()) return null
             for ((local, column) in block.columns.withIndex()) {
@@ -168,7 +168,7 @@ internal class FiniteComponentIncumbent(
         return Block(model.bake(token), columns.toIntArray()).takeUnless { token() }
     }
 
-    private fun firstPoint(
+    private fun bestPoint(
         model: BakedProblem,
         objective: LinearObjective,
         remainingBlocks: Int,
@@ -178,14 +178,13 @@ internal class FiniteComponentIncumbent(
         val nodeShare = (nodeAllowance - usedNodes) / remainingBlocks
         if (workShare <= 0L || nodeShare <= 0L || token()) return null
         val nodes = NodeBudget(nodeShare)
-        var accepted: Sample? = null
+        var best: Sample? = null
         val params = BacktrackParams(randomSeed = seed, nodeBudget = nodes, lpPlan = LpPlan(bounding = true),
             cancellation = token)
         return BacktrackSolver(model, context).resumable(objective, params).use { search ->
             try {
-                val stop = token or ExecutionControl { accepted != null }
-                val terminal = search.runSlice(stop, Long.MAX_VALUE, workShare) { accepted = it.sample }
-                terminal?.assignment ?: accepted
+                val terminal = search.runSlice(token, Long.MAX_VALUE, workShare) { best = it.sample }
+                terminal?.assignment ?: best
             } finally {
                 token.charge(saturatedMul(search.work, LP_WORK_PER_NODE))
                 usedNodes += nodes.spent
