@@ -12,6 +12,7 @@ private const val ATTACHMENT_JOURNAL_LIMIT = 4096
 internal class ArithmeticLearningTrace(
     private val maxEvents: Int = 128,
     private val maxWords: Int = 8192,
+    private val integerProofOnly: Boolean = false,
 ) {
     class Event(val kind: String, val data: LongArray)
 
@@ -109,6 +110,7 @@ internal class ArithmeticLearningTrace(
     }
 
     fun record(kind: String, vararg data: Long) {
+        if (integerProofOnly && !keepProofEvent(kind)) return
         countDecline(kind)
         if (!accepting) return
         if (focusedArithmeticId != null || capturedIntegerAttachment) {
@@ -130,6 +132,13 @@ internal class ArithmeticLearningTrace(
         events.add(Event(kind, data.copyOf()))
         words += data.size
     }
+
+    private fun keepProofEvent(kind: String): Boolean = kind.startsWith("integer.seed-row") ||
+        kind.startsWith("integer.pivot-row") || kind.startsWith("integer.derived") ||
+        kind.startsWith("attachment.") || kind.startsWith("consumer.") ||
+        kind == "analysis.begin" || kind == "analysis.seed" ||
+        kind == "analysis.mapped-target" || kind == "integer.eliminate" || kind == "integer.assertion" ||
+        kind == "integer.fallback-target" || kind == "integer.native-target" || kind == "integer.stored"
 
     fun beginIntegerAttachment(state: PropagationState, level: Int): Boolean {
         if (!captureFirstIntegerAttachment || capturedIntegerAttachment) return false
@@ -227,6 +236,7 @@ internal class ArithmeticLearningTrace(
     }
 
     fun row(kind: String, row: IntegerConflictRow, state: PropagationState, trail: Int? = null) {
+        if (integerProofOnly && !keepProofEvent(kind)) return
         if (!accepting || omitFocusedDetails()) return
         if (!row.bound.fitsLong() || row.coefficients.any { !it.fitsLong() }) {
             truncationCause = "wide-integer"

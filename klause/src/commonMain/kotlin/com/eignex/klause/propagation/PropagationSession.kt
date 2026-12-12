@@ -1112,7 +1112,8 @@ class PropagationSession private constructor(
     internal fun addLearnedIntegerRow(learned: ConflictAnalyzer.AnalysisResult.LearnedIntegerRow): PropagationResult {
         val publicationBase = state.undoTop
         val capture = state.arithmeticLearningTrace?.beginIntegerAttachment(state, decisionLevel) == true
-        if (state.integerRowAdmission) {
+        val withhold = state.selectorRestartJournal?.withhold(state, learned) == true
+        if (state.integerRowAdmission && !withhold) {
             val result = addLearnedIntegerRow(learned.row, learned.lbd, capture)
             if (result is PropagationResult.Unsat || fixpointCancelled) return result
         } else {
