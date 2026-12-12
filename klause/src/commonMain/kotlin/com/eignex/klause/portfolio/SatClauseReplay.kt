@@ -194,8 +194,19 @@ internal class SatClauseReplay private constructor(
 }
 
 internal enum class ReplayCheck {
-    Work, Branches, BranchHash, Clauses, ClauseHash, Models, Repaid, DrainAvailable, DrainSlice, Cursor,
-    SessionWork, ClauseAdmission, DrainsConsumed,
+    Work,
+    Branches,
+    BranchHash,
+    Clauses,
+    ClauseHash,
+    Models,
+    Repaid,
+    DrainAvailable,
+    DrainSlice,
+    Cursor,
+    SessionWork,
+    ClauseAdmission,
+    DrainsConsumed,
 }
 
 internal class SatReplayMismatch(val check: ReplayCheck, val expected: Long, val actual: Long) :
