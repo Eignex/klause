@@ -130,19 +130,28 @@ class PresolveBudget(
         charge(units)
     }
 
-    internal fun admitsRootConstruction(problem: Problem, token: ExecutionControl): Boolean {
+    internal fun admitsRootConstruction(problem: Problem, token: ExecutionControl): Boolean =
+        admittedRootConstructionEntries(problem, token) != null
+
+    internal fun payRootConstruction(problem: Problem, token: ExecutionControl): Boolean {
+        val entries = admittedRootConstructionEntries(problem, token) ?: return false
+        recordConstruction(entries)
+        return true
+    }
+
+    private fun admittedRootConstructionEntries(problem: Problem, token: ExecutionControl): Long? {
         val quota = token.admission?.takeIf { it.quotaOwner === this }
         fun entriesAvailable(): Long = (quota?.quotaAvailable ?: remaining()) / ROOT_CONSTRUCTION_WEIGHT
 
         val minimumEntries = problem.rootConstructionEntries(problem.numFactors.toLong())
-        if (minimumEntries > entriesAvailable()) return false
+        if (minimumEntries > entriesAvailable()) return null
         val entries = if (entryFactors === problem.factors) {
             problem.rootConstructionEntries(cachedEntryUnits)
         } else {
             charge(problem.numFactors.toLong())
             problem.rootConstructionEntries()
         }
-        return entries <= entriesAvailable()
+        return entries.takeIf { it <= entriesAvailable() }
     }
 
     internal fun recordPropagation(units: Long) {
