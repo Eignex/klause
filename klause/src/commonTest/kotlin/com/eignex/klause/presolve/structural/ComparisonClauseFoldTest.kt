@@ -308,7 +308,9 @@ class ComparisonClauseFoldTest {
             numIntVars = 2,
             intDomains = Array(2) { IntDomain(0, 3) },
             factors = listOf(
-                ReifiedRealLinear(0, intArrayOf(0), doubleArrayOf(0.5), intArrayOf(), doubleArrayOf(), LinearOp.LE, 1.0),
+                ReifiedRealLinear(
+                    0, intArrayOf(0), doubleArrayOf(0.5), intArrayOf(), doubleArrayOf(), LinearOp.LE, 1.0,
+                ),
                 reif(0, 0, LinearOp.LE, 1),
                 reif(1, 1, LinearOp.LE, 1),
                 Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
