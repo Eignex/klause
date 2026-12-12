@@ -8,7 +8,7 @@ import com.eignex.klause.formats.mps.toProblem
 import com.eignex.klause.ir.LinearSourceProblem
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.SourceFormat
-import com.eignex.klause.solver.objective.toLinearObjective
+import com.eignex.klause.solver.objective.toQuadraticObjectiveSpec
 import com.eignex.klause.solver.pipeline.OpenTheoryAssignment
 import com.eignex.klause.solver.pipeline.SourceAttachment
 import com.eignex.klause.solver.result.TerminationReason
@@ -59,7 +59,7 @@ private fun quadraticSolvable(parsed: MpsModel, common: CommonOptions, elapsedMs
     }
     return attachedSourceSolvable(SourceAttachment(compiled.model), common, ::render, elapsedMs,
         sense = if (compiled.maximize) ObjectiveSense.MAXIMIZE else ObjectiveSense.MINIMIZE,
-        objective = compiled.objective?.toLinearObjective(),
+        quadraticObjective = compiled.objective?.toQuadraticObjectiveSpec(),
         renderFinite = { render(OpenTheoryAssignment.Sampled(it)) })
 }
 

@@ -26,11 +26,17 @@ internal fun MpsModel.compileQuadratics(
     }
     val source = checkNotNull(captureLinearSource(policy, ExecutionControl.Never))
     val expansion = MpsQuadraticExpansion(source.variableValues)
+    val magnitudes = MpsRowCoefficientPolicy(policy.effectiveMpsMagnitudes())
+    val sourceRows = constraints.mapTo(HashSet()) { it.name }
+    val missingRow = sections.rows.keys.firstOrNull { it !in sourceRows }
+    if (missingRow != null) throw MpsLoweringException("quadratic matrix references missing row '$missingRow'")
     val rows = source.rowValues.mapIndexed { index, row ->
         val name = constraints[index].name
         val terms = sections.rows[name] ?: return@mapIndexed row
         if (row.indicator != null) throw MpsLoweringException("quadratic row '$name' has an indicator")
-        LinearSourceRow(row.termValues + expansion.linearTerms(terms), row.lower, row.upper)
+        LinearSourceRow(row.termValues + expansion.linearTerms(terms) { term ->
+            magnitudes.retained(term.coefficient, "${term.first} * ${term.second}", name)
+        }, row.lower, row.upper)
     }
     val objectiveColumn = source.objective?.let { objective ->
         expansion.defineObjective(objective.termValues + expansion.linearTerms(sections.objective), objective.constant)
@@ -68,11 +74,15 @@ private class MpsQuadraticExpansion(original: List<LinearSourceVariable>) {
     private val lifts = HashMap<Int, Int>()
     private var nextName = 0
 
-    fun linearTerms(terms: List<MpsQuadraticTerm>): List<LinearSourceTerm> = terms.map { term ->
+    fun linearTerms(
+        terms: List<MpsQuadraticTerm>,
+        coefficient: (MpsQuadraticTerm) -> SemanticRational? = { SemanticRational.fromFraction(it.coefficient) },
+    ): List<LinearSourceTerm> = terms.mapNotNull { term ->
+        val retained = coefficient(term) ?: return@mapNotNull null
         val first = realColumn(term.first)
         val second = realColumn(term.second)
         val result = products.getOrPut(first to second, ::addedColumn)
-        LinearSourceTerm(result, SemanticRational.fromFraction(term.coefficient))
+        LinearSourceTerm(result, retained)
     }
 
     fun defineObjective(terms: List<LinearSourceTerm>, constant: SemanticRational): Int {

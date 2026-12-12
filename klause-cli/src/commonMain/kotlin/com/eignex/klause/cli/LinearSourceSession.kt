@@ -9,6 +9,7 @@ import com.eignex.klause.solver.pipeline.LinearSourceConclusion
 import com.eignex.klause.solver.pipeline.LinearSourceOutcome
 import com.eignex.klause.solver.pipeline.SourceAttachment
 import com.eignex.klause.solver.pipeline.SourceExecutionResult
+import com.eignex.klause.solver.result.QuadraticOptimizationResult
 import com.eignex.klause.solver.result.SolveStats
 import com.eignex.klause.solver.validation.LinearSourceWitness
 import com.eignex.util.numbers.BIG_ZERO
@@ -104,6 +105,7 @@ internal class LinearSourceOutput(
     private var bestObjective: Long? = null
     private var linearSource: LinearSourceOutcome? = null
     private var nativeOptimumExact = false
+    private var quadratic: QuadraticOptimizationResult? = null
 
     override fun onLinearSourceResult(result: SourceExecutionResult) {
         val qualified = result.linearSource ?: return
@@ -115,6 +117,10 @@ internal class LinearSourceOutput(
                 it.numRealVars == 0 || it.exactReals != null
             } == true
         } else qualified.nativeConclusion == LinearSourceConclusion.OPTIMAL
+    }
+
+    override fun onQuadraticResult(rendered: String?, result: QuadraticOptimizationResult) {
+        quadratic = result
     }
 
     override fun onSolutionObjective(objective: Long?) {
@@ -183,7 +189,10 @@ internal class LinearSourceOutput(
 
         Verdict.UNSATISFIABLE -> "s UNSATISFIABLE"
 
-        Verdict.UNBOUNDED, Verdict.UNKNOWN -> "s UNKNOWN"
+        Verdict.UNBOUNDED -> if (quadratic is QuadraticOptimizationResult.Unbounded && best != null) {
+            "s UNBOUNDED"
+        } else "s UNKNOWN"
+        Verdict.UNKNOWN -> "s UNKNOWN"
     }
 
     override fun lpStatisticPairs(stats: SolveStats): List<Pair<String, String>> {
@@ -204,6 +213,18 @@ internal class LinearSourceOutput(
     override fun keepStat(key: String): Boolean = true
 
     override fun completionMetadata(verdict: Verdict): List<String> {
+        val result = quadratic
+        if (result is QuadraticOptimizationResult.UnattainedLimit) {
+            val minimize = result.sense == ObjectiveSense.MINIMIZE
+            val status = if (minimize) "unattained-infimum" else "unattained-supremum"
+            val direction = if (minimize) "lower" else "upper"
+            return listOf("optimizationStatus=$status", "objectiveBoundDirection=$direction",
+                "objectiveBound=${formatArithmeticObjective(SourceValue.Algebraic(result.bound.value))}",
+                "objectiveBoundStrict=${result.bound.strict}")
+        }
+        if (result is QuadraticOptimizationResult.Optimal && !result.gapClosed && best != null) {
+            return listOf("optimizationStatus=attained-optimum")
+        }
         linearSource?.let { source ->
             if (best == null) return emptyList()
             if (verdict == Verdict.OPTIMAL && source.conclusion == LinearSourceConclusion.OPTIMAL) {

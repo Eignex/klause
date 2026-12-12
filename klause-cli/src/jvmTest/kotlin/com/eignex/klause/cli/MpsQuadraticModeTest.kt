@@ -60,6 +60,32 @@ class MpsQuadraticModeTest {
     }
 
     @Test
+    fun `quadratic constraint coefficients should respect the source magnitude threshold`() {
+        val output = solve(
+            """
+            NAME QC
+            OBJSENSE MAX
+            ROWS
+             N OBJ
+             L CAP
+            COLUMNS
+                X OBJ 1
+            RHS
+                R CAP 1
+            BOUNDS
+             UP B X 2
+            QCMATRIX CAP
+                X X 1
+            ENDATA
+            """.trimIndent(),
+            "--exact", "--source-small-coefficient", "1",
+        )
+
+        assertTrue("s OPTIMUM FOUND" in output.lines(), output)
+        assertTrue("o 2" in output.lines(), output)
+    }
+
+    @Test
     fun `a numerical quadratic instance can decline without an exact solve`() {
         val output = solve(
             """
