@@ -169,6 +169,13 @@ internal class LpCheckedDirectionalHistory(
             report("VARIABLE_INIT_BUDGET")
             return null
         }
+        // The baseline already has a measured score, so its entry is the only one.
+        if (history.observedVariables == 1) {
+            charge(2L)
+            probeWork += 2L
+            report("VARIABLE_INIT_BASELINE_ONLY")
+            return null
+        }
         charge(scan)
         probeWork += scan
         var fractional = false
