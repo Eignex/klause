@@ -1822,9 +1822,9 @@ internal class ResumableMinimize(
                 val first = ordered.firstOrNull()
                 if (first === alternatives.firstOrNull()) sourceDecision = first
             } else if (trialsNearestChild && ordered === alternatives) {
-                lpHints?.observeNearestChild(variable, ordered, params.cancellation) {
+                return lpHints?.orderNearestChild(variable, ordered, params.cancellation) {
                     lpEngine.propagator.state
-                }
+                } ?: ordered
             }
             return ordered
         }

@@ -25,6 +25,9 @@ sealed interface SearchEvent {
         val uncertainRows: Int,
         val lowerRepair: Double,
         val upperRepair: Double,
+        val work: Long,
+        val proposed: Boolean,
+        val applied: Boolean,
     ) : SearchEvent
 
     /** Retained component-terminal provenance; it supplies no completeness or retry authority. */

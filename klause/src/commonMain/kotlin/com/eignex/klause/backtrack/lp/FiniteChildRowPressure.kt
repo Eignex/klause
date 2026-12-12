@@ -1,6 +1,7 @@
 package com.eignex.klause.backtrack.lp
 
 import com.eignex.klause.lp.engine.LpModel
+import com.eignex.klause.util.ExecutionControl
 import kotlin.math.abs
 
 internal class FiniteChildRowPressure(
@@ -17,7 +18,8 @@ internal fun finiteChildRowPressure(
     primal: DoubleArray,
     selected: Int,
     step: Double,
-): FiniteChildRowPressure {
+    cancelled: ExecutionControl,
+): FiniteChildRowPressure? {
     val view = model.doubleView ?: return FiniteChildRowPressure(0, 0, 0, 1)
     if (selected !in 0 until model.n || primal.size != model.n) return FiniteChildRowPressure(0, 0, 0, 1)
     val incident = DoubleArray(model.m)
@@ -27,6 +29,7 @@ internal fun finiteChildRowPressure(
     val decrease = DoubleArray(model.m)
     val increase = DoubleArray(model.m)
     for (column in 0 until model.n) {
+        if (cancelled()) return null
         val coordinate = primal[column] - model.loShiftD(column)
         val roomDown = if (model.hasFiniteLower(column)) maxOf(0.0, coordinate - model.lowerD(column))
         else Double.POSITIVE_INFINITY
@@ -52,6 +55,7 @@ internal fun finiteChildRowPressure(
     var lowerRepair = 0.0
     var upperRepair = 0.0
     for (row in incident.indices) {
+        if (cancelled()) return null
         val coefficient = incident[row]
         if (coefficient == 0.0) continue
         val rhs = model.rhsD(row)
