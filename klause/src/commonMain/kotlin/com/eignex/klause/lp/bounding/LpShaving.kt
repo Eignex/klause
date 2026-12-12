@@ -21,6 +21,7 @@ import com.eignex.klause.lp.rootDomainOf
 import com.eignex.klause.propagation.PropagationProblem
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.PropagationSession
+import com.eignex.klause.solver.PreparedFactorProjections
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.IntHashSet
@@ -92,6 +93,8 @@ internal fun LpEngine.redundantConstraints(token: ExecutionControl): List<Int> {
     val removed = IntHashSet()
     var probes = 0
     var canonical = 0
+    var localized = 0
+    val components by lazy { harvestSourceComponents(token) }
     for (i in problem.factors.indices) {
         if (probes >= SHAVE_MAX_ITERS || token()) break
         val f = problem.factors[i]
@@ -104,22 +107,35 @@ internal fun LpEngine.redundantConstraints(token: ExecutionControl): List<Int> {
         ) continue
         probes++
         if (f is ExactLinearInterval) canonical++
-        val kept = problem.factors.filterIndexed { idx, _ -> idx != i && !removed.contains(idx) }
-        // The source rewrite keeps the real columns, declared value sets and open-side marks that a kept
-        // row may address; restating the integer boxes alone would drop them.
-        val others = problem.withFactors(kept.toTypedArray())
-        if (rows.all { redundantSide(others, it, token) }) removed.add(i)
+        val component = components?.without(i, removed)
+        val others = component?.problem ?: problem.withFactors(
+            problem.factors.filterIndexed { idx, _ -> idx != i && !removed.contains(idx) },
+        )
+        if (component != null) localized++
+        if (rows.all { redundantSide(others, it, token, component) }) removed.add(i)
     }
     if (canonical != 0) sink.lp.observePrimalPhase("HARVEST_CANONICAL_ROWS", "PROBED_$canonical", 0L)
+    if (localized != 0) sink.lp.observePrimalPhase("HARVEST_SOURCE_COMPONENTS", "PROBED_$localized", 0L)
     return removed.toIntArray().also(IntArray::sort).toList()
 }
 
-private fun LpEngine.redundantSide(problem: Problem, row: LinearRow, token: ExecutionControl): Boolean {
+private fun LpEngine.redundantSide(
+    problem: Problem,
+    row: LinearRow,
+    token: ExecutionControl,
+    component: HarvestSourceView?,
+): Boolean {
     val coefficients = LongArray(problem.numIntVars)
-    for (term in 0 until row.size) coefficients[Term.intVar(row.ref(term))] += row.coeff(term)
+    for (term in 0 until row.size) {
+        val source = Term.intVar(row.ref(term))
+        coefficients[component?.mapping?.int(source) ?: source] += row.coeff(term)
+    }
     val bound = row.bound.toDouble()
-    if (row.relation != LinearOp.GE && safeMax(problem, coefficients, token)?.let { it <= bound } != true) return false
-    return row.relation == LinearOp.LE || safeMin(problem, coefficients, token)?.let { it >= bound } == true
+    val selected = if (component != null) component.projections else projections?.forEngineView(problem)
+    if (row.relation != LinearOp.GE && safeMax(problem, coefficients, token, selected)?.let { it <= bound } != true) {
+        return false
+    }
+    return row.relation == LinearOp.LE || safeMin(problem, coefficients, token, selected)?.let { it >= bound } == true
 }
 
 // Two-term unit differences `±(x − y)` whose safe min/max bracket holds exactly one integer `c`, returned as
@@ -154,8 +170,12 @@ internal fun LpEngine.impliedEqualities(token: ExecutionControl): List<Linear> {
 }
 
 // Uses the primal pass: the dual simplex cannot optimise an arbitrary objective from its dual-feasible start.
-private fun LpEngine.safeMin(prob: Problem, coeffs: LongArray, token: ExecutionControl): Double? {
-    val selected = projections?.forEngineView(prob)
+private fun LpEngine.safeMin(
+    prob: Problem,
+    coeffs: LongArray,
+    token: ExecutionControl,
+    selected: PreparedFactorProjections? = projections?.forEngineView(prob),
+): Double? {
     val session = PropagationSession(if (selected == null) PropagationProblem(prob)
     else PropagationProblem(prob, selected))
     if (session.isUnsatAtRoot) return null
@@ -183,8 +203,12 @@ private fun LpEngine.safeMin(prob: Problem, coeffs: LongArray, token: ExecutionC
     return lower + relaxation.objectiveConstant.toDouble()
 }
 
-private fun LpEngine.safeMax(prob: Problem, coeffs: LongArray, token: ExecutionControl): Double? =
-    safeMin(prob, LongArray(coeffs.size) { -coeffs[it] }, token)?.let { -it }
+private fun LpEngine.safeMax(
+    prob: Problem,
+    coeffs: LongArray,
+    token: ExecutionControl,
+    selected: PreparedFactorProjections? = projections?.forEngineView(prob),
+): Double? = safeMin(prob, LongArray(coeffs.size) { -coeffs[it] }, token, selected)?.let { -it }
 
 // Builds from the declared domains without the O(span) bake, for pre-bake OBBT on wide domains.
 private fun LpEngine.safeMinNoBake(coeffs: LongArray, token: ExecutionControl): Double? {
