@@ -700,9 +700,9 @@ internal fun buildPortfolioScenario(
         origin to key
     }.orEmpty()
     if (satDonorKeys.isNotEmpty() &&
-        (cores != 1 || kind != Kind.COP || diagnosticWorkLimit != null || satDonorKeys.size > 32 ||
+        (cores != 1 || kind != Kind.COP || satDonorKeys.size > 32 ||
             satDonorKeys.distinctBy { it.second }.size != satDonorKeys.size)
-    ) pipelineConfigError("diagnostic-sat-donor-keys requires distinct keys and elapsed single-core optimization")
+    ) pipelineConfigError("diagnostic-sat-donor-keys requires distinct keys and single-core optimization")
     val rootMaintenance = p[ExecutionOption.rootMaintenance] ?: true
     val sharingMemory = p[ExecutionOption.sharingMemory] ?: false
     val sharingMemoryBytes = p[ExecutionOption.sharingMemoryBytes]

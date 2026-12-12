@@ -74,6 +74,16 @@ class PortfolioPlanTest {
     }
 
     @Test
+    fun `diagnostic clause keys can observe a paid work plan`() {
+        val params = EngineParams(listOf("diagnostic-sat-donor-keys=4:3", "portfolio-work=1500000"))
+
+        val scenario = buildPortfolioScenario(params, 17L, 1, Kind.COP, EngineMix.MIXED, 6)
+
+        assertEquals(1_500_000L, scenario.diagnosticWorkLimit)
+        assertEquals(listOf(4 to 3L), scenario.satDonorKeys)
+    }
+
+    @Test
     fun `sharing memory controls work without diagnostic scheduling`() {
         val params = EngineParams(listOf("sharing-memory=true", "sharing-memory-work=7", "sharing-memory-scratch=1",
             "sharing-memory-bytes=500"))

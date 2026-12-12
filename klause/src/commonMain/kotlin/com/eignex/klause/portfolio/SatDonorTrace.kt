@@ -1,16 +1,18 @@
 package com.eignex.klause.portfolio
 
+import com.eignex.klause.backtrack.LpOpeningWorkObserver
 import com.eignex.klause.solver.search.SearchBranchAttemptObserver
 import com.eignex.klause.solver.search.SearchContext
 import com.eignex.klause.solver.search.SearchDecision
 
 // Single-lane observation of portable keys at the LP-aggressive producer.
-internal class SatDonorTrace(watched: List<Pair<Int, Long>>) : SearchBranchAttemptObserver {
+internal class SatDonorTrace(watched: List<Pair<Int, Long>>) : SearchBranchAttemptObserver, LpOpeningWorkObserver {
     private val watchedKeys = LongArray(watched.size) { watched[it].second }
     private val donors = IntArray(watched.size) { watched[it].first }
     private val keyEvents = Array(watched.size) { Entry() }
     private val slices = ArrayList<Slice>(SLICE_LIMIT)
     private val drains = ArrayList<Drain>(DRAIN_LIMIT)
+    private val primalBoundaries = ArrayList<PrimalBoundary>(PRIMAL_LIMIT)
     private var activeSlice: Slice? = null
     private var activeDrain: Drain? = null
     private var segment = -1L
@@ -21,6 +23,7 @@ internal class SatDonorTrace(watched: List<Pair<Int, Long>>) : SearchBranchAttem
     private var branchHash = 1L
     private var exportWork = -1L
     private var firstCheckWork = -1L
+    private var firstOfferWork = -1L
     private var firstAcceptedCheckWork = -1L
     private var droppedDrains = 0L
 
@@ -47,6 +50,19 @@ internal class SatDonorTrace(watched: List<Pair<Int, Long>>) : SearchBranchAttem
 
     fun beforeExport(origin: Int, sessionWork: Long) {
         if (origin == PRODUCER_SLOT && activeSlice != null) exportWork = sessionWork
+    }
+
+    fun witnessOffered(work: Long) {
+        if (activeSlice != null && firstOfferWork < 0L) firstOfferWork = work
+    }
+
+    override fun onPrimalBoundary(
+        before: Boolean, paid: Long, lp: Long, cp: Long, roundingPending: Boolean, bound: Double?,
+    ) {
+        if (activeSlice == null || primalBoundaries.size == PRIMAL_LIMIT) return
+        primalBoundaries += PrimalBoundary(
+            slices.size, before, paid, lp, cp, commits, importCount, roundingPending, bound,
+        )
     }
 
     fun checked(work: Long, accepted: Boolean) {
@@ -134,6 +150,20 @@ internal class SatDonorTrace(watched: List<Pair<Int, Long>>) : SearchBranchAttem
             put("satDonorDrains", drains.size.toLong())
             put("satDonorDroppedDrains", droppedDrains)
             put("satDonorFirstCheckWork", firstCheckWork)
+            put("satDonorFirstOfferWork", firstOfferWork)
+            put("satDonorPrimalBoundaries", primalBoundaries.size.toLong())
+            for ((index, boundary) in primalBoundaries.withIndex()) {
+                val key = "satDonorPrimal$index"
+                put(key + "Slice", boundary.slice.toLong())
+                put(key + "Before", if (boundary.before) 1L else 0L)
+                put(key + "Paid", boundary.paid)
+                put(key + "Lp", boundary.lp)
+                put(key + "Cp", boundary.cp)
+                put(key + "Commits", boundary.commits)
+                put(key + "Imports", boundary.imports)
+                put(key + "Pending", if (boundary.roundingPending) 1L else 0L)
+                boundary.bound?.let { put(key + "BoundBits", it.toBits()) }
+            }
             put("satDonorFirstAcceptedCheckWork", firstAcceptedCheckWork)
             for ((index, entry) in keyEvents.withIndex()) {
                 val key = "satDonorKey$index"
@@ -241,10 +271,23 @@ internal class SatDonorTrace(watched: List<Pair<Int, Long>>) : SearchBranchAttem
         var lpAggressive = 0L
     }
 
+    private class PrimalBoundary(
+        val slice: Int,
+        val before: Boolean,
+        val paid: Long,
+        val lp: Long,
+        val cp: Long,
+        val commits: Long,
+        val imports: Long,
+        val roundingPending: Boolean,
+        val bound: Double?,
+    )
+
     companion object {
         const val PRODUCER_SLOT = 4
         private const val LP_DEFAULT = 2
         private const val SLICE_LIMIT = 8
         private const val DRAIN_LIMIT = 80
+        private const val PRIMAL_LIMIT = 24
     }
 }
