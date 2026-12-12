@@ -86,6 +86,8 @@ the first checked incumbent or the startup allowance pauses the parent search. W
 an incumbent exists, each child starts with its
 projection and can replace just its block with a strict improvement. An initial work
 slice funds the child probes until the first strict improvement earns the wider grant.
+An unfinished exact child that reaches branching can also continue its retained search
+within that child's share.
 Without an incumbent, the trial joins feasible points from every component. With active
 Booleans, it finds one point in every component before polishing any of them. The
 reconstructed objective includes fixed and isolated columns once. The prepared factors

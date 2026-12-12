@@ -657,7 +657,7 @@ class Portfolio(
                         val millis = remainingMillis(armToken)
                         offeredMillis = millis
                         val startupPause = checkpoint?.let {
-                            Cancellation { incumbent.current() != null || it.decisionWorkLeft() == 0L }
+                            Cancellation { incumbent.current() != null || it.ready(handle.work) }
                         }
                         val sliceWork = if (checkpoint == null) claim.handleNodes else {
                             val startupLeft = (checkpoint.workLimit - handle.work).coerceAtLeast(0L)
@@ -717,7 +717,7 @@ class Portfolio(
             check(claim)
             val readyStartup = checkpoint?.takeIf {
                 handle != null && terminal == null && failure == null && claim.fault == null && !run.token() &&
-                    (incumbent.current() != null || handle.work >= it.workLimit || it.decisionWorkLeft() == 0L)
+                    (incumbent.current() != null || it.ready(handle.work))
             }
             if (readyStartup != null) {
                 pendingStartup = null

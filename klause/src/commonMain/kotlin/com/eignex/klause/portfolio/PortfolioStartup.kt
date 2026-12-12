@@ -9,5 +9,9 @@ internal class PortfolioStartup(
     val label: String,
     val workLimit: Long,
     val decisionWorkLeft: () -> Long? = { null },
+    val pauseForWork: (Long) -> Boolean = { false },
     val improve: (Sample?, ExecutionControl) -> MinimizeResult.WithSample?,
-)
+) {
+    fun ready(work: Long): Boolean =
+        work >= workLimit || decisionWorkLeft() == 0L || pauseForWork(work)
+}

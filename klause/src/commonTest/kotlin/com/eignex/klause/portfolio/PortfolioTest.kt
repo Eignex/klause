@@ -161,16 +161,17 @@ class PortfolioTest {
             it.controlsObjectiveCutoff = true
             it.restartingSearch = true
         }
-        val startup = PortfolioStartup("components", 1L) { standing, _ ->
+        val startup = PortfolioStartup("components", 4L, pauseForWork = { it >= 1L }) { standing, _ ->
             assertNull(standing)
             MinimizeResult.BestFound(improved, 2.0, TerminationReason.BudgetExhausted)
         }
 
-        Portfolio.thompson(listOf(worker), reseedStaleThreshold = 1).use {
+        val result = Portfolio.thompson(listOf(worker), reseedStaleThreshold = 1).use {
             it.minimize(ExecutionControl { slices == 2 }, null, PortfolioIncumbents.floating(), startup = startup)
         }
 
         assertEquals(1, tracker.closes)
+        assertEquals(2.0, assertIs<MinimizeResult.BestFound>(result).objective)
     }
 
     @Test

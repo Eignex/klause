@@ -57,6 +57,7 @@ internal class FiniteComponentIncumbent(
     private var usedNodes = 0L
     private var completed = 0L
     private var improved = 0L
+    private var continued = 0L
 
     fun offer(
         incumbent: Sample? = null,
@@ -87,7 +88,8 @@ internal class FiniteComponentIncumbent(
                 null
             }
             observation?.structuralImpact = mapOf("blocks" to layout.blocks.size.toLong(),
-                "completedBlocks" to completed, "improvedBlocks" to improved, "nodes" to usedNodes,
+                "completedBlocks" to completed, "improvedBlocks" to improved, "continuedBlocks" to continued,
+                "nodes" to usedNodes,
                 "seeded" to if (seeded) 1L else 0L,
                 "callerStartupDecisions" to callerStartupDecisions,
                 "numericalLp" to if (context.numericalDeductions) 1L else 0L)
@@ -195,9 +197,20 @@ internal class FiniteComponentIncumbent(
                 LongArray(block.ints.size) { ints[block.ints[it]] })
             val seedScore = objective.evaluateExact(seed)
             val childNodes = nodes.trackedChild(decisions)
-            val point = openSearch(block.model, objective, childNodes, childToken, seed).use { search ->
+            val point = openSearch(block.model, objective, childNodes, searchToken, seed).use { search ->
                 val child = OpenBlock(block, objective, childNodes, search)
                 runBlock(child, work, decisions, childToken, token, decisionLedger)
+                // An unfinished exact descent that reached branching can use its retained frontier.
+                if (probing && !context.numericalDeductions && !search.isDone &&
+                    child.point == null && childNodes.spent > 0L && !searchToken()
+                ) {
+                    val remainingWork = remainingSearchWork(searchToken, remaining)
+                    val remainingDecisions = childNodes.decisionsLeft()
+                    if (remainingWork > 0L && remainingDecisions > 0L) {
+                        continued++
+                        runBlock(child, remainingWork, remainingDecisions, searchToken, token, decisionLedger)
+                    }
+                }
                 child.point
             } ?: continue
             val delta = objective.evaluateExact(point) - seedScore
