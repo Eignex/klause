@@ -842,6 +842,7 @@ internal class ResumableMinimize(
         // different node on a faster machine and every counter downstream would follow.
         run.fixedCancellationCadence = slice.workBounded
         if (selectorSliceTrace?.begin(sliceNodes) == true) {
+            cp.observedRowSuppression = selectorSliceTrace::suppressObservedRow
             cp.publicationTrace = { decision, explanation ->
                 selectorSliceTrace.record("publication", fingerprintDomains = false) { "$decision\t$explanation" }
             }
@@ -872,7 +873,10 @@ internal class ResumableMinimize(
             closeAfter(failure)
             throw failure
         } finally {
-            if (selectorSliceTrace != null) cp.publicationTrace = null
+            if (selectorSliceTrace != null) {
+                cp.observedRowSuppression = null
+                cp.publicationTrace = null
+            }
             selectorSliceTrace?.end()
         }
     }

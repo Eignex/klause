@@ -13,6 +13,22 @@ internal class SelectorSliceTrace(
     private var observing = false
     private var complete = false
     private var omitted = 0
+    private var observedBoundary = false
+
+    fun suppressObservedRow(learned: ConflictAnalyzer.AnalysisResult.LearnedIntegerRow): Boolean {
+        if (!observing || observedBoundary || session().decisionLevel != 22) return false
+        val row = learned.row
+        if (row.variables.size != 109 || row.bound.toString() != "313124" ||
+            row.coefficient(91).toString() != "26010"
+        ) return false
+        observedBoundary = true
+        val suppress = false
+        record("row-intervention") {
+            "suppress=$suppress bound=${row.bound} learnedLevel=${learned.backjumpLevel} " +
+                "fallbackLevel=${learned.fallbackClause.backjumpLevel} terms=${row.variables.size}"
+        }
+        return suppress
+    }
 
     fun begin(offer: Long): Boolean {
         if (complete) return false

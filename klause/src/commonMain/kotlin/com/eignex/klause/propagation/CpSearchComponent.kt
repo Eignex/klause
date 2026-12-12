@@ -62,6 +62,7 @@ class CpSearchComponent(
     private var lastResult: PropagationResult? = null
     internal val lastConflict: PropagationResult.Unsat? get() = lastResult as? PropagationResult.Unsat
     internal var publicationTrace: ((SearchDecision, String) -> Unit)? = null
+    internal var observedRowSuppression: ((ConflictAnalyzer.AnalysisResult.LearnedIntegerRow) -> Boolean)? = null
     internal var propagationObserver: ((PropagationResult.Implied) -> Unit)? = null
     internal var cascadeConflictObserver: ((PropagationResult.Unsat) -> Unit)? = null
     private var sharedContext: com.eignex.klause.solver.search.SearchContext? = null
@@ -654,7 +655,9 @@ class CpSearchComponent(
                     )
 
                     is ConflictAnalyzer.AnalysisResult.LearnedIntegerRow ->
-                        this@CpSearchComponent.session.addLearnedIntegerRow(learned)
+                        this@CpSearchComponent.session.addLearnedIntegerRow(
+                            learned, observedRowSuppression?.invoke(learned) == true,
+                        )
                 }
             }
             lastResult = result
