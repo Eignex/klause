@@ -538,7 +538,8 @@ internal fun FinitePipeline.solve(
         )
     }
     val componentOption = request.executionOptions.reader()[ExecutionOption.finiteComponentIncumbent]
-        ?: (PresolveTiming.MEDIUM in request.presolveConfig.emphasis.timings)
+        ?: (invocation?.source?.semantics?.effective?.format == SourceFormat.MPS &&
+            PresolveTiming.MEDIUM in request.presolveConfig.emphasis.timings)
     val componentOffer = if (componentOption && request.engine == FiniteEngine.BACKTRACK && request.cores == 1 &&
         request.shape.optimize && request.shape.localSearchObjective == null && !request.solutionSetSensitive &&
         request.lpConfig.resolved(LpTechnique.BOUNDING) &&
@@ -550,7 +551,7 @@ internal fun FinitePipeline.solve(
         if (objective != null && budget != null && mapping?.guarantees?.objective == true) {
             val trial = FiniteComponentIncumbent(preparation.executableProblem(), objective, lpSolveContext, budget,
                 request.nodeBudget, request.randomSeed ?: 0L, stop.includingStop(request.presolveCancellation),
-                LpConfig.AUTO.cappedUnder(request.lpConfig))
+                request.lpConfig.sourcePreparation ?: LpSourcePreparation.ADMITTED)
             trial.offer { sample, token ->
                 token.charge(2L * sample.numIntVars + mapping.stages.sumOf { it.rebuild.steps.size.toLong() })
                 if (token()) return@offer false
