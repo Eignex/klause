@@ -258,10 +258,10 @@ no deductions, and established pins are not emitted again.
 
 Metered default finite satisfaction preparation runs one bounded integer-probing
 pilot before the finite rounds. Unmetered callers leave it unfunded. Its private
-incremental root retains completed exclusions across probes. A fixed initial credit
-funds the first calls and each failed probe earns more; probes and repairs share this
-credit within the configured per-column and total caps, and the pilot stops at a fixed
-fraction of the remaining phase work, itself capped. Bounds precede
+incremental root retains completed exclusions across probes. An initial call credit
+and a work credit fund each probe and repair after root setup. A retained refutation
+earns more calls and work. The configured per-column and total call caps and the
+pilot's capped share of phase work still apply. Bounds precede
 interior values. A completed refutation remains terminal; incomplete coverage
 records interruption. Explicit
 integer-probe overrides select the exhaustive tiers or disable the pilot.

@@ -15,6 +15,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertSame
+import kotlin.test.assertTrue
 
 class BoundedIntegerProbingTest {
     @Test
@@ -92,6 +93,22 @@ class BoundedIntegerProbingTest {
         assertEquals(source, result)
         assertEquals(128L, budget.probeCalls)
         assertEquals(PresolveInvocationOutcome.INTERRUPTED, budget.invocations.single().outcome)
+    }
+
+    @Test
+    fun `costly fruitless probes should stop before spending all call credits`() {
+        val columns = 200
+        val budget = PresolveBudget(Long.MAX_VALUE)
+        val source = Problem(
+            0,
+            columns,
+            Array(columns) { IntDomain(0, 3) },
+            (1 until columns).map { v -> Linear(intArrayOf(1, -1), intArrayOf(0, v), LinearOp.EQ, 0) },
+        ).bake(budget.orSpent(ExecutionControl.Never))
+
+        RootBaker.reseedBounded(source, BakeConfig())
+
+        assertTrue(budget.probeCalls in 1L until 128L)
     }
 
     @Test
