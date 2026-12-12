@@ -111,12 +111,21 @@ class FiniteComponentIncumbentTest : RuntimeInitializedTest() {
 
     @Test
     fun `a tied seed limits initial preparation work`() {
-        val budget = PresolveBudget(80_000L)
-        val incumbent = Sample(booleanArrayOf(), longArrayOf(4, 0, 2, 3, 3, 6))
+        val blocks = 12
+        val rows = List(blocks) { block ->
+            Linear(longArrayOf(1, 1), intArrayOf(2 * block, 2 * block + 1), LinearOp.EQ, 4)
+        }
+        val problem = Problem.of(0, 2 * blocks, Array(2 * blocks) { IntDomain(0, 4) }, rows).bake()
+        val objective = LinearObjective(intCoefficients = LongArray(2 * blocks) { 1L })
+        val budget = PresolveBudget(2_000_000L)
+        val trial = FiniteComponentIncumbent(problem, objective, LpSolveContext.Production,
+            budget, NodeBudget(100L), 1L, ExecutionControl.Never)
+        val incumbent = Sample(booleanArrayOf(), LongArray(2 * blocks) { 2L })
 
-        trial(rows, budget).offer(incumbent) { _, _ -> true }
+        trial.offer(incumbent) { _, _ -> true }
 
-        assertTrue(budget.spent() < 600L)
+        assertTrue(budget.rootConstructionEntries > 0L)
+        assertTrue(budget.spent() < 10_000L, "spent ${budget.spent()} work units")
     }
 
     @Test
