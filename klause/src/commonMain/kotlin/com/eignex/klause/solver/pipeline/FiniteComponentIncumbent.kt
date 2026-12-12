@@ -154,7 +154,8 @@ internal class FiniteComponentIncumbent(
             val variables = factor.intVars
             token.charge(1L + 2L * variables.size + factor.structuralKeyWeight)
             if (token()) return null
-            for (column in variables) if (local[column] < 0) {
+            for (column in variables) {
+                if (local[column] >= 0) continue
                 local[column] = columns.size
                 columns.add(column)
             }

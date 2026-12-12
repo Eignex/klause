@@ -543,13 +543,13 @@ internal fun FinitePipeline.solve(
     val componentOffer = if (componentOption && request.engine == FiniteEngine.BACKTRACK && request.cores == 1 &&
         request.shape.optimize && request.shape.localSearchObjective == null && !request.solutionSetSensitive &&
         !request.allSolutions && request.sourceControls == null && numericalCompanions == null &&
-        checkLinearSource != null && invocation?.source?.witnessValidators?.isNotEmpty() != true
+        checkLinearSource != null && invocation.source.witnessValidators.isEmpty()
     ) {
         val objective = preparation.objective
         val budget = request.presolveBudget
         if (objective != null && budget != null) {
             val childContext = LpSolveContext.finite(lpSolveContext.numericalDeductions ||
-                invocation?.source?.semantics?.relaxesFeasibility == true)
+                invocation.source.semantics.relaxesFeasibility)
             val trial = FiniteComponentIncumbent(preparation.executableProblem(), objective, childContext, budget,
                 request.nodeBudget, request.randomSeed ?: 0L, stop)
             trial.offer { sample, token ->
