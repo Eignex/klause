@@ -1,5 +1,7 @@
 package com.eignex.klause.solver.validation
 
+import com.eignex.klause.formats.lp.lpSemantics
+import com.eignex.klause.ir.LinearSourceExtension
 import com.eignex.klause.ir.LinearSourceIndicator
 import com.eignex.klause.ir.LinearSourceObjective
 import com.eignex.klause.ir.LinearSourceProblem
@@ -7,7 +9,9 @@ import com.eignex.klause.ir.LinearSourceRow
 import com.eignex.klause.ir.LinearSourceTerm
 import com.eignex.klause.ir.LinearSourceVariable
 import com.eignex.klause.ir.ObjectiveSense
+import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.klause.ir.SemanticRational
+import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
@@ -151,6 +155,26 @@ class LinearSourceRecessionTest {
         assertFalse(
             checkLinearSourceRecession(base, listOf(BigFraction.ONE, BigFraction.ZERO), ExecutionControl.Never),
         )
+    }
+
+    @Test
+    fun `an extremum ray inside the relative band at infinity should prove recession`() {
+        val semantics = lpSemantics.resolve(SemanticOverrides(
+            feasibilityTolerance = SourceTolerance(relative = decimal(1, 3)),
+        ))
+        val source = LinearSourceProblem(
+            listOf("r", "x").map { LinearSourceVariable(it, false) },
+            emptyList(),
+            LinearSourceObjective(listOf(term(0, 1, 1)), sense = ObjectiveSense.MAXIMIZE),
+            semantics,
+            binaryColumns = emptySet(),
+            extensions = listOf(LinearSourceExtension.Extremum(0, listOf(LinearSourceExtension.Extremum.Operand(1)),
+                constant = null, maximum = true)),
+        )
+        val base = witness(source, BigFraction.ZERO, BigFraction.ZERO)
+
+        assertTrue(checkLinearSourceRecession(base, listOf(BigFraction.ofLong(2), BigFraction.ONE),
+            ExecutionControl.Never))
     }
 
     @Test

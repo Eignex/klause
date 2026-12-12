@@ -21,9 +21,9 @@ internal fun lowerRealExtremum(
 ) = lowerExtremum(Term.ofRealVar(result), operands.map { ExtremumOperand(Term.ofRealVar(it)) }, constant, max,
     factors, newSelector)
 
-internal fun extremumSelectors(result: Int, operands: List<ExtremumOperand>, constant: BigFraction?): Int {
+internal fun extremumSelectors(result: Int?, operands: List<ExtremumOperand>, constant: BigFraction?): Int {
     val count = operands.toSet().size + if (constant == null) 0 else 1
-    return if (count > 1 && ExtremumOperand(result) !in operands) count else 0
+    return if (count > 1 && (result == null || ExtremumOperand(result) !in operands)) count else 0
 }
 
 internal fun lowerExtremum(

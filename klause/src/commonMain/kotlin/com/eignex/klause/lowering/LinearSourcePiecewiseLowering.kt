@@ -17,7 +17,7 @@ internal fun LinearSourceExtension.Piecewise.lowerPiecewise(
     stop: ExecutionControl,
 ): Boolean {
     require(tolerance.relative.isZero) { "piecewise-linear constraints require zero relative feasibility tolerance" }
-    val choices = IntArray(selectors)
+    val choices = IntArray(selectors(tolerance))
     val x = columns[input]
     val y = columns[result]
     val slack = tolerance.absolute
