@@ -420,6 +420,11 @@ counts. A useful firing changes a propagation count
 or detects a contradiction. Retirement counts cover the learned store's policy.
 Session teardown and mixed-store retirement work have no separate integer-row totals.
 
+A retained compact upper row whose root domains lie in `[0,1]` uses the width
+of each open term to decide whether that term must take its minimizing endpoint.
+Its exact slack determines the same lifted premises in term order and spends the
+same charged visits as word-sized linear propagation.
+
 The raw requested bound, reconstructed at the deduction's trail position, must
 support the eliminated live endpoint; a hole-snapped stronger endpoint keeps clause
 fallback. Interior holes in the remaining terms stay in the actual domains and do

@@ -601,6 +601,60 @@ internal fun propagateWordSafeLinearUpperBound(
     )
 }
 
+internal fun propagateWordSafeBinaryLinearUpperBound(
+    state: PropagationState,
+    coeffs: LongArray,
+    vars: IntArray,
+    bound: Long,
+    extraLit: Int,
+    includeExtraLit: Boolean,
+): Boolean {
+    var minimum = 0L
+    var widestTerm = 0L
+    for (index in vars.indices) {
+        state.work++
+        val domain = state.intDomains[vars[index]]
+        val coefficient = coeffs[index]
+        val minimumEndpoint = if (coefficient < 0L) domain.max else domain.min
+        if (minimumEndpoint == 1L) minimum += coefficient
+        if (domain.min != domain.max) widestTerm = maxOf(widestTerm, abs(coefficient))
+    }
+    if (minimum > bound) return false
+    if (subOverflows(bound, minimum)) {
+        return tightenLinearTerms(
+            state, coeffs, vars, lower = 0L, upper = bound, hasLower = false, hasUpper = true,
+            sumLo = minimum, sumHi = 0L, loOverflow = false, hiOverflow = false,
+            extraLit = extraLit, includeExtraLit = includeExtraLit, factorId = -1,
+        )
+    }
+    val slack = bound - minimum
+    if (slack >= widestTerm) {
+        state.work += vars.size
+        return true
+    }
+    val rootFact = state.currentLevel == 0
+    for (index in vars.indices) {
+        state.work++
+        val variable = vars[index]
+        val domain = state.intDomains[variable]
+        val coefficient = coeffs[index]
+        val width = abs(coefficient)
+        if (domain.min == domain.max || width <= slack) continue
+        // Moving to the other endpoint costs width. A reason can loosen by one less than the excess.
+        val antecedents = if (rootFact) null else collectLinearLiftedAntecedents(
+            state, coeffs, vars, useLo = true, slack = width - slack - 1L,
+            excludeIdx = index, extraLit = extraLit, includeExtraLit = includeExtraLit,
+        )
+        val consistent = if (coefficient < 0L) {
+            state.tightenIntMin(variable, 1L, antecedents)
+        } else {
+            state.tightenIntMax(variable, 0L, antecedents)
+        }
+        if (!consistent) return false
+    }
+    return true
+}
+
 // The `≠` pass and the bound-tightening pass are their own methods so each compiles apart from the summing loop: in one
 // body every loop entered on-stack recompiled the whole of it.
 @Suppress("LongParameterList")

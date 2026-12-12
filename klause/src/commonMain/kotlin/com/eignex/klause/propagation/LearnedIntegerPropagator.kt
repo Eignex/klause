@@ -2,6 +2,7 @@ package com.eignex.klause.propagation
 
 import com.eignex.klause.factor.arithmetic.LinearPropagator
 import com.eignex.klause.factor.arithmetic.internals.propagateLinearBounds
+import com.eignex.klause.factor.arithmetic.internals.propagateWordSafeBinaryLinearUpperBound
 import com.eignex.klause.factor.arithmetic.internals.propagateWordSafeLinearUpperBound
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
@@ -29,7 +30,11 @@ internal class LearnedIntegerPropagator(
         if (row.guard == Lit.NONE) emptyIntArray() else intArrayOf(Lit.variable(row.guard))
     override val intVars: IntArray = row.variables
     internal val compact: LinearPropagator? = compactRow()
-    private val wordSafe = admissionState != null && compact != null && wordActivityFits(compact, admissionState)
+    private val activity = if (admissionState != null && compact != null) {
+        wordActivity(compact, admissionState)
+    } else {
+        Activity.CHECKED
+    }
     override val initialIntEventWatches: IntArray = compact?.initialIntEventWatches ?: IntArray(intVars.size * 2) {
         IntEvent.pack(intVars[it / 2], if (it % 2 == 0) IntEvent.LB_RAISED else IntEvent.UB_LOWERED)
     }
@@ -56,12 +61,19 @@ internal class LearnedIntegerPropagator(
     private fun propagateRow(state: PropagationState): Boolean {
         if (!state.integerGuardTrueAt(row.guard)) return true
         compact?.let {
-            if (wordSafe) {
-                return propagateWordSafeLinearUpperBound(state, it.coeffs, intVars, it.bound,
-                    extraLit = row.guard xor 1, includeExtraLit = row.guard != Lit.NONE)
+            val extraLit = row.guard xor 1
+            val includeExtraLit = row.guard != Lit.NONE
+            return when (activity) {
+                Activity.BINARY_WORD ->
+                    propagateWordSafeBinaryLinearUpperBound(state, it.coeffs, intVars, it.bound, extraLit, includeExtraLit)
+
+                Activity.WORD ->
+                    propagateWordSafeLinearUpperBound(state, it.coeffs, intVars, it.bound, extraLit, includeExtraLit)
+
+                Activity.CHECKED ->
+                    propagateLinearBounds(state, it.coeffs, intVars, LinearOp.LE, it.bound, extraLit = extraLit,
+                        includeExtraLit = includeExtraLit, factorId = -1)
             }
-            return propagateLinearBounds(state, it.coeffs, intVars, LinearOp.LE, it.bound,
-                extraLit = row.guard xor 1, includeExtraLit = row.guard != Lit.NONE, factorId = -1)
         }
         val minimum = row.minimum(state)
         if (minimum > row.bound) return false
@@ -104,23 +116,27 @@ internal class LearnedIntegerPropagator(
         return LinearPropagator(boolVars, intVars, coefficients, intVars, LinearOp.LE, row.bound.toLongExact())
     }
 
-    private fun wordActivityFits(linear: LinearPropagator, state: PropagationState): Boolean {
+    private enum class Activity { CHECKED, WORD, BINARY_WORD }
+
+    private fun wordActivity(linear: LinearPropagator, state: PropagationState): Activity {
         // Every partial sum and each term width must fit for all siblings of the admission trail.
         var remaining = Long.MAX_VALUE
+        var binary = true
         for (index in intVars.indices) {
             state.work++
             val domain = state.rootDomains[intVars[index]]
+            if (domain.min < 0L || domain.max > 1L) binary = false
             val coefficient = linear.coeffs[index]
-            val first = mulExactOrNull(coefficient, domain.min) ?: return false
-            val second = mulExactOrNull(coefficient, domain.max) ?: return false
+            val first = mulExactOrNull(coefficient, domain.min) ?: return Activity.CHECKED
+            val second = mulExactOrNull(coefficient, domain.max) ?: return Activity.CHECKED
             if (first == Long.MIN_VALUE || second == Long.MIN_VALUE ||
                 subExactOrNull(maxOf(first, second), minOf(first, second)) == null
-            ) return false
+            ) return Activity.CHECKED
             val magnitude = maxOf(abs(first), abs(second))
-            if (magnitude > remaining) return false
+            if (magnitude > remaining) return Activity.CHECKED
             remaining -= magnitude
         }
-        return true
+        return if (binary) Activity.BINARY_WORD else Activity.WORD
     }
 
     private fun explainRow(state: PropagationState, excluded: Int, trail: Int): IntArray {
