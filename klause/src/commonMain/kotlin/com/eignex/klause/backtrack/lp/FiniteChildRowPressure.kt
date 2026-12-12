@@ -3,7 +3,14 @@ package com.eignex.klause.backtrack.lp
 import com.eignex.klause.lp.engine.LpModel
 import kotlin.math.abs
 
-internal class FiniteChildRowPressure(val lower: Int, val upper: Int, val tied: Int, val uncertain: Int)
+internal class FiniteChildRowPressure(
+    val lower: Int,
+    val upper: Int,
+    val tied: Int,
+    val uncertain: Int,
+    val lowerRepair: Double = 0.0,
+    val upperRepair: Double = 0.0,
+)
 
 internal fun finiteChildRowPressure(
     model: LpModel,
@@ -17,13 +24,23 @@ internal fun finiteChildRowPressure(
     model.forEachInColumnD(selected) { row, value -> incident[row] = value }
     val activity = DoubleArray(model.m)
     val magnitude = DoubleArray(model.m)
+    val decrease = DoubleArray(model.m)
+    val increase = DoubleArray(model.m)
     for (column in 0 until model.n) {
         val coordinate = primal[column] - model.loShiftD(column)
+        val roomDown = if (model.hasFiniteLower(column)) maxOf(0.0, coordinate - model.lowerD(column))
+        else Double.POSITIVE_INFINITY
+        val roomUp = if (view.hasUpper[column]) maxOf(0.0, model.upperD(column) - coordinate)
+        else Double.POSITIVE_INFINITY
         model.forEachInColumnD(column) { row, value ->
             if (incident[row] != 0.0) {
                 val term = value * coordinate
                 activity[row] += term
                 magnitude[row] += abs(term)
+                if (column != selected && value != 0.0) {
+                    decrease[row] += abs(value) * if (value > 0.0) roomDown else roomUp
+                    increase[row] += abs(value) * if (value > 0.0) roomUp else roomDown
+                }
             }
         }
     }
@@ -32,6 +49,8 @@ internal fun finiteChildRowPressure(
     var upper = 0
     var tied = 0
     var uncertain = 0
+    var lowerRepair = 0.0
+    var upperRepair = 0.0
     for (row in incident.indices) {
         val coefficient = incident[row]
         if (coefficient == 0.0) continue
@@ -50,12 +69,25 @@ internal fun finiteChildRowPressure(
         val lowerViolation = maxOf(0.0, -(slack + change), slack + change - upperBound)
         val upperViolation = maxOf(0.0, -(slack - change), slack - change - upperBound)
         val difference = lowerViolation - upperViolation
+        if (!difference.isFinite() || decrease[row].isNaN() || increase[row].isNaN()) {
+            uncertain++
+            continue
+        }
+        val lowerCapacity = if (slack + change < 0.0) decrease[row] else increase[row]
+        val upperCapacity = if (slack - change < 0.0) decrease[row] else increase[row]
+        lowerRepair = maxOf(lowerRepair, repairFraction(lowerViolation, lowerCapacity, tolerance))
+        upperRepair = maxOf(upperRepair, repairFraction(upperViolation, upperCapacity, tolerance))
         when {
-            !difference.isFinite() -> uncertain++
             difference > 2.0 * tolerance -> upper++
             difference < -2.0 * tolerance -> lower++
             else -> tied++
         }
     }
-    return FiniteChildRowPressure(lower, upper, tied, uncertain)
+    return FiniteChildRowPressure(lower, upper, tied, uncertain, lowerRepair, upperRepair)
+}
+
+private fun repairFraction(violation: Double, capacity: Double, tolerance: Double): Double {
+    if (violation <= tolerance) return 0.0
+    if (capacity <= tolerance) return 1.0
+    return minOf(1.0, violation / capacity)
 }
