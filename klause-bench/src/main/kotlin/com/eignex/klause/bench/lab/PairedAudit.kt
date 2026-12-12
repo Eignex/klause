@@ -57,6 +57,7 @@ internal data class AuditedCase(
     val frame: JsonElement?,
     val checkState: String?,
     val checkPolicy: String?,
+    val witnessPresent: Boolean,
     val witnessBound: Boolean,
     val cliCpuSeconds: Double?,
     val adapterCpuSeconds: Double?,
@@ -75,6 +76,7 @@ internal object PairedAudit {
         val expected: Map<String, ArmExpectation> = emptyMap(),
         val cohort: Cohort? = null,
         val gaps: List<String> = emptyList(),
+        val sourceValidationRequested: Boolean? = null,
     )
 
     fun run(args: List<String>): PairedAuditReport {
@@ -125,11 +127,13 @@ internal object PairedAudit {
         val retained = cases.buffered().lineSequence().filter(String::isNotBlank)
             .map { Json.parseToJsonElement(it).jsonObject }.map { parse(it, executed?.get(int(it, "index"))) }.toList()
         val commands = job?.get("commands")?.jsonArray?.map { it.jsonObject }.orEmpty()
+        val executedValidation = DeclaredExperiment.sourceValidation(job?.get("experiment") as? JsonObject)
+        val validation = executedValidation ?: declaration.sourceValidationRequested
         val duplicates = retained.groupingBy { it.index }.eachCount().filterValues { it > 1 }.keys
         val sourceDrift = retained.filter { it.record != null }.groupBy { it.inputs }
             .filterValues { group -> group.map { it.record?.sourceHashes }.distinct().size > 1 }.keys
         val rows = retained.groupBy { it.rowKey }.map { (key, row) ->
-            PairedRows.audit(key, row, declaration, duplicates, sourceDrift, commands)
+            PairedRows.audit(key, row, declaration, duplicates, sourceDrift, commands, validation)
         }
         val cohort = declaration.cohort?.takeUnless { it.filtered }
         val absent = when (cohort) {
@@ -145,6 +149,11 @@ internal object PairedAudit {
                 add("--rows ${declaration.rows} contradicts the declared cohort of ${cohort.rows.size} rows")
             }
             addAll(DeclaredExperiment.errors(declaration, prepared))
+            if (executedValidation != null && declaration.sourceValidationRequested != null &&
+                executedValidation != declaration.sourceValidationRequested
+            ) {
+                add("retained job source validation differs from the request")
+            }
             if (unretained.isNotEmpty()) add("commands without a retained case: ${unretained.sorted()}")
             attempts?.errors?.let(::addAll)
             if (attempts != null) {
@@ -166,13 +175,16 @@ internal object PairedAudit {
             invalid = counts[RowState.INVALID] ?: 0,
             missing = missing,
             accepted = accepted,
-            declared = DeclaredExperiment.coverage(retained, declaration, prepared, executed != null, accepted),
+            declared = DeclaredExperiment.coverage(
+                retained, declaration, prepared, executed != null, executedValidation, accepted,
+            ),
             jobErrors = jobErrors,
-            outcomes = declaration.arms.associateWith { arm -> PairedCosts.outcomes(rows, arm) },
+            outcomes = declaration.arms.associateWith { arm -> PairedCosts.outcomes(rows, arm, validation) },
             costs = declaration.arms.associateWith { arm -> PairedCosts.costs(rows, arm, commands) },
             retainedCosts = PairedCosts.costs(retained, commands),
             attempts = attempts,
             rows = rows,
+            sourceValidationRequested = validation,
         )
     }
 
@@ -216,6 +228,7 @@ internal object PairedAudit {
             frame = execution?.get("frame"),
             checkState = text(check, "state"),
             checkPolicy = text(check, "policy"),
+            witnessPresent = witness != null,
             witnessBound = witness != null && witness == text(check, "witnessSha256"),
             cliCpuSeconds = cpu(cliResources),
             adapterCpuSeconds = cpu(adapterResources),

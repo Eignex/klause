@@ -5,6 +5,7 @@ import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.Term
+import com.eignex.klause.ir.VarRemap
 import com.eignex.klause.localsearch.LocalSearchModel
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.lp.engine.LpVerdict
@@ -20,6 +21,22 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 class LinearIndicatorTest {
+    @Test
+    fun `a guarded interval should hash equally when either symmetric body column is focal`() {
+        val row = ExactLinearInterval.of(
+            intArrayOf(Term.ofIntVar(1), Term.ofIntVar(2)),
+            listOf(BigFraction.ONE, BigFraction.ONE),
+            BigFraction.ofLong(4),
+            BigFraction.ofLong(5),
+        )
+        val factor = LinearIntervalIndicator(0, whenOne = true, row)
+        val focalColour = 1_000_000_000
+        val firstColours = VarRemap(IntArray(0), intArrayOf(2, focalColour, 0))
+        val secondColours = VarRemap(IntArray(0), intArrayOf(2, 0, focalColour))
+
+        assertEquals(factor.remapStructuralHash(firstColours), factor.remapStructuralHash(secondColours))
+    }
+
     @Test
     fun `integer indicators should retain both polarities across finite branches`() {
         for (whenOne in listOf(false, true)) {

@@ -1,5 +1,6 @@
 package com.eignex.klause.lp.relaxation
 
+import com.eignex.klause.lp.exactRow
 import com.eignex.klause.simplex.exact.ExactRationalInequality
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.magnitudeBitLength
@@ -50,8 +51,7 @@ internal fun envelopeRow(
 ): ExactRationalInequality {
     val merged = HashMap<Int, BigFraction>()
     for ((column, coefficient) in terms) merged[column] = (merged[column] ?: BigFraction.ZERO) + coefficient
-    val nonzero = merged.entries.filter { !it.value.isZero }.sortedBy { it.key }
-    return ExactRationalInequality(nonzero.map { it.key }.toIntArray(), nonzero.map { it.value }, rhs, strict)
+    return exactRow(merged, rhs, strict)
 }
 
 internal fun squareTangent(operand: Int, result: Int, at: BigFraction): ExactRationalInequality =
