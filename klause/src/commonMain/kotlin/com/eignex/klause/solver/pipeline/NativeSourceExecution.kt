@@ -137,10 +137,11 @@ internal fun executeNativeSource(
                     request.presolveCancellation, params.cancellation or params.timeout, request.presolveBudget,
                     solutionSetSensitive = quadratic != null)
             } else null
-            if (source?.infeasible == true) return SourceExecutionResult.Refuted(invocation).also {
-                it.preparationStats = source.stats
+            if (source?.infeasible == true && quadratic == null && affine == null) {
+                return SourceExecutionResult.Refuted(invocation).also { it.preparationStats = source.stats }
             }
-            val prepared = if (source == null) native.request else {
+            // Optimization needs a certificate from the native engine over its original source.
+            val prepared = if (source == null || source.infeasible) native.request else {
                 native.request.afterSourcePreparation(source, params.cancellation or params.timeout)
                     ?: return SourceExecutionResult.Declined(invocation, TerminationReason.BudgetExhausted).also {
                         it.preparationStats = source.stats

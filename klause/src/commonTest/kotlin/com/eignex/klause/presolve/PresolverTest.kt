@@ -498,6 +498,17 @@ class PresolverTest {
     }
 
     @Test
+    fun `an explicit subsume option should take precedence over the legacy spelling`() {
+        val context = PresolveContext.EMPTY
+        for ((overrides, enabled) in listOf("+subsume,-fuse-bounds" to true, "-subsume,+fuse-bounds" to false)) {
+            val config = PresolveConfig.parse("default,$overrides")
+
+            assertEquals(enabled, config.resolved(PresolvePass.REMOVE_REDUNDANT, context))
+            assertFalse(config.resolved(PresolvePass.FUSE_LINEAR_BOUNDS, context))
+        }
+    }
+
+    @Test
     fun `every pass should round-trip its id and apply cleanly`() {
         val ids = PresolvePass.entries.map { it.id }
         assertEquals(ids.size, ids.toSet().size)

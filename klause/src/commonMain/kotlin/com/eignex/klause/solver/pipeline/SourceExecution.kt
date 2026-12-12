@@ -622,13 +622,16 @@ private fun executeCapturedSource(
                 invocation.cancellation.includingStop(params.cancellation).includingStop(params.timeout),
                 request.presolveBudget,
             )
-            if (source.infeasible) {
+            if (source.infeasible && objective == null) {
                 return SourceExecutionResult.Refuted(invocation).also { it.preparationStats = source.stats }
             }
-            val prepared = original.afterSourcePreparation(source, params.cancellation.includingStop( params.timeout))
-                ?: return SourceExecutionResult.Declined(invocation, TerminationReason.BudgetExhausted).also {
-                    it.preparationStats = source.stats
-                }
+            // Optimization needs a certificate from the native engine over its original source.
+            val prepared = if (source.infeasible) original else {
+                original.afterSourcePreparation(source, params.cancellation.includingStop(params.timeout))
+                    ?: return SourceExecutionResult.Declined(invocation, TerminationReason.BudgetExhausted).also {
+                        it.preparationStats = source.stats
+                    }
+            }
             val result = if (objective == null) {
                 val exact = OpenTheoryPipeline.execute(prepared, params, engine, request.cores)
                 SourceExecutionResult.Polynomial(invocation, exact)

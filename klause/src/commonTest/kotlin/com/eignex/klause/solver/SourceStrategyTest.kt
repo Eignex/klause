@@ -985,4 +985,23 @@ class SourceStrategyTest {
         val infeasible = assertIs<QuadraticOptimizationResult.Infeasible>(result)
         assertEquals(QuadraticClaim.Infeasible, infeasible.certificate.claim)
     }
+
+    @Test
+    fun `source optimize should certify crossing real rows after preparation refutes`() {
+        val source = Problem(
+            0, 0, emptyArray(),
+            listOf(
+                Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 1.0),
+                Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(1.0), LinearOp.LE, 0.0),
+            ),
+            numRealVars = 1,
+            realLower = doubleArrayOf(-2.0),
+            realUpper = doubleArrayOf(2.0),
+        )
+
+        val result = BacktrackSolver.source(source).optimize(LinearObjective(realCoefficients = doubleArrayOf(1.0)))
+
+        val infeasible = assertIs<QuadraticOptimizationResult.Infeasible>(result.result)
+        assertEquals(QuadraticClaim.Infeasible, infeasible.certificate.claim)
+    }
 }

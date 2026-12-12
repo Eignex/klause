@@ -235,13 +235,13 @@ class PresolveConfig(
                 return PresolveConfig(base, overrides)
             }
             val enabled = tokens.map { passOf(it) }.toSet()
-            return PresolveConfig(overrides = PresolvePass.entries.associateWith { it in enabled })
+            val scheduled = if (PresolvePass.FUSE_LINEAR_BOUNDS in enabled) {
+                enabled + PresolvePass.REMOVE_REDUNDANT
+            } else enabled
+            return PresolveConfig(overrides = PresolvePass.entries.associateWith { it in scheduled })
         }
 
-        private fun passOf(id: String): PresolvePass = when (val pass = PresolvePass.fromId(id)) {
-            PresolvePass.FUSE_LINEAR_BOUNDS -> PresolvePass.REMOVE_REDUNDANT
-            null -> error("unknown presolve pass `$id`; expected ${PresolvePass.ids()}")
-            else -> pass
-        }
+        private fun passOf(id: String): PresolvePass =
+            PresolvePass.fromId(id) ?: error("unknown presolve pass `$id`; expected ${PresolvePass.ids()}")
     }
 }

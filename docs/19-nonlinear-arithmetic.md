@@ -280,6 +280,8 @@ Each strategy uses the plan in its own way:
   complete worker receives proof admission.
 
 Rejected heuristic candidates never establish a global refutation.
+An early source refutation completes satisfaction. Optimization can send the
+original source to its native engine to obtain the required typed certificate.
 
 #### Tolerance sources
 
