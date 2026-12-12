@@ -201,8 +201,9 @@ private fun LinearSourceExtension.Complementarity.permitsRecession(
     val atLower = lowerBound != null && withinBound(lowerBound, (value - lowerBound).positivePart(), absolute, relative)
     val atUpper = upperBound != null && withinBound(upperBound, (upperBound - value).positivePart(), absolute, relative)
     if (atLower && atUpper && valueDirection == 0) return true
-    return atLower && valueDirection <= 0 && activityDirection >= 0 && activity >= absolute.negated() ||
-        atUpper && valueDirection >= 0 && activityDirection <= 0 && activity <= absolute
+    val lowerRay = atLower && valueDirection <= 0 && activityDirection >= 0 && activity >= absolute.negated()
+    val upperRay = atUpper && valueDirection >= 0 && activityDirection <= 0 && activity <= absolute
+    return lowerRay || upperRay
 }
 
 private fun SemanticRational.fraction(): BigFraction = BigFraction.of(numerator, denominator)
