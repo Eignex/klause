@@ -72,6 +72,7 @@ private class HarvestComponentBounds(
 
     private fun runBounds(result: MutableList<ShavedBound>) {
         val rows = projected { model.rowIndex(projection) }
+        layout("PARENT_\${model.m}_\${model.n}_\${rows.colIdx.size}")
         val children = projected {
             projection.reserve(2L * model.n, 12L * model.n, matrix = true)
             arrayOfNulls<LpModel>(model.n)
@@ -95,7 +96,11 @@ private class HarvestComponentBounds(
     private fun prepare(column: Int, rows: LpRowIndex, children: Array<LpModel?>, local: IntArray) {
         val block = projected {
             val block = model.independentColumnComponent(column, rows, projection) { count, cols, entries ->
-                count * (cols + count) + entries <= LP_HARVEST_MAX_RELAXATION_COST
+                val localCells = count * (cols + count) + entries
+                val fullCells = model.m.toLong() * model.numVars + rows.colIdx.size
+                val paid = minOf(fullCells / 3L, (offer - spent) / 8L)
+                layout("PART_\${count}_\${cols}_\${entries}_\${localCells}_\${paid}")
+                localCells <= paid
             }
             projection.reserve(block.columns.size.toLong(), 0L, matrix = true)
             block
@@ -111,7 +116,7 @@ private class HarvestComponentBounds(
         if (solves >= SHAVE_MAX_ITERS || token()) return null
         val setup = 2L * LpScalingView.constructionWorkBound(part) + part.extent() * LpNodeOverhead.SETUP
         val check = part.extent() * LpNodeOverhead.EXACT
-        val limit = minOf((offer - spent - setup - check) / 2L, 32L * part.extent())
+        val limit = minOf((offer - spent - setup - check) / 2L, 128L * part.extent())
         if (limit <= 0L || !reserve(setup)) return null
         val priced = part.withSingleColumnObjective(column, if (upper) -1L else 1L)
         val solver = engine.dualSimplex(priced, token, workLimit = limit)
@@ -161,5 +166,9 @@ private class HarvestComponentBounds(
         spent = saturatedAdd(spent, work)
         token.charge(work)
         engine.noteRootOverhead(work)
+    }
+
+    private fun layout(outcome: String) {
+        engine.sink.lp.observePrimalPhase("PRESOLVE_COMPONENT_BOUNDS_LAYOUT", outcome, 0L)
     }
 }

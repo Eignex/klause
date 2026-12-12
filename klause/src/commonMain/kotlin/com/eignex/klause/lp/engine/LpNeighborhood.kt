@@ -132,7 +132,8 @@ internal fun LpModel.independentColumnComponent(
     val localColumns = support.columns.size
     projection.reserve(localColumns.toLong(), 4L * localColumns, matrix = true)
     val columns = support.columns.toIntArray()
-    if (entries == rows.colIdx.size.toLong() || localRows == 0L || !accepts(localRows, localColumns, entries)) {
+    val accepted = accepts(localRows, localColumns, entries)
+    if (entries == rows.colIdx.size.toLong() || localRows == 0L || !accepted) {
         return LpColumnComponent(columns, null)
     }
     val dimensions = support.columns.size + localRows
