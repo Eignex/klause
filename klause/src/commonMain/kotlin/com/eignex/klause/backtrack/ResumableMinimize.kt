@@ -638,6 +638,10 @@ internal class ResumableMinimize(
             branching = CpBranching.None,
         ).also {
             it.conflictStats = sink.ca
+            it.useClauseForLateIntegerCascade = false
+            it.session.explanationState.integerCascadeTrace = solver.integerCascadeObservation?.let { emit ->
+                com.eignex.klause.propagation.IntegerCascadeTrace({ work }, emit)
+            }
             resources.own(AutoCloseable {
                 if (this@ResumableMinimize::run.isInitialized) {
                     run.releasePendingPropagation()
@@ -686,6 +690,7 @@ internal class ResumableMinimize(
             session, params, sink, restart, LpGuidedBranching(), nativeConflict = { cp.lastConflict },
             leafColumns = params.leafColumns(session, objective),
             preferCompactDiffnEnds = true,
+            cascadeTrace = session.explanationState.integerCascadeTrace,
         ).also {
             cp.propagationObserver = it::onPropagation
             cp.cascadeConflictObserver = it::onCascadeConflict
@@ -853,7 +858,10 @@ internal class ResumableMinimize(
             if (rebindable) externalCutoff()
             while (true) {
                 when (val e = runUntilEvent()) {
-                    is StepEvent.Incumbent -> onIncumbent(e.result)
+                    is StepEvent.Incumbent -> {
+                        session.explanationState.integerCascadeTrace?.incumbent(e.result.objective)
+                        onIncumbent(e.result)
+                    }
 
                     is StepEvent.Terminal -> return e.result
 

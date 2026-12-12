@@ -63,6 +63,7 @@ class CpSearchComponent(
     internal val lastConflict: PropagationResult.Unsat? get() = lastResult as? PropagationResult.Unsat
     internal var propagationObserver: ((PropagationResult.Implied) -> Unit)? = null
     internal var cascadeConflictObserver: ((PropagationResult.Unsat) -> Unit)? = null
+    internal var useClauseForLateIntegerCascade = false
     private var sharedContext: com.eignex.klause.solver.search.SearchContext? = null
     internal fun releaseRetainedState() {
         sharedContext = null
@@ -677,8 +678,11 @@ class CpSearchComponent(
         return 0
     }
 
-    private inner class CpLearnedConflict(private val learned: ConflictAnalyzer.AnalysisResult.LearnedConstraint) :
-        SearchLearnedConflict {
+    private inner class CpLearnedConflict(
+        private val learned: ConflictAnalyzer.AnalysisResult.LearnedConstraint,
+        private val previousRecoveryWasInteger: Boolean = false,
+        private val cascadeOrdinal: Int? = null,
+    ) : SearchLearnedConflict {
         private val factorFamilies = session.explanationState.factorAttribution?.analysisFamilies ?: 0
         override val decisionLevel: Int get() = sharedLevelForNative(learned.backjumpLevel)
         override val lbd: Int get() = learned.lbd
@@ -707,6 +711,9 @@ class CpSearchComponent(
                         this@CpSearchComponent.session.addLearnedIntegerRow(learned)
                 }
             }
+            val state = this@CpSearchComponent.session.explanationState
+            val trace = state.integerCascadeTrace
+            cascadeOrdinal?.let { trace?.applied(it, result, state) }
             lastResult = result
             return when (result) {
                 is PropagationResult.Implied -> {
@@ -728,12 +735,26 @@ class CpSearchComponent(
 
                 is PropagationResult.Unsat -> {
                     cascadeConflictObserver?.invoke(result)
-                    val next = mappedLearnedConstraint(
-                        result.learnedClause as? ConflictAnalyzer.AnalysisResult.LearnedConstraint)
+                    val nextNative = result.learnedClause as? ConflictAnalyzer.AnalysisResult.LearnedConstraint
+                    val late = previousRecoveryWasInteger && learned is ConflictAnalyzer.AnalysisResult.LearnedIntegerRow &&
+                        nextNative is ConflictAnalyzer.AnalysisResult.LearnedIntegerRow
+                    val next = if (useClauseForLateIntegerCascade && late &&
+                        nextNative is ConflictAnalyzer.AnalysisResult.LearnedIntegerRow
+                    ) {
+                        state.integerCascadeClauseFallbacks++
+                        nextNative.fallbackClause
+                    } else mappedLearnedConstraint(nextNative)
+                    val ordinal = if (trace != null && learned is ConflictAnalyzer.AnalysisResult.LearnedIntegerRow &&
+                        nextNative is ConflictAnalyzer.AnalysisResult.LearnedIntegerRow && next != null
+                    ) trace.choice(state, result, learned.row, nextNative, next, sharedLevelForNative(next.backjumpLevel), late)
+                    else null
                     when {
                         next == null -> SearchLearnedConflictResult.Chronological
                         next.backjumpLevel == 0 && next.isContradiction -> SearchLearnedConflictResult.Exhausted
-                        else -> SearchLearnedConflictResult.Backjump(CpLearnedConflict(next))
+                        else -> SearchLearnedConflictResult.Backjump(CpLearnedConflict(
+                            next, previousRecoveryWasInteger = learned is ConflictAnalyzer.AnalysisResult.LearnedIntegerRow,
+                            cascadeOrdinal = ordinal,
+                        ))
                     }
                 }
             }
