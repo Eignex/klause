@@ -2,6 +2,7 @@ package com.eignex.klause.lp.relaxation
 
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.ir.SourceIntDomains
 import com.eignex.klause.lp.engine.CertifiedLpResult
 import com.eignex.klause.lp.engine.LpBoundTrail
 import com.eignex.klause.lp.engine.LpClaim
@@ -25,6 +26,7 @@ import com.eignex.klause.solver.validation.permitsToleranceOptimum
 import com.eignex.klause.theory.finiteLinearModel
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.arrays.emptyDoubleArray
+import com.eignex.util.numbers.fitsLong
 
 internal fun ((Sample) -> Boolean)?.openLeafToleranceSolve(
     sample: () -> Sample,
@@ -46,6 +48,12 @@ internal fun ((Sample) -> Boolean)?.openLeafToleranceSolve(
             ?: return@LpSolveCursor LeafRealResult(LpVerdict.INDETERMINATE, emptyDoubleArray())
         val leaf = sample()
         val pins = widened.reconstruct(leaf)
+        if (pins.exactInts?.any { !it.fitsLong() } == true || cancellation()) {
+            return@LpSolveCursor LeafRealResult(LpVerdict.INDETERMINATE, emptyDoubleArray())
+        }
+        // Retained row assembly reads its root domains even though every recovery query has fixed integers.
+        val domains = Array(widened.problem.numIntVars) { id -> pins.intValue(id).let { IntDomain(it, it) } }
+        val pinned = widened.problem.withDeclaredIntDomains(SourceIntDomains.ofDomains(domains))
         var restored: DoubleArray? = null
         val acceptance: (Sample) -> Boolean = { point ->
             val reals = widened.restoreReals(pins, point.reals, cancellation)
@@ -54,7 +62,7 @@ internal fun ((Sample) -> Boolean)?.openLeafToleranceSolve(
                 true
             } else false
         }
-        LeafRealSolver(widened.problem, widened.objective, componentSplit, sink, context, pricing).use { solver ->
+        LeafRealSolver(pinned, widened.objective, componentSplit, sink, context, pricing).use { solver ->
             val result = if (workLimit == null) await(solver.openSolve(pins, cancellation, acceptance))
             else solver.solve(pins, cancellation, acceptance, workLimit)
             val reals = restored

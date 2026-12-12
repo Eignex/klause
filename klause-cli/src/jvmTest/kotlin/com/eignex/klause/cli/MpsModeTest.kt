@@ -161,6 +161,13 @@ class MpsModeTest {
     }
 
     @Test
+    fun `a numerical MPS leaf should pin the integer used by the tolerance rows`() {
+        val text = toleranceBandLeaf("1.000000075", "0.999999925", mixedRows = true)
+
+        assertTrue("s SATISFIABLE" in text.lines(), text)
+    }
+
+    @Test
     fun `a numerical MPS leaf should refute separated source tolerance bands`() {
         val text = toleranceBandLeaf("1.000000125", "0.999999875")
 
@@ -186,14 +193,17 @@ class MpsModeTest {
         upper: String,
         exact: Boolean = false,
         optimize: Boolean = false,
+        mixedRows: Boolean = false,
     ): String {
         val source = File.createTempFile("mps-tolerance-band-leaf", ".mps").apply {
             val costRow = if (optimize) " N COST\n" else ""
             val costTerm = if (optimize) " R COST 1\n" else ""
+            val integerTerms = if (mixedRows) "FLOOR 1 CEILING 1" else "FLOOR 0"
+            val fixedInteger = if (mixedRows) 0 else 1
             writeText(
-                "ROWS\n${costRow} G FLOOR\n L CEILING\nCOLUMNS\n M0 'MARKER' 'INTORG'\n I FLOOR 0\n" +
+                "ROWS\n$costRow G FLOOR\n L CEILING\nCOLUMNS\n M0 'MARKER' 'INTORG'\n I $integerTerms\n" +
                     " M1 'MARKER' 'INTEND'\n R FLOOR 1 CEILING 1\n$costTerm" +
-                    "RHS\n RHS FLOOR $lower CEILING $upper\nBOUNDS\n FX B I 1\nENDATA\n",
+                    "RHS\n RHS FLOOR $lower CEILING $upper\nBOUNDS\n FX B I $fixedInteger\nENDATA\n",
             )
             deleteOnExit()
         }
