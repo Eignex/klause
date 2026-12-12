@@ -42,6 +42,7 @@ object Mps {
         RANGES,
         BOUNDS,
         INDICATORS,
+        SOS,
         ENDATA,
     }
 
@@ -60,6 +61,7 @@ object Mps {
         var upper: MpsSourceNumber? = null // +infinity by default
         var explicitLower = false
         var explicitUpper = false
+        var semiRange = false
     }
 
     /** Parse MPS [text] into an [MpsModel]. */
@@ -79,6 +81,7 @@ object Mps {
         val rowByName = HashMap<String, Row>()
         val vars = ArrayList<Var>()
         val varByName = HashMap<String, Var>()
+        var orderedSets: MpsOrderedSets? = null
         var name = ""
         var sense = ObjectiveSense.MINIMIZE
         var objectiveRow: Row? = null
@@ -95,9 +98,11 @@ object Mps {
             val fields = rawLine.trim().splitWhitespace().takeWhile { !it.startsWith("$") }
             if (fields.isEmpty()) continue
             if (!rawLine[0].isWhitespace()) {
+                if (section == Section.SOS) orderedSets?.finishSet()
                 section = openSection(fields).also {
                     if (it == Section.NAME) name = fields.getOrElse(1) { "" }
                 }
+                if (section == Section.SOS && orderedSets == null) orderedSets = MpsOrderedSets()
                 // Some files append non-model sections, such as branching priorities, after ENDATA.
                 if (section == Section.ENDATA) break
                 // OBJSENSE may state MAX/MAXIMIZE on the header line itself.
@@ -130,12 +135,21 @@ object Mps {
                 Section.BOUNDS -> readBounds(fields, varByName, keepDecimals)
 
                 Section.INDICATORS -> readIndicators(fields, rowByName, varByName)
+                Section.SOS -> checkNotNull(orderedSets).read(
+                    fields, rawLine.indexOfFirst { !it.isWhitespace() }, varByName::containsKey,
+                ) {
+                    parseNum(it, "SOS weight", keepDecimals = true).fraction
+                }
 
                 else -> Unit // NAME data / ENDATA / NONE
             }
         }
 
-        return build(name, sense, rows, vars, objectiveRow, keepDecimals).withParseOverrides(semanticOverrides)
+        val semiColumns = vars.filter { it.semiRange }.mapTo(HashSet()) { it.name }
+        val extensions = orderedSets?.finish(semiColumns)
+            ?: semiColumns.takeIf { it.isNotEmpty() }?.let { MpsExtensions(it, emptyList()) }
+        return build(name, sense, rows, vars, objectiveRow, keepDecimals)
+            .withParseOverrides(semanticOverrides).withExtensions(extensions)
     }
 
     private fun openSection(fields: List<String>): Section = when (fields[0].uppercase()) {
@@ -149,6 +163,7 @@ object Mps {
         "RANGES" -> Section.RANGES
         "BOUNDS" -> Section.BOUNDS
         "INDICATORS" -> Section.INDICATORS
+        "SOS" -> Section.SOS
         "ENDATA" -> Section.ENDATA
         else -> throw MpsFormatException("unknown section header '${fields[0]}'")
     }
@@ -342,6 +357,13 @@ object Mps {
                 v.explicitUpper = true
             }
 
+            "SC", "SI" -> {
+                v.semiRange = true
+                v.integer = v.integer || type == "SI"
+                v.upper = value
+                v.explicitUpper = true
+            }
+
             "LI" -> {
                 v.integer = true
                 v.lower = value
@@ -361,6 +383,7 @@ object Mps {
         keepDecimals: Boolean,
     ): MpsModel {
         vars.forEach { v ->
+            if (v.semiRange && !v.explicitLower) v.lower = MpsSourceNumber.ONE
             if (v.integer && !v.explicitLower && !v.explicitUpper) {
                 v.upper = MpsSourceNumber.ONE
             }

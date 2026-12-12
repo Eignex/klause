@@ -73,6 +73,7 @@ class LinearSourceProblem internal constructor(
     /** Effective interpretation captured before constructing an engine view. */
     override val semantics: EffectiveSourceSemantics,
     binaryColumns: Set<Int>,
+    extensions: List<LinearSourceExtension> = emptyList(),
 ) : SourceSemanticsOwner {
     /** Capture a source with ordinary integral and continuous declarations. */
     constructor(
@@ -83,6 +84,7 @@ class LinearSourceProblem internal constructor(
     ) : this(variables, rows, objective, semantics, emptySet())
 
     internal val binaryColumns: Set<Int> = binaryColumns.toSet()
+    internal val extensions: List<LinearSourceExtension> = extensions.toList()
 
     internal val variableValues: List<LinearSourceVariable> = variables.toList()
     internal val rowValues: List<LinearSourceRow> = rows.toList()

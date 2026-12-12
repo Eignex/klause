@@ -21,17 +21,27 @@ Binary columns keep their exact two-value domain under either policy. LP
 row-scale metadata uses zero-based source row indices so repeated labels retain
 separate exponents.
 
+LP and MPS capture SOS weights in ascending order, with unweighted MPS sets
+using member order. An SOS1 permits one
+nonzero member, and an SOS2 permits two adjacent nonzero members. The shared
+lowering selects a window and fixes its inactive members through indicators.
+Semi-continuous declarations use one selector to admit zero or activate the
+stated range. Source witnesses are checked in the original coordinates and omit
+selectors.
+
 ## Reading MPS files
 
 `Mps.parse` reads the standard sections: `NAME`, `OBJSENSE`, `ROWS`, `COLUMNS`,
-`RHS`, `RANGES`, `BOUNDS`, `INDICATORS` and `ENDATA`. Fields are whitespace
+`RHS`, `RANGES`, `BOUNDS`, `INDICATORS`, `SOS` and `ENDATA`. Fields are whitespace
 separated, so fixed-column files whose names contain spaces are not supported.
 Row types are `N`, `L`, `G` and `E`; the first `N` row is the objective and later
 free rows are ignored. `LAZYCONS` rows are ordinary constraints, `USERCUTS` are
 skipped, and anything after `ENDATA` is ignored.
 
 Columns between `'MARKER'` `INTORG` and `INTEND` lines are integers. `BOUNDS` accepts
-`UP`, `LO`, `FX`, `FR`, `MI`, `PL`, `BV`, `UI` and `LI`. `INDICATORS` lines read
+`UP`, `LO`, `FX`, `FR`, `MI`, `PL`, `BV`, `UI`, `LI`, `SC` and `SI`. The latter two
+declare semi-continuous and semi-integer ranges with an active lower bound of
+one when omitted. `INDICATORS` lines read
 `IF <row> <column> <0|1>`: the row holds when the integer column takes that value and
 is free at every other value of a wider column. The trigger must equal zero or one as
 an exact rational, and a continuous column is malformed.
