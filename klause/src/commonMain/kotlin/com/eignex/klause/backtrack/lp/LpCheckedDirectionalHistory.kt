@@ -413,7 +413,7 @@ internal class LpCheckedDirectionalHistory(
     private fun report(stage: String) = observe("NUMERICAL_CHECKED_HISTORY_" + stage)
 
     private companion object {
-        const val APPLY_VARIABLE = true
+        const val APPLY_VARIABLE = false
         const val WORK_SHARE = 32L
         const val TARGET_WORK = 8L
         const val BOUND_CHECK_WORK = 4L
