@@ -132,7 +132,8 @@ rounding during coalescing still marks the coefficients inexact for certificatio
 Pricing, scatter, accumulation and basis residuals pass cached Koblas column views to
 the default engine. Dual leaving
 selection uses verified Devex, reselecting when a maintained weight falls below
-`0.25 * norm(rho)^2`. A scan on refreshed basic values can seed a packed index
+`0.25 * norm(rho)^2`. An unboxed exact dual pass uses the verified pivotal norm
+to raise a low reference weight for the ensuing update. A scan on refreshed basic values can seed a packed index
 of violated rows. Carried pivots maintain membership and scores on the entering
 spike's support, including the changed heading at the pivot row. Devex
 verification reprices the selected row. The index admits bases of at least 64

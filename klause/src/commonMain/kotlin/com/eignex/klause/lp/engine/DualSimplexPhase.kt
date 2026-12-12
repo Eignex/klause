@@ -144,6 +144,7 @@ internal class DualSimplexPhase(
             var belowLower = false
             var pivotRow: IndexedVector
             var pivotRowNorm: Double
+            var trueWeight: Double
             while (true) {
                 r = profiled(SimplexProfilePhase.PRICING) {
                     leavingPricing.select(numerical, beta, enforced, finiteLower, finiteUpper, refreshLeaving)
@@ -185,7 +186,7 @@ internal class DualSimplexPhase(
                 // simplex iteration, and its true norm verifies the chosen Devex weight at no extra solve.
                 pivotRow = operations.pivotalRow(r)
                 pivotRowNorm = pivotRow.nrm2()
-                val trueWeight = pivotRowNorm * pivotRowNorm
+                trueWeight = pivotRowNorm * pivotRowNorm
                 if (!(gamma[r] < DEVEX_WEIGHT_THRESHOLD * trueWeight)) break
                 pricingState.correctWeight(r, trueWeight)
                 profiled(SimplexProfilePhase.PRICING) { leavingPricing.correctWeight(r) }
@@ -326,6 +327,10 @@ internal class DualSimplexPhase(
             }
             flipPassedBreakpoints(elig, choice.flipCount)
             if (choice.ministep) observations.lastHarrisMinistepSelections++
+            // The pivotal row is already verified. Its norm can improve the reference for the next update.
+            if (carryValues && trueWeight.isFinite() && trueWeight > gamma[r]) {
+                pricingState.correctWeight(r, trueWeight)
+            }
             pricingState.update(spike, r)
             progressTrace?.step(if (!artificialBounds.active) SimplexPhase.DUAL else SimplexPhase.BOXED_DUAL,
                 ratioBuf[q], tolerance)
