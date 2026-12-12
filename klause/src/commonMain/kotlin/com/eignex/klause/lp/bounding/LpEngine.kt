@@ -68,6 +68,7 @@ import com.eignex.klause.lp.lpHullFamily
 import com.eignex.klause.lp.lpHullGroupKey
 import com.eignex.klause.lp.relaxation.CpToLpRelaxation
 import com.eignex.klause.lp.relaxation.LeafRealResult
+import com.eignex.klause.lp.relaxation.openLeafToleranceSolve
 import com.eignex.klause.lp.relaxation.LpAssemblyCancelled
 import com.eignex.klause.lp.relaxation.LpAuxiliarySources
 import com.eignex.klause.lp.relaxation.LpExplanation
@@ -1986,6 +1987,11 @@ internal class LpEngine(
             }
 
             LpVerdict.INFEASIBLE -> {
+                val tolerant = toleranceCheck.openLeafToleranceSolve(
+                    { leafSample(session, DoubleArray(problem.numRealVars)) }, params.cancellation, solveContext,
+                    pricingOptions, params.lpPlan.componentSplit, sink.lp,
+                )
+                if (tolerant != null) return@LpSolveCursor await(tolerant)
                 // The leaf only rejects; the next restart registers the pooled lemma as a permanent clause.
                 val clause = if (certified.floatInfeasibility != null) {
                     certified.floatInfeasibility.takeIf { it.isNotEmpty() }

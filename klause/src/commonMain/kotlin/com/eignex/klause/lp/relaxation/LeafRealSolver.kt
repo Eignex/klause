@@ -19,19 +19,66 @@ import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.result.LpRoute
 import com.eignex.klause.solver.result.LpStatsSink
 import com.eignex.klause.solver.selectedFactorProjections
+import com.eignex.klause.solver.validation.FiniteSourceAcceptance
 import com.eignex.klause.solver.validation.floatingOptimumAcceptance
 import com.eignex.klause.solver.validation.permitsToleranceOptimum
 import com.eignex.klause.theory.finiteLinearModel
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.arrays.emptyDoubleArray
 
+internal fun ((Sample) -> Boolean)?.openLeafToleranceSolve(
+    sample: () -> Sample,
+    cancellation: ExecutionControl,
+    context: LpSolveContext,
+    pricing: LpPricingOptions,
+    componentSplit: Boolean,
+    sink: LpStatsSink?,
+    workLimit: Long? = null,
+): LpSolveCursor<LeafRealResult>? {
+    if (!context.numericalDeductions || !permitsToleranceOptimum()) return null
+    val check = this as? FiniteSourceAcceptance ?: return null
+    val model = check.leafToleranceModel ?: return null
+    return LpSolveCursor {
+        if (workLimit == 0L || cancellation()) {
+            return@LpSolveCursor LeafRealResult(LpVerdict.INDETERMINATE, emptyDoubleArray())
+        }
+        val widened = model(cancellation)
+            ?: return@LpSolveCursor LeafRealResult(LpVerdict.INDETERMINATE, emptyDoubleArray())
+        val leaf = sample()
+        val pins = widened.reconstruct(leaf)
+        var restored: DoubleArray? = null
+        val acceptance: (Sample) -> Boolean = { point ->
+            val reals = widened.restoreReals(pins, point.reals, cancellation)
+            if (reals != null && check(leaf.copy(reals = reals, exactReals = null))) {
+                restored = reals
+                true
+            } else false
+        }
+        LeafRealSolver(widened.problem, widened.objective, componentSplit, sink, context, pricing).use { solver ->
+            val result = if (workLimit == null) await(solver.openSolve(pins, cancellation, acceptance))
+            else solver.solve(pins, cancellation, acceptance, workLimit)
+            val reals = restored
+            when {
+                cancellation() -> LeafRealResult(LpVerdict.INDETERMINATE, emptyDoubleArray())
+                result.verdict == LpVerdict.INFEASIBLE ->
+                    LeafRealResult(LpVerdict.INFEASIBLE, emptyDoubleArray(), refutesWithinTolerance = true)
+                result.verdict != LpVerdict.TOLERANCE_OPTIMUM || reals == null ->
+                    LeafRealResult(LpVerdict.INDETERMINATE, emptyDoubleArray())
+                widened.witnessOnly ->
+                    LeafRealResult(LpVerdict.FEASIBLE, reals, toleranceCompletion = true)
+                else -> LeafRealResult(LpVerdict.TOLERANCE_OPTIMUM, reals)
+            }
+        }
+    }
+}
+
 internal class LeafRealSolver(
     private val problem: Problem,
     private val objective: LinearObjective?,
-    componentSplit: Boolean = true,
+    private val componentSplit: Boolean = true,
     private val sink: LpStatsSink? = null,
     private val context: LpSolveContext = LpSolveContext.Production,
-    pricing: LpPricingOptions = LpPricingOptions(),
+    private val pricing: LpPricingOptions = LpPricingOptions(),
 ) : AutoCloseable {
     private val encoders = problem.selectedFactorProjections()
     private val sources = LpRetainedSources(problem, CpToLpRelaxation(problem, objective, projections = null))
@@ -75,6 +122,13 @@ internal class LeafRealSolver(
             refinementLimits = refinementLimits,
             continuationLimits = continuationLimits,
         )
+        if (certified.verdict == LpVerdict.INFEASIBLE) {
+            val remaining = if (workLimit == 0L) null else (workLimit - solvers.lastSolveWork).coerceAtLeast(0L)
+            val retry = toleranceCheck.openLeafToleranceSolve(
+                { sample }, cancellation, context, pricing, componentSplit, sink, remaining,
+            )
+            retry?.use { return (it.advance() as LpSolveStep.Completed).value }
+        }
         return relaxation.leafResult(certified, problem, objective, sample, sink)
             .checkedEncoding(encoded, sample, cancellation)
             .also { it.observeConsumption(sink) }
@@ -117,6 +171,12 @@ internal class LeafRealSolver(
                     step = cursor.advance(shouldPause = { shouldPause(cursor.work) })
                 }
                 (step as LpSolveStep.Completed<CertifiedLpResult>).value
+            }
+            if (certified.verdict == LpVerdict.INFEASIBLE) {
+                val retry = toleranceCheck.openLeafToleranceSolve(
+                    { sample }, cancellation, context, pricing, componentSplit, sink,
+                )
+                if (retry != null) return@LpSolveCursor await(retry)
             }
             val result = relaxation.leafResult(certified, problem, objective, sample, sink)
                 .checkedEncoding(encoded, sample, cancellation)
