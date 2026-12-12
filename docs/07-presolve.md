@@ -83,18 +83,18 @@ pause, the presolver partitions Boolean and closed integer columns by the factor
 read their unfixed values. A single block or a block with a majority of both active
 factors and active columns leaves the solve to ordinary search. In an admitted layout,
 the first checked incumbent or the startup allowance pauses the parent search. When
-an incumbent exists, each child starts with its
-projection and can replace just its block with a strict improvement. An initial work
-slice funds the child probes until the first strict improvement earns the wider grant.
+an incumbent exists, each child starts with its projection and can replace just its
+block with a strict improvement. An initial work slice funds the child probes until
+the first strict improvement admits the wider grant.
 An unfinished exact child that reaches branching can also continue its retained search
 within that child's share.
 Without an incumbent, the trial joins feasible points from every component. With active
 Booleans, it finds one point in every component before polishing any of them. The
 reconstructed objective includes fixed and isolated columns once. The prepared factors
 and captured source check the complete point before it enters the ordinary incumbent pool.
-Child LP solves use the
-source's arithmetic mode. Setup, child search and checking spend the remaining presolve
-grant in a bounded slice, and child decisions count against the solve's node budget.
+Child LP solves use the source's arithmetic mode. Setup, child search and checking
+spend the remaining presolve grant in a bounded slice, and child decisions count
+against the solve's node budget.
 The parent resumes its retained state after the children close.
 
 The finite invocation carries its source-template policy through pre-bake LP checks,
