@@ -13,7 +13,6 @@ import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.LinearRow
 import com.eignex.klause.ir.RealConstants
 import com.eignex.klause.ir.Term
-import com.eignex.klause.ir.UnitConsts
 import com.eignex.klause.model.PbOp
 import com.eignex.util.hash.splitmix64
 import com.eignex.util.numbers.BIG_ONE
@@ -30,8 +29,6 @@ import com.eignex.util.numbers.plus
 import com.eignex.util.numbers.signum
 import com.eignex.util.numbers.toLongExact
 import com.eignex.util.numbers.unaryMinus
-
-internal class ParallelRow(val vector: ParallelVector, val interval: ParallelInterval)
 
 internal data class ParallelSide(val bound: BigFraction, val strict: Boolean) {
     fun tighterThan(other: ParallelSide?, lower: Boolean): Boolean {
@@ -56,7 +53,9 @@ internal data class ParallelInterval(val lower: ParallelSide?, val upper: Parall
     }
 }
 
-internal sealed class ParallelVector(val size: Int) {
+internal sealed class ParallelRow(val size: Int, private val indexedHash: Long = 0L) {
+    abstract val interval: ParallelInterval
+    abstract val emptyInterval: Boolean
     abstract fun ref(index: Int): Int
     abstract fun coefficient(index: Int): BigFraction
 
@@ -66,15 +65,16 @@ internal sealed class ParallelVector(val size: Int) {
     }
 
     fun hash(visit: () -> Unit): Long {
+        if (indexedHash != 0L) return indexedHash
         var hash = splitmix64(size.toLong())
         for (index in 0 until size) {
             visit()
-            hash = splitmix64(hash xor ref(index).toLong() xor splitmix64(coefficientHash(index)))
+            hash = hashTerm(hash, ref(index), coefficientHash(index))
         }
         return hash
     }
 
-    fun matches(other: ParallelVector, visit: () -> Unit): Boolean {
+    fun matches(other: ParallelRow, visit: () -> Unit): Boolean {
         if (size != other.size) return false
         for (index in 0 until size) {
             visit()
@@ -145,49 +145,67 @@ internal sealed class ParallelVector(val size: Int) {
         return PseudoBooleanInterval(Array(size) { coefficients[it].num }, literals, lower.bound.num, upper.bound.num)
     }
 
-    private class LongVector(val row: LinearRow, val constants: IntegerConstants, val divisor: Long) :
-        ParallelVector(row.size) {
+    private class LongVector(
+        val row: LinearRow,
+        val constants: IntegerConstants,
+        val divisor: Long,
+        indexedHash: Long,
+    ) : ParallelRow(row.size, indexedHash) {
         override fun ref(index: Int): Int = row.ref(index)
-        fun longCoeff(index: Int): Long = constants.coeff(index) / divisor
+        fun longCoeff(index: Int): Long = when (divisor) {
+            1L -> constants.coeff(index)
+            -1L -> -constants.coeff(index)
+            else -> constants.coeff(index) / divisor
+        }
         override fun coefficient(index: Int): BigFraction = BigFraction.ofLong(longCoeff(index))
-
         override fun coefficientHash(index: Int): Long = longCoeff(index)
+        override val emptyInterval get() = row.relation == LinearOp.EQ && constants.bound % divisor != 0L
+        override val interval get() = compactInterval(row, constants.bound, divisor)
     }
 
     private class IntegralVector(val row: LinearRow, val constants: IntegralConstants, val divisor: BigInt) :
-        ParallelVector(row.size) {
+        ParallelRow(row.size) {
         override fun ref(index: Int): Int = row.ref(index)
         override fun coefficient(index: Int): BigFraction =
             BigFraction.of(constants.exactCoeff(index) / divisor, BIG_ONE)
+        override val emptyInterval get() = row.relation == LinearOp.EQ && interval.infeasible
+        override val interval get() = normalize(row, BigFraction.of(constants.exactBound, divisor),
+            divisor.signum() < 0, discrete = true)
     }
 
-    private class RationalVector(val row: LinearRow, val scale: BigFraction) : ParallelVector(row.size) {
+    private class RationalVector(val row: LinearRow, val scale: BigFraction) : ParallelRow(row.size) {
         override fun ref(index: Int): Int = row.ref(index)
         override fun coefficient(index: Int): BigFraction = exactCoeff(row, index) * scale
+        override val emptyInterval get() = row.relation == LinearOp.EQ && row.strict
+        override val interval get() = normalize(row, exactBound(row) * scale, scale.signum() < 0, discrete = false)
     }
 
-    private class OwnedVector(private val terms: List<Pair<Int, BigFraction>>) : ParallelVector(terms.size) {
+    private class OwnedVector(
+        private val terms: List<Pair<Int, BigFraction>>,
+        override val interval: ParallelInterval,
+    ) : ParallelRow(terms.size) {
         override fun ref(index: Int): Int = terms[index].first
         override fun coefficient(index: Int): BigFraction = terms[index].second
+        override val emptyInterval get() = interval.infeasible
     }
 
     companion object {
         fun of(row: LinearRow, visit: () -> Unit): ParallelRow? {
             if (row.activator != LinearRow.ALWAYS || row.relation == LinearOp.NE) return null
             val constants = row.constants
-            if (row.relation == LinearOp.GE && constants is IntegerConstants && constants.bound == 1L &&
-                constants.coefficients is UnitConsts && row.size > 0 && Term.isBool(row.ref(0))
-            ) return null
             if (row.size == 0) return emptyRow(row)
-            var previous: Int? = null
+            var previous = 0
             var discrete = true
             var gcd = 0L
             var compact = constants is IntegerConstants
+            val first = if (constants is IntegerConstants) constants.coeff(0) else 0L
+            val hashInScan = first == 1L || first == -1L
+            var hash = if (hashInScan) splitmix64(row.size.toLong()) else 0L
             for (index in 0 until row.size) {
                 visit()
                 val reference = row.ref(index)
                 val order = refOrder(reference)
-                if (previous != null && order <= previous) return coalesced(row, visit)
+                if (index > 0 && order <= previous) return coalesced(row, visit)
                 previous = order
                 if (Term.isReal(reference)) discrete = false
                 if (constants is IntegerConstants) {
@@ -195,25 +213,40 @@ internal sealed class ParallelVector(val size: Int) {
                     if (coefficient == 0L) return coalesced(row, visit)
                     if (coefficient == Long.MIN_VALUE) compact = false
                     if (compact && gcd != 1L) gcd = gcdMagnitude(gcd, coefficient).toLong()
+                    if (hashInScan) hash = hashTerm(hash, reference, if (first < 0L) -coefficient else coefficient)
                 } else if (exactCoeff(row, index).isZero) {
                     return coalesced(row, visit)
                 }
             }
             if (discrete && constants is IntegralConstants) {
-                return if (compact && constants is IntegerConstants) compactRow(row, constants, gcd) else {
+                return if (compact && constants is IntegerConstants) {
+                    LongVector(row, constants, if (first < 0L) -gcd else gcd, hash)
+                } else {
                     wideRow(row, constants, visit)
                 }
             }
-            val scale = exactCoeff(row, 0).reciprocal()
-            return ParallelRow(RationalVector(row, scale), normalize(row, exactBound(row) * scale,
-                scale.signum() < 0, discrete = false))
+            return RationalVector(row, exactCoeff(row, 0).reciprocal())
         }
 
-        private fun compactRow(row: LinearRow, constants: IntegerConstants, gcd: Long): ParallelRow {
-            val divisor = if (constants.coeff(0) < 0L) -gcd else gcd
-            return ParallelRow(LongVector(row, constants, divisor), normalize(row,
-                BigFraction.ofLong(constants.bound) * BigFraction.ofLong(divisor).reciprocal(),
-                divisor < 0L, discrete = true))
+        private fun compactInterval(row: LinearRow, bound: Long, divisor: Long): ParallelInterval {
+            val flip = divisor < 0L
+            val relation = orientedRelation(row.relation, flip)
+            return if (!row.strict && (!flip || bound != Long.MIN_VALUE)) {
+                val gcd = if (flip) -divisor else divisor
+                val oriented = if (flip) -bound else bound
+                val quotient = oriented / gcd
+                val remainder = oriented % gcd
+                val rounded = when {
+                    remainder > 0 && relation == LinearOp.GE -> quotient + 1
+                    remainder < 0 && relation == LinearOp.LE -> quotient - 1
+                    else -> quotient
+                }
+                if (remainder != 0L && relation == LinearOp.EQ) ParallelInterval.EMPTY else
+                    sides(relation, ParallelSide(BigFraction.ofLong(rounded), false))
+            } else {
+                val exactBound = BigFraction.ofLong(bound) * BigFraction.ofLong(divisor).reciprocal()
+                normalize(row, exactBound, flip, discrete = true)
+            }
         }
 
         private fun wideRow(row: LinearRow, constants: IntegralConstants, visit: () -> Unit): ParallelRow {
@@ -224,8 +257,7 @@ internal sealed class ParallelVector(val size: Int) {
                 if (gcd == BIG_ONE) break
             }
             val divisor = if (constants.exactCoeff(0).signum() < 0) -gcd else gcd
-            return ParallelRow(IntegralVector(row, constants, divisor), normalize(row,
-                BigFraction.of(constants.exactBound, divisor), divisor.signum() < 0, discrete = true))
+            return IntegralVector(row, constants, divisor)
         }
 
         private fun coalesced(row: LinearRow, visit: () -> Unit): ParallelRow {
@@ -250,28 +282,24 @@ internal sealed class ParallelVector(val size: Int) {
                 BigFraction.of(if (first.signum() < 0) -gcd else gcd, BIG_ONE)
             } else first
             val scale = divisor.reciprocal()
-            val vector = OwnedVector(terms.map {
+            val coefficients = terms.map {
                 visit()
                 it.key to it.value * scale
-            })
-            return ParallelRow(vector, normalize(row, exactBound(row) * scale, scale.signum() < 0, discrete))
+            }
+            return OwnedVector(coefficients, normalize(row, exactBound(row) * scale, scale.signum() < 0, discrete))
         }
 
         private fun emptyRow(row: LinearRow): ParallelRow {
             val interval = normalize(row, exactBound(row), flip = false, discrete = false)
             val zero = ParallelSide(BigFraction.ZERO, false)
             val accepted = !interval.intersect(ParallelInterval(zero, zero)).infeasible
-            return ParallelRow(OwnedVector(emptyList()), if (accepted) ParallelInterval.UNBOUNDED else {
+            return OwnedVector(emptyList(), if (accepted) ParallelInterval.UNBOUNDED else {
                 ParallelInterval.EMPTY
             })
         }
 
         private fun normalize(row: LinearRow, bound: BigFraction, flip: Boolean, discrete: Boolean): ParallelInterval {
-            val relation = when {
-                !flip || row.relation == LinearOp.EQ -> row.relation
-                row.relation == LinearOp.LE -> LinearOp.GE
-                else -> LinearOp.LE
-            }
+            val relation = orientedRelation(row.relation, flip)
             if (discrete) {
                 if (relation == LinearOp.EQ && bound.den != BIG_ONE) return ParallelInterval.EMPTY
                 val strictStep = if (row.strict && bound.den == BIG_ONE) BIG_ONE else BIG_ZERO
@@ -289,7 +317,16 @@ internal sealed class ParallelVector(val size: Int) {
             side.takeIf { relation != LinearOp.LE }, side.takeIf { relation != LinearOp.GE },
         )
 
+        private fun orientedRelation(relation: LinearOp, flip: Boolean): LinearOp = when {
+            !flip || relation == LinearOp.EQ -> relation
+            relation == LinearOp.LE -> LinearOp.GE
+            else -> LinearOp.LE
+        }
+
         private fun refOrder(ref: Int): Int = if (Term.isReal(ref)) ref else ref or Int.MIN_VALUE
+
+        private fun hashTerm(hash: Long, reference: Int, coefficient: Long): Long =
+            splitmix64(hash xor reference.toLong() xor splitmix64(coefficient))
 
         private fun exactCoeff(row: LinearRow, index: Int): BigFraction = when (val constants = row.constants) {
             is IntegralConstants -> BigFraction.of(constants.exactCoeff(index), BIG_ONE)

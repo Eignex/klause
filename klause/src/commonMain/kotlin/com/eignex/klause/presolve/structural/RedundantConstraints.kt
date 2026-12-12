@@ -20,8 +20,10 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.ScanMeter
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
+import com.eignex.util.collections.MutableIntIntMap
 import com.eignex.util.collections.MutableIntLongMap
 import com.eignex.util.collections.MutableIntObjectMap
+import com.eignex.util.collections.MutableLongIntMap
 import com.eignex.util.collections.MutableLongObjectMap
 import com.eignex.util.hash.splitmix64
 import com.eignex.util.numbers.CheckedLongOverflowException
@@ -73,8 +75,10 @@ internal object RedundantConstraints {
         val afterSubsets = if (exact) {
             (subsets ?: memo.subsets).removeDominated(problem, ranges, retained, cancellation)
         } else retained
-        val afterCliques = if (exact) dropCliqueImpliedKnapsacks(afterSubsets, cancellation) else afterSubsets
-        val survivors = afterCliques.filterNot { isVacuousGlobal(it, ranges) }
+        val afterCliques = if (exact && problem.numBoolVars > 0) {
+            dropCliqueImpliedKnapsacks(afterSubsets, cancellation)
+        } else afterSubsets
+        val survivors = afterCliques.filterVacuousGlobals(ranges)
         if (retained.size == survivors.size) return quick
 
         val dropped = IntArrayList(problem.factors.size - survivors.size)
@@ -98,8 +102,8 @@ internal object RedundantConstraints {
     internal class SubsumeMemo(private val linearOnly: Boolean = false) : SubsumeState {
         val subsets = SubsetDomination()
 
-        private val duplicateBuckets = MutableLongObjectMap<MutableList<DuplicateGroup>>()
-        private val parallelBuckets = MutableLongObjectMap<MutableList<RowGroup>>()
+        private val duplicateBuckets = MutableLongObjectMap<DuplicateGroup>()
+        private val parallelBuckets = MutableLongObjectMap<RowGroup>()
         private val occurrences = MutableIntObjectMap<List<Group>>()
         private val dirtyGroups = LinkedHashSet<Group>()
         private var invalid = true
@@ -121,11 +125,17 @@ internal object RedundantConstraints {
             return try {
                 if (!scan.check()) throw Interrupted()
                 trackOccurrences = changes != null
+                val clauses = if (!linearOnly && changes == null && problem.numBoolVars > 0) {
+                    ClauseScan(problem.factors)
+                } else null
                 if (changes == null || changes.rebuild || invalid || discrete != exactDiscrete || real != exactReal) {
                     reset(discrete, real)
                     for (index in problem.factors.indices) {
-                        if (annotations?.get(index) == true) visit(scan) else {
-                            register(changes?.liveIds?.get(index) ?: index, problem.factors[index], scan)
+                        val factor = problem.factors[index]
+                        when {
+                            annotations?.get(index) == true -> visit(scan)
+                            clauses != null && factor is Clause -> clauses.register(index, factor, scan)
+                            else -> register(changes?.liveIds?.get(index) ?: index, factor, scan)
                         }
                     }
                     invalid = changes == null
@@ -133,7 +143,7 @@ internal object RedundantConstraints {
                     for (id in changes.droppedIds) retract(id, scan)
                     for (entry in changes.addedFactors) register(entry.id, entry.factor, scan)
                 }
-                val result = resolve(changes?.liveIds, scan)
+                val result = resolve(changes?.liveIds, clauses?.dropped, scan)
                 if (!scan.check()) throw Interrupted()
                 result
             } catch (_: Interrupted) {
@@ -166,13 +176,13 @@ internal object RedundantConstraints {
             val rows = form.rows
             if (form is LinearForm.Conjunction && rows.size == 1) {
                 visit(scan)
-                val parallel = ParallelVector.of(rows.single()) { visit(scan) }
+                val parallel = ParallelRow.of(rows.single()) { visit(scan) }
                 if (parallel == null) {
                     registerOnlyDuplicate(id, factor, scan)
                     return
                 }
-                val group = rowGroup(parallel.vector, scan)
-                offer(group, id, parallel.interval, true)
+                val group = rowGroup(parallel, scan)
+                offer(group, id, SingleRowOffer(parallel))
                 if (trackOccurrences) occurrences.put(id, listOf(group))
                 return
             }
@@ -180,13 +190,14 @@ internal object RedundantConstraints {
             var complete = form is LinearForm.Conjunction && rows.isNotEmpty()
             for (row in rows) {
                 visit(scan)
-                val parallel = ParallelVector.of(row) { visit(scan) }
+                val parallel = ParallelRow.of(row) { visit(scan) }
                 if (parallel == null) {
                     complete = false
                     continue
                 }
-                val group = rowGroup(parallel.vector, scan)
-                offers[group] = offers[group]?.intersect(parallel.interval) ?: parallel.interval
+                val group = rowGroup(parallel, scan)
+                val interval = parallel.interval
+                offers[group] = offers[group]?.intersect(interval) ?: interval
             }
             val interchangeable = complete && offers.size == 1
             val groups = if (trackOccurrences) ArrayList<Group>(offers.size + 1) else null
@@ -195,7 +206,7 @@ internal object RedundantConstraints {
                 groups?.add(group)
             }
             for ((group, interval) in offers) {
-                offer(group, id, interval, interchangeable)
+                offer(group, id, CombinedRowOffer(interval, interchangeable))
                 groups?.add(group)
             }
             if (!groups.isNullOrEmpty()) occurrences.put(id, groups)
@@ -208,43 +219,47 @@ internal object RedundantConstraints {
             }
         }
 
-        private fun offer(group: RowGroup, id: Int, interval: ParallelInterval, interchangeable: Boolean) {
-            group.register(id, RowOffer(interval, interchangeable))
-            if (group.hasPeers || interval.infeasible) dirtyGroups.add(group)
+        private fun offer(group: RowGroup, id: Int, offer: RowOffer) {
+            group.register(id, offer)
+            if (group.hasPeers || offer.emptyInterval) dirtyGroups.add(group)
         }
 
         private fun registerDuplicate(id: Int, factor: Factor, scan: ScanMeter): Group {
-            val hash = shallowKey(factor, scan)
-            val bucket = duplicateBuckets[hash] ?: ArrayList<DuplicateGroup>(1).also {
-                duplicateBuckets.put(hash, it)
-            }
+            val hash = if (factor is Clause) clauseHash(factor, scan) else shallowKey(factor, scan)
+            val head = duplicateBuckets[hash]
             var key: StructuralKey? = null
-            val group = bucket.firstOrNull { candidate ->
+            var group = head
+            while (group != null) {
                 visit(scan)
-                when {
-                    candidate.factor === factor -> true
-                    candidate.factor is Clause && factor is Clause -> sameClause(candidate.factor, factor, scan)
-                    candidate.factor is Clause || factor is Clause -> false
+                val old = group.factor
+                val equal = when {
+                    old === factor -> true
+                    old is Clause && factor is Clause -> sameClause(old, factor, scan)
+                    old is Clause || factor is Clause -> false
                     else -> {
                         val comparison = key ?: fullKey(factor, scan).also { key = it }
-                        candidate.structuralKey(scan) == comparison
+                        group.structuralKey(scan) == comparison
                     }
                 }
-            } ?: DuplicateGroup(hash, factor, key).also { bucket.add(it) }
-            group.register(id, Unit)
-            if (group.hasPeers) dirtyGroups.add(group)
-            return group
+                if (equal) break
+                group = group.next
+            }
+            val found = group ?: DuplicateGroup(hash, factor, key, head).also { duplicateBuckets.put(hash, it) }
+            found.register(id, Unit)
+            if (found.hasPeers) dirtyGroups.add(found)
+            return found
         }
 
-        private fun rowGroup(vector: ParallelVector, scan: ScanMeter): RowGroup {
+        private fun rowGroup(vector: ParallelRow, scan: ScanMeter): RowGroup {
             val hash = vector.hash { visit(scan) }
-            val bucket = parallelBuckets[hash] ?: ArrayList<RowGroup>(1).also {
-                parallelBuckets.put(hash, it)
-            }
-            return bucket.firstOrNull {
+            val head = parallelBuckets[hash]
+            var group = head
+            while (group != null) {
                 visit(scan)
-                it.vector.matches(vector) { visit(scan) }
-            } ?: RowGroup(hash, vector).also { bucket.add(it) }
+                if (group.vector.matches(vector) { visit(scan) }) return group
+                group = group.next
+            }
+            return RowGroup(hash, vector, head).also { parallelBuckets.put(hash, it) }
         }
 
         private fun retract(id: Int, scan: ScanMeter) {
@@ -256,21 +271,31 @@ internal object RedundantConstraints {
                 if (group.empty) {
                     dirtyGroups.remove(group)
                     when (group) {
-                        is DuplicateGroup -> remove(duplicateBuckets, group)
-                        is RowGroup -> remove(parallelBuckets, group)
+                        is DuplicateGroup -> unlink(duplicateBuckets, group, scan)
+                        is RowGroup -> unlink(parallelBuckets, group, scan)
                     }
                 } else dirtyGroups.add(group)
             }
         }
 
-        private fun <G : Group> remove(buckets: MutableLongObjectMap<MutableList<G>>, group: G) {
-            val bucket = checkNotNull(buckets[group.hash])
-            bucket.remove(group)
-            if (bucket.isEmpty()) buckets.remove(group.hash)
+        private fun <G : CollisionLink<G>> unlink(buckets: MutableLongObjectMap<G>, group: G, scan: ScanMeter) {
+            val head = checkNotNull(buckets[group.hash])
+            if (head === group) {
+                val next = group.next
+                if (next == null) buckets.remove(group.hash) else buckets.put(group.hash, next)
+                return
+            }
+            var predecessor = head
+            while (predecessor.next !== group) {
+                visit(scan)
+                predecessor = checkNotNull(predecessor.next)
+            }
+            predecessor.next = group.next
         }
 
-        private fun resolve(ids: IntArray?, scan: ScanMeter): PassDelta {
-            val dropped = IntHashSet()
+        private fun resolve(ids: IntArray?, clauseDrops: IntHashSet?, scan: ScanMeter): PassDelta {
+            if (dirtyGroups.isEmpty() && (clauseDrops == null || clauseDrops.isEmpty())) return PassDelta()
+            val dropped = clauseDrops ?: IntHashSet()
             val added = ArrayList<Factor>()
             for (group in dirtyGroups) {
                 visit(scan)
@@ -292,11 +317,40 @@ internal object RedundantConstraints {
         }
     }
 
+    // A one-shot scan can name the keeper by its source index and needs links only for hash collisions.
+    private class ClauseScan(private val factors: Array<Factor>) {
+        private val index = MutableLongIntMap()
+        private val collisions = MutableIntIntMap()
+        val dropped = IntHashSet()
+
+        fun register(id: Int, clause: Clause, scan: ScanMeter) {
+            visit(scan)
+            val hash = clauseHash(clause, scan)
+            val head = index.getOrDefault(hash, -1)
+            var otherId = head
+            while (otherId >= 0) {
+                visit(scan)
+                val other = factors[otherId] as Clause
+                if (other === clause || sameClause(other, clause, scan)) {
+                    dropped.add(id)
+                    return
+                }
+                otherId = collisions.getOrDefault(otherId, -1)
+            }
+            if (head >= 0) collisions.put(id, head)
+            index.put(hash, id)
+        }
+    }
+
     private sealed interface Group {
-        val hash: Long
         val empty: Boolean
         fun remove(id: Int)
         fun resolve(dropped: IntHashSet, added: MutableList<Factor>, scan: ScanMeter): Boolean
+    }
+
+    private interface CollisionLink<G> {
+        val hash: Long
+        var next: G?
     }
 
     private sealed class Members<T : Any> : Group {
@@ -327,7 +381,12 @@ internal object RedundantConstraints {
         }
     }
 
-    private class DuplicateGroup(override val hash: Long, val factor: Factor, key: StructuralKey?) : Members<Unit>() {
+    private class DuplicateGroup(
+        override val hash: Long,
+        val factor: Factor,
+        key: StructuralKey?,
+        override var next: DuplicateGroup?,
+    ) : Members<Unit>(), CollisionLink<DuplicateGroup> {
         private var cached = key
 
         fun structuralKey(scan: ScanMeter): StructuralKey = cached ?: fullKey(factor, scan).also { cached = it }
@@ -346,11 +405,33 @@ internal object RedundantConstraints {
         }
     }
 
-    private class RowOffer(val interval: ParallelInterval, val droppable: Boolean)
+    private sealed interface RowOffer {
+        val interval: ParallelInterval
+        val droppable: Boolean
+        val emptyInterval: Boolean
+    }
 
-    private class RowGroup(override val hash: Long, val vector: ParallelVector) : Members<RowOffer>() {
+    private class SingleRowOffer(private val row: ParallelRow) : RowOffer {
+        private var computed: ParallelInterval? = null
+        override val droppable get() = true
+        override val emptyInterval get() = row.emptyInterval
+        override val interval get() = computed ?: row.interval.also { computed = it }
+    }
+
+    private class CombinedRowOffer(
+        override val interval: ParallelInterval,
+        override val droppable: Boolean,
+    ) : RowOffer {
+        override val emptyInterval get() = interval.infeasible
+    }
+
+    private class RowGroup(
+        override val hash: Long,
+        val vector: ParallelRow,
+        override var next: RowGroup?,
+    ) : Members<RowOffer>(), CollisionLink<RowGroup> {
         override fun resolve(dropped: IntHashSet, added: MutableList<Factor>, scan: ScanMeter): Boolean {
-            single?.let { return !it.interval.infeasible }
+            single?.let { return !it.emptyInterval }
             var lower: ParallelSide? = null
             var upper: ParallelSide? = null
             var lowerKeeper = Int.MAX_VALUE
@@ -403,12 +484,33 @@ internal object RedundantConstraints {
     }
 
     private fun sameClause(a: Clause, b: Clause, scan: ScanMeter): Boolean {
-        if (a.literals.size != b.literals.size) return false
-        for (index in a.literals.indices) {
+        if (a.size != b.size) return false
+        for (index in 0 until a.size) {
             visit(scan)
-            if (a.literals[index] != b.literals[index]) return false
+            if (a.ref(index) != b.ref(index)) return false
         }
         return true
+    }
+
+    private fun clauseHash(clause: Clause, scan: ScanMeter): Long {
+        var hash = clause.size.toLong()
+        for (index in 0 until clause.size) {
+            visit(scan)
+            hash = splitmix64(hash xor clause.ref(index).toLong())
+        }
+        return hash
+    }
+
+    private fun List<Factor>.filterVacuousGlobals(ranges: ColumnRanges): List<Factor> {
+        val first = indexOfFirst { isVacuousGlobal(it, ranges) }
+        if (first < 0) return this
+        val kept = ArrayList<Factor>(size - 1)
+        for (index in 0 until first) kept.add(this[index])
+        for (index in first + 1 until size) {
+            val factor = this[index]
+            if (!isVacuousGlobal(factor, ranges)) kept.add(factor)
+        }
+        return kept
     }
 
     // An AllDifferent over pairwise-disjoint `[min, max]` intervals can never prune, for every variant:

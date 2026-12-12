@@ -83,7 +83,7 @@ class RedundantConstraintsTest {
     fun `duplicate clauses should preserve every assignment in source and finite presolve`() {
         for (shared in listOf(true, false)) {
             val clause = Clause(intArrayOf(pos(0), pos(1)))
-            val duplicate = if (shared) clause else Clause(intArrayOf(pos(0), pos(1)))
+            val duplicate = if (shared) clause else Clause(intArrayOf(pos(1), pos(0)))
             val problem = Problem(2, 0, emptyArray(), listOf(clause, duplicate))
             val config = PresolveConfig.parse("off,+subsume")
 
@@ -443,6 +443,22 @@ class RedundantConstraintsTest {
     }
 
     private fun pos(v: Int) = Lit.make(v, true)
+
+    @Test
+    fun `a cardinality lower bound of one should intersect a parallel upper bound`() {
+        val literals = intArrayOf(pos(0), pos(1), pos(2))
+        val problem = Problem(3, 0, emptyArray(), listOf(
+            Cardinality(literals, 1, 3),
+            Cardinality(literals, 0, 1),
+        ))
+
+        val reduced = Presolver.runSource(problem, PresolveConfig.parse("off,+subsume")).problem
+
+        assertEquals(1, reduced.factors.size)
+        for (mask in 0..7) {
+            assertEquals(mask.countOneBits() == 1, isFeasible(reduced, longArrayOf(), mask))
+        }
+    }
 
     @Test
     fun `a weighted Boolean interval should enforce both sides after intersecting`() {
