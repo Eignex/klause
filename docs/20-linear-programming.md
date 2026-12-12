@@ -672,7 +672,12 @@ original premise or witness authority.
 
 Cuts aggregate exact source rows and apply their rounding rule's bound and
 integrality checks. Local cuts keep their substitutions and premises and are
-revalidated after pop or remap. A cut pool can retain a mapping's arithmetic
+revalidated after pop or remap. The pool indexes proportional coefficient vectors
+and intersects their allowed activity intervals within a common source scope.
+Portable keys include the source namespace, required guards, assumptions and
+auxiliary definitions. A layout-only row can be upgraded to an equivalent
+portable row. The cut used by the relaxation keeps its authored scaling and proof.
+A cut pool can retain a mapping's arithmetic
 validation and a projected column layout for an immutable source definition within
 its 262,144-unit ceiling, but every mapping still checks the current namespace,
 assumptions, guards, column geometry and any derived proof, and a projection retains

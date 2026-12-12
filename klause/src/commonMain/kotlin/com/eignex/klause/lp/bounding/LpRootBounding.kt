@@ -7,6 +7,7 @@ import com.eignex.klause.lp.engine.ComponentLpSolverCapability
 import com.eignex.klause.lp.engine.Cut
 import com.eignex.klause.lp.engine.CutFamily
 import com.eignex.klause.lp.engine.CutPremise
+import com.eignex.klause.lp.engine.CutRowKey
 import com.eignex.klause.lp.engine.FloatDeductionCertificate
 import com.eignex.klause.lp.engine.FloatLpResult
 import com.eignex.klause.lp.engine.LpModel
@@ -490,7 +491,7 @@ internal fun LpEngine.harvestRootCuts(
             var result = initial ?: return emptyList()
             var resultObserved = false
             var beforeScheduling = true
-            var installedCutRows: List<String>? = null
+            var installedCutRows: List<CutRowKey<Int>>? = null
             var round = 0
             while (round++ < CUT_POOL_ROUNDS && !cancellation.pollStop()) {
                 relaxation.sourceMap?.withCpBounds(relaxation.model, session, ::noteSourceWork)?.let(pool::remap)
