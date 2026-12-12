@@ -34,9 +34,9 @@ internal class NlExpressions(
     private val available: (Int) -> Boolean,
 ) {
     private var hasNativeFunctions = false
-    private val numericalQuotients = HashMap<PolynomialRealFormula, NlNumericalQuotient>()
+    private val numericalDefinitions = HashMap<PolynomialRealFormula, NlNumericalDefinition>()
 
-    fun numericalQuotient(domain: PolynomialRealFormula): NlNumericalQuotient? = numericalQuotients[domain]
+    fun numericalDefinition(domain: PolynomialRealFormula): NlNumericalDefinition? = numericalDefinitions[domain]
 
     fun number(): NlExpressionValue.Number = read().numberValue()
 
@@ -120,11 +120,13 @@ internal class NlExpressions(
     private fun evaluate(frame: Frame): NlExpressionValue = when (frame.opcode) {
         3 -> divide(frame.values[0].number(), frame.values[1].number(), frame.eagerDomain())
         5 -> fixedPower(frame)
+        6, 11, 12, 15 -> extremum(frame)
         35 -> NlExpressionValue.Number(selectNumber(frame), frame.conditionalDomain())
         37 -> hyperbolicTangent(frame.values.single())
         38 -> tangent(frame.values.single())
         39 -> squareRoot(frame.values.single())
         42, 43 -> logarithm(frame.values.single(), baseTen = frame.opcode == 42)
+        64 -> piecewise(frame)
         20, 21, 22, 23, 24, 28, 29, 30, 34, 62, 63, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75 ->
             NlExpressionValue.Condition(logical(frame), logicalDomain(frame))
         else -> NlExpressionValue.Number(numeric(frame), frame.eagerDomain())
@@ -136,12 +138,6 @@ internal class NlExpressions(
             0, 54 -> sum(frame.values.map(LocatedValue::number))
             1 -> sum(listOf(number(0), negate(number(1))))
             2 -> product(listOf(number(0), number(1)))
-            6 -> extremum(sum(listOf(number(0), negate(number(1)))), ZERO, max = true)
-            11, 12 -> frame.values.map(LocatedValue::number).reduce { left, right ->
-                extremum(left, right, max = frame.opcode == 12)
-            }
-
-            15 -> extremum(number(0), negate(number(0)), max = true)
             16 -> negate(number(0))
             40, 45 -> {
                 val argument = number(0)
@@ -161,7 +157,6 @@ internal class NlExpressions(
                 })
             }
 
-            64 -> piecewise(frame)
             82 -> power(number(0), 2)
 
             else -> frame.line.error("unsupported numeric NL operation ${frame.opcode}")
@@ -275,7 +270,8 @@ internal class NlExpressions(
         // A selected expression needs both a nonzero denominator and a value for its private quotient.
         if (!exact) {
             val quotientDomain = and(listOf(nonzero, link))
-            numericalQuotients[quotientDomain] = NlNumericalQuotient(result.id.index, numerator, denominator)
+            numericalDefinitions[quotientDomain] =
+                NlNumericalDefinition.Quotient(result.id.index, numerator, denominator)
             return NlExpressionValue.Number(result, and(listOf(operandsDomain, quotientDomain)))
         }
         return NlExpressionValue.Number(result, and(listOf(operandsDomain, nonzero, link)))
@@ -320,7 +316,7 @@ internal class NlExpressions(
         return divide(log, function(TranscendentalFunction.LOG, constant(BigFraction.ofLong(10L))), domain)
     }
 
-    private fun piecewise(frame: Frame): PolynomialExpression {
+    private fun piecewise(frame: Frame): NlExpressionValue.Number {
         val input = frame.values.last().number() as? PolynomialExpression.Variable
             ?: frame.line.error("NL piecewise-linear terms require a variable operand")
         fun coefficient(index: Int): BigFraction = rational(frame.values[index].number())
@@ -328,6 +324,7 @@ internal class NlExpressions(
         var previousSlope = coefficient(0)
         var previousBreak: BigFraction? = null
         val terms = ArrayList<PolynomialExpression>()
+        val domains = arrayListOf(frame.eagerDomain())
         terms += product(listOf(constant(previousSlope), input))
         for (index in 1 until frame.values.lastIndex step 2) {
             val breakpoint = coefficient(index)
@@ -336,18 +333,49 @@ internal class NlExpressions(
             }
             val slope = coefficient(index + 1)
             val difference = sum(listOf(input, constant(breakpoint.negated())))
-            val hinge = extremum(difference, ZERO, max = true)
+            val hinge = extremum(listOf(difference, ZERO), TRUE, maximum = true)
+            domains += hinge.domain
             val atZero = if (breakpoint.signum() < 0) breakpoint.negated() else BigFraction.ZERO
-            terms += product(listOf(constant(slope - previousSlope), sum(listOf(hinge, constant(atZero.negated())))))
+            val offset = sum(listOf(hinge.expression, constant(atZero.negated())))
+            terms += product(listOf(constant(slope - previousSlope), offset))
             previousSlope = slope
             previousBreak = breakpoint
         }
-        return sum(terms)
+        return NlExpressionValue.Number(sum(terms), and(domains))
     }
 
-    private fun extremum(left: PolynomialExpression, right: PolynomialExpression, max: Boolean): PolynomialExpression =
-        lowering.conditional(relation(left, if (max) PolynomialRelation.GE else PolynomialRelation.LE, right),
-            left, right)
+    private fun extremum(frame: Frame): NlExpressionValue.Number {
+        val arguments = frame.values.map(LocatedValue::number)
+        val operands = when (frame.opcode) {
+            6 -> listOf(sum(listOf(arguments[0], negate(arguments[1]))), ZERO)
+            15 -> listOf(arguments.single(), negate(arguments.single()))
+            else -> arguments
+        }
+        return extremum(operands, frame.eagerDomain(), maximum = frame.opcode != 11)
+    }
+
+    private fun extremum(
+        operands: List<PolynomialExpression>,
+        domain: PolynomialRealFormula,
+        maximum: Boolean,
+    ): NlExpressionValue.Number {
+        if (exact || operands.size == 1) {
+            val value = operands.reduce { left, right -> conditionalExtremum(left, right, maximum) }
+            return NlExpressionValue.Number(value, domain)
+        }
+        val result = functions.auxiliaryReal()
+        val link = relation(result, if (maximum) PolynomialRelation.GE else PolynomialRelation.LE, operands.first())
+        numericalDefinitions[link] = NlNumericalDefinition.Extremum(result.id.index, operands, maximum)
+        return NlExpressionValue.Number(result, and(listOf(domain, link)))
+    }
+
+    private fun conditionalExtremum(
+        left: PolynomialExpression,
+        right: PolynomialExpression,
+        maximum: Boolean,
+    ): PolynomialExpression = lowering.conditional(
+        relation(left, if (maximum) PolynomialRelation.GE else PolynomialRelation.LE, right), left, right,
+    )
 
     private fun function(op: TranscendentalFunction, value: PolynomialExpression): PolynomialExpression {
         hasNativeFunctions = true

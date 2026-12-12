@@ -102,7 +102,7 @@ class AmplNlTest {
 
     @Test
     fun `a numerical quotient should accept a negative divisor`() {
-        val source = prepareQuotient("o3\nn6\nv0", row = "4 -3", bound = "4 -2")
+        val source = prepareExpression("o3\nn6\nv0", row = "4 -3", bound = "4 -2")
         val point = Sample(booleanArrayOf(), longArrayOf(), doubleArrayOf(-2.0))
 
         assertIs<LinearSourceCheck.Accepted>(source.check(point, ExecutionControl.Never))
@@ -110,7 +110,7 @@ class AmplNlTest {
 
     @Test
     fun `a numerical quotient should resolve its nested divisor`() {
-        val source = prepareQuotient("o3\nn6\no3\nn2\nv0", row = "4 -9", bound = "4 -3")
+        val source = prepareExpression("o3\nn6\no3\nn2\nv0", row = "4 -9", bound = "4 -3")
         val point = Sample(booleanArrayOf(), longArrayOf(), doubleArrayOf(-3.0))
 
         assertIs<LinearSourceCheck.Accepted>(source.check(point, ExecutionControl.Never))
@@ -119,7 +119,7 @@ class AmplNlTest {
     @Test
     fun `an evaluated zero product should require its quotient to be defined`() {
         for (divisor in listOf("v0", "n0")) {
-            val source = prepareQuotient("o2\nn0\no3\nn6\n$divisor", row = "4 0", bound = "4 0")
+            val source = prepareExpression("o2\nn0\no3\nn6\n$divisor", row = "4 0", bound = "4 0")
             val point = Sample(booleanArrayOf(), longArrayOf(), doubleArrayOf(0.0))
 
             assertEquals(LinearSourceCheck.Rejected, source.check(point, ExecutionControl.Never))
@@ -129,19 +129,43 @@ class AmplNlTest {
     @Test
     fun `a zero divisor should not admit an unsupported sibling domain`() {
         assertFailsWith<AmplNlFormatException> {
-            prepareQuotient("o0\no3\nn6\nn0\no39\nn-1", row = "4 0", bound = "4 0")
+            prepareExpression("o0\no3\nn6\nn0\no39\nn-1", row = "4 0", bound = "4 0")
         }
     }
 
     @Test
     fun `a free numerical row should leave its quotient domain unconstrained`() {
-        val source = prepareQuotient("o3\nn6\nv0", row = "3", bound = "4 0")
+        val source = prepareExpression("o3\nn6\nv0", row = "3", bound = "4 0")
         val point = Sample(booleanArrayOf(), longArrayOf(), doubleArrayOf(0.0))
 
         assertIs<LinearSourceCheck.Accepted>(source.check(point, ExecutionControl.Never))
     }
 
-    private fun prepareQuotient(body: String, row: String, bound: String): PreparedLinearSource {
+    @Test
+    fun `a numerical expression should use the values of its nested extrema`() {
+        val source = prepareExpression("o6\no12\n2\nn-5\no15\nv0\no11\n2\nv0\nn3", row = "4 4", bound = "4 -2")
+        val point = Sample(booleanArrayOf(), longArrayOf(), doubleArrayOf(-2.0))
+
+        assertIs<LinearSourceCheck.Accepted>(source.check(point, ExecutionControl.Never))
+    }
+
+    @Test
+    fun `a numerical extremum should require an operand quotient to be defined`() {
+        val source = prepareExpression("o11\n2\nn0\no3\nn6\nv0", row = "4 0", bound = "4 0")
+        val point = Sample(booleanArrayOf(), longArrayOf(), doubleArrayOf(0.0))
+
+        assertEquals(LinearSourceCheck.Rejected, source.check(point, ExecutionControl.Never))
+    }
+
+    @Test
+    fun `a numerical piecewise term should preserve the zero anchor across a negative breakpoint`() {
+        val source = prepareExpression("o64\n2\ns1\nn-1\ns3\nv0", row = "4 -4", bound = "4 -2")
+        val point = Sample(booleanArrayOf(), longArrayOf(), doubleArrayOf(-2.0))
+
+        assertIs<LinearSourceCheck.Accepted>(source.check(point, ExecutionControl.Never))
+    }
+
+    private fun prepareExpression(body: String, row: String, bound: String): PreparedLinearSource {
         val header = """
             g3 1 1 0
              1 1 0 0 0

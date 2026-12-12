@@ -11,6 +11,7 @@ import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.LinearObjectiveSpec
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.LinearRow
+import com.eignex.klause.ir.LinearSourceExtension
 import com.eignex.klause.ir.LinearSourceProblem
 import com.eignex.klause.ir.LinearSourceTerm
 import com.eignex.klause.ir.Problem
@@ -51,13 +52,15 @@ internal fun lowerLinearSource(
     stop: ExecutionControl,
     allowIntegralRealBounds: Boolean = true,
     projectedRealBounds: Map<Int, FloatInterval> = emptyMap(),
+    hardExtensions: List<LinearSourceExtension> = emptyList(),
     negativeZeroBound: ((index: Int, upper: Boolean) -> Boolean)? = null,
 ): LinearSourceView? {
     if (stop()) return null
     val integralBounds = if (allowIntegralRealBounds) {
         source.integralRealBounds(stop) ?: return null
     } else arrayOfNulls(source.variableValues.size)
-    val floating = numerical && source.extensions.isEmpty() && source.variableValues.none { it.integer } &&
+    val extensions = if (hardExtensions.isEmpty()) source.extensions else source.extensions + hardExtensions
+    val floating = numerical && extensions.isEmpty() && source.variableValues.none { it.integer } &&
         integralBounds.all { it == null } &&
         source.canProjectToDouble(stop)
     if (stop()) return null
@@ -82,10 +85,13 @@ internal fun lowerLinearSource(
     val extensionTolerance = source.extensions.takeIf { it.isNotEmpty() }?.let {
         LinearExtensionTolerance(source.semantics.effective.feasibilityTolerance)
     }
-    for (extension in source.extensions) {
+    val hardTolerance = hardExtensions.takeIf { it.isNotEmpty() }?.let { LinearExtensionTolerance(null) }
+    fun toleranceAt(index: Int): LinearExtensionTolerance =
+        checkNotNull(if (index < source.extensions.size) extensionTolerance else hardTolerance)
+    for ((index, extension) in extensions.withIndex()) {
         stop.charge(1L)
         if (stop()) return null
-        val tolerance = checkNotNull(extensionTolerance)
+        val tolerance = toleranceAt(index)
         integers += extension.selectors(tolerance)
         reals += extension.auxiliaryReals(tolerance)
         booleans += extension.auxiliaryBooleans(tolerance)
@@ -185,11 +191,11 @@ internal fun lowerLinearSource(
             original.upper?.let { add(it.fraction(), LinearOp.LE) }
         }
     }
-    for (extension in source.extensions) {
+    for ((index, extension) in extensions.withIndex()) {
         if (!extension.lower(columns, factors, { nextSelector++ }, { nextExtensionReal++ }, { nextExtensionBoolean++ },
-                checkNotNull(extensionTolerance), stop)
+                toleranceAt(index), stop)
         ) return null
-        if (source.semantics.relaxesFeasibility) exact = false
+        if (source.semantics.relaxesFeasibility && index < source.extensions.size) exact = false
     }
     check(nextSelector == integers && nextExtensionReal == reals && nextExtensionBoolean == booleans)
     val constraintsExact = exact

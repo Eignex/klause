@@ -138,16 +138,16 @@ internal class NlReader(
     }
 
     private fun NlExpressionValue.Number.numericalPolynomial(): NlNumericalExpression {
-        val quotients = ArrayList<NlNumericalQuotient>()
+        val definitions = ArrayList<NlNumericalDefinition>()
         val domains = ArrayDeque<PolynomialRealFormula>()
         val visited = HashSet<PolynomialRealFormula>()
         domains.addLast(domain)
         while (domains.isNotEmpty()) {
             val current = domains.removeLast()
             if (!visited.add(current)) continue
-            val quotient = expressions.numericalQuotient(current)
-            if (quotient != null) {
-                quotients += quotient
+            val definition = expressions.numericalDefinition(current)
+            if (definition != null) {
+                definitions += definition
                 continue
             }
             if (current == PolynomialRealFormula.Constant(true)) continue
@@ -156,27 +156,27 @@ internal class NlReader(
             }
             domains.addAll(current.operands.asReversed())
         }
-        if (conditionals.isNotEmpty() || functions.hasFunctions || quotients.isNotEmpty()) {
-            validateNumericalCoordinates(expression, quotients)
+        if (conditionals.isNotEmpty() || functions.hasFunctions || definitions.isNotEmpty()) {
+            validateNumericalCoordinates(expression, definitions)
         }
-        return NlNumericalExpression(expression, quotients)
+        return NlNumericalExpression(expression, definitions)
     }
 
-    private fun validateNumericalCoordinates(expression: PolynomialExpression, quotients: List<NlNumericalQuotient>) {
+    private fun validateNumericalCoordinates(
+        expression: PolynomialExpression,
+        definitions: List<NlNumericalDefinition>,
+    ) {
         val work = ArrayDeque<PolynomialExpression>()
         val visited = HashSet<PolynomialExpression>()
-        val quotientIds = quotients.mapTo(HashSet()) { it.id }
-        for (quotient in quotients) {
-            work.addLast(quotient.numerator)
-            work.addLast(quotient.denominator)
-        }
+        val defined = definitions.mapTo(HashSet()) { it.id }
+        for (definition in definitions) work.addAll(definition.operands)
         work.addLast(expression)
         while (work.isNotEmpty()) {
             val node = work.removeLast()
             if (!visited.add(node)) continue
             when (node) {
                 is PolynomialExpression.Constant -> Unit
-                is PolynomialExpression.Variable -> if (node.id.index >= commonLimit && node.id.index !in quotientIds) {
+                is PolynomialExpression.Variable -> if (node.id.index >= commonLimit && node.id.index !in defined) {
                     nlFormatError("conditionals and analytic functions require zero feasibility tolerance")
                 }
                 is PolynomialExpression.Sum -> work.addAll(node.operands)
