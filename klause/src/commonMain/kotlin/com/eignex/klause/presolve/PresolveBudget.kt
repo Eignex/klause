@@ -2,8 +2,10 @@ package com.eignex.klause.presolve
 
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.RootWorkMeter
 import com.eignex.klause.propagation.rootConstructionEntries
+import com.eignex.klause.solver.PreparedFactorProjections
 import com.eignex.klause.solver.result.PresolveInvocationOutcome
 import com.eignex.klause.solver.result.PresolveInvocationStats
 import com.eignex.klause.solver.result.PresolveLane
@@ -130,18 +132,18 @@ class PresolveBudget(
         charge(units)
     }
 
-    internal fun admitsRootConstruction(problem: Problem, token: ExecutionControl): Boolean {
+    internal fun admitsRootConstruction(
+        problem: Problem,
+        token: ExecutionControl,
+        selection: PreparedFactorProjections? = (problem as? BakedProblem)?.factorProjections,
+    ): Boolean {
         val quota = token.admission?.takeIf { it.quotaOwner === this }
         fun entriesAvailable(): Long = (quota?.quotaAvailable ?: remaining()) / ROOT_CONSTRUCTION_WEIGHT
 
         val minimumEntries = problem.rootConstructionEntries(problem.numFactors.toLong())
         if (minimumEntries > entriesAvailable()) return false
-        val entries = if (entryFactors === problem.factors) {
-            problem.rootConstructionEntries(cachedEntryUnits)
-        } else {
-            charge(problem.numFactors.toLong())
-            problem.rootConstructionEntries()
-        }
+        charge(problem.numFactors.toLong())
+        val entries = problem.rootConstructionEntries(selection)
         return entries <= entriesAvailable()
     }
 
