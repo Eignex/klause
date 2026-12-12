@@ -5,6 +5,7 @@ import com.eignex.klause.factor.arithmetic.ReifiedLinear
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
+import com.eignex.klause.ir.LinearForm
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
@@ -14,8 +15,10 @@ import com.eignex.klause.propagation.NoPropagator
 import com.eignex.klause.propagation.PropagationProjection
 import com.eignex.klause.propagation.PropagationProjectionProvider
 import com.eignex.klause.propagation.PropagationResult
+import com.eignex.klause.propagation.Propagator
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.propagation.baked
+import com.eignex.klause.propagation.propagatorProjection
 import com.eignex.klause.solver.AssignmentCheckCapability
 import com.eignex.klause.solver.FactorProjectionProviders
 import com.eignex.klause.solver.PropagationCapability
@@ -40,6 +43,28 @@ class PresolveSessionTest {
 
         val uses = session.occurrences.booleanUses()
         assertEquals(listOf(0, 1), uses.toList())
+    }
+
+    @Test
+    fun `unrelated edits should reuse a surviving row classification`() {
+        val row = Linear(intArrayOf(2, 1), intArrayOf(0, 1), LinearOp.LE, 10)
+        var classified = 0
+        val retained = object : Factor by row, Propagator by row.propagatorProjection() {
+            override val linearForm: LinearForm
+                get() {
+                    classified++
+                    return row.linearForm
+                }
+        }
+        val dropped = Clause(intArrayOf(Lit.make(0, true)))
+        val session = PresolveSession(Problem(1, 2, Array(2) { IntDomain(0, 5) }, listOf(dropped, retained)).bake())
+        session.passOccurrence().integerRows {}
+        assertTrue(session.applyDelta(PassDelta(droppedIndices = intArrayOf(0))))
+        classified = 0
+
+        session.passOccurrence().integerRows {}
+
+        assertEquals(0, classified)
     }
 
     @Test

@@ -213,7 +213,7 @@ internal class PresolveSession(
         if (!infeasible) snapshotFeasibleDomains()
         for (id in delta.droppedIds) {
             factors[id]?.let {
-                occurrences.dropped(it)
+                occurrences.dropped(id, it)
                 droppedFactorLog.add(it)
                 droppedIdLog.add(id)
                 liveFactorCount--

@@ -11,6 +11,7 @@ class SharedIntOccurrence internal constructor(
     internal val offsets: IntArray,
     internal val flat: IntArray,
     private val sourceFactors: Array<Factor>,
+    private val normalizedRowAt: ((Int, () -> Unit) -> Linear?)? = null,
 ) {
     private var integerRows: IndexedIntegerRows? = null
 
@@ -35,7 +36,11 @@ class SharedIntOccurrence internal constructor(
         integerRows?.let { return it }
         val rows = Array(sourceFactors.size) { id ->
             visit()
-            sourceFactors[id].equivalentLinear(visit)?.takeIf { it.integerConstants != null }
+            if (normalizedRowAt == null) {
+                sourceFactors[id].equivalentLinear(visit)?.takeIf { it.integerConstants != null }
+            } else {
+                normalizedRowAt(id, visit)
+            }
         }
         val termAt = IntArray(flat.size)
         val cursor = offsets.copyOf()

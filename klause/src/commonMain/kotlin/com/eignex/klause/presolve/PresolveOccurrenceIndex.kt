@@ -1,7 +1,9 @@
 package com.eignex.klause.presolve
 
+import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.ir.Factor
 import com.eignex.util.collections.IntArrayList
+import com.eignex.util.collections.MutableIntObjectMap
 
 // The session owns the stable slots. Integer lists keep insertion order, and a dropped slot is skipped.
 internal class PresolveOccurrenceIndex(
@@ -12,6 +14,8 @@ internal class PresolveOccurrenceIndex(
     private val intRows: Array<IntArrayList?> = arrayOfNulls(numIntVars)
     private var denseInt: SharedIntOccurrence? = null
     private var boolUses: IntArray? = null
+    // The slot changes only when its factor changes. Rebuilding the dense order preserves its classification.
+    private var classifiedRows: MutableIntObjectMap<Linear?>? = null
 
     init {
         recordLiveRows()
@@ -23,15 +27,17 @@ internal class PresolveOccurrenceIndex(
         boolUses?.let { uses -> for (v in factor.boolVars) uses[v]++ }
     }
 
-    fun dropped(factor: Factor) {
+    fun dropped(id: Int, factor: Factor) {
         denseInt = null
         boolUses?.let { uses -> for (v in factor.boolVars) uses[v]-- }
+        classifiedRows?.remove(id)
     }
 
     fun reseed() {
         intRows.forEach { it?.clear() }
         denseInt = null
         boolUses = null
+        classifiedRows = null
         recordLiveRows()
     }
 
@@ -75,7 +81,18 @@ internal class PresolveOccurrenceIndex(
                 if (dense >= 0) flat[cursor++] = dense
             }
         }
-        return SharedIntOccurrence(offsets, flat, liveFactors).also { denseInt = it }
+        val classified = classifiedRows ?: MutableIntObjectMap<Linear?>().also { classifiedRows = it }
+        return SharedIntOccurrence(offsets, flat, liveFactors) { dense, visit ->
+            val id = liveIds[dense]
+            val factor = liveFactors[dense]
+            if (classified.containsKey(id)) {
+                classified[id]
+            } else {
+                factor.equivalentLinear(visit)?.takeIf { it.integerConstants != null }.also {
+                    if (factors.getOrNull(id) === factor) classified.put(id, it)
+                }
+            }
+        }.also { denseInt = it }
     }
 }
 
