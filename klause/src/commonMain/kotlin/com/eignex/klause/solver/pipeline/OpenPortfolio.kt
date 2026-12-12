@@ -52,6 +52,7 @@ import com.eignex.util.numbers.toLongExact
 import kotlin.concurrent.atomics.AtomicReference
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlin.math.abs
+import com.eignex.klause.util.recordExactLpStage
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 
@@ -622,21 +623,30 @@ private fun openWitnessVerifier(
         }
     }
     if (claimed?.isNaN() == true) return@CandidateVerifier Verification.Rejected("objective is NaN")
-    if (context != null) return@CandidateVerifier context.linearWitnessVerifier(cancellation).verify(candidate)
+    if (context != null) return@CandidateVerifier recordExactLpStage("witness-captured-authority", 0) {
+        context.linearWitnessVerifier(cancellation).verify(candidate)
+    }
     val checked = if (model.factors.any { it is ExactSearchRow } ||
         sample.exactInts?.any { !it.fitsLong() } == true
     ) {
-        val source = model.absSourceWitnessContext(objective ?: LinearObjective(), cancellation)
-            ?: model.linearAuthorityContext(objective ?: LinearObjective(), ObjectiveSense.MINIMIZE, cancellation)
-        source?.linearWitnessVerifier(cancellation)?.verify(candidate)
-            ?: Verification.Indeterminate("exact original-source witness check unavailable")
+        recordExactLpStage("witness-original-authority", 0) {
+            val source = model.absSourceWitnessContext(objective ?: LinearObjective(), cancellation)
+                ?: model.linearAuthorityContext(objective ?: LinearObjective(), ObjectiveSense.MINIMIZE, cancellation)
+            source?.linearWitnessVerifier(cancellation)?.verify(candidate)
+                ?: Verification.Indeterminate("exact original-source witness check unavailable")
+        }
     } else {
-        verifyOpenWitness(model, sample, cancellation, projection())
+        recordExactLpStage("witness-open-validation", 0) {
+            val selected = recordExactLpStage("witness-propagation-projection", 0) { projection() }
+            verifyOpenWitness(model, sample, cancellation, selected)
+        }
     }
     val authoritative = if (checked is Verification.Indeterminate && preparedSource != null && !cancellation()) {
-        OpenExactNeighborhood(model, TheoryParams(cancellation = cancellation, nodeBudget = pointNodeBudget),
-            objective, preparedSource).use {
-            it.checkPoint(sample, cancellation)
+        recordExactLpStage("witness-condition-source", 0) {
+            OpenExactNeighborhood(model, TheoryParams(cancellation = cancellation, nodeBudget = pointNodeBudget),
+                objective, preparedSource).use {
+                it.checkPoint(sample, cancellation)
+            }
         }
     } else checked
     when (authoritative) {

@@ -1,0 +1,12 @@
+package com.eignex.klause.util
+
+internal expect fun beginExactLpStage(stage: String, depth: Int, detail: String): (() -> Unit)?
+
+internal inline fun <T> recordExactLpStage(stage: String, depth: Int, detail: String = "", action: () -> T): T {
+    val finish = beginExactLpStage(stage, depth, detail) ?: return action()
+    try {
+        return action()
+    } finally {
+        finish()
+    }
+}

@@ -1,5 +1,6 @@
 package com.eignex.klause.solver.validation
 
+import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.PropagationProblem
@@ -7,6 +8,7 @@ import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.incumbent.Candidate
 import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.recordExactLpStage
 import com.eignex.util.numbers.fitsLong
 import kotlin.coroutines.cancellation.CancellationException
 
@@ -55,26 +57,40 @@ internal fun verifyOpenWitness(
             return Verification.Rejected("int $v = $x is outside its declared values")
         }
     }
-    when (val verdict = verifyRealCoordinates(model, sample, cancellation)) {
+    val realVerdict = recordExactLpStage("witness-exact-coordinates", 0) {
+        verifyRealCoordinates(model, sample, cancellation)
+    }
+    when (val verdict = realVerdict) {
         is Verification.Rejected -> return verdict
         is Verification.Indeterminate -> return verdict
         is Verification.Accepted -> Unit
     }
-    val retained = ArrayList<Int>()
-    for (id in model.factors.indices) {
-        cancellation.charge(1L)
-        if (cancellation()) return Verification.Indeterminate("open witness check cancelled")
-        if (model.factors[id].variables.reals.isEmpty()) retained.add(id)
+    var clauses = 0
+    val retained = recordExactLpStage("witness-discrete-selection", 0) {
+        val indices = ArrayList<Int>()
+        for (id in model.factors.indices) {
+            cancellation.charge(1L)
+            if (cancellation()) return Verification.Indeterminate("open witness check cancelled")
+            val factor = model.factors[id]
+            if (!factor.variables.reals.isEmpty()) continue
+            indices.add(id)
+            if (factor is Clause) clauses++
+        }
+        indices
     }
-    val discrete = model.withFactors(Array(retained.size) { model.factors[retained[it]] })
-    cancellation.charge(model.numIntVars.toLong())
-    if (cancellation()) return Verification.Indeterminate("open witness check cancelled")
-    val point = discrete.withIntDomains(Array(model.numIntVars) { IntDomain(sample.intValue(it), sample.intValue(it)) })
+    val point = recordExactLpStage("witness-discrete-point-view", 0, "$clauses/${retained.size}") {
+        val discrete = model.withFactors(Array(retained.size) { model.factors[retained[it]] })
+        cancellation.charge(model.numIntVars.toLong())
+        if (cancellation()) return Verification.Indeterminate("open witness check cancelled")
+        discrete.withIntDomains(Array(model.numIntVars) { IntDomain(sample.intValue(it), sample.intValue(it)) })
+    }
     return try {
-        val checkedPoint = projection.bakeRetainedView(point, retained.toIntArray(), cancellation)
-            ?: return Verification.Indeterminate("original discrete source check unavailable")
-        FinitePointCheck(checkedPoint)
-            .check(Candidate(sample, Unit), cancellation)
+        val checkedPoint = recordExactLpStage("witness-discrete-bake", 0) {
+            projection.bakeRetainedView(point, retained.toIntArray(), cancellation)
+        } ?: return Verification.Indeterminate("original discrete source check unavailable")
+        recordExactLpStage("witness-discrete-point-check", 0) {
+            FinitePointCheck(checkedPoint).check(Candidate(sample, Unit), cancellation)
+        }
     } catch (_: CancellationException) {
         Verification.Indeterminate("open witness check cancelled")
     }
