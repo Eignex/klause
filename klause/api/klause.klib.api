@@ -8740,6 +8740,8 @@ final class com.eignex.klause.formats.lp/LpFormatException : com.eignex.klause.f
 final class com.eignex.klause.formats.lp/LpModel { // com.eignex.klause.formats.lp/LpModel|null[0]
     final val hasFunctionConstraints // com.eignex.klause.formats.lp/LpModel.hasFunctionConstraints|{}hasFunctionConstraints[0]
         final fun <get-hasFunctionConstraints>(): kotlin/Boolean // com.eignex.klause.formats.lp/LpModel.hasFunctionConstraints.<get-hasFunctionConstraints>|<get-hasFunctionConstraints>(){}[0]
+    final val isQuadratic // com.eignex.klause.formats.lp/LpModel.isQuadratic|{}isQuadratic[0]
+        final fun <get-isQuadratic>(): kotlin/Boolean // com.eignex.klause.formats.lp/LpModel.isQuadratic.<get-isQuadratic>|<get-isQuadratic>(){}[0]
     final val rowNames // com.eignex.klause.formats.lp/LpModel.rowNames|{}rowNames[0]
         final fun <get-rowNames>(): kotlin.collections/List<kotlin/String> // com.eignex.klause.formats.lp/LpModel.rowNames.<get-rowNames>|<get-rowNames>(){}[0]
     final val semantics // com.eignex.klause.formats.lp/LpModel.semantics|{}semantics[0]
@@ -8747,8 +8749,22 @@ final class com.eignex.klause.formats.lp/LpModel { // com.eignex.klause.formats.
     final val source // com.eignex.klause.formats.lp/LpModel.source|{}source[0]
         final fun <get-source>(): com.eignex.klause.ir/LinearSourceProblem // com.eignex.klause.formats.lp/LpModel.source.<get-source>|<get-source>(){}[0]
 
+    final fun exactQuadraticModel(com.eignex.klause.ir/ProblemSettings = ..., com.eignex.klause.util/ExecutionControl = ...): com.eignex.klause.formats.lp/LpQuadraticModel? // com.eignex.klause.formats.lp/LpModel.exactQuadraticModel|exactQuadraticModel(com.eignex.klause.ir.ProblemSettings;com.eignex.klause.util.ExecutionControl){}[0]
     final fun functionSource(com.eignex.klause.ir/ProblemSettings = ...): com.eignex.klause.formats/MipFunctionSource? // com.eignex.klause.formats.lp/LpModel.functionSource|functionSource(com.eignex.klause.ir.ProblemSettings){}[0]
+    final fun functionSource(com.eignex.klause.ir/ProblemSettings, com.eignex.klause.util/ExecutionControl): com.eignex.klause.formats/MipFunctionSource? // com.eignex.klause.formats.lp/LpModel.functionSource|functionSource(com.eignex.klause.ir.ProblemSettings;com.eignex.klause.util.ExecutionControl){}[0]
     final fun numericalFunctionSource(com.eignex.klause.util/ExecutionControl = ...): com.eignex.klause.ir/QuadraticSourceProblem? // com.eignex.klause.formats.lp/LpModel.numericalFunctionSource|numericalFunctionSource(com.eignex.klause.util.ExecutionControl){}[0]
+    final fun toQuadraticSourceProblem(com.eignex.klause.util/ExecutionControl = ...): com.eignex.klause.ir/QuadraticSourceProblem? // com.eignex.klause.formats.lp/LpModel.toQuadraticSourceProblem|toQuadraticSourceProblem(com.eignex.klause.util.ExecutionControl){}[0]
+}
+
+final class com.eignex.klause.formats.lp/LpQuadraticModel { // com.eignex.klause.formats.lp/LpQuadraticModel|null[0]
+    final val columns // com.eignex.klause.formats.lp/LpQuadraticModel.columns|{}columns[0]
+        final fun <get-columns>(): kotlin.collections/Map<kotlin/String, kotlin/Int> // com.eignex.klause.formats.lp/LpQuadraticModel.columns.<get-columns>|<get-columns>(){}[0]
+    final val model // com.eignex.klause.formats.lp/LpQuadraticModel.model|{}model[0]
+        final fun <get-model>(): com.eignex.klause.ir/Problem // com.eignex.klause.formats.lp/LpQuadraticModel.model.<get-model>|<get-model>(){}[0]
+    final val objective // com.eignex.klause.formats.lp/LpQuadraticModel.objective|{}objective[0]
+        final fun <get-objective>(): com.eignex.klause.ir/LinearObjectiveSpec? // com.eignex.klause.formats.lp/LpQuadraticModel.objective.<get-objective>|<get-objective>(){}[0]
+    final val sense // com.eignex.klause.formats.lp/LpQuadraticModel.sense|{}sense[0]
+        final fun <get-sense>(): com.eignex.klause.ir/ObjectiveSense // com.eignex.klause.formats.lp/LpQuadraticModel.sense.<get-sense>|<get-sense>(){}[0]
 }
 
 final class com.eignex.klause.formats.minizinc/OznParseException : com.eignex.klause.formats/FormatException { // com.eignex.klause.formats.minizinc/OznParseException|null[0]

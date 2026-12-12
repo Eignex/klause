@@ -105,8 +105,10 @@ private class Column(val name: String, val index: Int) {
     }
 }
 
-private class Affine {
+private class Expression {
     val coefficients = LinkedHashMap<Int, BigFraction>()
+    val products = LinkedHashMap<Pair<Int, Int>, BigFraction>()
+    val hasColumns: Boolean get() = coefficients.isNotEmpty() || products.isNotEmpty()
     var constant: BigFraction = BigFraction.ZERO
         private set
 
@@ -117,16 +119,23 @@ private class Affine {
             coefficients[column.index] = (coefficients[column.index] ?: BigFraction.ZERO) + coefficient
         }
     }
+
+    fun addProduct(first: Int, second: Int, coefficient: BigFraction) {
+        val pair = minOf(first, second) to maxOf(first, second)
+        products[pair] = (products[pair] ?: BigFraction.ZERO) + coefficient
+    }
 }
 
 internal class LpReader(private val tokens: LpTokens, private val semantics: EffectiveSourceSemantics) {
     private val columns = LinkedHashMap<String, Column>()
     private val rows = ArrayList<LinearSourceRow>()
+    private val quadraticRows = HashMap<Int, List<LpQuadraticTerm>>()
     private val orderedSets = ArrayList<MipOrderedSet>()
     private val generalConstraints = ArrayList<MipGeneralRelation>()
     private val functionConstraints = ArrayList<MipFunctionalConstraint>()
     private val labels = ArrayList<String?>()
     private var objective: LinearSourceObjective? = null
+    private var quadraticObjective = emptyList<LpQuadraticTerm>()
     private var hasRowsSection = false
 
     fun read(): LpModel {
@@ -173,7 +182,7 @@ internal class LpReader(private val tokens: LpTokens, private val semantics: Eff
         orderedSets.mapTo(extensions) { it.capture { name -> columns.getValue(name).index } }
         generalConstraints.mapTo(extensions) { it.capture { name -> columns.getValue(name).index } }
         val source = LinearSourceProblem(variables, rows, objective, semantics, binaryColumns, extensions)
-        return LpModel(source, rowNames(), functionConstraints.toList())
+        return LpModel(source, rowNames(), functionConstraints.toList(), quadraticRows.toMap(), quadraticObjective)
     }
 
     private fun captureColumn(column: Column, extensions: MutableList<LinearSourceExtension>): LinearSourceVariable {
@@ -208,9 +217,10 @@ internal class LpReader(private val tokens: LpTokens, private val semantics: Eff
             tokens.peek(1)?.text == "-" && tokens.peek(2)?.text?.equals("objectives", ignoreCase = true) == true
         ) start.error("multiple objectives are unsupported")
         readLabel()
-        val expression = affine()
+        val expression = expression(halfQuadratics = true)
         val sense = if (section == Section.MINIMIZE) ObjectiveSense.MINIMIZE else ObjectiveSense.MAXIMIZE
         objective = LinearSourceObjective(terms(expression), project(expression.constant).semantic(), sense)
+        quadraticObjective = quadraticTerms(expression)
         if (moreInSection()) unexpectedExpressionToken()
     }
 
@@ -218,12 +228,12 @@ internal class LpReader(private val tokens: LpTokens, private val semantics: Eff
         while (moreInSection()) {
             val label = readLabel()
             val indicator = readIndicator()
-            val left = if (tokens.peek().sense() != null) Affine() else affine()
+            val left = if (tokens.peek().sense() != null) Expression() else expression()
             val relation = readSense()
-            val right = affine(wrapCoefficient = false)
-            val second = tokens.peek()?.takeUnless { it.firstOnLine && right.coefficients.isEmpty() }.sense()
+            val right = expression(wrapCoefficient = false)
+            val second = tokens.peek()?.takeUnless { it.firstOnLine && !right.hasColumns }.sense()
             val row = if (second == null) {
-                if (right.coefficients.isNotEmpty()) tokens.error("the right side of an LP row must be a number")
+                if (right.hasColumns) tokens.error("the right side of an LP row must be a number")
                 val bound = project(right.constant - left.constant).semantic()
                 when (relation) {
                     Sense.LE -> LinearSourceRow(terms(left), upper = bound, indicator = indicator)
@@ -235,6 +245,12 @@ internal class LpReader(private val tokens: LpTokens, private val semantics: Eff
                 readRangedRow(left, relation, right, second, indicator)
             }
             if (tokens.peek()?.firstOnLine == false) unexpectedExpressionToken()
+            val products = if (second == null) left.products else right.products
+            if (products.isNotEmpty()) {
+                if (indicator != null) tokens.error("a quadratic LP row cannot have an indicator")
+                val terms = quadraticTerms(if (second == null) left else right)
+                if (terms.isNotEmpty()) quadraticRows[rows.size] = terms
+            }
             labels.add(label)
             rows.add(row)
         }
@@ -255,13 +271,13 @@ internal class LpReader(private val tokens: LpTokens, private val semantics: Eff
     }
 
     private fun readRangedRow(
-        left: Affine,
+        left: Expression,
         first: Sense,
-        middle: Affine,
+        middle: Expression,
         second: Sense,
         indicator: LinearSourceIndicator?,
     ): LinearSourceRow {
-        if (left.coefficients.isNotEmpty() || first == Sense.EQ || first != second) {
+        if (left.hasColumns || first == Sense.EQ || first != second) {
             tokens.error("expected two numeric endpoints oriented in the same direction")
         }
         val last = number()
@@ -280,16 +296,19 @@ internal class LpReader(private val tokens: LpTokens, private val semantics: Eff
         return name.text
     }
 
-    private fun affine(wrapCoefficient: Boolean = true): Affine {
-        val result = Affine()
-        addTerm(result, wrapCoefficient)
-        while (tokens.peek()?.isTermSeparator(wrapCoefficient || result.coefficients.isNotEmpty()) == true) {
-            addTerm(result, wrapCoefficient || result.coefficients.isNotEmpty())
+    private fun expression(
+        wrapCoefficient: Boolean = true,
+        halfQuadratics: Boolean = false,
+    ): Expression {
+        val result = Expression()
+        addTerm(result, wrapCoefficient, halfQuadratics)
+        while (tokens.peek()?.isTermSeparator(wrapCoefficient || result.hasColumns) == true) {
+            addTerm(result, wrapCoefficient || result.hasColumns, halfQuadratics)
         }
         return result
     }
 
-    private fun addTerm(result: Affine, wrapCoefficient: Boolean) {
+    private fun addTerm(result: Expression, wrapCoefficient: Boolean, halfQuadratics: Boolean) {
         val negative = readSign()
         if (!moreInSection()) tokens.error("expected an LP expression term")
         val token = tokens.peek() ?: tokens.error("expected an LP expression term")
@@ -305,14 +324,53 @@ internal class LpReader(private val tokens: LpTokens, private val semantics: Eff
                 result.add(column, if (negative) coefficient.negated() else coefficient)
             }
 
-            LpTokenKind.SYMBOL -> unexpectedExpressionToken()
+            LpTokenKind.SYMBOL -> if (tokens.accept("[")) {
+                addQuadraticBlock(result, negative, halfQuadratics)
+            } else unexpectedExpressionToken()
         }
     }
 
-    private fun terms(expression: Affine): List<LinearSourceTerm> = expression.coefficients.mapNotNull { (index, sum) ->
-        val coefficient = project(sum)
-        if (coefficient == BigFraction.ZERO) null else LinearSourceTerm(index, coefficient.semantic())
+    private fun addQuadraticBlock(result: Expression, negative: Boolean, halfQuadratics: Boolean) {
+        val two = BigFraction.ofLong(2L)
+        val multiplier = if (halfQuadratics) two.reciprocal() else BigFraction.ONE
+        do {
+            val subtract = readSign() != negative
+            val coefficient = if (tokens.peek()?.kind == LpTokenKind.NUMBER) numericValue(tokens.take())
+            else BigFraction.ONE
+            val first = readColumn().index
+            val second = when {
+                tokens.accept("*") -> readColumn().index
+                tokens.accept("^") -> {
+                    val exponent = tokens.take()
+                    if (numericValue(exponent, exact = true) != two) {
+                        exponent.error("an LP quadratic exponent must be 2")
+                    }
+                    first
+                }
+                else -> tokens.error("an LP quadratic term must be a product or a square")
+            }
+            val signed = if (subtract) coefficient.negated() else coefficient
+            result.addProduct(first, second, signed * multiplier)
+        } while (tokens.peek()?.isTermSeparator(wrapped = true) == true)
+        expect("]")
+        if (halfQuadratics) {
+            expect("/")
+            val divisor = tokens.take()
+            if (numericValue(divisor, exact = true) != two) divisor.error("an LP quadratic objective requires / 2")
+        }
     }
+
+    private fun terms(expression: Expression): List<LinearSourceTerm> =
+        expression.coefficients.mapNotNull { (index, sum) ->
+            val coefficient = project(sum)
+            if (coefficient == BigFraction.ZERO) null else LinearSourceTerm(index, coefficient.semantic())
+        }
+
+    private fun quadraticTerms(expression: Expression): List<LpQuadraticTerm> =
+        expression.products.mapNotNull { (pair, sum) ->
+            val coefficient = project(sum)
+            if (coefficient.isZero) null else LpQuadraticTerm(pair.first, pair.second, coefficient.semantic())
+        }
 
     private fun readBounds() {
         while (moreInSection()) {
@@ -634,7 +692,7 @@ internal class LpReader(private val tokens: LpTokens, private val semantics: Eff
 
     private fun unexpectedExpressionToken(): Nothing {
         val token = tokens.peek() ?: tokens.error("unexpected end of expression")
-        if (token.text in setOf("[", "*", "^")) token.error("quadratic LP expressions are unsupported")
+        if (token.text == "*" || token.text == "^") token.error("LP quadratic terms require square brackets")
         token.error("unexpected '${token.text}' after an LP expression")
     }
 

@@ -55,6 +55,46 @@ class LpTest {
     }
 
     @Test
+    fun `an indented unlabeled row should remain separate after a numeric right side`() {
+        val source = Lp.parse(
+            """
+            Subject To
+              loose: 1 <= 2
+                x <= 4
+            End
+            """.trimIndent(),
+        ).source
+
+        assertEquals(listOf(ofLong(1), ofLong(4)), source.rows.map { it.upper })
+        assertEquals(listOf(null, null), source.rows.map { it.lower })
+    }
+
+    @Test
+    fun `a quadratic ranged row should retain its affine and signed product terms`() {
+        val model = Lp.parse(
+            """
+            Subject To
+              row: 1 <= 2 x
+                - [ x * y
+                  + 2 y * x ] <= 4
+            End
+            """.trimIndent(),
+        )
+
+        val row = assertNotNull(model.toQuadraticSourceProblem()).linearized.rows.single()
+        assertEquals(listOf(LinearSourceTerm(0, ofLong(2)), LinearSourceTerm(2, ofLong(-3))), row.terms)
+        assertEquals(ofLong(1), row.lower)
+        assertEquals(ofLong(4), row.upper)
+    }
+
+    @Test
+    fun `an indicator should reject a quadratic row`() {
+        assertFailsWith<LpFormatException> {
+            Lp.parse("Subject To\n  b = 1 -> [ x^2 ] <= 4\nEnd\n")
+        }
+    }
+
+    @Test
     fun `open and integer bounds should retain LP declaration defaults`() {
         val source = Lp.parse(
             """
@@ -118,12 +158,12 @@ class LpTest {
     }
 
     @Test
-    fun `a quadratic expression should be rejected`() {
+    fun `a quadratic objective without its divisor should be rejected`() {
         val error = assertFailsWith<LpFormatException> {
-            Lp.parse("Minimize\n [ x ^ 2 ] / 2\nSubject To\nEnd")
+            Lp.parse("Minimize\n [ x ^ 2 ]\nSubject To\nEnd")
         }
 
-        assertTrue("line 2: quadratic LP expressions are unsupported" in error.message.orEmpty())
+        assertTrue("expected '/'" in error.message.orEmpty())
     }
 
     @Test
