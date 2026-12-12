@@ -641,6 +641,7 @@ internal class ResumableMinimize(
             branching = CpBranching.None,
         ).also {
             it.conflictStats = sink.ca
+            it.observedRowSuppression = firstIncumbentTrace?.let { trace -> trace::withholdMatchedRow }
             resources.own(AutoCloseable {
                 if (this@ResumableMinimize::run.isInitialized) {
                     run.releasePendingPropagation()

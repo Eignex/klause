@@ -1,5 +1,6 @@
 package com.eignex.klause.backtrack
 
+import com.eignex.klause.propagation.ConflictAnalyzer
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.solver.search.LearnedKind
 import com.eignex.klause.solver.search.LearnedStage
@@ -12,6 +13,8 @@ internal class FirstIncumbentTrace(
     private val events = ArrayList<String>()
     private var omitted = 0
     private var complete = false
+    private var matchedConflict = false
+    private var observedAttachment = false
 
     fun record(kind: String, detail: () -> String) {
         if (complete) return
@@ -35,8 +38,26 @@ internal class FirstIncumbentTrace(
         }
         val admitted = lifecycle.count(LearnedKind.Integer, LearnedStage.Admitted)
         val consumed = lifecycle.count(LearnedKind.Integer, LearnedStage.Consumed)
+        if (kind == "conflict") {
+            matchedConflict = events.size == 112 && native.decisionLevel == 55 && state.undoTop == 217 &&
+                work() == 83L && native.work == 31469L && domain == 6080127982643558933L &&
+                state.integerRowsDerived == 1L && state.integerRowAnalysisWork == 11093L && admitted == 0L
+        }
         events.add("${events.size}|$kind|${native.decisionLevel}|${state.undoTop}|${work()}|${native.work}|" +
             "$domain|${state.integerRowsDerived}|${state.integerRowAnalysisWork}|$admitted|$consumed|${detail()}")
+    }
+
+    fun withholdMatchedRow(learned: ConflictAnalyzer.AnalysisResult.LearnedIntegerRow): Boolean {
+        if (complete || !matchedConflict || observedAttachment) return false
+        observedAttachment = true
+        val withhold = false
+        val row = learned.row
+        record("row-boundary") {
+            "withhold=$withhold guard=${row.guard} bound=${row.bound} target=${learned.backjumpLevel} " +
+                "fallbackTarget=${learned.fallbackClause.backjumpLevel} " +
+                row.variables.indices.joinToString(",") { "${row.variables[it]}:${row.coefficients[it]}" }
+        }
+        return withhold
     }
 
     fun publish(objective: Double) {
