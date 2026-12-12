@@ -5,6 +5,7 @@ import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.lp.engine.LpCertifier
 import com.eignex.klause.lp.engine.LpSolver
+import com.eignex.klause.lp.engine.SimplexSolveControl
 import com.eignex.klause.lp.engine.acceptNullable
 import com.eignex.klause.lp.engine.integerFarkasRay
 import com.eignex.klause.lp.engine.newTableauCutSolver
@@ -159,7 +160,20 @@ private fun LpEngine.safeMin(prob: Problem, coeffs: LongArray, token: ExecutionC
         return null
     }
     if (relaxation.model.n == 0) return null
-    val simplex = dualSimplex(relaxation.model, token)
+    val work = nodeWorkBudget()
+    val pivots = nodePivotBudget()
+    val local = tryHarvestObjectiveComponent(relaxation.model, token, work, pivots)
+    local?.lower?.let { return it + relaxation.objectiveConstant.toDouble() }
+    if (local != null && token()) return null
+    val remainingWork = if (local == null || work == 0L) work else work - local.work
+    val remainingPivots = if (local == null) pivots else {
+        val limit = if (pivots > 0) pivots else SimplexSolveControl.defaultPivotLimit(
+            relaxation.model.m, relaxation.model.numVars,
+        ).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+        limit - local.pivots
+    }
+    if (local != null && ((work > 0L && remainingWork <= 0L) || remainingPivots <= 0)) return null
+    val simplex = dualSimplex(relaxation.model, token, remainingWork, remainingPivots)
     val result = try {
         simplex.solvePrimal()
     } catch (_: CheckedLongOverflowException) {

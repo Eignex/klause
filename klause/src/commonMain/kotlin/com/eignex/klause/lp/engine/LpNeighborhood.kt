@@ -107,6 +107,47 @@ internal inline fun LpModel.forEachUnionEntry(action: (j: Int, i: Int) -> Unit) 
 // A row past the cap is dropped whole, never truncated. Costs are zero; a probing caller installs its objective via
 // [LpModel.withSingleColumnObjective].
 internal fun LpModel.columnNeighborhood(seeds: IntArray, maxRows: Int, rowIndex: LpRowIndex): LpNeighborhood {
+    val support = columnNeighborhoodSupport(seeds, maxRows, rowIndex, null)
+    return restrictTo(support.columns, support.rows, support.columnMap, copyCosts = false)
+}
+
+// Only the blocks that carry objective coefficients matter for a lower bound. Omitted blocks can also
+// be infeasible, so a solution of this projection carries no parent feasibility or point authority.
+internal fun LpModel.independentObjectiveComponent(projection: LpProjectionMeter): LpModel? {
+    projection.reserve(numVars.toLong(), 4L * n, matrix = false)
+    if ((n until numVars).any { costD(it) != 0.0 }) return null
+    val seeds = IntArrayList()
+    for (j in 0 until n) if (costD(j) != 0.0) seeds.add(j)
+    if (seeds.size == 0) return null
+    val rows = rowIndex(projection)
+    val support = columnNeighborhoodSupport(seeds.toIntArray(), Int.MAX_VALUE, rows, projection)
+    val entries = (0 until support.rows.size).sumOf {
+        val row = support.rows[it]
+        (rows.rowPtr[row + 1] - rows.rowPtr[row]).toLong()
+    }
+    // Exclude connected layouts and cases where the local solve still holds most of the parent basis.
+    val localRows = support.rows.size.toLong()
+    if (entries == rows.colIdx.size.toLong() || localRows == 0L ||
+        localRows * (support.columns.size + localRows + 1L) > m.toLong() * (n + m.toLong() + 1L) / 4L
+    ) return null
+    val dimensions = support.columns.size + localRows
+    projection.reserve(8L * entries + 8L * dimensions + m, 128L * (entries + dimensions) + 4L * m, matrix = true)
+    return restrictTo(support.columns, support.rows, null, copyCosts = true).model
+}
+
+private class ColumnNeighborhoodSupport(
+    val columns: IntArrayList,
+    val rows: IntArrayList,
+    val columnMap: IntArray,
+)
+
+private fun LpModel.columnNeighborhoodSupport(
+    seeds: IntArray,
+    maxRows: Int,
+    rowIndex: LpRowIndex,
+    projection: LpProjectionMeter?,
+): ColumnNeighborhoodSupport {
+    projection?.reserve(n.toLong() + seeds.size, 4L * n, matrix = true)
     val colMap = IntArray(n) { -1 }
     val takenRows = IntArrayList()
     val takenCols = IntArrayList()
@@ -114,6 +155,7 @@ internal fun LpModel.columnNeighborhood(seeds: IntArray, maxRows: Int, rowIndex:
     val colQueue = IntArrayDeque()
     fun takeCol(j: Int) {
         if (colMap[j] >= 0) return
+        projection?.reserve(1L, 16L, matrix = true)
         colMap[j] = takenCols.size
         takenCols.add(j)
         colQueue.addLast(j)
@@ -124,10 +166,13 @@ internal fun LpModel.columnNeighborhood(seeds: IntArray, maxRows: Int, rowIndex:
         val j = colQueue.removeFirst()
         // Column→rows over the union sparsity (the double view may carry entries the Long core lacks).
         forEachColumnRow(j) { i ->
+            projection?.reserve(1L, 0L, matrix = true)
             if (i !in rowSeen && !capped) {
                 if (takenRows.size >= maxRows) {
                     capped = true
                 } else {
+                    val width = rowIndex.rowPtr[i + 1] - rowIndex.rowPtr[i]
+                    projection?.reserve(3L + width, 32L, matrix = true)
                     rowSeen.add(i)
                     takenRows.add(i)
                     // Soundness: an accepted row keeps its whole support — every column it touches enters.
@@ -136,7 +181,7 @@ internal fun LpModel.columnNeighborhood(seeds: IntArray, maxRows: Int, rowIndex:
             }
         }
     }
-    return restrictTo(takenCols, takenRows, colMap, copyCosts = false)
+    return ColumnNeighborhoodSupport(takenCols, takenRows, colMap)
 }
 
 // The caller guarantees every taken row's whole support is inside [takenCols]. Without [copyCosts] costs are zero
