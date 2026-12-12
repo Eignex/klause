@@ -3,7 +3,7 @@ package com.eignex.klause.propagation
 import com.eignex.klause.factor.codec.FactorCodecs
 
 private const val WITHHOLD_SECOND_RESTART_TWELVE_ROW = true
-private const val WITHHOLD_REMAINING_RESTART_TWELVE_ROWS = false
+private const val WITHHOLD_REMAINING_RESTART_TWELVE_ROWS = true
 
 internal class SelectorRestartJournal {
     private val events = ArrayList<String>()
