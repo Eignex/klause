@@ -111,28 +111,33 @@ internal fun LpModel.columnNeighborhood(seeds: IntArray, maxRows: Int, rowIndex:
     return restrictTo(support.columns, support.rows, support.columnMap, copyCosts = false)
 }
 
-// Only the blocks that carry objective coefficients matter for a lower bound. Omitted blocks can also
-// be infeasible, so a solution of this projection carries no parent feasibility or point authority.
-internal fun LpModel.independentObjectiveComponent(projection: LpProjectionMeter): LpModel? {
-    projection.reserve(numVars.toLong(), 4L * n, matrix = false)
-    if ((n until numVars).any { costD(it) != 0.0 }) return null
-    val seeds = IntArrayList()
-    for (j in 0 until n) if (costD(j) != 0.0) seeds.add(j)
-    if (seeds.size == 0) return null
-    val rows = rowIndex(projection)
-    val support = columnNeighborhoodSupport(seeds.toIntArray(), Int.MAX_VALUE, rows, projection)
-    val entries = (0 until support.rows.size).sumOf {
+internal class LpColumnComponent(val columns: IntArray, val part: LpNeighborhood?)
+
+// An admitted component keeps every row and column connected to the seed. Return the visited
+// columns on a decline too so its callers can reuse the structural decision across probes.
+internal fun LpModel.independentColumnComponent(
+    column: Int,
+    rows: LpRowIndex,
+    projection: LpProjectionMeter,
+    accepts: (rows: Long, columns: Int, entries: Long) -> Boolean,
+): LpColumnComponent {
+    val support = columnNeighborhoodSupport(intArrayOf(column), Int.MAX_VALUE, rows, projection)
+    var entries = 0L
+    for (it in 0 until support.rows.size) {
+        projection.reserve(1L, 0L, matrix = true)
         val row = support.rows[it]
-        (rows.rowPtr[row + 1] - rows.rowPtr[row]).toLong()
+        entries += rows.rowPtr[row + 1] - rows.rowPtr[row]
     }
-    // Exclude connected layouts and cases where the local solve still holds most of the parent basis.
     val localRows = support.rows.size.toLong()
-    if (entries == rows.colIdx.size.toLong() || localRows == 0L ||
-        localRows * (support.columns.size + localRows + 1L) > m.toLong() * (n + m.toLong() + 1L) / 4L
-    ) return null
+    val localColumns = support.columns.size
+    projection.reserve(localColumns.toLong(), 4L * localColumns, matrix = true)
+    val columns = support.columns.toIntArray()
+    if (entries == rows.colIdx.size.toLong() || localRows == 0L || !accepts(localRows, localColumns, entries)) {
+        return LpColumnComponent(columns, null)
+    }
     val dimensions = support.columns.size + localRows
     projection.reserve(8L * entries + 8L * dimensions + m, 128L * (entries + dimensions) + 4L * m, matrix = true)
-    return restrictTo(support.columns, support.rows, null, copyCosts = true).model
+    return LpColumnComponent(columns, restrictTo(support.columns, support.rows, null, copyCosts = false))
 }
 
 private class ColumnNeighborhoodSupport(
