@@ -205,6 +205,12 @@ internal class LpPropagator(
         return context.explainAtoms(SearchAtomPremise.All(leaves))
     }
 
+    fun terminalAlternateRefutations(
+        original: CertifiedLpResult,
+        allowance: Long,
+        token: ExecutionControl,
+    ) = withOwner { it.terminalAlternateRefutations(original, allowance, token) }
+
     private fun ExactLpPremises?.asPremise(): SearchAtomPremise {
         if (this == null || boundEntries().isNotEmpty() || literalEntries().isEmpty()) {
             return SearchAtomPremise.Unavailable

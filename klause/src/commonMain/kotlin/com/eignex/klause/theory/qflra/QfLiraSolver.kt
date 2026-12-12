@@ -20,6 +20,7 @@ import com.eignex.klause.lp.bounding.LpPropagator
 import com.eignex.klause.lp.bounding.LpSearchPolicy
 import com.eignex.klause.lp.bounding.LpSeparatorGate
 import com.eignex.klause.lp.closeSourceLpOwners
+import com.eignex.klause.lp.engine.CertifiedLpResult
 import com.eignex.klause.lp.engine.ExactBasisMetrics
 import com.eignex.klause.lp.engine.ExactLpModel
 import com.eignex.klause.lp.engine.ExactLpNumber
@@ -66,6 +67,7 @@ import com.eignex.klause.solver.search.SearchIntegerBound
 import com.eignex.klause.solver.search.SearchModel
 import com.eignex.klause.solver.search.SearchModelKey
 import com.eignex.klause.solver.search.SearchRealValue
+import com.eignex.klause.solver.search.SearchSession
 import com.eignex.klause.solver.search.SearchStopCause
 import com.eignex.klause.solver.search.SourceBoundAtom
 import com.eignex.klause.solver.search.SourceBoundPredicate
@@ -191,6 +193,7 @@ class ExactLiraSearchComponent internal constructor(
     private val bools = IntArray(model.numBoolVars) { UNASSIGNED }
     private var unassignedBooleans = model.numBoolVars
     private var completeTraversalObserved = false
+    private var attemptedAlternateRootUnit = false
     private var mixedPointCompletion = false
     private var gmiTrialGate: LpSeparatorGate? = null
     private var defaultDisjunctionHints = false
@@ -1814,6 +1817,9 @@ class ExactLiraSearchComponent internal constructor(
         if (result.verdict == LpVerdict.INFEASIBLE || marginConflict) {
             val support = if (marginConflict) result.bound?.support else result.conflictSupport
             val explanation = lp.explainConflict(support, context)
+            if (!marginConflict && explanation?.literals?.size == 1) {
+                tryAlternateRefutationUnits(result, explanation, context)
+            }
             smtStats?.observeConflict(explanation)
             outcome = ComponentCheck.Infeasible(explanation)
             LpClaim.CONTRADICTION.consumed(primaryLpObserver)
@@ -1836,6 +1842,39 @@ class ExactLiraSearchComponent internal constructor(
         captureCompleteWitness(candidate)
         // Source integer branching requires an independently checked continuous witness.
         return ComponentResult.Consistent
+    }
+
+    private fun tryAlternateRefutationUnits(
+        original: CertifiedLpResult,
+        explanation: SearchExplanation,
+        context: SearchContext,
+    ) {
+        if (attemptedAlternateRootUnit || !crashViolatedLogicalsAtOpening || context.decisionLevel == 0) return
+        val session = context as? SearchSession ?: return
+        if (session.hasNativeConflictResolver) return
+        attemptedAlternateRootUnit = true
+        val offer = minOf(480_000L, (lpStop.admission?.quotaRemaining ?: Long.MAX_VALUE) / 8L)
+        val report = lp.terminalAlternateRefutations(original, offer, lpStop)
+        val extra = ArrayList<SearchExplanation>()
+        var explanationWork = 0L
+        if (report != null) {
+            val known = hashSetOf(explanation.literals[0])
+            for (support in report.supports) {
+                val work = 8192L + 4L * (support.rows.size + support.sides.size)
+                if (lpStop() || work > offer - report.work - explanationWork) break
+                lpStop.charge(work)
+                explanationWork += work
+                val unit = lp.explainConflict(support, context) ?: continue
+                if (unit.literals.size == 1 && known.add(unit.literals[0])) extra += unit
+            }
+        }
+        if (!lpStop()) session.attachAdditionalRefutationUnits(explanation, extra)
+        println(
+            "; LP_TERMINAL_UNITS|original=${explanation.literals[0]}|depth=${context.decisionLevel}" +
+                "|budget=$offer|work=${(report?.work ?: 0L) + explanationWork}|rays=${report?.visited}" +
+                "|checked=${report?.checked}|proofs=${report?.supports?.size}" +
+                "|extra=${extra.joinToString(",") { it.literals[0].toString() }}|eligible=${report != null}",
+        )
     }
 
     private fun solvePrimaryLp(claim: LpClaim) =

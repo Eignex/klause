@@ -934,6 +934,44 @@ internal class RevisedSimplex(
         btranDensity = pivotEtaVec.density
     }
 
+    fun visitTerminalAlternateRays(
+        state: LpExactState,
+        token: ExecutionControl,
+        pay: (Long) -> Boolean,
+        visit: (LpModel, DoubleArray) -> Boolean,
+    ): Int {
+        val factor = basisLifecycle.current ?: return 0
+        val values = basicValueCache.values ?: return 0
+        if (activeSolve != null || lastTermination != LpFloatTermination.INFEASIBLE_CANDIDATE ||
+            !basisLifecycle.kept || !basisLifecycle.factorized || solvedExactState !== state ||
+            basicValueCache.model !== model || infeasibleBasis == null || infeasibleRow < 0 || artificialBounds.active
+        ) return 0
+        if (!pay(3L * m)) return 0
+        val carrier = IndexedVector(m)
+        var candidates = 0
+        for (row in 0 until m) {
+            if (row % 128 == 0 && token()) break
+            if (row == infeasibleRow) continue
+            val column = basicVar[row]
+            val value = values[row]
+            val below = model.hasFiniteLower(column) && value < numerical.lowerD(column) - feasibilityTolerance
+            val above = model.hasFiniteUpper(column) && value > numerical.upperD(column) + feasibilityTolerance
+            if (!below && !above) continue
+            val solveWork = nnzB.toLong() + factor.updateCount.toLong() * m + 3L * m
+            if (!pay(solveWork)) break
+            val ray = try {
+                carrier.unit(row)
+                factor.btran(carrier, btranDensity)
+                DoubleArray(m) { numerical.sourceDual(it, carrier[it]) }
+            } catch (_: BasisArithmeticException) {
+                break
+            }
+            candidates++
+            if (token() || !visit(model, ray)) break
+        }
+        return candidates
+    }
+
     // [basicVar] must already name the new basis, since a rebuild here factorizes it. [withPivotEta] offers
     // [pivotEtaVec], which a dual pivot has in hand and a primal one does not.
     private fun foldPivot(r: Int, q: Int, leaving: Int, withPivotEta: Boolean): PivotFold {

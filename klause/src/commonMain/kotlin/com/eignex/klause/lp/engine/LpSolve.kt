@@ -71,6 +71,13 @@ internal class LpExactSupport(
     val sides: List<LpExactCitedSide>,
 )
 
+internal class LpTerminalRefutations(
+    val work: Long,
+    val visited: Int,
+    val checked: Int,
+    val supports: List<LpExactSupport>,
+)
+
 // Exact evidence uses original coordinates and minimized objective units.
 internal class CertifiedLpResult(
     val float: FloatLpResult?,

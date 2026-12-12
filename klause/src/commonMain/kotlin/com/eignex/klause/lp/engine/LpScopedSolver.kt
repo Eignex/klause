@@ -349,6 +349,39 @@ internal class LpScopedSolver(
         return certified
     }
 
+    fun terminalAlternateRefutations(
+        original: CertifiedLpResult,
+        allowance: Long,
+        token: ExecutionControl,
+    ): LpTerminalRefutations? {
+        val current = solver as? RevisedSimplex ?: return null
+        if (closed || workingActive || pendingFloat != null || lastResult !== original ||
+            original.conflictSupport?.state !== state || context.certificationPolicy !== ProductionLpCertificationPolicy ||
+            allowance <= 0L || token()
+        ) return null
+        var work = 0L
+        var checked = 0
+        val supports = ArrayList<LpExactSupport>()
+        fun pay(units: Long): Boolean {
+            if (units > allowance - work || token()) return false
+            work += units
+            token.charge(units)
+            return true
+        }
+        val visited = current.visitTerminalAlternateRays(state, token, ::pay) { model, ray ->
+            val reservation = LpScanCount(model)
+            repeat(8) { reservation.scan() }
+            val scans = LpScanCount(model)
+            val authorityWork = reservation.cost().work.saturatedAdd(64L * model.m + model.numVars)
+            if (!pay(authorityWork)) return@visitTerminalAlternateRays false
+            checked++
+            val support = exactStateConflict(model, ray, scans)?.support()
+            if (support != null && !token()) supports += support
+            true
+        }
+        return LpTerminalRefutations(work, visited, checked, supports)
+    }
+
     fun directionalGains(
         pointModel: LpModel,
         columns: IntArray,

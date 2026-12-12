@@ -502,10 +502,19 @@ class SearchSession(
     internal val explanationIsOwnedElsewhere: Boolean
         get() = conflictOwner?.retainsOwnExplanations == true
 
+    private var additionalUnitBatch: Pair<SearchExplanation, List<SearchExplanation>>? = null
+
+    internal fun attachAdditionalRefutationUnits(original: SearchExplanation, units: List<SearchExplanation>) {
+        check(original.literals.size == 1 && units.all { it.literals.size == 1 })
+        if (units.isNotEmpty() && !hasNativeConflictResolver) additionalUnitBatch = original to units
+    }
+
     // First-UIP analysis of a falsified component explanation (Zhang, Madigan, Moskewicz and Malik,
     // "Efficient Conflict Driven Learning in a Boolean Satisfiability Solver", ICCAD 2001,
     // https://doi.org/10.1109/ICCAD.2001.968634).
     internal fun explainedConflict(explanation: SearchExplanation?): SearchConflictResolution? {
+        val additional = additionalUnitBatch?.takeIf { it.first === explanation }?.second.orEmpty()
+        additionalUnitBatch = null
         var clause = namedExplanation(explanation)?.literals?.copyOf() ?: return null
         if (clause.isEmpty()) return SearchConflictResolution.Exhausted
         if (!clause.all(::isFalseLiteral)) return null
@@ -523,7 +532,7 @@ class SearchSession(
                 val backjump = levels.lastOrNull { it < conflictLevel } ?: 0
                 learning.onConflict(asserting = true)
                 return SearchConflictResolution.Backjump(
-                    ExplainedLearnedConflict(SearchExplanation(clause), backjump, levels),
+                    ExplainedLearnedConflict(SearchExplanation(clause), backjump, levels, additional),
                 )
             }
             if (remainingResolutions-- == 0) return retainUnasserting(clause)
