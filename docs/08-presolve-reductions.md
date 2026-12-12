@@ -22,14 +22,18 @@ structural-key construction atomic.
 ### Linear reductions
 
 Coefficient strengthening divides an integral row by its coefficient gcd and rounds
-the bound inward; an indivisible equality refutes the source. Bounded integer
+the bound inward. Finite preparation checks indivisible equalities before seeding
+the presolve session. The round pass owns row rewrites. Bounded integer
 inequalities can also clamp coefficient magnitudes against the complementary cover
 threshold. Magnitudes, shifts, widths and activities use checked arithmetic; an
 overflow declines the lift and retains any completed gcd reduction. Activity and
 clamp eligibility are scanned without term-sized scratch; output arrays are allocated
 only when a nonfixed coefficient exceeds the threshold. Diophantine tightening
 restricts each coordinate of `sum(a_i * x_i) = b` to its implied residue class,
-narrowing bounds and, in finite state, carving off-class values.
+narrowing closed bounds even on wide domains. Wide finite domains intersect their
+existing value set with the accumulated bounds, charging for the storage they
+copy. Small finite domains can remove interior off-class values as well.
+The equality stays to enforce the remaining relation.
 
 Dependent-equality removal uses fraction-free elimination over unconditional exact
 integer, real and mixed equalities and refutes rationally inconsistent blocks. Tagged
@@ -70,7 +74,8 @@ These reductions preserve the solution set. Affine singleton elimination and
 singleton inequality projection require reconstruction; projection stays off for
 solution-set-sensitive queries.
 An integer alias remaps factors that mention the eliminated column with one stored
-source-target pair. Other coordinates keep their identities. The working occurrence
+source-target pair. Source bound rows carry the eliminated column's effective
+declared endpoints. Other coordinates keep their identities. The working occurrence
 index tracks removal positions for high-degree columns, including repeated references
 from the same factor.
 Unrepresentable affine constants, partner coefficients or carried-bound arithmetic
@@ -159,7 +164,8 @@ observation excludes cheap duplicate drops. Equal support widths skip comparison
 an anchor-incidence index selects smaller rows. Source and finite rounds retain
 completed comparisons and resume interrupted scans. Changed rows or activities
 invalidate affected comparisons; unrelated changes leave them cached.
-Normalized rows are kept per factor occurrence across calls. Each call bounds row
+Normalized rows are stored as sorted primitive coefficients and interval sides per
+factor occurrence across calls. Each call bounds row
 width, normalization and comparison visits and retained failed pairs; upkeep linear in
 the current rows and candidates is charged outside that cap, so bounded calls over an
 unchanged model reach their comparisons.
@@ -332,6 +338,8 @@ nonfixed integer columns whose spans exceed the large-span threshold, or couples
 wide integer column to a continuous one. It queries at most 64 columns, widest
 first, and every accepted tightening requires an LP bound
 ([numerical or exact](21-lp-engine.md#numerical-and-exact-deductions)).
+Each pre-bake LP charges relaxation assembly as rows and columns are emitted.
+If assembly spends the slice, the solve of that relaxation is skipped.
 
 Numerical pre-bake LP checks and the root harvest take the engine's refutations and
 bounds under its own tolerance, as node and leaf LP reasoning does.
@@ -375,6 +383,12 @@ phase can forgo reductions, but never skips a required encoder or turns an uncov
 source into a supported fragment. Source rewrites reselect encoders against the new
 canonical factors; original value sets, reconstruction and assertion premises stay
 authoritative after selection.
+
+Source bound closing reports separate presolve observations for integer refutation,
+LP feasibility and interval and LP bound tightening. The containing routing
+observation covers the remaining row preparation, structural bounds and publication.
+A step that returns under a containing stop can be recorded as complete when the
+presolve allowance did not observe that stop.
 
 An unchanged source can reuse its captured open component plan only with the
 identical model object and factor-projection binding. A certified source deletion

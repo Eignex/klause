@@ -8,6 +8,14 @@ and charge work to the explicitly bound execution owner.
 The shared word-sized GCD returns the exact unsigned magnitude for signed
 operands. Difference edges, tableau cuts and congruence presolve convert that
 magnitude to signed storage where their admitted inputs guarantee it fits.
+Congruence presolve and LP row-lattice bounds use shared prefix and suffix
+divisors to exclude one coefficient at a time. Each caller retains its own
+cancellation and arithmetic charges.
+
+Single-sided row activity selects an endpoint from each nonzero coefficient's
+sign. Affine elimination and integer objective bounds use this fold with the
+caller's endpoint authority and arithmetic width. Checked word arithmetic can
+decline a bound, while exact accumulation retains the full result.
 
 `util.ArithmeticExecution` separates native work admission from cancellation
 checkpoints. An owned arithmetic operation uses a local cursor: floating proposal
@@ -312,7 +320,9 @@ rational polynomial coefficients in ascending order. Structured `pi`, `exp`, `lo
 Decoding checks root selection and function domains. Display approximations and
 isolating intervals are not part of the interchange identity. The same package owns
 the integer, rational and exact-real serializers that factor codecs and problem
-documents share, and depends on neither. `solver.Sample.exactRealValue` reads a
+documents share, and depends on neither. In binary problem documents, exact-real values
+are typed operations in operand-first order. Dense and sparse algebraic leaves retain
+their coefficients and root index. `solver.Sample.exactRealValue` reads a
 sample coordinate, widening binary64 only when no exact value was captured.
 
 `ExactRealEquality` pins a native real column to one of these values. Algebraic

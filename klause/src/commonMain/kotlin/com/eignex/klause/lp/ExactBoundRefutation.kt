@@ -2,6 +2,8 @@ package com.eignex.klause.lp
 
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.ir.LinearOp
+import com.eignex.klause.lp.lattice.SparseIntRow
+import com.eignex.klause.lp.lattice.sparseIntRow
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
@@ -42,27 +44,36 @@ internal fun exactBoundsInfeasible(
         lo[v] = openBounds[v].lo?.let { bigIntOf(it) }
         hi[v] = openBounds[v].hi?.let { bigIntOf(it) }
     }
-    val rows = constraints.mapNotNull { rowOf(it, n) }.toMutableList()
-    if (rows.isEmpty()) return false
-    eliminateOpenDefinitions(rows, lo, hi, cancellation)
-    if (rows.any { divisibilityFails(it) }) return true
+    val mutableRows = constraints.mapNotNull { rowOf(it, n) }.toMutableList()
+    if (mutableRows.isEmpty()) return false
+    eliminateOpenDefinitions(mutableRows, lo, hi, cancellation)
+    val rows = ArrayList<SparseIntRow>(mutableRows.size)
+    for (row in mutableRows) {
+        if (cancellation()) return false
+        cancellation.charge(EXACT_REFUTATION_WORK_WEIGHT * row.coeffs.size)
+        val canonical = sparseIntRow(row.coeffs, lower = row.bound.takeIf { row.equality }, upper = row.bound)
+        if (divisibilityFails(canonical)) return true
+        rows.add(canonical)
+    }
+    mutableRows.clear()
     return propagateToEmpty(rows, lo, hi, cancellation)
 }
 
 // `Σ c(i)·x(i)` is a multiple of `gcd(c)` however large the variables grow, so this survives unbounded
 // domains where neither the rational relaxation nor interval propagation sees it. Run after substitution,
 // which can expose a contradiction in a row that was clean before.
-private fun divisibilityFails(row: Row): Boolean {
-    if (!row.equality || row.coeffs.isEmpty()) return false
+private fun divisibilityFails(row: SparseIntRow): Boolean {
+    val bound = row.upper ?: return false
+    if (row.lower != bound || row.isZero) return false
     var g = BIG_ZERO
-    for (c in row.coeffs.values) g = g.gcd(c)
+    for (c in row.value) g = g.gcd(c)
     if (g.isZero() || g == BIG_ONE) return false
-    return !(row.bound.remainderOf(g)).isZero()
+    return !bound.remainderOf(g).isZero()
 }
 
-private class Row(val coeffs: MutableMap<Int, BigInt>, var bound: BigInt, val equality: Boolean)
+private class MutableRow(val coeffs: MutableMap<Int, BigInt>, var bound: BigInt, val equality: Boolean)
 
-private fun rowOf(f: Linear, n: Int): Row? {
+private fun rowOf(f: Linear, n: Int): MutableRow? {
     if (f.op != LinearOp.LE && f.op != LinearOp.EQ) return null
     val constants = f.integralConstants ?: return null
     val coeffs = HashMap<Int, BigInt>(f.vars.size)
@@ -72,13 +83,13 @@ private fun rowOf(f: Linear, n: Int): Row? {
         val c = constants.exactCoeff(k)
         if (!c.isZero()) coeffs[v] = (coeffs[v] ?: BIG_ZERO) + c
     }
-    return Row(coeffs, constants.exactBound, f.op == LinearOp.EQ)
+    return MutableRow(coeffs, constants.exactBound, f.op == LinearOp.EQ)
 }
 
 // A unit coefficient makes the definition exact over the integers, and an unbounded variable states
 // nothing substitution would discard, so the rewritten system is equisatisfiable.
 private fun eliminateOpenDefinitions(
-    rows: MutableList<Row>,
+    rows: MutableList<MutableRow>,
     lo: Array<BigInt?>,
     hi: Array<BigInt?>,
     cancellation: ExecutionControl,
@@ -106,7 +117,12 @@ private fun eliminateOpenDefinitions(
 }
 
 // False past the width cap; the rows already rewritten remain a sound, less reduced system.
-private fun substitute(rows: MutableList<Row>, definition: Row, target: Int, cancellation: ExecutionControl): Boolean {
+private fun substitute(
+    rows: MutableList<MutableRow>,
+    definition: MutableRow,
+    target: Int,
+    cancellation: ExecutionControl,
+): Boolean {
     val c = definition.coeffs.getValue(target)
     // |c| = 1, so dividing by c is multiplying by c.
     val scale = if (c > BIG_ZERO) BIG_ONE else BIG_ONE.negate()
@@ -131,7 +147,7 @@ private fun substitute(rows: MutableList<Row>, definition: Row, target: Int, can
 }
 
 private fun propagateToEmpty(
-    rows: List<Row>,
+    rows: List<SparseIntRow>,
     lo: Array<BigInt?>,
     hi: Array<BigInt?>,
     cancellation: ExecutionControl,
@@ -148,21 +164,25 @@ private fun propagateToEmpty(
 }
 
 private inline fun tightenRow(
-    row: Row,
+    row: SparseIntRow,
     lo: Array<BigInt?>,
     hi: Array<BigInt?>,
     cancellation: ExecutionControl,
     onChange: () -> Unit,
 ): Boolean {
-    for ((j, c) in row.coeffs) {
+    for (term in row.index.indices) {
         // A wide row is quadratic in big integers and can outlast the whole budget alone, so poll per
         // term; an early exit reads as "not refuted".
         if (cancellation()) return false
-        cancellation.charge(EXACT_REFUTATION_WORK_WEIGHT * row.coeffs.size)
+        cancellation.charge(EXACT_REFUTATION_WORK_WEIGHT * row.index.size)
+        val j = row.index[term]
+        val c = row.value[term]
         var restMin: BigInt? = BIG_ZERO
         var restMax: BigInt? = BIG_ZERO
-        for ((i, ci) in row.coeffs) {
-            if (i == j) continue
+        for (other in row.index.indices) {
+            if (other == term) continue
+            val i = row.index[other]
+            val ci = row.value[other]
             val positive = ci > BIG_ZERO
             val low = if (positive) lo[i] else hi[i]
             val high = if (positive) hi[i] else lo[i]
@@ -171,8 +191,8 @@ private inline fun tightenRow(
         }
         // Σ c·x ⟨op⟩ bound isolates term j as c·xⱼ ≤ bound − restMin, and an equality also gives
         // c·xⱼ ≥ bound − restMax.
-        val upper = restMin?.let { rest -> row.bound - rest }
-        val lower = if (row.equality) restMax?.let { rest -> row.bound - rest } else null
+        val upper = restMin?.let { rest -> row.upper?.minus(rest) }
+        val lower = restMax?.let { rest -> row.lower?.minus(rest) }
         val positive = c > BIG_ZERO
         val newHi = if (positive) upper?.let { s -> floorDiv(s, c) } else lower?.let { s -> floorDiv(s, c) }
         val newLo = if (positive) lower?.let { s -> ceilDiv(s, c) } else upper?.let { s -> ceilDiv(s, c) }
