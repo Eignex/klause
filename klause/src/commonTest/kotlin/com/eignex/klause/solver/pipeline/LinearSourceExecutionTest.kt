@@ -62,7 +62,87 @@ class LinearSourceExecutionTest {
         assertTrue(assertNotNull(preparation.presolve).infeasible)
     }
 
-    private fun prepareMixedMpsIntegerEquality(y: Int): FinitePipelinePreparation {
+    @Test
+    fun `numerical mixed MPS presolve should retain an equality within relative tolerance`() {
+        val tolerance = SourceTolerance(relative = SemanticRational.of(BIG_ONE, bigIntOf(10_000_000L)))
+
+        val preparation = prepareMixedMpsIntegerEquality(y = 9, tolerance)
+
+        assertFalse(assertNotNull(preparation.presolve).infeasible)
+    }
+
+    @Test
+    fun `numerical mixed MPS presolve should refute an equality outside relative tolerance`() {
+        val tolerance = SourceTolerance(relative = SemanticRational.of(BIG_ONE, bigIntOf(10_000_000L)))
+
+        val preparation = prepareMixedMpsIntegerEquality(y = 8, tolerance)
+
+        assertTrue(assertNotNull(preparation.presolve).infeasible)
+    }
+
+    @Test
+    fun `relative tolerance should admit a point with an empty source row`() {
+        val source = assertNotNull(Mps.parse(
+            """
+            ROWS
+             G EMPTY
+             G MARK
+            COLUMNS
+             M0 'MARKER' 'INTORG'
+             I MARK 1
+             M1 'MARKER' 'INTEND'
+            RHS
+             B EMPTY 1
+            BOUNDS
+             FX B I 0
+            ENDATA
+            """.trimIndent(),
+            SemanticOverrides(feasibilityTolerance = SourceTolerance(relative = SemanticRational.ONE)),
+        ).toLinearSourceProblem())
+        val invocation = SourceSetup.prepare(SourceSetupRequest(SourceAttachment(source, ProblemSettings()),
+            ExecutionOperation.SATISFY, FiniteEngine.FIXED))
+        val points = ArrayList<BigFraction>()
+
+        SourceSetup.execute(SourceExecutionRequest(invocation, ExecutionOptions(), nodeBudget = NodeBudget(100)),
+            SourceExecutionCallbacks(onLinearSourceIncumbent = { points += it.values.single() }))
+
+        assertEquals(listOf(BigFraction.ZERO), points)
+    }
+
+    @Test
+    fun `relative tolerance should enumerate the discrete projection once per accepted point`() {
+        val tolerance = SourceTolerance(relative = SemanticRational.of(BIG_ONE, bigIntOf(2L)))
+        val source = assertNotNull(Mps.parse(
+            """
+            ROWS
+             L LIMIT
+            COLUMNS
+             M0 'MARKER' 'INTORG'
+             X LIMIT 1
+             M1 'MARKER' 'INTEND'
+            RHS
+             B LIMIT 1
+            BOUNDS
+             LI B X -2
+             UI B X 2
+            ENDATA
+            """.trimIndent(),
+            SemanticOverrides(feasibilityTolerance = tolerance),
+        ).toLinearSourceProblem())
+        val invocation = SourceSetup.prepare(SourceSetupRequest(SourceAttachment(source, ProblemSettings()),
+            ExecutionOperation.ENUMERATE, FiniteEngine.FIXED))
+        val points = ArrayList<BigFraction>()
+
+        SourceSetup.execute(SourceExecutionRequest(invocation, ExecutionOptions(), nodeBudget = NodeBudget(100)),
+            SourceExecutionCallbacks(onLinearSourceIncumbent = { points += it.values.single() }))
+
+        assertEquals((-3L..2L).map(BigFraction::ofLong), points.sortedWith(BigFraction::compareTo))
+    }
+
+    private fun prepareMixedMpsIntegerEquality(
+        y: Int,
+        tolerance: SourceTolerance? = null,
+    ): FinitePipelinePreparation {
         val source = assertNotNull(Mps.parse(
             """
             ROWS
@@ -80,7 +160,10 @@ class LinearSourceExecutionTest {
              UP B R 1
             ENDATA
             """.trimIndent(),
-            SemanticOverrides(magnitudes = mpsMagnitudes.copy(smallCoefficient = SemanticRational.ZERO)),
+            SemanticOverrides(
+                feasibilityTolerance = tolerance,
+                magnitudes = mpsMagnitudes.copy(smallCoefficient = SemanticRational.ZERO),
+            ),
         ).toLinearSourceProblem())
         val invocation = SourceSetup.prepare(SourceSetupRequest(SourceAttachment(source, ProblemSettings()),
             ExecutionOperation.SATISFY, FiniteEngine.BACKTRACK))

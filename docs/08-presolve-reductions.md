@@ -22,14 +22,18 @@ structural-key construction atomic.
 ### Linear reductions
 
 Coefficient strengthening divides an integral row by its coefficient gcd and rounds
-the bound inward; an indivisible equality refutes the source. Bounded integer
+the bound inward. Finite preparation checks indivisible equalities before seeding
+the presolve session. The round pass owns row rewrites. Bounded integer
 inequalities can also clamp coefficient magnitudes against the complementary cover
 threshold. Magnitudes, shifts, widths and activities use checked arithmetic; an
 overflow declines the lift and retains any completed gcd reduction. Activity and
 clamp eligibility are scanned without term-sized scratch; output arrays are allocated
 only when a nonfixed coefficient exceeds the threshold. Diophantine tightening
 restricts each coordinate of `sum(a_i * x_i) = b` to its implied residue class,
-narrowing bounds and, in finite state, carving off-class values.
+narrowing closed bounds even on wide domains. Wide finite domains intersect their
+existing value set with the accumulated bounds, charging for the storage they
+copy. Small finite domains can remove interior off-class values as well.
+The equality stays to enforce the remaining relation.
 
 Dependent-equality removal uses fraction-free elimination over unconditional exact
 integer, real and mixed equalities and refutes rationally inconsistent blocks. Tagged
@@ -81,6 +85,9 @@ Singleton projection meters occurrence construction, row specialization, candida
 and rewrite scans through the invocation token in both lanes. It polls at bounded
 strides and before publishing each row with its reconstruction; an interrupted
 occurrence index supplies no projection, and completed rows survive a later stop.
+Both lanes share the row scan. A closed relaxing side pins the projected column
+at its domain endpoint and shifts the row bound. An open relaxing side removes
+the inequality and reconstructs the projected column from the remaining terms.
 
 ### Structural reductions
 
@@ -175,9 +182,15 @@ Reconstruction restores their truth after integer reconstruction and
 before source checking, and excludes them from direct search/definition hints.
 Duplicate-column merging replaces matching linear columns by their representable
 sum; an unrepresentable sum declines the merge, and a call that declines every
-merge leaves the model unchanged. Reconstruction computes the feasible split
+merge leaves the model unchanged. Both lanes group eligible columns by the same
+row signatures. Source merging requires the sum to have the representative's
+declared range and reads the actual endpoints of each declared value set.
+Reconstruction computes the feasible split
 interval and difference exactly, including at extreme source endpoints, and undoes
 successive folds last first.
+The quotient used for an open split rounds and clamps before converting to the
+witness representation. A recovered integer outside the machine word stays
+arbitrary precision.
 Dual fixing selects a bound when neither occurrences
 nor the objective prefer the opposite direction. These change the solution set.
 
@@ -321,6 +334,8 @@ nonfixed integer columns whose spans exceed the large-span threshold, or couples
 wide integer column to a continuous one. It queries at most 64 columns, widest
 first, and every accepted tightening requires an LP bound
 ([numerical or exact](21-lp-engine.md#numerical-and-exact-deductions)).
+Each pre-bake LP charges relaxation assembly as rows and columns are emitted.
+If assembly spends the slice, the solve of that relaxation is skipped.
 
 Numerical pre-bake LP checks and the root harvest take the engine's refutations and
 bounds under its own tolerance, as node and leaf LP reasoning does.

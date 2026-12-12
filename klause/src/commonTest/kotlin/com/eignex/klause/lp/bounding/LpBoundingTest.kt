@@ -36,6 +36,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class LpBoundingTest : RuntimeInitializedTest() {
@@ -462,6 +463,12 @@ class LpBoundingTest : RuntimeInitializedTest() {
         assertEquals(5L, roundUpToResidue(3L, 3L, 2L)) // next value congruent to 2 mod 3
         assertEquals(3L, roundUpToResidue(3L, 3L, 0L)) // 3 is 0 mod 3, unchanged
         assertEquals(-2L, roundUpToResidue(-3L, 2L, 0L)) // negative lower bound -> next even
+        assertEquals(Long.MIN_VALUE, roundUpToResidue(Long.MIN_VALUE, 3L, 1L))
+    }
+
+    @Test
+    fun `rounding should decline a congruent value beyond the signed range`() {
+        assertNull(roundUpToResidue(Long.MAX_VALUE, 3L, 2L))
     }
 
     @Test

@@ -458,7 +458,7 @@ internal fun FinitePipeline.solve(
     ) {
         val coordinateRequest = request.preparationRequest(stop, protectObjective = true)
         val coordinateStop = coordinateRequest.solveCancellation
-        val coordinates = prepare(coordinateRequest)
+        val coordinates = prepare(coordinateRequest, optionalEngineBake = true)
         val hints = request.objectiveCoordinateHints(coordinates, coordinateStop)
         val view = if (hints == null) null else
             ObjectiveCoordinateView.create(preparation, coordinates, hints, stop)
@@ -579,7 +579,9 @@ internal fun FinitePipeline.solve(
                 FiniteSourceAcceptance({ check(preparation.reconstruct(it)) }, check.permitsToleranceOptimum(),
                     (check as? FiniteSourceAcceptance)?.objective?.let { score ->
                         { sample -> score(preparation.reconstruct(sample)) }
-                    })
+                    }, leafToleranceModel = if (lpSolveContext.numericalDeductions && check.permitsToleranceOptimum()) {
+                        linearSource?.leafToleranceModel(preparation, request.shape.optimize)
+                    } else null)
             },
             sourceInvocation = request.shape.sourceInvocation,
             sourceMapping = preparation.sourceMapping,

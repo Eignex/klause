@@ -56,6 +56,20 @@ import kotlin.time.Duration.Companion.hours
 
 class LpEngineTest {
     @Test
+    fun `a negative objective coefficient should preserve the residue of the minimum long bound`() {
+        val equality = Linear(longArrayOf(-1L, 3L), intArrayOf(0, 1), LinearOp.EQ, Long.MIN_VALUE)
+        val domains = arrayOf(IntDomain(Long.MAX_VALUE - 4, Long.MAX_VALUE), IntDomain(-2, 0))
+        val problem = Problem(0, 2, domains, listOf(equality))
+        val objective = LinearObjective(intCoefficients = longArrayOf(1L, 0L))
+
+        val modulus = LpEngine(problem, objective, LpParams(), SolveStatsSink("objective-residue")).use {
+            it.objectiveModulus
+        }
+
+        assertEquals(Triple(0, 3L, 2L), modulus)
+    }
+
+    @Test
     fun `a declined scoped LP query has no prior query work`() {
         val problem = boundedLpEngineProblem().bake()
         val objective = LinearObjective(intCoefficients = longArrayOf(2L, 2L, 2L))
