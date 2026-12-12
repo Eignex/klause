@@ -28,15 +28,20 @@ internal class SatClauseReplay private constructor(
         val end: Prefix,
     )
 
-    internal class Drain(
+    private class Drain(
         val slice: Int,
         val cursorBefore: Long,
+        val cursorAfter: Long,
         val inspected: Int,
         val sessionWork: Long,
         val branches: Long,
         val branchHash: Long,
-        val entries: SharedClausePool.Drained,
+        val entries: Map<Int, Input>,
     )
+
+    private class Input(val origin: Int, val clause: SharedClause)
+
+    private class DrainWork(val archived: Long, val raw: Long, val publication: Long)
 
     internal class Prefix(
         val work: Long,
@@ -57,6 +62,8 @@ internal class SatClauseReplay private constructor(
     private var offerWork = -1L
     private var verification = 0L
     private var inspected = 0L
+    private var publicationWork = 0L
+    private val drainWork = ArrayList<DrainWork>()
     private var failure: SatReplayMismatch? = null
 
     fun begin(index: Int, work: Long) {
@@ -70,23 +77,48 @@ internal class SatClauseReplay private constructor(
         checkPrefix(slice.end, work)
     }
 
-    fun nextDrain(session: PropagationSession, cursor: Long): Drain {
+    fun nextDrain(session: PropagationSession, cursor: Long, pool: SharedClausePool): SharedClausePool.Drained {
         expect(ReplayCheck.DrainAvailable, 1, if (drain < drains.size) 1 else 0)
         val item = drains[drain]
         expect(ReplayCheck.DrainSlice, item.slice.toLong(), ordinal.toLong())
         expect(ReplayCheck.Cursor, item.cursorBefore, cursor)
         expect(ReplayCheck.Branches, item.branches, branches)
         expect(ReplayCheck.BranchHash, item.branchHash, branchHash)
-        expect(ReplayCheck.SessionWork, item.sessionWork, session.work)
+        drainWork.add(DrainWork(item.sessionWork, session.work, publicationWork))
+        val present = pool.drainSince(cursor)
+        if (present.clauses.size > item.inspected) {
+            expect(ReplayCheck.Inspected, item.inspected.toLong(), present.clauses.size.toLong())
+        }
+        // Unrecorded duplicate bodies must come from the receiver's own prior exports.
+        for (index in present.clauses.size until item.inspected) {
+            val input = item.entries[index]
+            expect(ReplayCheck.MissingPoolInput, 1, if (input != null) 1 else 0)
+            val added = checkNotNull(input).let { pool.publish(listOf(it.clause), it.origin) }
+            expect(ReplayCheck.PeerPublication, 1, added.toLong())
+        }
+        val replay = pool.drainSince(cursor)
+        expect(ReplayCheck.Inspected, item.inspected.toLong(), replay.clauses.size.toLong())
+        expect(ReplayCheck.Cursor, item.cursorAfter, replay.cursor)
         drain++
         inspected += item.inspected
-        return item
+        return replay
     }
 
-    fun imported(clause: SharedClause, origin: Int, admitted: Boolean) {
-        expect(ReplayCheck.ClauseAdmission, 1, if (admitted) 1 else 0)
+    fun imported(index: Int, clause: SharedClause, origin: Int, admitted: Boolean) {
+        val expected = drains[drain - 1].entries[index]
+        expect(ReplayCheck.ClauseAdmission, if (expected != null) 1 else 0, if (admitted) 1 else 0)
+        if (expected == null) return
+        expect(ReplayCheck.InputOrigin, expected.origin.toLong(), origin.toLong())
+        expect(ReplayCheck.InputKey, expected.clause.key, clause.key)
+        val same = expected.clause.lbd == clause.lbd && expected.clause.boolLits.contentEquals(clause.boolLits) &&
+            expected.clause.atomQuads.contentEquals(clause.atomQuads)
+        expect(ReplayCheck.InputBody, 1, if (same) 1 else 0)
         clauses++
         clauseHash = mix(mix(clauseHash, clause.key), origin.toLong())
+    }
+
+    fun publishedWork() {
+        publicationWork++
     }
 
     override fun onAttempt(decision: SearchDecision, context: SearchContext) = Unit
@@ -118,21 +150,29 @@ internal class SatClauseReplay private constructor(
         verification = status
     }
 
-    fun stats(): Map<String, Long> = mapOf(
-        "satReplaySlice" to ordinal.toLong(),
-        "satReplayDrains" to drain.toLong(),
-        "satReplayInspected" to inspected,
-        "satReplayBranches" to branches,
-        "satReplayBranchHash" to branchHash,
-        "satReplayClauses" to clauses,
-        "satReplayClauseHash" to clauseHash,
-        "satReplayModels" to models,
-        "satReplayOfferWork" to offerWork,
-        "satReplayVerification" to verification,
-        "satReplayMismatch" to (failure?.check?.ordinal?.plus(1)?.toLong() ?: 0L),
-        "satReplayExpected" to (failure?.expected ?: 0L),
-        "satReplayActual" to (failure?.actual ?: 0L),
-    )
+    fun stats(): Map<String, Long> = buildMap {
+        put("satReplaySlice", ordinal.toLong())
+        put("satReplayDrains", drain.toLong())
+        put("satReplayInspected", inspected)
+        put("satReplayBranches", branches)
+        put("satReplayBranchHash", branchHash)
+        put("satReplayClauses", clauses)
+        put("satReplayClauseHash", clauseHash)
+        put("satReplayModels", models)
+        put("satReplayOfferWork", offerWork)
+        put("satReplayVerification", verification)
+        put("satReplayMismatch", (failure?.check?.ordinal?.plus(1)?.toLong() ?: 0L))
+        put("satReplayExpected", (failure?.expected ?: 0L))
+        put("satReplayActual", (failure?.actual ?: 0L))
+        put("satReplayPublicationWork", publicationWork)
+        put("satReplayDrainWorkRows", drainWork.size.toLong())
+        for ((index, work) in drainWork.withIndex()) {
+            val key = "satReplayDrainWork" + index
+            put(key + "Archived", work.archived)
+            put(key + "Raw", work.raw)
+            put(key + "Publication", work.publication)
+        }
+    }
 
     private fun checkPrefix(prefix: Prefix, work: Long) {
         expect(ReplayCheck.Work, prefix.work, work)
@@ -176,17 +216,20 @@ internal class SatClauseReplay private constructor(
             val input = row[7].jsonArray
             val inspected = row.number(3).toInt()
             require(inspected >= input.size && input.size <= 1_024)
-            val clauses = input.map { item ->
+            val entries = input.associate { item ->
                 val data = item.jsonArray
-                val bools = data[3].jsonArray.map { it.jsonPrimitive.long.toInt() }.toIntArray()
-                val atoms = data[4].jsonArray.map { it.jsonPrimitive.long }.toLongArray()
+                val index = data.number(0).toInt()
+                require(index in 0 until inspected)
+                val bools = data[4].jsonArray.map { it.jsonPrimitive.long.toInt() }.toIntArray()
+                val atoms = data[5].jsonArray.map { it.jsonPrimitive.long }.toLongArray()
                 require(atoms.size % SharedClause.QUAD == 0)
-                SharedClause(bools, atoms, data.number(1).toInt()).also { check(it.key == data.number(2)) }
+                val clause = SharedClause(bools, atoms, data.number(2).toInt())
+                check(clause.key == data.number(3))
+                index to Input(data.number(1).toInt(), clause)
             }
-            val origins = IntArray(input.size) { input[it].jsonArray.number(0).toInt() }
-            val after = row.number(2)
-            return Drain(row.number(0).toInt(), row.number(1), inspected, row.number(4), row.number(5),
-                row.number(6), SharedClausePool.Drained(clauses, origins, after))
+            require(entries.size == input.size)
+            return Drain(row.number(0).toInt(), row.number(1), row.number(2), inspected, row.number(4),
+                row.number(5), row.number(6), entries)
         }
 
         private fun JsonArray.number(index: Int): Long = this[index].jsonPrimitive.long
@@ -207,6 +250,12 @@ internal enum class ReplayCheck {
     SessionWork,
     ClauseAdmission,
     DrainsConsumed,
+    Inspected,
+    MissingPoolInput,
+    PeerPublication,
+    InputOrigin,
+    InputKey,
+    InputBody,
 }
 
 internal class SatReplayMismatch(val check: ReplayCheck, val expected: Long, val actual: Long) :
