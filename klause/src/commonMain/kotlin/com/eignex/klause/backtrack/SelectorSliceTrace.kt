@@ -1,5 +1,6 @@
 package com.eignex.klause.backtrack
 
+import com.eignex.klause.propagation.ConflictAnalyzer
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.PropagationSession
 
@@ -13,10 +14,11 @@ internal class SelectorSliceTrace(
     private var complete = false
     private var omitted = 0
 
-    fun begin(offer: Long) {
-        if (complete) return
+    fun begin(offer: Long): Boolean {
+        if (complete) return false
         observing = true
         record("begin") { "offer=$offer ${rowUse()}" }
+        return true
     }
 
     fun end() {
@@ -25,13 +27,13 @@ internal class SelectorSliceTrace(
         observing = false
         complete = true
         emit("size|${events.size}|$omitted")
-        events.forEach(emit)
+        events.chunked(32).forEach { emit("batch|" + it.joinToString("~")) }
         events.clear()
     }
 
-    fun record(kind: String, detail: () -> String) {
+    fun record(kind: String, fingerprintDomains: Boolean = true, detail: () -> String) {
         if (!observing) return
-        if (events.size >= 768) {
+        if (events.size >= 64000) {
             omitted++
             return
         }
@@ -39,14 +41,16 @@ internal class SelectorSliceTrace(
         val state = native.explanationState
         var fingerprint = 1L
         fun mix(value: Long) { fingerprint = (fingerprint xor value) * 1099511628211L }
-        for (variable in 0 until state.problem.numBoolVars) {
-            mix(when (native.boolValue(variable)) { true -> 1L; false -> 0L; null -> -1L })
-        }
-        for (domain in state.intDomains) {
-            mix(domain.min)
-            mix(domain.max)
-            mix(domain.holeCount)
-            domain.forEachHole { mix(it) }
+        if (fingerprintDomains) {
+            for (variable in 0 until state.problem.numBoolVars) {
+                mix(when (native.boolValue(variable)) { true -> 1L; false -> 0L; null -> -1L })
+            }
+            for (domain in state.intDomains) {
+                mix(domain.min)
+                mix(domain.max)
+                mix(domain.holeCount)
+                domain.forEachHole { mix(it) }
+            }
         }
         events.add("${events.size}|$kind|${native.decisionLevel}|${state.undoTop}|${work()}|${native.work}|" +
             "$fingerprint|${detail()}")
@@ -67,6 +71,30 @@ internal class SelectorSliceTrace(
 
     private fun bitmap(name: String, ids: IntArray, entry: (Int) -> Any): String =
         "$name(${ids.size})=" + (0 until minOf(ids.size, 4)).joinToString(",") { "${ids[it]}:${entry(it)}" }
+
+    fun conflict(result: PropagationResult.Unsat?) {
+        if (result == null) return
+        record("explanation", fingerprintDomains = false) {
+            val learned = result.learnedClause
+            val clause = when (learned) {
+                is ConflictAnalyzer.AnalysisResult.Learned -> learned
+                is ConflictAnalyzer.AnalysisResult.LearnedPb -> learned.fallbackClause
+                is ConflictAnalyzer.AnalysisResult.LearnedIntegerRow -> learned.fallbackClause
+                else -> null
+            }
+            val row = (learned as? ConflictAnalyzer.AnalysisResult.LearnedIntegerRow)?.row
+            val kind = when (learned) {
+                is ConflictAnalyzer.AnalysisResult.LearnedIntegerRow -> "integer"
+                is ConflictAnalyzer.AnalysisResult.LearnedPb -> "pb"
+                is ConflictAnalyzer.AnalysisResult.Learned -> "clause"
+                else -> "none"
+            }
+            "factors=${result.conflictFactors.joinToString(",")} kind=$kind " +
+                "clause=${clause?.literals?.joinToString(",")} target=${clause?.backjumpLevel} " +
+                "rowBound=${row?.bound} guard=${row?.guard} " +
+                "rowTerms=${row?.variables?.indices?.joinToString(",") { "${row.variables[it]}:${row.coefficients[it]}" }}"
+        }
+    }
 
     private fun rowUse(): String {
         val counts = session().learnedLifecycle()

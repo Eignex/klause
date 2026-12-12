@@ -156,6 +156,7 @@ internal class BacktrackBrancher(
         if (decision == null || decision in hinted) clearHint()
         val (variable, value) = decision?.asSelectorDecision() ?: return
         val conflict = nativeConflict()
+        selectorSliceTrace?.conflict(conflict)
         if (conflict == null) variables.onConflict(variable) else variables.onConflict(variable, conflict)
         values.onConflict(variable, value)
         phase.onConflictTick()
@@ -163,6 +164,7 @@ internal class BacktrackBrancher(
 
     fun onCascadeConflict(conflict: PropagationResult.Unsat) {
         selectorSliceTrace?.record("cascade") { "factors=${conflict.conflictFactors.joinToString(",")}" }
+        selectorSliceTrace?.conflict(conflict)
         sink?.search?.observeFail()
         clearHint()
         variables.onConflict(null, BranchingConflict(conflict.conflictBools, conflict.conflictInts))
@@ -182,6 +184,7 @@ internal class BacktrackBrancher(
     }
 
     override fun onRestart(decisions: Long) {
+        selectorSliceTrace?.record("restart") { "$decisions" }
         branching.onRestart()
         variables.onRestart()
         values.onRestart()
