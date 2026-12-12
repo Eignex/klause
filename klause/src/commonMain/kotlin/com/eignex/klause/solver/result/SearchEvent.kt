@@ -19,6 +19,10 @@ sealed interface SearchEvent {
         val split: Long,
         val point: Double,
         val cutoff: Double,
+        val lowerRows: Int,
+        val upperRows: Int,
+        val tiedRows: Int,
+        val uncertainRows: Int,
     ) : SearchEvent
 
     /** Retained component-terminal provenance; it supplies no completeness or retry authority. */
