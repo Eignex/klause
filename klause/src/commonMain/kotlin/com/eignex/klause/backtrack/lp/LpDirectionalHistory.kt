@@ -132,6 +132,12 @@ internal class LpDirectionalHistory(
         return history.down.latestAt(scope, earliest) && history.up.latestAt(scope, earliest)
     }
 
+    fun hasRecentDirection(variable: VarRef, up: Boolean, scope: Any): Boolean {
+        val history = gains[variable] ?: return false
+        val direction = if (up) history.up else history.down
+        return direction.latestAt(scope, stamp - maxAge)
+    }
+
     fun usesPair(variable: VarRef, previous: Any, latest: Any, directions: LpProbeDirections): Boolean {
         val history = gains[variable] ?: return false
         val earliest = stamp - maxAge

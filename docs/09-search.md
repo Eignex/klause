@@ -492,8 +492,9 @@ When paid side initialization would reverse the ordinary side using
 consecutive parents with equal or adjacent floating bounds, the remaining LP
 allowance can verify their effective parent bounds and origins. A single
 checked direction is compared with the corresponding direction of the
-preceding paid pair. Identical parents contribute only the earlier
-observation in the repeated direction and keep the ordinary order.
+preceding paid pair. The check can skip a repeated one-direction query
+and leave the allowance available for a distinct parent. Identical parents
+contribute only the earlier observation and keep the ordinary order.
 
 The ordinary variable supplies the reference score when both directions are
 reliable. An open candidate can replace it when its checked directional history
