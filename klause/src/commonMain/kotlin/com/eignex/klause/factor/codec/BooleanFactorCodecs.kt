@@ -62,7 +62,12 @@ private class BinaryPseudoBooleanPayload(
     val op: PbOp,
     val coefficients: PresentCollection<LongArray>? = null,
     val bound: Long? = null,
-    val wideCoefficients: PresentCollection<List<@Serializable(with = BigIntSerializer::class) BigInt>>? = null,
+    val wideCoefficients: PresentCollection<
+        List<
+            @Serializable(with = BigIntSerializer::class)
+            BigInt,
+            >,
+        >? = null,
     @Serializable(with = BigIntSerializer::class) val wideBound: BigInt? = null,
 )
 

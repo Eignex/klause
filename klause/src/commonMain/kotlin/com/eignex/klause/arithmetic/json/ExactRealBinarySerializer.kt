@@ -23,7 +23,10 @@ private sealed interface ExactRealNode {
     @Serializable
     @SerialName("denseRoot")
     class DenseRoot(
-        val coefficients: List<@Serializable(with = BigFractionSerializer::class) BigFraction>,
+        val coefficients: List<
+            @Serializable(with = BigFractionSerializer::class)
+            BigFraction,
+            >,
         val index: Int,
     ) : ExactRealNode
 
