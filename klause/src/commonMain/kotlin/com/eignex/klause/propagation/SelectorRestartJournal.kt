@@ -2,13 +2,13 @@ package com.eignex.klause.propagation
 
 import com.eignex.klause.factor.codec.FactorCodecs
 
-private const val WITHHOLD_RESTART_TWELVE_ROW = true
+private const val WITHHOLD_SECOND_RESTART_TWELVE_ROW = false
 
 internal class SelectorRestartJournal {
     private val events = ArrayList<String>()
     private var omitted = 0
     private var started = false
-    private var matchedAttempt = false
+    private var matchedAttempts = 0
     private var matchedAttachment = false
     private var proof: ArithmeticLearningTrace? = null
     var active = false
@@ -26,9 +26,15 @@ internal class SelectorRestartJournal {
 
     fun attempt(state: PropagationState, level: Int, variable: Int?, upper: Long?) {
         finishProof(state)
-        if (matchedAttempt || restart != 12 || level != 167 || variable != 196 || upper != 0L ||
-            state.work != 8_565_091L || state.undoTop != 169) return
-        matchedAttempt = true
+        if (restart != 12 || upper != 0L) return
+        val matched = when (matchedAttempts) {
+            0 -> level == 167 && variable == 196 && state.work == 8_565_091L && state.undoTop == 169
+            1 -> matchedAttachment && level == 158 && variable == 192 && state.work == 8_586_562L && state.undoTop == 160
+            else -> false
+        }
+        if (!matched) return
+        matchedAttempts++
+        matchedAttachment = false
         check(state.arithmeticLearningTrace == null)
         proof = ArithmeticLearningTrace(maxEvents = 1024, maxWords = 65536, integerProofOnly = true).apply {
             captureFirstInteger = true
@@ -42,19 +48,21 @@ internal class SelectorRestartJournal {
         if (proof == null || matchedAttachment) return false
         matchedAttachment = true
         val row = learned.row
-        event("proof-boundary", state, "$WITHHOLD_RESTART_TWELVE_ROW|${learned.backjumpLevel}|" +
+        val withhold = matchedAttempts == 1 || WITHHOLD_SECOND_RESTART_TWELVE_ROW
+        event("proof-boundary", state, "$withhold|${learned.backjumpLevel}|" +
             "${learned.fallbackClause.backjumpLevel}|${row.guard}|${row.bound}|" +
             row.variables.indices.joinToString(",") { "${row.variables[it]}:${row.coefficients[it]}" })
-        return WITHHOLD_RESTART_TWELVE_ROW
+        return withhold
     }
 
     private fun finishProof(state: PropagationState) {
         val captured = proof ?: return
         proof = null
         state.arithmeticLearningTrace = null
-        println("c integer-proof-summary ${captured.truncated}|${captured.truncationCause}|" +
+        val label = if (matchedAttempts == 1) "integer-first-proof" else "integer-proof"
+        println("c $label-summary ${captured.truncated}|${captured.truncationCause}|" +
             "${captured.events.size}|${captured.omittedPayloads}|${state.baseFactorCount}")
-        captured.events.forEach { println("c integer-proof-event ${it.kind} ${it.data.joinToString(",")}") }
+        captured.events.forEach { println("c $label-event ${it.kind} ${it.data.joinToString(",")}") }
         val factors = captured.events.mapNotNull { event ->
             when (event.kind) {
                 "analysis.seed" -> event.data[0].toInt()
@@ -63,12 +71,12 @@ internal class SelectorRestartJournal {
             }
         }.distinct()
         factors.filter { it in 0 until state.baseFactorCount }.forEach { factor ->
-            println("c integer-proof-factor $factor ${FactorCodecs.builtin.encodeToJsonElement(state.problem.factors[factor])}")
+            println("c $label-factor $factor ${FactorCodecs.builtin.encodeToJsonElement(state.problem.factors[factor])}")
         }
         val bounds = (0 until state.problem.numIntVars).joinToString(",") { variable ->
             state.problem.intDomainOrNull(variable)?.let { "$variable:${it.min}:${it.max}" } ?: "$variable:open"
         }
-        println("c integer-proof-declared-box $bounds")
+        println("c $label-declared-box $bounds")
     }
 
     fun event(kind: String, state: PropagationState, detail: String) {
