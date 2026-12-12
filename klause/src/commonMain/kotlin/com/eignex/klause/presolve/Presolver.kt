@@ -330,6 +330,11 @@ object Presolver {
             var current = problem
             val reconstructs = ArrayList<(Sample) -> Sample>()
             val rebuilds = ArrayList<SourceRebuilds>()
+            val probeReplay = if (PresolvePass.PROBE in passes && PresolvePass.IMPLICATION_GRAPH in passes) {
+                FiniteBooleanProbeReplay()
+            } else {
+                null
+            }
             var liftDescribedByRebuild = true
             var changed = 0L
             val entrySize = PresolveEntrySize(ctx.presolveBudget)
@@ -363,7 +368,9 @@ object Presolver {
                     if (ctx.presolveBudget.repeatsSource(pass, invocation)) return@observeRoundPass PassOutcome.SKIPPED
                     token.charge(pass.baseWorkWeight * units)
                     if (token.presolveStopped()) return@observeRoundPass PassOutcome.UNCHANGED
-                    val delta = pass.applyFinite(current, ctx.withCancellation(token))
+                    val passContext = ctx.withCancellation(token)
+                    val delta = if (probeReplay == null) pass.applyFinite(current, passContext)
+                    else pass.applyFiniteWithProbes(current, passContext, probeReplay)
                     if (delta.infeasible) return@observeRoundPass PassOutcome.INFEASIBLE
                     if (delta.isEmpty) {
                         trackAfterCompletedMiss(pass, invocation) { inputRevision(pass) }
@@ -383,6 +390,7 @@ object Presolver {
                         inputs.recordDelta(current.factors, delta.droppedIndices, delta.addedFactors)
                     }
                     current = current.withPassDelta(delta, ctx.bakeConfig)
+                    probeReplay?.clear()
                     ctx = ctx.withObjective(delta.objective)
                     PassOutcome.CHANGED
                 }

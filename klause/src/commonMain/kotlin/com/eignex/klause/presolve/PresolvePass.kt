@@ -477,6 +477,12 @@ enum class PresolvePass(
         // factor and the holes a range cannot state.
         override fun applyFinite(problem: BakedProblem, ctx: PresolveContext) =
             Presolve.probe(problem, PROBE_PASS_MAX_CANDIDATES, ctx.cancellation)
+
+        override fun applyFiniteWithProbes(
+            problem: BakedProblem,
+            ctx: PresolveContext,
+            replay: FiniteBooleanProbeReplay,
+        ) = Probing.probe(problem, PROBE_PASS_MAX_CANDIDATES, ctx.cancellation, replay)
     },
 
     /**
@@ -501,6 +507,14 @@ enum class PresolvePass(
             IMPLICATION_GRAPH_MAX_CANDIDATES,
             ctx.cancellation,
             ctx.objectiveBoolVars,
+        )
+
+        override fun applyFiniteWithProbes(
+            problem: BakedProblem,
+            ctx: PresolveContext,
+            replay: FiniteBooleanProbeReplay,
+        ) = ImplicationGraph.reduce(
+            problem, IMPLICATION_GRAPH_MAX_CANDIDATES, ctx.cancellation, ctx.objectiveBoolVars, replay,
         )
     },
 
@@ -671,6 +685,12 @@ enum class PresolvePass(
         problem: BakedProblem,
         ctx: PresolveContext,
         occurrences: PresolveOccurrenceIndex,
+    ): PassDelta = applyFinite(problem, ctx)
+
+    internal open fun applyFiniteWithProbes(
+        problem: BakedProblem,
+        ctx: PresolveContext,
+        replay: FiniteBooleanProbeReplay,
     ): PassDelta = applyFinite(problem, ctx)
 
     /** Where a pass runs. */

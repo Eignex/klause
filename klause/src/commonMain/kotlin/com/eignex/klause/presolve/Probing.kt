@@ -37,30 +37,46 @@ internal object Probing {
     // probed and no bound is re-applied, so the round engine reaches a fixpoint.
     // Savelsbergh, "Preprocessing and probing techniques for mixed integer programming problems",
     // ORSA J. Computing 6(4), 1994, https://doi.org/10.1287/ijoc.6.4.445
-    fun probe(problem: BakedProblem, maxCandidates: Int, cancellation: ExecutionControl): PassDelta {
-        val candidates = problem.freeBooleanProbeCandidates(maxCandidates, cancellation)
+    fun probe(
+        problem: BakedProblem,
+        maxCandidates: Int,
+        cancellation: ExecutionControl,
+        replay: FiniteBooleanProbeReplay? = null,
+    ): PassDelta {
+        replay?.clear()
+        var incomplete = false
+        val observeIncomplete: (() -> Unit)? = if (replay == null) null else { { incomplete = true } }
+        val candidates = problem.freeBooleanProbeCandidates(maxCandidates, cancellation, observeIncomplete)
         if (candidates.isEmpty()) return PassDelta()
+        var recording = replay?.takeUnless { incomplete }
+            ?.let { FiniteBooleanProbeReplay.Recording(problem, maxCandidates, candidates.size) }
         val units = ArrayList<Factor>()
         val domains = problem.rootIntDomains()
         var domainsChanged = false
         problem.sweepBooleanProbes(candidates, cancellation, { v, tryTrue ->
             val failed = tryTrue is PropagationResult.Unsat
-            if (failed) units.add(Clause(intArrayOf(Lit.make(v, false))))
+            if (failed) {
+                units.add(Clause(intArrayOf(Lit.make(v, false))))
+                recording = null
+            }
             !failed
-        }) { v, tryTrue, tryFalse ->
+        }, observeIncomplete) { v, tryTrue, tryFalse ->
             if (tryFalse is PropagationResult.Unsat) {
                 units.add(Clause(intArrayOf(Lit.make(v, true))))
+                recording = null
             } else {
-                domainsChanged = harvestCommonBounds(
-                    tryTrue as PropagationResult.Implied,
-                    tryFalse as PropagationResult.Implied,
-                    problem,
-                    domains,
-                ) || domainsChanged
+                val positive = tryTrue as PropagationResult.Implied
+                val negative = tryFalse as PropagationResult.Implied
+                domainsChanged = harvestCommonBounds(positive, negative, problem, domains) || domainsChanged
+                if (domainsChanged || incomplete || recording?.record(v, positive, negative) == false) recording = null
             }
         }
 
-        if (units.isEmpty() && !domainsChanged) return PassDelta()
+        if (units.isEmpty() && !domainsChanged) {
+            val finished = recording
+            if (finished != null && !cancellation()) replay?.publish(finished)
+            return PassDelta()
+        }
         return PassDelta(addedFactors = units, domains = if (domainsChanged) domains else null)
     }
 

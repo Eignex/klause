@@ -228,6 +228,9 @@ including arithmetic-shared columns; counting needs no reconstruction.
 Implication harvesting and finite probing share the propagation sweep over live,
 unfixed Boolean candidates. An empty set builds no probe root. Implication
 harvesting supplies presolve, local search and linear relaxation consumers.
+The finite round can reuse the Boolean results of a completed, unchanged probe
+sweep for an implication graph on the same baked root. Retention uses space
+linear in the model size. A larger graph harvests its edges directly.
 Mutual-implication cycles merge representatives and transitive binary
 clauses drop. Interrupted reachability restores candidate edges, and unfinished SCC
 discovery publishes no merges.
