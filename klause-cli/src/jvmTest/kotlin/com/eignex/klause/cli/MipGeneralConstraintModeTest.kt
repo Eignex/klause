@@ -7,7 +7,7 @@ import kotlin.test.assertTrue
 
 class MipGeneralConstraintModeTest {
     @Test
-    fun `a continuous LP minimum should retain its numerical optimum`() {
+    fun `a continuous LP minimum should retain its source optimum`() {
         val file = File.createTempFile("klause-extremum", ".lp").apply {
             writeText(
                 """
@@ -27,7 +27,7 @@ class MipGeneralConstraintModeTest {
         }
 
         val output = captureStdout {
-            assertEquals(0, runCli(arrayOf("-p", "1", "-e", "cp", file.absolutePath)))
+            assertEquals(0, runCli(arrayOf("--exact", "-p", "1", "-e", "cp", file.absolutePath)))
         }
 
         assertTrue("s OPTIMUM FOUND" in output.lines(), output)

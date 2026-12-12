@@ -33,6 +33,7 @@ General constraints in LP or the MPS `GENCONS` section can state a minimum,
 maximum, absolute value, infinity norm, conjunction or disjunction. Extrema
 share the envelope and selector lowering used for real arithmetic. Conjunctions
 and disjunctions impose binary declarations and use exact integer relations.
+The extremum encoding accepts absolute feasibility tolerance.
 
 ## Reading MPS files
 

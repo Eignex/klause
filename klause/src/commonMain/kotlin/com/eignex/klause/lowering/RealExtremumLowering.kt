@@ -33,40 +33,56 @@ internal fun lowerExtremum(
     max: Boolean,
     factors: MutableList<Factor>,
     newSelector: () -> Int,
+    slack: BigFraction = BigFraction.ZERO,
 ) {
     require(operands.isNotEmpty() || constant != null) { "an extremum needs an operand" }
     val distinct = operands.distinct()
     val resultOperand = ExtremumOperand(result)
     if (resultOperand in distinct) {
         // The result itself can always attain the extremum.
-        distinct.filterNot { it == resultOperand }.forEach { factors += extremumRow(result, it, null, bound(max)) }
-        constant?.let { factors += extremumRow(result, null, it, bound(max)) }
+        distinct.filterNot { it == resultOperand }.forEach {
+            factors += extremumRow(result, it, null, bound(max), slack)
+        }
+        constant?.let { factors += extremumRow(result, null, it, bound(max), slack) }
         return
     }
     val candidates = distinct.map { it to null } + listOfNotNull(constant?.let { null to it })
     if (candidates.size == 1) {
         val (operand, value) = candidates.single()
-        factors += extremumRow(result, operand, value, LinearOp.EQ)
+        if (slack.isZero) {
+            factors += extremumRow(result, operand, value, LinearOp.EQ, slack)
+        } else {
+            factors += extremumRow(result, operand, value, LinearOp.LE, slack)
+            factors += extremumRow(result, operand, value, LinearOp.GE, slack)
+        }
         return
     }
     val selectors = IntArray(candidates.size)
     for ((index, candidate) in candidates.withIndex()) {
         val (operand, value) = candidate
-        factors += extremumRow(result, operand, value, bound(max))
+        factors += extremumRow(result, operand, value, bound(max), slack)
         selectors[index] = newSelector()
         factors += LinearIndicator(selectors[index], whenOne = true,
-            extremumRow(result, operand, value, bound(!max)))
+            extremumRow(result, operand, value, bound(!max), slack))
     }
     factors += Linear(IntArray(selectors.size) { 1 }, selectors, LinearOp.EQ, 1)
 }
 
 private fun bound(max: Boolean): LinearOp = if (max) LinearOp.GE else LinearOp.LE
 
-private fun extremumRow(result: Int, operand: ExtremumOperand?, value: BigFraction?, op: LinearOp): ExactLinear =
-    if (operand == null) {
-        ExactLinear.of(intArrayOf(result), listOf(BigFraction.ONE), op, requireNotNull(value))
+private fun extremumRow(
+    result: Int,
+    operand: ExtremumOperand?,
+    value: BigFraction?,
+    op: LinearOp,
+    slack: BigFraction,
+): ExactLinear {
+    val shift = if (op == LinearOp.GE) slack.negated() else slack
+    return if (operand == null) {
+        ExactLinear.of(intArrayOf(result), listOf(BigFraction.ONE), op, requireNotNull(value) + shift)
     } else {
         ExactLinear.of(intArrayOf(result, operand.term),
             listOf(BigFraction.ONE, if (operand.negated) BigFraction.ONE else BigFraction.MINUS_ONE),
-            op, BigFraction.ZERO)
+            op, shift)
     }
+}

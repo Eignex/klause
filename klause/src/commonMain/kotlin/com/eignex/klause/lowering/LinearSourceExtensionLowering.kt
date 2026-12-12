@@ -35,10 +35,12 @@ internal fun LinearSourceExtension.lower(
 ): Boolean = when (this) {
     is LinearSourceExtension.OrderedSet -> lowerOrderedSet(columns, factors, nextSelector, tolerance, stop)
     is LinearSourceExtension.Extremum -> {
+        require(tolerance.relative.isZero) { "extremum constraints require zero relative feasibility tolerance" }
         stop.charge(operands.size.toLong() + 1L)
         if (stop()) false else {
             lowerExtremum(columns[result], operands.map { ExtremumOperand(columns[it.column], it.negated) },
-                constant?.let { BigFraction.of(it.numerator, it.denominator) }, maximum, factors, nextSelector)
+                constant?.let { BigFraction.of(it.numerator, it.denominator) }, maximum, factors, nextSelector,
+                slack = tolerance.absolute)
             true
         }
     }
@@ -112,7 +114,7 @@ private fun MutableList<Factor>.addInactiveBound(selector: Int, term: Int, slack
 
 internal class LinearExtensionTolerance(tolerance: SourceTolerance?) {
     val absolute: BigFraction = tolerance?.absolute?.fraction() ?: BigFraction.ZERO
-    private val relative: BigFraction = tolerance?.relative?.fraction() ?: BigFraction.ZERO
+    val relative: BigFraction = tolerance?.relative?.fraction() ?: BigFraction.ZERO
 
     // A guarded branch can enter exact integer propagation before the float engine reads its row.
     fun shift(bound: SemanticRational, upper: Boolean): BigFraction {

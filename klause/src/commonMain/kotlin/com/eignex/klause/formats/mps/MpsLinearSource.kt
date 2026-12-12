@@ -94,7 +94,9 @@ internal fun MpsModel.captureLinearSource(
         val declaration = LinearSourceVariable(variable.name, variable.integer, lowerValue, upperValue)
         declarations += when (variable.name) {
             in binaryNames -> {
-                if (variable.name in semiColumns) throw MpsLoweringException("a logical operand cannot be semi-continuous")
+                if (variable.name in semiColumns) {
+                    throw MpsLoweringException("a logical operand cannot be semi-continuous")
+                }
                 binaryColumns += index
                 declaration.copy(integer = true,
                     lower = maxOf(lowerValue ?: SemanticRational.ZERO, SemanticRational.ZERO),
