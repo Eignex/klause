@@ -506,8 +506,9 @@ internal fun FinitePipeline.solve(
                 request.toleranceCheck?.invoke(sample) != false
         }
     }
-    val numericalRepairCheck = checkLinearSource?.takeIf { invocation?.requestsNumericalJointRepair == true }
-        ?.let { check ->
+    val numericalRepairCheck = invocation?.takeIf { it.requestsNumericalJointRepair }
+        ?.let {
+            val check = requireNotNull(checkLinearSource)
             val rebuildSteps = preparation.sourceMapping?.stages.orEmpty().sumOf { it.rebuild.steps.size.toLong() }
             val verify: (Sample, ExecutionControl) -> Boolean = { sample, checking ->
                 checking.charge(rebuildSteps)

@@ -241,18 +241,18 @@ private fun TheoryParams.withSourceLpLimits(reader: ExecutionOptionReader): Theo
 
 private fun TheoryParams.withSourceCompanionControls(reader: ExecutionOptionReader): TheoryParams =
     withSourceLpLimits(reader).copy(
-    sourceCuts = reader[ExecutionOption.sourceCuts] ?: sourceCuts,
-    sourcePointCuts = reader[ExecutionOption.sourcePointCuts] ?: sourcePointCuts,
-    sourceCutBranching = reader[ExecutionOption.sourceCutBranching] ?: sourceCutBranching,
-    sourceAggregateCuts = reader[ExecutionOption.sourceAggregateCuts] ?: sourceAggregateCuts,
-    sourceIncumbentCompletion = reader[ExecutionOption.sourceIncumbentCompletion]
-        ?: sourceIncumbentCompletion,
-    sourceRefutationCenterStep = reader[ExecutionOption.sourceRefutationCenterStep]
-        ?: sourceRefutationCenterStep,
-    sourceRefutationReuse = reader[ExecutionOption.sourceRefutationReuse] ?: sourceRefutationReuse,
-    sourceRefutationPropagation = reader[ExecutionOption.sourceRefutationPropagation]
-        ?: sourceRefutationPropagation,
-)
+        sourceCuts = reader[ExecutionOption.sourceCuts] ?: sourceCuts,
+        sourcePointCuts = reader[ExecutionOption.sourcePointCuts] ?: sourcePointCuts,
+        sourceCutBranching = reader[ExecutionOption.sourceCutBranching] ?: sourceCutBranching,
+        sourceAggregateCuts = reader[ExecutionOption.sourceAggregateCuts] ?: sourceAggregateCuts,
+        sourceIncumbentCompletion = reader[ExecutionOption.sourceIncumbentCompletion]
+            ?: sourceIncumbentCompletion,
+        sourceRefutationCenterStep = reader[ExecutionOption.sourceRefutationCenterStep]
+            ?: sourceRefutationCenterStep,
+        sourceRefutationReuse = reader[ExecutionOption.sourceRefutationReuse] ?: sourceRefutationReuse,
+        sourceRefutationPropagation = reader[ExecutionOption.sourceRefutationPropagation]
+            ?: sourceRefutationPropagation,
+    )
 
 private fun FiniteSolveRequest.withSourceControls(
     options: ExecutionOptions,

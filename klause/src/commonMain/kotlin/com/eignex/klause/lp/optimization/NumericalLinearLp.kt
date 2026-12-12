@@ -180,10 +180,12 @@ internal class NumericalLinearLp(
                 val available = funding?.availableWork?.minus(prepared)?.coerceAtLeast(0L) ?: policy.floating.work
                 if (available == 0L) return@resumeSparse if (canPause && !active()) NumericalLinearLpResult.Paused
                 else NumericalLinearLpResult.Stopped(LpFloatTermination.WORK)
-                val allowance = if (quantum == null) policy.floating.copy(work = minOf(available, policy.floating.work))
-                    else policy.floating
-                val solved = if (quantum == null) owner.solveFloat(token = active, allowance = allowance)
-                    else owner.advanceFloat(minOf(quantum, available), allowance, token = active)
+                val allowance = if (quantum == null) {
+                    policy.floating.copy(work = minOf(available, policy.floating.work))
+                } else policy.floating
+                val solved = if (quantum == null) {
+                    owner.solveFloat(token = active, allowance = allowance)
+                } else owner.advanceFloat(minOf(quantum, available), allowance, token = active)
                 floatWork = owner.lastMetrics.workOps
                 if (owner.floatPaused) return@resumeSparse NumericalLinearLpResult.Paused
                 val termination = owner.lastFloatTermination

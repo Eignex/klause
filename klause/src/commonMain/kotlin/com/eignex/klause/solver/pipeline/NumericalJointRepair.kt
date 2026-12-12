@@ -39,10 +39,11 @@ internal class NumericalJointRepair(
     private class BandModel(val leaf: LeafToleranceModel, val search: NumericalLinearSearch)
 
     private val lifetime = params.cancellation or params.timeout
+
     // The neighborhood driver reserves one instruction to settle the step.
-    private val maximumQueryWork = (
-        minOf(COMPANION_SLICE_WORK, maximumSliceWork, params.maxInstructions ?: Long.MAX_VALUE) - 1L
-        ).coerceAtLeast(0L) * LP_WORK_PER_NODE
+    private val maximumQueryWork = (minOf(
+        COMPANION_SLICE_WORK, maximumSliceWork, params.maxInstructions ?: Long.MAX_VALUE,
+    ) - 1L).coerceAtLeast(0L) * LP_WORK_PER_NODE
     private val funding = SourceLpFunding(params.sourceLpWorkLimit, params.sourceLpAllocationLimit).also {
         it.grant(it.remainingWork)
     }

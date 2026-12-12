@@ -229,11 +229,12 @@ private class NumericalRepairArm(
                 { repair.exhausted }, open = { repair.neighborhood(controls.adaptiveRepair) })
             val active = requireNotNull(cost.activeMillis).milliseconds
             PortfolioWorker.ofMinimize(label, arm, countsInstructions = true, resumable = {
-                val search = if (controls.funded) DeferredCompanionSearch({ TerminationReason.BudgetExhausted }) {
-                    global, _ ->
-                    val remaining = (cancellation or global).deadline()?.let { -it.elapsedNow() }
-                    if (remaining != null && remaining > active) worker.newResumableSearch(incumbents::bound)
-                    else null
+                val search = if (controls.funded) {
+                    DeferredCompanionSearch({ TerminationReason.BudgetExhausted }) { global, _ ->
+                        val remaining = (cancellation or global).deadline()?.let { -it.elapsedNow() }
+                        if (remaining != null && remaining > active) worker.newResumableSearch(incumbents::bound)
+                        else null
+                    }
                 } else requireNotNull(worker.newResumableSearch(incumbents::bound))
                 BoundedCompanionSearch(search, "finiteNumericalJointRepair", activeLimit = active)
             }) { _, _, _, _ -> error("numerical joint repair runs only by slice") }
