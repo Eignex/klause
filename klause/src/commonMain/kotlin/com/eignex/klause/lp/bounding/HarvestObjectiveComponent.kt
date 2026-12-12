@@ -9,6 +9,7 @@ import com.eignex.klause.lp.engine.LpProjectionStop
 import com.eignex.klause.lp.engine.LpScalingView
 import com.eignex.klause.lp.engine.LpSolvePhase
 import com.eignex.klause.lp.engine.SimplexSolveControl
+import com.eignex.klause.lp.engine.ceilLong
 import com.eignex.klause.lp.engine.certifyLpBoundOnly
 import com.eignex.klause.lp.engine.hasIntegralObjective
 import com.eignex.klause.lp.engine.independentObjectiveComponent
