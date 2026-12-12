@@ -21,7 +21,8 @@ Binary columns keep their exact two-value domain under either policy. LP
 row-scale metadata uses zero-based source row indices so repeated labels retain
 separate exponents.
 
-LP and MPS both capture SOS weights in ascending order. An SOS1 permits one
+LP and MPS capture SOS weights in ascending order, with unweighted MPS sets
+using member order. An SOS1 permits one
 nonzero member, and an SOS2 permits two adjacent nonzero members. The shared
 lowering selects a window and fixes its inactive members through indicators.
 Semi-continuous declarations use one selector to admit zero or activate the

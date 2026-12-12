@@ -35,8 +35,12 @@ internal fun LinearSourceExtension.lower(
             val selector = nextSelector()
             val term = columns[column]
             factors.addInactiveBound(selector, term, tolerance.absolute)
-            lower?.let { factors += enabledBound(selector, true, term, LinearOp.GE, tolerance.shift(it, upper = false)) }
-            upper?.let { factors += enabledBound(selector, true, term, LinearOp.LE, tolerance.shift(it, upper = true)) }
+            lower?.let { bound ->
+                factors += enabledBound(selector, true, term, LinearOp.GE, tolerance.shift(bound, upper = false))
+            }
+            upper?.let { bound ->
+                factors += enabledBound(selector, true, term, LinearOp.LE, tolerance.shift(bound, upper = true))
+            }
             true
         }
     }

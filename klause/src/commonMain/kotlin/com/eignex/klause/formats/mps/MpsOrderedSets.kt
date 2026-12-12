@@ -12,30 +12,36 @@ internal class MpsOrderedSets {
     private val sets = ArrayList<MipOrderedSet>()
     private var name: String? = null
     private var adjacentPair = false
-    private val members = ArrayList<Pair<String, BigFraction>>()
+    private val members = ArrayList<Pair<String, BigFraction?>>()
 
     fun read(fields: List<String>, offset: Int, columnExists: (String) -> Boolean, weight: (String) -> BigFraction) {
-        if (fields.size != 2) mpsError("SOS records require a type and set name, or a column and weight")
-        val (first, second) = fields
+        if (fields.size !in 1..2) mpsError("SOS records require a type or member column")
+        val first = fields[0]
+        val second = fields.getOrNull(1)
         val type = first.uppercase()
-        val readsAsMember = name != null && columnExists(first) &&
-            second.replace('D', 'E').replace('d', 'e').toDoubleOrNull() != null
         val typeToken = type == "S1" || type == "S2"
+        val readsAsMember = name != null && columnExists(first) &&
+            (second == null || second.replace('D', 'E').replace('d', 'e').toDoubleOrNull() != null)
         if (typeToken && readsAsMember && offset in 2..3) mpsError("ambiguous SOS record for '$first'")
         if (typeToken && (!readsAsMember || offset == 1)) {
             finishSet()
-            name = second
+            name = second ?: "SOS${sets.size + 1}"
             adjacentPair = type == "S2"
         } else {
             if (name == null) mpsError("SOS member '$first' is missing its set declaration")
             if (!columnExists(first)) mpsError("SOS references unknown column '$first'")
-            members.add(first to weight(second))
+            members.add(first to second?.let(weight))
         }
     }
 
     fun finishSet() {
         val label = name ?: return
-        sets += MipOrderedSet(label, adjacentPair, members, ::mpsError)
+        val hasWeights = members.any { it.second != null }
+        val ordered = members.mapIndexed { index, (member, weight) ->
+            member to (weight ?: if (!hasWeights) BigFraction.ofLong(index + 1L)
+            else mpsError("ordered set '$label' mixes explicit and omitted weights"))
+        }
+        sets += MipOrderedSet(label, adjacentPair, ordered, ::mpsError)
         name = null
         members.clear()
     }

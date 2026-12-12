@@ -67,7 +67,9 @@ private class Column(val name: String, val index: Int) {
     }
 
     fun declaration(semantics: EffectiveSourceSemantics): LinearSourceVariable {
-        if (type == ColumnType.GENERAL || type == ColumnType.SEMI) guard?.error("indicator guard '$name' must be binary")
+        if (type == ColumnType.GENERAL || type == ColumnType.SEMI) {
+            guard?.error("indicator guard '$name' must be binary")
+        }
         if (binary) {
             return LinearSourceVariable(name, true,
                 (lower?.takeIf { it > BigFraction.ZERO } ?: BigFraction.ZERO).semantic(),
@@ -148,7 +150,8 @@ internal class LpReader(private val tokens: LpTokens, private val semantics: Eff
         val variables = columns.values.map { column -> captureColumn(column, extensions) }
         val binaryColumns = columns.values.filter { it.binary }.mapTo(HashSet()) { it.index }
         orderedSets.mapTo(extensions) { it.capture { name -> columns.getValue(name).index } }
-        return LpModel(LinearSourceProblem(variables, rows, objective, semantics, binaryColumns, extensions), rowNames())
+        val source = LinearSourceProblem(variables, rows, objective, semantics, binaryColumns, extensions)
+        return LpModel(source, rowNames())
     }
 
     private fun captureColumn(column: Column, extensions: MutableList<LinearSourceExtension>): LinearSourceVariable {
@@ -319,7 +322,7 @@ internal class LpReader(private val tokens: LpTokens, private val semantics: Eff
     private fun readOrderedSets() {
         while (moreInSection()) {
             val start = requireNotNull(tokens.peek())
-            val name = readLabel() ?: start.error("expected a name for the ordered set")
+            val name = readLabel() ?: "SOS${orderedSets.size + 1}"
             val type = tokens.take()
             if (type.line != start.line) type.error("expected the ordered set type on the same line")
             val adjacentPair = when (type.text.uppercase()) {
@@ -330,17 +333,21 @@ internal class LpReader(private val tokens: LpTokens, private val semantics: Eff
             requireOnLine(start.line)
             if (!tokens.accept("::")) tokens.error("expected '::' after the ordered set type")
             val members = ArrayList<Pair<String, BigFraction>>()
-            while (tokens.peek()?.line == start.line) {
+            while (moreInSection() && !startsOrderedSet()) {
                 val column = readColumn()
-                requireOnLine(start.line)
                 if (!tokens.accept(":")) tokens.error("expected a weight for '${column.name}'")
-                requireOnLine(start.line)
-                if (tokens.peek()?.text == "+" || tokens.peek()?.text == "-") requireOnLine(start.line, offset = 1)
                 val weight = number(exact = true)
                 members += column.name to weight
             }
             orderedSets += MipOrderedSet(name, adjacentPair, members, start::error)
         }
+    }
+
+    private fun startsOrderedSet(): Boolean {
+        if (tokens.peek()?.firstOnLine != true) return false
+        val offset = if (tokens.peek(1)?.text == ":") 2 else 0
+        val type = tokens.peek(offset)?.text?.uppercase()
+        return (type == "S1" || type == "S2") && tokens.peek(offset + 1)?.text == "::"
     }
 
     private fun readTypes(type: ColumnType) {
@@ -394,8 +401,8 @@ internal class LpReader(private val tokens: LpTokens, private val semantics: Eff
         if (sense != Sense.GE) column.recordUpper(endpoint.value)
     }
 
-    private fun requireOnLine(line: Int, offset: Int = 0) {
-        if (tokens.peek(offset)?.line != line) tokens.error("incomplete ordered set record")
+    private fun requireOnLine(line: Int) {
+        if (tokens.peek()?.line != line) tokens.error("incomplete ordered set record")
     }
 
     private fun endOfLine(line: Int) {
