@@ -23,7 +23,7 @@ internal class LpCheckedDirectionalHistory(
     private class PaidParent(val variable: VarRef, val anchor: Any, val model: ExactLpModel, val bound: Double)
     private class PaidTransition(val previous: PaidParent, val latest: PaidParent, val remainingWork: Long)
 
-    private val history = LpDirectionalHistory(::report, charge = charge)
+    private val history = LpDirectionalHistory(::report, trace = { println("c branch-sample $it") }, charge = charge)
     private var scope: LpRelaxation? = null
     private var point: LpRelaxation? = null
     private var optimalPoint: LpRelaxation? = null

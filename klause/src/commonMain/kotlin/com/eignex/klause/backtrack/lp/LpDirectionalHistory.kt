@@ -9,6 +9,7 @@ import kotlin.math.sqrt
 internal class LpDirectionalHistory(
     private val observe: (String) -> Unit,
     private val maxAge: Long = 256L,
+    private val trace: ((String) -> Unit)? = null,
     private val charge: (Long) -> Unit = {},
 ) {
     private class Direction {
@@ -87,6 +88,7 @@ internal class LpDirectionalHistory(
     val hasObservations: Boolean get() = observed
 
     fun clear(report: Boolean = true) {
+        trace?.invoke("reset owner=${hashCode()} node=$stamp")
         generation++
         val retainedCandidates = candidateCount
         candidates = null
@@ -142,6 +144,8 @@ internal class LpDirectionalHistory(
         val history = checkNotNull(gains[variable])
         history.down.keepPrevious()
         history.up.keepPrevious()
+        trace?.invoke("duplicate owner=${hashCode()} node=$stamp variable=$variable " +
+            "kept=${previous.hashCode()} discarded=${latest.hashCode()}")
         return true
     }
 
@@ -199,6 +203,10 @@ internal class LpDirectionalHistory(
             } else observe("UNSTABLE")
         }
         val side = if (up) "UP" else "DOWN"
+        trace?.invoke("record owner=${hashCode()} node=$stamp variable=$variable up=$up paid=$probe " +
+            "parent=${scope?.hashCode()} gain=$normalized " +
+            "previous=${direction.previousScope?.hashCode()} previousNode=${direction.previousStamp} " +
+            "down=${history.down.count}:${history.down.gain} upHistory=${history.up.count}:${history.up.gain}")
         observe(if (probe) "PROBE_" + side else side)
     }
 
