@@ -2,6 +2,7 @@
 
 package com.eignex.klause.portfolio
 
+import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.ir.EffectiveSourceSemantics
 import com.eignex.klause.solver.GapBoundedSearch
 import com.eignex.klause.solver.IncumbentBootstrapSearch
@@ -142,6 +143,7 @@ class Portfolio(
 ) : PortfolioExecutor {
     internal var runTimeSource: TimeSource.WithComparableMarks = TimeSource.Monotonic
     internal var workerExitReporting: Boolean = onProgress != null
+    internal var observedNodeBudget: NodeBudget? = null
     internal var invocationStarted: TimeMark? = null
     internal var reserveBeforeIncumbentOnly: Boolean = false
     internal var disjointBooleanProof: Boolean = false
@@ -577,6 +579,8 @@ class Portfolio(
 
         run.execute { claim ->
             val evaluationStarted = runTimeSource.markNow()
+            claim.observedDecisionBefore = observedNodeBudget?.spent ?: -1L
+            claim.observedIncumbentBefore = incumbent.current()?.version ?: 0L
             val arm = claim.arm
             val worker = workers[arm]
             claim.hadIncumbent = incumbent.current() != null
@@ -731,6 +735,13 @@ class Portfolio(
                 claim.checkingNanos += checkingStarted.elapsedNow().inWholeNanoseconds
             }
             claim.trialTime = evaluationStarted.elapsedNow()
+            claim.observedDecisionAfter = observedNodeBudget?.spent ?: -1L
+            claim.observedIncumbentAfter = incumbent.current()?.version ?: 0L
+            claim.observedTerminal = when (val completed = terminal) {
+                is MinimizeResult.BestFound -> completed.reason.ordinal.toLong()
+                is MinimizeResult.Unknown -> completed.reason.ordinal.toLong()
+                else -> -1L
+            }
             run.locked {
                 run.observeContinuation(claim, handle, !opening, work, offeredMillis, terminal, failure)
                 val checkingStarted = runTimeSource.markNow()
@@ -904,6 +915,11 @@ class Portfolio(
         var observedPendingAtEnd = false
         var observedOfferedMillis = -1L
         var observedSelection = 0L
+        var observedDecisionBefore = -1L
+        var observedDecisionAfter = -1L
+        var observedIncumbentBefore = 0L
+        var observedIncumbentAfter = 0L
+        var observedTerminal = -1L
         var initializationNanos = 0L
         var initializationWork = 0L
         var selectedPhase = PortfolioPhase.FEASIBILITY
@@ -946,8 +962,27 @@ class Portfolio(
         val handles: Array<H?>,
         recordRescheduling: Boolean = false,
     ) {
-        private val rescheduling = if (recordRescheduling && lanes == 1) Array(64) { LongArray(13) } else null
+        private val rescheduling = if (recordRescheduling && lanes == 1) Array(64) { LongArray(18) } else null
         private var recordedReschedules = 0
+        private val receivedFacts = rescheduling?.let { Array(512) { LongArray(5) } }
+        private var receivedSize = 0
+        private var receivedOmissions = 0
+        private var observedSegment = -1L
+
+        private fun recordReceivedFact(arm: Int, channel: Long, cursor: Long, quantity: Int) {
+            val observations = receivedFacts ?: return
+            if (observedSegment < 0L) return
+            if (receivedSize == observations.size) {
+                receivedOmissions++
+                return
+            }
+            val observation = observations[receivedSize++]
+            observation[0] = observedSegment
+            observation[1] = arm.toLong()
+            observation[2] = channel
+            observation[3] = cursor
+            observation[4] = quantity.toLong()
+        }
 
         private fun recordRescheduling(claim: Claim, work: Long, charge: Long, reward: Double) {
             val rows = rescheduling ?: return
@@ -966,18 +1001,32 @@ class Portfolio(
             row[10] = claim.verificationWork
             row[11] = claim.acceptedIncumbents
             row[12] = reward.toBits()
+            row[13] = claim.observedDecisionBefore
+            row[14] = claim.observedDecisionAfter
+            row[15] = claim.observedIncumbentBefore
+            row[16] = claim.observedIncumbentAfter
+            row[17] = claim.observedTerminal
         }
 
         private fun reschedulingStats(): Map<String, Long> {
             val rows = rescheduling ?: return emptyMap()
             val fields = listOf("Segment", "Arm", "Selection", "Grant", "OfferedMillis", "Work", "Charge",
-                "Proposals", "PendingUpdates", "PendingAtEnd", "Checks", "Accepted", "RewardBits")
+                "Proposals", "PendingUpdates", "PendingAtEnd", "Checks", "Accepted", "RewardBits",
+                "DecisionBefore", "DecisionAfter", "IncumbentBefore", "IncumbentAfter", "Terminal")
             return buildMap {
                 put("rescheduleSize", recordedReschedules.toLong())
                 put("rescheduleTotal", segmentIndex)
                 put("rescheduleSelector", workers.indexOfFirst { it.label == "bt/selector-switch" }.toLong())
                 for (index in 0 until recordedReschedules) {
                     for ((column, field) in fields.withIndex()) put("reschedule" + index + field, rows[index][column])
+                }
+                put("rescheduleDecisionLimit", observedNodeBudget?.limit ?: -1L)
+                put("rescheduleReceivedSize", receivedSize.toLong())
+                put("rescheduleReceivedOmissions", receivedOmissions.toLong())
+                val names = listOf("Segment", "Arm", "Channel", "Cursor", "Quantity")
+                val facts = requireNotNull(receivedFacts)
+                for (index in 0 until receivedSize) {
+                    for ((column, name) in names.withIndex()) put("rescheduleFact" + index + name, facts[index][column])
                 }
             }
         }
@@ -1200,9 +1249,15 @@ class Portfolio(
                 if (initialIncumbentVersion > 0) incumbentAvailable(initialIncumbentVersion)
                 diagnostics?.onEvent?.invoke(PortfolioEvent.Started(diagnostics.seed, diagnostics.workLimit))
                 for ((arm, worker) in workers.withIndex()) {
-                    if (diagnostics != null) {
+                    if (diagnostics != null || receivedFacts != null) {
                         worker.sharingMeter?.onImport = { channel, cursor, count ->
-                            diagnostics.onEvent(PortfolioEvent.Imported(arm, channel, cursor, count))
+                            if (count != 0) recordReceivedFact(arm, channel.ordinal.toLong(), cursor, count)
+                            diagnostics?.onEvent?.invoke(PortfolioEvent.Imported(arm, channel, cursor, count))
+                        }
+                    }
+                    if (receivedFacts != null) {
+                        worker.sharingMeter?.onClauseImport = { key, origin ->
+                            recordReceivedFact(arm, -1L, key, origin)
                         }
                     }
                 }
@@ -1214,6 +1269,7 @@ class Portfolio(
             val failure = primary ?: cleanup.exceptionOrNull()
             for (worker in workers) {
                 worker.sharingMeter?.onImport = null
+                worker.sharingMeter?.onClauseImport = null
                 worker.onLifecycle = null
             }
             val finished = PortfolioEvent.Finished(when {
@@ -1243,9 +1299,11 @@ class Portfolio(
                 while (!token() && (diagnostics == null || chargedWork < diagnostics.workLimit)) {
                     val claim = claim(index) ?: break
                     val started = runTimeSource.markNow()
+                    if (receivedFacts != null) observedSegment = claim.segment
                     try {
                         segment(claim)
                     } finally {
+                        if (receivedFacts != null) observedSegment = -1L
                         val spent = started.elapsedNow().inWholeNanoseconds
                         locked {
                             busy[claim.arm] = false

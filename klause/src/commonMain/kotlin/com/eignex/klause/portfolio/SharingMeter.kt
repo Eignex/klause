@@ -10,6 +10,7 @@ import kotlin.time.TimeSource
 // A worker runs on one lane at a time, so its meter needs no lock.
 internal class SharingMeter {
     internal var onImport: ((SharingChannel, Long, Int) -> Unit)? = null
+    internal var onClauseImport: ((Long, Int) -> Unit)? = null
     private val observed = arrayOfNulls<Long>(CHANNELS)
 
     internal fun observed(channel: SharingChannel, revision: Long) {

@@ -525,6 +525,7 @@ internal class PoolClauseExchange(
             if (admitted == true) {
                 literalVisits += c.boolLits.size + c.atomQuads.size / SharedClause.QUAD
                 session.importClause(c, from)
+                meter?.onClauseImport?.invoke(c.key, from)
                 imported++
             }
             if (admitted == false) duplicates++
