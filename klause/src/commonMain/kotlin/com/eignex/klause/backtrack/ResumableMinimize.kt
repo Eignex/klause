@@ -258,7 +258,9 @@ internal class ResumableMinimize(
 
     private fun runDeadline(): ComparableTimeMark? = (if (pausable) globalToken else baseCancellation).deadline()
 
-    private fun sliceExpired(): Boolean = slice.expired() || slicePause?.isCancelled() == true
+    private fun slicePauseReached(): Boolean = slicePause?.isCancelled() == true
+
+    private fun sliceExpired(): Boolean = slice.expired() || slicePauseReached()
 
     // The run's single verified incumbent. Producers only offer into it, so one admission rule and one
     // strict-improvement test decide what stands; the stamped version tells a producer whether it installed the
@@ -2038,7 +2040,7 @@ internal class ResumableMinimize(
         override val modelPolicy: SearchModelPolicy = IncumbentPolicy()
         override val pauseBeforeDecision: () -> Boolean = {
             slice.charge()
-            pausable && slice.workExpired()
+            pausable && (slice.workExpired() || slicePauseReached())
         }
         override val nodePolicy: SearchNodePolicy = LpNodePolicy()
         override val lifecycle: SearchRunLifecycle get() = this
