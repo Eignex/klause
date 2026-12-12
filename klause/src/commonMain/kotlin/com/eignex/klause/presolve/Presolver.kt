@@ -195,12 +195,12 @@ object Presolver {
                         current.factors,
                         delta.droppedIndices,
                         delta.addedFactors,
-                        deductionsChanged = delta.bounds != null,
+                        deductionsChanged = delta.changesDeclarations,
                     )
                     for (inputs in linearInputs.values) {
                         inputs.recordDelta(
                             current.factors, delta.droppedIndices, delta.addedFactors,
-                            deductionsChanged = delta.bounds != null,
+                            deductionsChanged = delta.changesDeclarations,
                         )
                     }
                     current = current.withSourcePassDelta(delta) ?: return@observeRoundPass PassOutcome.INFEASIBLE

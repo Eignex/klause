@@ -31,11 +31,12 @@ internal object PresolveShared {
     fun Problem.withSourcePassDelta(delta: SourceDelta): Problem? {
         if (delta.infeasible) return null
         if (delta.isEmpty) return this
+        val declared = declaredIntDomains.withClippedValueSets(delta.clippedValueSets)
         val rebounded = delta.bounds?.let {
             if (it.crossedColumn() >= 0) return null
-            declaredIntDomains.rebounded(it) ?: return null
-        }
-        val spec = if (rebounded == null) this else withDeclaredIntDomains(rebounded)
+            declared.rebounded(it) ?: return null
+        } ?: declared
+        val spec = if (rebounded === declaredIntDomains) this else withDeclaredIntDomains(rebounded)
         return spec.withFactorPassDelta(delta)
     }
 
