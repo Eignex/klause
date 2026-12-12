@@ -30,6 +30,7 @@ internal class LpCheckedDirectionalHistory(
     private var initializedParent: Any? = null
     private var paidParent: PaidParent? = null
     private var paidTransition: PaidTransition? = null
+    private var rankAuditPair: PaidTransition? = null
     private var probeWork = 0L
     private var probesRetired = false
     private var variableProbeAttempted = false
@@ -62,6 +63,7 @@ internal class LpCheckedDirectionalHistory(
         val previous = scope
         if (previous == null || !compatible(previous, relaxation)) {
             history.clear(report = previous != null)
+            rankAuditPair = null
             paidParent = null
             paidTransition = null
             scope = relaxation
@@ -144,6 +146,7 @@ internal class LpCheckedDirectionalHistory(
             val challenger = initializeChallenger(engine, session, current, baseline, bestScore, value)
             if (challenger != null && history.score(challenger, value(challenger)) > bestScore) best = challenger
         }
+        traceRankParent(engine, baseline, best)
         if (best == baseline || engine.params.cancellation() || !engine.ownsCheckedBranchPoint(current.model)) {
             return baseline
         }
@@ -317,9 +320,39 @@ internal class LpCheckedDirectionalHistory(
             val previous = paidParent
             if (previous != null && previous.variable == variable) {
                 paidTransition = PaidTransition(previous, latest, allowance - (probeWork - beforeCheck))
+                if (previous.bound >= latest.bound.nextDown() && previous.bound <= latest.bound.nextUp() &&
+                    history.usesPair(variable, previous.anchor, anchor)
+                ) {
+                    rankAuditPair = paidTransition
+                    report("RANK_PARENT_NEAR_BOUND")
+                }
             }
             paidParent = latest
         }
+    }
+
+    private fun traceRankParent(engine: LpEngine, baseline: VarRef, best: VarRef) {
+        val pair = rankAuditPair ?: return
+        val variable = pair.latest.variable
+        val role = when (variable) {
+            baseline -> "REFERENCE"
+            best -> "PROPOSED_RIVAL"
+            else -> return
+        }
+        if (!history.usesPair(variable, pair.previous.anchor, pair.latest.anchor)) return
+        rankAuditPair = null
+        val allowance = probeAllowance(engine)
+        val cancellation = engine.params.cancellation or ExecutionControl { engine.lpWorkAllowanceSpent() }
+        if (cancellation() || BOUND_CHECK_WORK * pair.latest.model.numVars > allowance) {
+            report("RANK_PARENT_BUDGET_" + role)
+            return
+        }
+        val workBefore = probeWork
+        val duplicate = sameEffectiveParent(pair.previous.model, pair.latest.model, allowance, cancellation)
+        report("RANK_PARENT_COMPARED_" + role)
+        if (duplicate) report("RANK_PARENT_ALIAS_" + role)
+        println("c ranked-paid-parent role=$role variable=$variable candidate=$best " +
+            "confirmedDuplicate=$duplicate work=${probeWork - workBefore}")
     }
 
     private fun discardRepeatedPaidEvidence(
@@ -404,6 +437,7 @@ internal class LpCheckedDirectionalHistory(
         initializedParent = null
         paidParent = null
         paidTransition = null
+        rankAuditPair = null
         variableCensusParent = null
         expectedFirst = null
         proposedVariable = null
