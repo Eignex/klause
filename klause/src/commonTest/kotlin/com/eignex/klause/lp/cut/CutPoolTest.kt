@@ -17,6 +17,7 @@ import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
 
 class CutPoolTest {
@@ -261,6 +262,16 @@ class CutPoolTest {
         assertFalse(pool.add(weaker))
 
         assertEquals(listOf(tight), pool.cuts())
+    }
+
+    @Test
+    fun `installation keys should distinguish different binary64 accumulation paths`() {
+        val wide = 1L shl 53
+        val repeated = cut(Relation.LE, 5, 0 to wide, 0 to 1L, 0 to -wide)
+        val compact = cut(Relation.LE, 5, 0 to 1L)
+
+        assertNotEquals(compact.key(), repeated.key())
+        assertEquals(compact.intervalKey, repeated.intervalKey)
     }
 
     @Test

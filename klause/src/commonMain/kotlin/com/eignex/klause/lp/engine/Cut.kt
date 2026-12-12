@@ -25,24 +25,29 @@ internal class Cut(
         require(provenance == null || tableau == null)
     }
 
+    // Installation keys retain authored entries because summing repeated columns can round in the LP view.
     private val rowKey by lazy(LazyThreadSafetyMode.PUBLICATION) {
         val order = if ((1 until cols.size).all { cols[it - 1] <= cols[it] }) cols.indices else {
             cols.indices.sortedBy { cols[it] }
         }
-        val terms = ArrayList<Pair<Int, BigFraction>>(cols.size)
-        for (index in order) {
-            val column = cols[index]
-            var coefficient = BigFraction.ofLong(coeffs[index])
-            val last = terms.lastOrNull()
-            if (last?.first == column) coefficient += terms.removeAt(terms.lastIndex).second
-            if (!coefficient.isZero) terms.add(column to coefficient)
-        }
+        val terms = order.map { cols[it] to BigFraction.ofLong(coeffs[it]) }
         CutRowKey(CutVector(terms), CutInterval.of(rel, BigFraction.ofLong(rhs)))
     }
 
     fun key(): CutRowKey<Int> = rowKey
 
-    val intervalKey by lazy(LazyThreadSafetyMode.PUBLICATION) { rowKey.normalized() }
+    val intervalKey by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        val stored = rowKey
+        val terms = ArrayList<Pair<Int, BigFraction>>(cols.size)
+        for ((column, weight) in stored.vector.terms) {
+            var coefficient = weight
+            val last = terms.lastOrNull()
+            if (last?.first == column) coefficient += terms.removeAt(terms.lastIndex).second
+            if (!coefficient.isZero) terms.add(column to coefficient)
+        }
+        val vector = if (terms.size == cols.size) stored.vector else CutVector(terms)
+        CutRowKey(vector, stored.interval).normalized()
+    }
 
     fun withFamily(value: CutFamily): Cut =
         Cut(cols, coeffs, rel, rhs, global, provenance?.withFamily(value), tableau, value)
