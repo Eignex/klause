@@ -182,7 +182,8 @@ internal class FiniteComponentIncumbent(
             val remaining = layout.blocks.size - index
             val probing = improved == 0L
             val exactPilot = probing && !context.numericalDeductions
-            val childToken = if (probing) probeToken else searchToken
+            val numericalProbe = probing && context.numericalDeductions
+            val childToken = if (numericalProbe) probeToken else searchToken
             val decisions = nodes.decisionsLeft() / remaining
             if (decisions <= 0L || childToken()) break
             val block = restrict(factors, layout.fixedBools, width, childToken) ?: break
@@ -190,9 +191,8 @@ internal class FiniteComponentIncumbent(
             if (childToken() || !budget.payRootConstruction(block.model, childToken)) break
             val blockWork = remainingSearchWork(searchToken, remaining)
             // Give the exact pilot one uninterrupted slice. Numerical probes can share the initial grant.
-            val work = if (probing) {
-                val probes = if (exactPilot) 1 else minOf(remaining, 3)
-                minOf(blockWork, remainingSearchWork(probeToken, probes))
+            val work = if (numericalProbe) {
+                minOf(blockWork, remainingSearchWork(probeToken, minOf(remaining, 3)))
             } else blockWork
             if (work <= 0L || childToken()) break
             val objective = localObjective(block, layout.fixedBools)

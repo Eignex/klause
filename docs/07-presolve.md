@@ -84,8 +84,9 @@ read their unfixed values. A single block or a block with a majority of both act
 factors and active columns leaves the solve to ordinary search. In an admitted layout,
 the first checked incumbent or the startup allowance pauses the parent search. When
 an incumbent exists, each child starts with its projection and can replace just its
-block with a strict improvement. An initial work slice funds one exact child or
-a sequence of numerical child probes. A strict improvement admits the wider grant.
+block with a strict improvement. The first exact child uses its individual share.
+Numerical child probes share an initial work slice. A strict improvement admits
+the wider grant.
 Without an incumbent, the trial joins feasible points from every component. With active
 Booleans, it finds one point in every component before polishing any of them. The
 reconstructed objective includes fixed and isolated columns once. The prepared factors
