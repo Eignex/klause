@@ -46,8 +46,18 @@ class SourceIntDomains internal constructor(
 
     internal fun boundedFiniteDomain(v: Int): IntDomain? {
         require(isClosed(v))
-        if (bounds.lower(v) > bounds.upper(v)) return null
-        return narrowed(finiteDomain(v), v, bounds)
+        return closedRootDomain(v)
+    }
+
+    internal fun rootDomainOrNull(v: Int): IntDomain? =
+        if (isClosed(v)) closedRootDomain(v) else finiteDomain(v)
+
+    private fun closedRootDomain(v: Int): IntDomain? {
+        val lower = bounds.lower(v)
+        val upper = bounds.upper(v)
+        if (lower > upper) return null
+        val values = stated?.get(v) ?: return IntDomain(lower, upper)
+        return narrowed(values, v, bounds)
     }
 
     // Install intersections already computed against this declaration's bounds.

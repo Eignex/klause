@@ -2,6 +2,7 @@ package com.eignex.klause.solver.pipeline
 
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Clause
+import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.IntegralConstants
 import com.eignex.klause.ir.Problem
@@ -182,6 +183,7 @@ class ComponentPlan internal constructor(
                 numRealVars = 0,
                 realLower = doubleArrayOf(),
                 realUpper = doubleArrayOf(),
+                modelBounds = spec.intBounds.projectedBounds(cpToSource),
                 cancellation = cancellation,
                 projectionProviders = factorProjections.providers,
                 projectionSelection = { view -> factorProjections.projected(view, factorIds.toIntArray(), mapping) },
@@ -556,6 +558,19 @@ private fun Problem?.exactLinearRoute(): ProblemPipeline? = when {
     supportsExactLra() || supportsExactBooleanRelations() -> ProblemPipeline.EXACT_LRA
     supportsExactLira() -> ProblemPipeline.EXACT_LIRA
     else -> null
+}
+
+private fun IntBounds.projectedBounds(columns: IntArray): IntBounds {
+    val openLower = if (hasOpenSides) BooleanArray(columns.size) { isOpenLower(columns[it]) } else null
+    val openUpper = if (hasOpenSides) BooleanArray(columns.size) { isOpenUpper(columns[it]) } else null
+    return IntBounds.fromFiniteBounds(
+        lowerBounds = LongArray(columns.size) { if (openLower?.get(it) == true) 0L else lower(columns[it]) },
+        upperBounds = LongArray(columns.size) { if (openUpper?.get(it) == true) 0L else upper(columns[it]) },
+        openLo = openLower,
+        openHi = openUpper,
+        packedOpenLo = null,
+        packedOpenHi = null,
+    )
 }
 
 // The column no lane could own, and the first factor that demanded it be finite.

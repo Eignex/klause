@@ -25,8 +25,8 @@ val Problem.baked: PropagationResult
 /**
  * Build the finite, root-propagated projection of this model's declared integer domains.
  *
- * A column that declares a value set keeps it, holes included; one that declares its whole range has that
- * range materialized. Every declared side must be closed: inventing a fallback endpoint would narrow the model.
+ * A closed column's root domain is its declared range intersected with its stated values, including holes.
+ * An empty intersection refutes the root. Open columns require the caller's finite fallback box.
  */
 fun Problem.bake(cancellation: ExecutionControl = ExecutionControl.Never): BakedProblem =
     bakeSelected(null, cancellation, null)
@@ -56,12 +56,14 @@ private fun Problem.bakeSelected(
     selection: PreparedFactorProjections?,
 ): BakedProblem {
     if (this is BakedProblem && reusesBake(providers, selection)) return this
+    val reader = RootIntDomainReader(this)
+    val domains = Array(numIntVars, reader::domain)
     return BakedProblem(
         settings = this.settings,
         semantics = this.semantics,
         numBoolVars = numBoolVars,
         numIntVars = numIntVars,
-        intDomains = finiteIntDomains(),
+        intDomains = domains,
         factors = factors,
         cancellation = cancellation,
         impliedFactorMask = impliedFactorMask,
@@ -70,6 +72,7 @@ private fun Problem.bakeSelected(
         realLower = realLower,
         realUpper = realUpper,
         modelBounds = intBounds,
+        rootDomainRefutation = reader.refuted || (this as? BakedProblem)?.rootDomainsRefuted == true,
         projectionProviders = providers,
         projectionSelection = selection?.let { captured ->
             { target -> captured.projected(target, IntArray(numFactors) { it }) }
@@ -96,6 +99,7 @@ internal fun BakedProblem.withAppendedFactor(extra: Factor): BakedProblem = Bake
     packedOpenIntHi = intBounds.openUpperBits,
     modelBounds = intBounds,
     alreadyFolded = true,
+    rootDomainRefutation = rootDomainsRefuted,
     projectionProviders = projectionProviders,
     projectionSelection = factorProjections?.let { captured -> { target -> captured.appended(target) } },
 )
@@ -145,6 +149,7 @@ internal fun BakedProblem.conditionedRoot(assumptions: Assumptions, token: Execu
         packedOpenIntLo = intBounds.openLowerBits,
         packedOpenIntHi = intBounds.openUpperBits,
         modelBounds = intBounds,
+        rootDomainRefutation = rootDomainsRefuted,
         projectionProviders = projectionProviders,
         projectionSelection = factorProjections?.let { captured ->
             { target -> captured.projected(target, IntArray(numFactors) { it }) }

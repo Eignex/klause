@@ -12,8 +12,10 @@ enforced before publication.
 Presolve runs in phases over one model. A source phase works on the declared model
 before the root bake and catches cheap refutations, such as a gcd-indivisible
 equality, before propagation would narrow a wide domain one step per round. The
-root bake then establishes the propagation fixpoint of the root model; optional
-failed-literal and singleton arc consistency tiers extend it from the presolve lane,
+root bake intersects each closed integer column's stated value set with its model
+bounds, preserving holes, and refutes an empty intersection. It then establishes
+the propagation fixpoint of the root model. Optional failed-literal and singleton
+arc consistency tiers extend it from the presolve lane,
 so the engine never depends on presolve. Finite rounds follow.
 
 Structural reduction and dual fixing share a column view over source declarations

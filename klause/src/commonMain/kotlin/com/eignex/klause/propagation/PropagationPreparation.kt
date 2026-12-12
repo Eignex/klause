@@ -52,7 +52,7 @@ internal class PropagationPreparation(
                 it.historicalTableReasons = historicalTables
                 if (costAware) it.propagationSchedule = PropagationSchedule()
                 it.reasonPreflight = reasonPreflight
-                it.installRetainedRootClauses(retainedRootClauses)
+                if (it.seeded) it.installRetainedRootClauses(retainedRootClauses)
                 states = null
             }
             return null

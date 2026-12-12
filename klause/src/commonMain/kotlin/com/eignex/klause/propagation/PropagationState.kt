@@ -120,12 +120,20 @@ class PropagationState private constructor(
     /** Read/write view over the current Boolean assignment. */
     val boolValues: BoolView = BoolView()
 
+    private val bakedRoot = problem as? BakedProblem
+
+    /** Whether the root declarations and the initial assumptions could both be installed. */
+    var seeded: Boolean = !(prepared?.rootDomainsRefuted ?: bakedRoot?.rootDomainsRefuted ?: false)
+        private set
+
     /**
      * The root domains this state was seeded from, read by propagators for a variable's original bounds. A
      * [BakedProblem] hands over its folded array, so seeding a state per probe costs no copy.
      */
     val rootDomains: Array<IntDomain> =
-        prepared?.rootDomains ?: ((problem as? BakedProblem)?.foldedIntDomains ?: problem.finiteIntDomains())
+        prepared?.rootDomains ?: bakedRoot?.foldedIntDomains ?: RootIntDomainReader(problem).let { reader ->
+            Array(problem.numIntVars, reader::domain).also { seeded = !reader.refuted }
+        }
 
     /** Per-int current domain (copy of [rootDomains], narrowed as propagation proceeds). */
     val intDomains: Array<IntDomain> = prepared?.intDomains ?: (Array(problem.numIntVars) { rootDomains[it] })
@@ -175,10 +183,6 @@ class PropagationState private constructor(
             propQueue.addLast(fid)
         }
     }
-
-    /** False iff seeding the assumptions themselves already produced a contradiction. */
-    var seeded: Boolean = true
-        private set
 
     /** Decision level when each bool was first pinned (-1 = unpinned). */
     val boolLevel: IntArray = prepared?.boolLevel ?: (IntArray(problem.numBoolVars) { -1 })
@@ -794,7 +798,7 @@ class PropagationState private constructor(
     }
 
     init {
-        if (prepared == null) seeded = seedAssumptions(assumptions)
+        if (prepared == null && seeded) seeded = seedAssumptions(assumptions)
     }
 
     /** Force bool `v` to [value]; returns false on conflict. */
@@ -919,6 +923,7 @@ class PropagationState private constructor(
         check(nativeEngine == null)
         check(!rootPreparationStarted)
         rootPreparationStarted = true
+        if (!seeded) return@sequence
         conflictSeedFactors.clear()
         flushPendingChanneling()
         propBegin(totalFactorCount)
@@ -993,6 +998,7 @@ class PropagationState private constructor(
 
     internal fun advanceRootFixpoint(cancellation: ExecutionControl): IntArray? {
         check(nativeEngine == null)
+        if (!seeded) return conflictLevels ?: emptyIntArray()
         val start = monotonicNanos()
         finiteWork.cancellation = cancellation
         try {

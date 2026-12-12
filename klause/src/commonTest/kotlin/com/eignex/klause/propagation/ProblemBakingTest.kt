@@ -3,6 +3,7 @@ package com.eignex.klause.propagation
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.bool.Clause
+import com.eignex.klause.formats.json.ProblemJson
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
@@ -30,6 +31,17 @@ class ProblemBakingTest {
             ).bake()
         assertEquals(0, p.rootIntDomain(0).min)
         assertEquals(1, p.rootIntDomain(0).max)
+    }
+
+    @Test
+    fun `bake should refute a value set disjoint from its model bounds`() {
+        val problem = ProblemJson.default.decodeFromString(
+            """{"ints":[{"lower":1,"upper":1,"values":[[0,0]]}]}""",
+        )
+
+        val baked = problem.bake()
+
+        assertIs<PropagationResult.Unsat>(baked.baked)
     }
 
     @Test
