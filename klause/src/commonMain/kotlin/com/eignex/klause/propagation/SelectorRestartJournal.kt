@@ -2,7 +2,7 @@ package com.eignex.klause.propagation
 
 import com.eignex.klause.factor.codec.FactorCodecs
 
-private const val WITHHOLD_RESTART_TWELVE_ROW = false
+private const val WITHHOLD_X88_ROW = false
 
 internal class SelectorRestartJournal {
     private val events = ArrayList<String>()
@@ -26,8 +26,8 @@ internal class SelectorRestartJournal {
 
     fun attempt(state: PropagationState, level: Int, variable: Int?, upper: Long?) {
         finishProof(state)
-        if (matchedAttempt || restart != 12 || level != 167 || variable != 196 || upper != 0L ||
-            state.work != 8_565_091L || state.undoTop != 169) return
+        if (matchedAttempt || restart != 5 || level != 130 || variable != 88 || upper != 0L ||
+            state.work != 2_456_488L || state.undoTop != 133) return
         matchedAttempt = true
         check(state.arithmeticLearningTrace == null)
         proof = ArithmeticLearningTrace(maxEvents = 1024, maxWords = 65536, integerProofOnly = true).apply {
@@ -39,13 +39,16 @@ internal class SelectorRestartJournal {
     }
 
     fun withhold(state: PropagationState, learned: ConflictAnalyzer.AnalysisResult.LearnedIntegerRow): Boolean {
-        if (proof == null || matchedAttachment) return false
+        val trace = proof ?: return false
+        if (matchedAttachment || trace.events.firstOrNull { it.kind == "analysis.seed" }?.data?.first() != 225L) {
+            return false
+        }
         matchedAttachment = true
         val row = learned.row
-        event("proof-boundary", state, "$WITHHOLD_RESTART_TWELVE_ROW|${learned.backjumpLevel}|" +
+        event("proof-boundary", state, "$WITHHOLD_X88_ROW|${learned.backjumpLevel}|" +
             "${learned.fallbackClause.backjumpLevel}|${row.guard}|${row.bound}|" +
             row.variables.indices.joinToString(",") { "${row.variables[it]}:${row.coefficients[it]}" })
-        return WITHHOLD_RESTART_TWELVE_ROW
+        return WITHHOLD_X88_ROW
     }
 
     private fun finishProof(state: PropagationState) {
