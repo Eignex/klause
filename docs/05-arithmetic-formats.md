@@ -29,10 +29,15 @@ Semi-continuous declarations use one selector to admit zero or activate the
 stated range. Source witnesses are checked in the original coordinates and omit
 selectors.
 
+General constraints in LP or the MPS `GENCONS` section can state a minimum,
+maximum, absolute value, infinity norm, conjunction or disjunction. Extrema
+share the envelope and selector lowering used for real arithmetic. Conjunctions
+and disjunctions impose binary declarations and use exact integer relations.
+
 ## Reading MPS files
 
 `Mps.parse` reads the standard sections: `NAME`, `OBJSENSE`, `ROWS`, `COLUMNS`,
-`RHS`, `RANGES`, `BOUNDS`, `INDICATORS`, `SOS` and `ENDATA`. Fields are whitespace
+`RHS`, `RANGES`, `BOUNDS`, `INDICATORS`, `SOS`, `GENCONS` and `ENDATA`. Fields are whitespace
 separated, so fixed-column files whose names contain spaces are not supported.
 Row types are `N`, `L`, `G` and `E`; the first `N` row is the objective and later
 free rows are ignored. `LAZYCONS` rows are ordinary constraints, `USERCUTS` are

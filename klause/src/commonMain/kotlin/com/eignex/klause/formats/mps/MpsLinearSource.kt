@@ -82,6 +82,8 @@ internal fun MpsModel.captureLinearSource(
     val declarations = ArrayList<LinearSourceVariable>(variables.size)
     val extensionRows = ArrayList<LinearSourceExtension>()
     val semiColumns = extensions?.semiColumns.orEmpty()
+    val binaryNames = extensions?.general.orEmpty().flatMapTo(HashSet()) { it.binaryColumns }
+    val binaryColumns = HashSet<Int>()
     for ((index, variable) in variables.withIndex()) {
         cancellation.charge(1L)
         if (cancellation()) return null
@@ -90,8 +92,19 @@ internal fun MpsModel.captureLinearSource(
         val upperValue = if (upper === lower) lowerValue
         else upper.finiteMps(infinite)?.let(SemanticRational::fromFraction)
         val declaration = LinearSourceVariable(variable.name, variable.integer, lowerValue, upperValue)
-        declarations += if (variable.name in semiColumns) captureSemiRange(index, declaration, extensionRows)
-        else declaration
+        declarations += when (variable.name) {
+            in binaryNames -> {
+                if (variable.name in semiColumns) throw MpsLoweringException("a logical operand cannot be semi-continuous")
+                binaryColumns += index
+                declaration.copy(integer = true,
+                    lower = maxOf(lowerValue ?: SemanticRational.ZERO, SemanticRational.ZERO),
+                    upper = minOf(upperValue ?: SemanticRational.ONE, SemanticRational.ONE))
+            }
+
+            in semiColumns -> captureSemiRange(index, declaration, extensionRows)
+            else -> declaration
+        }
+
     }
     val rows = ArrayList<LinearSourceRow>(constraints.size)
     for ((index, row) in constraints.withIndex()) {
@@ -129,8 +142,8 @@ internal fun MpsModel.captureLinearSource(
         LinearSourceObjective(terms, SemanticRational.fromFraction(constant), sense)
     }
     if (cancellation()) return null
-    if (!captureOrderedSets(extensionRows, cancellation)) return null
-    return LinearSourceProblem(declarations, rows, objective, policy, emptySet(), extensionRows)
+    if (!captureExtensions(extensionRows, cancellation)) return null
+    return LinearSourceProblem(declarations, rows, objective, policy, binaryColumns, extensionRows)
         .takeUnless { cancellation() }
 }
 
@@ -153,7 +166,7 @@ private fun captureSemiRange(
     return column.copy(lower = SemanticRational.ZERO)
 }
 
-private fun MpsModel.captureOrderedSets(
+private fun MpsModel.captureExtensions(
     target: MutableList<LinearSourceExtension>,
     cancellation: ExecutionControl,
 ): Boolean {
@@ -170,6 +183,13 @@ private fun MpsModel.captureOrderedSets(
             cancellation.charge(1L)
             if (cancellation()) return false
             indices[name] ?: throw MpsLoweringException("ordered set '${set.name}' refers to missing column '$name'")
+        }
+    }
+    for (constraint in written.general) {
+        cancellation.charge(1L)
+        if (cancellation()) return false
+        target += constraint.capture { name ->
+            indices[name] ?: throw MpsLoweringException("general constraint refers to missing column '$name'")
         }
     }
     return true

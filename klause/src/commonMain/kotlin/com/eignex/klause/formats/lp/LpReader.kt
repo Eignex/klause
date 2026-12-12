@@ -1,5 +1,8 @@
 package com.eignex.klause.formats.lp
 
+import com.eignex.klause.formats.MipGeneralArgument
+import com.eignex.klause.formats.MipGeneralConstraint
+import com.eignex.klause.formats.MipGeneralType
 import com.eignex.klause.formats.MipOrderedSet
 import com.eignex.klause.formats.unsignedDecimalFraction
 import com.eignex.klause.ir.EffectiveSourceSemantics
@@ -24,10 +27,10 @@ private enum class Section(vararg val headers: String) {
     BINARY("binary", "binaries", "bin"),
     SEMI("semi - continuous", "semicontinuous", "semis", "semi"),
     SOS("sos"),
+    GENERAL_CONSTRAINTS("general constraints", "general constraint", "gencons", "g.c."),
     END("end"),
     UNSUPPORTED(
-        "general constraints",
-        "general constraint", "gencons", "g.c.", "pwlobj", "nonlinear objective",
+        "pwlobj", "nonlinear objective",
         "nonlinear constraints", "scenario", "scenarios", "pwl", "user cuts",
     ),
 }
@@ -107,6 +110,7 @@ internal class LpReader(private val tokens: LpTokens, private val semantics: Eff
     private val columns = LinkedHashMap<String, Column>()
     private val rows = ArrayList<LinearSourceRow>()
     private val orderedSets = ArrayList<MipOrderedSet>()
+    private val generalConstraints = ArrayList<MipGeneralConstraint>()
     private val labels = ArrayList<String?>()
     private var objective: LinearSourceObjective? = null
     private var hasRowsSection = false
@@ -138,6 +142,7 @@ internal class LpReader(private val tokens: LpTokens, private val semantics: Eff
                 Section.BINARY -> readTypes(ColumnType.BINARY)
                 Section.SEMI -> readTypes(ColumnType.SEMI)
                 Section.SOS -> readOrderedSets()
+                Section.GENERAL_CONSTRAINTS -> readGeneralConstraints()
                 Section.UNSUPPORTED -> start.error("unsupported LP section '${words.joinToString(" ")}'")
                 Section.END -> {
                     if (tokens.peek() != null) tokens.error("unexpected content after End")
@@ -147,9 +152,11 @@ internal class LpReader(private val tokens: LpTokens, private val semantics: Eff
         }
         if (!hasRowsSection) tokens.error("missing LP constraints section")
         val extensions = ArrayList<LinearSourceExtension>()
+        applyBinaryTypes()
         val variables = columns.values.map { column -> captureColumn(column, extensions) }
         val binaryColumns = columns.values.filter { it.binary }.mapTo(HashSet()) { it.index }
         orderedSets.mapTo(extensions) { it.capture { name -> columns.getValue(name).index } }
+        generalConstraints.mapTo(extensions) { it.capture { name -> columns.getValue(name).index } }
         val source = LinearSourceProblem(variables, rows, objective, semantics, binaryColumns, extensions)
         return LpModel(source, rowNames())
     }
@@ -317,6 +324,58 @@ internal class LpReader(private val tokens: LpTokens, private val semantics: Eff
             }
             endOfLine(start.line)
         }
+    }
+
+    private fun applyBinaryTypes() {
+        for (constraint in generalConstraints) {
+            for (name in constraint.binaryColumns) {
+                val column = columns.getValue(name)
+                if (column.type == ColumnType.SEMI) tokens.error("a logical operand cannot be semi-continuous")
+                column.type = ColumnType.BINARY
+            }
+        }
+    }
+
+    private fun readGeneralConstraints() {
+        while (moreInSection()) {
+            val start = requireNotNull(tokens.peek())
+            readLabel()
+            val result = readColumn()
+            expect("=")
+            val operation = tokens.take()
+            val type = generalType(operation)
+            expect("(")
+            val arguments = ArrayList<MipGeneralArgument>()
+            if (!tokens.accept(")")) {
+                do {
+                    val token = tokens.peek() ?: tokens.error("missing operand in general constraint")
+                    val argument = if (token.kind == LpTokenKind.NAME) {
+                        MipGeneralArgument.Column(readColumn().name)
+                    } else MipGeneralArgument.Constant(number())
+                    arguments.add(argument)
+                } while (tokens.accept(","))
+                expect(")")
+            }
+            if (tokens.peek()?.firstOnLine == false) tokens.error("unexpected field after general constraint")
+            generalConstraints += MipGeneralConstraint(type, result.name, arguments, start::error)
+        }
+    }
+
+    private fun generalType(operation: LpToken): MipGeneralType {
+        val name = operation.text.uppercase()
+        if (name == "NORM") {
+            expect("(")
+            val order = tokens.take()
+            if (!order.isInfinity()) order.error("only the infinity norm is supported")
+            expect(")")
+            return MipGeneralType.INFINITY_NORM
+        }
+        return MipGeneralType.entries.firstOrNull { it.name == name && it != MipGeneralType.INFINITY_NORM }
+            ?: operation.error("unsupported general constraint '${operation.text}'")
+    }
+
+    private fun expect(text: String) {
+        if (!tokens.accept(text)) tokens.error("expected '$text'")
     }
 
     private fun readOrderedSets() {

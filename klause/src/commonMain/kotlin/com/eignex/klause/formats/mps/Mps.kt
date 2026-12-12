@@ -43,6 +43,7 @@ object Mps {
         BOUNDS,
         INDICATORS,
         SOS,
+        GENCONS,
         ENDATA,
     }
 
@@ -82,6 +83,7 @@ object Mps {
         val vars = ArrayList<Var>()
         val varByName = HashMap<String, Var>()
         var orderedSets: MpsOrderedSets? = null
+        var general: MpsGeneralConstraints? = null
         var name = ""
         var sense = ObjectiveSense.MINIMIZE
         var objectiveRow: Row? = null
@@ -99,10 +101,12 @@ object Mps {
             if (fields.isEmpty()) continue
             if (!rawLine[0].isWhitespace()) {
                 if (section == Section.SOS) orderedSets?.finishSet()
+                if (section == Section.GENCONS) general?.finishConstraint()
                 section = openSection(fields).also {
                     if (it == Section.NAME) name = fields.getOrElse(1) { "" }
                 }
                 if (section == Section.SOS && orderedSets == null) orderedSets = MpsOrderedSets()
+                if (section == Section.GENCONS && general == null) general = MpsGeneralConstraints()
                 // Some files append non-model sections, such as branching priorities, after ENDATA.
                 if (section == Section.ENDATA) break
                 // OBJSENSE may state MAX/MAXIMIZE on the header line itself.
@@ -141,13 +145,27 @@ object Mps {
                     parseNum(it, "SOS weight", keepDecimals = true).fraction
                 }
 
+                Section.GENCONS -> checkNotNull(general).read(fields, varByName::containsKey) {
+                    parseNum(it, "general constraint constant", keepDecimals).fraction
+                }
+
                 else -> Unit // NAME data / ENDATA / NONE
             }
         }
 
         val semiColumns = vars.filter { it.semiRange }.mapTo(HashSet()) { it.name }
-        val extensions = orderedSets?.finish(semiColumns)
-            ?: semiColumns.takeIf { it.isNotEmpty() }?.let { MpsExtensions(it, emptyList()) }
+        val ordered = orderedSets?.finish(semiColumns)
+        val generalConstraints = general?.finish().orEmpty()
+        for (constraint in generalConstraints) {
+            for (name in constraint.binaryColumns) {
+                val variable = varByName.getValue(name)
+                if (variable.semiRange) mpsError("a logical operand cannot be semi-continuous")
+                variable.integer = true
+            }
+        }
+        val extensions = if (ordered != null || semiColumns.isNotEmpty() || generalConstraints.isNotEmpty()) {
+            MpsExtensions(semiColumns, ordered?.orderedSets.orEmpty(), generalConstraints)
+        } else null
         return build(name, sense, rows, vars, objectiveRow, keepDecimals)
             .withParseOverrides(semanticOverrides).withExtensions(extensions)
     }
@@ -164,6 +182,7 @@ object Mps {
         "BOUNDS" -> Section.BOUNDS
         "INDICATORS" -> Section.INDICATORS
         "SOS" -> Section.SOS
+        "GENCONS" -> Section.GENCONS
         "ENDATA" -> Section.ENDATA
         else -> throw MpsFormatException("unknown section header '${fields[0]}'")
     }

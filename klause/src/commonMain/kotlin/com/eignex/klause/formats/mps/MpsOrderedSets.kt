@@ -1,11 +1,13 @@
 package com.eignex.klause.formats.mps
 
+import com.eignex.klause.formats.MipGeneralConstraint
 import com.eignex.klause.formats.MipOrderedSet
 import com.eignex.util.numbers.BigFraction
 
 internal class MpsExtensions(
     val semiColumns: Set<String>,
     val orderedSets: List<MipOrderedSet>,
+    val general: List<MipGeneralConstraint> = emptyList(),
 )
 
 internal class MpsOrderedSets {
