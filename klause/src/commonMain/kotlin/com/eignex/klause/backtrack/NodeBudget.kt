@@ -32,7 +32,7 @@ class NodeBudget private constructor(internal val allowance: NodeAllowance) {
     internal fun decisionsLeft(): Long = allowance.decisionsLeft()
     internal fun movesLeft(): Long = allowance.movesLeft()
 
-    internal fun trackedChild(): NodeBudget = NodeBudget(allowance.trackedChild())
+    internal fun trackedChild(limit: Long = Long.MAX_VALUE): NodeBudget = NodeBudget(allowance.trackedChild(limit))
 
     private var children: List<NodeBudget>? = null
 
