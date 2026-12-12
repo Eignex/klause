@@ -12,12 +12,21 @@ internal class IntegerCascadeTrace(private val work: () -> Long, private val emi
     private var recordingResumed = false
     private val resumed = ArrayList<String>()
     private var omitted = 0
+    private val firstSlice = ArrayList<String>()
+    private var firstOmitted = 0
+    private var lastBounds: LongArray? = null
 
     fun beginSlice() {
         recordingResumed = slices++ == 1
     }
 
     fun endSlice() {
+        if (slices == 1) {
+            emit("first-size|${firstSlice.size}|$firstOmitted")
+            firstSlice.chunked(24).forEach { emit("first-batch|" + it.joinToString("~")) }
+            firstSlice.clear()
+            lastBounds = null
+        }
         if (!recordingResumed) return
         emit("resume-size|${resumed.size}|$omitted")
         resumed.chunked(32).forEach { emit("resume-batch|" + it.joinToString("~")) }
@@ -56,6 +65,7 @@ internal class IntegerCascadeTrace(private val work: () -> Long, private val emi
 
     fun branch(state: PropagationState, kind: String, decision: String) {
         val first = firstLate ?: return
+        recordFirst(state, kind, decision)
         if (recordingResumed) {
             if (resumed.size >= 8192) {
                 omitted++
@@ -78,6 +88,37 @@ internal class IntegerCascadeTrace(private val work: () -> Long, private val emi
             "level=${state.currentLevel} undo=${state.undoTop} domain=$domain decision=$decision")
     }
 
+    fun firstConflict(state: PropagationState, kind: String, detail: String) {
+        if (firstLate != null) recordFirst(state, kind, detail)
+    }
+
+    private fun recordFirst(state: PropagationState, kind: String, detail: String) {
+        if (slices != 1) return
+        if (firstSlice.size >= 16384) {
+            firstOmitted++
+            return
+        }
+        val previous = lastBounds
+        val bounds = previous ?: LongArray(state.intDomains.size * 2).also { lastBounds = it }
+        var domain = 1L
+        val changes = buildString {
+            for ((variable, box) in state.intDomains.withIndex()) {
+                domain = (domain xor box.min) * 1099511628211L
+                domain = (domain xor box.max) * 1099511628211L
+                domain = (domain xor box.holeCount) * 1099511628211L
+                box.forEachHole { domain = (domain xor it) * 1099511628211L }
+                val index = variable * 2
+                if (previous != null && bounds[index] == box.min && bounds[index + 1] == box.max) continue
+                bounds[index] = box.min
+                bounds[index + 1] = box.max
+                if (isNotEmpty()) append(',')
+                append("$variable:${box.min}:${box.max}")
+            }
+        }
+        firstSlice.add("${firstSlice.size}|$kind|${work()}|${state.work}|${state.currentLevel}|${state.undoTop}|" +
+            "$domain|$changes|$detail")
+    }
+
     private fun description(row: IntegerConflictRow): String =
         "${row.guard};${row.bound};" + row.variables.indices.joinToString(",") {
             "${row.variables[it]}:${row.coefficients[it]}"
@@ -95,12 +136,14 @@ internal class IntegerCascadeTrace(private val work: () -> Long, private val emi
             is PropagationResult.Unsat -> "conflict factors=${result.conflictFactors.joinToString(",")}"
         }
         emit("applied id=$id work=${work()} native=${state.work} level=${state.currentLevel} $observation")
+        if (firstLate != null) recordFirst(state, "applied", "id=$id $observation")
     }
 
     fun pin(state: PropagationState, factor: Int, variable: Int, lower: Boolean, bound: Long) {
         if (rows.isEmpty() || factor !in state.baseFactorCount until state.totalFactorCount) return
         val row = (state.factorAt(factor) as? LearnedIntegerPropagator)?.row ?: return
         val id = rows[row] ?: return
+        if (id == firstLate) recordFirst(state, "pin", "factor=$factor variable=$variable lower=$lower bound=$bound")
         if (pins[id]++ >= 24) return
         emit("pin id=$id work=${work()} native=${state.work} level=${state.currentLevel} " +
             "factor=$factor variable=$variable lower=$lower bound=$bound")

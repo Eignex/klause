@@ -152,6 +152,8 @@ internal class BacktrackBrancher(
     }
 
     override fun onConflict(decision: SearchDecision?) {
+        cascadeTrace?.firstConflict(session.explanationState, "conflict",
+            "decision=${decision?.guidanceText()} factors=${nativeConflict()?.conflictFactors?.joinToString(",")}")
         sink?.search?.observeFail()
         // A prune without a decision, or a refuted hinted decision, shows the replayed point cannot lead further.
         if (decision == null || decision in hinted) clearHint()
@@ -163,6 +165,7 @@ internal class BacktrackBrancher(
     }
 
     fun onCascadeConflict(conflict: PropagationResult.Unsat) {
+        cascadeTrace?.firstConflict(session.explanationState, "cascade", "factors=${conflict.conflictFactors.joinToString(",")}")
         sink?.search?.observeFail()
         clearHint()
         variables.onConflict(null, BranchingConflict(conflict.conflictBools, conflict.conflictInts))
@@ -181,6 +184,7 @@ internal class BacktrackBrancher(
     }
 
     override fun onRestart(decisions: Long) {
+        cascadeTrace?.firstConflict(session.explanationState, "restart", decisions.toString())
         branching.onRestart()
         variables.onRestart()
         values.onRestart()
