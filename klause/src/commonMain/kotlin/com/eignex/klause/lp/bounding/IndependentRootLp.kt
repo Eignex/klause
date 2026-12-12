@@ -50,7 +50,7 @@ internal fun LpEngine.tryIndependentRootLp(
     val containingWork = rootPumpRemainingWork() ?: return null
     // Keep an ordinary solve available if admission, a child solve or the parent check declines.
     val offer = minOf(containingWork, cancellation.admission?.quotaAvailable ?: containingWork,
-        32_000_000L) / 4L
+        64_000_000L) / 4L
     if (offer <= model.extent() * LpNodeOverhead.BUILD || cancellation()) return null
     return IndependentRootQuery(this, model, cancellation, offer, allowance, harvest).run()
 }
@@ -71,7 +71,6 @@ private class IndependentRootQuery(
     private var outcome = "SHAPE"
     private var spent = 0L
     private var pivots = 0
-    private var solveWork = 0L
     private var children = 0
     private var reservedScaling = 0L
     private var initialScaling = 0L
@@ -131,8 +130,7 @@ private class IndependentRootQuery(
     }
 
     private fun solve(component: ComponentLpSolver): FloatLpResult? {
-        val phaseLimit = (offer - projection.work) / 2L
-        val limit = if (allowance.work > 0L) minOf(phaseLimit, allowance.work / 2L) else phaseLimit
+        val limit = (offer - projection.work) / 2L
         if (token() || limit <= 0L) {
             outcome = "PREPARATION_STOP"
             return null
@@ -151,7 +149,7 @@ private class IndependentRootQuery(
             val metrics = component.lastMetrics
             pivots = metrics.pivots
             children = metrics.componentSolves
-            solveWork = engine.observeRootSolve(component, metrics.copy(preparationOps = 0L))
+            val solveWork = engine.observeRootSolve(component, metrics.copy(preparationOps = 0L))
             spent = saturatedAdd(spent, solveWork)
             charge(metrics.preparationOps)
         }
@@ -191,8 +189,8 @@ private class IndependentRootQuery(
     }
 
     private fun remainingAllowance(): LpFloatAllowance? {
-        if ((allowance.work > 0L && solveWork >= allowance.work) || pivots >= allowance.iterations) return null
-        return LpFloatAllowance(if (allowance.work == 0L) 0L else allowance.work - solveWork, allowance.iterations - pivots)
+        if (pivots >= allowance.iterations) return null
+        return LpFloatAllowance(allowance.work, allowance.iterations - pivots)
     }
 
     private fun charge(work: Long) {
