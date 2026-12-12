@@ -527,6 +527,9 @@ internal class ResumableMinimize(
 
     private lateinit var cp: CpSearchComponent
     private val session: PropagationSession get() = cp.session
+    private val firstIncumbentTrace = solver.firstIncumbentObservation?.let {
+        FirstIncumbentTrace({ session }, { work }, it)
+    }
     private val restart = RestartSchedule.from(params)
     private var decisionLimit = minOf(params.maxDecisions, params.maxInstructions ?: Long.MAX_VALUE)
     private lateinit var brancher: BacktrackBrancher
@@ -686,6 +689,7 @@ internal class ResumableMinimize(
             session, params, sink, restart, LpGuidedBranching(), nativeConflict = { cp.lastConflict },
             leafColumns = params.leafColumns(session, objective),
             preferCompactDiffnEnds = true,
+            firstIncumbentTrace = firstIncumbentTrace,
         ).also {
             cp.propagationObserver = it::onPropagation
             cp.cascadeConflictObserver = it::onCascadeConflict
@@ -848,6 +852,7 @@ internal class ResumableMinimize(
         // where it polls, and the default cadence is tuned by elapsed time, so the pause would land on a
         // different node on a faster machine and every counter downstream would follow.
         run.fixedCancellationCadence = slice.workBounded
+        firstIncumbentTrace?.record("slice") { sliceNodes.toString() }
         slicePause = pause.takeUnless { it === Cancellation.Never }
         try {
             if (rebindable) externalCutoff()
@@ -1328,6 +1333,7 @@ internal class ResumableMinimize(
         if (incumbents.offer(sample, score) !is Publication.Installed) return null
         singleObj?.let { objVarBest = sample.intValue(it.varId) }
         if (!startingWitness) {
+            firstIncumbentTrace?.publish(score.display)
             brancher.onSolution(sample)
             params.improvedSolutionSink?.invoke(sample, score.display)
             params.onEvent?.invoke(SearchEvent.Incumbent(score.display))
