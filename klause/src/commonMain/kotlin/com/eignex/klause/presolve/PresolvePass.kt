@@ -3,6 +3,7 @@ package com.eignex.klause.presolve
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.presolve.linear.AffineSingletons
 import com.eignex.klause.presolve.linear.LinearSubSumAggregation
+import com.eignex.klause.presolve.structural.DuplicateColumns
 import com.eignex.klause.presolve.structural.RedundantConstraints
 import com.eignex.klause.presolve.structural.RedundantConstraints.SubsumeIncremental
 import com.eignex.klause.presolve.structural.StructuralReduction
@@ -128,6 +129,18 @@ enum class PresolvePass(
                 preserveStructure = ctx.preserveStructure,
             )
 
+        override fun applyIndexedSource(
+            problem: Problem,
+            ctx: PresolveContext,
+            occurrences: () -> PresolveOccurrenceIndex?,
+        ) = AffineSingletons.eliminateSourceAffineSingletons(
+            problem, ctx.objectiveIntVars, ctx.cancellation,
+            pivotOrder = ctx.affinePivotOrder,
+            objective = ctx.linearObjective,
+            preserveStructure = ctx.preserveStructure,
+            occurrences = occurrences,
+        )
+
         override fun applyFinite(problem: BakedProblem, ctx: PresolveContext) =
             AffineSingletons.eliminateAffineSingletons(
                 problem,
@@ -156,6 +169,21 @@ enum class PresolvePass(
     ) {
         override fun applySource(problem: Problem, ctx: PresolveContext) =
             Presolve.aggregateSourceSubSums(problem, ctx.cancellation)
+
+        override fun applyIndexedSource(
+            problem: Problem,
+            ctx: PresolveContext,
+            occurrences: () -> PresolveOccurrenceIndex?,
+        ): SourceDelta {
+            val index = occurrences() ?: return SourceDelta()
+            return LinearSubSumAggregation.aggregateSubSums(problem, ctx.cancellation, index).asSourceDelta()
+        }
+
+        override fun applyIncremental(
+            problem: BakedProblem,
+            ctx: PresolveContext,
+            occurrences: PresolveOccurrenceIndex,
+        ) = LinearSubSumAggregation.aggregateSubSums(problem, ctx.cancellation, occurrences)
     },
 
     /** Exact row subtraction to strictly fewer nonzero terms; opt-in since density alone does not predict cost. */
@@ -170,6 +198,21 @@ enum class PresolvePass(
     ) {
         override fun applySource(problem: Problem, ctx: PresolveContext) =
             Presolve.sparsifySourceLinearRows(problem, ctx.cancellation)
+
+        override fun applyIndexedSource(
+            problem: Problem,
+            ctx: PresolveContext,
+            occurrences: () -> PresolveOccurrenceIndex?,
+        ): SourceDelta {
+            val index = occurrences() ?: return SourceDelta()
+            return LinearSubSumAggregation.sparsifyRows(problem, ctx.cancellation, index).asSourceDelta()
+        }
+
+        override fun applyIncremental(
+            problem: BakedProblem,
+            ctx: PresolveContext,
+            occurrences: PresolveOccurrenceIndex,
+        ) = LinearSubSumAggregation.sparsifyRows(problem, ctx.cancellation, occurrences)
     },
 
     /** Drops duplicate factors and dominated linear inequalities, after the GCD-normalising passes. */
@@ -300,6 +343,14 @@ enum class PresolvePass(
         override fun applySource(problem: Problem, ctx: PresolveContext) =
             Presolve.mergeSourceDuplicateColumns(problem, ctx.objectiveIntVars, ctx.cancellation)
 
+        override fun applyIndexedSource(
+            problem: Problem,
+            ctx: PresolveContext,
+            occurrences: () -> PresolveOccurrenceIndex?,
+        ) = DuplicateColumns.mergeSourceDuplicateColumns(
+            problem, ctx.objectiveIntVars, ctx.cancellation, occurrences,
+        )
+
         // A finite delta can widen the representative to the Minkowski sum, which a source range cannot.
         override fun applyFinite(problem: BakedProblem, ctx: PresolveContext) =
             Presolve.mergeDuplicateColumns(
@@ -354,12 +405,27 @@ enum class PresolvePass(
         skipAfterEmpty = true,
     ) {
         override fun applyFinite(problem: BakedProblem, ctx: PresolveContext): PassDelta =
+            applyObjectiveSymmetry(problem, ctx, null)
+
+        override fun applyIncremental(
+            problem: BakedProblem,
+            ctx: PresolveContext,
+            occurrences: PresolveOccurrenceIndex,
+        ) = applyObjectiveSymmetry(problem, ctx, occurrences)
+
+        private fun applyObjectiveSymmetry(
+            problem: BakedProblem,
+            ctx: PresolveContext,
+            occurrences: PresolveOccurrenceIndex?,
+        ): PassDelta =
             if (ctx.solutionSetSensitive || ctx.modelBreaksSymmetry) {
                 PassDelta()
             } else if (SymmetryBreaking.supportsObjectiveSymmetries(problem, ctx)) {
-                SymmetryBreaking.breakObjectiveSymmetries(problem, ctx)
+                SymmetryBreaking.breakObjectiveSymmetries(problem, ctx, occurrences)
             } else {
-                Presolve.breakSymmetries(problem, ctx.objectiveIntVars, ctx.objectiveBoolVars, ctx.cancellation)
+                SymmetryBreaking.breakSymmetries(
+                    problem, ctx.objectiveIntVars, ctx.objectiveBoolVars, ctx.cancellation, occurrences,
+                )
             }
     },
 
@@ -383,6 +449,14 @@ enum class PresolvePass(
             ctx.cancellation,
         )
 
+        override fun applyIndexedSource(
+            problem: Problem,
+            ctx: PresolveContext,
+            occurrences: () -> PresolveOccurrenceIndex?,
+        ) = SymmetryBreaking.breakSourceSymmetries(
+            problem, ctx.objectiveIntVars, ctx.objectiveBoolVars, ctx.cancellation, occurrences,
+        )
+
         // Root-propagated domains can make columns interchangeable that their declarations tell apart, and
         // once every column is finite the generator lex and the value-precedence chain have an owner.
         override fun applyFinite(problem: BakedProblem, ctx: PresolveContext) = Presolve.breakSymmetries(
@@ -390,6 +464,14 @@ enum class PresolvePass(
             ctx.objectiveIntVars,
             ctx.objectiveBoolVars,
             ctx.cancellation,
+        )
+
+        override fun applyIncremental(
+            problem: BakedProblem,
+            ctx: PresolveContext,
+            occurrences: PresolveOccurrenceIndex,
+        ) = SymmetryBreaking.breakSymmetries(
+            problem, ctx.objectiveIntVars, ctx.objectiveBoolVars, ctx.cancellation, occurrences,
         )
     },
 
@@ -520,6 +602,12 @@ enum class PresolvePass(
         // factor and the holes a range cannot state.
         override fun applyFinite(problem: BakedProblem, ctx: PresolveContext) =
             Presolve.probe(problem, PROBE_PASS_MAX_CANDIDATES, ctx.cancellation)
+
+        override fun applyFiniteWithProbes(
+            problem: BakedProblem,
+            ctx: PresolveContext,
+            replay: FiniteBooleanProbeReplay,
+        ) = Probing.probe(problem, PROBE_PASS_MAX_CANDIDATES, ctx.cancellation, replay)
     },
 
     /**
@@ -544,6 +632,14 @@ enum class PresolvePass(
             IMPLICATION_GRAPH_MAX_CANDIDATES,
             ctx.cancellation,
             ctx.objectiveBoolVars,
+        )
+
+        override fun applyFiniteWithProbes(
+            problem: BakedProblem,
+            ctx: PresolveContext,
+            replay: FiniteBooleanProbeReplay,
+        ) = ImplicationGraph.reduce(
+            problem, IMPLICATION_GRAPH_MAX_CANDIDATES, ctx.cancellation, ctx.objectiveBoolVars, replay,
         )
     },
 
@@ -671,8 +767,12 @@ enum class PresolvePass(
     internal fun namespaceEligible(problem: Problem, factorCount: Int = problem.factors.size): Boolean = when (this) {
         SUBSUME_CLAUSES -> OriginalClauseSubsumption.eligible(problem.numBoolVars, factorCount)
         PROBE_OPEN_RANGES -> problem.numRealVars > 0 || problem.intBounds.hasOpenSides
-        AGGREGATE_SUB_SUMS -> problem.numIntVars >= 3
-        SPARSIFY_LINEAR_ROWS -> problem.numIntVars > 0 && LinearSubSumAggregation.sparsificationEligible(factorCount)
+        AGGREGATE_SUB_SUMS -> problem.numIntVars >= 3 && !problem.semantics.relaxesRows(0) &&
+            LinearSubSumAggregation.sparsificationEligible(factorCount)
+
+        SPARSIFY_LINEAR_ROWS -> problem.numIntVars > 0 && !problem.semantics.relaxesRows(0) &&
+            LinearSubSumAggregation.sparsificationEligible(factorCount)
+
         FOLD_COMPARISON_CLAUSES -> problem.numBoolVars > 0 && problem.numIntVars > 0
         DROP_DEPENDENT_EQUALITIES -> problem.numIntVars > 0 || problem.numRealVars > 0
         ELIMINATE_BOOL_VARS, ELIMINATE_BLOCKED_CLAUSES, IMPLICATION_GRAPH,
@@ -721,6 +821,12 @@ enum class PresolvePass(
         ctx: PresolveContext,
         occurrences: () -> PresolveOccurrenceIndex?,
     ): SourceDelta = applySource(problem, ctx)
+
+    internal open fun applyFiniteWithProbes(
+        problem: BakedProblem,
+        ctx: PresolveContext,
+        replay: FiniteBooleanProbeReplay,
+    ): PassDelta = applyFinite(problem, ctx)
 
     /** Where a pass runs. */
     enum class Stage {

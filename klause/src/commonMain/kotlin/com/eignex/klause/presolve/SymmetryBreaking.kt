@@ -17,6 +17,7 @@ import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntDisjointSet
+import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.LongArrayList
 import com.eignex.util.collections.LongHashSet
 import com.eignex.util.collections.MutableIntIntMap
@@ -38,9 +39,12 @@ internal object SymmetryBreaking {
         objectiveIntVars: Set<Int> = emptySet(),
         objectiveBoolVars: Set<Int> = emptySet(),
         cancellation: ExecutionControl = ExecutionControl.Never,
+        occurrences: PresolveOccurrenceIndex? = null,
     ): PassDelta {
-        val extra =
-            breakings(problem, FiniteSymmetryColumns(problem), objectiveIntVars, objectiveBoolVars, cancellation)
+        val extra = breakings(
+            problem, FiniteSymmetryColumns(problem), objectiveIntVars, objectiveBoolVars, cancellation,
+            occurrences = occurrences?.let { { it } },
+        )
         return if (extra.isEmpty()) PassDelta() else PassDelta(addedFactors = extra)
     }
 
@@ -49,7 +53,11 @@ internal object SymmetryBreaking {
             problem.numRealVars == 0 && !problem.semantics.relaxesRows(0) &&
             context.linearObjective.realCoefficientValues.all { it == 0.0 }
 
-    fun breakObjectiveSymmetries(problem: BakedProblem, context: PresolveContext): PassDelta {
+    fun breakObjectiveSymmetries(
+        problem: BakedProblem,
+        context: PresolveContext,
+        occurrences: PresolveOccurrenceIndex? = null,
+    ): PassDelta {
         if (!supportsObjectiveSymmetries(problem, context)) return PassDelta()
         val objective = requireNotNull(context.linearObjective)
         val ints = objective.intCoefficientValues
@@ -60,7 +68,7 @@ internal object SymmetryBreaking {
         val objectiveBools = bools.indices.filter { bools[it] != 0L }.toSet()
         val extra = breakings(
             problem, FiniteSymmetryColumns(problem), objectiveInts, objectiveBools,
-            context.cancellation, objective,
+            context.cancellation, objective, occurrences?.let { { it } },
         )
         return if (extra.isEmpty()) PassDelta() else PassDelta(addedFactors = extra)
     }
@@ -83,6 +91,7 @@ internal object SymmetryBreaking {
         objectiveIntVars: Set<Int> = emptySet(),
         objectiveBoolVars: Set<Int> = emptySet(),
         cancellation: ExecutionControl = ExecutionControl.Never,
+        occurrences: (() -> PresolveOccurrenceIndex?)? = null,
     ): SourceDelta {
         if (cancellation() || !sourceExamines(problem)) return SourceDelta()
         if (problem.factors.any { it is SymmetryHandling }) return SourceDelta()
@@ -94,7 +103,7 @@ internal object SymmetryBreaking {
         val heldInts = columns.heldInts(objectiveIntVars)
         val heldBools = columns.heldBools(objectiveBoolVars)
         val extra = ArrayList<Factor>()
-        extra.addAll(transpositionOrders(problem, columns, heldInts, heldBools, cancellation))
+        extra.addAll(transpositionOrders(problem, columns, heldInts, heldBools, cancellation, occurrences))
         extra.addAll(breakValueSymmetry(problem, columns, heldInts, cancellation, chainPrecedence = false))
         if (extra.isEmpty()) return SourceDelta()
         val clips = source.declarationEdits(cancellation) ?: return SourceDelta()
@@ -108,6 +117,7 @@ internal object SymmetryBreaking {
         objectiveBoolVars: Set<Int>,
         cancellation: ExecutionControl,
         objective: LinearObjective? = null,
+        occurrences: (() -> PresolveOccurrenceIndex?)? = null,
     ): List<Factor> {
         // One-shot: once a [SymmetryHandling] factor is present the generators have been posted. The round
         // engine re-enables this pass whenever another pass changes the problem, and re-running would
@@ -128,7 +138,9 @@ internal object SymmetryBreaking {
         val heldBools = active.heldBools(objectiveBoolVars)
         val variableHeldInts = if (objective == null) heldInts else active.heldInts(emptySet())
         val variableHeldBools = if (objective == null) heldBools else active.heldBools(emptySet())
-        val generators = findGenerators(problem, active, variableHeldInts, variableHeldBools, cancellation, objective)
+        val generators = findGenerators(
+            problem, active, variableHeldInts, variableHeldBools, cancellation, objective, occurrences,
+        )
         // For an orbit whose members are *individually* interchangeable (each single transposition is
         // itself an automorphism — a scalar symmetric group, not a lockstep matrix), the full total
         // order is sound and strictly stronger than the generator lex, so post it too.
@@ -161,6 +173,7 @@ internal object SymmetryBreaking {
         heldInts: Set<Int>,
         heldBools: Set<Int>,
         cancellation: ExecutionControl,
+        occurrences: (() -> PresolveOccurrenceIndex?)?,
     ): List<Factor> {
         val nInt = problem.numIntVars
         val nBool = problem.numBoolVars
@@ -171,21 +184,21 @@ internal object SymmetryBreaking {
         if (!sharedSeed && freeBools < 2) return emptyList()
         val seedBool = Array(nBool) { v -> if (v in heldBools) objectiveSeed(SPACE_BOOL, v) else columns.boolSeed(v) }
         val budget = intArrayOf(GENERATOR_WORK_BUDGET)
-        val incidence = SymmetryIncidence(problem)
+        val incidence = SymmetryIncidence.build(problem, cancellation, occurrences) ?: return emptyList()
         val (intColour, boolColour) = equitablePartition(problem, seedInt, seedBool, budget, cancellation, incidence)
         val intMap = IntArray(nInt) { it }
         val boolMap = IntArray(nBool) { it }
         val mapping = VarRemap.borrowed(boolMap, intMap)
         val extra = ArrayList<Factor>()
         for (cell in colourCells(intColour, heldInts)) {
-            for (group in verifiedGroups(problem, cell, incidence.ints, intMap, mapping, cancellation)) {
+            for (group in verifiedGroups(incidence, cell, isBool = false, intMap, mapping, cancellation)) {
                 for (j in 0 until group.size - 1) {
                     extra.add(Linear(intArrayOf(1, -1), intArrayOf(group[j], group[j + 1]), LinearOp.LE, 0))
                 }
             }
         }
         for (cell in colourCells(boolColour, heldBools)) {
-            for (group in verifiedGroups(problem, cell, incidence.bools, boolMap, mapping, cancellation)) {
+            for (group in verifiedGroups(incidence, cell, isBool = true, boolMap, mapping, cancellation)) {
                 for (j in 0 until group.size - 1) {
                     extra.add(Clause(intArrayOf(Lit.make(group[j], false), Lit.make(group[j + 1], true))))
                 }
@@ -204,18 +217,18 @@ internal object SymmetryBreaking {
     }
 
     private fun verifiedGroups(
-        problem: Problem,
+        incidence: SymmetryIncidence,
         cell: IntArray,
-        incident: Array<IntArrayList>,
+        isBool: Boolean,
         identity: IntArray,
         mapping: VarRemap,
         cancellation: ExecutionControl,
     ): List<IntArray> {
         val ds = IntDisjointSet(cell.size)
         var pairCost = 0L
-        for (v in cell) pairCost += incident[v].size
+        for (v in cell) pairCost += incidence.degree(v, isBool)
         unionVerifiedPairs(ds, IntArray(cell.size) { it }, pairCost, cancellation) { i, j ->
-            swapsOntoItself(problem, incident, cell[i], cell[j], identity, mapping)
+            swapsOntoItself(incidence, isBool, cell[i], cell[j], identity, mapping)
         }
         return ds.groups().filter { it.size >= 2 }.map { group ->
             IntArray(group.size) { cell[group[it]] }.apply { sort() }
@@ -224,15 +237,17 @@ internal object SymmetryBreaking {
 
     // Only factors reading [a] or [b] can change under the swap. [identity] is restored before returning.
     private fun swapsOntoItself(
-        problem: Problem,
-        incident: Array<IntArrayList>,
+        incidence: SymmetryIncidence,
+        isBool: Boolean,
         a: Int,
         b: Int,
         identity: IntArray,
         mapping: VarRemap,
     ): Boolean {
-        val reading = (incident[a].toIntArray() + incident[b].toIntArray()).distinct()
-        val factors = reading.map { problem.factors[it] }
+        val reading = IntHashSet()
+        val factors = ArrayList<Factor>()
+        incidence.forEach(a, isBool) { id, factor -> if (reading.add(id)) factors.add(factor) }
+        incidence.forEach(b, isBool) { id, factor -> if (reading.add(id)) factors.add(factor) }
         identity[a] = b
         identity[b] = a
         val swapped = PresolveShared.matchesMultiset(factors, PresolveShared.structuralKeyMultiset(factors)) {
@@ -510,6 +525,7 @@ internal object SymmetryBreaking {
         objectiveBoolVars: Set<Int>,
         cancellation: ExecutionControl = ExecutionControl.Never,
         objective: LinearObjective? = null,
+        occurrences: (() -> PresolveOccurrenceIndex?)? = null,
     ): List<Pair<IntArray, IntArray>> {
         val nInt = problem.numIntVars
         val nBool = problem.numBoolVars
@@ -532,7 +548,7 @@ internal object SymmetryBreaking {
         val budget = intArrayOf(GENERATOR_WORK_BUDGET)
 
         // Cells of the base equitable partition: only same-colour variables can be interchangeable.
-        val incidence = SymmetryIncidence(problem)
+        val incidence = SymmetryIncidence.build(problem, cancellation, occurrences) ?: return emptyList()
         val (intColour, boolColour) = equitablePartition(
             problem, seedIntBase, seedBoolBase, budget, cancellation, incidence,
         )

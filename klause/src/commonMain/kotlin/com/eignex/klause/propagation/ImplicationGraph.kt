@@ -36,11 +36,22 @@ private fun PropagationResult.recordImplications(
     addEdge: (Int, Int) -> Unit,
 ) {
     if (this !is PropagationResult.Implied) return
+    recordBooleanProbeImplications(variable, value, boolKeys, boolValues, cancellation, addEdge)
+}
+
+internal fun recordBooleanProbeImplications(
+    variable: Int,
+    value: Boolean,
+    keys: IntArray,
+    values: BooleanArray,
+    cancellation: ExecutionControl,
+    addEdge: (Int, Int) -> Unit,
+) {
     val from = Lit.make(variable, value)
-    for (k in boolKeys.indices) {
+    for (k in keys.indices) {
         cancellation.charge(10L)
         if (cancellation()) return
-        val other = boolKeys[k]
-        if (other != variable) addEdge(from, Lit.make(other, boolValues[k]))
+        val other = keys[k]
+        if (other != variable) addEdge(from, Lit.make(other, values[k]))
     }
 }

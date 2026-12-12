@@ -1,5 +1,6 @@
 package com.eignex.klause.presolve
 
+import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
@@ -10,7 +11,7 @@ import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.baked
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.util.collections.IntArrayList
+import com.eignex.klause.util.ScanMeter
 import com.eignex.util.collections.LongArrayList
 
 // Marks the focal variable in a port signature; far above any dense colour id, so it never collides.
@@ -244,28 +245,108 @@ internal fun refineColours(
     return equitablePartition(problem, seedInt, seedBool)
 }
 
-internal class SymmetryIncidence(val problem: Problem) {
-    val ints = Array(problem.numIntVars) { IntArrayList() }
-    val bools = Array(problem.numBoolVars) { IntArrayList() }
-    val arcs: Int
+internal class SymmetryIncidence private constructor(
+    val problem: Problem,
+    private val occurrences: PresolveOccurrenceIndex,
+    private val booleanReaders: BooleanPresolveReaders,
+) {
+    private val intDegree = IntArray(problem.numIntVars)
+    private val boolDegree = IntArray(problem.numBoolVars)
+    private val intCompacted = arrayOfNulls<IntArray>(problem.numIntVars)
+    private val boolCompacted = arrayOfNulls<IntArray>(problem.numBoolVars)
+    var arcs = 0
+        private set
 
     // A variable's signature rehashes every incident factor whole, so it costs their summed key weights.
     val intVisits = LongArray(problem.numIntVars)
     val boolVisits = LongArray(problem.numBoolVars)
 
-    init {
-        problem.factors.forEachIndexed { fi, factor ->
-            val weight = factor.structuralKeyWeight.toLong()
-            for (v in factor.intVars.distinct()) {
-                ints[v].add(fi)
-                intVisits[v] += weight
-            }
-            for (v in factor.boolVars.distinct()) {
-                bools[v].add(fi)
-                boolVisits[v] += weight
+    fun degree(v: Int, isBool: Boolean): Int = if (isBool) boolDegree[v] else intDegree[v]
+
+    private fun rawDegree(v: Int, isBool: Boolean): Int =
+        if (isBool) booleanReaders.rows(v)?.size ?: 0 else occurrences.intReaderSlotCount(v)
+
+    inline fun forEach(v: Int, isBool: Boolean, action: (Int, Factor) -> Unit) {
+        val compacted = if (isBool) boolCompacted[v] else intCompacted[v]
+        if (compacted == null) {
+            forEachRaw(v, isBool, action = action)
+        } else {
+            for (id in compacted) action(id, checkNotNull(occurrences.factorAt(id)))
+        }
+    }
+
+    private inline fun forEachRaw(v: Int, isBool: Boolean, visit: () -> Unit = {}, action: (Int, Factor) -> Unit) {
+        var previous = -1
+        forEachSlot(v, isBool) { id ->
+            visit()
+            // Some factor roles repeat a variable. Refinement has one port per factor occurrence.
+            if (id != previous) {
+                previous = id
+                occurrences.factorAt(id)?.let { action(id, it) }
             }
         }
-        arcs = ints.sumOf { it.size } + bools.sumOf { it.size }
+    }
+
+    private inline fun forEachSlot(v: Int, isBool: Boolean, visit: (Int) -> Unit) {
+        if (isBool) {
+            val readers = booleanReaders.rows(v) ?: return
+            for (k in 0 until readers.size) visit(readers[k])
+        } else {
+            occurrences.forEachIntSlot(v, visit)
+        }
+    }
+
+    private fun measure(scan: ScanMeter, isBool: Boolean): Boolean {
+        val degree = if (isBool) boolDegree else intDegree
+        val visits = if (isBool) boolVisits else intVisits
+        val compacted = if (isBool) boolCompacted else intCompacted
+        for (v in degree.indices) {
+            if (!scan.visit(1L)) return false
+            forEachRaw(v, isBool, { if (!scan.visit(1L)) return false }) { _, factor ->
+                degree[v]++
+                visits[v] += factor.structuralKeyWeight.toLong()
+            }
+            if (degree[v] != rawDegree(v, isBool)) {
+                if (!scan.visit(degree[v].toLong())) return false
+                val live = IntArray(degree[v])
+                var next = 0
+                forEachRaw(v, isBool, { if (!scan.visit(1L)) return false }) { id, _ -> live[next++] = id }
+                compacted[v] = live
+            }
+            arcs += degree[v]
+        }
+        return true
+    }
+
+    companion object {
+        private class IndexInterrupted : RuntimeException()
+
+        fun build(
+            problem: Problem,
+            cancellation: ExecutionControl,
+            occurrenceIndex: (() -> PresolveOccurrenceIndex?)? = null,
+        ): SymmetryIncidence? {
+            // The source host can open its own metered owner. Do that before starting this scan.
+            val shared = if (occurrenceIndex == null) null else occurrenceIndex() ?: return null
+            return ScanMeter(cancellation).use { scan ->
+                try {
+                    val occurrences = shared ?: run {
+                        if (!scan.visit(problem.numIntVars.toLong())) return@use null
+                        PresolveOccurrenceIndex(problem.numIntVars, problem.numBoolVars, problem.factors.asList()) {
+                            if (!scan.visit(1L)) throw IndexInterrupted()
+                        }
+                    }
+                    val booleanReaders = occurrences.captureBooleanReaders(scan) ?: return@use null
+                    if (!scan.visit(3L * (problem.numIntVars.toLong() + problem.numBoolVars))) return@use null
+                    val incidence = SymmetryIncidence(problem, occurrences, booleanReaders)
+                    incidence.takeIf { it.measure(scan, false) && it.measure(scan, true) && scan.check() }
+                } catch (_: IndexInterrupted) {
+                    null
+                } finally {
+                    if (scan.stopped) cancellation()
+                }
+            }
+        }
     }
 }
 
@@ -278,16 +359,16 @@ internal fun equitablePartition(
     seedBool: Array<RefineKey>,
     budget: IntArray? = null,
     cancellation: ExecutionControl = ExecutionControl.Never,
-    incidence: SymmetryIncidence = SymmetryIncidence(problem),
+    preparedIncidence: SymmetryIncidence? = null,
 ): Pair<IntArray, IntArray> {
-    require(incidence.problem === problem)
     val nInt = problem.numIntVars
     val nBool = problem.numBoolVars
-    val intInc = incidence.ints
-    val boolInc = incidence.bools
     val intColour = IntArray(nInt)
     val boolColour = IntArray(nBool)
     var numColours = assignColours(seedInt, seedBool, intColour, boolColour)
+    val incidence = preparedIncidence ?: SymmetryIncidence.build(problem, cancellation)
+        ?: return intColour to boolColour
+    require(incidence.problem === problem)
     val intMap = IntArray(nInt)
     val boolMap = IntArray(nBool)
     // The remap reads these arrays, so loading a round's colours into them re-aims it in place.
@@ -314,7 +395,7 @@ internal fun equitablePartition(
                 settledSignature(SPACE_INT, colour)
             } else {
                 visits += incidence.intVisits[v]
-                portSignature(problem, intInc[v], v, isBool = false, intMap, boolMap, mapping, colour)
+                portSignature(incidence, v, isBool = false, intMap, boolMap, mapping, colour)
             }
         }
         val sigBool = Array(nBool) { v ->
@@ -323,7 +404,7 @@ internal fun equitablePartition(
                 settledSignature(SPACE_BOOL, colour)
             } else {
                 visits += incidence.boolVisits[v]
-                portSignature(problem, boolInc[v], v, isBool = true, intMap, boolMap, mapping, colour)
+                portSignature(incidence, v, isBool = true, intMap, boolMap, mapping, colour)
             }
         }
         // The search budget counts whole rounds over every arc and variable, so it stops the generator search at
@@ -350,8 +431,7 @@ private fun settledSignature(space: Long, oldColour: Int): RefineKey =
  * coarsens the partition, and every candidate is verified, so it never admits a false symmetry.
  */
 private fun portSignature(
-    problem: Problem,
-    incident: IntArrayList,
+    incidence: SymmetryIncidence,
     v: Int,
     isBool: Boolean,
     intMap: IntArray,
@@ -359,9 +439,9 @@ private fun portSignature(
     mapping: VarRemap,
     oldColour: Int,
 ): RefineKey {
-    val portHashes = LongArray(incident.size)
+    val portHashes = LongArray(incidence.degree(v, isBool))
     var n = 0
-    incident.forEach { fi ->
+    incidence.forEach(v, isBool) { _, factor ->
         val saved: Int
         if (isBool) {
             saved = boolMap[v]
@@ -370,7 +450,7 @@ private fun portSignature(
             saved = intMap[v]
             intMap[v] = WL_FOCAL
         }
-        portHashes[n++] = problem.factors[fi].remapStructuralHash(mapping).toLong()
+        portHashes[n++] = factor.remapStructuralHash(mapping).toLong()
         if (isBool) boolMap[v] = saved else intMap[v] = saved
     }
     portHashes.sort()

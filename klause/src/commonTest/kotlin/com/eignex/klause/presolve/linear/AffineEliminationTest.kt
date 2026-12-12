@@ -17,6 +17,7 @@ import com.eignex.klause.presolve.BakeConfig
 import com.eignex.klause.presolve.Presolve
 import com.eignex.klause.presolve.PresolveShared.withPassDelta
 import com.eignex.klause.presolve.PresolveShared.withSourcePassDelta
+import com.eignex.klause.presolve.SourcePresolveOccurrences
 import com.eignex.klause.presolve.asSampleLift
 import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.PropagationResult
@@ -35,6 +36,25 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 class AffineEliminationTest {
+    @Test
+    fun `source affine elimination should use the current indexed readers`() {
+        val alias = Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.EQ, 0)
+        val source = Problem(0, 2, Array(2) { IntDomain(0, 5) }, listOf(alias))
+        val token = ExecutionControl.Never
+        val occurrences = assertNotNull(SourcePresolveOccurrences.build(source, token))
+        var acquired = false
+
+        val delta = AffineSingletons.eliminateSourceAffineSingletons(
+            source, objectiveIntVars = setOf(1),
+        ) {
+            acquired = true
+            occurrences.index
+        }
+
+        assertTrue(acquired)
+        assertEquals(listOf(0), delta.droppedIndices.toList())
+    }
+
     @Test
     fun `source affine elimination should carry the declared pivot endpoints`() {
         val source = Problem(

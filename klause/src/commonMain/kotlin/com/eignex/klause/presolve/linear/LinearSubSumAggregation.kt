@@ -5,9 +5,12 @@ import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntegerConstants
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.presolve.IndexedIntegerRows
 import com.eignex.klause.presolve.PassDelta
+import com.eignex.klause.presolve.PresolveOccurrenceIndex
 import com.eignex.klause.presolve.equivalentLinear
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.ScanMeter
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.MutableIntLongMap
 import com.eignex.util.collections.MutableIntObjectMap
@@ -28,17 +31,26 @@ internal object LinearSubSumAggregation {
     private const val SCAN_WORK_PER_TERM = 8L
     private const val CANCEL_POLL_MASK = 63L
 
-    private class Work(private val cancellation: ExecutionControl) {
-        var visits = 0L
-            private set
-        private var limit = Long.MAX_VALUE
+    private class IndexInterrupted : RuntimeException()
+
+    private class Work(val cancellation: ExecutionControl) {
+        private var visits = 0L
+        private var candidateWork = 0L
+        private var candidateLimit = Long.MAX_VALUE
         private var stopped = false
 
-        fun visit(): Boolean {
+        fun visit(countCandidate: Boolean = true): Boolean {
             if (stopped) return false
-            if (visits >= limit || ((visits and CANCEL_POLL_MASK) == 0L && cancellation())) {
+            if ((visits and CANCEL_POLL_MASK) == 0L && cancellation()) {
                 stopped = true
                 return false
+            }
+            if (countCandidate) {
+                if (candidateWork >= candidateLimit) {
+                    stopped = true
+                    return false
+                }
+                candidateWork++
             }
             visits++
             cancellation.charge(1L)
@@ -46,19 +58,56 @@ internal object LinearSubSumAggregation {
         }
 
         fun boundScan(terms: Long, workPerTerm: Long = SCAN_WORK_PER_TERM) {
-            limit = visits + minOf(MAX_SCAN_WORK, workPerTerm * terms)
+            candidateWork = 0L
+            candidateLimit = minOf(MAX_SCAN_WORK, workPerTerm * terms)
         }
 
-        fun canScan(estimate: Long): Boolean = estimate <= limit - visits
+        fun canScan(estimate: Long): Boolean = estimate <= candidateLimit - candidateWork
+
+        fun requireVisit() {
+            if (!visit()) throw IndexInterrupted()
+        }
     }
 
-    private class Incidence {
-        val rows = IntArrayList()
+    private class ColumnWork {
+        val rows = IntArrayList(0)
         var termVisits = 0L
+            private set
 
-        fun add(index: Int, width: Int) {
-            rows.add(index)
+        fun add(row: Int, width: Int) {
+            rows.add(row)
             termVisits += 1L + 2L * width
+        }
+    }
+
+    private class RowReaders(
+        private val index: IndexedIntegerRows?,
+        private val width: (Int, Long) -> Int,
+    ) {
+        private val columns = MutableIntObjectMap<ColumnWork>()
+
+        fun column(v: Int, work: Work): ColumnWork? {
+            columns[v]?.let { return it }
+            val bucket = ColumnWork()
+            index?.forEach(v, { if (!work.visit(countCandidate = false)) return null }) { id, coefficient ->
+                val terms = width(id, coefficient)
+                if (terms > 0) bucket.add(id, terms)
+            }
+            return bucket.also { columns.put(v, it) }
+        }
+
+        fun record(rowCount: Int, rowAt: (Int) -> Linear?, work: Work): Boolean {
+            for (id in 0 until rowCount) {
+                if (!work.visit()) return false
+                val row = rowAt(id) ?: continue
+                val constants = checkNotNull(row.integerConstants)
+                for (term in row.vars.indices) {
+                    if (!work.visit()) return false
+                    val terms = width(id, constants.coeff(term))
+                    if (terms > 0) columns.getOrPut(row.vars[term]) { ColumnWork() }.add(id, terms)
+                }
+            }
+            return true
         }
     }
 
@@ -74,16 +123,24 @@ internal object LinearSubSumAggregation {
 
     fun sparsificationEligible(factorCount: Int): Boolean = factorCount <= MAX_FACTORS
 
-    fun sparsifyRows(problem: Problem, cancellation: ExecutionControl = ExecutionControl.Never): PassDelta {
+    fun sparsifyRows(
+        problem: Problem,
+        cancellation: ExecutionControl = ExecutionControl.Never,
+        occurrences: PresolveOccurrenceIndex? = null,
+    ): PassDelta {
         if (problem.semantics.relaxesRows(0)) return PassDelta()
         if (!sparsificationEligible(problem.factors.size) || cancellation()) return PassDelta()
         val work = Work(cancellation)
-        val rows = arrayOfNulls<SparseRow>(problem.factors.size)
+        val factors = problem.factors
+        val complete = arrayOfNulls<Linear>(factors.size)
+        val rows = arrayOfNulls<SparseRow>(factors.size)
         val equalities = IntArrayList()
+        var termsInRows = 0L
         for (i in rows.indices) {
             if (!work.visit()) return PassDelta()
-            val linear = problem.factors[i].equivalentLinear() ?: continue
+            val linear = factors[i].equivalentLinear() ?: continue
             val constants = linear.integerConstants ?: continue
+            complete[i] = linear
             if (linear.vars.size > MAX_SPARSE_WIDTH || constants.bound !in -OVERFLOW_GUARD..OVERFLOW_GUARD) continue
             val terms = LinkedHashMap<Int, Long>()
             var magnitude = 0L
@@ -97,22 +154,15 @@ internal object LinearSubSumAggregation {
             }
             if (!safe || terms.isEmpty()) continue
             rows[i] = SparseRow(linear, terms, magnitude)
+            termsInRows += terms.size
             if (linear.op == LinearOp.EQ) equalities.add(i)
         }
         if (equalities.isEmpty()) return PassDelta()
 
-        val incidence = MutableIntObjectMap<Incidence>()
-        var indexedTerms = 0L
-        for (i in rows.indices) {
-            if (!work.visit()) return PassDelta()
-            val row = rows[i] ?: continue
-            for (variable in row.terms.keys) {
-                if (!work.visit()) return PassDelta()
-                incidence.getOrPut(variable) { Incidence() }.add(i, row.terms.size)
-                indexedTerms++
-            }
-        }
-        work.boundScan(indexedTerms, SPARSE_WORK_PER_TERM)
+        val readers = readers(problem, work, occurrences, complete, { rows[it]?.linear }) { id, coefficient ->
+            if (coefficient == 0L) 0 else rows[id]?.terms?.size ?: 0
+        } ?: return PassDelta()
+        work.boundScan(termsInRows, SPARSE_WORK_PER_TERM)
         val dropped = IntArrayList()
         val added = ArrayList<Factor>()
         val rewritten = HashSet<Int>()
@@ -122,15 +172,15 @@ internal object LinearSubSumAggregation {
             val premise = equalities[e]
             if (premise in rewritten) continue
             val equality = checkNotNull(rows[premise])
-            val estimate = sparseScanEstimate(equality, incidence, work) ?: break
+            val estimate = sparseScanEstimate(equality, readers, work) ?: break
             if (!work.canScan(estimate)) continue
             val seen = HashSet<Int>()
             for (variable in equality.terms.keys) {
                 if (!work.visit()) break
-                val candidates = checkNotNull(incidence[variable]).rows
-                for (r in 0 until candidates.size) {
+                val candidates = checkNotNull(readers.column(variable, work)).rows
+                for (id in 0 until candidates.size) {
                     if (!work.visit()) break
-                    val target = candidates[r]
+                    val target = candidates[id]
                     if (target == premise || target in rewritten || target in retained || !seen.add(target)) continue
                     val row = checkNotNull(rows[target])
                     val replacement = sparsify(row, equality, work) ?: continue
@@ -145,11 +195,11 @@ internal object LinearSubSumAggregation {
         return PassDelta(droppedIndices = dropped.toIntArray(), addedFactors = added)
     }
 
-    private fun sparseScanEstimate(equality: SparseRow, incidence: MutableIntObjectMap<Incidence>, work: Work): Long? {
+    private fun sparseScanEstimate(equality: SparseRow, readers: RowReaders, work: Work): Long? {
         var estimate = 0L
         for (variable in equality.terms.keys) {
             if (!work.visit()) return null
-            val bucket = checkNotNull(incidence[variable])
+            val bucket = readers.column(variable, work) ?: return null
             estimate += (MAX_RATIOS + 2L) *
                 (bucket.termVisits + bucket.rows.size.toLong() * equality.terms.size)
         }
@@ -225,7 +275,11 @@ internal object LinearSubSumAggregation {
         }
     }
 
-    fun aggregateSubSums(problem: Problem, cancellation: ExecutionControl = ExecutionControl.Never): PassDelta {
+    fun aggregateSubSums(
+        problem: Problem,
+        cancellation: ExecutionControl = ExecutionControl.Never,
+        occurrences: PresolveOccurrenceIndex? = null,
+    ): PassDelta {
         // Independent tolerance bands do not admit exact substitution through an equality.
         if (problem.semantics.relaxesRows(0)) return PassDelta()
         val factors = problem.factors
@@ -233,27 +287,19 @@ internal object LinearSubSumAggregation {
         val work = Work(cancellation)
 
         val rows = arrayOfNulls<Linear>(factors.size)
+        var indexedTerms = 0L
         for (i in factors.indices) {
             if (!work.visit()) return PassDelta()
-            rows[i] = factors[i].equivalentLinear()
+            val row = factors[i].equivalentLinear()?.takeIf { it.integerConstants != null } ?: continue
+            rows[i] = row
+            indexedTerms += row.vars.size
         }
         val definitions = collectDefinitions(rows, work)
         if (definitions.isEmpty()) return PassDelta()
 
         // A definition is matched only against rows mentioning its rarest partner.
-        val rowsByVar = MutableIntObjectMap<Incidence>()
-        var indexedTerms = 0L
-        for (i in factors.indices) {
-            if (!work.visit()) return PassDelta()
-            val f = rows[i]
-            if (f != null && f.integerConstants != null) {
-                for (v in f.vars) {
-                    if (!work.visit()) return PassDelta()
-                    rowsByVar.getOrPut(v) { Incidence() }.add(i, f.vars.size)
-                    indexedTerms++
-                }
-            }
-        }
+        val readers = readers(problem, work, occurrences, rows) { id, _ -> checkNotNull(rows[id]).vars.size }
+            ?: return PassDelta()
         work.boundScan(indexedTerms)
 
         val dropped = IntArrayList()
@@ -263,16 +309,18 @@ internal object LinearSubSumAggregation {
         for (def in definitions) {
             if (!work.visit()) break
             if (def.defIndex in rewritten) continue
-            val anchor = rarestPartner(def.form, rowsByVar, work) ?: continue
+            val anchor = rarestPartner(def.form, readers, work)
+            if (anchor < 0) break
+            val column = readers.column(anchor, work) ?: break
             // Matching reads a candidate and its partners; a successful rewrite reads the row again.
-            val estimate = anchor.termVisits + anchor.rows.size.toLong() * def.form.size
+            val estimate = column.termVisits + column.rows.size.toLong() * def.form.size
             if (!work.canScan(estimate)) continue
-            for (r in 0 until anchor.rows.size) {
+            for (id in 0 until column.rows.size) {
                 if (!work.visit()) break
-                val i = anchor.rows[r]
+                val i = column.rows[id]
                 if (i == def.defIndex || i in rewritten || i in retainedDefinitions) continue
-                val row = rows[i] ?: continue
-                val constants = row.integerConstants ?: continue
+                val row = checkNotNull(rows[i])
+                val constants = checkNotNull(row.integerConstants)
                 val k = matchMultiplier(row, constants, def, work) ?: continue
                 val replacement = rewrite(row, constants, def, k, work) ?: continue
                 added.add(replacement)
@@ -285,6 +333,28 @@ internal object LinearSubSumAggregation {
         if (dropped.isEmpty()) return PassDelta()
         return PassDelta(droppedIndices = dropped.toIntArray(), addedFactors = added)
     }
+
+    private fun readers(
+        problem: Problem,
+        work: Work,
+        occurrences: PresolveOccurrenceIndex?,
+        rows: Array<Linear?>,
+        standaloneRowAt: (Int) -> Linear? = { rows[it] },
+        width: (Int, Long) -> Int,
+    ): RowReaders? =
+        try {
+            if (occurrences == null) {
+                RowReaders(null, width).takeIf { it.record(rows.size, standaloneRowAt, work) }
+            } else {
+                val index = ScanMeter(work.cancellation).use { scan ->
+                    occurrences.denseIntegers(problem.factors, scan) ?: throw IndexInterrupted()
+                }
+                index.integerRows(rows, work::requireVisit)?.let { RowReaders(it, width) }
+            }
+        } catch (_: IndexInterrupted) {
+            work.cancellation()
+            null
+        }
 
     // An equality `Σ c_j·v_j = b` with a unit `c_p` and at least two other terms gives
     // `v_p = c_p·b + Σ_{j≠p} (−c_p·c_j)·v_j`.
@@ -325,12 +395,16 @@ internal object LinearSubSumAggregation {
         return if (best < 0) null else best
     }
 
-    private fun rarestPartner(form: Map<Int, Long>, rowsByVar: MutableIntObjectMap<Incidence>, work: Work): Incidence? {
-        var best: Incidence? = null
+    private fun rarestPartner(form: Map<Int, Long>, readers: RowReaders, work: Work): Int {
+        var best = -1
+        var fewestReaders = Int.MAX_VALUE
         for (v in form.keys) {
-            if (!work.visit()) return null
-            val rows = rowsByVar[v] ?: return null
-            if (best == null || rows.rows.size < best.rows.size) best = rows
+            if (!work.visit()) return -1
+            val count = readers.column(v, work)?.rows?.size ?: return -1
+            if (count < fewestReaders) {
+                best = v
+                fewestReaders = count
+            }
         }
         return best
     }

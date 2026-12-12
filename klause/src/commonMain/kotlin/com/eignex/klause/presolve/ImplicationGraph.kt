@@ -6,6 +6,7 @@ import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.VarRemap
+import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.forEachPropagatedImplication
 import com.eignex.klause.propagation.propagatedImplicationGraph
 import com.eignex.klause.util.ExecutionControl
@@ -25,9 +26,15 @@ internal object ImplicationGraph {
         maxCandidates: Int,
         cancellation: ExecutionControl,
         objectiveBoolVars: Set<Int> = emptySet(),
+        replay: FiniteBooleanProbeReplay? = null,
     ): PassDelta {
         if (problem.numBoolVars == 0 || cancellation()) return PassDelta()
-        val implications = harvestImplications(problem, maxCandidates, cancellation)
+        val recorded = (problem as? BakedProblem)?.let { replay?.take(it, maxCandidates) }
+        val implications = if (recorded == null) {
+            harvestImplications(problem, maxCandidates, cancellation)
+        } else {
+            Adjacency(2 * problem.numBoolVars).also { recorded.forEachImplication(cancellation, it::addEdge) }
+        }
         val reduction = reduceOver(problem, implications, objectiveBoolVars, cancellation) ?: return PassDelta()
         val rebuild = reduction.merges.asRebuilds()
         return PresolveShared.identityDelta(

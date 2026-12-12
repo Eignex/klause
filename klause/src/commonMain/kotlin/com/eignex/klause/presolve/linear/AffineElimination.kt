@@ -11,6 +11,7 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.presolve.AffinePivotOrder
 import com.eignex.klause.presolve.ColumnRanges
 import com.eignex.klause.presolve.PassDelta
+import com.eignex.klause.presolve.PresolveOccurrenceIndex
 import com.eignex.klause.presolve.Presolve
 import com.eignex.klause.presolve.PresolveShared
 import com.eignex.klause.presolve.RebuildStep
@@ -23,6 +24,7 @@ import com.eignex.klause.presolve.protectedStructureColumns
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.ScanMeter
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.LongArrayList
 import com.eignex.util.collections.LongHashSet
@@ -96,14 +98,24 @@ internal object AffineSingletons {
         pivotOrder: AffinePivotOrder = AffinePivotOrder.MARKOWITZ,
         objective: LinearObjective? = null,
         preserveStructure: Boolean = false,
+        occurrences: (() -> PresolveOccurrenceIndex?)? = null,
     ): SourceDelta {
+        val shared = if (occurrences == null) null else {
+            if (problem.numIntVars == 0 || problem.factors.size > maxFactors || cancellation()) return SourceDelta()
+            val index = occurrences() ?: return SourceDelta()
+            ScanMeter(cancellation).use { scan ->
+                val dense = index.denseIntegers(problem.factors, scan)
+                if (scan.stopped) cancellation()
+                dense
+            } ?: return SourceDelta()
+        }
         val out = run(
             problem,
             ColumnRanges.of(problem.declaredIntDomains),
             domains = null,
             objectiveIntVars = objectiveIntVars,
             cancellation = cancellation,
-            sharedIntOcc = null,
+            sharedIntOcc = shared,
             capWide = false,
             incrementalTouchedVars = null,
             maxFactors = maxFactors,

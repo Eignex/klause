@@ -7,14 +7,19 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.PollStride
 import com.eignex.util.collections.IntArrayList
 
-internal fun Problem.freeBooleanProbeCandidates(maxCandidates: Int, cancellation: ExecutionControl): IntArray {
-    if (maxCandidates <= 0 || cancellation()) return intArrayOf()
+internal fun Problem.freeBooleanProbeCandidates(
+    maxCandidates: Int,
+    cancellation: ExecutionControl,
+    onIncomplete: (() -> Unit)? = null,
+): IntArray {
+    fun cancelled(): Boolean = cancellation().also { if (it) onIncomplete?.invoke() }
+    if (maxCandidates <= 0 || cancelled()) return intArrayOf()
     val live = BooleanArray(numBoolVars)
     val pinned = BooleanArray(numBoolVars)
     val poll = PollStride()
     fun stopped(): Boolean {
         cancellation.charge(10L)
-        return poll.due() && cancellation()
+        return poll.due() && cancelled()
     }
     for (factor in factors) {
         if (stopped()) return intArrayOf()
@@ -31,9 +36,9 @@ internal fun Problem.freeBooleanProbeCandidates(maxCandidates: Int, cancellation
         if (stopped()) return intArrayOf()
         if (live[variable] && !pinned[variable]) hasCandidate = true
     }
-    if (!hasCandidate || cancellation()) return intArrayOf()
+    if (!hasCandidate || cancelled()) return intArrayOf()
     val root = if (this is BakedProblem) rootDeductions else propagate(cancellation = cancellation)
-    if (root !is PropagationResult.Implied || cancellation()) return intArrayOf()
+    if (root !is PropagationResult.Implied || cancelled()) return intArrayOf()
     val candidates = IntArrayList()
     for (variable in live.indices) {
         if (stopped()) break
@@ -49,14 +54,19 @@ internal inline fun Problem.sweepBooleanProbes(
     candidates: IntArray,
     cancellation: ExecutionControl,
     afterPositive: (Int, PropagationResult) -> Boolean,
+    noinline onIncomplete: (() -> Unit)? = null,
     afterNegative: (Int, PropagationResult, PropagationResult) -> Unit,
 ) {
     for (variable in candidates) {
         if (cancellation()) break
-        val positive = propagate(Assumptions.None.withBool(variable, true), cancellation)
+        val positive = runRootPropagation(
+            this, Assumptions.None.withBool(variable, true), cancellation, skipExpensiveBake = false, onIncomplete,
+        )
         if (!afterPositive(variable, positive)) continue
         if (cancellation()) break
-        val negative = propagate(Assumptions.None.withBool(variable, false), cancellation)
+        val negative = runRootPropagation(
+            this, Assumptions.None.withBool(variable, false), cancellation, skipExpensiveBake = false, onIncomplete,
+        )
         afterNegative(variable, positive, negative)
     }
 }
