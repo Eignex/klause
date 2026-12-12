@@ -52,7 +52,7 @@ internal val PreparedSourceInvocation.requestsNumericalJointRepair: Boolean
     get() = operation == ExecutionOperation.OPTIMIZE && linearSource?.let {
         !it.acceptedModelExact && source.semantics.effective.format == SourceFormat.MPS &&
             source.semantics.effective.feasibilityTolerance?.isExact == false &&
-            it.view.sourceIntegerCoordinates.isNotEmpty() && it.view.sourceRealCoordinates.isNotEmpty()
+            it.view.model.numIntVars > 0 && it.view.model.numRealVars > 0
     } == true
 
 internal fun finiteNumericalCompanionEligibility(
