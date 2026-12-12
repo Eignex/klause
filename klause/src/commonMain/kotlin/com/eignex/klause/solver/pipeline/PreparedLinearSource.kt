@@ -74,14 +74,17 @@ internal fun prepareLinearSource(
     val covers = !numerical || qualification?.verify() == true
     val acceptedBound = if (covers || source.objective == null) null else qualification?.objectiveBound()
     if (stop()) return interrupted()
-    val binary64Text = (semantics.format == SourceFormat.MPS || semantics.format == SourceFormat.LP) &&
+    val binary64Text = semantics.format.hasLinearTextTolerance &&
         semantics.numericAuthority == NumericAuthority.BINARY64_LITERALS
     val integerEnvelope = source.extensions.isEmpty() && !covers && tolerance.relative == SemanticRational.ZERO &&
         (source.hasTypedIntegerRows || (binary64Text && source.variableValues.all { it.integer }))
+    val relativeIntegerRows = binary64Text && !covers && tolerance.relative != SemanticRational.ZERO &&
+        source.variableValues.any { it.integer }
     val envelope = numerical && (explicitWorking != null || integerEnvelope)
     val working = when {
         explicitWorking != null -> explicitWorking
         integerEnvelope -> source.absoluteToleranceEnvelope(stop) ?: return interrupted()
+        relativeIntegerRows -> source.withRelativeToleranceOnIntegers(stop) ?: return interrupted()
         binary64Text && numerical && !covers && tolerance.relative == SemanticRational.ZERO ->
             source.withAbsoluteToleranceOnIntegers(stop) ?: return interrupted()
         else -> source
@@ -90,11 +93,9 @@ internal fun prepareLinearSource(
         working, request.source.settings, numerical && !envelope, stop,
         allowIntegralRealBounds = !binary64Text || covers || envelope,
     ) ?: return interrupted()
-    val view = if (working === source) lowered else LinearSourceView(source, lowered.model, lowered.objective,
-        lowered.columns, lowered.sourceIntegerCoordinates, lowered.sourceRealCoordinates, false, false,
-        lowered.objectiveScale, lowered.constraintFactorCount)
+    val view = lowered.retainOriginalSource(source)
     val objective = view.objective?.toLinearObjective()
-    val supported = view.model.finiteRowsSupported(integerEnvelope)
+    val supported = view.model.finiteRowsSupported(integerEnvelope || relativeIntegerRows)
     val mayRefute = !numerical && request.engine != FiniteEngine.LOCAL_SEARCH && request.engine != FiniteEngine.ALNS
     val model = if (!supported && mayRefute) {
         view.model.withFactors(view.model.factors.take(view.constraintFactorCount))
@@ -126,6 +127,20 @@ internal fun prepareLinearSource(
 internal val LinearSourceProblem.hasTypedIntegerRows: Boolean
     get() = semantics.effective.floats != null && variableValues.all { it.integer }
 
+private fun LinearSourceView.retainOriginalSource(original: LinearSourceProblem): LinearSourceView {
+    if (source === original) return this
+    val count = original.variableValues.size
+    val hasPrivateColumns = count != columns.size
+    val integerCount = if (hasPrivateColumns) original.variableValues.count { it.integer } else 0
+    return LinearSourceView(
+        original, model, objective,
+        if (hasPrivateColumns) columns.copyOf(count) else columns,
+        if (hasPrivateColumns) sourceIntegerCoordinates.take(integerCount) else sourceIntegerCoordinates,
+        if (hasPrivateColumns) sourceRealCoordinates.take(count - integerCount) else sourceRealCoordinates,
+        false, false, objectiveScale, constraintFactorCount,
+    )
+}
+
 private fun PreparedLinearSource.bind(route: SourceProblemRoute): SourceProblemRoute {
     fun bound(plan: PreparedSourcePlan): PreparedSourcePlan =
         plan.withLinearSource(view.source, view.sourceIntegerCoordinates, view.sourceRealCoordinates, objective)
@@ -149,7 +164,7 @@ private fun PreparedLinearSource.bind(route: SourceProblemRoute): SourceProblemR
 }
 
 private fun Problem.finiteRowsSupported(exactIntegerRows: Boolean): Boolean = factors.all {
-    // Discrete rows in the envelope have an exact finite check even when their optional LP projection underflows.
+    // Discrete tolerance rows have an exact finite check even when their optional LP projection underflows.
     (exactIntegerRows && it.variables.reals.isEmpty()) || it.finiteRowSupported()
 }
 
@@ -160,3 +175,6 @@ private fun Factor.finiteRowSupported(): Boolean = when (this) {
     is LinearIntervalIndicator -> row.finiteRelaxationSupported()
     else -> true
 }
+
+internal val SourceFormat.hasLinearTextTolerance: Boolean
+    get() = this == SourceFormat.MPS || this == SourceFormat.LP

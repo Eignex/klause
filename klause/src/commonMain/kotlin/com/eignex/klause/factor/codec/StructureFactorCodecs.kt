@@ -97,6 +97,32 @@ internal class SymmetryGeneratorPayload(val ints: IntArray, val bools: IntArray)
 @Serializable
 internal class SymmetryHandlingPayload(val generators: List<SymmetryGeneratorPayload>, val lexOrder: IntArray? = null)
 
+@Serializable
+private class BinaryDiffnPayload(
+    val xs: IntArray,
+    val ys: IntArray,
+    val widths: LongArray,
+    val heights: LongArray,
+    val widthVars: PresentCollection<IntArray>? = null,
+    val heightVars: PresentCollection<IntArray>? = null,
+    val nonStrict: Boolean = false,
+)
+
+@Serializable
+private class BinaryRealElementPayload(
+    val index: Int,
+    val result: Int,
+    val values: PresentCollection<DoubleArray>? = null,
+    val vars: PresentCollection<IntArray>? = null,
+    val indexOffset: Int = 1,
+)
+
+@Serializable
+private class BinarySymmetryHandlingPayload(
+    val generators: List<SymmetryGeneratorPayload>,
+    val lexOrder: PresentCollection<IntArray>? = null,
+)
+
 private fun rows(flat: LongArray, arity: Int): List<LongArray> =
     List(flat.size / arity) { row -> flat.copyOfRange(row * arity, (row + 1) * arity) }
 
@@ -156,6 +182,16 @@ internal fun structureFactorCodecs(): List<FactorCodec<*, *>> = listOf(
         "diffn",
         { DiffnPayload(it.xs, it.ys, it.widths, it.heights, it.widthVars, it.heightVars, it.nonStrict) },
         { Diffn(it.xs, it.ys, it.widths, it.heights, it.widthVars, it.heightVars, it.nonStrict) },
+    ).withNonJsonPayload(
+        { p ->
+            BinaryDiffnPayload(
+                p.xs, p.ys, p.widths, p.heights, p.widthVars?.let(::PresentCollection),
+                p.heightVars?.let(::PresentCollection), p.nonStrict,
+            )
+        },
+        { p ->
+            DiffnPayload(p.xs, p.ys, p.widths, p.heights, p.widthVars?.elements, p.heightVars?.elements, p.nonStrict)
+        },
     ),
     factorCodec<Element, ElementPayload>(
         "element",
@@ -179,6 +215,13 @@ internal fun structureFactorCodecs(): List<FactorCodec<*, *>> = listOf(
             }
         },
         { it.toElement() },
+    ).withNonJsonPayload(
+        { p ->
+            BinaryRealElementPayload(
+                p.index, p.result, p.values?.let(::PresentCollection), p.vars?.let(::PresentCollection), p.indexOffset,
+            )
+        },
+        { p -> RealElementPayload(p.index, p.result, p.values?.elements, p.vars?.elements, p.indexOffset) },
     ),
     factorCodec<Table, TablePayload>(
         "table",
@@ -213,5 +256,8 @@ internal fun structureFactorCodecs(): List<FactorCodec<*, *>> = listOf(
             )
         },
         { p -> SymmetryHandling(p.generators.map { it.ints to it.bools }, p.lexOrder) },
+    ).withNonJsonPayload(
+        { BinarySymmetryHandlingPayload(it.generators, it.lexOrder?.let(::PresentCollection)) },
+        { SymmetryHandlingPayload(it.generators, it.lexOrder?.elements) },
     ),
 )

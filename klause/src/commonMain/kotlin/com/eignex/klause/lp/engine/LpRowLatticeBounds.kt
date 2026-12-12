@@ -1,5 +1,6 @@
 package com.eignex.klause.lp.engine
 
+import com.eignex.klause.util.RowGcds
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.remainderOf
@@ -60,18 +61,15 @@ internal fun rowLatticeBounds(
     val rangeLower = integerEndpoint(meter.add(rhs, realMaximum.negated()), maximumStrict, false) ?: return emptyList()
     val rangeUpper = integerEndpoint(meter.add(rhs, realMinimum.negated()), minimumStrict, true) ?: return emptyList()
     meter.reserve((integers.size.toLong() + 1L) * 16L + 192L)
-    val prefix = LongArray(integers.size + 1)
-    val suffix = LongArray(integers.size + 1)
-    for (index in integers.indices) {
-        prefix[index + 1] = rowGcd(prefix[index], abs(checkNotNull(integers[index].integerCoefficient)), meter)
-    }
-    for (index in integers.indices.reversed()) {
-        suffix[index] = rowGcd(suffix[index + 1], abs(checkNotNull(integers[index].integerCoefficient)), meter)
+    val gcds = RowGcds.of(integers.size, coefficient = { index ->
+        abs(checkNotNull(integers[index].integerCoefficient))
+    }) { left, right ->
+        rowGcd(left, right, meter)
     }
     val completed = ArrayList<LpRowBound>()
     for ((index, term) in integers.withIndex()) {
         meter.step()
-        val gcd = rowGcd(prefix[index], suffix[index + 1], meter)
+        val gcd = gcds.excluding(index) { left, right -> rowGcd(left, right, meter) }
         if (gcd == 0L || (gcd == 1L && rangeLower <= rangeUpper)) continue
         if (rangeLower <= rangeUpper &&
             !meter.less(meter.add(BigFraction.ofLong(rangeUpper), BigFraction.ofLong(rangeLower).negated()),

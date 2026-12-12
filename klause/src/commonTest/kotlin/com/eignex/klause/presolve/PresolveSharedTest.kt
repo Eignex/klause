@@ -19,6 +19,20 @@ import kotlin.time.Duration
 
 class PresolveSharedTest {
     @Test
+    fun `a coefficient gcd should remain positive when the minimum long has a smaller divisor`() {
+        val coefficients = longArrayOf(Long.MIN_VALUE, 6L)
+
+        assertEquals(2L, PresolveShared.gcdOf(coefficients))
+    }
+
+    @Test
+    fun `an unrepresentable signed coefficient gcd should retain its magnitude bits`() {
+        val coefficients = longArrayOf(Long.MIN_VALUE, 0L)
+
+        assertEquals(Long.MIN_VALUE, PresolveShared.gcdOf(coefficients))
+    }
+
+    @Test
     fun `complexity should count factors and endpoint spans exactly when representable`() {
         assertEquals(0L, PresolveShared.problemComplexity(0, emptyArray()))
         for ((domains, expected) in listOf(

@@ -237,4 +237,21 @@ class DominatedVariablesTest {
         assertEquals(1000L, out.intBounds.lower(0))
         assertEquals(1000L, out.intBounds.upper(0))
     }
+
+    @Test
+    fun `a pin should land inside the model range when the declared value set extends beyond it`() {
+        val problem = Problem(
+            numBoolVars = 0,
+            numIntVars = 1,
+            intDomains = arrayOf(IntDomain(0, 8).excludeValue(5)),
+            factors = listOf(Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 7)),
+            modelBounds = IntBounds.fromModelBounds(longArrayOf(5), longArrayOf(8), null, null),
+        )
+
+        val delta = Presolve.fixDominatedSourceVariables(problem, emptyMap())
+
+        val out = assertNotNull(problem.withSourcePassDelta(delta))
+        assertEquals(6L, out.intBounds.lower(0))
+        assertEquals(6L, out.intBounds.upper(0))
+    }
 }
