@@ -20,7 +20,7 @@ internal class SelectorSliceTrace(
     private var observedBoundary = false
     private var observedSiblingRow = false
     private var observedRowWork = false
-    private val captureRowWork = true
+    private val captureRowWork = false
 
     fun suppressObservedRow(learned: ConflictAnalyzer.AnalysisResult.LearnedIntegerRow): Boolean {
         if (!observing) return false
