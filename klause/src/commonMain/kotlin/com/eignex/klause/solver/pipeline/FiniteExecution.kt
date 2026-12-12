@@ -1,5 +1,6 @@
 package com.eignex.klause.solver.pipeline
 
+import com.eignex.klause.backtrack.LP_WORK_PER_NODE
 import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.backtrack.PooledGuidanceObservation
 import com.eignex.klause.factor.scheduling.Diffn
@@ -556,16 +557,17 @@ internal fun FinitePipeline.solve(
         val nodes = request.nodeBudget
         val startNodes = nodes?.spent ?: 0L
         val startupDecisions = minOf(256L, nodes?.decisionsLeft()?.div(4L) ?: Long.MAX_VALUE)
+        val startupWork = budget?.let { FiniteComponentIncumbent.workAllowance(it) / LP_WORK_PER_NODE } ?: 0L
         if (objective != null && budget != null && mapping?.guarantees?.objective == true &&
-            FiniteComponentIncumbent.workAllowance(budget) > 0L && startupDecisions > 0L
+            startupWork > 0L && startupDecisions > 0L
         ) {
-            PortfolioStartup(label = "search/components", workLimit = 10_000L, decisionWorkLeft = {
+            PortfolioStartup(label = "search/components", workLimit = startupWork, decisionWorkLeft = {
                 nodes?.let { (startupDecisions - (it.spent - startNodes)).coerceAtLeast(0L) }
             }) { incumbent, searchStop ->
                 val trial = FiniteComponentIncumbent(executableProblem, objective, lpSolveContext, budget,
                     nodes, request.randomSeed ?: 0L, searchStop.includingStop(request.presolveCancellation),
                     request.lpConfig.sourcePreparation ?: LpSourcePreparation.ADMITTED)
-                val offer = trial.offer(incumbent) { sample, token ->
+                val offer = trial.offer(incumbent, (nodes?.spent ?: startNodes) - startNodes) { sample, token ->
                     token.charge(2L * (sample.numBoolVars.toLong() + sample.numIntVars) +
                         mapping.stages.sumOf { it.rebuild.steps.size.toLong() })
                     if (token()) return@offer false
