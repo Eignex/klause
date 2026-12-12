@@ -469,8 +469,11 @@ class Portfolio(
         startup: PortfolioStartup?,
     ): MinimizeResult {
         val exact = exactLinearObjective
-        return if (exact == null) minimize(cancellation, onImprovement, PortfolioIncumbents.floating(), startup = startup)
-        else minimize(cancellation, onImprovement, PortfolioIncumbents.exact(exact), startup = startup)
+        return if (exact == null) {
+            minimize(cancellation, onImprovement, PortfolioIncumbents.floating(), startup = startup)
+        } else {
+            minimize(cancellation, onImprovement, PortfolioIncumbents.exact(exact), startup = startup)
+        }
     }
 
     internal fun <V> minimize(

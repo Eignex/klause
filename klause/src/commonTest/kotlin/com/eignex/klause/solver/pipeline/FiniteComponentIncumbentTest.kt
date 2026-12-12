@@ -252,7 +252,11 @@ class FiniteComponentIncumbentTest : RuntimeInitializedTest() {
         budget: PresolveBudget = PresolveBudget(20_000_000L),
     ): FiniteComponentIncumbent = trial(Problem.of(0, domains.size, domains, factors).bake(), budget, objective)
 
-    private fun trial(problem: BakedProblem, budget: PresolveBudget, objective: LinearObjective) = FiniteComponentIncumbent(
+    private fun trial(
+        problem: BakedProblem,
+        budget: PresolveBudget,
+        objective: LinearObjective,
+    ): FiniteComponentIncumbent = FiniteComponentIncumbent(
         assertNotNull(layout(problem, budget)), objective, LpSolveContext.Production, budget, NodeBudget(100L),
         1L, ExecutionControl.Never,
     )
