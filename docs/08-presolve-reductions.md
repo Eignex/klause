@@ -154,9 +154,10 @@ affine elimination. Integer activity rounds a divided endpoint in its valid dire
 Ranged arithmetic and weighted Boolean factors share the same terms across both sides.
 Rows with real coordinates keep exact rational endpoints and strict sides. An implied
 row can contribute a bound without authorizing removal of its parent factor. Arithmetic
-intersection uses exact working rows and leaves authored tolerance sides intact.
-Finite rounds reconcile additions
-and retractions by stable factor occurrence and hash only new or replaced rows. Repeated
+intersection uses exact working rows and leaves authored tolerance sides intact. Factors
+with variable IDs outside the packed row range use native structural keys.
+Finite rounds reconcile additions and retractions by stable factor occurrence and hash
+only new or replaced rows. Repeated
 references to one immutable factor retain one representative. Clique-implied subsumption admits
 only unconditional positive Boolean knapsacks and derives activity bounds from
 retained clauses/cardinalities, so a dropped row cannot justify its own removal.
