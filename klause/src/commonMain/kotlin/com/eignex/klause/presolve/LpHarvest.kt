@@ -248,6 +248,24 @@ fun lpHarvestReporting(
     // Differences the LP proves pinned to a constant — added as `=` factors for the next presolve round's
     // affine elimination to fold out, shrinking the variable space (this transform only adds the factor).
     val equalities = if (plan.variableShaving) engine.impliedEqualities(cancellation) else emptyList()
+    val traceScope = "${problem.numFactors}_${problem.numIntVars}"
+    for (bound in shaved) {
+        sink.lp.observePrimalPhase(
+            "HARVEST_REDUCTION_TRACE", "${traceScope}_INT_${bound.varId}_${bound.lo}_${bound.hi}", 0L,
+        )
+    }
+    objLb?.let { (variable, lower) ->
+        sink.lp.observePrimalPhase("HARVEST_REDUCTION_TRACE", "${traceScope}_OBJECTIVE_${variable}_$lower", 0L)
+    }
+    for (factor in redundant) {
+        sink.lp.observePrimalPhase("HARVEST_REDUCTION_TRACE", "${traceScope}_REMOVE_$factor", 0L)
+    }
+    for (equality in equalities) {
+        sink.lp.observePrimalPhase(
+            "HARVEST_REDUCTION_TRACE",
+            "${traceScope}_EQUAL_${equality.vars.joinToString("_")}_${equality.integerConstants?.bound}", 0L,
+        )
+    }
     if (shaved.isEmpty() && objLb == null && redundant.isEmpty() && equalities.isEmpty()) {
         return LpHarvestResult(problem, LpHarvestReport(), sink.snapshot().lp)
     }
