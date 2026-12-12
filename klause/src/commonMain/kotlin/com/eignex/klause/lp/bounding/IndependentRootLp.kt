@@ -40,7 +40,7 @@ internal fun LpEngine.tryIndependentRootLp(
     pivotLimit: Int,
     harvest: Boolean = false,
 ): IndependentRootLp? {
-    if (retainedRootEnabled || problem.numRealVars != 0 || problem.intBounds.hasOpenSides ||
+    if (harvest || numericalDeductions || retainedRootEnabled || problem.numRealVars != 0 || problem.intBounds.hasOpenSides ||
         (!numericalDeductions && problem.semantics.relaxesFeasibility)
     ) return null
     val entries = (model.doubleView?.colPtr ?: model.csc.colPtr)[model.n]
@@ -49,8 +49,8 @@ internal fun LpEngine.tryIndependentRootLp(
     if (allowance.iterations < 2) return null
     val containingWork = rootPumpRemainingWork() ?: return null
     // Keep an ordinary solve available if admission, a child solve or the parent check declines.
-    val offer = minOf(containingWork, workLimit.takeIf { it > 0L } ?: containingWork,
-        cancellation.admission?.quotaAvailable ?: containingWork) / 2L
+    val offer = minOf(containingWork, cancellation.admission?.quotaAvailable ?: containingWork,
+        32_000_000L) / 4L
     if (offer <= model.extent() * LpNodeOverhead.BUILD || cancellation()) return null
     return IndependentRootQuery(this, model, cancellation, offer, allowance, harvest).run()
 }
@@ -71,6 +71,7 @@ private class IndependentRootQuery(
     private var outcome = "SHAPE"
     private var spent = 0L
     private var pivots = 0
+    private var solveWork = 0L
     private var children = 0
     private var reservedScaling = 0L
     private var initialScaling = 0L
@@ -130,7 +131,8 @@ private class IndependentRootQuery(
     }
 
     private fun solve(component: ComponentLpSolver): FloatLpResult? {
-        val limit = (offer - projection.work) / 2L
+        val phaseLimit = (offer - projection.work) / 2L
+        val limit = if (allowance.work > 0L) minOf(phaseLimit, allowance.work / 2L) else phaseLimit
         if (token() || limit <= 0L) {
             outcome = "PREPARATION_STOP"
             return null
@@ -149,7 +151,8 @@ private class IndependentRootQuery(
             val metrics = component.lastMetrics
             pivots = metrics.pivots
             children = metrics.componentSolves
-            spent = saturatedAdd(spent, engine.observeRootSolve(component, metrics.copy(preparationOps = 0L)))
+            solveWork = engine.observeRootSolve(component, metrics.copy(preparationOps = 0L))
+            spent = saturatedAdd(spent, solveWork)
             charge(metrics.preparationOps)
         }
     }
@@ -167,7 +170,11 @@ private class IndependentRootQuery(
 
         val policy = engine.solveContext.certificationPolicy
         val defaults = engine.solveContext.reconstructionLimits
-        val limits = defaults.copy(maxWork = minOf(defaults.maxWork, workLimit))
+        val entries = (model.doubleView?.colPtr ?: model.csc.colPtr)[model.n]
+        val limits = defaults.copy(
+            maxCoordinates = model.numVars, maxEntries = entries + model.m,
+            maxWork = minOf(defaults.maxWork * 4L, workLimit),
+        )
         val checked = if (harvest) {
             // A complete float candidate alone cannot replace a harvest feasibility check under exact semantics.
             reconstructCertificate(model, point.primal, point.duals, point.basis, cancellation = token, limits = limits)
@@ -184,8 +191,8 @@ private class IndependentRootQuery(
     }
 
     private fun remainingAllowance(): LpFloatAllowance? {
-        if ((allowance.work > 0L && spent >= allowance.work) || pivots >= allowance.iterations) return null
-        return LpFloatAllowance(if (allowance.work == 0L) 0L else allowance.work - spent, allowance.iterations - pivots)
+        if ((allowance.work > 0L && solveWork >= allowance.work) || pivots >= allowance.iterations) return null
+        return LpFloatAllowance(if (allowance.work == 0L) 0L else allowance.work - solveWork, allowance.iterations - pivots)
     }
 
     private fun charge(work: Long) {
