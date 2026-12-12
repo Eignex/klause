@@ -1,16 +1,20 @@
 package com.eignex.klause.formats.mps
 
-import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.ir.ProblemSettings
+import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.evidence.SourceCoordinate
+import com.eignex.klause.solver.evidence.SourceValue
 import com.eignex.klause.solver.pipeline.ExecutionOperation
-import com.eignex.klause.solver.pipeline.ExecutionOptions
 import com.eignex.klause.solver.pipeline.FiniteEngine
 import com.eignex.klause.solver.pipeline.SourceAttachment
+import com.eignex.klause.solver.pipeline.SourceExecutionCallbacks
 import com.eignex.klause.solver.pipeline.SourceExecutionRequest
+import com.eignex.klause.solver.pipeline.SourceExecutionResult
+import com.eignex.klause.solver.pipeline.SourceIncumbentPublication
 import com.eignex.klause.solver.pipeline.SourceSetup
 import com.eignex.klause.solver.pipeline.SourceSetupRequest
-import com.eignex.klause.solver.pipeline.execute
+import com.eignex.klause.solver.pipeline.executeLinearSource
+import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -40,7 +44,14 @@ class MpsQuadraticLoweringTest {
             SourceSetupRequest(attachment, ExecutionOperation.OPTIMIZE, FiniteEngine.FIXED),
         )
 
-        val result = SourceSetup.execute(SourceExecutionRequest(invocation, ExecutionOptions(), nodeBudget = NodeBudget(200)))
+        val sample = Sample(booleanArrayOf(), longArrayOf(), doubleArrayOf(2.0))
+        val publication = SourceIncumbentPublication(1L, sample, SourceValue.Rational(BigFraction.ZERO))
+        val request = SourceExecutionRequest(invocation)
+
+        val result = executeLinearSource(request, SourceExecutionCallbacks()) { _, callbacks, _ ->
+            callbacks.onLinearIncumbent?.invoke(publication)
+            SourceExecutionResult.Declined(invocation, TerminationReason.Unsupported)
+        }
         val outcome = assertNotNull(result.linearSource)
         val point = assertNotNull(outcome.incumbent)
 
