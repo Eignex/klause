@@ -4,6 +4,7 @@ import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.lp.bounding.LpPlan
 import com.eignex.klause.lp.bounding.admitsPresolveComponentProof
+import com.eignex.klause.lp.bounding.integralPresolveOptima
 import com.eignex.klause.lp.bounding.presolveComponentProof
 import com.eignex.klause.lp.engine.LpZeroObjectivePricing
 import com.eignex.klause.lp.relaxation.LpSourcePreparation
@@ -341,14 +342,21 @@ object PresolvePipeline {
             currentObjective = pre.objective ?: currentObjective
             context = context.withObjective(currentObjective)
             infeasible = infeasible || pre.infeasible
+            val beforeHarvest = if (!infeasible && round == 1 && !numericalLp &&
+                config.resolved(PresolvePass.FIX_LP_COMPONENT_OPTIMA, context)
+            ) {
+                context.linearObjective?.let { objective ->
+                    presolveBudget?.fixIntegralOptima(pre.problem, objective, cancellation)
+                } ?: pre.problem
+            } else pre.problem
             val harvestResult = if (infeasible) null else harvestPlan?.let {
                 presolveBudget.observeTransform(
-                    PresolvePass.LP_HARVEST, pre.problem, cancellation,
+                    PresolvePass.LP_HARVEST, beforeHarvest, cancellation,
                     // Cardinality rewrites strengthen clause relaxations; propagator-only symmetry adds no LP rows.
                     eligible = {
-                        !automaticClausalSatisfaction || pre.problem.factors.any { factor -> factor is Cardinality }
+                        !automaticClausalSatisfaction || beforeHarvest.factors.any { factor -> factor is Cardinality }
                     },
-                    unchanged = { LpHarvestResult(pre.problem, LpHarvestReport(), LpStats()) },
+                    unchanged = { LpHarvestResult(beforeHarvest, LpHarvestReport(), LpStats()) },
                     output = { result -> result.problem },
                     refuted = { result ->
                         result.report.rootInfeasible ||
@@ -356,7 +364,7 @@ object PresolvePipeline {
                     },
                 ) {
                     lpHarvestReporting(
-                        pre.problem,
+                        beforeHarvest,
                         currentObjective ?: LinearObjective(),
                         it.copy(sourcePreparation = sourcePreparation),
                         bakeConfig,
@@ -375,12 +383,17 @@ object PresolvePipeline {
             harvestResult?.let {
                 harvestStats = harvestStats.mergedWith(it.stats)
             }
-            val harvested = harvestResult?.problem ?: pre.problem
+            val harvested = harvestResult?.problem ?: beforeHarvest
             infeasible = infeasible || harvested.baked is PropagationResult.Unsat ||
                 harvestResult?.report?.rootInfeasible == true
             mappings.add(pre.mapping)
-            if (harvested !== pre.problem) {
-                mappings.add(SourceMapping(pre.problem, harvested, TransformationGuarantees.IDENTITY))
+            if (beforeHarvest !== pre.problem) {
+                val pass = PresolvePass.FIX_LP_COMPONENT_OPTIMA
+                mappings.add(SourceMapping(pre.problem, beforeHarvest, pass.guarantees))
+                firedPasses.add(pass.id)
+            }
+            if (harvested !== beforeHarvest) {
+                mappings.add(SourceMapping(beforeHarvest, harvested, TransformationGuarantees.IDENTITY))
             }
             if (pre.problem === current && harvested === pre.problem) break
             pre.passesFired.forEach { firedPasses.add(it.id) }
@@ -442,6 +455,37 @@ object PresolvePipeline {
             changed = true,
             objective = refit(currentObjective, posted),
         ).also { it.mapping = mapping }
+    }
+}
+
+private fun PresolveBudget.fixIntegralOptima(
+    problem: BakedProblem,
+    objective: LinearObjective,
+    cancellation: ExecutionControl,
+): BakedProblem {
+    val offer = minOf(remaining() / 16L, 4_000_000L)
+    if (offer <= 0L || problem.numRealVars != 0 || problem.semantics.relaxesFeasibility ||
+        problem.intBounds.hasOpenSides
+    ) return problem
+    val token = sliceWithoutStopObservation(offer) or cancellation
+    token.charge(objective.intCoefficientValues.size.toLong())
+    if (token() || objective.intCoefficientValues.none { it != 0L }) return problem
+    return observeTransform(PresolvePass.FIX_LP_COMPONENT_OPTIMA, problem, token,
+        eligible = { true }, unchanged = { problem }, output = { it }) {
+        val fixings = integralPresolveOptima(problem, objective, token)
+        if (fixings.isEmpty() || token()) return@observeTransform problem
+        token.charge(problem.numIntVars.toLong() + 2L * fixings.size + problem.numFactors)
+        if (token()) return@observeTransform problem
+        val domains = problem.rootIntDomains()
+        for (fixing in fixings) {
+            domains[fixing.variable] = domains[fixing.variable]
+                .withMinAtLeast(fixing.value).withMaxAtMost(fixing.value)
+        }
+        val rebuilt = PresolveShared.rebuildProblem(problem, problem.factors.asList(), domains,
+            cancellation = token)
+        if (token() || rebuilt.baked is PropagationResult.Unsat) return@observeTransform problem
+        activeInvocation?.fixedColumns = fixings.size
+        rebuilt
     }
 }
 

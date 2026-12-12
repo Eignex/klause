@@ -4,7 +4,10 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.arrays.binarySearchInt
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntDisjointSet
+import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
+import com.eignex.util.numbers.fitsLong
+import com.eignex.util.numbers.toLongExact
 
 // Blocks of columns coupled by shared rows solve as separate [LpModel]s and stitch into one full-model
 // [FloatLpResult]. Unlike a neighborhood restriction this is exact: no dropped row shares a variable with a kept one,
@@ -930,6 +933,34 @@ internal class ComponentLpSolver(
             point[column] += isolatedValue(column) ?: return null
         }
         return checkedLpWitness(model, point)
+    }
+
+    internal fun forEachCheckedIntegralOptimum(
+        token: ExecutionControl,
+        accept: (IntArray, LongArray) -> Unit,
+    ) {
+        if (isClosed || activeSolve != null || solvedExactState !== model.exactState || token()) return
+        val results = blockResults ?: return
+        val defaults = ReconstructionLimits()
+        var storage = defaults.maxAllocation
+        for (index in parts.indices) {
+            val part = parts[index]
+            if (part.model.n == 0) continue
+            val result = results[index]?.takeIf { it.optimal } ?: continue
+            val work = minOf(token.admission?.quotaAvailable ?: 0L, defaults.maxWork)
+            if (work <= 0L || storage <= 0L || token()) return
+            val checked = reconstructCertificate(part.model, result.primal, result.duals, result.basis,
+                cancellation = token, limits = defaults.copy(maxWork = work, maxAllocation = storage))
+            token.charge(checked.metrics.work)
+            storage -= checked.metrics.allocation
+            if (token()) return
+            val witness = checked.witness ?: continue
+            if (witness.objective != checked.bound?.value) continue
+            token.charge(2L * part.model.n)
+            if (token()) return
+            if (witness.primal.any { it.den != BIG_ONE || !it.num.fitsLong() }) continue
+            accept(part.cols, LongArray(part.model.n) { witness.primal[it].num.toLongExact() })
+        }
     }
 
     private fun currentAuthority(): Boolean = !isClosed && activeSolve == null && if (model.exactState != null) {

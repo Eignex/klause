@@ -588,6 +588,16 @@ enum class PresolvePass(
         autoEligible = false,
     ),
 
+    /** Fix independently optimal finite blocks after validating their integral LP points. */
+    FIX_LP_COMPONENT_OPTIMA(
+        "lp-component-optima",
+        Stage.EXTERNAL,
+        Capability.FINITE,
+        PresolveTiming.MEDIUM,
+        preservesSolutionSet = false,
+        autoEligible = true,
+    ),
+
     /**
      * LP-relaxation harvest, run by [PresolvePipeline] between round-engine fixpoints. Exhaustive tier since
      * it solves an LP per probe; it skips a relaxation too large to probe within the search's budget.
