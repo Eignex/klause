@@ -73,4 +73,20 @@ class ChangedPresolveRowsTest {
 
         assertNull(assertNotNull(rows.select(pass, token)).denseRows)
     }
+
+    @Test
+    fun `a root rebuild should discard the remembered rows`() {
+        val first = Linear(longArrayOf(1), intArrayOf(0), LinearOp.LE, 4)
+        val initial = Problem(0, 1, arrayOf(IntDomain(0, 3)), listOf(first)).bake()
+        val session = PresolveSession(initial)
+        val rows = ChangedPresolveRows(session)
+        val pass = PresolvePass.REDUCE_STRUCTURAL
+        val token = ExecutionControl.Never
+        rows.complete(pass, assertNotNull(rows.select(pass, token)))
+        session.passInput()
+
+        assertTrue(session.applyDelta(PassDelta(domains = arrayOf(IntDomain(0, 4)))))
+
+        assertNull(assertNotNull(rows.select(pass, token)).denseRows)
+    }
 }

@@ -41,13 +41,19 @@ internal class ChangedPresolveRows(private val session: PresolveSession) {
         }
         val live = session.passFactorIds()
         if (dirty.isEmpty()) return Selection(intArrayOf(), current)
-        val lookup = dirty.size.toLong() * (Int.SIZE_BITS - live.size.countLeadingZeroBits())
+        val searchWork = (Int.SIZE_BITS - live.size.countLeadingZeroBits()).toLong()
+        val lookup = dirty.size * searchWork
         if (lookup > live.size) return Selection(null, current)
-        scan.charge(lookup)
         if (scan.poll()) return null
+        if (scan.admission?.quotaAvailable?.let { 2L * lookup >= it } == true) return Selection(null, current)
         val stable = dirty.toIntArray()
         stable.sort()
-        val dense = IntArray(stable.size) { i -> live.binarySearchInt(stable[i]) }
+        scan.charge(lookup)
+        val dense = IntArray(stable.size) { i ->
+            if (scan.poll()) return null
+            scan.charge(searchWork)
+            live.binarySearchInt(stable[i])
+        }
         return Selection(dense, current)
     }
 
