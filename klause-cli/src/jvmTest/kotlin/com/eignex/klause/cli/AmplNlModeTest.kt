@@ -1,0 +1,234 @@
+package com.eignex.klause.cli
+
+import com.eignex.klause.ir.SourceFormat
+import java.io.File
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+
+class AmplNlModeTest {
+    @Test
+    fun `the NL CLI should optimize a mixed affine objective in source units`() {
+        val file = File.createTempFile("klause-nl", ".nl").apply {
+            writeText(
+                """
+                g3 1 1 0
+                 2 1 1 0 0
+                 0 0
+                 0 0
+                 0 0 0
+                 0 0 0 1
+                 0 1 0 0 0
+                 2 2
+                 0 0
+                 0 0 0 0 0
+                C0
+                n0
+                O0 1
+                n2
+                r
+                1 5
+                b
+                0 0 10
+                0 0 4
+                k1
+                1
+                J0 2
+                0 1
+                1 2
+                G0 2
+                0 1
+                1 3
+                """.trimIndent(),
+            )
+            deleteOnExit()
+        }
+
+        val output = captureStdout {
+            assertEquals(0, runCli(arrayOf("--exact", "-p", "1", "-e", "cp", file.absolutePath)))
+        }
+
+        assertTrue("s OPTIMUM FOUND" in output.lines(), output)
+        assertTrue("o 9" in output.lines(), output)
+        assertTrue("v x0=1 x1=2" in output.lines(), output)
+    }
+
+    @Test
+    fun `affine NL leaves should recover a point inside the original absolute bands`() {
+        val file = File.createTempFile("klause-nl", ".nl").apply {
+            writeText(
+                """
+                g3 1 1 0
+                 2 2 1 0 0
+                 0 0
+                 0 0
+                 0 0 0
+                 0 0 0 1
+                 0 1 0 0 0
+                 2 0
+                 0 0
+                 0 0 0 0 0
+                C0
+                n0
+                C1
+                n0
+                O0 0
+                n0
+                r
+                2 1.000000075
+                1 0.999999925
+                b
+                2 0
+                4 0
+                k1
+                2
+                J0 1
+                0 1
+                J1 1
+                0 1
+                """.trimIndent(),
+            )
+            deleteOnExit()
+        }
+
+        val output = captureStdout {
+            assertEquals(0, runCli(arrayOf("-p", "1", "-e", "cp", file.absolutePath)))
+        }
+
+        assertTrue("s OPTIMUM FOUND" in output.lines(), output)
+        assertTrue(output.lines().any { it.startsWith("v x0=") && it.endsWith(" x1=0") }, output)
+    }
+
+    @Test
+    fun `a polynomial NL row and a logical row should share the same source coordinate`() {
+        val file = File.createTempFile("klause-nl", ".nl").apply {
+            writeText(
+                """
+                g3 1 1 0
+                 1 1 0 0 1 1
+                 1 0
+                 0 0
+                 1 0 0
+                 0 0 0 1
+                 0 0 0 0 0
+                 1 0
+                 0 0
+                 0 0 0 0 0
+                C0
+                o5
+                v0
+                n2
+                L0
+                o23
+                v0
+                n1
+                r
+                4 4
+                b
+                0 0 2
+                k0
+                J0 1
+                0 0
+                """.trimIndent(),
+            )
+            deleteOnExit()
+        }
+
+        val output = captureStdout {
+            assertEquals(0, runCli(arrayOf("--exact", "-p", "1", "-e", "cp", file.absolutePath)))
+        }
+
+        assertTrue("s UNSATISFIABLE" in output.lines(), output)
+    }
+
+    @Test
+    fun `an NL complementarity row should enforce its interior equality`() {
+        val file = File.createTempFile("klause-nl", ".nl").apply {
+            writeText(
+                """
+                g3 1 1 0
+                 1 1 0 0 0
+                 0 0 1 0 0 0
+                 0 0
+                 0 0 0
+                 0 0 0 1
+                 0 0 0 0 0
+                 1 0
+                 0 0
+                 0 0 0 0 0
+                C0
+                n-1
+                r
+                5 1 1
+                b
+                2 0
+                k0
+                J0 1
+                0 1
+                """.trimIndent(),
+            )
+            deleteOnExit()
+        }
+
+        val output = captureStdout {
+            assertEquals(0, runCli(arrayOf("--exact", "-p", "1", "-e", "cp", file.absolutePath)))
+        }
+
+        assertTrue("s SATISFIABLE" in output.lines(), output)
+        assertTrue("v x0=1" in output.lines(), output)
+    }
+
+    @Test
+    fun `native NL unboundedness should retain its verdict with a witness`() {
+        val protocol = LinearSourceOutput(format = SourceFormat.AMPL_NL, analytic = true)
+
+        val output = captureStdout {
+            protocol.onSolution("v x0=0", objective = null)
+            protocol.onComplete(Verdict.UNBOUNDED)
+        }
+
+        assertTrue("s UNBOUNDED" in output.lines(), output)
+    }
+
+    @Test
+    fun `a common NL expression should preserve the mixed integer objective`() {
+        val file = File.createTempFile("klause-nl", ".nl").apply {
+            writeText(
+                """
+                g3 1 1 0
+                 2 0 1 0 0
+                 0 1
+                 0 0
+                 0 2 0
+                 0 0 0 1
+                 0 0 0 0 1
+                 0 2
+                 0 0
+                 0 0 1 0 0
+                V2 1 0
+                1 1
+                o5
+                v0
+                n2
+                O0 0
+                v2
+                b
+                4 1.5
+                0 1 3
+                G0 2
+                0 0
+                1 0
+                """.trimIndent(),
+            )
+            deleteOnExit()
+        }
+
+        val output = captureStdout {
+            assertEquals(0, runCli(arrayOf("--exact", "-p", "1", "-e", "cp", file.absolutePath)))
+        }
+
+        assertTrue("s OPTIMUM FOUND" in output.lines(), output)
+        assertTrue("o 3.25" in output.lines(), output)
+        assertTrue(output.lines().any { it == "v x0=3/2 x1=1" || it == "v x0=1.5 x1=1" }, output)
+    }
+}

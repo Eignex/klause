@@ -87,6 +87,21 @@ row in `COLUMNS`. `MpsModel.toProblem` links shared product coordinates to their
 operands through the polynomial theory. The CLI runs quadratic models under
 `--exact` and reports `UNKNOWN` under positive feasibility tolerance.
 
+## Reading AMPL NL files
+
+`AmplNl.parse` captures ASCII NL models. The header partitions
+declaration-order coordinates by type. Bounds come from the variable and row
+bound records, and a row body or objective combines an expression graph with
+its sparse linear terms. Initial guesses, column counts and advisory suffixes
+are read without changing the model. The CLI uses ordinal column names and
+selects the reader by `.nl` or `--format nl`.
+
+Affine sources use the linear source pipeline. Polynomial bodies, logical
+constraints, common expressions and complementarity use the canonical polynomial
+source. Polynomial execution requires zero feasibility tolerance. The CLI uses
+the shared typed optimization results for polynomial objectives. Binary NL,
+unsupported expression operations and unsupported suffixes are input errors.
+
 ## Declared policy
 
 `MpsModel.semantics` captures source defaults and declares `DECIMAL_LITERALS` for a

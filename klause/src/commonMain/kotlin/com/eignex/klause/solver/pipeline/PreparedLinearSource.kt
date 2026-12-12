@@ -177,4 +177,4 @@ private fun Factor.finiteRowSupported(): Boolean = when (this) {
 }
 
 internal val SourceFormat.hasLinearTextTolerance: Boolean
-    get() = this == SourceFormat.MPS || this == SourceFormat.LP
+    get() = this == SourceFormat.MPS || this == SourceFormat.LP || this == SourceFormat.AMPL_NL

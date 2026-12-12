@@ -36,6 +36,9 @@ enum class SourceFormat {
 
     /** Algebraic LP model syntax. */
     LP,
+
+    /** AMPL nonlinear model file syntax. */
+    AMPL_NL,
 }
 
 /** Interpretation of real literals before any numerical execution projection. */

@@ -3064,6 +3064,29 @@ public final class com/eignex/klause/formats/mps/MpsVar {
 	public fun toString ()Ljava/lang/String;
 }
 
+public final class com/eignex/klause/formats/nl/AmplNl {
+	public static final field INSTANCE Lcom/eignex/klause/formats/nl/AmplNl;
+	public final fun parse (Lcom/eignex/util/io/CharSource;Lcom/eignex/klause/ir/SemanticOverrides;)Lcom/eignex/klause/formats/nl/AmplNlModel;
+	public final fun parse (Ljava/lang/String;Lcom/eignex/klause/ir/SemanticOverrides;)Lcom/eignex/klause/formats/nl/AmplNlModel;
+	public static synthetic fun parse$default (Lcom/eignex/klause/formats/nl/AmplNl;Lcom/eignex/util/io/CharSource;Lcom/eignex/klause/ir/SemanticOverrides;ILjava/lang/Object;)Lcom/eignex/klause/formats/nl/AmplNlModel;
+	public static synthetic fun parse$default (Lcom/eignex/klause/formats/nl/AmplNl;Ljava/lang/String;Lcom/eignex/klause/ir/SemanticOverrides;ILjava/lang/Object;)Lcom/eignex/klause/formats/nl/AmplNlModel;
+}
+
+public final class com/eignex/klause/formats/nl/AmplNlFormatException : com/eignex/klause/formats/FormatException {
+	public fun <init> (Ljava/lang/String;)V
+}
+
+public final class com/eignex/klause/formats/nl/AmplNlKt {
+	public static final fun getAmplNlSemantics ()Lcom/eignex/klause/ir/SourceSemantics;
+}
+
+public final class com/eignex/klause/formats/nl/AmplNlModel {
+	public final fun getObjective ()Lcom/eignex/klause/ir/QuadraticObjectiveSpec;
+	public final fun getSense ()Lcom/eignex/klause/ir/ObjectiveSense;
+	public final fun getSource ()Lcom/eignex/klause/ir/SourceSemanticsOwner;
+	public final fun getVariableCount ()I
+}
+
 public final class com/eignex/klause/formats/opb/Opb {
 	public static final field INSTANCE Lcom/eignex/klause/formats/opb/Opb;
 	public final fun parse (Lcom/eignex/util/io/CharSource;)Lcom/eignex/klause/formats/opb/OpbDocument;
@@ -4760,6 +4783,7 @@ public final class com/eignex/klause/ir/SourceBoolId {
 }
 
 public final class com/eignex/klause/ir/SourceFormat : java/lang/Enum {
+	public static final field AMPL_NL Lcom/eignex/klause/ir/SourceFormat;
 	public static final field DIMACS Lcom/eignex/klause/ir/SourceFormat;
 	public static final field FLATZINC Lcom/eignex/klause/ir/SourceFormat;
 	public static final field IR Lcom/eignex/klause/ir/SourceFormat;

@@ -142,6 +142,7 @@ final enum class com.eignex.klause.ir/PolynomialRelation : kotlin/Enum<com.eigne
 }
 
 final enum class com.eignex.klause.ir/SourceFormat : kotlin/Enum<com.eignex.klause.ir/SourceFormat> { // com.eignex.klause.ir/SourceFormat|null[0]
+    enum entry AMPL_NL // com.eignex.klause.ir/SourceFormat.AMPL_NL|null[0]
     enum entry DIMACS // com.eignex.klause.ir/SourceFormat.DIMACS|null[0]
     enum entry FLATZINC // com.eignex.klause.ir/SourceFormat.FLATZINC|null[0]
     enum entry IR // com.eignex.klause.ir/SourceFormat.IR|null[0]
@@ -8931,6 +8932,21 @@ final class com.eignex.klause.formats.mps/MpsVar { // com.eignex.klause.formats.
     final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.formats.mps/MpsVar.equals|equals(kotlin.Any?){}[0]
     final fun hashCode(): kotlin/Int // com.eignex.klause.formats.mps/MpsVar.hashCode|hashCode(){}[0]
     final fun toString(): kotlin/String // com.eignex.klause.formats.mps/MpsVar.toString|toString(){}[0]
+}
+
+final class com.eignex.klause.formats.nl/AmplNlFormatException : com.eignex.klause.formats/FormatException { // com.eignex.klause.formats.nl/AmplNlFormatException|null[0]
+    constructor <init>(kotlin/String) // com.eignex.klause.formats.nl/AmplNlFormatException.<init>|<init>(kotlin.String){}[0]
+}
+
+final class com.eignex.klause.formats.nl/AmplNlModel { // com.eignex.klause.formats.nl/AmplNlModel|null[0]
+    final val objective // com.eignex.klause.formats.nl/AmplNlModel.objective|{}objective[0]
+        final fun <get-objective>(): com.eignex.klause.ir/QuadraticObjectiveSpec? // com.eignex.klause.formats.nl/AmplNlModel.objective.<get-objective>|<get-objective>(){}[0]
+    final val sense // com.eignex.klause.formats.nl/AmplNlModel.sense|{}sense[0]
+        final fun <get-sense>(): com.eignex.klause.ir/ObjectiveSense? // com.eignex.klause.formats.nl/AmplNlModel.sense.<get-sense>|<get-sense>(){}[0]
+    final val source // com.eignex.klause.formats.nl/AmplNlModel.source|{}source[0]
+        final fun <get-source>(): com.eignex.klause.ir/SourceSemanticsOwner // com.eignex.klause.formats.nl/AmplNlModel.source.<get-source>|<get-source>(){}[0]
+    final val variableCount // com.eignex.klause.formats.nl/AmplNlModel.variableCount|{}variableCount[0]
+        final fun <get-variableCount>(): kotlin/Int // com.eignex.klause.formats.nl/AmplNlModel.variableCount.<get-variableCount>|<get-variableCount>(){}[0]
 }
 
 final class com.eignex.klause.formats.opb/OpbDocument { // com.eignex.klause.formats.opb/OpbDocument|null[0]
@@ -19682,6 +19698,11 @@ final object com.eignex.klause.formats.mps/Mps { // com.eignex.klause.formats.mp
     final fun parse(kotlin/String, com.eignex.klause.ir/SemanticOverrides): com.eignex.klause.formats.mps/MpsModel // com.eignex.klause.formats.mps/Mps.parse|parse(kotlin.String;com.eignex.klause.ir.SemanticOverrides){}[0]
 }
 
+final object com.eignex.klause.formats.nl/AmplNl { // com.eignex.klause.formats.nl/AmplNl|null[0]
+    final fun parse(com.eignex.util.io/CharSource, com.eignex.klause.ir/SemanticOverrides = ...): com.eignex.klause.formats.nl/AmplNlModel // com.eignex.klause.formats.nl/AmplNl.parse|parse(com.eignex.util.io.CharSource;com.eignex.klause.ir.SemanticOverrides){}[0]
+    final fun parse(kotlin/String, com.eignex.klause.ir/SemanticOverrides = ...): com.eignex.klause.formats.nl/AmplNlModel // com.eignex.klause.formats.nl/AmplNl.parse|parse(kotlin.String;com.eignex.klause.ir.SemanticOverrides){}[0]
+}
+
 final object com.eignex.klause.formats.opb/Opb { // com.eignex.klause.formats.opb/Opb|null[0]
     final fun parse(com.eignex.util.io/CharSource): com.eignex.klause.formats.opb/OpbDocument // com.eignex.klause.formats.opb/Opb.parse|parse(com.eignex.util.io.CharSource){}[0]
     final fun parse(kotlin/String): com.eignex.klause.formats.opb/OpbDocument // com.eignex.klause.formats.opb/Opb.parse|parse(kotlin.String){}[0]
@@ -19957,6 +19978,8 @@ final val com.eignex.klause.formats.lp/lpSemantics // com.eignex.klause.formats.
     final fun <get-lpSemantics>(): com.eignex.klause.ir/SourceSemantics // com.eignex.klause.formats.lp/lpSemantics.<get-lpSemantics>|<get-lpSemantics>(){}[0]
 final val com.eignex.klause.formats.mps/mpsSemantics // com.eignex.klause.formats.mps/mpsSemantics|{}mpsSemantics[0]
     final fun <get-mpsSemantics>(): com.eignex.klause.ir/SourceSemantics // com.eignex.klause.formats.mps/mpsSemantics.<get-mpsSemantics>|<get-mpsSemantics>(){}[0]
+final val com.eignex.klause.formats.nl/amplNlSemantics // com.eignex.klause.formats.nl/amplNlSemantics|{}amplNlSemantics[0]
+    final fun <get-amplNlSemantics>(): com.eignex.klause.ir/SourceSemantics // com.eignex.klause.formats.nl/amplNlSemantics.<get-amplNlSemantics>|<get-amplNlSemantics>(){}[0]
 final val com.eignex.klause.formats.opb/opbSemantics // com.eignex.klause.formats.opb/opbSemantics|{}opbSemantics[0]
     final fun <get-opbSemantics>(): com.eignex.klause.ir/SourceSemantics // com.eignex.klause.formats.opb/opbSemantics.<get-opbSemantics>|<get-opbSemantics>(){}[0]
 final val com.eignex.klause.formats.smtlib/smtLibSemantics // com.eignex.klause.formats.smtlib/smtLibSemantics|{}smtLibSemantics[0]

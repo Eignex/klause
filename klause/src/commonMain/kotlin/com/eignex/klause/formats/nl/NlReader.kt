@@ -1,0 +1,310 @@
+package com.eignex.klause.formats.nl
+
+import com.eignex.klause.ir.EffectiveSourceSemantics
+import com.eignex.klause.ir.LinearSourceObjective
+import com.eignex.klause.ir.LinearSourceProblem
+import com.eignex.klause.ir.LinearSourceRow
+import com.eignex.klause.ir.LinearSourceTerm
+import com.eignex.klause.ir.LinearSourceVariable
+import com.eignex.klause.ir.ObjectiveSense
+import com.eignex.klause.ir.PolynomialExpression
+import com.eignex.klause.ir.PolynomialRealFormula
+import com.eignex.klause.ir.SemanticRational
+import com.eignex.klause.lowering.PolynomialRealLowering
+import com.eignex.klause.lowering.PolynomialRealLowering.Companion.constant
+import com.eignex.klause.lowering.PolynomialRealLowering.Companion.rational
+import com.eignex.util.numbers.BigFraction
+
+internal class NlReader(private val lines: NlLines, private val semantics: EffectiveSourceSemantics) {
+    private val header = lines.readHeader()
+    private val exact = !semantics.relaxesFeasibility
+    private val bodies = HashMap<Int, PolynomialExpression>()
+    private val logical = HashMap<Int, PolynomialRealFormula>()
+    private val common = HashMap<Int, PolynomialExpression>()
+    private val commonLimit = header.variables + header.commonExpressions
+    private val lowering = PolynomialRealLowering(commonLimit + header.objectives)
+    private val expressions = NlExpressions(lines, exact, commonLimit, lowering, ::isDefined)
+    private val jacobian = HashMap<Int, List<LinearSourceTerm>>()
+    private var gradient: List<LinearSourceTerm>? = null
+    private var variableBounds: List<NlBounds>? = null
+    private var rowBounds: List<NlBounds>? = null
+    private var objectiveSense: ObjectiveSense? = null
+    private var objectiveExpression: PolynomialExpression? = null
+    private var hasColumnCounts = false
+    private var primalGuess = false
+    private var dualGuess = false
+
+    fun read(): AmplNlModel {
+        var record = lines.next()
+        while (record != null) {
+            when (record.tag) {
+                'b' -> {
+                    if (variableBounds != null) record.error("duplicate variable bounds")
+                    variableBounds = bounds(record, header.variables, variable = true)
+                }
+
+                'r' -> {
+                    if (rowBounds != null) record.error("duplicate row bounds")
+                    rowBounds = bounds(record, header.rows, variable = false)
+                }
+
+                'C' -> readBody(record)
+                'O' -> readObjective(record)
+                'J' -> readJacobian(record)
+                'G' -> readGradient(record)
+                'k', 'K' -> readColumnCounts(record)
+                'x', 'd' -> readGuess(record)
+                'S' -> readSuffix(record)
+                'L' -> readLogical(record)
+                'V' -> readCommon(record)
+                'F' -> record.error("unsupported NL '${record.tag}' record")
+                else -> record.error("unknown NL '${record.tag}' record")
+            }
+            record = lines.next()
+        }
+        return capture()
+    }
+
+    private fun capture(): AmplNlModel {
+        val variables = variableBounds ?: if (header.variables == 0) emptyList() else
+            nlFormatError("missing variable bounds")
+        val bounds = rowBounds ?: if (header.rows == 0) emptyList() else
+            nlFormatError("missing row bounds")
+        if (jacobian.values.sumOf { it.size.toLong() } != header.jacobianEntries) {
+            nlFormatError("Jacobian entry count does not match the header")
+        }
+        if (gradient.orEmpty().size.toLong() != header.gradientEntries) {
+            nlFormatError("objective gradient count does not match the header")
+        }
+        val binaryColumns = header.binaryColumns.toSet()
+        val declarations = variables.mapIndexed { index, range ->
+            val lower = range.lower?.semantic()
+            val upper = range.upper?.semantic()
+            if (index in binaryColumns) LinearSourceVariable("x$index", true,
+                maxOf(lower ?: SemanticRational.ZERO, SemanticRational.ZERO),
+                minOf(upper ?: SemanticRational.ONE, SemanticRational.ONE))
+            else LinearSourceVariable("x$index", header.isInteger(index), lower, upper)
+        }
+        validateExpressions()
+        if (!header.affine || bounds.any { it.complementarity != null }) {
+            return capturePolynomial(declarations, bounds)
+        }
+        val rows = bounds.mapIndexed { index, range ->
+            val offset = bodies[index]?.let { requireNotNull(rational(it)) } ?: BigFraction.ZERO
+            LinearSourceRow(jacobian[index].orEmpty(),
+                range.lower?.let { (it - offset).semantic() }, range.upper?.let { (it - offset).semantic() })
+        }
+        val objective = if (header.objectives == 0) null else {
+            val sense = objectiveSense ?: nlFormatError("missing objective definition")
+            val constant = requireNotNull(rational(requireNotNull(objectiveExpression)))
+            LinearSourceObjective(gradient.orEmpty(), constant.semantic(), sense)
+        }
+        return AmplNlModel(LinearSourceProblem(declarations, rows, objective, semantics, binaryColumns),
+            declarations.size, objective = null, sense = objective?.sense)
+    }
+
+    private fun bounds(segment: NlLine, count: Int, variable: Boolean): List<NlBounds> {
+        segment.size(1)
+        if (segment.fields.first().length != 1) segment.error("invalid bounds record")
+        val bounds = ArrayList<NlBounds>()
+        repeat(count) {
+            val bound = lines.read("bound record")
+            val sides = when (bound.fields.first()) {
+                "0" -> {
+                    bound.size(3)
+                    NlBounds(bound.fraction(1, exact), bound.fraction(2, exact))
+                }
+
+                "1", "2", "4" -> {
+                    bound.size(2)
+                    val value = bound.fraction(1, exact)
+                    when (bound.tag) {
+                        '1' -> NlBounds(null, value)
+                        '2' -> NlBounds(value, null)
+                        else -> NlBounds(value, value)
+                    }
+                }
+
+                "3" -> {
+                    bound.size(1)
+                    NlBounds(null, null)
+                }
+
+                "5" -> readComplementarity(bound, variable)
+                else -> bound.error("unknown bound code '${bound.fields.first()}'")
+            }
+            bounds.add(sides)
+        }
+        return bounds
+    }
+
+    private fun capturePolynomial(
+        declarations: List<LinearSourceVariable>,
+        bounds: List<NlBounds>,
+    ): AmplNlModel {
+        val model = NlPolynomialModel(declarations, lowering)
+        common.entries.sortedBy { it.key }.forEach { (index, expression) -> model.define(index, expression) }
+        for ((index, range) in bounds.withIndex()) {
+            val body = combineNlTerms(bodies[index] ?: constant(BigFraction.ZERO), jacobian[index].orEmpty())
+            model.addRow(body, range)
+        }
+        logical.entries.sortedBy { it.key }.forEach { (_, formula) -> model.addLogical(formula) }
+        val objective = objectiveExpression?.let { combineNlTerms(it, gradient.orEmpty()) }
+        return model.finish(objective, objectiveSense, semantics)
+    }
+
+    private fun validateExpressions() {
+        if (logical.size != header.logicalRows) {
+            nlFormatError("logical row count does not match the header")
+        }
+        if (common.size != header.commonExpressions) {
+            nlFormatError("common expression count does not match the header")
+        }
+        if (header.objectives != 0 && objectiveExpression == null) {
+            nlFormatError("missing objective definition")
+        }
+        if (header.affine && (bodies.values.any { rational(it) == null } ||
+                objectiveExpression?.let { rational(it) == null } == true)
+        ) {
+            nlFormatError("nonconstant expression in an affine NL model")
+        }
+    }
+
+    private fun isDefined(coordinate: Int): Boolean = coordinate < header.variables || coordinate in common
+
+    private fun readComplementarity(record: NlLine, variable: Boolean): NlBounds {
+        if (variable) record.error("invalid variable bound code")
+        record.size(3)
+        val flags = record.count(1)
+        if (flags > 3) record.error("invalid complementarity bound flags")
+        val column = record.count(2) - 1
+        if (column !in 0 until header.variables) record.error("invalid complementary variable id")
+        return NlBounds(null, null, NlComplementarity(column, flags and 1 != 0, flags and 2 != 0))
+    }
+
+    private fun readLogical(record: NlLine) {
+        record.size(1)
+        val index = record.recordIndex(header.logicalRows)
+        if (index in logical) record.error("duplicate logical constraint")
+        logical[index] = expressions.condition()
+    }
+
+    private fun readCommon(record: NlLine) {
+        record.size(3)
+        val index = record.recordIndex(commonLimit)
+        if (index < header.variables || index in common) record.error("invalid common expression id")
+        val affine = terms(record.count(1), commonAllowed = true)
+        record.count(2)
+        common[index] = combineNlTerms(expressions.number(), affine)
+    }
+
+    private fun readBody(record: NlLine) {
+        record.size(1)
+        val index = record.recordIndex(header.rows)
+        if (index in bodies) record.error("duplicate constraint body")
+        bodies[index] = expressions.number()
+    }
+
+    private fun readObjective(record: NlLine) {
+        record.size(2)
+        record.recordIndex(header.objectives)
+        if (objectiveSense != null) record.error("duplicate objective")
+        objectiveSense = when (record.count(1)) {
+            0 -> ObjectiveSense.MINIMIZE
+            1 -> ObjectiveSense.MAXIMIZE
+            else -> record.error("invalid objective sense")
+        }
+        objectiveExpression = expressions.number()
+    }
+
+    private fun readJacobian(record: NlLine) {
+        record.size(2)
+        val index = record.recordIndex(header.rows)
+        if (index in jacobian) record.error("duplicate Jacobian row")
+        jacobian[index] = terms(record.count(1))
+    }
+
+    private fun readGradient(record: NlLine) {
+        record.size(2)
+        record.recordIndex(header.objectives)
+        if (gradient != null) record.error("duplicate objective gradient")
+        gradient = terms(record.count(1))
+    }
+
+    private fun terms(count: Int, commonAllowed: Boolean = false): List<LinearSourceTerm> {
+        val result = ArrayList<LinearSourceTerm>()
+        val seen = HashSet<Int>()
+        repeat(count) {
+            val term = lines.read("linear term")
+            term.size(2)
+            val index = term.index(0, if (commonAllowed) commonLimit else header.variables)
+            if (!isDefined(index)) term.error("undefined NL common expression $index")
+            if (!seen.add(index)) term.error("duplicate column in a linear term list")
+            result += LinearSourceTerm(index, term.fraction(1, exact).semantic())
+        }
+        return result
+    }
+
+    private fun readColumnCounts(record: NlLine) {
+        record.size(1)
+        if (hasColumnCounts) record.error("duplicate Jacobian column counts")
+        hasColumnCounts = true
+        val count = record.fields.first().substring(1).toIntOrNull()
+        if (count != header.variables - 1 || count < 0) record.error("invalid Jacobian column count")
+        repeat(count) {
+            val size = lines.read("Jacobian column size")
+            size.size(1)
+            size.count(0)
+        }
+    }
+
+    private fun readGuess(record: NlLine) {
+        record.size(1)
+        val primal = record.tag == 'x'
+        if (if (primal) primalGuess else dualGuess) record.error("duplicate initial guess block")
+        if (primal) primalGuess = true else dualGuess = true
+        val limit = if (primal) header.variables else header.rows
+        val count = record.fields.first().substring(1).toIntOrNull()?.takeIf { it in 0..limit }
+            ?: record.error("invalid number of initial guesses")
+        repeat(count) {
+            val guess = lines.read("initial guess")
+            guess.size(2)
+            guess.index(0, limit)
+            guess.fraction(1, exact)
+        }
+    }
+
+    private fun readSuffix(record: NlLine) {
+        record.size(3)
+        val name = record.fields[2]
+        if (name !in ADVISORY_SUFFIXES) record.error("NL suffix '$name' is unsupported")
+        val kind = record.fields.first().substring(1).toIntOrNull()?.takeIf { it in 0..7 }
+            ?: record.error("invalid suffix kind")
+        val limit = when (kind and 3) {
+            0 -> header.variables
+            1 -> header.rows
+            2 -> header.objectives
+            else -> 1
+        }
+        repeat(record.count(1)) {
+            val entry = lines.read("suffix value")
+            entry.size(2)
+            entry.index(0, limit)
+            entry.fraction(1, exact)
+        }
+    }
+}
+
+internal data class NlBounds(
+    val lower: BigFraction?,
+    val upper: BigFraction?,
+    val complementarity: NlComplementarity? = null,
+)
+
+internal data class NlComplementarity(val column: Int, val lower: Boolean, val upper: Boolean)
+
+private fun BigFraction.semantic(): SemanticRational = SemanticRational.of(num, den)
+
+private val ADVISORY_SUFFIXES = setOf("priority", "direction", "sstatus")
+
+private fun nlFormatError(message: String): Nothing = throw AmplNlFormatException(message)

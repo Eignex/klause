@@ -81,7 +81,7 @@ class PreparedSourceInvocation internal constructor(
     internal val usesNumericalOpenLinear: Boolean get() {
         val semantics = source.semantics.effective
         return semantics.feasibilityTolerance?.isExact == false && !request.linearToleranceEnvelope &&
-            (semantics.format == SourceFormat.MPS || semantics.format == SourceFormat.LP ||
+            (semantics.format.hasLinearTextTolerance ||
                 semantics.format == SourceFormat.FLATZINC)
     }
 
