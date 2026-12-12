@@ -22,7 +22,7 @@ internal class SelectorSliceTrace(
             row.coefficient(91).toString() != "26010"
         ) return false
         observedBoundary = true
-        val suppress = false
+        val suppress = true
         record("row-intervention") {
             "suppress=$suppress bound=${row.bound} learnedLevel=${learned.backjumpLevel} " +
                 "fallbackLevel=${learned.fallbackClause.backjumpLevel} terms=${row.variables.size}"
