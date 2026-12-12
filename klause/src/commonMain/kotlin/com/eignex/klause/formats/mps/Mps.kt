@@ -135,7 +135,9 @@ object Mps {
                 Section.BOUNDS -> readBounds(fields, varByName, keepDecimals)
 
                 Section.INDICATORS -> readIndicators(fields, rowByName, varByName)
-                Section.SOS -> checkNotNull(orderedSets).read(fields, varByName::containsKey) {
+                Section.SOS -> checkNotNull(orderedSets).read(
+                    fields, rawLine.indexOfFirst { !it.isWhitespace() }, varByName::containsKey,
+                ) {
                     parseNum(it, "SOS weight", keepDecimals = true).fraction
                 }
 

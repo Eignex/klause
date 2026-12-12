@@ -7,6 +7,7 @@ import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.LinearSourceExtension
 import com.eignex.klause.ir.SemanticRational
+import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 
@@ -24,17 +25,18 @@ internal fun LinearSourceExtension.lower(
     columns: IntArray,
     factors: MutableList<Factor>,
     nextSelector: () -> Int,
+    tolerance: LinearExtensionTolerance,
     stop: ExecutionControl,
 ): Boolean = when (this) {
-    is LinearSourceExtension.OrderedSet -> lowerOrderedSet(columns, factors, nextSelector, stop)
+    is LinearSourceExtension.OrderedSet -> lowerOrderedSet(columns, factors, nextSelector, tolerance, stop)
     is LinearSourceExtension.SemiRange -> {
         stop.charge(1L)
         if (stop()) false else {
             val selector = nextSelector()
             val term = columns[column]
-            factors += enabledBound(selector, false, term, LinearOp.EQ, SemanticRational.ZERO)
-            lower?.let { factors += enabledBound(selector, true, term, LinearOp.GE, it) }
-            upper?.let { factors += enabledBound(selector, true, term, LinearOp.LE, it) }
+            factors.addInactiveBound(selector, term, tolerance.absolute)
+            lower?.let { factors += enabledBound(selector, true, term, LinearOp.GE, tolerance.shift(it, upper = false)) }
+            upper?.let { factors += enabledBound(selector, true, term, LinearOp.LE, tolerance.shift(it, upper = true)) }
             true
         }
     }
@@ -44,6 +46,7 @@ private fun LinearSourceExtension.OrderedSet.lowerOrderedSet(
     terms: IntArray,
     factors: MutableList<Factor>,
     nextSelector: () -> Int,
+    tolerance: LinearExtensionTolerance,
     stop: ExecutionControl,
 ): Boolean {
     if (selectors == 0) return true
@@ -64,7 +67,7 @@ private fun LinearSourceExtension.OrderedSet.lowerOrderedSet(
             factors += Linear(intArrayOf(1, 1, -1), intArrayOf(chosen[position - 1], chosen[position], it),
                 LinearOp.EQ, 0)
         }
-        factors += enabledBound(active, false, terms[column], LinearOp.EQ, SemanticRational.ZERO)
+        factors.addInactiveBound(active, terms[column], tolerance.absolute)
     }
     return true
 }
@@ -74,6 +77,30 @@ private fun enabledBound(
     whenOne: Boolean,
     term: Int,
     op: LinearOp,
-    bound: SemanticRational,
+    bound: BigFraction,
 ): LinearIndicator = LinearIndicator(selector, whenOne,
-    ExactLinear.of(intArrayOf(term), listOf(BigFraction.ONE), op, BigFraction.of(bound.numerator, bound.denominator)))
+    ExactLinear.of(intArrayOf(term), listOf(BigFraction.ONE), op, bound))
+
+private fun MutableList<Factor>.addInactiveBound(selector: Int, term: Int, slack: BigFraction) {
+    if (slack.isZero) {
+        add(enabledBound(selector, false, term, LinearOp.EQ, BigFraction.ZERO))
+    } else {
+        add(enabledBound(selector, false, term, LinearOp.GE, slack.negated()))
+        add(enabledBound(selector, false, term, LinearOp.LE, slack))
+    }
+}
+
+internal class LinearExtensionTolerance(tolerance: SourceTolerance?) {
+    val absolute: BigFraction = tolerance?.absolute?.fraction() ?: BigFraction.ZERO
+    private val relative: BigFraction = tolerance?.relative?.fraction() ?: BigFraction.ZERO
+
+    // A guarded branch can enter exact integer propagation before the float engine reads its row.
+    fun shift(bound: SemanticRational, upper: Boolean): BigFraction {
+        val value = bound.fraction()
+        val relativeSlack = relative * if (value.signum() < 0) value.negated() else value
+        val slack = if (relativeSlack > absolute) relativeSlack else absolute
+        return if (upper) value + slack else value - slack
+    }
+}
+
+private fun SemanticRational.fraction(): BigFraction = BigFraction.of(numerator, denominator)

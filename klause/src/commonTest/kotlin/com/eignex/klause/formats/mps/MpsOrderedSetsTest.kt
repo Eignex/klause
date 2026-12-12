@@ -31,4 +31,27 @@ class MpsOrderedSetsTest {
         assertNull(source.checkMpsWitness(listOf(assertNotNull(BigFraction.ofDouble(2.5)))))
         assertNotNull(source.checkMpsWitness(listOf(BigFraction.ofLong(2))))
     }
+
+    @Test
+    fun `a fixed position SOS header should start its own set even with a numeric label`() {
+        val source = assertNotNull(Mps.parse(
+            """
+            NAME SOS
+            ROWS
+             N OBJ
+            COLUMNS
+                A OBJ 0
+                B OBJ 0
+                S1 OBJ 0
+            SOS
+             S1 FIRST
+                A 1
+             S1 4
+                B 1
+            ENDATA
+            """.trimIndent(),
+        ).toLinearSourceProblem())
+
+        assertNotNull(source.checkMpsWitness(listOf(BigFraction.ONE, BigFraction.ONE, BigFraction.ZERO)))
+    }
 }

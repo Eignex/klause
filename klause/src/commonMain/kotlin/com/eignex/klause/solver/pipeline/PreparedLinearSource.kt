@@ -64,7 +64,9 @@ internal fun prepareLinearSource(
         require(semantics.format == SourceFormat.MPS && tolerance != null) {
             "linear tolerance envelopes require an MPS source"
         }
-        require(source.extensions.isEmpty()) { "linear tolerance envelopes require a source without ordered sets or semi-ranges" }
+        require(source.extensions.isEmpty()) {
+            "linear tolerance envelopes require a source without ordered sets or semi-ranges"
+        }
         source.absoluteToleranceEnvelope(stop) ?: return interrupted()
     } else null
     val numerical = tolerance?.isExact == false

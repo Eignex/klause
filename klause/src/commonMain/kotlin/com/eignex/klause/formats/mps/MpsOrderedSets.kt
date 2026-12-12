@@ -14,13 +14,15 @@ internal class MpsOrderedSets {
     private var adjacentPair = false
     private val members = ArrayList<Pair<String, BigFraction>>()
 
-    fun read(fields: List<String>, columnExists: (String) -> Boolean, weight: (String) -> BigFraction) {
+    fun read(fields: List<String>, offset: Int, columnExists: (String) -> Boolean, weight: (String) -> BigFraction) {
         if (fields.size != 2) mpsError("SOS records require a type and set name, or a column and weight")
         val (first, second) = fields
         val type = first.uppercase()
         val readsAsMember = name != null && columnExists(first) &&
             second.replace('D', 'E').replace('d', 'e').toDoubleOrNull() != null
-        if ((type == "S1" || type == "S2") && !readsAsMember) {
+        val typeToken = type == "S1" || type == "S2"
+        if (typeToken && readsAsMember && offset in 2..3) mpsError("ambiguous SOS record for '$first'")
+        if (typeToken && (!readsAsMember || offset == 1)) {
             finishSet()
             name = second
             adjacentPair = type == "S2"

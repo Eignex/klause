@@ -62,10 +62,39 @@ class MipOrderedSetModeTest {
         }
 
         val output = captureStdout {
-            assertEquals(0, runCli(arrayOf("-p", "1", "-e", "cp", file.absolutePath)))
+            assertEquals(0, runCli(arrayOf("--exact", "-p", "1", "-e", "cp", file.absolutePath)))
         }
 
         assertTrue("s OPTIMUM FOUND" in output.lines(), output)
         assertTrue("v x=2" in output.lines(), output)
+    }
+
+    @Test
+    fun `a numerical semi integer should apply active bound slack before rounding`() {
+        val file = File.createTempFile("klause-semi", ".mps").apply {
+            writeText(
+                """
+                NAME SEMI
+                ROWS
+                 E FIXED
+                COLUMNS
+                   X FIXED 1
+                RHS
+                   RHS FIXED 1
+                BOUNDS
+                 LO BND X 1.00000001
+                 SI BND X 4
+                ENDATA
+                """.trimIndent(),
+            )
+            deleteOnExit()
+        }
+
+        val output = captureStdout {
+            assertEquals(0, runCli(arrayOf("-p", "1", "-e", "cp", file.absolutePath)))
+        }
+
+        assertTrue("s SATISFIABLE" in output.lines(), output)
+        assertTrue("v X=1" in output.lines(), output)
     }
 }
