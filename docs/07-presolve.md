@@ -83,7 +83,9 @@ It partitions Boolean and closed integer columns by the factors that read their 
 A block containing a majority of both the active factors and the active columns leaves
 the solve to ordinary search. Shared fixed values are copied at the root,
 and the best feasible points from budgeted LP-backed component searches are stitched in
-prepared coordinates. The reconstructed objective includes fixed and isolated columns
+prepared coordinates. With active Booleans, the stage finds a point in every component
+before it resumes any child to improve its objective. The child searches close before
+the parent starts. The reconstructed objective includes fixed and isolated columns
 once. The prepared factors and the captured source both check the complete point
 before it enters the ordinary incumbent pool. Child LP solves use the source's
 arithmetic mode. Preparation, child search and checking spend a slice of the presolve
