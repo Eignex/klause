@@ -206,10 +206,11 @@ internal fun forwardFeasibilityCrashBasis(
     var work = 0L
     var candidates = 0
     var selected = 0
+    var passes = 0
     var limited = false
 
     fun result(basis: Basis? = null, decline: CrashBasisDecline? = null) = CrashBasisAttempt(
-        basis, CrashBasisMetrics(work, candidates, selected, 1, decline),
+        basis, CrashBasisMetrics(work, candidates, selected, passes, decline),
     )
 
     fun charge(units: Long): Boolean {
@@ -272,74 +273,87 @@ internal fun forwardFeasibilityCrashBasis(
     fun violated(row: Int, value: Double): Boolean =
         value < lower[row] - tolerance || value > upper[row] + tolerance
 
-    columns@ for (column in order) {
-        if (!eligible[column]) continue
-        if (cancellation()) return result(decline = CrashBasisDecline.CANCELLED)
-        val start = columnPointers[column]
-        val end = columnPointers[column + 1]
-        val degree = end - start
-        if (!charge(2L * degree + 1L)) break
-        var largest = 0.0
-        var originalViolations = 0
-        for (entry in start until end) {
-            val row = rows[entry]
-            if (locked[row]) continue@columns
-            largest = maxOf(largest, abs(values[entry]))
-            if (violated(row, projected[row])) originalViolations++
-        }
-        if (originalViolations == 0 || largest == 0.0 || !largest.isFinite()) continue
-        val columnLower = if (model.hasFiniteLower(column)) view.lowerD(column) else Double.NEGATIVE_INFINITY
-        val columnUpper = if (model.hasFiniteUpper(column)) view.upperD(column) else Double.POSITIVE_INFINITY
-        var bestRow = -1
-        var bestGain = 0
-        var bestMagnitude = 0.0
-        var bestDelta = 0.0
-        var bestUpper = false
-        moves@ for (entry in start until end) {
-            val row = rows[entry]
-            val current = projected[row]
-            if (!violated(row, current)) continue
-            val value = values[entry]
-            val magnitude = abs(value)
-            if (magnitude / largest < MIN_CRASH_PIVOT_RATIO) continue
-            val upperSide = current > upper[row] + tolerance
-            val endpoint = if (upperSide) upper[row] else lower[row]
-            val delta = (current - endpoint) / value
-            val basic = structuralSeat[column] + delta
-            if (!basic.isFinite() || basic < columnLower - tolerance || basic > columnUpper + tolerance) continue
-            if (!charge(2L * degree + 1L)) break@columns
-            var gain = originalViolations
-            for (affected in start until end) {
-                val affectedRow = rows[affected]
-                val next = projected[affectedRow] - values[affected] * delta
-                if (!next.isFinite()) continue@moves
-                if (violated(affectedRow, next)) gain--
+    var firstDeclinedAt: Int
+    do {
+        if (!charge(order.size.toLong())) break
+        passes++
+        firstDeclinedAt = Int.MAX_VALUE
+        columns@ for (column in order) {
+            if (!eligible[column] || status[column] == VarStatus.BASIC) continue
+            if (cancellation()) return result(decline = CrashBasisDecline.CANCELLED)
+            val start = columnPointers[column]
+            val end = columnPointers[column + 1]
+            val degree = end - start
+            if (!charge(2L * degree + 1L)) break
+            var largest = 0.0
+            var originalViolations = 0
+            for (entry in start until end) {
+                val row = rows[entry]
+                if (locked[row]) continue@columns
+                largest = maxOf(largest, abs(values[entry]))
+                if (violated(row, projected[row])) originalViolations++
             }
-            if (gain > bestGain || (gain > 0 && gain == bestGain && magnitude > bestMagnitude)) {
-                bestRow = row
-                bestGain = gain
-                bestMagnitude = magnitude
-                bestDelta = delta
-                bestUpper = upperSide
+            if (largest == 0.0 || !largest.isFinite()) continue
+            if (originalViolations == 0) {
+                firstDeclinedAt = minOf(firstDeclinedAt, selected)
+                continue
             }
+            val columnLower = if (model.hasFiniteLower(column)) view.lowerD(column) else Double.NEGATIVE_INFINITY
+            val columnUpper = if (model.hasFiniteUpper(column)) view.upperD(column) else Double.POSITIVE_INFINITY
+            var bestRow = -1
+            var bestGain = 0
+            var bestMagnitude = 0.0
+            var bestDelta = 0.0
+            var bestUpper = false
+            moves@ for (entry in start until end) {
+                val row = rows[entry]
+                val current = projected[row]
+                if (!violated(row, current)) continue
+                val value = values[entry]
+                val magnitude = abs(value)
+                if (magnitude / largest < MIN_CRASH_PIVOT_RATIO) continue
+                val upperSide = current > upper[row] + tolerance
+                val endpoint = if (upperSide) upper[row] else lower[row]
+                val delta = (current - endpoint) / value
+                val basic = structuralSeat[column] + delta
+                if (!basic.isFinite() || basic < columnLower - tolerance || basic > columnUpper + tolerance) continue
+                if (!charge(2L * degree + 1L)) break@columns
+                var gain = originalViolations
+                for (affected in start until end) {
+                    val affectedRow = rows[affected]
+                    val next = projected[affectedRow] - values[affected] * delta
+                    if (!next.isFinite()) continue@moves
+                    if (violated(affectedRow, next)) gain--
+                }
+                if (gain > bestGain || (gain > 0 && gain == bestGain && magnitude > bestMagnitude)) {
+                    bestRow = row
+                    bestGain = gain
+                    bestMagnitude = magnitude
+                    bestDelta = delta
+                    bestUpper = upperSide
+                }
+            }
+            if (bestRow < 0) {
+                firstDeclinedAt = minOf(firstDeclinedAt, selected)
+                continue
+            }
+            if (!charge(3L * degree + 1L)) break
+            addColumn(projected, -bestDelta, column)
+            for (entry in start until end) {
+                if (!projected[rows[entry]].isFinite()) return result(decline = CrashBasisDecline.NO_STRUCTURAL_BASIS)
+            }
+            locked[bestRow] = true
+            headings[bestRow] = column
+            status[column] = VarStatus.BASIC
+            val logical = model.slackCol(bestRow)
+            status[logical] = when {
+                model.fixed(logical) -> VarStatus.FIXED
+                bestUpper -> VarStatus.AT_UPPER
+                else -> VarStatus.AT_LOWER
+            }
+            selected++
         }
-        if (bestRow < 0) continue
-        if (!charge(3L * degree + 1L)) break
-        addColumn(projected, -bestDelta, column)
-        for (entry in start until end) {
-            if (!projected[rows[entry]].isFinite()) return result(decline = CrashBasisDecline.NO_STRUCTURAL_BASIS)
-        }
-        locked[bestRow] = true
-        headings[bestRow] = column
-        status[column] = VarStatus.BASIC
-        val logical = model.slackCol(bestRow)
-        status[logical] = when {
-            model.fixed(logical) -> VarStatus.FIXED
-            bestUpper -> VarStatus.AT_UPPER
-            else -> VarStatus.AT_LOWER
-        }
-        selected++
-    }
+    } while (!limited && selected > firstDeclinedAt)
     if (cancellation()) return result(decline = CrashBasisDecline.CANCELLED)
     if (selected == 0) {
         val decline = if (limited) CrashBasisDecline.RESOURCE_LIMIT else CrashBasisDecline.NO_STRUCTURAL_BASIS
