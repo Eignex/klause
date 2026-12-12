@@ -13,7 +13,6 @@ import com.eignex.klause.lp.engine.LpProjectionMeter
 import com.eignex.klause.lp.engine.LpProjectionStop
 import com.eignex.klause.lp.engine.LpScalingView
 import com.eignex.klause.lp.engine.LpSolvePhase
-import com.eignex.klause.lp.engine.ReconstructionLimits
 import com.eignex.klause.lp.engine.SimplexSolveControl
 import com.eignex.klause.lp.engine.acceptNullable
 import com.eignex.klause.lp.engine.certifyLpBoundOnly
@@ -24,20 +23,15 @@ import com.eignex.klause.lp.engine.reconstructCertificate
 import com.eignex.klause.solver.result.LpRoute
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
+import com.eignex.util.numbers.CheckedLongOverflowException
 import com.eignex.util.numbers.saturatedAdd
 
 internal class IndependentRootLp(
     val result: FloatLpResult?,
     val exactLower: BigFraction?,
     val floatLower: Double?,
-    private val work: Long,
-    private val pivots: Int,
-) {
-    fun remainingWork(limit: Long): Long = if (limit == 0L) 0L else (limit - work).coerceAtLeast(1L)
-
-    fun remainingPivots(model: LpModel, limit: Int): Int =
-        (rootPivotLimit(model, limit) - pivots).coerceAtLeast(1)
-}
+    val remaining: LpFloatAllowance?,
+)
 
 internal fun LpEngine.tryIndependentRootLp(
     model: LpModel,
@@ -46,17 +40,19 @@ internal fun LpEngine.tryIndependentRootLp(
     pivotLimit: Int,
     harvest: Boolean = false,
 ): IndependentRootLp? {
-    if (params.lpPlan.componentOwnership || problem.numRealVars != 0 || problem.intBounds.hasOpenSides ||
+    if (retainedRootEnabled || problem.numRealVars != 0 || problem.intBounds.hasOpenSides ||
         (!numericalDeductions && problem.semantics.relaxesFeasibility)
     ) return null
     val entries = (model.doubleView?.colPtr ?: model.csc.colPtr)[model.n]
     if (componentReuseInspection(model.n, model.m, entries) != null) return null
+    val allowance = LpFloatAllowance(workLimit, rootPivotLimit(model, pivotLimit))
+    if (allowance.iterations < 2) return null
     val containingWork = rootPumpRemainingWork() ?: return null
     // Keep an ordinary solve available if admission, a child solve or the parent check declines.
     val offer = minOf(containingWork, workLimit.takeIf { it > 0L } ?: containingWork,
         cancellation.admission?.quotaAvailable ?: containingWork) / 2L
     if (offer <= model.extent() * LpNodeOverhead.BUILD || cancellation()) return null
-    return IndependentRootQuery(this, model, cancellation, offer, rootPivotLimit(model, pivotLimit) / 2, harvest).run()
+    return IndependentRootQuery(this, model, cancellation, offer, allowance, harvest).run()
 }
 
 private class IndependentRootQuery(
@@ -64,7 +60,7 @@ private class IndependentRootQuery(
     private val model: LpModel,
     private val token: ExecutionControl,
     private val offer: Long,
-    private val pivotLimit: Int,
+    private val allowance: LpFloatAllowance,
     private val harvest: Boolean,
 ) {
     private val projection = LpProjectionMeter(
@@ -80,13 +76,17 @@ private class IndependentRootQuery(
     private var initialScaling = 0L
 
     fun run(): IndependentRootLp {
-        val timer = LpPhaseTimer(engine.sink.lp.certificationObserver(LpRoute.ROOT), LpSolvePhase.INDEPENDENT_ROOT_QUERY)
+        val timer =
+            LpPhaseTimer(engine.sink.lp.certificationObserver(LpRoute.ROOT), LpSolvePhase.INDEPENDENT_ROOT_QUERY)
         try {
             val point = prepare()?.use(::solve)
             val checked = point?.let(::check)
             if (point != null && checked == null) outcome = "CHECK_DECLINED"
             return IndependentRootLp(point.takeIf { checked != null }, checked?.exactLower, checked?.floatLower,
-                spent, pivots)
+                remainingAllowance())
+        } catch (_: CheckedLongOverflowException) {
+            outcome = "SCALAR_WIDTH"
+            return IndependentRootLp(null, null, null, remainingAllowance())
         } finally {
             val purpose = if (harvest) "HARVEST" else "SEARCH"
             timer.finish("${purpose}_$outcome", spent, pivots, children)
@@ -135,11 +135,16 @@ private class IndependentRootQuery(
             outcome = "PREPARATION_STOP"
             return null
         }
-        component.queryAllowance = LpFloatAllowance(limit, pivotLimit.coerceAtLeast(1))
+        component.queryAllowance = LpFloatAllowance(limit, allowance.iterations / 2)
         return try {
-            component.solve()?.takeIf { it.optimal && component.lastMetrics.workOps <= limit && !token() }.also {
-                outcome = if (it != null) "OPTIMAL" else component.lastTermination?.name ?: "INCOMPLETE"
+            val point = component.solve()
+            outcome = when {
+                token() -> "CANCELLED"
+                component.lastMetrics.workOps > limit -> "WORK"
+                point?.optimal == true -> "OPTIMAL"
+                else -> component.lastTermination?.name ?: "INCOMPLETE"
             }
+            point.takeIf { outcome == "OPTIMAL" }
         } finally {
             val metrics = component.lastMetrics
             pivots = metrics.pivots
@@ -161,7 +166,7 @@ private class IndependentRootQuery(
         }
 
         val policy = engine.solveContext.certificationPolicy
-        val defaults = ReconstructionLimits()
+        val defaults = engine.solveContext.reconstructionLimits
         val limits = defaults.copy(maxWork = minOf(defaults.maxWork, workLimit))
         val checked = if (harvest) {
             // A complete float candidate alone cannot replace a harvest feasibility check under exact semantics.
@@ -171,12 +176,16 @@ private class IndependentRootQuery(
         }
         charge(checked.metrics.work)
         if (token() || (harvest && policy.acceptNullable(LpCertifier.EXACT_POINT, checked.witness) == null)) return null
-        val bound = when {
-            !harvest -> checked.bound
-            checked.boundUsesBasis -> policy.acceptNullable(LpCertifier.EXACT_BASIS, checked.bound)
-            else -> policy.acceptNullable(LpCertifier.RATIONAL, checked.bound)
-        }
+        val rational = if (harvest) policy.acceptNullable(LpCertifier.RATIONAL, checked.bound) else checked.bound
+        val bound = if (harvest && checked.boundUsesBasis) {
+            policy.acceptNullable(LpCertifier.EXACT_BASIS, rational)
+        } else rational
         return IndependentRootCheck(exactLower = bound?.value).takeIf { harvest || it.exactLower != null }
+    }
+
+    private fun remainingAllowance(): LpFloatAllowance? {
+        if ((allowance.work > 0L && spent >= allowance.work) || pivots >= allowance.iterations) return null
+        return LpFloatAllowance(if (allowance.work == 0L) 0L else allowance.work - spent, allowance.iterations - pivots)
     }
 
     private fun charge(work: Long) {

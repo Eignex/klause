@@ -243,14 +243,6 @@ private fun LpEngine.widestFirst(n: Int, minimumSpan: Long): List<Int> {
     return (0 until n).filter { width[it] > minimumSpan }.sortedByDescending { width[it] }
 }
 
-// A root already Unsat under propagation is left to the bake's own report.
-internal fun LpEngine.rootInfeasible(token: ExecutionControl): Boolean {
-    if (lpRelaxer == null || token()) return false
-    val s = PropagationSession(problem)
-    if (s.isUnsatAtRoot) return false
-    return pruneNode(s, Double.POSITIVE_INFINITY, -1, true)
-}
-
 // Built from the declared domains, so it skips the O(span) bake a PropagationSession runs on construction.
 internal fun LpEngine.rootLpInfeasibleNoBake(token: ExecutionControl): Boolean {
     val relaxer = lpRelaxer ?: return false
