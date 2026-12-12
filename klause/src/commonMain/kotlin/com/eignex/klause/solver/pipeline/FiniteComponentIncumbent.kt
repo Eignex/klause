@@ -244,7 +244,8 @@ internal class FiniteComponentIncumbent(
     private fun coverAndImprove(split: Partition, width: Int, token: ExecutionControl): List<BlockPoint>? {
         token.charge(3L * split.blocks.size)
         if (token()) return null
-        val nodes = NodeBudget(nodeAllowance)
+        val nodes = callerNodes?.trackedChild(nodeAllowance) ?: NodeBudget(nodeAllowance)
+        val decisionLedger = callerNodes ?: nodes
         val handles = ArrayList<OpenBlock>(split.blocks.size)
         var primaryFailure: Throwable? = null
         try {
@@ -260,7 +261,8 @@ internal class FiniteComponentIncumbent(
                 val search = openSearch(block.model, objective, childNodes, token)
                 val child = OpenBlock(block, objective, childNodes, search)
                 handles.add(child)
-                runBlock(child, work, decisions, token or ExecutionControl { child.point != null }, token)
+                val firstPoint = token or ExecutionControl { child.point != null }
+                runBlock(child, work, decisions, firstPoint, token, decisionLedger)
                 if (child.point == null) return null
                 completed++
             }
@@ -272,7 +274,7 @@ internal class FiniteComponentIncumbent(
                 val work = remainingSearchWork(polish, remaining)
                 val decisions = nodes.decisionsLeft() / remaining
                 if (work <= 0L || decisions <= 0L || polish()) break
-                runBlock(child, work, decisions, polish, token)
+                runBlock(child, work, decisions, polish, token, decisionLedger)
             }
             return handles.map { BlockPoint(it.block, it.objective, checkNotNull(it.point)) }
         } catch (failure: Throwable) {
@@ -300,15 +302,18 @@ internal class FiniteComponentIncumbent(
         decisions: Long,
         stop: ExecutionControl,
         token: ExecutionControl,
+        decisionLedger: NodeBudget,
     ) {
         val beforeWork = child.search.work
         val beforeNodes = child.nodes.spent
+        val beforeChargedNodes = decisionLedger.spent
         val sliceStop = stop or ExecutionControl { child.nodes.spent - beforeNodes >= decisions }
         try {
             val terminal = child.search.runSlice(sliceStop, Long.MAX_VALUE, work) { child.point = it.sample }
             terminal?.assignment?.let { child.point = it }
         } finally {
-            debitSearch((child.search.work - beforeWork).coerceAtLeast(0L), child.nodes.spent - beforeNodes, token)
+            token.charge(saturatedMul((child.search.work - beforeWork).coerceAtLeast(0L), LP_WORK_PER_NODE))
+            usedNodes += decisionLedger.spent - beforeChargedNodes
         }
     }
 

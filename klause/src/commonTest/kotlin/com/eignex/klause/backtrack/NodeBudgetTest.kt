@@ -125,6 +125,18 @@ class NodeBudgetTest {
     }
 
     @Test
+    fun `fractional move prices should carry across bounded descendants`() {
+        val budget = NodeBudget(10L)
+        budget.spendMoves(1L)
+        val stage = budget.trackedChild(3L)
+
+        repeat(3) { stage.trackedChild().spendMoves(1L) }
+
+        assertTrue(stage.exhausted())
+        assertEquals(5L, budget.spent)
+    }
+
+    @Test
     fun `remaining instructions should include every move covered by the integer charge`() {
         for (limit in 1L..9L) {
             val budget = NodeBudget(limit)
