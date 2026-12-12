@@ -42,6 +42,7 @@ internal class SharedClausePool(
     internal val reclamationWork: Long = DEFAULT_RECLAMATION_WORK,
     internal val reclamationScratchEntries: Int = DEFAULT_RECLAMATION_SCRATCH,
     private val booleanOnly: Boolean = false,
+    internal val satDonorTrace: SatDonorTrace? = null,
 ) {
     private var store = Store(0, booleanOnly)
     private var generation = 0
@@ -92,6 +93,7 @@ internal class SharedClausePool(
         try {
             budget.checkpoint()
             for (c in batch) {
+                satDonorTrace?.offered(c.key, origin)
                 budget.step()
                 if (booleanOnly && c.atomQuads.isNotEmpty()) {
                     declined++
@@ -104,8 +106,10 @@ internal class SharedClausePool(
                     continue
                 }
                 if (store.size == store.capacity) grow(budget)
-                if (store.append(c, isGlobal, origin, budget, softLimitBytes ?: Long.MAX_VALUE)) published++
-                else declined++
+                if (store.append(c, isGlobal, origin, budget, softLimitBytes ?: Long.MAX_VALUE)) {
+                    published++
+                    satDonorTrace?.appended(c.key, origin, cursorOf(generation, store.size))
+                } else declined++
             }
             budget.checkpoint()
         } catch (_: Stopped) {
@@ -511,6 +515,8 @@ internal class PoolClauseExchange(
             meter?.clauseCount("drainPreparationDeclined", 1L)
             return@metered
         }
+        val donorTrace = pool.satDonorTrace?.takeIf { origin == 0 }
+        donorTrace?.beginDrain(cursor, drained.cursor, session.work)
         cursor = drained.cursor
         var imported = 0
         var duplicates = 0
@@ -528,6 +534,7 @@ internal class PoolClauseExchange(
                 imported++
             }
             if (admitted == false) duplicates++
+            donorTrace?.scanned(c.key, drained.origins[i], admitted)
         }
         meter?.clauseCount("inspected", drained.clauses.size.toLong())
         meter?.clauseCount("translatedLiterals", literalVisits)

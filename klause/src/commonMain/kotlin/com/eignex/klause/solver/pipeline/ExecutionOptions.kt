@@ -653,6 +653,9 @@ class ExecutionOption<T> private constructor(internal val id: String, private va
         internal val portfolioPublications: ExecutionOption<String> =
             ExecutionOption("portfolio-publications", ValueKind.STRING)
 
+        internal val satDonorKeys: ExecutionOption<String> =
+            ExecutionOption("diagnostic-sat-donor-keys", ValueKind.STRING)
+
         /** The `reseed-stale-threshold` execution setting. */
         val reseedStaleThreshold: ExecutionOption<Int> = ExecutionOption("reseed-stale-threshold", ValueKind.INT)
 
@@ -710,7 +713,7 @@ class ExecutionOption<T> private constructor(internal val id: String, private va
                 portfolioProgress,
                 phaseRetention, portfolioReward, portfolioProofShare, portfolioProofWorkers, portfolioLpStart,
                 booleanProofTasks,
-                portfolioProbes, portfolioPublications, reseedStaleThreshold,
+                portfolioProbes, portfolioPublications, satDonorKeys, reseedStaleThreshold,
                 lsResiduals, lsPhaseTimes, backtrackArmsByLabel,
             ).associateBy { it.id }
         }

@@ -691,6 +691,13 @@ internal fun buildPortfolioScenario(
     val maxSliceWork = p[ExecutionOption.sliceMaxWork]
     val sliceGrowth = p[ExecutionOption.sliceGrowth]
     val diagnosticWorkLimit = p[ExecutionOption.portfolioWork]
+    val satDonorKeys = p[ExecutionOption.satDonorKeys]?.split(',')?.map { value ->
+        value.toLongOrNull() ?: pipelineConfigError("diagnostic-sat-donor-keys requires signed integer keys")
+    }.orEmpty()
+    if (satDonorKeys.isNotEmpty() &&
+        (cores != 1 || kind != Kind.COP || diagnosticWorkLimit != null || satDonorKeys.size != 7 ||
+            satDonorKeys.distinct().size != 7)
+    ) pipelineConfigError("diagnostic-sat-donor-keys requires seven distinct keys and elapsed single-core optimization")
     val rootMaintenance = p[ExecutionOption.rootMaintenance] ?: true
     val sharingMemory = p[ExecutionOption.sharingMemory] ?: false
     val sharingMemoryBytes = p[ExecutionOption.sharingMemoryBytes]
@@ -773,6 +780,7 @@ internal fun buildPortfolioScenario(
         maxSliceWork = effectiveMaxSliceWork,
         sliceGrowth = sliceGrowth ?: 1.5,
         diagnosticWorkLimit = diagnosticWorkLimit,
+        satDonorKeys = satDonorKeys,
         sharingMemory = sharingMemory,
         sharingMemoryBytes = sharingMemoryBytes,
         sharingMemoryWork = sharingMemoryWork,

@@ -1,0 +1,192 @@
+package com.eignex.klause.portfolio
+
+import com.eignex.klause.solver.search.SearchBranchAttemptObserver
+import com.eignex.klause.solver.search.SearchContext
+import com.eignex.klause.solver.search.SearchDecision
+
+// Single-lane observation of the first portable keys in the archived SAT receipt.
+internal class SatDonorTrace(private val keys: LongArray) : SearchBranchAttemptObserver {
+    private val entries = Array(keys.size) { Entry() }
+    private val slices = ArrayList<Slice>(SLICE_LIMIT)
+    private val drains = ArrayList<Drain>(DRAIN_LIMIT)
+    private var activeSlice: Slice? = null
+    private var activeDrain: Drain? = null
+    private var segment = -1L
+    private var order = 0L
+    private var commits = 0L
+    private var branchHash = 1L
+    private var checkpointHash = 0L
+    private var checkpointOrder = -1L
+    private var droppedDrains = 0L
+
+    fun begin(segment: Long, receiver: Boolean, grant: Long, work: Long) {
+        this.segment = segment
+        if (!receiver || slices.size == SLICE_LIMIT) return
+        val slice = Slice(segment, grant, work, commits, branchHash)
+        slices.add(slice)
+        activeSlice = slice
+    }
+
+    fun finish(work: Long, offeredMillis: Long?) {
+        activeSlice?.let { slice ->
+            slice.end = work
+            slice.millis = offeredMillis ?: -1L
+            slice.endCommits = commits
+            slice.endHash = branchHash
+        }
+        activeSlice = null
+        activeDrain = null
+        segment = -1L
+    }
+
+    fun offered(key: Long, origin: Int) {
+        val index = keys.indexOf(key)
+        if (index < 0) return
+        val entry = entries[index]
+        if (entry.offer == null) entry.offer = Point(segment, ++order, origin)
+        if (origin == DONOR && entry.selectorOffer == null) entry.selectorOffer = Point(segment, ++order, origin)
+    }
+
+    fun appended(key: Long, origin: Int, endCursor: Long) {
+        val index = keys.indexOf(key)
+        if (index < 0) return
+        val entry = entries[index]
+        if (entry.append == null) {
+            entry.append = Point(segment, ++order, origin)
+            entry.endCursor = endCursor
+        }
+    }
+
+    fun beginDrain(from: Long, to: Long, sessionWork: Long) {
+        activeDrain = null
+        if (activeSlice == null) return
+        if (drains.size == DRAIN_LIMIT) {
+            droppedDrains++
+            return
+        }
+        val drain = Drain(++order, slices.size, from, to, sessionWork, commits, branchHash)
+        drains.add(drain)
+        activeDrain = drain
+    }
+
+    fun scanned(key: Long, origin: Int, admission: Boolean?) {
+        val drain = activeDrain ?: return
+        val index = keys.indexOf(key)
+        if (index < 0) return
+        val mark = 1L shl index
+        if (admission == true) drain.delivered = drain.delivered or mark
+        if (admission == false) drain.duplicate = drain.duplicate or mark
+        if (admission == null) drain.declined = drain.declined or mark
+        if (origin == DONOR) drain.fromSelector = drain.fromSelector or mark
+    }
+
+    override fun onAttempt(decision: SearchDecision, context: SearchContext) = Unit
+
+    override fun onCommit(decision: SearchDecision, decisionLevel: Int) {
+        if (activeSlice == null) return
+        commits++
+        val prefix = mix(branchHash, decisionLevel.toLong())
+        branchHash = when (decision) {
+            is SearchDecision.Bool -> mix(mix(prefix, 0), decision.literal.toLong())
+            is SearchDecision.IntAtMost -> mix(mix(mix(prefix, 1), decision.variable.toLong()), decision.upper)
+            is SearchDecision.IntAtLeast -> mix(mix(mix(prefix, 2), decision.variable.toLong()), decision.lower)
+            is SearchDecision.IntEqual -> mix(mix(mix(prefix, 3), decision.variable.toLong()), decision.value)
+            is SearchDecision.Theory -> mix(prefix, 4)
+        }
+        if (commits == ARCHIVED_COMMITS) {
+            checkpointHash = branchHash
+            checkpointOrder = ++order
+        }
+    }
+
+    fun stats(): Map<String, Long> {
+        if (slices.isEmpty()) return emptyMap()
+        return buildMap {
+            put("satDonorSlices", slices.size.toLong())
+            put("satDonorDrains", drains.size.toLong())
+            put("satDonorDroppedDrains", droppedDrains)
+            put("satDonorCheckpointHash", checkpointHash)
+            put("satDonorCheckpointOrder", checkpointOrder)
+            for ((index, entry) in entries.withIndex()) {
+                val key = "satDonorKey$index"
+                put(key, keys[index])
+                put(key + "EndCursor", entry.endCursor)
+                entry.offer?.let { point -> recordPoint(key + "Offer", point) }
+                entry.selectorOffer?.let { point -> recordPoint(key + "SelectorOffer", point) }
+                entry.append?.let { point -> recordPoint(key + "Append", point) }
+            }
+            for ((index, slice) in slices.withIndex()) {
+                val key = "satDonorSlice${index + 1}"
+                put(key + "Segment", slice.segment)
+                put(key + "Grant", slice.grant)
+                put(key + "Before", slice.before)
+                put(key + "End", slice.end)
+                put(key + "Millis", slice.millis)
+                put(key + "Commits", slice.commits)
+                put(key + "Hash", slice.hash)
+                put(key + "EndCommits", slice.endCommits)
+                put(key + "EndHash", slice.endHash)
+            }
+            for ((index, drain) in drains.withIndex()) {
+                val key = "satDonorDrain$index"
+                put(key + "Order", drain.order)
+                put(key + "Slice", drain.slice.toLong())
+                put(key + "Before", drain.from)
+                put(key + "After", drain.to)
+                put(key + "SessionWork", drain.sessionWork)
+                put(key + "Commits", drain.commits)
+                put(key + "Hash", drain.hash)
+                put(key + "Delivered", drain.delivered)
+                put(key + "Duplicate", drain.duplicate)
+                put(key + "Declined", drain.declined)
+                put(key + "FromSelector", drain.fromSelector)
+            }
+        }
+    }
+
+    private fun MutableMap<String, Long>.recordPoint(key: String, point: Point) {
+        put(key + "Segment", point.segment)
+        put(key + "Order", point.order)
+        put(key + "Origin", point.origin.toLong())
+    }
+
+    private fun mix(hash: Long, value: Long): Long = (hash xor value) * 1_099_511_628_211L
+
+    private class Entry {
+        var offer: Point? = null
+        var selectorOffer: Point? = null
+        var append: Point? = null
+        var endCursor = -1L
+    }
+
+    private class Point(val segment: Long, val order: Long, val origin: Int)
+
+    private class Slice(val segment: Long, val grant: Long, val before: Long, val commits: Long, val hash: Long) {
+        var end = -1L
+        var millis = -1L
+        var endCommits = -1L
+        var endHash = 0L
+    }
+
+    private class Drain(
+        val order: Long,
+        val slice: Int,
+        val from: Long,
+        val to: Long,
+        val sessionWork: Long,
+        val commits: Long,
+        val hash: Long,
+    ) {
+        var delivered = 0L
+        var duplicate = 0L
+        var declined = 0L
+        var fromSelector = 0L
+    }
+
+    private companion object {
+        const val DONOR = 5
+        const val SLICE_LIMIT = 3
+        const val DRAIN_LIMIT = 24
+        const val ARCHIVED_COMMITS = 817L
+    }
+}

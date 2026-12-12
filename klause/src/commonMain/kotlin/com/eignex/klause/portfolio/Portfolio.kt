@@ -577,6 +577,12 @@ class Portfolio(
             val evaluationStarted = runTimeSource.markNow()
             val arm = claim.arm
             val worker = workers[arm]
+            val donorTrace = worker.sharedPools?.clauses?.satDonorTrace
+            if (donorTrace != null) {
+                val receiver = arm == 0 && worker.label == "bt/${BacktrackArm.SatOptimized.label}" &&
+                    claim.selectedPhase == PortfolioPhase.FEASIBILITY
+                donorTrace.begin(claim.segment, receiver, claim.handleNodes, run.handles[arm]?.work ?: 0L)
+            }
             claim.hadIncumbent = incumbent.current() != null
             val opening = run.handles[arm] == null
             val armToken = segmentToken(worker, run.token, claim)
@@ -675,6 +681,7 @@ class Portfolio(
             if (failure is UnsoundnessException) claim.fault = failure.message
             (terminal as? MinimizeResult.WithSample)?.let { accept(claim, it) }
             check(claim)
+            donorTrace?.finish(handle?.work ?: -1L, offeredMillis)
             val bounded = handle as? GapBoundedSearch
             // Facts any arm learned after a gap prune reach its peers, so every proof is read below the least gap
             // floor of the run.
@@ -849,7 +856,11 @@ class Portfolio(
                 }
             }
         }
-        val stats = run.folded()
+        val folded = run.folded()
+        val donorTraceStats = workers.first().sharedPools?.clauses?.satDonorTrace?.stats().orEmpty()
+        val stats = if (donorTraceStats.isEmpty()) folded else {
+            folded.copy(search = folded.search.copy(learning = folded.search.learning + donorTraceStats))
+        }
         unbounded?.let { return it.copy(stats = stats) }
         // ExecutionControl or retirement stopped a still-open search: keep the incumbent (BestFound) or report Unknown.
         val reason = when {
