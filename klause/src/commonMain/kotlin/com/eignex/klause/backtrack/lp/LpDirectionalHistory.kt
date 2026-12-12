@@ -19,6 +19,8 @@ internal class LpDirectionalHistory(
         var previousStamp = 0L
         var latestScope: Any? = null
         var previousScope: Any? = null
+        var origin = 0
+        var previousOrigin = 0
 
         fun saw(scope: Any): Boolean =
             (count > 0 && latestScope === scope) || (count >= RELIABILITY && previousScope === scope)
@@ -34,6 +36,7 @@ internal class LpDirectionalHistory(
             latest = previous
             latestScope = previousScope
             stamp = previousStamp
+            origin = previousOrigin
             count = 1
             previousScope = null
         }
@@ -77,6 +80,16 @@ internal class LpDirectionalHistory(
     val retainedEntries: Int get() = gains.size + parentCount
 
     val parentBound: Double get() = objective
+
+    val traceVisit: Long get() = stamp
+
+    fun traceEvidence(variable: VarRef): String {
+        val samples = gains[variable] ?: return "-"
+        fun direction(side: Direction): String =
+            "${side.count}:${side.previousStamp},${side.previousOrigin},${side.previous},${side.previousScope?.hashCode()};" +
+                "${side.stamp},${side.origin},${side.latest},${side.latestScope?.hashCode()}"
+        return "down=${direction(samples.down)} up=${direction(samples.up)}"
+    }
 
     val hasReliableHistory: Boolean get() = reliableStamp >= 0L && stamp - reliableStamp <= maxAge
 
@@ -154,17 +167,19 @@ internal class LpDirectionalHistory(
         return projectedScore(history.down.latest, history.up.latest, value)
     }
 
-    fun recordProbe(variable: VarRef, point: Double, up: Boolean, bound: Double, scope: Any) {
+    fun recordProbe(variable: VarRef, point: Double, up: Boolean, bound: Double, scope: Any, opening: Boolean = false) {
         if (pointScope !== scope || !point.isFinite()) return
         val fraction = point - floor(point)
         val distance = if (up) 1.0 - fraction else fraction
         if (distance <= DISTANCE_TOL || distance >= 1.0 - DISTANCE_TOL) return
         val gain = (bound - objective) / distance
         if (!gain.isFinite() || gain < 0.0) return
-        recordGain(variable, up, gain, scope, probe = true)
+        recordGain(variable, up, gain, scope, probe = true, opening = opening)
     }
 
-    private fun recordGain(variable: VarRef, up: Boolean, normalized: Double, scope: Any?, probe: Boolean) {
+    private fun recordGain(
+        variable: VarRef, up: Boolean, normalized: Double, scope: Any?, probe: Boolean, opening: Boolean = false,
+    ) {
         val history = gains.getOrPut(variable) { Gains(variable) }
         expire(history.down)
         expire(history.up)
@@ -175,6 +190,8 @@ internal class LpDirectionalHistory(
         }
         direction.previousScope = direction.latestScope
         direction.latestScope = scope
+        direction.previousOrigin = direction.origin
+        direction.origin = if (opening) 2 else if (probe) 1 else 0
         direction.previous = direction.latest
         direction.previousStamp = direction.stamp
         direction.latest = normalized
