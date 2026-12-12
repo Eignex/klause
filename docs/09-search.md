@@ -495,6 +495,10 @@ checked direction is compared with the corresponding direction of the
 preceding paid pair. The check can skip a repeated one-direction query
 and leave the allowance available for a distinct parent. Identical parents
 contribute only the earlier observation and keep the ordinary order.
+The next bilateral offer can instead validate the missing direction if
+the original variable is still fractional at a certified distinct parent
+in the same scope. The replacement spends within both the current offer
+and the unused allowance of the skipped query.
 
 The ordinary variable supplies the reference score when both directions are
 reliable. An open candidate can replace it when its checked directional history

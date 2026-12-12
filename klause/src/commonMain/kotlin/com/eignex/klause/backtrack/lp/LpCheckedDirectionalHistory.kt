@@ -24,6 +24,7 @@ internal class LpCheckedDirectionalHistory(
     private class PaidTransition(
         val previous: PaidParent, val latest: PaidParent, val directions: LpProbeDirections, val remainingWork: Long,
     )
+    private class Replacement(val parent: PaidParent, val direction: LpProbeDirections, val allowance: Long)
 
     private val history = LpDirectionalHistory(::report, charge = charge)
     private var scope: LpRelaxation? = null
@@ -32,6 +33,7 @@ internal class LpCheckedDirectionalHistory(
     private var initializedParent: Any? = null
     private var paidParent: PaidParent? = null
     private var paidTransition: PaidTransition? = null
+    private var replacement: Replacement? = null
     private var probeWork = 0L
     private var probesRetired = false
     private var variableProbeAttempted = false
@@ -66,6 +68,7 @@ internal class LpCheckedDirectionalHistory(
             history.clear(report = previous != null)
             paidParent = null
             paidTransition = null
+            replacement = null
             scope = relaxation
             scopeCutoff = cutoff
         }
@@ -215,8 +218,9 @@ internal class LpCheckedDirectionalHistory(
 
     fun order(
         engine: LpEngine, variable: VarRef, value: Double, alternatives: List<SearchDecision>,
+        valueAt: (VarRef) -> Double,
     ): List<SearchDecision> {
-        val ordered = orderChildren(engine, variable, value, alternatives)
+        val ordered = orderChildren(engine, variable, value, alternatives, valueAt)
         if (proposedVariable == variable && ordered.isNotEmpty()) expectedVariableAlternatives = ordered
         proposedVariable = null
         return ordered
@@ -224,6 +228,7 @@ internal class LpCheckedDirectionalHistory(
 
     private fun orderChildren(
         engine: LpEngine, variable: VarRef, value: Double, alternatives: List<SearchDecision>,
+        valueAt: (VarRef) -> Double,
     ): List<SearchDecision> {
         val current = point ?: return alternatives
         if (alternatives.size != 2 || !value.isFinite() || engine.params.cancellation() ||
@@ -237,7 +242,7 @@ internal class LpCheckedDirectionalHistory(
         val secondIsUp = side(variable, second, split) ?: return alternatives
         if (firstIsUp == secondIsUp) return alternatives
         if (!probesRetired && current === optimalPoint && !history.estimate(variable, value).isFinite()) {
-            initialize(engine, current, variable, value)
+            initialize(engine, current, variable, value, valueAt = valueAt)
         }
         if (!history.hasValueHistory || !engine.ownsCheckedBranchPoint(current.model) ||
             engine.params.cancellation()
@@ -250,6 +255,7 @@ internal class LpCheckedDirectionalHistory(
             probesRetired = true
             paidParent = null
             paidTransition = null
+            replacement = null
             report("PROBES_RETIRED")
         }
         if (duplicate) return alternatives
@@ -274,6 +280,7 @@ internal class LpCheckedDirectionalHistory(
 
     private fun initialize(
         engine: LpEngine, current: LpRelaxation, variable: VarRef, value: Double, retainDeductions: Boolean = true,
+        valueAt: ((VarRef) -> Double)? = null,
     ) {
         val state = current.model.exactState ?: return
         val anchor = state.boundSnapshotIdentity
@@ -310,10 +317,20 @@ internal class LpCheckedDirectionalHistory(
         ) {
             val comparisonAllowance = minOf(allowance, probeAllowance(engine))
             val cancellation = engine.params.cancellation or ExecutionControl { engine.lpWorkAllowanceSpent() }
-            if (sameEffectiveParent(priorPaid.model, state.model, comparisonAllowance, cancellation) && !cancellation()) {
+            if (sameEffectiveParent(priorPaid.model, state.model, comparisonAllowance, cancellation) == true &&
+                !cancellation()
+            ) {
+                replacement = Replacement(priorPaid, missing, allowance - (probeWork - beforeComparison))
                 report("PROBE_REPEATED_EFFECTIVE_PARENT_" + missing.name)
                 return
             }
+        }
+        val request = replacement
+        if (valueAt != null && missing == LpProbeDirections.BOTH && request != null &&
+            request.parent.variable != variable
+        ) {
+            replacement = null
+            if (replaceDirection(engine, current, request, allowance, valueAt)) return
         }
         val remaining = allowance - (probeWork - beforeComparison)
         if (remaining < MIN_WORK || engine.params.cancellation()) return
@@ -346,6 +363,54 @@ internal class LpCheckedDirectionalHistory(
         if (missing == LpProbeDirections.BOTH) paidParent = latest
     }
 
+    private fun replaceDirection(
+        engine: LpEngine, current: LpRelaxation, request: Replacement, allowance: Long, valueAt: (VarRef) -> Double,
+    ): Boolean {
+        val state = current.model.exactState ?: return false
+        val anchor = state.boundSnapshotIdentity
+        val target = request.parent.variable
+        val up = request.direction == LpProbeDirections.UP
+        if (!history.hasRecentDirection(target, up, request.parent.anchor) ||
+            !history.needsProbe(target, up, anchor) || history.needsProbe(target, !up, anchor)
+        ) return false
+        val funded = minOf(allowance, request.allowance, probeAllowance(engine))
+        if (funded < MIN_WORK + TARGET_WORK) return false
+        charge(TARGET_WORK)
+        probeWork += TARGET_WORK
+        val value = valueAt(target)
+        val split = floor(value)
+        val fraction = value - split
+        if (!value.isFinite() || minOf(fraction, 1.0 - fraction) <= 1e-6 ||
+            (target is VarRef.Bool && value !in 0.0..1.0)
+        ) {
+            report("REPLACEMENT_NO_FRACTIONAL_POINT")
+            return false
+        }
+        val column = when (target) {
+            is VarRef.Bool -> current.boolColOf.getOrElse(target.varId) { -1 }
+            is VarRef.IntVar -> current.intColOf.getOrElse(target.varId) { -1 }
+        }
+        if (column < 0) return false
+        val stop = engine.params.cancellation or ExecutionControl { engine.lpWorkAllowanceSpent() }
+        val beforeComparison = probeWork
+        val distinct = sameEffectiveParent(request.parent.model, state.model, funded - TARGET_WORK - MIN_WORK, stop)
+        val budget = funded - TARGET_WORK - (probeWork - beforeComparison)
+        if (distinct != false || budget < MIN_WORK || stop()) {
+            report("REPLACEMENT_NO_DISTINCT_PARENT")
+            return false
+        }
+        report("REPLACEMENT_OFFER_" + request.direction.name)
+        val bounds = engine.checkNumericalBranch(
+            current.model, column, split.toLong(), budget, request.direction, retainDeductions = false,
+        ) { metrics -> probeWork += metrics.work }
+        val bound = if (up) bounds?.up else bounds?.down
+        if (bound != null && engine.ownsCheckedBranchPoint(current.model) && !engine.params.cancellation()) {
+            history.recordProbe(target, value, up, bound, anchor)
+            report("REPLACEMENT_CHECKED_" + request.direction.name)
+        }
+        return true
+    }
+
     private fun discardRepeatedPaidEvidence(
         engine: LpEngine, current: LpRelaxation, variable: VarRef,
     ): Boolean {
@@ -357,7 +422,7 @@ internal class LpCheckedDirectionalHistory(
         if (!adjacentBound(pair.previous.bound, pair.latest.bound)) return false
         val allowance = minOf(pair.remainingWork, probeAllowance(engine))
         val cancellation = engine.params.cancellation or ExecutionControl { engine.lpWorkAllowanceSpent() }
-        if (!sameEffectiveParent(pair.previous.model, pair.latest.model, allowance, cancellation)) return false
+        if (sameEffectiveParent(pair.previous.model, pair.latest.model, allowance, cancellation) != true) return false
         if (cancellation() ||
             !history.discardDuplicatePair(variable, pair.previous.anchor, pair.latest.anchor, pair.directions)
         ) {
@@ -375,12 +440,16 @@ internal class LpCheckedDirectionalHistory(
 
     private fun sameEffectiveParent(
         previous: ExactLpModel, model: ExactLpModel, allowance: Long, cancellation: ExecutionControl,
-    ): Boolean {
+    ): Boolean? {
         if (previous === model) return true
-        if (previous.numVars != model.numVars || BOUND_CHECK_WORK * model.numVars > allowance) return false
+        if (previous.numVars != model.numVars || BOUND_CHECK_WORK * model.numVars > allowance) return null
         var work = 0L
+        var complete = true
         val equal = (0 until model.numVars).all { index ->
-            if (index % 128 == 0 && cancellation()) return@all false
+            if (index % 128 == 0 && cancellation()) {
+                complete = false
+                return@all false
+            }
             val before = previous.column(index)
             val after = model.column(index)
             work += BOUND_CHECK_WORK
@@ -389,14 +458,17 @@ internal class LpCheckedDirectionalHistory(
                 compareWork(before.bounds.lower?.number, after.bounds.lower?.number) +
                 compareWork(before.bounds.upper?.number, after.bounds.upper?.number)
             val reserved = BOUND_CHECK_WORK * (model.numVars - 1 - index)
-            if (comparing + reserved > allowance - work) return@all false
+            if (comparing + reserved > allowance - work) {
+                complete = false
+                return@all false
+            }
             work += comparing
             before.origin == after.origin &&
                 sameSide(before.bounds.lower, after.bounds.lower) && sameSide(before.bounds.upper, after.bounds.upper)
         }
         charge(work)
         probeWork += work
-        return equal
+        return equal.takeIf { complete }
     }
 
     private fun sameSide(before: ExactLpSide?, after: ExactLpSide?): Boolean =
@@ -433,6 +505,7 @@ internal class LpCheckedDirectionalHistory(
         initializedParent = null
         paidParent = null
         paidTransition = null
+        replacement = null
         variableCensusParent = null
         expectedFirst = null
         proposedVariable = null
