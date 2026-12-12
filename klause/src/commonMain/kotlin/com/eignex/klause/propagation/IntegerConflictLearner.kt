@@ -8,7 +8,7 @@ import com.eignex.util.numbers.CheckedLongOverflowException
 import com.eignex.util.numbers.abs
 import com.eignex.util.numbers.compareTo
 
-private const val REUSE_ROUNDED_REASONS = true
+private const val REUSE_ROUNDED_REASONS = false
 
 internal class IntegerConflictLearner(private val state: PropagationState) {
     private val budget = ArithmeticLearningBudget(state)
