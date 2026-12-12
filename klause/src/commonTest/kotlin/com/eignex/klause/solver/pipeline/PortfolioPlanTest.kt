@@ -23,6 +23,27 @@ import kotlin.test.assertTrue
 
 class PortfolioPlanTest {
     @Test
+    fun `portfolio planning should carry the internal replay input`() {
+        val replay = "[1285,330,3]"
+        val request = PortfolioPlanRequest(
+            engine = FiniteEngine.MIXED,
+            optimize = true,
+            cores = 1,
+            executionOptions = ExecutionOptions.parse(listOf("diagnostic-sat-clause-replay=$replay")),
+            randomSeed = 3L,
+            defaultArms = 6,
+            lpCeiling = LpConfig.AUTO,
+            zeroObjectivePricing = LpZeroObjectivePricing.MIN_BOUND_SUPPORT,
+            nodeBudget = null,
+            annotationArm = null,
+        )
+
+        val plan = assertIs<PortfolioPlan.Execute>(FinitePipeline.planPortfolio(request))
+
+        assertEquals(replay, plan.satClauseReplayInput)
+    }
+
+    @Test
     fun `root maintenance policy should resolve without editing backtrack recipes`() {
         for (requested in listOf(null, false, true)) {
             val settings = requested?.let { listOf("root-maintenance=$it") }.orEmpty()
