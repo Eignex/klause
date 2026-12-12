@@ -25,6 +25,49 @@ import kotlin.test.assertTrue
 
 class LpHintsTest {
     @Test
+    fun `a skipped numerical point combines empty bookkeeping charges`() {
+        val builder = LpBuilder()
+        builder.addVar(0, 10, cost = 1L)
+        val trail = LpBoundTrail(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
+        val relaxation = LpRelaxation(assertNotNull(trail.state.ownerWorkingModel()), intArrayOf(0),
+            booleanArrayOf(false), 0L, intArrayOf(0), IntArray(0))
+        val charges = ArrayList<Long>()
+        val hints = LpHints(1, 0, numericalCheckedHistory = true, charge = { charges.add(it) })
+        hints.beginNode(0, 100.0)
+        hints.recordNumericalObjectiveBound(relaxation, 10.0)
+        hints.beginNode(0, 100.0)
+        charges.clear()
+
+        hints.branch(VarRef.IntVar(0))
+        hints.commit(SearchDecision.IntAtMost(0, 2), 1)
+
+        assertEquals(listOf(9L, 9L), charges)
+    }
+
+    @Test
+    fun `numerical fallback charges trimming an empty tracked range`() {
+        val builder = LpBuilder()
+        builder.addVar(0, 10, cost = 1L)
+        val trail = LpBoundTrail(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
+        val relaxation = LpRelaxation(assertNotNull(trail.state.ownerWorkingModel()), intArrayOf(0),
+            booleanArrayOf(false), 0L, intArrayOf(0), IntArray(0))
+        val variable = VarRef.IntVar(0)
+        var work = 0L
+        val hints = LpHints(1, 0, numericalCheckedHistory = true, charge = { work += it })
+        hints.beginNode(3, 100.0)
+        hints.record(relaxation, doubleArrayOf(2.75), DoubleArray(0))
+        hints.recordNumericalObjectiveBound(relaxation, 10.0)
+        hints.branch(variable)
+        hints.commit(SearchDecision.IntAtMost(0, 2), 2)
+        hints.beginNode(0, 100.0)
+        val before = work
+
+        hints.branch(variable)
+
+        assertEquals(11L, work - before)
+    }
+
+    @Test
     fun `cancellation discards a reliable variable commitment`() {
         val builder = LpBuilder()
         builder.addVar(0, 10, cost = 1L)

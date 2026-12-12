@@ -61,6 +61,11 @@ internal class LpDirectionalHistory(
 
     val retainedEntries: Int get() = gains.size + parentCount
 
+    // Trimming can still visit empty slots in the retained depth range.
+    val hasBranchState: Boolean get() = parentLimit > 0 || pending != null
+
+    fun chargeEmptyBranch() = charge(BRANCH_WORK + TRIM_LOOKUP_WORK)
+
     val hasReliableHistory: Boolean get() = reliableStamp >= 0L && stamp - reliableStamp <= maxAge
 
     val hasValueHistory: Boolean get() = valueStamp >= 0L && stamp - valueStamp <= maxAge
@@ -196,7 +201,7 @@ internal class LpDirectionalHistory(
     }
 
     fun branch(variable: VarRef, value: Double) {
-        charge(8L)
+        charge(BRANCH_WORK)
         trimParents(depth)
         if (depth !in 0 until MAX_DEPTH || !objective.isFinite() || !value.isFinite()) return
         val fraction = value - floor(value)
@@ -211,7 +216,7 @@ internal class LpDirectionalHistory(
     }
 
     private fun trimParents(firstRemoved: Int) {
-        charge(1L)
+        charge(TRIM_LOOKUP_WORK)
         if (firstRemoved >= parentLimit) return
         val records = parents ?: return
         val start = firstRemoved.coerceAtLeast(0)
@@ -226,7 +231,7 @@ internal class LpDirectionalHistory(
     }
 
     fun commit(decision: SearchDecision, level: Int) {
-        charge(8L)
+        charge(BRANCH_WORK)
         trimParents(level)
         pending = null
         val parent = parents?.getOrNull(level - 1) ?: return
@@ -342,6 +347,8 @@ internal class LpDirectionalHistory(
     }
 
     private companion object {
+        const val BRANCH_WORK = 8L
+        const val TRIM_LOOKUP_WORK = 1L
         const val MAX_DEPTH = 128
         const val MAX_CANDIDATES = 8192
         const val RELIABILITY = 2
