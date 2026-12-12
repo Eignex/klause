@@ -10,6 +10,7 @@ import com.eignex.klause.propagation.boundAt
 import com.eignex.klause.propagation.boundEstablishment
 import com.eignex.klause.propagation.boundEstablishmentLevel
 import com.eignex.klause.propagation.lazyReasonSlots
+import com.eignex.klause.propagation.timeRetainedRowReason
 import com.eignex.klause.propagation.withLinearBoundReasonScratch
 import com.eignex.klause.util.linearRowExtrema
 import com.eignex.util.arrays.argsortByIntKey
@@ -669,16 +670,18 @@ private fun tightenLinearTerms(
 
         lazy -> linearLazyReason(state, factorId, i, useLo, budget, extraLit, includeExtraLit)
 
-        else -> collectLinearLiftedAntecedents(
-            state,
-            coeffs,
-            vars,
-            useLo = useLo,
-            slack = budget,
-            excludeIdx = i,
-            extraLit = extraLit,
-            includeExtraLit = includeExtraLit,
-        )
+        else -> state.timeRetainedRowReason {
+            collectLinearLiftedAntecedents(
+                state,
+                coeffs,
+                vars,
+                useLo = useLo,
+                slack = budget,
+                excludeIdx = i,
+                extraLit = extraLit,
+                includeExtraLit = includeExtraLit,
+            )
+        }
     }
     fun loReason(i: Int, budget: Long) = reason(i, useLo = true, budget)
     fun hiReason(i: Int, budget: Long) = reason(i, useLo = false, budget)
