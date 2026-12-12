@@ -31,9 +31,12 @@ internal object CoverColumnDominance {
             return true
         }
 
-        fun beginComparisons() {
+        fun beginComparisons(): Boolean {
             remaining = minOf(MAX_COMPARE_WORK, entries * COMPARE_WORK_PER_ENTRY)
+            return scan.check()
         }
+
+        fun check(): Boolean = scan.check()
 
         // A scan stopped by its reservation never polled the stop, which is what records the interruption.
         override fun close() {
@@ -43,17 +46,27 @@ internal object CoverColumnDominance {
     }
 
     private class Column {
-        val clauses = IntArrayList()
+        var clauseCount = 0
         var signature = 0L
         var anchor = -1
     }
 
-    fun pins(problem: Problem, costs: Map<Int, Long>, cancellation: ExecutionControl): List<Factor> {
+    fun pins(
+        problem: Problem,
+        costs: Map<Int, Long>,
+        cancellation: ExecutionControl,
+        occurrenceIndex: (() -> PresolveOccurrenceIndex?)? = null,
+    ): List<Factor> {
         if (costs.isEmpty() || problem.numBoolVars > MAX_COLUMNS || cancellation()) return emptyList()
-        return Work(cancellation).use { work -> pins(problem, costs, work) }
+        return Work(cancellation).use { work -> pins(problem, costs, work, occurrenceIndex) }
     }
 
-    private fun pins(problem: Problem, costs: Map<Int, Long>, work: Work): List<Factor> {
+    private fun pins(
+        problem: Problem,
+        costs: Map<Int, Long>,
+        work: Work,
+        occurrenceIndex: (() -> PresolveOccurrenceIndex?)?,
+    ): List<Factor> {
         var hasPositiveCost = false
         for (cost in costs.values) {
             if (!work.visit()) return emptyList()
@@ -63,6 +76,15 @@ internal object CoverColumnDominance {
             }
         }
         if (!hasPositiveCost) return emptyList()
+        val occurrences = if (occurrenceIndex == null) {
+            null
+        } else {
+            if (!work.check()) return emptyList()
+            occurrenceIndex() ?: return emptyList()
+        }
+        val cachedReaders = occurrences?.booleanReaders()
+        val readers = cachedReaders ?: occurrences?.newBooleanReaders()
+            ?: BooleanPresolveReaders(problem.factors.asList(), problem.numBoolVars)
         val eligible = BooleanArray(problem.numBoolVars) { true }
         val columns = arrayOfNulls<Column>(problem.numBoolVars)
         val root = (problem as? BakedProblem)?.rootDeductions as? PropagationResult.Implied
@@ -70,9 +92,9 @@ internal object CoverColumnDominance {
             if (!work.visit()) return emptyList()
             if (root?.boolValueOrNull(v) != null) eligible[v] = false
         }
-        for (i in problem.factors.indices) {
+        for (i in 0 until readers.slotCount) {
             if (!work.visit()) return emptyList()
-            val factor = problem.factors[i]
+            val factor = readers.factor(i) ?: continue
             val clause = factor as? Clause
             var cover = clause != null && clause.literals.size > 1
             if (clause != null) {
@@ -81,46 +103,43 @@ internal object CoverColumnDominance {
                     if (!Lit.isPositive(lit) || Lit.variable(lit) >= eligible.size) cover = false
                 }
             }
-            if (!cover) {
-                for (v in factor.boolVars) {
-                    if (!work.visit()) return emptyList()
-                    eligible[v] = false
-                }
-                continue
-            }
-            checkNotNull(clause)
-            for (lit in clause.literals) {
+            for (v in factor.boolVars) {
                 if (!work.visit()) return emptyList()
-                val v = Lit.variable(lit)
-                val column = columns[v] ?: Column().also { columns[v] = it }
-                column.clauses.add(i)
-                column.signature = column.signature or (1L shl (i and 63))
-                val anchor = column.anchor
-                if (anchor < 0 || clause.literals.size < (problem.factors[anchor] as Clause).literals.size) {
-                    column.anchor = i
+                if (cachedReaders == null) readers.record(v, i)
+                if (cover) {
+                    val width = checkNotNull(clause).literals.size
+                    val column = columns[v] ?: Column().also { columns[v] = it }
+                    column.clauseCount++
+                    column.signature = column.signature or (1L shl (i and 63))
+                    val anchor = column.anchor
+                    if (anchor < 0 || width < (readers.factor(anchor) as Clause).literals.size) column.anchor = i
+                } else {
+                    eligible[v] = false
                 }
             }
         }
-        work.beginComparisons()
+        if (!work.beginComparisons()) return emptyList()
+        if (cachedReaders == null) occurrences?.retainBooleanReaders(readers)
         val pins = ArrayList<Factor>()
         for (x in columns.indices) {
             if (!work.visit()) break
             val column = columns[x] ?: continue
             val cost = costs[x] ?: 0L
             if (!eligible[x] || cost <= 0L) continue
-            val anchor = problem.factors[column.anchor] as Clause
+            val anchor = readers.factor(column.anchor) as Clause
+            val clauses = checkNotNull(readers.rows(x))
             for (lit in anchor.literals) {
                 if (!work.visit()) return pins
                 val y = Lit.variable(lit)
                 val otherCost = costs[y] ?: 0L
                 if (!eligible[y] || otherCost < 0L || cost <= otherCost) continue
                 val other = checkNotNull(columns[y])
-                if (column.clauses.size > other.clauses.size ||
+                if (column.clauseCount > other.clauseCount ||
                     (column.signature and other.signature) != column.signature
                 ) {
                     continue
                 }
-                when (containsAll(other.clauses, column.clauses, work)) {
+                when (containsAll(checkNotNull(readers.rows(y)), clauses, readers, work)) {
                     null -> return pins
 
                     false -> continue
@@ -137,11 +156,17 @@ internal object CoverColumnDominance {
         return pins
     }
 
-    private fun containsAll(superset: IntArrayList, subset: IntArrayList, work: Work): Boolean? {
+    private fun containsAll(
+        superset: IntArrayList,
+        subset: IntArrayList,
+        readers: BooleanPresolveReaders,
+        work: Work,
+    ): Boolean? {
         var i = 0
         for (j in 0 until subset.size) {
             if (!work.visit()) return null
             val clause = subset[j]
+            if (readers.factor(clause) == null) continue
             while (i < superset.size && superset[i] < clause) {
                 if (!work.visit()) return null
                 i++

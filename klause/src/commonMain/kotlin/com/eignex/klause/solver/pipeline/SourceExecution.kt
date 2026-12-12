@@ -556,7 +556,9 @@ private fun executeCapturedSource(
                 finite.toleranceCheck == null,
             )
             val result = FinitePipeline.solve(finite, callbacks.finite, finite.lpSolveContext,
-                if (invocation.requestsFiniteNumericalCompanions) request.theory.boundTo(invocation) else null,
+                if (invocation.requestsFiniteNumericalCompanions || invocation.requestsNumericalJointRepair) {
+                    request.theory.boundTo(invocation)
+                } else null,
                 request.onPortfolioLpQuery, request.onPortfolioGuidance, request.onPortfolioJointRepair,
                 request.onPortfolioSession, request.onPortfolioRootPoint, request.frontierProofLearning,
                 request.frontierBranching)

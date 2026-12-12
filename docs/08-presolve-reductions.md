@@ -209,8 +209,8 @@ nor the objective prefer the opposite direction. These change the solution set.
 Boolean cover dominance extends dual fixing: a positive-cost unfixed Boolean read
 only by positive unconditional cover clauses can be pinned false if a strictly
 cheaper nonnegative-cost column covers every one of its clauses. Other readers,
-unit pins and finite root fixings exclude either column. Bounded incidence indexing
-and exact subset checks select replacements; incomplete indexing publishes nothing.
+unit pins and finite root fixings exclude either column. Exact subset checks use
+the session's stable Boolean readers; incomplete indexing publishes nothing.
 Strictly decreasing costs make replacement chains acyclic, preserving an optimum.
 Like dual fixing, this rule is excluded from complete-coverage queries.
 
@@ -241,8 +241,10 @@ most eight, with separate candidate and literal visit caps. Completed edits rema
 equivalent against the live database, preserving every assignment and objective,
 including arithmetic-shared columns; counting needs no reconstruction.
 
-Implication harvesting probes live, unfixed Boolean candidates; an empty set builds
-no probe root. Mutual-implication cycles merge representatives and transitive binary
+Implication harvesting and finite probing share the propagation sweep over live,
+unfixed Boolean candidates. An empty set builds no probe root. Implication
+harvesting supplies presolve, local search and linear relaxation consumers.
+Mutual-implication cycles merge representatives and transitive binary
 clauses drop. Interrupted reachability restores candidate edges, and unfinished SCC
 discovery publishes no merges.
 
@@ -286,7 +288,11 @@ records interruption. Explicit
 integer-probe overrides select the exhaustive tiers or disable the pilot.
 
 Symmetry breaking verifies candidate transpositions by remapping every factor, then
-orders verified orbits while protecting objective columns. Value precedence breaks
+orders verified orbits while protecting objective columns. Source symmetry seeds
+live closed columns with the intersection of their model bounds and declared
+values. It charges for clipped declarations and carries those restrictions
+through the rewrite. Refinement and transposition checks share incidence.
+Value precedence breaks
 value symmetry. Both lanes hold unread integer and Boolean columns fixed, including
 columns retained only for reconstruction. Value-orbit discovery ignores unread
 domains, and value pins and precedence chains use only columns with live factor
@@ -349,6 +355,8 @@ nonfixed integer columns whose spans exceed the large-span threshold, or couples
 wide integer column to a continuous one. It queries at most 64 columns, widest
 first, and every accepted tightening requires an LP bound
 ([numerical or exact](21-lp-engine.md#numerical-and-exact-deductions)).
+Under a presolve allowance, six consecutive queried columns without a retained
+tightening end the bound stage. Each retained tightening renews the credit.
 Each pre-bake LP charges relaxation assembly as rows and columns are emitted.
 If assembly spends the slice, the solve of that relaxation is skipped.
 
@@ -454,8 +462,10 @@ missing coordinates reject the point.
 ### Open and real coordinates
 
 `verifyOpenWitness` checks discrete coverage, declared integer bounds and value sets,
-then every original relation touching a real coordinate, then projects the remaining
-discrete relations into a singleton-domain finite check. An unavailable real checker
+then every original relation touching a real coordinate. With real variables but
+no integer variables, a residual of built-in Boolean clauses is checked directly
+on the complete assignment. Other discrete relations enter a singleton-domain
+finite check. An unavailable real checker
 stays indeterminate. It invents no bounds for open declarations, and
 arbitrary-width integers go to their exact theory checker instead.
 When the arithmetic route has no selected finite propagator, a private point check

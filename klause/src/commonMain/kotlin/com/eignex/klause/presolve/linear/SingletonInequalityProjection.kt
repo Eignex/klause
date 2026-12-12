@@ -36,8 +36,8 @@ internal object SingletonInequalityProjection {
         val eliminated = HashSet<Int>()
     }
 
-    private fun visit(scan: ScanMeter) {
-        if (!scan.visit(PROJECTION_WORK_WEIGHT)) throw Interrupted()
+    private fun visit(scan: ScanMeter, units: Long = 1L) {
+        if (!scan.visit(PROJECTION_WORK_WEIGHT * units)) throw Interrupted()
     }
 
     private fun occurrences(problem: Problem, scan: ScanMeter): IntArray {
@@ -71,8 +71,9 @@ internal object SingletonInequalityProjection {
         problem: Problem,
         objectiveIntVars: Set<Int>,
         cancellation: ExecutionControl = ExecutionControl.Never,
+        index: PresolveOccurrenceIndex? = null,
     ): SourceDelta = project(
-        problem, ColumnRanges.of(problem.declaredIntDomains), objectiveIntVars, cancellation, index = null,
+        problem, ColumnRanges.of(problem.declaredIntDomains), objectiveIntVars, cancellation, index,
     )
 
     private fun project(
@@ -90,13 +91,14 @@ internal object SingletonInequalityProjection {
                 val counts = occurrences(problem, scan)
                 UniqueReader { counts[it] == 1 }
             } else {
-                UniqueReader { v -> index.hasOneIntReader(v) { visit(scan) } }
+                UniqueReader { v -> index.hasOneIntReader(v) { visit(scan, it) } }
             }
             result.projectRows(problem, ranges, objectiveIntVars, readers, scan)
         } catch (_: Interrupted) {
             // Only rows published with their reconstruction survive an interrupted scan.
         } finally {
             scan.flush()
+            if (scan.stopped) cancellation()
         }
         if (result.dropped.isEmpty()) return SourceDelta()
         return SourceDelta(result.dropped.toIntArray(), result.added, rebuild = SourceRebuilds(result.steps))

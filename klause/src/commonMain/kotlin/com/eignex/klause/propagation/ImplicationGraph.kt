@@ -12,28 +12,35 @@ internal fun Problem.propagatedImplicationGraph(
     cancellation: ExecutionControl = ExecutionControl.Never,
 ): Array<IntArray> {
     val adjacency = Array(2 * numBoolVars) { IntArrayList() }
-    for (variable in freeBooleanProbeCandidates(maxCandidates, cancellation)) {
-        if (cancellation()) break
-        recordImplications(variable, value = true, adjacency, cancellation)
-        recordImplications(variable, value = false, adjacency, cancellation)
-    }
+    forEachPropagatedImplication(maxCandidates, cancellation) { from, to -> adjacency[from].add(to) }
     return Array(adjacency.size) { adjacency[it].toIntArray() }
 }
 
-private fun Problem.recordImplications(
+internal fun Problem.forEachPropagatedImplication(
+    maxCandidates: Int,
+    cancellation: ExecutionControl,
+    addEdge: (Int, Int) -> Unit,
+) {
+    sweepBooleanProbes(freeBooleanProbeCandidates(maxCandidates, cancellation), cancellation, { variable, positive ->
+        positive.recordImplications(variable, value = true, cancellation, addEdge)
+        true
+    }) { variable, _, negative ->
+        negative.recordImplications(variable, value = false, cancellation, addEdge)
+    }
+}
+
+private fun PropagationResult.recordImplications(
     variable: Int,
     value: Boolean,
-    adjacency: Array<IntArrayList>,
     cancellation: ExecutionControl,
+    addEdge: (Int, Int) -> Unit,
 ) {
-    if (cancellation()) return
-    val implied = propagate(Assumptions.None.withBool(variable, value), cancellation)
-    if (implied !is PropagationResult.Implied) return
+    if (this !is PropagationResult.Implied) return
     val from = Lit.make(variable, value)
-    for (k in implied.boolKeys.indices) {
+    for (k in boolKeys.indices) {
         cancellation.charge(10L)
         if (cancellation()) return
-        val other = implied.boolKeys[k]
-        if (other != variable) adjacency[from].add(Lit.make(other, implied.boolValues[k]))
+        val other = boolKeys[k]
+        if (other != variable) addEdge(from, Lit.make(other, boolValues[k]))
     }
 }
