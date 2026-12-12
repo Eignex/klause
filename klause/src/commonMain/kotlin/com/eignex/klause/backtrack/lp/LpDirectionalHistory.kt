@@ -78,6 +78,7 @@ internal class LpDirectionalHistory(
     }
 
     val retainedEntries: Int get() = gains.size + parentCount
+    val observedVariables: Int get() = gains.size
 
     val parentBound: Double get() = objective
 

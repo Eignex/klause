@@ -274,6 +274,8 @@ without changing ordinary objective bounds.
 
 Branch proposals determine the next exhaustive split. Component hints order its
 alternatives; source-bound atoms give arithmetic decisions stable Boolean names.
+Numerical directional history skips the paid challenger scan when its sole
+recorded coordinate is the already scored baseline.
 
 ### Optimality gap
 
