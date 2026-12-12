@@ -17,20 +17,20 @@ import com.eignex.klause.presolve.observe
 import com.eignex.klause.presolve.presolveSize
 import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.BakedProblem
-import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.solver.ResumableSearch
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.incumbent.Candidate
 import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.solver.pipeline.FiniteComponentLayout.Companion.FIXED_TRUE
+import com.eignex.klause.solver.pipeline.FiniteComponentLayout.Companion.UNFIXED
 import com.eignex.klause.solver.result.PresolveInvocationOutcome
 import com.eignex.klause.solver.result.PresolveLane
 import com.eignex.klause.solver.search.SearchInvocationResources
 import com.eignex.klause.solver.validation.FinitePointCheck
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.IntArrayList
-import com.eignex.util.collections.IntDisjointSet
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.saturatedMul
 import kotlin.coroutines.cancellation.CancellationException
@@ -40,7 +40,7 @@ import kotlin.time.TimeSource
 internal class FiniteComponentOffer(val sample: Sample?, val elapsed: Duration)
 
 internal class FiniteComponentIncumbent(
-    private val problem: BakedProblem,
+    private val layout: FiniteComponentLayout,
     private val objective: LinearObjective,
     private val context: LpSolveContext,
     private val budget: PresolveBudget,
@@ -49,6 +49,7 @@ internal class FiniteComponentIncumbent(
     private val cancellation: ExecutionControl,
     private val lpSourcePreparation: LpSourcePreparation = LpSourcePreparation.ADMITTED,
 ) {
+    private val problem = layout.problem
     private val boolCount = problem.numBoolVars
     private val intCosts = objective.intCoefficientValues
     private val boolCosts = objective.boolWeightValues
@@ -63,39 +64,32 @@ internal class FiniteComponentIncumbent(
         checkSource: (Sample, ExecutionControl) -> Boolean,
     ): FiniteComponentOffer? {
         val width = boolCount.toLong() + problem.numIntVars
-        if (!applicable(problem) || nodeAllowance <= 0L) return null
-        val work = workAllowance(budget)
+        if (nodeAllowance <= 0L) return null
+        val work = minOf(layout.remainingWork, budget.remaining())
         if (work <= 0L || cancellation()) return null
         val started = TimeSource.Monotonic.markNow()
         val token = budget.slice(work) or cancellation
         val point = budget.observe("independent-component-incumbent", PresolveLane.FINITE,
             { problem.presolveSize() }, null) { observation ->
-            val split = partition(width.toInt(), token) ?: return@observe null
             var seeded = false
             val point = try {
-                if (split.blocks.size < 2 || split.dominant) {
-                    observation?.outcome = PresolveInvocationOutcome.ELIGIBILITY_SKIP
-                    null
-                } else {
-                    val checkedIncumbent = incumbent?.takeIf {
-                        it.numBoolVars == boolCount && it.numIntVars == problem.numIntVars && checkSource(it, token)
-                    }
-                    seeded = checkedIncumbent != null
-                    when {
-                        token() -> null
-                        checkedIncumbent != null -> improve(split, width.toInt(), checkedIncumbent, token)
-                        else -> complete(split, width.toInt(), token)
-                    }
+                val checkedIncumbent = incumbent?.takeIf {
+                    it.numBoolVars == boolCount && it.numIntVars == problem.numIntVars && checkSource(it, token)
+                }
+                seeded = checkedIncumbent != null
+                when {
+                    token() -> null
+                    checkedIncumbent != null -> improve(width.toInt(), checkedIncumbent, token)
+                    else -> complete(width.toInt(), token)
                 }
             } catch (failure: CancellationException) {
                 if (!token()) throw failure
                 null
             }
-            observation?.structuralImpact = mapOf("blocks" to split.blocks.size.toLong(),
+            observation?.structuralImpact = mapOf("blocks" to layout.blocks.size.toLong(),
                 "completedBlocks" to completed, "improvedBlocks" to improved, "nodes" to usedNodes,
                 "seeded" to if (seeded) 1L else 0L,
                 "callerStartupDecisions" to callerStartupDecisions,
-                "dominantBlock" to if (split.dominant) 1L else 0L,
                 "numericalLp" to if (context.numericalDeductions) 1L else 0L)
             if (point == null || token()) return@observe null
             if (!checkWorkingPoint(point, token) || !checkSource(point, token) || token()) return@observe null
@@ -105,87 +99,12 @@ internal class FiniteComponentIncumbent(
         return FiniteComponentOffer(point, started.elapsedNow())
     }
 
-    private class Partition(
-        val blocks: List<IntArrayList>,
-        val fixedBools: ByteArray,
-        val dominant: Boolean,
-        val hasActiveBooleans: Boolean,
-    )
-
-    private fun partition(width: Int, token: ExecutionControl): Partition? {
-        val work = 2L * width + 2L * problem.numFactors + 2L * boolCount
-        if (!token.fitsPresolveEntry(work)) return null
-        token.charge(work)
-        if (token()) return null
-        val fixedBools = ByteArray(boolCount)
-        (problem.rootDeductions as? PropagationResult.Implied)?.forEachBool { id, value ->
-            fixedBools[id] = if (value) FIXED_TRUE else FIXED_FALSE
-        }
-        val connected = IntDisjointSet(width)
-        val anchors = IntArray(problem.numFactors) { -1 }
-        var hasActiveBooleans = false
-        for ((index, factor) in problem.factors.withIndex()) {
-            val ints = factor.intVars
-            val bools = factor.boolVars
-            token.charge(1L + 2L * (ints.size.toLong() + bools.size))
-            if (token()) return null
-            var anchor = -1
-            for (column in bools) {
-                if (fixedBools[column] != UNFIXED) continue
-                hasActiveBooleans = true
-                if (anchor < 0) anchor = column else connected.union(anchor, column)
-            }
-            for (column in ints) {
-                if (problem.rootIntDomain(column).isFixed) continue
-                val slot = boolCount + column
-                if (anchor < 0) anchor = slot else connected.union(anchor, slot)
-            }
-            anchors[index] = anchor
-        }
-        val factors = LinkedHashMap<Int, IntArrayList>()
-        var activeFactors = 0
-        for ((index, anchor) in anchors.withIndex()) {
-            if (token()) return null
-            if (anchor >= 0) {
-                factors.getOrPut(connected.find(anchor)) { IntArrayList() }.add(index)
-                activeFactors++
-            }
-        }
-        val largest = factors.entries.firstOrNull { it.value.size > activeFactors / 2 }
-        val dominant = if (factors.size < 2 || largest == null) false else {
-            hasColumnMajority(largest.key, connected, factors, width, token) ?: return null
-        }
-        return Partition(factors.values.toList(), fixedBools, dominant, hasActiveBooleans)
-    }
-
-    private fun hasColumnMajority(
-        root: Int,
-        connected: IntDisjointSet,
-        factors: Map<Int, IntArrayList>,
-        width: Int,
-        token: ExecutionControl,
-    ): Boolean? {
-        val work = 2L * width
-        if (!token.fitsPresolveEntry(work)) return null
-        token.charge(work)
-        var active = 0
-        var owned = 0
-        for (column in 0 until width) {
-            if (token()) return null
-            val owner = connected.find(column)
-            if (owner !in factors) continue
-            active++
-            if (owner == root) owned++
-        }
-        return owned > active / 2
-    }
-
-    private fun complete(split: Partition, width: Int, token: ExecutionControl): Sample? {
+    private fun complete(width: Int, token: ExecutionControl): Sample? {
         token.charge(3L * width)
         if (token()) return null
-        val retained = if (split.hasActiveBooleans) coverAndImprove(split, width, token) ?: return null else null
+        val retained = if (layout.hasActiveBooleans) coverAndImprove(width, token) ?: return null else null
         val bools = BooleanArray(boolCount) { column ->
-            val fixed = split.fixedBools[column]
+            val fixed = layout.fixedBools[column]
             fixed == FIXED_TRUE || (fixed == UNFIXED && boolCosts.getOrElse(column) { 0L } < 0L)
         }
         val ints = LongArray(problem.numIntVars) {
@@ -194,16 +113,16 @@ internal class FiniteComponentIncumbent(
         }
         val assigned = BooleanArray(width)
         var value = BigFraction.ofLong(objective.constant)
-        for ((index, factors) in split.blocks.withIndex()) {
-            val remaining = split.blocks.size - index
+        for ((index, factors) in layout.blocks.withIndex()) {
+            val remaining = layout.blocks.size - index
             val saved = retained?.get(index)
-            val block = saved?.block ?: restrict(factors, split.fixedBools, width, token) ?: return null
-            val localObjective = saved?.objective ?: localObjective(block, split.fixedBools)
+            val block = saved?.block ?: restrict(factors, layout.fixedBools, width, token) ?: return null
+            val localObjective = saved?.objective ?: localObjective(block, layout.fixedBools)
             val point = saved?.point ?: bestPoint(block.model, localObjective, remaining, token) ?: return null
             token.charge(2L * (block.bools.size.toLong() + block.ints.size))
             if (token()) return null
             for ((local, column) in block.bools.withIndex()) {
-                if (split.fixedBools[column] != UNFIXED) continue
+                if (layout.fixedBools[column] != UNFIXED) continue
                 if (assigned[column]) return null
                 assigned[column] = true
                 bools[column] = point.boolValue(local)
@@ -246,7 +165,7 @@ internal class FiniteComponentIncumbent(
 
     private class BlockPoint(val block: Block, val objective: LinearObjective, val point: Sample)
 
-    private fun improve(split: Partition, width: Int, incumbent: Sample, token: ExecutionControl): Sample? {
+    private fun improve(width: Int, incumbent: Sample, token: ExecutionControl): Sample? {
         token.charge(4L * width)
         if (token()) return null
         val bools = BooleanArray(boolCount, incumbent::boolValue)
@@ -259,19 +178,19 @@ internal class FiniteComponentIncumbent(
         val searchToken = budget.sliceWithoutStopObservation((token.admission?.quotaAvailable ?: 0L) / 2L) or token
         val probeToken = budget.sliceWithoutStopObservation((searchToken.admission?.quotaAvailable ?: 0L) / 8L) or
             searchToken
-        for ((index, factors) in split.blocks.withIndex()) {
-            val remaining = split.blocks.size - index
+        for ((index, factors) in layout.blocks.withIndex()) {
+            val remaining = layout.blocks.size - index
             val probing = improved == 0L
             val childToken = if (probing) probeToken else searchToken
             val decisions = nodes.decisionsLeft() / remaining
             if (decisions <= 0L || childToken()) break
-            val block = restrict(factors, split.fixedBools, width, childToken) ?: break
+            val block = restrict(factors, layout.fixedBools, width, childToken) ?: break
             childToken.charge(6L * (block.bools.size.toLong() + block.ints.size))
             if (childToken() || !budget.payRootConstruction(block.model, childToken)) break
             // Share the initial grant across multiple probes without thinning it over every block.
             val work = remainingSearchWork(childToken, if (probing) minOf(remaining, 3) else remaining)
             if (work <= 0L || childToken()) break
-            val objective = localObjective(block, split.fixedBools)
+            val objective = localObjective(block, layout.fixedBools)
             val seed = Sample(BooleanArray(block.bools.size) { bools[block.bools[it]] },
                 LongArray(block.ints.size) { ints[block.ints[it]] })
             val seedScore = objective.evaluateExact(seed)
@@ -303,17 +222,17 @@ internal class FiniteComponentIncumbent(
         var point: Sample? = null
     }
 
-    private fun coverAndImprove(split: Partition, width: Int, token: ExecutionControl): List<BlockPoint>? {
-        token.charge(3L * split.blocks.size)
+    private fun coverAndImprove(width: Int, token: ExecutionControl): List<BlockPoint>? {
+        token.charge(3L * layout.blocks.size)
         if (token()) return null
         val nodes = callerNodes?.trackedChild(nodeAllowance) ?: NodeBudget(nodeAllowance)
         val decisionLedger = callerNodes ?: nodes
-        val handles = ArrayList<OpenBlock>(split.blocks.size)
+        val handles = ArrayList<OpenBlock>(layout.blocks.size)
         return SearchInvocationResources().use { resources ->
-            for ((index, factors) in split.blocks.withIndex()) {
-                val remaining = split.blocks.size - index
-                val block = restrict(factors, split.fixedBools, width, token) ?: return null
-                val objective = localObjective(block, split.fixedBools)
+            for ((index, factors) in layout.blocks.withIndex()) {
+                val remaining = layout.blocks.size - index
+                val block = restrict(factors, layout.fixedBools, width, token) ?: return null
+                val objective = localObjective(block, layout.fixedBools)
                 val childNodes = nodes.trackedChild()
                 token.charge(handles.size.toLong())
                 if (token() || !budget.payRootConstruction(block.model, token)) return null
@@ -470,9 +389,6 @@ internal class FiniteComponentIncumbent(
 
         fun workAllowance(budget: PresolveBudget): Long = minOf(budget.remaining() / 16L, WORK_LIMIT)
 
-        private const val UNFIXED: Byte = 0
-        private const val FIXED_TRUE: Byte = 1
-        private const val FIXED_FALSE: Byte = -1
         private const val WORK_LIMIT = 40_000L * LP_WORK_PER_NODE
         private const val NODE_LIMIT = 2_000L
     }

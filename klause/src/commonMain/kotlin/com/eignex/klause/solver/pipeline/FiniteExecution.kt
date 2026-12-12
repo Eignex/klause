@@ -557,14 +557,20 @@ internal fun FinitePipeline.solve(
         val nodes = request.nodeBudget
         val startNodes = nodes?.spent ?: 0L
         val startupDecisions = minOf(256L, nodes?.decisionsLeft()?.div(4L) ?: Long.MAX_VALUE)
-        val startupWork = budget?.let { FiniteComponentIncumbent.workAllowance(it) / LP_WORK_PER_NODE } ?: 0L
-        if (objective != null && budget != null && mapping?.guarantees?.objective == true &&
-            startupWork > 0L && startupDecisions > 0L
-        ) {
-            PortfolioStartup(label = "search/components", workLimit = startupWork, decisionWorkLeft = {
+        val work = budget?.let { FiniteComponentIncumbent.workAllowance(it) } ?: 0L
+        val layout = if (budget != null && objective != null && mapping?.guarantees?.objective == true &&
+            work >= LP_WORK_PER_NODE && startupDecisions > 0L) {
+            val layoutStarted = TimeSource.Monotonic.markNow()
+            val admitted = FiniteComponentLayout.admit(executableProblem, budget, work,
+                request.presolveCancellation.includingStop(stop))
+            componentElapsed = layoutStarted.elapsedNow()
+            admitted
+        } else null
+        if (layout != null && objective != null && budget != null && mapping != null) {
+            PortfolioStartup(label = "search/components", workLimit = work / LP_WORK_PER_NODE, decisionWorkLeft = {
                 nodes?.let { (startupDecisions - (it.spent - startNodes)).coerceAtLeast(0L) }
             }) { incumbent, searchStop ->
-                val trial = FiniteComponentIncumbent(executableProblem, objective, lpSolveContext, budget,
+                val trial = FiniteComponentIncumbent(layout, objective, lpSolveContext, budget,
                     nodes, request.randomSeed ?: 0L, searchStop.includingStop(request.presolveCancellation),
                     request.lpConfig.sourcePreparation ?: LpSourcePreparation.ADMITTED)
                 val offer = trial.offer(incumbent, (nodes?.spent ?: startNodes) - startNodes) { sample, token ->
@@ -577,7 +583,7 @@ internal fun FinitePipeline.solve(
                     linearSource.workingObjectiveValue(checked.witness) == value &&
                         request.toleranceCheck?.invoke(lifted) != false
                 }
-                componentElapsed = offer?.elapsed ?: Duration.ZERO
+                componentElapsed += offer?.elapsed ?: Duration.ZERO
                 offer?.sample?.let {
                     MinimizeResult.BestFound(it, objective.evaluateExact(it).toDouble(),
                         TerminationReason.SearchExhausted)
