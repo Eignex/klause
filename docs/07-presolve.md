@@ -69,6 +69,15 @@ child ray spend the same presolve allowance. Only a contradiction checked on
 the whole relaxation under the source policy is published, as the
 `presolve-component-proof` pass rather than as a harvest result. The ordinary probing
 and harvest continue after an inconclusive or exhausted query.
+
+The root harvest can complete a closed discrete relaxation by solving independent
+row-connected blocks. It inspects the emitted matrix after root propagation and
+uses the split only when its combined shape and preparation fit the root and
+presolve work allowances. The completed blocks return a parent-sized point and
+objective evidence. In exact mode the harvest checks the point against the full
+relaxation and can use the checked lower bound to start shaving a single
+ascending objective variable. In numerical mode the float engine supplies the
+root result. An incomplete split leaves the ordinary root check available.
 [Wide-integer pre-bake bounds](08-presolve-reductions.md#pre-bake-lp-bounds) use a separate safety gate.
 
 The finite invocation carries its source-template policy through pre-bake LP checks,

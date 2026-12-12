@@ -888,6 +888,15 @@ its last result; the scan before it still runs, since only a scan can show the
 result complete. All of it charges root work and polls cancellation. As with
 full assembly, a refutation or unbounded relaxation supplies no root bound.
 
+A standalone closed discrete root that keeps full assembly can use independent
+row-connected blocks. Admission measures the prepared matrix and compares the
+combined block cells with the parent tableau. Partitioning, child preparation,
+solving, reconstruction and parent evidence spend a bounded portion of the root
+grant. A complete split reconstructs the point and duals in parent coordinates,
+including the cost of isolated columns. Exact roots check the objective on the
+whole parent. Numerical roots compute the bound with floating deductions. An
+incomplete split leaves the remaining work and pivots for the ordinary solve.
+
 An integer guide with known fractional coordinates can prepare a private probe over
 independent integer components, trying nearest, upward and downward targets per
 component. A failed direction retracts only that component's pins. When all three
