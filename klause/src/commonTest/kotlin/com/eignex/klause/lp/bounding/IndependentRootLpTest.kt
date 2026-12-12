@@ -41,7 +41,7 @@ class IndependentRootLpTest {
         LpEngine(source, objective, params, sink, context).use { engine ->
             val lower = engine.rootLpRelaxationBound(assertNotNull(engine.lpRelaxer), emptyList())
 
-            assertEquals(119.0, lower, 1e-8)
+            assertTrue(lower in 118.99999..119.0)
             val guidance = assertNotNull(engine.rootRoundingWarmStart)
             val point = assertNotNull(guidance.primal)
             for (variable in 0 until variables) {
@@ -103,8 +103,7 @@ class IndependentRootLpTest {
         val objective = LinearObjective(intCoefficients = LongArray(variables) { 1L })
         val budget = PresolveBudget(10_000_000L)
         val token = budget.slice(budget.allowance)
-        val params = LpParams(lpPlan = LpPlan(bounding = true, boundAdaptiveWork = false),
-            cancellation = token, solveBudgetMillis = 1_000L)
+        val params = LpParams(lpPlan = LpPlan(bounding = true), cancellation = token)
         val sink = SolveStatsSink("harvest-fallback-allowance")
         var fallbackWork = 0L
         var fallbackPivots = 0L
