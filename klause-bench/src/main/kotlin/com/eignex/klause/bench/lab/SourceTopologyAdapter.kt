@@ -159,7 +159,8 @@ internal object SourceTopologySuite : BenchSuite {
             put("root", MpsLpAdmission.shape(preparation.problem, preparation.objective, false, stop))
             val objective = preparation.objective
             if (solve != "none" && problem != null && objective != null && problem.numBoolVars == 0 &&
-                problem.numRealVars == 0 && !problem.intBounds.hasOpenSides && source.variables.all { it.integer }
+                problem.numRealVars == 0 && source.variables.all { it.integer } &&
+                (0 until problem.numIntVars).all { problem.intBounds.hasLower(it) && problem.intBounds.hasUpper(it) }
             ) {
                 put("searchExecuted", true)
                 val count = source.variables.size
