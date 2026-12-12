@@ -42,6 +42,7 @@ internal class BacktrackBrancher(
     private val nativeConflict: () -> PropagationResult.Unsat? = { null },
     leafColumns: LeafColumns? = null,
     preferCompactDiffnEnds: Boolean = false,
+    private val firstIncumbentTrace: FirstIncumbentTrace? = null,
 ) : SearchBrancher,
     SearchBranchAttemptObserver {
     // Node count from which the next restart may count root fixings. The count visits every variable, so it runs
@@ -125,6 +126,7 @@ internal class BacktrackBrancher(
     }
 
     override fun onAttempt(decision: SearchDecision, context: SearchContext) {
+        firstIncumbentTrace?.record("attempt") { decision.guidanceText() }
         branchObserver?.onAttempt(decision, context)
         branchObserver.observeGuidance(PooledGuidanceKind.ATTEMPT) {
             PooledGuidanceObservation(PooledGuidanceKind.ATTEMPT, hint != null,
@@ -133,6 +135,7 @@ internal class BacktrackBrancher(
     }
 
     override fun onCommit(decision: SearchDecision, decisionLevel: Int) {
+        firstIncumbentTrace?.record("commit") { decision.guidanceText() }
         branching.onCommit(decision, decisionLevel)
         branchObserver?.onCommit(decision, decisionLevel)
         branchObserver.observeGuidance(PooledGuidanceKind.COMMIT) {
@@ -148,6 +151,9 @@ internal class BacktrackBrancher(
     }
 
     override fun onConflict(decision: SearchDecision?) {
+        firstIncumbentTrace?.record("conflict") {
+            nativeConflict()?.conflictFactors?.joinToString(",").orEmpty()
+        }
         sink?.search?.observeFail()
         // A prune without a decision, or a refuted hinted decision, shows the replayed point cannot lead further.
         if (decision == null || decision in hinted) clearHint()
@@ -159,6 +165,7 @@ internal class BacktrackBrancher(
     }
 
     fun onCascadeConflict(conflict: PropagationResult.Unsat) {
+        firstIncumbentTrace?.record("cascade") { conflict.conflictFactors.joinToString(",") }
         sink?.search?.observeFail()
         clearHint()
         variables.onConflict(null, BranchingConflict(conflict.conflictBools, conflict.conflictInts))
@@ -177,6 +184,7 @@ internal class BacktrackBrancher(
     }
 
     override fun onRestart(decisions: Long) {
+        firstIncumbentTrace?.record("restart") { decisions.toString() }
         branching.onRestart()
         variables.onRestart()
         values.onRestart()
