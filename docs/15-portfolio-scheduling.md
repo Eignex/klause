@@ -420,9 +420,9 @@ must also be available. Capture omits the redundant propagated difference graph
 from the relaxation. The ordinary finite recipes, identities, seeds, sharing
 channels and completion authority apply alongside repair.
 
-`companion-integers=true` lifts only the binary restriction to general bounded
-integers; every other check remains. `companion-after-incumbent=true` defers both
-companions' queries until the pool accepts a source incumbent, while factory
+`companion-integers=true` admits general bounded integers under the same
+remaining checks. `companion-after-incumbent=true` defers
+companion queries until the pool accepts a source incumbent, while factory
 construction still belongs to the invocation. `companion-admission=funded` requires
 that deferral and a containing deadline, admits the pair only when both requested
 lifetimes fit, and postpones shared affine capture and private construction to the
@@ -436,7 +436,8 @@ lifetime; cancelled queries and empty time grants cannot start it. Each worker
 rechecks its remaining lifetime before opening, and a late start or unavailable
 capture retires it without a source verdict. None of these controls changes finite
 recipes, indices, seed positions, coverage floors, work and allocation ceilings or
-reseeding rules.
+reseeding rules. The numerical repair arm funds its own lifetime and checks the
+remaining time again before it opens.
 
 Ordinary preparation captures the shared affine model before worker factories run.
 Its time spans difference-factor filtering and immutable capture, excludes
@@ -459,8 +460,9 @@ Frontier segments take at most one second and joint-repair segments 250
 milliseconds, further limited by the containing offer, and each segment caps native
 work at 5,000. Atomic preparation and certification can overrun; overspend retires
 that worker at its next turn without claiming exhaustion, and workers cannot reseed
-to renew these limits. The two owners divide the containing numerical work and
-allocation ceilings equally and keep their query funding across slices.
+to renew these limits. The exact pair divides the containing numerical work and
+allocation ceilings equally. A lone numerical repair owns that full allowance.
+Each worker keeps its query funding across slices.
 A joint root paused inside an admitted LP operation can resume that operation
 after the operation cap prevents new admissions. Cumulative work, allocation and
 cancellation limits still apply.

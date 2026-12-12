@@ -286,7 +286,7 @@ windows carry no proof authority.
 
 ### Joint linear repair
 
-Finite numerical companions of a linear source use `JointLinearRepair` with the
+The exact companion uses `JointLinearRepair` with the
 same retained neighborhood driver. A source LP point guides the initial integer
 rounding and orders fractional seed coordinates. Root center copying visits the
 integer prefix of the mixed assignment. With enabled incumbent completion,
@@ -334,7 +334,7 @@ The worker retains its pending floating solve and alternatives across slices.
 Only a point accepted under the original MPS feasibility tolerance can update
 the center or publish an incumbent.
 
-The mixed repair attempt also retains its termination reason, feasible point and
+The exact repair attempt also retains its termination reason, feasible point and
 conditioned bound independently of the driver's improvement verdict. A feasible
 center can accompany a cutoff closure; a slice pause has no terminal reason, while
 lifetime cancellation, budget exhaustion and unavailable completion remain distinct.
