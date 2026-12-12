@@ -4,7 +4,7 @@ import com.eignex.klause.factor.codec.FactorCodecs
 
 private const val WITHHOLD_SECOND_RESTART_TWELVE_ROW = true
 private const val WITHHOLD_REMAINING_RESTART_TWELVE_ROWS = true
-private const val BYPASS_RESTART_TWELVE_DERIVATION = false
+private const val BYPASS_RESTART_TWELVE_DERIVATION = true
 
 internal class SelectorRestartJournal {
     private val events = ArrayList<String>()
