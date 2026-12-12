@@ -1,6 +1,8 @@
 package com.eignex.klause.backtrack.lp
 
 import com.eignex.klause.lp.bounding.LpEngine
+import com.eignex.klause.lp.engine.ExactLpModel
+import com.eignex.klause.lp.engine.ExactLpSide
 import com.eignex.klause.lp.engine.LpProbeDirections
 import com.eignex.klause.lp.relaxation.LpRelaxation
 import com.eignex.klause.propagation.PropagationSession
@@ -14,11 +16,16 @@ internal class LpCheckedDirectionalHistory(
     private val observe: (String) -> Unit,
     private val charge: (Long) -> Unit,
 ) {
+    private class PaidParent(val variable: VarRef, val anchor: Any, val model: ExactLpModel)
+    private class PaidTransition(val previous: PaidParent, val latest: PaidParent, val remainingWork: Long)
+
     private val history = LpDirectionalHistory(::report, charge = charge)
     private var scope: LpRelaxation? = null
     private var point: LpRelaxation? = null
     private var optimalPoint: LpRelaxation? = null
     private var initializedParent: Any? = null
+    private var paidParent: PaidParent? = null
+    private var paidTransition: PaidTransition? = null
     private var probeWork = 0L
     private var probesRetired = false
     private var variableProbeAttempted = false
@@ -36,6 +43,7 @@ internal class LpCheckedDirectionalHistory(
         expectedVariableAlternatives = null
         point = null
         optimalPoint = null
+        paidTransition = null
         history.beginNode(depth)
     }
 
@@ -50,6 +58,8 @@ internal class LpCheckedDirectionalHistory(
         val previous = scope
         if (previous == null || !compatible(previous, relaxation)) {
             history.clear(report = previous != null)
+            paidParent = null
+            paidTransition = null
             scope = relaxation
             scopeCutoff = cutoff
         }
@@ -227,6 +237,9 @@ internal class LpCheckedDirectionalHistory(
             engine.params.cancellation()
         ) return alternatives
         val preferUp = history.preferGainDirection(variable, value) ?: return alternatives
+        if (preferUp != firstIsUp && discardRepeatedPaidEvidence(current, variable, engine.params.cancellation)) {
+            return alternatives
+        }
         report("SIDE_RELIABLE")
         if (preferUp == firstIsUp || engine.params.cancellation()) return alternatives
         if (!probesRetired) {
@@ -255,7 +268,8 @@ internal class LpCheckedDirectionalHistory(
     private fun initialize(
         engine: LpEngine, current: LpRelaxation, variable: VarRef, value: Double, retainDeductions: Boolean = true,
     ) {
-        val anchor = current.model.exactState?.boundSnapshotIdentity ?: return
+        val state = current.model.exactState ?: return
+        val anchor = state.boundSnapshotIdentity
         if (initializedParent === anchor || engine.params.cancellation()) return
         val allowance = probeAllowance(engine) - TARGET_WORK
         if (allowance < MIN_WORK) {
@@ -281,8 +295,9 @@ internal class LpCheckedDirectionalHistory(
             else -> return
         }
         initializedParent = anchor
-        report("PROBE_OFFER_" + missing.name)
         val split = floor(value).toLong()
+        report("PROBE_OFFER_" + missing.name)
+        val beforeCheck = probeWork
         val checked = engine.checkNumericalBranch(
             current.model, column, split, allowance, missing, retainDeductions,
         ) { metrics ->
@@ -292,7 +307,53 @@ internal class LpCheckedDirectionalHistory(
         if (!engine.ownsCheckedBranchPoint(current.model) || engine.params.cancellation()) return
         checked.down?.let { history.recordProbe(variable, value, false, it, anchor) }
         checked.up?.let { history.recordProbe(variable, value, true, it, anchor) }
+        if (checked.down != null && checked.up != null && history.hasRecentPair(variable, anchor)) {
+            val latest = PaidParent(variable, anchor, state.model)
+            val previous = paidParent
+            if (previous != null && previous.variable == variable) {
+                paidTransition = PaidTransition(previous, latest, allowance - (probeWork - beforeCheck))
+            }
+            paidParent = latest
+        }
     }
+
+    private fun discardRepeatedPaidEvidence(
+        current: LpRelaxation, variable: VarRef, cancellation: ExecutionControl,
+    ): Boolean {
+        val pair = paidTransition ?: return false
+        if (pair.latest.variable != variable || pair.latest.anchor !== current.model.exactState?.boundSnapshotIdentity ||
+            !history.usesPair(variable, pair.previous.anchor, pair.latest.anchor)
+        ) return false
+        if (!sameEffectiveParent(pair.previous.model, pair.latest.model, pair.remainingWork, cancellation)) return false
+        if (cancellation() || !history.discardDuplicatePair(variable, pair.previous.anchor, pair.latest.anchor)) return false
+        paidParent = pair.previous
+        paidTransition = null
+        report("SIDE_DUPLICATE_EFFECTIVE_PARENT")
+        return true
+    }
+
+    private fun sameEffectiveParent(
+        previous: ExactLpModel, model: ExactLpModel, allowance: Long, cancellation: ExecutionControl,
+    ): Boolean {
+        if (previous === model) return true
+        if (previous.numVars != model.numVars || BOUND_CHECK_WORK * model.numVars > allowance) return false
+        var compared = 0L
+        val equal = (0 until model.numVars).all { index ->
+            if (index % 128 == 0 && cancellation()) return@all false
+            compared++
+            val before = previous.column(index)
+            val after = model.column(index)
+            before === after || (before.origin.value == after.origin.value &&
+                sameSide(before.bounds.lower, after.bounds.lower) && sameSide(before.bounds.upper, after.bounds.upper))
+        }
+        val work = BOUND_CHECK_WORK * compared
+        charge(work)
+        probeWork += work
+        return equal
+    }
+
+    private fun sameSide(before: ExactLpSide?, after: ExactLpSide?): Boolean =
+        before?.number?.value == after?.number?.value && before?.strict == after?.strict
 
     private fun probeAllowance(engine: LpEngine): Long {
         val earned = ((engine.totalSolveWork() - probeWork) / WORK_SHARE - probeWork).coerceAtLeast(0L)
@@ -313,6 +374,8 @@ internal class LpCheckedDirectionalHistory(
         point = null
         optimalPoint = null
         initializedParent = null
+        paidParent = null
+        paidTransition = null
         variableCensusParent = null
         expectedFirst = null
         proposedVariable = null
@@ -325,6 +388,7 @@ internal class LpCheckedDirectionalHistory(
         const val APPLY_VARIABLE = true
         const val WORK_SHARE = 32L
         const val TARGET_WORK = 8L
+        const val BOUND_CHECK_WORK = 4L
         const val MIN_WORK = 16_384L
         const val MAX_WORK = 125_000L
     }
