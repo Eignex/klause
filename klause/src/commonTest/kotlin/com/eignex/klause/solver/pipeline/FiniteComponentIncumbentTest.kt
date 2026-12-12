@@ -4,12 +4,20 @@ import com.eignex.klause.RuntimeInitializedTest
 import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.global.AllDifferent
+import com.eignex.klause.formats.mps.Mps
+import com.eignex.klause.formats.mps.toLinearSourceProblem
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.ir.ProblemSettings
+import com.eignex.klause.ir.SemanticOverrides
+import com.eignex.klause.ir.SourceTolerance
+import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.lp.engine.LpSolveContext
+import com.eignex.klause.lp.engine.LpZeroObjectivePricing
 import com.eignex.klause.presolve.PresolveBudget
+import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.util.ExecutionControl
@@ -60,6 +68,59 @@ class FiniteComponentIncumbentTest : RuntimeInitializedTest() {
         val point = trial.offer { _, _ -> true }?.sample
 
         assertNull(point)
+    }
+
+    @Test
+    fun `streaming exact optimization publishes a source checked component incumbent`() {
+        val source = assertNotNull(Mps.parse(
+            """
+            ROWS
+             N COST
+             E FIRST
+             E SECOND
+            COLUMNS
+             M0 'MARKER' 'INTORG'
+             X FIRST 1 COST 2
+             Y FIRST 1 COST 2
+             U SECOND 1 COST 3
+             V SECOND 1 COST 3
+             M1 'MARKER' 'INTEND'
+            RHS
+             B FIRST 3 SECOND 4
+            BOUNDS
+             UI B X 5
+             UI B Y 5
+             UI B U 5
+             UI B V 5
+            ENDATA
+            """.trimIndent(),
+            SemanticOverrides(feasibilityTolerance = SourceTolerance()),
+        ).toLinearSourceProblem())
+        val invocation = SourceSetup.prepare(SourceSetupRequest(SourceAttachment(source, ProblemSettings()),
+            ExecutionOperation.OPTIMIZE, FiniteEngine.BACKTRACK))
+        val options = ExecutionOptions(ExecutionOption.finiteComponentIncumbent(true))
+        val nodes = NodeBudget(100L)
+        val budget = PresolveBudget(20_000_000L)
+        val published = mutableListOf<BigFraction?>()
+        val streamed = mutableListOf<Pair<String, BigFraction?>>()
+
+        SourceSetup.execute(
+            SourceExecutionRequest(invocation, options, finiteRequest = { shape ->
+                FiniteSolveRequest(
+                    shape, FiniteEngine.BACKTRACK, PresolveConfig.NONE, true, false, ExecutionControl.Never,
+                    presolveBudget = budget, cores = 1, executionOptions = options, randomSeed = 1, defaultArms = 1,
+                    lpConfig = LpConfig.OFF, zeroObjectivePricing = LpZeroObjectivePricing.MIN_BOUND_SUPPORT,
+                    nodeBudget = nodes, solveBudgetMillis = null, allSolutions = true, solutionCap = null,
+                    deadlineExceeded = { false }, onEvent = null, onPortfolioEvent = null,
+                )
+            }, nodeBudget = nodes),
+            SourceExecutionCallbacks(
+                onLinearSourceIncumbent = { published += it.objective },
+                finite = FiniteSolveCallbacks({}, { streamed += it.workerLabel to published.lastOrNull() }),
+            ),
+        )
+
+        assertEquals("presolve/components" to BigFraction.ofLong(18L), streamed.firstOrNull())
     }
 
     private fun trial(factors: List<Factor>): FiniteComponentIncumbent = FiniteComponentIncumbent(

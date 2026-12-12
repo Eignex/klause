@@ -44,6 +44,7 @@ import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.solver.result.withPresolve
 import com.eignex.klause.solver.validation.FiniteSourceAcceptance
 import com.eignex.klause.solver.validation.LinearSourceCheck
+import com.eignex.klause.solver.validation.LinearSourceWitness
 import com.eignex.klause.solver.validation.capturedRealAcceptance
 import com.eignex.klause.solver.validation.permitsToleranceOptimum
 import com.eignex.klause.util.ExecutionControl
@@ -531,31 +532,31 @@ internal fun FinitePipeline.solve(
                 (request.toleranceCheck == null || request.toleranceCheck.permitsToleranceOptimum()),
             objective = if (linearSource.view.source.objective == null) null else { sample ->
                 val checked = linearSource.check(sample, stop) as? LinearSourceCheck.Accepted
-                checked?.witness?.objective?.let { value ->
-                    val scaled = value * linearSource.view.objectiveScale
-                    if (linearSource.view.source.objective.sense == ObjectiveSense.MAXIMIZE)
-                        scaled.negated() else scaled
-                }
+                checked?.witness?.let(linearSource::workingObjectiveValue)
             },
         )
     }
     val componentOption = request.executionOptions.reader()[ExecutionOption.finiteComponentIncumbent] == true
     val componentOffer = if (componentOption && request.engine == FiniteEngine.BACKTRACK && request.cores == 1 &&
         request.shape.optimize && request.shape.localSearchObjective == null && !request.solutionSetSensitive &&
-        !request.allSolutions && request.sourceControls == null && numericalCompanions == null &&
-        checkLinearSource != null && invocation.source.witnessValidators.isEmpty()
+        request.sourceControls == null && linearSource != null && invocation.source.witnessValidators.isEmpty()
     ) {
         val objective = preparation.objective
         val budget = request.presolveBudget
-        if (objective != null && budget != null) {
+        val mapping = preparation.sourceMapping
+        if (objective != null && budget != null && mapping?.guarantees?.objective == true) {
             val childContext = LpSolveContext.finite(lpSolveContext.numericalDeductions ||
                 invocation.source.semantics.relaxesFeasibility)
             val trial = FiniteComponentIncumbent(preparation.executableProblem(), objective, childContext, budget,
                 request.nodeBudget, request.randomSeed ?: 0L, stop)
             trial.offer { sample, token ->
-                token.charge(sample.numIntVars.toLong() +
-                    preparation.sourceMapping?.stages.orEmpty().sumOf { it.rebuild.steps.size.toLong() })
-                !token() && checkLinearSource(preparation.reconstruct(sample), token)
+                token.charge(2L * sample.numIntVars + mapping.stages.sumOf { it.rebuild.steps.size.toLong() })
+                if (token()) return@offer false
+                val lifted = preparation.reconstruct(sample)
+                val checked = linearSource.check(lifted, token) as? LinearSourceCheck.Accepted ?: return@offer false
+                val value = mapping.objectiveAdjustment.sourceValue(objective.evaluateExact(sample))
+                linearSource.workingObjectiveValue(checked.witness) == value &&
+                    request.toleranceCheck?.invoke(lifted) != false
             }
         } else null
     } else null
@@ -654,6 +655,12 @@ internal fun FinitePipeline.solve(
         (execution as? FiniteExecutionResult.Completed)?.completeSearchAdmitted,
         (execution as? FiniteExecutionResult.Completed)?.nativeObjectiveBound,
     ).also { it.acceptedSourceRootBound = acceptedSourceRootBound }
+}
+
+private fun PreparedLinearSource.workingObjectiveValue(witness: LinearSourceWitness): BigFraction? {
+    val value = witness.objective ?: return null
+    val scaled = value * view.objectiveScale
+    return if (view.source.objective?.sense == ObjectiveSense.MAXIMIZE) scaled.negated() else scaled
 }
 
 // The source's optimality gap over the prepared objective: a working value reads in source units through the presolve
