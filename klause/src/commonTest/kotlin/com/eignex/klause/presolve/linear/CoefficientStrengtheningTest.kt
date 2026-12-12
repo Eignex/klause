@@ -15,12 +15,16 @@ import com.eignex.klause.model.PbOp
 import com.eignex.klause.presolve.BakeConfig
 import com.eignex.klause.presolve.Presolve
 import com.eignex.klause.presolve.PresolveBudget
+import com.eignex.klause.presolve.PresolveConfig
+import com.eignex.klause.presolve.PresolveContext
 import com.eignex.klause.presolve.PresolveShared.withPassDelta
+import com.eignex.klause.presolve.Presolver
 import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.propagation.propagate
+import com.eignex.klause.solver.result.PresolveInvocationOutcome
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.Bits
 import com.eignex.util.numbers.BIG_ZERO
@@ -74,6 +78,20 @@ class CoefficientStrengtheningTest {
         val refutes = CoefficientStrengthening.hasIndivisibleEquality(model, budget.orSpent(ExecutionControl.Never))
 
         assertFalse(refutes)
+    }
+
+    @Test
+    fun `finite preparation should record an unfunded equality scan as interrupted`() {
+        val source = Linear(intArrayOf(2, 4), intArrayOf(0, 1), LinearOp.LE, 5)
+        val model = Problem(0, 2, Array(2) { IntDomain(0, 5) }, listOf(source)).bake()
+        val budget = PresolveBudget(20L)
+
+        Presolver.run(
+            model, PresolveConfig.parse("off,+strengthen,+bce"), PresolveContext(presolveBudget = budget),
+            budget.orSpent(ExecutionControl.Never),
+        )
+
+        assertEquals(PresolveInvocationOutcome.INTERRUPTED, budget.invocations.first().outcome)
     }
 
     @Test
