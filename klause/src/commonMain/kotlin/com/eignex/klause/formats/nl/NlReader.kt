@@ -7,6 +7,7 @@ import com.eignex.klause.ir.LinearSourceRow
 import com.eignex.klause.ir.LinearSourceTerm
 import com.eignex.klause.ir.LinearSourceVariable
 import com.eignex.klause.ir.ObjectiveSense
+import com.eignex.klause.ir.PolynomialExpression
 import com.eignex.klause.ir.PolynomialRealFormula
 import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.lowering.FunctionSourceLowering
@@ -23,7 +24,7 @@ internal class NlReader(
     private val exact = !semantics.relaxesFeasibility
     private val bodies = HashMap<Int, NlExpressionValue.Number>()
     private val logical = HashMap<Int, PolynomialRealFormula>()
-    private val common = HashMap<Int, NlExpressionValue.Number>()
+    private val common = LinkedHashMap<Int, NlExpressionValue.Number>()
     private val commonLimit = header.variables + header.commonExpressions
     private val conditionals = ArrayList<PolynomialConditional>()
     private val lowering = PolynomialRealLowering(commonLimit + header.objectives) { conditionals += it }
@@ -92,6 +93,7 @@ internal class NlReader(
         }
         validateExpressions()
         if (!header.affine || bounds.any { it.complementarity != null }) {
+            if (!exact) return captureNumericalPolynomial(declarations, binaryColumns, bounds)
             return capturePolynomial(declarations, bounds)
         }
         val rows = bounds.mapIndexed { index, range ->
@@ -106,6 +108,57 @@ internal class NlReader(
         }
         return AmplNlModel(LinearSourceProblem(declarations, rows, objective, semantics, binaryColumns),
             declarations.size, objective = null, sense = objective?.sense)
+    }
+
+    private fun captureNumericalPolynomial(
+        declarations: List<LinearSourceVariable>,
+        binaryColumns: Set<Int>,
+        bounds: List<NlBounds>,
+    ): AmplNlModel {
+        if (logical.isNotEmpty()) nlFormatError("logical rows require zero feasibility tolerance")
+        if (bounds.any { it.complementarity != null }) {
+            nlFormatError("complementarity requires zero feasibility tolerance")
+        }
+        val definitions = common.mapValues { (_, definition) -> definition.numericalPolynomial() }
+        val constrainedBodies = LinkedHashMap<Int, PolynomialExpression>()
+        val rows = bounds.mapIndexed { id, sides ->
+            if (sides.lower != null || sides.upper != null) {
+                bodies[id]?.let { constrainedBodies[id] = it.numericalPolynomial() }
+            }
+            LinearSourceRow(jacobian[id].orEmpty(), sides.lower?.semantic(), sides.upper?.semantic())
+        }
+        val affineCost = objectiveSense?.let { LinearSourceObjective(gradient.orEmpty(), sense = it) }
+        val affine = LinearSourceProblem(declarations, rows, affineCost, semantics, binaryColumns)
+        val source = NlNumericalPolynomialSource(affine, definitions, constrainedBodies,
+            objectiveExpression?.numericalPolynomial())
+        return AmplNlModel(source, declarations.size, objective = null, sense = objectiveSense)
+    }
+
+    private fun NlExpressionValue.Number.numericalPolynomial(): PolynomialExpression {
+        if (domain != PolynomialRealFormula.Constant(true)) {
+            nlFormatError("guarded domains require zero feasibility tolerance")
+        }
+        if (conditionals.isNotEmpty() || functions.hasFunctions) validateNumericalCoordinates(expression)
+        return expression
+    }
+
+    private fun validateNumericalCoordinates(expression: PolynomialExpression) {
+        val work = ArrayDeque<PolynomialExpression>()
+        val visited = HashSet<PolynomialExpression>()
+        work.addLast(expression)
+        while (work.isNotEmpty()) {
+            val node = work.removeLast()
+            if (!visited.add(node)) continue
+            when (node) {
+                is PolynomialExpression.Constant -> Unit
+                is PolynomialExpression.Variable -> if (node.id.index >= commonLimit) {
+                    nlFormatError("conditionals and analytic functions require zero feasibility tolerance")
+                }
+                is PolynomialExpression.Sum -> work.addAll(node.operands)
+                is PolynomialExpression.Product -> work.addAll(node.operands)
+                is PolynomialExpression.Power -> work.addLast(node.base)
+            }
+        }
     }
 
     private fun bounds(segment: NlLine, count: Int, variable: Boolean): List<NlBounds> {

@@ -5,12 +5,14 @@ import com.eignex.klause.ir.EffectiveSourceSemantics
 import com.eignex.klause.ir.NumericAuthority
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.QuadraticObjectiveSpec
+import com.eignex.klause.ir.QuadraticSourceProblem
 import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.klause.ir.SourceFormat
 import com.eignex.klause.ir.SourceSemantics
 import com.eignex.klause.ir.SourceSemanticsOwner
 import com.eignex.klause.ir.numericalOptimalityTolerance
 import com.eignex.klause.ir.numericalSourceTolerance
+import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.io.ByteSource
 import com.eignex.util.io.CharSource
 import com.eignex.util.io.StringCharSource
@@ -29,7 +31,7 @@ val amplNlSemantics: SourceSemantics = SourceSemantics(
 
 /** Captured source and objective for an AMPL NL model. */
 class AmplNlModel internal constructor(
-    /** Linear or polynomial source with its declaration interpretation. */
+    /** Captured model and declaration interpretation. */
     val source: SourceSemanticsOwner,
     /** Count of coordinates in the NL file's variable block. */
     val variableCount: Int,
@@ -37,7 +39,14 @@ class AmplNlModel internal constructor(
     val objective: QuadraticObjectiveSpec?,
     /** Source optimization direction, or null for a satisfaction model. */
     val sense: ObjectiveSense?,
-)
+) {
+    /** Whether the source is a polynomial model under a positive feasibility tolerance. */
+    val isNumericalPolynomial: Boolean get() = source is NlNumericalPolynomialSource
+
+    /** Capture the lifted numerical source, returning null if absent or [cancellation] stops lowering. */
+    fun toNumericalPolynomialSource(cancellation: ExecutionControl = ExecutionControl.Never): QuadraticSourceProblem? =
+        (source as? NlNumericalPolynomialSource)?.capture(cancellation)
+}
 
 /** Reads affine and polynomial models in ASCII and IEEE binary AMPL NL representations. */
 object AmplNl {
