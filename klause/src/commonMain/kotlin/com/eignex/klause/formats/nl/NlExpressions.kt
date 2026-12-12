@@ -191,7 +191,7 @@ internal class NlExpressions(
             val slope = coefficient(index + 1)
             val difference = sum(listOf(input, constant(breakpoint.negated())))
             val hinge = extremum(difference, ZERO, max = true)
-            val atZero = maxOf(breakpoint.negated(), BigFraction.ZERO)
+            val atZero = if (breakpoint.signum() < 0) breakpoint.negated() else BigFraction.ZERO
             terms += product(listOf(constant(slope - previousSlope), sum(listOf(hinge, constant(atZero.negated())))))
             previousSlope = slope
             previousBreak = breakpoint
