@@ -10,6 +10,8 @@ import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.PolynomialExpression
 import com.eignex.klause.ir.PolynomialRealFormula
 import com.eignex.klause.ir.SemanticRational
+import com.eignex.klause.lowering.FunctionSourceLowering
+import com.eignex.klause.lowering.PolynomialConditional
 import com.eignex.klause.lowering.PolynomialRealLowering
 import com.eignex.klause.lowering.PolynomialRealLowering.Companion.constant
 import com.eignex.klause.lowering.PolynomialRealLowering.Companion.rational
@@ -25,8 +27,10 @@ internal class NlReader(
     private val logical = HashMap<Int, PolynomialRealFormula>()
     private val common = HashMap<Int, PolynomialExpression>()
     private val commonLimit = header.variables + header.commonExpressions
-    private val lowering = PolynomialRealLowering(commonLimit + header.objectives)
-    private val expressions = NlExpressions(lines, exact, commonLimit, lowering, ::isDefined)
+    private val conditionals = ArrayList<PolynomialConditional>()
+    private val lowering = PolynomialRealLowering(commonLimit + header.objectives) { conditionals += it }
+    private val functions = FunctionSourceLowering(lowering, commonLimit + header.objectives, originalBoolCount = 0)
+    private val expressions = NlExpressions(lines, exact, commonLimit, lowering, functions, ::isDefined)
     private val jacobian = HashMap<Int, List<LinearSourceTerm>>()
     private var gradient: List<LinearSourceTerm>? = null
     private var variableBounds: List<NlBounds>? = null
@@ -153,6 +157,10 @@ internal class NlReader(
         }
         logical.entries.sortedBy { it.key }.forEach { (_, formula) -> model.addLogical(formula) }
         val objective = objectiveExpression?.let { combineNlTerms(it, gradient.orEmpty()) }
+        if (functions.hasFunctions) {
+            conditionals.forEach(functions::capture)
+            return model.finishFunctions(objective, objectiveSense, semantics, functions)
+        }
         return model.finish(objective, objectiveSense, semantics)
     }
 

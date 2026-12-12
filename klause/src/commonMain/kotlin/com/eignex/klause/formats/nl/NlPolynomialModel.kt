@@ -15,6 +15,8 @@ import com.eignex.klause.ir.QuadraticObjectiveTerm
 import com.eignex.klause.ir.QuadraticVariable
 import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceRealId
+import com.eignex.klause.ir.TranscendentalProblem
+import com.eignex.klause.lowering.FunctionSourceLowering
 import com.eignex.klause.lowering.PolynomialRealLowering
 import com.eignex.klause.lowering.PolynomialRealLowering.Companion.and
 import com.eignex.klause.lowering.PolynomialRealLowering.Companion.constant
@@ -61,10 +63,8 @@ internal class NlPolynomialModel(
         semantics: EffectiveSourceSemantics,
     ): AmplNlModel {
         val objectiveSpec = objective?.let { expression ->
-            val coordinate = reals.size + integers.size
             val term = QuadraticVariable.Real(SourceRealId(reals.size))
-            reals["objective"] = coordinate
-            assertions += relation(variable(coordinate), PolynomialRelation.EQ, expression)
+            defineObjective(expression)
             QuadraticObjectiveSpec(listOf(QuadraticObjectiveTerm(QuadraticCoefficient.ONE, term)))
         }
         val formula = lowering.formula(assertions)
@@ -74,6 +74,29 @@ internal class NlPolynomialModel(
             NonlinearIntegerProblem(formula, lowering.realCount, 0, integers, reals, emptyMap(), semantics)
         }
         return AmplNlModel(source, declarations.size, objectiveSpec, sense)
+    }
+
+    fun finishFunctions(
+        objective: PolynomialExpression?,
+        sense: ObjectiveSense?,
+        semantics: EffectiveSourceSemantics,
+        functions: FunctionSourceLowering,
+    ): AmplNlModel {
+        // The native optimizer can bound its objective coordinate while the formula checks the function value.
+        val cost = objective?.let { functions.expression(defineObjective(it)) }
+        val source = TranscendentalProblem(
+            functions.formula(PolynomialRealFormula.And(assertions)), integers, reals, emptyMap(),
+            cost, sense ?: ObjectiveSense.MINIMIZE, semantics,
+        )
+        return AmplNlModel(source, declarations.size, null, sense)
+    }
+
+    private fun defineObjective(expression: PolynomialExpression): PolynomialExpression {
+        val coordinate = reals.size + integers.size
+        reals["objective"] = coordinate
+        val value = variable(coordinate)
+        assertions += relation(value, PolynomialRelation.EQ, expression)
+        return value
     }
 
     private fun addBounds(expression: PolynomialExpression, lower: BigFraction?, upper: BigFraction?) {
