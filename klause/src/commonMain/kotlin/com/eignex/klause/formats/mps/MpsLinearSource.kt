@@ -201,7 +201,6 @@ internal class MpsRowCoefficientPolicy(magnitudes: SourceMagnitudes) {
         return if (drop) null else SemanticRational.fromFraction(fraction)
     }
 }
-/^>>>>>>> feat/mip-piecewise-rows-5104$/d
+
 private fun Map<String, Int>.extensionColumn(name: String, record: String): Int =
     this[name] ?: throw MpsLoweringException("$record refers to missing column '$name'")
->>>>>>> feat/mip-piecewise-rows-5104
