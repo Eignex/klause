@@ -27,6 +27,7 @@ internal fun LinearSourceProblem.extensionViolation(
 
             is LinearSourceExtension.Extremum -> extension.violation(values, absolute, relative, stopped)
                 ?: return null
+            is LinearSourceExtension.AbsoluteSum -> extension.violation(values, absolute, stopped) ?: return null
             is LinearSourceExtension.Piecewise -> extension.violation(values, absolute, stopped) ?: return null
 
             is LinearSourceExtension.BooleanFold -> {
@@ -127,6 +128,7 @@ internal fun LinearSourceProblem.extensionsPermitRecession(
 
             is LinearSourceExtension.Extremum -> extension.permitsRecession(base, direction, zeroSlack, ::stopped)
             is LinearSourceExtension.Piecewise -> extension.permitsRecession(base, direction, zeroSlack)
+            is LinearSourceExtension.AbsoluteSum -> extension.permitsRecession(base, direction, zeroSlack, ::stopped)
             is LinearSourceExtension.BooleanFold -> true
 
             is LinearSourceExtension.SemiRange -> when (direction[extension.column].signum()) {
@@ -229,4 +231,40 @@ private fun LinearSourceExtension.Piecewise.permitsRecession(
     if (step.isZero) return direction[result].isZero
     val ray = if (step.signum() > 0) segments.last() else segments.first()
     return direction[result] == ray.slope * step && (base[result] - ray.value(base[input])).magnitude() <= slack
+}
+
+private fun LinearSourceExtension.AbsoluteSum.violation(
+    values: List<BigFraction>,
+    slack: BigFraction,
+    stopped: () -> Boolean,
+): BigFraction? {
+    var norm = BigFraction.ZERO
+    for (column in operands) {
+        if (stopped()) return null
+        norm += values[column].magnitude()
+    }
+    return (values[result] - norm).magnitude().takeIf { it <= slack }
+}
+
+private fun LinearSourceExtension.AbsoluteSum.permitsRecession(
+    base: List<BigFraction>,
+    direction: List<BigFraction>,
+    slack: BigFraction,
+    stopped: () -> Boolean,
+): Boolean {
+    var slope = BigFraction.ZERO
+    var limitingNorm = BigFraction.ZERO
+    for (column in operands) {
+        if (stopped()) return false
+        val step = direction[column]
+        val origin = base[column]
+        limitingNorm += when (step.signum()) {
+            -1 -> origin.negated()
+            1 -> origin
+            else -> origin.magnitude()
+        }
+        slope += step.magnitude()
+    }
+    // With equal asymptotic slopes, the residual increases from the already accepted base point.
+    return direction[result] == slope && (base[result] - limitingNorm).magnitude() <= slack
 }

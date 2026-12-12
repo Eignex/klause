@@ -20,6 +20,7 @@ internal sealed interface LinearSourceExtension {
     }
 
     class BooleanFold(val result: Int, val operands: List<Int>, val conjunction: Boolean) : LinearSourceExtension
+    class AbsoluteSum(val result: Int, val operands: List<Int>) : LinearSourceExtension
 
     class Piecewise(val input: Int, val result: Int, val segments: List<Segment>) : LinearSourceExtension {
         data class Segment(
