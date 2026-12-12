@@ -32,8 +32,8 @@ internal class FiniteComponentLayout private constructor(
         ): FiniteComponentLayout? {
             if (work <= 0L || cancellation()) return null
             val token = budget.slice(work) or cancellation
-            return budget.observe("independent-component-layout", PresolveLane.FINITE, { problem.presolveSize() }, null) {
-                observation ->
+            return budget.observe("independent-component-layout", PresolveLane.FINITE,
+                { problem.presolveSize() }, null) { observation ->
                 val partition = partition(problem, token) ?: return@observe null
                 observation?.structuralImpact = mapOf("blocks" to partition.blocks.size.toLong(),
                     "dominantBlock" to if (partition.dominant) 1L else 0L)
