@@ -2887,14 +2887,27 @@ public final class com/eignex/klause/formats/lp/LpKt {
 }
 
 public final class com/eignex/klause/formats/lp/LpModel {
+	public final fun exactQuadraticModel (Lcom/eignex/klause/ir/ProblemSettings;Lcom/eignex/klause/util/ExecutionControl;)Lcom/eignex/klause/formats/lp/LpQuadraticModel;
+	public static synthetic fun exactQuadraticModel$default (Lcom/eignex/klause/formats/lp/LpModel;Lcom/eignex/klause/ir/ProblemSettings;Lcom/eignex/klause/util/ExecutionControl;ILjava/lang/Object;)Lcom/eignex/klause/formats/lp/LpQuadraticModel;
 	public final fun functionSource (Lcom/eignex/klause/ir/ProblemSettings;)Lcom/eignex/klause/formats/MipFunctionSource;
+	public final fun functionSource (Lcom/eignex/klause/ir/ProblemSettings;Lcom/eignex/klause/util/ExecutionControl;)Lcom/eignex/klause/formats/MipFunctionSource;
 	public static synthetic fun functionSource$default (Lcom/eignex/klause/formats/lp/LpModel;Lcom/eignex/klause/ir/ProblemSettings;ILjava/lang/Object;)Lcom/eignex/klause/formats/MipFunctionSource;
 	public final fun getHasFunctionConstraints ()Z
 	public final fun getRowNames ()Ljava/util/List;
 	public final fun getSemantics ()Lcom/eignex/klause/ir/EffectiveSourceSemantics;
 	public final fun getSource ()Lcom/eignex/klause/ir/LinearSourceProblem;
+	public final fun isQuadratic ()Z
 	public final fun numericalFunctionSource (Lcom/eignex/klause/util/ExecutionControl;)Lcom/eignex/klause/ir/QuadraticSourceProblem;
 	public static synthetic fun numericalFunctionSource$default (Lcom/eignex/klause/formats/lp/LpModel;Lcom/eignex/klause/util/ExecutionControl;ILjava/lang/Object;)Lcom/eignex/klause/ir/QuadraticSourceProblem;
+	public final fun toQuadraticSourceProblem (Lcom/eignex/klause/util/ExecutionControl;)Lcom/eignex/klause/ir/QuadraticSourceProblem;
+	public static synthetic fun toQuadraticSourceProblem$default (Lcom/eignex/klause/formats/lp/LpModel;Lcom/eignex/klause/util/ExecutionControl;ILjava/lang/Object;)Lcom/eignex/klause/ir/QuadraticSourceProblem;
+}
+
+public final class com/eignex/klause/formats/lp/LpQuadraticModel {
+	public final fun getColumns ()Ljava/util/Map;
+	public final fun getModel ()Lcom/eignex/klause/ir/Problem;
+	public final fun getObjective ()Lcom/eignex/klause/ir/LinearObjectiveSpec;
+	public final fun getSense ()Lcom/eignex/klause/ir/ObjectiveSense;
 }
 
 public final class com/eignex/klause/formats/minizinc/OznParseException : com/eignex/klause/formats/FormatException {

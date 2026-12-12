@@ -21,6 +21,13 @@ Binary columns keep their exact two-value domain under either policy. LP
 row-scale metadata uses zero-based source row indices so repeated labels retain
 separate exponents.
 
+LP objectives and constraint rows can contain bracketed products and squares.
+The `/ 2` following each objective block halves its coefficients. Constraint
+blocks use the coefficients as written and may appear in ranged rows. In a
+ranged row, keep the first middle term's coefficient and column on one line.
+Quadratic columns use shared product coordinates. The numerical source bands
+apply to original row sides before the product links are installed.
+
 LP and MPS capture SOS weights in ascending order, with unweighted MPS sets
 using member order. An SOS1 permits one
 nonzero member, and an SOS2 permits two adjacent nonzero members. The shared

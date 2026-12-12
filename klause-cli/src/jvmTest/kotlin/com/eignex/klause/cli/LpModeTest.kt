@@ -8,6 +8,60 @@ import kotlin.test.assertTrue
 
 class LpModeTest {
     @Test
+    fun `an exact LP quadratic objective should retain its half multiplier`() {
+        val file = File.createTempFile("klause-lp", ".lp").apply {
+            writeText(
+                """
+                Minimize
+                    obj: [ 2 x^2 ] / 2 + [ 4 x^2 ] / 2 + 3
+                Subject To
+                Bounds
+                    x = 2
+                Generals
+                    x
+                End
+                """.trimIndent(),
+            )
+            deleteOnExit()
+        }
+
+        val output = captureStdout {
+            assertEquals(0, runCli(arrayOf("--exact", "-p", "1", "-e", "cp", "--param", "node-limit=20",
+                file.absolutePath)))
+        }
+
+        assertTrue("s OPTIMUM FOUND" in output.lines(), output)
+        assertTrue("o 15" in output.lines(), output)
+    }
+
+    @Test
+    fun `a numerical LP quadratic row should use its full coefficients`() {
+        val file = File.createTempFile("klause-lp", ".lp").apply {
+            writeText(
+                """
+                Maximize
+                    x
+                Subject To
+                    cap: [ x^2 ] <= 4
+                Bounds
+                    1 <= x <= 3
+                Generals
+                    x
+                End
+                """.trimIndent(),
+            )
+            deleteOnExit()
+        }
+
+        val output = captureStdout {
+            assertEquals(0, runCli(arrayOf("-p", "1", "-e", "cp", "--param", "node-limit=20", file.absolutePath)))
+        }
+
+        assertTrue("s OPTIMUM FOUND" in output.lines(), output)
+        assertTrue("v x=2" in output.lines(), output)
+    }
+
+    @Test
     fun `the file extension should select the numerical LP reader`() {
         val file = File.createTempFile("klause-lp", ".lp").apply {
             writeText(
