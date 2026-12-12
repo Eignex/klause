@@ -46,6 +46,7 @@ internal class LpCheckedDirectionalHistory(
     private var traceVariableEvidence: String? = null
     private var traceSideEvidence: String? = null
     private val tracePaidModels = HashMap<Any, ExactLpModel>()
+    private var traceWatch: PaidParent? = null
 
     fun traceOpeningSlice(opening: Boolean) {
         traceOpening = opening
@@ -76,6 +77,7 @@ internal class LpCheckedDirectionalHistory(
         if (previous == null || !compatible(previous, relaxation)) {
             traceScope++
             tracePaidModels.clear()
+            traceWatch = null
             history.clear(report = previous != null)
             paidParent = null
             paidTransition = null
@@ -131,6 +133,7 @@ internal class LpCheckedDirectionalHistory(
         engine: LpEngine, session: PropagationSession, baseline: VarRef, value: (VarRef) -> Double,
     ): VarRef {
         val current = point ?: return baseline
+        traceReplacementPoint(engine, session, current, baseline, value)
         if (!history.hasReliableHistory || !engine.ownsCheckedBranchPoint(current.model) ||
             engine.params.cancellation()
         ) return baseline
@@ -372,6 +375,7 @@ internal class LpCheckedDirectionalHistory(
         val previous = paidParent
         if (missing != LpProbeDirections.BOTH && previous?.variable != variable) return
         val latest = PaidParent(variable, anchor, state.model, history.parentBound)
+        if (missing == LpProbeDirections.BOTH && variable == WATCH_VARIABLE) traceWatch = latest
         if (previous != null && previous.variable == variable) {
             paidTransition = PaidTransition(previous, latest, missing, remaining - (probeWork - beforeCheck))
         }
@@ -460,6 +464,7 @@ internal class LpCheckedDirectionalHistory(
     fun clear() {
         if (scope != null) history.clear()
         tracePaidModels.clear()
+        traceWatch = null
         scope = null
         point = null
         optimalPoint = null
@@ -474,9 +479,38 @@ internal class LpCheckedDirectionalHistory(
 
     private fun tracePoint(): String = "search=${hashCode()} scope=$traceScope visit=${history.traceVisit}"
 
+    private fun traceReplacementPoint(
+        engine: LpEngine, session: PropagationSession, current: LpRelaxation, ordinary: VarRef,
+        valueAt: (VarRef) -> Double,
+    ) {
+        val watched = traceWatch ?: return
+        if (current !== optimalPoint || !engine.ownsCheckedBranchPoint(current.model) || engine.params.cancellation()) return
+        val state = current.model.exactState ?: return
+        val anchor = state.boundSnapshotIdentity
+        if (!history.hasRecentDirection(WATCH_VARIABLE, true, watched.anchor) ||
+            history.needsProbe(WATCH_VARIABLE, false, anchor)
+        ) return
+        val value = valueAt(WATCH_VARIABLE)
+        val fraction = value - floor(value)
+        val open = session.needsIntDecision(WATCH_VARIABLE.varId)
+        val fractional = value.isFinite() && minOf(fraction, 1.0 - fraction) > 1e-6
+        val missing = history.needsProbe(WATCH_VARIABLE, true, anchor)
+        val box = if (open && fractional && missing) traceModelDifference(watched.model, state.model) else "-"
+        val allowance = if (open && fractional && missing) probeAllowance(engine) else -1L
+        println(
+            "c replacement-census ${tracePoint()} ordinary=$ordinary watched=$WATCH_VARIABLE " +
+                "earlier=${watched.anchor.hashCode()} current=${anchor.hashCode()} open=$open fractional=$fractional " +
+                "missing=$missing box=$box parent=${history.parentBound} cutoff=$cutoff value=$value allowance=$allowance",
+        )
+    }
+
     private fun tracePairDifference(earlier: Any?, later: Any?): String {
         val before = earlier?.let(tracePaidModels::get) ?: return "missing"
         val after = later?.let(tracePaidModels::get) ?: return "missing"
+        return traceModelDifference(before, after)
+    }
+
+    private fun traceModelDifference(before: ExactLpModel, after: ExactLpModel): String {
         if (before.numVars != after.numVars) return "shape"
         val changed = ArrayList<Int>()
         for (index in 0 until after.numVars) {
@@ -494,6 +528,7 @@ internal class LpCheckedDirectionalHistory(
     private fun report(stage: String) = observe("NUMERICAL_CHECKED_HISTORY_" + stage)
 
     private companion object {
+        val WATCH_VARIABLE = VarRef.IntVar(13)
         const val APPLY_VARIABLE = true
         const val WORK_SHARE = 32L
         const val TARGET_WORK = 8L
