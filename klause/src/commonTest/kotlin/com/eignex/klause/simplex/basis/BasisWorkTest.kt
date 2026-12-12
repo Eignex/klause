@@ -16,6 +16,7 @@ class BasisWorkTest {
 
             assertEquals(Long.MAX_VALUE, report.units)
             assertTrue(report.saturated)
+            assertEquals(UNMEASURED_BASIS_WORK, meter.measuredUnits(kind))
         }
         for (phase in listOf(
             BasisPhaseWork(attempts = Long.MAX_VALUE, declines = 0),
@@ -24,6 +25,26 @@ class BasisWorkTest {
         )) {
             assertTrue(BasisOperationWork(update = phase).saturated)
         }
+    }
+
+    @Test
+    fun `a phase measurement should withhold saturated owner totals`() {
+        val meter = BasisOperationMeter()
+        meter.success(BasisOperationKind.BTRAN, Long.MAX_VALUE - 1L)
+
+        meter.success(BasisOperationKind.REPAIR, 1L)
+
+        assertEquals(UNMEASURED_BASIS_WORK, meter.measuredUnits(BasisOperationKind.BTRAN))
+    }
+
+    @Test
+    fun `a phase measurement should withhold incomplete owner work`() {
+        val meter = BasisOperationMeter()
+        meter.success(BasisOperationKind.BTRAN, 5L)
+
+        meter.declineUnknown(BasisOperationKind.FTRAN, 1L)
+
+        assertEquals(UNMEASURED_BASIS_WORK, meter.measuredUnits(BasisOperationKind.BTRAN))
     }
 
     @Test
@@ -97,6 +118,7 @@ class BasisWorkTest {
             assertTrue(after.units > before.units)
             assertEquals(2, after.refactorization.successes)
             assertEquals(before.ftran, after.ftran)
+            assertEquals(after.ftran.units, solver.measuredOperationUnits(BasisOperationKind.FTRAN))
             assertEquals(0, solver.basisWork.workSinceBuild)
         }
     }
