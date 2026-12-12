@@ -12,6 +12,11 @@ Congruence presolve and LP row-lattice bounds use shared prefix and suffix
 divisors to exclude one coefficient at a time. Each caller retains its own
 cancellation and arithmetic charges.
 
+Single-sided row activity selects an endpoint from each nonzero coefficient's
+sign. Affine elimination and integer objective bounds use this fold with the
+caller's endpoint authority and arithmetic width. Checked word arithmetic can
+decline a bound, while exact accumulation retains the full result.
+
 `util.ArithmeticExecution` separates native work admission from cancellation
 checkpoints. An owned arithmetic operation uses a local cursor: floating proposal
 loops checkpoint after at most 256 admitted units, quadratic certification after at
