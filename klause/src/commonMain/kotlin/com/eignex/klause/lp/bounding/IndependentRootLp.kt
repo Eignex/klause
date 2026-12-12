@@ -4,6 +4,7 @@ import com.eignex.klause.lp.engine.ComponentLpSolver
 import com.eignex.klause.lp.engine.FloatDeductionCertificate
 import com.eignex.klause.lp.engine.FloatLpResult
 import com.eignex.klause.lp.engine.LpCertifier
+import com.eignex.klause.lp.engine.LpClaim
 import com.eignex.klause.lp.engine.LpComponentAdmission
 import com.eignex.klause.lp.engine.LpComponentShape
 import com.eignex.klause.lp.engine.LpFloatAllowance
@@ -171,20 +172,21 @@ private class IndependentRootQuery(
 
         val policy = engine.solveContext.certificationPolicy
         val defaults = engine.solveContext.reconstructionLimits
-        val limits = defaults.copy(maxWork = minOf(defaults.maxWork, workLimit))
-        val checked = if (harvest) {
-            // A complete float candidate alone cannot replace a harvest feasibility check under exact semantics.
-            reconstructCertificate(model, point.primal, point.duals, point.basis, cancellation = token, limits = limits)
-        } else {
-            certifyLpBoundOnly(model, point.duals, limits, token, engine.rootCertificationObserver(), policy)
+        var remaining = defaults.copy(maxWork = minOf(defaults.maxWork, workLimit))
+        if (harvest) {
+            val witness = reconstructCertificate(model, primal = point.primal, basis = point.basis,
+                cancellation = token, limits = remaining, claim = LpClaim.FEASIBLE_COMPLETION)
+            remaining = remaining.copy(maxWork = remaining.maxWork - witness.metrics.work,
+                maxAllocation = remaining.maxAllocation - witness.metrics.allocation)
+            charge(witness.metrics.work)
+            if (token() || policy.acceptNullable(LpCertifier.EXACT_POINT, witness.witness) == null) return null
+            engine.sink.lp.observePrimalPhase("HARVEST_PARENT_POINT", "CHECKED", 0L)
         }
+        val checked = certifyLpBoundOnly(model, point.duals, remaining, token,
+            engine.rootCertificationObserver(), policy)
         charge(checked.metrics.work)
-        if (token() || (harvest && policy.acceptNullable(LpCertifier.EXACT_POINT, checked.witness) == null)) return null
-        val rational = if (harvest) policy.acceptNullable(LpCertifier.RATIONAL, checked.bound) else checked.bound
-        val bound = if (harvest && checked.boundUsesBasis) {
-            policy.acceptNullable(LpCertifier.EXACT_BASIS, rational)
-        } else rational
-        return IndependentRootCheck(exactLower = bound?.value).takeIf { harvest || it.exactLower != null }
+        if (token()) return null
+        return IndependentRootCheck(exactLower = checked.bound?.value).takeIf { harvest || it.exactLower != null }
     }
 
     private fun remainingAllowance(): LpFloatAllowance? {
