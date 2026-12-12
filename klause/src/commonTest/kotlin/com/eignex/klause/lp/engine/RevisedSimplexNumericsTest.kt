@@ -3,6 +3,7 @@ package com.eignex.klause.lp.engine
 import com.eignex.klause.simplex.basis.BasisArithmeticException
 import com.eignex.klause.simplex.basis.BasisRepairControl
 import com.eignex.klause.simplex.basis.BasisSolver
+import com.eignex.klause.simplex.basis.BasisUpdate
 import com.eignex.klause.simplex.basis.IndexedVector
 import com.eignex.klause.simplex.basis.KotlinBasisSolver
 import kotlin.test.Test
@@ -97,6 +98,42 @@ class RevisedSimplexNumericsTest {
         assertTrue(simplex.lastDevexWeightCorrections > 0)
         assertTrue(result.primal.all { it >= -1e-7 })
         assertEquals(0L, integerDualLowerBoundCeil(multiPivotFeasibilityModel(), result.duals))
+    }
+
+    @Test
+    fun `a rebuilt exact basis should keep a sufficient updated Devex weight`() {
+        val source = LpBuilder().apply {
+            val x = addVar(0L, 10L)
+            val y = addVar(0L, 20L, cost = 1L)
+            addRow(mapOf(x to 1L), Relation.GE, 2L)
+            addRow(mapOf(x to -3L, y to 1L), Relation.GE, 1L)
+        }.build(Sense.MINIMIZE)
+        val state = LpExactState(assertNotNull(source.authoritativeModel()))
+        val working = assertNotNull(state.ownerWorkingModel())
+        RevisedSimplex(
+            working,
+            basisSolverFactory = { matrix ->
+                val delegate = KotlinBasisSolver(matrix)
+                object : BasisSolver by delegate {
+                    override fun update(
+                        pivotRow: Int,
+                        entering: Int,
+                        spike: IndexedVector,
+                        pivotEta: IndexedVector?,
+                    ): BasisUpdate {
+                        val update = delegate.update(pivotRow, entering, spike, pivotEta)
+                        return if (update == BasisUpdate.APPLIED) BasisUpdate.REFACTORIZE else update
+                    }
+                }
+            },
+            scalingOptions = LpScalingOptions(enabled = false),
+        ).use { simplex ->
+            val result = assertNotNull(simplex.solve())
+
+            assertEquals(7.0, result.objective)
+            assertEquals(2, simplex.lastMetrics.backendRequestedRefactorizations)
+            assertEquals(0, simplex.lastDevexWeightCorrections)
+        }
     }
 
     @Test

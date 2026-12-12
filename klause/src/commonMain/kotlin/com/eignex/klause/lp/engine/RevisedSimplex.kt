@@ -965,7 +965,16 @@ internal class RevisedSimplex(
         if (trigger == null) return PivotFold.UPDATED
         val reason = trigger.refactorReason()
         return when (refactorize(reason)) {
-            SimplexBasisRefactor.UNCHANGED -> PivotFold.REBUILT
+            SimplexBasisRefactor.UNCHANGED -> {
+                if (withPivotEta) {
+                    // A completed pivot and a routine rebuild keep the same basis in the same slot order.
+                    val reuseWeights = trigger == EngineRefactorTrigger.BACKEND_REQUESTED &&
+                        model.exactState != null && !artificialBounds.active &&
+                        pricingState.gamma.all { it.isFinite() && it > 0.0 }
+                    if (!reuseWeights) resetGamma()
+                }
+                PivotFold.REBUILT
+            }
             SimplexBasisRefactor.BASIS_CHANGED -> PivotFold.BASIS_CHANGED
             SimplexBasisRefactor.FAILED -> PivotFold.FAILED
         }

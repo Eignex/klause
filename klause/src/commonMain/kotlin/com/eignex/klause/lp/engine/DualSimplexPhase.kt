@@ -345,8 +345,7 @@ internal class DualSimplexPhase(
             }
             observations.pivots++
             // Hand the solver back the spike and the pivotal row it just produced, so folding the pivot
-            // in costs one FTRAN rather than a recomputation. A rebuild opens a fresh Devex reference
-            // frame; a failed one gives up soundly.
+            // in costs one FTRAN rather than a recomputation.
             when (operations.foldPivot(r, q, leaving)) {
                 PivotFold.UPDATED -> {
                     if (carried) {
@@ -354,10 +353,7 @@ internal class DualSimplexPhase(
                         valueUpdates++
                     }
                 }
-                PivotFold.REBUILT -> {
-                    pricingState.resetReference()
-                    reducedPricing.clear()
-                }
+                PivotFold.REBUILT -> reducedPricing.clear()
                 PivotFold.BASIS_CHANGED -> return DualPhaseResult.RESTART
                 PivotFold.FAILED -> return DualPhaseResult.FAILED
             }
