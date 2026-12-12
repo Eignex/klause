@@ -32,6 +32,30 @@ class MipFunctionsModeTest {
     }
 
     @Test
+    fun `the LP negative power should admit an arbitrarily small positive base`() {
+        val file = File.createTempFile("klause-function", ".lp").apply {
+            writeText(
+                """
+                Subject To
+                    y = 100000000000
+                Bounds
+                    x = 0.00000000001
+                General Constraints
+                    y = POW ( x ^ -1 )
+                End
+                """.trimIndent(),
+            )
+            deleteOnExit()
+        }
+
+        val output = captureStdout {
+            assertEquals(0, runCli(arrayOf("--exact", "-p", "1", "-e", "cp", file.absolutePath)))
+        }
+
+        assertTrue("s SATISFIABLE" in output.lines(), output)
+    }
+
+    @Test
     fun `an MPS exponential should share its arguments with ordinary rows`() {
         val file = File.createTempFile("klause-function", ".mps").apply {
             writeText(

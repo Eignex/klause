@@ -59,12 +59,11 @@ internal sealed interface MipFunctionalConstraint {
             fun logBase() = fn(TranscendentalFunction.LOG, functionConstant(requireNotNull(parameter)))
             return when (kind) {
                 MipFunctionKind.EXP -> apply(TranscendentalFunction.EXP)
-                MipFunctionKind.LOG -> withLogDomain(x, apply(TranscendentalFunction.LOG))
+                MipFunctionKind.LOG -> apply(TranscendentalFunction.LOG)
                 MipFunctionKind.SIN -> apply(TranscendentalFunction.SIN)
                 MipFunctionKind.COS -> apply(TranscendentalFunction.COS)
                 MipFunctionKind.EXPA -> functionEquality(y, fn(TranscendentalFunction.EXP, product(logBase(), x)))
-                MipFunctionKind.LOGA -> withLogDomain(x,
-                    functionEquality(product(y, logBase()), fn(TranscendentalFunction.LOG)))
+                MipFunctionKind.LOGA -> functionEquality(product(y, logBase()), fn(TranscendentalFunction.LOG))
                 MipFunctionKind.LOGISTIC -> {
                     val reversed = product(functionConstant(BigFraction.MINUS_ONE), x)
                     val denominator = TranscendentalExpression.Sum(listOf(ONE, fn(TranscendentalFunction.EXP, reversed)))
@@ -104,13 +103,6 @@ private fun product(left: TranscendentalExpression, right: TranscendentalExpress
 private val ZERO = functionConstant(BigFraction.ZERO)
 private val ONE = functionConstant(BigFraction.ONE)
 
-private val POSITIVE_ARGUMENT = functionConstant(BigFraction.ofLong(10_000_000_000L).reciprocal())
-private val NEGATIVE_ARGUMENT = product(functionConstant(BigFraction.MINUS_ONE), POSITIVE_ARGUMENT)
-
-private fun withLogDomain(value: TranscendentalExpression, constraint: TranscendentalFormula): TranscendentalFormula =
-    TranscendentalFormula.And(listOf(TranscendentalFormula.Atom(value, PolynomialRelation.GE, POSITIVE_ARGUMENT),
-        constraint))
-
 private fun rationalPower(
     result: TranscendentalExpression,
     base: TranscendentalExpression,
@@ -124,12 +116,10 @@ private fun rationalPower(
     else functionEquality(resultPower, basePower)
     return when {
         !negative && integer -> equality
-        negative && integer -> TranscendentalFormula.And(listOf(equality, TranscendentalFormula.Or(listOf(
-            TranscendentalFormula.Atom(base, PolynomialRelation.LT, NEGATIVE_ARGUMENT),
-            TranscendentalFormula.Atom(base, PolynomialRelation.GT, POSITIVE_ARGUMENT),
-        ))))
+        integer -> TranscendentalFormula.And(listOf(equality,
+            TranscendentalFormula.Atom(base, PolynomialRelation.GT, ZERO)))
         else -> TranscendentalFormula.And(listOf(equality,
-            TranscendentalFormula.Atom(base, PolynomialRelation.GE, if (negative) POSITIVE_ARGUMENT else ZERO),
+            TranscendentalFormula.Atom(base, if (negative) PolynomialRelation.GT else PolynomialRelation.GE, ZERO),
             TranscendentalFormula.Atom(result, PolynomialRelation.GE, ZERO)))
     }
 }
