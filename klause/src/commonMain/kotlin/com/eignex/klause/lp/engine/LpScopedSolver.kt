@@ -372,7 +372,7 @@ internal class LpScopedSolver(
             val reservation = LpScanCount(model)
             repeat(8) { reservation.scan() }
             val scans = LpScanCount(model)
-            val authorityWork = reservation.cost().work.saturatedAdd(64L * model.m + model.numVars)
+            val authorityWork = saturatedAdd(reservation.cost().work, 64L * model.m + model.numVars)
             if (!pay(authorityWork)) return@visitTerminalAlternateRays false
             checked++
             val support = exactStateConflict(model, ray, scans)?.support()
