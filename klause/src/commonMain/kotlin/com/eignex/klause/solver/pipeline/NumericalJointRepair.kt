@@ -27,6 +27,7 @@ internal class NumericalJointRepair(
     private val objective: LinearObjective,
     private val params: TheoryParams,
     private val accept: (Sample, ExecutionControl) -> Boolean,
+    maximumSliceWork: Long = COMPANION_SLICE_WORK,
     private val leafToleranceModel: ((ExecutionControl) -> LeafToleranceModel?)? = null,
     private val external: () -> Sample?,
 ) {
@@ -39,8 +40,9 @@ internal class NumericalJointRepair(
 
     private val lifetime = params.cancellation or params.timeout
     // The neighborhood driver reserves one instruction to settle the step.
-    private val maximumQueryWork = (minOf(COMPANION_SLICE_WORK, params.maxInstructions ?: Long.MAX_VALUE) - 1L)
-        .coerceAtLeast(0L) * LP_WORK_PER_NODE
+    private val maximumQueryWork = (
+        minOf(COMPANION_SLICE_WORK, maximumSliceWork, params.maxInstructions ?: Long.MAX_VALUE) - 1L
+        ).coerceAtLeast(0L) * LP_WORK_PER_NODE
     private val funding = SourceLpFunding(params.sourceLpWorkLimit, params.sourceLpAllocationLimit).also {
         it.grant(it.remainingWork)
     }
