@@ -15,6 +15,35 @@ import kotlin.test.assertTrue
 
 class LpModelTest {
     @Test
+    fun `compact builders decline greater than rows with unrepresentable orientation`() {
+        for ((coefficient, bound) in listOf(1L to Long.MIN_VALUE, Long.MIN_VALUE to 0L)) {
+            val builder = LpBuilder().apply {
+                val x = addVar(0L, 1L)
+                addRow(intArrayOf(x), longArrayOf(coefficient), Relation.GE, bound)
+            }
+
+            assertFailsWith<CheckedLongOverflowException> { builder.build(Sense.MINIMIZE) }
+        }
+    }
+
+    @Test
+    fun `floating builders preserve greater than rows outside the compact orientation range`() {
+        val builder = LpBuilder().apply {
+            val x = addVar(-1L, 1L)
+            addRealVar(0.0, 1.0)
+            addRow(intArrayOf(x), longArrayOf(1L), Relation.GE, Long.MIN_VALUE)
+            addRow(intArrayOf(x), longArrayOf(Long.MIN_VALUE), Relation.GE, 0L)
+        }
+
+        val model = builder.build(Sense.MINIMIZE)
+
+        assertEquals(BigFraction.ofLong(Long.MAX_VALUE), assertNotNull(model.doubleView).exactRhs(0))
+        val column = ArrayList<Pair<Int, Double>>()
+        model.forEachInColumnD(0) { row, value -> column.add(row to value) }
+        assertEquals(listOf(0 to -1.0, 1 to -Long.MIN_VALUE.toDouble()), column)
+    }
+
+    @Test
     fun `builder source bounds should preserve open sides and exact mixed endpoints`() {
         val builder = LpBuilder().apply {
             addVar(2L, 5L)
