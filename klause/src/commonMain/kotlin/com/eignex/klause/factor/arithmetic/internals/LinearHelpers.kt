@@ -11,6 +11,7 @@ import com.eignex.klause.propagation.boundEstablishment
 import com.eignex.klause.propagation.boundEstablishmentLevel
 import com.eignex.klause.propagation.lazyReasonSlots
 import com.eignex.klause.propagation.withLinearBoundReasonScratch
+import com.eignex.klause.util.linearRowExtrema
 import com.eignex.util.arrays.argsortByIntKey
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
@@ -719,28 +720,25 @@ private fun tightenLinearTerms(
     return true
 }
 
-internal fun linearSumRange(state: PropagationState, coeffs: LongArray, vars: IntArray): LongArray {
-    var lo = 0L
-    var hi = 0L
-    for (i in vars.indices) {
+internal fun linearSumRange(state: PropagationState, coeffs: LongArray, vars: IntArray): LongArray = linearRowExtrema(
+    size = vars.size,
+    initial = 0L,
+    coefficient = { coeffs[it] },
+    bounds = {
         state.work++
-        val d = state.intDomains[vars[i]]
-        val c = coeffs[i]
-        // A wrapped product or sum weakens the range to the full Long interval: consumers treat the
-        // bounds as attainable extremes, so anything narrower than the truth risks a wrong entailment.
-        if (mulOverflows(c, d.min) || mulOverflows(c, d.max)) return longArrayOf(Long.MIN_VALUE, Long.MAX_VALUE)
-        val a = c * d.min
-        val b = c * d.max
-        val termLo = if (a <= b) a else b
-        val termHi = if (a <= b) b else a
-        if (addOverflows(lo, termLo) || addOverflows(hi, termHi)) {
-            return longArrayOf(Long.MIN_VALUE, Long.MAX_VALUE)
-        }
-        lo += termLo
-        hi += termHi
-    }
-    return longArrayOf(lo, hi)
-}
+        state.intDomains[vars[it]]
+    },
+    nonNegative = { it >= 0L },
+    endpoint = { domain, upper -> if (upper) domain.max else domain.min },
+    addProduct = { sum, coefficient, bound ->
+        // A partial range could wrongly establish an entailment after an overflow.
+        if (mulOverflows(coefficient, bound)) return longArrayOf(Long.MIN_VALUE, Long.MAX_VALUE)
+        val term = coefficient * bound
+        if (addOverflows(sum, term)) return longArrayOf(Long.MIN_VALUE, Long.MAX_VALUE)
+        sum + term
+    },
+    finish = { minimum, maximum -> longArrayOf(minimum, maximum) },
+)
 
 private inline fun tightenLinearMin(state: PropagationState, v: Int, newMin: Long, reason: () -> IntArray?): Boolean =
     newMin <= state.intDomains[v].min || state.tightenIntMin(v, newMin, reason())
