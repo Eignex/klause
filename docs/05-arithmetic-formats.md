@@ -111,7 +111,8 @@ selects the reader by `.nl` or `--format nl`.
 Affine sources use the linear source pipeline. Polynomial bodies, logical
 constraints, common expressions, piecewise-linear terms and complementarity use the
 canonical polynomial
-source. Exponential, logarithmic, trigonometric and hyperbolic functions supported
+source. Square root uses a nonnegative coordinate whose square equals its
+operand. Exponential, logarithmic, trigonometric and hyperbolic functions supported
 by the real-function theory capture the same expression graph. An evaluated quotient
 links a private coordinate to its numerator and nonzero denominator. A negative
 fixed integer power takes the reciprocal of the corresponding positive power. Conditionals and
