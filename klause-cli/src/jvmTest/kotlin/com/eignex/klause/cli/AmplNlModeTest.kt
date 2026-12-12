@@ -157,7 +157,7 @@ class AmplNlModeTest {
                  0 2 0
                  0 0 0 1
                  0 0 0 0 1
-                 0 0
+                 0 2
                  0 0
                  0 0 1 0 0
                 V2 1 0
@@ -168,8 +168,11 @@ class AmplNlModeTest {
                 O0 0
                 v2
                 b
-                4 2
+                4 1.5
                 0 1 3
+                G0 2
+                0 0
+                1 0
                 """.trimIndent(),
             )
             deleteOnExit()
@@ -180,7 +183,7 @@ class AmplNlModeTest {
         }
 
         assertTrue("s OPTIMUM FOUND" in output.lines(), output)
-        assertTrue("o 5" in output.lines(), output)
-        assertTrue("v x0=2 x1=1" in output.lines(), output)
+        assertTrue("o 3.25" in output.lines(), output)
+        assertTrue(output.lines().any { it == "v x0=3/2 x1=1" || it == "v x0=1.5 x1=1" }, output)
     }
 }
