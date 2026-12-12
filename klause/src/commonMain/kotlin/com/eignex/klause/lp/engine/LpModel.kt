@@ -650,14 +650,22 @@ internal class LpBuilder {
         // Retained so [LpModel.rebind] can re-derive rhs.
         val flippedRhs = LongArray(m)
         val loShift = LongArray(n) { lo[it] }
+        val hasDoubleView = !continuousCols.isEmpty() || anyRealRow
+        var doubleOnlyRows: BooleanArray? = null
 
         for ((i, row) in rows.withIndex()) {
             val flip = row.rel == Relation.GE
-            var b = if (flip) -row.rhs else row.rhs
+            if (hasDoubleView && flip && (row.rhs == Long.MIN_VALUE || row.vals.any { it == Long.MIN_VALUE })) {
+                // Leave the compact slots empty when the floating view owns the oriented row.
+                val excluded = doubleOnlyRows ?: BooleanArray(m).also { doubleOnlyRows = it }
+                excluded[i] = true
+                continue
+            }
+            var b = if (flip) subExact(0L, row.rhs) else row.rhs
             flippedRhs[i] = b
             for (k in row.cols.indices) {
                 val j = row.cols[k]
-                val coeff = if (flip) -row.vals[k] else row.vals[k]
+                val coeff = if (flip) subExact(0L, row.vals[k]) else row.vals[k]
                 // Apply the lower-bound shift: substituting x_j = x'_j + lo_j moves the constant
                 // coeff*lo_j across to the right-hand side.
                 b = subExact(b, mulExact(coeff, lo[j]))
@@ -665,7 +673,7 @@ internal class LpBuilder {
             rhs[i] = b
         }
 
-        val csc = compactRows().columns(n)
+        val csc = compactRows(doubleOnlyRows).columns(n)
 
         val numVars = n + m
         val cost = LongArray(numVars)
@@ -688,7 +696,7 @@ internal class LpBuilder {
             hasUpper[sc] = row.rel == Relation.EQ || row.lower != null
         }
 
-        val doubleView = if (!continuousCols.isEmpty() || anyRealRow) buildDoubleView(n, m, signedSense) else null
+        val doubleView = if (hasDoubleView) buildDoubleView(n, m, signedSense) else null
 
         return LpModel(
             n = n, m = m, csc = csc,
@@ -835,16 +843,16 @@ internal class LpBuilder {
         row.lowerD?.let { exactDouble(checkNotNull(row.rhsD)) - exactDouble(it) }
             ?: BigFraction.ofLong(subExact(row.rhs, checkNotNull(row.lower)))
 
-    private fun compactRows(): LpWordRows {
+    private fun compactRows(doubleOnlyRows: BooleanArray?): LpWordRows {
         val entries = LpRowBuffer(rows.size)
         for ((i, row) in rows.withIndex()) {
-            if (row.valsD != null) continue
+            if (row.valsD != null || doubleOnlyRows?.get(i) == true) continue
             val flip = row.rel == Relation.GE
             row.forEachColumnGroup { column, start, end ->
                 var sum = 0L
                 for (index in start until end) {
                     val value = row.vals[row.sourceIndex(index)]
-                    sum = addExact(sum, if (flip) -value else value)
+                    sum = addExact(sum, if (flip) subExact(0L, value) else value)
                 }
                 if (sum != 0L) entries.add(i, column, sum)
             }

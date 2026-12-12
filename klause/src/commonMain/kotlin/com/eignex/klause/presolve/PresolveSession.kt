@@ -330,8 +330,7 @@ internal class PresolveSession(
         return input
     }
 
-    // Call only after [passInput], which fixes the [liveIds] this view is keyed against.
-    fun passOccurrence(): SharedIntOccurrence = occurrences.denseIntegers(liveIds)
+    fun passOccurrence(): SharedIntOccurrence = occurrences.denseIntegers()
 
     // Returns false iff this proved infeasibility.
     fun applyDelta(delta: PassDelta): Boolean {

@@ -7,9 +7,11 @@ import com.eignex.klause.ir.LinearForm
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.LinearRow
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.presolve.PassDelta
 import com.eignex.klause.presolve.PresolveBudget
 import com.eignex.klause.presolve.PresolveContext
 import com.eignex.klause.presolve.PresolvePass
+import com.eignex.klause.presolve.PresolveSession
 import com.eignex.klause.presolve.observe
 import com.eignex.klause.presolve.presolveSize
 import com.eignex.klause.propagation.Assumptions
@@ -26,6 +28,7 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class SingletonInequalityProjectionTest {
@@ -388,5 +391,25 @@ class SingletonInequalityProjectionTest {
         assertEquals(listOf(listOf(0), listOf(0)), d.addedFactors.map { (it as Linear).vars.toList() })
         val rebuilt = d.reconstruct!!(Sample(bools = BooleanArray(0), ints = longArrayOf(4, 6, 6)))
         assertEquals(4L, rebuilt.ints[0])
+    }
+
+    @Test
+    fun `a column should become projectable after its other reader is removed`() {
+        val model = problem(
+            arrayOf(IntDomain(0, 5), IntDomain(0, 20)),
+            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 10),
+            Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 4),
+        )
+        val session = PresolveSession(model)
+        assertFalse(session.occurrences.hasOneIntReader(0) {})
+        session.passInput()
+        session.passOccurrence()
+        assertTrue(session.applyDelta(PassDelta(droppedIndices = intArrayOf(1))))
+
+        val delta = PresolvePass.PROJECT_SINGLETON_INEQUALITIES.applyIncremental(
+            session.passInput(), PresolveContext(objectiveIntCoeffs = mapOf(1 to 1L)), session.occurrences,
+        )
+
+        assertEquals(listOf(0), delta.droppedIndices.toList())
     }
 }
