@@ -14,6 +14,7 @@ internal class PresolveOccurrenceIndex(
     private val intRows: Array<IntArrayList?> = arrayOfNulls(numIntVars)
     private var denseInt: SharedIntOccurrence? = null
     private var boolUses: IntArray? = null
+
     // The slot changes only when its factor changes. Rebuilding the dense order preserves its classification.
     private var classifiedRows: MutableIntObjectMap<Linear?>? = null
 
