@@ -22,7 +22,9 @@ value set, including its holes. Structural hooks require every integer column
 they read to be closed. Dual fixing needs a finite endpoint in the direction it pins.
 A completed structural miss carries across the bake for retained factor occurrences
 whose effective integer domains are unchanged. The first finite scan includes each
-new occurrence and each reader whose domains cannot be matched.
+new occurrence and each reader whose domains cannot be matched. The comparison
+uses a share of the remaining allowance measured against the finite factor count,
+falling back to the ordinary scan when it cannot complete within that share.
 
 For numerical satisfaction and optimization, finite route preparation lowers
 real extrema into rows and private binary selectors. Its source mapping composes
