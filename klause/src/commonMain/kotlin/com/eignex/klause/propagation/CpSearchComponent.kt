@@ -63,6 +63,7 @@ class CpSearchComponent(
     internal val lastConflict: PropagationResult.Unsat? get() = lastResult as? PropagationResult.Unsat
     internal var propagationObserver: ((PropagationResult.Implied) -> Unit)? = null
     internal var cascadeConflictObserver: ((PropagationResult.Unsat) -> Unit)? = null
+    internal var useClauseForIntegerCascade = false
     private var sharedContext: com.eignex.klause.solver.search.SearchContext? = null
     internal fun releaseRetainedState() {
         sharedContext = null
@@ -728,8 +729,14 @@ class CpSearchComponent(
 
                 is PropagationResult.Unsat -> {
                     cascadeConflictObserver?.invoke(result)
-                    val next = mappedLearnedConstraint(
-                        result.learnedClause as? ConflictAnalyzer.AnalysisResult.LearnedConstraint)
+                    val nextNative = result.learnedClause as? ConflictAnalyzer.AnalysisResult.LearnedConstraint
+                    val next = if (useClauseForIntegerCascade &&
+                        learned is ConflictAnalyzer.AnalysisResult.LearnedIntegerRow &&
+                        nextNative is ConflictAnalyzer.AnalysisResult.LearnedIntegerRow
+                    ) {
+                        this@CpSearchComponent.session.explanationState.integerCascadeClauseFallbacks++
+                        nextNative.fallbackClause
+                    } else mappedLearnedConstraint(nextNative)
                     when {
                         next == null -> SearchLearnedConflictResult.Chronological
                         next.backjumpLevel == 0 && next.isContradiction -> SearchLearnedConflictResult.Exhausted
