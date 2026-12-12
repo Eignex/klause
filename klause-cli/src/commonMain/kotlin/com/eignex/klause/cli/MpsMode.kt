@@ -7,6 +7,7 @@ import com.eignex.klause.formats.mps.toLinearSourceProblem
 import com.eignex.klause.formats.mps.toProblem
 import com.eignex.klause.ir.LinearSourceProblem
 import com.eignex.klause.ir.ObjectiveSense
+import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.klause.ir.SourceFormat
 import com.eignex.klause.solver.objective.toQuadraticObjectiveSpec
 import com.eignex.klause.solver.pipeline.OpenTheoryAssignment
@@ -27,7 +28,13 @@ internal object MpsMode : CliMode {
             resetOutput()
             val overrides = common.sourceOverrides(mpsSemantics)
             val parsed = openTextFile(path).useSource { Mps.parse(it, overrides) }
-            if (parsed.isQuadratic) return quadraticSolvable(parsed, common, start.elapsedNow().inWholeMilliseconds)
+            if (parsed.isQuadratic) {
+                val elapsed = start.elapsedNow().inWholeMilliseconds
+                val policy = parsed.semantics.resolve(overrides)
+                describeSource(policy, emptyList(), common)
+                if (policy.relaxesFeasibility) return interruptedSolvable(TerminationReason.Unsupported, elapsed)
+                return quadraticSolvable(parsed, common, overrides, elapsed)
+            }
             return common.routingPreparationCancellation().use { scope ->
                 val stop = scope.control
                 val source = parsed.toLinearSourceProblem(cancellation = stop) ?: return interruptedSolvable(
@@ -41,15 +48,13 @@ internal object MpsMode : CliMode {
     }
 }
 
-private fun quadraticSolvable(parsed: MpsModel, common: CommonOptions, elapsedMs: Long): Solvable {
-    val policy = parsed.semantics.resolve(common.sourceOverrides(mpsSemantics))
-    common.sourceSemantics = policy
-    println("c numericalSemantics=${linearNumericalSemantics(policy)}")
-    println("c optimalityTolerance=${linearOptimalityTolerance(policy)}")
-    if (policy.relaxesFeasibility) {
-        return interruptedSolvable(TerminationReason.Unsupported, elapsedMs)
-    }
-    val compiled = parsed.toProblem(common.config.problemSettings(), common.sourceOverrides(mpsSemantics))
+private fun quadraticSolvable(
+    parsed: MpsModel,
+    common: CommonOptions,
+    overrides: SemanticOverrides,
+    elapsedMs: Long,
+): Solvable {
+    val compiled = parsed.toProblem(common.config.problemSettings(), overrides)
     fun render(point: OpenTheoryAssignment): String = buildString {
         append("v")
         for (column in compiled.columns) {

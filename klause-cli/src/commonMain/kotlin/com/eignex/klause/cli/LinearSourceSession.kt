@@ -1,5 +1,6 @@
 package com.eignex.klause.cli
 
+import com.eignex.klause.ir.EffectiveSourceSemantics
 import com.eignex.klause.ir.LinearSourceProblem
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.SourceFormat
@@ -38,15 +39,8 @@ internal abstract class LinearSourceSession(private val format: SourceFormat) : 
         common: CommonOptions,
         elapsedMs: Long,
     ): Solvable {
-        common.sourceSemantics = source.semantics
-        println("c numericalSemantics=${linearNumericalSemantics(source.semantics)}")
-        println("c optimalityTolerance=${linearOptimalityTolerance(source.semantics)}")
-        val output = LinearSourceOutputState(
-            source.semantics.declared.undeclaredIntegers != source.semantics.effective.undeclaredIntegers ||
-                source.semantics.declared.undeclaredReals != source.semantics.effective.undeclaredReals,
-            rowNames,
-        )
-        state = output
+        describeSource(source.semantics, rowNames, common)
+        val output = state
         return linearSourceSolvable(
             SourceAttachment(source, common.config.problemSettings()),
             common,
@@ -55,6 +49,21 @@ internal abstract class LinearSourceSession(private val format: SourceFormat) : 
                 renderLinearSourceWitness(witness)
             },
             elapsedMs,
+        )
+    }
+
+    protected fun describeSource(
+        semantics: EffectiveSourceSemantics,
+        rowNames: List<String>,
+        common: CommonOptions,
+    ) {
+        common.sourceSemantics = semantics
+        println("c numericalSemantics=${linearNumericalSemantics(semantics)}")
+        println("c optimalityTolerance=${linearOptimalityTolerance(semantics)}")
+        state = LinearSourceOutputState(
+            semantics.declared.undeclaredIntegers != semantics.effective.undeclaredIntegers ||
+                semantics.declared.undeclaredReals != semantics.effective.undeclaredReals,
+            rowNames,
         )
     }
 

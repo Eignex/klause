@@ -70,7 +70,8 @@ marker.
 `QUADOBJ` describes one triangle of the objective matrix, while `QMATRIX`
 requires both sides of each off-diagonal entry. Both sections apply a factor of
 one half to the matrix form. `QCMATRIX` names a constraint and requires a symmetric
-matrix with no half multiplier. Its quadratic expression is added to the linear
+matrix with no half multiplier. Constraint magnitude thresholds apply to each
+combined algebraic coefficient. The quadratic expression is added to the linear
 row in `COLUMNS`. `MpsModel.toProblem` links shared product coordinates to their
 operands through the polynomial theory. The CLI runs quadratic models under
 `--exact` and reports `UNKNOWN` under positive feasibility tolerance.
