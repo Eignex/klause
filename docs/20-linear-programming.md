@@ -39,7 +39,11 @@ layouts and use their bounds directly.
 triangular-block bounds. Its sparse fraction-free elimination polls cancellation
 between row combinations and after bounded chunks of support entries, charging
 only visited work. An interrupted reduction returns no rows, pivots, dependency
-indices or inconsistency claim.
+indices or inconsistency claim. Sparse integer rows carry optional exact interval
+sides. A unimodular column transformation keeps each row's activity interval.
+Open integer refutation assembles these rows after mutable substitutions and
+reads the sorted coefficients and bound sides during divisibility and interval
+checks.
 
 ## Exact source row projections
 
