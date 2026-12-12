@@ -213,13 +213,18 @@ private fun LpEngine.safeMaxNoBake(coeffs: LongArray, token: ExecutionControl): 
 
 // Optimisation-based bound tightening from the declared domains: one LP solve per bound, independent of
 // the domain span, where the root bake would grind a wide domain down one step per round.
-internal fun LpEngine.rootLpBoundsNoBake(token: ExecutionControl, minimumSpan: Long = 0L): List<ShavedBound> {
+internal fun LpEngine.rootLpBoundsNoBake(
+    token: ExecutionControl,
+    minimumSpan: Long = 0L,
+    maxFruitlessColumns: Int = OBBT_MAX_VARS,
+): List<ShavedBound> {
     if (lpRelaxer == null || token()) return emptyList()
     val n = problem.numIntVars
     val out = ArrayList<ShavedBound>()
     var done = 0
+    var fruitless = 0
     for (v in widestFirst(n, minimumSpan)) {
-        if (done >= OBBT_MAX_VARS || token()) break
+        if (done >= OBBT_MAX_VARS || fruitless >= maxFruitlessColumns || token()) break
         val d = problem.rootDomainOf(v)
         if (d.min >= d.max) continue
         done++
@@ -227,7 +232,12 @@ internal fun LpEngine.rootLpBoundsNoBake(token: ExecutionControl, minimumSpan: L
         val lo = safeMinNoBake(coeffs, token)?.let { ceil(it - EQ_PIN_TOL).toLong() }?.coerceAtLeast(d.min) ?: d.min
         val hi = safeMaxNoBake(coeffs, token)?.let { floor(it + EQ_PIN_TOL).toLong() }?.coerceAtMost(d.max) ?: d.max
         // An empty domain is rootLpInfeasibleNoBake's verdict to make.
-        if (lo <= hi && (lo > d.min || hi < d.max)) out.add(ShavedBound(v, lo, hi))
+        if (lo <= hi && (lo > d.min || hi < d.max)) {
+            out.add(ShavedBound(v, lo, hi))
+            fruitless = 0
+        } else {
+            fruitless++
+        }
     }
     return out
 }
