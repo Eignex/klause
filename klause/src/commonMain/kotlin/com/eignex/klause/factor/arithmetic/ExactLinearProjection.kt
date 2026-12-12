@@ -50,7 +50,8 @@ private fun IntegralConstants.reifiedPropagationView(
 ): Propagator = if (this is IntegerConstants && permitsCompactPropagation(reified = true)) {
     ReifiedLinearPropagator(activator, boolVars, intVars, coeffs, vars, relation, bound)
 } else {
-    WideReifiedLinearPropagator(activator, boolVars, intVars, Array(vars.size) { exactCoeff(it) }, vars, relation, exactBound)
+    val coefficients = Array(vars.size) { exactCoeff(it) }
+    WideReifiedLinearPropagator(activator, boolVars, intVars, coefficients, vars, relation, exactBound)
 }
 
 internal fun IntegerConstants.permitsCompactPropagation(reified: Boolean): Boolean {
