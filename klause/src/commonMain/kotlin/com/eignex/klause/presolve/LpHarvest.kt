@@ -226,7 +226,12 @@ fun lpHarvestReporting(
     // Each probe re-solves the relaxation, so on a large one the per-candidate cost would eat the search's
     // time budget.
     val size = engine.rootRelaxationSize()
-    if (size != null && size.cost > LP_HARVEST_MAX_RELAXATION_COST) {
+    val large = size != null && size.cost > LP_HARVEST_MAX_RELAXATION_COST
+    val localRows = if (large && plan.variableShaving) {
+        engine.redundantConstraints(cancellation, componentOnly = true).toHashSet()
+    } else emptySet()
+    if (large && localRows.isEmpty()) {
+        checkNotNull(size)
         val report = LpHarvestReport(
             relaxationCols = size.cols,
             relaxationRows = size.rows,
@@ -236,18 +241,19 @@ fun lpHarvestReporting(
         return LpHarvestResult(problem, report, sink.snapshot().lp)
     }
 
-    val shaved = if (plan.variableShaving) engine.shaveVariableBounds(cancellation) else emptyList()
+    val shaved = if (!large && plan.variableShaving) engine.shaveVariableBounds(cancellation) else emptyList()
     // The objective LB binds only a single ascending (minimised) objective variable; shaveObjectiveLb
     // returns null otherwise, so a maximise / multi-term objective harvests nothing here.
-    val obj = if (plan.objectiveShaving) objective.singleIntObjective() else null
+    val obj = if (!large && plan.objectiveShaving) objective.singleIntObjective() else null
     val objLb = obj?.let { o ->
         engine.shaveObjectiveLb(o.varId, o.ascending, cancellation)?.let { lb -> o.varId to lb }
     }
     // Constraints the LP proves implied by the rest — dropped permanently (solution-set-preserving).
-    val redundant = if (plan.variableShaving) engine.redundantConstraints(cancellation).toHashSet() else emptySet()
+    val redundant = if (large) localRows
+    else if (plan.variableShaving) engine.redundantConstraints(cancellation).toHashSet() else emptySet()
     // Differences the LP proves pinned to a constant — added as `=` factors for the next presolve round's
     // affine elimination to fold out, shrinking the variable space (this transform only adds the factor).
-    val equalities = if (plan.variableShaving) engine.impliedEqualities(cancellation) else emptyList()
+    val equalities = if (!large && plan.variableShaving) engine.impliedEqualities(cancellation) else emptyList()
     if (shaved.isEmpty() && objLb == null && redundant.isEmpty() && equalities.isEmpty()) {
         return LpHarvestResult(problem, LpHarvestReport(), sink.snapshot().lp)
     }
