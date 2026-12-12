@@ -3,6 +3,7 @@ package com.eignex.klause.factor.arithmetic.internals
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.localsearch.LocalSearchState
+import com.eignex.klause.propagation.IntegerLearningTiming
 import com.eignex.klause.propagation.LAZY_PAYLOAD
 import com.eignex.klause.propagation.LinearBoundReasonScratch
 import com.eignex.klause.propagation.PropagationState
@@ -576,6 +577,8 @@ internal fun propagateWordSafeLinearUpperBound(
     extraLit: Int,
     includeExtraLit: Boolean,
 ): Boolean {
+    val timing = state.integerLearningTiming
+    val scanStarted = timing?.start()
     var minimum = 0L
     var widestTerm = 0L
     for (index in vars.indices) {
@@ -588,16 +591,28 @@ internal fun propagateWordSafeLinearUpperBound(
         minimum += lower
         widestTerm = maxOf(widestTerm, maxOf(first, second) - lower)
     }
+    if (timing != null && scanStarted != null) {
+        timing.wordScanNanos += scanStarted.elapsedNow().inWholeNanoseconds
+        timing.wordScanTerms += vars.size
+    }
     if (minimum > bound) return false
     if (!subOverflows(bound, minimum) && bound - minimum >= widestTerm) {
         state.work += vars.size
+        if (timing != null) timing.wordCoveredFires++
         return true
     }
-    return tightenLinearTerms(
+    val tighteningStarted = timing?.start()
+    val diagnosticSlack = if (timing != null && !subOverflows(bound, minimum)) bound - minimum else null
+    val consistent = tightenLinearTerms(
         state, coeffs, vars, lower = 0L, upper = bound, hasLower = false, hasUpper = true,
         sumLo = minimum, sumHi = 0L, loOverflow = false, hiOverflow = false,
         extraLit = extraLit, includeExtraLit = includeExtraLit, factorId = -1,
+        rowTiming = timing, diagnosticSlack = diagnosticSlack,
     )
+    if (timing != null && tighteningStarted != null) {
+        timing.wordTighteningNanos += tighteningStarted.elapsedNow().inWholeNanoseconds
+    }
+    return consistent
 }
 
 // The `≠` pass and the bound-tightening pass are their own methods so each compiles apart from the summing loop: in one
@@ -657,6 +672,8 @@ private fun tightenLinearTerms(
     extraLit: Int,
     includeExtraLit: Boolean,
     factorId: Int,
+    rowTiming: IntegerLearningTiming? = null,
+    diagnosticSlack: Long? = null,
 ): Boolean {
     val rootFact = state.currentLevel == 0
     // A sum's reason costs O(arity) to build, and lifting it materializes order atoms that every later bound move
@@ -668,16 +685,24 @@ private fun tightenLinearTerms(
 
         lazy -> linearLazyReason(state, factorId, i, useLo, budget, extraLit, includeExtraLit)
 
-        else -> collectLinearLiftedAntecedents(
-            state,
-            coeffs,
-            vars,
-            useLo = useLo,
-            slack = budget,
-            excludeIdx = i,
-            extraLit = extraLit,
-            includeExtraLit = includeExtraLit,
-        )
+        else -> {
+            val started = rowTiming?.start()
+            val antecedents = collectLinearLiftedAntecedents(
+                state,
+                coeffs,
+                vars,
+                useLo = useLo,
+                slack = budget,
+                excludeIdx = i,
+                extraLit = extraLit,
+                includeExtraLit = includeExtraLit,
+            )
+            if (rowTiming != null && started != null) {
+                rowTiming.wordReasonNanos += started.elapsedNow().inWholeNanoseconds
+                rowTiming.wordReasons++
+            }
+            antecedents
+        }
     }
     fun loReason(i: Int, budget: Long) = reason(i, useLo = true, budget)
     fun hiReason(i: Int, budget: Long) = reason(i, useLo = false, budget)
@@ -691,6 +716,10 @@ private fun tightenLinearTerms(
         val b = c * d.max
         val loTerm = if (a <= b) a else b
         val hiTerm = if (a <= b) b else a
+        if (rowTiming != null) {
+            rowTiming.wordTighteningTerms++
+            if (diagnosticSlack == null || hiTerm - loTerm <= diagnosticSlack) rowTiming.wordIdleTerms++
+        }
         if (hasUpper && !loOverflow && !subOverflows(sumLo, loTerm) && !subOverflows(upper, sumLo - loTerm)
         ) {
             val slack0 = upper - (sumLo - loTerm)

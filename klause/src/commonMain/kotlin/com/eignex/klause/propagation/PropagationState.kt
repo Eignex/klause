@@ -304,6 +304,7 @@ class PropagationState private constructor(
     internal var integerRowProbeSkips = 0L
     internal var integerRowAdmissionsDeclined = 0L
     internal var integerRowAnalysisWork = 0L
+    internal var integerLearningTiming: IntegerLearningTiming? = null
     internal var integerRowRetainedSeedUses = 0L
     internal var integerRowRetainedEndpointUses = 0L
     internal var integerRowAttachmentWork = 0L

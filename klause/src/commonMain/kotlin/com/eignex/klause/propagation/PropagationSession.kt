@@ -1082,6 +1082,7 @@ class PropagationSession private constructor(
     fun enableIntegerRowLearning() {
         check(!state.incremental)
         state.integerRowLearning = true
+        state.integerLearningTiming = IntegerLearningTiming()
         state.integerLearningTrailAtLevel = { level ->
             if (level in 0 until levelTop) levelStates[level]?.undoSize else null
         }
@@ -1533,7 +1534,7 @@ class PropagationSession private constructor(
             (it.factorAttribution?.snapshot() ?: emptyMap()) + (it.propagationSchedule?.snapshot() ?: emptyMap()) +
             if (it.learned.retainedQueryUses == 0L) emptyMap()
             else mapOf("coreQueryLearningConsumed" to it.learned.retainedQueryUses)
-        if (it.integerRowLearning) counts + mapOf(
+        if (it.integerRowLearning) counts + (it.integerLearningTiming?.snapshot() ?: emptyMap()) + mapOf(
             "learningIntegerSessions" to 1L,
             "learningIntegerDerived" to it.integerRowsDerived,
             "learningIntegerModelBlockSkips" to it.integerRowModelBlockSkips,

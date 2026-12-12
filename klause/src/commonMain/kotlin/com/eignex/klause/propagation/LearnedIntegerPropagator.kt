@@ -41,6 +41,8 @@ internal class LearnedIntegerPropagator(
         if (!initial) state.integerRowPostInitialFires++
         val workBefore = state.work
         val propagationsBefore = state.propagations
+        val timing = state.integerLearningTiming
+        val started = timing?.start()
         var consistent = true
         try {
             consistent = propagateRow(state)
@@ -50,6 +52,10 @@ internal class LearnedIntegerPropagator(
                 state.integerRowPostInitialUsefulFires++
             }
             state.integerRowPropagationWork += state.work - workBefore
+            if (timing != null && started != null) {
+                timing.recordPropagation(started.elapsedNow().inWholeNanoseconds,
+                    !consistent || state.propagations != propagationsBefore)
+            }
         }
     }
 

@@ -93,7 +93,10 @@ class CpSearchComponent(
         }
 
     private fun usableIntegerRow(learned: ConflictAnalyzer.AnalysisResult.LearnedIntegerRow): Boolean {
+        val timing = session.explanationState.integerLearningTiming
+        val started = timing?.start()
         val usable = checkIntegerRow(learned)
+        if (timing != null && started != null) timing.mappingNanos += started.elapsedNow().inWholeNanoseconds
         if (!usable) session.explanationState.arithmeticLearningTrace?.record(
             "integer.decline.shared-assertion-or-premise")
         return usable

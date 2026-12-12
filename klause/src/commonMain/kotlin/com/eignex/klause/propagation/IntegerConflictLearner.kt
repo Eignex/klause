@@ -18,15 +18,20 @@ internal class IntegerConflictLearner(private val state: PropagationState) {
         factorId: Int,
         currentLevel: Int,
         fallback: ConflictAnalyzer.AnalysisResult.Learned,
-    ): ConflictAnalyzer.AnalysisResult.LearnedIntegerRow? = try {
-        derive(factorId, currentLevel, fallback)
-    } catch (stop: ArithmeticLearningDeclined) {
-        decline(stop.reason)
-    } catch (_: CheckedLongOverflowException) {
-        state.arithmeticLearningTrace?.record("integer.decline.overflow")
-        null
-    } finally {
-        state.integerRowAnalysisWork += state.work - initialWork
+    ): ConflictAnalyzer.AnalysisResult.LearnedIntegerRow? {
+        val timing = state.integerLearningTiming
+        val started = timing?.start()
+        return try {
+            derive(factorId, currentLevel, fallback)
+        } catch (stop: ArithmeticLearningDeclined) {
+            decline(stop.reason)
+        } catch (_: CheckedLongOverflowException) {
+            state.arithmeticLearningTrace?.record("integer.decline.overflow")
+            null
+        } finally {
+            state.integerRowAnalysisWork += state.work - initialWork
+            if (timing != null && started != null) timing.derivationNanos += started.elapsedNow().inWholeNanoseconds
+        }
     }
 
     private fun decline(cause: String): Nothing? {
