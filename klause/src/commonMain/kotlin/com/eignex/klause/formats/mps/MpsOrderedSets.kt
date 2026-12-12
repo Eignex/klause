@@ -23,7 +23,8 @@ internal class MpsOrderedSets {
         val readsAsMember = name != null && columnExists(first) &&
             (second == null || second.replace('D', 'E').replace('d', 'e').toDoubleOrNull() != null)
         if (typeToken && readsAsMember && offset in 2..3) mpsError("ambiguous SOS record for '$first'")
-        if (typeToken && (!readsAsMember || offset == 1)) {
+        val fixedMember = offset >= 4 && name != null && columnExists(first)
+        if (typeToken && (offset == 1 || (!fixedMember && !readsAsMember))) {
             finishSet()
             name = second ?: "SOS${sets.size + 1}"
             adjacentPair = type == "S2"
