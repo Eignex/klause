@@ -1,6 +1,8 @@
 package com.eignex.klause.solver.validation
 
+import com.eignex.klause.ir.Problem
 import com.eignex.klause.solver.Sample
+import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 
@@ -9,9 +11,18 @@ internal class FiniteSourceAcceptance(
     val permitsToleranceOptimum: Boolean,
     // Source objectives can differ from a rounded working auxiliary even when their displays tie.
     val objective: ((Sample) -> BigFraction?)? = null,
+    val leafToleranceModel: ((ExecutionControl) -> LeafToleranceModel?)? = null,
 ) : (Sample) -> Boolean {
     override fun invoke(sample: Sample): Boolean = accepts(sample)
 }
+
+internal class LeafToleranceModel(
+    val problem: Problem,
+    val objective: LinearObjective?,
+    val reconstruct: (Sample) -> Sample,
+    val witnessOnly: Boolean,
+    val restoreReals: (Sample, DoubleArray, ExecutionControl) -> DoubleArray?,
+)
 
 // A minimization over the real coordinates of a fixed discrete point, run in rounds that each end at a point that
 // beats the previous one. A slice can retain unfinished work inside a round without renewing its allowance.

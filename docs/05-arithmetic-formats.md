@@ -191,15 +191,24 @@ non-finite coefficient keeps every `p(r) = 0`. Witness acceptance, nominal-equiv
 qualification, the absolute-tolerance envelope and leaf search rows read the source's
 exponents. LP relaxation rows, source and derived, carry no tolerance of their own: the
 float LP's feasibility tolerance on its equilibrated working rows serves as the row
-tolerance. On the LP side, acceptance of the LP's point is the only reader of the
-source's exponents.
-For binary64 MPS with only integer columns, source preparation widens the working
+tolerance. At a fixed discrete leaf, a numerical contradiction on the nominal model
+can trigger [completion over the original absolute bands](20-linear-programming.md#leaf-completion).
+For binary64 LP and MPS with only integer columns, source preparation widens the working
 rows and bounds before exact integer propagation when nominal equivalence cannot be
 established and relative tolerance is zero, and solves the widened model in the
 numerical mode. For mixed sources under the same policy, integer declarations and
 rows over integer columns apply their absolute slack before rounding to the lattice
 used by presolve and finite propagation. Rows involving continuous columns use the
-numerical LP. The absolute-tolerance envelope can also be requested explicitly,
+numerical LP. With a relative component, the working integer bounds use the slack
+of each declared side. Row sides with discrete activity and magnitude retain the union of the fixed-slack
+comparison and the comparison using the weighted sum of absolute coordinate values.
+A single lattice threshold suffices when the permitted slack cannot change that
+threshold over the declared ranges. Otherwise guarded comparisons retain the
+activity-dependent side, using the fixed-slack comparison whenever it holds.
+Signed magnitudes use exact discrete comparisons and retain open endpoints. Private
+coordinates have a unique assignment for each discrete source point and are
+excluded from the reported witness. Numerical LP decisions remain floating-point.
+The absolute-tolerance envelope can also be requested explicitly,
 also for MPS with continuous columns. A requested envelope retains open sides and
 indicators, is solved exactly and uses exact completion without adding another slack.
 Its native accepted-set bounds have scope `absolute-tolerance-envelope`; nominal
@@ -227,7 +236,8 @@ Rendering prints the checked witness's coordinates as they are.
 
 With positive feasibility tolerance, completed native optimization and refutation
 report `OPTIMUM FOUND` and `UNSATISFIABLE` under numerical certification policy.
-They do not require a separate proof over the feasible set enlarged by tolerance.
+A nominal leaf contradiction under the absolute policy needs the original-source
+band check where nominal equivalence has not been established.
 The final optimizing point must pass original-source checks and the native
 terminal must cover the unrestricted model. The native optimal point's source
 objective must agree with the native optimal value within the optimality gap,

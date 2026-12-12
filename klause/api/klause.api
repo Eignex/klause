@@ -2388,6 +2388,23 @@ public final class com/eignex/klause/formats/MipFunctionSource {
 	public final fun getProblem ()Lcom/eignex/klause/ir/TranscendentalProblem;
 }
 
+public final class com/eignex/klause/formats/ProblemSerializer : kotlinx/serialization/KSerializer {
+	public static final field Companion Lcom/eignex/klause/formats/ProblemSerializer$Companion;
+	public fun <init> ()V
+	public fun <init> (Lcom/eignex/klause/factor/codec/FactorCodecs;)V
+	public synthetic fun <init> (Lcom/eignex/klause/factor/codec/FactorCodecs;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun deserialize (Lkotlinx/serialization/encoding/Decoder;)Lcom/eignex/klause/ir/Problem;
+	public synthetic fun deserialize (Lkotlinx/serialization/encoding/Decoder;)Ljava/lang/Object;
+	public final fun getCodecs ()Lcom/eignex/klause/factor/codec/FactorCodecs;
+	public fun getDescriptor ()Lkotlinx/serialization/descriptors/SerialDescriptor;
+	public fun serialize (Lkotlinx/serialization/encoding/Encoder;Lcom/eignex/klause/ir/Problem;)V
+	public synthetic fun serialize (Lkotlinx/serialization/encoding/Encoder;Ljava/lang/Object;)V
+}
+
+public final class com/eignex/klause/formats/ProblemSerializer$Companion {
+	public final fun getDefault ()Lcom/eignex/klause/formats/ProblemSerializer;
+}
+
 public final class com/eignex/klause/formats/dimacs/CnfDocument {
 	public fun <init> (ILjava/util/List;Z)V
 	public final fun component1 ()I

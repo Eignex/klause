@@ -1,6 +1,9 @@
 package com.eignex.klause.lp.optimization
 
+import com.eignex.klause.lp.commonRowDenominator
 import com.eignex.klause.lp.engine.CutFamily
+import com.eignex.klause.lp.rowDivisor
+import com.eignex.klause.lp.scaledRowCoefficient
 import com.eignex.klause.solver.evidence.SourceCoordinate
 import com.eignex.klause.solver.evidence.SourceDerivation
 import com.eignex.klause.solver.evidence.SourceInequality
@@ -9,14 +12,8 @@ import com.eignex.klause.solver.evidence.SourceRoundingLimit
 import com.eignex.klause.solver.evidence.mixedIntegerRounding
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_ONE
-import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigFraction
-import com.eignex.util.numbers.abs
-import com.eignex.util.numbers.div
-import com.eignex.util.numbers.gcd
 import com.eignex.util.numbers.magnitudeBitLength
-import com.eignex.util.numbers.times
-import kotlin.math.abs
 
 internal fun integerScale(
     values: Collection<BigFraction>, meter: AggregateMeter, observe: (String, Long) -> Unit,
@@ -33,20 +30,21 @@ internal fun integerScale(
         observe("AggregateUnitScaleNormalization", 1L)
         return scale
     }
-    var denominator = BIG_ONE
-    for (value in values) {
+    val denominator = checkNotNull(commonRowDenominator(
+        values,
+        before = { scale, value -> meter.arithmetic(BigFraction.of(scale, BIG_ONE), value) },
+        accept = { scale ->
+            meter.number(BigFraction.of(scale, BIG_ONE))
+            true
+        },
+    ))
+    val divisor = rowDivisor(values, coefficient = { value ->
         meter.arithmetic(BigFraction.of(denominator, BIG_ONE), value)
-        denominator = denominator / denominator.gcd(value.den) * value.den
-        meter.number(BigFraction.of(denominator, BIG_ONE))
-    }
-    var divisor = BIG_ZERO
-    for (value in values) {
-        meter.arithmetic(BigFraction.of(denominator, BIG_ONE), value)
-        val integral = value.num * (denominator / value.den)
-        meter.number(BigFraction.of(integral, BIG_ONE))
-        meter.arithmetic(BigFraction.of(divisor, BIG_ONE), BigFraction.of(integral, BIG_ONE))
-        divisor = divisor.gcd(integral.abs())
-    }
+        value.scaledRowCoefficient(denominator)
+    }, before = { running, integral ->
+        val exact = meter.number(BigFraction.of(integral, BIG_ONE))
+        meter.arithmetic(BigFraction.of(running, BIG_ONE), exact)
+    })
     return meter.number(BigFraction.of(denominator, divisor))
 }
 

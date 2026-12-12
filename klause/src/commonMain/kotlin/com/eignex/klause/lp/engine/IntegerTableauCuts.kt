@@ -9,6 +9,7 @@ import com.eignex.util.collections.LongArrayList
 import com.eignex.util.collections.LongHashSet
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.Int128
+import com.eignex.util.numbers.gcdMagnitude
 import com.eignex.util.numbers.saturatedAdd
 import kotlin.math.abs
 import kotlin.math.round
@@ -470,7 +471,7 @@ private fun emitGeCut(
         val v = -leVals[idx]
         outCols[idx] = cols[idx]
         outVals[idx] = v
-        g = gcdLong(g, v)
+        g = gcdMagnitude(g, v).toLong()
     }
     if (g == 0L) return null
     if (g > 1L) {

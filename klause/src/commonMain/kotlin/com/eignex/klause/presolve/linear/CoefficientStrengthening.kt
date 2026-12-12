@@ -27,6 +27,13 @@ import com.eignex.util.numbers.subExact
 
 internal object CoefficientStrengthening {
 
+    fun hasIndivisibleEquality(problem: Problem, cancellation: ExecutionControl): Boolean {
+        scanFactors(problem, cancellation) { _, factor ->
+            if (indivisibleEquality(factor)) return true
+        }
+        return false
+    }
+
     // Divides an integer or pseudo-Boolean row by its coefficient GCD `g > 1`, flooring `≤` and ceiling `≥` bounds.
     // An equality whose bound `g` does not divide is infeasible; such a `≠` is always true and dropped.
     // Feasible-set-preserving, and tightens the LP relaxation.
@@ -37,18 +44,10 @@ internal object CoefficientStrengthening {
     ): PassDelta {
         val dropped = IntArrayList()
         val added = ArrayList<Factor>()
-        var infeasible = false
-        val factors = problem.factors
-        for (i in factors.indices) {
-            // A partial pass is sound: each rewrite preserves the feasible set.
-            if ((i and STRENGTHEN_CANCEL_POLL_MASK) == 0 && cancellation()) break
-            val factor = factors[i]
-            cancellation.charge(STRENGTHEN_WORK_WEIGHT * (1L + factor.structuralKeyWeight))
-            // Clauses have unit coefficients and a positive bound, so neither reduction applies.
-            if (factor is Clause) continue
+        // A partial pass is sound: each rewrite preserves the feasible set.
+        scanFactors(problem, cancellation) { index, factor ->
             if (indivisibleEquality(factor)) {
-                infeasible = true
-                break
+                return PassDelta(dropped.toIntArray(), added, infeasible = true)
             }
             val linear = factor.equivalentLinear()
             val pb = if (linear == null && canStrengthenBoolean(factor)) factor.equivalentPseudoBoolean() else null
@@ -60,12 +59,23 @@ internal object CoefficientStrengthening {
             }
             // `null` means always satisfied.
             if (rewritten !== input) {
-                dropped.add(i)
+                dropped.add(index)
                 if (rewritten != null) added.add(rewritten)
             }
         }
-        if (dropped.isEmpty()) return PassDelta(infeasible = infeasible)
-        return PassDelta(dropped.toIntArray(), added, infeasible = infeasible)
+        if (dropped.isEmpty()) return PassDelta()
+        return PassDelta(dropped.toIntArray(), added)
+    }
+
+    private inline fun scanFactors(problem: Problem, cancellation: ExecutionControl, visit: (Int, Factor) -> Unit) {
+        val factors = problem.factors
+        for (index in factors.indices) {
+            if ((index and STRENGTHEN_CANCEL_POLL_MASK) == 0 && cancellation()) return
+            val factor = factors[index]
+            cancellation.charge(STRENGTHEN_WORK_WEIGHT * (1L + factor.structuralKeyWeight))
+            // Clauses have unit coefficients and a positive bound, so neither reduction applies.
+            if (factor !is Clause) visit(index, factor)
+        }
     }
 
     private fun canStrengthenBoolean(factor: Factor): Boolean {

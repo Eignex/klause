@@ -26,7 +26,7 @@ and delegates rational normalization and comparison to the shared `BigFraction`.
 | `theory` protocols | Batch `Theory`, its fragment-check contract and authoritative exact assignment values; incremental participants use `SearchComponent` |
 | `lp` projection protocols | `RelaxationBuilder`, factor relaxation/hull interfaces and typed source/CP/LP mapping handles |
 | Format entry points | Public parsing, compilation and solution-writing facades; meaning follows [input semantics](03-input-semantics.md) |
-| `formats.json.ProblemJson`, `factor.codec` | Problem documents, `FactorCodec` registration and `MissingFactorCodecException`; see [problem JSON](03-input-semantics.md#problem-json) |
+| `formats.ProblemSerializer`, `formats.json.ProblemJson`, `factor.codec` | Native problem documents and factor codec registration. See [problem serialization](03-input-semantics.md#problem-serialization). |
 | Exported numerical contracts | `BigInt`, `BigFraction`, `AlgebraicReal`, `Cancellation`, `ExecutionControl` and `WorkMeter` |
 
 Solver execution parameters accept `ExecutionControl { cancelled }`.

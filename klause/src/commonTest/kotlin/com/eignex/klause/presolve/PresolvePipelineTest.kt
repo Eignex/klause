@@ -14,6 +14,7 @@ import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.lp.bounding.LpPlan
 import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.bake
@@ -62,6 +63,21 @@ class PresolvePipelineTest {
         assertTrue(lp.all { it.work > 0L })
         assertEquals(budget.spent(), budget.preparationStages.sumOf { it.work })
         assertTrue(budget.invocations.isEmpty())
+    }
+
+    @Test
+    fun `prebake bound solves should stop when assembly spends the allowance`() {
+        val budget = PresolveBudget(12L)
+        val problem = Problem(
+            0, 2, Array(2) { IntDomain(0, 10) },
+            listOf(Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 5)),
+        )
+
+        val result = lpRootBoundsReporting(
+            problem, LinearObjective(), LpPlan(bounding = true), budget.orSpent(ExecutionControl.Never),
+        )
+
+        assertEquals(0.0, result.stats.rootPasses.sum)
     }
 
     @Test
@@ -297,6 +313,18 @@ class PresolvePipelineTest {
 
         assertEquals(spent, budget.spent())
         assertEquals(1L, budget.rootConstructionEntries)
+    }
+
+    @Test
+    fun `root construction should fit the active slice`() {
+        val budget = PresolveBudget(10_000L)
+        val problem = Problem(1, 0, emptyArray(), emptyList())
+
+        PresolvePipeline.run(
+            problem, null, PresolveConfig.NONE, false, cancellation = budget.slice(50L), presolveBudget = budget,
+        )
+
+        assertEquals(0L, budget.rootConstructionEntries)
     }
 
     @Test

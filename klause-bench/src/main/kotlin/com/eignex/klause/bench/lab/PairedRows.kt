@@ -17,6 +17,7 @@ internal object PairedRows {
         duplicates: Set<Int>,
         sourceDrift: Set<Map<String, String?>>,
         commands: List<JsonObject>,
+        sourceValidationRequested: Boolean?,
     ): AuditedRow {
         val done = row.filter { it.status == DONE }
         val invalid = buildList {
@@ -25,7 +26,7 @@ internal object PairedRows {
             row.filter { it.status !in setOf(DONE, CANCELLED) }.forEach { add("${it.arm} ended ${it.status}") }
             done.forEach { case -> case.recordError?.let { add("${case.arm}: $it") } }
             addAll(attempt(done, declaration))
-            addAll(identity(done.filter { it.record != null }, declaration))
+            addAll(identity(done.filter { it.record != null }, declaration, sourceValidationRequested))
             done.forEach { addAll(DeclaredExperiment.reasons(it, declaration)) }
             if (done.any { it.inputs in sourceDrift }) {
                 add("plain source identity differs between rows declaring the same inputs")
@@ -81,7 +82,11 @@ internal object PairedRows {
         }
     }
 
-    private fun identity(done: List<AuditedCase>, declaration: Declaration): List<String> = buildList {
+    private fun identity(
+        done: List<AuditedCase>,
+        declaration: Declaration,
+        sourceValidationRequested: Boolean?,
+    ): List<String> = buildList {
         if (done.map { it.inputs }.distinct().size > 1) add("declared inputs differ between arms")
         done.filter { it.record?.sourceHashes.isNullOrEmpty() }
             .forEach { add("${it.arm} has no plain source identity") }
@@ -96,7 +101,9 @@ internal object PairedRows {
         for (facet in facets.flatMap { it.keys }.distinct().sorted()) {
             val allowed = facet in declaration.allowed || facet.removePrefix(CONTROLS) in declaration.treatments
             val compared = if (facet == "checker") done.zip(facets)
-                .filter { (case, _) -> case.record?.feasible == true || case.checkPolicy != null }
+                .filter { (case, _) ->
+                    case.checkPolicy != null || (sourceValidationRequested == null && case.record?.feasible == true)
+                }
                 .map { it.second } else facets
             if (!allowed && compared.map { it[facet] }.distinct().size > 1) add("undeclared $facet difference")
         }

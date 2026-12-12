@@ -29,6 +29,20 @@ import kotlin.test.assertTrue
 
 class PresolveSessionTest {
     @Test
+    fun `Boolean occurrence counts should follow factor replacement`() {
+        val first = Clause(intArrayOf(Lit.make(0, true)))
+        val second = Clause(intArrayOf(Lit.make(1, true)))
+        val session = PresolveSession(Problem(2, 0, emptyArray(), listOf(first)).bake())
+        session.occurrences.booleanUses()
+        session.passInput()
+
+        assertTrue(session.applyDelta(PassDelta(droppedIndices = intArrayOf(0), addedFactors = listOf(second))))
+
+        val uses = session.occurrences.booleanUses()
+        assertEquals(listOf(0, 1), uses.toList())
+    }
+
+    @Test
     fun `interior exclusions should visit sparse members independently of their gaps`() {
         for (gap in listOf(100L, 100_000L, 1_000_000_000_000L)) {
             val original = intDomainFromSurvivors(longArrayOf(0, gap / 2, gap))

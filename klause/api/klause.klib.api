@@ -9217,6 +9217,23 @@ final class com.eignex.klause.formats/MipFunctionSource { // com.eignex.klause.f
         final fun <get-problem>(): com.eignex.klause.ir/TranscendentalProblem // com.eignex.klause.formats/MipFunctionSource.problem.<get-problem>|<get-problem>(){}[0]
 }
 
+final class com.eignex.klause.formats/ProblemSerializer : kotlinx.serialization/KSerializer<com.eignex.klause.ir/Problem> { // com.eignex.klause.formats/ProblemSerializer|null[0]
+    constructor <init>(com.eignex.klause.factor.codec/FactorCodecs = ...) // com.eignex.klause.formats/ProblemSerializer.<init>|<init>(com.eignex.klause.factor.codec.FactorCodecs){}[0]
+
+    final val codecs // com.eignex.klause.formats/ProblemSerializer.codecs|{}codecs[0]
+        final fun <get-codecs>(): com.eignex.klause.factor.codec/FactorCodecs // com.eignex.klause.formats/ProblemSerializer.codecs.<get-codecs>|<get-codecs>(){}[0]
+    final val descriptor // com.eignex.klause.formats/ProblemSerializer.descriptor|{}descriptor[0]
+        final fun <get-descriptor>(): kotlinx.serialization.descriptors/SerialDescriptor // com.eignex.klause.formats/ProblemSerializer.descriptor.<get-descriptor>|<get-descriptor>(){}[0]
+
+    final fun deserialize(kotlinx.serialization.encoding/Decoder): com.eignex.klause.ir/Problem // com.eignex.klause.formats/ProblemSerializer.deserialize|deserialize(kotlinx.serialization.encoding.Decoder){}[0]
+    final fun serialize(kotlinx.serialization.encoding/Encoder, com.eignex.klause.ir/Problem) // com.eignex.klause.formats/ProblemSerializer.serialize|serialize(kotlinx.serialization.encoding.Encoder;com.eignex.klause.ir.Problem){}[0]
+
+    final object Companion { // com.eignex.klause.formats/ProblemSerializer.Companion|null[0]
+        final val default // com.eignex.klause.formats/ProblemSerializer.Companion.default|{}default[0]
+            final fun <get-default>(): com.eignex.klause.formats/ProblemSerializer // com.eignex.klause.formats/ProblemSerializer.Companion.default.<get-default>|<get-default>(){}[0]
+    }
+}
+
 final class com.eignex.klause.ir/BoolFoldDefinition { // com.eignex.klause.ir/BoolFoldDefinition|null[0]
     constructor <init>(kotlin/Int, kotlin/IntArray, kotlin/Boolean) // com.eignex.klause.ir/BoolFoldDefinition.<init>|<init>(kotlin.Int;kotlin.IntArray;kotlin.Boolean){}[0]
 

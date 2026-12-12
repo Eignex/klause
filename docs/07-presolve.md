@@ -16,6 +16,11 @@ root bake then establishes the propagation fixpoint of the root model; optional
 failed-literal and singleton arc consistency tiers extend it from the presolve lane,
 so the engine never depends on presolve. Finite rounds follow.
 
+Structural reduction and dual fixing share a column view over source declarations
+or root-propagated domains. Source ranges intersect the bounds with any declared
+value set, including its holes. Structural hooks require every integer column
+they read to be closed. Dual fixing needs a finite endpoint in the direction it pins.
+
 For numerical satisfaction and optimization, finite route preparation lowers
 real extrema into rows and private binary selectors. Its source mapping composes
 with finite presolve, so any reconstruction that reads a selector runs before the
@@ -440,6 +445,9 @@ propagation at its polling boundaries; partial propagation is sound but can forg
 deductions. Cancellation is cooperative, and probe caps do not bound wall time.
 Incremental finite sessions expose their established domains, captured Boolean pins
 and root conflicts through a trusted root view, without another propagation bake.
+They retain integer factor occurrences by stable row id and update cached Boolean
+reader counts on factor changes. Comparison-clause folding counts all factor
+readers, including arithmetic factors that have no finite propagator.
 Every nonempty delta invalidates that view's captured deductions. Final materialization uses
 the same path unless optional probing requires a fresh bake over the live factors;
 an established conflict needs no probing.
@@ -469,8 +477,12 @@ removes only the work cap. Host speed can therefore affect which reductions fini
 Root construction reports a size proxy over columns, factors and structural keys;
 propagation reports factor fires, literal reads and wakeups, including SAT BCP.
 Each entry or propagation unit costs 53 phase units, charged once through native
-meters and flushed before polling. Mandatory construction remains charged under a
-zero allowance. Optional probes and tiers stop at the next polling boundary; a
+meters and flushed before polling. The presolve root bake and finite session admit
+construction only when its charge fits the active allowance. If presolve defers a
+required root bake, the engine uses the containing solve allowance and reports
+its native work separately. An auxiliary objective view declines when its engine
+bake cannot fit its preparation allowance.
+Optional probes and tiers stop at the next polling boundary; a
 completed failed probe keeps its deduction, while an interrupted hypothetical
 branch contributes none. Atomic work can overrun the allowance.
 

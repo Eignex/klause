@@ -1,5 +1,6 @@
 package com.eignex.klause.lp.lattice
 
+import com.eignex.klause.util.sortedRowTerms
 import com.eignex.util.arrays.binarySearchInt
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
@@ -33,9 +34,9 @@ internal class SparseIntRow(val index: IntArray, val value: Array<BigInt>) {
 }
 
 internal fun sparseIntRow(entries: Map<Int, BigInt>): SparseIntRow {
-    val kept = entries.entries.filter { !it.value.isZero() }.sortedBy { it.key }
-    if (kept.isEmpty()) return SparseIntRow.Zero
-    return SparseIntRow(IntArray(kept.size) { kept[it].key }, Array(kept.size) { kept[it].value })
+    if (entries.isEmpty()) return SparseIntRow.Zero
+    val (columns, coefficients) = sortedRowTerms(entries, BigInt::isZero)
+    return if (columns.isEmpty()) SparseIntRow.Zero else SparseIntRow(columns, coefficients)
 }
 
 // `V` starts as the identity and is touched only by column operations, so column-major storage makes a swap a
