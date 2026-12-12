@@ -1004,6 +1004,13 @@ For a positive-tolerance source, a request permitting tolerance acceptance can r
 the leaf through `floatFarkasRay`, using the same numerical check as node pruning.
 The result carries numerical refutation separately from exact conflicts and certificates;
 an empty numerical ray rejects only the current leaf and supplies no learned clause.
+For an absolute-tolerance MPS source whose real rows can admit additional points,
+the leaf rechecks a nominal LP contradiction on the original rows with the same
+discrete assignment. One residual column ranges from zero to one and scales
+each side's absolute slack in source units. Minimizing the residual
+seeks a point inside overlapping bands. The original source checks the returned
+point, and a contradiction from this LP closes only the pinned leaf. A recovered
+point for a real objective is an incumbent with an unresolved objective at the leaf.
 Such a request can also end the leaf as unbounded on the engine's float ray: the ray must move no
 discrete column, and the factors must recede along it from the float point within the source
 tolerance, a non-strict row whose slope is within the rounding of its binary64 sum counting as
