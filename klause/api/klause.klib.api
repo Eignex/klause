@@ -8741,6 +8741,7 @@ final class com.eignex.klause.formats.lp/LpModel { // com.eignex.klause.formats.
         final fun <get-semantics>(): com.eignex.klause.ir/EffectiveSourceSemantics // com.eignex.klause.formats.lp/LpModel.semantics.<get-semantics>|<get-semantics>(){}[0]
     final val source // com.eignex.klause.formats.lp/LpModel.source|{}source[0]
         final fun <get-source>(): com.eignex.klause.ir/LinearSourceProblem // com.eignex.klause.formats.lp/LpModel.source.<get-source>|<get-source>(){}[0]
+
     final fun functionSource(com.eignex.klause.ir/ProblemSettings = ...): com.eignex.klause.formats/MipFunctionSource? // com.eignex.klause.formats.lp/LpModel.functionSource|functionSource(com.eignex.klause.ir.ProblemSettings){}[0]
 }
 
