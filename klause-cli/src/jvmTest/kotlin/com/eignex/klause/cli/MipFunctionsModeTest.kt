@@ -56,6 +56,44 @@ class MipFunctionsModeTest {
     }
 
     @Test
+    fun `MPS function composition should retain quadratic optimization in source units`() {
+        val file = File.createTempFile("klause-function", ".mps").apply {
+            writeText(
+                """
+                NAME FUNCTION
+                OBJSENSE MAX
+                ROWS
+                 N OBJ
+                COLUMNS
+                 X OBJ 3
+                 Y OBJ 1
+                RHS
+                 RHS0 OBJ -5
+                BOUNDS
+                 FX B X 2
+                GENCONS
+                 POLY IDENTITY
+                    Options  0  0.01  0.001  -1  1
+                    X Y
+                    1 1
+                QUADOBJ
+                    X X 2
+                ENDATA
+                """.trimIndent(),
+            )
+            deleteOnExit()
+        }
+
+        val output = captureStdout {
+            assertEquals(0, runCli(arrayOf("--exact", "-p", "1", "-e", "cp", file.absolutePath)))
+        }
+
+        assertTrue("s OPTIMUM FOUND" in output.lines(), output)
+        assertTrue("o 17" in output.lines(), output)
+        assertTrue("v X=2 Y=2" in output.lines(), output)
+    }
+
+    @Test
     fun `an MPS exponential should share its arguments with ordinary rows`() {
         val file = File.createTempFile("klause-function", ".mps").apply {
             writeText(

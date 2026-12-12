@@ -59,7 +59,8 @@ class LpModel internal constructor(
     fun functionSource(settings: ProblemSettings = ProblemSettings()): MipFunctionSource? {
         if (!hasFunctionConstraints) return null
         if (semantics.relaxesFeasibility) throw LpFormatException("function constraints require zero feasibility tolerance")
-        val view = checkNotNull(lowerLinearSource(affineSource, settings, numerical = false, ExecutionControl.Never))
+        val view = checkNotNull(lowerLinearSource(affineSource, settings, numerical = false, ExecutionControl.Never,
+            allowIntegralRealBounds = false))
         val columns = affineSource.variableValues.mapIndexed { index, variable ->
             variable.name to view.columns[index]
         }.toMap()

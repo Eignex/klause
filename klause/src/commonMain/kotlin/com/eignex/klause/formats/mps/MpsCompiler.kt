@@ -129,12 +129,13 @@ internal fun MpsModel.compileMpsView(
     source: LinearSourceProblem,
     settings: ProblemSettings,
     allowProjection: Boolean,
+    allowIntegralRealBounds: Boolean = true,
 ): MpsCompiled {
     val declarations = source.variables
     // Rational zero has one value; the fresh compatibility view retains explicit binary64 bound signs.
     val negativeZero = (-0.0).toRawBits()
     val view = checkNotNull(lowerLinearSource(source, settings, allowProjection,
-        ExecutionControl.Never) { index, upper ->
+        ExecutionControl.Never, allowIntegralRealBounds) { index, upper ->
         val declaration = declarations[index]
         val literal = variables[index]
         if (upper) declaration.upper == SemanticRational.ZERO && literal.upper?.toRawBits() == negativeZero
@@ -198,7 +199,7 @@ fun MpsModel.functionSource(
     if (policy.relaxesFeasibility) throw MpsLoweringException("function constraints require zero feasibility tolerance")
     val compiled = quadratics?.let { compileQuadratics(it, settings, overrides) } ?: run {
         val source = checkNotNull(captureLinearSource(policy, ExecutionControl.Never))
-        compileMpsView(source, settings, allowProjection = false)
+        compileMpsView(source, settings, allowProjection = false, allowIntegralRealBounds = false)
     }
     val columns = compiled.columns.associate { column ->
         column.name to (if (column.real) Term.ofRealVar(column.id) else Term.ofIntVar(column.id))
