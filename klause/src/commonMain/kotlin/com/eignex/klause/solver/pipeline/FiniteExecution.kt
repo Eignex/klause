@@ -554,7 +554,8 @@ internal fun FinitePipeline.solve(
                 request.nodeBudget, request.randomSeed ?: 0L, stop.includingStop(request.presolveCancellation),
                 request.lpConfig.sourcePreparation ?: LpSourcePreparation.ADMITTED)
             trial.offer { sample, token ->
-                token.charge(2L * sample.numIntVars + mapping.stages.sumOf { it.rebuild.steps.size.toLong() })
+                token.charge(2L * (sample.numBoolVars.toLong() + sample.numIntVars) +
+                    mapping.stages.sumOf { it.rebuild.steps.size.toLong() })
                 if (token()) return@offer false
                 val lifted = preparation.reconstruct(sample)
                 val checked = linearSource.check(lifted, token) as? LinearSourceCheck.Accepted ?: return@offer false

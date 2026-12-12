@@ -3,12 +3,15 @@ package com.eignex.klause.solver.pipeline
 import com.eignex.klause.RuntimeInitializedTest
 import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.factor.arithmetic.Linear
+import com.eignex.klause.factor.arithmetic.ReifiedLinear
+import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.formats.mps.Mps
 import com.eignex.klause.formats.mps.toLinearSourceProblem
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
+import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.ProblemSettings
 import com.eignex.klause.ir.SemanticOverrides
@@ -24,8 +27,10 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class FiniteComponentIncumbentTest : RuntimeInitializedTest() {
     private val rows = listOf<Factor>(
@@ -45,6 +50,26 @@ class FiniteComponentIncumbentTest : RuntimeInitializedTest() {
         val point = trial.offer { _, _ -> true }?.sample
 
         assertEquals(BigFraction.ofLong(27L), objective.evaluateExact(assertNotNull(point)))
+    }
+
+    @Test
+    fun `joined mixed point preserves shared fixed and isolated Boolean costs`() {
+        val objective = LinearObjective(boolWeights = longArrayOf(1, 1, 13, -3, 30, 30),
+            intCoefficients = longArrayOf(2, 3), constant = 7L)
+        val factors = listOf(
+            Clause(intArrayOf(Lit.make(2, true))),
+            Clause(intArrayOf(Lit.make(2, false), Lit.make(0, true), Lit.make(4, true))),
+            Clause(intArrayOf(Lit.make(2, false), Lit.make(1, true), Lit.make(5, true))),
+            ReifiedLinear(0, longArrayOf(1), intArrayOf(0), LinearOp.GE, 2),
+            ReifiedLinear(1, longArrayOf(1), intArrayOf(1), LinearOp.GE, 3),
+        )
+        val problem = Problem.of(6, 2, Array(2) { IntDomain(0, 5) }, factors).bake()
+        val trial = FiniteComponentIncumbent(problem, objective, LpSolveContext.Production,
+            PresolveBudget(20_000_000L), NodeBudget(100L), 1L, ExecutionControl.Never)
+
+        val point = trial.offer { _, _ -> true }?.sample
+
+        assertEquals(BigFraction.ofLong(32L), objective.evaluateExact(assertNotNull(point)))
     }
 
     @Test
@@ -103,6 +128,21 @@ class FiniteComponentIncumbentTest : RuntimeInitializedTest() {
     }
 
     @Test
+    fun `exact MPS lifts Boolean components into the original point`() {
+        val options = ExecutionOptions(ExecutionOption.finiteComponentIncumbent(true))
+        val published = mutableListOf<BigFraction?>()
+        val streamed = mutableListOf<Pair<String, BigFraction?>>()
+
+        val result = solveMps(options, NodeBudget(100L), SourceExecutionCallbacks(
+            onLinearSourceIncumbent = { published += it.objective },
+            finite = FiniteSolveCallbacks({}, { streamed += it.workerLabel to published.lastOrNull() }),
+        ), binary = true)
+
+        assertTrue(assertIs<SourceExecutionResult.Finite>(result).result.preparation.problem.numBoolVars > 0)
+        assertEquals("presolve/components" to BigFraction.ofLong(5L), streamed.firstOrNull())
+    }
+
+    @Test
     fun `solver dry run preserves the decision allowance on separable optimization`() {
         val options = ExecutionOptions(ExecutionOption.finiteComponentIncumbent(true),
             ExecutionOption.dryRunSolver(true))
@@ -113,13 +153,22 @@ class FiniteComponentIncumbentTest : RuntimeInitializedTest() {
         assertEquals(0L, nodes.spent)
     }
 
-    private fun solveMps(options: ExecutionOptions, nodes: NodeBudget, callbacks: SourceExecutionCallbacks) {
+    private fun solveMps(
+        options: ExecutionOptions,
+        nodes: NodeBudget,
+        callbacks: SourceExecutionCallbacks,
+        binary: Boolean = false,
+    ): SourceExecutionResult {
+        val rowType = if (binary) "G" else "E"
+        val firstBound = if (binary) 1 else 3
+        val secondBound = if (binary) 1 else 4
+        val upper = if (binary) 1 else 5
         val source = assertNotNull(Mps.parse(
             """
             ROWS
              N COST
-             E FIRST
-             E SECOND
+             $rowType FIRST
+             $rowType SECOND
             COLUMNS
              M0 'MARKER' 'INTORG'
              X FIRST 1 COST 2
@@ -128,12 +177,12 @@ class FiniteComponentIncumbentTest : RuntimeInitializedTest() {
              V SECOND 1 COST 3
              M1 'MARKER' 'INTEND'
             RHS
-             B FIRST 3 SECOND 4
+             B FIRST $firstBound SECOND $secondBound
             BOUNDS
-             UI B X 5
-             UI B Y 5
-             UI B U 5
-             UI B V 5
+             UI B X $upper
+             UI B Y $upper
+             UI B U $upper
+             UI B V $upper
             ENDATA
             """.trimIndent(),
             SemanticOverrides(feasibilityTolerance = SourceTolerance()),
@@ -142,10 +191,11 @@ class FiniteComponentIncumbentTest : RuntimeInitializedTest() {
             ExecutionOperation.OPTIMIZE, FiniteEngine.BACKTRACK))
         val budget = PresolveBudget(20_000_000L)
 
-        SourceSetup.execute(
+        val config = if (binary) PresolveConfig.parse("off,+binary-columns") else PresolveConfig.NONE
+        return SourceSetup.execute(
             SourceExecutionRequest(invocation, options, finiteRequest = { shape ->
                 FiniteSolveRequest(
-                    shape, FiniteEngine.BACKTRACK, PresolveConfig.NONE, true, false, ExecutionControl.Never,
+                    shape, FiniteEngine.BACKTRACK, config, true, false, ExecutionControl.Never,
                     presolveBudget = budget, cores = 1, executionOptions = options, randomSeed = 1, defaultArms = 1,
                     lpConfig = LpConfig.AUTO, zeroObjectivePricing = LpZeroObjectivePricing.MIN_BOUND_SUPPORT,
                     nodeBudget = nodes, solveBudgetMillis = null, allSolutions = true, solutionCap = null,
