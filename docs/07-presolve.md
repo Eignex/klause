@@ -78,17 +78,19 @@ and harvest continue after an inconclusive or exhausted query.
 [Wide-integer pre-bake bounds](08-presolve-reductions.md#pre-bake-lp-bounds) use a separate safety gate.
 
 The default and aggressive presets let single-core finite backtracking try independent
-components of a captured linear MPS optimization source after a bounded ordinary startup.
-The first checked incumbent or the startup allowance pauses the parent search.
-The component trial partitions Boolean and closed integer columns by the factors that read their unfixed values.
-A block containing a majority of both the active factors and the active columns leaves
-the solve to ordinary search. When an incumbent exists, each child starts with its
+components of a captured linear MPS optimization source. Before scheduling a startup
+pause, the presolver partitions Boolean and closed integer columns by the factors that
+read their unfixed values. A single block or a block with a majority of both active
+factors and active columns leaves the solve to ordinary search. In an admitted layout,
+the first checked incumbent or the startup allowance pauses the parent search. When
+an incumbent exists, each child starts with its
 projection and can replace just its block with a strict improvement. An initial work
 slice funds the child probes until the first strict improvement earns the wider grant.
 Without an incumbent, the trial joins feasible points from every component. With active
 Booleans, it finds one point in every component before polishing any of them. The
-reconstructed objective includes fixed and isolated columns once. The prepared factors and captured source both check the
-complete point before it enters the ordinary incumbent pool. Child LP solves use the
+reconstructed objective includes fixed and isolated columns once. The prepared factors
+and captured source check the complete point before it enters the ordinary incumbent pool.
+Child LP solves use the
 source's arithmetic mode. Setup, child search and checking spend the remaining presolve
 grant in a bounded slice, and child decisions count against the solve's node budget.
 The parent resumes its retained state after the children close.

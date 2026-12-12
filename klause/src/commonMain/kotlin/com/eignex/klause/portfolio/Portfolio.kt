@@ -461,10 +461,16 @@ class Portfolio(
     override fun minimize(
         cancellation: ExecutionControl,
         onImprovement: ((AttributedImprovement) -> Unit)?,
+    ): MinimizeResult = minimize(cancellation, onImprovement, startup = null)
+
+    internal fun minimize(
+        cancellation: ExecutionControl,
+        onImprovement: ((AttributedImprovement) -> Unit)?,
+        startup: PortfolioStartup?,
     ): MinimizeResult {
         val exact = exactLinearObjective
-        return if (exact == null) minimize(cancellation, onImprovement, PortfolioIncumbents.floating())
-        else minimize(cancellation, onImprovement, PortfolioIncumbents.exact(exact))
+        return if (exact == null) minimize(cancellation, onImprovement, PortfolioIncumbents.floating(), startup = startup)
+        else minimize(cancellation, onImprovement, PortfolioIncumbents.exact(exact), startup = startup)
     }
 
     internal fun <V> minimize(
