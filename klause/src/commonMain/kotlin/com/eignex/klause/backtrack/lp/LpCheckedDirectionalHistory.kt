@@ -21,7 +21,9 @@ internal class LpCheckedDirectionalHistory(
     private val charge: (Long) -> Unit,
 ) {
     private class PaidParent(val variable: VarRef, val anchor: Any, val model: ExactLpModel, val bound: Double)
-    private class PaidTransition(val previous: PaidParent, val latest: PaidParent, val remainingWork: Long)
+    private class PaidTransition(
+        val previous: PaidParent, val latest: PaidParent, val directions: LpProbeDirections, val remainingWork: Long,
+    )
 
     private val history = LpDirectionalHistory(::report, charge = charge)
     private var scope: LpRelaxation? = null
@@ -312,14 +314,21 @@ internal class LpCheckedDirectionalHistory(
         if (!engine.ownsCheckedBranchPoint(current.model) || engine.params.cancellation()) return
         checked.down?.let { history.recordProbe(variable, value, false, it, anchor) }
         checked.up?.let { history.recordProbe(variable, value, true, it, anchor) }
-        if (retainDeductions && checked.down != null && checked.up != null && history.hasRecentPair(variable, anchor)) {
-            val latest = PaidParent(variable, anchor, state.model, history.parentBound)
-            val previous = paidParent
-            if (previous != null && previous.variable == variable) {
-                paidTransition = PaidTransition(previous, latest, allowance - (probeWork - beforeCheck))
-            }
-            paidParent = latest
+        if (!retainDeductions) return
+        val completed = when (missing) {
+            LpProbeDirections.BOTH -> checked.down != null && checked.up != null &&
+                history.hasRecentPair(variable, anchor)
+            LpProbeDirections.DOWN -> checked.down != null
+            LpProbeDirections.UP -> checked.up != null
         }
+        if (!completed) return
+        val previous = paidParent
+        if (missing != LpProbeDirections.BOTH && previous?.variable != variable) return
+        val latest = PaidParent(variable, anchor, state.model, history.parentBound)
+        if (previous != null && previous.variable == variable) {
+            paidTransition = PaidTransition(previous, latest, missing, allowance - (probeWork - beforeCheck))
+        }
+        if (missing == LpProbeDirections.BOTH) paidParent = latest
     }
 
     private fun discardRepeatedPaidEvidence(
@@ -328,19 +337,22 @@ internal class LpCheckedDirectionalHistory(
         val pair = paidTransition ?: return false
         if (pair.latest.variable != variable ||
             pair.latest.anchor !== current.model.exactState?.boundSnapshotIdentity ||
-            !history.usesPair(variable, pair.previous.anchor, pair.latest.anchor)
+            !history.usesPair(variable, pair.previous.anchor, pair.latest.anchor, pair.directions)
         ) return false
         val bound = pair.latest.bound
         if (pair.previous.bound < bound.nextDown() || pair.previous.bound > bound.nextUp()) return false
         val allowance = minOf(pair.remainingWork, probeAllowance(engine))
         val cancellation = engine.params.cancellation or ExecutionControl { engine.lpWorkAllowanceSpent() }
         if (!sameEffectiveParent(pair.previous.model, pair.latest.model, allowance, cancellation)) return false
-        if (cancellation() || !history.discardDuplicatePair(variable, pair.previous.anchor, pair.latest.anchor)) {
+        if (cancellation() ||
+            !history.discardDuplicatePair(variable, pair.previous.anchor, pair.latest.anchor, pair.directions)
+        ) {
             return false
         }
         paidParent = pair.previous
         paidTransition = null
         report("SIDE_DUPLICATE_EFFECTIVE_PARENT")
+        if (pair.directions != LpProbeDirections.BOTH) report("SIDE_DUPLICATE_EFFECTIVE_PARENT_" + pair.directions.name)
         return true
     }
 
