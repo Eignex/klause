@@ -84,6 +84,7 @@ class LpModeTest {
         }
 
         assertTrue("v b=1" in output.lines(), output)
+        assertTrue("s OPTIMUM FOUND" in output.lines(), output)
     }
 
     @Test

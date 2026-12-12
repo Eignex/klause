@@ -66,8 +66,8 @@ private class Column(val name: String, val index: Int) {
         if (type == ColumnType.GENERAL) guard?.error("indicator guard '$name' must be binary")
         if (binary) {
             return LinearSourceVariable(name, true,
-                maxOf(lower ?: BigFraction.ZERO, BigFraction.ZERO).semantic(),
-                minOf(upper ?: BigFraction.ONE, BigFraction.ONE).semantic())
+                (lower?.takeIf { it > BigFraction.ZERO } ?: BigFraction.ZERO).semantic(),
+                (upper?.takeIf { it < BigFraction.ONE } ?: BigFraction.ONE).semantic())
         }
         val integer = type == ColumnType.GENERAL
         if (hasLower || hasUpper) return LinearSourceVariable(name, integer, lower?.semantic(), upper?.semantic())
