@@ -106,9 +106,21 @@ internal fun prepareLinearSource(
         (source.hasTypedIntegerRows || (binary64Text && source.variableValues.all { it.integer }))
     val relativeIntegerRows = binary64Text && !covers && tolerance.relative != SemanticRational.ZERO &&
         source.variableValues.any { it.integer }
+    val needsZeroBand = tolerance != null && tolerance.absolute > SemanticRational.ZERO &&
+        tolerance.relative == SemanticRational.ZERO && source.extensions.any { extension ->
+            stop.charge(1L)
+            if (stop()) return interrupted()
+            extension is LinearSourceExtension.NonzeroCount && extension.operands.any { operand ->
+                stop.charge(1L)
+                if (stop()) return interrupted()
+                val variable = source.variableValues[operand]
+                !variable.integer && variable.lower == SemanticRational.ZERO && variable.upper == SemanticRational.ZERO
+            }
+        }
     val envelope = numerical && (explicitWorking != null || integerEnvelope)
     val working = when {
         explicitWorking != null -> explicitWorking
+        needsZeroBand -> source.numericalSourceBands(source, stop, splitGuardedRanges = true) ?: return interrupted()
         integerEnvelope -> source.absoluteToleranceEnvelope(stop) ?: return interrupted()
         relativeIntegerRows -> source.withRelativeToleranceOnIntegers(stop) ?: return interrupted()
         binary64Text && numerical && !covers && tolerance.relative == SemanticRational.ZERO ->
@@ -142,10 +154,11 @@ internal fun prepareLinearSource(
     }
     val sense = source.objective?.sense ?: ObjectiveSense.MINIMIZE
     // The lowered view takes the same route as any factor source; the source overlay only qualifies its claims.
-    // Purely continuous rows keep the finite LP lane, whose certified tolerance owns their decimal claims.
+    // At a fixed real zero, positive source slack opens both strict sign regions for the count.
     val route = view.model.pipelineRoute(requireNotNull(projections), objective,
         sense == ObjectiveSense.MAXIMIZE, request.boundCancellation or stop, stop, onLpStats = onLpStats,
-        routePureRealToTheory = false, numericalLp = numerical && !prepared.acceptedModelExact)
+        routePureRealToTheory = needsZeroBand, numericalLp = numerical && !prepared.acceptedModelExact,
+        routeLinearToTheory = needsZeroBand)
     if (stop()) return interrupted()
     return SourceRouteSelection(request, prepared.bind(route), stop, prepared)
 }

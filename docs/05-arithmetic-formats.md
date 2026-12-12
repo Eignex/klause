@@ -47,6 +47,9 @@ one-norm sums auxiliary absolute values before applying its source tolerance.
 The zero norm counts coordinates whose values differ from zero and applies the
 same band to the count. With zero absolute tolerance, an operand whose bounds
 are both zero contributes zero to the count.
+With positive absolute tolerance and zero relative tolerance, a real operand
+fixed at nominal zero uses the widened source bounds. The float query searches
+the strict sign regions and checks its point against the original source.
 
 Piecewise-linear general constraints use one branch per segment and preserve
 extrapolation beyond the outer points. Repeated interior breakpoints admit each
