@@ -127,6 +127,7 @@ internal class LeafRealCompletion(
                 toleranceCheck?.invoke(sample) == true
             },
             toleranceCheck.permitsToleranceOptimum(),
+            leafToleranceModel = (toleranceCheck as? FiniteSourceAcceptance)?.leafToleranceModel,
         )
         val real = leafRealFeasibility(problem, objective, candidate, cancellation, sink = sink,
             context = context, toleranceCheck = check, encoders = encoders, sourceEncoding = encoded)

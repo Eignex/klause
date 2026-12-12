@@ -36,6 +36,18 @@ enum class PresolvePreparationStage {
 
     /** Authoritative component ownership and complete-fragment admission. */
     SOURCE_OWNERSHIP,
+
+    /** Row selection, structural bound inference and publication for source bound closing. */
+    OPEN_BOUND_ROUTING,
+
+    /** Integer refutation over the declared open ranges. */
+    OPEN_BOUND_INTEGER_REFUTATION,
+
+    /** LP feasibility proof before optimizing open sides. */
+    OPEN_BOUND_LP_FEASIBILITY,
+
+    /** Interval tightening and LP bound queries for open sides. */
+    OPEN_BOUND_TIGHTENING,
 }
 
 /** One preparation operation, separate from elective pass analysis. */
