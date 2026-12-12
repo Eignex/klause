@@ -501,7 +501,7 @@ object Presolver {
                     token.charge(pass.baseWorkWeight * units)
                     if (token()) return@observeRoundPass PassOutcome.UNCHANGED
                     val base = passContext(pass)
-                    val delta = pass.applyFinite(input, base.withCancellation(token))
+                    val delta = pass.applyIncremental(input, base.withCancellation(token), session.occurrences)
                     if (delta.infeasible) return@observeRoundPass PassOutcome.INFEASIBLE
                     if (delta.isEmpty) {
                         trackAfterCompletedMiss(pass, invocation) { inputRevision(pass) }
