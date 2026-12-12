@@ -61,6 +61,13 @@ internal sealed interface QuadraticSourceDefinition {
 
     data class Reciprocal(val argument: Int, override val result: Int) : QuadraticSourceDefinition
 
+    data class Selection(
+        val condition: LinearSourceExtension.Logical,
+        val whenTrue: Int,
+        val whenFalse: Int,
+        override val result: Int,
+    ) : QuadraticSourceDefinition
+
     class Extremum(override val result: Int, operands: List<Int>, val maximum: Boolean) : QuadraticSourceDefinition {
         val operands: List<Int> = operands.toList()
 

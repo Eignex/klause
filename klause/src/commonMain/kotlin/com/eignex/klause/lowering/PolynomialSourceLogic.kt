@@ -2,12 +2,15 @@ package com.eignex.klause.lowering
 
 import com.eignex.klause.ir.LinearSourceExtension
 import com.eignex.klause.ir.LinearSourcePredicate
+import com.eignex.klause.ir.LinearSourceTerm
 import com.eignex.klause.ir.PolynomialDistinct
 import com.eignex.klause.ir.PolynomialExpression
 import com.eignex.klause.ir.PolynomialRealFormula
 import com.eignex.klause.ir.PolynomialRelation
+import com.eignex.klause.ir.QuadraticSourceDefinition
 import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.unaryMinus
 
 internal fun List<PolynomialRealFormula>.liftLogicalSource(
@@ -76,7 +79,7 @@ private fun PolynomialRealFormula.logicalChildren(): List<PolynomialRealFormula>
 private fun PolynomialQuadraticLifting.Affine.logicalOperand(stop: ExecutionControl): LinearSourcePredicate.Affine =
     LinearSourcePredicate.Affine(terms(stop), constant)
 
-private fun LinearSourceExtension.Logical.withLinearDistinct(stop: ExecutionControl): LinearSourceExtension.Logical {
+internal fun LinearSourceExtension.Logical.withLinearDistinct(stop: ExecutionControl): LinearSourceExtension.Logical {
     if (nodes.none { it is LinearSourcePredicate.Distinct }) return this
     val result = ArrayList<LinearSourcePredicate>(nodes.size)
     val mapped = IntArray(nodes.size)
@@ -95,6 +98,29 @@ private fun LinearSourceExtension.Logical.withLinearDistinct(stop: ExecutionCont
         result += replacement
     }
     return LinearSourceExtension.Logical(result, mapped[root])
+}
+
+internal fun QuadraticSourceDefinition.Selection.logicalLink(): LinearSourceExtension.Logical {
+    val nodes = condition.nodes.toMutableList()
+    fun equal(branch: Int): LinearSourcePredicate.Comparison {
+        val terms = listOf(LinearSourceTerm(result, SemanticRational.ONE),
+            LinearSourceTerm(branch, SemanticRational.ofLong(-1L)))
+        return LinearSourcePredicate.Comparison(
+            LinearSourcePredicate.Affine(terms, BigFraction.ZERO), PolynomialRelation.EQ,
+        )
+    }
+    val falseTest = nodes.size.also { nodes += LinearSourcePredicate.Not(condition.root) }
+    val trueEqual = nodes.size.also { nodes += equal(whenTrue) }
+    val falseEqual = nodes.size.also { nodes += equal(whenFalse) }
+    val trueCase = nodes.size.also {
+        nodes += LinearSourcePredicate.Junction(listOf(condition.root, trueEqual), conjunction = true)
+    }
+    val falseCase = nodes.size.also {
+        nodes += LinearSourcePredicate.Junction(listOf(falseTest, falseEqual), conjunction = true)
+    }
+    val root = nodes.size
+    nodes += LinearSourcePredicate.Junction(listOf(trueCase, falseCase), conjunction = false)
+    return LinearSourceExtension.Logical(nodes, root)
 }
 
 private fun linearDistinct(

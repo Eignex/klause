@@ -42,6 +42,11 @@ internal class QuadraticSourceRanges(private val columns: List<LinearSourceVaria
 
             is QuadraticSourceDefinition.Affine -> affine(definition, stop)
             is QuadraticSourceDefinition.Extremum -> extremum(definition, stop)
+            is QuadraticSourceDefinition.Selection -> {
+                val a = range(definition.whenTrue) ?: return
+                val b = range(definition.whenFalse) ?: return
+                finiteFloatInterval(minOf(a.lo, b.lo), maxOf(a.hi, b.hi))
+            }
         } ?: return
         projected[definition.result] = interval
     }

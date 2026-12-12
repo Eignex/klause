@@ -9,11 +9,23 @@ internal fun LinearSourceExtension.Logical.holds(
     values: List<BigFraction>,
     direction: List<BigFraction>? = null,
     stopped: () -> Boolean,
-): Boolean {
+): Boolean = predicateValue(values, direction, stopped) == true
+
+internal fun LinearSourceExtension.Logical.predicateValue(
+    values: List<BigFraction>,
+    direction: List<BigFraction>? = null,
+    stopped: () -> Boolean,
+): Boolean? {
     // On a ray null records a predicate whose truth is not constant on the entire ray.
     val truth = arrayOfNulls<Boolean>(nodes.size)
+    var cancelled = false
+    fun stop(): Boolean {
+        cancelled = cancelled || stopped()
+        return cancelled
+    }
+
     for ((index, node) in nodes.withIndex()) {
-        if (stopped()) return false
+        if (stop()) return null
         truth[index] = when (node) {
             is LinearSourcePredicate.Fixed -> node.value
             is LinearSourcePredicate.Not -> truth[node.operand]?.not()
@@ -21,7 +33,7 @@ internal fun LinearSourceExtension.Logical.holds(
                 val decisive = !node.conjunction
                 var answer: Boolean? = node.conjunction
                 for (operand in node.operands) {
-                    if (stopped()) return false
+                    if (stop()) return null
                     val value = truth[operand]
                     if (value == decisive) {
                         answer = decisive
@@ -32,15 +44,15 @@ internal fun LinearSourceExtension.Logical.holds(
                 answer
             }
             is LinearSourcePredicate.Comparison -> {
-                val atBase = node.difference.activity(values, slope = false, stopped) ?: return false
+                val atBase = node.difference.activity(values, slope = false, ::stop) ?: return null
                 val slope = if (direction == null) BigFraction.ZERO
-                else node.difference.activity(direction, slope = true, stopped) ?: return false
+                else node.difference.activity(direction, slope = true, ::stop) ?: return null
                 node.relation.constantTruth(atBase.signum(), slope.signum())
             }
-            is LinearSourcePredicate.Distinct -> node.distinctTruth(values, direction, stopped)
+            is LinearSourcePredicate.Distinct -> node.distinctTruth(values, direction, ::stop)
         }
     }
-    return truth[root] == true && !stopped()
+    return if (stop()) null else truth[root]
 }
 
 private fun LinearSourcePredicate.Affine.activity(

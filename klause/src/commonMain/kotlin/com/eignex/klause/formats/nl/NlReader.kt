@@ -122,11 +122,9 @@ internal class NlReader(
         bounds: List<NlBounds>,
     ): AmplNlModel {
         val logicalRows = logical.entries.sortedBy { it.key }.map { (_, row) ->
-            if (row.domain != PolynomialRealFormula.Constant(true)) {
-                nlFormatError("guarded logical row domains require zero feasibility tolerance")
-            }
-            validateNumericalLogic(row.formula)
-            row.formula
+            val definitions = numericalDefinitions(row.domain)
+            validateNumericalCoordinates(numericalLogicalOperands(row.formula), definitions)
+            NlNumericalLogicalRow(row.formula, definitions)
         }
         val definitions = common.mapValues { (_, definition) -> definition.numericalPolynomial() }
         val constrainedBodies = LinkedHashMap<Int, NlNumericalExpression>()
@@ -145,7 +143,7 @@ internal class NlReader(
         return AmplNlModel(source, declarations.size, objective = null, sense = objectiveSense)
     }
 
-    private fun validateNumericalLogic(formula: PolynomialRealFormula) {
+    private fun numericalLogicalOperands(formula: PolynomialRealFormula): List<PolynomialExpression> {
         val work = ArrayDeque<PolynomialRealFormula>()
         val visited = HashSet<PolynomialRealFormula>()
         val operands = ArrayList<PolynomialExpression>()
@@ -166,10 +164,18 @@ internal class NlReader(
                 else -> nlFormatError("unsupported numerical logical row")
             }
         }
-        validateNumericalCoordinates(operands, emptyList())
+        return operands
     }
 
     private fun NlExpressionValue.Number.numericalPolynomial(): NlNumericalExpression {
+        val definitions = numericalDefinitions(domain)
+        if (conditionals.isNotEmpty() || functions.hasFunctions || definitions.isNotEmpty()) {
+            validateNumericalCoordinates(listOf(expression), definitions)
+        }
+        return NlNumericalExpression(expression, definitions)
+    }
+
+    private fun numericalDefinitions(domain: PolynomialRealFormula): List<NlNumericalDefinition> {
         val definitions = ArrayList<NlNumericalDefinition>()
         val domains = ArrayDeque<PolynomialRealFormula>()
         val visited = HashSet<PolynomialRealFormula>()
@@ -188,10 +194,7 @@ internal class NlReader(
             }
             domains.addAll(current.operands.asReversed())
         }
-        if (conditionals.isNotEmpty() || functions.hasFunctions || definitions.isNotEmpty()) {
-            validateNumericalCoordinates(listOf(expression), definitions)
-        }
-        return NlNumericalExpression(expression, definitions)
+        return definitions
     }
 
     private fun validateNumericalCoordinates(
@@ -201,7 +204,12 @@ internal class NlReader(
         val work = ArrayDeque<PolynomialExpression>()
         val visited = HashSet<PolynomialExpression>()
         val defined = definitions.mapTo(HashSet()) { it.id }
-        for (definition in definitions) work.addAll(definition.operands)
+        for (definition in definitions) {
+            work.addAll(definition.operands)
+            if (definition is NlNumericalDefinition.Selection) {
+                work.addAll(numericalLogicalOperands(definition.condition))
+            }
+        }
         work.addAll(expressions)
         while (work.isNotEmpty()) {
             val node = work.removeLast()
