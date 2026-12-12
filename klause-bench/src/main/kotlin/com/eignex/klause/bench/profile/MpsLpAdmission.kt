@@ -39,7 +39,10 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import java.io.File
 import java.lang.management.ManagementFactory
+import java.nio.ByteBuffer
+import java.security.MessageDigest
 import java.util.Base64
+import java.util.HexFormat
 import kotlin.time.Duration.Companion.seconds
 
 internal object MpsLpAdmission {
@@ -260,6 +263,8 @@ internal object MpsLpAdmission {
         }
         val rowCounts = (0 until rows).groupingBy(::root).eachCount()
         val columnCounts = (0 until columns).groupingBy { root(rows + it) }.eachCount()
+        val blocks = blockIdentities(model, matrix, pointers, rowIndices,
+            (0 until rows).groupBy(::root), (0 until columns).groupBy { root(rows + it) })
         return buildJsonObject {
             put("rows", rows)
             put("columns", columns)
@@ -272,7 +277,85 @@ internal object MpsLpAdmission {
             put("largestComponentColumns", rowCounts.keys.maxOfOrNull { columnCounts[it] ?: 0 } ?: 0)
             put("isolatedColumns", (0 until columns).count { pointers[it] == pointers[it + 1] })
             put("persistentEligible", get(relaxation, "PersistentEligible") as Boolean)
+            put("blockIdentities", blocks)
         }
+    }
+
+    private fun blockIdentities(
+        model: Any,
+        matrix: Any,
+        pointers: IntArray,
+        rowIndices: IntArray,
+        rowGroups: Map<Int, List<Int>>,
+        columnGroups: Map<Int, List<Int>>,
+    ): JsonObject {
+        val numeric = optional(model, "DoubleView") ?: model
+        val coefficients = get(matrix, "ColVal")
+        val rhs = get(numeric, "Rhs")
+        val cost = get(numeric, "Cost")
+        val widths = get(numeric, "Upper")
+        val shifts = get(numeric, "LoShift")
+        val hasUpper = get(numeric, "HasUpper") as BooleanArray
+        val continuous = get(model, "ColContinuous") as BooleanArray
+        val localRows = IntArray(rowGroups.values.sumOf { it.size })
+        val n = pointers.size - 1
+        for (indices in rowGroups.values) indices.forEachIndexed { index, row -> localRows[row] = index }
+        val identities = buildJsonArray {
+            for ((root, rows) in rowGroups) {
+                val columns = columnGroups[root] ?: continue
+                val layout = BlockDigest()
+                val matrixValues = BlockDigest()
+                val scalars = BlockDigest()
+                layout.add(rows.size.toLong())
+                layout.add(columns.size.toLong())
+                for (column in columns) {
+                    layout.add((pointers[column + 1] - pointers[column]).toLong())
+                    scalars.add(if (continuous[column]) 1L else 0L)
+                    scalars.add(bits(shifts, column))
+                    scalars.addColumn(column, cost, widths, hasUpper)
+                    for (entry in pointers[column] until pointers[column + 1]) {
+                        layout.add(localRows[rowIndices[entry]].toLong())
+                        matrixValues.add(bits(coefficients, entry))
+                    }
+                }
+                for (row in rows) {
+                    scalars.add(bits(rhs, row))
+                    scalars.addColumn(n + row, cost, widths, hasUpper)
+                }
+                add(buildJsonObject {
+                    put("rows", rows.size)
+                    put("columns", columns.size)
+                    put("layout", layout.finish())
+                    put("coefficients", matrixValues.finish())
+                    put("scalars", scalars.finish())
+                })
+            }
+        }
+        return buildJsonObject { put("matrixView", numeric !== model); put("rowCoupled", identities) }
+    }
+
+    private fun bits(values: Any, index: Int): Long = when (values) {
+        is LongArray -> values[index]
+        is DoubleArray -> values[index].toRawBits()
+        else -> error("unsupported scalar storage")
+    }
+
+    private class BlockDigest {
+        private val digest = MessageDigest.getInstance("SHA-256")
+        private val bytes = ByteBuffer.allocate(Long.SIZE_BYTES)
+
+        fun add(bits: Long) {
+            bytes.putLong(0, bits)
+            digest.update(bytes.array())
+        }
+
+        fun addColumn(column: Int, cost: Any, widths: Any, hasUpper: BooleanArray) {
+            add(MpsLpAdmission.bits(cost, column))
+            add(if (hasUpper[column]) 1L else 0L)
+            if (hasUpper[column]) add(MpsLpAdmission.bits(widths, column))
+        }
+
+        fun finish(): String = HexFormat.of().formatHex(digest.digest())
     }
 
     private fun optional(receiver: Any, name: String): Any? =
