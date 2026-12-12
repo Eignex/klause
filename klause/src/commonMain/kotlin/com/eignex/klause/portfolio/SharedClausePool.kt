@@ -507,8 +507,8 @@ internal class PoolClauseExchange(
         retainSession(session)
         val drained = satReplay?.nextDrain(session, cursor, pool)
             ?: if (pool.softLimitBytes == null) pool.drainSince(cursor) else pool.drainSinceFunded(
-            cursor, { session.cancelRequested }, { session.chargeSharingWork(1L) },
-        )
+                cursor, { session.cancelRequested }, { session.chargeSharingWork(1L) },
+            )
         if (drained == null) {
             meter?.clauseCount("drainPreparationDeclined", 1L)
             return@metered
