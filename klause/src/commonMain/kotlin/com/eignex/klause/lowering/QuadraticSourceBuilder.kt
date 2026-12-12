@@ -1,5 +1,6 @@
 package com.eignex.klause.lowering
 
+import com.eignex.klause.ir.LinearSourceExtension
 import com.eignex.klause.ir.LinearSourceObjective
 import com.eignex.klause.ir.LinearSourceProblem
 import com.eignex.klause.ir.LinearSourceRow
@@ -60,9 +61,10 @@ internal class QuadraticSourceBuilder(private val source: LinearSourceProblem) {
         objective: LinearSourceObjective?,
         original: QuadraticSourceProblem? = null,
         functions: List<SourceNumericalFunction> = emptyList(),
+        extensions: List<LinearSourceExtension> = source.extensions,
     ): QuadraticSourceProblem {
         val lifted = LinearSourceProblem(columns, rows, objective, source.semantics, source.binaryColumns,
-            source.extensions)
+            extensions)
         return QuadraticSourceProblem(source, original?.linearized ?: lifted, definitions, lifted, functions, hardRows)
     }
 }

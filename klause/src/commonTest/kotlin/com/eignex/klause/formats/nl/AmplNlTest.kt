@@ -3,6 +3,7 @@ package com.eignex.klause.formats.nl
 import com.eignex.klause.ir.LinearSourceProblem
 import com.eignex.klause.ir.LinearSourceTerm
 import com.eignex.klause.ir.LinearSourceVariable
+import com.eignex.klause.ir.PolynomialRealProblem
 import com.eignex.klause.ir.ProblemSettings
 import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.klause.ir.SemanticRational
@@ -31,6 +32,74 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class AmplNlTest {
+    @Test
+    fun `an exact complementarity row should accept coincident variable bounds`() {
+        val text = """
+            g3 1 1 0
+             1 1 0 0 0
+             0 0 1 0 0 0
+             0 0
+             0 0 0
+             0 0 0 1
+             0 0 0 0 0
+             0 0
+             0 0
+             0 0 0 0 0
+            C0
+            n1
+            r
+            5 3 1
+            b
+            4 2
+        """.trimIndent()
+
+        val model = AmplNl.parse(text, SemanticOverrides(feasibilityTolerance = SourceTolerance()))
+
+        assertIs<PolynomialRealProblem>(model.source)
+    }
+
+    @Test
+    fun `a numerical complementarity row should qualify the body against its active bound`() {
+        val source = prepareNumericalSource(AmplNl.parse(
+            """
+            g3 1 1 0
+             2 1 0 0 0
+             0 0 1 0 0 0
+             0 0
+             0 0 0
+             0 0 0 1
+             0 0 0 0 0
+             1 0
+             0 0
+             0 0 0 0 0
+            C0
+            n1
+            r
+            5 3 1
+            b
+            0 0 2
+            3
+            k1
+            0
+            J0 1
+            1 1
+            """.trimIndent(),
+        ))
+        val points = listOf(
+            Triple(0.0, 1.0, true), Triple(0.0, -2.0, false),
+            Triple(1.0, -1.0, true), Triple(1.0, 1.0, false),
+            Triple(2.0, -2.0, true), Triple(2.0, 1.0, false),
+        )
+
+        for ((variable, argument, feasible) in points) {
+            val point = Sample(booleanArrayOf(), longArrayOf(), doubleArrayOf(variable, argument))
+            val witness = source.check(point, ExecutionControl.Never)
+
+            if (feasible) assertIs<LinearSourceCheck.Accepted>(witness)
+            else assertEquals(LinearSourceCheck.Rejected, witness)
+        }
+    }
+
     @Test
     fun `a numerical quotient should accept a negative divisor`() {
         val source = prepareQuotient("o3\nn6\nv0", row = "4 -3", bound = "4 -2")
@@ -85,7 +154,10 @@ class AmplNlTest {
              0 0
              0 0 0 0 0
         """.trimIndent()
-        val model = AmplNl.parse(listOf(header, "C0", body, "r", row, "b", bound).joinToString("\n"))
+        return prepareNumericalSource(AmplNl.parse(listOf(header, "C0", body, "r", row, "b", bound).joinToString("\n")))
+    }
+
+    private fun prepareNumericalSource(model: AmplNlModel): PreparedLinearSource {
         val source = assertNotNull(model.toNumericalPolynomialSource())
         val invocation = SourceSetup.prepare(SourceSetupRequest(
             SourceAttachment(source, ProblemSettings()), ExecutionOperation.SATISFY, FiniteEngine.BACKTRACK,

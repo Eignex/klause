@@ -91,6 +91,10 @@ internal class NlReader(
                 minOf(upper ?: SemanticRational.ONE, SemanticRational.ONE))
             else LinearSourceVariable("x$index", header.isInteger(index), lower, upper)
         }
+        for (range in bounds) {
+            val complementarity = range.complementarity ?: continue
+            complementarity.validate(declarations[complementarity.column])
+        }
         validateExpressions()
         if (!header.affine || bounds.any { it.complementarity != null }) {
             if (!exact) return captureNumericalPolynomial(declarations, binaryColumns, bounds)
@@ -116,20 +120,19 @@ internal class NlReader(
         bounds: List<NlBounds>,
     ): AmplNlModel {
         if (logical.isNotEmpty()) nlFormatError("logical rows require zero feasibility tolerance")
-        if (bounds.any { it.complementarity != null }) {
-            nlFormatError("complementarity requires zero feasibility tolerance")
-        }
         val definitions = common.mapValues { (_, definition) -> definition.numericalPolynomial() }
         val constrainedBodies = LinkedHashMap<Int, NlNumericalExpression>()
+        val complementaryRows = LinkedHashMap<Int, NlComplementarity>()
         val rows = bounds.mapIndexed { id, sides ->
-            if (sides.lower != null || sides.upper != null) {
+            sides.complementarity?.let { complementaryRows[id] = it }
+            if (sides.lower != null || sides.upper != null || sides.complementarity != null) {
                 bodies[id]?.let { constrainedBodies[id] = it.numericalPolynomial() }
             }
             LinearSourceRow(jacobian[id].orEmpty(), sides.lower?.semantic(), sides.upper?.semantic())
         }
         val affineCost = objectiveSense?.let { LinearSourceObjective(gradient.orEmpty(), sense = it) }
         val affine = LinearSourceProblem(declarations, rows, affineCost, semantics, binaryColumns)
-        val source = NlNumericalPolynomialSource(affine, definitions, constrainedBodies,
+        val source = NlNumericalPolynomialSource(affine, definitions, constrainedBodies, complementaryRows,
             objectiveExpression?.numericalPolynomial())
         return AmplNlModel(source, declarations.size, objective = null, sense = objectiveSense)
     }
@@ -406,7 +409,13 @@ internal data class NlBounds(
     val complementarity: NlComplementarity? = null,
 )
 
-internal data class NlComplementarity(val column: Int, val lower: Boolean, val upper: Boolean)
+internal data class NlComplementarity(val column: Int, val lower: Boolean, val upper: Boolean) {
+    fun validate(declaration: LinearSourceVariable) {
+        if (lower != (declaration.lower != null) || upper != (declaration.upper != null)) {
+            nlFormatError("complementarity flags disagree with the bounds on '${declaration.name}'")
+        }
+    }
+}
 
 private fun BigFraction.semantic(): SemanticRational = SemanticRational.of(num, den)
 

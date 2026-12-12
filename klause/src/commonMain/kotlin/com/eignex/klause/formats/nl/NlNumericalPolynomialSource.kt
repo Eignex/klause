@@ -1,5 +1,6 @@
 package com.eignex.klause.formats.nl
 
+import com.eignex.klause.ir.LinearSourceExtension
 import com.eignex.klause.ir.LinearSourceObjective
 import com.eignex.klause.ir.LinearSourceProblem
 import com.eignex.klause.ir.LinearSourceRow
@@ -20,10 +21,12 @@ internal class NlNumericalPolynomialSource(
     private val source: LinearSourceProblem,
     definitions: Map<Int, NlNumericalExpression>,
     bodies: Map<Int, NlNumericalExpression>,
+    complementaryRows: Map<Int, NlComplementarity>,
     private val objective: NlNumericalExpression?,
 ) : SourceSemanticsOwner {
     private val definitions = definitions.toMap()
     private val bodies = bodies.toMap()
+    private val complementaryRows = complementaryRows.toMap()
     override val semantics get() = source.semantics
 
     fun capture(stop: ExecutionControl): QuadraticSourceProblem? = try {
@@ -50,10 +53,21 @@ internal class NlNumericalPolynomialSource(
             return capture(combineNlTerms(number.expression, terms))
         }
         for ((id, definition) in definitions) captured[id] = lifting.coordinate(captureNumber(definition))
+        val extensions = ArrayList<LinearSourceExtension>(complementaryRows.size)
         val rows = source.rowValues.mapIndexed { index, row ->
             stop.polynomialSourceCheckpoint(1L + row.termValues.size)
+            val body = bodies[index]
+            val complementarity = complementaryRows[index]
+            if (complementarity != null) {
+                val value = if (body != null) captureNumber(body, row.termValues)
+                else capture(combineNlTerms(constant(BigFraction.ZERO), row.termValues))
+                val variable = source.variableValues[complementarity.column]
+                extensions += LinearSourceExtension.Complementarity(complementarity.column, lifting.coordinate(value),
+                    variable.lower, variable.upper)
+                return@mapIndexed LinearSourceRow(emptyList())
+            }
             if (row.lower == null && row.upper == null) return@mapIndexed row
-            val body = bodies[index] ?: return@mapIndexed row
+            if (body == null) return@mapIndexed row
             val value = captureNumber(body, row.termValues)
             LinearSourceRow(value.terms(stop), row.lower?.subtract(value.constant), row.upper?.subtract(value.constant))
         }
@@ -62,7 +76,7 @@ internal class NlNumericalPolynomialSource(
             else capture(combineNlTerms(constant(BigFraction.ZERO), affine.termValues))
             LinearSourceObjective(value.terms(stop), value.constant.semantic(), affine.sense)
         }
-        val lifted = graph.finish(rows, cost)
+        val lifted = graph.finish(rows, cost, extensions = extensions)
         if (lifted.definitions.isEmpty()) QuadraticSourceProblem(lifted.linearized, lifted.linearized, emptyList())
         else lifted
     } catch (_: PolynomialSourceInterrupted) {
