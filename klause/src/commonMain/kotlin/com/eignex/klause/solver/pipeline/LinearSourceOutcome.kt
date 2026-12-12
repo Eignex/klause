@@ -12,9 +12,9 @@ import com.eignex.klause.solver.evidence.SourceCoordinate
 import com.eignex.klause.solver.evidence.SourceValue
 import com.eignex.klause.solver.objective.closesGap
 import com.eignex.klause.solver.result.QuadraticOptimizationResult
+import com.eignex.klause.solver.validation.EXACT_WITNESS_POWER_BITS
 import com.eignex.klause.solver.validation.LinearSourceCheck
 import com.eignex.klause.solver.validation.LinearSourceWitness
-import com.eignex.klause.solver.validation.EXACT_WITNESS_POWER_BITS
 import com.eignex.klause.solver.validation.capturedSourceSlack
 import com.eignex.klause.solver.validation.checkLinearSourceRecession
 import com.eignex.klause.solver.validation.checkLinearSourceWitness
