@@ -29,6 +29,7 @@ internal class LpCheckedDirectionalHistory(
     private var optimalPoint: LpRelaxation? = null
     private var initializedParent: Any? = null
     private var strongProbesAllowed = true
+    private var openingEpoch = 0L
     private var paidParent: PaidParent? = null
     private var paidTransition: PaidTransition? = null
     private var probeWork = 0L
@@ -66,6 +67,7 @@ internal class LpCheckedDirectionalHistory(
         charge(4L)
         val previous = scope
         if (previous == null || !compatible(previous, relaxation)) {
+            openingEpoch++
             history.clear(report = previous != null)
             paidParent = null
             paidTransition = null
@@ -241,7 +243,12 @@ internal class LpCheckedDirectionalHistory(
         if (firstIsUp == secondIsUp) return alternatives
         if (!probesRetired && current === optimalPoint && !history.estimate(variable, value).isFinite()) {
             if (strongProbesAllowed) initialize(engine, current, variable, value)
-            else report("OPENING_PROBE_DEFERRED")
+            else {
+                report("OPENING_PROBE_DEFERRED")
+                val anchor = current.model.exactState?.boundSnapshotIdentity
+                println("c opening-candidate visit=${history.visitCount} epoch=$openingEpoch variable=$variable " +
+                    "point=$value anchor=${anchor?.hashCode()} bound=${history.parentBound} cutoff=$scopeCutoff")
+            }
         }
         if (!history.hasValueHistory || !engine.ownsCheckedBranchPoint(current.model) ||
             engine.params.cancellation()
