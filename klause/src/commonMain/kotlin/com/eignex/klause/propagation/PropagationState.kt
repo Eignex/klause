@@ -1182,13 +1182,13 @@ class PropagationState private constructor(
                 return conflictLevels ?: factorVarsConflictLevels(fid)
             }
             // Post-fire wakes are always in range, so the atom-factor cap is inert here.
-            drainDirtyIntoQueue(atomFactorCap = Int.MAX_VALUE)
+            drainDirtyIntoQueue(atomFactorCap = Int.MAX_VALUE, completedIntegerRow = f as? LearnedIntegerPropagator)
         }
         return null
     }
 
     // [atomFactorCap] bounds atom-woken ids: a stale id from before a forget can linger in the pre-run queue.
-    private fun drainDirtyIntoQueue(atomFactorCap: Int) {
+    private fun drainDirtyIntoQueue(atomFactorCap: Int, completedIntegerRow: LearnedIntegerPropagator? = null) {
         while (true) {
             val v = pollDirtyBool()
             if (v < 0) break
@@ -1197,7 +1197,7 @@ class PropagationState private constructor(
         while (true) {
             val v = pollDirtyInt()
             if (v < 0) break
-            enqueueForIntChange(v)
+            enqueueForIntChange(v, completedIntegerRow)
         }
         while (atoms.dirtyFactors.isNotEmpty()) {
             val fid = atoms.dirtyFactors.removeFirst()
@@ -1255,7 +1255,7 @@ class PropagationState private constructor(
     }
 
     // The kind mask is cleared after dispatch so it does not leak into a later change to the same variable.
-    private fun enqueueForIntChange(v: Int) {
+    private fun enqueueForIntChange(v: Int, completedIntegerRow: LearnedIntegerPropagator?) {
         work += nonIntEventWatcherOcc[v].size
         for (fid in nonIntEventWatcherOcc[v]) propEnq(fid)
         // Mid-life presolve factors waking via occurrence lists; null (no overlay) otherwise.
@@ -1273,7 +1273,8 @@ class PropagationState private constructor(
             if (mask and (1 shl kind) != 0) {
                 intEvents.forEachWatcher(IntEvent.pack(v, kind), { work += it }) { fid ->
                     work++
-                    propEnq(fid)
+                    // A finished upper row already applied every bound implied by its current minimum activity.
+                    if (fid != currentFactor || completedIntegerRow?.ignoresOwnIntWake(v, kind) != true) propEnq(fid)
                     accumulateDirtyVar(fid, v)
                 }
             }
