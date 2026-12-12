@@ -997,7 +997,7 @@ internal class LpEngine(
             if (retainedRootEnabled) SPARSE_LP_MAX_FACTOR_WORK else Long.MAX_VALUE)
 
     internal val retainedRootEnabled: Boolean get() = sparseTrialActive || params.lpPlan.componentOwnership
-    private var componentHarvestActive = false
+    private var componentHarvestActive = eagerSourcePreparation
     internal var componentHarvestObjectiveFloor: Long? = null
         private set
 
@@ -1005,16 +1005,12 @@ internal class LpEngine(
         if (lpRelaxer == null || token()) return false
         val session = PropagationSession(problem)
         if (session.isUnsatAtRoot) return false
-        componentHarvestActive = eagerSourcePreparation
-        return try {
-            pruneNode(session, Double.POSITIVE_INFINITY, -1, true)
-        } finally {
-            componentHarvestActive = false
-        }
+        return pruneNode(session, Double.POSITIVE_INFINITY, -1, true)
     }
 
     internal fun tryComponentHarvest(relaxation: LpRelaxation, token: ExecutionControl): IndependentRootLp? {
         if (!componentHarvestActive || token.admission?.quotaAvailable == null) return null
+        componentHarvestActive = false
         val components = tryIndependentRootLp(relaxation.model, token, nodeWorkBudget(), nodePivotBudget(),
             harvest = true) ?: return null
         components.exactLower?.let { lower ->

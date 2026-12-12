@@ -457,7 +457,8 @@ internal fun LpEngine.sparseSafePrune(
         return LpNodeOutcome(false, null)
     }
     val attempted = solveNode(model, warm, cancellation,
-        queryAdmission = queryAdmissionFor(session, strictSource), queryCaps = remaining)
+        queryAdmission = queryAdmissionFor(session, strictSource),
+        queryCaps = remaining?.copy(work = nodeWorkBudget()))
     if (nodeQueryDeferred) return LpNodeOutcome(false, null, queryDeferred = true)
     if (!strictSourceCheck) sink.lp.observeSolve()
     if (attempted == null) {
