@@ -334,6 +334,20 @@ class RedundantConstraintsTest {
     }
 
     @Test
+    fun `distinct coefficient vectors with the same hash should keep separate bounds`() {
+        // The second coefficient offsets the different second column in the row hash.
+        val large = 690_850_433_501_743_669L
+        val problem = Problem(0, 3, dom(3, 1), listOf(
+            le(0, 0, 1, 1, 1),
+            Linear(longArrayOf(1, large), intArrayOf(0, 2), LinearOp.GE, 1),
+        ))
+
+        val delta = Presolve.removeRedundantSourceConstraints(problem, ExecutionControl.Never)
+
+        assertTrue(delta.isEmpty)
+    }
+
+    @Test
     fun `a subset-dominated source row should be dropped`() {
         val problem = Problem(0, 3, dom(3, 3), listOf(le(2, 0, 1, 1, 1), le(5, 0, 1, 1, 1, 2, 1)))
 
