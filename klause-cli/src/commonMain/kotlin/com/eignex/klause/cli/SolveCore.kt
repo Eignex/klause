@@ -644,6 +644,12 @@ internal fun reportOpenTheoryOptimum(
             complete(Verdict.OPTIMAL, solution(result.assignment, result.value))
         }
 
+        is OpenTheoryOptimum.ExactOptimal -> {
+            val accepted = if (receipt == null) publication.publish(render(result.assignment), result.value)
+            else solution(result.assignment, null)
+            complete(Verdict.OPTIMAL, accepted)
+        }
+
         is OpenTheoryOptimum.Infeasible -> output.onComplete(Verdict.UNSATISFIABLE)
 
         // The witness is reported like any other solution: it is one, and the verdict beside it says the

@@ -596,6 +596,40 @@ class AmplNlModeTest {
     }
 
     @Test
+    fun `a function NL objective should attain a symbolic maximum at a closed bound`() {
+        val file = File.createTempFile("klause-nl", ".nl").apply {
+            deleteOnExit()
+            writeText(
+                """
+                g3 1 1 0
+                 1 0 1 0 0
+                 0 1
+                 0 0
+                 0 1 0
+                 0 0 0 1
+                 0 0 0 0 0
+                 0 0
+                 0 0
+                 0 0 0 0 0
+                O0 1
+                o44
+                v0
+                b
+                0 1 2
+                """.trimIndent(),
+            )
+        }
+
+        val output = captureStdout {
+            assertEquals(0, runCli(arrayOf("--exact", "-p", "1", "-e", "cp", file.absolutePath)))
+        }
+
+        assertTrue("s OPTIMUM FOUND" in output.lines(), output)
+        assertTrue("o exp(2)" in output.lines(), output)
+        assertTrue("v x0=2" in output.lines(), output)
+    }
+
+    @Test
     fun `an NL disjunction should leave its unused operands unevaluated`() {
         val file = File.createTempFile("klause-nl", ".nl").apply {
             writeText(

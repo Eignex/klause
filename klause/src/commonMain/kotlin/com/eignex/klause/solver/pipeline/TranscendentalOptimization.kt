@@ -25,6 +25,7 @@ import com.eignex.klause.theory.transcendental.TranscendentalCondition
 import com.eignex.klause.theory.transcendental.TranscendentalObjectiveQuery
 import com.eignex.klause.theory.transcendental.TranscendentalWitness
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.saturatedAdd
 import kotlin.time.TimeSource
 
@@ -38,7 +39,7 @@ data class TranscendentalOptimizationExecution(
     val representationDeclined: Boolean,
 )
 
-/** Optimize the request's captured objective and observe exact rational incumbent improvements. */
+/** Optimize the request's captured objective and observe exact incumbent improvements. */
 fun OpenTheoryPipeline.optimize(
     request: TranscendentalTheoryRequest,
     params: TranscendentalTheoryParams = TranscendentalTheoryParams(),
@@ -171,17 +172,25 @@ internal class TranscendentalDescent(
         candidate = null
         validate?.invoke(TranscendentalAssignment(sample), backtrack.cancellation or global)?.let { return it }
         incumbent = witness
-        publication.accepted(sample, SourceValue.Rational(requireNotNull(witness.objectiveValue)))
+        val value = requireNotNull(witness.objectiveValue)
+        val score = value.rational?.let { SourceValue.Rational(it) }
+            ?: value.algebraic?.let { SourceValue.Algebraic(it) }
+            ?: SourceValue.Symbolic(value)
+        publication.accepted(sample, score)
         return null
     }
 
     private fun refuted(): OpenTheoryOptimum {
         val accepted = publication.latest ?: return OpenTheoryOptimum.Infeasible(stats)
-        return OpenTheoryOptimum.Optimal(TranscendentalAssignment(accepted.sample), minimized(accepted), stats)
+        val assignment = TranscendentalAssignment(accepted.sample)
+        val value = minimized(accepted)
+        return if (value != null) OpenTheoryOptimum.Optimal(assignment, value, stats)
+        else OpenTheoryOptimum.ExactOptimal(assignment, accepted.value, stats)
     }
 
-    private fun minimized(accepted: SourceIncumbentPublication) = (accepted.value as SourceValue.Rational).value.let {
-        if (sense == ObjectiveSense.MAXIMIZE) it.negated() else it
+    private fun minimized(accepted: SourceIncumbentPublication): BigFraction? {
+        val value = (accepted.value as? SourceValue.Rational)?.value ?: return null
+        return if (sense == ObjectiveSense.MAXIMIZE) value.negated() else value
     }
 
     private fun partial(reason: TerminationReason): OpenTheoryOptimum.Bounded {

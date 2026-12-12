@@ -412,6 +412,8 @@ internal fun executeLinearSource(
                             native = LinearSourceConclusion.OPTIMAL
                         }
 
+                        is OpenTheoryOptimum.ExactOptimal -> assignment(optimum.assignment)
+
                         is OpenTheoryOptimum.Infeasible -> native = LinearSourceConclusion.UNSATISFIABLE
 
                         is OpenTheoryOptimum.Unbounded -> {

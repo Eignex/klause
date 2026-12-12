@@ -6,6 +6,7 @@ import com.eignex.klause.arithmetic.real.ExactRealValue
 import com.eignex.klause.arithmetic.real.RealCertificationUnavailable
 import com.eignex.klause.arithmetic.real.RealDomainInvalid
 import com.eignex.klause.ir.PolynomialRelation
+import com.eignex.klause.ir.TranscendentalDistinct
 import com.eignex.klause.ir.TranscendentalExpression
 import com.eignex.klause.ir.TranscendentalFormula
 import com.eignex.klause.ir.TranscendentalFunction
@@ -17,17 +18,7 @@ internal fun repairTranscendentalCandidate(
     bools: BooleanArray,
     arithmetic: ExactRealArithmetic,
 ): List<ExactRealValue> {
-    val equalities = ArrayList<TranscendentalFormula.Atom>()
-    val pending = ArrayDeque<TranscendentalFormula>()
-    pending.addLast(formula)
-    while (pending.isNotEmpty()) {
-        arithmetic.transcendental.step()
-        when (val node = pending.removeLast()) {
-            is TranscendentalFormula.And -> pending.addAll(node.operands)
-            is TranscendentalFormula.Atom -> if (node.relation == PolynomialRelation.EQ) equalities.add(node)
-            else -> Unit
-        }
-    }
+    val equalities = formula.requiredEqualities(arithmetic.transcendental::step)
     val values = coordinates.toMutableList()
     repeat(coordinates.size + 1) {
         for (equality in equalities) {
@@ -55,19 +46,50 @@ internal fun repairTranscendentalCandidate(
     return values.toList()
 }
 
+internal fun TranscendentalFormula.requiredEqualities(step: () -> Unit): List<TranscendentalFormula.Atom> =
+    requiredAtoms(step) { it.relation == PolynomialRelation.EQ }
+
+internal fun TranscendentalFormula.requiredAtoms(
+    step: () -> Unit,
+    accept: (TranscendentalFormula.Atom) -> Boolean,
+): List<TranscendentalFormula.Atom> {
+    val atoms = ArrayList<TranscendentalFormula.Atom>()
+    val pending = ArrayDeque<TranscendentalFormula>()
+    pending.addLast(this)
+    while (pending.isNotEmpty()) {
+        step()
+        when (val node = pending.removeLast()) {
+            is TranscendentalFormula.And -> pending.addAll(node.operands)
+            is TranscendentalFormula.Atom -> if (accept(node)) atoms.add(node)
+            else -> Unit
+        }
+    }
+    return atoms
+}
+
 private fun references(expression: TranscendentalExpression, id: Int, arithmetic: ExactRealArithmetic): Boolean {
-    val pending = ArrayDeque<TranscendentalExpression>()
+    val pending = ArrayDeque<Any>()
+    val visited = HashSet<TranscendentalNodeIdentity>()
     pending.addLast(expression)
     while (pending.isNotEmpty()) {
         arithmetic.transcendental.step()
-        when (val node = pending.removeLast()) {
+        val node = pending.removeLast()
+        if (!visited.add(TranscendentalNodeIdentity(node))) continue
+        when (node) {
             is TranscendentalExpression.Variable -> if (node.id.index == id) return true
             is TranscendentalExpression.Function -> pending.addLast(node.argument)
             is TranscendentalExpression.Sum -> pending.addAll(node.operands)
             is TranscendentalExpression.Product -> pending.addAll(node.operands)
             is TranscendentalExpression.Power -> pending.addLast(node.base)
-            // Conditional dependencies can include their Boolean condition's arithmetic atoms.
-            is TranscendentalExpression.Conditional -> return true
+            is TranscendentalExpression.Conditional ->
+                pending.addAll(listOf(node.condition, node.whenTrue, node.whenFalse))
+            is TranscendentalFormula.Atom -> pending.addAll(listOf(node.left, node.right))
+            is TranscendentalDistinct -> pending.addAll(node.operands)
+            is TranscendentalFormula.And -> pending.addAll(node.operands)
+            is TranscendentalFormula.Or -> pending.addAll(node.operands)
+            is TranscendentalFormula.Not -> pending.addLast(node.operand)
+            is TranscendentalFormula.Conditional ->
+                pending.addAll(listOf(node.condition, node.whenTrue, node.whenFalse))
             else -> Unit
         }
     }

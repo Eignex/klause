@@ -40,6 +40,7 @@ internal fun OpenTheoryOptimum.withSourceSemantics(semantics: EffectiveSourceSem
     if (this.semantics === semantics) return this
     return when (this) {
         is OpenTheoryOptimum.Optimal -> copy(semantics = semantics)
+        is OpenTheoryOptimum.ExactOptimal -> copy(semantics = semantics)
         is OpenTheoryOptimum.Infeasible -> copy(semantics = semantics)
         is OpenTheoryOptimum.Unbounded -> copy(semantics = semantics)
         is OpenTheoryOptimum.Bounded -> copy(semantics = semantics)

@@ -138,6 +138,30 @@ class TranscendentalOptimizationTest {
     }
 
     @Test
+    fun `an attained symbolic optimum reaches the function through mandatory objective aliases`() {
+        val source = assertIs<TranscendentalProblem>(SmtLib.parse("""
+            (declare-const a Real)
+            (declare-const b Real)
+            (declare-const c Real)
+            (declare-const x Real)
+            (assert (>= x 1))
+            (assert (<= x 2))
+            (assert (= a b))
+            (assert (= b c))
+            (assert (= c (exp x)))
+            (maximize a)
+            (check-sat)
+        """.trimIndent()).source.originalSource)
+
+        val execution = OpenTheoryPipeline.optimize(source.pipelineRequest()).result
+
+        val optimum = assertIs<OpenTheoryOptimum.ExactOptimal>(execution.result)
+        val value = assertIs<SourceValue.Symbolic>(optimum.value)
+        assertEquals("exp(2)", value.value.toExactString())
+        assertEquals(value, execution.acceptedIncumbent?.value)
+    }
+
+    @Test
     fun `a failed source validation withholds the candidate and keeps the accepted point`() {
         val parsed = SmtLib.parse("(declare-const x Real) (assert (>= (exp x) 2)) (minimize x) (check-sat)")
         var checked = 0

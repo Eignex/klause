@@ -430,6 +430,8 @@ internal class OpenPortfolio(
                     verdict.stats,
                 )
 
+                is OpenTheoryOptimum.ExactOptimal -> error("rational descent cannot return a nonrational optimum")
+
                 is OpenTheoryOptimum.Infeasible -> MinimizeResult.Infeasible(stats = verdict.stats)
 
                 is OpenTheoryOptimum.Unbounded -> MinimizeResult.Unbounded(

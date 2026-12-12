@@ -2,6 +2,7 @@ package com.eignex.klause.cli
 
 import com.eignex.klause.formats.smtlib.SmtSessionModel
 import com.eignex.klause.formats.smtlib.SmtSessionResult
+import com.eignex.klause.formats.smtlib.smtSymbolicTerm
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.solver.evidence.SourceClaim
 import com.eignex.klause.solver.evidence.SourceValue
@@ -43,6 +44,7 @@ internal class SmtSessionOutput(
     }
     private fun formatArithmeticObjective(objective: SourceValue): String = when (objective) {
         is SourceValue.Algebraic -> smtAlgebraicValue(objective.value)
+        is SourceValue.Symbolic -> smtSymbolicTerm(objective.value)
         else -> arithmeticObjectiveText(objective)
     }
     override fun onQuadraticResult(rendered: String?, result: QuadraticOptimizationResult) {

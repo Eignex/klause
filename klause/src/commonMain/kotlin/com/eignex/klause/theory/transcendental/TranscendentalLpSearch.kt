@@ -32,7 +32,12 @@ internal class TranscendentalLpSearch(
     private val arithmetic = real.transcendental
     private val model = TranscendentalRelaxationModel(source.numericCount, real)
     private val formula = polynomial.execution.operation {
-        val relaxed = polynomial.execution.handoff { model.formula(sourceFormula) }
+        val relaxed = polynomial.execution.handoff {
+            model.formula(
+                sourceFormula,
+                substituteRationalEqualities = condition.objective?.hasNonrationalCutoff == true,
+            )
+        }
         val conditioned = condition.rational.apply(PolynomialRealFormula.And(listOf(relaxed) + strict),
             source.boolCount, source.numericCount, polynomial::step)
         PolynomialFormula.normalize(conditioned, polynomial)

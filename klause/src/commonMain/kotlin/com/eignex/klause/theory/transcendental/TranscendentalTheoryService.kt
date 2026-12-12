@@ -15,6 +15,7 @@ import com.eignex.klause.ir.PolynomialExpression
 import com.eignex.klause.ir.PolynomialRealFormula
 import com.eignex.klause.ir.PolynomialRelation
 import com.eignex.klause.ir.SourceRealId
+import com.eignex.klause.ir.TranscendentalExpression
 import com.eignex.klause.ir.TranscendentalFormula
 import com.eignex.klause.ir.TranscendentalProblem
 import com.eignex.klause.theory.qfnra.PolynomialAtom
@@ -47,7 +48,7 @@ internal class TranscendentalWitness(
     integers: List<BigInt>,
     reals: List<ExactRealValue>,
     coordinates: List<ExactRealValue>,
-    val objectiveValue: BigFraction? = null,
+    val objectiveValue: ExactRealValue? = null,
 ) {
     private val booleanValues = bools.copyOf()
     private val integerValues = integers.toList()
@@ -149,6 +150,7 @@ internal class TranscendentalTheoryService(
         if (pins.lower.any { (id, lower) -> pins.upper[id]?.let { it < lower } == true }) {
             return TranscendentalCheckResult.Refuted
         }
+        endpointImprovement(condition)?.let { return TranscendentalCheckResult.Witness(it) }
         val strict = buildList {
             fun addBounds(ids: Set<Int>, values: Map<Int, BigFraction>, relation: PolynomialRelation) {
                 for (id in ids) {
@@ -160,7 +162,7 @@ internal class TranscendentalTheoryService(
             addBounds(condition.lowerStrict, pins.lower, PolynomialRelation.GT)
             addBounds(condition.upperStrict, pins.upper, PolynomialRelation.LT)
         }
-        val cutoff = condition.objective?.cutoffFormula()
+        val cutoff = condition.objective?.cutoffFormula(source.formula, transcendental::step)
         val formula = cutoff?.let { TranscendentalFormula.And(listOf(source.formula, it)) } ?: source.formula
         val lp = try {
             TranscendentalLpSearch(source, condition, polynomial, arithmetic, stop, ::remainingWork, strict, formula)
@@ -272,6 +274,34 @@ internal class TranscendentalTheoryService(
                 transcendental.divide(transcendental.add(candidate[id], center[id]), BigFraction.ofLong(2))
             }
             certify(candidate.map(arithmetic::rational), bools, condition)?.let { return it }
+        }
+        return null
+    }
+
+    // A stated endpoint can be attained even when an open improvement region supplies only interior proposals.
+    private fun endpointImprovement(condition: TranscendentalCondition): TranscendentalWitness? {
+        val objective = condition.objective?.takeIf { it.hasNonrationalCutoff } ?: return null
+        val incumbent = requireNotNull(objective.incumbent)
+        val values = incumbent.coordinates.toMutableList()
+        val bools = incumbent.bools
+        val attempted = HashSet<Pair<SourceRealId, PolynomialExpression.Constant>>()
+        val bounds = source.formula.requiredAtoms(transcendental::step) {
+            it.relation == PolynomialRelation.LE || it.relation == PolynomialRelation.GE
+        }
+        for (bound in bounds) {
+            val coordinate = (bound.left as? TranscendentalExpression.Variable)
+                ?: (bound.right as? TranscendentalExpression.Variable) ?: continue
+            val endpoint = ((if (coordinate == bound.left) bound.right else bound.left)
+                as? TranscendentalExpression.Constant)?.value ?: continue
+            if (!attempted.add(coordinate.id to endpoint)) continue
+            transcendental.step()
+            val id = coordinate.id.index
+            val previous = values[id]
+            val value = BigFraction.of(endpoint.numerator, endpoint.denominator)
+            if (previous.rational == value) continue
+            values[id] = arithmetic.rational(value)
+            certify(values, bools, condition)?.let { return it }
+            values[id] = previous
         }
         return null
     }

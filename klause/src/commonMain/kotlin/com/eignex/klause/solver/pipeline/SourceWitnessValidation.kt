@@ -105,6 +105,7 @@ internal class SourceWitnessPublication(
                     execution.acceptedIncumbent?.sample?.let(::accept)
                     when (val optimum = execution.result) {
                         is OpenTheoryOptimum.Optimal -> accept(optimum.assignment)
+                        is OpenTheoryOptimum.ExactOptimal -> accept(optimum.assignment)
                         is OpenTheoryOptimum.Unbounded -> accept(optimum.witness)
                         is OpenTheoryOptimum.Bounded -> optimum.incumbent?.let(::accept)
                         is OpenTheoryOptimum.Infeasible -> Unit

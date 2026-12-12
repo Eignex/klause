@@ -88,6 +88,7 @@ internal fun checkIndependentComponents(
         })
         is OpenTheoryExecution.Optimize -> OpenTheoryExecution.Optimize(when (val verdict = result.result) {
             is OpenTheoryOptimum.Optimal -> verdict.copy(stats = merged(verdict.stats))
+            is OpenTheoryOptimum.ExactOptimal -> verdict.copy(stats = merged(verdict.stats))
             is OpenTheoryOptimum.Infeasible -> verdict.copy(stats = merged(verdict.stats))
             is OpenTheoryOptimum.Unbounded -> verdict.copy(stats = merged(verdict.stats))
             is OpenTheoryOptimum.Bounded -> verdict.copy(stats = merged(verdict.stats))
