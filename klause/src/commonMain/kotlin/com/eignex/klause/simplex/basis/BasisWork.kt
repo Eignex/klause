@@ -91,21 +91,24 @@ private val BasisPhaseWork.saturated: Boolean
 internal class BasisOperationMeter {
     private val phases = Array(BasisOperationKind.entries.size) { MutableBasisPhase() }
     private var complete = true
+    private var countSaturated = false
+    private var unitsUntilSaturation = Long.MAX_VALUE
 
     fun attempt(kind: BasisOperationKind) {
-        phases[kind.ordinal].attempts = saturatedAdd(phases[kind.ordinal].attempts, 1)
+        val phase = phases[kind.ordinal]
+        phase.attempts = increment(phase.attempts)
     }
 
     fun success(kind: BasisOperationKind, units: Long) {
         val phase = phases[kind.ordinal]
-        phase.successes = saturatedAdd(phase.successes, 1)
-        phase.units = saturatedAdd(phase.units, units)
+        phase.successes = increment(phase.successes)
+        addUnits(phase, units)
     }
 
     fun decline(kind: BasisOperationKind, units: Long) {
         val phase = phases[kind.ordinal]
-        phase.declines = saturatedAdd(phase.declines, 1)
-        phase.units = saturatedAdd(phase.units, units)
+        phase.declines = increment(phase.declines)
+        addUnits(phase, units)
     }
 
     fun declineUnknown(kind: BasisOperationKind, units: Long) {
@@ -113,19 +116,18 @@ internal class BasisOperationMeter {
         complete = false
     }
 
-    fun measuredUnits(kind: BasisOperationKind): Long {
-        if (!complete) return UNMEASURED_BASIS_WORK
-        var total = 0L
-        for (phase in phases) {
-            if (phase.attempts == Long.MAX_VALUE || phase.successes == Long.MAX_VALUE ||
-                phase.declines == Long.MAX_VALUE
-            ) {
-                return UNMEASURED_BASIS_WORK
-            }
-            total = saturatedAdd(total, phase.units)
-            if (total == Long.MAX_VALUE) return UNMEASURED_BASIS_WORK
-        }
-        return phases[kind.ordinal].units
+    fun measuredUnits(kind: BasisOperationKind): Long =
+        if (complete && !countSaturated && unitsUntilSaturation > 0) phases[kind.ordinal].units else UNMEASURED_BASIS_WORK
+
+    private fun increment(count: Long): Long {
+        val next = saturatedAdd(count, 1)
+        if (next == Long.MAX_VALUE) countSaturated = true
+        return next
+    }
+
+    private fun addUnits(phase: MutableBasisPhase, units: Long) {
+        phase.units = saturatedAdd(phase.units, units)
+        unitsUntilSaturation -= minOf(unitsUntilSaturation, units)
     }
 
     fun snapshot(): BasisOperationWork = BasisOperationWork(
