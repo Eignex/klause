@@ -66,6 +66,10 @@ internal class LpHints(
     fun pickCheckedHistory(engine: LpEngine, session: PropagationSession, baseline: VarRef): VarRef =
         checkedHistory?.pick(engine, session, baseline, ::value) ?: baseline
 
+    fun traceOpeningNumericalSlice(opening: Boolean) {
+        checkedHistory?.traceOpeningSlice(opening)
+    }
+
     fun orderCheckedHistory(
         engine: LpEngine, variable: VarRef, alternatives: List<SearchDecision>,
     ): List<SearchDecision> = checkedHistory?.order(engine, variable, value(variable), alternatives) ?: alternatives
