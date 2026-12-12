@@ -1541,6 +1541,11 @@ class Portfolio(
                     workers[arm].label == "bt/lp-default" && !failed && claim.fault == null
                 ) {
                     val advice = stats.lp.phases["DIRECTIONAL_BRANCH_NODE"]?.outcomes.orEmpty()
+                    val paid = stats.lp.phases["NODE_DEDUCTION_NODE_NUMERICAL_BRANCH_BOUND"]?.work ?: 0L
+                    val setups = advice["NUMERICAL_CHECKED_HISTORY_OPENING_PROBE_TARGET_CHARGED"] ?: 0L
+                    val offers = advice.filterKeys { it.startsWith("NUMERICAL_CHECKED_HISTORY_PROBE_OFFER_") }.values.sum()
+                    println("c opening-probe-settlement segment=${claim.segment} nativeWork=$work " +
+                        "setups=$setups offers=$offers fundedWork=$paid")
                     if (advice.getOrElse("NUMERICAL_CHECKED_HISTORY_VARIABLE_COMMIT_CHANGED") { 0L } > 0L ||
                         advice.getOrElse("NUMERICAL_CHECKED_HISTORY_VARIABLE_COMMIT_WITHHELD") { 0L } > 0L
                     ) {

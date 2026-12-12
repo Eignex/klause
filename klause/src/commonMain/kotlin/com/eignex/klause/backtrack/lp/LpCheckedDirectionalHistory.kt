@@ -282,6 +282,7 @@ internal class LpCheckedDirectionalHistory(
             return
         }
         charge(TARGET_WORK)
+        report("OPENING_PROBE_TARGET_CHARGED")
         probeWork += TARGET_WORK
         if (variable is VarRef.Bool && value !in 0.0..1.0) return
         val fraction = value - floor(value)
