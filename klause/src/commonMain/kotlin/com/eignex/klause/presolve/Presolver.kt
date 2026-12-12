@@ -430,9 +430,15 @@ object Presolver {
         val session = ctx.presolveBudget.observePreparation(
             PresolvePreparationStage.FINITE_SESSION, PresolveLane.FINITE, problem, cancellation,
         ) { token, observation ->
+            if (ctx.presolveBudget?.admitsRootConstruction(problem, token) == false) {
+                observation.preparationInterrupted()
+                return@observePreparation null
+            }
             PresolveSession(problem, ctx.bakeConfig, token).also {
                 if (it.infeasible) observation.preparationRefuted()
             }
+        } ?: return Presolved(problem, { it }, infeasible = problem.baked is PropagationResult.Unsat).also {
+            it.mapping = SourceMapping(problem, problem, TransformationGuarantees.IDENTITY)
         }
         // Persistent subsume indices + the change-mark at subsume's last firing, so each re-run reprocesses
         // only the factors other passes changed in between instead of rescanning the whole live set.

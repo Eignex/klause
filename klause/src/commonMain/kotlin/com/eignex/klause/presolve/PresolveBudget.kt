@@ -1,7 +1,9 @@
 package com.eignex.klause.presolve
 
 import com.eignex.klause.ir.Factor
+import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.RootWorkMeter
+import com.eignex.klause.propagation.rootConstructionEntries
 import com.eignex.klause.solver.result.PresolveInvocationOutcome
 import com.eignex.klause.solver.result.PresolveInvocationStats
 import com.eignex.klause.solver.result.PresolveLane
@@ -124,6 +126,16 @@ class PresolveBudget(
         val units = saturatedMul(entries, ROOT_CONSTRUCTION_WEIGHT)
         activeInvocation?.let { it.rebuildWork = saturatedSum(it.rebuildWork, minOf(units, Long.MAX_VALUE - spent)) }
         charge(units)
+    }
+
+    internal fun admitsRootConstruction(problem: Problem, token: ExecutionControl): Boolean {
+        val quota = token.admission?.takeIf { it.quotaOwner === this }
+        fun entriesAvailable(): Long = (quota?.quotaAvailable ?: remaining()) / ROOT_CONSTRUCTION_WEIGHT
+
+        val minimumEntries = problem.rootConstructionEntries(problem.numFactors.toLong())
+        if (minimumEntries > entriesAvailable()) return false
+        val entries = problem.rootConstructionEntries(entryUnits(problem.factors))
+        return entries <= entriesAvailable()
     }
 
     internal fun recordPropagation(units: Long) {
