@@ -55,7 +55,7 @@ internal class PresolveOccurrenceIndex(
     fun booleanUses(): IntArray = boolUses ?: booleanFactorUses(numBoolVars, factors).also { boolUses = it }
 
     // Dense indices match the pass input's factor order. Keep the view through domain-only changes.
-    fun denseIntegers(liveIds: IntArray): SharedIntOccurrence {
+    fun denseIntegers(liveIds: IntArray, liveFactors: Array<Factor>): SharedIntOccurrence {
         denseInt?.let { return it }
         val denseOf = IntArray(factors.size) { -1 }
         for (dense in liveIds.indices) denseOf[liveIds[dense]] = dense
@@ -75,7 +75,7 @@ internal class PresolveOccurrenceIndex(
                 if (dense >= 0) flat[cursor++] = dense
             }
         }
-        return SharedIntOccurrence(offsets, flat).also { denseInt = it }
+        return SharedIntOccurrence(offsets, flat, liveFactors).also { denseInt = it }
     }
 }
 

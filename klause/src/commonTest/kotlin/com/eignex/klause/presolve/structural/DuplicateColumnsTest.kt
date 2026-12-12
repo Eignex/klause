@@ -11,10 +11,12 @@ import com.eignex.klause.ir.LinearForm
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.presolve.BakeConfig
+import com.eignex.klause.presolve.PassDelta
 import com.eignex.klause.presolve.Presolve
 import com.eignex.klause.presolve.PresolveBudget
 import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.presolve.PresolveContext
+import com.eignex.klause.presolve.PresolveSession
 import com.eignex.klause.presolve.PresolveShared.withPassDelta
 import com.eignex.klause.presolve.Presolver
 import com.eignex.klause.presolve.SharedIntOccurrence
@@ -44,9 +46,9 @@ import kotlin.test.assertTrue
 
 class DuplicateColumnsTest {
     @Test
-    fun `interrupted signature and rewrite scans should discard the whole column merge`() {
+    fun `interrupted row indexing and rewrite scans should discard the whole column merge`() {
         for (source in listOf(true, false)) {
-            for (stopAt in listOf(5, 9)) {
+            for (stopAt in listOf(3, 7)) {
                 var forms = 0
                 val row = Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 10)
                 val factor = object : Factor by row, Propagator by row.propagatorProjection() {
@@ -273,17 +275,6 @@ class DuplicateColumnsTest {
         checkRoundTrip("var-in-global", problem, expectMerged = false, expectSat = true)
     }
 
-    private fun sharedOcc(problem: Problem): SharedIntOccurrence {
-        val n = problem.numIntVars
-        val offsets = IntArray(n + 1)
-        for (f in problem.factors) for (v in f.intVars) offsets[v + 1]++
-        for (v in 0 until n) offsets[v + 1] += offsets[v]
-        val cursor = offsets.copyOf()
-        val flat = IntArray(offsets[n])
-        problem.factors.forEachIndexed { fid, f -> for (v in f.intVars) flat[cursor[v]++] = fid }
-        return SharedIntOccurrence(offsets, flat)
-    }
-
     @Test
     fun `an incremental run should match the full merge when a touched column is eligible`() {
         val problem = Problem(
@@ -298,7 +289,7 @@ class DuplicateColumnsTest {
         val full = Presolve.mergeDuplicateColumns(problem.bake())
         val incremental = DuplicateColumns.mergeDuplicateColumns(
             problem.bake(),
-            sharedIntOcc = sharedOcc(problem),
+            sharedIntOcc = SharedIntOccurrence.build(problem.factors, problem.numIntVars),
             incrementalTouchedVars = intArrayOf(0),
         )
         assertTrue(!incremental.isEmpty)
@@ -306,6 +297,39 @@ class DuplicateColumnsTest {
             full.droppedIndices.toList(),
             incremental.droppedIndices.toList(),
         )
+    }
+
+    @Test
+    fun `columns should merge after their differing coefficient row is removed`() {
+        val model = Problem(
+            0, 2, Array(2) { IntDomain(0, 5) },
+            listOf(
+                Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 10),
+                Linear(intArrayOf(1, 2), intArrayOf(0, 1), LinearOp.LE, 8),
+            ),
+        ).bake()
+        val session = PresolveSession(model)
+        val input = session.passInput()
+        assertTrue(DuplicateColumns.mergeDuplicateColumns(input, sharedIntOcc = session.passOccurrence()).isEmpty)
+        assertTrue(session.applyDelta(PassDelta(droppedIndices = intArrayOf(1))))
+
+        val delta = DuplicateColumns.mergeDuplicateColumns(session.passInput(), sharedIntOcc = session.passOccurrence())
+
+        assertEquals(listOf(0), delta.droppedIndices.toList())
+    }
+
+    @Test
+    fun `a reused incidence should read coefficients from its current factors`() {
+        val shared = Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 10)
+        val unequal = Linear(intArrayOf(1, 2), intArrayOf(0, 1), LinearOp.LE, 10)
+        val first = Problem(0, 2, Array(2) { IntDomain(0, 5) }, listOf(shared)).bake()
+        val second = Problem(0, 2, Array(2) { IntDomain(0, 5) }, listOf(unequal)).bake()
+        val occurrence = SharedIntOccurrence.build(first.factors, first.numIntVars)
+        assertTrue(!DuplicateColumns.mergeDuplicateColumns(first, sharedIntOcc = occurrence).isEmpty)
+
+        val delta = DuplicateColumns.mergeDuplicateColumns(second, sharedIntOcc = occurrence)
+
+        assertTrue(delta.isEmpty)
     }
 
     @Test

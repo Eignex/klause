@@ -176,7 +176,8 @@ before source checking, and excludes them from direct search/definition hints.
 Duplicate-column merging replaces matching linear columns by their representable
 sum; an unrepresentable sum declines the merge, and a call that declines every
 merge leaves the model unchanged. Both lanes group eligible columns by the same
-row signatures. Source merging requires the sum to have the representative's
+row signatures, reading integer coefficients through the occurrence index.
+Source merging requires the sum to have the representative's
 declared range and reads the actual endpoints of each declared value set.
 Reconstruction computes the feasible split
 interval and difference exactly, including at extreme source endpoints, and undoes
