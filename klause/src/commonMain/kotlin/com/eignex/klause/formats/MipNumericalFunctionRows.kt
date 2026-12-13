@@ -6,6 +6,7 @@ import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceEuclideanNorm
 import com.eignex.klause.ir.SourceExponentialFunction
 import com.eignex.klause.ir.SourceLogarithmFunction
+import com.eignex.klause.ir.SourceLogisticFunction
 import com.eignex.klause.ir.SourceNumericalFunction
 import com.eignex.klause.ir.SourcePolynomialFunction
 import com.eignex.klause.ir.SourceRationalPower
@@ -30,6 +31,7 @@ internal fun QuadraticSourceBuilder.mipNumericalFunctionRows(
             ?: relation.rationalPower()?.let { rationalPowerRow(it, stop) }
             ?: relation.exponential()?.let { exponentialRow(it) }
             ?: relation.logarithm()?.let { logarithmRow(it) }
+            ?: relation.logistic()?.let { logisticRow(it) }
     }
     row ?: return null
 }
@@ -54,6 +56,21 @@ private fun QuadraticSourceBuilder.logarithmRow(function: MipAnalyticFunction): 
         product(natural, reciprocal(logarithm(affine(emptyList(), SemanticRational.fromFraction(it)))))
     } ?: natural
     return functionRow(SourceLogarithmFunction(input, result, expected, function.base))
+}
+
+private fun QuadraticSourceBuilder.logisticRow(function: MipAnalyticFunction): MipNumericalFunctionRow {
+    val input = requireNotNull(column(function.input))
+    val result = requireNotNull(column(function.result))
+    val zero = affine(emptyList(), SemanticRational.ZERO)
+    val reflected = affine(listOf(LinearSourceTerm(input, SemanticRational.ofLong(-1L))), SemanticRational.ZERO)
+    // At least one exponent is zero, so the normalized denominator is always at least one.
+    val direct = exponential(extremum(listOf(input, zero), maximum = false))
+    val reverse = exponential(extremum(listOf(reflected, zero), maximum = false))
+    val denominator = affine(listOf(LinearSourceTerm(direct, SemanticRational.ONE),
+        LinearSourceTerm(reverse, SemanticRational.ONE)), SemanticRational.ZERO)
+    constrain(denominator, SemanticRational.ONE, SemanticRational.ofLong(2L))
+    val expected = product(direct, reciprocal(denominator))
+    return functionRow(SourceLogisticFunction(input, result, expected))
 }
 
 private fun QuadraticSourceBuilder.polynomialRow(

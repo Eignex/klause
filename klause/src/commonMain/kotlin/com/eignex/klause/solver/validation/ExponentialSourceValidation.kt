@@ -3,6 +3,7 @@ package com.eignex.klause.solver.validation
 import com.eignex.klause.arithmetic.polynomial.RationalInterval
 import com.eignex.klause.arithmetic.transcendental.numericalExponential
 import com.eignex.klause.ir.SourceExponentialFunction
+import com.eignex.klause.ir.SourceLogisticFunction
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.FloatInterval
 import com.eignex.klause.util.outwardInterval
@@ -23,6 +24,21 @@ internal fun SourceExponentialFunction.valueBounds(
         val hi = upper.outwardInterval()?.hi ?: return null
         FloatInterval(lo, hi)
     } ?: return null
+    return exponentialValueBounds(argument, stop)
+}
+
+internal fun SourceLogisticFunction.valueBounds(values: List<BigFraction>, stop: ExecutionControl): RationalInterval? {
+    val value = values[input]
+    val nonnegative = value.signum() >= 0
+    val exponent = (if (nonnegative) value.negated() else value).outwardInterval() ?: return null
+    val decay = exponentialValueBounds(exponent, stop) ?: return null
+    val lowerQuotient = (BigFraction.ONE + decay.upper).reciprocal()
+    val upperQuotient = (BigFraction.ONE + decay.lower).reciprocal()
+    return if (nonnegative) RationalInterval(lowerQuotient, upperQuotient)
+    else RationalInterval(BigFraction.ONE - upperQuotient, BigFraction.ONE - lowerQuotient)
+}
+
+private fun exponentialValueBounds(argument: FloatInterval, stop: ExecutionControl): RationalInterval? {
     stop.charge(1L)
     if (stop()) return null
     val left = numericalExponential(argument.lo) { stop.charge(1L) }

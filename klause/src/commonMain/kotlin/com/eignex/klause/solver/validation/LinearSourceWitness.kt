@@ -8,6 +8,7 @@ import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceEuclideanNorm
 import com.eignex.klause.ir.SourceExponentialFunction
 import com.eignex.klause.ir.SourceLogarithmFunction
+import com.eignex.klause.ir.SourceLogisticFunction
 import com.eignex.klause.ir.SourcePolynomialFunction
 import com.eignex.klause.ir.SourceRationalPower
 import com.eignex.klause.ir.SourceTolerance
@@ -162,6 +163,7 @@ internal fun checkLinearSourceWitness(
             }
             is SourcePolynomialFunction -> function.valueBounds(values, stop)
             is SourceExponentialFunction -> function.valueBounds(values, stop)
+            is SourceLogisticFunction -> function.valueBounds(values, stop)
             is SourceLogarithmFunction -> {
                 val argument = values[function.input]
                 if (argument.signum() <= 0) return reject()

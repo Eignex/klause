@@ -557,6 +557,7 @@ class AmplNlModeTest {
         exact: Boolean = true,
         nodeLimit: Int = 100,
         logical: String? = null,
+        nativeWorkLimit: Int? = 100000,
     ): String {
         val body = if (logical == null) expression else "$expression\nL0\n$logical"
         val file = File.createTempFile("klause-nl", ".nl").apply {
@@ -577,11 +578,12 @@ class AmplNlModeTest {
                 """.trimIndent() + "\n$body\nr\n$row\nb\n$bound\n",
             )
         }
-        val mode = if (exact) arrayOf("--exact") else arrayOf(
-            "--param", "node-limit=$nodeLimit", "--param", "nra-work-limit=100000",
-        )
+        val mode = if (exact) listOf("--exact") else buildList {
+            addAll(listOf("--param", "node-limit=$nodeLimit"))
+            if (nativeWorkLimit != null) addAll(listOf("--param", "nra-work-limit=$nativeWorkLimit"))
+        }
         return captureStdout {
-            assertEquals(0, runCli(arrayOf(*mode, "-p", "1", "-e", "cp", file.absolutePath)))
+            assertEquals(0, runCli((mode + listOf("-p", "1", "-e", "cp", file.absolutePath)).toTypedArray()))
         }
     }
 
@@ -758,6 +760,54 @@ class AmplNlModeTest {
         val output = solveSingleNlRow("o79\nn-2", "4 0.11920292202211755", "4 0", exact = false, nodeLimit = 400)
 
         assertTrue("s SATISFIABLE" in output.lines(), output)
+    }
+
+    @Test
+    fun `a numerical NL inverse hyperbolic sine should preserve the negative branch`() {
+        val output = solveSingleNlRow("o50\nv0", "4 -1.4436354751788103", "4 -2", exact = false)
+
+        assertTrue("s SATISFIABLE" in output.lines(), output)
+    }
+
+    @Test
+    fun `a numerical NL inverse hyperbolic cosine should include one`() {
+        val output = solveSingleNlRow("o52\nn1", "4 0", "4 0", exact = false)
+
+        assertTrue("s SATISFIABLE" in output.lines(), output)
+    }
+
+    @Test
+    fun `a numerical NL inverse hyperbolic cosine should evaluate a variable`() {
+        val output = solveSingleNlRow("o52\nv0", "4 1.3169578969248166", "4 2", exact = false)
+
+        assertTrue("s SATISFIABLE" in output.lines(), output)
+    }
+
+    @Test
+    fun `a numerical NL inverse hyperbolic cosine should reject an argument below one`() {
+        val output = solveSingleNlRow("o52\nn0.99999999", "4 0", "4 0", exact = false, nativeWorkLimit = null)
+
+        assertTrue("s UNSATISFIABLE" in output.lines(), output)
+    }
+
+    @Test
+    fun `a numerical NL inverse hyperbolic tangent should reject both endpoints`() {
+        for (endpoint in listOf("-1", "1")) {
+            val output = solveSingleNlRow("o47\nn$endpoint", "4 0", "4 0", exact = false, nativeWorkLimit = null)
+
+            assertTrue("s UNSATISFIABLE" in output.lines(), output)
+        }
+    }
+
+    @Test
+    fun `a numerical NL inverse hyperbolic operation should leave an inactive invalid argument unevaluated`() {
+        for (undefined in listOf("o47\nn1", "o52\nn0.99999999")) {
+            val expression = "o35\no29\nv0\nn1\n$undefined\nn7"
+
+            val output = solveSingleNlRow(expression, "4 7", "4 0", exact = false, nativeWorkLimit = null)
+
+            assertTrue("s SATISFIABLE" in output.lines(), output)
+        }
     }
 
     @Test

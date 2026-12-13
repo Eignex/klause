@@ -369,23 +369,84 @@ internal class NlExpressions(
     }
 
     private fun inverseHyperbolic(frame: Frame): NlExpressionValue.Number {
-        if (!exact) frame.line.error("inverse hyperbolic NL operations require zero feasibility tolerance")
         val operand = frame.values.single().numberValue()
         val argument = operand.expression
         if (frame.opcode == 47) {
             val numerator = sum(listOf(ONE, argument))
             val divisor = sum(listOf(ONE, negate(argument)))
+            if (!exact) {
+                val value = rational(argument)
+                if (value != null && (value <= BigFraction.MINUS_ONE || value >= BigFraction.ONE)) {
+                    return NlExpressionValue.Number(ZERO, numericalDomain(FALSE, operand.domain))
+                }
+                val left = logarithm(NlExpressionValue.Number(numerator, operand.domain))
+                val right = logarithm(NlExpressionValue.Number(divisor, operand.domain))
+                val difference = sum(listOf(left.expression, negate(right.expression)))
+                val domain = and(listOf(left.domain, right.domain))
+                return NlExpressionValue.Number(product(listOf(HALF, difference)), domain)
+            }
             val domain = and(listOf(operand.domain, relation(numerator, PolynomialRelation.GT, ZERO),
                 relation(divisor, PolynomialRelation.GT, ZERO)))
             val value = logarithm(divide(numerator, divisor, domain))
             return NlExpressionValue.Number(product(listOf(HALF, value.expression)), value.domain)
         }
         val acosh = frame.opcode == 52
+        if (!exact) return if (acosh) numericalInverseHyperbolicCosine(operand)
+        else numericalInverseHyperbolicSine(operand)
         val radicand = sum(listOf(power(argument, 2), if (acosh) negate(ONE) else ONE))
         val domain = if (acosh) and(listOf(operand.domain, relation(argument, PolynomialRelation.GE, ONE)))
         else operand.domain
         val root = squareRoot(NlExpressionValue.Number(radicand, domain))
         return logarithm(NlExpressionValue.Number(sum(listOf(argument, root.expression)), root.domain))
+    }
+
+    private fun numericalInverseHyperbolicSine(operand: NlExpressionValue.Number): NlExpressionValue.Number {
+        val argument = operand.expression
+        val magnitude = extremum(listOf(argument, negate(argument)), operand.domain, maximum = true)
+        // Scaling before squaring keeps the radicand finite for large operands.
+        val scale = extremum(listOf(magnitude.expression, ONE), magnitude.domain, maximum = true)
+        val inverse = divide(ONE, scale.expression, scale.domain)
+        val scaled = product(listOf(magnitude.expression, inverse.expression))
+        val radicand = sum(listOf(power(scaled, 2), power(inverse.expression, 2)))
+        val root = squareRoot(NlExpressionValue.Number(radicand, inverse.domain))
+        val logarithm = scaledLogarithm(scale.expression, sum(listOf(scaled, root.expression)), root.domain)
+        return selectNumber(relation(argument, PolynomialRelation.GE, ZERO),
+            logarithm.expression, negate(logarithm.expression), logarithm.domain)
+    }
+
+    private fun numericalInverseHyperbolicCosine(operand: NlExpressionValue.Number): NlExpressionValue.Number {
+        val argument = operand.expression
+        val valid = rational(argument)?.let { PolynomialRealFormula.Constant(it >= BigFraction.ONE) }
+            ?: relation(argument, PolynomialRelation.GE, ONE)
+        val domain = numericalDomain(valid, operand.domain)
+        if (valid == FALSE) return NlExpressionValue.Number(ZERO, domain)
+        val inverse = divide(ONE, argument, domain)
+        val reduced = product(listOf(sum(listOf(argument, negate(ONE))), inverse.expression))
+        val radicand = product(listOf(reduced, sum(listOf(ONE, inverse.expression))))
+        val root = squareRoot(NlExpressionValue.Number(radicand, inverse.domain))
+        return scaledLogarithm(argument, sum(listOf(ONE, root.expression)), root.domain)
+    }
+
+    private fun numericalDomain(
+        condition: PolynomialRealFormula,
+        domain: PolynomialRealFormula,
+    ): PolynomialRealFormula {
+        if (condition == TRUE) return domain
+        val coordinate = functions.auxiliaryReal()
+        val marker = relation(coordinate, PolynomialRelation.GE, ZERO)
+        numericalDefinitions[marker] = NlNumericalDefinition.Domain(coordinate.id.index, condition)
+        return and(listOf(domain, marker))
+    }
+
+    private fun scaledLogarithm(
+        scale: PolynomialExpression,
+        value: PolynomialExpression,
+        domain: PolynomialRealFormula,
+    ): NlExpressionValue.Number {
+        val scaleLogarithm = logarithm(NlExpressionValue.Number(scale, domain))
+        val valueLogarithm = logarithm(NlExpressionValue.Number(value, domain))
+        return NlExpressionValue.Number(sum(listOf(scaleLogarithm.expression, valueLogarithm.expression)),
+            and(listOf(scaleLogarithm.domain, valueLogarithm.domain)))
     }
 
     private fun logistic(frame: Frame): NlExpressionValue.Number {

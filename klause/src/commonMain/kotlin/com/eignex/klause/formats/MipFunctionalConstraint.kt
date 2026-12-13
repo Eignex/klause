@@ -57,6 +57,9 @@ internal sealed interface MipFunctionalConstraint {
             else -> null
         }
 
+        fun logistic(): MipAnalyticFunction? =
+            if (kind == MipFunctionKind.LOGISTIC) MipAnalyticFunction(requireNotNull(input), result) else null
+
         fun rationalPower(): MipRationalPower? {
             if (kind != MipFunctionKind.POW) return null
             return MipRationalPower(requireNotNull(input), result, requireNotNull(parameter))

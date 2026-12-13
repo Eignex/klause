@@ -5,6 +5,7 @@ import com.eignex.klause.arithmetic.transcendental.numericalLogarithmEndpoint
 import com.eignex.klause.ir.LinearSourceVariable
 import com.eignex.klause.ir.QuadraticSourceDefinition
 import com.eignex.klause.ir.SemanticRational
+import com.eignex.klause.ir.SourceLogisticFunction
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.FloatInterval
 import com.eignex.klause.util.finiteFloatInterval
@@ -12,6 +13,7 @@ import com.eignex.klause.util.outwardInterval
 import com.eignex.klause.util.outwardProduct
 import com.eignex.klause.util.outwardSum
 import com.eignex.util.numbers.BigFraction
+import kotlin.math.abs
 import kotlin.math.nextDown
 import kotlin.math.nextUp
 import kotlin.math.sqrt
@@ -22,6 +24,16 @@ internal class QuadraticSourceRanges(private val columns: List<LinearSourceVaria
 
     fun seedColumn(target: Int, source: Int = target) {
         range(source)?.let { projected[target] = it }
+    }
+
+    fun seedLogistic(function: SourceLogisticFunction, stop: ExecutionControl) {
+        val input = columns[function.input]
+        val lower = input.lower?.outwardInterval()?.lo
+        val upper = input.upper?.outwardInterval()?.hi
+        // The monotone image also bounds a box that crosses the two decay branches.
+        val lo = lower?.let { logisticBounds(it, stop).lo } ?: 0.0
+        val hi = upper?.let { logisticBounds(it, stop).hi } ?: 1.0
+        finiteFloatInterval(lo, hi)?.let { projected[function.expected] = it }
     }
 
     fun seed(definition: QuadraticSourceDefinition, stop: ExecutionControl) {
@@ -88,6 +100,16 @@ internal class QuadraticSourceRanges(private val columns: List<LinearSourceVaria
     }
 
     private fun range(id: Int): FloatInterval? = projected[id] ?: columns[id].finiteInterval()
+}
+
+private fun logisticBounds(value: Double, stop: ExecutionControl): FloatInterval {
+    if (value == 0.0) return FloatInterval(0.5, 0.5)
+    val decay = numericalExponential(-abs(value)) { stop.charge(1L) }
+    val lowerDenominator = (1.0 + decay.lower).nextDown()
+    val upperDenominator = (1.0 + decay.upper).nextUp()
+    val lower = if (value > 0.0) 1.0 / upperDenominator else decay.lower / upperDenominator
+    val upper = if (value > 0.0) 1.0 / lowerDenominator else decay.upper / lowerDenominator
+    return FloatInterval(lower.nextDown().coerceAtLeast(0.0), upper.nextUp().coerceAtMost(1.0))
 }
 
 private fun LinearSourceVariable.finiteInterval(): FloatInterval? {

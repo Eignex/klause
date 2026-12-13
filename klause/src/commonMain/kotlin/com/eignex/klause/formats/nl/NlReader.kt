@@ -225,8 +225,10 @@ internal class NlReader(
                     guard = guard.parent
                 }
             }
-            if (definition is NlNumericalDefinition.Selection) {
-                work.addAll(numericalLogicalOperands(definition.condition))
+            when (definition) {
+                is NlNumericalDefinition.Selection -> work.addAll(numericalLogicalOperands(definition.condition))
+                is NlNumericalDefinition.Domain -> work.addAll(numericalLogicalOperands(definition.condition))
+                else -> Unit
             }
         }
         work.addAll(expressions)

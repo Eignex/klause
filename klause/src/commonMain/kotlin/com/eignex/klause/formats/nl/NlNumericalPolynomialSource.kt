@@ -130,6 +130,25 @@ internal class NlNumericalPolynomialSource(
                             graph.logarithm(selected)
                         }
 
+                        is NlNumericalDefinition.Domain -> {
+                            val valid = logical(definition.condition)
+                            val guard = definition.activeWhen
+                            val empty = definition.condition == PolynomialRealFormula.Constant(false)
+                            if (guard == null) {
+                                extensions += valid
+                            } else {
+                                val active = scopedPredicate(guard)
+                                extensions += if (empty) {
+                                    LinearSourceExtension.Logical(active.nodes + LinearSourcePredicate.Not(active.root),
+                                        active.nodes.size)
+                                } else {
+                                    val truth = select(valid, unit, zero)
+                                    active.withNonzeroTest(truth, implication = true)
+                                }
+                            }
+                            zero
+                        }
+
                         is NlNumericalDefinition.Extremum -> {
                             val operands = definition.operands.map { lifting.coordinate(capture(it)) }
                             graph.extremum(operands, definition.maximum)
@@ -261,6 +280,15 @@ internal sealed interface NlNumericalDefinition {
         override val activeWhen: NlEvaluationGuard? = null,
     ) : Partial {
         override val operands: List<PolynomialExpression> get() = listOf(argument)
+        override fun guardedBy(guard: NlEvaluationGuard): Partial = copy(activeWhen = guard)
+    }
+
+    data class Domain(
+        override val id: Int,
+        val condition: PolynomialRealFormula,
+        override val activeWhen: NlEvaluationGuard? = null,
+    ) : Partial {
+        override val operands: List<PolynomialExpression> get() = emptyList()
         override fun guardedBy(guard: NlEvaluationGuard): Partial = copy(activeWhen = guard)
     }
 

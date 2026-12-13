@@ -36,8 +36,8 @@ internal fun LinearSourceExtension.Logical.lower(
         stop.charge(1L)
         if (stop()) return false
         literals[index] = when (node) {
-            is LinearSourcePredicate.Fixed -> Lit.make(nextBoolean(), node.value).also {
-                factors += Clause(intArrayOf(it))
+            is LinearSourcePredicate.Fixed -> Lit.make(nextBoolean(), true).also {
+                factors += Clause(intArrayOf(if (node.value) it else Lit.negate(it)))
             }
             is LinearSourcePredicate.Not -> Lit.negate(literals[node.operand])
             is LinearSourcePredicate.Junction -> {

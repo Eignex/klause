@@ -11,6 +11,55 @@ import kotlin.test.assertTrue
 
 class MipFunctionsModeTest {
     @Test
+    fun `a numerical LP logistic should optimize across zero in source units`() {
+        val output = solveNumerical(
+            ".lp",
+            """
+            Maximize
+                y
+            Subject To
+            Bounds
+                -2 <= x <= 2
+                y free
+            General Constraints
+                y = LOGISTIC ( x )
+            End
+            """.trimIndent(),
+            "--param", "nra-work-limit=500000",
+        )
+
+        assertTrue("s OPTIMUM FOUND" in output.lines(), output)
+        val objective = output.lineSequence().last { it.startsWith("o ") }.substringAfter("o ").toDouble()
+        assertTrue(abs(objective - 1.0 / (1.0 + exp(-2.0))) < 0.0001, output)
+    }
+
+    @Test
+    fun `a numerical MPS logistic should accept zero in the negative tail`() {
+        val output = solveNumerical(
+            ".mps",
+            """
+            NAME LOGISTIC
+            ROWS
+             N OBJ
+            COLUMNS
+             X OBJ 0
+             Y OBJ 0
+            BOUNDS
+             FX B X -1000
+             FX B Y 0
+            GENCONS
+             LOGISTIC CURVE
+                X Y
+            ENDATA
+            """.trimIndent(),
+            "--param", "nra-work-limit=100000",
+        )
+
+        assertTrue("s OPTIMUM FOUND" in output.lines(), output)
+        assertTrue(output.lines().any { it.startsWith("v ") && " Y=0" in it }, output)
+    }
+
+    @Test
     fun `a numerical LP exponential with a stated base should optimize in source units`() {
         val output = solveNumerical(
             ".lp",

@@ -11,6 +11,7 @@ import com.eignex.klause.ir.ProblemSettings
 import com.eignex.klause.ir.QuadraticSourceDefinition
 import com.eignex.klause.ir.QuadraticSourceProblem
 import com.eignex.klause.ir.SemanticRational
+import com.eignex.klause.ir.SourceLogisticFunction
 import com.eignex.klause.ir.SourceRationalPower
 import com.eignex.klause.ir.Term
 import com.eignex.klause.util.ExecutionControl
@@ -112,6 +113,12 @@ internal fun lowerQuadraticSource(
                 hardExtensions += LinearSourceExtension.Extremum(definition.result, operands, null, definition.maximum)
             }
         }
+    }
+    for (function in source.functions) {
+        if (function !is SourceLogisticFunction) continue
+        stop.charge(1L)
+        if (stop()) return null
+        nonlinearRanges?.seedLogistic(function, stop)
     }
     val argumentsByImage = HashMap<Int, Int>()
     for (definition in exponentials) {
