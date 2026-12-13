@@ -217,8 +217,11 @@ object Presolver {
             fun applySource(pass: PresolvePass, token: ExecutionControl): SourceDelta {
                 val context = ctx.withCancellation(token)
                 return pass.applyIndexedSource(current, context) {
-                    (sourceOccurrences ?: SourcePresolveOccurrences.build(current, token)
-                        ?.also { sourceOccurrences = it })?.index
+                    when (pass) {
+                        PresolvePass.AGGREGATE_SUB_SUMS, PresolvePass.SPARSIFY_LINEAR_ROWS -> sourceOccurrences?.index
+                        else -> (sourceOccurrences ?: SourcePresolveOccurrences.build(current, token)
+                            ?.also { sourceOccurrences = it })?.index
+                    }
                 }
             }
 

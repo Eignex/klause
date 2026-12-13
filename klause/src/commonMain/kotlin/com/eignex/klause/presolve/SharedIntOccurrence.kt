@@ -15,6 +15,9 @@ class SharedIntOccurrence internal constructor(
 ) {
     private var integerRows: IndexedIntegerRows? = null
 
+    internal fun retainedIntegerRows(factors: Array<Factor>): IndexedIntegerRows? =
+        integerRows.takeIf { factors === sourceFactors }
+
     internal fun count(v: Int): Int = offsets[v + 1] - offsets[v]
 
     internal inline fun forEach(v: Int, action: (Int) -> Unit) {

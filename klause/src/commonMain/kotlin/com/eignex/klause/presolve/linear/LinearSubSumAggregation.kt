@@ -10,7 +10,6 @@ import com.eignex.klause.presolve.PassDelta
 import com.eignex.klause.presolve.PresolveOccurrenceIndex
 import com.eignex.klause.presolve.equivalentLinear
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.ScanMeter
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.MutableIntLongMap
 import com.eignex.util.collections.MutableIntObjectMap
@@ -30,8 +29,6 @@ internal object LinearSubSumAggregation {
     private const val MAX_SCAN_WORK = 1_000_000L
     private const val SCAN_WORK_PER_TERM = 8L
     private const val CANCEL_POLL_MASK = 63L
-
-    private class IndexInterrupted : RuntimeException()
 
     private class Work(val cancellation: ExecutionControl) {
         private var visits = 0L
@@ -63,10 +60,6 @@ internal object LinearSubSumAggregation {
         }
 
         fun canScan(estimate: Long): Boolean = estimate <= candidateLimit - candidateWork
-
-        fun requireVisit() {
-            if (!visit()) throw IndexInterrupted()
-        }
     }
 
     private class ColumnWork {
@@ -132,7 +125,6 @@ internal object LinearSubSumAggregation {
         if (!sparsificationEligible(problem.factors.size) || cancellation()) return PassDelta()
         val work = Work(cancellation)
         val factors = problem.factors
-        val complete = arrayOfNulls<Linear>(factors.size)
         val rows = arrayOfNulls<SparseRow>(factors.size)
         val equalities = IntArrayList()
         var termsInRows = 0L
@@ -140,7 +132,6 @@ internal object LinearSubSumAggregation {
             if (!work.visit()) return PassDelta()
             val linear = factors[i].equivalentLinear() ?: continue
             val constants = linear.integerConstants ?: continue
-            complete[i] = linear
             if (linear.vars.size > MAX_SPARSE_WIDTH || constants.bound !in -OVERFLOW_GUARD..OVERFLOW_GUARD) continue
             val terms = LinkedHashMap<Int, Long>()
             var magnitude = 0L
@@ -159,7 +150,8 @@ internal object LinearSubSumAggregation {
         }
         if (equalities.isEmpty()) return PassDelta()
 
-        val readers = readers(problem, work, occurrences, complete, { rows[it]?.linear }) { id, coefficient ->
+        val indexed = occurrences?.retainedIntegerRows(factors)
+        val readers = readers(work, indexed, rows.size, { rows[it]?.linear }) { id, coefficient ->
             if (coefficient == 0L) 0 else rows[id]?.terms?.size ?: 0
         } ?: return PassDelta()
         work.boundScan(termsInRows, SPARSE_WORK_PER_TERM)
@@ -298,7 +290,8 @@ internal object LinearSubSumAggregation {
         if (definitions.isEmpty()) return PassDelta()
 
         // A definition is matched only against rows mentioning its rarest partner.
-        val readers = readers(problem, work, occurrences, rows) { id, _ -> checkNotNull(rows[id]).vars.size }
+        val indexed = occurrences?.retainedIntegerRows(factors)
+        val readers = readers(work, indexed, rows.size, { rows[it] }) { id, _ -> checkNotNull(rows[id]).vars.size }
             ?: return PassDelta()
         work.boundScan(indexedTerms)
 
@@ -335,26 +328,12 @@ internal object LinearSubSumAggregation {
     }
 
     private fun readers(
-        problem: Problem,
         work: Work,
-        occurrences: PresolveOccurrenceIndex?,
-        rows: Array<Linear?>,
-        standaloneRowAt: (Int) -> Linear? = { rows[it] },
+        indexed: IndexedIntegerRows?,
+        rowCount: Int,
+        standaloneRowAt: (Int) -> Linear?,
         width: (Int, Long) -> Int,
-    ): RowReaders? =
-        try {
-            if (occurrences == null) {
-                RowReaders(null, width).takeIf { it.record(rows.size, standaloneRowAt, work) }
-            } else {
-                val index = ScanMeter(work.cancellation).use { scan ->
-                    occurrences.denseIntegers(problem.factors, scan) ?: throw IndexInterrupted()
-                }
-                index.integerRows(rows, work::requireVisit)?.let { RowReaders(it, width) }
-            }
-        } catch (_: IndexInterrupted) {
-            work.cancellation()
-            null
-        }
+    ): RowReaders? = RowReaders(indexed, width).takeIf { indexed != null || it.record(rowCount, standaloneRowAt, work) }
 
     // An equality `Σ c_j·v_j = b` with a unit `c_p` and at least two other terms gives
     // `v_p = c_p·b + Σ_{j≠p} (−c_p·c_j)·v_j`.

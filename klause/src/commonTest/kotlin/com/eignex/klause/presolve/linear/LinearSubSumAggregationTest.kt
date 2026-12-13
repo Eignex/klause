@@ -17,6 +17,8 @@ import com.eignex.klause.presolve.PresolveContext
 import com.eignex.klause.presolve.PresolvePass
 import com.eignex.klause.presolve.PresolveShared.withPassDelta
 import com.eignex.klause.presolve.Presolver
+import com.eignex.klause.presolve.baseWorkWeight
+import com.eignex.klause.presolve.passBaseUnits
 import com.eignex.klause.propagation.Propagator
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.propagation.propagatorProjection
@@ -412,7 +414,7 @@ class LinearSubSumAggregationTest {
     }
 
     @Test
-    fun `a rejected wide row should leave work for an independent sparse rewrite`() {
+    fun `a rejected wide row should leave scheduled work for an independent sparse rewrite`() {
         val width = 4097
         val wide = Linear(IntArray(width) { 1 }, IntArray(width) { it }, LinearOp.LE, 0)
         val variables = intArrayOf(width, width + 1, width + 2)
@@ -420,11 +422,22 @@ class LinearSubSumAggregationTest {
         val target = Linear(intArrayOf(4, 6, 7), variables, LinearOp.LE, 12)
         val factors = listOf(wide, equality, target)
         val problem = Problem(0, width + 3, Array(width + 3) { IntDomain(-2, 2) }, factors)
-        val work = PresolveBudget(256L).orSpent(ExecutionControl.Never)
+        val pass = PresolvePass.SPARSIFY_LINEAR_ROWS
+        val config = PresolveConfig.parse("off,+sparsify").withEffort(maxRounds = 1)
+        val entry = passBaseUnits(problem.factors) * pass.baseWorkWeight + problem.numFactors
 
-        val delta = LinearSubSumAggregation.sparsifyRows(problem, work)
+        val widthsByLane = PresolveLane.entries.map { lane ->
+            val budget = PresolveBudget(Long.MAX_VALUE)
+            val context = PresolveContext(presolveBudget = budget, solutionSetSensitive = true)
+            val stop = ExecutionControl { (budget.activeInvocation?.work ?: 0L) >= entry + 256L }
+            val reduced = when (lane) {
+                PresolveLane.SOURCE -> Presolver.runSource(problem, config, context, stop).problem
+                PresolveLane.FINITE -> Presolver.run(problem.bake(), config, context, stop).problem
+            }
+            reduced.factors.filterIsInstance<Linear>().map { it.vars.size }.sorted()
+        }
 
-        assertEquals(listOf(2), delta.droppedIndices.toList())
+        assertEquals(List(PresolveLane.entries.size) { listOf(1, 3, width) }, widthsByLane)
     }
 
     @Test

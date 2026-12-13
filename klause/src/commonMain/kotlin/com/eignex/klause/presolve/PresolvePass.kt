@@ -174,10 +174,8 @@ enum class PresolvePass(
             problem: Problem,
             ctx: PresolveContext,
             occurrences: () -> PresolveOccurrenceIndex?,
-        ): SourceDelta {
-            val index = occurrences() ?: return SourceDelta()
-            return LinearSubSumAggregation.aggregateSubSums(problem, ctx.cancellation, index).asSourceDelta()
-        }
+        ): SourceDelta =
+            LinearSubSumAggregation.aggregateSubSums(problem, ctx.cancellation, occurrences()).asSourceDelta()
 
         override fun applyIncremental(
             problem: BakedProblem,
@@ -203,10 +201,7 @@ enum class PresolvePass(
             problem: Problem,
             ctx: PresolveContext,
             occurrences: () -> PresolveOccurrenceIndex?,
-        ): SourceDelta {
-            val index = occurrences() ?: return SourceDelta()
-            return LinearSubSumAggregation.sparsifyRows(problem, ctx.cancellation, index).asSourceDelta()
-        }
+        ): SourceDelta = LinearSubSumAggregation.sparsifyRows(problem, ctx.cancellation, occurrences()).asSourceDelta()
 
         override fun applyIncremental(
             problem: BakedProblem,

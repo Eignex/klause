@@ -58,9 +58,11 @@ are required; models with fewer than three integer columns skip entry analysis.
 Rarest-partner incidence and row widths bound
 candidate scans by indexed size and an absolute work cap.
 
-Aggregation and sparsification read complete integer rows through the session's
-column occurrence index. Opt-in `+sparsify` subtracts retained unconditional integer equalities from complete
-single-row factors, accepting only fewer nonzero terms. Positive target scaling
+Aggregation and sparsification borrow complete integer column readers when the
+session has them for the current factor layout. Cold passes collect readers
+from eligible rows within the pass allowance. Opt-in `+sparsify` subtracts
+retained unconditional integer equalities from complete single-row factors,
+accepting only fewer nonzero terms. Positive target scaling
 preserves the comparison; no domain, objective or variable elimination is involved.
 Overlap incidence, width, ratio and checked coefficient-growth limits bound attempts.
 If every term cancels, a zero term represents the constant comparison.
