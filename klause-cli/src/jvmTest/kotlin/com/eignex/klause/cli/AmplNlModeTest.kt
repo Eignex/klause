@@ -556,13 +556,15 @@ class AmplNlModeTest {
         bound: String,
         exact: Boolean = true,
         nodeLimit: Int = 100,
+        logical: String? = null,
     ): String {
+        val body = if (logical == null) expression else "$expression\nL0\n$logical"
         val file = File.createTempFile("klause-nl", ".nl").apply {
             deleteOnExit()
             writeText(
                 """
                 g3 1 1 0
-                 1 1 0 0 1
+                 1 1 0 0 1 ${if (logical == null) 0 else 1}
                  1 0
                  0 0
                  1 0 0
@@ -572,7 +574,7 @@ class AmplNlModeTest {
                  0 0
                  0 0 0 0 0
                 C0
-                """.trimIndent() + "\n$expression\nr\n$row\nb\n$bound\n",
+                """.trimIndent() + "\n$body\nr\n$row\nb\n$bound\n",
             )
         }
         val mode = if (exact) arrayOf("--exact") else arrayOf(
@@ -704,6 +706,44 @@ class AmplNlModeTest {
         assertTrue("s OPTIMUM FOUND" in output.lines(), output)
         assertTrue("c optimizationStatus=gap-optimum" in output.lines(), output)
         assertTrue("o exp(2)" in output.lines(), output)
+    }
+
+    @Test
+    fun `a numerical NL logarithm objective should retain its symbolic value`() {
+        val output = maximizeUnary(43, "1 2", exact = false)
+
+        assertTrue("s OPTIMUM FOUND" in output.lines(), output)
+        assertTrue(output.lines().any { it.startsWith("o log(") }, output)
+    }
+
+    @Test
+    fun `a numerical NL logarithm should reject an evaluated zero argument`() {
+        val output = solveSingleNlRow("o43\nn0", "4 0", "4 0", exact = false)
+
+        assertTrue("s UNSATISFIABLE" in output.lines(), output)
+    }
+
+    @Test
+    fun `a numerical NL logarithm should reject a logically forced zero argument`() {
+        val output = solveSingleNlRow("o43\nv0", "1 0", "0 0 1", exact = false, logical = "o24\nv0\nn0")
+
+        assertTrue("s UNSATISFIABLE" in output.lines(), output)
+    }
+
+    @Test
+    fun `a numerical NL logarithm should allow an inactive zero argument`() {
+        val expression = "o35\no29\nv0\nn1\no43\nn0\nn7"
+
+        val output = solveSingleNlRow(expression, "4 7", "4 0", exact = false, nodeLimit = 400)
+
+        assertTrue("s SATISFIABLE" in output.lines(), output)
+    }
+
+    @Test
+    fun `a numerical NL base ten logarithm should evaluate in source units`() {
+        val output = solveSingleNlRow("o42\nn100", "4 2", "4 0", exact = false)
+
+        assertTrue("s SATISFIABLE" in output.lines(), output)
     }
 
     @Test

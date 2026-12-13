@@ -35,6 +35,8 @@ internal class QuadraticSourceBuilder(private val source: LinearSourceProblem) {
 
     fun exponential(argument: Int): Int = add(QuadraticSourceDefinition.Exponential(argument, columns.size))
 
+    fun logarithm(argument: Int): Int = add(QuadraticSourceDefinition.Logarithm(argument, columns.size))
+
     fun selection(condition: LinearSourceExtension.Logical, whenTrue: Int, whenFalse: Int): Int =
         if (whenTrue == whenFalse) whenTrue
         else add(QuadraticSourceDefinition.Selection(condition, whenTrue, whenFalse, columns.size))

@@ -1,6 +1,7 @@
 package com.eignex.klause.theory.qfnra
 
 import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
+import com.eignex.klause.arithmetic.transcendental.numericalLogarithmEndpoint
 import com.eignex.klause.lp.engine.LpCertificationObserver
 import com.eignex.klause.lp.engine.Relation
 import com.eignex.klause.lp.relaxation.NumericalEnvelopeInterval
@@ -202,7 +203,7 @@ internal class NumericalPolynomialFrontier(
                 NumericalEnvelopeResult.Infeasible -> return false
                 is NumericalEnvelopeResult.Optimum -> {
                     val bound = query.value.nextDown()
-                    exponentialInputEndpoint(bound, upper = false, arithmetic::step)?.let { lower = it }
+                    numericalLogarithmEndpoint(bound, upper = false, arithmetic::step)?.let { lower = it }
                 }
                 else -> Unit
             }
@@ -210,7 +211,7 @@ internal class NumericalPolynomialFrontier(
                 NumericalEnvelopeResult.Infeasible -> return false
                 is NumericalEnvelopeResult.Optimum -> {
                     val bound = (-query.value).nextUp()
-                    exponentialInputEndpoint(bound, upper = true, arithmetic::step)?.let { upper = it }
+                    numericalLogarithmEndpoint(bound, upper = true, arithmetic::step)?.let { upper = it }
                 }
                 else -> Unit
             }

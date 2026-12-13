@@ -114,6 +114,79 @@ class MipFunctionsModeTest {
     }
 
     @Test
+    fun `a numerical LP logarithm should bound a variable input objective`() {
+        val output = solveNumerical(
+            ".lp",
+            """
+            Minimize
+                y
+            Subject To
+            Bounds
+                0.25 <= x <= 0.5
+                y free
+            General Constraints
+                y = LOG ( x )
+            End
+            """.trimIndent(),
+            "--param", "nra-work-limit=100000",
+        )
+
+        assertTrue("s OPTIMUM FOUND" in output.lines(), output)
+        val objective = output.lineSequence().last { it.startsWith("o ") }.substringAfter("o ").toDouble()
+        assertTrue(abs(objective - ln(0.25)) < 0.0001, output)
+    }
+
+    @Test
+    fun `a numerical MPS logarithm should recover an open argument from the result`() {
+        val output = solveNumerical(
+            ".mps",
+            """
+            NAME LOGARITHM
+            ROWS
+             N OBJ
+            COLUMNS
+                X OBJ 1
+                Y OBJ 0
+            BOUNDS
+             FR B X
+             FX B Y -1
+            GENCONS
+             LOG CURVE
+                X Y
+            ENDATA
+            """.trimIndent(),
+            "--param", "nra-work-limit=100000",
+        )
+
+        assertTrue("s OPTIMUM FOUND" in output.lines(), output)
+    }
+
+    @Test
+    fun `a numerical MPS logarithm should refute a nonpositive argument band`() {
+        val output = solveNumerical(
+            ".mps",
+            """
+            NAME LOGARITHM
+            ROWS
+             N OBJ
+            COLUMNS
+                X OBJ 0
+                Y OBJ 0
+            BOUNDS
+             FX B X -1
+             FR B Y
+            GENCONS
+             LOG CURVE
+                X Y
+            ENDATA
+            """.trimIndent(),
+            "--param", "nra-work-limit=100000",
+        )
+
+        assertTrue("s UNSATISFIABLE" in output.lines(), output)
+    }
+
+    @Test
     fun `the LP polynomial should evaluate over the original operand`() {
         val file = File.createTempFile("klause-function", ".lp").apply {
             writeText(

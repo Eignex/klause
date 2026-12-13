@@ -5,6 +5,7 @@ import com.eignex.klause.ir.LinearSourceTerm
 import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceEuclideanNorm
 import com.eignex.klause.ir.SourceExponentialFunction
+import com.eignex.klause.ir.SourceLogarithmFunction
 import com.eignex.klause.ir.SourceNumericalFunction
 import com.eignex.klause.ir.SourcePolynomialFunction
 import com.eignex.klause.ir.SourceRationalPower
@@ -30,6 +31,10 @@ internal fun QuadraticSourceBuilder.mipNumericalFunctionRows(
             ?: relation.exponential()?.let { (input, output) ->
                 val argument = requireNotNull(column(input))
                 functionRow(SourceExponentialFunction(argument, requireNotNull(column(output)), exponential(argument)))
+            }
+            ?: relation.logarithm()?.let { (input, output) ->
+                val argument = requireNotNull(column(input))
+                functionRow(SourceLogarithmFunction(argument, requireNotNull(column(output)), logarithm(argument)))
             }
     }
     row ?: return null

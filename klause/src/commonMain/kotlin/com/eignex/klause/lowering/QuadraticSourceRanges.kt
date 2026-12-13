@@ -1,5 +1,6 @@
 package com.eignex.klause.lowering
 
+import com.eignex.klause.arithmetic.transcendental.numericalLogarithmEndpoint
 import com.eignex.klause.ir.LinearSourceVariable
 import com.eignex.klause.ir.QuadraticSourceDefinition
 import com.eignex.klause.ir.SemanticRational
@@ -41,6 +42,7 @@ internal class QuadraticSourceRanges(private val columns: List<LinearSourceVaria
             }
 
             is QuadraticSourceDefinition.Exponential -> return
+            is QuadraticSourceDefinition.Logarithm -> range(definition.argument)?.logarithm(stop)
             is QuadraticSourceDefinition.Affine -> affine(definition, stop)
             is QuadraticSourceDefinition.Extremum -> extremum(definition, stop)
             is QuadraticSourceDefinition.Selection -> {
@@ -98,6 +100,12 @@ private fun FloatInterval.principalRoot(): FloatInterval? {
 private fun FloatInterval.reciprocal(): FloatInterval? {
     if (0.0 in this) return null
     return finiteFloatInterval((1.0 / hi).nextDown(), (1.0 / lo).nextUp())
+}
+
+private fun FloatInterval.logarithm(stop: ExecutionControl): FloatInterval? {
+    val lower = numericalLogarithmEndpoint(lo, upper = false) { stop.charge(1L) } ?: return null
+    val upper = numericalLogarithmEndpoint(hi, upper = true) { stop.charge(1L) } ?: return null
+    return finiteFloatInterval(lower, upper)
 }
 
 private fun SemanticRational.outwardInterval(): FloatInterval? = fraction().outwardInterval()

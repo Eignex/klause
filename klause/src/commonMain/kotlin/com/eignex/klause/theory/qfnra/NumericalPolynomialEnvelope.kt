@@ -25,7 +25,7 @@ internal class NumericalPolynomialEnvelope private constructor(
     ): NumericalPolynomialNode? {
         val bounds = scope.toMutableList()
         val rows = baseRows.toMutableList()
-        val extraRows = 4L * (products.size.toLong() + exponentials.size)
+        val extraRows = 4L * products.size + 5L * exponentials.size
         arithmetic.matrixCells(rows.size.toLong() + extraRows + 1L, columns.toLong() + rows.size + extraRows + 2L)
         for (exponential in exponentials) {
             arithmetic.step()
@@ -89,8 +89,22 @@ internal class NumericalPolynomialEnvelope private constructor(
                 val strict = atom.relation == PolynomialRelation.LT || atom.relation == PolynomialRelation.GT
                 rows.add(NumericalEnvelopeRow(columns.copyOf(used), coefficients.copyOf(used), relation, rhs, strict))
             }
+            if (exponentials.isNotEmpty()) {
+                val images = exponentials.mapTo(HashSet()) { it.result }
+                if (rows.any { it.excludesPositiveImage(images, arithmetic) }) rows += EXPONENTIAL_DOMAIN_CONFLICT
+            }
             return NumericalPolynomialEnvelope(variables, rows, products, exponentials)
         }
+    }
+}
+
+private fun NumericalEnvelopeRow.excludesPositiveImage(images: Set<Int>, arithmetic: PolynomialArithmetic): Boolean {
+    arithmetic.step()
+    if (rhs != 0.0 || columns.size != 1 || columns[0] !in images) return false
+    return when (relation) {
+        Relation.EQ -> true
+        Relation.LE -> coefficients[0] > 0.0
+        Relation.GE -> coefficients[0] < 0.0
     }
 }
 

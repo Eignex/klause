@@ -2,8 +2,10 @@ package com.eignex.klause.arithmetic.transcendental
 
 import com.eignex.klause.util.ArithmeticExecution
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.magnitudeBitLength
+import com.eignex.util.numbers.shl
 
 internal class TranscendentalInterrupted : RuntimeException()
 internal class TranscendentalResourceLimit : RuntimeException()
@@ -57,6 +59,13 @@ internal class TranscendentalArithmetic(
         prepare(left, right)
         if (right == BigFraction.ONE) return@operation left
         return@operation left * right.reciprocal()
+    }
+
+    fun dyadicGrid(shift: Long): BigFraction {
+        step()
+        if (shift >= maximumBits || shift <= -maximumBits) throw TranscendentalResourceLimit()
+        return if (shift >= 0L) BigFraction.of(BIG_ONE shl shift.toInt(), BIG_ONE)
+        else BigFraction.of(BIG_ONE, BIG_ONE shl -shift.toInt())
     }
 
     fun add(left: RationalEnclosure, right: RationalEnclosure): RationalEnclosure = execution.operation {

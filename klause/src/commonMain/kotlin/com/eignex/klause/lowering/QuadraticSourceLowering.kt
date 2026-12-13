@@ -29,7 +29,8 @@ internal fun lowerQuadraticSource(
     val names = columns.mapTo(HashSet()) { it.name }
     val needsRanges = source.functions.any { it is SourceRationalPower } || source.definitions.any {
         it is QuadraticSourceDefinition.Reciprocal || it is QuadraticSourceDefinition.PrincipalRoot ||
-            it is QuadraticSourceDefinition.Extremum || it is QuadraticSourceDefinition.Selection
+            it is QuadraticSourceDefinition.Extremum || it is QuadraticSourceDefinition.Selection ||
+            it is QuadraticSourceDefinition.Logarithm
     }
     val nonlinearRanges = if (needsRanges) QuadraticSourceRanges(columns) else null
     fun realColumn(): Int {
@@ -86,6 +87,10 @@ internal fun lowerQuadraticSource(
 
             is QuadraticSourceDefinition.Exponential -> exponentials += definition.copy(
                 argument = realOperand(definition.argument),
+            )
+
+            is QuadraticSourceDefinition.Logarithm -> exponentials += QuadraticSourceDefinition.Exponential(
+                definition.result, realOperand(definition.argument),
             )
 
             is QuadraticSourceDefinition.Selection -> {
