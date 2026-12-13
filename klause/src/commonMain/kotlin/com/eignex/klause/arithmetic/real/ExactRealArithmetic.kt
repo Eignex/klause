@@ -52,7 +52,10 @@ internal class ExactRealArithmetic(
             }
         }
         if (argument.rational?.isZero == true) {
-            return rational(if (function == ExactRealFunction.SIN) BigFraction.ZERO else BigFraction.ONE)
+            return rational(when (function) {
+                ExactRealFunction.SIN, ExactRealFunction.ATAN -> BigFraction.ZERO
+                else -> BigFraction.ONE
+            })
         }
         if (function == ExactRealFunction.SIN || function == ExactRealFunction.COS) {
             piMultiple(node)?.let { multiplier ->
@@ -164,7 +167,7 @@ internal class ExactRealArithmetic(
         val first = left.expression as? ExactRealExpression.Function
         val second = right.expression as? ExactRealExpression.Function
         if (first != null && second != null && first.function == second.function &&
-            first.function in setOf(ExactRealFunction.EXP, ExactRealFunction.LOG)
+            first.function in setOf(ExactRealFunction.EXP, ExactRealFunction.LOG, ExactRealFunction.ATAN)
         ) return compare(ExactRealValue(first.argument), ExactRealValue(second.argument), maximumTerms)
         if (first?.function == ExactRealFunction.EXP && right.rational?.signum()?.let { it <= 0 } == true) return 1
         if (second?.function == ExactRealFunction.EXP && left.rational?.signum()?.let { it <= 0 } == true) return -1
@@ -219,6 +222,7 @@ internal class ExactRealArithmetic(
                         }
                         ExactRealFunction.SIN -> transcendental.sin(argument, terms)
                         ExactRealFunction.COS -> transcendental.cos(argument, terms)
+                        ExactRealFunction.ATAN -> transcendental.atan(argument, terms)
                     }
                 }
                 is ExactRealExpression.Sum -> children.fold(RationalEnclosure.point(BigFraction.ZERO)) { sum, child ->

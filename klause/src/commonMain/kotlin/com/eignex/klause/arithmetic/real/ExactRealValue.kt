@@ -16,6 +16,9 @@ enum class ExactRealFunction {
 
     /** Real cosine in radians. */
     COS,
+
+    /** Principal arctangent in radians. */
+    ATAN,
 }
 
 /** Immutable mathematical expression describing one authoritative real coordinate. */

@@ -57,15 +57,35 @@ internal fun TranscendentalArithmetic.trigRelaxation(
     val point = RationalEnclosure.point(anchor)
     val atAnchor = if (cosine) cos(point, terms) else sin(point, terms)
     val derivative = if (cosine) negate(sin(point, terms)) else cos(point, terms)
+    taylorRelaxation(domain, anchor, atAnchor, derivative)
+}
+
+internal fun TranscendentalArithmetic.atanRelaxation(
+    domain: RationalEnclosure,
+    anchor: BigFraction,
+    terms: Int,
+): TranscendentalRelaxation = execution.operation {
+    require(domain.contains(anchor))
+    val atAnchor = atan(RationalEnclosure.point(anchor), terms)
+    val derivative = divide(BigFraction.ONE, add(BigFraction.ONE, multiply(anchor, anchor)))
+    taylorRelaxation(domain, anchor, atAnchor, RationalEnclosure.point(derivative))
+}
+
+// For these functions, the magnitude of the second derivative is at most one throughout the domain.
+private fun TranscendentalArithmetic.taylorRelaxation(
+    domain: RationalEnclosure,
+    anchor: BigFraction,
+    atAnchor: RationalEnclosure,
+    derivative: RationalEnclosure,
+): TranscendentalRelaxation {
     val left = add(anchor, domain.lower.negated())
     val right = add(domain.upper, anchor.negated())
     val radius = if (left >= right) left else right
     val slope = derivative.lower
-    // The slope error is nonnegative and both second derivatives have magnitude at most one.
     val slopeError = add(derivative.upper, slope.negated())
     val remainder = divide(multiply(radius, radius), BigFraction.ofLong(2))
     val base = multiply(slope, anchor).negated()
-    TranscendentalRelaxation(domain, slope,
+    return TranscendentalRelaxation(domain, slope,
         add(add(atAnchor.lower, base), add(multiply(left, slopeError), remainder).negated()),
         slope, add(add(atAnchor.upper, base), add(multiply(right, slopeError), remainder)))
 }

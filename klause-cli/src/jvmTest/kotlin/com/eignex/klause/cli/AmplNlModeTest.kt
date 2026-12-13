@@ -715,6 +715,39 @@ class AmplNlModeTest {
     }
 
     @Test
+    fun `an arctangent NL objective should attain its maximum on a negative interval`() {
+        val file = File.createTempFile("klause-nl", ".nl").apply {
+            deleteOnExit()
+            writeText(
+                """
+                g3 1 1 0
+                 1 0 1 0 0
+                 0 1
+                 0 0
+                 0 1 0
+                 0 0 0 1
+                 0 0 0 0 0
+                 0 0
+                 0 0
+                 0 0 0 0 0
+                O0 1
+                o49
+                v0
+                b
+                0 -3 -2
+                """.trimIndent(),
+            )
+        }
+
+        val output = captureStdout {
+            assertEquals(0, runCli(arrayOf("--exact", "-p", "1", "-e", "cp", file.absolutePath)))
+        }
+
+        assertTrue("s OPTIMUM FOUND" in output.lines(), output)
+        assertTrue("o atan(-2)" in output.lines(), output)
+    }
+
+    @Test
     fun `an NL disjunction should leave its unused operands unevaluated`() {
         val file = File.createTempFile("klause-nl", ".nl").apply {
             writeText(

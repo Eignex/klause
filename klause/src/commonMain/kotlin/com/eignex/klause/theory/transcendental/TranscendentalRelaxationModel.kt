@@ -165,6 +165,10 @@ internal class TranscendentalRelaxationModel(
                 guard, relation(input, PolynomialRelation.GT, constant(BigFraction.ZERO)),
             )
             TranscendentalFunction.SIN, TranscendentalFunction.COS -> range(value, RationalEnclosure.UNIT)
+            TranscendentalFunction.ATAN -> {
+                val magnitude = BigFraction.ofLong(2L)
+                range(value, RationalEnclosure(magnitude.negated(), magnitude))
+            }
         }
         applications += TranscendentalApplication(kind, input.id.index, value.id.index,
             guard == PolynomialRealFormula.Constant(true))
@@ -177,7 +181,10 @@ internal class ComparedTranscendentalApplications(
     val left: TranscendentalExpression,
     val right: TranscendentalExpression,
 ) {
-    val increasing: Boolean get() = function == TranscendentalFunction.EXP || function == TranscendentalFunction.LOG
+    val increasing: Boolean get() = when (function) {
+        TranscendentalFunction.EXP, TranscendentalFunction.LOG, TranscendentalFunction.ATAN -> true
+        TranscendentalFunction.SIN, TranscendentalFunction.COS -> false
+    }
 }
 
 internal fun TranscendentalFormula.Atom.comparedApplications(): ComparedTranscendentalApplications? {

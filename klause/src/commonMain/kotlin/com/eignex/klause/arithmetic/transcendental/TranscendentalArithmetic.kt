@@ -177,6 +177,24 @@ internal class TranscendentalArithmetic(
             atanUnit(divide(BigFraction.ONE, q(3)), terms)), RationalEnclosure.point(q(4)))
     }
 
+    fun atan(value: RationalEnclosure, terms: Int): RationalEnclosure = execution.operation {
+        validateTerms(terms)
+        val lower = atanPoint(value.lower, terms)
+        if (value.isPoint) lower else RationalEnclosure(lower.lower, atanPoint(value.upper, terms).upper)
+    }
+
+    private fun atanPoint(value: BigFraction, terms: Int): RationalEnclosure {
+        if (value.signum() < 0) return negate(atanPoint(value.negated(), terms))
+        if (value <= divide(BigFraction.ONE, q(2))) return atanUnit(value, terms)
+        if (value > BigFraction.ONE) {
+            val halfPi = multiply(pi(terms), RationalEnclosure.point(divide(BigFraction.ONE, q(2))))
+            return add(halfPi, negate(atanPoint(divide(BigFraction.ONE, value), terms)))
+        }
+        val quarterPi = multiply(pi(terms), RationalEnclosure.point(divide(BigFraction.ONE, q(4))))
+        val reduced = divide(add(BigFraction.ONE, value.negated()), add(BigFraction.ONE, value))
+        return add(quarterPi, negate(atanUnit(reduced, terms)))
+    }
+
     private fun atanUnit(value: BigFraction, terms: Int): RationalEnclosure {
         val square = multiply(value, value)
         var power = value

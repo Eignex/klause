@@ -61,6 +61,7 @@ internal class TranscendentalSourceCheck(
                         com.eignex.klause.ir.TranscendentalFunction.LOG -> ExactRealFunction.LOG
                         com.eignex.klause.ir.TranscendentalFunction.SIN -> ExactRealFunction.SIN
                         com.eignex.klause.ir.TranscendentalFunction.COS -> ExactRealFunction.COS
+                        com.eignex.klause.ir.TranscendentalFunction.ATAN -> ExactRealFunction.ATAN
                     }, expressions.getValue(node.argument),
                 )
                 is TranscendentalExpression.Sum -> arithmetic.add(children.map(expressions::getValue))

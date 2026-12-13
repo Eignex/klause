@@ -144,6 +144,17 @@ class ExactRealArithmeticTest {
         assertNull(comparison)
     }
 
+    @Test
+    fun `arctangent should preserve close argument order near its upper limit`() {
+        val arithmetic = arithmetic()
+        val lower = arithmetic.function(ExactRealFunction.ATAN, arithmetic.rational(q(1_000_000_000_000L)))
+        val upper = arithmetic.function(ExactRealFunction.ATAN, arithmetic.rational(q(1_000_000_000_001L)))
+
+        val comparison = arithmetic.compare(lower, upper)
+
+        assertEquals(-1, comparison)
+    }
+
     private fun arithmetic(): ExactRealArithmetic = ExactRealArithmetic(
         TranscendentalArithmetic(),
         AlgebraicArithmetic(),

@@ -4,6 +4,7 @@ import com.eignex.klause.arithmetic.transcendental.RationalEnclosure
 import com.eignex.klause.arithmetic.transcendental.TranscendentalArithmetic
 import com.eignex.klause.arithmetic.transcendental.TranscendentalRelaxation
 import com.eignex.klause.arithmetic.transcendental.TranscendentalResourceLimit
+import com.eignex.klause.arithmetic.transcendental.atanRelaxation
 import com.eignex.klause.arithmetic.transcendental.expRelaxation
 import com.eignex.klause.arithmetic.transcendental.logRelaxation
 import com.eignex.klause.arithmetic.transcendental.trigRelaxation
@@ -128,6 +129,7 @@ internal class TranscendentalLpEnvelope(
             TranscendentalFunction.LOG -> arithmetic.logRelaxation(domain, anchor, ENCLOSURE_TERMS)
             TranscendentalFunction.SIN -> arithmetic.trigRelaxation(domain, anchor, ENCLOSURE_TERMS, cosine = false)
             TranscendentalFunction.COS -> arithmetic.trigRelaxation(domain, anchor, ENCLOSURE_TERMS, cosine = true)
+            TranscendentalFunction.ATAN -> arithmetic.atanRelaxation(domain, anchor, ENCLOSURE_TERMS)
         }
 
     private fun evaluate(box: RationalEnclosure): RationalEnclosure = when (function) {
@@ -135,6 +137,7 @@ internal class TranscendentalLpEnvelope(
         TranscendentalFunction.LOG -> arithmetic.log(box, ENCLOSURE_TERMS)
         TranscendentalFunction.SIN -> arithmetic.sin(box, ENCLOSURE_TERMS)
         TranscendentalFunction.COS -> arithmetic.cos(box, ENCLOSURE_TERMS)
+        TranscendentalFunction.ATAN -> arithmetic.atan(box, ENCLOSURE_TERMS)
     }
 
     private fun round(value: BigFraction, upper: Boolean): BigFraction {

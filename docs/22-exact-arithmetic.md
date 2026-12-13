@@ -247,7 +247,7 @@ unknown.
 ## Certified transcendental enclosures
 
 `arithmetic.transcendental` supplies rational enclosures for real exp, natural log,
-sin and cos, using Eignex Util rational arithmetic and Klause `util` execution
+sin, cos and principal atan, using Eignex Util rational arithmetic and Klause `util` execution
 controls. An enclosure can establish separation or supply a relaxation; it never certifies a source equality
 from overlapping endpoints.
 
@@ -272,7 +272,10 @@ halving, and negative arguments use the reciprocal. Log writes `x = 2^k*r` with
 interval arguments.
 
 Pi is enclosed as `4*(atan(1/2)+atan(1/3))`, each alternating sum lying between
-consecutive partial sums. Period reduction subtracts an exact integer multiple of
+consecutive partial sums. Arctangent uses odd symmetry, reciprocal reduction about
+`pi/2`, and angle subtraction about `pi/4` to keep its alternating argument at
+most `1/2`. Monotonicity transfers the endpoint bounds to interval inputs.
+Period reduction subtracts an exact integer multiple of
 the enclosed `2*pi` and keeps its uncertainty in the reduced interval. Sine and
 cosine Taylor polynomials through degree `2*n` have error at most
 `abs(center)^(2*n+1)/(2*n+1)!`; results are intersected with `[-1,1]`, and wide
@@ -282,7 +285,7 @@ uncertainty returns that whole range.
 
 Exp convexity gives a secant upper bound and a rational line below the tangent at
 any anchor; log concavity gives a chord lower bound and a tangent upper line. Each
-relaxation holds on its stated domain. Sine and cosine use an enclosed value and
+relaxation holds on its stated domain. Sine, cosine and arctangent use an enclosed value and
 derivative at the anchor. Their second derivative has magnitude at most one, so
 the squared maximum distance to the interval endpoints, divided by two, bounds
 the Taylor remainder. The derivative interval contributes a separate error for
@@ -305,18 +308,19 @@ and operations; the source service owns formula truth and publication.
 ### Values and identity
 
 `ExactRealValue` captures an immutable `ExactRealExpression`: algebraic leaves, pi,
-exp/log/sin/cos applications, sums, products and integer powers. Log requires a
+exp/log/sin/cos/atan applications, sums, products and integer powers. Log requires a
 certified positive argument. Recognized identities include exp/log inverses, zero
 special values, rational multiples of pi, symbolic cancellation and
-`sin(x)^2+cos(x)^2`. Comparison uses exact algebraic checks and identities first,
-then strict separation of enclosures; overlapping enclosures give no verdict.
+`sin(x)^2+cos(x)^2`. Comparison uses exact algebraic checks and identities first.
+Matching strictly increasing applications compare their arguments before
+enclosure refinement. Overlapping enclosures give no verdict.
 
 ### Source and publication boundary
 
 `arithmetic.json.ExactRealJson` reads and writes these closed values directly. Rational
 leaves are fraction strings; `root` selects a one-based distinct real root using
 rational polynomial coefficients in ascending order. Structured `pi`, `exp`, `log`,
-`sin`, `cos`, `add`, `multiply` and `power` nodes retain exact expression authority.
+`sin`, `cos`, `atan`, `add`, `multiply` and `power` nodes retain exact expression authority.
 Decoding checks root selection and function domains. Display approximations and
 isolating intervals are not part of the interchange identity. The same package owns
 the integer, rational and exact-real serializers that factor codecs and problem

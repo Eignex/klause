@@ -643,14 +643,14 @@ sectors with invariant source feasibility. Those cells justify the
 ## Transcendental real arithmetic
 
 The transcendental service gives sound incomplete satisfaction and optimization
-for exp/log/sin/cos constraints. Certified relaxations can refute a scope. Symbolic
+for exp/log/sin/cos/atan constraints. Certified relaxations can refute a scope. Symbolic
 repairs and original function checks can establish witnesses.
 
 ### Scope and boundaries
 
 `TranscendentalExpression` and `TranscendentalFormula` are neutral immutable source
 nodes. Exp is the real exponential; log is its real inverse on strictly positive
-arguments; sin and cos use radians and exact pi. Integer declarations keep exact
+arguments; sin, cos and principal atan use radians and exact pi. Integer declarations keep exact
 integrality, and continuous coordinates never become finite CP domains.
 
 Every arithmetic atom must have defined terms: invalid log arguments stay invalid
@@ -699,7 +699,7 @@ function where needed. These proposals carry no refutation authority; each point
 still requires the complete original-source check of function atoms, integrality and
 invocation conditions.
 [Exact real coordinates](22-exact-arithmetic.md#exact-analytic-real-coordinates)
-keep symbolic exp/log/sin/cos expressions.
+keep symbolic exp/log/sin/cos/atan expressions.
 
 #### Strategies
 
