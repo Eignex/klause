@@ -48,6 +48,9 @@ internal sealed interface MipFunctionalConstraint {
         fun exponential(): Pair<String, String>? =
             if (kind == MipFunctionKind.EXP) requireNotNull(input) to result else null
 
+        fun logarithm(): Pair<String, String>? =
+            if (kind == MipFunctionKind.LOG) requireNotNull(input) to result else null
+
         fun rationalPower(): MipRationalPower? {
             if (kind != MipFunctionKind.POW) return null
             return MipRationalPower(requireNotNull(input), result, requireNotNull(parameter))

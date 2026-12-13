@@ -1,6 +1,7 @@
 package com.eignex.klause.arithmetic.transcendental
 
 import kotlin.math.abs
+import kotlin.math.ln
 import kotlin.math.nextDown
 import kotlin.math.nextUp
 
@@ -44,4 +45,18 @@ internal fun numericalExponential(at: Double, step: () -> Unit = {}): Exponentia
         upper = (upper * upper).nextUp()
     }
     return ExponentialBounds(lower, upper)
+}
+
+internal fun numericalLogarithmEndpoint(result: Double, upper: Boolean, step: () -> Unit): Double? {
+    if (!result.isFinite() || result <= 0.0) return null
+    if (result == 1.0) return 0.0
+    // The logarithm proposes a side. Only an outward exponential bound justifies using it.
+    val estimate = ln(result)
+    val direction = if (upper) 1.0 else -1.0
+    fun check(offset: Double): Double? {
+        val candidate = estimate + direction * offset
+        val image = numericalExponential(candidate, step)
+        return candidate.takeIf { if (upper) image.lower >= result else image.upper <= result }
+    }
+    return check(maxOf(1.0, abs(estimate)) * 1e-12) ?: check(1.0)
 }

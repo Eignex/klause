@@ -19,8 +19,9 @@ class QuadraticSourceProblem internal constructor(
     internal val hasSourceRoot = this.definitions.any {
         it is QuadraticSourceDefinition.PrincipalRoot && it.result < linearized.variableValues.size
     }
-    internal val hasSourceExponential = this.definitions.any {
-        it is QuadraticSourceDefinition.Exponential && it.result < linearized.variableValues.size
+    internal val hasSourceAnalyticFunction = this.definitions.any {
+        (it is QuadraticSourceDefinition.Exponential || it is QuadraticSourceDefinition.Logarithm) &&
+            it.result < linearized.variableValues.size
     }
 
     override val semantics: EffectiveSourceSemantics get() = affine.semantics
@@ -58,11 +59,21 @@ internal class SourceRationalPower(
     val exponent: BigFraction,
 ) : SourceNumericalFunction
 
+internal sealed interface SourceAnalyticFunction : SourceNumericalFunction {
+    val input: Int
+}
+
 internal class SourceExponentialFunction(
-    val input: Int,
+    override val input: Int,
     override val result: Int,
     override val expected: Int,
-) : SourceNumericalFunction
+) : SourceAnalyticFunction
+
+internal class SourceLogarithmFunction(
+    override val input: Int,
+    override val result: Int,
+    override val expected: Int,
+) : SourceAnalyticFunction
 
 internal sealed interface QuadraticSourceDefinition {
     val result: Int
@@ -74,6 +85,8 @@ internal sealed interface QuadraticSourceDefinition {
     data class Reciprocal(val argument: Int, override val result: Int) : QuadraticSourceDefinition
 
     data class Exponential(val argument: Int, override val result: Int) : QuadraticSourceDefinition
+
+    data class Logarithm(val argument: Int, override val result: Int) : QuadraticSourceDefinition
 
     data class Selection(
         val condition: LinearSourceExtension.Logical,

@@ -56,6 +56,8 @@ internal class GraphSourceArithmetic(private val stop: ExecutionControl) {
 
     fun exponential(argument: ExactRealValue): ExactRealValue = symbolic.function(ExactRealFunction.EXP, argument)
 
+    fun logarithm(argument: ExactRealValue): ExactRealValue = symbolic.function(ExactRealFunction.LOG, argument)
+
     fun principalRoot(value: ExactRealValue): ExactRealValue? {
         val algebraicValue = value.algebraic
         if (algebraicValue != null) return algebraic.principalRoot(algebraicValue)?.let(::scalar)

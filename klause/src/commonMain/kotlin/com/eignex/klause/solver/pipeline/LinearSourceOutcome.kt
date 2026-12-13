@@ -163,7 +163,7 @@ private fun PreparedLinearSource.checkCoordinates(
     values: MutableList<BigFraction>,
     stop: ExecutionControl,
 ): LinearSourceCheck {
-    if (quadratic != null && (quadratic.hasSourceRoot || quadratic.hasSourceExponential)) {
+    if (quadratic != null && (quadratic.hasSourceRoot || quadratic.hasSourceAnalyticFunction)) {
         return checkNonlinearSourceWitness(quadratic, values, stop)
     }
     for (definition in quadratic?.definitions.orEmpty()) {
@@ -188,7 +188,8 @@ private fun PreparedLinearSource.checkCoordinates(
             }
 
             is QuadraticSourceDefinition.PrincipalRoot -> error("a source witness requires a rational graph")
-            is QuadraticSourceDefinition.Exponential -> return LinearSourceCheck.Declined
+            is QuadraticSourceDefinition.Exponential, is QuadraticSourceDefinition.Logarithm ->
+                return LinearSourceCheck.Declined
             is QuadraticSourceDefinition.Reciprocal -> {
                 val value = values[definition.argument]
                 if (value.isZero) return LinearSourceCheck.Rejected
@@ -606,7 +607,7 @@ private fun PreparedLinearSource.matchesNativeObjective(
     val value = point.objective ?: return false
     val native = nativeValue?.let { it * view.objectiveScale.reciprocal() } ?: return false
     if (value == native) return !stop()
-    if (point.quadraticSource?.let { it.hasSourceRoot || it.hasSourceExponential } == true) return false
+    if (point.quadraticSource?.let { it.hasSourceRoot || it.hasSourceAnalyticFunction } == true) return false
     val objective = view.source.objective ?: return false
     val semantics = view.source.semantics.effective
     val feasibility = semantics.feasibilityTolerance

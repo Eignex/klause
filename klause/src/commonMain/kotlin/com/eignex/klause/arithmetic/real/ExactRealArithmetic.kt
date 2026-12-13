@@ -2,15 +2,19 @@ package com.eignex.klause.arithmetic.real
 
 import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
 import com.eignex.klause.arithmetic.polynomial.AlgebraicReal
+import com.eignex.klause.arithmetic.polynomial.ceilInteger
 import com.eignex.klause.arithmetic.transcendental.RationalEnclosure
 import com.eignex.klause.arithmetic.transcendental.TranscendentalArithmetic
+import com.eignex.klause.arithmetic.transcendental.TranscendentalResourceLimit
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_TWO
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.compareTo
+import com.eignex.util.numbers.magnitudeBitLength
 import com.eignex.util.numbers.remainderOf
 import com.eignex.util.numbers.shr
+import com.eignex.util.numbers.unaryMinus
 
 internal class RealCertificationUnavailable : RuntimeException()
 internal class RealDomainInvalid : RuntimeException()
@@ -247,7 +251,9 @@ internal class ExactRealArithmetic(
                 }
                 ExactRealExpression.Pi -> transcendental.pi(terms)
                 is ExactRealExpression.Function -> {
-                    val argument = computed.getValue(node.argument)
+                    val captured = computed.getValue(node.argument)
+                    val argument = if (node.argument is ExactRealExpression.Algebraic) captured
+                    else captured.compactArgument(terms)
                     when (node.function) {
                         ExactRealFunction.EXP -> transcendental.exp(argument, terms)
                         ExactRealFunction.LOG -> {
@@ -273,6 +279,26 @@ internal class ExactRealArithmetic(
             }
         }
         return computed.getValue(value.expression)
+    }
+
+    // Outward dyadics keep a composed series from raising an earlier series' large denominators to new powers.
+    private fun RationalEnclosure.compactArgument(terms: Int): RationalEnclosure {
+        val precision = 3L * terms + 20L
+        fun round(value: BigFraction, upper: Boolean): BigFraction {
+            val numeratorBits = value.num.magnitudeBitLength()
+            val denominatorBits = value.den.magnitudeBitLength()
+            if (value.isZero || denominatorBits <= precision) return value
+            val shift = precision + denominatorBits - numeratorBits
+            val grid = transcendental.dyadicGrid(shift)
+            val scaled = transcendental.multiply(value, grid)
+            val rounded = if (upper) scaled.ceilInteger() else -scaled.negated().ceilInteger()
+            return transcendental.divide(BigFraction.of(rounded, BIG_ONE), grid)
+        }
+        return try {
+            RationalEnclosure(round(lower, upper = false), round(upper, upper = true))
+        } catch (_: TranscendentalResourceLimit) {
+            this
+        }
     }
 
     // The source operator checks this domain before storing an authoritative expression.

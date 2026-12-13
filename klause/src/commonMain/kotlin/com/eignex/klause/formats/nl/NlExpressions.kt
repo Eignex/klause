@@ -384,15 +384,26 @@ internal class NlExpressions(
     }
 
     private fun logarithm(operand: NlExpressionValue.Number, baseTen: Boolean = false): NlExpressionValue.Number {
+        val natural = naturalLogarithm(operand)
+        if (!baseTen) return natural
+        val base = naturalLogarithm(NlExpressionValue.Number(constant(BigFraction.ofLong(10L))))
+        return divide(natural.expression, base.expression, and(listOf(natural.domain, base.domain)))
+    }
+
+    private fun naturalLogarithm(operand: NlExpressionValue.Number): NlExpressionValue.Number {
         val argument = operand.expression
+        if (!exact) {
+            val result = functions.auxiliaryReal()
+            val link = relation(result, PolynomialRelation.LT, argument)
+            numericalDefinitions[link] = NlNumericalDefinition.Logarithm(result.id.index, argument)
+            return NlExpressionValue.Number(result, and(listOf(operand.domain, link)))
+        }
         val positive = rational(argument)?.let { PolynomialRealFormula.Constant(it.signum() > 0) }
             ?: relation(argument, PolynomialRelation.GT, ZERO)
         // A dormant graph node must leave all constraints on its operands to their active consumers.
         val safeArgument = lowering.conditional(positive, argument, ONE)
         val log = function(TranscendentalFunction.LOG, safeArgument)
-        val domain = and(listOf(operand.domain, positive))
-        if (!baseTen) return NlExpressionValue.Number(log, domain)
-        return divide(log, function(TranscendentalFunction.LOG, constant(BigFraction.ofLong(10L))), domain)
+        return NlExpressionValue.Number(log, and(listOf(operand.domain, positive)))
     }
 
     private fun piecewise(frame: Frame): NlExpressionValue.Number {

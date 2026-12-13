@@ -65,8 +65,8 @@ outer slopes explicitly and admits steps at its outer breakpoints.
 Each finite segment endpoint uses tolerance scaled by its magnitude. The graph
 value uses the same absolute or relative band as an extremum.
 
-Numerical polynomial functions, fixed rational powers, Euclidean norms and the
-natural exponential use the shared spatial completion. The result tolerance
+Numerical polynomial functions, fixed rational powers, Euclidean norms, natural
+exponential and natural logarithm use the shared spatial completion. The result tolerance
 compares the declared result with the evaluated function. Fractional powers
 impose a nonnegative base and link the principal value through hard product
 relations. Negative powers add a reciprocal link that excludes zero. Dyadic
@@ -83,6 +83,8 @@ The exponential uses a private image coordinate and outward graph bounds.
 Its source checker applies the result band to an enclosure at the reported
 argument. A witness proposal can move a real argument using the result's
 logarithm and qualify the resulting point against the original source.
+A logarithm reverses the exponential link with a strictly positive input. Its
+source checker applies the result band in logarithm units.
 Exact general functions, including Euclidean norms, use the
 [real-function theory](19-nonlinear-arithmetic.md#transcendental-real-arithmetic).
 The shared function source retains the ordinary LP or MPS factor view.
@@ -171,7 +173,7 @@ Binary floating-point values retain their encoded precision in either byte order
 The `z` and `h` encodings use 16-bit operation codes. The `h` reader checks its
 64-bit coordinate indices and dimensions against the model's representable range.
 With a positive feasibility tolerance, polynomial expressions, quotients,
-principal square roots, the natural exponential, extrema, complementarity and common definitions use
+principal square roots, exponential and logarithmic expressions, extrema, complementarity and common definitions use
 shared quadratic lifting and float LP decisions. An evaluated quotient
 introduces a hard reciprocal relation that excludes a zero divisor. Minimum,
 maximum, absolute value and
@@ -188,8 +190,10 @@ selects its original divisor only under the operand's evaluation guard and uses 
 unit divisor outside it. A guarded square root selects the original radicand only
 when evaluated and uses zero elsewhere. The source checker evaluates the same
 guards, retains algebraic intermediates, and can report an algebraic objective.
-An exponential uses a hard image link and a guarded argument. Its source check
-can retain symbolic intermediates and report a symbolic objective.
+Exponential and logarithmic expressions use a hard image link in opposite
+directions. An inactive logarithm uses a unit argument. A base-ten logarithm
+divides by the natural logarithm of ten. Source checks can retain symbolic
+intermediates and report a symbolic objective.
 Other analytic functions and partial domains require zero feasibility tolerance.
 Unsupported operations and suffixes are input errors.
 

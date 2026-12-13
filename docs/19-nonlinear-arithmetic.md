@@ -313,13 +313,17 @@ float relaxation. A bound on the image can close an open argument side when
 an outward exponential evaluation confirms the proposed inverse bound. The
 original-source check recomputes the image enclosure before testing the result
 tolerance.
+The logarithm uses the same graph with the argument and image exchanged.
+The image must be positive, and each finite positive image endpoint can
+tighten the corresponding argument bound through outward evaluation.
 AMPL square-root links keep the radicand's domain under its evaluation guard.
 The source point check rebuilds the principal algebraic values from the reported
 declarations. The float frontier bounds an algebraic objective using an outward
 endpoint and publishes the checked value in source units.
-An AMPL exponential rebuilds its symbolic value at the reported argument.
+An AMPL exponential or logarithm rebuilds its symbolic value at the reported argument.
 Source row checks retain upper bounds on symbolic residuals, and an objective
 uses the source value's outward endpoint when testing the float optimality gap.
+Outward dyadic rounding limits denominator growth in nested function arguments.
 
 The frontier tightens open sides by optimizing individual columns over the envelope.
 For a square, an upper bound on the lifted result also gives a radius for its operand.

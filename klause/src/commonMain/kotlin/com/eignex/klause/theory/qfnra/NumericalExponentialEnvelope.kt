@@ -1,11 +1,11 @@
 package com.eignex.klause.theory.qfnra
 
 import com.eignex.klause.arithmetic.transcendental.numericalExponential
+import com.eignex.klause.arithmetic.transcendental.numericalLogarithmEndpoint
 import com.eignex.klause.ir.QuadraticSourceDefinition.Exponential
 import com.eignex.klause.lp.engine.Relation
 import com.eignex.klause.lp.relaxation.NumericalEnvelopeInterval
 import com.eignex.klause.lp.relaxation.NumericalEnvelopeRow
-import kotlin.math.ln
 import kotlin.math.nextDown
 import kotlin.math.nextUp
 
@@ -14,7 +14,20 @@ internal fun Exponential.appendEnvelope(
     rows: MutableList<NumericalEnvelopeRow>,
     step: () -> Unit,
 ) {
-    val argumentBox = bounds[argument]
+    val imageBox = bounds[result]
+    if (imageBox.upper <= 0.0) {
+        rows += EXPONENTIAL_DOMAIN_CONFLICT
+        return
+    }
+    val argumentBox = bounds[argument].intersect(NumericalEnvelopeInterval(
+        numericalLogarithmEndpoint(imageBox.lower, upper = false, step) ?: Double.NEGATIVE_INFINITY,
+        numericalLogarithmEndpoint(imageBox.upper, upper = true, step) ?: Double.POSITIVE_INFINITY,
+    ))
+    if (argumentBox.lower > argumentBox.upper) {
+        rows += EXPONENTIAL_DOMAIN_CONFLICT
+        return
+    }
+    bounds[argument] = argumentBox
     val left = argumentBox.lower
     val right = argumentBox.upper
     val atLeft = if (left.isFinite()) numericalExponential(left, step) else null
@@ -25,7 +38,10 @@ internal fun Exponential.appendEnvelope(
     }
     val lower = atLeft?.lower ?: 0.0
     val upper = atRight?.upper ?: Double.POSITIVE_INFINITY
-    bounds[result] = bounds[result].intersect(NumericalEnvelopeInterval(lower, upper))
+    bounds[result] = imageBox.intersect(NumericalEnvelopeInterval(lower, upper))
+    if (bounds[result].lower == 0.0) {
+        rows += NumericalEnvelopeRow(intArrayOf(result), doubleArrayOf(1.0), Relation.GE, 0.0, strict = true)
+    }
     if (argumentBox.fixed) return
 
     rows += exponentialTangent(0.0, 1.0) ?: error("unit exponential tangent must be finite")
@@ -48,13 +64,7 @@ internal fun Exponential.refineExponential(point: DoubleArray, step: () -> Unit)
     return row.takeIf { it.coefficients[0] * at - point[result] > it.rhs }
 }
 
-internal fun exponentialInputEndpoint(result: Double, upper: Boolean, step: () -> Unit): Double? {
-    if (!result.isFinite() || result <= 0.0) return null
-    // The logarithm proposes a side. Only an outward exponential bound justifies using it.
-    val candidate = ln(result) + if (upper) 1.0 else -1.0
-    val image = numericalExponential(candidate, step)
-    return candidate.takeIf { if (upper) image.lower >= result else image.upper <= result }
-}
+internal val EXPONENTIAL_DOMAIN_CONFLICT = NumericalEnvelopeRow(intArrayOf(), doubleArrayOf(), Relation.GE, 1.0)
 
 private fun Exponential.exponentialTangent(at: Double, slope: Double): NumericalEnvelopeRow? {
     if (slope == 0.0) return null
