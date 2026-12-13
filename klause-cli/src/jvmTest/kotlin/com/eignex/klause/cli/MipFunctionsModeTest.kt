@@ -11,6 +11,29 @@ import kotlin.test.assertTrue
 
 class MipFunctionsModeTest {
     @Test
+    fun `a decreasing logarithm should bound the objective on an open positive argument band`() {
+        val output = solveNumerical(
+            ".lp",
+            """
+            Minimize
+                y
+            Subject To
+            Bounds
+                x = 0
+                y free
+            General Constraints
+                y = LOG_0.5 ( x )
+            End
+            """.trimIndent(),
+            "--param", "nra-work-limit=100000",
+        )
+
+        assertTrue("s OPTIMUM FOUND" in output.lines(), output)
+        val objective = output.lineSequence().last { it.startsWith("o ") }.substringAfter("o ").toDouble()
+        assertTrue(abs(objective - ln(1e-7) / ln(0.5)) < 0.0001, output)
+    }
+
+    @Test
     fun `a numerical LP logistic should optimize across zero in source units`() {
         val output = solveNumerical(
             ".lp",

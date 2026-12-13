@@ -333,6 +333,7 @@ The frontier tightens open sides by optimizing individual columns over the envel
 For a square, an upper bound on the lifted result also gives a radius for its operand.
 For a product, bounds on the result and an operand bounded away from zero
 can bound the other operand.
+A finite corner gives a product envelope plane even when the box has an open side.
 Each split covers its parent with two closed intervals and rebuilds the envelopes over
 the child boxes. An incumbent closes a box when its LP bound reaches the source
 optimality gap. A box that needs an open side the LP cannot close, or a stop that
