@@ -105,7 +105,7 @@ internal class NlExpressions(
     }
 
     private fun arity(opcode: Int, line: NlLine): Int = when (opcode) {
-        15, 16, 34, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 82 -> 1
+        15, 16, 34, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 50, 52, 79, 82 -> 1
         0, 1, 2, 3, 5, 6, 20, 21, 22, 23, 24, 28, 29, 30, 62, 63, 66, 67, 68, 69, 73 -> 2
         35, 72 -> 3
         11, 12, 54, 59, 60, 64, 70, 71, 74, 75 -> {
@@ -131,9 +131,11 @@ internal class NlExpressions(
         59, 60 -> count(frame)
         37 -> hyperbolicTangent(frame.values.single())
         38 -> tangent(frame.values.single())
-        39 -> squareRoot(frame.values.single())
-        42, 43 -> logarithm(frame.values.single(), baseTen = frame.opcode == 42)
+        39 -> squareRoot(frame.values.single().numberValue())
+        42, 43 -> logarithm(frame.values.single().numberValue(), baseTen = frame.opcode == 42)
+        47, 50, 52 -> inverseHyperbolic(frame)
         64 -> piecewise(frame)
+        79 -> logistic(frame)
         20, 21, 22, 23, 24, 28, 29, 30, 34, 62, 63, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75 ->
             NlExpressionValue.Condition(logical(frame), logicalDomain(frame))
         else -> NlExpressionValue.Number(numeric(frame), frame.eagerDomain())
@@ -302,8 +304,8 @@ internal class NlExpressions(
             and(listOf(frame.eagerDomain()) + selected.map { it.domain }))
     }
 
-    private fun squareRoot(operand: LocatedValue): NlExpressionValue.Number {
-        val argument = operand.number()
+    private fun squareRoot(operand: NlExpressionValue.Number): NlExpressionValue.Number {
+        val argument = operand.expression
         val constantSign = rational(argument)?.signum()
         if (constantSign == 0) return NlExpressionValue.Number(ZERO, operand.domain)
         if (constantSign != null && constantSign < 0) return NlExpressionValue.Number(ZERO, FALSE)
@@ -325,8 +327,35 @@ internal class NlExpressions(
         return divide(sum(listOf(exponential, negate(ONE))), sum(listOf(exponential, ONE)), operand.domain)
     }
 
-    private fun logarithm(operand: LocatedValue, baseTen: Boolean): NlExpressionValue.Number {
-        val argument = operand.number()
+    private fun inverseHyperbolic(frame: Frame): NlExpressionValue.Number {
+        if (!exact) frame.line.error("inverse hyperbolic NL operations require zero feasibility tolerance")
+        val operand = frame.values.single().numberValue()
+        val argument = operand.expression
+        if (frame.opcode == 47) {
+            val numerator = sum(listOf(ONE, argument))
+            val divisor = sum(listOf(ONE, negate(argument)))
+            val domain = and(listOf(operand.domain, relation(numerator, PolynomialRelation.GT, ZERO),
+                relation(divisor, PolynomialRelation.GT, ZERO)))
+            val value = logarithm(divide(numerator, divisor, domain))
+            return NlExpressionValue.Number(product(listOf(HALF, value.expression)), value.domain)
+        }
+        val acosh = frame.opcode == 52
+        val radicand = sum(listOf(power(argument, 2), if (acosh) negate(ONE) else ONE))
+        val domain = if (acosh) and(listOf(operand.domain, relation(argument, PolynomialRelation.GE, ONE)))
+        else operand.domain
+        val root = squareRoot(NlExpressionValue.Number(radicand, domain))
+        return logarithm(NlExpressionValue.Number(sum(listOf(argument, root.expression)), root.domain))
+    }
+
+    private fun logistic(frame: Frame): NlExpressionValue.Number {
+        if (!exact) frame.line.error("logistic NL operations require zero feasibility tolerance")
+        val operand = frame.values.single().numberValue()
+        val exponential = function(TranscendentalFunction.EXP, negate(operand.expression))
+        return divide(ONE, sum(listOf(ONE, exponential)), operand.domain)
+    }
+
+    private fun logarithm(operand: NlExpressionValue.Number, baseTen: Boolean = false): NlExpressionValue.Number {
+        val argument = operand.expression
         val positive = rational(argument)?.let { PolynomialRealFormula.Constant(it.signum() > 0) }
             ?: relation(argument, PolynomialRelation.GT, ZERO)
         // A dormant graph node must leave all constraints on its operands to their active consumers.

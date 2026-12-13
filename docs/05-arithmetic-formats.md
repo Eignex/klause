@@ -145,6 +145,9 @@ A fixed fractional exponent uses a principal real root. A variable exponent on
 a positive constant base uses the exponential of the exponent times the
 logarithm of the base. Conditionals and
 short-circuit logical operations guard the domains of their unevaluated operands.
+Inverse hyperbolic functions use logarithms and principal square roots with their
+source domains. Logistic uses the reciprocal of one plus the exponential of its
+negated operand.
 Free algebraic rows impose no domain constraints.
 Function objectives use a private real coordinate linked to the source expression.
 Exact optimization carries the evaluated value through the strict cutoff and

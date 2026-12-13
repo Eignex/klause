@@ -263,6 +263,43 @@ class AmplNlModeTest {
     }
 
     @Test
+    fun `an inverse hyperbolic operation should keep its domain inside the selected branch`() {
+        val file = File.createTempFile("klause-nl", ".nl").apply {
+            writeText(
+                """
+                g3 1 1 0
+                 1 0 1 0 0
+                 0 1
+                 0 0
+                 0 1 0
+                 0 0 0 1
+                 0 0 0 0 0
+                 0 0
+                 0 0
+                 0 0 0 0 0
+                O0 0
+                o35
+                o29
+                v0
+                n0
+                o47
+                n1
+                n7
+                b
+                4 0
+                """.trimIndent(),
+            )
+            deleteOnExit()
+        }
+
+        val output = captureStdout {
+            assertEquals(0, runCli(arrayOf("--exact", "-p", "1", "-e", "cp", file.absolutePath)))
+        }
+
+        assertTrue("o 7" in output.lines(), output)
+    }
+
+    @Test
     fun `an NL square root should determine its operand through an irrational value`() {
         val file = File.createTempFile("klause-nl", ".nl").apply {
             writeText(
