@@ -41,6 +41,11 @@ internal class QuadraticSourceBuilder(private val source: LinearSourceProblem) {
     fun circular(function: CircularFunction, argument: Int): Int =
         add(QuadraticSourceDefinition.Circular(function, argument, columns.size))
 
+    fun atan2(ordinate: Int, abscissa: Int, negativeZeroOrdinate: Int?, negativeZeroAbscissa: Int?): Int =
+        add(QuadraticSourceDefinition.Atan2(
+            ordinate, abscissa, negativeZeroOrdinate, negativeZeroAbscissa, columns.size,
+        ))
+
     fun selection(condition: LinearSourceExtension.Logical, whenTrue: Int, whenFalse: Int): Int =
         if (whenTrue == whenFalse) whenTrue
         else add(QuadraticSourceDefinition.Selection(condition, whenTrue, whenFalse, columns.size))

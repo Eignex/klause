@@ -2,6 +2,7 @@ package com.eignex.klause.theory.qfnra
 
 import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
 import com.eignex.klause.ir.PolynomialRelation
+import com.eignex.klause.ir.QuadraticSourceDefinition.Atan2
 import com.eignex.klause.ir.QuadraticSourceDefinition.Circular
 import com.eignex.klause.ir.QuadraticSourceDefinition.Exponential
 import com.eignex.klause.lp.engine.LpCertificationObserver
@@ -18,6 +19,7 @@ internal class NumericalPolynomialSearch(
     private val remainingWork: () -> Long?,
     private val exponentials: List<Exponential> = emptyList(),
     private val circulars: List<Circular> = emptyList(),
+    private val angles: List<Atan2> = emptyList(),
 ) {
     fun search(
         bools: Map<Int, Boolean>,
@@ -43,7 +45,7 @@ internal class NumericalPolynomialSearch(
             for (alternative in sides(atoms)) {
                 if (control()) return NumericalPolynomialCompletion.UNDECIDED
                 val envelope = NumericalPolynomialEnvelope.prepare(
-                    alternative, service.realCount, arithmetic, exponentials, circulars,
+                    alternative, service.realCount, arithmetic, exponentials, circulars, angles,
                 )
                 if (envelope == null) {
                     undecided = true

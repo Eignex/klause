@@ -334,6 +334,12 @@ strip over a finite argument interval. Tangent leaves an open image when a pole
 cannot be excluded. Inverse sine and cosine intersect the active argument with
 the closed unit interval. The source checks recompute the circular values from
 the reported coordinates.
+The two-argument arctangent bounds each intersected quadrant using the monotone
+angle at its corners. The acute angle uses a smaller-over-larger ratio, and the
+axis values include the possible signed sides of the cut. Corner slices can
+propose a witness, and the frontier can split either argument.
+Source witness enclosures use the cubic correction to bound arctangent when
+its reduced argument is too small to need further series terms.
 
 The frontier tightens open sides by optimizing individual columns over the envelope.
 For a square, an upper bound on the lifted result also gives a radius for its operand.

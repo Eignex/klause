@@ -921,6 +921,66 @@ class AmplNlModeTest {
     }
 
     @Test
+    fun `a numerical two argument arctangent should preserve negative zero at the cut`() {
+        val output = maximizeUnary(48, "4 0", exact = false, argument = "n-0\nn-1")
+
+        assertTrue("s OPTIMUM FOUND" in output.lines(), output)
+        assertEquals("o product(-1,pi)", output.lineSequence().last { it.startsWith("o ") })
+    }
+
+    @Test
+    fun `a numerical two argument arctangent should qualify a nearly vertical angle`() {
+        val output = solveSingleNlRow("o48\nn1e200\nn1e-200", "0 1.57 1.58", "4 0", exact = false)
+
+        assertTrue("s SATISFIABLE" in output.lines(), output)
+    }
+
+    @Test
+    fun `an inactive numerical two argument arctangent should allow an undefined quotient`() {
+        val expression = "o35\no22\nv0\nn1\nn2\no48\nn1\no3\nn1\nv0"
+
+        val output = solveSingleNlRow(expression, "4 2", "4 0", exact = false)
+
+        assertTrue("s SATISFIABLE" in output.lines(), output)
+    }
+
+    @Test
+    fun `a numerical two argument arctangent should qualify a row with two bounded operands`() {
+        val file = File.createTempFile("klause-nl", ".nl").apply {
+            deleteOnExit()
+            writeText(
+                """
+                g3 1 1 0
+                 2 1 0 0 1
+                 1 0
+                 0 0
+                 2 0 0
+                 0 0 0 1
+                 0 0 0 0 0
+                 0 0
+                 0 0
+                 0 0 0 0 0
+                C0
+                o48
+                v0
+                v1
+                r
+                0 0.6 0.9
+                b
+                0 1 2
+                0 1 2
+                """.trimIndent(),
+            )
+        }
+
+        val output = captureStdout {
+            assertEquals(0, runCli(arrayOf("-p", "1", "-e", "cp", file.absolutePath)))
+        }
+
+        assertTrue("s SATISFIABLE" in output.lines(), output)
+    }
+
+    @Test
     fun `an arctangent NL objective should attain its maximum on a negative interval`() {
         val output = maximizeUnary(49, "0 -3 -2")
 

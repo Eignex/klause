@@ -156,6 +156,12 @@ private class NonlinearSourcePoint(
                     arithmetic.logarithm(coordinates[definition.argument])
                 is QuadraticSourceDefinition.Circular ->
                     arithmetic.circular(definition.function, coordinates[definition.argument])
+                is QuadraticSourceDefinition.Atan2 -> {
+                    fun negativeZero(column: Int?): Boolean = column != null && arithmetic.sign(coordinates[column]) > 0
+                    arithmetic.atan2(coordinates[definition.ordinate], coordinates[definition.abscissa],
+                        { negativeZero(definition.negativeZeroOrdinate) },
+                        { negativeZero(definition.negativeZeroAbscissa) })
+                }
                 is QuadraticSourceDefinition.Reciprocal -> {
                     val argument = coordinates[definition.argument]
                     if (arithmetic.sign(argument) == 0) return LinearSourceCheck.Rejected
