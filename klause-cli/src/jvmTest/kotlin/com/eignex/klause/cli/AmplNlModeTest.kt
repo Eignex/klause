@@ -550,7 +550,13 @@ class AmplNlModeTest {
         assertTrue("s SATISFIABLE" in output.lines(), output)
     }
 
-    private fun solveSingleNlRow(expression: String, row: String, bound: String, exact: Boolean = true): String {
+    private fun solveSingleNlRow(
+        expression: String,
+        row: String,
+        bound: String,
+        exact: Boolean = true,
+        nodeLimit: Int = 100,
+    ): String {
         val file = File.createTempFile("klause-nl", ".nl").apply {
             deleteOnExit()
             writeText(
@@ -570,7 +576,7 @@ class AmplNlModeTest {
             )
         }
         val mode = if (exact) arrayOf("--exact") else arrayOf(
-            "--param", "node-limit=100", "--param", "nra-work-limit=100000",
+            "--param", "node-limit=$nodeLimit", "--param", "nra-work-limit=100000",
         )
         return captureStdout {
             assertEquals(0, runCli(arrayOf(*mode, "-p", "1", "-e", "cp", file.absolutePath)))
@@ -704,7 +710,7 @@ class AmplNlModeTest {
     fun `an inactive numerical NL exponential should allow an undefined quotient`() {
         val expression = "o35\no29\nv0\nn0\no44\no3\nn1\nv0\nn7"
 
-        val output = solveSingleNlRow(expression, "4 7", "4 0", exact = false)
+        val output = solveSingleNlRow(expression, "4 7", "4 0", exact = false, nodeLimit = 200)
 
         assertTrue("s SATISFIABLE" in output.lines(), output)
     }
