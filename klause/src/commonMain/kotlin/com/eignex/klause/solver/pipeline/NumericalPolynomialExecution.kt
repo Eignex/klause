@@ -11,6 +11,7 @@ import com.eignex.klause.backtrack.SearchOutcome
 import com.eignex.klause.ir.OptimalityTolerance
 import com.eignex.klause.ir.SourceExponentialFunction
 import com.eignex.klause.ir.SourceLogarithmFunction
+import com.eignex.klause.ir.SourceLogisticFunction
 import com.eignex.klause.ir.Term
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.relaxation.NumericalEnvelopeInterval
@@ -194,6 +195,13 @@ private class NumericalPolynomialExecution(
             if (guided != null) {
                 val candidate = source.check(guided, stop) as? LinearSourceCheck.Accepted
                 if (candidate != null) return acceptSource(guided, candidate, source)
+                val guidedInward = if (source.workingToleranceDeclarations != null) {
+                    source.inwardDeclarationPoint(guided, stop)
+                } else null
+                if (guidedInward != null) {
+                    val checkedInward = source.check(guidedInward, stop) as? LinearSourceCheck.Accepted
+                    if (checkedInward != null) return acceptSource(guidedInward, checkedInward, source)
+                }
             }
             val forward = analyticCandidate(inward ?: sample, source, inverse = false)
             if (forward != null) {
@@ -235,6 +243,17 @@ private class NumericalPolynomialExecution(
                     ln(if (value > 0.0) value else (value + absoluteFeasibility) * 0.5) / scale
                 } else exp(value * scale)
                 is SourceLogarithmFunction -> if (inverse) exp(value * scale) else ln(value) / scale
+                is SourceLogisticFunction -> if (inverse) {
+                    val interior = when {
+                        value <= 0.0 -> (value + absoluteFeasibility) * 0.5
+                        value >= 1.0 -> 1.0 + (value - 1.0 - absoluteFeasibility) * 0.5
+                        else -> value
+                    }
+                    ln(interior) - ln1p(-interior)
+                } else {
+                    val decay = exp(-abs(value))
+                    (if (value < 0.0) decay else 1.0) / (1.0 + decay)
+                }
             }
             val id = Term.realVar(target)
             if (!proposed.isFinite()) continue

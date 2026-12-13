@@ -78,6 +78,14 @@ internal class SourceLogarithmFunction(
     override val base: BigFraction? = null,
 ) : SourceAnalyticFunction
 
+internal class SourceLogisticFunction(
+    override val input: Int,
+    override val result: Int,
+    override val expected: Int,
+) : SourceAnalyticFunction {
+    override val base: BigFraction? get() = null
+}
+
 internal sealed interface QuadraticSourceDefinition {
     val result: Int
 

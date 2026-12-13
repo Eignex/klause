@@ -88,6 +88,9 @@ source checker applies the result band in logarithm units.
 An exponential with a stated base scales its exponent by the natural logarithm
 of that base. A stated-base logarithm divides by the same scale. Base one gives
 a constant exponential and is outside the logarithm's base domain.
+The logistic graph normalizes two nonpositive exponentials. Its denominator
+is at least one, and its tolerance applies in the original result units.
+The operand's declaration also bounds its monotone image.
 Exact general functions, including Euclidean norms, use the
 [real-function theory](19-nonlinear-arithmetic.md#transcendental-real-arithmetic).
 The shared function source retains the ordinary LP or MPS factor view.
@@ -201,6 +204,10 @@ The exponential and logarithm links also express powers with a positive fixed
 base, hyperbolic sine and cosine, hyperbolic tangent, and logistic. Numerical
 hyperbolic tangent and logistic evaluate a nonpositive exponent over the
 operand's magnitude and use the operand's sign to select the result.
+Numerical inverse hyperbolic sine and cosine scale their principal square
+roots to keep the radicands finite, and cosine includes the endpoint one.
+Inverse hyperbolic tangent requires both logarithm arguments to be positive.
+An inactive domain predicate is free.
 Other analytic functions and partial domains require zero feasibility tolerance.
 Unsupported operations and suffixes are input errors.
 
