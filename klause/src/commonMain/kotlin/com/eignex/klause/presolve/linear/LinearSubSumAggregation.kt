@@ -73,6 +73,17 @@ internal object LinearSubSumAggregation {
         }
     }
 
+    private class IndexedReaderCost(private val index: IndexedIntegerRows) {
+        private var slots = 0L
+
+        // Counting repeated requests gives an upper bound without storing another set of columns.
+        fun include(variable: Int) {
+            slots += index.readerCount(variable).toLong().coerceAtMost(Long.MAX_VALUE - slots)
+        }
+
+        fun within(collectionWork: Long): IndexedIntegerRows? = index.takeIf { slots <= collectionWork }
+    }
+
     private class RowReaders(
         private val index: IndexedIntegerRows?,
         private val width: (Int, Long) -> Int,
@@ -125,6 +136,7 @@ internal object LinearSubSumAggregation {
         if (!sparsificationEligible(problem.factors.size) || cancellation()) return PassDelta()
         val work = Work(cancellation)
         val factors = problem.factors
+        val indexedCost = occurrences?.retainedIntegerRows(factors)?.let(::IndexedReaderCost)
         val rows = arrayOfNulls<SparseRow>(factors.size)
         val equalities = IntArrayList()
         var termsInRows = 0L
@@ -133,6 +145,7 @@ internal object LinearSubSumAggregation {
             val linear = factors[i].equivalentLinear() ?: continue
             val constants = linear.integerConstants ?: continue
             if (linear.vars.size > MAX_SPARSE_WIDTH || constants.bound !in -OVERFLOW_GUARD..OVERFLOW_GUARD) continue
+            val equalityReaders = indexedCost.takeIf { linear.op == LinearOp.EQ }
             val terms = LinkedHashMap<Int, Long>()
             var magnitude = 0L
             var safe = true
@@ -140,7 +153,11 @@ internal object LinearSubSumAggregation {
                 if (!work.visit()) return PassDelta()
                 val coefficient = constants.coeff(j)
                 if (coefficient !in -OVERFLOW_GUARD..OVERFLOW_GUARD) safe = false
-                if (coefficient != 0L) terms[linear.vars[j]] = coefficient
+                if (coefficient != 0L) {
+                    val variable = linear.vars[j]
+                    terms[variable] = coefficient
+                    equalityReaders?.include(variable)
+                }
                 if (safe) magnitude = maxOf(magnitude, abs(coefficient))
             }
             if (!safe || terms.isEmpty()) continue
@@ -150,7 +167,7 @@ internal object LinearSubSumAggregation {
         }
         if (equalities.isEmpty()) return PassDelta()
 
-        val indexed = occurrences?.retainedIntegerRows(factors)
+        val indexed = indexedCost?.within(factors.size + termsInRows)
         val readers = readers(work, indexed, rows.size, { rows[it]?.linear }) { id, coefficient ->
             if (coefficient == 0L) 0 else rows[id]?.terms?.size ?: 0
         } ?: return PassDelta()
@@ -277,6 +294,7 @@ internal object LinearSubSumAggregation {
         val factors = problem.factors
         if (factors.size > MAX_FACTORS || cancellation()) return PassDelta()
         val work = Work(cancellation)
+        val indexedCost = occurrences?.retainedIntegerRows(factors)?.let(::IndexedReaderCost)
 
         val rows = arrayOfNulls<Linear>(factors.size)
         var indexedTerms = 0L
@@ -286,11 +304,11 @@ internal object LinearSubSumAggregation {
             rows[i] = row
             indexedTerms += row.vars.size
         }
-        val definitions = collectDefinitions(rows, work)
+        val definitions = collectDefinitions(rows, work, indexedCost)
         if (definitions.isEmpty()) return PassDelta()
 
         // A definition is matched only against rows mentioning its rarest partner.
-        val indexed = occurrences?.retainedIntegerRows(factors)
+        val indexed = indexedCost?.within(factors.size + indexedTerms)
         val readers = readers(work, indexed, rows.size, { rows[it] }) { id, _ -> checkNotNull(rows[id]).vars.size }
             ?: return PassDelta()
         work.boundScan(indexedTerms)
@@ -337,7 +355,11 @@ internal object LinearSubSumAggregation {
 
     // An equality `Σ c_j·v_j = b` with a unit `c_p` and at least two other terms gives
     // `v_p = c_p·b + Σ_{j≠p} (−c_p·c_j)·v_j`.
-    private fun collectDefinitions(factors: Array<Linear?>, work: Work): List<Definition> {
+    private fun collectDefinitions(
+        factors: Array<Linear?>,
+        work: Work,
+        indexedCost: IndexedReaderCost?,
+    ): List<Definition> {
         val out = ArrayList<Definition>()
         for (i in factors.indices) {
             if (!work.visit()) return emptyList()
@@ -351,7 +373,11 @@ internal object LinearSubSumAggregation {
                 // A zero coefficient names no partner and cannot determine a multiplier.
                 for (j in f.vars.indices) {
                     if (!work.visit()) return emptyList()
-                    if (j != p && c.coeff(j) != 0L) form[f.vars[j]] = mulExact(-sign, c.coeff(j))
+                    if (j != p && c.coeff(j) != 0L) {
+                        val variable = f.vars[j]
+                        form[variable] = mulExact(-sign, c.coeff(j))
+                        indexedCost?.include(variable)
+                    }
                 }
                 if (form.size < 2) continue
                 Definition(i, f.vars[p], mulExact(sign, c.bound), form)

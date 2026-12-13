@@ -14,6 +14,7 @@ import com.eignex.klause.presolve.Presolve
 import com.eignex.klause.presolve.PresolveBudget
 import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.presolve.PresolveContext
+import com.eignex.klause.presolve.PresolveOccurrenceIndex
 import com.eignex.klause.presolve.PresolvePass
 import com.eignex.klause.presolve.PresolveShared.withPassDelta
 import com.eignex.klause.presolve.Presolver
@@ -30,6 +31,7 @@ import com.eignex.util.numbers.bigIntOf
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 class LinearSubSumAggregationTest {
@@ -401,14 +403,17 @@ class LinearSubSumAggregationTest {
     }
 
     @Test
-    fun `opaque readers should leave an affordable sparse rewrite available`() {
+    fun `opaque readers in a retained index should leave an affordable sparse rewrite available`() {
         val equality = Linear(intArrayOf(2, 3, 5), intArrayOf(0, 1, 2), LinearOp.EQ, 7)
         val target = Linear(intArrayOf(4, 6, 7), intArrayOf(0, 1, 2), LinearOp.LE, 12)
         val opaque = AllDifferent(intArrayOf(0, 1, 2))
-        val factors = listOf(equality, target) + List(20) { opaque }
+        val factors = listOf(equality, target) + List(60) { opaque }
         val problem = Problem(0, 3, Array(3) { IntDomain(-2, 2) }, factors)
+        val index = PresolveOccurrenceIndex(3, 0, problem.factors.asList())
+        assertNotNull(index.denseIntegers(problem.factors).integerRows {})
+        val budget = PresolveBudget(192L)
 
-        val delta = LinearSubSumAggregation.sparsifyRows(problem)
+        val delta = LinearSubSumAggregation.sparsifyRows(problem, budget.orSpent(ExecutionControl.Never), index)
 
         assertEquals(listOf(1), delta.droppedIndices.toList())
     }
