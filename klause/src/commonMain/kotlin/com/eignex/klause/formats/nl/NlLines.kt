@@ -78,7 +78,8 @@ internal class NlLine(
         binaryNumbers.firstOrNull()?.let { it.toRawBits() < 0 } ?: fields.first().startsWith("n-")
 
     fun negative(offset: Int): Boolean =
-        binaryNumbers.getOrNull(offset - firstBinaryNumber)?.let { it.toRawBits() < 0 } ?: fields[offset].startsWith('-')
+        binaryNumbers.getOrNull(offset - firstBinaryNumber)?.let { it.toRawBits() < 0 }
+            ?: fields[offset].startsWith('-')
 
     private fun fraction(text: String, exact: Boolean): BigFraction {
         if (!DECIMAL.matches(text)) error("invalid number '$text'")
