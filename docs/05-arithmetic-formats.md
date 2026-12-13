@@ -157,9 +157,10 @@ Binary floating-point values retain their encoded precision in either byte order
 The `z` and `h` encodings use 16-bit operation codes. The `h` reader checks its
 64-bit coordinate indices and dimensions against the model's representable range.
 With a positive feasibility tolerance, polynomial expressions, quotients,
-extrema, complementarity and common definitions use shared quadratic lifting
-and float LP decisions. An evaluated quotient introduces a hard reciprocal
-relation that excludes a zero divisor. Minimum, maximum, absolute value and
+principal square roots, extrema, complementarity and common definitions use
+shared quadratic lifting and float LP decisions. An evaluated quotient
+introduces a hard reciprocal relation that excludes a zero divisor. Minimum,
+maximum, absolute value and
 the positive part of a difference use hard extremum links. Piecewise-linear
 terms use those links and keep their zero anchor. Source row sides receive
 the configured tolerance. Witness checks evaluate the hard definitions from
@@ -170,9 +171,11 @@ own units. Logical rows use reified comparisons and Boolean clauses. Logical tru
 uses the original operands without feasibility slack. Counting and numeric
 conditionals use hard selection links. A conditional or short-circuited quotient
 selects its original divisor only under the operand's evaluation guard and uses a
-unit divisor outside it. The source checker evaluates the same guards and takes the
-selected value. Analytic functions and other partial domains require zero feasibility
-tolerance. Unsupported operations and suffixes are input errors.
+unit divisor outside it. A guarded square root selects the original radicand only
+when evaluated and uses zero elsewhere. The source checker evaluates the same
+guards, retains algebraic intermediates, and can report an algebraic objective.
+Analytic functions and other partial domains require zero feasibility tolerance.
+Unsupported operations and suffixes are input errors.
 
 ## Declared policy
 

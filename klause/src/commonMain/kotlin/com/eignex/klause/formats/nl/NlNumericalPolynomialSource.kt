@@ -106,6 +106,14 @@ internal class NlNumericalPolynomialSource(
                             lifting.coordinate(lifting.multiply(numerator, reciprocal))
                         }
 
+                        is NlNumericalDefinition.PrincipalRoot -> {
+                            val radicand = lifting.coordinate(capture(definition.radicand))
+                            val selected = definition.activeWhen?.let { guard ->
+                                select(scopedPredicate(guard), radicand, zero)
+                            } ?: radicand
+                            graph.principalRoot(selected)
+                        }
+
                         is NlNumericalDefinition.Extremum -> {
                             val operands = definition.operands.map { lifting.coordinate(capture(it)) }
                             graph.extremum(operands, definition.maximum)
@@ -171,7 +179,7 @@ internal class NlNumericalPolynomialSource(
         val shared = HashSet<NlEvaluationGuard>()
         for (definition in scopes) {
             stop.polynomialSourceCheckpoint(1L)
-            var guard = (definition as? NlNumericalDefinition.Quotient)?.activeWhen
+            var guard = (definition as? NlNumericalDefinition.Partial)?.activeWhen
             while (guard != null && visited.add(guard)) {
                 stop.polynomialSourceCheckpoint(1L)
                 guard = guard.parent
@@ -198,13 +206,28 @@ internal sealed interface NlNumericalDefinition {
     val id: Int
     val operands: List<PolynomialExpression>
 
+    sealed interface Partial : NlNumericalDefinition {
+        val activeWhen: NlEvaluationGuard?
+        fun guardedBy(guard: NlEvaluationGuard): Partial
+    }
+
     data class Quotient(
         override val id: Int,
         val numerator: PolynomialExpression,
         val denominator: PolynomialExpression,
-        val activeWhen: NlEvaluationGuard? = null,
-    ) : NlNumericalDefinition {
+        override val activeWhen: NlEvaluationGuard? = null,
+    ) : Partial {
         override val operands: List<PolynomialExpression> get() = listOf(numerator, denominator)
+        override fun guardedBy(guard: NlEvaluationGuard): Partial = copy(activeWhen = guard)
+    }
+
+    data class PrincipalRoot(
+        override val id: Int,
+        val radicand: PolynomialExpression,
+        override val activeWhen: NlEvaluationGuard? = null,
+    ) : Partial {
+        override val operands: List<PolynomialExpression> get() = listOf(radicand)
+        override fun guardedBy(guard: NlEvaluationGuard): Partial = copy(activeWhen = guard)
     }
 
     data class Extremum(

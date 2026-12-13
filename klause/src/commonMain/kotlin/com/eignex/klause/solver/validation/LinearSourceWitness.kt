@@ -1,5 +1,6 @@
 package com.eignex.klause.solver.validation
 
+import com.eignex.klause.arithmetic.polynomial.AlgebraicReal
 import com.eignex.klause.ir.LinearSourceProblem
 import com.eignex.klause.ir.QuadraticSourceProblem
 import com.eignex.klause.ir.SemanticRational
@@ -16,7 +17,7 @@ class LinearSourceWitness internal constructor(
     /** Affine portion of the source whose original rows and tolerance accepted this point. */
     val source: LinearSourceProblem,
     values: List<BigFraction>,
-    /** Exact original-unit objective value, or null for satisfaction. */
+    /** Rational original-unit objective value, or null for satisfaction or a nonrational value. */
     val objective: BigFraction?,
     /** Whether every original bound and active row holds without tolerance. */
     val exact: Boolean,
@@ -34,6 +35,8 @@ class LinearSourceWitness internal constructor(
     val scaledRowExponents: Map<Int, Int>,
     /** Captured quadratic source, when the checked point belongs to one. */
     val quadraticSource: QuadraticSourceProblem? = null,
+    /** Exact nonrational original-unit objective value, when one was checked. */
+    val algebraicObjective: AlgebraicReal? = null,
 ) {
     private val coordinates = values.toList()
 

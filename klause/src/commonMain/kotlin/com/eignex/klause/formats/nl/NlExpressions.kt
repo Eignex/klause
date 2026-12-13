@@ -308,10 +308,15 @@ internal class NlExpressions(
         val argument = operand.expression
         val constantSign = rational(argument)?.signum()
         if (constantSign == 0) return NlExpressionValue.Number(ZERO, operand.domain)
-        if (constantSign != null && constantSign < 0) return NlExpressionValue.Number(ZERO, FALSE)
+        if (exact && constantSign != null && constantSign < 0) return NlExpressionValue.Number(ZERO, FALSE)
         val root = functions.auxiliaryReal()
         val sign = relation(root, PolynomialRelation.GE, ZERO)
         val link = relation(power(root, 2), PolynomialRelation.EQ, argument)
+        if (!exact) {
+            val rootDomain = and(listOf(sign, link))
+            numericalDefinitions[rootDomain] = NlNumericalDefinition.PrincipalRoot(root.id.index, argument)
+            return NlExpressionValue.Number(root, and(listOf(operand.domain, rootDomain)))
+        }
         return NlExpressionValue.Number(root, and(listOf(operand.domain, sign, link)))
     }
 

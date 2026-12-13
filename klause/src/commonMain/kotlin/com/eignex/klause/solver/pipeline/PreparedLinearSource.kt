@@ -44,7 +44,7 @@ internal class PreparedLinearSource(
     val functionReals: List<Pair<Int, Int>> = emptyList(),
     val workingToleranceDeclarations: List<LinearSourceVariable>? = null,
 ) {
-    private val hasFunctionAuxiliaries = !quadratic?.functions.isNullOrEmpty() ||
+    private val hasFunctionAuxiliaries = !quadratic?.functions.isNullOrEmpty() || quadratic?.hasSourceRoot == true ||
         view.source.extensions.any { it is LinearSourceExtension.NonzeroCount }
 
     fun originalNumericalSample(sample: Sample): Sample {

@@ -107,14 +107,16 @@ sealed interface OpenTheoryOptimum {
     ) : OpenTheoryOptimum
 
     /**
-     * A checked incumbent without an attained optimum. [value] is its objective, not a limiting value.
-     * [linearResult] may retain a separate checked limit or bound. Both incumbent fields are null when
-     * nothing was proved feasible, which does not establish infeasibility.
+     * A checked incumbent whose global optimality remains open.
+     * [linearResult] may retain a separate limit or bound.
      */
     data class Bounded(
         /** Best assignment proved feasible, or null when none was. */
         val incumbent: OpenTheoryAssignment?,
-        /** Objective value of [incumbent], or null when there is none. */
+        /**
+         * The rational objective of [incumbent].
+         * [OpenTheoryExecution.Optimize.acceptedIncumbent] also carries checked nonrational values.
+         */
         val value: BigFraction?,
         /** Completion or interruption reason, separate from any typed linear claim. */
         val reason: TerminationReason,
