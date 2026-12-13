@@ -171,6 +171,10 @@ logarithm of the base. Conditionals and
 short-circuit logical operations guard the domains of their unevaluated operands.
 Inverse hyperbolic functions use logarithms and principal square roots with their
 source domains. Arctangent uses the principal real branch over all real inputs.
+Exact two-argument arctangent uses the signs of both operands and selects the
+axis values directly. ASCII and IEEE binary values retain a written zero's sign
+for this branch selection, including through common expressions and selected branches.
+The reader rejects a branch-sensitive use when it cannot capture the zero sign.
 Inverse sine and cosine use their principal branches on the closed unit interval.
 Logistic uses the reciprocal of one plus the exponential of its
 negated operand.

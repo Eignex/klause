@@ -40,7 +40,7 @@ internal class NlLines(lines: Sequence<String>) : NlRecords {
 internal class NlLine(
     val fields: List<String>,
     private val location: String,
-    private val binaryNumbers: List<BigFraction> = emptyList(),
+    private val binaryNumbers: List<Double> = emptyList(),
     private val firstBinaryNumber: Int = 0,
 ) {
     val tag: Char get() = fields.first().first()
@@ -65,13 +65,21 @@ internal class NlLine(
     }
 
     fun fraction(offset: Int, exact: Boolean): BigFraction {
-        binaryNumbers.getOrNull(offset - firstBinaryNumber)?.let { return it }
+        binaryNumbers.getOrNull(offset - firstBinaryNumber)?.let { return checkNotNull(BigFraction.ofDouble(it)) }
         val text = fields.getOrNull(offset) ?: error("missing numeric field")
         return fraction(text, exact)
     }
 
     fun taggedFraction(exact: Boolean): BigFraction =
-        binaryNumbers.firstOrNull() ?: fraction(fields.first().substring(1), exact)
+        binaryNumbers.firstOrNull()?.let { checkNotNull(BigFraction.ofDouble(it)) }
+            ?: fraction(fields.first().substring(1), exact)
+
+    fun taggedNegative(): Boolean =
+        binaryNumbers.firstOrNull()?.let { it.toRawBits() < 0 } ?: fields.first().startsWith("n-")
+
+    fun negative(offset: Int): Boolean =
+        binaryNumbers.getOrNull(offset - firstBinaryNumber)?.let { it.toRawBits() < 0 }
+            ?: fields[offset].startsWith('-')
 
     private fun fraction(text: String, exact: Boolean): BigFraction {
         if (!DECIMAL.matches(text)) error("invalid number '$text'")

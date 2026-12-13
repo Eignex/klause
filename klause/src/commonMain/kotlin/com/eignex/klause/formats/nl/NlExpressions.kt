@@ -25,17 +25,25 @@ import com.eignex.klause.lowering.PolynomialRealLowering.Companion.sum
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
+import com.eignex.util.numbers.bigIntOf
+import com.eignex.util.numbers.isZero
+import com.eignex.util.numbers.rem
 import com.eignex.util.numbers.unaryMinus
 
 internal class NlExpressions(
     private val lines: NlRecords,
     private val exact: Boolean,
+    private val declarations: Int,
     private val coordinateLimit: Int,
     private val lowering: PolynomialRealLowering,
     private val functions: FunctionSourceLowering,
-    private val available: (Int) -> Boolean,
+    private val commonValue: (Int) -> NlExpressionValue.Number?,
 ) {
     private var hasNativeFunctions = false
+    private val pi by lazy(LazyThreadSafetyMode.NONE) {
+        hasNativeFunctions = true
+        functions.pi()
+    }
     private val numericalDefinitions = HashMap<PolynomialRealFormula, NlNumericalDefinition>()
     private val numericalDomainBranches = HashMap<PolynomialRealFormula, NlDomainBranches>()
     private val totalDomains = HashMap<PolynomialRealFormula, Boolean>()
@@ -91,13 +99,18 @@ internal class NlExpressions(
                 if (line.tag != 'n' && line.fields.first().substring(1).toLongOrNull() == null) {
                     line.error("invalid integral NL constant")
                 }
-                NlExpressionValue.Number(constant(line.taggedFraction(exact)))
+                val value = line.taggedFraction(exact)
+                val negativeZero = exact && value.isZero && line.taggedNegative()
+                NlExpressionValue.Number(constant(value), negativeZero = PolynomialRealFormula.Constant(negativeZero))
             }
 
             'v' -> {
                 val id = line.recordIndex(coordinateLimit)
-                if (!available(id)) line.error("undefined NL common expression $id")
-                NlExpressionValue.Number(PolynomialExpression.Variable(SourceRealId(id)))
+                val negativeZero = if (id < declarations) FALSE else {
+                    val common = commonValue(id) ?: line.error("undefined NL common expression $id")
+                    common.negativeZero
+                }
+                NlExpressionValue.Number(PolynomialExpression.Variable(SourceRealId(id)), negativeZero = negativeZero)
             }
 
             else -> line.error("unsupported NL expression '${line.tag}'")
@@ -107,7 +120,7 @@ internal class NlExpressions(
 
     private fun arity(opcode: Int, line: NlLine): Int = when (opcode) {
         15, 16, 34, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 49, 50, 51, 52, 53, 79, 82 -> 1
-        0, 1, 2, 3, 5, 6, 20, 21, 22, 23, 24, 28, 29, 30, 62, 63, 66, 67, 68, 69, 73 -> 2
+        0, 1, 2, 3, 5, 6, 20, 21, 22, 23, 24, 28, 29, 30, 48, 62, 63, 66, 67, 68, 69, 73 -> 2
         35, 72 -> 3
         11, 12, 54, 59, 60, 64, 70, 71, 74, 75 -> {
             val arity = lines.read("NL operation arity", NlRecordKind.WORD)
@@ -123,7 +136,13 @@ internal class NlExpressions(
         else -> line.error("unsupported NL operation $opcode")
     }
 
-    private fun evaluate(frame: Frame): NlExpressionValue = when (frame.opcode) {
+    private fun evaluate(frame: Frame): NlExpressionValue {
+        val value = evaluateExpression(frame)
+        if (!exact || value !is NlExpressionValue.Number || frame.opcode == 48) return value
+        return value.copy(negativeZero = negativeZero(frame, value.expression))
+    }
+
+    private fun evaluateExpression(frame: Frame): NlExpressionValue = when (frame.opcode) {
         3 -> divide(frame.values[0].number(), frame.values[1].number(), frame.eagerDomain())
         5 -> fixedPower(frame)
         6, 11, 12, 15 -> extremum(frame)
@@ -137,11 +156,52 @@ internal class NlExpressions(
         42, 43 -> logarithm(frame.values.single().numberValue(), baseTen = frame.opcode == 42)
         44 -> exponential(frame.values.single().numberValue())
         47, 50, 52 -> inverseHyperbolic(frame)
+        48 -> twoArgumentArctangent(frame)
         64 -> piecewise(frame)
         79 -> logistic(frame)
         20, 21, 22, 23, 24, 28, 29, 30, 34, 62, 63, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75 ->
             NlExpressionValue.Condition(logical(frame), logicalDomain(frame))
         else -> NlExpressionValue.Number(numeric(frame), frame.eagerDomain())
+    }
+
+    private fun negativeZero(frame: Frame, result: PolynomialExpression): PolynomialRealFormula? {
+        fun operand(index: Int) = frame.values[index].numberValue()
+        return when (frame.opcode) {
+            0 -> nlAllSigns(listOf(operand(0).negativeZero, operand(1).negativeZero))
+            1, 6 -> nlAllSigns(listOf(operand(0).negativeZero, operand(1).negatedZero()))
+            2 -> nlSignedZero(nlIsZero(result), operand(0), operand(1))
+            3 -> nlSignedZero(nlIsZero(operand(0).expression), operand(0), operand(1))
+            5 -> powerNegativeZero(operand(0), operand(1).expression)
+            11, 12 -> extremumNegativeZero(frame.values, result)
+            16 -> operand(0).negatedZero()
+            35 -> nlSelectZeroSign(frame.values[0].condition(), operand(1).negativeZero, operand(2).negativeZero)
+            15, 37, 38, 39, 40, 41, 49, 51 -> operand(0).negativeZero
+            64 -> null
+            else -> FALSE
+        }
+    }
+
+    private fun powerNegativeZero(
+        base: NlExpressionValue.Number,
+        exponent: PolynomialExpression,
+    ): PolynomialRealFormula? {
+        if (base.negativeZero == FALSE) return FALSE
+        val degree = rational(exponent) ?: return null
+        if (degree.den != BIG_ONE || degree.signum() <= 0 || degree.num.rem(bigIntOf(2L)).isZero()) return FALSE
+        return base.negativeZero
+    }
+
+    private fun extremumNegativeZero(
+        operands: List<LocatedValue>,
+        result: PolynomialExpression,
+    ): PolynomialRealFormula? {
+        var negative: PolynomialRealFormula? = FALSE
+        for (index in operands.indices.reversed()) {
+            val operand = operands[index].numberValue()
+            val selected = relation(result, PolynomialRelation.EQ, operand.expression)
+            negative = nlSelectZeroSign(selected, operand.negativeZero, negative)
+        }
+        return negative
     }
 
     private fun numeric(frame: Frame): PolynomialExpression {
@@ -323,6 +383,42 @@ internal class NlExpressions(
         val link = relation(result, PolynomialRelation.GT, ZERO)
         numericalDefinitions[link] = NlNumericalDefinition.Exponential(result.id.index, argument)
         return NlExpressionValue.Number(result, and(listOf(operand.domain, link)))
+    }
+
+    private fun twoArgumentArctangent(frame: Frame): NlExpressionValue.Number {
+        if (!exact) frame.line.error("two-argument arctangent requires zero feasibility tolerance")
+        val y = frame.values[0].numberValue()
+        val x = frame.values[1].numberValue()
+        val xZero = nlIsZero(x.expression)
+        val yZero = nlIsZero(y.expression)
+        val xNegative = if (yZero == FALSE) nlIsNegative(x.expression) else {
+            x.signBit() ?: frame.line.error("cannot determine the zero sign of the atan2 abscissa")
+        }
+        val yNegative = if (xNegative == FALSE) nlIsNegative(y.expression) else {
+            y.signBit() ?: frame.line.error("cannot determine the zero sign of the atan2 ordinate")
+        }
+        val domain = frame.eagerDomain()
+        val negativeZero = nlAllSigns(listOf(y.negativeZero, not(xNegative)))
+        fun withOrdinateSign(magnitude: PolynomialExpression) =
+            lowering.conditional(yNegative, negate(magnitude), magnitude)
+
+        fun signedAxisZero(): PolynomialExpression = if (xNegative == FALSE) ZERO
+        else lowering.conditional(xNegative, withOrdinateSign(pi), ZERO)
+
+        if (yZero == TRUE) return NlExpressionValue.Number(signedAxisZero(), domain, negativeZero)
+        fun verticalAxis(): PolynomialExpression {
+            val vertical = withOrdinateSign(product(listOf(HALF, pi)))
+            return if (yZero == FALSE) vertical else lowering.conditional(yZero, signedAxisZero(), vertical)
+        }
+
+        if (xZero == TRUE) return NlExpressionValue.Number(verticalAxis(), domain, negativeZero)
+        // The quotient is defined on a vertical axis too, where only the axis value is selected.
+        val divisor = lowering.conditional(xZero, ONE, x.expression)
+        val quotient = divide(y.expression, divisor, domain)
+        val principal = function(TranscendentalFunction.ATAN, quotient.expression)
+        val angle = if (xNegative == FALSE) principal else sum(listOf(principal, signedAxisZero()))
+        val result = if (xZero == FALSE) angle else lowering.conditional(xZero, verticalAxis(), angle)
+        return NlExpressionValue.Number(result, quotient.domain, negativeZero)
     }
 
     private fun tangent(operand: LocatedValue): NlExpressionValue.Number {
@@ -719,8 +815,12 @@ internal data class NlDomainBranches(
 internal sealed interface NlExpressionValue {
     val domain: PolynomialRealFormula
 
-    data class Number(val expression: PolynomialExpression, override val domain: PolynomialRealFormula = TRUE) :
-        NlExpressionValue {
+    data class Number(
+        val expression: PolynomialExpression,
+        override val domain: PolynomialRealFormula = TRUE,
+        // Null means the sign at zero cannot be encoded for a consumer that distinguishes it.
+        val negativeZero: PolynomialRealFormula? = FALSE,
+    ) : NlExpressionValue {
         fun affineConstant(): BigFraction? = if (domain == TRUE) rational(expression) else null
     }
 
