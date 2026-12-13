@@ -34,12 +34,13 @@ internal fun executeNumericalOpenLinear(
     if (invocation.request.engine == FiniteEngine.LOCAL_SEARCH || invocation.request.engine == FiniteEngine.ALNS) {
         return incomplete(TerminationReason.Unsupported)
     }
-    val source = NumericalLinearModel.capture(request, problem, funding, stop) ?: return incomplete(when {
-        timeout() -> TerminationReason.Timeout
-        stop() -> TerminationReason.Cancelled
-        funding.exhausted -> TerminationReason.BudgetExhausted
-        else -> TerminationReason.Unsupported
-    })
+    val source = NumericalLinearModel.capture(problem, request.minimizedObjective, funding, stop)
+        ?: return incomplete(when {
+            timeout() -> TerminationReason.Timeout
+            stop() -> TerminationReason.Cancelled
+            funding.exhausted -> TerminationReason.BudgetExhausted
+            else -> TerminationReason.Unsupported
+        })
     val tolerance = linear?.workingGapTolerance() ?: request.gapTolerance
     fun accepted(sample: Sample, checking: ExecutionControl): Boolean = if (linear != null) {
         linear.check(sample, checking) is LinearSourceCheck.Accepted

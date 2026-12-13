@@ -107,7 +107,7 @@ internal fun prepareLinearSource(
     val relativeIntegerRows = binary64Text && !covers && tolerance.relative != SemanticRational.ZERO &&
         source.variableValues.any { it.integer }
     val needsZeroBand = tolerance != null && tolerance.absolute > SemanticRational.ZERO &&
-        tolerance.relative == SemanticRational.ZERO && source.extensions.any { extension ->
+        source.extensions.any { extension ->
             stop.charge(1L)
             if (stop()) return interrupted()
             extension is LinearSourceExtension.NonzeroCount && extension.operands.any { operand ->
@@ -120,7 +120,7 @@ internal fun prepareLinearSource(
     val envelope = numerical && (explicitWorking != null || integerEnvelope)
     val working = when {
         explicitWorking != null -> explicitWorking
-        needsZeroBand -> source.numericalSourceBands(source, stop, splitGuardedRanges = true) ?: return interrupted()
+        needsZeroBand -> source.numericalSourceBands(source, stop) ?: return interrupted()
         integerEnvelope -> source.absoluteToleranceEnvelope(stop) ?: return interrupted()
         relativeIntegerRows -> source.withRelativeToleranceOnIntegers(stop) ?: return interrupted()
         binary64Text && numerical && !covers && tolerance.relative == SemanticRational.ZERO ->

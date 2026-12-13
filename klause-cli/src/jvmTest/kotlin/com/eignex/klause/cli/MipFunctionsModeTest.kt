@@ -243,6 +243,29 @@ class MipFunctionsModeTest {
     }
 
     @Test
+    fun `a numerical zero norm should combine declaration slack with a relative count band`() {
+        val output = solveNumerical(
+            ".lp",
+            """
+            Subject To
+            Bounds
+                x = 0
+                n = 0.6875
+            General Constraints
+                n = NORM ( 0 ) ( x )
+            End
+            """.trimIndent(),
+            "--source-absolute-tolerance", "0.125", "--source-relative-tolerance", "0.125",
+        )
+
+        assertTrue("s SATISFIABLE" in output.lines(), output)
+        val witness = output.lineSequence().first { it.startsWith("v ") }
+        val x = witness.substringAfter("x=").substringBefore(' ').toDouble()
+        val result = witness.substringAfter("n=").substringBefore(' ').toDouble()
+        assertTrue(x != 0.0 && x in -0.125..0.125 && result in 7.0 / 9.0..0.8125, output)
+    }
+
+    @Test
     fun `a numerical MPS zero norm should compare relative slack with the count`() {
         val output = solveNumerical(
             ".mps",
