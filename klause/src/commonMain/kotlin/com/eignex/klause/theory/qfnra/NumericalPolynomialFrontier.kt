@@ -90,7 +90,14 @@ internal class NumericalPolynomialFrontier(
                     is NumericalEnvelopeResult.Optimum -> {
                         point = tightened
                         if (accept(point.point)) return NumericalPolynomialCompletion.WITNESS
-                        if (canClose(point.bound(objectiveConstant))) continue
+                        val value = point.bound(objectiveConstant)
+                        if (canClose(value)) continue
+                        if (envelope.angles.isNotEmpty() && child.boxes === root) {
+                            if (angleCornerProposal(active, costs, point.point, accept)) {
+                                return NumericalPolynomialCompletion.WITNESS
+                            }
+                            if (canClose(value)) continue
+                        }
                     }
                     else -> point = null
                 }

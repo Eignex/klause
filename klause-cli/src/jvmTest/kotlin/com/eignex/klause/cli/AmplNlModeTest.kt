@@ -937,11 +937,19 @@ class AmplNlModeTest {
 
     @Test
     fun `an inactive numerical two argument arctangent should allow an undefined quotient`() {
-        val expression = "o35\no22\nv0\nn1\nn2\no48\nn1\no3\nn1\nv0"
+        val expression = "o35\no29\nv0\nn0\no48\nn1\no3\nn1\nv0\nn2"
 
         val output = solveSingleNlRow(expression, "4 2", "4 0", exact = false)
 
         assertTrue("s SATISFIABLE" in output.lines(), output)
+    }
+
+    @Test
+    fun `a numerical two argument arctangent should attain the open branch cut maximum`() {
+        val output = maximizeUnary(48, "3\n3", exact = false, argument = "v0\nv1")
+
+        assertTrue("s OPTIMUM FOUND" in output.lines(), output)
+        assertEquals("o pi", output.lineSequence().last { it.startsWith("o ") })
     }
 
     @Test
@@ -1005,15 +1013,16 @@ class AmplNlModeTest {
     }
 
     private fun maximizeUnary(opcode: Int, bounds: String, exact: Boolean = true, argument: String = "v0"): String {
+        val variables = bounds.lineSequence().count()
         val file = File.createTempFile("klause-nl", ".nl").apply {
             deleteOnExit()
             writeText(
                 """
                 g3 1 1 0
-                 1 0 1 0 0
+                 $variables 0 1 0 0
                  0 1
                  0 0
-                 0 1 0
+                 0 $variables 0
                  0 0 0 1
                  0 0 0 0 0
                  0 0
