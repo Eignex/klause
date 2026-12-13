@@ -1,7 +1,6 @@
 package com.eignex.klause.theory.transcendental
 
 import com.eignex.klause.arithmetic.real.ExactRealArithmetic
-import com.eignex.klause.arithmetic.real.ExactRealFunction
 import com.eignex.klause.arithmetic.real.ExactRealValue
 import com.eignex.klause.arithmetic.real.RealCertificationUnavailable
 import com.eignex.klause.arithmetic.real.RealDomainInvalid
@@ -56,13 +55,7 @@ internal class TranscendentalSourceCheck(
                 is TranscendentalExpression.Variable -> coordinates[node.id.index]
                 TranscendentalExpression.Pi -> arithmetic.pi()
                 is TranscendentalExpression.Function -> arithmetic.function(
-                    when (node.function) {
-                        com.eignex.klause.ir.TranscendentalFunction.EXP -> ExactRealFunction.EXP
-                        com.eignex.klause.ir.TranscendentalFunction.LOG -> ExactRealFunction.LOG
-                        com.eignex.klause.ir.TranscendentalFunction.SIN -> ExactRealFunction.SIN
-                        com.eignex.klause.ir.TranscendentalFunction.COS -> ExactRealFunction.COS
-                        com.eignex.klause.ir.TranscendentalFunction.ATAN -> ExactRealFunction.ATAN
-                    }, expressions.getValue(node.argument),
+                    node.function.exactFunction, expressions.getValue(node.argument),
                 )
                 is TranscendentalExpression.Sum -> arithmetic.add(children.map(expressions::getValue))
                 is TranscendentalExpression.Product -> arithmetic.multiply(children.map(expressions::getValue))

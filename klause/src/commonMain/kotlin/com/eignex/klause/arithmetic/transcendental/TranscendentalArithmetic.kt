@@ -184,6 +184,7 @@ internal class TranscendentalArithmetic(
     }
 
     private fun atanPoint(value: BigFraction, terms: Int): RationalEnclosure {
+        if (value.isZero) return RationalEnclosure.point(value)
         if (value.signum() < 0) return negate(atanPoint(value.negated(), terms))
         if (value <= divide(BigFraction.ONE, q(2))) return atanUnit(value, terms)
         if (value > BigFraction.ONE) {
@@ -193,6 +194,51 @@ internal class TranscendentalArithmetic(
         val quarterPi = multiply(pi(terms), RationalEnclosure.point(divide(BigFraction.ONE, q(4))))
         val reduced = divide(add(BigFraction.ONE, value.negated()), add(BigFraction.ONE, value))
         return add(quarterPi, negate(atanUnit(reduced, terms)))
+    }
+
+    fun asin(value: RationalEnclosure, terms: Int): RationalEnclosure = execution.operation {
+        validateTerms(terms)
+        require(value.lower >= BigFraction.MINUS_ONE && value.upper <= BigFraction.ONE)
+        val lower = asinPoint(value.lower, terms)
+        if (value.isPoint) lower else RationalEnclosure(lower.lower, asinPoint(value.upper, terms).upper)
+    }
+
+    fun acos(value: RationalEnclosure, terms: Int): RationalEnclosure = execution.operation {
+        if (value.isPoint && value.lower == BigFraction.ONE) {
+            validateTerms(terms)
+            return@operation RationalEnclosure.point(BigFraction.ZERO)
+        }
+        val inverseSine = asin(value, terms)
+        val halfPi = multiply(pi(terms), RationalEnclosure.point(divide(BigFraction.ONE, q(2))))
+        val result = add(halfPi, negate(inverseSine))
+        val upper = minimum(add(halfPi.upper, halfPi.upper), result.upper)
+        RationalEnclosure(maximum(BigFraction.ZERO, result.lower), upper)
+    }
+
+    private fun asinPoint(value: BigFraction, terms: Int): RationalEnclosure {
+        if (value.isZero) return RationalEnclosure.point(value)
+        if (value.signum() < 0) return negate(asinPoint(value.negated(), terms))
+        val root = unitSquareRoot(add(BigFraction.ONE, multiply(value, value).negated()), terms)
+        // The half-angle quotient is defined across the full principal domain, including the endpoints.
+        val halfAngleTangent = RationalEnclosure(divide(value, add(BigFraction.ONE, root.upper)),
+            divide(value, add(BigFraction.ONE, root.lower)))
+        return multiply(atan(halfAngleTangent, terms), RationalEnclosure.point(q(2)))
+    }
+
+    private fun unitSquareRoot(value: BigFraction, terms: Int): RationalEnclosure {
+        if (value.isZero || value == BigFraction.ONE) return RationalEnclosure.point(value)
+        var lower = BigFraction.ZERO
+        var upper = BigFraction.ONE
+        repeat(2 * terms) {
+            val middle = divide(add(lower, upper), q(2))
+            val square = multiply(middle, middle)
+            when {
+                square < value -> lower = middle
+                square > value -> upper = middle
+                else -> return RationalEnclosure.point(middle)
+            }
+        }
+        return RationalEnclosure(lower, upper)
     }
 
     private fun atanUnit(value: BigFraction, terms: Int): RationalEnclosure {

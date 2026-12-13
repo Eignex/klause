@@ -12,7 +12,6 @@ import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.ir.TranscendentalDistinct
 import com.eignex.klause.ir.TranscendentalExpression
 import com.eignex.klause.ir.TranscendentalFormula
-import com.eignex.klause.ir.TranscendentalFunction
 import com.eignex.klause.lowering.PolynomialRealLowering.Companion.constant
 import com.eignex.klause.theory.qfnra.PolynomialAtom
 import com.eignex.klause.theory.qfnra.algebraicFixing
@@ -79,13 +78,12 @@ internal fun algebraicObjectiveCutoff(
     val right = operand(applications?.right ?: cutoff.right) ?: return null
     if (roots.count == sourceCoordinates) return null
     val relations = roots.relations
-    if (applications?.function == TranscendentalFunction.LOG) {
-        val zero = constant(BigFraction.ZERO)
-        relations += PolynomialRealFormula.Atom(left, PolynomialRelation.GT, zero)
-        relations += PolynomialRealFormula.Atom(right, PolynomialRelation.GT, zero)
+    if (applications != null) {
+        relations += applications.function.argumentDomain(left)
+        relations += applications.function.argumentDomain(right)
     }
     // Equal arguments cannot strictly improve any defined application of the same function.
-    val relation = if (applications?.increasing == false) PolynomialRelation.NE else cutoff.relation
+    val relation = if (applications?.ordered == false) PolynomialRelation.NE else cutoff.relation
     relations += PolynomialRealFormula.Atom(left, relation, right)
     return PolynomialObjectiveCutoff(PolynomialRealFormula.And(relations), roots.count)
 }

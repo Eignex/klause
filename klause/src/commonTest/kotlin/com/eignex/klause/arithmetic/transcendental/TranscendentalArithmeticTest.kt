@@ -83,6 +83,17 @@ class TranscendentalArithmeticTest {
     }
 
     @Test
+    fun `inverse sine should enclose the principal half input angle`() {
+        val arithmetic = TranscendentalArithmetic()
+        val argument = RationalEnclosure.point(q(2).reciprocal())
+
+        val enclosure = arithmetic.asin(argument, 8)
+
+        assertTrue(q(52) * q(100).reciprocal() < enclosure.lower)
+        assertTrue(enclosure.upper < q(53) * q(100).reciprocal())
+    }
+
+    @Test
     fun `range reduction should prove a large argument has negative sine`() {
         val arithmetic = TranscendentalArithmetic()
 

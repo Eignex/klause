@@ -104,6 +104,8 @@ private fun inverse(
     TranscendentalFunction.EXP -> arithmetic.function(ExactRealFunction.LOG, desired)
     TranscendentalFunction.LOG -> arithmetic.function(ExactRealFunction.EXP, desired)
     TranscendentalFunction.ATAN -> desired.takeIf { it.rational?.isZero == true }
+    TranscendentalFunction.ASIN -> arithmetic.function(ExactRealFunction.SIN, desired)
+    TranscendentalFunction.ACOS -> arithmetic.function(ExactRealFunction.COS, desired)
     TranscendentalFunction.SIN, TranscendentalFunction.COS -> {
         val rational = desired.rational
         val zero = BigFraction.ZERO

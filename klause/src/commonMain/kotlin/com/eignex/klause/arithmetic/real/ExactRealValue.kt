@@ -19,7 +19,20 @@ enum class ExactRealFunction {
 
     /** Principal arctangent in radians. */
     ATAN,
+
+    /** Principal inverse sine in radians, defined on the closed unit interval. */
+    ASIN,
+
+    /** Principal inverse cosine in radians, defined on the closed unit interval. */
+    ACOS,
 }
+
+internal val ExactRealFunction.inverseCircularZeroArgument: BigFraction?
+    get() = when (this) {
+        ExactRealFunction.ATAN, ExactRealFunction.ASIN -> BigFraction.ZERO
+        ExactRealFunction.ACOS -> BigFraction.ONE
+        else -> null
+    }
 
 /** Immutable mathematical expression describing one authoritative real coordinate. */
 sealed interface ExactRealExpression {

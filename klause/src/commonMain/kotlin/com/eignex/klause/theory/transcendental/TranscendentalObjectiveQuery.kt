@@ -6,6 +6,7 @@ import com.eignex.klause.arithmetic.real.ExactRealFunction
 import com.eignex.klause.arithmetic.real.ExactRealValue
 import com.eignex.klause.arithmetic.real.RealCertificationUnavailable
 import com.eignex.klause.arithmetic.real.RealDomainInvalid
+import com.eignex.klause.arithmetic.real.inverseCircularZeroArgument
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.PolynomialExpression
 import com.eignex.klause.ir.PolynomialRelation
@@ -27,11 +28,24 @@ internal class TranscendentalObjectiveQuery(
     fun cutoffFormula(source: TranscendentalFormula, step: () -> Unit): TranscendentalFormula.Atom? {
         val value = cutoff ?: return null
         val rational = value.rational
-        val bound = if (rational == null) value.expression.closedExpression(step)
-        else TranscendentalExpression.Constant(PolynomialExpression.Constant.of(rational.num, rational.den))
-        val cost = if (hasNonrationalCutoff) exposedObjective(source, step) else expression
         val relation = if (sense == ObjectiveSense.MINIMIZE) PolynomialRelation.LT else PolynomialRelation.GT
-        return TranscendentalFormula.Atom(cost, relation, bound)
+        if (rational == null) {
+            return TranscendentalFormula.Atom(exposedObjective(source, step), relation,
+                value.expression.closedExpression(step))
+        }
+        if (rational.isZero) {
+            val application = exposedObjective(source, step) as? TranscendentalExpression.Function
+            application?.zeroCutoff()?.let { return TranscendentalFormula.Atom(application, relation, it) }
+        }
+        return TranscendentalFormula.Atom(expression, relation,
+            TranscendentalExpression.Constant(PolynomialExpression.Constant.of(rational.num, rational.den)))
+    }
+
+    // Keep an ordered function comparison in the proof even when the incumbent publishes rational zero.
+    private fun TranscendentalExpression.Function.zeroCutoff(): TranscendentalExpression.Function? {
+        val input = function.exactFunction.inverseCircularZeroArgument ?: return null
+        val constant = PolynomialExpression.Constant.of(input.num, input.den)
+        return copy(argument = TranscendentalExpression.Constant(constant))
     }
 
     private fun exposedObjective(source: TranscendentalFormula, step: () -> Unit): TranscendentalExpression {
@@ -125,4 +139,6 @@ private fun ExactRealFunction.sourceFunction(): TranscendentalFunction = when (t
     ExactRealFunction.SIN -> TranscendentalFunction.SIN
     ExactRealFunction.COS -> TranscendentalFunction.COS
     ExactRealFunction.ATAN -> TranscendentalFunction.ATAN
+    ExactRealFunction.ASIN -> TranscendentalFunction.ASIN
+    ExactRealFunction.ACOS -> TranscendentalFunction.ACOS
 }
