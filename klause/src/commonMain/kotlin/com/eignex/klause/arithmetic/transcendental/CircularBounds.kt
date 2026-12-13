@@ -10,15 +10,6 @@ import kotlin.math.nextDown
 import kotlin.math.nextUp
 import kotlin.math.round
 
-internal enum class CircularFunction {
-    SIN,
-    COS,
-    TAN,
-    ASIN,
-    ACOS,
-    ATAN,
-}
-
 internal val halfPiBounds = FloatInterval(1.5707963267948966, 1.5707963267948966.nextUp())
 private val unitRange = FloatInterval(-1.0, 1.0)
 

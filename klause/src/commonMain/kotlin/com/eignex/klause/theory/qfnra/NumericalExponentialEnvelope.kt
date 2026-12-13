@@ -64,7 +64,6 @@ internal fun Exponential.refineExponential(point: DoubleArray, step: () -> Unit)
     return row.takeIf { it.coefficients[0] * at - point[result] > it.rhs }
 }
 
-
 private fun Exponential.exponentialTangent(at: Double, slope: Double): NumericalEnvelopeRow? {
     if (slope == 0.0) return null
     // A lower slope bounds the true tangent on its positive half and is nonpositive elsewhere.
