@@ -118,7 +118,8 @@ The CLI recognizes `.mps` and `.qps` files. `QUADOBJ` describes one triangle
 of the objective matrix, while `QMATRIX`
 requires both sides of each off-diagonal entry. Both sections apply a factor of
 one half to the matrix form. When both objective encodings occur, each matrix is
-validated separately and their quadratic terms are added. `QCMATRIX` names a
+validated separately. Numerical capture rounds the combined entries once and
+checks their symmetry. `QCMATRIX` names a
 constraint and requires a symmetric matrix with no half multiplier. Constraint
 magnitude thresholds apply to each combined algebraic coefficient. The quadratic
 expression is added to the linear row in `COLUMNS`. `MpsModel.toProblem` links
