@@ -550,7 +550,13 @@ class AmplNlModeTest {
         assertTrue("s SATISFIABLE" in output.lines(), output)
     }
 
-    private fun solveSingleNlRow(expression: String, row: String, bound: String, exact: Boolean = true): String {
+    private fun solveSingleNlRow(
+        expression: String,
+        row: String,
+        bound: String,
+        exact: Boolean = true,
+        nodeLimit: Int = 100,
+    ): String {
         val file = File.createTempFile("klause-nl", ".nl").apply {
             deleteOnExit()
             writeText(
@@ -569,7 +575,9 @@ class AmplNlModeTest {
                 """.trimIndent() + "\n$expression\nr\n$row\nb\n$bound\n",
             )
         }
-        val mode = if (exact) arrayOf("--exact") else emptyArray()
+        val mode = if (exact) arrayOf("--exact") else arrayOf(
+            "--param", "node-limit=$nodeLimit", "--param", "nra-work-limit=100000",
+        )
         return captureStdout {
             assertEquals(0, runCli(arrayOf(*mode, "-p", "1", "-e", "cp", file.absolutePath)))
         }
@@ -690,6 +698,85 @@ class AmplNlModeTest {
     }
 
     @Test
+    fun `a numerical NL exponential objective should retain its symbolic value`() {
+        val output = maximizeUnary(44, "0 0", exact = false, argument = "n2")
+
+        assertTrue("s OPTIMUM FOUND" in output.lines(), output)
+        assertTrue("c optimizationStatus=gap-optimum" in output.lines(), output)
+        assertTrue("o exp(2)" in output.lines(), output)
+    }
+
+    @Test
+    fun `an inactive numerical NL exponential should allow an undefined quotient`() {
+        val expression = "o35\no29\nv0\nn0\no44\no3\nn1\nv0\nn7"
+
+        val output = solveSingleNlRow(expression, "4 7", "4 0", exact = false, nodeLimit = 200)
+
+        assertTrue("s SATISFIABLE" in output.lines(), output)
+    }
+
+    @Test
+    fun `a numerical NL exponential should compose with a principal square root`() {
+        val output = solveSingleNlRow("o39\no44\nv0", "4 2.718281828459045", "4 2", exact = false)
+
+        assertTrue("s SATISFIABLE" in output.lines(), output)
+    }
+
+    @Test
+    fun `a numerical NL row should qualify a symbolic residual within tolerance`() {
+        val expression = "o1\no2\no44\nv0\no44\nv0\no44\no2\nn2\nv0"
+
+        val output = solveSingleNlRow(expression, "4 0", "4 1", exact = false)
+
+        assertTrue("s SATISFIABLE" in output.lines(), output)
+    }
+
+    @Test
+    fun `a numerical NL logical disjunction should accept a decisive operand`() {
+        val file = File.createTempFile("klause-nl", ".nl").apply {
+            deleteOnExit()
+            writeText(
+                """
+                g3 1 1 0
+                 1 0 0 0 0 1
+                 0 0
+                 0 0
+                 1 0 0
+                 0 0 0 1
+                 0 0 0 0 0
+                 0 0
+                 0 0
+                 2 0 0 0 0
+                V1 0 0
+                o44
+                n1
+                V2 0 0
+                o44
+                n2
+                L0
+                o20
+                o23
+                v0
+                n3
+                o24
+                o2
+                v1
+                v1
+                v2
+                b
+                4 0
+                """.trimIndent(),
+            )
+        }
+
+        val output = captureStdout {
+            assertEquals(0, runCli(arrayOf("-p", "1", "-e", "cp", file.absolutePath)))
+        }
+
+        assertTrue("s SATISFIABLE" in output.lines(), output)
+    }
+
+    @Test
     fun `an arctangent NL objective should attain its maximum on a negative interval`() {
         val output = maximizeUnary(49, "-3 -2")
 
@@ -713,7 +800,7 @@ class AmplNlModeTest {
         assertTrue("o acos(-1/2)" in output.lines(), output)
     }
 
-    private fun maximizeUnary(opcode: Int, bounds: String): String {
+    private fun maximizeUnary(opcode: Int, bounds: String, exact: Boolean = true, argument: String = "v0"): String {
         val file = File.createTempFile("klause-nl", ".nl").apply {
             deleteOnExit()
             writeText(
@@ -730,15 +817,18 @@ class AmplNlModeTest {
                  0 0 0 0 0
                 O0 1
                 o$opcode
-                v0
+                $argument
                 b
                 0 $bounds
                 """.trimIndent(),
             )
         }
 
+        val mode = if (exact) arrayOf("--exact") else arrayOf(
+            "--param", "node-limit=100", "--param", "nra-work-limit=100000",
+        )
         return captureStdout {
-            assertEquals(0, runCli(arrayOf("--exact", "-p", "1", "-e", "cp", file.absolutePath)))
+            assertEquals(0, runCli(arrayOf(*mode, "-p", "1", "-e", "cp", file.absolutePath)))
         }
     }
 

@@ -1,6 +1,7 @@
 package com.eignex.klause.solver.validation
 
 import com.eignex.klause.arithmetic.polynomial.AlgebraicReal
+import com.eignex.klause.arithmetic.transcendental.RationalEnclosure
 import com.eignex.klause.ir.LinearSourceProblem
 import com.eignex.klause.ir.QuadraticSourceProblem
 import com.eignex.klause.ir.SemanticRational
@@ -9,6 +10,7 @@ import com.eignex.klause.ir.SourceExponentialFunction
 import com.eignex.klause.ir.SourcePolynomialFunction
 import com.eignex.klause.ir.SourceRationalPower
 import com.eignex.klause.ir.SourceTolerance
+import com.eignex.klause.solver.evidence.SourceValue
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
@@ -20,7 +22,7 @@ class LinearSourceWitness internal constructor(
     values: List<BigFraction>,
     /** Rational original-unit objective value, or null for satisfaction or a nonrational value. */
     val objective: BigFraction?,
-    /** Whether every original bound and active row holds without tolerance. */
+    /** Whether every original bound and active row was verified without tolerance. */
     val exact: Boolean,
     /**
      * Upper bound in source units on the largest miss of an original bound or active relation. Zero exactly when
@@ -29,7 +31,7 @@ class LinearSourceWitness internal constructor(
      */
     val violation: BigFraction,
     /**
-     * Power-of-two exponent `p(i)` of each original row `i` whose miss exceeds the absolute tolerance, by row index in
+     * Power-of-two exponent `p(i)` of each original row `i` whose reported miss can exceed the absolute tolerance, by
      * row order. Row `i` reads the absolute tolerance on `2^p(i)` times the row, so it admits `absolute * 2^-p(i)` in
      * source units; every row absent here is within the absolute tolerance as written. Empty when [exact].
      */
@@ -38,11 +40,20 @@ class LinearSourceWitness internal constructor(
     val quadraticSource: QuadraticSourceProblem? = null,
     /** Exact nonrational original-unit objective value, when one was checked. */
     val algebraicObjective: AlgebraicReal? = null,
+    internal val symbolicObjective: CheckedSymbolicObjective? = null,
 ) {
     private val coordinates = values.toList()
 
     /** Independent coordinate container in original declaration order. */
     val values: List<BigFraction> get() = coordinates.take(source.variableValues.size)
+
+    /** Checked original-unit objective in its exact source representation. */
+    val checkedObjective: SourceValue? get() = symbolicObjective?.let { SourceValue.Symbolic(it.value) }
+        ?: algebraicObjective?.let { SourceValue.Algebraic(it) }
+        ?: objective?.let { SourceValue.Rational(it) }
+
+    internal val nonrationalObjectiveBounds: RationalEnclosure?
+        get() = symbolicObjective?.bounds ?: algebraicObjective?.let { RationalEnclosure(it.lowerBound, it.upperBound) }
 
     internal fun evaluatedCoordinate(id: Int): BigFraction = coordinates[id]
 }

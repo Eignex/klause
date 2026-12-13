@@ -2,7 +2,6 @@ package com.eignex.klause.cli
 
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.solver.evidence.SourceValue
 import com.eignex.klause.solver.pipeline.FiniteSolveCallbacks
 import com.eignex.klause.solver.pipeline.FiniteSolveOutcome
 import com.eignex.klause.solver.pipeline.LinearSourceConclusion
@@ -35,8 +34,7 @@ internal fun solveLinearSource(
     fun publish(point: LinearSourceWitness): Boolean {
         if (lastPoint === point) return lastAccepted
         lastPoint = point
-        val value = point.algebraicObjective?.let { SourceValue.Algebraic(it) }
-            ?: point.objective?.let { SourceValue.Rational(it) }
+        val value = point.checkedObjective
         lastAccepted = if (value != null) {
             publication.publish(rendering.render(point), value)
         } else {

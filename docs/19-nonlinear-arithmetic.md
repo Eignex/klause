@@ -317,6 +317,9 @@ AMPL square-root links keep the radicand's domain under its evaluation guard.
 The source point check rebuilds the principal algebraic values from the reported
 declarations. The float frontier bounds an algebraic objective using an outward
 endpoint and publishes the checked value in source units.
+An AMPL exponential rebuilds its symbolic value at the reported argument.
+Source row checks retain upper bounds on symbolic residuals, and an objective
+uses the source value's outward endpoint when testing the float optimality gap.
 
 The frontier tightens open sides by optimizing individual columns over the envelope.
 For a square, an upper bound on the lifted result also gives a radius for its operand.
