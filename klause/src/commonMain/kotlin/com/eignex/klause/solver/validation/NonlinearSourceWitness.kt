@@ -178,13 +178,15 @@ private class NonlinearSourcePoint(
             val difference = affine(node.difference.terms, node.difference.constant)
             arithmetic.compareOrNull(difference, zero)?.let(node.relation::holds)
         },
-        distinct = { node, _ -> try {
-            val ordered = node.operands.map { affine(it.terms, it.constant) }
-                .sortedWith(Comparator(arithmetic::compare))
-            ordered.indices.drop(1).all { arithmetic.compare(ordered[it - 1], ordered[it]) != 0 }
-        } catch (_: RealCertificationUnavailable) {
-            null
-        } },
+        distinct = { node, _ ->
+            try {
+                val ordered = node.operands.map { affine(it.terms, it.constant) }
+                    .sortedWith(Comparator(arithmetic::compare))
+                ordered.indices.drop(1).all { arithmetic.compare(ordered[it - 1], ordered[it]) != 0 }
+            } catch (_: RealCertificationUnavailable) {
+                null
+            }
+        },
     )
 
     private fun termValue(term: LinearSourceTerm): ExactRealValue =
