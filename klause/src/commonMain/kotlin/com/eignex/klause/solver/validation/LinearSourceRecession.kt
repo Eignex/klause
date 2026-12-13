@@ -5,6 +5,7 @@ import com.eignex.klause.ir.LinearSourceTerm
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceEuclideanNorm
+import com.eignex.klause.ir.SourceExponentialFunction
 import com.eignex.klause.ir.SourcePolynomialFunction
 import com.eignex.klause.ir.SourceRationalPower
 import com.eignex.klause.lp.engine.UNIT_ROUNDOFF
@@ -57,6 +58,7 @@ internal fun checkLinearSourceRecession(
             is SourceEuclideanNorm -> function.permitsRecession(direction, tolerance, stop)
             is SourcePolynomialFunction -> function.permitsRecession(values, direction, tolerance, stop)
             is SourceRationalPower -> function.permitsRecession(values, direction, tolerance, stop)
+            is SourceExponentialFunction -> direction[function.input].isZero && direction[function.result].isZero
         }
         if (!permits) return false
     }

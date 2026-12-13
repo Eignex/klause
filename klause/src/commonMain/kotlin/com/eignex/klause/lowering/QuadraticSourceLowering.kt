@@ -62,6 +62,7 @@ internal fun lowerQuadraticSource(
         links += LinearSourceRow(terms + LinearSourceTerm(target, NEGATIVE_ONE), bound, bound)
     }
     val products = ArrayList<QuadraticSourceDefinition.Product>()
+    val exponentials = ArrayList<QuadraticSourceDefinition.Exponential>()
     val hardExtensions = ArrayList<LinearSourceExtension>()
     for (definition in source.definitions) {
         stop.charge(1L)
@@ -81,6 +82,10 @@ internal fun lowerQuadraticSource(
 
             is QuadraticSourceDefinition.Reciprocal -> products += QuadraticSourceDefinition.Product(
                 realOperand(definition.argument), definition.result, unit,
+            )
+
+            is QuadraticSourceDefinition.Exponential -> exponentials += definition.copy(
+                argument = realOperand(definition.argument),
             )
 
             is QuadraticSourceDefinition.Selection -> {
@@ -120,7 +125,8 @@ internal fun lowerQuadraticSource(
     }
     val model = view.model.withFactors(view.model.factors.toList() + factors)
     return LinearSourceView(view.source, model, objective, view.columns, view.sourceIntegerCoordinates,
-        view.sourceRealCoordinates, view.exact, view.constraintsExact, BigFraction.ONE, model.numFactors)
+        view.sourceRealCoordinates, view.exact, view.constraintsExact, BigFraction.ONE, model.numFactors,
+        exponentials.map { it.copy(argument = real(it.argument), result = real(it.result)) })
 }
 
 private val NEGATIVE_ONE = SemanticRational.ofLong(-1L)

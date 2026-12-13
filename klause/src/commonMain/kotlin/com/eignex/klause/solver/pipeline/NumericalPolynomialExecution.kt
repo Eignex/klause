@@ -9,6 +9,7 @@ import com.eignex.klause.backtrack.CpSatisfactionTraversal
 import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.backtrack.SearchOutcome
 import com.eignex.klause.ir.OptimalityTolerance
+import com.eignex.klause.ir.Term
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.relaxation.NumericalEnvelopeInterval
 import com.eignex.klause.propagation.bake
@@ -29,6 +30,7 @@ import com.eignex.klause.theory.qfnra.NumericalPolynomialSearch
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 import kotlin.math.abs
+import kotlin.math.ln
 import kotlin.math.nextUp
 
 internal fun executeNumericalPolynomial(
@@ -92,6 +94,9 @@ private class NumericalPolynomialExecution(
     private val quadraticSource = invocation.linearSource?.takeIf { it.quadratic != null }
     private val acceptance = if (quadraticSource == null) RealToleranceScope.of(model.source) else null
     private val feasibility = requireNotNull(model.source.semantics.effective.feasibilityTolerance)
+    private val absoluteFeasibility by lazy(LazyThreadSafetyMode.NONE) {
+        BigFraction.of(feasibility.absolute.numerator, feasibility.absolute.denominator).toDouble()
+    }
     private var incumbent: Sample? = null
     private var value = Double.POSITIVE_INFINITY
     private var exactValue: BigFraction? = null
@@ -108,7 +113,8 @@ private class NumericalPolynomialExecution(
             PolynomialLimits(params.maximumDenseCoefficients, params.maximumMatrixCells))
         val spatial = NumericalPolynomialSearch(model.service, arithmetic, stop,
             sink.lp.certificationObserver(LpRoute.STANDALONE), ::enterNode,
-            remainingWork = { params.maximumWork?.let { (it - native.work).coerceAtLeast(0L) } })
+            remainingWork = { params.maximumWork?.let { (it - native.work).coerceAtLeast(0L) } },
+            exponentials = quadraticSource?.view?.exponentialCoordinates.orEmpty())
         var complete = true
         try {
             CpSatisfactionTraversal(baked, backtrack, sink, context).use { traversal ->
@@ -172,10 +178,17 @@ private class NumericalPolynomialExecution(
         if (source != null) {
             val checked = source.check(sample, stop) as? LinearSourceCheck.Accepted
             if (checked != null) return acceptSource(sample, checked, source)
-            if (source.workingToleranceDeclarations != null) {
-                val inward = source.inwardDeclarationPoint(sample, stop)
-                val candidate = inward?.let { source.check(it, stop) } as? LinearSourceCheck.Accepted
+            val inward = if (source.workingToleranceDeclarations != null) {
+                source.inwardDeclarationPoint(sample, stop)
+            } else null
+            if (inward != null) {
+                val candidate = source.check(inward, stop) as? LinearSourceCheck.Accepted
                 if (candidate != null) return acceptSource(inward, candidate, source)
+            }
+            val inverted = inverseExponentialCandidate(inward ?: sample, source)
+            if (inverted != null) {
+                val candidate = source.check(inverted, stop) as? LinearSourceCheck.Accepted
+                if (candidate != null) return acceptSource(inverted, candidate, source)
             }
             val centered = centerFunctionResults(leaf, point, source) ?: return false
             val centeredCheck = source.check(centered, stop) as? LinearSourceCheck.Accepted ?: return false
@@ -189,6 +202,28 @@ private class NumericalPolynomialExecution(
             return false
         }
         return accept(sample, requireNotNull(BigFraction.ofDouble(goal)), goal)
+    }
+
+    private fun inverseExponentialCandidate(sample: Sample, source: PreparedLinearSource): Sample? {
+        if (source.exponentialFunctions.isEmpty() || stop()) return null
+        val reals = DoubleArray(sample.numRealVars, sample::approximateRealValue)
+        var changed = false
+        for (function in source.exponentialFunctions) {
+            stop.charge(1L)
+            if (stop()) return null
+            val input = source.view.columns[function.input]
+            if (!Term.isReal(input)) continue
+            val result = source.view.columns[function.result]
+            val output = if (Term.isReal(result)) sample.approximateRealValue(Term.realVar(result))
+            else sample.intValue(Term.intVar(result)).toDouble()
+            val target = if (output > 0.0) output else (output + absoluteFeasibility) * 0.5
+            val argument = ln(target)
+            val id = Term.realVar(input)
+            if (!argument.isFinite() || argument == reals[id]) continue
+            reals[id] = argument
+            changed = true
+        }
+        return if (changed) sample.copy(reals = reals, exactReals = null) else null
     }
 
     private fun centerFunctionResults(leaf: Sample, point: DoubleArray, source: PreparedLinearSource): Sample? {

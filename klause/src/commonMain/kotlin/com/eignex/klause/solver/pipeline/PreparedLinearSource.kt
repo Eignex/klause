@@ -14,6 +14,7 @@ import com.eignex.klause.ir.OptimalityTolerance
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.QuadraticSourceProblem
 import com.eignex.klause.ir.SemanticRational
+import com.eignex.klause.ir.SourceExponentialFunction
 import com.eignex.klause.ir.SourceFormat
 import com.eignex.klause.ir.Term
 import com.eignex.klause.lowering.LinearSourceView
@@ -45,6 +46,8 @@ internal class PreparedLinearSource(
     val workingToleranceDeclarations: List<LinearSourceVariable>? = null,
     val recoverNumericalBoundary: Boolean = false,
 ) {
+    val exponentialFunctions = quadratic?.functions.orEmpty().filterIsInstance<SourceExponentialFunction>()
+
     private val hasNumericalAuxiliaries =
         workingToleranceDeclarations != null || !quadratic?.functions.isNullOrEmpty() ||
             quadratic?.hasSourceRoot == true || view.source.extensions.any { it is LinearSourceExtension.NonzeroCount }
@@ -181,7 +184,7 @@ internal fun LinearSourceView.retainOriginalSource(
         if (hasPrivateColumns) columns.copyOf(count) else columns,
         if (hasPrivateColumns) sourceIntegerCoordinates.take(integerCount) else sourceIntegerCoordinates,
         if (hasPrivateColumns) sourceRealCoordinates.take(count - integerCount) else sourceRealCoordinates,
-        false, false, objectiveScale, constraintFactorCount,
+        false, false, objectiveScale, constraintFactorCount, exponentialCoordinates,
     )
 }
 

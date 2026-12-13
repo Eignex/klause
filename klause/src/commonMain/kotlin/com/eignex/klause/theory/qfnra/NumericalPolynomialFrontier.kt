@@ -92,6 +92,9 @@ internal class NumericalPolynomialFrontier(
                 val at = proposal[product.left]
                 if (at * at <= proposal[product.result]) return@mapNotNull null
                 numericalSquareTangent(product, at).takeIf { it.rhs.isFinite() && it.coefficients[0].isFinite() }
+            } + envelope.exponentials.mapNotNull { exponential ->
+                arithmetic.step()
+                exponential.refineExponential(proposal, arithmetic::step)
             }
             if (tangentRows.isNotEmpty()) {
                 when (val refined = solve(NumericalPolynomialNode(active.bounds, active.rows + tangentRows), costs)) {
@@ -145,6 +148,7 @@ internal class NumericalPolynomialFrontier(
             val open = openSplitColumns(node.bounds)
             if (open.isEmpty()) return Tightening.Box(node)
             val tightened = node.bounds.toMutableList()
+            if (!tightenExponentialInputs(node, tightened)) return Tightening.Infeasible
             for (product in envelope.products.asReversed()) {
                 arithmetic.step()
                 if (product.left != product.right || tightened[product.left].bounded) continue
@@ -175,10 +179,44 @@ internal class NumericalPolynomialFrontier(
                 }
                 tightened[column] = NumericalEnvelopeInterval(lo, hi)
             }
-            if (tightened == node.bounds) return Tightening.Unavailable
+            if (tightened == node.bounds) {
+                return if (node !== root && envelope.exponentials.isNotEmpty()) Tightening.Box(node)
+                else Tightening.Unavailable
+            }
             node = envelope.node(tightened, arithmetic) ?: return Tightening.Unavailable
         }
         return Tightening.Unavailable
+    }
+
+    private fun tightenExponentialInputs(
+        node: NumericalPolynomialNode,
+        tightened: MutableList<NumericalEnvelopeInterval>,
+    ): Boolean {
+        for (exponential in envelope.exponentials.asReversed()) {
+            arithmetic.step()
+            val column = exponential.argument
+            val current = tightened[column]
+            var lower = current.lower
+            var upper = current.upper
+            if (!lower.isFinite()) when (val query = endpoint(node, exponential.result, upper = false)) {
+                NumericalEnvelopeResult.Infeasible -> return false
+                is NumericalEnvelopeResult.Optimum -> {
+                    val bound = query.value.nextDown()
+                    exponentialInputEndpoint(bound, upper = false, arithmetic::step)?.let { lower = it }
+                }
+                else -> Unit
+            }
+            if (!upper.isFinite()) when (val query = endpoint(node, exponential.result, upper = true)) {
+                NumericalEnvelopeResult.Infeasible -> return false
+                is NumericalEnvelopeResult.Optimum -> {
+                    val bound = (-query.value).nextUp()
+                    exponentialInputEndpoint(bound, upper = true, arithmetic::step)?.let { upper = it }
+                }
+                else -> Unit
+            }
+            tightened[column] = NumericalEnvelopeInterval(lower, upper)
+        }
+        return true
     }
 
     private fun openSplitColumns(bounds: List<NumericalEnvelopeInterval>): Set<Int> {
@@ -187,6 +225,10 @@ internal class NumericalPolynomialFrontier(
             arithmetic.step()
             if (bounds[product.left].fixed || bounds[product.right].fixed) continue
             for (column in product.variables) if (!bounds[column].bounded) open.add(column)
+        }
+        for (exponential in envelope.exponentials) {
+            arithmetic.step()
+            if (!bounds[exponential.argument].bounded) open.add(exponential.argument)
         }
         return open
     }
@@ -230,23 +272,25 @@ internal class NumericalPolynomialFrontier(
     private fun splitColumn(bounds: List<NumericalEnvelopeInterval>, point: DoubleArray): Int {
         var selected = -1
         var width = 0.0
+        fun consider(column: Int) {
+            arithmetic.step()
+            val interval = bounds[column]
+            if (!interval.bounded) return
+            val middle = middle(interval)
+            if (middle <= interval.lower || middle >= interval.upper) return
+            val span = interval.upper * 0.5 - interval.lower * 0.5
+            val scaled = span / maxOf(1.0, abs(middle))
+            if (scaled > width) {
+                selected = column
+                width = scaled
+            }
+        }
         for (product in envelope.products) {
             arithmetic.step()
             if (point[product.left] * point[product.right] == point[product.result]) continue
-            for (column in product.variables) {
-                arithmetic.step()
-                val interval = bounds[column]
-                if (!interval.bounded) continue
-                val middle = middle(interval)
-                if (middle <= interval.lower || middle >= interval.upper) continue
-                val span = interval.upper * 0.5 - interval.lower * 0.5
-                val scaled = span / maxOf(1.0, abs(middle))
-                if (scaled > width) {
-                    selected = column
-                    width = scaled
-                }
-            }
+            for (column in product.variables) consider(column)
         }
+        for (exponential in envelope.exponentials) consider(exponential.argument)
         return selected
     }
 

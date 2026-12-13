@@ -65,8 +65,8 @@ outer slopes explicitly and admits steps at its outer breakpoints.
 Each finite segment endpoint uses tolerance scaled by its magnitude. The graph
 value uses the same absolute or relative band as an extremum.
 
-Numerical polynomial functions, fixed rational powers and
-Euclidean norms use the shared quadratic lifting. The result tolerance
+Numerical polynomial functions, fixed rational powers, Euclidean norms and the
+natural exponential use the shared spatial completion. The result tolerance
 compares the declared result with the evaluated function. Fractional powers
 impose a nonnegative base and link the principal value through hard product
 relations. Negative powers add a reciprocal link that excludes zero. Dyadic
@@ -79,6 +79,10 @@ the result band. Witness checks compare the sum of squares with the squared
 endpoints of the admissible intervals. A rejected numerical candidate can
 move a real result toward its working function value and qualify the new
 point against the original source.
+The exponential uses a private image coordinate and outward graph bounds.
+Its source checker applies the result band to an enclosure at the reported
+argument. A witness proposal can move a real argument using the result's
+logarithm and qualify the resulting point against the original source.
 Exact general functions, including Euclidean norms, use the
 [real-function theory](19-nonlinear-arithmetic.md#transcendental-real-arithmetic).
 The shared function source retains the ordinary LP or MPS factor view.

@@ -1,11 +1,118 @@
 package com.eignex.klause.cli
 
 import java.io.File
+import kotlin.math.abs
+import kotlin.math.ln
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 class MipFunctionsModeTest {
+    @Test
+    fun `a numerical LP exponential should compose with a real zero norm`() {
+        val output = solveNumerical(
+            ".lp",
+            """
+            Subject To
+            Bounds
+                x = 0
+                n = 0
+                y = 1
+            General Constraints
+                n = NORM ( 0 ) ( x )
+                y = EXP ( x )
+            End
+            """.trimIndent(),
+            "--param", "nra-work-limit=100000",
+        )
+
+        assertTrue("s SATISFIABLE" in output.lines(), output)
+    }
+
+    @Test
+    fun `a numerical MPS exponential should bound an open argument from the result`() {
+        val output = solveNumerical(
+            ".mps",
+            """
+            NAME EXPONENTIAL
+            ROWS
+             N OBJ
+            COLUMNS
+                X OBJ 1
+                Y OBJ 0
+            BOUNDS
+             FR B X
+             FX B Y 2
+            GENCONS
+             EXP CURVE
+                X Y
+            ENDATA
+            """.trimIndent(),
+            "--param", "nra-work-limit=100000",
+        )
+
+        assertTrue("s OPTIMUM FOUND" in output.lines(), output)
+    }
+
+    @Test
+    fun `a numerical exponential should prove a gap for an interior optimum`() {
+        val output = solveNumerical(
+            ".lp",
+            """
+            Maximize
+                2 x - y
+            Subject To
+            Bounds
+                0 <= x <= 2
+                y free
+            General Constraints
+                y = EXP ( x )
+            End
+            """.trimIndent(),
+            "--param", "nra-work-limit=100000",
+        )
+
+        assertTrue("s OPTIMUM FOUND" in output.lines(), output)
+        val objective = output.lineSequence().last { it.startsWith("o ") }.substringAfter("o ").toDouble()
+        assertTrue(abs(objective - (2.0 * ln(2.0) - 2.0)) < 0.0001, output)
+    }
+
+    @Test
+    fun `a numerical exponential should accept zero within absolute tolerance`() {
+        val output = solveNumerical(
+            ".lp",
+            """
+            Subject To
+            Bounds
+                x free
+                y = 0
+            General Constraints
+                y = EXP ( x )
+            End
+            """.trimIndent(),
+            "--param", "nra-work-limit=100000",
+        )
+
+        assertTrue("s SATISFIABLE" in output.lines(), output)
+    }
+
+    @Test
+    fun `a numerical exponential should refute equal arguments and results`() {
+        val output = solveNumerical(
+            ".lp",
+            """
+            Subject To
+                x - y = 0
+            General Constraints
+                y = EXP ( x )
+            End
+            """.trimIndent(),
+            "--param", "nra-work-limit=100000",
+        )
+
+        assertTrue("s UNSATISFIABLE" in output.lines(), output)
+    }
+
     @Test
     fun `the LP polynomial should evaluate over the original operand`() {
         val file = File.createTempFile("klause-function", ".lp").apply {
