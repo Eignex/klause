@@ -72,6 +72,17 @@ class TranscendentalArithmeticTest {
     }
 
     @Test
+    fun `arctangent should enclose a negative argument beyond unit magnitude`() {
+        val arithmetic = TranscendentalArithmetic()
+        val argument = RationalEnclosure.point(q(-2))
+
+        val enclosure = arithmetic.atan(argument, 8)
+
+        assertTrue(q(-111) * q(100).reciprocal() < enclosure.lower)
+        assertTrue(enclosure.upper < q(-11) * q(10).reciprocal())
+    }
+
+    @Test
     fun `range reduction should prove a large argument has negative sine`() {
         val arithmetic = TranscendentalArithmetic()
 

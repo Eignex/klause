@@ -124,4 +124,5 @@ private fun ExactRealFunction.sourceFunction(): TranscendentalFunction = when (t
     ExactRealFunction.LOG -> TranscendentalFunction.LOG
     ExactRealFunction.SIN -> TranscendentalFunction.SIN
     ExactRealFunction.COS -> TranscendentalFunction.COS
+    ExactRealFunction.ATAN -> TranscendentalFunction.ATAN
 }

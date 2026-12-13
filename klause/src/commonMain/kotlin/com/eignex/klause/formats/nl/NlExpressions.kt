@@ -105,7 +105,7 @@ internal class NlExpressions(
     }
 
     private fun arity(opcode: Int, line: NlLine): Int = when (opcode) {
-        15, 16, 34, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 50, 52, 79, 82 -> 1
+        15, 16, 34, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 49, 50, 52, 79, 82 -> 1
         0, 1, 2, 3, 5, 6, 20, 21, 22, 23, 24, 28, 29, 30, 62, 63, 66, 67, 68, 69, 73 -> 2
         35, 72 -> 3
         11, 12, 54, 59, 60, 64, 70, 71, 74, 75 -> {
@@ -158,6 +158,7 @@ internal class NlExpressions(
             41 -> function(TranscendentalFunction.SIN, number(0))
             44 -> function(TranscendentalFunction.EXP, number(0))
             46 -> function(TranscendentalFunction.COS, number(0))
+            49 -> function(TranscendentalFunction.ATAN, number(0))
             82 -> power(number(0), 2)
 
             else -> frame.line.error("unsupported numeric NL operation ${frame.opcode}")
