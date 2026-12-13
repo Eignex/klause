@@ -143,6 +143,42 @@ class LpTest {
     }
 
     @Test
+    fun `an indicator should accept a general integer bounded to zero and one`() {
+        val source = Lp.parse(
+            """
+            Subject To
+                stop: b = 0 -> x <= 2
+            Bounds
+                0 <= b <= 1
+            General
+                b
+            End
+            """.trimIndent(),
+        ).source
+
+        assertTrue(0 in source.binaryColumns)
+    }
+
+    @Test
+    fun `an indicator should reject a general integer admitting another value`() {
+        val error = assertFailsWith<LpFormatException> {
+            Lp.parse(
+                """
+                Subject To
+                    stop: b = 0 -> x <= 2
+                Bounds
+                    0 <= b <= 2
+                General
+                    b
+                End
+                """.trimIndent(),
+            )
+        }
+
+        assertTrue("indicator guard 'b' must be binary" in error.message.orEmpty())
+    }
+
+    @Test
     fun `an exact parse should retain integers beyond the binary64 consecutive range`() {
         val source = Lp.parse(
             """
