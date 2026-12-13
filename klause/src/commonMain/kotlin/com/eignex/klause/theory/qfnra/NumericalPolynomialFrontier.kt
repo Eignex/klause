@@ -150,6 +150,7 @@ internal class NumericalPolynomialFrontier(
             if (open.isEmpty()) return Tightening.Box(node)
             val tightened = node.bounds.toMutableList()
             if (!tightenExponentialInputs(node, tightened)) return Tightening.Infeasible
+            if (!tightenOpenProductInputs(node, tightened)) return Tightening.Infeasible
             for (product in envelope.products.asReversed()) {
                 arithmetic.step()
                 if (product.left != product.right || tightened[product.left].bounded) continue
@@ -216,6 +217,42 @@ internal class NumericalPolynomialFrontier(
                 else -> Unit
             }
             tightened[column] = NumericalEnvelopeInterval(lower, upper)
+        }
+        return true
+    }
+
+    private fun tightenOpenProductInputs(
+        node: NumericalPolynomialNode,
+        tightened: MutableList<NumericalEnvelopeInterval>,
+    ): Boolean {
+        for (product in envelope.products.asReversed()) {
+            arithmetic.step()
+            val left = tightened[product.left]
+            val right = tightened[product.right]
+            val (operand, divisor) = when {
+                !left.bounded && right.bounded && (right.lower > 0.0 || right.upper < 0.0) -> product.left to right
+                !right.bounded && left.bounded && (left.lower > 0.0 || left.upper < 0.0) -> product.right to left
+                else -> continue
+            }
+            var (lower, upper) = tightened[product.result]
+            if (!lower.isFinite()) when (val query = endpoint(node, product.result, upper = false)) {
+                NumericalEnvelopeResult.Infeasible -> return false
+                is NumericalEnvelopeResult.Optimum -> lower = query.value.nextDown()
+                else -> Unit
+            }
+            if (!upper.isFinite()) when (val query = endpoint(node, product.result, upper = true)) {
+                NumericalEnvelopeResult.Infeasible -> return false
+                is NumericalEnvelopeResult.Optimum -> upper = (-query.value).nextUp()
+                else -> Unit
+            }
+            tightened[product.result] = NumericalEnvelopeInterval(lower, upper)
+            val first = lower / divisor.lower
+            val second = lower / divisor.upper
+            val third = upper / divisor.lower
+            val fourth = upper / divisor.upper
+            val implied = NumericalEnvelopeInterval(minOf(first, second, third, fourth).nextDown(),
+                maxOf(first, second, third, fourth).nextUp())
+            tightened[operand] = tightened[operand].intersect(implied)
         }
         return true
     }

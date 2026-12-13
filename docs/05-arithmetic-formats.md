@@ -65,8 +65,8 @@ outer slopes explicitly and admits steps at its outer breakpoints.
 Each finite segment endpoint uses tolerance scaled by its magnitude. The graph
 value uses the same absolute or relative band as an extremum.
 
-Numerical polynomial functions, fixed rational powers, Euclidean norms, natural
-exponential and natural logarithm use the shared spatial completion. The result tolerance
+Numerical polynomial functions, fixed rational powers, Euclidean norms, exponential
+and logarithmic functions use the shared spatial completion. The result tolerance
 compares the declared result with the evaluated function. Fractional powers
 impose a nonnegative base and link the principal value through hard product
 relations. Negative powers add a reciprocal link that excludes zero. Dyadic
@@ -85,6 +85,9 @@ argument. A witness proposal can move a real argument using the result's
 logarithm and qualify the resulting point against the original source.
 A logarithm reverses the exponential link with a strictly positive input. Its
 source checker applies the result band in logarithm units.
+An exponential with a stated base scales its exponent by the natural logarithm
+of that base. A stated-base logarithm divides by the same scale. Base one gives
+a constant exponential and is outside the logarithm's base domain.
 Exact general functions, including Euclidean norms, use the
 [real-function theory](19-nonlinear-arithmetic.md#transcendental-real-arithmetic).
 The shared function source retains the ordinary LP or MPS factor view.
@@ -194,6 +197,10 @@ Exponential and logarithmic expressions use a hard image link in opposite
 directions. An inactive logarithm uses a unit argument. A base-ten logarithm
 divides by the natural logarithm of ten. Source checks can retain symbolic
 intermediates and report a symbolic objective.
+The exponential and logarithm links also express powers with a positive fixed
+base, hyperbolic sine and cosine, hyperbolic tangent, and logistic. Numerical
+hyperbolic tangent and logistic evaluate a nonpositive exponent over the
+operand's magnitude and use the operand's sign to select the result.
 Other analytic functions and partial domains require zero feasibility tolerance.
 Unsupported operations and suffixes are input errors.
 

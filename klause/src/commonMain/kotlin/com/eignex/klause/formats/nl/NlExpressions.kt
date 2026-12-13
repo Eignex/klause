@@ -132,6 +132,7 @@ internal class NlExpressions(
         37 -> hyperbolicTangent(frame.values.single())
         38 -> tangent(frame.values.single())
         39 -> squareRoot(frame.values.single().numberValue())
+        40, 45 -> hyperbolic(frame)
         42, 43 -> logarithm(frame.values.single().numberValue(), baseTen = frame.opcode == 42)
         44 -> exponential(frame.values.single().numberValue())
         47, 50, 52 -> inverseHyperbolic(frame)
@@ -150,13 +151,6 @@ internal class NlExpressions(
             1 -> sum(listOf(number(0), negate(number(1))))
             2 -> product(listOf(number(0), number(1)))
             16 -> negate(number(0))
-            40, 45 -> {
-                val argument = number(0)
-                val direct = function(TranscendentalFunction.EXP, argument)
-                val reflected = function(TranscendentalFunction.EXP, negate(argument))
-                product(listOf(HALF, sum(listOf(direct, if (frame.opcode == 40) negate(reflected) else reflected))))
-            }
-
             41 -> function(TranscendentalFunction.SIN, number(0))
             46 -> function(TranscendentalFunction.COS, number(0))
             49 -> function(TranscendentalFunction.ATAN, number(0))
@@ -216,8 +210,9 @@ internal class NlExpressions(
             NlExpressionValue.Number(value, and(listOf(domain, nonnegative)))
         }
         else -> {
-            val scaled = product(listOf(exponent, function(TranscendentalFunction.LOG, constant(base))))
-            NlExpressionValue.Number(function(TranscendentalFunction.EXP, scaled), domain)
+            val scale = naturalLogarithm(NlExpressionValue.Number(constant(base)))
+            exponential(NlExpressionValue.Number(product(listOf(exponent, scale.expression)),
+                and(listOf(domain, scale.domain))))
         }
     }
 
@@ -339,10 +334,27 @@ internal class NlExpressions(
             function(TranscendentalFunction.COS, argument), operand.domain)
     }
 
-    private fun hyperbolicTangent(operand: LocatedValue): NlExpressionValue.Number {
-        val doubled = product(listOf(constant(BigFraction.ofLong(2L)), operand.number()))
-        val exponential = function(TranscendentalFunction.EXP, doubled)
-        return divide(sum(listOf(exponential, negate(ONE))), sum(listOf(exponential, ONE)), operand.domain)
+    private fun hyperbolic(frame: Frame): NlExpressionValue.Number {
+        val operand = frame.values.single().numberValue()
+        val direct = exponential(operand)
+        val reflected = exponential(NlExpressionValue.Number(negate(operand.expression), operand.domain))
+        val second = if (frame.opcode == 40) negate(reflected.expression) else reflected.expression
+        return NlExpressionValue.Number(product(listOf(HALF, sum(listOf(direct.expression, second)))),
+            and(listOf(direct.domain, reflected.domain)))
+    }
+
+    private fun hyperbolicTangent(located: LocatedValue): NlExpressionValue.Number {
+        val operand = located.numberValue()
+        val two = constant(BigFraction.ofLong(2L))
+        if (exact) {
+            val doubled = product(listOf(two, operand.expression))
+            val exponential = function(TranscendentalFunction.EXP, doubled)
+            return divide(sum(listOf(exponential, negate(ONE))), sum(listOf(exponential, ONE)), operand.domain)
+        }
+        val decay = exponentialDecay(operand, two)
+        val ratio = divide(sum(listOf(ONE, negate(decay.expression))), sum(listOf(ONE, decay.expression)), decay.domain)
+        val nonnegative = relation(operand.expression, PolynomialRelation.GE, ZERO)
+        return selectNumber(nonnegative, ratio.expression, negate(ratio.expression), ratio.domain)
     }
 
     private fun inverseCircular(frame: Frame): NlExpressionValue.Number {
@@ -377,10 +389,25 @@ internal class NlExpressions(
     }
 
     private fun logistic(frame: Frame): NlExpressionValue.Number {
-        if (!exact) frame.line.error("logistic NL operations require zero feasibility tolerance")
         val operand = frame.values.single().numberValue()
-        val exponential = function(TranscendentalFunction.EXP, negate(operand.expression))
-        return divide(ONE, sum(listOf(ONE, exponential)), operand.domain)
+        if (exact) {
+            val exponential = function(TranscendentalFunction.EXP, negate(operand.expression))
+            return divide(ONE, sum(listOf(ONE, exponential)), operand.domain)
+        }
+        val decay = exponentialDecay(operand, ONE)
+        val positiveSide = divide(ONE, sum(listOf(ONE, decay.expression)), decay.domain)
+        val negativeSide = product(listOf(decay.expression, positiveSide.expression))
+        val nonnegative = relation(operand.expression, PolynomialRelation.GE, ZERO)
+        return selectNumber(nonnegative, positiveSide.expression, negativeSide, positiveSide.domain)
+    }
+
+    private fun exponentialDecay(
+        operand: NlExpressionValue.Number,
+        scale: PolynomialExpression,
+    ): NlExpressionValue.Number {
+        val magnitude = extremum(listOf(operand.expression, negate(operand.expression)), operand.domain, maximum = true)
+        val argument = negate(product(listOf(scale, magnitude.expression)))
+        return exponential(NlExpressionValue.Number(argument, magnitude.domain))
     }
 
     private fun logarithm(operand: NlExpressionValue.Number, baseTen: Boolean = false): NlExpressionValue.Number {

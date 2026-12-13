@@ -45,11 +45,17 @@ internal sealed interface MipFunctionalConstraint {
         private val parameter: BigFraction? = null,
         private val polynomial: Map<BigInt, BigFraction> = emptyMap(),
     ) : MipFunctionalConstraint {
-        fun exponential(): Pair<String, String>? =
-            if (kind == MipFunctionKind.EXP) requireNotNull(input) to result else null
+        fun exponential(): MipAnalyticFunction? = when (kind) {
+            MipFunctionKind.EXP -> MipAnalyticFunction(requireNotNull(input), result)
+            MipFunctionKind.EXPA -> MipAnalyticFunction(requireNotNull(input), result, requireNotNull(parameter))
+            else -> null
+        }
 
-        fun logarithm(): Pair<String, String>? =
-            if (kind == MipFunctionKind.LOG) requireNotNull(input) to result else null
+        fun logarithm(): MipAnalyticFunction? = when (kind) {
+            MipFunctionKind.LOG -> MipAnalyticFunction(requireNotNull(input), result)
+            MipFunctionKind.LOGA -> MipAnalyticFunction(requireNotNull(input), result, requireNotNull(parameter))
+            else -> null
+        }
 
         fun rationalPower(): MipRationalPower? {
             if (kind != MipFunctionKind.POW) return null
@@ -112,6 +118,8 @@ internal data class MipPolynomialFunction(
 )
 
 internal data class MipRationalPower(val input: String, val result: String, val exponent: BigFraction)
+
+internal data class MipAnalyticFunction(val input: String, val result: String, val base: BigFraction? = null)
 
 internal fun mipFunctionKind(name: String): MipFunctionKind? = MipFunctionKind.entries.firstOrNull { it.name == name }
 internal fun validateMipFunctionBase(base: BigFraction, logarithm: Boolean, error: (String) -> Nothing) {

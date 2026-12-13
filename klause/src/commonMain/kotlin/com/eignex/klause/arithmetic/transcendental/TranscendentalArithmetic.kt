@@ -147,13 +147,9 @@ internal class TranscendentalArithmetic(
 
     private fun logPoint(value: BigFraction, terms: Int): RationalEnclosure {
         if (value == BigFraction.ONE) return RationalEnclosure.point(BigFraction.ZERO)
+        if (value < BigFraction.ONE) return negate(logPoint(divide(BigFraction.ONE, value), terms))
         var reduced = value
         var scale = 0L
-        while (reduced < BigFraction.ONE) {
-            reduced = multiply(reduced, q(2))
-            if (scale == Long.MIN_VALUE) throw TranscendentalResourceLimit()
-            scale--
-        }
         while (reduced >= q(2)) {
             reduced = divide(reduced, q(2))
             if (scale == Long.MAX_VALUE) throw TranscendentalResourceLimit()

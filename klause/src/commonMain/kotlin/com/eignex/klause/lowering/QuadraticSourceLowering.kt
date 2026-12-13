@@ -73,7 +73,11 @@ internal fun lowerQuadraticSource(
             is QuadraticSourceDefinition.Product -> products += definition.copy(
                 left = realOperand(definition.left), right = realOperand(definition.right),
             )
-            is QuadraticSourceDefinition.Affine -> link(definition.result, definition.terms, definition.constant)
+            is QuadraticSourceDefinition.Affine -> {
+                val boundedLiteral = definition.terms.isEmpty() && source.semantics.relaxesFeasibility &&
+                    nonlinearRanges?.projected?.containsKey(definition.result) == true
+                if (!boundedLiteral) link(definition.result, definition.terms, definition.constant)
+            }
             is QuadraticSourceDefinition.PrincipalRoot -> {
                 val root = definition.result
                 links += LinearSourceRow(listOf(LinearSourceTerm(root, SemanticRational.ONE)),
@@ -107,6 +111,16 @@ internal fun lowerQuadraticSource(
                 }
                 hardExtensions += LinearSourceExtension.Extremum(definition.result, operands, null, definition.maximum)
             }
+        }
+    }
+    val argumentsByImage = HashMap<Int, Int>()
+    for (definition in exponentials) {
+        stop.charge(1L)
+        if (stop()) return null
+        val first = argumentsByImage.getOrPut(definition.result) { definition.argument }
+        if (first != definition.argument) {
+            // Equal exponential images imply equal arguments even when the image is below the float range.
+            link(definition.argument, listOf(LinearSourceTerm(first, SemanticRational.ONE)), SemanticRational.ZERO)
         }
     }
     val objectiveColumn = working.objective?.let { objective ->

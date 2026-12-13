@@ -59,7 +59,9 @@ internal fun checkLinearSourceRecession(
             is SourceEuclideanNorm -> function.permitsRecession(direction, tolerance, stop)
             is SourcePolynomialFunction -> function.permitsRecession(values, direction, tolerance, stop)
             is SourceRationalPower -> function.permitsRecession(values, direction, tolerance, stop)
-            is SourceExponentialFunction -> direction[function.input].isZero && direction[function.result].isZero
+            is SourceExponentialFunction ->
+                direction[function.result].isZero &&
+                    (function.base == BigFraction.ONE || direction[function.input].isZero)
             is SourceLogarithmFunction -> direction[function.input].isZero && direction[function.result].isZero
         }
         if (!permits) return false
