@@ -1,5 +1,6 @@
 package com.eignex.klause.ir
 
+import com.eignex.klause.arithmetic.transcendental.CircularFunction
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
 
@@ -20,7 +21,8 @@ class QuadraticSourceProblem internal constructor(
         it is QuadraticSourceDefinition.PrincipalRoot && it.result < linearized.variableValues.size
     }
     internal val hasSourceAnalyticFunction = this.definitions.any {
-        (it is QuadraticSourceDefinition.Exponential || it is QuadraticSourceDefinition.Logarithm) &&
+        (it is QuadraticSourceDefinition.Exponential || it is QuadraticSourceDefinition.Logarithm ||
+            it is QuadraticSourceDefinition.Circular) &&
             it.result < linearized.variableValues.size
     }
 
@@ -86,6 +88,15 @@ internal class SourceLogisticFunction(
     override val base: BigFraction? get() = null
 }
 
+internal class SourceCircularFunction(
+    override val input: Int,
+    override val result: Int,
+    override val expected: Int,
+    val function: CircularFunction,
+) : SourceAnalyticFunction {
+    override val base: BigFraction? get() = null
+}
+
 internal sealed interface QuadraticSourceDefinition {
     val result: Int
 
@@ -98,6 +109,9 @@ internal sealed interface QuadraticSourceDefinition {
     data class Exponential(val argument: Int, override val result: Int) : QuadraticSourceDefinition
 
     data class Logarithm(val argument: Int, override val result: Int) : QuadraticSourceDefinition
+
+    data class Circular(val function: CircularFunction, val argument: Int, override val result: Int) :
+        QuadraticSourceDefinition
 
     data class Selection(
         val condition: LinearSourceExtension.Logical,

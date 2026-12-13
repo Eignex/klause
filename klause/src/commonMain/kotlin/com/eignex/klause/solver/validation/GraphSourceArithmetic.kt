@@ -9,6 +9,8 @@ import com.eignex.klause.arithmetic.real.ExactRealExpression
 import com.eignex.klause.arithmetic.real.ExactRealFunction
 import com.eignex.klause.arithmetic.real.ExactRealValue
 import com.eignex.klause.arithmetic.real.RealCertificationUnavailable
+import com.eignex.klause.arithmetic.real.RealDomainInvalid
+import com.eignex.klause.arithmetic.transcendental.CircularFunction
 import com.eignex.klause.arithmetic.transcendental.RationalEnclosure
 import com.eignex.klause.arithmetic.transcendental.TranscendentalArithmetic
 import com.eignex.klause.util.ExecutionControl
@@ -57,6 +59,19 @@ internal class GraphSourceArithmetic(private val stop: ExecutionControl) {
     fun exponential(argument: ExactRealValue): ExactRealValue = symbolic.function(ExactRealFunction.EXP, argument)
 
     fun logarithm(argument: ExactRealValue): ExactRealValue = symbolic.function(ExactRealFunction.LOG, argument)
+
+    fun circular(function: CircularFunction, argument: ExactRealValue): ExactRealValue = when (function) {
+        CircularFunction.SIN -> symbolic.function(ExactRealFunction.SIN, argument)
+        CircularFunction.COS -> symbolic.function(ExactRealFunction.COS, argument)
+        CircularFunction.ASIN -> symbolic.function(ExactRealFunction.ASIN, argument)
+        CircularFunction.ACOS -> symbolic.function(ExactRealFunction.ACOS, argument)
+        CircularFunction.ATAN -> symbolic.function(ExactRealFunction.ATAN, argument)
+        CircularFunction.TAN -> {
+            val cosine = symbolic.function(ExactRealFunction.COS, argument)
+            if (sign(cosine) == 0) throw RealDomainInvalid()
+            multiply(symbolic.function(ExactRealFunction.SIN, argument), reciprocal(cosine))
+        }
+    }
 
     fun principalRoot(value: ExactRealValue): ExactRealValue? {
         val algebraicValue = value.algebraic

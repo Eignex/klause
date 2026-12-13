@@ -5,6 +5,7 @@ import com.eignex.klause.arithmetic.transcendental.RationalEnclosure
 import com.eignex.klause.ir.LinearSourceProblem
 import com.eignex.klause.ir.QuadraticSourceProblem
 import com.eignex.klause.ir.SemanticRational
+import com.eignex.klause.ir.SourceCircularFunction
 import com.eignex.klause.ir.SourceEuclideanNorm
 import com.eignex.klause.ir.SourceExponentialFunction
 import com.eignex.klause.ir.SourceLogarithmFunction
@@ -164,6 +165,10 @@ internal fun checkLinearSourceWitness(
             is SourcePolynomialFunction -> function.valueBounds(values, stop)
             is SourceExponentialFunction -> function.valueBounds(values, stop)
             is SourceLogisticFunction -> function.valueBounds(values, stop)
+            is SourceCircularFunction -> {
+                val precision = slack(absolute, BigFraction.ZERO, values[function.result].magnitude())
+                function.circularValueBounds(values[function.input], precision, stop)
+            }
             is SourceLogarithmFunction -> {
                 val argument = values[function.input]
                 if (argument.signum() <= 0) return reject()

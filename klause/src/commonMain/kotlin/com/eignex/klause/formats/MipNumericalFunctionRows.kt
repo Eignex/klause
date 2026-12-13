@@ -3,6 +3,7 @@ package com.eignex.klause.formats
 import com.eignex.klause.ir.LinearSourceRow
 import com.eignex.klause.ir.LinearSourceTerm
 import com.eignex.klause.ir.SemanticRational
+import com.eignex.klause.ir.SourceCircularFunction
 import com.eignex.klause.ir.SourceEuclideanNorm
 import com.eignex.klause.ir.SourceExponentialFunction
 import com.eignex.klause.ir.SourceLogarithmFunction
@@ -32,6 +33,7 @@ internal fun QuadraticSourceBuilder.mipNumericalFunctionRows(
             ?: relation.exponential()?.let { exponentialRow(it) }
             ?: relation.logarithm()?.let { logarithmRow(it) }
             ?: relation.logistic()?.let { logisticRow(it) }
+            ?: relation.circular()?.let { circularRow(it) }
     }
     row ?: return null
 }
@@ -71,6 +73,13 @@ private fun QuadraticSourceBuilder.logisticRow(function: MipAnalyticFunction): M
     constrain(denominator, SemanticRational.ONE, SemanticRational.ofLong(2L))
     val expected = product(direct, reciprocal(denominator))
     return functionRow(SourceLogisticFunction(input, result, expected))
+}
+
+private fun QuadraticSourceBuilder.circularRow(function: MipCircularFunction): MipNumericalFunctionRow {
+    val input = requireNotNull(column(function.input))
+    val result = requireNotNull(column(function.result))
+    val expected = circular(function.function, input)
+    return functionRow(SourceCircularFunction(input, result, expected, function.function))
 }
 
 private fun QuadraticSourceBuilder.polynomialRow(

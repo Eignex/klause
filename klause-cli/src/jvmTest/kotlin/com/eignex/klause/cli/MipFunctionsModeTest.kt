@@ -11,6 +11,56 @@ import kotlin.test.assertTrue
 
 class MipFunctionsModeTest {
     @Test
+    fun `a numerical LP sine should reach an interior maximum`() {
+        val output = solveNumerical(
+            ".lp",
+            """
+            Maximize
+                y
+            Subject To
+            Bounds
+                -2 <= x <= 2
+                y free
+            General Constraints
+                y = SIN ( x )
+            End
+            """.trimIndent(),
+            "--param", "nra-work-limit=100000",
+        )
+
+        assertTrue("s OPTIMUM FOUND" in output.lines(), output)
+        val objective = output.lineSequence().last { it.startsWith("o ") }.substringAfter("o ").toDouble()
+        assertTrue(abs(objective - 1.0) < 0.0001, output)
+    }
+
+    @Test
+    fun `a numerical MPS tangent should retain its negative branch`() {
+        val output = solveNumerical(
+            ".mps",
+            """
+            NAME TANGENT
+            ROWS
+             N OBJ
+            COLUMNS
+             X OBJ 0
+             Y OBJ 1
+            BOUNDS
+             FX B X 2
+             FR B Y
+            GENCONS
+             TAN CURVE
+                X Y
+            ENDATA
+            """.trimIndent(),
+            "--param", "nra-work-limit=100000",
+        )
+
+        assertTrue("s OPTIMUM FOUND" in output.lines(), output)
+        val objective = output.lineSequence().last { it.startsWith("o ") }.substringAfter("o ").toDouble()
+        assertTrue(abs(objective - kotlin.math.tan(2.0)) < 0.0001, output)
+    }
+
+    @Test
     fun `a decreasing logarithm should bound the objective on an open positive argument band`() {
         val output = solveNumerical(
             ".lp",

@@ -31,7 +31,7 @@ internal fun lowerQuadraticSource(
     val needsRanges = source.functions.any { it is SourceRationalPower } || source.definitions.any {
         it is QuadraticSourceDefinition.Reciprocal || it is QuadraticSourceDefinition.PrincipalRoot ||
             it is QuadraticSourceDefinition.Extremum || it is QuadraticSourceDefinition.Selection ||
-            it is QuadraticSourceDefinition.Logarithm
+            it is QuadraticSourceDefinition.Logarithm || it is QuadraticSourceDefinition.Circular
     }
     val nonlinearRanges = if (needsRanges) QuadraticSourceRanges(columns) else null
     fun realColumn(): Int {
@@ -65,6 +65,7 @@ internal fun lowerQuadraticSource(
     }
     val products = ArrayList<QuadraticSourceDefinition.Product>()
     val exponentials = ArrayList<QuadraticSourceDefinition.Exponential>()
+    val circulars = ArrayList<QuadraticSourceDefinition.Circular>()
     val hardExtensions = ArrayList<LinearSourceExtension>()
     for (definition in source.definitions) {
         stop.charge(1L)
@@ -96,6 +97,10 @@ internal fun lowerQuadraticSource(
 
             is QuadraticSourceDefinition.Logarithm -> exponentials += QuadraticSourceDefinition.Exponential(
                 definition.result, realOperand(definition.argument),
+            )
+
+            is QuadraticSourceDefinition.Circular -> circulars += definition.copy(
+                argument = realOperand(definition.argument),
             )
 
             is QuadraticSourceDefinition.Selection -> {
@@ -152,7 +157,8 @@ internal fun lowerQuadraticSource(
     val model = view.model.withFactors(view.model.factors.toList() + factors)
     return LinearSourceView(view.source, model, objective, view.columns, view.sourceIntegerCoordinates,
         view.sourceRealCoordinates, view.exact, view.constraintsExact, BigFraction.ONE, model.numFactors,
-        exponentials.map { it.copy(argument = real(it.argument), result = real(it.result)) })
+        exponentials.map { it.copy(argument = real(it.argument), result = real(it.result)) },
+        circulars.map { it.copy(argument = real(it.argument), result = real(it.result)) })
 }
 
 private val NEGATIVE_ONE = SemanticRational.ofLong(-1L)

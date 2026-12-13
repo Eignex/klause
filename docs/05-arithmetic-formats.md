@@ -65,8 +65,8 @@ outer slopes explicitly and admits steps at its outer breakpoints.
 Each finite segment endpoint uses tolerance scaled by its magnitude. The graph
 value uses the same absolute or relative band as an extremum.
 
-Numerical polynomial functions, fixed rational powers, Euclidean norms, exponential
-and logarithmic functions use the shared spatial completion. The result tolerance
+Numerical polynomial functions, fixed rational powers, Euclidean norms, exponential,
+logarithmic and trigonometric functions use the shared spatial completion. The result tolerance
 compares the declared result with the evaluated function. Fractional powers
 impose a nonnegative base and link the principal value through hard product
 relations. Negative powers add a reciprocal link that excludes zero. Dyadic
@@ -91,6 +91,9 @@ a constant exponential and is outside the logarithm's base domain.
 The logistic graph normalizes two nonpositive exponentials. Its denominator
 is at least one, and its tolerance applies in the original result units.
 The operand's declaration also bounds its monotone image.
+Sine and cosine account for extrema inside the argument interval. A tangent
+interval that can cross a pole leaves its image open. Point checks apply the
+function's tolerance in the original result units.
 Exact general functions, including Euclidean norms, use the
 [real-function theory](19-nonlinear-arithmetic.md#transcendental-real-arithmetic).
 The shared function source retains the ordinary LP or MPS factor view.
@@ -208,6 +211,8 @@ Numerical inverse hyperbolic sine and cosine scale their principal square
 roots to keep the radicands finite, and cosine includes the endpoint one.
 Inverse hyperbolic tangent requires both logarithm arguments to be positive.
 An inactive domain predicate is free.
+Circular functions use shared spatial image links. Inverse sine and cosine
+retain their closed unit argument domain under the same evaluation guards.
 Other analytic functions and partial domains require zero feasibility tolerance.
 Unsupported operations and suffixes are input errors.
 

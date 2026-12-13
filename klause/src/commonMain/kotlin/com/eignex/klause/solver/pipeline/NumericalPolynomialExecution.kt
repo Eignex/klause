@@ -4,11 +4,14 @@ import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
 import com.eignex.klause.arithmetic.polynomial.PolynomialInterrupted
 import com.eignex.klause.arithmetic.polynomial.PolynomialLimits
 import com.eignex.klause.arithmetic.polynomial.PolynomialResourceLimit
+import com.eignex.klause.arithmetic.transcendental.approximate
+import com.eignex.klause.arithmetic.transcendental.inverseNear
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.CpSatisfactionTraversal
 import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.backtrack.SearchOutcome
 import com.eignex.klause.ir.OptimalityTolerance
+import com.eignex.klause.ir.SourceCircularFunction
 import com.eignex.klause.ir.SourceExponentialFunction
 import com.eignex.klause.ir.SourceLogarithmFunction
 import com.eignex.klause.ir.SourceLogisticFunction
@@ -119,7 +122,8 @@ private class NumericalPolynomialExecution(
         val spatial = NumericalPolynomialSearch(model.service, arithmetic, stop,
             sink.lp.certificationObserver(LpRoute.STANDALONE), ::enterNode,
             remainingWork = { params.maximumWork?.let { (it - native.work).coerceAtLeast(0L) } },
-            exponentials = quadraticSource?.view?.exponentialCoordinates.orEmpty())
+            exponentials = quadraticSource?.view?.exponentialCoordinates.orEmpty(),
+            circulars = quadraticSource?.view?.circularCoordinates.orEmpty())
         var complete = true
         try {
             CpSatisfactionTraversal(baked, backtrack, sink, context).use { traversal ->
@@ -231,6 +235,7 @@ private class NumericalPolynomialExecution(
             if (stop()) return null
             val target = source.view.columns[if (inverse) function.input else function.result]
             if (!Term.isReal(target)) continue
+            val id = Term.realVar(target)
             val pinned = source.view.columns[if (inverse) function.result else function.input]
             val value = if (Term.isReal(pinned)) sample.approximateRealValue(Term.realVar(pinned))
             else sample.intValue(Term.intVar(pinned)).toDouble()
@@ -254,8 +259,9 @@ private class NumericalPolynomialExecution(
                     val decay = exp(-abs(value))
                     (if (value < 0.0) decay else 1.0) / (1.0 + decay)
                 }
+                is SourceCircularFunction -> if (inverse) function.function.inverseNear(value, reals[id])
+                else function.function.approximate(value)
             }
-            val id = Term.realVar(target)
             if (!proposed.isFinite()) continue
             val halfSlack = absoluteFeasibility * 0.5
             val candidate = if (inverse) proposed else reals[id].coerceIn(proposed - halfSlack, proposed + halfSlack)

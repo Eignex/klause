@@ -16,7 +16,7 @@ internal fun Exponential.appendEnvelope(
 ) {
     val imageBox = bounds[result]
     if (imageBox.upper <= 0.0) {
-        rows += EXPONENTIAL_DOMAIN_CONFLICT
+        rows += NUMERICAL_DOMAIN_CONFLICT
         return
     }
     val argumentBox = bounds[argument].intersect(NumericalEnvelopeInterval(
@@ -24,7 +24,7 @@ internal fun Exponential.appendEnvelope(
         numericalLogarithmEndpoint(imageBox.upper, upper = true, step) ?: Double.POSITIVE_INFINITY,
     ))
     if (argumentBox.lower > argumentBox.upper) {
-        rows += EXPONENTIAL_DOMAIN_CONFLICT
+        rows += NUMERICAL_DOMAIN_CONFLICT
         return
     }
     bounds[argument] = argumentBox
@@ -63,8 +63,6 @@ internal fun Exponential.refineExponential(point: DoubleArray, step: () -> Unit)
     val row = exponentialTangent(at, numericalExponential(at, step).lower) ?: return null
     return row.takeIf { it.coefficients[0] * at - point[result] > it.rhs }
 }
-
-internal val EXPONENTIAL_DOMAIN_CONFLICT = NumericalEnvelopeRow(intArrayOf(), doubleArrayOf(), Relation.GE, 1.0)
 
 private fun Exponential.exponentialTangent(at: Double, slope: Double): NumericalEnvelopeRow? {
     if (slope == 0.0) return null

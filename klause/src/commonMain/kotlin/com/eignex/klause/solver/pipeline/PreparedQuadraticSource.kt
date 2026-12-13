@@ -38,10 +38,11 @@ internal fun prepareNumericalQuadraticSource(
     val hasConstantExponential = quadratic.functions.any {
         it is SourceExponentialFunction && it.base == BigFraction.ONE
     }
+    val hasSpatialFunctions = view.exponentialCoordinates.isNotEmpty() || view.circularCoordinates.isNotEmpty()
     val prepared = PreparedLinearSource(view, objective, claimsCoverTolerance = false,
         acceptedObjectiveBound = null, quadratic = quadratic, functionReals = functionReals,
         workingToleranceDeclarations = bands.variableValues.takeIf {
-            quadratic.hasSourceRoot || view.exponentialCoordinates.isNotEmpty() || hasConstantExponential
+            quadratic.hasSourceRoot || hasSpatialFunctions || hasConstantExponential
         })
     val hasRealLogic = quadratic.definitions.any { it is QuadraticSourceDefinition.Selection } ||
         source.extensions.any { extension ->
@@ -59,7 +60,7 @@ internal fun prepareNumericalQuadraticSource(
         request.boundCancellation or stop, stop,
         onLpStats = onLpStats, routePureRealToTheory = hasRealLogic || hasConstantExponential, numericalLp = true,
         routeLinearToTheory = hasRealLogic || hasConstantExponential,
-        spatialSource = quadratic.takeIf { view.exponentialCoordinates.isNotEmpty() },
+        spatialSource = quadratic.takeIf { hasSpatialFunctions },
     )
     if (stop()) return interrupted()
     if (hasRealLogic && route is SourceProblemRoute.Finite &&

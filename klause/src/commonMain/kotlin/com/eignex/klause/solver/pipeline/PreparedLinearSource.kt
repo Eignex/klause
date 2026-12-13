@@ -184,7 +184,7 @@ internal fun LinearSourceView.retainOriginalSource(
         if (hasPrivateColumns) columns.copyOf(count) else columns,
         if (hasPrivateColumns) sourceIntegerCoordinates.take(integerCount) else sourceIntegerCoordinates,
         if (hasPrivateColumns) sourceRealCoordinates.take(count - integerCount) else sourceRealCoordinates,
-        false, false, objectiveScale, constraintFactorCount, exponentialCoordinates,
+        false, false, objectiveScale, constraintFactorCount, exponentialCoordinates, circularCoordinates,
     )
 }
 

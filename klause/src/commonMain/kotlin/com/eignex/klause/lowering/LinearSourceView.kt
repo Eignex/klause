@@ -43,6 +43,7 @@ internal class LinearSourceView(
     val objectiveScale: BigFraction,
     val constraintFactorCount: Int,
     val exponentialCoordinates: List<QuadraticSourceDefinition.Exponential> = emptyList(),
+    val circularCoordinates: List<QuadraticSourceDefinition.Circular> = emptyList(),
 )
 
 // [negativeZeroBound] reports whether a zero bound of source column `index` was written as binary64 -0.0; its
