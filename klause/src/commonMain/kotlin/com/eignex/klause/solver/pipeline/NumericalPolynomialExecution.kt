@@ -185,10 +185,11 @@ private class NumericalPolynomialExecution(
                 val candidate = source.check(inward, stop) as? LinearSourceCheck.Accepted
                 if (candidate != null) return acceptSource(inward, candidate, source)
             }
-            val inverted = inverseExponentialCandidate(inward ?: sample, source)
-            if (inverted != null) {
-                val candidate = source.check(inverted, stop) as? LinearSourceCheck.Accepted
-                if (candidate != null) return acceptSource(inverted, candidate, source)
+            val guided = inverseExponentialCandidate(inward ?: sample, source)
+                ?: nominalExponentialCandidate(sample, source)
+            if (guided != null) {
+                val candidate = source.check(guided, stop) as? LinearSourceCheck.Accepted
+                if (candidate != null) return acceptSource(guided, candidate, source)
             }
             val centered = centerFunctionResults(leaf, point, source) ?: return false
             val centeredCheck = source.check(centered, stop) as? LinearSourceCheck.Accepted ?: return false
@@ -226,6 +227,26 @@ private class NumericalPolynomialExecution(
         return if (changed) sample.copy(reals = reals, exactReals = null) else null
     }
 
+    private fun nominalExponentialCandidate(sample: Sample, source: PreparedLinearSource): Sample? {
+        if (source.quadratic?.hasSourceExponential != true || stop()) return null
+        val reals = DoubleArray(sample.numRealVars, sample::approximateRealValue)
+        var changed = false
+        for ((column, reference) in source.view.columns.withIndex()) {
+            stop.charge(1L)
+            if (stop()) return null
+            if (!Term.isReal(reference)) continue
+            val variable = source.view.source.variableValues[column]
+            val bound = variable.lower ?: continue
+            if (bound != variable.upper) continue
+            val value = BigFraction.of(bound.numerator, bound.denominator).toDouble()
+            val id = Term.realVar(reference)
+            if (!value.isFinite() || value == reals[id]) continue
+            reals[id] = value
+            changed = true
+        }
+        return if (changed) sample.copy(reals = reals, exactReals = null) else null
+    }
+
     private fun centerFunctionResults(leaf: Sample, point: DoubleArray, source: PreparedLinearSource): Sample? {
         if (source.functionReals.isEmpty() || stop()) return null
         val reals = point.copyOf(model.source.numRealVars)
@@ -251,11 +272,11 @@ private class NumericalPolynomialExecution(
             val comparison = compareSourceWitnessObjectives(witness, previous, stop) ?: return false
             if (if (invocation.maximizeSourceObjective) comparison <= 0 else comparison >= 0) return false
         }
-        val algebraic = witness.algebraicObjective
+        val interval = witness.nonrationalObjectiveBounds
         val rational = witness.objective ?: BigFraction.ZERO
         val actual = if (invocation.maximizeSourceObjective) {
-            (algebraic?.lowerBound ?: rational).negated()
-        } else algebraic?.upperBound ?: rational
+            (interval?.lower ?: rational).negated()
+        } else interval?.upper ?: rational
         val rounded = actual.toDouble()
         val dyadic = BigFraction.ofDouble(rounded) ?: return false
         val upper = if (dyadic < actual) rounded.nextUp() else rounded
@@ -270,8 +291,7 @@ private class NumericalPolynomialExecution(
         value = upper
         if (objective != null) {
             val original = if (invocation.maximizeSourceObjective) actual.negated() else actual
-            val exact = checkedSourcePoint?.algebraicObjective?.let { SourceValue.Algebraic(it) }
-                ?: SourceValue.Rational(original)
+            val exact = checkedSourcePoint?.checkedObjective ?: SourceValue.Rational(original)
             publication.accepted(sample, exact)
         }
         return objective == null
@@ -308,20 +328,20 @@ private class NumericalPolynomialExecution(
                     nativeWorkScope = "numerical-polynomial"))
         }
         val goal = exactValue
-        val algebraic = checkedSourcePoint?.algebraicObjective
+        val nonrational = checkedSourcePoint?.nonrationalObjectiveBounds != null
         val gapBound = closedBound.takeIf { it < value }?.let { BigFraction.ofDouble(it) }
-        val algebraicBound = if (complete && algebraic != null) BigFraction.ofDouble(closedBound) else null
+        val nonrationalBound = if (complete && nonrational) BigFraction.ofDouble(closedBound) else null
         val result = when {
-            complete && point != null && goal != null && algebraic == null ->
+            complete && point != null && goal != null && !nonrational ->
                 OpenTheoryOptimum.Optimal(point, goal, stats, semantics = semantics, gapBound = gapBound)
             complete && point == null -> OpenTheoryOptimum.Infeasible(stats, semantics = semantics)
-            else -> OpenTheoryOptimum.Bounded(point, goal.takeIf { algebraic == null },
-                if (algebraicBound == null) reason else TerminationReason.SearchExhausted, stats,
+            else -> OpenTheoryOptimum.Bounded(point, goal.takeUnless { nonrational },
+                if (nonrationalBound == null) reason else TerminationReason.SearchExhausted, stats,
                 semantics = semantics)
         }
         return SourceExecutionResult.Linear(invocation, OpenTheoryExecution.Optimize(result).also {
             it.retainPublication(publication.latest)
-            it.numericalAlgebraicGapBound = algebraicBound
+            it.numericalNonrationalGapBound = nonrationalBound
         })
     }
 }

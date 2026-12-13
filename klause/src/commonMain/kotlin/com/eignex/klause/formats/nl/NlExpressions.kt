@@ -133,6 +133,7 @@ internal class NlExpressions(
         38 -> tangent(frame.values.single())
         39 -> squareRoot(frame.values.single().numberValue())
         42, 43 -> logarithm(frame.values.single().numberValue(), baseTen = frame.opcode == 42)
+        44 -> exponential(frame.values.single().numberValue())
         47, 50, 52 -> inverseHyperbolic(frame)
         51, 53 -> inverseCircular(frame)
         64 -> piecewise(frame)
@@ -157,7 +158,6 @@ internal class NlExpressions(
             }
 
             41 -> function(TranscendentalFunction.SIN, number(0))
-            44 -> function(TranscendentalFunction.EXP, number(0))
             46 -> function(TranscendentalFunction.COS, number(0))
             49 -> function(TranscendentalFunction.ATAN, number(0))
             82 -> power(number(0), 2)
@@ -320,6 +320,17 @@ internal class NlExpressions(
             return NlExpressionValue.Number(root, and(listOf(operand.domain, rootDomain)))
         }
         return NlExpressionValue.Number(root, and(listOf(operand.domain, sign, link)))
+    }
+
+    private fun exponential(operand: NlExpressionValue.Number): NlExpressionValue.Number {
+        val argument = operand.expression
+        if (exact) {
+            return NlExpressionValue.Number(function(TranscendentalFunction.EXP, argument), operand.domain)
+        }
+        val result = functions.auxiliaryReal()
+        val link = relation(result, PolynomialRelation.GT, ZERO)
+        numericalDefinitions[link] = NlNumericalDefinition.Exponential(result.id.index, argument)
+        return NlExpressionValue.Number(result, and(listOf(operand.domain, link)))
     }
 
     private fun tangent(operand: LocatedValue): NlExpressionValue.Number {

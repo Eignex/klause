@@ -19,6 +19,9 @@ class QuadraticSourceProblem internal constructor(
     internal val hasSourceRoot = this.definitions.any {
         it is QuadraticSourceDefinition.PrincipalRoot && it.result < linearized.variableValues.size
     }
+    internal val hasSourceExponential = this.definitions.any {
+        it is QuadraticSourceDefinition.Exponential && it.result < linearized.variableValues.size
+    }
 
     override val semantics: EffectiveSourceSemantics get() = affine.semantics
 

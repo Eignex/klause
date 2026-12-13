@@ -1,11 +1,12 @@
 package com.eignex.klause.solver.validation
 
-import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
-import com.eignex.klause.arithmetic.polynomial.AlgebraicReal
-import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
 import com.eignex.klause.arithmetic.polynomial.PolynomialInterrupted
 import com.eignex.klause.arithmetic.polynomial.PolynomialResourceLimit
-import com.eignex.klause.arithmetic.polynomial.narrowToNearestDoubles
+import com.eignex.klause.arithmetic.real.ExactRealValue
+import com.eignex.klause.arithmetic.real.RealCertificationUnavailable
+import com.eignex.klause.arithmetic.real.RealDomainInvalid
+import com.eignex.klause.arithmetic.transcendental.TranscendentalInterrupted
+import com.eignex.klause.arithmetic.transcendental.TranscendentalResourceLimit
 import com.eignex.klause.ir.LinearSourceExtension
 import com.eignex.klause.ir.LinearSourceTerm
 import com.eignex.klause.ir.QuadraticSourceDefinition
@@ -23,44 +24,61 @@ internal fun compareSourceWitnessObjectives(
     val first = point.objective
     val second = old.objective
     if (first != null && second != null) first.compareTo(second) else {
-        val arithmetic = AlgebraicArithmetic(PolynomialArithmetic(stop))
-        val a = point.algebraicObjective ?: first?.let(arithmetic::rational)
-        val b = old.algebraicObjective ?: second?.let(arithmetic::rational)
+        val arithmetic = GraphSourceArithmetic(stop)
+        val a = point.symbolicObjective?.value ?: point.algebraicObjective?.let(arithmetic::scalar)
+            ?: first?.let(arithmetic::rational)
+        val b = old.symbolicObjective?.value ?: old.algebraicObjective?.let(arithmetic::scalar)
+            ?: second?.let(arithmetic::rational)
         if (a == null || b == null) null else arithmetic.compare(a, b)
     }
 } catch (_: PolynomialInterrupted) {
     null
 } catch (_: PolynomialResourceLimit) {
     null
+} catch (_: TranscendentalInterrupted) {
+    null
+} catch (_: TranscendentalResourceLimit) {
+    null
+} catch (_: RealCertificationUnavailable) {
+    null
 }
 
-internal fun checkAlgebraicSourceWitness(
+internal fun checkNonlinearSourceWitness(
     source: QuadraticSourceProblem,
     originals: List<BigFraction>,
     stop: ExecutionControl,
 ): LinearSourceCheck = try {
-    AlgebraicSourcePoint(source, originals, stop).check()
+    NonlinearSourcePoint(source, originals, stop).check()
 } catch (_: PolynomialInterrupted) {
     LinearSourceCheck.Declined
 } catch (_: PolynomialResourceLimit) {
     LinearSourceCheck.Declined
+} catch (_: TranscendentalInterrupted) {
+    LinearSourceCheck.Declined
+} catch (_: TranscendentalResourceLimit) {
+    LinearSourceCheck.Declined
+} catch (_: RealCertificationUnavailable) {
+    LinearSourceCheck.Declined
+} catch (_: RealDomainInvalid) {
+    LinearSourceCheck.Rejected
 }
 
 // Numerical search supplies the original coordinates. This evaluator only checks that point against its source.
-private class AlgebraicSourcePoint(
+private class NonlinearSourcePoint(
     private val quadratic: QuadraticSourceProblem,
     private val originals: List<BigFraction>,
     private val stop: ExecutionControl,
 ) {
     private val source = quadratic.linearized
-    private val arithmetic = AlgebraicArithmetic(PolynomialArithmetic(stop))
+    private val arithmetic = GraphSourceArithmetic(stop)
     private val coordinates = originals.mapTo(ArrayList(originals.size), arithmetic::rational)
     private val zero = arithmetic.rational(BigFraction.ZERO)
     private val one = arithmetic.rational(BigFraction.ONE)
     private val tolerance = checkNotNull(source.semantics.effective.feasibilityTolerance)
-    private val absolute = arithmetic.rational(tolerance.absolute.fraction())
+    private val absoluteFraction = tolerance.absolute.fraction()
+    private val absolute = arithmetic.rational(absoluteFraction)
     private val relative = arithmetic.rational(tolerance.relative.fraction())
-    private var violation = zero
+    private var violation = BigFraction.ZERO
 
     fun check(): LinearSourceCheck {
         buildGraph()?.let { return it }
@@ -72,7 +90,7 @@ private class AlgebraicSourcePoint(
             if (id in source.binaryColumns && base != BigFraction.ZERO && base != BigFraction.ONE) {
                 return LinearSourceCheck.Rejected
             }
-            if (!checkBand(coordinates[id], variable.lower, variable.upper, zero, absolute)) {
+            if (checkBand(coordinates[id], variable.lower, variable.upper, zero, absolute) == null) {
                 return LinearSourceCheck.Rejected
             }
         }
@@ -88,12 +106,12 @@ private class AlgebraicSourcePoint(
             for (term in row.termValues) {
                 val part = termValue(term)
                 value = arithmetic.add(value, part)
-                magnitude = arithmetic.add(magnitude, absoluteValue(part))
+                magnitude = arithmetic.add(magnitude, magnitudeLower(part))
             }
             val exponent = scale.exponent(id)
-            val slack = arithmetic.rational(scale.absoluteSlack(tolerance.absolute.fraction(), exponent))
-            if (!checkBand(value, row.lower, row.upper, magnitude, slack)) return LinearSourceCheck.Rejected
-            if (arithmetic.compare(miss(value, row.lower, row.upper), absolute) > 0) scaledRows[id] = exponent
+            val slack = arithmetic.rational(scale.absoluteSlack(absoluteFraction, exponent))
+            val missed = checkBand(value, row.lower, row.upper, magnitude, slack) ?: return LinearSourceCheck.Rejected
+            if (missed > absoluteFraction) scaledRows[id] = exponent
         }
         for (extension in source.extensions) {
             if (stop()) return LinearSourceCheck.Declined
@@ -109,14 +127,15 @@ private class AlgebraicSourcePoint(
                 else -> return LinearSourceCheck.Declined
             }
         }
-        val cost = source.objective?.let {
-            narrowToNearestDoubles(listOf(affine(it.termValues, it.constant.fraction())), stop).single()
+        val cost = source.objective?.let { affine(it.termValues, it.constant.fraction()) }
+        val algebraic = cost?.let(arithmetic::narrow)
+        val symbolic = cost?.takeIf { it.algebraic == null }?.let {
+            CheckedSymbolicObjective(it, arithmetic.bounds(it))
         }
         if (stop()) return LinearSourceCheck.Declined
-        val exact = arithmetic.sign(violation) == 0
         return LinearSourceCheck.Accepted(LinearSourceWitness(
-            quadratic.affine, originals, cost?.rational, exact, if (exact) BigFraction.ZERO else violation.upperBound,
-            scaledRows, quadratic, cost?.takeIf { it.rational == null },
+            quadratic.affine, originals, algebraic?.rational, violation.isZero, violation,
+            scaledRows, quadratic, algebraic?.takeIf { it.rational == null }, symbolic,
         ))
     }
 
@@ -131,7 +150,8 @@ private class AlgebraicSourcePoint(
                 is QuadraticSourceDefinition.Affine -> affine(definition.terms, definition.constant.fraction())
                 is QuadraticSourceDefinition.PrincipalRoot ->
                     arithmetic.principalRoot(coordinates[definition.radicand]) ?: return LinearSourceCheck.Rejected
-                is QuadraticSourceDefinition.Exponential -> return LinearSourceCheck.Declined
+                is QuadraticSourceDefinition.Exponential ->
+                    arithmetic.exponential(coordinates[definition.argument])
                 is QuadraticSourceDefinition.Reciprocal -> {
                     val argument = coordinates[definition.argument]
                     if (arithmetic.sign(argument) == 0) return LinearSourceCheck.Rejected
@@ -155,78 +175,111 @@ private class AlgebraicSourcePoint(
     private fun predicate(extension: LinearSourceExtension.Logical): Boolean? = extension.predicateValue(
         stop::invoke,
         comparison = { node, _ ->
-            node.relation.holds(arithmetic.sign(affine(node.difference.terms, node.difference.constant)))
+            val difference = affine(node.difference.terms, node.difference.constant)
+            arithmetic.compareOrNull(difference, zero)?.let(node.relation::holds)
         },
-        distinct = { node, _ ->
+        distinct = { node, _ -> try {
             val ordered = node.operands.map { affine(it.terms, it.constant) }
                 .sortedWith(Comparator(arithmetic::compare))
             ordered.indices.drop(1).all { arithmetic.compare(ordered[it - 1], ordered[it]) != 0 }
-        },
+        } catch (_: RealCertificationUnavailable) {
+            null
+        } },
     )
 
-    private fun termValue(term: LinearSourceTerm): AlgebraicReal =
+    private fun termValue(term: LinearSourceTerm): ExactRealValue =
         arithmetic.multiply(arithmetic.rational(term.coefficient.fraction()), coordinates[term.column])
 
-    private fun affine(terms: List<LinearSourceTerm>, constant: BigFraction): AlgebraicReal =
+    private fun affine(terms: List<LinearSourceTerm>, constant: BigFraction): ExactRealValue =
         terms.fold(arithmetic.rational(constant)) { value, term -> arithmetic.add(value, termValue(term)) }
 
     private fun checkBand(
-        value: AlgebraicReal,
+        value: ExactRealValue,
         lower: SemanticRational?,
         upper: SemanticRational?,
-        magnitude: AlgebraicReal,
-        floor: AlgebraicReal,
-    ): Boolean {
+        magnitude: ExactRealValue,
+        floor: ExactRealValue,
+    ): BigFraction? {
         val lowerBound = lower?.let { arithmetic.rational(it.fraction()) }
         val upperBound = upper?.let { arithmetic.rational(it.fraction()) }
-        if (lowerBound != null && arithmetic.compare(arithmetic.subtract(lowerBound, value),
-                slack(lowerBound, magnitude, floor)) > 0
-        ) return false
-        if (upperBound != null && arithmetic.compare(arithmetic.subtract(value, upperBound),
-                slack(upperBound, magnitude, floor)) > 0
-        ) return false
-        violation = maximum(violation, miss(value, lower, upper))
-        return true
+        val lowMiss = lowerBound?.let {
+            checkedMiss(arithmetic.subtract(it, value), slack(it, magnitude, floor)) ?: return null
+        } ?: BigFraction.ZERO
+        val highMiss = upperBound?.let {
+            checkedMiss(arithmetic.subtract(value, it), slack(it, magnitude, floor)) ?: return null
+        } ?: BigFraction.ZERO
+        val missed = maximum(lowMiss, highMiss)
+        violation = maximum(violation, missed)
+        return missed
     }
 
-    private fun miss(value: AlgebraicReal, lower: SemanticRational?, upper: SemanticRational?): AlgebraicReal {
-        val lo = lower?.let { arithmetic.subtract(arithmetic.rational(it.fraction()), value) } ?: zero
-        val hi = upper?.let { arithmetic.subtract(value, arithmetic.rational(it.fraction())) } ?: zero
-        return maximum(zero, maximum(lo, hi))
+    private fun checkedMiss(value: ExactRealValue, allowance: ExactRealValue): BigFraction? {
+        if (arithmetic.compare(value, allowance) > 0) return null
+        return nonnegativeUpper(value, arithmetic.bounds(allowance).upper)
     }
 
-    private fun slack(bound: AlgebraicReal, magnitude: AlgebraicReal, floor: AlgebraicReal): AlgebraicReal =
-        maximum(floor, arithmetic.multiply(relative, maximum(absoluteValue(bound), magnitude)))
+    private fun slack(bound: ExactRealValue, magnitude: ExactRealValue, floor: ExactRealValue): ExactRealValue = try {
+        val allowed = maximumLower(floor, arithmetic.multiply(relative, maximumLower(magnitudeLower(bound), magnitude)))
+        // A checked allowance has a finite upper bound even when a tighter residual enclosure declines.
+        if (allowed.algebraic != null) allowed
+        else arithmetic.rational(maximum(arithmetic.bounds(floor).lower, arithmetic.bounds(allowed).lower))
+    } catch (_: RealCertificationUnavailable) {
+        floor
+    }
 
     private fun complementarity(extension: LinearSourceExtension.Complementarity): Boolean {
         val activity = coordinates[extension.body]
         val point = coordinates[extension.column]
-        var best: AlgebraicReal? = null
-        fun admit(bound: AlgebraicReal, endpoint: AlgebraicReal, signMiss: AlgebraicReal) {
-            if (arithmetic.compare(endpoint, slack(bound, zero, absolute)) > 0 ||
-                (arithmetic.compare(signMiss, absolute) > 0 && arithmetic.compare(relative, one) < 0)
-            ) return
-            val miss = maximum(endpoint, signMiss)
-            if (best?.let { arithmetic.compare(miss, it) < 0 } != false) best = miss
+        val belowUnitRelative = arithmetic.compare(relative, one) < 0
+        var best: BigFraction? = null
+        fun admit(bound: ExactRealValue, endpoint: ExactRealValue, vararg signMisses: ExactRealValue) {
+            val endpointMiss = checkedMiss(endpoint, slack(bound, zero, absolute)) ?: return
+            if (belowUnitRelative && signMisses.any { (arithmetic.compareOrNull(it, absolute) ?: 1) > 0 }) return
+            val signCap = absoluteFraction.takeIf { belowUnitRelative }
+            val miss = signMisses.fold(endpointMiss) { upper, sign ->
+                maximum(upper, nonnegativeUpper(sign, signCap))
+            }
+            if (best?.let { miss < it } != false) best = miss
         }
-        admit(zero, zero, absoluteValue(activity))
+        admit(zero, zero, activity, arithmetic.negate(activity))
         extension.lower?.let {
             val bound = arithmetic.rational(it.fraction())
-            admit(bound, maximum(zero, arithmetic.subtract(point, bound)), maximum(zero, arithmetic.negate(activity)))
+            admit(bound, arithmetic.subtract(point, bound), arithmetic.negate(activity))
         }
         extension.upper?.let {
             val bound = arithmetic.rational(it.fraction())
-            admit(bound, maximum(zero, arithmetic.subtract(bound, point)), maximum(zero, activity))
+            admit(bound, arithmetic.subtract(bound, point), activity)
         }
         violation = maximum(violation, best ?: return false)
         return true
     }
 
-    private fun maximum(left: AlgebraicReal, right: AlgebraicReal): AlgebraicReal =
-        if (arithmetic.compare(left, right) >= 0) left else right
+    private fun maximum(left: BigFraction, right: BigFraction): BigFraction = if (left >= right) left else right
 
-    private fun absoluteValue(value: AlgebraicReal): AlgebraicReal =
-        if (arithmetic.sign(value) < 0) arithmetic.negate(value) else value
+    private fun maximumLower(left: ExactRealValue, right: ExactRealValue): ExactRealValue {
+        val order = arithmetic.compareOrNull(left, right)
+        if (order != null) return if (order >= 0) left else right
+        return arithmetic.rational(maximum(arithmetic.bounds(left).lower, arithmetic.bounds(right).lower))
+    }
+
+    private fun nonnegativeUpper(value: ExactRealValue, cap: BigFraction?): BigFraction {
+        if (value.algebraic != null && arithmetic.sign(value) <= 0) return BigFraction.ZERO
+        val upper = try {
+            maximum(BigFraction.ZERO, arithmetic.bounds(value).upper)
+        } catch (failure: RealCertificationUnavailable) {
+            return cap ?: throw failure
+        } catch (failure: TranscendentalResourceLimit) {
+            return cap ?: throw failure
+        }
+        return if (cap != null && cap < upper) cap else upper
+    }
+
+    private fun magnitudeLower(value: ExactRealValue): ExactRealValue {
+        val sign = arithmetic.compareOrNull(value, zero)
+        if (sign != null) return if (sign < 0) arithmetic.negate(value) else value
+        val bounds = arithmetic.bounds(value)
+        return arithmetic.rational(maximum(BigFraction.ZERO, maximum(bounds.lower, bounds.upper.negated())))
+    }
 }
 
 private fun SemanticRational.fraction(): BigFraction = BigFraction.of(numerator, denominator)

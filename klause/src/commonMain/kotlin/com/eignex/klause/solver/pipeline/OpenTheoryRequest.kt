@@ -149,7 +149,7 @@ sealed interface OpenTheoryExecution {
         private var retainedPublication: SourceIncumbentPublication? = null
         internal var terminalValueMinimized: Boolean = false
         internal var numericalRecessionDirection: List<BigFraction>? = null
-        internal var numericalAlgebraicGapBound: BigFraction? = null
+        internal var numericalNonrationalGapBound: BigFraction? = null
 
         /** Latest accepted source point and exact value, separate from a terminal's private witness. */
         val acceptedIncumbent: SourceIncumbentPublication? get() = retainedPublication
@@ -162,7 +162,7 @@ sealed interface OpenTheoryExecution {
             retainPublication(source.acceptedIncumbent)
             terminalValueMinimized = source.terminalValueMinimized
             numericalRecessionDirection = source.numericalRecessionDirection
-            numericalAlgebraicGapBound = source.numericalAlgebraicGapBound
+            numericalNonrationalGapBound = source.numericalNonrationalGapBound
         }
     }
 }

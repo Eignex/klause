@@ -171,7 +171,7 @@ Binary floating-point values retain their encoded precision in either byte order
 The `z` and `h` encodings use 16-bit operation codes. The `h` reader checks its
 64-bit coordinate indices and dimensions against the model's representable range.
 With a positive feasibility tolerance, polynomial expressions, quotients,
-principal square roots, extrema, complementarity and common definitions use
+principal square roots, the natural exponential, extrema, complementarity and common definitions use
 shared quadratic lifting and float LP decisions. An evaluated quotient
 introduces a hard reciprocal relation that excludes a zero divisor. Minimum,
 maximum, absolute value and
@@ -188,7 +188,9 @@ selects its original divisor only under the operand's evaluation guard and uses 
 unit divisor outside it. A guarded square root selects the original radicand only
 when evaluated and uses zero elsewhere. The source checker evaluates the same
 guards, retains algebraic intermediates, and can report an algebraic objective.
-Analytic functions and other partial domains require zero feasibility tolerance.
+An exponential uses a hard image link and a guarded argument. Its source check
+can retain symbolic intermediates and report a symbolic objective.
+Other analytic functions and partial domains require zero feasibility tolerance.
 Unsupported operations and suffixes are input errors.
 
 ## Declared policy

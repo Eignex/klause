@@ -114,6 +114,14 @@ internal class NlNumericalPolynomialSource(
                             graph.principalRoot(selected)
                         }
 
+                        is NlNumericalDefinition.Exponential -> {
+                            val argument = lifting.coordinate(capture(definition.argument))
+                            val selected = definition.activeWhen?.let { guard ->
+                                select(scopedPredicate(guard), argument, zero)
+                            } ?: argument
+                            graph.exponential(selected)
+                        }
+
                         is NlNumericalDefinition.Extremum -> {
                             val operands = definition.operands.map { lifting.coordinate(capture(it)) }
                             graph.extremum(operands, definition.maximum)
@@ -227,6 +235,15 @@ internal sealed interface NlNumericalDefinition {
         override val activeWhen: NlEvaluationGuard? = null,
     ) : Partial {
         override val operands: List<PolynomialExpression> get() = listOf(radicand)
+        override fun guardedBy(guard: NlEvaluationGuard): Partial = copy(activeWhen = guard)
+    }
+
+    data class Exponential(
+        override val id: Int,
+        val argument: PolynomialExpression,
+        override val activeWhen: NlEvaluationGuard? = null,
+    ) : Partial {
+        override val operands: List<PolynomialExpression> get() = listOf(argument)
         override fun guardedBy(guard: NlEvaluationGuard): Partial = copy(activeWhen = guard)
     }
 
