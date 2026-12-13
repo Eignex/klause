@@ -4,6 +4,7 @@ import com.eignex.klause.ir.LinearSourceRow
 import com.eignex.klause.ir.LinearSourceTerm
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.SemanticRational
+import com.eignex.klause.ir.SourceCircularFunction
 import com.eignex.klause.ir.SourceEuclideanNorm
 import com.eignex.klause.ir.SourceExponentialFunction
 import com.eignex.klause.ir.SourceLogarithmFunction
@@ -63,7 +64,7 @@ internal fun checkLinearSourceRecession(
             is SourceExponentialFunction ->
                 direction[function.result].isZero &&
                     (function.base == BigFraction.ONE || direction[function.input].isZero)
-            is SourceLogarithmFunction, is SourceLogisticFunction ->
+            is SourceLogarithmFunction, is SourceLogisticFunction, is SourceCircularFunction ->
                 direction[function.input].isZero && direction[function.result].isZero
         }
         if (!permits) return false

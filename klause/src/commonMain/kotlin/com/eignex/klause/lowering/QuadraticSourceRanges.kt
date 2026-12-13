@@ -1,5 +1,6 @@
 package com.eignex.klause.lowering
 
+import com.eignex.klause.arithmetic.transcendental.circularImage
 import com.eignex.klause.arithmetic.transcendental.numericalExponential
 import com.eignex.klause.arithmetic.transcendental.numericalLogarithmEndpoint
 import com.eignex.klause.ir.LinearSourceVariable
@@ -58,6 +59,11 @@ internal class QuadraticSourceRanges(private val columns: List<LinearSourceVaria
             is QuadraticSourceDefinition.Exponential -> range(definition.argument)?.exponential(stop)
             is QuadraticSourceDefinition.Logarithm ->
                 range(definition.argument)?.logarithm(constants[definition.argument], stop)
+            is QuadraticSourceDefinition.Circular -> {
+                val argument = range(definition.argument)
+                circularImage(definition.function, argument?.lo ?: Double.NEGATIVE_INFINITY,
+                    argument?.hi ?: Double.POSITIVE_INFINITY) { stop.charge(1L) }
+            }
             is QuadraticSourceDefinition.Affine -> {
                 if (definition.terms.isEmpty()) constants[definition.result] = definition.constant.fraction()
                 affine(definition, stop)

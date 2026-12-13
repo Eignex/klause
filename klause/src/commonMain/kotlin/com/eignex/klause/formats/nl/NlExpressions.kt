@@ -1,5 +1,6 @@
 package com.eignex.klause.formats.nl
 
+import com.eignex.klause.arithmetic.transcendental.CircularFunction
 import com.eignex.klause.ir.PolynomialDistinct
 import com.eignex.klause.ir.PolynomialExpression
 import com.eignex.klause.ir.PolynomialRealFormula
@@ -130,13 +131,12 @@ internal class NlExpressions(
             frame.conditionalDomain())
         59, 60 -> count(frame)
         37 -> hyperbolicTangent(frame.values.single())
-        38 -> tangent(frame.values.single())
+        38, 41, 46, 49, 51, 53 -> circular(frame)
         39 -> squareRoot(frame.values.single().numberValue())
         40, 45 -> hyperbolic(frame)
         42, 43 -> logarithm(frame.values.single().numberValue(), baseTen = frame.opcode == 42)
         44 -> exponential(frame.values.single().numberValue())
         47, 50, 52 -> inverseHyperbolic(frame)
-        51, 53 -> inverseCircular(frame)
         64 -> piecewise(frame)
         79 -> logistic(frame)
         20, 21, 22, 23, 24, 28, 29, 30, 34, 62, 63, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75 ->
@@ -151,9 +151,6 @@ internal class NlExpressions(
             1 -> sum(listOf(number(0), negate(number(1))))
             2 -> product(listOf(number(0), number(1)))
             16 -> negate(number(0))
-            41 -> function(TranscendentalFunction.SIN, number(0))
-            46 -> function(TranscendentalFunction.COS, number(0))
-            49 -> function(TranscendentalFunction.ATAN, number(0))
             82 -> power(number(0), 2)
 
             else -> frame.line.error("unsupported numeric NL operation ${frame.opcode}")
@@ -334,6 +331,32 @@ internal class NlExpressions(
             function(TranscendentalFunction.COS, argument), operand.domain)
     }
 
+    private fun circular(frame: Frame): NlExpressionValue.Number {
+        val operand = frame.values.single().numberValue()
+        if (exact) {
+            val operation = when (frame.opcode) {
+                38 -> return tangent(frame.values.single())
+                41 -> TranscendentalFunction.SIN
+                46 -> TranscendentalFunction.COS
+                49 -> TranscendentalFunction.ATAN
+                else -> return inverseCircular(frame)
+            }
+            return NlExpressionValue.Number(function(operation, operand.expression), operand.domain)
+        }
+        val operation = when (frame.opcode) {
+            38 -> CircularFunction.TAN
+            41 -> CircularFunction.SIN
+            46 -> CircularFunction.COS
+            49 -> CircularFunction.ATAN
+            51 -> CircularFunction.ASIN
+            else -> CircularFunction.ACOS
+        }
+        val result = functions.auxiliaryReal()
+        val marker = relation(result, PolynomialRelation.NE, operand.expression)
+        numericalDefinitions[marker] = NlNumericalDefinition.Circular(result.id.index, operation, operand.expression)
+        return NlExpressionValue.Number(result, and(listOf(operand.domain, marker)))
+    }
+
     private fun hyperbolic(frame: Frame): NlExpressionValue.Number {
         val operand = frame.values.single().numberValue()
         val direct = exponential(operand)
@@ -358,7 +381,6 @@ internal class NlExpressions(
     }
 
     private fun inverseCircular(frame: Frame): NlExpressionValue.Number {
-        if (!exact) frame.line.error("inverse circular NL operations require zero feasibility tolerance")
         val operand = frame.values.single().numberValue()
         val argument = operand.expression
         val valid = and(listOf(relation(argument, PolynomialRelation.GE, negate(ONE)),

@@ -1,5 +1,6 @@
 package com.eignex.klause.formats.nl
 
+import com.eignex.klause.arithmetic.transcendental.CircularFunction
 import com.eignex.klause.ir.LinearSourceExtension
 import com.eignex.klause.ir.LinearSourceObjective
 import com.eignex.klause.ir.LinearSourcePredicate
@@ -128,6 +129,14 @@ internal class NlNumericalPolynomialSource(
                                 select(scopedPredicate(guard), argument, unit)
                             } ?: argument
                             graph.logarithm(selected)
+                        }
+
+                        is NlNumericalDefinition.Circular -> {
+                            val argument = lifting.coordinate(capture(definition.argument))
+                            val selected = definition.activeWhen?.let { guard ->
+                                select(scopedPredicate(guard), argument, zero)
+                            } ?: argument
+                            graph.circular(definition.function, selected)
                         }
 
                         is NlNumericalDefinition.Domain -> {
@@ -276,6 +285,16 @@ internal sealed interface NlNumericalDefinition {
 
     data class Logarithm(
         override val id: Int,
+        val argument: PolynomialExpression,
+        override val activeWhen: NlEvaluationGuard? = null,
+    ) : Partial {
+        override val operands: List<PolynomialExpression> get() = listOf(argument)
+        override fun guardedBy(guard: NlEvaluationGuard): Partial = copy(activeWhen = guard)
+    }
+
+    data class Circular(
+        override val id: Int,
+        val function: CircularFunction,
         val argument: PolynomialExpression,
         override val activeWhen: NlEvaluationGuard? = null,
     ) : Partial {

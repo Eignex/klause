@@ -154,6 +154,8 @@ private class NonlinearSourcePoint(
                     arithmetic.exponential(coordinates[definition.argument])
                 is QuadraticSourceDefinition.Logarithm ->
                     arithmetic.logarithm(coordinates[definition.argument])
+                is QuadraticSourceDefinition.Circular ->
+                    arithmetic.circular(definition.function, coordinates[definition.argument])
                 is QuadraticSourceDefinition.Reciprocal -> {
                     val argument = coordinates[definition.argument]
                     if (arithmetic.sign(argument) == 0) return LinearSourceCheck.Rejected

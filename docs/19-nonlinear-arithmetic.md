@@ -328,6 +328,12 @@ An AMPL exponential or logarithm rebuilds its symbolic value at the reported arg
 Source row checks retain upper bounds on symbolic residuals, and an objective
 uses the source value's outward endpoint when testing the float optimality gap.
 Outward dyadic rounding limits denominator growth in nested function arguments.
+Circular image bounds use outward quarter-turn reduction and alternating series.
+Sine and cosine include any extrema in the box. Derivative bounds give an affine
+strip over a finite argument interval. Tangent leaves an open image when a pole
+cannot be excluded. Inverse sine and cosine intersect the active argument with
+the closed unit interval. The source checks recompute the circular values from
+the reported coordinates.
 
 The frontier tightens open sides by optimizing individual columns over the envelope.
 For a square, an upper bound on the lifted result also gives a radius for its operand.

@@ -694,7 +694,7 @@ class AmplNlModeTest {
 
     @Test
     fun `a function NL objective should attain a symbolic maximum at a closed bound`() {
-        val output = maximizeUnary(44, "1 2")
+        val output = maximizeUnary(44, "0 1 2")
 
         assertTrue("s OPTIMUM FOUND" in output.lines(), output)
         assertTrue("o exp(2)" in output.lines(), output)
@@ -703,7 +703,7 @@ class AmplNlModeTest {
 
     @Test
     fun `a numerical NL exponential objective should retain its symbolic value`() {
-        val output = maximizeUnary(44, "0 0", exact = false, argument = "n2")
+        val output = maximizeUnary(44, "0 0 0", exact = false, argument = "n2")
 
         assertTrue("s OPTIMUM FOUND" in output.lines(), output)
         assertTrue("c optimizationStatus=gap-optimum" in output.lines(), output)
@@ -712,7 +712,7 @@ class AmplNlModeTest {
 
     @Test
     fun `a numerical NL logarithm objective should retain its symbolic value`() {
-        val output = maximizeUnary(43, "1 2", exact = false)
+        val output = maximizeUnary(43, "0 1 2", exact = false)
 
         assertTrue("s OPTIMUM FOUND" in output.lines(), output)
         assertTrue(output.lines().any { it.startsWith("o log(") }, output)
@@ -763,6 +763,13 @@ class AmplNlModeTest {
     }
 
     @Test
+    fun `a numerical NL sine should attain its upper range with an open argument`() {
+        val output = maximizeUnary(41, "3", exact = false)
+
+        assertTrue("s OPTIMUM FOUND" in output.lines(), output)
+    }
+
+    @Test
     fun `a numerical NL inverse hyperbolic cosine should include one`() {
         val output = solveSingleNlRow("o52\nn1", "4 0", "4 0", exact = false)
 
@@ -787,14 +794,14 @@ class AmplNlModeTest {
 
     @Test
     fun `a numerical NL logarithm should retain a tiny positive literal`() {
-        val output = maximizeUnary(43, "0 0", exact = false, argument = "n1e-300")
+        val output = maximizeUnary(43, "0 0 0", exact = false, argument = "n1e-300")
 
         assertTrue("s OPTIMUM FOUND" in output.lines(), output)
     }
 
     @Test
     fun `a numerical NL logarithm should invert an underflowing exponential`() {
-        val output = maximizeUnary(43, "0 0", exact = false, argument = "o44\nn-1000")
+        val output = maximizeUnary(43, "0 0 0", exact = false, argument = "o44\nn-1000")
 
         assertTrue("s OPTIMUM FOUND" in output.lines(), output)
         assertTrue("o -1000" in output.lines(), output)
@@ -872,7 +879,7 @@ class AmplNlModeTest {
 
     @Test
     fun `an arctangent NL objective should attain its maximum on a negative interval`() {
-        val output = maximizeUnary(49, "-3 -2")
+        val output = maximizeUnary(49, "0 -3 -2")
 
         assertTrue("s OPTIMUM FOUND" in output.lines(), output)
         assertTrue("o atan(-2)" in output.lines(), output)
@@ -880,7 +887,7 @@ class AmplNlModeTest {
 
     @Test
     fun `an inverse sine NL objective should attain its maximum across zero`() {
-        val output = maximizeUnary(51, "-0.5 0.5")
+        val output = maximizeUnary(51, "0 -0.5 0.5")
 
         assertTrue("s OPTIMUM FOUND" in output.lines(), output)
         assertTrue("o asin(1/2)" in output.lines(), output)
@@ -888,7 +895,7 @@ class AmplNlModeTest {
 
     @Test
     fun `an inverse cosine NL objective should attain its maximum at the lower end`() {
-        val output = maximizeUnary(53, "-0.5 0.5")
+        val output = maximizeUnary(53, "0 -0.5 0.5")
 
         assertTrue("s OPTIMUM FOUND" in output.lines(), output)
         assertTrue("o acos(-1/2)" in output.lines(), output)
@@ -913,7 +920,7 @@ class AmplNlModeTest {
                 o$opcode
                 $argument
                 b
-                0 $bounds
+                $bounds
                 """.trimIndent(),
             )
         }

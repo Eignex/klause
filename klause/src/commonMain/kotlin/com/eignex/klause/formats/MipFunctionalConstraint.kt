@@ -1,5 +1,6 @@
 package com.eignex.klause.formats
 
+import com.eignex.klause.arithmetic.transcendental.CircularFunction
 import com.eignex.klause.ir.PolynomialRelation
 import com.eignex.klause.ir.TranscendentalExpression
 import com.eignex.klause.ir.TranscendentalFormula
@@ -59,6 +60,16 @@ internal sealed interface MipFunctionalConstraint {
 
         fun logistic(): MipAnalyticFunction? =
             if (kind == MipFunctionKind.LOGISTIC) MipAnalyticFunction(requireNotNull(input), result) else null
+
+        fun circular(): MipCircularFunction? {
+            val function = when (kind) {
+                MipFunctionKind.SIN -> CircularFunction.SIN
+                MipFunctionKind.COS -> CircularFunction.COS
+                MipFunctionKind.TAN -> CircularFunction.TAN
+                else -> return null
+            }
+            return MipCircularFunction(requireNotNull(input), result, function)
+        }
 
         fun rationalPower(): MipRationalPower? {
             if (kind != MipFunctionKind.POW) return null
@@ -123,6 +134,8 @@ internal data class MipPolynomialFunction(
 internal data class MipRationalPower(val input: String, val result: String, val exponent: BigFraction)
 
 internal data class MipAnalyticFunction(val input: String, val result: String, val base: BigFraction? = null)
+
+internal data class MipCircularFunction(val input: String, val result: String, val function: CircularFunction)
 
 internal fun mipFunctionKind(name: String): MipFunctionKind? = MipFunctionKind.entries.firstOrNull { it.name == name }
 internal fun validateMipFunctionBase(base: BigFraction, logarithm: Boolean, error: (String) -> Nothing) {
