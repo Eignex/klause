@@ -1,6 +1,13 @@
 package com.eignex.klause.theory.transcendental
 
+import com.eignex.klause.arithmetic.polynomial.AlgebraicReal
 import com.eignex.klause.arithmetic.polynomial.PolynomialLimits
+import com.eignex.klause.arithmetic.polynomial.RationalInterval
+import com.eignex.klause.arithmetic.polynomial.RationalPolynomial
+import com.eignex.klause.arithmetic.real.ExactRealExpression
+import com.eignex.klause.arithmetic.real.ExactRealFunction
+import com.eignex.klause.arithmetic.real.ExactRealValue
+import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.PolynomialExpression
 import com.eignex.klause.ir.PolynomialRelation
 import com.eignex.klause.ir.SourceBoolId
@@ -89,6 +96,27 @@ class TranscendentalTheoryServiceTest {
         val service = TranscendentalTheoryService(source)
 
         val result = service.check(TranscendentalCondition(PolynomialCondition(bools = mapOf(0 to true))))
+
+        assertEquals(TranscendentalCheckResult.Refuted, result)
+    }
+
+    @Test
+    fun `a strict logarithmic cutoff should refute improvement at an isolated root`() {
+        val x = TranscendentalExpression.Variable(SourceRealId(0))
+        val positive = atom(x, PolynomialRelation.GT, constant(0))
+        val guarded = TranscendentalExpression.Conditional(positive, x, constant(1))
+        val log = TranscendentalExpression.Function(TranscendentalFunction.LOG, guarded)
+        val square = atom(TranscendentalExpression.Power(x, 2), PolynomialRelation.EQ, constant(2))
+        val source = TranscendentalProblem(TranscendentalFormula.And(listOf(positive, square)),
+            emptyMap(), mapOf("x" to 0), emptyMap())
+        val polynomial = RationalPolynomial(listOf(BigFraction.ofLong(-2), BigFraction.ZERO, BigFraction.ONE))
+        val root = AlgebraicReal(polynomial, 2, RationalInterval(BigFraction.ONE, BigFraction.ofLong(2)))
+        val argument = ExactRealValue(ExactRealExpression.Algebraic(root))
+        val value = ExactRealValue(ExactRealExpression.Function(ExactRealFunction.LOG, argument.expression))
+        val incumbent = TranscendentalWitness(BooleanArray(0), emptyList(), listOf(argument), listOf(argument), value)
+        val objective = TranscendentalObjectiveQuery(log, ObjectiveSense.MINIMIZE, incumbent)
+
+        val result = TranscendentalTheoryService(source).check(TranscendentalCondition(objective = objective))
 
         assertEquals(TranscendentalCheckResult.Refuted, result)
     }

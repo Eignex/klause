@@ -190,7 +190,7 @@ internal class TranscendentalTheoryService(
                     if (!lpPending) lp.close()
                 }
                 if (exactPending) {
-                    val query = exact ?: polynomialCompletion(formula, condition, strict).also { exact = it }
+                    val query = exact ?: polynomialCompletion(formula, condition, strict, cutoff).also { exact = it }
                     val result = query.next() ?: continue
                     exactPending = false
                     // The exact query contains only conjuncts required by the original source.
@@ -220,11 +220,18 @@ internal class TranscendentalTheoryService(
         formula: TranscendentalFormula,
         condition: TranscendentalCondition,
         strict: List<PolynomialRealFormula>,
-    ): QfNraQuery = QfNraQuery(
-        PolynomialRealFormula.And(listOf(polynomialProposal(formula, transcendental)) + strict),
-        source.boolCount, source.numericCount, QfNraParams(stop, polynomialLimits = polynomialLimits),
-        condition.rational,
-    )
+        cutoff: TranscendentalFormula.Atom?,
+    ): QfNraQuery {
+        val algebraic = cutoff?.takeIf { condition.objective?.hasNonrationalCutoff == true }?.let {
+            algebraicObjectiveCutoff(it, source.formula, source.numericCount, transcendental)
+        }
+        val constraints = listOfNotNull(polynomialProposal(formula, transcendental), algebraic?.formula)
+        return QfNraQuery(
+            PolynomialRealFormula.And(constraints + strict),
+            source.boolCount, algebraic?.coordinates ?: source.numericCount,
+            QfNraParams(stop, polynomialLimits = polynomialLimits), condition.rational,
+        )
+    }
 
     private fun prepareRegionCompletion(
         atoms: List<PolynomialAtom>,
