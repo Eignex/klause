@@ -133,9 +133,9 @@ private fun productImage(
     if ((left.fixed && left.lower == 0.0) || (right.fixed && right.lower == 0.0)) {
         return NumericalEnvelopeInterval(0.0, 0.0)
     }
-    if (!left.bounded || !right.bounded) return NumericalEnvelopeInterval()
-    val corners = doubleArrayOf(left.lower * right.lower, left.lower * right.upper,
-        left.upper * right.lower, left.upper * right.upper)
+    fun corner(a: Double, b: Double): Double = if (a == 0.0 || b == 0.0) 0.0 else a * b
+    val corners = doubleArrayOf(corner(left.lower, right.lower), corner(left.lower, right.upper),
+        corner(left.upper, right.lower), corner(left.upper, right.upper))
     return NumericalEnvelopeInterval(corners.min().nextDown(), corners.max().nextUp())
 }
 
@@ -179,10 +179,12 @@ private fun appendProduct(
             Relation.EQ, 0.0)
         return
     }
-    if (!left.bounded || !right.bounded) return
     forEachMcCormickPlane(left.lower, left.upper, right.lower, right.upper) { a, b, upper ->
+        if (!a.isFinite() || !b.isFinite()) return@forEachMcCormickPlane
         val sign = if (upper) -1.0 else 1.0
+        val bound = (sign * (a * b)).nextUp()
+        if (!bound.isFinite()) return@forEachMcCormickPlane
         rows += NumericalEnvelopeRow(intArrayOf(product.left, product.right, product.result),
-            doubleArrayOf(sign * b, sign * a, -sign), Relation.LE, (sign * (a * b)).nextUp())
+            doubleArrayOf(sign * b, sign * a, -sign), Relation.LE, bound)
     }
 }
