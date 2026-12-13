@@ -763,22 +763,8 @@ class AmplNlModeTest {
     }
 
     @Test
-    fun `a numerical NL inverse hyperbolic sine should preserve the negative branch`() {
-        val output = solveSingleNlRow("o50\nv0", "4 -1.4436354751788103", "4 -2", exact = false)
-
-        assertTrue("s SATISFIABLE" in output.lines(), output)
-    }
-
-    @Test
     fun `a numerical NL inverse hyperbolic cosine should include one`() {
         val output = solveSingleNlRow("o52\nn1", "4 0", "4 0", exact = false)
-
-        assertTrue("s SATISFIABLE" in output.lines(), output)
-    }
-
-    @Test
-    fun `a numerical NL inverse hyperbolic cosine should evaluate a variable`() {
-        val output = solveSingleNlRow("o52\nv0", "4 1.3169578969248166", "4 2", exact = false)
 
         assertTrue("s SATISFIABLE" in output.lines(), output)
     }
@@ -796,17 +782,6 @@ class AmplNlModeTest {
             val output = solveSingleNlRow("o47\nn$endpoint", "4 0", "4 0", exact = false, nativeWorkLimit = null)
 
             assertTrue("s UNSATISFIABLE" in output.lines(), output)
-        }
-    }
-
-    @Test
-    fun `a numerical NL inverse hyperbolic operation should leave an inactive invalid argument unevaluated`() {
-        for (undefined in listOf("o47\nn1", "o52\nn0.99999999")) {
-            val expression = "o35\no29\nv0\nn1\n$undefined\nn7"
-
-            val output = solveSingleNlRow(expression, "4 7", "4 0", exact = false, nativeWorkLimit = null)
-
-            assertTrue("s SATISFIABLE" in output.lines(), output)
         }
     }
 

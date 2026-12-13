@@ -358,6 +358,32 @@ class AmplNlTest {
     }
 
     @Test
+    fun `a numerical inverse hyperbolic sine should preserve the negative branch`() {
+        val source = prepareExpression("o50\nv0", row = "4 -0.6931471805599453", bound = "4 -0.75")
+        val point = Sample(booleanArrayOf(), longArrayOf(), doubleArrayOf(-0.75))
+
+        assertIs<LinearSourceCheck.Accepted>(source.check(point, ExecutionControl.Never))
+    }
+
+    @Test
+    fun `a numerical inverse hyperbolic cosine should evaluate a variable`() {
+        val source = prepareExpression("o52\nv0", row = "4 0.6931471805599453", bound = "4 1.25")
+        val point = Sample(booleanArrayOf(), longArrayOf(), doubleArrayOf(1.25))
+
+        assertIs<LinearSourceCheck.Accepted>(source.check(point, ExecutionControl.Never))
+    }
+
+    @Test
+    fun `an inactive inverse hyperbolic operation should allow an invalid argument`() {
+        val point = Sample(booleanArrayOf(), longArrayOf(), doubleArrayOf(0.0))
+        for (undefined in listOf("o47\nn1", "o52\nn0.99999999")) {
+            val source = prepareExpression("o35\no29\nv0\nn1\n$undefined\nn7", row = "4 7", bound = "4 0")
+
+            assertIs<LinearSourceCheck.Accepted>(source.check(point, ExecutionControl.Never))
+        }
+    }
+
+    @Test
     fun `a numerical root row should validate nested irrational values`() {
         val source = prepareExpression("o39\no39\nv0", row = "4 1.189207115002721", bound = "4 2")
         val point = Sample(booleanArrayOf(), longArrayOf(), doubleArrayOf(2.0))
