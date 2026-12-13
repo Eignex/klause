@@ -691,6 +691,8 @@ a witness. No delta or tolerance mode alters these semantics.
 
 Function applications receive private real argument and result columns. The model
 retains source comparisons, guarded function domains and global function ranges.
+All uses of pi in a relaxation share one enclosed coordinate, including any
+occurrences in a strict objective cutoff.
 A comparison between applications of the same monotone function reduces to a
 comparison of the arguments. Decreasing functions reverse their order. The Boolean regions
 of this model supply the active premises for each LP owner. Polynomial arguments

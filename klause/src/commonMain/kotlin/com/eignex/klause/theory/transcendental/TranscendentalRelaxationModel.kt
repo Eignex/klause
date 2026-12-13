@@ -30,6 +30,7 @@ internal class TranscendentalRelaxationModel(
     private val functionValues = HashMap<Triple<TranscendentalFunction, PolynomialExpression, PolynomialRealFormula>,
         PolynomialExpression.Variable>()
     private var next = firstAuxiliary
+    private val pi by lazy(LazyThreadSafetyMode.NONE) { fresh().also { range(it, numeric.pi(8)) } }
     val numericCount: Int get() = next
     val functions: List<TranscendentalApplication> get() = applications
 
@@ -115,7 +116,7 @@ internal class TranscendentalRelaxationModel(
             }
             is TranscendentalExpression.Constant -> source.value
             is TranscendentalExpression.Variable -> fixed[source.id] ?: PolynomialExpression.Variable(source.id)
-            TranscendentalExpression.Pi -> fresh().also { range(it, numeric.pi(8)) }
+            TranscendentalExpression.Pi -> pi
             is TranscendentalExpression.Sum -> PolynomialExpression.Sum(source.operands.map { expression(it, guard) })
             is TranscendentalExpression.Product ->
                 PolynomialExpression.Product(source.operands.map { expression(it, guard) })

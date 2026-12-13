@@ -11,6 +11,7 @@ import com.eignex.klause.ir.PolynomialDistinct
 import com.eignex.klause.ir.PolynomialExpression
 import com.eignex.klause.ir.PolynomialRealFormula
 import com.eignex.klause.ir.SemanticRational
+import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.lowering.FunctionSourceLowering
 import com.eignex.klause.lowering.PolynomialConditional
 import com.eignex.klause.lowering.PolynomialRealLowering
@@ -32,7 +33,9 @@ internal class NlReader(
     private val conditionals = ArrayList<PolynomialConditional>()
     private val lowering = PolynomialRealLowering(commonLimit + header.objectives) { conditionals += it }
     private val functions = FunctionSourceLowering(lowering, commonLimit + header.objectives, originalBoolCount = 0)
-    private val expressions = NlExpressions(lines, exact, commonLimit, lowering, functions, ::isDefined)
+    private val expressions = NlExpressions(
+        lines, exact, header.variables, commonLimit, lowering, functions, common::get,
+    )
     private val jacobian = HashMap<Int, List<LinearSourceTerm>>()
     private var gradient: List<LinearSourceTerm>? = null
     private var variableBounds: List<NlBounds>? = null
@@ -352,10 +355,37 @@ internal class NlReader(
         record.size(3)
         val index = record.recordIndex(commonLimit)
         if (index < header.variables || index in common) record.error("invalid common expression id")
-        val affine = terms(record.count(1), commonAllowed = true)
+        val negativeCoefficients = if (exact) HashSet<Int>() else null
+        val affine = terms(record.count(1), commonAllowed = true, negativeZeros = negativeCoefficients)
         record.count(2)
         val value = expressions.number()
-        common[index] = value.copy(expression = combineNlTerms(value.expression, affine))
+        val combined = combineNlTerms(value.expression, affine)
+        val negativeZero = if (!exact || affine.isEmpty()) value.negativeZero
+        else commonNegativeZero(value, affine, requireNotNull(negativeCoefficients))
+        common[index] = value.copy(expression = combined, negativeZero = negativeZero)
+    }
+
+    private fun commonNegativeZero(
+        value: NlExpressionValue.Number,
+        affine: List<LinearSourceTerm>,
+        negativeCoefficients: Set<Int>,
+    ): PolynomialRealFormula? {
+        val positiveZero = PolynomialRealFormula.Constant(false)
+        if (value.negativeZero == positiveZero) return positiveZero
+        val signs = affine.map { term ->
+            val column = PolynomialExpression.Variable(SourceRealId(term.column))
+            val defined = common[term.column]
+            val sign = if (defined == null) positiveZero else defined.negativeZero
+            val operand = NlExpressionValue.Number(column, negativeZero = sign)
+            val fraction = BigFraction.of(term.coefficient.numerator, term.coefficient.denominator)
+            val coefficient = NlExpressionValue.Number(
+                constant(fraction),
+                negativeZero = PolynomialRealFormula.Constant(term.column in negativeCoefficients),
+            )
+            val productZero = if (fraction.isZero) PolynomialRealFormula.Constant(true) else nlIsZero(column)
+            nlSignedZero(productZero, operand, coefficient)
+        }
+        return nlAllSigns(listOf(value.negativeZero) + signs)
     }
 
     private fun readBody(record: NlLine) {
@@ -395,6 +425,7 @@ internal class NlReader(
         count: Int,
         commonAllowed: Boolean = false,
         jacobianOffsets: Boolean = false,
+        negativeZeros: MutableSet<Int>? = null,
     ): List<LinearSourceTerm> {
         val result = ArrayList<LinearSourceTerm>()
         val seen = HashSet<Int>()
@@ -410,7 +441,11 @@ internal class NlReader(
             if (hasOffset && term.longCount(1) >= header.jacobianEntries) {
                 term.error("Jacobian offset is outside the declared range")
             }
-            result += LinearSourceTerm(index, term.fraction(coefficientField, exact).semantic())
+            val coefficient = term.fraction(coefficientField, exact)
+            if (negativeZeros != null && coefficient.isZero && term.negative(coefficientField)) {
+                negativeZeros += index
+            }
+            result += LinearSourceTerm(index, coefficient.semantic())
         }
         return result
     }

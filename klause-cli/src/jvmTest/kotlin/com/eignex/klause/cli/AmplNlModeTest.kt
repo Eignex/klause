@@ -878,6 +878,49 @@ class AmplNlModeTest {
     }
 
     @Test
+    fun `a two argument arctangent should select the quadrant for a negative abscissa`() {
+        val output = solveSingleNlRow("o48\nn1\nn-1", "0 2 3", "4 0")
+
+        assertTrue("s SATISFIABLE" in output.lines(), output)
+    }
+
+    @Test
+    fun `a two argument arctangent should preserve negative zero on the branch cut`() {
+        val output = maximizeUnary(48, "4 0", argument = "n-0\nn-1")
+
+        assertTrue("s OPTIMUM FOUND" in output.lines(), output)
+        assertTrue("o product(-1,pi)" in output.lines(), output)
+    }
+
+    @Test
+    fun `a two argument arctangent on a vertical axis should preserve the sign of the ordinate`() {
+        val output = solveSingleNlRow("o48\nn-1\nn0", "0 -2 -1", "4 0")
+
+        assertTrue("s SATISFIABLE" in output.lines(), output)
+    }
+
+    @Test
+    fun `a two argument arctangent should preserve a selected negative zero at the origin`() {
+        val output = solveSingleNlRow("o48\no35\no22\nv0\nn1\nn-0\nn0\nn-0", "0 -4 -3", "4 0")
+
+        assertTrue("s SATISFIABLE" in output.lines(), output)
+    }
+
+    @Test
+    fun `a two argument arctangent should preserve the absolute value zero sign`() {
+        val output = solveSingleNlRow("o48\no15\nn-0\nn-1", "0 -4 -3", "4 0")
+
+        assertTrue("s SATISFIABLE" in output.lines(), output)
+    }
+
+    @Test
+    fun `a nonzero ordinate should make the zero abscissa sign irrelevant`() {
+        val output = solveSingleNlRow("o48\nn1\no64\n2\nn1\nn0\nn1\nv0", "0 1 2", "4 0")
+
+        assertTrue("s SATISFIABLE" in output.lines(), output)
+    }
+
+    @Test
     fun `an arctangent NL objective should attain its maximum on a negative interval`() {
         val output = maximizeUnary(49, "0 -3 -2")
 

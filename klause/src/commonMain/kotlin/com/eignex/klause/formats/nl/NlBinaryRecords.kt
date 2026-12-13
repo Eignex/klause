@@ -1,7 +1,5 @@
 package com.eignex.klause.formats.nl
 
-import com.eignex.util.numbers.BigFraction
-
 internal data class NlBinaryFormat(val littleEndian: Boolean, val integerBytes: Int, val opcodeBytes: Int)
 
 internal class NlBinaryRecords(private val bytes: NlBytes, private val format: NlBinaryFormat) : NlRecords {
@@ -58,7 +56,7 @@ internal class NlBinaryRecords(private val bytes: NlBytes, private val format: N
         return (bits(size) shl shift) shr shift
     }
 
-    private fun real(): BigFraction = BigFraction.ofDouble(Double.fromBits(bits(8)))
+    private fun real(): Double = Double.fromBits(bits(8)).takeIf { it.isFinite() }
         ?: bytes.error("nonfinite binary NL number")
 
     private fun name(): String {
