@@ -1,11 +1,13 @@
 package com.eignex.klause.solver.pipeline
 
+import com.eignex.klause.ir.LinearSourceExtension
 import com.eignex.klause.ir.LinearSourceIndicator
 import com.eignex.klause.ir.LinearSourceProblem
 import com.eignex.klause.ir.LinearSourceRow
 import com.eignex.klause.ir.LinearSourceTerm
 import com.eignex.klause.ir.LinearSourceVariable
 import com.eignex.klause.ir.SemanticRational
+import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 
@@ -27,6 +29,49 @@ internal fun LinearSourceProblem.numericalSourceBands(
     return bands.finish()
 }
 
+internal fun LinearSourceProblem.countNeedsSourceBands(tolerance: SourceTolerance?, stop: ExecutionControl): Boolean? {
+    if (tolerance == null || tolerance.isExact || tolerance.relative >= SemanticRational.ONE) return false
+    val absolute = tolerance.absolute.fraction()
+    val relative = tolerance.relative.fraction()
+    val negativeOne = SemanticRational.ofLong(-1L)
+    return extensions.any { extension ->
+        stop.charge(1L)
+        if (stop()) return null
+        extension is LinearSourceExtension.NonzeroCount && extension.operands.any { operand ->
+            stop.charge(1L)
+            if (stop()) return null
+            val variable = variableValues[operand].numericalDeclarationBand(absolute, relative, operand in binaryColumns)
+            val lower = variable.lower
+            val upper = variable.upper
+            val admitsZero = (lower == null || lower <= SemanticRational.ZERO) &&
+                (upper == null || upper >= SemanticRational.ZERO)
+            val admitsNonzero = if (variable.integer) {
+                lower == null || lower <= negativeOne || upper == null || upper >= SemanticRational.ONE
+            } else {
+                lower == null || lower < SemanticRational.ZERO || upper == null || upper > SemanticRational.ZERO
+            }
+            admitsZero && admitsNonzero
+        }
+    }
+}
+
+private fun LinearSourceVariable.numericalDeclarationBand(
+    absolute: BigFraction,
+    relative: BigFraction,
+    binary: Boolean,
+): LinearSourceVariable {
+    fun slack(bound: BigFraction): BigFraction {
+        val scaled = relative * bound.magnitude()
+        return if (absolute >= scaled) absolute else scaled
+    }
+    val lo = lower?.fraction()?.let { (it - slack(it)).semantic() }
+    val hi = upper?.fraction()?.let { (it + slack(it)).semantic() }
+    return if (binary) {
+        copy(lower = maxOf(lo ?: SemanticRational.ZERO, SemanticRational.ZERO),
+            upper = minOf(hi ?: SemanticRational.ONE, SemanticRational.ONE))
+    } else copy(lower = lo, upper = hi)
+}
+
 private class NumericalSourceBands(
     private val source: LinearSourceProblem,
     private val absolute: BigFraction,
@@ -42,13 +87,7 @@ private class NumericalSourceBands(
         for ((id, variable) in source.variableValues.withIndex()) {
             stop.charge(1L)
             if (stop()) return false
-            val lower = variable.lower?.fraction()?.let { (it - fixedSlack(it, absolute)).semantic() }
-            val upper = variable.upper?.fraction()?.let { (it + fixedSlack(it, absolute)).semantic() }
-            val widened = if (id in source.binaryColumns) {
-                variable.copy(lower = maxOf(lower ?: SemanticRational.ZERO, SemanticRational.ZERO),
-                    upper = minOf(upper ?: SemanticRational.ONE, SemanticRational.ONE))
-            } else variable.copy(lower = lower, upper = upper)
-            columns += widened
+            columns += variable.numericalDeclarationBand(absolute, relative, id in source.binaryColumns)
             names += variable.name
         }
         return true

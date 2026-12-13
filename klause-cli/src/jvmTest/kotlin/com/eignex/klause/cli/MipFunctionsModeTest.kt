@@ -266,6 +266,66 @@ class MipFunctionsModeTest {
     }
 
     @Test
+    fun `a numerical zero norm should count a nonzero within a row band`() {
+        val output = solveNumerical(
+            ".lp",
+            """
+            Subject To
+                pin: x = 0
+            Bounds
+                -1 <= x <= 1
+                n = 0.6875
+            General Constraints
+                n = NORM ( 0 ) ( x )
+            End
+            """.trimIndent(),
+            "--source-absolute-tolerance", "0.125", "--source-relative-tolerance", "0.125",
+        )
+
+        assertTrue("s SATISFIABLE" in output.lines(), output)
+    }
+
+    @Test
+    fun `a numerical zero norm should admit zero within the operand bounds`() {
+        val output = solveNumerical(
+            ".lp",
+            """
+            Subject To
+            Bounds
+                x = 0.0625
+                n = 0
+            General Constraints
+                n = NORM ( 0 ) ( x )
+            End
+            """.trimIndent(),
+            "--source-absolute-tolerance", "0.125", "--source-relative-tolerance", "0.125",
+        )
+
+        assertTrue("s SATISFIABLE" in output.lines(), output)
+    }
+
+    @Test
+    fun `a numerical zero norm should count an integer admitted by declaration slack`() {
+        val output = solveNumerical(
+            ".lp",
+            """
+            Subject To
+            Bounds
+                x = 0
+                n = 3
+            General Constraints
+                n = NORM ( 0 ) ( x )
+            Generals
+                x
+            End
+            """.trimIndent(),
+            "--source-absolute-tolerance", "1.125", "--source-relative-tolerance", "0.125",
+        )
+
+        assertTrue("s SATISFIABLE" in output.lines(), output)
+    }
+
+    @Test
     fun `a numerical MPS zero norm should compare relative slack with the count`() {
         val output = solveNumerical(
             ".mps",

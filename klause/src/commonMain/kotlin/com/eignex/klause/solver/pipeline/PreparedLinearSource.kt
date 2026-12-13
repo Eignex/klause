@@ -41,6 +41,7 @@ internal class PreparedLinearSource(
     val toleranceEnvelope: Boolean = false,
     val quadratic: QuadraticSourceProblem? = null,
     val functionReals: List<Pair<Int, Int>> = emptyList(),
+    val hasWorkingToleranceBands: Boolean = false,
 ) {
     private val hasFunctionAuxiliaries = !quadratic?.functions.isNullOrEmpty() ||
         view.source.extensions.any { it is LinearSourceExtension.NonzeroCount }
@@ -106,21 +107,11 @@ internal fun prepareLinearSource(
         (source.hasTypedIntegerRows || (binary64Text && source.variableValues.all { it.integer }))
     val relativeIntegerRows = binary64Text && !covers && tolerance.relative != SemanticRational.ZERO &&
         source.variableValues.any { it.integer }
-    val needsZeroBand = tolerance != null && tolerance.absolute > SemanticRational.ZERO &&
-        source.extensions.any { extension ->
-            stop.charge(1L)
-            if (stop()) return interrupted()
-            extension is LinearSourceExtension.NonzeroCount && extension.operands.any { operand ->
-                stop.charge(1L)
-                if (stop()) return interrupted()
-                val variable = source.variableValues[operand]
-                !variable.integer && variable.lower == SemanticRational.ZERO && variable.upper == SemanticRational.ZERO
-            }
-        }
+    val needsCountBands = source.countNeedsSourceBands(tolerance, stop) ?: return interrupted()
     val envelope = numerical && (explicitWorking != null || integerEnvelope)
     val working = when {
         explicitWorking != null -> explicitWorking
-        needsZeroBand -> source.numericalSourceBands(source, stop) ?: return interrupted()
+        needsCountBands -> source.numericalSourceBands(source, stop) ?: return interrupted()
         integerEnvelope -> source.absoluteToleranceEnvelope(stop) ?: return interrupted()
         relativeIntegerRows -> source.withRelativeToleranceOnIntegers(stop) ?: return interrupted()
         binary64Text && numerical && !covers && tolerance.relative == SemanticRational.ZERO ->
@@ -145,7 +136,8 @@ internal fun prepareLinearSource(
     if (stop()) return interrupted()
     val prepared = PreparedLinearSource(view, objective, covers, acceptedBound,
         components?.takeIf { it.isNotEmpty() }?.let { IndependentLinearSourceChecks(requireNotNull(projections), it) },
-        acceptedModelExact = envelope && explicitWorking != null && lowered.exact, toleranceEnvelope = envelope)
+        acceptedModelExact = envelope && explicitWorking != null && lowered.exact, toleranceEnvelope = envelope,
+        hasWorkingToleranceBands = needsCountBands)
     if (!supported) {
         return SourceRouteSelection(request,
             SourceProblemRoute.NativeFormula(null,
@@ -154,11 +146,11 @@ internal fun prepareLinearSource(
     }
     val sense = source.objective?.sense ?: ObjectiveSense.MINIMIZE
     // The lowered view takes the same route as any factor source; the source overlay only qualifies its claims.
-    // At a fixed real zero, positive source slack opens both strict sign regions for the count.
+    // Source bands can admit zero or nonzero values outside the nominal rows and declarations.
     val route = view.model.pipelineRoute(requireNotNull(projections), objective,
         sense == ObjectiveSense.MAXIMIZE, request.boundCancellation or stop, stop, onLpStats = onLpStats,
-        routePureRealToTheory = needsZeroBand, numericalLp = numerical && !prepared.acceptedModelExact,
-        routeLinearToTheory = needsZeroBand)
+        routePureRealToTheory = needsCountBands, numericalLp = numerical && !prepared.acceptedModelExact,
+        routeLinearToTheory = needsCountBands)
     if (stop()) return interrupted()
     return SourceRouteSelection(request, prepared.bind(route), stop, prepared)
 }
