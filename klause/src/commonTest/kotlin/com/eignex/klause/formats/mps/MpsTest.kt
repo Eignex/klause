@@ -2,6 +2,7 @@ package com.eignex.klause.formats.mps
 
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.SemanticOverrides
+import com.eignex.klause.ir.SemanticRational.Companion.ofLong
 import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.util.perCharSource
 import com.eignex.util.io.CharSource
@@ -15,6 +16,30 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class MpsTest {
+
+    @Test
+    fun `a nonlinear MPS row should accept a variable named like a row sense`() {
+        val model = Mps.parse(
+            """
+            NAME NONLINEAR
+            ROWS
+             N COST
+            COLUMNS
+                E COST 1
+            NLCONS
+             FIRST L 3
+                VARIABLE E -1
+             SECOND E 4
+                SQUARE -1 -1
+                VARIABLE E 0
+            ENDATA
+            """.trimIndent(),
+        )
+
+        val rows = assertNotNull(model.numericalFunctionSource()).linearized.rows
+        assertEquals(listOf("FIRST", "SECOND"), model.rowNames)
+        assertEquals(listOf(null to ofLong(3), ofLong(4) to ofLong(4)), rows.map { it.lower to it.upper })
+    }
 
     @Test
     fun `a nonlinear MPS tree should capture a numerical source in column order`() {

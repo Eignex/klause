@@ -4,6 +4,7 @@ import com.eignex.klause.ir.LinearSourceExtension
 import com.eignex.klause.ir.LinearSourceObjective
 import com.eignex.klause.ir.LinearSourceRow
 import com.eignex.klause.ir.LinearSourceTerm
+import com.eignex.klause.ir.PolynomialRelation
 import com.eignex.klause.ir.QuadraticSourceProblem
 import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceCircularFunction
@@ -31,8 +32,9 @@ internal fun QuadraticSourceBuilder.finishMipFunctionSource(
     extensions: List<LinearSourceExtension>,
     functions: List<MipFunctionalConstraint>,
     stop: ExecutionControl,
+    expressions: MipExpressionSections? = null,
 ): QuadraticSourceProblem? {
-    if (functions.isEmpty()) return finish(rows, objective, extensions = extensions)
+    if (functions.isEmpty() && expressions == null) return finish(rows, objective, extensions = extensions)
     return try {
         val capture = MipNumericalExpressionCapture(this, stop)
         val results = functions.filterIsInstance<MipFunctionalConstraint.Nonlinear>().map { relation ->
@@ -43,14 +45,28 @@ internal fun QuadraticSourceBuilder.finishMipFunctionSource(
                 LinearSourceTerm(relation.expected, SemanticRational.ofLong(-1L)))
             LinearSourceRow(terms, SemanticRational.ZERO, SemanticRational.ZERO)
         }
-        val originalRows = rows + nonlinear
+        val expressionRows = expressions?.rows.orEmpty().map { row ->
+            val term = LinearSourceTerm(capture.capture(row.expression), SemanticRational.ONE)
+            LinearSourceRow(listOf(term), row.bound.takeUnless { row.relation == PolynomialRelation.LE },
+                row.bound.takeUnless { row.relation == PolynomialRelation.GE })
+        }
+        val originalRows = rows + expressionRows + nonlinear
+        val originalObjective = expressions?.objective?.let { expression ->
+            val base = requireNotNull(objective)
+            val term = LinearSourceTerm(capture.capture(expression), SemanticRational.ONE)
+            LinearSourceObjective(base.termValues + term, base.constant, base.sense)
+        } ?: objective
         val originalExtensions = extensions + capture.domains
-        val original = finish(originalRows, objective, extensions = originalExtensions, functionResults = results)
+        val original = finish(
+            originalRows, originalObjective, extensions = originalExtensions, functionResults = results,
+        )
         val univariate = functions.filterNot { it is MipFunctionalConstraint.Nonlinear }
         if (univariate.isEmpty()) original else {
             val functionRows = mipNumericalFunctionRows(univariate, stop) ?: return null
-            finish(originalRows + functionRows.map { it.row }, objective, original, functionRows.map { it.function },
-                originalExtensions)
+            finish(
+                originalRows + functionRows.map { it.row }, originalObjective, original,
+                functionRows.map { it.function }, originalExtensions,
+            )
         }
     } catch (_: PolynomialSourceInterrupted) {
         null

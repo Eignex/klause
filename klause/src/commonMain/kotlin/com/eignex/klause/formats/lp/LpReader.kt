@@ -1,5 +1,8 @@
 package com.eignex.klause.formats.lp
 
+import com.eignex.klause.formats.MipExpressionRow
+import com.eignex.klause.formats.MipExpressionSections
+import com.eignex.klause.formats.MipExpressionTree
 import com.eignex.klause.formats.MipFunctionKind
 import com.eignex.klause.formats.MipFunctionalConstraint
 import com.eignex.klause.formats.MipGeneralArgument
@@ -23,6 +26,7 @@ import com.eignex.klause.ir.LinearSourceRow
 import com.eignex.klause.ir.LinearSourceTerm
 import com.eignex.klause.ir.LinearSourceVariable
 import com.eignex.klause.ir.ObjectiveSense
+import com.eignex.klause.ir.PolynomialRelation
 import com.eignex.klause.ir.SemanticRational
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
@@ -40,12 +44,11 @@ private enum class Section(vararg val headers: String) {
     SEMI("semi - continuous", "semicontinuous", "semis", "semi"),
     SOS("sos"),
     GENERAL_CONSTRAINTS("general constraints", "general constraint", "gencons", "g.c."),
+    NONLINEAR_OBJECTIVE("nonlinear objective"),
+    NONLINEAR_ROWS("nonlinear constraints"),
     PWL("pwl"),
     END("end"),
-    UNSUPPORTED(
-        "pwlobj", "nonlinear objective",
-        "nonlinear constraints", "scenario", "scenarios", "user cuts",
-    ),
+    UNSUPPORTED("pwlobj", "scenario", "scenarios", "user cuts"),
 }
 
 private val headers = Section.entries.flatMap { section ->
@@ -145,6 +148,9 @@ internal class LpReader(private val tokens: LpTokens, private val semantics: Eff
     private val labels = ArrayList<String?>()
     private var objective: LinearSourceObjective? = null
     private var quadraticObjective = emptyList<LpQuadraticTerm>()
+    private var nonlinearObjective: MipExpressionTree? = null
+    private val nonlinearRows = ArrayList<MipExpressionRow>()
+    private var emptyObjective: LpToken? = null
     private var hasRowsSection = false
 
     fun read(): LpModel {
@@ -175,6 +181,15 @@ internal class LpReader(private val tokens: LpTokens, private val semantics: Eff
                 Section.SEMI -> readTypes(ColumnType.SEMI)
                 Section.SOS -> readOrderedSets()
                 Section.GENERAL_CONSTRAINTS -> readGeneralConstraints()
+                Section.NONLINEAR_OBJECTIVE -> {
+                    endOfLine(start.line)
+                    if (nonlinearObjective != null) start.error("repeated nonlinear objective section")
+                    nonlinearObjective = readExpressionTree()
+                }
+                Section.NONLINEAR_ROWS -> {
+                    endOfLine(start.line)
+                    readNonlinearRows()
+                }
                 Section.PWL -> readPiecewiseSection()
                 Section.UNSUPPORTED -> start.error("unsupported LP section '${words.joinToString(" ")}'")
                 Section.END -> {
@@ -184,6 +199,11 @@ internal class LpReader(private val tokens: LpTokens, private val semantics: Eff
             }
         }
         if (!hasRowsSection) tokens.error("missing LP constraints section")
+        val expressions = MipExpressionSections(nonlinearObjective, nonlinearRows).takeUnless { it.isEmpty }
+        if (nonlinearObjective != null && objective == null) {
+            objective = LinearSourceObjective(emptyList(), SemanticRational.ZERO, ObjectiveSense.MINIMIZE)
+        }
+        if (nonlinearObjective == null) emptyObjective?.error("missing LP objective expression")
         val extensions = ArrayList<LinearSourceExtension>()
         applyBinaryTypes()
         val variables = columns.values.map { column -> captureColumn(column, extensions) }
@@ -191,7 +211,8 @@ internal class LpReader(private val tokens: LpTokens, private val semantics: Eff
         orderedSets.mapTo(extensions) { it.capture { name -> columns.getValue(name).index } }
         generalConstraints.mapTo(extensions) { it.capture { name -> columns.getValue(name).index } }
         val source = LinearSourceProblem(variables, rows, objective, semantics, binaryColumns, extensions)
-        return LpModel(source, rowNames(), functionConstraints.toList(), quadraticRows.toMap(), quadraticObjective)
+        return LpModel(source, rowNames(), functionConstraints.toList(), quadraticRows.toMap(), quadraticObjective,
+            expressions)
     }
 
     private fun captureColumn(column: Column, extensions: MutableList<LinearSourceExtension>): LinearSourceVariable {
@@ -226,11 +247,37 @@ internal class LpReader(private val tokens: LpTokens, private val semantics: Eff
             tokens.peek(1)?.text == "-" && tokens.peek(2)?.text?.equals("objectives", ignoreCase = true) == true
         ) start.error("multiple objectives are unsupported")
         readLabel()
-        val expression = expression(halfQuadratics = true)
+        val expression = if (moreInSection()) expression(halfQuadratics = true) else {
+            emptyObjective = start
+            Expression()
+        }
         val sense = if (section == Section.MINIMIZE) ObjectiveSense.MINIMIZE else ObjectiveSense.MAXIMIZE
         objective = LinearSourceObjective(terms(expression), project(expression.constant).semantic(), sense)
         quadraticObjective = quadraticTerms(expression)
         if (moreInSection()) unexpectedExpressionToken()
+    }
+
+    private fun readExpressionTree(): MipExpressionTree =
+        readLpExpressionTree(tokens, { number() }, { readColumn().name })
+
+    private fun readNonlinearRows() {
+        while (moreInSection()) {
+            val label = readLabel()
+            val expression = readExpressionTree()
+            val comparison = tokens.take()
+            val relation = when (comparison.sense()) {
+                Sense.LE -> PolynomialRelation.LE
+                Sense.EQ -> PolynomialRelation.EQ
+                Sense.GE -> PolynomialRelation.GE
+                null -> comparison.error("expected a nonlinear row comparison")
+            }
+            val endpoint = tokens.peek() ?: comparison.error("missing nonlinear row bound")
+            val literal = if (endpoint.text == "+" || endpoint.text == "-") tokens.peek(1) else endpoint
+            if (literal?.line != comparison.line) comparison.error("expected a nonlinear row bound on the same line")
+            val bound = number().semantic()
+            endOfLine(comparison.line)
+            nonlinearRows += MipExpressionRow(label, expression, relation, bound)
+        }
     }
 
     private fun readRows() {
@@ -434,7 +481,7 @@ internal class LpReader(private val tokens: LpTokens, private val semantics: Eff
             if (attributes.isNotEmpty()) start.error("attributes require a function constraint")
             if (operation.text.equals("NL", ignoreCase = true)) {
                 expect(":")
-                val expression = readLpExpressionTree(tokens, { number() }, { readColumn().name })
+                val expression = readExpressionTree()
                 if (tokens.peek()?.firstOnLine == false) {
                     tokens.error("unexpected field after nonlinear expression tree")
                 }
@@ -715,9 +762,10 @@ internal class LpReader(private val tokens: LpTokens, private val semantics: Eff
     }
 
     private fun rowNames(): List<String> {
-        val used = labels.filterNotNull().toHashSet()
+        val rowLabels = labels + nonlinearRows.map { it.name }
+        val used = rowLabels.filterNotNull().toHashSet()
         var next = 1
-        return labels.map { label ->
+        return rowLabels.map { label ->
             label ?: generateSequence { "c${next++}" }.first(used::add)
         }
     }

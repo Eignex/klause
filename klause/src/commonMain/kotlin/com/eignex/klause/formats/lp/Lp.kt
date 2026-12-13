@@ -1,6 +1,7 @@
 package com.eignex.klause.formats.lp
 
 import com.eignex.klause.formats.FormatException
+import com.eignex.klause.formats.MipExpressionSections
 import com.eignex.klause.formats.MipFunctionSource
 import com.eignex.klause.formats.MipFunctionalConstraint
 import com.eignex.klause.formats.mipFunctionSource
@@ -67,12 +68,13 @@ class LpModel internal constructor(
     private val functions: List<MipFunctionalConstraint> = emptyList(),
     private val quadraticRows: Map<Int, List<LpQuadraticTerm>> = emptyMap(),
     private val quadraticObjective: List<LpQuadraticTerm> = emptyList(),
+    private val expressions: MipExpressionSections? = null,
 ) {
     /** Effective interpretation captured for the full input. */
     val semantics: EffectiveSourceSemantics get() = affineSource.semantics
 
     /** Whether the input contains an exact analytic relationship. */
-    val hasFunctionConstraints: Boolean get() = functions.isNotEmpty()
+    val hasFunctionConstraints: Boolean get() = functions.isNotEmpty() || expressions != null
 
     /** Whether the input contains nonzero quadratic terms in its objective or rows. */
     val isQuadratic: Boolean get() = quadraticRows.isNotEmpty() || quadraticObjective.isNotEmpty()
@@ -104,7 +106,7 @@ class LpModel internal constructor(
         if (cancellation()) return null
         val source = mipFunctionSource(view.model, originalColumns(view.columns), functions,
             view.objective, view.objectiveScale,
-            affineSource.objective?.sense ?: ObjectiveSense.MINIMIZE, cancellation)
+            affineSource.objective?.sense ?: ObjectiveSense.MINIMIZE, cancellation, expressions)
         return source.takeUnless { cancellation() }
     }
 
@@ -128,9 +130,9 @@ class LpModel internal constructor(
 
     /** Capture the numerical functions when the graph admits a quadratic lifting. */
     fun numericalFunctionSource(cancellation: ExecutionControl = ExecutionControl.Never): QuadraticSourceProblem? {
-        if (functions.isEmpty()) return null
+        if (!hasFunctionConstraints) return null
         require(semantics.relaxesFeasibility) { "numerical function sources require positive feasibility tolerance" }
-        return captureQuadraticSource(cancellation, functions)
+        return captureQuadraticSource(cancellation, functions, expressions)
     }
 
     private fun originalColumns(coordinates: IntArray): Map<String, Int> =
@@ -139,6 +141,7 @@ class LpModel internal constructor(
     private fun captureQuadraticSource(
         stop: ExecutionControl,
         numericalFunctions: List<MipFunctionalConstraint> = emptyList(),
+        numericalExpressions: MipExpressionSections? = null,
     ): QuadraticSourceProblem? {
         if (stop()) return null
         val expansion = QuadraticSourceBuilder(affineSource)
@@ -157,7 +160,8 @@ class LpModel internal constructor(
             LinearSourceObjective(objective.termValues + (lift(quadraticObjective) ?: return null),
                 objective.constant, objective.sense)
         }
-        return expansion.finishMipFunctionSource(rows, objective, affineSource.extensions, numericalFunctions, stop)
+        return expansion.finishMipFunctionSource(rows, objective, affineSource.extensions, numericalFunctions, stop,
+            numericalExpressions)
     }
 }
 

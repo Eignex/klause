@@ -31,6 +31,7 @@ internal fun mipFunctionSource(
     objectiveScale: BigFraction,
     sense: ObjectiveSense,
     stop: ExecutionControl = ExecutionControl.Never,
+    expressions: MipExpressionSections? = null,
 ): MipFunctionSource? = try {
     val integerNames = arrayOfNulls<String>(factors.numIntVars)
     val realNames = arrayOfNulls<String>(factors.numRealVars)
@@ -49,9 +50,11 @@ internal fun mipFunctionSource(
     }.toMap()
     val capture = MipExactExpressionCapture(factors.numIntVars + factors.numRealVars,
         { name -> variable(columns.getValue(name)) }, stop)
-    val constraints = relations.map { relation -> relation.formula(capture) }
-    val formula = TranscendentalFormula.And(constraints + capture.domains)
-    val cost = objective?.let { spec ->
+    val constraints = relations.map { relation -> relation.formula(capture) } + expressions?.rows.orEmpty().map { row ->
+        val bound = functionConstant(BigFraction.of(row.bound.numerator, row.bound.denominator))
+        TranscendentalFormula.Atom(capture.capture(row.expression), row.relation, bound)
+    }
+    val affineCost = objective?.let { spec ->
         val inverseScale = objectiveScale.reciprocal()
         fun term(coefficient: BigFraction, index: Int): TranscendentalExpression {
             val scaled = functionConstant(coefficient * inverseScale)
@@ -67,6 +70,10 @@ internal fun mipFunctionSource(
         }
         if (terms.isEmpty()) functionConstant(BigFraction.ZERO) else TranscendentalExpression.Sum(terms)
     }
+    val expressionCost = expressions?.objective?.let(capture::capture)
+    val cost = if (affineCost == null) expressionCost else if (expressionCost == null) affineCost
+    else TranscendentalExpression.Sum(listOf(affineCost, expressionCost))
+    val formula = TranscendentalFormula.And(constraints + capture.domains)
     val expanded = factors.withAdditionalOpenReals(capture.auxiliaryCount)
     val realColumns = names(realNames.copyOf(expanded.numRealVars), factors.numIntVars)
     val source = TranscendentalProblem(formula, names(integerNames, 0), realColumns,

@@ -1,7 +1,7 @@
 package com.eignex.klause.formats.mps
 
-import com.eignex.klause.formats.MipFunctionalConstraint
 import com.eignex.klause.formats.MipExpressionTree
+import com.eignex.klause.formats.MipFunctionalConstraint
 import com.eignex.klause.formats.MipGeneralArgument
 import com.eignex.klause.formats.MipGeneralConstraint
 import com.eignex.klause.formats.MipGeneralRelation

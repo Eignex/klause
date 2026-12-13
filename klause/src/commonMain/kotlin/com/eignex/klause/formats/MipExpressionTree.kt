@@ -1,6 +1,23 @@
 package com.eignex.klause.formats
 
+import com.eignex.klause.ir.PolynomialRelation
+import com.eignex.klause.ir.SemanticRational
 import com.eignex.util.numbers.BigFraction
+
+internal class MipExpressionSections(
+    val objective: MipExpressionTree?,
+    rows: List<MipExpressionRow>,
+) {
+    val rows = rows.toList()
+    val isEmpty: Boolean get() = objective == null && rows.isEmpty()
+}
+
+internal class MipExpressionRow(
+    val name: String?,
+    val expression: MipExpressionTree,
+    val relation: PolynomialRelation,
+    val bound: SemanticRational,
+)
 
 internal val mipExpressionDomainMargin = BigFraction.ofLong(10_000_000_000L).reciprocal()
 

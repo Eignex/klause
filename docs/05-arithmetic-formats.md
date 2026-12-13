@@ -110,11 +110,16 @@ Division and logarithm apply their implicit source domains before the result
 band. Exact execution keeps private quotient and power coordinates in the
 factor view. Numerical execution bounds the expression through the float
 spatial graph and checks its value at the reported source coordinates.
+The LP `Nonlinear Objective` and MPS `NLOBJ` sections add a tree to the
+ordinary objective. The LP `Nonlinear Constraints` and MPS `NLCONS` sections
+compare each tree with a scalar row side. Numerical tolerance applies to the
+evaluated row sides. The expression's domain restrictions remain hard.
 
 ## Reading MPS files
 
 `Mps.parse` reads the standard sections: `NAME`, `OBJSENSE`, `ROWS`, `COLUMNS`,
-`RHS`, `RANGES`, `BOUNDS`, `INDICATORS`, `SOS`, `GENCONS`, `QUADOBJ`, `QMATRIX`, `QCMATRIX` and `ENDATA`. Fields are whitespace
+`RHS`, `RANGES`, `BOUNDS`, `INDICATORS`, `SOS`, `GENCONS`, `QUADOBJ`, `QMATRIX`, `QCMATRIX`,
+`NLOBJ`, `NLCONS` and `ENDATA`. Fields are whitespace
 separated, so fixed-column files whose names contain spaces are not supported.
 Row types are `N`, `L`, `G` and `E`; the first `N` row is the objective and later
 free rows are ignored. `LAZYCONS` rows are ordinary constraints, `USERCUTS` are

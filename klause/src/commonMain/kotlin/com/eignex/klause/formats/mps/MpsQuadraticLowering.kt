@@ -1,5 +1,6 @@
 package com.eignex.klause.formats.mps
 
+import com.eignex.klause.formats.MipExpressionSections
 import com.eignex.klause.formats.MipFunctionalConstraint
 import com.eignex.klause.formats.finishMipFunctionSource
 import com.eignex.klause.ir.EffectiveSourceSemantics
@@ -32,10 +33,10 @@ fun MpsModel.numericalFunctionSource(
     cancellation: ExecutionControl = ExecutionControl.Never,
 ): QuadraticSourceProblem? {
     val functions = extensions?.functions.orEmpty()
-    if (functions.isEmpty()) return null
+    if (!hasFunctionConstraints) return null
     val policy = resolveCapture(semanticOverrides)
     require(policy.relaxesFeasibility) { "numerical function sources require positive feasibility tolerance" }
-    return captureQuadraticSource(quadratics, policy, cancellation, functions)
+    return captureQuadraticSource(quadratics, policy, cancellation, functions, extensions?.expressions)
 }
 
 internal fun MpsModel.compileQuadratics(
@@ -62,6 +63,7 @@ private fun MpsModel.captureQuadraticSource(
     policy: EffectiveSourceSemantics,
     stop: ExecutionControl,
     functions: List<MipFunctionalConstraint> = emptyList(),
+    expressions: MipExpressionSections? = null,
 ): QuadraticSourceProblem? {
     val source = captureLinearSource(policy, stop) ?: return null
     val expansion = QuadraticSourceBuilder(source)
@@ -84,7 +86,7 @@ private fun MpsModel.captureQuadraticSource(
         LinearSourceObjective(objective.termValues + lifted, objective.constant, objective.sense)
     }
     if (!sections?.objective.isNullOrEmpty() && objective == null) quadraticInputError("missing objective")
-    return expansion.finishMipFunctionSource(rows, objective, source.extensions, functions, stop)
+    return expansion.finishMipFunctionSource(rows, objective, source.extensions, functions, stop, expressions)
 }
 
 private fun quadraticInputError(reason: String): Nothing = throw MpsLoweringException("quadratic matrix: $reason")

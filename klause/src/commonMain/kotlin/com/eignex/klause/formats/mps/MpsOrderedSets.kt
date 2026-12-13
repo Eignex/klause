@@ -1,5 +1,6 @@
 package com.eignex.klause.formats.mps
 
+import com.eignex.klause.formats.MipExpressionSections
 import com.eignex.klause.formats.MipFunctionalConstraint
 import com.eignex.klause.formats.MipGeneralRelation
 import com.eignex.klause.formats.MipOrderedSet
@@ -10,6 +11,7 @@ internal class MpsExtensions(
     val orderedSets: List<MipOrderedSet>,
     val general: List<MipGeneralRelation> = emptyList(),
     val functions: List<MipFunctionalConstraint> = emptyList(),
+    val expressions: MipExpressionSections? = null,
 )
 
 internal class MpsOrderedSets {

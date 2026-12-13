@@ -2,6 +2,8 @@ package com.eignex.klause.formats.mps
 
 import com.eignex.klause.formats.FormatException
 import com.eignex.klause.formats.MAX_EXACT_DECIMAL_SCALE
+import com.eignex.klause.formats.MipExpressionSections
+import com.eignex.klause.formats.MipExpressionTree
 import com.eignex.klause.formats.splitWhitespace
 import com.eignex.klause.ir.NumericAuthority
 import com.eignex.klause.ir.ObjectiveSense
@@ -47,6 +49,8 @@ object Mps {
         QUADOBJ,
         QMATRIX,
         QCMATRIX,
+        NLOBJ,
+        NLCONS,
         ENDATA,
     }
 
@@ -88,6 +92,8 @@ object Mps {
         var orderedSets: MpsOrderedSets? = null
         var general: MpsGeneralConstraints? = null
         var quadratics: MpsQuadraticReader? = null
+        var nonlinearObjective: MipExpressionTree.Capture? = null
+        var nonlinearRows: MpsNonlinearRows? = null
         var name = ""
         var sense = ObjectiveSense.MINIMIZE
         var objectiveRow: Row? = null
@@ -111,6 +117,14 @@ object Mps {
                 }
                 if (section == Section.SOS && orderedSets == null) orderedSets = MpsOrderedSets()
                 if (section == Section.GENCONS && general == null) general = MpsGeneralConstraints()
+                if (section == Section.NLOBJ) {
+                    if (fields.size != 1 || nonlinearObjective != null) mpsError("invalid or repeated NLOBJ section")
+                    nonlinearObjective = MipExpressionTree.Capture()
+                }
+                if (section == Section.NLCONS) {
+                    if (fields.size != 1 || nonlinearRows != null) mpsError("invalid or repeated NLCONS section")
+                    nonlinearRows = MpsNonlinearRows()
+                }
                 // Some files append non-model sections, such as branching priorities, after ENDATA.
                 if (section == Section.ENDATA) break
                 // OBJSENSE may state MAX/MAXIMIZE on the header line itself.
@@ -173,6 +187,18 @@ object Mps {
                         parseNum(it, "quadratic coefficient", keepDecimals).fraction
                     }
 
+                Section.NLOBJ -> {
+                    checkNotNull(nonlinearObjective).readMpsExpressionNode(fields, varByName::containsKey) {
+                        parseNum(it, "nonlinear objective constant", keepDecimals).fraction
+                    }
+                }
+
+                Section.NLCONS -> checkNotNull(nonlinearRows).read(
+                    fields, rawLine.indexOfFirst { !it.isWhitespace() }, varByName::containsKey,
+                ) {
+                    parseNum(it, "nonlinear constraint number", keepDecimals).fraction
+                }
+
                 else -> Unit // NAME data / ENDATA / NONE
             }
         }
@@ -181,6 +207,12 @@ object Mps {
         val ordered = orderedSets?.finish(semiColumns)
         val generalConstraints = general?.finish().orEmpty()
         val functions = general?.functions.orEmpty()
+        val expressionRows = nonlinearRows?.finish().orEmpty()
+        for (row in expressionRows) {
+            if (row.name in rowByName) mpsError("duplicate nonlinear row '${row.name}'")
+        }
+        val expressions = MipExpressionSections(nonlinearObjective?.finish(::mpsError), expressionRows)
+            .takeUnless { it.isEmpty }
         for (constraint in generalConstraints) {
             for (name in constraint.binaryColumns) {
                 val variable = varByName.getValue(name)
@@ -189,9 +221,11 @@ object Mps {
             }
         }
         val hasExtensions = ordered != null || semiColumns.isNotEmpty() || generalConstraints.isNotEmpty() ||
-            functions.isNotEmpty()
+            functions.isNotEmpty() || expressions != null
         val extensions = if (hasExtensions) {
-            MpsExtensions(semiColumns, ordered?.orderedSets.orEmpty(), generalConstraints, functions.toList())
+            MpsExtensions(
+                semiColumns, ordered?.orderedSets.orEmpty(), generalConstraints, functions.toList(), expressions,
+            )
         } else null
         return build(name, sense, rows, vars, objectiveRow, keepDecimals)
             .withParseOverrides(semanticOverrides).withExtensions(extensions).withQuadratics(quadratics?.finish())
@@ -213,6 +247,8 @@ object Mps {
         "QUADOBJ" -> Section.QUADOBJ
         "QMATRIX" -> Section.QMATRIX
         "QCMATRIX" -> Section.QCMATRIX
+        "NLOBJ" -> Section.NLOBJ
+        "NLCONS" -> Section.NLCONS
         "ENDATA" -> Section.ENDATA
         else -> throw MpsFormatException("unknown section header '${fields[0]}'")
     }
