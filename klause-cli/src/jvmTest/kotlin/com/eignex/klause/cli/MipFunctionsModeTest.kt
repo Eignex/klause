@@ -73,7 +73,7 @@ class MipFunctionsModeTest {
         )
 
         assertTrue("s OPTIMUM FOUND" in output.lines(), output)
-        val objective = output.lineSequence().first { it.startsWith("o ") }.substringAfter("o ").toDouble()
+        val objective = output.lineSequence().last { it.startsWith("o ") }.substringAfter("o ").toDouble()
         assertTrue(abs(objective - (2.0 * ln(2.0) - 2.0)) < 0.0001, output)
     }
 
