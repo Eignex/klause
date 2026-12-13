@@ -9,8 +9,9 @@ captures a source interpretation independently of the execution representation.
 `Lp.parse` captures the affine objective, linear rows, ranged rows, indicators,
 column bounds and integer declarations in a `LinearSourceProblem`. Terms and
 rows may span lines. An indicator holds when its binary column equals its stated
-value. General integers and continuous columns default to zero lower bounds and
-open upper bounds. The LP format uses explicit infinity tokens for open bounds.
+value. A general integer bounded to the set `{0, 1}` can serve as the binary
+guard. General integers and continuous columns default to zero lower bounds
+and open upper bounds. The LP format uses explicit infinity tokens for open bounds.
 
 The CLI selects the reader for `.lp` or `--format lp`. LP and MPS use the same
 linear source pipeline for lowering, numerical deductions and witness checks. LP

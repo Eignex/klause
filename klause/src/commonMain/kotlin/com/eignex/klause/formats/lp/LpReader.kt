@@ -83,14 +83,23 @@ private class Column(val name: String, val index: Int) {
     }
 
     fun declaration(semantics: EffectiveSourceSemantics): LinearSourceVariable {
-        if (type == ColumnType.GENERAL || type == ColumnType.SEMI) {
+        if (!binary) return nonbinaryDeclaration(semantics)
+        val general = if (type == ColumnType.GENERAL) nonbinaryDeclaration(semantics) else null
+        if (type == ColumnType.SEMI || (general != null && !general.hasBinaryIntegerDomain())) {
             guard?.error("indicator guard '$name' must be binary")
         }
-        if (binary) {
-            return LinearSourceVariable(name, true,
-                (lower?.takeIf { it > BigFraction.ZERO } ?: BigFraction.ZERO).semantic(),
-                (upper?.takeIf { it < BigFraction.ONE } ?: BigFraction.ONE).semantic())
-        }
+        val lower = general?.lower ?: lower?.semantic()
+        val upper = general?.upper ?: upper?.semantic()
+        return LinearSourceVariable(name, true,
+            maxOf(lower ?: SemanticRational.ZERO, SemanticRational.ZERO),
+            minOf(upper ?: SemanticRational.ONE, SemanticRational.ONE))
+    }
+
+    private fun LinearSourceVariable.hasBinaryIntegerDomain(): Boolean =
+        lower?.let { it > SemanticRational.ofLong(-1L) } == true &&
+            upper?.let { it < SemanticRational.ofLong(2L) } == true
+
+    private fun nonbinaryDeclaration(semantics: EffectiveSourceSemantics): LinearSourceVariable {
         val integer = type == ColumnType.GENERAL
         if (hasLower || hasUpper) return LinearSourceVariable(name, integer, lower?.semantic(), upper?.semantic())
         val policy = semantics.effective
