@@ -200,14 +200,18 @@ internal class NumericalPolynomialFrontier(
             var upper = current.upper
             if (!lower.isFinite()) when (val query = endpoint(node, exponential.result, upper = false)) {
                 NumericalEnvelopeResult.Infeasible -> return false
-                is NumericalEnvelopeResult.Optimum ->
-                    exponentialInputEndpoint(query.value.nextDown(), upper = false, arithmetic::step)?.let { lower = it }
+                is NumericalEnvelopeResult.Optimum -> {
+                    val bound = query.value.nextDown()
+                    exponentialInputEndpoint(bound, upper = false, arithmetic::step)?.let { lower = it }
+                }
                 else -> Unit
             }
             if (!upper.isFinite()) when (val query = endpoint(node, exponential.result, upper = true)) {
                 NumericalEnvelopeResult.Infeasible -> return false
-                is NumericalEnvelopeResult.Optimum ->
-                    exponentialInputEndpoint((-query.value).nextUp(), upper = true, arithmetic::step)?.let { upper = it }
+                is NumericalEnvelopeResult.Optimum -> {
+                    val bound = (-query.value).nextUp()
+                    exponentialInputEndpoint(bound, upper = true, arithmetic::step)?.let { upper = it }
+                }
                 else -> Unit
             }
             tightened[column] = NumericalEnvelopeInterval(lower, upper)
