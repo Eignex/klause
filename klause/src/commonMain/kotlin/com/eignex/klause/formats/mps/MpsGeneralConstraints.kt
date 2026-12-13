@@ -1,6 +1,7 @@
 package com.eignex.klause.formats.mps
 
 import com.eignex.klause.formats.MipFunctionalConstraint
+import com.eignex.klause.formats.MipExpressionTree
 import com.eignex.klause.formats.MipGeneralArgument
 import com.eignex.klause.formats.MipGeneralConstraint
 import com.eignex.klause.formats.MipGeneralRelation
@@ -14,6 +15,7 @@ internal class MpsGeneralConstraints {
     private val constraints = ArrayList<MipGeneralRelation>()
     val functions = ArrayList<MipFunctionalConstraint>()
     private var function: MpsFunctionRecord? = null
+    private var expression: MipExpressionTree.Capture? = null
     private var type: MipGeneralType? = null
     private var result: String? = null
     private val arguments = ArrayList<MipGeneralArgument>()
@@ -35,6 +37,17 @@ internal class MpsGeneralConstraints {
             activeFunction.read(fields, columnExists, number, exactNumber)
             return
         }
+        val activeExpression = expression
+        if (activeExpression != null && (result == null || (fields.size == 3 && !fields[0].equals("NORM", true)))) {
+            if (result == null) {
+                val name = fields.singleOrNull() ?: mpsError("GENCONS NL requires a result column")
+                if (!columnExists(name)) mpsError("GENCONS references unknown result column '$name'")
+                result = name
+            } else {
+                activeExpression.readMpsExpressionNode(fields, columnExists, number)
+            }
+            return
+        }
         if (piecewise && (!operation || (input == null && fields.size == 2 && fields.all(columnExists)))) {
             readGraph(fields, columnExists, number)
             return
@@ -50,6 +63,9 @@ internal class MpsGeneralConstraints {
             if (fields[0].equals("PWL", ignoreCase = true)) {
                 if (fields.size > 2) mpsError("unexpected GENCONS fields for 'PWL'")
                 piecewise = true
+            } else if (fields[0].equals("NL", ignoreCase = true)) {
+                if (fields.size > 2) mpsError("unexpected GENCONS fields for 'NL'")
+                expression = MipExpressionTree.Capture()
             } else {
                 type = readType(fields)
             }
@@ -99,6 +115,11 @@ internal class MpsGeneralConstraints {
     fun finishConstraint() {
         function?.let { functions += it.finish() }
         function = null
+        expression?.let {
+            val output = result ?: mpsError("GENCONS NL is missing the result column")
+            functions += MipFunctionalConstraint.Nonlinear(output, it.finish(::mpsError))
+        }
+        expression = null
         if (piecewise) {
             val x = input ?: mpsError("GENCONS is missing the PWL input column")
             val y = result ?: mpsError("GENCONS is missing the PWL result column")

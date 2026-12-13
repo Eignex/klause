@@ -4,7 +4,7 @@ import com.eignex.klause.formats.FormatException
 import com.eignex.klause.formats.MipFunctionSource
 import com.eignex.klause.formats.MipFunctionalConstraint
 import com.eignex.klause.formats.mipFunctionSource
-import com.eignex.klause.formats.mipNumericalFunctionRows
+import com.eignex.klause.formats.finishMipFunctionSource
 import com.eignex.klause.ir.EffectiveSourceSemantics
 import com.eignex.klause.ir.LinearObjectiveSpec
 import com.eignex.klause.ir.LinearSourceObjective
@@ -104,7 +104,7 @@ class LpModel internal constructor(
         if (cancellation()) return null
         val source = mipFunctionSource(view.model, originalColumns(view.columns), functions,
             view.objective, view.objectiveScale,
-            affineSource.objective?.sense ?: ObjectiveSense.MINIMIZE)
+            affineSource.objective?.sense ?: ObjectiveSense.MINIMIZE, cancellation)
         return source.takeUnless { cancellation() }
     }
 
@@ -157,11 +157,7 @@ class LpModel internal constructor(
             LinearSourceObjective(objective.termValues + (lift(quadraticObjective) ?: return null),
                 objective.constant, objective.sense)
         }
-        val original = expansion.finish(rows, objective)
-        if (numericalFunctions.isEmpty()) return original
-        val functionRows = expansion.mipNumericalFunctionRows(numericalFunctions, stop) ?: return null
-        return expansion.finish(rows + functionRows.map { it.row }, objective, original,
-            functionRows.map { it.function })
+        return expansion.finishMipFunctionSource(rows, objective, affineSource.extensions, numericalFunctions, stop)
     }
 }
 

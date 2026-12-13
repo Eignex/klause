@@ -17,6 +17,35 @@ import kotlin.test.assertTrue
 class MpsTest {
 
     @Test
+    fun `a nonlinear MPS tree should capture a numerical source in column order`() {
+        val source = Mps.parse(
+            """
+            NAME QUOTIENT
+            ROWS
+             N COST
+             L KEEP
+            COLUMNS
+                x KEEP 1
+                z COST 1
+            RHS
+                DATA KEEP 2
+            BOUNDS
+             FX BB x 2
+             FR BB z
+            GENCONS
+             NL quotient
+                z
+                DIVIDE   -1 -1
+                CONSTANT  6  0
+                VARIABLE  x  0
+            ENDATA
+            """.trimIndent(),
+        ).numericalFunctionSource()
+
+        assertEquals(listOf("x", "z"), assertNotNull(source).variables.map { it.name })
+    }
+
+    @Test
     fun `parsing should read rows columns rhs and bounds into a model`() {
         val text = """
             NAME          TEST

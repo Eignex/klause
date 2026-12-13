@@ -10,6 +10,7 @@ import com.eignex.klause.ir.LinearSourceVariable
 import com.eignex.klause.ir.QuadraticSourceDefinition
 import com.eignex.klause.ir.QuadraticSourceProblem
 import com.eignex.klause.ir.SemanticRational
+import com.eignex.klause.ir.SourceFunctionResult
 import com.eignex.klause.ir.SourceNumericalFunction
 
 internal class QuadraticSourceBuilder(private val source: LinearSourceProblem) {
@@ -82,9 +83,11 @@ internal class QuadraticSourceBuilder(private val source: LinearSourceProblem) {
         original: QuadraticSourceProblem? = null,
         functions: List<SourceNumericalFunction> = emptyList(),
         extensions: List<LinearSourceExtension> = source.extensions,
+        functionResults: List<SourceFunctionResult> = original?.functionResults.orEmpty(),
     ): QuadraticSourceProblem {
         val lifted = LinearSourceProblem(columns, rows, objective, source.semantics, source.binaryColumns,
             extensions)
-        return QuadraticSourceProblem(source, original?.linearized ?: lifted, definitions, lifted, functions, hardRows)
+        return QuadraticSourceProblem(source, original?.linearized ?: lifted, definitions, lifted, functions, hardRows,
+            functionResults)
     }
 }

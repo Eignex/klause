@@ -10,6 +10,7 @@ import com.eignex.klause.ir.SourceEuclideanNorm
 import com.eignex.klause.ir.SourceExponentialFunction
 import com.eignex.klause.ir.SourceLogarithmFunction
 import com.eignex.klause.ir.SourceLogisticFunction
+import com.eignex.klause.ir.SourceNumericalFunction
 import com.eignex.klause.ir.SourcePolynomialFunction
 import com.eignex.klause.ir.SourceRationalPower
 import com.eignex.klause.ir.SourceTolerance
@@ -146,50 +147,11 @@ internal fun checkLinearSourceWitness(
         val missed = source.extensionViolation(values, absolute, relative, ::stoppedAfterVisit) ?: return reject()
         if (missed > violation) violation = missed
     }
-    for (function in quadratic?.functions.orEmpty()) {
-        if (stoppedAfterVisit()) return LinearSourceCheck.Declined
-        val expected = when (function) {
-            is SourceEuclideanNorm -> {
-                val missed = function.violation(values, absolute, relative, stop) ?: return reject()
-                if (missed > violation) violation = missed
-                continue
-            }
-            is SourceRationalPower -> {
-                when (val check = function.checkValue(values, absolute, relative, stop)) {
-                    is RationalPowerCheck.Accepted -> if (check.violation > violation) violation = check.violation
-                    RationalPowerCheck.Rejected -> return reject()
-                    null -> return LinearSourceCheck.Declined
-                }
-                continue
-            }
-            is SourcePolynomialFunction -> function.valueBounds(values, stop)
-            is SourceExponentialFunction -> function.valueBounds(values, stop)
-            is SourceLogisticFunction -> function.valueBounds(values, stop)
-            is SourceCircularFunction -> {
-                val precision = slack(absolute, BigFraction.ZERO, values[function.result].magnitude())
-                function.circularValueBounds(values[function.input], precision, stop)
-            }
-            is SourceLogarithmFunction -> {
-                val argument = values[function.input]
-                if (argument.signum() <= 0) return reject()
-                logarithmValueBounds(argument, stop, function.base)
-            }
-        } ?: return LinearSourceCheck.Declined
-        val value = values[function.result]
-        val lower = expected.lower
-        val upper = expected.upper
-        val distanceLower = (value - lower).magnitude()
-        val distanceUpper = (value - upper).magnitude()
-        val farthest = if (distanceLower >= distanceUpper) distanceLower else distanceUpper
-        val expectedMagnitude = minimumMagnitude(lower, upper)
-        if (farthest > slack(absolute, BigFraction.ZERO, value.magnitude() + expectedMagnitude)) {
-            val closest = minimumMagnitude(lower - value, upper - value)
-            val maximumMagnitude = if (lower.magnitude() >= upper.magnitude()) lower.magnitude() else upper.magnitude()
-            if (closest > slack(absolute, BigFraction.ZERO, value.magnitude() + maximumMagnitude)) return reject()
-            return LinearSourceCheck.Declined
-        }
-        if (farthest > violation) violation = farthest
-    }
+    checkSourceFunctionWitnesses(
+        quadratic?.functions.orEmpty(), values, absolute, relative, stop, ::stoppedAfterVisit,
+    ) {
+        if (it > violation) violation = it
+    }?.let { return it }
     val objective = source.objective?.let { objective ->
         var value = objective.constant.fraction()
         for (term in objective.termValues) {
@@ -205,6 +167,67 @@ internal fun checkLinearSourceWitness(
             violation.isZero, violation, scaledRows, quadratic)
         LinearSourceCheck.Accepted(witness)
     }
+}
+
+internal fun checkSourceFunctionWitnesses(
+    functions: List<SourceNumericalFunction>,
+    values: List<BigFraction>,
+    absolute: BigFraction,
+    relative: BigFraction,
+    stop: ExecutionControl,
+    stoppedAfterVisit: () -> Boolean,
+    recordViolation: (BigFraction) -> Unit,
+): LinearSourceCheck? {
+    fun reject(): LinearSourceCheck = if (stop()) LinearSourceCheck.Declined else LinearSourceCheck.Rejected
+    fun slack(magnitude: BigFraction): BigFraction {
+        val scaled = relative * magnitude
+        return if (absolute > scaled) absolute else scaled
+    }
+    for (function in functions) {
+        if (stoppedAfterVisit()) return LinearSourceCheck.Declined
+        val expected = when (function) {
+            is SourceEuclideanNorm -> {
+                val missed = function.violation(values, absolute, relative, stop) ?: return reject()
+                recordViolation(missed)
+                continue
+            }
+            is SourceRationalPower -> {
+                when (val check = function.checkValue(values, absolute, relative, stop)) {
+                    is RationalPowerCheck.Accepted -> recordViolation(check.violation)
+                    RationalPowerCheck.Rejected -> return reject()
+                    null -> return LinearSourceCheck.Declined
+                }
+                continue
+            }
+            is SourcePolynomialFunction -> function.valueBounds(values, stop)
+            is SourceExponentialFunction -> function.valueBounds(values, stop)
+            is SourceLogisticFunction -> function.valueBounds(values, stop)
+            is SourceCircularFunction -> {
+                val precision = slack(values[function.result].magnitude())
+                function.circularValueBounds(values[function.input], precision, stop)
+            }
+            is SourceLogarithmFunction -> {
+                val argument = values[function.input]
+                if (argument.signum() <= 0) return reject()
+                logarithmValueBounds(argument, stop, function.base)
+            }
+        } ?: return LinearSourceCheck.Declined
+        val value = values[function.result]
+        val lower = expected.lower
+        val upper = expected.upper
+        val distanceLower = (value - lower).magnitude()
+        val distanceUpper = (value - upper).magnitude()
+        val farthest = if (distanceLower >= distanceUpper) distanceLower else distanceUpper
+        val expectedMagnitude = minimumMagnitude(lower, upper)
+        if (farthest > slack(value.magnitude() + expectedMagnitude)) {
+            val closest = minimumMagnitude(lower - value, upper - value)
+            val maximumMagnitude = if (lower.magnitude() >= upper.magnitude()) lower.magnitude() else upper.magnitude()
+            if (closest > slack(value.magnitude() + maximumMagnitude)) return reject()
+            return LinearSourceCheck.Declined
+        }
+        recordViolation(farthest)
+    }
+    return null
 }
 
 private fun minimumMagnitude(lower: BigFraction, upper: BigFraction): BigFraction = when {

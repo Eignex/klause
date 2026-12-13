@@ -1,7 +1,7 @@
 package com.eignex.klause.formats.mps
 
 import com.eignex.klause.formats.MipFunctionalConstraint
-import com.eignex.klause.formats.mipNumericalFunctionRows
+import com.eignex.klause.formats.finishMipFunctionSource
 import com.eignex.klause.ir.EffectiveSourceSemantics
 import com.eignex.klause.ir.LinearSourceObjective
 import com.eignex.klause.ir.LinearSourceRow
@@ -84,10 +84,7 @@ private fun MpsModel.captureQuadraticSource(
         LinearSourceObjective(objective.termValues + lifted, objective.constant, objective.sense)
     }
     if (!sections?.objective.isNullOrEmpty() && objective == null) quadraticInputError("missing objective")
-    val original = expansion.finish(rows, objective)
-    if (functions.isEmpty()) return original
-    val functionRows = expansion.mipNumericalFunctionRows(functions, stop) ?: return null
-    return expansion.finish(rows + functionRows.map { it.row }, objective, original, functionRows.map { it.function })
+    return expansion.finishMipFunctionSource(rows, objective, source.extensions, functions, stop)
 }
 
 private fun quadraticInputError(reason: String): Nothing = throw MpsLoweringException("quadratic matrix: $reason")

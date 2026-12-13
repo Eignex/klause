@@ -102,6 +102,15 @@ and a nonnegative result. The CLI reports `UNKNOWN` under positive feasibility
 tolerance for functions outside the numerical quadratic lifting. Explicit
 requests for a piecewise function approximation are rejected.
 
+An `NL` general constraint binds a result column to an expression tree.
+LP writes each node as a parenthesized opcode, datum and parent index. MPS
+writes the same fields as node records after the result column. Trees retain
+pre-order operand order and validate the shape and arity before lowering.
+Division and logarithm apply their implicit source domains before the result
+band. Exact execution keeps private quotient and power coordinates in the
+factor view. Numerical execution bounds the expression through the float
+spatial graph and checks its value at the reported source coordinates.
+
 ## Reading MPS files
 
 `Mps.parse` reads the standard sections: `NAME`, `OBJSENSE`, `ROWS`, `COLUMNS`,

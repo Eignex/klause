@@ -318,6 +318,17 @@ open class Problem internal constructor(
         semantics = semantics,
     )
 
+    internal fun withAdditionalOpenReals(count: Int): Problem {
+        if (count == 0) return this
+        val total = numRealVars + count
+        val lower = realLower.copyOf(total)
+        val upper = realUpper.copyOf(total)
+        lower.fill(Double.NEGATIVE_INFINITY, numRealVars)
+        upper.fill(Double.POSITIVE_INFINITY, numRealVars)
+        return Problem(numBoolVars, numIntVars, declaredIntDomains, factors, impliedFactorMask, hasSymmetryBreaking,
+            total, lower, upper, settings, semantics)
+    }
+
     /** Total number of factors. */
     val numFactors: Int get() = factors.size
 

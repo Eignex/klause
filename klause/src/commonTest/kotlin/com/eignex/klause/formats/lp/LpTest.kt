@@ -18,6 +18,22 @@ import kotlin.test.assertTrue
 
 class LpTest {
     @Test
+    fun `a nonlinear LP tree should reject a node after its parent subtree closes`() {
+        val error = assertFailsWith<LpFormatException> {
+            Lp.parse(
+                """
+                Subject To
+                General Constraints
+                    z = NL : ( PLUS , -1 , -1 ) ( PLUS , -1 , 0 ) ( VARIABLE , x , 0 ) ( CONSTANT , 1 , 1 )
+                End
+                """.trimIndent(),
+            )
+        }
+
+        assertTrue("parent 1 is not an ancestor" in error.message.orEmpty())
+    }
+
+    @Test
     fun `a multiline objective should retain its offset and combine repeated terms`() {
         val source = Lp.parse(
             """

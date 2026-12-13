@@ -76,8 +76,9 @@ private class NonlinearSourcePoint(
     private val one = arithmetic.rational(BigFraction.ONE)
     private val tolerance = checkNotNull(source.semantics.effective.feasibilityTolerance)
     private val absoluteFraction = tolerance.absolute.fraction()
+    private val relativeFraction = tolerance.relative.fraction()
     private val absolute = arithmetic.rational(absoluteFraction)
-    private val relative = arithmetic.rational(tolerance.relative.fraction())
+    private val relative = arithmetic.rational(relativeFraction)
     private var violation = BigFraction.ZERO
 
     fun check(): LinearSourceCheck {
@@ -124,9 +125,21 @@ private class NonlinearSourcePoint(
                 is LinearSourceExtension.Complementarity -> if (!complementarity(extension)) {
                     return LinearSourceCheck.Rejected
                 }
-                else -> return LinearSourceCheck.Declined
+                else -> {
+                    if (extension !in quadratic.affine.extensions) return LinearSourceCheck.Declined
+                    val missed = extension.pointViolation(originals, absoluteFraction, relativeFraction, stop::invoke)
+                        ?: return if (stop()) LinearSourceCheck.Declined else LinearSourceCheck.Rejected
+                    violation = maximum(violation, missed)
+                }
             }
         }
+        checkSourceFunctionWitnesses(quadratic.functions, originals, absoluteFraction, relativeFraction,
+            stop, {
+                stop.charge(1L)
+                stop()
+            }) { missed ->
+            violation = maximum(violation, missed)
+        }?.let { return it }
         val cost = source.objective?.let { affine(it.termValues, it.constant.fraction()) }
         val algebraic = cost?.let(arithmetic::narrow)
         val symbolic = cost?.takeIf { it.algebraic == null }?.let {

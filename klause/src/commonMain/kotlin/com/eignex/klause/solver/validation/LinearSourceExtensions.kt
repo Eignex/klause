@@ -15,43 +15,47 @@ internal fun LinearSourceProblem.extensionViolation(
     var violation = BigFraction.ZERO
     for (extension in extensions) {
         if (stopped()) return null
-        val missed = when (extension) {
-            is LinearSourceExtension.Logical -> {
-                if (!extension.holds(values, stopped = stopped)) return null
-                BigFraction.ZERO
-            }
-
-            is LinearSourceExtension.OrderedSet -> {
-                val miss = extension.requiredZeroSlack({ values[it].magnitude() }, stopped) ?: return null
-                if (miss > absolute) return null
-                miss
-            }
-
-            is LinearSourceExtension.SemiRange -> extension.violation(values[extension.column], absolute, relative)
-                ?: return null
-
-            is LinearSourceExtension.Complementarity -> extension.violation(values, absolute, relative)
-                ?: return null
-
-            is LinearSourceExtension.Extremum -> extension.violation(values, absolute, relative, stopped)
-                ?: return null
-            is LinearSourceExtension.AbsoluteSum -> extension.violation(values, absolute, relative, stopped)
-                ?: return null
-            is LinearSourceExtension.NonzeroCount -> {
-                val count = extension.countNonzero({ !values[it].isZero }, stopped) ?: return null
-                valueMiss(values[extension.result], count, absolute, relative) ?: return null
-            }
-            is LinearSourceExtension.Piecewise -> extension.violation(values, absolute, relative, stopped)
-                ?: return null
-
-            is LinearSourceExtension.BooleanFold -> {
-                if (!extension.holds(values, stopped)) return null
-                BigFraction.ZERO
-            }
-        }
+        val missed = extension.pointViolation(values, absolute, relative, stopped) ?: return null
         if (missed > violation) violation = missed
     }
     return violation
+}
+
+internal fun LinearSourceExtension.pointViolation(
+    values: List<BigFraction>,
+    absolute: BigFraction,
+    relative: BigFraction,
+    stopped: () -> Boolean,
+): BigFraction? {
+    return when (this) {
+        is LinearSourceExtension.Logical -> {
+            if (!holds(values, stopped = stopped)) return null
+            BigFraction.ZERO
+        }
+
+        is LinearSourceExtension.OrderedSet -> {
+            val miss = requiredZeroSlack({ values[it].magnitude() }, stopped) ?: return null
+            if (miss > absolute) return null
+            miss
+        }
+
+        is LinearSourceExtension.SemiRange -> violation(values[column], absolute, relative)
+
+        is LinearSourceExtension.Complementarity -> violation(values, absolute, relative)
+
+        is LinearSourceExtension.Extremum -> violation(values, absolute, relative, stopped)
+        is LinearSourceExtension.AbsoluteSum -> violation(values, absolute, relative, stopped)
+        is LinearSourceExtension.NonzeroCount -> {
+            val count = countNonzero({ !values[it].isZero }, stopped) ?: return null
+            valueMiss(values[result], count, absolute, relative)
+        }
+        is LinearSourceExtension.Piecewise -> violation(values, absolute, relative, stopped)
+
+        is LinearSourceExtension.BooleanFold -> {
+            if (!holds(values, stopped)) return null
+            BigFraction.ZERO
+        }
+    }
 }
 
 private fun LinearSourceExtension.SemiRange.violation(

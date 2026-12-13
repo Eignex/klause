@@ -1,16 +1,21 @@
 package com.eignex.klause.formats
 
+import com.eignex.klause.ir.LinearSourceExtension
+import com.eignex.klause.ir.LinearSourceObjective
 import com.eignex.klause.ir.LinearSourceRow
 import com.eignex.klause.ir.LinearSourceTerm
+import com.eignex.klause.ir.QuadraticSourceProblem
 import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceCircularFunction
 import com.eignex.klause.ir.SourceEuclideanNorm
 import com.eignex.klause.ir.SourceExponentialFunction
+import com.eignex.klause.ir.SourceFunctionResult
 import com.eignex.klause.ir.SourceLogarithmFunction
 import com.eignex.klause.ir.SourceLogisticFunction
 import com.eignex.klause.ir.SourceNumericalFunction
 import com.eignex.klause.ir.SourcePolynomialFunction
 import com.eignex.klause.ir.SourceRationalPower
+import com.eignex.klause.lowering.PolynomialSourceInterrupted
 import com.eignex.klause.lowering.QuadraticSourceBuilder
 import com.eignex.klause.lowering.integerPower
 import com.eignex.klause.lowering.positiveRationalPower
@@ -20,13 +25,46 @@ import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.isZero
 
-internal fun QuadraticSourceBuilder.mipNumericalFunctionRows(
+internal fun QuadraticSourceBuilder.finishMipFunctionSource(
+    rows: List<LinearSourceRow>,
+    objective: LinearSourceObjective?,
+    extensions: List<LinearSourceExtension>,
+    functions: List<MipFunctionalConstraint>,
+    stop: ExecutionControl,
+): QuadraticSourceProblem? {
+    if (functions.isEmpty()) return finish(rows, objective, extensions = extensions)
+    return try {
+        val capture = MipNumericalExpressionCapture(this, stop)
+        val results = functions.filterIsInstance<MipFunctionalConstraint.Nonlinear>().map { relation ->
+            SourceFunctionResult(requireNotNull(column(relation.result)), capture.capture(relation.expression))
+        }
+        val nonlinear = results.map { relation ->
+            val terms = listOf(LinearSourceTerm(relation.result, SemanticRational.ONE),
+                LinearSourceTerm(relation.expected, SemanticRational.ofLong(-1L)))
+            LinearSourceRow(terms, SemanticRational.ZERO, SemanticRational.ZERO)
+        }
+        val originalRows = rows + nonlinear
+        val originalExtensions = extensions + capture.domains
+        val original = finish(originalRows, objective, extensions = originalExtensions, functionResults = results)
+        val univariate = functions.filterNot { it is MipFunctionalConstraint.Nonlinear }
+        if (univariate.isEmpty()) original else {
+            val functionRows = mipNumericalFunctionRows(univariate, stop) ?: return null
+            finish(originalRows + functionRows.map { it.row }, objective, original, functionRows.map { it.function },
+                originalExtensions)
+        }
+    } catch (_: PolynomialSourceInterrupted) {
+        null
+    }
+}
+
+private fun QuadraticSourceBuilder.mipNumericalFunctionRows(
     relations: List<MipFunctionalConstraint>,
     stop: ExecutionControl,
 ): List<MipNumericalFunctionRow>? = relations.map { relation ->
     stop.charge(1L)
     if (stop()) return null
     val row = when (relation) {
+        is MipFunctionalConstraint.Nonlinear -> error("nonlinear expression belongs to the original source graph")
         is MipFunctionalConstraint.EuclideanNorm -> euclideanNormRow(relation, stop)
         is MipFunctionalConstraint.Univariate -> relation.polynomial()?.let { polynomialRow(it, stop) }
             ?: relation.rationalPower()?.let { rationalPowerRow(it, stop) }
@@ -63,6 +101,10 @@ private fun QuadraticSourceBuilder.logarithmRow(function: MipAnalyticFunction): 
 private fun QuadraticSourceBuilder.logisticRow(function: MipAnalyticFunction): MipNumericalFunctionRow {
     val input = requireNotNull(column(function.input))
     val result = requireNotNull(column(function.result))
+    return functionRow(SourceLogisticFunction(input, result, logistic(input)))
+}
+
+internal fun QuadraticSourceBuilder.logistic(input: Int): Int {
     val zero = affine(emptyList(), SemanticRational.ZERO)
     val reflected = affine(listOf(LinearSourceTerm(input, SemanticRational.ofLong(-1L))), SemanticRational.ZERO)
     // At least one exponent is zero, so the normalized denominator is always at least one.
@@ -71,8 +113,7 @@ private fun QuadraticSourceBuilder.logisticRow(function: MipAnalyticFunction): M
     val denominator = affine(listOf(LinearSourceTerm(direct, SemanticRational.ONE),
         LinearSourceTerm(reverse, SemanticRational.ONE)), SemanticRational.ZERO)
     constrain(denominator, SemanticRational.ONE, SemanticRational.ofLong(2L))
-    val expected = product(direct, reciprocal(denominator))
-    return functionRow(SourceLogisticFunction(input, result, expected))
+    return product(direct, reciprocal(denominator))
 }
 
 private fun QuadraticSourceBuilder.circularRow(function: MipCircularFunction): MipNumericalFunctionRow {

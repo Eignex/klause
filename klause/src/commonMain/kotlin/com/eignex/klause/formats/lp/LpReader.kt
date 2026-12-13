@@ -432,6 +432,15 @@ internal class LpReader(private val tokens: LpTokens, private val semantics: Eff
                 continue
             }
             if (attributes.isNotEmpty()) start.error("attributes require a function constraint")
+            if (operation.text.equals("NL", ignoreCase = true)) {
+                expect(":")
+                val expression = readLpExpressionTree(tokens, { number() }, { readColumn().name })
+                if (tokens.peek()?.firstOnLine == false) {
+                    tokens.error("unexpected field after nonlinear expression tree")
+                }
+                functionConstraints += MipFunctionalConstraint.Nonlinear(result.name, expression)
+                continue
+            }
             if (operation.text.equals("PWL", ignoreCase = true)) {
                 generalConstraints += readPiecewise(result.name, operation)
                 continue
