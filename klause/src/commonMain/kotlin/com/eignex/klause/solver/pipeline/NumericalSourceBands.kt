@@ -8,6 +8,7 @@ import com.eignex.klause.ir.LinearSourceTerm
 import com.eignex.klause.ir.LinearSourceVariable
 import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceTolerance
+import com.eignex.klause.simplex.exact.ExactRationalInequality
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 
@@ -36,6 +37,42 @@ internal fun LinearSourceProblem.countNeedsSourceBands(tolerance: SourceToleranc
         if (stop()) return null
         extension is LinearSourceExtension.NonzeroCount
     }
+}
+
+internal fun numericalSourceWitnessRows(
+    rows: List<ExactRationalInequality>,
+    realColumns: Int,
+    stop: ExecutionControl,
+): List<ExactRationalInequality>? {
+    val closedSides = HashSet<NormalizedWitnessSide>()
+    val normalized = rows.map { row ->
+        stop.charge(1L + row.columns.size)
+        if (stop()) return null
+        if (row.columns.firstOrNull()?.let { it < realColumns } != true) return@map null
+        // Denominator clearing can make a unit of common margin smaller than roundoff in the source row.
+        val scale = row.coefficients.fold(row.rhs.magnitude()) { largest, coefficient ->
+            val magnitude = coefficient.magnitude()
+            if (magnitude > largest) magnitude else largest
+        }.reciprocal()
+        NormalizedWitnessSide(row.columns.toList(), row.coefficients.map { it * scale }, row.rhs * scale).also {
+            if (!row.strict) closedSides += it
+        }
+    }
+    return rows.mapIndexed { index, row ->
+        stop.charge(1L + row.columns.size)
+        if (stop()) return null
+        val side = normalized[index] ?: return@mapIndexed row
+        if (!row.strict && side.opposite() in closedSides) row
+        else ExactRationalInequality(row.columns, side.coefficients, side.rhs, strict = true)
+    }
+}
+
+private data class NormalizedWitnessSide(
+    val columns: List<Int>,
+    val coefficients: List<BigFraction>,
+    val rhs: BigFraction,
+) {
+    fun opposite() = NormalizedWitnessSide(columns, coefficients.map(BigFraction::negated), rhs.negated())
 }
 
 private fun LinearSourceVariable.numericalDeclarationBand(

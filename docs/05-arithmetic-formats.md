@@ -34,8 +34,12 @@ using member order. An SOS1 permits one
 nonzero member, and an SOS2 permits two adjacent nonzero members. The shared
 lowering selects a window and fixes its inactive members through indicators.
 Semi-continuous declarations use one selector to admit zero or activate the
-stated range. Source witnesses are checked in the original coordinates and omit
-selectors.
+stated range. At positive tolerance the open float route uses source bands for
+the rows and declarations in each region. The inactive range uses absolute
+slack, and the active endpoints use their absolute or relative bound slack.
+When a boundary point fails the original-source check, an interior float query
+can supply a witness while the original query supplies the objective bound.
+Source witnesses use the original coordinates and omit selectors.
 
 General constraints in LP or the MPS `GENCONS` section can state a minimum,
 maximum, absolute value, zero norm, one-norm, infinity norm, conjunction or disjunction. Extrema
