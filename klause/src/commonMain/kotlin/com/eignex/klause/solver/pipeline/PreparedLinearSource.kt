@@ -7,6 +7,7 @@ import com.eignex.klause.factor.arithmetic.LinearIntervalIndicator
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.LinearSourceExtension
 import com.eignex.klause.ir.LinearSourceProblem
+import com.eignex.klause.ir.LinearSourceVariable
 import com.eignex.klause.ir.NumericAuthority
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.OptimalityTolerance
@@ -41,6 +42,7 @@ internal class PreparedLinearSource(
     val toleranceEnvelope: Boolean = false,
     val quadratic: QuadraticSourceProblem? = null,
     val functionReals: List<Pair<Int, Int>> = emptyList(),
+    val workingToleranceDeclarations: List<LinearSourceVariable>? = null,
 ) {
     private val hasFunctionAuxiliaries = !quadratic?.functions.isNullOrEmpty() ||
         view.source.extensions.any { it is LinearSourceExtension.NonzeroCount }
@@ -106,21 +108,11 @@ internal fun prepareLinearSource(
         (source.hasTypedIntegerRows || (binary64Text && source.variableValues.all { it.integer }))
     val relativeIntegerRows = binary64Text && !covers && tolerance.relative != SemanticRational.ZERO &&
         source.variableValues.any { it.integer }
-    val needsZeroBand = tolerance != null && tolerance.absolute > SemanticRational.ZERO &&
-        tolerance.relative == SemanticRational.ZERO && source.extensions.any { extension ->
-            stop.charge(1L)
-            if (stop()) return interrupted()
-            extension is LinearSourceExtension.NonzeroCount && extension.operands.any { operand ->
-                stop.charge(1L)
-                if (stop()) return interrupted()
-                val variable = source.variableValues[operand]
-                !variable.integer && variable.lower == SemanticRational.ZERO && variable.upper == SemanticRational.ZERO
-            }
-        }
+    val needsCountBands = source.countNeedsSourceBands(tolerance, stop) ?: return interrupted()
     val envelope = numerical && (explicitWorking != null || integerEnvelope)
     val working = when {
         explicitWorking != null -> explicitWorking
-        needsZeroBand -> source.numericalSourceBands(source, stop, splitGuardedRanges = true) ?: return interrupted()
+        needsCountBands -> source.numericalSourceBands(source, stop) ?: return interrupted()
         integerEnvelope -> source.absoluteToleranceEnvelope(stop) ?: return interrupted()
         relativeIntegerRows -> source.withRelativeToleranceOnIntegers(stop) ?: return interrupted()
         binary64Text && numerical && !covers && tolerance.relative == SemanticRational.ZERO ->
@@ -134,7 +126,8 @@ internal fun prepareLinearSource(
     val view = lowered.retainOriginalSource(source)
     val objective = view.objective?.toLinearObjective()
     val supported = view.model.finiteRowsSupported(integerEnvelope || relativeIntegerRows)
-    val mayRefute = !numerical && request.engine != FiniteEngine.LOCAL_SEARCH && request.engine != FiniteEngine.ALNS
+    val finiteHeuristic = request.engine == FiniteEngine.LOCAL_SEARCH || request.engine == FiniteEngine.ALNS
+    val mayRefute = !numerical && !finiteHeuristic
     val model = if (!supported && mayRefute) {
         view.model.withFactors(view.model.factors.take(view.constraintFactorCount))
     } else view.model
@@ -145,7 +138,8 @@ internal fun prepareLinearSource(
     if (stop()) return interrupted()
     val prepared = PreparedLinearSource(view, objective, covers, acceptedBound,
         components?.takeIf { it.isNotEmpty() }?.let { IndependentLinearSourceChecks(requireNotNull(projections), it) },
-        acceptedModelExact = envelope && explicitWorking != null && lowered.exact, toleranceEnvelope = envelope)
+        acceptedModelExact = envelope && explicitWorking != null && lowered.exact, toleranceEnvelope = envelope,
+        workingToleranceDeclarations = working.variableValues.takeIf { needsCountBands })
     if (!supported) {
         return SourceRouteSelection(request,
             SourceProblemRoute.NativeFormula(null,
@@ -153,12 +147,13 @@ internal fun prepareLinearSource(
             stop, prepared)
     }
     val sense = source.objective?.sense ?: ObjectiveSense.MINIMIZE
+    val openCount = needsCountBands && !finiteHeuristic && source.variableValues.any { !it.integer }
     // The lowered view takes the same route as any factor source; the source overlay only qualifies its claims.
-    // At a fixed real zero, positive source slack opens both strict sign regions for the count.
+    // Source bands can admit zero or nonzero values outside the nominal rows and declarations.
     val route = view.model.pipelineRoute(requireNotNull(projections), objective,
         sense == ObjectiveSense.MAXIMIZE, request.boundCancellation or stop, stop, onLpStats = onLpStats,
-        routePureRealToTheory = needsZeroBand, numericalLp = numerical && !prepared.acceptedModelExact,
-        routeLinearToTheory = needsZeroBand)
+        routePureRealToTheory = openCount, numericalLp = numerical && !prepared.acceptedModelExact,
+        routeLinearToTheory = openCount)
     if (stop()) return interrupted()
     return SourceRouteSelection(request, prepared.bind(route), stop, prepared)
 }

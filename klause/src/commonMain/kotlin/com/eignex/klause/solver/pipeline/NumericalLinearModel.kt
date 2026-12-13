@@ -192,20 +192,6 @@ internal class NumericalLinearModel private constructor(
 
     companion object {
         fun capture(
-            request: OpenTheoryRequest,
-            problem: Problem,
-            funding: SourceLpFunding,
-            stop: ExecutionControl,
-        ): NumericalLinearModel? = capture(problem, request.minimizedObjective, funding, stop, rangedIndicators = false)
-
-        fun captureRepair(
-            problem: Problem,
-            objective: LinearObjective?,
-            funding: SourceLpFunding,
-            stop: ExecutionControl,
-        ): NumericalLinearModel? = capture(problem, objective, funding, stop, rangedIndicators = true)
-
-        private fun capture(
             problem: Problem,
             objective: LinearObjective?,
             funding: SourceLpFunding,

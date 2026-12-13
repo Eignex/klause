@@ -243,6 +243,154 @@ class MipFunctionsModeTest {
     }
 
     @Test
+    fun `a numerical zero norm should combine declaration slack with a relative count band`() {
+        val output = solveNumerical(
+            ".lp",
+            """
+            Subject To
+            Bounds
+                x = 0
+                n = 0.6875
+            General Constraints
+                n = NORM ( 0 ) ( x )
+            End
+            """.trimIndent(),
+            "--source-absolute-tolerance", "0.125", "--source-relative-tolerance", "0.125",
+        )
+
+        assertTrue("s SATISFIABLE" in output.lines(), output)
+        val witness = output.lineSequence().first { it.startsWith("v ") }
+        val x = witness.substringAfter("x=").substringBefore(' ').toDouble()
+        val result = witness.substringAfter("n=").substringBefore(' ').toDouble()
+        assertTrue(x != 0.0 && x in -0.125..0.125 && result in 7.0 / 9.0..0.8125, output)
+    }
+
+    @Test
+    fun `a numerical zero norm should count a nonzero within a row band`() {
+        val output = solveNumerical(
+            ".lp",
+            """
+            Subject To
+                pin: x = 0
+            Bounds
+                -1 <= x <= 1
+                n = 0.6875
+            General Constraints
+                n = NORM ( 0 ) ( x )
+            End
+            """.trimIndent(),
+            "--source-absolute-tolerance", "0.125", "--source-relative-tolerance", "0.125",
+        )
+
+        assertTrue("s SATISFIABLE" in output.lines(), output)
+    }
+
+    @Test
+    fun `a numerical zero norm should admit zero within the operand bounds`() {
+        val output = solveNumerical(
+            ".lp",
+            """
+            Subject To
+            Bounds
+                x = 0.0625
+                n = 0
+            General Constraints
+                n = NORM ( 0 ) ( x )
+            End
+            """.trimIndent(),
+            "--source-absolute-tolerance", "0.125", "--source-relative-tolerance", "0.125",
+        )
+
+        assertTrue("s SATISFIABLE" in output.lines(), output)
+    }
+
+    @Test
+    fun `a numerical zero norm should count an integer admitted by declaration slack`() {
+        val output = solveNumerical(
+            ".lp",
+            """
+            Subject To
+            Bounds
+                x = 0
+                n = 3
+            General Constraints
+                n = NORM ( 0 ) ( x )
+            Generals
+                x
+            End
+            """.trimIndent(),
+            "--source-absolute-tolerance", "1.125", "--source-relative-tolerance", "0.125",
+        )
+
+        assertTrue("s SATISFIABLE" in output.lines(), output)
+    }
+
+    @Test
+    fun `a numerical zero norm should widen its result bounds with a stable operand sign`() {
+        val output = solveNumerical(
+            ".lp",
+            """
+            Subject To
+            Bounds
+                x = 1
+                n = 0.6875
+            General Constraints
+                n = NORM ( 0 ) ( x )
+            End
+            """.trimIndent(),
+            "--source-absolute-tolerance", "0.125", "--source-relative-tolerance", "0.125",
+        )
+
+        assertTrue("s SATISFIABLE" in output.lines(), output)
+    }
+
+    @Test
+    fun `an inward zero norm witness should use its recomputed objective for gap closure`() {
+        val output = solveNumerical(
+            ".lp",
+            """
+            Minimize
+                obj: x
+            Subject To
+            Bounds
+                -0.25 <= x <= -0.125
+                n = 1
+            General Constraints
+                n = NORM ( 0 ) ( x )
+            Generals
+                n
+            End
+            """.trimIndent(),
+            "--source-absolute-optimality-tolerance", "0", "--source-relative-optimality-tolerance", "0",
+        )
+
+        assertTrue("s SATISFIABLE" in output.lines(), output)
+        assertTrue(output.lineSequence().none { it.startsWith("c workingModelOptimizationStatus=") }, output)
+    }
+
+    @Test
+    fun `an integer zero norm should retain the local search route`() {
+        val output = solveNumerical(
+            ".lp",
+            """
+            Subject To
+            Bounds
+                -1 <= x <= 1
+                n = 0
+            General Constraints
+                n = NORM ( 0 ) ( x )
+            Generals
+                x n
+            End
+            """.trimIndent(),
+            "--source-absolute-tolerance", "0.125", "--source-relative-tolerance", "0",
+            engine = "ls",
+        )
+
+        assertTrue("s SATISFIABLE" in output.lines(), output)
+    }
+
+    @Test
     fun `a numerical MPS zero norm should compare relative slack with the count`() {
         val output = solveNumerical(
             ".mps",
@@ -364,13 +512,13 @@ class MipFunctionsModeTest {
         assertTrue("v X=0 Y=1" in output.lines(), output)
     }
 
-    private fun solveNumerical(suffix: String, text: String, vararg args: String): String {
+    private fun solveNumerical(suffix: String, text: String, vararg args: String, engine: String = "cp"): String {
         val file = File.createTempFile("klause-function", suffix).apply {
             writeText(text)
             deleteOnExit()
         }
         return captureStdout {
-            assertEquals(0, runCli(arrayOf("-p", "1", "-e", "cp", "--param", "node-limit=100",
+            assertEquals(0, runCli(arrayOf("-p", "1", "-e", engine, "--param", "node-limit=100",
                 *args, file.absolutePath)))
         }
     }

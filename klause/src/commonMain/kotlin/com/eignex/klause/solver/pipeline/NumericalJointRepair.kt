@@ -158,7 +158,7 @@ internal class NumericalJointRepair(
         val selectionWasReady = selection != null
         if (selection == null) selection = JointRepairNeighborhood.prepare(affine, capture)
         val numerical = if (selection == null) null else
-            NumericalLinearModel.captureRepair(affine, objective, funding, capture)
+            NumericalLinearModel.capture(affine, objective, funding, capture, rangedIndicators = true)
         if (numerical == null || numerical.context.coordinates.any { it.kind == SourceCoordinate.Kind.Boolean }) {
             val selectionReady = !selectionWasReady && selection != null
             declined = funding.exhausted ||
@@ -250,7 +250,8 @@ internal class NumericalJointRepair(
 
     private fun captureBands(checking: ExecutionControl): BandModel? {
         val leaf = bandLeaf ?: requireNotNull(leafToleranceModel)(checking)?.also { bandLeaf = it } ?: return null
-        val numerical = NumericalLinearModel.captureRepair(leaf.problem, leaf.objective, funding, checking)
+        val numerical = NumericalLinearModel.capture(leaf.problem, leaf.objective, funding, checking,
+            rangedIndicators = true)
             ?: return null
         if (numerical.context.coordinates.any { it.kind == SourceCoordinate.Kind.Boolean }) return null
         return BandModel(leaf, newSearch(numerical)).also { bandModel = it }

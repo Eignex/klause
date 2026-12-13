@@ -610,10 +610,12 @@ owns finite/theory decomposition; the open route is `EXACT_LIRA`.
 MPS and FlatZinc with positive feasibility tolerance can take the shared linear
 traversal. An LP at a selected Boolean branch contains the active affine rows
 and original column bounds. A missing side stays infinite. Disequalities select
-one of their two sides, and integer indicator rows enter the relaxation when
-their pins are established. Fractional integer points supply complementary
-floor and successor branches. A retained sparse LP can reuse its matrix and
-factors across integer branches.
+one of their two sides, and the rows of an integer indicator enter the
+relaxation when their pins are established. Fractional integer points supply
+complementary floor and successor branches. A retained sparse LP can reuse its
+matrix and factors across integer branches. For a model projected into source
+bands, a rejected point can be proposed again with out-of-band declarations
+moved to an inward binary64 endpoint. The original source rechecks that point.
 
 The float engine's completed infeasible and optimal results decide node
 infeasibility and objective bounds under its scaled tolerances. An optimum needs
