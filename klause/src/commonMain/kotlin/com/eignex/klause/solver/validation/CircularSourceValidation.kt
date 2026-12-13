@@ -24,7 +24,13 @@ internal fun SourceCircularFunction.circularValueBounds(
     }
     if (fast != null && fast.upper - fast.lower <= targetWidth) return fast
     // Exact interval evaluation checks only this proposed coordinate in original source units.
-    return refineCircularValue(function, argument, targetWidth, stop) ?: fast
+    return try {
+        refineCircularValue(function, argument, targetWidth, stop) ?: fast
+    } catch (_: TranscendentalInterrupted) {
+        null
+    } catch (_: TranscendentalResourceLimit) {
+        fast
+    }
 }
 
 private fun refineCircularValue(
@@ -32,7 +38,7 @@ private fun refineCircularValue(
     argument: BigFraction,
     targetWidth: BigFraction,
     stop: ExecutionControl,
-): RationalInterval? = try {
+): RationalInterval? {
     val point = RationalEnclosure.point(argument)
     val arithmetic = TranscendentalArithmetic(stop)
     var refined: RationalEnclosure? = null
@@ -51,9 +57,5 @@ private fun refineCircularValue(
         }
         if (refined.upper - refined.lower <= targetWidth) break
     }
-    refined?.let { RationalInterval(it.lower, it.upper) }
-} catch (_: TranscendentalInterrupted) {
-    null
-} catch (_: TranscendentalResourceLimit) {
-    null
+    return refined?.let { RationalInterval(it.lower, it.upper) }
 }
