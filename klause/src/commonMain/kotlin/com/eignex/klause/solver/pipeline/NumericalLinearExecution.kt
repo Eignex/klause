@@ -90,7 +90,8 @@ internal fun executeNumericalOpenLinear(
             gapTolerance = tolerance, useSourceGap = false, numerical = { budget, publish ->
                 NumericalLinearSearch(source, budget, tolerance, ::accepted, ::checkedRay, publish,
                     inwardPoint = projected?.let { it::inwardDeclarationPoint },
-                    checkedValue = if (projected == null) null else ::sourceScore)
+                    checkedValue = if (projected == null) null else ::sourceScore,
+                    recoverBoundary = projected?.recoverNumericalBoundary == true)
             }).use { search ->
             val result = search.run { sample, workingValue ->
                 if (request.objective != null) {

@@ -43,12 +43,14 @@ internal class PreparedLinearSource(
     val quadratic: QuadraticSourceProblem? = null,
     val functionReals: List<Pair<Int, Int>> = emptyList(),
     val workingToleranceDeclarations: List<LinearSourceVariable>? = null,
+    val recoverNumericalBoundary: Boolean = false,
 ) {
-    private val hasFunctionAuxiliaries = !quadratic?.functions.isNullOrEmpty() || quadratic?.hasSourceRoot == true ||
-        view.source.extensions.any { it is LinearSourceExtension.NonzeroCount }
+    private val hasNumericalAuxiliaries =
+        workingToleranceDeclarations != null || !quadratic?.functions.isNullOrEmpty() ||
+            quadratic?.hasSourceRoot == true || view.source.extensions.any { it is LinearSourceExtension.NonzeroCount }
 
     fun originalNumericalSample(sample: Sample): Sample {
-        if (!hasFunctionAuxiliaries) return sample
+        if (!hasNumericalAuxiliaries) return sample
         // Declarations use the leading IDs of each coordinate type, before selectors and lifted terms.
         val integerCount = view.columns.count(Term::isInt)
         val realCount = view.columns.size - integerCount
@@ -108,11 +110,16 @@ internal fun prepareLinearSource(
         (source.hasTypedIntegerRows || (binary64Text && source.variableValues.all { it.integer }))
     val relativeIntegerRows = binary64Text && !covers && tolerance.relative != SemanticRational.ZERO &&
         source.variableValues.any { it.integer }
-    val needsCountBands = source.countNeedsSourceBands(tolerance, stop) ?: return interrupted()
+    val needsSemiBands = numerical && source.extensions.any { extension ->
+        stop.charge(1L)
+        if (stop()) return interrupted()
+        extension is LinearSourceExtension.SemiRange && !source.variableValues[extension.column].integer
+    }
+    val needsExtensionBands = needsSemiBands || (source.countNeedsSourceBands(tolerance, stop) ?: return interrupted())
     val envelope = numerical && (explicitWorking != null || integerEnvelope)
     val working = when {
         explicitWorking != null -> explicitWorking
-        needsCountBands -> source.numericalSourceBands(source, stop) ?: return interrupted()
+        needsExtensionBands -> source.numericalSourceBands(source, stop) ?: return interrupted()
         integerEnvelope -> source.absoluteToleranceEnvelope(stop) ?: return interrupted()
         relativeIntegerRows -> source.withRelativeToleranceOnIntegers(stop) ?: return interrupted()
         binary64Text && numerical && !covers && tolerance.relative == SemanticRational.ZERO ->
@@ -139,7 +146,8 @@ internal fun prepareLinearSource(
     val prepared = PreparedLinearSource(view, objective, covers, acceptedBound,
         components?.takeIf { it.isNotEmpty() }?.let { IndependentLinearSourceChecks(requireNotNull(projections), it) },
         acceptedModelExact = envelope && explicitWorking != null && lowered.exact, toleranceEnvelope = envelope,
-        workingToleranceDeclarations = working.variableValues.takeIf { needsCountBands })
+        workingToleranceDeclarations = working.variableValues.takeIf { needsExtensionBands },
+        recoverNumericalBoundary = needsSemiBands)
     if (!supported) {
         return SourceRouteSelection(request,
             SourceProblemRoute.NativeFormula(null,
@@ -147,13 +155,13 @@ internal fun prepareLinearSource(
             stop, prepared)
     }
     val sense = source.objective?.sense ?: ObjectiveSense.MINIMIZE
-    val openCount = needsCountBands && !finiteHeuristic && source.variableValues.any { !it.integer }
+    val openExtensions = needsExtensionBands && !finiteHeuristic && source.variableValues.any { !it.integer }
     // The lowered view takes the same route as any factor source; the source overlay only qualifies its claims.
     // Source bands can admit zero or nonzero values outside the nominal rows and declarations.
     val route = view.model.pipelineRoute(requireNotNull(projections), objective,
         sense == ObjectiveSense.MAXIMIZE, request.boundCancellation or stop, stop, onLpStats = onLpStats,
-        routePureRealToTheory = openCount, numericalLp = numerical && !prepared.acceptedModelExact,
-        routeLinearToTheory = openCount)
+        routePureRealToTheory = openExtensions, numericalLp = numerical && !prepared.acceptedModelExact,
+        routeLinearToTheory = openExtensions)
     if (stop()) return interrupted()
     return SourceRouteSelection(request, prepared.bind(route), stop, prepared)
 }

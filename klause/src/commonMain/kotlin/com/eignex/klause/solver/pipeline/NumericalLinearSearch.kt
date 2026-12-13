@@ -56,6 +56,7 @@ internal class NumericalLinearSearch(
     private val publish: (Sample, BigFraction) -> Unit,
     private val inwardPoint: ((Sample, ExecutionControl) -> Sample?)? = null,
     private val checkedValue: ((Sample, ExecutionControl) -> BigFraction?)? = null,
+    private val recoverBoundary: Boolean = false,
 ) : AutoCloseable {
     private val lp = NumericalLinearLp(source.columns, source.costs, budget)
     private val objective = source.context.scope.objective != null
@@ -155,8 +156,17 @@ internal class NumericalLinearSearch(
         if (best?.let { closes(bound, it.second) } == true) return retire(bound)
         split(point, box)?.let { return it }
         source.indicatorSplit(condition, indicators)?.let { return NumericalLinearStep.Split(it.first, it.second) }
-        if (rows.none { it.strict } || witness != null) return retire(bound)
-        return interior(rows, solved, condition, box, bound, stop)
+        if (witness != null) return retire(bound)
+        if (rows.any { it.strict }) interior(rows, solved, condition, box, bound, stop)?.let { return it }
+        // A float optimum at a source band boundary can round outside the band. Consult its interior for a point
+        // while retaining the original solve's bound and keeping hard equalities intact.
+        if (recoverBoundary && best?.let { closes(bound, it.second) } != true) {
+            val witnessRows = numericalSourceWitnessRows(rows, source.problem.numRealVars, stop) ?: return declined()
+            if (witnessRows.any { it.strict }) {
+                interior(witnessRows, solved, condition, box, bound, stop, reserveGap = true)?.let { return it }
+            }
+        }
+        return retire(bound)
     }
 
     private fun rows(
@@ -244,11 +254,14 @@ internal class NumericalLinearSearch(
         box: BranchBox,
         bound: BigFraction?,
         stop: ExecutionControl,
-    ): NumericalLinearStep {
+        reserveGap: Boolean = false,
+    ): NumericalLinearStep? {
         // A closed-boundary optimum supplies a bound. Search its optimal face for a strict witness first.
         if (bound != null && objective && solved is NumericalLinearLpResult.Optimal) {
             val face = BigFraction.ofDouble(solved.bound) ?: return declined()
-            val withinGap = tolerance?.gapAllowance(best?.second ?: bound) ?: BigFraction.ZERO
+            val allowance = tolerance?.gapAllowance(best?.second ?: bound) ?: BigFraction.ZERO
+            // The point's recomputed source score must still fit the gap after float rounding.
+            val withinGap = if (reserveGap) allowance * BigFraction.ofLong(2L).reciprocal() else allowance
             val cutoff = exactRow(source.costs.withIndex().associate { it.index to it.value }, face + withinGap)
             val result = lp.margin(rows + cutoff, box.sides, stop)
             if (result is NumericalLinearLpResult.Stopped) return stopped(result)
@@ -269,9 +282,9 @@ internal class NumericalLinearSearch(
                     ) return NumericalLinearStep.Closed
                     split(result.point, box)?.let { return it }
                 }
-                retire(bound)
+                null
             }
-            else -> retire(bound)
+            else -> null
         }
     }
 

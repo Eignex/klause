@@ -70,6 +70,35 @@ class MipOrderedSetModeTest {
     }
 
     @Test
+    fun `a fixed real should retain the numerical semi continuous optimum`() {
+        val file = File.createTempFile("klause-semi", ".lp").apply {
+            writeText(
+                """
+                Minimize
+                    x
+                Subject To
+                    x >= 0.5
+                Bounds
+                    1.3 <= x <= 2
+                    y = 0
+                Semi-Continuous
+                    x
+                End
+                """.trimIndent(),
+            )
+            deleteOnExit()
+        }
+
+        val output = captureStdout {
+            val options = arrayOf("-p", "1", "-e", "cp", "--source-absolute-tolerance", "0",
+                "--source-relative-tolerance", "1/8", file.absolutePath)
+            assertEquals(0, runCli(options))
+        }
+
+        assertTrue("s OPTIMUM FOUND" in output.lines(), output)
+    }
+
+    @Test
     fun `a numerical semi integer should apply active bound slack before rounding`() {
         val file = File.createTempFile("klause-semi", ".mps").apply {
             writeText(
