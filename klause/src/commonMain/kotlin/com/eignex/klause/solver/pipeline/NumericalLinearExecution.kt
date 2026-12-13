@@ -30,6 +30,7 @@ internal fun executeNumericalOpenLinear(
     val funding = SourceLpFunding(params.sourceLpWorkLimit, params.sourceLpAllocationLimit)
     funding.grant(funding.remainingWork)
     val linear = invocation.linearSource
+    val projected = linear?.takeIf { it.workingToleranceDeclarations != null }
     val problem = linear?.view?.model ?: request.preparedPlan.sourceModel ?: request.model
     fun incomplete(reason: TerminationReason) =
         incompleteOpenExecution(request.objective, reason).withSourceSemantics(semantics)
@@ -38,7 +39,7 @@ internal fun executeNumericalOpenLinear(
     }
     val source = NumericalLinearModel.capture(
         problem, request.minimizedObjective, funding, stop,
-        rangedIndicators = linear?.workingToleranceDeclarations != null,
+        rangedIndicators = projected != null,
     ) ?: return incomplete(when {
         timeout() -> TerminationReason.Timeout
         stop() -> TerminationReason.Cancelled
@@ -51,6 +52,13 @@ internal fun executeNumericalOpenLinear(
     } else {
         source.checksDiscreteRows(sample, checking) &&
             verifyCapturedRealTolerance(problem, sample, policy, checking, integerRows = false) is Verification.Accepted
+    }
+    fun sourceScore(sample: Sample, checking: ExecutionControl): BigFraction? {
+        val plan = checkNotNull(projected)
+        val witness = (plan.check(sample, checking) as? LinearSourceCheck.Accepted)?.witness ?: return null
+        if (request.objective == null) return BigFraction.ZERO
+        val original = witness.objective ?: return null
+        return (if (request.maximize) original.negated() else original) * plan.view.objectiveScale
     }
     fun originalDirection(direction: List<BigFraction>): List<BigFraction> =
         checkNotNull(linear).view.columns.map { reference ->
@@ -81,14 +89,14 @@ internal fun executeNumericalOpenLinear(
         LinearAuthorityInvocation(source.context, controls, funding = funding, guideIncumbent = false,
             gapTolerance = tolerance, useSourceGap = false, numerical = { budget, publish ->
                 NumericalLinearSearch(source, budget, tolerance, ::accepted, ::checkedRay, publish,
-                    inwardPoint = linear?.takeIf { it.workingToleranceDeclarations != null }?.let { prepared ->
-                        { sample, checking -> prepared.inwardDeclarationPoint(sample, checking) }
-                    })
+                    inwardPoint = projected?.let { it::inwardDeclarationPoint },
+                    checkedValue = if (projected == null) null else ::sourceScore)
             }).use { search ->
             val result = search.run { sample, workingValue ->
                 if (request.objective != null) {
                     val value = if (request.maximize) workingValue.negated() else workingValue
-                    publication.accepted(originalSample(sample), SourceValue.Rational(value))
+                    val original = projected?.let { value * it.view.objectiveScale.reciprocal() } ?: value
+                    publication.accepted(originalSample(sample), SourceValue.Rational(original))
                 }
             }
             val numerical = checkNotNull(search.numericalSearch)
@@ -111,8 +119,8 @@ internal fun executeNumericalOpenLinear(
             val recession = numerical.unbounded?.takeIf { complete }
             val optimum = when {
                 recession != null -> OpenTheoryOptimum.Unbounded(
-                    OpenTheoryAssignment.Sampled(originalSample(recession.first)),
-                    checkNotNull(source.context.linearValue(recession.first, ExecutionControl.Never)), stats,
+                    OpenTheoryAssignment.Sampled(originalSample(recession.witness.sample)),
+                    recession.witness.value, stats,
                     semantics = semantics)
                 complete && value == null && !numerical.hasUnresolvedLeaves ->
                     OpenTheoryOptimum.Infeasible(stats, semantics = semantics)
@@ -128,7 +136,7 @@ internal fun executeNumericalOpenLinear(
                 it.terminalValueMinimized = true
                 it.retainPublication(publication.latest)
                 if (recession != null && linear != null) {
-                    it.numericalRecessionDirection = originalDirection(recession.second)
+                    it.numericalRecessionDirection = originalDirection(recession.direction)
                 }
             }
         }

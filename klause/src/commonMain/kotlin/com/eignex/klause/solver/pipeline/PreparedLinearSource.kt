@@ -126,7 +126,8 @@ internal fun prepareLinearSource(
     val view = lowered.retainOriginalSource(source)
     val objective = view.objective?.toLinearObjective()
     val supported = view.model.finiteRowsSupported(integerEnvelope || relativeIntegerRows)
-    val mayRefute = !numerical && request.engine != FiniteEngine.LOCAL_SEARCH && request.engine != FiniteEngine.ALNS
+    val finiteHeuristic = request.engine == FiniteEngine.LOCAL_SEARCH || request.engine == FiniteEngine.ALNS
+    val mayRefute = !numerical && !finiteHeuristic
     val model = if (!supported && mayRefute) {
         view.model.withFactors(view.model.factors.take(view.constraintFactorCount))
     } else view.model
@@ -146,8 +147,7 @@ internal fun prepareLinearSource(
             stop, prepared)
     }
     val sense = source.objective?.sense ?: ObjectiveSense.MINIMIZE
-    val openCount = needsCountBands && request.engine != FiniteEngine.LOCAL_SEARCH && request.engine != FiniteEngine.ALNS &&
-        source.variableValues.any { !it.integer }
+    val openCount = needsCountBands && !finiteHeuristic && source.variableValues.any { !it.integer }
     // The lowered view takes the same route as any factor source; the source overlay only qualifies its claims.
     // Source bands can admit zero or nonzero values outside the nominal rows and declarations.
     val route = view.model.pipelineRoute(requireNotNull(projections), objective,

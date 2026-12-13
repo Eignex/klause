@@ -345,6 +345,30 @@ class MipFunctionsModeTest {
     }
 
     @Test
+    fun `an inward zero norm witness should use its recomputed objective for gap closure`() {
+        val output = solveNumerical(
+            ".lp",
+            """
+            Minimize
+                obj: x
+            Subject To
+            Bounds
+                -0.25 <= x <= -0.125
+                n = 1
+            General Constraints
+                n = NORM ( 0 ) ( x )
+            Generals
+                n
+            End
+            """.trimIndent(),
+            "--source-absolute-optimality-tolerance", "0", "--source-relative-optimality-tolerance", "0",
+        )
+
+        assertTrue("s SATISFIABLE" in output.lines(), output)
+        assertTrue(output.lineSequence().none { it.startsWith("c workingModelOptimizationStatus=") }, output)
+    }
+
+    @Test
     fun `an integer zero norm should retain the local search route`() {
         val output = solveNumerical(
             ".lp",

@@ -42,6 +42,10 @@ internal sealed interface NumericalRepairStep {
     data class Witness(val sample: Sample) : NumericalRepairStep
 }
 
+internal class NumericalLinearWitness(val sample: Sample, val value: BigFraction)
+
+internal class NumericalLinearRecession(val witness: NumericalLinearWitness, val direction: List<BigFraction>)
+
 // Numerical node receipts never enter the exact source-proof journal.
 internal class NumericalLinearSearch(
     private val source: NumericalLinearModel,
@@ -51,6 +55,7 @@ internal class NumericalLinearSearch(
     private val checkRay: (Sample, List<BigFraction>, ExecutionControl) -> Boolean,
     private val publish: (Sample, BigFraction) -> Unit,
     private val inwardPoint: ((Sample, ExecutionControl) -> Sample?)? = null,
+    private val checkedValue: ((Sample, ExecutionControl) -> BigFraction?)? = null,
 ) : AutoCloseable {
     private val lp = NumericalLinearLp(source.columns, source.costs, budget)
     private val objective = source.context.scope.objective != null
@@ -60,7 +65,7 @@ internal class NumericalLinearSearch(
     private var repairFrame: RepairFrame? = null
     var best: Pair<Sample, BigFraction>? = null
         private set
-    var unbounded: Pair<Sample, List<BigFraction>>? = null
+    var unbounded: NumericalLinearRecession? = null
         private set
     var stopReason: TerminationReason? = null
         private set
@@ -276,19 +281,23 @@ internal class NumericalLinearSearch(
         box: BranchBox,
         rows: List<ExactRationalInequality>,
         stop: ExecutionControl,
-    ): Sample? {
+    ): NumericalLinearWitness? {
         val proposal = sample(point, condition, box) ?: return null
-        fun checked(candidate: Sample): Boolean =
-            !stop() && checksStrictRows(rows, candidate, stop) && accept(candidate, stop) && !stop()
-        val sample = if (checked(proposal)) proposal else
-            inwardPoint?.invoke(proposal, stop)?.takeIf(::checked) ?: return null
-        val value = source.context.linearValue(sample, stop) ?: return null
-        val standing = best
-        if (standing == null || value < standing.second) {
-            best = sample to value
-            publish(sample, value)
+        fun checked(candidate: Sample): NumericalLinearWitness? {
+            if (stop() || !checksStrictRows(rows, candidate, stop)) return null
+            val value = if (checkedValue != null) checkedValue.invoke(candidate, stop) else {
+                if (!accept(candidate, stop)) return null
+                source.context.linearValue(candidate, stop)
+            }
+            return if (value == null || stop()) null else NumericalLinearWitness(candidate, value)
         }
-        return sample
+        val witness = checked(proposal) ?: inwardPoint?.invoke(proposal, stop)?.let(::checked) ?: return null
+        val standing = best
+        if (standing == null || witness.value < standing.second) {
+            best = witness.sample to witness.value
+            publish(witness.sample, witness.value)
+        }
+        return witness
     }
 
     // The LP's closure gives a bound even when its point lies in another branch of the source formula.
@@ -332,7 +341,7 @@ internal class NumericalLinearSearch(
             reals, exactlyReals, if (narrow) null else ints)
     }
 
-    private fun confirmRay(sample: Sample, raw: DoubleArray, stop: ExecutionControl): Boolean {
+    private fun confirmRay(witness: NumericalLinearWitness, raw: DoubleArray, stop: ExecutionControl): Boolean {
         val reals = source.problem.numRealVars
         val direction = List(source.columns.size) { BigFraction.ofDouble(raw[it]) ?: return false }
         // Binary64 directions are dyadic, so the largest fractional denominator clears every integer step.
@@ -343,8 +352,8 @@ internal class NumericalLinearSearch(
             if (denominator > scale) scale = denominator
         }
         val step = if (scale == BIG_ONE) direction else direction.map { it * BigFraction.of(scale, BIG_ONE) }
-        if (stop() || !checkRay(sample, step, stop) || stop()) return false
-        unbounded = sample to step
+        if (stop() || !checkRay(witness.sample, step, stop) || stop()) return false
+        unbounded = NumericalLinearRecession(witness, step)
         return true
     }
 
