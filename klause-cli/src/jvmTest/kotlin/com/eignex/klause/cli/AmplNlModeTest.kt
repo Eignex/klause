@@ -747,6 +747,35 @@ class AmplNlModeTest {
     }
 
     @Test
+    fun `a numerical NL power with a fixed base should evaluate its variable exponent`() {
+        val output = solveSingleNlRow("o5\nn2\nv0", "4 4", "4 2", exact = false)
+
+        assertTrue("s SATISFIABLE" in output.lines(), output)
+    }
+
+    @Test
+    fun `a numerical NL logistic should keep its negative branch in source units`() {
+        val output = solveSingleNlRow("o79\nn-2", "4 0.11920292202211755", "4 0", exact = false, nodeLimit = 400)
+
+        assertTrue("s SATISFIABLE" in output.lines(), output)
+    }
+
+    @Test
+    fun `a numerical NL logarithm should retain a tiny positive literal`() {
+        val output = maximizeUnary(43, "0 0", exact = false, argument = "n1e-300")
+
+        assertTrue("s OPTIMUM FOUND" in output.lines(), output)
+    }
+
+    @Test
+    fun `a numerical NL logarithm should invert an underflowing exponential`() {
+        val output = maximizeUnary(43, "0 0", exact = false, argument = "o44\nn-1000")
+
+        assertTrue("s OPTIMUM FOUND" in output.lines(), output)
+        assertTrue("o -1000" in output.lines(), output)
+    }
+
+    @Test
     fun `an inactive numerical NL exponential should allow an undefined quotient`() {
         val expression = "o35\no29\nv0\nn0\no44\no3\nn1\nv0\nn7"
 

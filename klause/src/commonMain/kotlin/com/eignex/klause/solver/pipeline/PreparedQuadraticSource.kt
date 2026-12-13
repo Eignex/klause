@@ -4,12 +4,14 @@ import com.eignex.klause.ir.LinearSourceExtension
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.QuadraticSourceDefinition
 import com.eignex.klause.ir.QuadraticSourceProblem
+import com.eignex.klause.ir.SourceExponentialFunction
 import com.eignex.klause.ir.Term
 import com.eignex.klause.lowering.lowerQuadraticSource
 import com.eignex.klause.solver.objective.toLinearObjective
 import com.eignex.klause.solver.result.LpStats
 import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.util.numbers.BigFraction
 
 internal fun prepareNumericalQuadraticSource(
     request: SourceSetupRequest,
@@ -33,10 +35,13 @@ internal fun prepareNumericalQuadraticSource(
     }
     val view = lowered.retainOriginalSource(source, quadratic.originalColumnCount)
     val objective = view.objective?.toLinearObjective()
+    val hasConstantExponential = quadratic.functions.any {
+        it is SourceExponentialFunction && it.base == BigFraction.ONE
+    }
     val prepared = PreparedLinearSource(view, objective, claimsCoverTolerance = false,
         acceptedObjectiveBound = null, quadratic = quadratic, functionReals = functionReals,
         workingToleranceDeclarations = bands.variableValues.takeIf {
-            quadratic.hasSourceRoot || view.exponentialCoordinates.isNotEmpty()
+            quadratic.hasSourceRoot || view.exponentialCoordinates.isNotEmpty() || hasConstantExponential
         })
     val hasRealLogic = quadratic.definitions.any { it is QuadraticSourceDefinition.Selection } ||
         source.extensions.any { extension ->
@@ -52,8 +57,8 @@ internal fun prepareNumericalQuadraticSource(
     val route = view.model.pipelineRoute(
         projections, objective, source.objective?.sense == ObjectiveSense.MAXIMIZE,
         request.boundCancellation or stop, stop,
-        onLpStats = onLpStats, routePureRealToTheory = hasRealLogic, numericalLp = true,
-        routeLinearToTheory = hasRealLogic,
+        onLpStats = onLpStats, routePureRealToTheory = hasRealLogic || hasConstantExponential, numericalLp = true,
+        routeLinearToTheory = hasRealLogic || hasConstantExponential,
         spatialSource = quadratic.takeIf { view.exponentialCoordinates.isNotEmpty() },
     )
     if (stop()) return interrupted()

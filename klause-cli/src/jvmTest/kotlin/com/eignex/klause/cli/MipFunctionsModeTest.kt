@@ -2,12 +2,108 @@ package com.eignex.klause.cli
 
 import java.io.File
 import kotlin.math.abs
+import kotlin.math.exp
 import kotlin.math.ln
+import kotlin.math.ln1p
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 class MipFunctionsModeTest {
+    @Test
+    fun `a numerical LP exponential with a stated base should optimize in source units`() {
+        val output = solveNumerical(
+            ".lp",
+            """
+            Maximize
+                y
+            Subject To
+            Bounds
+                1 <= x <= 2
+                y free
+            General Constraints
+                y = EXPA ( 2 ^ x )
+            End
+            """.trimIndent(),
+            "--param", "nra-work-limit=100000",
+        )
+
+        assertTrue("s OPTIMUM FOUND" in output.lines(), output)
+        val objective = output.lineSequence().last { it.startsWith("o ") }.substringAfter("o ").toDouble()
+        assertTrue(abs(objective - 4.0) < 0.0001, output)
+    }
+
+    @Test
+    fun `a numerical LP exponential with base one should leave its argument free`() {
+        val output = solveNumerical(
+            ".lp",
+            """
+            Maximize
+                x
+            Subject To
+            Bounds
+                x free
+                y = 1
+            General Constraints
+                y = EXPA ( 1 ^ x )
+            End
+            """.trimIndent(),
+        )
+
+        assertTrue("s UNBOUNDED" in output.lines(), output)
+    }
+
+    @Test
+    fun `a numerical LP exponential should preserve a base close to one`() {
+        val output = solveNumerical(
+            ".lp",
+            """
+            Maximize
+                y
+            Subject To
+            Bounds
+                x = 4503599627370496
+                y free
+            General Constraints
+                y = EXPA ( 1.0000000000000002 ^ x )
+            End
+            """.trimIndent(),
+            "--param", "nra-work-limit=100000",
+        )
+
+        assertTrue("s OPTIMUM FOUND" in output.lines(), output)
+        val objective = output.lineSequence().last { it.startsWith("o ") }.substringAfter("o ").toDouble()
+        assertTrue(abs(objective - exp(4503599627370496.0 * ln1p(2e-16))) < 0.0001, output)
+    }
+
+    @Test
+    fun `a numerical MPS logarithm with a decreasing base should bound an open argument`() {
+        val output = solveNumerical(
+            ".mps",
+            """
+            NAME LOGARITHM
+            ROWS
+             N OBJ
+            COLUMNS
+                X OBJ 1
+                Y OBJ 0
+            BOUNDS
+             FR B X
+             FX B Y -2
+            GENCONS
+             LOGA CURVE
+                X Y
+                0.5
+            ENDATA
+            """.trimIndent(),
+            "--param", "nra-work-limit=100000",
+        )
+
+        assertTrue("s OPTIMUM FOUND" in output.lines(), output)
+        val objective = output.lineSequence().last { it.startsWith("o ") }.substringAfter("o ").toDouble()
+        assertTrue(abs(objective - 4.0) < 0.0001, output)
+    }
+
     @Test
     fun `a numerical LP exponential should compose with a real zero norm`() {
         val output = solveNumerical(

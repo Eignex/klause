@@ -28,16 +28,32 @@ internal fun QuadraticSourceBuilder.mipNumericalFunctionRows(
         is MipFunctionalConstraint.EuclideanNorm -> euclideanNormRow(relation, stop)
         is MipFunctionalConstraint.Univariate -> relation.polynomial()?.let { polynomialRow(it, stop) }
             ?: relation.rationalPower()?.let { rationalPowerRow(it, stop) }
-            ?: relation.exponential()?.let { (input, output) ->
-                val argument = requireNotNull(column(input))
-                functionRow(SourceExponentialFunction(argument, requireNotNull(column(output)), exponential(argument)))
-            }
-            ?: relation.logarithm()?.let { (input, output) ->
-                val argument = requireNotNull(column(input))
-                functionRow(SourceLogarithmFunction(argument, requireNotNull(column(output)), logarithm(argument)))
-            }
+            ?: relation.exponential()?.let { exponentialRow(it) }
+            ?: relation.logarithm()?.let { logarithmRow(it) }
     }
     row ?: return null
+}
+
+private fun QuadraticSourceBuilder.exponentialRow(function: MipAnalyticFunction): MipNumericalFunctionRow {
+    val input = requireNotNull(column(function.input))
+    val result = requireNotNull(column(function.result))
+    val base = function.base
+    val expected = when (base) {
+        null -> exponential(input)
+        BigFraction.ONE -> affine(emptyList(), SemanticRational.ONE)
+        else -> exponential(product(input, logarithm(affine(emptyList(), SemanticRational.fromFraction(base)))))
+    }
+    return functionRow(SourceExponentialFunction(input, result, expected, base))
+}
+
+private fun QuadraticSourceBuilder.logarithmRow(function: MipAnalyticFunction): MipNumericalFunctionRow {
+    val input = requireNotNull(column(function.input))
+    val result = requireNotNull(column(function.result))
+    val natural = logarithm(input)
+    val expected = function.base?.let {
+        product(natural, reciprocal(logarithm(affine(emptyList(), SemanticRational.fromFraction(it)))))
+    } ?: natural
+    return functionRow(SourceLogarithmFunction(input, result, expected, function.base))
 }
 
 private fun QuadraticSourceBuilder.polynomialRow(

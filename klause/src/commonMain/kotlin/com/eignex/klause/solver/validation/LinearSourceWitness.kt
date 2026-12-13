@@ -165,7 +165,7 @@ internal fun checkLinearSourceWitness(
             is SourceLogarithmFunction -> {
                 val argument = values[function.input]
                 if (argument.signum() <= 0) return reject()
-                logarithmValueBounds(argument, stop)
+                logarithmValueBounds(argument, stop, function.base)
             }
         } ?: return LinearSourceCheck.Declined
         val value = values[function.result]

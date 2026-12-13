@@ -58,5 +58,14 @@ internal fun numericalLogarithmEndpoint(result: Double, upper: Boolean, step: ()
         val image = numericalExponential(candidate, step)
         return candidate.takeIf { if (upper) image.lower >= result else image.upper <= result }
     }
-    return check(maxOf(1.0, abs(estimate)) * 1e-12) ?: check(1.0)
+    val inverse = check(maxOf(1.0, abs(estimate)) * 1e-12) ?: check(1.0)
+    // The tangents at 1 for log(x) and log(1/x) retain the sign next to 1.
+    val difference = result - 1.0
+    val tangent = if (upper) difference.nextUp() else (difference.nextDown() / result).nextDown()
+    return when {
+        !tangent.isFinite() -> inverse
+        inverse == null -> tangent
+        upper -> minOf(inverse, tangent)
+        else -> maxOf(inverse, tangent)
+    }
 }

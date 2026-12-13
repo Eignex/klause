@@ -1,5 +1,6 @@
 package com.eignex.klause.lowering
 
+import com.eignex.klause.arithmetic.transcendental.numericalExponential
 import com.eignex.klause.arithmetic.transcendental.numericalLogarithmEndpoint
 import com.eignex.klause.ir.LinearSourceVariable
 import com.eignex.klause.ir.QuadraticSourceDefinition
@@ -17,6 +18,7 @@ import kotlin.math.sqrt
 
 internal class QuadraticSourceRanges(private val columns: List<LinearSourceVariable>) {
     val projected = HashMap<Int, FloatInterval>()
+    private val constants = HashMap<Int, BigFraction>()
 
     fun seedColumn(target: Int, source: Int = target) {
         range(source)?.let { projected[target] = it }
@@ -41,9 +43,13 @@ internal class QuadraticSourceRanges(private val columns: List<LinearSourceVaria
                 argument.reciprocal()
             }
 
-            is QuadraticSourceDefinition.Exponential -> return
-            is QuadraticSourceDefinition.Logarithm -> range(definition.argument)?.logarithm(stop)
-            is QuadraticSourceDefinition.Affine -> affine(definition, stop)
+            is QuadraticSourceDefinition.Exponential -> range(definition.argument)?.exponential(stop)
+            is QuadraticSourceDefinition.Logarithm ->
+                range(definition.argument)?.logarithm(constants[definition.argument], stop)
+            is QuadraticSourceDefinition.Affine -> {
+                if (definition.terms.isEmpty()) constants[definition.result] = definition.constant.fraction()
+                affine(definition, stop)
+            }
             is QuadraticSourceDefinition.Extremum -> extremum(definition, stop)
             is QuadraticSourceDefinition.Selection -> {
                 val a = range(definition.whenTrue) ?: return
@@ -102,10 +108,23 @@ private fun FloatInterval.reciprocal(): FloatInterval? {
     return finiteFloatInterval((1.0 / hi).nextDown(), (1.0 / lo).nextUp())
 }
 
-private fun FloatInterval.logarithm(stop: ExecutionControl): FloatInterval? {
-    val lower = numericalLogarithmEndpoint(lo, upper = false) { stop.charge(1L) } ?: return null
-    val upper = numericalLogarithmEndpoint(hi, upper = true) { stop.charge(1L) } ?: return null
+private fun FloatInterval.logarithm(literal: BigFraction?, stop: ExecutionControl): FloatInterval? {
+    var lower = numericalLogarithmEndpoint(lo, upper = false) { stop.charge(1L) } ?: Double.NEGATIVE_INFINITY
+    var upper = numericalLogarithmEndpoint(hi, upper = true) { stop.charge(1L) } ?: Double.POSITIVE_INFINITY
+    val offset = literal?.takeIf { it.signum() > 0 }?.let { (it - BigFraction.ONE).outwardInterval() }
+    if (offset != null) {
+        // Project x − 1 directly, since the float box for a written decimal x can include 1.
+        val divisor = if (offset.lo < 0.0) lo else hi
+        if (divisor > 0.0) lower = maxOf(lower, (offset.lo / divisor).nextDown())
+        upper = minOf(upper, offset.hi)
+    }
     return finiteFloatInterval(lower, upper)
+}
+
+private fun FloatInterval.exponential(stop: ExecutionControl): FloatInterval? {
+    val lower = numericalExponential(lo) { stop.charge(1L) }
+    val upper = if (isSingleton) lower else numericalExponential(hi) { stop.charge(1L) }
+    return finiteFloatInterval(lower.lower, upper.upper)
 }
 
 private fun SemanticRational.outwardInterval(): FloatInterval? = fraction().outwardInterval()

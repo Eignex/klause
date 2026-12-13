@@ -34,6 +34,7 @@ import com.eignex.util.numbers.BigFraction
 import kotlin.math.abs
 import kotlin.math.exp
 import kotlin.math.ln
+import kotlin.math.ln1p
 import kotlin.math.nextUp
 
 internal fun executeNumericalPolynomial(
@@ -225,17 +226,22 @@ private class NumericalPolynomialExecution(
             val pinned = source.view.columns[if (inverse) function.result else function.input]
             val value = if (Term.isReal(pinned)) sample.approximateRealValue(Term.realVar(pinned))
             else sample.intValue(Term.intVar(pinned)).toDouble()
+            val scale = function.base?.let { base ->
+                val difference = (base - BigFraction.ONE).toDouble()
+                if (abs(difference) < 0.5) ln1p(difference) else ln(base.toDouble())
+            } ?: 1.0
             val proposed = when (function) {
-                is SourceExponentialFunction -> {
-                    if (!inverse) continue
-                    ln(if (value > 0.0) value else (value + absoluteFeasibility) * 0.5)
-                }
-
-                is SourceLogarithmFunction -> if (inverse) exp(value) else ln(value)
+                is SourceExponentialFunction -> if (inverse) {
+                    ln(if (value > 0.0) value else (value + absoluteFeasibility) * 0.5) / scale
+                } else exp(value * scale)
+                is SourceLogarithmFunction -> if (inverse) exp(value * scale) else ln(value) / scale
             }
             val id = Term.realVar(target)
-            if (!proposed.isFinite() || proposed == reals[id]) continue
-            reals[id] = proposed
+            if (!proposed.isFinite()) continue
+            val halfSlack = absoluteFeasibility * 0.5
+            val candidate = if (inverse) proposed else reals[id].coerceIn(proposed - halfSlack, proposed + halfSlack)
+            if (candidate == reals[id]) continue
+            reals[id] = candidate
             changed = true
         }
         return if (changed) sample.copy(reals = reals, exactReals = null) else null

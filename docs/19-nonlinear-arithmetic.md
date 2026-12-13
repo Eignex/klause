@@ -316,6 +316,10 @@ tolerance.
 The logarithm uses the same graph with the argument and image exchanged.
 The image must be positive, and each finite positive image endpoint can
 tighten the corresponding argument bound through outward evaluation.
+Equal image coordinates link their exponential arguments by injectivity.
+Outward boxes retain constant operands without rescaling their defining rows.
+For a written logarithm base near one, projecting the difference from one
+retains the scale even when the box for the base includes one.
 AMPL square-root links keep the radicand's domain under its evaluation guard.
 The source point check rebuilds the principal algebraic values from the reported
 declarations. The float frontier bounds an algebraic objective using an outward
@@ -327,6 +331,8 @@ Outward dyadic rounding limits denominator growth in nested function arguments.
 
 The frontier tightens open sides by optimizing individual columns over the envelope.
 For a square, an upper bound on the lifted result also gives a radius for its operand.
+For a product, bounds on the result and an operand bounded away from zero
+can bound the other operand.
 Each split covers its parent with two closed intervals and rebuilds the envelopes over
 the child boxes. An incumbent closes a box when its LP bound reaches the source
 optimality gap. A box that needs an open side the LP cannot close, or a stop that

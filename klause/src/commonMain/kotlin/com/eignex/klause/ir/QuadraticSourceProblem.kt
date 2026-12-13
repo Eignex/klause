@@ -61,18 +61,21 @@ internal class SourceRationalPower(
 
 internal sealed interface SourceAnalyticFunction : SourceNumericalFunction {
     val input: Int
+    val base: BigFraction?
 }
 
 internal class SourceExponentialFunction(
     override val input: Int,
     override val result: Int,
     override val expected: Int,
+    override val base: BigFraction? = null,
 ) : SourceAnalyticFunction
 
 internal class SourceLogarithmFunction(
     override val input: Int,
     override val result: Int,
     override val expected: Int,
+    override val base: BigFraction? = null,
 ) : SourceAnalyticFunction
 
 internal sealed interface QuadraticSourceDefinition {
