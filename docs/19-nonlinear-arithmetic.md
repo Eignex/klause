@@ -307,6 +307,12 @@ definitions. A polynomial function compares its result with a coordinate that
 retains the combined polynomial value. The witness checks products and functions
 from the original coordinates and evaluates the objective in source units. Wide
 polynomial values use outward bounds for the source residual check.
+An exponential function adds a private image coordinate over its argument.
+Outward image intervals, tangents and secants constrain that coordinate in each
+float relaxation. A bound on the image can close an open argument side when
+an outward exponential evaluation confirms the proposed inverse bound. The
+original-source check recomputes the image enclosure before testing the result
+tolerance.
 AMPL square-root links keep the radicand's domain under its evaluation guard.
 The source point check rebuilds the principal algebraic values from the reported
 declarations. The float frontier bounds an algebraic objective using an outward

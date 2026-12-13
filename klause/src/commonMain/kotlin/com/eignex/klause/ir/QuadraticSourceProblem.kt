@@ -55,6 +55,12 @@ internal class SourceRationalPower(
     val exponent: BigFraction,
 ) : SourceNumericalFunction
 
+internal class SourceExponentialFunction(
+    val input: Int,
+    override val result: Int,
+    override val expected: Int,
+) : SourceNumericalFunction
+
 internal sealed interface QuadraticSourceDefinition {
     val result: Int
 
@@ -63,6 +69,8 @@ internal sealed interface QuadraticSourceDefinition {
     data class PrincipalRoot(val radicand: Int, override val result: Int) : QuadraticSourceDefinition
 
     data class Reciprocal(val argument: Int, override val result: Int) : QuadraticSourceDefinition
+
+    data class Exponential(val argument: Int, override val result: Int) : QuadraticSourceDefinition
 
     data class Selection(
         val condition: LinearSourceExtension.Logical,

@@ -40,6 +40,7 @@ internal class QuadraticSourceRanges(private val columns: List<LinearSourceVaria
                 argument.reciprocal()
             }
 
+            is QuadraticSourceDefinition.Exponential -> return
             is QuadraticSourceDefinition.Affine -> affine(definition, stop)
             is QuadraticSourceDefinition.Extremum -> extremum(definition, stop)
             is QuadraticSourceDefinition.Selection -> {

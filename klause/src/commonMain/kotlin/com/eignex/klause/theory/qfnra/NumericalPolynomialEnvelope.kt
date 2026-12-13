@@ -3,6 +3,7 @@ package com.eignex.klause.theory.qfnra
 import com.eignex.klause.arithmetic.polynomial.Monomial
 import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
 import com.eignex.klause.ir.PolynomialRelation
+import com.eignex.klause.ir.QuadraticSourceDefinition.Exponential
 import com.eignex.klause.lp.engine.Relation
 import com.eignex.klause.lp.relaxation.NumericalEnvelopeInterval
 import com.eignex.klause.lp.relaxation.NumericalEnvelopeRow
@@ -14,6 +15,7 @@ internal class NumericalPolynomialEnvelope private constructor(
     private val sourceColumns: Int,
     private val baseRows: List<NumericalEnvelopeRow>,
     val products: List<PolynomialEnvelopeProduct>,
+    val exponentials: List<Exponential>,
 ) {
     val columns: Int get() = sourceColumns + products.size
 
@@ -23,8 +25,12 @@ internal class NumericalPolynomialEnvelope private constructor(
     ): NumericalPolynomialNode? {
         val bounds = scope.toMutableList()
         val rows = baseRows.toMutableList()
-        arithmetic.matrixCells(rows.size.toLong() + 4L * products.size + 1L,
-            columns.toLong() + rows.size + 4L * products.size + 2L)
+        val extraRows = 4L * (products.size.toLong() + exponentials.size)
+        arithmetic.matrixCells(rows.size.toLong() + extraRows + 1L, columns.toLong() + rows.size + extraRows + 2L)
+        for (exponential in exponentials) {
+            arithmetic.step()
+            exponential.appendEnvelope(bounds, rows, arithmetic::step)
+        }
         for (product in products) {
             arithmetic.step()
             val left = bounds[product.left]
@@ -47,6 +53,7 @@ internal class NumericalPolynomialEnvelope private constructor(
             atoms: List<PolynomialAtom>,
             variables: Int,
             arithmetic: PolynomialArithmetic,
+            exponentials: List<Exponential> = emptyList(),
         ): NumericalPolynomialEnvelope? {
             arithmetic.matrixCells(1, variables.toLong())
             val products = ArrayList<PolynomialEnvelopeProduct>()
@@ -82,7 +89,7 @@ internal class NumericalPolynomialEnvelope private constructor(
                 val strict = atom.relation == PolynomialRelation.LT || atom.relation == PolynomialRelation.GT
                 rows.add(NumericalEnvelopeRow(columns.copyOf(used), coefficients.copyOf(used), relation, rhs, strict))
             }
-            return NumericalPolynomialEnvelope(variables, rows, products)
+            return NumericalPolynomialEnvelope(variables, rows, products, exponentials)
         }
     }
 }

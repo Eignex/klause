@@ -16,6 +16,7 @@ import com.eignex.klause.ir.LinearSourceProblem
 import com.eignex.klause.ir.LinearSourceTerm
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.ProblemSettings
+import com.eignex.klause.ir.QuadraticSourceDefinition
 import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.Term
 import com.eignex.klause.util.ExecutionControl
@@ -41,6 +42,7 @@ internal class LinearSourceView(
     val constraintsExact: Boolean,
     val objectiveScale: BigFraction,
     val constraintFactorCount: Int,
+    val exponentialCoordinates: List<QuadraticSourceDefinition.Exponential> = emptyList(),
 )
 
 // [negativeZeroBound] reports whether a zero bound of source column `index` was written as binary64 -0.0; its

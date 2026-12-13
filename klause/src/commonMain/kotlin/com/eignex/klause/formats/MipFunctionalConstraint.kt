@@ -45,6 +45,9 @@ internal sealed interface MipFunctionalConstraint {
         private val parameter: BigFraction? = null,
         private val polynomial: Map<BigInt, BigFraction> = emptyMap(),
     ) : MipFunctionalConstraint {
+        fun exponential(): Pair<String, String>? =
+            if (kind == MipFunctionKind.EXP) requireNotNull(input) to result else null
+
         fun rationalPower(): MipRationalPower? {
             if (kind != MipFunctionKind.POW) return null
             return MipRationalPower(requireNotNull(input), result, requireNotNull(parameter))

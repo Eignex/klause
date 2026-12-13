@@ -35,7 +35,9 @@ internal fun prepareNumericalQuadraticSource(
     val objective = view.objective?.toLinearObjective()
     val prepared = PreparedLinearSource(view, objective, claimsCoverTolerance = false,
         acceptedObjectiveBound = null, quadratic = quadratic, functionReals = functionReals,
-        workingToleranceDeclarations = bands.variableValues.takeIf { quadratic.hasSourceRoot })
+        workingToleranceDeclarations = bands.variableValues.takeIf {
+            quadratic.hasSourceRoot || view.exponentialCoordinates.isNotEmpty()
+        })
     val hasRealLogic = quadratic.definitions.any { it is QuadraticSourceDefinition.Selection } ||
         source.extensions.any { extension ->
             extension is LinearSourceExtension.Logical &&
@@ -52,6 +54,7 @@ internal fun prepareNumericalQuadraticSource(
         request.boundCancellation or stop, stop,
         onLpStats = onLpStats, routePureRealToTheory = hasRealLogic, numericalLp = true,
         routeLinearToTheory = hasRealLogic,
+        spatialSource = quadratic.takeIf { view.exponentialCoordinates.isNotEmpty() },
     )
     if (stop()) return interrupted()
     if (hasRealLogic && route is SourceProblemRoute.Finite &&

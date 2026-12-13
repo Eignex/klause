@@ -131,6 +131,7 @@ private class AlgebraicSourcePoint(
                 is QuadraticSourceDefinition.Affine -> affine(definition.terms, definition.constant.fraction())
                 is QuadraticSourceDefinition.PrincipalRoot ->
                     arithmetic.principalRoot(coordinates[definition.radicand]) ?: return LinearSourceCheck.Rejected
+                is QuadraticSourceDefinition.Exponential -> return LinearSourceCheck.Declined
                 is QuadraticSourceDefinition.Reciprocal -> {
                     val argument = coordinates[definition.argument]
                     if (arithmetic.sign(argument) == 0) return LinearSourceCheck.Rejected

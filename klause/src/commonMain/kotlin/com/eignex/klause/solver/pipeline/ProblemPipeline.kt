@@ -1,6 +1,7 @@
 package com.eignex.klause.solver.pipeline
 
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.ir.QuadraticSourceProblem
 import com.eignex.klause.presolve.OpenPresolveResult
 import com.eignex.klause.presolve.closeOpenBounds
 import com.eignex.klause.propagation.BakedProblem
@@ -213,6 +214,7 @@ internal fun Problem.pipelineRoute(
     allowExtremumSelectors: Boolean = true,
     numericalLp: Boolean = semantics.effective.feasibilityTolerance?.isExact == false,
     routeLinearToTheory: Boolean = false,
+    spatialSource: QuadraticSourceProblem? = null,
 ): SourceProblemRoute = pipelineRouteObserved(
     objective, maximize, routePureRealToTheory, boundCancellation, onLpStats,
     routeLinearToTheory,
@@ -220,6 +222,7 @@ internal fun Problem.pipelineRoute(
     preparationCancellation = preparationCancellation,
     allowExtremumSelectors = allowExtremumSelectors,
     numericalLp = numericalLp,
+    spatialSource = spatialSource,
 )
 
 internal fun Problem.pipelineRoute(
@@ -245,6 +248,7 @@ private fun Problem.pipelineRouteObserved(
     preparationCancellation: ExecutionControl = boundCancellation,
     allowExtremumSelectors: Boolean = true,
     numericalLp: Boolean = semantics.effective.feasibilityTolerance?.isExact == false,
+    spatialSource: QuadraticSourceProblem? = null,
 ): SourceProblemRoute {
     val selection = projectionCapture ?: providers.prepare(this)
     val exactSourceObjective = routeLinearToTheory || requiresExactObjectiveRoute(objective, preparationCancellation)
@@ -265,7 +269,7 @@ private fun Problem.pipelineRouteObserved(
             SourceProblemRoute.Finite(this, requireNotNull(prepared.componentPlan), prepared)
         }
     }
-    val source = if (requiresPolynomialCompletion(selection)) {
+    val source = if (spatialSource != null || requiresPolynomialCompletion(selection)) {
         null
     } else {
         prepareExecutionPlan(this, null, false, false, providers, selection, preparationCancellation)
@@ -285,6 +289,14 @@ private fun Problem.pipelineRouteObserved(
     val routed = when (bounded) {
         BoundedRouting.Refuted -> return SourceProblemRoute.Refuted
         is BoundedRouting.Proved -> bounded.problem
+    }
+    if (spatialSource != null) {
+        val plan = routed.preparePolynomialExecutionPlan(original = spatialSource, objective = objective,
+            maximize = maximize, providers = providers, projections = selection.forEngineView(routed),
+            cancellation = polynomialCancellation)
+        return if (plan.execution is PreparedExecution.Polynomial) {
+            SourceProblemRoute.PolynomialTheory(plan.polynomialRequest(), objective, maximize)
+        } else SourceProblemRoute.UnsupportedOpen(null, routed, plan)
     }
     val finiteIntegerRanges = routed.hasFiniteIntegerRanges()
     // Proved bounds decide whether a finite objective range exists, as they do for the finite lane itself.
