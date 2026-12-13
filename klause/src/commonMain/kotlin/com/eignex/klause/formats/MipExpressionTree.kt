@@ -81,6 +81,18 @@ internal class MipExpressionTree private constructor(private val nodes: List<Nod
 
         private val nodes = ArrayList<Pending>()
         private val ancestors = ArrayDeque<Pending>()
+        private var incomplete = 0
+
+        fun acceptsParent(parent: Int): Boolean {
+            if (nodes.isEmpty()) return parent == -1
+            for (ancestor in ancestors.asReversed()) {
+                if (ancestor.index == parent) return ancestor.children < ancestor.opcode.arity.last
+                if (!validArity(ancestor)) return false
+            }
+            return false
+        }
+
+        fun isComplete(): Boolean = nodes.isNotEmpty() && incomplete == 0
 
         fun add(opcode: MipExpressionOpcode, data: MipExpressionData, parent: Int, error: (String) -> Nothing) {
             val validData = when (opcode) {
@@ -100,8 +112,10 @@ internal class MipExpressionTree private constructor(private val nodes: List<Nod
                     error("too many operands for nonlinear expression opcode ${ancestor.opcode.name}")
                 }
                 ancestor.children++
+                if (ancestor.children == ancestor.opcode.arity.first) incomplete--
             }
             val node = Pending(nodes.size, opcode, data)
+            if (opcode.arity.first != 0) incomplete++
             nodes.add(node)
             ancestors.addLast(node)
         }
@@ -113,9 +127,11 @@ internal class MipExpressionTree private constructor(private val nodes: List<Nod
         }
 
         private fun validateArity(node: Pending, error: (String) -> Nothing) {
-            if (node.children !in node.opcode.arity) {
+            if (!validArity(node)) {
                 error("invalid operand count for nonlinear expression opcode ${node.opcode.name}")
             }
         }
+
+        private fun validArity(node: Pending): Boolean = node.children in node.opcode.arity
     }
 }

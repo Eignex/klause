@@ -18,6 +18,21 @@ import kotlin.test.assertTrue
 
 class LpTest {
     @Test
+    fun `a nonlinear general constraint should allow an unlabeled function attribute record next`() {
+        val model = Lp.parse(
+            """
+            Subject To
+            General Constraints
+                y = NL : ( VARIABLE , x , -1 )
+                ( FuncPieceError = 0.00001 ) z = SIN ( x )
+            End
+            """.trimIndent(),
+        )
+
+        assertEquals(listOf("y", "x", "z"), assertNotNull(model.numericalFunctionSource()).variables.map { it.name })
+    }
+
+    @Test
     fun `a nonlinear LP objective should preserve the affine objective and direction`() {
         val source = Lp.parse(
             """

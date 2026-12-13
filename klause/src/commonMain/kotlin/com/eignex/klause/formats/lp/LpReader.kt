@@ -257,8 +257,8 @@ internal class LpReader(private val tokens: LpTokens, private val semantics: Eff
         if (moreInSection()) unexpectedExpressionToken()
     }
 
-    private fun readExpressionTree(): MipExpressionTree =
-        readLpExpressionTree(tokens, { number() }, { readColumn().name })
+    private fun readExpressionTree(followedByFunctionAttributes: Boolean = false): MipExpressionTree =
+        readLpExpressionTree(tokens, { number() }, { readColumn().name }, followedByFunctionAttributes)
 
     private fun readNonlinearRows() {
         while (moreInSection()) {
@@ -481,7 +481,7 @@ internal class LpReader(private val tokens: LpTokens, private val semantics: Eff
             if (attributes.isNotEmpty()) start.error("attributes require a function constraint")
             if (operation.text.equals("NL", ignoreCase = true)) {
                 expect(":")
-                val expression = readExpressionTree()
+                val expression = readExpressionTree(followedByFunctionAttributes = true)
                 if (tokens.peek()?.firstOnLine == false) {
                     tokens.error("unexpected field after nonlinear expression tree")
                 }

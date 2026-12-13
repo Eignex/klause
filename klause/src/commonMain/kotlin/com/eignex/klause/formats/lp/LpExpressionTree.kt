@@ -10,10 +10,13 @@ internal fun readLpExpressionTree(
     tokens: LpTokens,
     readNumber: () -> BigFraction,
     readColumn: () -> String,
+    followedByFunctionAttributes: Boolean = false,
 ): MipExpressionTree {
     val start = tokens.peek() ?: tokens.error("missing nonlinear expression tree")
     val capture = MipExpressionTree.Capture()
-    while (tokens.accept("(")) {
+    while (tokens.peek()?.text == "(") {
+        if (followedByFunctionAttributes && tokens.peek()?.firstOnLine == true && tokens.peek(2)?.text == "=") break
+        tokens.take()
         val name = tokens.take()
         val opcode = mipExpressionOpcode(name.text, name::error)
         requireExpressionToken(tokens, ",")

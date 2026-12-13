@@ -18,6 +18,55 @@ import kotlin.test.assertTrue
 class MpsTest {
 
     @Test
+    fun `a following tree root should distinguish a free format nonlinear row header`() {
+        val model = Mps.parse(
+            """
+            NAME NONLINEAR
+            ROWS
+             N COST
+            COLUMNS
+                E COST 1
+            NLCONS
+                FIRST L 3
+                PLUS -1 -1
+                VARIABLE E 0
+                VARIABLE E 0
+                SQUARE -1 -1
+                VARIABLE E 0
+            ENDATA
+            """.trimIndent(),
+        )
+
+        assertEquals(listOf("FIRST", "VARIABLE"), model.rowNames)
+    }
+
+    @Test
+    fun `a nonlinear row header and a leaf root should be resolved through adjacent records`() {
+        val model = Mps.parse(
+            """
+            NAME NONLINEAR
+            ROWS
+             N COST
+            COLUMNS
+                E COST 1
+            NLCONS
+             FIRST L 3
+                PLUS -1 -1
+                VARIABLE E 0
+             VARIABLE E -1
+                UMINUS -1 -1
+                VARIABLE E 0
+             LAST G 0
+             PLUS -1 -1
+             VARIABLE E 0
+            ENDATA
+            """.trimIndent(),
+        )
+
+        assertEquals(listOf("FIRST", "VARIABLE", "LAST"), model.rowNames)
+    }
+
+    @Test
     fun `a nonlinear MPS row should accept a variable named like a row sense`() {
         val model = Mps.parse(
             """
@@ -29,7 +78,7 @@ class MpsTest {
             NLCONS
              FIRST L 3
                 VARIABLE E -1
-             SECOND E 4
+                PLUS E 4
                 SQUARE -1 -1
                 VARIABLE E 0
             ENDATA
@@ -37,7 +86,7 @@ class MpsTest {
         )
 
         val rows = assertNotNull(model.numericalFunctionSource()).linearized.rows
-        assertEquals(listOf("FIRST", "SECOND"), model.rowNames)
+        assertEquals(listOf("FIRST", "PLUS"), model.rowNames)
         assertEquals(listOf(null to ofLong(3), ofLong(4) to ofLong(4)), rows.map { it.lower to it.upper })
     }
 

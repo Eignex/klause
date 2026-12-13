@@ -35,7 +35,8 @@ internal fun prepareNumericalQuadraticSource(
         stop.charge(1L)
         if (stop()) return interrupted()
         val result = lowered.columns[function.result]
-        if (Term.isReal(result)) Term.realVar(result) to Term.realVar(lowered.columns[function.expected]) else null
+        val expected = lowered.columns[function.expected]
+        if (Term.isReal(result) && Term.isReal(expected)) Term.realVar(result) to Term.realVar(expected) else null
     }
     val view = lowered.retainOriginalSource(source, quadratic.originalColumnCount)
     val objective = view.objective?.toLinearObjective()

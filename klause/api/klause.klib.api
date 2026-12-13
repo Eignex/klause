@@ -8927,6 +8927,8 @@ final class com.eignex.klause.formats.mps/MpsModel { // com.eignex.klause.format
         final fun <get-name>(): kotlin/String // com.eignex.klause.formats.mps/MpsModel.name.<get-name>|<get-name>(){}[0]
     final val objective // com.eignex.klause.formats.mps/MpsModel.objective|{}objective[0]
         final fun <get-objective>(): com.eignex.klause.formats.mps/MpsObjective // com.eignex.klause.formats.mps/MpsModel.objective.<get-objective>|<get-objective>(){}[0]
+    final val rowNames // com.eignex.klause.formats.mps/MpsModel.rowNames|{}rowNames[0]
+        final fun <get-rowNames>(): kotlin.collections/List<kotlin/String> // com.eignex.klause.formats.mps/MpsModel.rowNames.<get-rowNames>|<get-rowNames>(){}[0]
     final val semantics // com.eignex.klause.formats.mps/MpsModel.semantics|{}semantics[0]
         final fun <get-semantics>(): com.eignex.klause.ir/SourceSemantics // com.eignex.klause.formats.mps/MpsModel.semantics.<get-semantics>|<get-semantics>(){}[0]
     final val sense // com.eignex.klause.formats.mps/MpsModel.sense|{}sense[0]

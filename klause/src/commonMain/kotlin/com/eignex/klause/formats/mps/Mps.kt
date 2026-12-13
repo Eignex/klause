@@ -123,7 +123,9 @@ object Mps {
                 }
                 if (section == Section.NLCONS) {
                     if (fields.size != 1 || nonlinearRows != null) mpsError("invalid or repeated NLCONS section")
-                    nonlinearRows = MpsNonlinearRows()
+                    nonlinearRows = MpsNonlinearRows(varByName::containsKey) {
+                        parseNum(it, "nonlinear constraint number", keepDecimals).fraction
+                    }
                 }
                 // Some files append non-model sections, such as branching priorities, after ENDATA.
                 if (section == Section.ENDATA) break
@@ -193,11 +195,7 @@ object Mps {
                     }
                 }
 
-                Section.NLCONS -> checkNotNull(nonlinearRows).read(
-                    fields, rawLine.indexOfFirst { !it.isWhitespace() }, varByName::containsKey,
-                ) {
-                    parseNum(it, "nonlinear constraint number", keepDecimals).fraction
-                }
+                Section.NLCONS -> checkNotNull(nonlinearRows).add(fields)
 
                 else -> Unit // NAME data / ENDATA / NONE
             }

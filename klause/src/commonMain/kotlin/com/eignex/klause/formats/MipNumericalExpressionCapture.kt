@@ -75,9 +75,11 @@ internal class MipNumericalExpressionCapture(
     private fun sum(values: List<Value>): Value {
         var constant = BigFraction.ZERO
         val terms = ArrayList<LinearSourceTerm>()
-        for (value in values) when (value) {
-            is Value.Constant -> constant += value.value
-            is Value.Column -> terms += LinearSourceTerm(value.index, SemanticRational.ONE)
+        for (value in values) {
+            when (value) {
+                is Value.Constant -> constant += value.value
+                is Value.Column -> terms += LinearSourceTerm(value.index, SemanticRational.ONE)
+            }
         }
         return if (terms.isEmpty()) Value.Constant(constant)
         else Value.Column(graph.affine(terms, SemanticRational.fromFraction(constant)))

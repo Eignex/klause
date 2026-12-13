@@ -4,8 +4,8 @@ import com.eignex.klause.formats.FormatException
 import com.eignex.klause.formats.MipExpressionSections
 import com.eignex.klause.formats.MipFunctionSource
 import com.eignex.klause.formats.MipFunctionalConstraint
-import com.eignex.klause.formats.mipFunctionSource
 import com.eignex.klause.formats.finishMipFunctionSource
+import com.eignex.klause.formats.mipFunctionSource
 import com.eignex.klause.ir.EffectiveSourceSemantics
 import com.eignex.klause.ir.LinearObjectiveSpec
 import com.eignex.klause.ir.LinearSourceObjective
