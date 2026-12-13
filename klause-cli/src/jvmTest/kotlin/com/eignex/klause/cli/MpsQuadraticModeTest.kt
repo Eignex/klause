@@ -30,6 +30,40 @@ class MpsQuadraticModeTest {
     }
 
     @Test
+    fun `triangular and symmetric matrices should add to the same objective`() {
+        val source = """
+            NAME QP
+            ROWS
+             N OBJ
+            COLUMNS
+                MARK0 'MARKER' 'INTORG'
+                X OBJ 1
+                Y OBJ -2
+                MARK1 'MARKER' 'INTEND'
+            BOUNDS
+             FX B X 1
+             FX B Y 2
+            QUADOBJ
+                X X 2
+                Y X -1
+            QMATRIX
+                X X 4
+                X Y 3
+                Y X 3
+                Y Y 2
+            ENDATA
+        """.trimIndent()
+
+        for (options in listOf(emptyArray<String>(), arrayOf("--exact"))) {
+            val output = solve(source, *options)
+
+            assertTrue("s OPTIMUM FOUND" in output.lines(), output)
+            assertTrue("o 8" in output.lines(), output)
+            assertTrue("v X=1 Y=2" in output.lines(), output)
+        }
+    }
+
+    @Test
     fun `a quadratic constraint adds both matrix entries to the linear row`() {
         val output = solve(
             """
