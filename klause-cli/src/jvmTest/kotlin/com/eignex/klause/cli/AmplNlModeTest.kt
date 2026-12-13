@@ -937,7 +937,7 @@ class AmplNlModeTest {
 
     @Test
     fun `an inactive numerical two argument arctangent should allow an undefined quotient`() {
-        val expression = "o35\no29\nv0\nn0\no48\nn1\no3\nn1\nv0\nn2"
+        val expression = "o35\no29\nv0\nn0\no48\nn1\no3\nn1\nn0\nn2"
 
         val output = solveSingleNlRow(expression, "4 2", "4 0", exact = false)
 
