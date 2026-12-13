@@ -165,9 +165,11 @@ internal fun lowerQuadraticSource(
         view.sourceRealCoordinates, view.exact, view.constraintsExact, BigFraction.ONE, model.numFactors,
         exponentials.map { it.copy(argument = real(it.argument), result = real(it.result)) },
         circulars.map { it.copy(argument = real(it.argument), result = real(it.result)) },
-        angles.map { it.copy(ordinate = real(it.ordinate), abscissa = real(it.abscissa),
-            negativeZeroOrdinate = it.negativeZeroOrdinate?.let(::real),
-            negativeZeroAbscissa = it.negativeZeroAbscissa?.let(::real), result = real(it.result)) })
+        angles.map {
+            it.copy(ordinate = real(it.ordinate), abscissa = real(it.abscissa),
+                negativeZeroOrdinate = it.negativeZeroOrdinate?.let(::real),
+                negativeZeroAbscissa = it.negativeZeroAbscissa?.let(::real), result = real(it.result))
+        })
 }
 
 private val NEGATIVE_ONE = SemanticRational.ofLong(-1L)
