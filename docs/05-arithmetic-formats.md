@@ -217,6 +217,9 @@ Inverse hyperbolic tangent requires both logarithm arguments to be positive.
 An inactive domain predicate is free.
 Circular functions use shared spatial image links. Inverse sine and cosine
 retain their closed unit argument domain under the same evaluation guards.
+Two-argument arctangent bounds the principal angle in its two-operand box and
+retains the input zero signs at the cut. Its source check evaluates the angle
+from both reported operands.
 Other analytic functions and partial domains require zero feasibility tolerance.
 Unsupported operations and suffixes are input errors.
 

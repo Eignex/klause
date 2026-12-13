@@ -1,5 +1,6 @@
 package com.eignex.klause.lowering
 
+import com.eignex.klause.arithmetic.transcendental.atan2Image
 import com.eignex.klause.arithmetic.transcendental.circularImage
 import com.eignex.klause.arithmetic.transcendental.numericalExponential
 import com.eignex.klause.arithmetic.transcendental.numericalLogarithmEndpoint
@@ -63,6 +64,18 @@ internal class QuadraticSourceRanges(private val columns: List<LinearSourceVaria
                 val argument = range(definition.argument)
                 circularImage(definition.function, argument?.lo ?: Double.NEGATIVE_INFINITY,
                     argument?.hi ?: Double.POSITIVE_INFINITY) { stop.charge(1L) }
+            }
+            is QuadraticSourceDefinition.Atan2 -> {
+                val ordinate = range(definition.ordinate)
+                val abscissa = range(definition.abscissa)
+                fun zeroSign(column: Int?): Boolean? = if (column == null) false else range(column)?.let {
+                    if (it.lo > 0.5) true else if (it.hi < 0.5) false else null
+                }
+                atan2Image(ordinate?.lo ?: Double.NEGATIVE_INFINITY, ordinate?.hi ?: Double.POSITIVE_INFINITY,
+                    abscissa?.lo ?: Double.NEGATIVE_INFINITY, abscissa?.hi ?: Double.POSITIVE_INFINITY,
+                    zeroSign(definition.negativeZeroOrdinate), zeroSign(definition.negativeZeroAbscissa)) {
+                    stop.charge(1L)
+                }
             }
             is QuadraticSourceDefinition.Affine -> {
                 if (definition.terms.isEmpty()) constants[definition.result] = definition.constant.fraction()

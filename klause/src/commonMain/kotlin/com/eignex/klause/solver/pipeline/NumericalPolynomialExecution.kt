@@ -123,7 +123,8 @@ private class NumericalPolynomialExecution(
             sink.lp.certificationObserver(LpRoute.STANDALONE), ::enterNode,
             remainingWork = { params.maximumWork?.let { (it - native.work).coerceAtLeast(0L) } },
             exponentials = quadraticSource?.view?.exponentialCoordinates.orEmpty(),
-            circulars = quadraticSource?.view?.circularCoordinates.orEmpty())
+            circulars = quadraticSource?.view?.circularCoordinates.orEmpty(),
+            angles = quadraticSource?.view?.atan2Coordinates.orEmpty())
         var complete = true
         try {
             CpSatisfactionTraversal(baked, backtrack, sink, context).use { traversal ->

@@ -14,6 +14,7 @@ internal class TranscendentalArithmetic(
     cancellation: ExecutionControl = ExecutionControl.Never,
     private val maximumBits: Int = 65536,
     private val maximumWork: Long? = null,
+    private val compactArctangentEnclosure: Boolean = false,
 ) {
     val execution = ArithmeticExecution(cancellation) { throw TranscendentalInterrupted() }
     var work: Long = 0
@@ -248,6 +249,15 @@ internal class TranscendentalArithmetic(
 
     private fun atanUnit(value: BigFraction, terms: Int): RationalEnclosure {
         val square = multiply(value, value)
+        if (compactArctangentEnclosure && !value.isZero) {
+            val exponentGap = value.den.magnitudeBitLength().toLong() - value.num.magnitudeBitLength()
+            if (exponentGap > 2L * terms + 1) {
+                // Integrating t²/(1+t²) on [0,value] bounds the cubic correction between value³/4 and value³/3.
+                val cube = multiply(value, square)
+                return RationalEnclosure(add(value, divide(cube, q(3)).negated()),
+                    add(value, divide(cube, q(4)).negated()))
+            }
+        }
         var power = value
         var sum = BigFraction.ZERO
         for (index in 0 until terms) {

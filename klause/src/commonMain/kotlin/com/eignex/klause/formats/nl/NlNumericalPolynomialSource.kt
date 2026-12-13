@@ -139,6 +139,19 @@ internal class NlNumericalPolynomialSource(
                             graph.circular(definition.function, selected)
                         }
 
+                        is NlNumericalDefinition.Atan2 -> {
+                            // Its operands carry their own evaluation guards, and the angle has no domain restriction.
+                            fun negativeZero(sign: PolynomialRealFormula?): Int? = when (sign) {
+                                null, PolynomialRealFormula.Constant(false) -> null
+                                PolynomialRealFormula.Constant(true) -> unit
+                                else -> select(logical(sign), unit, zero)
+                            }
+                            val ordinate = lifting.coordinate(capture(definition.ordinate))
+                            val abscissa = lifting.coordinate(capture(definition.abscissa))
+                            graph.atan2(ordinate, abscissa, negativeZero(definition.negativeZeroOrdinate),
+                                negativeZero(definition.negativeZeroAbscissa))
+                        }
+
                         is NlNumericalDefinition.Domain -> {
                             val valid = logical(definition.condition)
                             val guard = definition.activeWhen
@@ -300,6 +313,16 @@ internal sealed interface NlNumericalDefinition {
     ) : Partial {
         override val operands: List<PolynomialExpression> get() = listOf(argument)
         override fun guardedBy(guard: NlEvaluationGuard): Partial = copy(activeWhen = guard)
+    }
+
+    data class Atan2(
+        override val id: Int,
+        val ordinate: PolynomialExpression,
+        val abscissa: PolynomialExpression,
+        val negativeZeroOrdinate: PolynomialRealFormula?,
+        val negativeZeroAbscissa: PolynomialRealFormula?,
+    ) : NlNumericalDefinition {
+        override val operands: List<PolynomialExpression> get() = listOf(ordinate, abscissa)
     }
 
     data class Domain(

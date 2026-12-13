@@ -3,6 +3,7 @@ package com.eignex.klause.theory.qfnra
 import com.eignex.klause.arithmetic.polynomial.Monomial
 import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
 import com.eignex.klause.ir.PolynomialRelation
+import com.eignex.klause.ir.QuadraticSourceDefinition.Atan2
 import com.eignex.klause.ir.QuadraticSourceDefinition.Circular
 import com.eignex.klause.ir.QuadraticSourceDefinition.Exponential
 import com.eignex.klause.lp.engine.Relation
@@ -20,6 +21,7 @@ internal class NumericalPolynomialEnvelope private constructor(
     val products: List<PolynomialEnvelopeProduct>,
     val exponentials: List<Exponential>,
     val circulars: List<Circular>,
+    val angles: List<Atan2>,
 ) {
     val columns: Int get() = sourceColumns + products.size
 
@@ -29,7 +31,7 @@ internal class NumericalPolynomialEnvelope private constructor(
     ): NumericalPolynomialNode? {
         val bounds = scope.toMutableList()
         val rows = baseRows.toMutableList()
-        val extraRows = 4L * products.size + 5L * exponentials.size + 2L * circulars.size
+        val extraRows = 4L * products.size + 5L * exponentials.size + 2L * circulars.size + angles.size
         arithmetic.matrixCells(rows.size.toLong() + extraRows + 1L, columns.toLong() + rows.size + extraRows + 2L)
         for (exponential in exponentials) {
             arithmetic.step()
@@ -38,6 +40,10 @@ internal class NumericalPolynomialEnvelope private constructor(
         for (circular in circulars) {
             arithmetic.step()
             circular.appendEnvelope(bounds, rows, arithmetic::step)
+        }
+        for (angle in angles) {
+            arithmetic.step()
+            angle.appendEnvelope(bounds, rows, arithmetic::step)
         }
         for (product in products) {
             arithmetic.step()
@@ -63,6 +69,7 @@ internal class NumericalPolynomialEnvelope private constructor(
             arithmetic: PolynomialArithmetic,
             exponentials: List<Exponential> = emptyList(),
             circulars: List<Circular> = emptyList(),
+            angles: List<Atan2> = emptyList(),
         ): NumericalPolynomialEnvelope? {
             arithmetic.matrixCells(1, variables.toLong())
             val products = ArrayList<PolynomialEnvelopeProduct>()
@@ -102,7 +109,7 @@ internal class NumericalPolynomialEnvelope private constructor(
                 val images = exponentials.mapTo(HashSet()) { it.result }
                 if (rows.any { it.excludesPositiveImage(images, arithmetic) }) rows += NUMERICAL_DOMAIN_CONFLICT
             }
-            return NumericalPolynomialEnvelope(variables, rows, products, exponentials, circulars)
+            return NumericalPolynomialEnvelope(variables, rows, products, exponentials, circulars, angles)
         }
     }
 }

@@ -231,6 +231,10 @@ internal class NlReader(
             when (definition) {
                 is NlNumericalDefinition.Selection -> work.addAll(numericalLogicalOperands(definition.condition))
                 is NlNumericalDefinition.Domain -> work.addAll(numericalLogicalOperands(definition.condition))
+                is NlNumericalDefinition.Atan2 -> {
+                    definition.negativeZeroOrdinate?.let { work.addAll(numericalLogicalOperands(it)) }
+                    definition.negativeZeroAbscissa?.let { work.addAll(numericalLogicalOperands(it)) }
+                }
                 else -> Unit
             }
         }
@@ -355,13 +359,13 @@ internal class NlReader(
         record.size(3)
         val index = record.recordIndex(commonLimit)
         if (index < header.variables || index in common) record.error("invalid common expression id")
-        val negativeCoefficients = if (exact) HashSet<Int>() else null
+        val negativeCoefficients = HashSet<Int>()
         val affine = terms(record.count(1), commonAllowed = true, negativeZeros = negativeCoefficients)
         record.count(2)
         val value = expressions.number()
         val combined = combineNlTerms(value.expression, affine)
-        val negativeZero = if (!exact || affine.isEmpty()) value.negativeZero
-        else commonNegativeZero(value, affine, requireNotNull(negativeCoefficients))
+        val negativeZero = if (affine.isEmpty()) value.negativeZero
+        else commonNegativeZero(value, affine, negativeCoefficients)
         common[index] = value.copy(expression = combined, negativeZero = negativeZero)
     }
 

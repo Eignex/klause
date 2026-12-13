@@ -100,7 +100,7 @@ internal class NlExpressions(
                     line.error("invalid integral NL constant")
                 }
                 val value = line.taggedFraction(exact)
-                val negativeZero = exact && value.isZero && line.taggedNegative()
+                val negativeZero = value.isZero && line.taggedNegative()
                 NlExpressionValue.Number(constant(value), negativeZero = PolynomialRealFormula.Constant(negativeZero))
             }
 
@@ -138,7 +138,7 @@ internal class NlExpressions(
 
     private fun evaluate(frame: Frame): NlExpressionValue {
         val value = evaluateExpression(frame)
-        if (!exact || value !is NlExpressionValue.Number || frame.opcode == 48) return value
+        if (value !is NlExpressionValue.Number || frame.opcode == 48) return value
         return value.copy(negativeZero = negativeZero(frame, value.expression))
     }
 
@@ -386,7 +386,6 @@ internal class NlExpressions(
     }
 
     private fun twoArgumentArctangent(frame: Frame): NlExpressionValue.Number {
-        if (!exact) frame.line.error("two-argument arctangent requires zero feasibility tolerance")
         val y = frame.values[0].numberValue()
         val x = frame.values[1].numberValue()
         val xZero = nlIsZero(x.expression)
@@ -399,6 +398,14 @@ internal class NlExpressions(
         }
         val domain = frame.eagerDomain()
         val negativeZero = nlAllSigns(listOf(y.negativeZero, not(xNegative)))
+        if (!exact) {
+            if (yZero == TRUE && xNegative == FALSE) return NlExpressionValue.Number(ZERO, domain, negativeZero)
+            val result = functions.auxiliaryReal()
+            val marker = relation(result, PolynomialRelation.NE, y.expression)
+            numericalDefinitions[marker] = NlNumericalDefinition.Atan2(result.id.index, y.expression, x.expression,
+                y.negativeZero, x.negativeZero)
+            return NlExpressionValue.Number(result, and(listOf(domain, marker)), negativeZero)
+        }
         fun withOrdinateSign(magnitude: PolynomialExpression) =
             lowering.conditional(yNegative, negate(magnitude), magnitude)
 

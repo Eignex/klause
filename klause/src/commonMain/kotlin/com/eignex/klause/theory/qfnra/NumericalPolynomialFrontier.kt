@@ -11,6 +11,7 @@ import com.eignex.klause.lp.relaxation.NumericalEnvelopeResult
 import com.eignex.klause.lp.relaxation.NumericalEnvelopeRow
 import com.eignex.klause.util.ExecutionControl
 import kotlin.math.abs
+import kotlin.math.atan2
 import kotlin.math.nextDown
 import kotlin.math.nextUp
 import kotlin.math.sqrt
@@ -68,6 +69,12 @@ internal class NumericalPolynomialFrontier(
                     if (circularProposal(node, costs, point.point, accept)) return NumericalPolynomialCompletion.WITNESS
                     if (canClose(value)) continue
                 }
+                if (envelope.angles.isNotEmpty() && child.boxes === root) {
+                    if (angleCornerProposal(node, costs, point.point, accept)) {
+                        return NumericalPolynomialCompletion.WITNESS
+                    }
+                    if (canClose(value)) continue
+                }
             }
             if (openSplitColumns(active.bounds).isNotEmpty()) {
                 when (val tightened = tighten(active)) {
@@ -83,7 +90,14 @@ internal class NumericalPolynomialFrontier(
                     is NumericalEnvelopeResult.Optimum -> {
                         point = tightened
                         if (accept(point.point)) return NumericalPolynomialCompletion.WITNESS
-                        if (canClose(point.bound(objectiveConstant))) continue
+                        val value = point.bound(objectiveConstant)
+                        if (canClose(value)) continue
+                        if (envelope.angles.isNotEmpty() && child.boxes === root) {
+                            if (angleCornerProposal(active, costs, point.point, accept)) {
+                                return NumericalPolynomialCompletion.WITNESS
+                            }
+                            if (canClose(value)) continue
+                        }
                     }
                     else -> point = null
                 }
@@ -277,6 +291,11 @@ internal class NumericalPolynomialFrontier(
             arithmetic.step()
             if (!bounds[circular.argument].bounded) open.add(circular.argument)
         }
+        for (angle in envelope.angles) {
+            arithmetic.step()
+            if (!bounds[angle.ordinate].bounded) open.add(angle.ordinate)
+            if (!bounds[angle.abscissa].bounded) open.add(angle.abscissa)
+        }
         return open
     }
 
@@ -299,6 +318,50 @@ internal class NumericalPolynomialFrontier(
             // Only the source checker can use the solution on this slice as evidence.
             val proposal = solve(NumericalPolynomialNode(fixed, node.rows), costs) as? NumericalEnvelopeResult.Optimum
             if (proposal != null && accept(proposal.point)) return true
+        }
+        return false
+    }
+
+    private fun angleCornerProposal(
+        node: NumericalPolynomialNode,
+        costs: DoubleArray,
+        point: DoubleArray,
+        accept: (DoubleArray) -> Boolean,
+    ): Boolean {
+        for (angle in envelope.angles) {
+            arithmetic.step()
+            if (angle.ordinate == angle.abscissa) continue
+            val y = node.bounds[angle.ordinate]
+            val x = node.bounds[angle.abscissa]
+            if (y.fixed && x.fixed) continue
+            val target = point[angle.result]
+            val candidates = buildList {
+                if (y.lower <= 0.0 && y.upper >= 0.0 && x.lower < 0.0) {
+                    // The negative axis can attain the principal maximum even when both sides are open.
+                    add(0.0 to (-1.0).coerceIn(x.lower, minOf(x.upper, -Double.MIN_VALUE)))
+                }
+                if (y.bounded && x.bounded) {
+                    // A projected endpoint may extend one float beyond the source tolerance band.
+                    val lowY = if (y.fixed) y.lower else y.lower.nextUp()
+                    val highY = if (y.fixed) y.upper else y.upper.nextDown()
+                    val lowX = if (x.fixed) x.lower else x.lower.nextUp()
+                    val highX = if (x.fixed) x.upper else x.upper.nextDown()
+                    add(lowY to lowX)
+                    add(lowY to highX)
+                    add(highY to lowX)
+                    add(highY to highX)
+                }
+            }
+            for ((ordinate, abscissa) in candidates.distinct().sortedBy { (a, b) -> abs(atan2(a, b) - target) }) {
+                arithmetic.matrixCells(1, node.bounds.size.toLong())
+                val fixed = node.bounds.toMutableList()
+                fixed[angle.ordinate] = NumericalEnvelopeInterval(ordinate, ordinate)
+                fixed[angle.abscissa] = NumericalEnvelopeInterval(abscissa, abscissa)
+                // A corner slice can propose a point but cannot close the enclosing box.
+                val slice = NumericalPolynomialNode(fixed, node.rows)
+                val proposal = solve(slice, costs) as? NumericalEnvelopeResult.Optimum
+                if (proposal != null && accept(proposal.point)) return true
+            }
         }
         return false
     }
@@ -362,6 +425,16 @@ internal class NumericalPolynomialFrontier(
         }
         for (exponential in envelope.exponentials) consider(exponential.argument)
         for (circular in envelope.circulars) consider(circular.argument)
+        for (angle in envelope.angles) {
+            consider(angle.ordinate)
+            consider(angle.abscissa)
+            if (bounds[angle.ordinate].lower <= 0.0 && bounds[angle.ordinate].upper >= 0.0) {
+                angle.negativeZeroOrdinate?.let(::consider)
+                if (bounds[angle.abscissa].lower <= 0.0 && bounds[angle.abscissa].upper >= 0.0) {
+                    angle.negativeZeroAbscissa?.let(::consider)
+                }
+            }
+        }
         return selected
     }
 

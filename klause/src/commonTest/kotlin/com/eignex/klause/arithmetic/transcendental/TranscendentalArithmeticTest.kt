@@ -83,6 +83,16 @@ class TranscendentalArithmeticTest {
     }
 
     @Test
+    fun `arctangent should retain the sign of a very small positive argument`() {
+        val arithmetic = TranscendentalArithmetic(compactArctangentEnclosure = true)
+        val argument = arithmetic.dyadicGrid(-1300)
+
+        val result = arithmetic.atan(RationalEnclosure.point(argument), 16)
+
+        assertTrue(result.lower > BigFraction.ZERO && result.upper < argument)
+    }
+
+    @Test
     fun `inverse sine should enclose the principal half input angle`() {
         val arithmetic = TranscendentalArithmetic()
         val argument = RationalEnclosure.point(q(2).reciprocal())

@@ -21,7 +21,7 @@ internal class CheckedSymbolicObjective(val value: ExactRealValue, val bounds: R
 internal class GraphSourceArithmetic(private val stop: ExecutionControl) {
     private val algebraic = AlgebraicArithmetic(PolynomialArithmetic(stop))
     private val symbolic by lazy(LazyThreadSafetyMode.NONE) {
-        ExactRealArithmetic(TranscendentalArithmetic(stop), algebraic)
+        ExactRealArithmetic(TranscendentalArithmetic(stop, compactArctangentEnclosure = true), algebraic)
     }
 
     fun rational(value: BigFraction): ExactRealValue = scalar(algebraic.rational(value))
@@ -71,6 +71,32 @@ internal class GraphSourceArithmetic(private val stop: ExecutionControl) {
             if (sign(cosine) == 0) throw RealDomainInvalid()
             multiply(symbolic.function(ExactRealFunction.SIN, argument), reciprocal(cosine))
         }
+    }
+
+    fun atan2(
+        ordinate: ExactRealValue,
+        abscissa: ExactRealValue,
+        negativeZeroOrdinate: () -> Boolean,
+        negativeZeroAbscissa: () -> Boolean,
+    ): ExactRealValue {
+        val ySign = sign(ordinate)
+        val xSign = sign(abscissa)
+        val pi by lazy(LazyThreadSafetyMode.NONE) { symbolic.pi() }
+        val halfPi by lazy(LazyThreadSafetyMode.NONE) { multiply(rational(BigFraction.ofLong(2).reciprocal()), pi) }
+        if (ySign == 0) {
+            val negativeX = xSign < 0 || (xSign == 0 && negativeZeroAbscissa())
+            if (!negativeX) return rational(BigFraction.ZERO)
+            return if (negativeZeroOrdinate()) negate(pi) else pi
+        }
+        if (xSign == 0) return if (ySign < 0) negate(halfPi) else halfPi
+        val y = if (ySign < 0) negate(ordinate) else ordinate
+        val x = if (xSign < 0) negate(abscissa) else abscissa
+        val steep = (compareOrNull(y, x) ?: 0) > 0
+        val ratio = if (steep) multiply(x, reciprocal(y)) else multiply(y, reciprocal(x))
+        val principal = circular(CircularFunction.ATAN, ratio)
+        val acute = if (steep) subtract(halfPi, principal) else principal
+        val angle = if (xSign < 0) subtract(pi, acute) else acute
+        return if (ySign < 0) negate(angle) else angle
     }
 
     fun principalRoot(value: ExactRealValue): ExactRealValue? {

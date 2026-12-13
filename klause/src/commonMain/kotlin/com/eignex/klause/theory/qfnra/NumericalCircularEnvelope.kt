@@ -1,7 +1,9 @@
 package com.eignex.klause.theory.qfnra
 
 import com.eignex.klause.arithmetic.transcendental.CircularFunction
+import com.eignex.klause.arithmetic.transcendental.atan2Image
 import com.eignex.klause.arithmetic.transcendental.circularImage
+import com.eignex.klause.ir.QuadraticSourceDefinition.Atan2
 import com.eignex.klause.ir.QuadraticSourceDefinition.Circular
 import com.eignex.klause.lp.engine.Relation
 import com.eignex.klause.lp.relaxation.NumericalEnvelopeInterval
@@ -9,6 +11,26 @@ import com.eignex.klause.lp.relaxation.NumericalEnvelopeRow
 import kotlin.math.abs
 import kotlin.math.nextDown
 import kotlin.math.nextUp
+
+internal fun Atan2.appendEnvelope(
+    bounds: MutableList<NumericalEnvelopeInterval>,
+    rows: MutableList<NumericalEnvelopeRow>,
+    step: () -> Unit,
+) {
+    val y = bounds[ordinate]
+    val x = bounds[abscissa]
+    if (y.lower > y.upper || x.lower > x.upper) {
+        rows += NUMERICAL_DOMAIN_CONFLICT
+        return
+    }
+    fun zeroSign(column: Int?): Boolean? = if (column == null) false else bounds[column].let {
+        if (it.lower > 0.5) true else if (it.upper < 0.5) false else null
+    }
+    val image = atan2Image(y.lower, y.upper, x.lower, x.upper, zeroSign(negativeZeroOrdinate),
+        zeroSign(negativeZeroAbscissa), step)
+    val narrowed = bounds[result].intersect(NumericalEnvelopeInterval(image.lo, image.hi))
+    if (narrowed.lower > narrowed.upper) rows += NUMERICAL_DOMAIN_CONFLICT else bounds[result] = narrowed
+}
 
 internal fun Circular.appendEnvelope(
     bounds: MutableList<NumericalEnvelopeInterval>,
