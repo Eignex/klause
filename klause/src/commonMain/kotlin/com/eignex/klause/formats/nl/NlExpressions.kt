@@ -105,7 +105,7 @@ internal class NlExpressions(
     }
 
     private fun arity(opcode: Int, line: NlLine): Int = when (opcode) {
-        15, 16, 34, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 49, 50, 52, 79, 82 -> 1
+        15, 16, 34, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 49, 50, 51, 52, 53, 79, 82 -> 1
         0, 1, 2, 3, 5, 6, 20, 21, 22, 23, 24, 28, 29, 30, 62, 63, 66, 67, 68, 69, 73 -> 2
         35, 72 -> 3
         11, 12, 54, 59, 60, 64, 70, 71, 74, 75 -> {
@@ -134,6 +134,7 @@ internal class NlExpressions(
         39 -> squareRoot(frame.values.single().numberValue())
         42, 43 -> logarithm(frame.values.single().numberValue(), baseTen = frame.opcode == 42)
         47, 50, 52 -> inverseHyperbolic(frame)
+        51, 53 -> inverseCircular(frame)
         64 -> piecewise(frame)
         79 -> logistic(frame)
         20, 21, 22, 23, 24, 28, 29, 30, 34, 62, 63, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75 ->
@@ -331,6 +332,17 @@ internal class NlExpressions(
         val doubled = product(listOf(constant(BigFraction.ofLong(2L)), operand.number()))
         val exponential = function(TranscendentalFunction.EXP, doubled)
         return divide(sum(listOf(exponential, negate(ONE))), sum(listOf(exponential, ONE)), operand.domain)
+    }
+
+    private fun inverseCircular(frame: Frame): NlExpressionValue.Number {
+        if (!exact) frame.line.error("inverse circular NL operations require zero feasibility tolerance")
+        val operand = frame.values.single().numberValue()
+        val argument = operand.expression
+        val valid = and(listOf(relation(argument, PolynomialRelation.GE, negate(ONE)),
+            relation(argument, PolynomialRelation.LE, ONE)))
+        val safe = lowering.conditional(valid, argument, ZERO)
+        val operation = if (frame.opcode == 51) TranscendentalFunction.ASIN else TranscendentalFunction.ACOS
+        return NlExpressionValue.Number(function(operation, safe), and(listOf(operand.domain, valid)))
     }
 
     private fun inverseHyperbolic(frame: Frame): NlExpressionValue.Number {

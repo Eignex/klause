@@ -1,6 +1,16 @@
 package com.eignex.klause.ir
 
-internal enum class TranscendentalFunction { EXP, LOG, SIN, COS, ATAN }
+import com.eignex.klause.arithmetic.real.ExactRealFunction
+
+internal enum class TranscendentalFunction(val exactFunction: ExactRealFunction) {
+    EXP(ExactRealFunction.EXP),
+    LOG(ExactRealFunction.LOG),
+    SIN(ExactRealFunction.SIN),
+    COS(ExactRealFunction.COS),
+    ATAN(ExactRealFunction.ATAN),
+    ASIN(ExactRealFunction.ASIN),
+    ACOS(ExactRealFunction.ACOS),
+}
 
 internal sealed interface TranscendentalExpression {
     data class ExactValue(val value: com.eignex.klause.arithmetic.real.ExactRealValue) : TranscendentalExpression

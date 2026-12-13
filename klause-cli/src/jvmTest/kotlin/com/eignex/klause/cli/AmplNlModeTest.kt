@@ -682,32 +682,7 @@ class AmplNlModeTest {
 
     @Test
     fun `a function NL objective should attain a symbolic maximum at a closed bound`() {
-        val file = File.createTempFile("klause-nl", ".nl").apply {
-            deleteOnExit()
-            writeText(
-                """
-                g3 1 1 0
-                 1 0 1 0 0
-                 0 1
-                 0 0
-                 0 1 0
-                 0 0 0 1
-                 0 0 0 0 0
-                 0 0
-                 0 0
-                 0 0 0 0 0
-                O0 1
-                o44
-                v0
-                b
-                0 1 2
-                """.trimIndent(),
-            )
-        }
-
-        val output = captureStdout {
-            assertEquals(0, runCli(arrayOf("--exact", "-p", "1", "-e", "cp", file.absolutePath)))
-        }
+        val output = maximizeUnary(44, "1 2")
 
         assertTrue("s OPTIMUM FOUND" in output.lines(), output)
         assertTrue("o exp(2)" in output.lines(), output)
@@ -716,6 +691,29 @@ class AmplNlModeTest {
 
     @Test
     fun `an arctangent NL objective should attain its maximum on a negative interval`() {
+        val output = maximizeUnary(49, "-3 -2")
+
+        assertTrue("s OPTIMUM FOUND" in output.lines(), output)
+        assertTrue("o atan(-2)" in output.lines(), output)
+    }
+
+    @Test
+    fun `an inverse sine NL objective should attain its maximum across zero`() {
+        val output = maximizeUnary(51, "-0.5 0.5")
+
+        assertTrue("s OPTIMUM FOUND" in output.lines(), output)
+        assertTrue("o asin(1/2)" in output.lines(), output)
+    }
+
+    @Test
+    fun `an inverse cosine NL objective should attain its maximum at the lower end`() {
+        val output = maximizeUnary(53, "-0.5 0.5")
+
+        assertTrue("s OPTIMUM FOUND" in output.lines(), output)
+        assertTrue("o acos(-1/2)" in output.lines(), output)
+    }
+
+    private fun maximizeUnary(opcode: Int, bounds: String): String {
         val file = File.createTempFile("klause-nl", ".nl").apply {
             deleteOnExit()
             writeText(
@@ -731,20 +729,17 @@ class AmplNlModeTest {
                  0 0
                  0 0 0 0 0
                 O0 1
-                o49
+                o$opcode
                 v0
                 b
-                0 -3 -2
+                0 $bounds
                 """.trimIndent(),
             )
         }
 
-        val output = captureStdout {
+        return captureStdout {
             assertEquals(0, runCli(arrayOf("--exact", "-p", "1", "-e", "cp", file.absolutePath)))
         }
-
-        assertTrue("s OPTIMUM FOUND" in output.lines(), output)
-        assertTrue("o atan(-2)" in output.lines(), output)
     }
 
     @Test

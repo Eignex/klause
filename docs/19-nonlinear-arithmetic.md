@@ -643,15 +643,16 @@ sectors with invariant source feasibility. Those cells justify the
 ## Transcendental real arithmetic
 
 The transcendental service gives sound incomplete satisfaction and optimization
-for exp/log/sin/cos/atan constraints. Certified relaxations can refute a scope. Symbolic
-repairs and original function checks can establish witnesses.
+for exponential, logarithmic and circular function constraints. Certified relaxations
+can refute a scope. Symbolic repairs and original function checks can establish witnesses.
 
 ### Scope and boundaries
 
 `TranscendentalExpression` and `TranscendentalFormula` are neutral immutable source
 nodes. Exp is the real exponential; log is its real inverse on strictly positive
-arguments; sin, cos and principal atan use radians and exact pi. Integer declarations keep exact
-integrality, and continuous coordinates never become finite CP domains.
+arguments. Circular functions use radians and exact pi. Principal inverse sine and
+cosine require arguments in the closed unit interval. Integer declarations keep
+exact integrality, and continuous coordinates never become finite CP domains.
 
 Every arithmetic atom must have defined terms: invalid log arguments stay invalid
 under negation and disjunction, so Boolean truth cannot turn an undefined term into
@@ -663,9 +664,9 @@ a witness. No delta or tolerance mode alters these semantics.
 #### Relaxation and refinement
 
 Function applications receive private real argument and result columns. The model
-retains source comparisons, guarded log definedness and global function ranges.
-A comparison between applications of the same monotone function, such as
-`exp(a) < exp(b)`, reduces to a comparison of the arguments. The Boolean regions
+retains source comparisons, guarded function domains and global function ranges.
+A comparison between applications of the same monotone function reduces to a
+comparison of the arguments. Decreasing functions reverse their order. The Boolean regions
 of this model supply the active premises for each LP owner. Polynomial arguments
 use the shared square and product envelopes. Fixed arguments supply certified
 function ranges before the feasibility query.
@@ -699,7 +700,7 @@ function where needed. These proposals carry no refutation authority; each point
 still requires the complete original-source check of function atoms, integrality and
 invocation conditions.
 [Exact real coordinates](22-exact-arithmetic.md#exact-analytic-real-coordinates)
-keep symbolic exp/log/sin/cos/atan expressions.
+keep symbolic function expressions.
 
 #### Strategies
 

@@ -153,6 +153,7 @@ logarithm of the base. Conditionals and
 short-circuit logical operations guard the domains of their unevaluated operands.
 Inverse hyperbolic functions use logarithms and principal square roots with their
 source domains. Arctangent uses the principal real branch over all real inputs.
+Inverse sine and cosine use their principal branches on the closed unit interval.
 Logistic uses the reciprocal of one plus the exponential of its
 negated operand.
 Free algebraic rows impose no domain constraints.

@@ -246,8 +246,8 @@ unknown.
 
 ## Certified transcendental enclosures
 
-`arithmetic.transcendental` supplies rational enclosures for real exp, natural log,
-sin, cos and principal atan, using Eignex Util rational arithmetic and Klause `util` execution
+`arithmetic.transcendental` supplies rational enclosures for real exponential,
+natural logarithm and circular functions using Eignex Util rational arithmetic and Klause `util` execution
 controls. An enclosure can establish separation or supply a relaxation; it never certifies a source equality
 from overlapping endpoints.
 
@@ -275,6 +275,9 @@ Pi is enclosed as `4*(atan(1/2)+atan(1/3))`, each alternating sum lying between
 consecutive partial sums. Arctangent uses odd symmetry, reciprocal reduction about
 `pi/2`, and angle subtraction about `pi/4` to keep its alternating argument at
 most `1/2`. Monotonicity transfers the endpoint bounds to interval inputs.
+Inverse sine uses twice the arctangent of the half-angle quotient. Dyadic bisection
+encloses its principal square root, and the denominator stays positive at both
+ends of the unit interval. Inverse cosine subtracts the inverse sine from `pi/2`.
 Period reduction subtracts an exact integer multiple of
 the enclosed `2*pi` and keeps its uncertainty in the reduced interval. Sine and
 cosine Taylor polynomials through degree `2*n` have error at most
@@ -308,19 +311,21 @@ and operations; the source service owns formula truth and publication.
 ### Values and identity
 
 `ExactRealValue` captures an immutable `ExactRealExpression`: algebraic leaves, pi,
-exp/log/sin/cos/atan applications, sums, products and integer powers. Log requires a
-certified positive argument. Recognized identities include exp/log inverses, zero
+circular, exponential and logarithmic applications, sums, products and integer powers.
+Log requires a certified positive argument. Inverse sine and cosine require a
+certified unit-interval argument. Recognized identities include inverse pairs, zero
 special values, rational multiples of pi, symbolic cancellation and
 `sin(x)^2+cos(x)^2`. Comparison uses exact algebraic checks and identities first.
-Matching strictly increasing applications compare their arguments before
-enclosure refinement. Overlapping enclosures give no verdict.
+Matching strictly monotone applications compare their arguments in the function's
+order before enclosure refinement. An inverse circular comparison with zero
+uses the argument that gives zero. Overlapping enclosures give no verdict.
 
 ### Source and publication boundary
 
 `arithmetic.json.ExactRealJson` reads and writes these closed values directly. Rational
 leaves are fraction strings; `root` selects a one-based distinct real root using
 rational polynomial coefficients in ascending order. Structured `pi`, `exp`, `log`,
-`sin`, `cos`, `atan`, `add`, `multiply` and `power` nodes retain exact expression authority.
+`sin`, `cos`, `atan`, `asin`, `acos`, `add`, `multiply` and `power` nodes retain exact expression authority.
 Decoding checks root selection and function domains. Display approximations and
 isolating intervals are not part of the interchange identity. The same package owns
 the integer, rational and exact-real serializers that factor codecs and problem

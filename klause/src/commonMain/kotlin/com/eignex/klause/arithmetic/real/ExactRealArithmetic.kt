@@ -51,11 +51,23 @@ internal class ExactRealArithmetic(
                 return rational(result)
             }
         }
-        if (argument.rational?.isZero == true) {
-            return rational(when (function) {
-                ExactRealFunction.SIN, ExactRealFunction.ATAN -> BigFraction.ZERO
-                else -> BigFraction.ONE
-            })
+        if (function == ExactRealFunction.ASIN || function == ExactRealFunction.ACOS) {
+            checkUnitDomain(argument)
+        }
+        if (node is ExactRealExpression.Function &&
+            ((function == ExactRealFunction.SIN && node.function == ExactRealFunction.ASIN) ||
+                (function == ExactRealFunction.COS && node.function == ExactRealFunction.ACOS))
+        ) return ExactRealValue(node.argument)
+        val point = argument.rational
+        if (point != null && point == function.inverseCircularZeroArgument) {
+            return rational(BigFraction.ZERO)
+        }
+        if (point?.isZero == true) {
+            when (function) {
+                ExactRealFunction.SIN -> return rational(BigFraction.ZERO)
+                ExactRealFunction.EXP, ExactRealFunction.COS -> return rational(BigFraction.ONE)
+                else -> Unit
+            }
         }
         if (function == ExactRealFunction.SIN || function == ExactRealFunction.COS) {
             piMultiple(node)?.let { multiplier ->
@@ -86,6 +98,13 @@ internal class ExactRealArithmetic(
             }
         }
         return ExactRealValue(ExactRealExpression.Function(function, node))
+    }
+
+    private fun checkUnitDomain(argument: ExactRealValue) {
+        val lower = compare(argument, rational(BigFraction.MINUS_ONE))
+        val upper = compare(argument, rational(BigFraction.ONE))
+        if (lower?.let { it < 0 } == true || upper?.let { it > 0 } == true) throw RealDomainInvalid()
+        if (lower == null || upper == null) throw RealCertificationUnavailable()
     }
 
     fun add(values: List<ExactRealValue>): ExactRealValue {
@@ -166,9 +185,17 @@ internal class ExactRealArithmetic(
         }
         val first = left.expression as? ExactRealExpression.Function
         val second = right.expression as? ExactRealExpression.Function
-        if (first != null && second != null && first.function == second.function &&
-            first.function in setOf(ExactRealFunction.EXP, ExactRealFunction.LOG, ExactRealFunction.ATAN)
-        ) return compare(ExactRealValue(first.argument), ExactRealValue(second.argument), maximumTerms)
+        if (first != null && second != null && first.function == second.function) {
+            when (first.function) {
+                ExactRealFunction.EXP, ExactRealFunction.LOG, ExactRealFunction.ATAN, ExactRealFunction.ASIN ->
+                    return compare(ExactRealValue(first.argument), ExactRealValue(second.argument), maximumTerms)
+                ExactRealFunction.ACOS ->
+                    return compare(ExactRealValue(second.argument), ExactRealValue(first.argument), maximumTerms)
+                ExactRealFunction.SIN, ExactRealFunction.COS -> Unit
+            }
+        }
+        if (right.rational?.isZero == true) first?.compareWithZero(maximumTerms)?.let { return it }
+        if (left.rational?.isZero == true) second?.compareWithZero(maximumTerms)?.let { return -it }
         if (first?.function == ExactRealFunction.EXP && right.rational?.signum()?.let { it <= 0 } == true) return 1
         if (second?.function == ExactRealFunction.EXP && left.rational?.signum()?.let { it <= 0 } == true) return -1
         val difference = add(listOf(left, negate(right)))
@@ -189,6 +216,13 @@ internal class ExactRealArithmetic(
             terms *= 2
         }
         return null
+    }
+
+    private fun ExactRealExpression.Function.compareWithZero(maximumTerms: Int): Int? {
+        val zeroArgument = function.inverseCircularZeroArgument?.let(::rational) ?: return null
+        val actual = ExactRealValue(argument)
+        return if (function == ExactRealFunction.ACOS) compare(zeroArgument, actual, maximumTerms)
+        else compare(actual, zeroArgument, maximumTerms)
     }
 
     fun enclose(value: ExactRealValue, terms: Int): RationalEnclosure {
@@ -223,6 +257,8 @@ internal class ExactRealArithmetic(
                         ExactRealFunction.SIN -> transcendental.sin(argument, terms)
                         ExactRealFunction.COS -> transcendental.cos(argument, terms)
                         ExactRealFunction.ATAN -> transcendental.atan(argument, terms)
+                        ExactRealFunction.ASIN -> transcendental.asin(argument.unitArgument(), terms)
+                        ExactRealFunction.ACOS -> transcendental.acos(argument.unitArgument(), terms)
                     }
                 }
                 is ExactRealExpression.Sum -> children.fold(RationalEnclosure.point(BigFraction.ZERO)) { sum, child ->
@@ -237,6 +273,13 @@ internal class ExactRealArithmetic(
             }
         }
         return computed.getValue(value.expression)
+    }
+
+    // The source operator checks this domain before storing an authoritative expression.
+    private fun RationalEnclosure.unitArgument(): RationalEnclosure {
+        if (lower > BigFraction.ONE || upper < BigFraction.MINUS_ONE) throw RealCertificationUnavailable()
+        return RationalEnclosure(if (lower >= BigFraction.MINUS_ONE) lower else BigFraction.MINUS_ONE,
+            if (upper <= BigFraction.ONE) upper else BigFraction.ONE)
     }
 
     private fun children(value: ExactRealExpression): List<ExactRealExpression> = when (value) {

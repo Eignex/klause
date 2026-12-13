@@ -26,13 +26,14 @@ internal class TranscendentalLpEnvelope(
     private val positive: Boolean,
 ) {
     private val function = application.function
+    private val unitDomain = function == TranscendentalFunction.ASIN || function == TranscendentalFunction.ACOS
     private val lo = interval.lower
     private val hi = interval.upper
     private val box = if (lo != null && hi != null && lo <= hi) RationalEnclosure(lo, hi) else null
 
     fun fixedRange(): EnvelopeInterval? {
         val argument = box?.takeIf { it.isPoint } ?: return null
-        if (function == TranscendentalFunction.LOG && argument.lower.signum() <= 0) return null
+        if (!defined(argument.lower)) return null
         val range = evaluate(argument)
         val lower = round(range.lower, upper = false).takeIf { it.fitsLp() }
         val upper = round(range.upper, upper = true).takeIf { it.fitsLp() }
@@ -43,11 +44,10 @@ internal class TranscendentalLpEnvelope(
         val x = point[application.argument]
         val y = point[application.result]
         val log = function == TranscendentalFunction.LOG
-        if (log) {
-            if (x.signum() <= 0) return TranscendentalCut(emptyList(), null)
-            if (!application.requiresDefinedness && !positive) {
-                return TranscendentalCut(emptyList(), null, needsBounds = true)
-            }
+        if (!defined(x)) return TranscendentalCut(emptyList(), null)
+        val domain = box?.takeIf { defined(it.lower) && defined(it.upper) }
+        if (!application.requiresDefinedness && ((log && !positive) || (unitDomain && domain == null))) {
+            return TranscendentalCut(emptyList(), null, needsBounds = true)
         }
         val rows = ArrayList<ExactRationalInequality>()
         fun addLine(slope: BigFraction, intercept: BigFraction, upper: Boolean): Boolean {
@@ -81,22 +81,22 @@ internal class TranscendentalLpEnvelope(
         if (rows.isNotEmpty()) return TranscendentalCut(rows, null)
         val atPoint = evaluate(RationalEnclosure.point(x))
         if (atPoint.contains(y)) return TranscendentalCut(emptyList(), null)
-        val domain = box
-        if (domain != null && (!log || domain.lower.signum() > 0)) {
+        if (domain != null) {
             val range = if (domain.isPoint) atPoint else evaluate(domain)
             addLine(BigFraction.ZERO, round(range.lower, upper = false), upper = false)
             addLine(BigFraction.ZERO, round(range.upper, upper = true), upper = true)
             if (!domain.isPoint) {
                 val rounded = round(x, upper = false)
                 val anchor = if (rounded < domain.lower) domain.lower else rounded
-                val line = lines(domain, anchor)
-                addBoundedLine(line.lowerSlope, line.lowerIntercept, upper = false, domain)
-                addBoundedLine(line.upperSlope, line.upperIntercept, upper = true, domain)
+                lines(domain, anchor)?.let { line ->
+                    addBoundedLine(line.lowerSlope, line.lowerIntercept, upper = false, domain)
+                    addBoundedLine(line.upperSlope, line.upperIntercept, upper = true, domain)
+                }
             }
         } else if (function == TranscendentalFunction.EXP || log) {
             addMonotoneLines(x) { slope, intercept, upper -> addLine(slope, intercept, upper) }
         }
-        return TranscendentalCut(rows, domain?.takeUnless { it.isPoint }?.let {
+        return TranscendentalCut(rows, box?.takeUnless { it.isPoint }?.let {
             application.argument to arithmetic.divide(arithmetic.add(it.lower, it.upper), BigFraction.ofLong(2))
         }, needsBounds = lo == null || hi == null)
     }
@@ -123,13 +123,14 @@ internal class TranscendentalLpEnvelope(
         }
     }
 
-    private fun lines(domain: RationalEnclosure, anchor: BigFraction): TranscendentalRelaxation =
+    private fun lines(domain: RationalEnclosure, anchor: BigFraction): TranscendentalRelaxation? =
         when (function) {
             TranscendentalFunction.EXP -> arithmetic.expRelaxation(domain, anchor, ENCLOSURE_TERMS)
             TranscendentalFunction.LOG -> arithmetic.logRelaxation(domain, anchor, ENCLOSURE_TERMS)
             TranscendentalFunction.SIN -> arithmetic.trigRelaxation(domain, anchor, ENCLOSURE_TERMS, cosine = false)
             TranscendentalFunction.COS -> arithmetic.trigRelaxation(domain, anchor, ENCLOSURE_TERMS, cosine = true)
             TranscendentalFunction.ATAN -> arithmetic.atanRelaxation(domain, anchor, ENCLOSURE_TERMS)
+            TranscendentalFunction.ASIN, TranscendentalFunction.ACOS -> null
         }
 
     private fun evaluate(box: RationalEnclosure): RationalEnclosure = when (function) {
@@ -138,6 +139,14 @@ internal class TranscendentalLpEnvelope(
         TranscendentalFunction.SIN -> arithmetic.sin(box, ENCLOSURE_TERMS)
         TranscendentalFunction.COS -> arithmetic.cos(box, ENCLOSURE_TERMS)
         TranscendentalFunction.ATAN -> arithmetic.atan(box, ENCLOSURE_TERMS)
+        TranscendentalFunction.ASIN -> arithmetic.asin(box, ENCLOSURE_TERMS)
+        TranscendentalFunction.ACOS -> arithmetic.acos(box, ENCLOSURE_TERMS)
+    }
+
+    private fun defined(argument: BigFraction): Boolean = when {
+        function == TranscendentalFunction.LOG -> argument.signum() > 0
+        unitDomain -> RationalEnclosure.UNIT.contains(argument)
+        else -> true
     }
 
     private fun round(value: BigFraction, upper: Boolean): BigFraction {

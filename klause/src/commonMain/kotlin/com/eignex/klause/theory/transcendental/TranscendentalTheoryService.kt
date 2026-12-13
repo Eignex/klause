@@ -150,7 +150,12 @@ internal class TranscendentalTheoryService(
         if (pins.lower.any { (id, lower) -> pins.upper[id]?.let { it < lower } == true }) {
             return TranscendentalCheckResult.Refuted
         }
-        endpointImprovement(condition)?.let { return TranscendentalCheckResult.Witness(it) }
+        val objective = condition.objective
+        if (objective?.hasNonrationalCutoff == true) {
+            endpointImprovement(condition, requireNotNull(objective.incumbent))?.let {
+                return TranscendentalCheckResult.Witness(it)
+            }
+        }
         val strict = buildList {
             fun addBounds(ids: Set<Int>, values: Map<Int, BigFraction>, relation: PolynomialRelation) {
                 for (id in ids) {
@@ -162,7 +167,12 @@ internal class TranscendentalTheoryService(
             addBounds(condition.lowerStrict, pins.lower, PolynomialRelation.GT)
             addBounds(condition.upperStrict, pins.upper, PolynomialRelation.LT)
         }
-        val cutoff = condition.objective?.cutoffFormula(source.formula, transcendental::step)
+        val cutoff = objective?.cutoffFormula(source.formula, transcendental::step)
+        if (objective != null && !objective.hasNonrationalCutoff && cutoff?.comparedApplications()?.ordered == true) {
+            endpointImprovement(condition, requireNotNull(objective.incumbent))?.let {
+                return TranscendentalCheckResult.Witness(it)
+            }
+        }
         val formula = cutoff?.let { TranscendentalFormula.And(listOf(source.formula, it)) } ?: source.formula
         val lp = try {
             TranscendentalLpSearch(source, condition, polynomial, arithmetic, stop, ::remainingWork, strict, formula)
@@ -286,9 +296,10 @@ internal class TranscendentalTheoryService(
     }
 
     // A stated endpoint can be attained even when an open improvement region supplies only interior proposals.
-    private fun endpointImprovement(condition: TranscendentalCondition): TranscendentalWitness? {
-        val objective = condition.objective?.takeIf { it.hasNonrationalCutoff } ?: return null
-        val incumbent = requireNotNull(objective.incumbent)
+    private fun endpointImprovement(
+        condition: TranscendentalCondition,
+        incumbent: TranscendentalWitness,
+    ): TranscendentalWitness? {
         val values = incumbent.coordinates.toMutableList()
         val bools = incumbent.bools
         val attempted = HashSet<Pair<SourceRealId, PolynomialExpression.Constant>>()

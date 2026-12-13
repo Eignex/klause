@@ -84,12 +84,11 @@ internal class TranscendentalRelaxationModel(
 
     private fun atom(source: TranscendentalFormula.Atom, guard: PolynomialRealFormula): PolynomialRealFormula {
         val applications = source.comparedApplications()
-        if (applications?.increasing == true) {
+        if (applications?.ordered == true) {
             val first = expression(applications.left, guard)
             val second = expression(applications.right, guard)
-            if (applications.function == TranscendentalFunction.LOG) {
-                enforce(guard, relation(first, PolynomialRelation.GT, constant(BigFraction.ZERO)))
-                enforce(guard, relation(second, PolynomialRelation.GT, constant(BigFraction.ZERO)))
+            for (bound in applications.function.argumentDomain(first) + applications.function.argumentDomain(second)) {
+                enforce(guard, bound)
             }
             return comparison(first, source.relation, second)
         }
@@ -157,18 +156,18 @@ internal class TranscendentalRelaxationModel(
             conditions += relation(it, PolynomialRelation.EQ, argument)
         }
         val value = fresh()
+        for (bound in kind.argumentDomain(input)) enforce(guard, bound)
         when (kind) {
             TranscendentalFunction.EXP -> conditions.add(
                 relation(value, PolynomialRelation.GT, constant(BigFraction.ZERO)),
             )
-            TranscendentalFunction.LOG -> enforce(
-                guard, relation(input, PolynomialRelation.GT, constant(BigFraction.ZERO)),
-            )
+            TranscendentalFunction.LOG -> Unit
             TranscendentalFunction.SIN, TranscendentalFunction.COS -> range(value, RationalEnclosure.UNIT)
-            TranscendentalFunction.ATAN -> {
+            TranscendentalFunction.ATAN, TranscendentalFunction.ASIN -> {
                 val magnitude = BigFraction.ofLong(2L)
                 range(value, RationalEnclosure(magnitude.negated(), magnitude))
             }
+            TranscendentalFunction.ACOS -> range(value, RationalEnclosure(BigFraction.ZERO, BigFraction.ofLong(4L)))
         }
         applications += TranscendentalApplication(kind, input.id.index, value.id.index,
             guard == PolynomialRealFormula.Constant(true))
@@ -176,13 +175,27 @@ internal class TranscendentalRelaxationModel(
     }
 }
 
+internal fun TranscendentalFunction.argumentDomain(argument: PolynomialExpression): List<PolynomialRealFormula> =
+    when (this) {
+        TranscendentalFunction.LOG -> listOf(relation(argument, PolynomialRelation.GT, constant(BigFraction.ZERO)))
+        TranscendentalFunction.ASIN, TranscendentalFunction.ACOS -> listOf(
+            relation(argument, PolynomialRelation.GE, constant(BigFraction.MINUS_ONE)),
+            relation(argument, PolynomialRelation.LE, constant(BigFraction.ONE)),
+        )
+        TranscendentalFunction.EXP, TranscendentalFunction.SIN,
+        TranscendentalFunction.COS, TranscendentalFunction.ATAN,
+        -> emptyList()
+    }
+
 internal class ComparedTranscendentalApplications(
     val function: TranscendentalFunction,
     val left: TranscendentalExpression,
     val right: TranscendentalExpression,
 ) {
-    val increasing: Boolean get() = when (function) {
-        TranscendentalFunction.EXP, TranscendentalFunction.LOG, TranscendentalFunction.ATAN -> true
+    val ordered: Boolean get() = when (function) {
+        TranscendentalFunction.EXP, TranscendentalFunction.LOG, TranscendentalFunction.ATAN,
+        TranscendentalFunction.ASIN, TranscendentalFunction.ACOS,
+        -> true
         TranscendentalFunction.SIN, TranscendentalFunction.COS -> false
     }
 }
@@ -190,8 +203,10 @@ internal class ComparedTranscendentalApplications(
 internal fun TranscendentalFormula.Atom.comparedApplications(): ComparedTranscendentalApplications? {
     val left = left as? TranscendentalExpression.Function ?: return null
     val right = right as? TranscendentalExpression.Function ?: return null
-    return if (left.function == right.function) ComparedTranscendentalApplications(left.function,
-        left.argument, right.argument) else null
+    if (left.function != right.function) return null
+    return if (left.function == TranscendentalFunction.ACOS) {
+        ComparedTranscendentalApplications(left.function, right.argument, left.argument)
+    } else ComparedTranscendentalApplications(left.function, left.argument, right.argument)
 }
 
 internal data class TranscendentalApplication(

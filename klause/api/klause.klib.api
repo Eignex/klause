@@ -7,6 +7,8 @@
 
 // Library unique name: <com.eignex:klause>
 final enum class com.eignex.klause.arithmetic.real/ExactRealFunction : kotlin/Enum<com.eignex.klause.arithmetic.real/ExactRealFunction> { // com.eignex.klause.arithmetic.real/ExactRealFunction|null[0]
+    enum entry ACOS // com.eignex.klause.arithmetic.real/ExactRealFunction.ACOS|null[0]
+    enum entry ASIN // com.eignex.klause.arithmetic.real/ExactRealFunction.ASIN|null[0]
     enum entry ATAN // com.eignex.klause.arithmetic.real/ExactRealFunction.ATAN|null[0]
     enum entry COS // com.eignex.klause.arithmetic.real/ExactRealFunction.COS|null[0]
     enum entry EXP // com.eignex.klause.arithmetic.real/ExactRealFunction.EXP|null[0]

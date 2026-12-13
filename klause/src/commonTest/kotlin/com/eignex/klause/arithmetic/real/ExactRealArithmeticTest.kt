@@ -155,6 +155,28 @@ class ExactRealArithmeticTest {
         assertEquals(-1, comparison)
     }
 
+    @Test
+    fun `arctangent at zero should retain its rational coordinate`() {
+        val arithmetic = arithmetic()
+        val argument = arithmetic.rational(q(0))
+
+        val value = arithmetic.function(ExactRealFunction.ATAN, argument)
+
+        assertEquals(q(0), value.rational)
+    }
+
+    @Test
+    fun `inverse cosine near one should compare strictly above zero`() {
+        val arithmetic = arithmetic()
+        val scale = requireNotNull(arithmetic.power(arithmetic.rational(q(10)), 60).rational)
+        val argument = arithmetic.rational(q(1) + scale.reciprocal().negated())
+        val angle = arithmetic.function(ExactRealFunction.ACOS, argument)
+
+        val comparison = arithmetic.compare(arithmetic.rational(q(0)), angle)
+
+        assertEquals(-1, comparison)
+    }
+
     private fun arithmetic(): ExactRealArithmetic = ExactRealArithmetic(
         TranscendentalArithmetic(),
         AlgebraicArithmetic(),
