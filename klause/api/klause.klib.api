@@ -18829,6 +18829,8 @@ final class com.eignex.klause.solver.search/Vsids : com.eignex.klause.solver.sea
 }
 
 final class com.eignex.klause.solver.validation/LinearSourceWitness { // com.eignex.klause.solver.validation/LinearSourceWitness|null[0]
+    final val algebraicObjective // com.eignex.klause.solver.validation/LinearSourceWitness.algebraicObjective|{}algebraicObjective[0]
+        final fun <get-algebraicObjective>(): com.eignex.klause.arithmetic.polynomial/AlgebraicReal? // com.eignex.klause.solver.validation/LinearSourceWitness.algebraicObjective.<get-algebraicObjective>|<get-algebraicObjective>(){}[0]
     final val exact // com.eignex.klause.solver.validation/LinearSourceWitness.exact|{}exact[0]
         final fun <get-exact>(): kotlin/Boolean // com.eignex.klause.solver.validation/LinearSourceWitness.exact.<get-exact>|<get-exact>(){}[0]
     final val objective // com.eignex.klause.solver.validation/LinearSourceWitness.objective|{}objective[0]

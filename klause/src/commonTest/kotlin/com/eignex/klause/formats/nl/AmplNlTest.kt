@@ -3,6 +3,7 @@ package com.eignex.klause.formats.nl
 import com.eignex.klause.ir.LinearSourceProblem
 import com.eignex.klause.ir.LinearSourceTerm
 import com.eignex.klause.ir.LinearSourceVariable
+import com.eignex.klause.ir.OptimalityTolerance
 import com.eignex.klause.ir.PolynomialRealProblem
 import com.eignex.klause.ir.ProblemSettings
 import com.eignex.klause.ir.SemanticOverrides
@@ -10,12 +11,16 @@ import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SemanticRational.Companion.ofLong
 import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.solver.Sample
+import com.eignex.klause.solver.evidence.SourceValue
 import com.eignex.klause.solver.pipeline.ExecutionOperation
 import com.eignex.klause.solver.pipeline.FiniteEngine
 import com.eignex.klause.solver.pipeline.LinearSourceConclusion
+import com.eignex.klause.solver.pipeline.OpenTheoryExecution
+import com.eignex.klause.solver.pipeline.OpenTheoryOptimum
 import com.eignex.klause.solver.pipeline.PreparedLinearSource
 import com.eignex.klause.solver.pipeline.SourceAttachment
 import com.eignex.klause.solver.pipeline.SourceExecutionRequest
+import com.eignex.klause.solver.pipeline.SourceExecutionResult
 import com.eignex.klause.solver.pipeline.SourceSetup
 import com.eignex.klause.solver.pipeline.SourceSetupRequest
 import com.eignex.klause.solver.pipeline.check
@@ -223,9 +228,9 @@ class AmplNlTest {
     }
 
     @Test
-    fun `a numerical logical row should reject an undefined operand domain`() {
+    fun `a numerical logical row should reject an unsupported analytic domain`() {
         assertFailsWith<AmplNlFormatException> {
-            AmplNl.parse(logicalModel("o22\no39\nn-1\nn0"))
+            AmplNl.parse(logicalModel("o22\no43\nn-1\nn0"))
         }
     }
 
@@ -340,8 +345,61 @@ class AmplNlTest {
     @Test
     fun `a zero divisor should not admit an unsupported sibling domain`() {
         assertFailsWith<AmplNlFormatException> {
-            prepareExpression("o0\no3\nn6\nn0\no39\nn-1", row = "4 0", bound = "4 0")
+            prepareExpression("o0\no3\nn6\nn0\no43\nn-1", row = "4 0", bound = "4 0")
         }
+    }
+
+    @Test
+    fun `an inactive numerical square root should allow a negative radicand`() {
+        val source = prepareExpression("o35\no29\nv0\nn0\no39\nn-1\nn7", row = "4 7", bound = "4 0")
+        val point = Sample(booleanArrayOf(), longArrayOf(), doubleArrayOf(0.0))
+
+        assertIs<LinearSourceCheck.Accepted>(source.check(point, ExecutionControl.Never))
+    }
+
+    @Test
+    fun `a numerical root row should validate nested irrational values`() {
+        val source = prepareExpression("o39\no39\nv0", row = "4 1.189207115002721", bound = "4 2")
+        val point = Sample(booleanArrayOf(), longArrayOf(), doubleArrayOf(2.0))
+
+        assertIs<LinearSourceCheck.Accepted>(source.check(point, ExecutionControl.Never))
+    }
+
+    @Test
+    fun `a numerical square root objective should qualify its gap outside the native verdict`() {
+        val source = assertNotNull(AmplNl.parse(
+            """
+            g3 1 1 0
+             0 0 1 0 0
+             0 1
+             0 0
+             0 0 0
+             0 0 0 1
+             0 0 0 0 0
+             0 0
+             0 0
+             0 0 0 0 0
+            O0 1
+            o39
+            n2
+            """.trimIndent(),
+            SemanticOverrides(feasibilityTolerance = SourceTolerance(
+                absolute = SemanticRational.of(bigIntOf(1), bigIntOf(8)),
+            ), optimalityTolerance = OptimalityTolerance(absolute = ofLong(1))),
+        ).toNumericalPolynomialSource())
+        val invocation = SourceSetup.prepare(SourceSetupRequest(
+            SourceAttachment(source, ProblemSettings()), ExecutionOperation.OPTIMIZE, FiniteEngine.BACKTRACK,
+            maximize = true,
+        ))
+
+        val result = assertIs<SourceExecutionResult.Linear>(SourceSetup.execute(SourceExecutionRequest(invocation)))
+
+        val native = assertIs<OpenTheoryExecution.Optimize>(result.result)
+        assertIs<OpenTheoryOptimum.Bounded>(native.result)
+        assertIs<SourceValue.Algebraic>(assertNotNull(native.acceptedIncumbent).value)
+        val qualified = assertNotNull(result.linearSource)
+        assertEquals(LinearSourceConclusion.OPTIMAL, qualified.conclusion)
+        assertNotNull(qualified.gapBound)
     }
 
     @Test

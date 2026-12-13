@@ -188,8 +188,8 @@ internal class NlReader(
             val (current, active) = scoped
             val definition = expressions.numericalDefinition(current)
             if (definition != null) {
-                definitions += if (definition is NlNumericalDefinition.Quotient && active != null) {
-                    definition.copy(activeWhen = active)
+                definitions += if (definition is NlNumericalDefinition.Partial && active != null) {
+                    definition.guardedBy(active)
                 } else definition
                 continue
             }
@@ -218,7 +218,7 @@ internal class NlReader(
         val defined = definitions.mapTo(HashSet()) { it.id }
         for (definition in definitions) {
             work.addAll(definition.operands)
-            if (definition is NlNumericalDefinition.Quotient) {
+            if (definition is NlNumericalDefinition.Partial) {
                 var guard = definition.activeWhen
                 while (guard != null && guards.add(guard)) {
                     work.addAll(numericalLogicalOperands(guard.condition))

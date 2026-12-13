@@ -35,9 +35,10 @@ internal fun solveLinearSource(
     fun publish(point: LinearSourceWitness): Boolean {
         if (lastPoint === point) return lastAccepted
         lastPoint = point
-        val value = point.objective
+        val value = point.algebraicObjective?.let { SourceValue.Algebraic(it) }
+            ?: point.objective?.let { SourceValue.Rational(it) }
         lastAccepted = if (value != null) {
-            publication.publish(rendering.render(point), SourceValue.Rational(value))
+            publication.publish(rendering.render(point), value)
         } else {
             output.onSolution(rendering.render(point), null)
             points++

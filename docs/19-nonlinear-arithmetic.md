@@ -301,12 +301,16 @@ objectives. A proposed incumbent passes the original source tolerance check.
 The engine resolves a comparison of pinned integers before enumerating Boolean
 regions. This keeps inactive indicator branches out of the float relaxation.
 
-An LP or MPS attachment with a quadratic lifting expands source row and column
+An LP, MPS or AMPL NL attachment with a quadratic lifting expands source row and column
 tolerance bands in original units before adding hard affine and product
 definitions. A polynomial function compares its result with a coordinate that
 retains the combined polynomial value. The witness checks products and functions
 from the original coordinates and evaluates the objective in source units. Wide
 polynomial values use outward bounds for the source residual check.
+AMPL square-root links keep the radicand's domain under its evaluation guard.
+The source point check rebuilds the principal algebraic values from the reported
+declarations. The float frontier bounds an algebraic objective using an outward
+endpoint and publishes the checked value in source units.
 
 The frontier tightens open sides by optimizing individual columns over the envelope.
 For a square, an upper bound on the lifted result also gives a radius for its operand.

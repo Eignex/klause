@@ -11,13 +11,16 @@ import com.eignex.klause.solver.evidence.SourceClaim
 import com.eignex.klause.solver.evidence.SourceCoordinate
 import com.eignex.klause.solver.evidence.SourceValue
 import com.eignex.klause.solver.objective.closesGap
+import com.eignex.klause.solver.objective.gapAllowance
 import com.eignex.klause.solver.result.QuadraticOptimizationResult
 import com.eignex.klause.solver.validation.EXACT_WITNESS_POWER_BITS
 import com.eignex.klause.solver.validation.LinearSourceCheck
 import com.eignex.klause.solver.validation.LinearSourceWitness
 import com.eignex.klause.solver.validation.capturedSourceSlack
+import com.eignex.klause.solver.validation.checkAlgebraicSourceWitness
 import com.eignex.klause.solver.validation.checkLinearSourceRecession
 import com.eignex.klause.solver.validation.checkLinearSourceWitness
+import com.eignex.klause.solver.validation.compareSourceWitnessObjectives
 import com.eignex.klause.solver.validation.predicateValue
 import com.eignex.klause.solver.validation.withinOptimalityGap
 import com.eignex.klause.util.ExecutionControl
@@ -160,6 +163,7 @@ private fun PreparedLinearSource.checkCoordinates(
     values: MutableList<BigFraction>,
     stop: ExecutionControl,
 ): LinearSourceCheck {
+    if (quadratic?.hasSourceRoot == true) return checkAlgebraicSourceWitness(quadratic, values, stop)
     for (definition in quadratic?.definitions.orEmpty()) {
         if (definition.result >= view.source.variableValues.size) break
         stop.charge(1L)
@@ -257,10 +261,13 @@ internal fun executeLinearSource(
         val old = incumbent
         val value = point.objective
         val oldValue = old?.objective
-        if (value == null && old != null && point.values == old.values) return null
-        if (value != null && oldValue != null) {
-            val better = if (invocation.maximizeSourceObjective) value > oldValue else value < oldValue
-            if (!better) return null
+        if (old != null) {
+            if (value == null && point.algebraicObjective == null && point.values == old.values) return null
+            val rationalValues = value != null && oldValue != null
+            if (rationalValues || point.algebraicObjective != null || old.algebraicObjective != null) {
+                val comparison = compareSourceWitnessObjectives(point, old, stop) ?: return null
+                if (if (invocation.maximizeSourceObjective) comparison <= 0 else comparison >= 0) return null
+            }
         }
         incumbent = point
         callbacks.onLinearSourceIncumbent?.invoke(point)
@@ -294,6 +301,7 @@ internal fun executeLinearSource(
     var native = LinearSourceConclusion.UNKNOWN
     var nativeOptimalValue: BigFraction? = null
     var nativeOptimum: LinearSourceWitness? = null
+    var nativeAlgebraicOptimum = false
     // A native optimum's proved gap bound in original units, minimization direction; null for an exact optimum.
     var nativeGapBound: BigFraction? = null
     var unboundedBaseCovered = false
@@ -426,7 +434,16 @@ internal fun executeLinearSource(
                             native = LinearSourceConclusion.UNBOUNDED
                         }
 
-                        is OpenTheoryOptimum.Bounded -> assignment(optimum.incumbent)
+                        is OpenTheoryOptimum.Bounded -> {
+                            val point = assignment(optimum.incumbent)
+                            val bound = execution.numericalAlgebraicGapBound
+                            if (bound != null && point?.algebraicObjective != null) {
+                                nativeOptimum = point
+                                nativeAlgebraicOptimum = true
+                                nativeGapBound = bound
+                                native = LinearSourceConclusion.OPTIMAL
+                            }
+                        }
                     }
                 }
             }
@@ -496,7 +513,8 @@ internal fun executeLinearSource(
         (!prepared.view.source.hasTypedIntegerRows || prepared.toleranceEnvelope)
     val acceptedOptimal = incumbent?.objective?.let { value -> value == prepared.acceptedObjectiveBound } == true
     val nativeOptimalAttained = nativeOptimum?.let { point ->
-        prepared.matchesNativeObjective(point, nativeOptimalValue, samePoint = true, stop) && incumbent?.let {
+        if (nativeAlgebraicOptimum) point.values == incumbent?.values && !stop()
+        else prepared.matchesNativeObjective(point, nativeOptimalValue, samePoint = true, stop) && incumbent?.let {
             val samePoint = it.values == point.values
             prepared.matchesNativeObjective(it, nativeOptimalValue, samePoint, stop)
         } == true
@@ -504,9 +522,22 @@ internal fun executeLinearSource(
     val sourceMaximizes = prepared.view.source.objective?.sense == ObjectiveSense.MAXIMIZE
     // A gap optimum stands only when its proved bound closes the gap of the reported source point in original units.
     val gapClosed = nativeGapBound?.let { bound ->
-        val value = incumbent?.objective ?: return@let false
-        prepared.view.source.semantics.effective.optimalityTolerance
-            .closesGap(if (sourceMaximizes) value.negated() else value, bound)
+        val tolerance = prepared.view.source.semantics.effective.optimalityTolerance
+        val point = incumbent ?: return@let false
+        val algebraic = point.algebraicObjective
+        if (algebraic != null) {
+            val upper = if (sourceMaximizes) algebraic.lowerBound.negated() else algebraic.upperBound
+            val lower = if (sourceMaximizes) algebraic.upperBound.negated() else algebraic.lowerBound
+            val minMagnitude = when {
+                lower > BigFraction.ZERO -> lower
+                upper < BigFraction.ZERO -> upper.negated()
+                else -> BigFraction.ZERO
+            }
+            upper - bound <= (tolerance?.gapAllowance(minMagnitude) ?: BigFraction.ZERO)
+        } else {
+            val value = point.objective ?: return@let false
+            tolerance.closesGap(if (sourceMaximizes) value.negated() else value, bound)
+        }
     } ?: true
     val conclusion = when {
         acceptedOptimal -> LinearSourceConclusion.OPTIMAL
@@ -574,6 +605,7 @@ private fun PreparedLinearSource.matchesNativeObjective(
     val value = point.objective ?: return false
     val native = nativeValue?.let { it * view.objectiveScale.reciprocal() } ?: return false
     if (value == native) return !stop()
+    if (point.quadraticSource?.hasSourceRoot == true) return false
     val objective = view.source.objective ?: return false
     val semantics = view.source.semantics.effective
     val feasibility = semantics.feasibilityTolerance

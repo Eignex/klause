@@ -34,7 +34,8 @@ internal fun prepareNumericalQuadraticSource(
     val view = lowered.retainOriginalSource(source, quadratic.originalColumnCount)
     val objective = view.objective?.toLinearObjective()
     val prepared = PreparedLinearSource(view, objective, claimsCoverTolerance = false,
-        acceptedObjectiveBound = null, quadratic = quadratic, functionReals = functionReals)
+        acceptedObjectiveBound = null, quadratic = quadratic, functionReals = functionReals,
+        workingToleranceDeclarations = bands.variableValues.takeIf { quadratic.hasSourceRoot })
     val hasRealLogic = quadratic.definitions.any { it is QuadraticSourceDefinition.Selection } ||
         source.extensions.any { extension ->
             extension is LinearSourceExtension.Logical &&

@@ -25,6 +25,14 @@ internal class AlgebraicArithmetic(val arithmetic: PolynomialArithmetic = Polyno
     fun roots(polynomial: RationalPolynomial): List<AlgebraicReal> =
         arithmetic.execution.operation { prepareRoots(polynomial).complete() }
 
+    fun principalRoot(value: AlgebraicReal): AlgebraicReal? = arithmetic.execution.operation {
+        val sign = sign(value)
+        if (sign < 0) return@operation null
+        if (sign == 0) return@operation rational(BigFraction.ZERO)
+        val square = polynomial(listOf(negate(value), rational(BigFraction.ZERO), rational(BigFraction.ONE)))
+        return@operation roots(square).first { sign(it) > 0 }
+    }
+
     fun prepareRoots(polynomial: RationalPolynomial): Iterator<List<AlgebraicReal>?> =
         arithmetic.execution.iterator(sequence {
             val defining = resumeArithmetic(univariate.prepareSquareFree(polynomial))

@@ -16,6 +16,9 @@ class QuadraticSourceProblem internal constructor(
     internal val functions: List<SourceNumericalFunction> = functions.toList()
     internal val hardRows: List<LinearSourceRow> = hardRows.toList()
     internal val originalColumnCount: Int get() = affine.variableValues.size
+    internal val hasSourceRoot = this.definitions.any {
+        it is QuadraticSourceDefinition.PrincipalRoot && it.result < linearized.variableValues.size
+    }
 
     override val semantics: EffectiveSourceSemantics get() = affine.semantics
 

@@ -18071,6 +18071,7 @@ public final class com/eignex/klause/solver/search/Vsids : com/eignex/klause/sol
 }
 
 public final class com/eignex/klause/solver/validation/LinearSourceWitness {
+	public final fun getAlgebraicObjective ()Lcom/eignex/klause/arithmetic/polynomial/AlgebraicReal;
 	public final fun getExact ()Z
 	public final fun getObjective ()Lcom/eignex/util/numbers/BigFraction;
 	public final fun getQuadraticSource ()Lcom/eignex/klause/ir/QuadraticSourceProblem;

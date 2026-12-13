@@ -15,6 +15,20 @@ internal fun LinearSourceExtension.Logical.predicateValue(
     values: List<BigFraction>,
     direction: List<BigFraction>? = null,
     stopped: () -> Boolean,
+): Boolean? = predicateValue(
+    stopped,
+    comparison = { node, stop ->
+        val atBase = node.difference.activity(values, slope = false, stop)
+        val slope = if (direction == null) BigFraction.ZERO else node.difference.activity(direction, slope = true, stop)
+        if (atBase == null || slope == null) null else node.relation.constantTruth(atBase.signum(), slope.signum())
+    },
+    distinct = { node, stop -> node.distinctTruth(values, direction, stop) },
+)
+
+internal fun LinearSourceExtension.Logical.predicateValue(
+    stopped: () -> Boolean,
+    comparison: (LinearSourcePredicate.Comparison, () -> Boolean) -> Boolean?,
+    distinct: (LinearSourcePredicate.Distinct, () -> Boolean) -> Boolean?,
 ): Boolean? {
     // On a ray null records a predicate whose truth is not constant on the entire ray.
     val truth = arrayOfNulls<Boolean>(nodes.size)
@@ -43,13 +57,8 @@ internal fun LinearSourceExtension.Logical.predicateValue(
                 }
                 answer
             }
-            is LinearSourcePredicate.Comparison -> {
-                val atBase = node.difference.activity(values, slope = false, ::stop) ?: return null
-                val slope = if (direction == null) BigFraction.ZERO
-                else node.difference.activity(direction, slope = true, ::stop) ?: return null
-                node.relation.constantTruth(atBase.signum(), slope.signum())
-            }
-            is LinearSourcePredicate.Distinct -> node.distinctTruth(values, direction, ::stop)
+            is LinearSourcePredicate.Comparison -> comparison(node, ::stop)
+            is LinearSourcePredicate.Distinct -> distinct(node, ::stop)
         }
     }
     return if (stop()) null else truth[root]
@@ -78,7 +87,7 @@ private fun PolynomialRelation.constantTruth(atBase: Int, slope: Int): Boolean? 
     return base.takeIf { it == holds(slope) }
 }
 
-private fun PolynomialRelation.holds(sign: Int): Boolean = when (this) {
+internal fun PolynomialRelation.holds(sign: Int): Boolean = when (this) {
     PolynomialRelation.EQ -> sign == 0
     PolynomialRelation.NE -> sign != 0
     PolynomialRelation.LT -> sign < 0
