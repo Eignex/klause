@@ -50,6 +50,7 @@ internal class NumericalLinearSearch(
     private val accept: (Sample, ExecutionControl) -> Boolean,
     private val checkRay: (Sample, List<BigFraction>, ExecutionControl) -> Boolean,
     private val publish: (Sample, BigFraction) -> Unit,
+    private val inwardPoint: ((Sample, ExecutionControl) -> Sample?)? = null,
 ) : AutoCloseable {
     private val lp = NumericalLinearLp(source.columns, source.costs, budget)
     private val objective = source.context.scope.objective != null
@@ -276,8 +277,11 @@ internal class NumericalLinearSearch(
         rows: List<ExactRationalInequality>,
         stop: ExecutionControl,
     ): Sample? {
-        val sample = sample(point, condition, box) ?: return null
-        if (stop() || !checksStrictRows(rows, sample, stop) || !accept(sample, stop) || stop()) return null
+        val proposal = sample(point, condition, box) ?: return null
+        fun checked(candidate: Sample): Boolean =
+            !stop() && checksStrictRows(rows, candidate, stop) && accept(candidate, stop) && !stop()
+        val sample = if (checked(proposal)) proposal else
+            inwardPoint?.invoke(proposal, stop)?.takeIf(::checked) ?: return null
         val value = source.context.linearValue(sample, stop) ?: return null
         val standing = best
         if (standing == null || value < standing.second) {

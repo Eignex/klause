@@ -13,6 +13,8 @@ import com.eignex.klause.solver.validation.verifyCapturedRealTolerance
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.includingStop
 import com.eignex.util.numbers.BigFraction
+import kotlin.math.nextDown
+import kotlin.math.nextUp
 
 internal fun executeNumericalOpenLinear(
     invocation: PreparedSourceInvocation,
@@ -35,7 +37,8 @@ internal fun executeNumericalOpenLinear(
         return incomplete(TerminationReason.Unsupported)
     }
     val source = NumericalLinearModel.capture(
-        problem, request.minimizedObjective, funding, stop, rangedIndicators = linear?.hasWorkingToleranceBands == true,
+        problem, request.minimizedObjective, funding, stop,
+        rangedIndicators = linear?.workingToleranceDeclarations != null,
     ) ?: return incomplete(when {
         timeout() -> TerminationReason.Timeout
         stop() -> TerminationReason.Cancelled
@@ -77,7 +80,10 @@ internal fun executeNumericalOpenLinear(
     return publication.execute {
         LinearAuthorityInvocation(source.context, controls, funding = funding, guideIncumbent = false,
             gapTolerance = tolerance, useSourceGap = false, numerical = { budget, publish ->
-                NumericalLinearSearch(source, budget, tolerance, ::accepted, ::checkedRay, publish)
+                NumericalLinearSearch(source, budget, tolerance, ::accepted, ::checkedRay, publish,
+                    inwardPoint = linear?.takeIf { it.workingToleranceDeclarations != null }?.let { prepared ->
+                        { sample, checking -> prepared.inwardDeclarationPoint(sample, checking) }
+                    })
             }).use { search ->
             val result = search.run { sample, workingValue ->
                 if (request.objective != null) {
@@ -126,6 +132,46 @@ internal fun executeNumericalOpenLinear(
                 }
             }
         }
+    }
+}
+
+internal fun PreparedLinearSource.inwardDeclarationPoint(sample: Sample, stop: ExecutionControl): Sample? {
+    val declarations = checkNotNull(workingToleranceDeclarations)
+    val approximations = DoubleArray(sample.numRealVars, sample::approximateRealValue)
+    val coordinates = sample.exactReals?.toMutableList() ?: approximations.mapTo(ArrayList(approximations.size)) {
+        BigFraction.ofDouble(it) ?: return null
+    }
+    var changed = false
+    for ((index, reference) in view.columns.withIndex()) {
+        stop.charge(1L)
+        if (stop()) return null
+        if (!Term.isReal(reference)) continue
+        val id = Term.realVar(reference)
+        val variable = declarations[index]
+        val lower = variable.lower?.let { BigFraction.of(it.numerator, it.denominator) }
+        val upper = variable.upper?.let { BigFraction.of(it.numerator, it.denominator) }
+        val value = coordinates[id]
+        val inward = when {
+            lower != null && value < lower -> lower.inwardDouble(upper = false)
+            upper != null && value > upper -> upper.inwardDouble(upper = true)
+            else -> continue
+        } ?: return null
+        val dyadic = BigFraction.ofDouble(inward) ?: return null
+        if ((lower != null && dyadic < lower) || (upper != null && dyadic > upper)) return null
+        approximations[id] = inward
+        coordinates[id] = dyadic
+        changed = true
+    }
+    return if (changed) sample.copy(reals = approximations, exactReals = coordinates) else null
+}
+
+private fun BigFraction.inwardDouble(upper: Boolean): Double? {
+    val value = toDouble()
+    val rounded = BigFraction.ofDouble(value) ?: return null
+    return when {
+        upper && rounded > this -> value.nextDown()
+        !upper && rounded < this -> value.nextUp()
+        else -> value
     }
 }
 

@@ -47,10 +47,10 @@ one-norm sums auxiliary absolute values before applying its source tolerance.
 The zero norm counts coordinates whose values differ from zero and applies the
 same band to the count. With zero absolute tolerance, an operand whose bounds
 are both zero contributes zero to the count.
-If the tolerated declarations admit both zero and nonzero for an operand,
-the open float query searches the strict sign regions with the source bands
-for rows and declarations and the enabled count-value band. Witness checks use
-the original source.
+Numerical zero norms use the source bands for rows and declarations and the
+enabled count-value band. The open float query searches the strict sign regions.
+All-integer sources can use the finite route. Witness checks use the original
+source.
 
 Piecewise-linear general constraints use one branch per segment and preserve
 extrapolation beyond the outer points. Repeated interior breakpoints admit each

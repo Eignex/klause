@@ -7,6 +7,7 @@ import com.eignex.klause.factor.arithmetic.LinearIntervalIndicator
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.LinearSourceExtension
 import com.eignex.klause.ir.LinearSourceProblem
+import com.eignex.klause.ir.LinearSourceVariable
 import com.eignex.klause.ir.NumericAuthority
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.OptimalityTolerance
@@ -41,7 +42,7 @@ internal class PreparedLinearSource(
     val toleranceEnvelope: Boolean = false,
     val quadratic: QuadraticSourceProblem? = null,
     val functionReals: List<Pair<Int, Int>> = emptyList(),
-    val hasWorkingToleranceBands: Boolean = false,
+    val workingToleranceDeclarations: List<LinearSourceVariable>? = null,
 ) {
     private val hasFunctionAuxiliaries = !quadratic?.functions.isNullOrEmpty() ||
         view.source.extensions.any { it is LinearSourceExtension.NonzeroCount }
@@ -137,7 +138,7 @@ internal fun prepareLinearSource(
     val prepared = PreparedLinearSource(view, objective, covers, acceptedBound,
         components?.takeIf { it.isNotEmpty() }?.let { IndependentLinearSourceChecks(requireNotNull(projections), it) },
         acceptedModelExact = envelope && explicitWorking != null && lowered.exact, toleranceEnvelope = envelope,
-        hasWorkingToleranceBands = needsCountBands)
+        workingToleranceDeclarations = working.variableValues.takeIf { needsCountBands })
     if (!supported) {
         return SourceRouteSelection(request,
             SourceProblemRoute.NativeFormula(null,
@@ -145,12 +146,14 @@ internal fun prepareLinearSource(
             stop, prepared)
     }
     val sense = source.objective?.sense ?: ObjectiveSense.MINIMIZE
+    val openCount = needsCountBands && request.engine != FiniteEngine.LOCAL_SEARCH && request.engine != FiniteEngine.ALNS &&
+        source.variableValues.any { !it.integer }
     // The lowered view takes the same route as any factor source; the source overlay only qualifies its claims.
     // Source bands can admit zero or nonzero values outside the nominal rows and declarations.
     val route = view.model.pipelineRoute(requireNotNull(projections), objective,
         sense == ObjectiveSense.MAXIMIZE, request.boundCancellation or stop, stop, onLpStats = onLpStats,
-        routePureRealToTheory = needsCountBands, numericalLp = numerical && !prepared.acceptedModelExact,
-        routeLinearToTheory = needsCountBands)
+        routePureRealToTheory = openCount, numericalLp = numerical && !prepared.acceptedModelExact,
+        routeLinearToTheory = openCount)
     if (stop()) return interrupted()
     return SourceRouteSelection(request, prepared.bind(route), stop, prepared)
 }

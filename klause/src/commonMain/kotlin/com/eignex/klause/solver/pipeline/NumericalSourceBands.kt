@@ -31,27 +31,10 @@ internal fun LinearSourceProblem.numericalSourceBands(
 
 internal fun LinearSourceProblem.countNeedsSourceBands(tolerance: SourceTolerance?, stop: ExecutionControl): Boolean? {
     if (tolerance == null || tolerance.isExact || tolerance.relative >= SemanticRational.ONE) return false
-    val absolute = tolerance.absolute.fraction()
-    val relative = tolerance.relative.fraction()
-    val negativeOne = SemanticRational.ofLong(-1L)
     return extensions.any { extension ->
         stop.charge(1L)
         if (stop()) return null
-        extension is LinearSourceExtension.NonzeroCount && extension.operands.any { operand ->
-            stop.charge(1L)
-            if (stop()) return null
-            val variable = variableValues[operand].numericalDeclarationBand(absolute, relative, operand in binaryColumns)
-            val lower = variable.lower
-            val upper = variable.upper
-            val admitsZero = (lower == null || lower <= SemanticRational.ZERO) &&
-                (upper == null || upper >= SemanticRational.ZERO)
-            val admitsNonzero = if (variable.integer) {
-                lower == null || lower <= negativeOne || upper == null || upper >= SemanticRational.ONE
-            } else {
-                lower == null || lower < SemanticRational.ZERO || upper == null || upper > SemanticRational.ZERO
-            }
-            admitsZero && admitsNonzero
-        }
+        extension is LinearSourceExtension.NonzeroCount
     }
 }
 
