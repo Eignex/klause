@@ -18,10 +18,35 @@ import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
 import kotlin.test.assertSame
+import kotlin.test.assertTrue
 
 class MpsQuadraticLoweringTest {
+    @Test
+    fun `objective cancellation should expose a nonsymmetric matrix`() {
+        val source = """
+            NAME QP
+            ROWS
+             N OBJ
+            COLUMNS
+                X OBJ 0
+                Y OBJ 0
+            QUADOBJ
+                X Y -10000000000000000
+            QMATRIX
+                X Y 10000000000000000
+                X Y 1
+                Y X 10000000000000000
+            ENDATA
+        """.trimIndent()
+
+        val error = assertFailsWith<MpsFormatException> { Mps.parse(source) }
+
+        assertTrue(error.message.orEmpty().contains("not symmetric"))
+    }
+
     @Test
     fun `a numerical quadratic result should retain its source identity and original column`() {
         val model = Mps.parse(
