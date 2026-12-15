@@ -1112,7 +1112,7 @@ internal class ResumableMinimize(
                 if (rootIsExhausted) return terminal(terminalExhausted(rootExhausted))
                 if (rootLayoutPending) return StepEvent.Paused
             } else if (rootRoundingPending && !rootRoundingAttempted) {
-                rootPrimalWork(rootLpBudget())?.let {
+                observedRootPrimalWork(rootLpBudget())?.let {
                     return StepEvent.Incumbent(it.withSourceSemantics(problem.semantics))
                 }
             }
@@ -1467,7 +1467,7 @@ internal class ResumableMinimize(
         // arm's (root propagation + shaving), before any incumbent-relative fixing runs.
         boundExchange.importGlobalVarBounds()
         boundExchange.publishGlobalVarBounds()
-        rootPrimalWork(rootToken)?.let { return it }
+        observedRootPrimalWork(rootToken)?.let { return it }
         if (rootRoundingPending) return null
         if (lpEngine.params.lpPlan.lbTreeSearch && lpEngine.lpRelaxer != null && params.componentFactory == null) {
             val before = lpEngine.primalSearchWork
@@ -1498,6 +1498,18 @@ internal class ResumableMinimize(
             sink.search.noteNativeCount("stripWholeJobRaises", 1L)
         }
         return result
+    }
+
+    private fun observedRootPrimalWork(rootToken: ExecutionControl): MinimizeResult.WithSample? {
+        val observer = params.branchObserver as? LpOpeningWorkObserver ?: return rootPrimalWork(rootToken)
+        fun observe(before: Boolean) {
+            observer.onPrimalBoundary(
+                before, work, lpWork, session.work, rootRoundingPending, lpEngine.continuedRootLowerBound,
+                lpEngine.measuredRootLowerBound, sink.lp.primalBoundaryPhases(),
+            )
+        }
+        observe(before = true)
+        return rootPrimalWork(rootToken).also { observe(before = false) }
     }
 
     private fun rootPrimalWork(rootToken: ExecutionControl): MinimizeResult.WithSample? {

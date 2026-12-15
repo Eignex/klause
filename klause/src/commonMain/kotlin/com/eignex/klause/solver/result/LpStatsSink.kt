@@ -180,6 +180,8 @@ internal class LpStatsSink(private val probeRoute: LpRoute = LpRoute.NODE) {
         directionalOutcomes[outcome] = (directionalOutcomes[outcome] ?: 0L) + 1L
     }
 
+    fun primalBoundaryPhases(): Map<String, LpPhaseStats> = phases.filterKeys { it.startsWith("PRIMAL_") }
+
     fun observePrimalPhase(stage: String, outcome: String, nanos: Long, work: Long = 0L) {
         val key = "${stage}_ROOT"
         val delta = LpPhaseStats(calls = 1L, nanos = nanos, work = work, outcomes = mapOf(outcome to 1L))
