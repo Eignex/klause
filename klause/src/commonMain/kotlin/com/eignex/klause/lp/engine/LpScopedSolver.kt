@@ -317,7 +317,10 @@ internal class LpScopedSolver(
             lastFloatTermination = null
             return it
         }
-        val attempt = solveFloat(warm, token) ?: return null
+        val float = LpPhaseTimer(observer.takeUnless { context.numericalDeductions }, LpSolvePhase.SCOPED_FLOAT)
+        val attempt = solveFloat(warm, token)
+        lastFloatTermination?.let { float.finish(it.name, lastMetrics.workOps, lastMetrics.pivots) }
+        if (attempt == null) return null
         val certified = certifyLpResult(
             requireNotNull(state.ownerWorkingModel()),
             attempt.first,
