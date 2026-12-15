@@ -477,6 +477,29 @@ class SolverInvocationTest {
     }
 
     @Test
+    fun `a symbolic source objective should survive PB protocol parsing`() {
+        val lines = "o 1\no exp(2)\ns OPTIMUM FOUND"
+
+        val result = SolverInvocation.invoke(listOf("sh", "-c", "printf '%s\\n' '$lines'"),
+            SolverInvocation.Dialect.PB_COMPETITION, captureSourceObjectives = true)
+
+        assertEquals("exp(2)", result.stats["reportedObjective"])
+        assertEquals(null, result.objective)
+        assertEquals(null, result.exactObjective)
+    }
+
+    @Test
+    fun `an unbounded source should retain its termination without reporting an optimum`() {
+        val lines = "o 0\nv x0=0\ns UNBOUNDED"
+
+        val result = SolverInvocation.invoke(listOf("sh", "-c", "printf '%s\\n' '$lines'"),
+            SolverInvocation.Dialect.PB_COMPETITION, captureSourceObjectives = true)
+
+        assertEquals("unbounded", result.stats["optimizationStatus"])
+        assertFalse(result.proven)
+    }
+
+    @Test
     fun `attribution arrival should be measured on the subprocess clock`() {
         val r = SolverInvocation.invoke(
             listOf("sh", "-c", "echo '%%%klause-arm: label=bt objective=7 time=123456'; echo '----------'"),

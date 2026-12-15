@@ -26,6 +26,35 @@ class SolveMetricTest {
     private val ref = ProblemRef("fam/inst", Format.MINIZINC, corpus("absent.mzn"), Category.CSP, Expected.Unknown)
 
     @Test
+    fun `a source solve should record the direction reported by the CLI`() {
+        val source = ProblemRef("simple", Format.AMPL_NL, corpus("nl/simple.nl"), Category.CSP, Expected.Sat)
+        val resolved = ResolvedProblem(source, lazy { error("the CLI owns source parsing") })
+        val invocation = SolverInvocation.Result(
+            true, 2.0, null, proven = true, stats = mapOf("sourceObjectiveSense" to "MAXIMIZE"),
+            stdout = SolverOutput.Text("v x0=2 x1=0\n"), command = "cli",
+        )
+
+        val (record, _) = SolveMetric.solve(resolved, SolverInvocation.Settings(), Budget(), "now", "fixture",
+            installedBuild = { null }, invoke = { _, _, _, _ -> invocation })
+
+        assertEquals("optimize" to true, record.kind to record.maximize)
+    }
+
+    @Test
+    fun `a source load failure should retain the catalog objective kind`() {
+        val source = ProblemRef("simple", Format.AMPL_NL, corpus("nl/simple.nl"), Category.OPTIMIZATION, Expected.Sat)
+        val invocation = SolverInvocation.Result(
+            null, null, null, proven = false, stats = emptyMap(), stdout = SolverOutput.Text(""), command = "cli",
+        )
+
+        val (record, _) = SolveMetric.solve(ResolvedProblem(source, lazy { error("the CLI owns source parsing") }),
+            SolverInvocation.Settings(), Budget(), "now", "fixture", installedBuild = { null },
+            invoke = { _, _, _, _ -> throw SolverInvocation.Failure(invocation, "invalid NL input") })
+
+        assertEquals("optimize", record.kind)
+    }
+
+    @Test
     fun `an unreadable stdout spool leaves the reported incumbent intact`() {
         val directory = Files.createTempDirectory("solve-stdout-").toFile()
         try {

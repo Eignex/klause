@@ -15,7 +15,7 @@ internal object CorpusFiles {
     const val SUFFIX = ".zst"
 
     // MiniZinc sources are absent on purpose: `minizinc` reads them as real files and resolves includes beside them.
-    val COMPRESSIBLE = setOf("cnf", "wcnf", "opb", "wbo", "xml", "smt2", "mps")
+    val COMPRESSIBLE = setOf("cnf", "wcnf", "opb", "wbo", "xml", "smt2", "mps", "lp", "nl")
 
     // zstd decodes at the same speed at every level, so the level only trades one-off compression time for size.
     private const val LEVEL = 12

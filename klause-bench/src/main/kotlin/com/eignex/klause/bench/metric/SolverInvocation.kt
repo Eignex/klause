@@ -1,6 +1,7 @@
 package com.eignex.klause.bench.metric
 
 import com.eignex.klause.bench.catalog.Format
+import com.eignex.klause.bench.catalog.ext
 import com.eignex.klause.bench.profile.SourcePreparationCapture
 import com.eignex.klause.bench.report.Reports
 import com.eignex.klause.bench.runner.Budget
@@ -97,6 +98,7 @@ internal object SolverInvocation {
                     captureDirectory = settings.captureDirectory,
                     measureResources = settings.measureResources,
                     stdoutFile = settings.stdoutFile,
+                    captureSourceObjectives = entry.ref.format == Format.LP || entry.ref.format == Format.AMPL_NL,
                 ).copy(compiledInputHashes = compiled, outputMapping = outputMapping)
             } catch (failure: Failure) {
                 throw Failure(failure.result.copy(compiledInputHashes = compiled), failure.message.orEmpty(), failure)
@@ -239,10 +241,9 @@ internal object SolverInvocation {
         check(bin.canExecute()) { "klause-cli is not executable at $bin" }
         return buildList {
             add(bin.absolutePath)
-            // Extensionless MPS files cannot be detected by suffix.
-            if (entry.ref.format == Format.MPS) {
+            if (entry.ref.format in sourceCliFormats) {
                 add("--format")
-                add("mps")
+                add(entry.ref.format.ext)
             }
             add(file.absolutePath)
             add("-t")
@@ -304,12 +305,13 @@ internal object SolverInvocation {
         "source-large-coefficient",
     )
 
-    // klause-cli speaks the output convention of the input format; XCSP3, MPS, OPB, CNF and WCNF share the
-    // `s`/`o`/`v`/`c` shape.
+    private val sourceCliFormats = setOf(Format.MPS, Format.LP, Format.AMPL_NL)
+
+    // The PB convention uses `s`/`o`/`v`/`c` records.
     internal enum class Dialect { MINIZINC, PB_COMPETITION, SMT_LIB }
 
     internal fun dialectFor(format: Format): Dialect = when {
-        format == Format.XCSP3 || format == Format.MPS || format == Format.OPB -> Dialect.PB_COMPETITION
+        format in sourceCliFormats || format == Format.XCSP3 || format == Format.OPB -> Dialect.PB_COMPETITION
         format == Format.DIMACS || format == Format.WCNF -> Dialect.PB_COMPETITION
         format == Format.SMTLIB -> Dialect.SMT_LIB
         else -> Dialect.MINIZINC
@@ -324,6 +326,7 @@ internal object SolverInvocation {
         startProcess: (List<String>) -> Process = { ProcessBuilder(it).redirectErrorStream(false).start() },
         stderrDrainWaitMs: Long = STDERR_DRAIN_WAIT_MS,
         stdoutFile: File? = captureDirectory?.resolve("cli.stdout"),
+        captureSourceObjectives: Boolean = false,
     ): Result {
         val startNanos = System.nanoTime()
         captureDirectory?.mkdirs()
@@ -500,8 +503,22 @@ internal object SolverInvocation {
 
                         line == XCSP_UNKNOWN -> Unit
 
+                        line == SOURCE_UNBOUNDED && captureSourceObjectives -> {
+                            stats["optimizationStatus"] = "unbounded"
+                            markFeasible()
+                        }
+
                         line.startsWith(XCSP_OBJECTIVE_PREFIX) -> {
-                            if (recordObjective(line.removePrefix(XCSP_OBJECTIVE_PREFIX).trim())) markIncumbent()
+                            val text = line.removePrefix(XCSP_OBJECTIVE_PREFIX).trim()
+                            if (recordObjective(text)) {
+                                if (captureSourceObjectives) stats.remove("reportedObjective")
+                                markIncumbent()
+                            } else if (captureSourceObjectives && text.isNotEmpty()) {
+                                objective = null
+                                exactObjective = null
+                                stats["reportedObjective"] = text
+                                markIncumbent()
+                            }
                         }
 
                         line.startsWith(ARM_PREFIX) -> parseArm(line.removePrefix(ARM_PREFIX))?.let {
@@ -693,6 +710,7 @@ internal object SolverInvocation {
     private const val XCSP_OPTIMUM = "s OPTIMUM FOUND"
     private const val XCSP_UNSATISFIABLE = "s UNSATISFIABLE"
     private const val XCSP_UNKNOWN = "s UNKNOWN"
+    private const val SOURCE_UNBOUNDED = "s UNBOUNDED"
     private const val XCSP_OBJECTIVE_PREFIX = "o "
     private const val XCSP_COMMENT_PREFIX = "c "
 

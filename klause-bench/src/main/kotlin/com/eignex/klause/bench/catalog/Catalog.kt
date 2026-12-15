@@ -30,6 +30,12 @@ enum class Format {
     /** MPS MIP instance. */
     MPS,
 
+    /** LP text instance. */
+    LP,
+
+    /** AMPL NL instance in ASCII or binary. */
+    AMPL_NL,
+
     /** Built directly in Kotlin, no file. */
     IN_CODE,
 }

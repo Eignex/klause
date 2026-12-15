@@ -8780,6 +8780,8 @@ final class com.eignex.klause.formats.lp/LpModel { // com.eignex.klause.formats.
         final fun <get-hasFunctionConstraints>(): kotlin/Boolean // com.eignex.klause.formats.lp/LpModel.hasFunctionConstraints.<get-hasFunctionConstraints>|<get-hasFunctionConstraints>(){}[0]
     final val isQuadratic // com.eignex.klause.formats.lp/LpModel.isQuadratic|{}isQuadratic[0]
         final fun <get-isQuadratic>(): kotlin/Boolean // com.eignex.klause.formats.lp/LpModel.isQuadratic.<get-isQuadratic>|<get-isQuadratic>(){}[0]
+    final val objectiveSense // com.eignex.klause.formats.lp/LpModel.objectiveSense|{}objectiveSense[0]
+        final fun <get-objectiveSense>(): com.eignex.klause.ir/ObjectiveSense? // com.eignex.klause.formats.lp/LpModel.objectiveSense.<get-objectiveSense>|<get-objectiveSense>(){}[0]
     final val rowNames // com.eignex.klause.formats.lp/LpModel.rowNames|{}rowNames[0]
         final fun <get-rowNames>(): kotlin.collections/List<kotlin/String> // com.eignex.klause.formats.lp/LpModel.rowNames.<get-rowNames>|<get-rowNames>(){}[0]
     final val semantics // com.eignex.klause.formats.lp/LpModel.semantics|{}semantics[0]

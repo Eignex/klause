@@ -12,7 +12,9 @@ import java.io.File
 internal object FrozenSourceDescriptors {
     const val MAX_CASES = 8
 
-    val FORMATS = setOf(Format.DIMACS, Format.WCNF, Format.MPS, Format.OPB, Format.MINIZINC, Format.SMTLIB)
+    val FORMATS = setOf(
+        Format.DIMACS, Format.WCNF, Format.MPS, Format.OPB, Format.MINIZINC, Format.SMTLIB, Format.LP, Format.AMPL_NL,
+    )
 
     private val SHA256 = Regex("[a-f0-9]{64}")
 
