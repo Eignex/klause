@@ -20,10 +20,8 @@ import com.eignex.klause.ir.StructuralKey
 import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.VarList
 import com.eignex.klause.ir.VarRemap
-import com.eignex.klause.ir.comparisonSet
 import com.eignex.klause.ir.hashRemappedKey
 import com.eignex.klause.ir.materializeKey
-import com.eignex.klause.ir.singleRelation
 import com.eignex.klause.model.PbOp
 import com.eignex.util.numbers.BigInt
 import kotlin.concurrent.Volatile
@@ -45,14 +43,12 @@ class PseudoBoolean private constructor(
     override val constants: IntegralConstants = terms.constants
     internal val sourceLiterals: IntArray get() = terms.sourceLiterals
     internal val sourceConstants: IntegralConstants get() = terms.sourceConstants
-    private val longWeights: LongArray? = (constants as? IntegerConstants)?.coeffs
 
     /** Coefficients and bound with 64-bit constants, or null when any declared constant is wider. */
     val integerConstants: IntegerConstants? get() = constants as? IntegerConstants
 
     /** Coefficients for a row whose declared constants fit [Long]. */
-    val weights: LongArray get() =
-        requireNotNull(longWeights) { "pseudo-Boolean coefficients require exact arithmetic" }
+    val weights: LongArray get() = terms.weights
 
     override val bound: Long get() =
         requireNotNull(integerConstants) { "pseudo-Boolean bound requires exact arithmetic" }.bound
@@ -72,14 +68,14 @@ class PseudoBoolean private constructor(
     }
 
     override fun remapStructuralHash(mapping: VarRemap): Int {
-        val mapped = terms.remap(mapping, longWeights)
+        val mapped = terms.remap(mapping)
         return hashRemappedKey(FactorKind.PSEUDO_BOOLEAN, mapping) {
             pseudoBooleanKey(it, mapped.constants, mapped.literals, op)
         }
     }
 
     override fun remap(mapping: VarRemap): Factor =
-        PseudoBoolean(terms.remap(mapping, longWeights), op)
+        PseudoBoolean(terms.remap(mapping), op)
 
     // Unit weights make the row a [Cardinality], sharing its counting propagator and dedup. A vacuous bound
     // drops the factor; an infeasible one is left to propagation. Mixed-polarity literals carry over since
@@ -119,12 +115,11 @@ class PseudoBoolean private constructor(
 
     // The factor *is* its own exact linear row over its Boolean literals, read by presolve with no
     // allocation.
-    private val accepted = constants.comparisonSet(when (op) {
+    override val relation: LinearOp = when (op) {
         PbOp.LE -> LinearOp.LE
         PbOp.GE -> LinearOp.GE
         PbOp.EQ -> LinearOp.EQ
-    })
-    override val relation: LinearOp get() = accepted.singleRelation
+    }
 
     /** Comparison of the weighted literal sum with its exact right-hand side. */
     val op: PbOp get() = when (relation) {

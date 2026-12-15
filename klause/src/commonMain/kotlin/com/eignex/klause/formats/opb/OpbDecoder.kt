@@ -104,10 +104,9 @@ internal object OpbDecoder {
             }
             if (sat != null) {
                 hasObjective = true
-                val violation = Lit.make(sat, positive = false)
-                addObjectiveTerm(objectiveWeights, bigIntOf(softCost), violation) { objectiveConstant += it }
+                objectiveConstant += bigIntOf(softCost)
                 softCosts.add(softCost)
-                softViolations.add(violation)
+                softViolations.add(Lit.make(sat, positive = false))
             }
         }
 
@@ -120,6 +119,16 @@ internal object OpbDecoder {
             val objective = if (hasObjective) {
                 LinearObjectiveSpec(
                     boolWeights = LongArray(builder.numBoolVars).also { weights ->
+                        for (index in 0 until softViolations.size) {
+                            val variable = Lit.variable(softViolations[index])
+                            val cost = softCosts[index]
+                            val explicit = objectiveWeights.remove(variable)
+                            weights[variable] = if (explicit == null && cost != Long.MIN_VALUE) {
+                                -cost
+                            } else {
+                                requireLong((explicit ?: BIG_ZERO) + -bigIntOf(cost), "objective coefficient")
+                            }
+                        }
                         objectiveWeights.forEach { (v, w) -> weights[v] = requireLong(w, "objective coefficient") }
                     },
                     intCoefficients = emptyLongArray(),

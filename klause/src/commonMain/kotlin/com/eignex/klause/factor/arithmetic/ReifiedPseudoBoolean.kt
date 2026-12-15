@@ -19,13 +19,12 @@ import com.eignex.klause.ir.StructuralKey
 import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.VarList
 import com.eignex.klause.ir.VarRemap
-import com.eignex.klause.ir.comparisonSet
 import com.eignex.klause.ir.hashRemappedKey
 import com.eignex.klause.ir.materializeKey
-import com.eignex.klause.ir.singleRelation
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.model.PbOp
 import com.eignex.util.numbers.BigInt
+import kotlin.concurrent.Volatile
 
 /**
  * `auxBoolVar ↔ (Σ weights(i)·literals(i) ⟨op⟩ bound)`. Terms pair [constants] with [literals],
@@ -42,15 +41,18 @@ class ReifiedPseudoBoolean private constructor(
     override val constants: IntegralConstants = terms.constants
     internal val sourceLiterals: IntArray get() = terms.sourceLiterals
     internal val sourceConstants: IntegralConstants get() = terms.sourceConstants
-    private val longWeights: LongArray? = (constants as? IntegerConstants)?.coeffs
-    private val exactBody by lazy { ExactBooleanSum(constants, this.literals) }
+
+    @Volatile
+    private var cachedExactBody: ExactBooleanSum? = null
+
+    private val exactBody: ExactBooleanSum
+        get() = cachedExactBody ?: ExactBooleanSum(constants, literals).also { cachedExactBody = it }
 
     /** Coefficients and bound with 64-bit constants, or null when any declared constant is wider. */
     val integerConstants: IntegerConstants? get() = constants as? IntegerConstants
 
     /** Coefficients for a row whose declared constants fit [Long]. */
-    val weights: LongArray get() =
-        requireNotNull(longWeights) { "pseudo-Boolean coefficients require exact arithmetic" }
+    val weights: LongArray get() = terms.weights
 
     override val bound: Long get() =
         requireNotNull(integerConstants) { "pseudo-Boolean bound requires exact arithmetic" }.bound
@@ -72,12 +74,11 @@ class ReifiedPseudoBoolean private constructor(
     override val size: Int get() = literals.size
     override fun ref(k: Int): Int = Term.ofLit(literals[k])
     override val activator: Int get() = auxBoolVar
-    private val accepted = constants.comparisonSet(when (op) {
+    override val relation: LinearOp = when (op) {
         PbOp.LE -> LinearOp.LE
         PbOp.GE -> LinearOp.GE
         PbOp.EQ -> LinearOp.EQ
-    })
-    override val relation: LinearOp get() = accepted.singleRelation
+    }
 
     /** Comparison of the weighted literal sum with its exact right-hand side. */
     val op: PbOp get() = when (relation) {
@@ -87,12 +88,17 @@ class ReifiedPseudoBoolean private constructor(
         LinearOp.NE -> error("a pseudo-Boolean row has no excluded point")
     }
     override val isIntegerOnly: Boolean get() = false
-    override val linearForm: LinearForm = terms.form(this)
+
+    @Volatile
+    private var cachedForm: LinearForm? = null
+
+    override val linearForm: LinearForm
+        get() = cachedForm ?: terms.form(this).also { cachedForm = it }
 
     override val variables: VarList = BoolVars(intArrayOf(auxBoolVar) + literals.sortedLitVars())
 
     override fun remap(mapping: VarRemap): Factor =
-        ReifiedPseudoBoolean(mapping.bool(auxBoolVar), terms.remap(mapping, longWeights), op)
+        ReifiedPseudoBoolean(mapping.bool(auxBoolVar), terms.remap(mapping), op)
 
     /** `PseudoBoolean.structuralKey` plus the reifying [auxBoolVar]; the distinct factor kind keeps it
      *  disjoint from a bare pseudo-Boolean's key. */
@@ -102,16 +108,20 @@ class ReifiedPseudoBoolean private constructor(
     }
 
     override fun remapStructuralHash(mapping: VarRemap): Int {
-        val mapped = terms.remap(mapping, longWeights)
+        val mapped = terms.remap(mapping)
         return hashRemappedKey(FactorKind.REIFIED_PSEUDO_BOOLEAN, mapping) { sink ->
             sink.boolVar(auxBoolVar)
             pseudoBooleanKey(sink, mapped.constants, mapped.literals, op)
         }
     }
 
-    override fun holdsNow(state: LocalSearchState, factorId: Int): Boolean =
-        exactBody.holds(exactBody.sum(state.assignment::boolValue), op)
+    override fun holdsNow(state: LocalSearchState, factorId: Int): Boolean {
+        val body = exactBody
+        return body.holds(body.sum(state.assignment::boolValue), op)
+    }
 
-    override fun residualNow(state: LocalSearchState, factorId: Int, softCap: Int): Int =
-        exactBody.degree(exactBody.sum(state.assignment::boolValue), op, softCap)
+    override fun residualNow(state: LocalSearchState, factorId: Int, softCap: Int): Int {
+        val body = exactBody
+        return body.degree(body.sum(state.assignment::boolValue), op, softCap)
+    }
 }
