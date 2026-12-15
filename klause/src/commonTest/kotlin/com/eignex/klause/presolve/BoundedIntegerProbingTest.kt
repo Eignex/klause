@@ -18,6 +18,48 @@ import kotlin.test.assertSame
 
 class BoundedIntegerProbingTest {
     @Test
+    fun `unfunded probe startup should retain the baked root without rebuild work`() {
+        val budget = PresolveBudget(10_000)
+        val source = Problem(
+            0, 1, arrayOf(IntDomain(0, 3)),
+            listOf(Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 1)),
+        ).bake(budget.orSpent(ExecutionControl.Never))
+        budget.charge(budget.remaining() - 400L)
+
+        val result = RootBaker.reseedBounded(source, BakeConfig())
+
+        assertSame(source, result)
+        assertEquals(1L, result.rootIntDomain(0).max)
+        assertEquals(0L, budget.probeCalls)
+        val invocation = budget.invocations.single()
+        assertEquals(PresolveInvocationOutcome.INTERRUPTED, invocation.outcome)
+        assertEquals(0L, invocation.rebuildWork)
+    }
+
+    @Test
+    fun `reused roots should probe within the active presolve grant`() {
+        val bakeBudget = PresolveBudget(Long.MAX_VALUE)
+        val root = Problem(0, 1, arrayOf(IntDomain(0, 3)), emptyList())
+            .bake(bakeBudget.orSpent(ExecutionControl.Never))
+        val bakeWork = bakeBudget.spent()
+        val activeBudget = PresolveBudget(400L)
+        val config = PresolveConfig(
+            PresolveEmphasis.DEFAULT,
+            PresolvePass.entries
+                .filter { it != PresolvePass.PROBE_INT_HOLES && it != PresolvePass.PROBE_INT_BOUNDS }
+                .associateWith { false },
+        )
+
+        val outcome = PresolvePipeline.run(root, null, config, false, presolveBudget = activeBudget)
+
+        assertEquals(bakeWork, bakeBudget.spent())
+        assertSame(root, outcome.problem)
+        val invocation = activeBudget.invocations.single { it.pass == PresolvePass.PROBE_INT_HOLES.id }
+        assertEquals(PresolveInvocationOutcome.INTERRUPTED, invocation.outcome)
+        assertEquals(0L, invocation.rebuildWork)
+    }
+
+    @Test
     fun `unproductive sparse probing should retain the original model`() {
         val budget = PresolveBudget(Long.MAX_VALUE)
         val source = Problem(
