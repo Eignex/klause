@@ -18,3 +18,9 @@ klause-generated-4657-v1/production-2
 # #4651 owns these generated source families and their related encodings.
 klause-generated-4651-v1/asset-lots
 klause-generated-4651-v1/thermal-duty
+
+# #3828 holds these independent component confirmation lineages and their related encodings.
+# Scope: https://github.com/Eignex/klause/issues/3828#issuecomment-7656012255
+# Local custody claim SHA-256: caaf7063a52c1835e2a2911f6cc3f8850c03675fd1e389fe7a31d4f7b10e9118
+klause-generated-3828-v2/power-ladders
+klause-generated-3828-v2/monotone-patches
