@@ -2010,7 +2010,9 @@ internal class LpEngine(
             }
 
             LpVerdict.INDETERMINATE, LpVerdict.CERTIFIED_BOUND -> {
-                val point = if (refused && interior != null && solveContext.numericalDeductions && !params.cancellation()) {
+                val point = if (refused && interior != null && solveContext.numericalDeductions &&
+                    !params.cancellation()
+                ) {
                     await(openLeafInteriorPoint(
                         interior, leafSample(session, DoubleArray(problem.numRealVars)), toleranceCheck,
                         params.cancellation, solveContext, pricingOptions, params.lpPlan.componentSplit, sink.lp,

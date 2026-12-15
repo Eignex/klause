@@ -112,7 +112,8 @@ internal fun MutableList<LinearSourceRow>.addToleranceResidual(
     }
     row.upper?.let {
         val negative = SemanticRational.of(-unit.numerator, unit.denominator)
-        add(LinearSourceRow(row.termValues + LinearSourceTerm(residual, negative), upper = it, indicator = row.indicator))
+        add(LinearSourceRow(row.termValues + LinearSourceTerm(residual, negative),
+            upper = it, indicator = row.indicator))
     }
 }
 
