@@ -85,9 +85,11 @@ witness check. `Sample.symbolicReals` retains exact analytic expressions for
 transcendental coordinates (see
 [exact analytic real coordinates](22-exact-arithmetic.md#exact-analytic-real-coordinates)).
 
-Linear objectives capture their coefficient arrays at construction, so no getter
-or copy can mutate them. Incumbent extensions supply immutable assignment and
-objective payloads, or capture producer state in their verifier before acceptance.
+Public linear objective constructors copy caller-supplied coefficient arrays.
+Internal builders can transfer ownership of finished coefficients, and engine
+objectives can share the captured buffers of a lowered specification. Public
+getters return independent copies. Incumbent extensions supply immutable assignment
+and objective payloads, or capture producer state in their verifier before acceptance.
 
 ## Quadratic objective representation
 

@@ -87,7 +87,7 @@ fun WcnfDocument.toProblem(
     val totalVars = numOriginalBoolVars + relaxedClauses + if (triviallyUnsat) 1 else 0
     val factors = ArrayList<Factor>(hardClauses.size + relaxedClauses + if (triviallyUnsat) 2 else 0)
     factors.addAll(hardClauses.map(::Clause))
-    val weights = unitCosts.copyOf(totalVars)
+    val weights = if (totalVars == unitCosts.size) unitCosts else unitCosts.copyOf(totalVars)
     val boolFolds = ArrayList<BoolFoldDefinition>(relaxedClauses)
     var relax = numOriginalBoolVars
     for ((index, soft) in softClauses.withIndex()) {
@@ -108,7 +108,7 @@ fun WcnfDocument.toProblem(
     }
     return WcnfProblem(
         Problem(totalVars, 0, emptyArray(), factors.toTypedArray(), settings = settings, semantics = semantics),
-        LinearObjectiveSpec(boolWeights = weights, constant = constant),
+        LinearObjectiveSpec.takeBoolWeights(weights, constant),
         numOriginalBoolVars,
         boolFolds,
     )

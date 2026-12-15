@@ -2,29 +2,31 @@ package com.eignex.klause.ir
 
 import com.eignex.util.arrays.emptyDoubleArray
 import com.eignex.util.arrays.emptyLongArray
+import kotlin.jvm.JvmOverloads
+import kotlin.jvm.JvmSynthetic
 
 /** Immutable linear objective coefficients produced by lowering. */
-class LinearObjectiveSpec(
-    /** Weight of each Boolean variable when true, indexed by Boolean variable id. */
-    boolWeights: LongArray = emptyLongArray(),
-    /** Coefficient of each integer variable, indexed by integer variable id. */
-    intCoefficients: LongArray = emptyLongArray(),
+class LinearObjectiveSpec private constructor(
     /** Constant term. */
-    val constant: Long = 0L,
-    /** Coefficient of each LP-only real variable, indexed by real variable id. */
-    realCoefficients: DoubleArray = emptyDoubleArray(),
+    val constant: Long,
+    internal val boolWeightValues: LongArray,
+    internal val intCoefficientValues: LongArray,
+    internal val realCoefficientValues: DoubleArray,
 ) {
-    internal val boolWeightValues: LongArray = boolWeights.copyOf()
+    /** Capture coefficients indexed by variable id in each coordinate space. */
+    @JvmOverloads
+    constructor(
+        boolWeights: LongArray = emptyLongArray(),
+        intCoefficients: LongArray = emptyLongArray(),
+        constant: Long = 0L,
+        realCoefficients: DoubleArray = emptyDoubleArray(),
+    ) : this(constant, boolWeights.copyOf(), intCoefficients.copyOf(), realCoefficients.copyOf())
 
     /** Independent copy of the boolWeights coordinates. */
     val boolWeights: LongArray get() = boolWeightValues.copyOf()
 
-    internal val intCoefficientValues: LongArray = intCoefficients.copyOf()
-
     /** Independent copy of the intCoefficients coordinates. */
     val intCoefficients: LongArray get() = intCoefficientValues.copyOf()
-
-    internal val realCoefficientValues: DoubleArray = realCoefficients.copyOf()
 
     /** Independent copy of the realCoefficients coordinates. */
     val realCoefficients: DoubleArray get() = realCoefficientValues.copyOf()
@@ -65,5 +67,12 @@ class LinearObjectiveSpec(
         h = 31 * h + intCoefficientValues.contentHashCode()
         h = 31 * h + realCoefficientValues.contentHashCode()
         return h
+    }
+
+    internal companion object {
+        // The builder transfers a finished buffer and never writes to it again.
+        @JvmSynthetic
+        fun takeBoolWeights(boolWeights: LongArray, constant: Long): LinearObjectiveSpec =
+            LinearObjectiveSpec(constant, boolWeights, emptyLongArray(), emptyDoubleArray())
     }
 }
