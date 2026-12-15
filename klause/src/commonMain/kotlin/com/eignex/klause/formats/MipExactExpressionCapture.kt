@@ -14,6 +14,7 @@ import com.eignex.util.numbers.unaryMinus
 internal class MipExactExpressionCapture(
     private val firstAuxiliary: Int,
     val column: (String) -> TranscendentalExpression,
+    private val fixedColumn: (String) -> BigFraction?,
     private val stop: ExecutionControl,
 ) {
     val domains = ArrayList<TranscendentalFormula>()
@@ -25,9 +26,10 @@ internal class MipExactExpressionCapture(
             stop.polynomialSourceCheckpoint(1L)
             functionConstant(value)
         },
-        { name ->
+        { name, insidePower ->
             stop.polynomialSourceCheckpoint(1L)
-            column(name)
+            val fixed = if (insidePower) fixedColumn(name) else null
+            fixed?.let(::functionConstant) ?: column(name)
         },
         ::apply,
     )

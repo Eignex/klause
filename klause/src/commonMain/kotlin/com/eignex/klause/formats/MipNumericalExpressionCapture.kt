@@ -28,6 +28,8 @@ internal class MipNumericalExpressionCapture(
     }
 
     private val constantColumns = HashMap<BigFraction, Int>()
+    private val powerColumns = HashMap<Int, Value>()
+    private val declarations by lazy(LazyThreadSafetyMode.NONE) { graph.singletonDeclarations(stop) }
     val domains = ArrayList<LinearSourceExtension.Logical>()
 
     fun capture(tree: MipExpressionTree): Int = coordinate(tree.fold(
@@ -35,9 +37,12 @@ internal class MipNumericalExpressionCapture(
             stop.polynomialSourceCheckpoint(1L)
             Value.Constant(value)
         },
-        { name ->
+        { name, insidePower ->
             stop.polynomialSourceCheckpoint(1L)
-            Value.Column(requireNotNull(graph.column(name)))
+            val column = requireNotNull(graph.column(name))
+            if (!insidePower) Value.Column(column) else powerColumns.getOrPut(column) {
+                declarations.value(column)?.let { Value.Constant(it) } ?: Value.Column(column)
+            }
         },
         ::apply,
     ))

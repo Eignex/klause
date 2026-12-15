@@ -53,6 +53,7 @@ class MpsCompiled(
     override val semantics: EffectiveSourceSemantics get() = model.semantics
     private var sourceModel: LinearSourceProblem? = null
     private var sourceMismatch: String? = null
+    internal val declarations: LinearSourceProblem get() = checkNotNull(sourceModel)
 
     /** Whether lowered rows, bounds and objective retain the source under its effective declaration policy. */
     val sourceExact: Boolean get() = sourceModel != null && sourceMismatch == null
@@ -207,6 +208,6 @@ fun MpsModel.functionSource(
     val columns = compiled.columns.associate { column ->
         column.name to (if (column.real) Term.ofRealVar(column.id) else Term.ofIntVar(column.id))
     }
-    return mipFunctionSource(compiled.model, columns, functions, compiled.objective,
+    return mipFunctionSource(compiled.model, columns, compiled.declarations, functions, compiled.objective,
         BigFraction.ofLong(compiled.objectiveScale), sense, expressions = extensions?.expressions)
 }

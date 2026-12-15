@@ -18,6 +18,67 @@ import kotlin.test.assertTrue
 
 class LpTest {
     @Test
+    fun `a fixed positive base should allow a variable exponent under numerical tolerance`() {
+        val model = Lp.parse(
+            """
+            Subject To
+            Bounds
+                base = 2
+                1 <= degree <= 2
+            Generals
+                base
+            Nonlinear Objective
+                ( POW , -1 , -1 ) ( VARIABLE , base , 0 ) ( VARIABLE , degree , 0 )
+            End
+            """.trimIndent(),
+        )
+
+        assertNotNull(model.numericalFunctionSource())
+    }
+
+    @Test
+    fun `a real zero exponent should stay fixed under relative only tolerance`() {
+        val tolerance = SourceTolerance(SemanticRational.ZERO, SemanticRational.of(bigIntOf(1), bigIntOf(16)))
+        val model = Lp.parse(
+            """
+            Subject To
+            Bounds
+                -2 <= x <= -1
+                degree = 0
+            Nonlinear Objective
+                ( POW , -1 , -1 ) ( VARIABLE , x , 0 ) ( VARIABLE , degree , 0 )
+            End
+            """.trimIndent(),
+            SemanticOverrides(feasibilityTolerance = tolerance),
+        )
+
+        assertNotNull(model.numericalFunctionSource())
+    }
+
+    @Test
+    fun `declaration slack that admits a second integer should keep a power exponent variable`() {
+        val tolerance = SourceTolerance(SemanticRational.of(bigIntOf(1), bigIntOf(4)), SemanticRational.ZERO)
+        val model = Lp.parse(
+            """
+            Subject To
+            Bounds
+                -2 <= x <= -1
+                1.5 <= degree <= 2.75
+            Generals
+                degree
+            Nonlinear Objective
+                ( POW , -1 , -1 ) ( VARIABLE , x , 0 ) ( VARIABLE , degree , 0 )
+            End
+            """.trimIndent(),
+            SemanticOverrides(feasibilityTolerance = tolerance),
+        )
+
+        val error = assertFailsWith<IllegalArgumentException> { model.numericalFunctionSource() }
+
+        assertEquals("nonlinear POW requires a constant operand", error.message)
+    }
+
+    @Test
     fun `a nonlinear general constraint should allow an unlabeled function attribute record next`() {
         val model = Lp.parse(
             """

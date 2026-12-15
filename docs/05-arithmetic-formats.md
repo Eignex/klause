@@ -114,6 +114,11 @@ The LP `Nonlinear Objective` and MPS `NLOBJ` sections add a tree to the
 ordinary objective. The LP `Nonlinear Constraints` and MPS `NLCONS` sections
 compare each tree with a scalar row side. Numerical tolerance applies to the
 evaluated row sides. The expression's domain restrictions remain hard.
+A declaration supplies a constant inside a `POW` operand when its effective
+bounds admit exactly one value. Numerical capture applies each declaration
+side's feasibility slack before intersecting with the column's integer or
+binary domain. A semi-range declaration considers both its inactive band and
+its active interval. The union must admit exactly one value.
 
 ## Reading MPS files
 

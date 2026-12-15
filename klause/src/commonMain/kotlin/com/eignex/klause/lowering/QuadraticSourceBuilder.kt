@@ -12,6 +12,7 @@ import com.eignex.klause.ir.QuadraticSourceProblem
 import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceFunctionResult
 import com.eignex.klause.ir.SourceNumericalFunction
+import com.eignex.klause.util.ExecutionControl
 
 internal class QuadraticSourceBuilder(private val source: LinearSourceProblem) {
     private val columns = source.variableValues.toMutableList()
@@ -22,6 +23,8 @@ internal class QuadraticSourceBuilder(private val source: LinearSourceProblem) {
     private val hardRows = ArrayList<LinearSourceRow>()
 
     fun column(name: String): Int? = indices[name]
+
+    fun singletonDeclarations(stop: ExecutionControl): SingletonSourceDeclarations = SingletonSourceDeclarations(source, stop)
 
     fun product(left: Int, right: Int): Int {
         val pair = minOf(left, right) to maxOf(left, right)

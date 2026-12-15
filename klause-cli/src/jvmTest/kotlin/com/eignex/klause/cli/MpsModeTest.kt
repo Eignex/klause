@@ -26,6 +26,39 @@ class MpsModeTest {
     }
 
     @Test
+    fun `an exact MPS power should use a fixed real exponent`() {
+        val source = File.createTempFile("mps-declared-power", ".mps").apply {
+            writeText(
+                """
+                NAME POWER
+                OBJSENSE MAX
+                ROWS
+                 N COST
+                COLUMNS
+                    x COST 0
+                    degree COST 0
+                BOUNDS
+                 FX B x -2
+                 FX B degree 2
+                NLOBJ
+                    POW -1 -1
+                    VARIABLE x 0
+                    VARIABLE degree 0
+                ENDATA
+                """.trimIndent(),
+            )
+            deleteOnExit()
+        }
+
+        val output = captureStdout {
+            assertEquals(0, runCli(arrayOf("--exact", "-p", "1", "--param", "node-limit=20", source.absolutePath)))
+        }
+
+        assertTrue("s OPTIMUM FOUND" in output.lines(), output)
+        assertTrue("o 4" in output.lines(), output)
+    }
+
+    @Test
     fun `default MPS presolve should solve a ranged row over symmetric integer columns`() {
         val source = File.createTempFile("mps-ranged-symmetry", ".mps").apply {
             writeText(

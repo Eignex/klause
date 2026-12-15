@@ -1,6 +1,7 @@
 package com.eignex.klause.formats
 
 import com.eignex.klause.ir.LinearObjectiveSpec
+import com.eignex.klause.ir.LinearSourceProblem
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.PolynomialExpression
 import com.eignex.klause.ir.PolynomialRelation
@@ -11,6 +12,8 @@ import com.eignex.klause.ir.TranscendentalExpression
 import com.eignex.klause.ir.TranscendentalFormula
 import com.eignex.klause.ir.TranscendentalProblem
 import com.eignex.klause.lowering.PolynomialSourceInterrupted
+import com.eignex.klause.lowering.SingletonSourceDeclarations
+import com.eignex.klause.lowering.polynomialSourceCheckpoint
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.times
@@ -26,6 +29,7 @@ class MipFunctionSource internal constructor(
 internal fun mipFunctionSource(
     factors: Problem,
     columns: Map<String, Int>,
+    affineSource: LinearSourceProblem,
     relations: List<MipFunctionalConstraint>,
     objective: LinearObjectiveSpec?,
     objectiveScale: BigFraction,
@@ -48,8 +52,19 @@ internal fun mipFunctionSource(
         val name = original ?: generateSequence { "_aux${next++}" }.first(usedNames::add)
         name to (index + offset)
     }.toMap()
+    val declarationIndices by lazy(LazyThreadSafetyMode.NONE) {
+        buildMap {
+            affineSource.variableValues.forEachIndexed { index, variable ->
+                stop.polynomialSourceCheckpoint(1L)
+                put(variable.name, index)
+            }
+        }
+    }
+    val declarations by lazy(LazyThreadSafetyMode.NONE) { SingletonSourceDeclarations(affineSource, stop) }
     val capture = MipExactExpressionCapture(factors.numIntVars + factors.numRealVars,
-        { name -> variable(columns.getValue(name)) }, stop)
+        { name -> variable(columns.getValue(name)) },
+        { name -> declarations.value(declarationIndices.getValue(name)) },
+        stop)
     val constraints = relations.map { relation -> relation.formula(capture) } + expressions?.rows.orEmpty().map { row ->
         val bound = functionConstant(BigFraction.of(row.bound.numerator, row.bound.denominator))
         TranscendentalFormula.Atom(capture.capture(row.expression), row.relation, bound)
