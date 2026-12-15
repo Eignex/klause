@@ -2,6 +2,7 @@ package com.eignex.klause.factor.arithmetic
 
 import com.eignex.klause.factor.arithmetic.internals.reifiedAuxTail
 import com.eignex.klause.factor.bool.internals.pbFalseFormAntecedents
+import com.eignex.klause.factor.bool.internals.pbPinAntecedents
 import com.eignex.klause.factor.bool.internals.pbSumRange
 import com.eignex.klause.factor.bool.internals.propagatePbBounds
 import com.eignex.klause.ir.Lit
@@ -42,7 +43,7 @@ internal class ReifiedPseudoBooleanPropagator(
             auxBoolVar,
             alwaysHolds,
             neverHolds,
-            pinAntecedent = { pbFalseFormAntecedents(state, literals, excludeVar = auxBoolVar, extraLit = Lit.NONE) },
+            pinAntecedent = { pbPinAntecedents(state, literals, excludeVar = auxBoolVar, extraLit = Lit.NONE) },
             propagateTrue = { a -> propagatePbBounds(state, coefficients, literals, op, bnd, extraLit = a) },
             propagateFalse = { a ->
                 when (val falseForm = falseForm(op, bnd)) {
@@ -87,10 +88,10 @@ internal class ReifiedPseudoBooleanPropagator(
             val falseOk = !(otherLo == bound && otherHi == bound)
             if (!trueOk && !falseOk) return false
             if (!trueOk) {
-                val ant = pbFalseFormAntecedents(state, literals, excludeVar = v, extraLit = extraLit)
+                val ant = pbPinAntecedents(state, literals, excludeVar = v, extraLit = extraLit)
                 if (!state.pinBool(v, !Lit.isPositive(literals[i]), ant)) return false
             } else if (!falseOk) {
-                val ant = pbFalseFormAntecedents(state, literals, excludeVar = v, extraLit = extraLit)
+                val ant = pbPinAntecedents(state, literals, excludeVar = v, extraLit = extraLit)
                 if (!state.pinBool(v, Lit.isPositive(literals[i]), ant)) return false
             }
         }

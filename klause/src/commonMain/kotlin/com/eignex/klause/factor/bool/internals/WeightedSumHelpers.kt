@@ -248,6 +248,17 @@ internal inline fun reifiedBoolUpdateBreakMake(
     }
 }
 
+internal fun pbPinAntecedents(
+    state: PropagationState,
+    literals: IntArray,
+    excludeVar: Int,
+    extraLit: Int,
+): IntArray? = if (state.needsBoolPinAntecedents) {
+    pbFalseFormAntecedents(state, literals, excludeVar, extraLit)
+} else {
+    null
+}
+
 internal fun pbFalseFormAntecedents(
     state: PropagationState,
     literals: IntArray,
@@ -290,7 +301,7 @@ internal fun propagatePbBounds(
     // A variable still free was also free at the start of this fire. Its contribution to the frozen
     // range is determined by its coefficient. The pins share one reason from that starting assignment.
     var ant: IntArray? = null
-    var antReady = false
+    var buildAntecedents = state.needsBoolPinAntecedents
     for (i in 0 until literals.size) {
         val w = coefficients.at(i)
         if (w == 0L) continue
@@ -302,9 +313,9 @@ internal fun propagatePbBounds(
         val falseOk = pbFeasible(op, otherLo, otherHi, bound)
         if (!trueOk && !falseOk) return false
         if (!trueOk || !falseOk) {
-            if (!antReady) {
+            if (buildAntecedents) {
                 ant = pbFalseFormAntecedents(state, literals, excludeVar = -1, extraLit = extraLit)
-                antReady = true
+                buildAntecedents = false
             }
             val value = if (!trueOk) !Lit.isPositive(literals[i]) else Lit.isPositive(literals[i])
             if (!state.pinBool(v, value, ant)) return false

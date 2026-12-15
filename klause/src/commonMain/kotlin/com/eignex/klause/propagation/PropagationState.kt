@@ -403,8 +403,7 @@ class PropagationState private constructor(
 
     internal var linearBoundReasonScratch: LinearBoundReasonScratch? = null
 
-    // Reused: a wide pseudo-Boolean factor rebuilds the same antecedent set for each literal it pins, and a
-    // per-call set would dominate its root bake.
+    // Reuse scratch when building pseudo-Boolean reasons that a consumer will read.
     internal val pbAntecedentSeen: IntHashSet = IntHashSet()
     internal val pbAntecedentBuf: IntArrayList = IntArrayList()
 
@@ -523,6 +522,8 @@ class PropagationState private constructor(
 
     private val boolPremises = prepared?.boolAntecedents
         ?: if (compactRootBools) null else arrayOfNulls<IntArray>(problem.numBoolVars)
+
+    internal val needsBoolPinAntecedents: Boolean get() = boolPremises != null || factorAttribution != null
 
     /**
      * Reasons for implied Boolean pins, as eager antecedent literals or [lazyReason] markers. Null denotes a
