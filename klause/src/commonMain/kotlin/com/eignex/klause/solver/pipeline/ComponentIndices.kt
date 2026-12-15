@@ -8,7 +8,7 @@ internal class ComponentIndices private constructor(
     private val values: IntArray? = null,
 ) : AbstractList<Int>(), RandomAccess {
     override fun get(index: Int): Int {
-        if (index !in this.indices) throw IndexOutOfBoundsException("component index $index outside size $size")
+        if (index < 0 || index >= size) throw IndexOutOfBoundsException("component index $index outside size $size")
         return values?.get(index) ?: first + index
     }
 

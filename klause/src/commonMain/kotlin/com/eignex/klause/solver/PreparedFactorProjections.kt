@@ -121,12 +121,14 @@ class PreparedFactorProjections internal constructor(
     internal val builtInRelaxation: Boolean = providers.relaxation === BuiltInRelaxationProjectionProvider ||
         relaxation.indices.all(::usesBuiltInRelaxation)
 
-    internal val originalChecks: SelectedProjectionChecks? = if (problem.factors.indices.any { id ->
+    internal val originalChecks: SelectedProjectionChecks? = if (
+        !nativePropagation && problem.factors.indices.any { id ->
             requiresOriginalCheck(id) && problem.factors[id].variables.reals.isEmpty() &&
                 problem.factors[id] !is ObjectiveBoundFactor
-        }) SelectedProjectionChecks(this) else null
+        }
+    ) SelectedProjectionChecks(this) else null
 
-    internal val requiresRealSourceCheck: Boolean = problem.factors.indices.any { id ->
+    internal val requiresRealSourceCheck: Boolean = problem.numRealVars != 0 && problem.factors.indices.any { id ->
         problem.factors[id].variables.reals.isNotEmpty() &&
             (declarations[id].propagationCheck != AssignmentCheckCapability.EXACT || !usesBuiltInRelaxation(id))
     }

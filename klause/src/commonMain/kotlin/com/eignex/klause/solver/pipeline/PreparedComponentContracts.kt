@@ -75,9 +75,9 @@ internal fun Problem.finiteRealCompletionSupported(
 
 internal fun Problem.finiteRealFactorSupported(index: Int, projections: PreparedFactorProjections): Boolean {
     val factor = factors[index]
-    val encoder = projections.encoder(index, EncodingTarget.LINEAR)
     if (projections.capabilities(index).propagation == PropagationCapability.UNSUPPORTED) return false
     if (factor.variables.reals.isEmpty()) return true
+    val encoder = projections.encoder(index, EncodingTarget.LINEAR)
     if (factor is ExactLinear) return encoder.enforcesSource && factor.finiteRelaxationSupported()
     if (factor is ExactLinearInterval) return encoder.enforcesSource && factor.finiteRelaxationSupported()
     factor.indicatedLinearForm?.let { indicator ->

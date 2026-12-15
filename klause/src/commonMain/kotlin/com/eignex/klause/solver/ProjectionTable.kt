@@ -14,11 +14,11 @@ internal class ProjectionTable<out T> private constructor(
     operator fun get(index: Int): T = when {
         codes != null -> values[codes[index].descriptorIndex()]
         values.size == size -> values[index]
-        index in indices -> values[0]
+        index >= 0 && index < size -> values[0]
         else -> throw IndexOutOfBoundsException("factor index $index outside size $size")
     }
 
-    fun getOrNull(index: Int): T? = if (index in indices) get(index) else null
+    fun getOrNull(index: Int): T? = if (index >= 0 && index < size) get(index) else null
 
     fun all(predicate: (T) -> Boolean): Boolean = values.all(predicate)
 
