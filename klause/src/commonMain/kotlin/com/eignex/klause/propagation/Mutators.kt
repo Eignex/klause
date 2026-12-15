@@ -131,7 +131,7 @@ internal fun PropagationState.pinBoolImpl(v: Int, value: Boolean, antecedents: I
     noteLearnedBoolReason(currentFactor, 1)
     recordBoolPinMetadata(v, level, antecedents)
     arithmeticLearningTrace?.pin(currentFactor, v, if (value) 1 else 0, "bool", level)
-    boolPinOrder.add(v)
+    if (keepsBoolPinOrder) boolPinOrder.add(v)
     bumpObjectiveBoolBound(v, value)
     // The native-SAT lane sweeps the pin trail directly and never drains dirtyBools; skipping the
     // enqueue keeps that queue from growing unbounded across a solve. The general path still uses it.

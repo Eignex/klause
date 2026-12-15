@@ -8,11 +8,13 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.Propagator
+import com.eignex.klause.propagation.difference.DifferenceSystem
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.ScanMeter
 import com.eignex.klause.util.monotonicNanos
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.Bits
+import com.eignex.util.collections.DynamicBits
 import com.eignex.util.collections.IntArrayDeque
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
@@ -80,20 +82,27 @@ class PropagationState private constructor(
     private val usesNativeSat = nativeSat && projection.isNativeSatEligible
 
     private val compactRootBools: Boolean
+    internal val keepsBoolPinOrder: Boolean
     private val baseBinaryClauseCount: Int
+    private val rootQueued: DynamicBits?
 
     init {
         val provider = projection.selection?.providers?.propagation ?: BuiltInPropagationProjectionProvider
         var compact = oneShotRoot && provider === BuiltInPropagationProjectionProvider
         var binaries = 0
+        var scansPinOrder = false
         if (prepared == null) {
             for (factor in problem.factors) {
                 if (factor is Clause && factor.literals.size == 2) binaries++
                 // Custom propagators can read or mutate the public metadata arrays during a fire.
                 if (compact && factor is Propagator) compact = false
+                if (compact && factor is DifferenceSystem) scansPinOrder = true
             }
         }
         compactRootBools = compact
+        val compactQueue = compact && !usesNativeSat && problem.numIntVars == 0 && problem.numRealVars == 0
+        rootQueued = if (compactQueue) DynamicBits(problem.numFactors) else null
+        keepsBoolPinOrder = !compactQueue || scansPinOrder
         baseBinaryClauseCount = prepared?.binaryClauseCount ?: binaries
     }
 
@@ -168,19 +177,37 @@ class PropagationState private constructor(
 
     internal val intEvents: IntEventMachinery = prepared?.intEvents ?: (IntEventMachinery(projection, incremental))
 
-    // [propStamp] marks queued factors with a generation stamp, so a reset bumps [propGen] instead of zeroing an
-    // array per pin. Dequeuing writes `propGen - 1`, letting a factor re-enqueue within the same run.
+    // At a one-shot Boolean root the initial FIFO prefix is contiguous. Only subsequent wakes need queue slots.
+    private var rootInitialNext = 0
+    private var rootInitialEnd = 0
+    private val rootInitialPending: Boolean get() = rootInitialNext < rootInitialEnd
+
     internal val propQueue: IntArrayDeque =
         prepared?.propQueue ?: IntArrayDeque(
-            initialCapacity = if (usesNativeSat) 8 else problem.numFactors.coerceAtLeast(8),
+            initialCapacity = if (usesNativeSat || rootQueued != null) 8 else problem.numFactors.coerceAtLeast(8),
         )
-    private var propStamp: IntArray =
-        prepared?.propStamp ?: (IntArray(if (usesNativeSat) 8 else problem.numFactors.coerceAtLeast(8)))
+    // Retained states reset the queue per pin by bumping [propGen].
+    private var propStamp: IntArray = prepared?.propStamp ?: IntArray(
+        if (usesNativeSat || rootQueued != null) 8 else problem.numFactors.coerceAtLeast(8),
+    )
     private var propGen: Int = 0
     internal var propagationSchedule: PropagationSchedule? = null
 
-    // Grows [propStamp] as learned clauses raise the factor count, and wraps [propGen] safely on overflow.
     private fun propBegin(factorCount: Int) {
+        val queued = rootQueued
+        if (queued == null) {
+            beginPropStamps(factorCount)
+        } else {
+            queued.clear()
+            queued.resize(factorCount)
+            rootInitialNext = 0
+            rootInitialEnd = 0
+        }
+        propQueue.clear()
+        propagationSchedule?.begin()
+    }
+
+    private fun beginPropStamps(factorCount: Int) {
         if (propStamp.size < factorCount) {
             var n = propStamp.size
             while (n < factorCount) n *= 2
@@ -191,8 +218,11 @@ class PropagationState private constructor(
             propGen = 0
         }
         propGen++
-        propQueue.clear()
-        propagationSchedule?.begin()
+    }
+
+    private fun factorQueued(fid: Int): Boolean {
+        val queued = rootQueued ?: return propStamp[fid] == propGen
+        return (fid >= rootInitialNext && fid < rootInitialEnd) || queued[fid]
     }
 
     internal fun propEnq(fid: Int) {
@@ -200,8 +230,9 @@ class PropagationState private constructor(
             work++
             return
         }
-        if (propStamp[fid] != propGen) {
-            propStamp[fid] = propGen
+        if (!factorQueued(fid)) {
+            val queued = rootQueued
+            if (queued == null) propStamp[fid] = propGen else queued.set(fid)
             propQueue.addLast(fid)
         }
     }
@@ -1055,7 +1086,8 @@ class PropagationState private constructor(
         if (includeLearned) enqueueLearnedAttachments()
     }.iterator()
 
-    internal val rootFixpointPending: Boolean get() = propQueue.isNotEmpty() || pendingFiniteMutation != null
+    internal val rootFixpointPending: Boolean
+        get() = rootInitialPending || propQueue.isNotEmpty() || pendingFiniteMutation != null
 
     internal val rootFixpointStarted: Boolean get() = rootPreparationStarted
 
@@ -1116,6 +1148,8 @@ class PropagationState private constructor(
     }
 
     internal fun deferUnfiredAttachments() {
+        // The implicit prefix contains only base factors, which never defer learned attachments.
+        rootInitialNext = rootInitialEnd
         while (propQueue.isNotEmpty()) deferLearnedAttachment(propQueue.removeFirst())
     }
 
@@ -1135,7 +1169,8 @@ class PropagationState private constructor(
 
     private fun seedQueue(allFactors: Boolean, factorCount: Int, initialFactor: Int, initialFactors: IntArray) {
         if (allFactors) {
-            for (fid in 0 until factorCount) propEnq(fid)
+            if (rootQueued != null && propagationSchedule == null) rootInitialEnd = baseFactorCount
+            for (fid in rootInitialEnd until factorCount) propEnq(fid)
             return
         }
         // Capped: a stale id from before a forget can linger in the pre-run queue.
@@ -1145,6 +1180,18 @@ class PropagationState private constructor(
         // Seed a batch of freshly-added mid-life factors so each fires once on the next cycle;
         // like [initialFactor], their watches haven't been triggered yet so they'd sit dormant.
         for (fid in initialFactors) if (fid in 0 until factorCount) propEnq(fid)
+    }
+
+    private fun dequeueFactor(schedule: PropagationSchedule?): Int {
+        if (rootInitialPending) return rootInitialNext++
+        val fid = if (schedule == null) propQueue.removeFirst() else {
+            val selected = schedule.remove(propQueue) { factorAt(it).propagationFamily() }
+            work += schedule.selectionWork
+            selected
+        }
+        val queued = rootQueued
+        if (queued == null) propStamp[fid] = propGen - 1 else queued.clear(fid)
+        return fid
     }
 
     // The fire loop is its own method so the on-stack compile a long fixpoint triggers covers it alone, not the
@@ -1167,7 +1214,7 @@ class PropagationState private constructor(
             return null
         }
         if (completingMutation) drainDirtyIntoQueue(atomFactorCap = Int.MAX_VALUE)
-        while (propQueue.isNotEmpty()) {
+        while (rootInitialPending || propQueue.isNotEmpty()) {
             if (runCancelled) return null
             if (maxFires != Int.MAX_VALUE && fireCount >= maxFires) return null
             // Only a runaway fixpoint (an O(span) bound crawl, millions of fires) needs the deadline inside
@@ -1180,12 +1227,7 @@ class PropagationState private constructor(
             }
             fireCount++
             val schedule = propagationSchedule
-            val fid = if (schedule == null) propQueue.removeFirst() else {
-                val selected = schedule.remove(propQueue) { factorAt(it).propagationFamily() }
-                work += schedule.selectionWork
-                selected
-            }
-            propStamp[fid] = propGen - 1 // mark dequeued (≠ propGen) so it can re-enqueue
+            val fid = dequeueFactor(schedule)
             if (fid > rootWakeThrough) rootWakeThrough = fid
             if (retiredLearnedFactor(fid)) {
                 work++
@@ -1300,7 +1342,7 @@ class PropagationState private constructor(
                 // Every source occurrence is charged, including repeated mentions and already queued factors.
                 work += occurrences.count(v)
                 val scan = rootWakeScan ?: ScanMeter(finiteWork.cancellation).also { rootWakeScan = it }
-                occurrences.forEachWake(v, rootWakeThrough, scan, { propStamp[it] == propGen }) { propEnq(it) }
+                occurrences.forEachWake(v, rootWakeThrough, scan, { factorQueued(it) }) { propEnq(it) }
             } catch (_: FinitePropagationInterrupted) {
                 runCancelled = true
                 return false
