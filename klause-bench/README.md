@@ -52,13 +52,15 @@ and records original-source identity, bounded default/protected preparation, and
 generators that move objective columns. It does not solve or establish performance.
 
 Corpus input indexes are committed under `klause-bench/corpus-index/<collection>.tsv.gz`
-(`path<TAB>sha256<TAB>bytes`), so declared-input planning makes no network requests and
-transfers no corpus bytes. Regenerate them from complete collection trees with
+(`path<TAB>sha256<TAB>bytes`), so portable inputs with decoded entries can be planned offline
+without source files. Regenerate them from complete collection trees with
 `CommittedCorpusIndexes CORPUS_CACHE WORKSPACE [COLLECTION...]` on the bench classpath.
-The generator records original bytes and plain names for compressed members. Materialization follows
-the committed representation, retains packed siblings and verifies the exact input hash and size.
-Committed entries take precedence over cached mirror indexes; stored-form entries remain supported.
-A collection without a committed index falls back to the mirror's index.
+The generator records decoded bytes under plain names for compressed members. Plans use those
+entries, and materialization verifies their hash and size and retains packed siblings. Committed
+entries take precedence over cached mirror indexes. Index regeneration retains stored-form entries
+for surviving sources with matching decoded identities, so frozen descriptors can still pin packed
+bytes. A collection without a committed index falls back to the mirror's index. An entry with only a
+packed hash requires materialization to obtain its decoded hash.
 Concurrent planners atomically publish complete listing skeletons and reuse the winning view.
 
 The SMT catalog uses the [2025 non-incremental SMT-LIB release](https://zenodo.org/records/15493090).
@@ -501,9 +503,10 @@ The status sweep carries no placement tags. The `klause-reference*` recipes keep
 Compiler tree identity is shared within one plan; each case execution verifies its pinned tree again.
 Include trees are scanned when each workload is planned.
 
-Corpus files with names outside the lab's portable path contract are copied into
-`klause-bench/build/lab-inputs` under their content hash. Selection identities and
-input bytes stay fixed; private workspace cleanup removes these staged files.
+Corpus files with names outside the lab's portable path contract are staged in
+`klause-bench/build/lab-inputs` under their decoded content hash. Plans declare the
+plain staged file, with a packed sibling when the source is compressed. Selection
+identities stay fixed. Private workspace cleanup removes these staged files.
 Report filenames escape nonportable characters; records retain original problem identities.
 Each case keeps its solve record once, as `details` in `result.json`, and the solver stdout once,
 as `report/cli.stdout`.
@@ -672,8 +675,9 @@ IO event extracts are written after all trials on the lab worker. They retain
 recording-threshold omissions and overlapping event scopes explicitly; absent
 events do not establish zero IO cost.
 
-Ordinary JVM CLI solves accept `source-staging=cache|temporary` for compressed input copies;
-the default is `cache`. Decoding, staging and cleanup spend the same source allowance
+Catalog plans deliver plain corpus files. On frozen packed inputs, JVM CLI solves accept
+`source-staging=cache|temporary` for compressed input copies. The default is `cache`.
+Decoding, staging and cleanup spend the same source allowance
 for either choice. The comparison record retains the policy, actual staging root
 and CLI arguments. Identity preparation, checking and reporting remain in case/job
 costs outside the source invocation; comparing invocation times alone omits them.

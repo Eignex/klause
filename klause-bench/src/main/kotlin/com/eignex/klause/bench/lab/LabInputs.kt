@@ -5,6 +5,7 @@ import com.eignex.klause.bench.catalog.ProblemRef
 import com.eignex.klause.bench.catalog.ProblemSource
 import com.eignex.klause.bench.source.CorpusFetcher
 import com.eignex.klause.bench.source.CorpusFiles
+import com.eignex.klause.bench.source.CorpusIndex
 import com.eignex.lab.bench.BenchCase
 import com.eignex.lab.bench.BenchContext
 import com.eignex.lab.bench.BenchInput
@@ -12,6 +13,7 @@ import com.eignex.lab.bench.BenchInputRoot
 import com.eignex.lab.bench.WorkspaceChecksums
 import java.io.File
 import java.nio.file.Files
+import java.nio.file.LinkOption.NOFOLLOW_LINKS
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption.ATOMIC_MOVE
 import java.nio.file.StandardCopyOption.REPLACE_EXISTING
@@ -41,26 +43,26 @@ internal object LabInputs {
         }
         val index = CorpusFetcher.knownIndex(collection)
         val entry = if (source is ProblemSource.External && index != null) {
-            val alternate = if (source.relPath.endsWith(CorpusFiles.SUFFIX)) {
-                CorpusFiles.plainPath(source.relPath)
-            } else {
-                source.relPath + CorpusFiles.SUFFIX
-            }
-            index.entry(source.relPath) ?: index.entry(alternate)
+            index.entry(CorpusFiles.plainPath(source.relPath))
         } else {
             val view = CorpusFetcher.indexed(collection) ?: return null
-            view.entry(CorpusFetcher.resolve(source) { view.root })
+            val selected = view.entry(CorpusFetcher.resolve(source) { view.root }) ?: return null
+            view.index.entry(CorpusFiles.plainPath(selected.path))
         } ?: return null
         val path = "${collection.id}/${entry.path}"
-        // The materialized path stages such names under the source tree; keep that behaviour for them.
-        if (path.any { it == ':' || it == '\\' || it.isISOControl() }) return null
+        // Nonportable inputs need a staged file even when the index supplies their identity.
+        if (!portable(path)) return null
         return BenchInput(path, BenchInputRoot.CORPUS, role, entry.sha256)
     }
 
     private fun materialized(ref: ProblemRef, inputOnly: Boolean): List<BenchInput> = buildList {
-        val model = materializedSource(ref.source, ref.format)
-        add(input(model, "model"))
-        ref.data?.let { add(input(materializedSource(it, ref.format), "data")) }
+        fun sourceInput(source: ProblemSource, role: String): Path {
+            val file = CorpusFetcher.resolve(source)
+            val expected = if (ref.format == Format.MINIZINC) null else indexedContent(source, file)
+            return file.toPath().also { add(input(it, role, expected)) }
+        }
+        val model = sourceInput(ref.source, "model")
+        ref.data?.let { sourceInput(it, "data") }
         if (ref.format == Format.MINIZINC) {
             val collectionIncludes = CorpusFetcher.includeDirs(ref.source).map { it.toPath() }
             val directories = (listOf(model.parent) + collectionIncludes).distinct()
@@ -89,28 +91,15 @@ internal object LabInputs {
         }
     }.distinct()
 
-    private fun materializedSource(source: ProblemSource, format: Format): Path {
-        val file = CorpusFetcher.resolve(source)
-        if (format == Format.MINIZINC) return file.toPath()
+    private fun indexedContent(source: ProblemSource, file: File): CorpusIndex.Entry? {
         val collection = when (source) {
             is ProblemSource.External -> source.collection
             is ProblemSource.ExternalIndexed -> source.collection
-            else -> return file.toPath()
+            else -> return null
         }
-        val index = CorpusFetcher.knownIndex(collection) ?: return file.toPath()
+        val index = CorpusFetcher.knownIndex(collection) ?: return null
         val relative = file.relativeTo(File(CorpusFetcher.cacheRoot, collection.id)).invariantSeparatorsPath
-        val entry = index.entry(relative) ?: index.entry(CorpusFiles.plainPath(relative)) ?: return file.toPath()
-        if (entry.path.endsWith(CorpusFiles.SUFFIX)) return file.toPath()
-        val materialized = if (entry.path == relative) file else {
-            val plainPresent = File(CorpusFiles.plainPath(file.path)).isFile
-            CorpusFiles.unpack(file, keepPacked = true).also {
-                if (!plainPresent) CorpusFetcher.cache().recordSizesUnder(it)
-            }
-        }
-        require(materialized.length() == entry.bytes && hash(materialized.toPath()) == entry.sha256) {
-            "Input checksum mismatch: ${collection.id}/${entry.path}"
-        }
-        return materialized.toPath()
+        return index.entry(CorpusFiles.plainPath(relative))
     }
 
     internal fun includeNames(source: String): List<String> = buildList {
@@ -151,46 +140,94 @@ internal object LabInputs {
         }
     }
 
-    private fun input(path: Path, role: String): BenchInput {
+    private fun portable(path: String): Boolean = path.none { it == ':' || it == '\\' || it.isISOControl() }
+
+    private fun input(path: Path, role: String, expected: CorpusIndex.Entry? = null): BenchInput {
         val actual = path.toRealPath()
         val source = CorpusFetcher.workspaceRoot().toPath().toRealPath()
         val root = if (actual.startsWith(source)) source else CorpusFetcher.cacheRoot.toPath().toRealPath()
         require(actual.startsWith(root)) { "Input outside source and corpus: $actual" }
-        val relative = root.relativize(actual).toString()
-        val sha256 = if (Files.isRegularFile(actual)) hash(actual) else null
-        if (relative.any { it == ':' || it == '\\' || it.isISOControl() }) {
-            requireNotNull(sha256) { "Input directory requires a portable name: $relative" }
-            val name = actual.fileName.toString().map {
-                if (it in 'a'..'z' || it in 'A'..'Z' || it in '0'..'9' || it in "._-") it else '_'
-            }.joinToString("").takeLast(160)
-            val staged = source.resolve("klause-bench/build/lab-inputs/$sha256/input-$name")
-            Files.createDirectories(staged.parent)
-            require(staged.parent.toRealPath().startsWith(source)) { "Input staging escapes source" }
-            if (!Files.isRegularFile(staged) || hash(staged) != sha256) {
-                val pending = Files.createTempFile(staged.parent, ".input-", ".tmp")
-                try {
-                    Files.copy(actual, pending, REPLACE_EXISTING)
-                    require(hash(pending) == sha256) { "Input changed while staging: $relative" }
-                    Files.move(pending, staged, ATOMIC_MOVE, REPLACE_EXISTING)
-                } finally {
-                    Files.deleteIfExists(pending)
+        val packed = actual.takeIf {
+            Files.isRegularFile(it) && CorpusFiles.isCompressed(it.toFile()) &&
+                CorpusFiles.formatExtension(it.toFile()) in CorpusFiles.COMPRESSIBLE
+        }
+        val logical = if (packed == null) {
+            actual
+        } else {
+            actual.resolveSibling(CorpusFiles.plainPath(actual.fileName.toString()))
+        }
+        val relative = root.relativize(logical).invariantPath()
+        fun declare(content: Path): BenchInput {
+            val sha256 = if (Files.isRegularFile(content)) hash(content) else null
+            if (expected != null) {
+                require(sha256 == expected.sha256 && Files.size(content) == expected.bytes) {
+                    "Input checksum mismatch: $relative"
                 }
             }
-            require(staged.toRealPath().startsWith(source)) { "Input staging escapes source" }
+            if (!portable(relative)) {
+                requireNotNull(sha256) { "Input directory requires a portable name: $relative" }
+                val staged = stage(source, logical.fileName.toString(), content, sha256, packed)
+                return BenchInput(source.relativize(staged).invariantPath(), BenchInputRoot.SOURCE, role, sha256)
+            }
+            if (packed != null && copyVerified(content, logical, requireNotNull(sha256)) && root != source) {
+                CorpusFetcher.cache().recordSizesUnder(logical.toFile())
+            }
             return BenchInput(
-                source.relativize(staged).toString().replace('\\', '/'),
-                BenchInputRoot.SOURCE,
+                relative,
+                if (root == source) BenchInputRoot.SOURCE else BenchInputRoot.CORPUS,
                 role,
                 sha256,
             )
         }
-        return BenchInput(
-            relative.replace('\\', '/'),
-            if (root == source) BenchInputRoot.SOURCE else BenchInputRoot.CORPUS,
-            role,
-            sha256,
-        )
+        return if (packed == null) {
+            declare(actual)
+        } else {
+            CorpusFiles.withPlainFile(packed.toFile()) { declare(it.toPath()) }
+        }
     }
+
+    private fun stage(source: Path, name: String, content: Path, sha256: String, packed: Path?): Path {
+        val portableName = name.map {
+            if (it in 'a'..'z' || it in 'A'..'Z' || it in '0'..'9' || it in "._-") it else '_'
+        }.joinToString("").takeLast(160)
+        val staged = source.resolve("klause-bench/build/lab-inputs/$sha256/input-$portableName")
+        Files.createDirectories(staged.parent)
+        require(staged.parent.toRealPath().startsWith(source)) { "Input staging escapes source" }
+        copyVerified(content, staged, sha256)
+        if (packed != null) {
+            val sibling = staged.resolveSibling(staged.fileName.toString() + CorpusFiles.SUFFIX)
+            copyVerified(packed, sibling, sha256, CorpusFiles.SUFFIX) { file ->
+                val digest = MessageDigest.getInstance("SHA-256")
+                CorpusFiles.update(digest, file.toFile())
+                HexFormat.of().formatHex(digest.digest())
+            }
+        }
+        require(staged.toRealPath().startsWith(source)) { "Input staging escapes source" }
+        return staged
+    }
+
+    private fun copyVerified(
+        content: Path,
+        target: Path,
+        sha256: String,
+        suffix: String = ".tmp",
+        checksum: (Path) -> String = ::hash,
+    ): Boolean {
+        if (Files.isRegularFile(target, NOFOLLOW_LINKS) && runCatching { checksum(target) }.getOrNull() == sha256) {
+            return false
+        }
+        val pending = Files.createTempFile(target.parent, ".input-", suffix)
+        try {
+            Files.copy(content, pending, REPLACE_EXISTING)
+            require(checksum(pending) == sha256) { "Input changed while staging: $target" }
+            Files.move(pending, target, ATOMIC_MOVE, REPLACE_EXISTING)
+        } finally {
+            Files.deleteIfExists(pending)
+        }
+        return true
+    }
+
+    private fun Path.invariantPath(): String = toString().replace(File.separatorChar, '/')
 
     fun path(input: BenchInput, context: BenchContext): Path {
         val root = requireNotNull(

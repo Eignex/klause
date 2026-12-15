@@ -211,6 +211,17 @@ internal object CommittedCorpusIndexes {
         }
     }
 
+    private fun refresh(index: CorpusIndex, workspace: File) {
+        val previous = load(index.collection, workspace)
+        val retained = previous?.files.orEmpty().filter { stored ->
+            val plain = CorpusFiles.plainPath(stored.path)
+            val current = index.entry(plain)
+            val original = previous?.entry(plain)
+            plain != stored.path && current != null && (original == null || original == current)
+        }
+        write(index.copy(files = index.files + retained), workspace)
+    }
+
     // Writes the committed index of every complete collection tree in the cache, or of the named ids alone.
     @JvmStatic
     fun main(args: Array<String>) {
@@ -236,7 +247,7 @@ internal object CommittedCorpusIndexes {
                 System.err.println("skip $id: partial tree")
                 continue
             }
-            write(fromSources(id, tree), workspace)
+            refresh(fromSources(id, tree), workspace)
             System.err.println("indexed $id")
         }
     }
