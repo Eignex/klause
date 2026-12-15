@@ -1,6 +1,7 @@
 package com.eignex.klause.lp
 
 import com.eignex.klause.ir.Factor
+import com.eignex.klause.solver.FactorExecutionCapabilities
 import com.eignex.klause.solver.RelaxationCapability
 import com.eignex.klause.solver.defaultExecutionCapabilities
 
@@ -34,10 +35,11 @@ object BuiltInRelaxationProjectionProvider : RelaxationProjectionProvider {
         }
     }
 
-    override fun select(factor: Factor): RelaxationProjection? {
-        val capability = factor.defaultExecutionCapabilities().relaxation
-        if (capability == RelaxationCapability.NONE) return null
-        return RelaxationProjection(capability, true) { view, builder, linear ->
+    override fun select(factor: Factor): RelaxationProjection? = select(factor.defaultExecutionCapabilities())
+
+    internal fun select(capabilities: FactorExecutionCapabilities): RelaxationProjection? {
+        if (capabilities.relaxation == RelaxationCapability.NONE) return null
+        return RelaxationProjection(capabilities.relaxation, true) { view, builder, linear ->
             view.buildLpRelaxation(builder, linear)
         }
     }
