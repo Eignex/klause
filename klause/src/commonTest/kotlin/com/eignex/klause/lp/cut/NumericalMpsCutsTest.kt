@@ -166,14 +166,16 @@ class NumericalMpsCutsTest {
     }
 
     @Test
-    fun `a root objective bound should include a column outside the witness mapping`() {
-        val source = source(cost = " COST 3")
+    fun `an unmapped source column should keep its declaration band at the root`() {
+        val source = source(realUpper = "2", cost = " COST 3")
         val view = assertNotNull(lowerLinearSource(source, ProblemSettings(), true, ExecutionControl.Never))
-        val cutSource = NumericalMpsCutSource(source, view.columns.copyOf(1))
+        val full = NumericalMpsCuts(NumericalMpsCutSource(source, view.columns))
+        val partial = NumericalMpsCuts(NumericalMpsCutSource(source, view.columns.copyOf(1)))
 
-        val bound = numericalMpsRootBound(cutSource, false, ProductionLpEngineFactory, ExecutionControl.Never)
+        val mapped = assertNotNull(full.sourceNode(null, ExecutionControl.Never))
+        val unmapped = assertNotNull(partial.sourceNode(null, ExecutionControl.Never))
 
-        assertTrue(assertNotNull(bound) in 0.399..0.4)
+        assertEquals(mapped.model.column(1).bounds, unmapped.model.column(1).bounds)
     }
 
     @Test
