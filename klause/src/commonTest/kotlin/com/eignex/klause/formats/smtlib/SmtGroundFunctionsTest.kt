@@ -172,6 +172,72 @@ class SmtGroundFunctionsTest : RuntimeInitializedTest() {
     }
 
     @Test
+    fun `finite function lookups preserve congruence through nested applications`() {
+        val parsed = SmtLib.parse("""
+            (declare-sort U 0)
+            (declare-const a U)
+            (declare-const b U)
+            (declare-const x U)
+            (declare-fun f (U) U)
+            (assert (distinct a b))
+            (assert (= (f a) b))
+            (assert (= (f b) a))
+            (assert (or (= x a) (= b x)))
+            (assert (distinct (f (f x)) x))
+        """.trimIndent())
+
+        val result = BacktrackSolver.source(parsed.model).solve()
+
+        assertIs<OpenTheoryResult.Unsat>(result)
+    }
+
+    @Test
+    fun `congruence includes arguments outside proven finite coverage`() {
+        val parsed = SmtLib.parse("""
+            (declare-sort U 0)
+            (declare-const a U)
+            (declare-const b U)
+            (declare-const x U)
+            (declare-const y U)
+            (declare-const gate Bool)
+            (declare-fun f (U) U)
+            (assert (distinct a b))
+            (assert (= (f a) a))
+            (assert (= (f b) b))
+            (assert (or (= x a) (= b x)))
+            (assert gate)
+            (assert (ite gate (= x y) true))
+            (assert (distinct (f x) (f y)))
+        """.trimIndent())
+
+        val result = BacktrackSolver.source(parsed.model).solve()
+
+        assertIs<OpenTheoryResult.Unsat>(result)
+    }
+
+    @Test
+    fun `finite function table reduction finishes within source work allowance`() {
+        val source = buildString {
+            appendLine("(declare-sort U 0) (declare-const a U) (declare-const b U) (declare-fun f (U U) U)")
+            appendLine("(assert (distinct a b))")
+            appendLine("(assert (and (= (f a a) a) (= (f a b) b) (= (f b a) b) (= (f b b) a)))")
+            for (index in 0 until 80) {
+                appendLine("(declare-const x$index U) (declare-const y$index U)")
+                appendLine("(assert (and (or (= x$index a) (= b x$index)) (or (= y$index a) (= y$index b))))")
+                appendLine("(assert (= (f x$index y$index) a))")
+            }
+        }
+        val input = captureSmtSource(SExprReader(source).readAll(), ExecutionControl.Never)
+        val allowance = 16_000L
+        var work = 0L
+        val cancellation = ExecutionControl(Cancellation { work >= allowance }, WorkMeter { work += it })
+
+        reduceSmtGroundFunctions(input, cancellation)
+
+        assertTrue(work < allowance)
+    }
+
+    @Test
     fun `interpreted integer arguments and results retain arbitrary precision`() {
         val parsed = SmtLib.parse("""
             (declare-const x Int)

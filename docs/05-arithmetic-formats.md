@@ -554,11 +554,16 @@ the common branch rank before enclosing polymorphic function lookup; lookup
 selects the instantiated source rank before inspecting its fixed interpretation.
 Each ground application receives a private result and typed argument coordinates.
 Named coordinates at the selected source parameter rank are reused directly;
-other arguments receive fresh typed captures. Pairwise congruence requires equal results whenever evaluated arguments
-are equal, including exact arithmetic arguments. Only free sort identities receive
-finite representative domains; interpreted arithmetic domains remain open. Model
-recipes restore original ranks, typed domain values, function entries and total
-defaults while public scalar maps retain original scalar sorts.
+other arguments receive fresh typed captures. Congruence requires equal results
+whenever evaluated arguments are equal, including exact arithmetic arguments.
+The reducer can take representatives from an unconditional `distinct` assertion
+for each free sort. When these representatives cover every application argument
+and every representative tuple has an application, the reducer shares lookups
+into those applications. A known table range can cover results used as later
+arguments. Other ranks use pairwise congruence. Free sort identities have finite
+representative domains and interpreted arithmetic domains remain open.
+Model recipes restore original ranks, typed domain values, function entries and
+total defaults while public scalar maps retain original scalar sorts.
 Unobserved arguments share an observed result as the total default at the same
 function rank; functions without applications receive a fresh typed result.
 
