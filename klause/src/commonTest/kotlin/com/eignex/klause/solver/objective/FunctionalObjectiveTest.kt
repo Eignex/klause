@@ -4,6 +4,8 @@ import com.eignex.klause.formats.flatzinc.linearObjective
 import com.eignex.klause.formats.flatzinc.parseFlatZinc
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.localsearch.DefinitionalSweep
+import com.eignex.klause.localsearch.EqualityPredicateDefinition
+import com.eignex.klause.localsearch.LiteralIntDefinition
 import com.eignex.klause.localsearch.Move
 import com.eignex.klause.solver.Assignment
 import com.eignex.klause.solver.Sample
@@ -52,16 +54,16 @@ class FunctionalObjectiveTest {
 
     @Test
     fun `deltaIfApplied should honor repeated compound targets and Boolean parity`() {
-        val fold = FunctionalObjective.BoolFold(3, intArrayOf(Lit.make(1, true), Lit.make(2, false)), true)
+        val fold = DefinitionalSweep.SweepNode.BoolFold(3, intArrayOf(Lit.make(1, true), Lit.make(2, false)), true)
         val objective = FunctionalObjective(
-            intArrayOf(2, 0), longArrayOf(1, 1), 0, true, emptyList(), intArrayOf(0),
+            intArrayOf(2, 0), longArrayOf(5, 1), 0, true, emptyList(), intArrayOf(0),
             intArrayOf(1), longArrayOf(7), emptyList(), intArrayOf(2),
             listOf(
-                FunctionalObjective.Definition(0, true) { intOf, _ -> if (intOf(0) == 1L) 1L else 0L },
-                FunctionalObjective.Definition(1, false) { _, boolOf -> if (boolOf(0)) 3L else 0L },
-                FunctionalObjective.Definition(1, true) { intOf, _ -> if (intOf(1) == 3L) 1L else 0L },
-                FunctionalObjective.Definition(3, true) { _, boolOf -> if (fold.compute(boolOf)) 1L else 0L },
-                FunctionalObjective.Definition(2, false) { _, boolOf -> if (boolOf(3)) 5L else 0L },
+                EqualityPredicateDefinition(0, 0, 1),
+                LiteralIntDefinition(1, Lit.make(0, true)),
+                EqualityPredicateDefinition(1, 1, 1),
+                fold,
+                LiteralIntDefinition(2, Lit.make(3, true)),
             ),
         )
         val assignment = Assignment(4, 3)

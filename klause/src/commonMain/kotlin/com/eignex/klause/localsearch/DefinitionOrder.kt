@@ -68,7 +68,7 @@ internal fun orderedDefinitions(
     return if (cancellation()) emptyList() else ordered
 }
 
-internal class DefinitionOutputSlots(coordinates: Long, candidates: Int) {
+internal class DefinitionOutputSlots(coordinates: Long, candidates: Int, private val first: Int = 0) {
     private val dense =
         if (coordinates in 0L..minOf(Int.MAX_VALUE.toLong(), 2L * candidates)) IntArray(coordinates.toInt()) { -1 }
         else null
@@ -76,27 +76,41 @@ internal class DefinitionOutputSlots(coordinates: Long, candidates: Int) {
 
     operator fun get(coordinate: Int): Int {
         val slots = dense ?: return checkNotNull(sparse).getOrDefault(coordinate, -1)
-        return slots.getOrElse(coordinate) { -1 }
+        val offset = coordinate.toLong() - first
+        return if (offset >= 0L && offset < slots.size) slots[offset.toInt()] else -1
     }
 
     operator fun set(coordinate: Int, index: Int) {
-        if (dense != null) dense[coordinate] = index else checkNotNull(sparse).put(coordinate, index)
+        if (dense != null) dense[(coordinate.toLong() - first).toInt()] = index
+        else checkNotNull(sparse).put(coordinate, index)
     }
+}
+
+internal class DefinitionOutputRange {
+    var first = Int.MAX_VALUE
+        private set
+    private var last = Int.MIN_VALUE
+    var count = 0
+        private set
+
+    val width: Long get() = if (count == 0) 0 else last.toLong() - first + 1
+
+    fun include(output: Int) {
+        first = minOf(first, output)
+        last = maxOf(last, output)
+        count++
+    }
+
+    fun slots(): DefinitionOutputSlots = DefinitionOutputSlots(width, count, first)
 }
 
 internal inline fun <T> definitionOutputSlots(
     nodes: List<T>,
     output: (T) -> Int?,
 ): DefinitionOutputSlots {
-    var columns = 0L
-    var count = 0
-    for (node in nodes) {
-        val coordinate = output(node) ?: continue
-        if (coordinate < 0) return DefinitionOutputSlots(-1, 0)
-        columns = maxOf(columns, coordinate.toLong() + 1)
-        count++
-    }
-    return DefinitionOutputSlots(columns, count)
+    val range = DefinitionOutputRange()
+    for (node in nodes) output(node)?.let(range::include)
+    return range.slots()
 }
 
 internal fun ExecutionControl.definitionStopped(): Boolean {

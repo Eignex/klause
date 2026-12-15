@@ -23,9 +23,8 @@ internal class SourceDefinitionReferences(definedVars: IntArray, boolFolds: List
         for ((index, fold) in folds.withIndex()) {
             cancellation.charge(1)
             if (cancellation()) return null
-            val mapped = fold.remapped(coordinates, cancellation)
+            val mapped = fold.remapped(coordinates, cancellation) { return null }
             if (mapped !== fold && mappedFolds == null) {
-                if (cancellation()) return null
                 mappedFolds = ArrayList(folds.subList(0, index))
             }
             if (mapped != null) mappedFolds?.add(mapped)
@@ -37,14 +36,18 @@ internal class SourceDefinitionReferences(definedVars: IntArray, boolFolds: List
     }
 }
 
-private fun BoolFoldDefinition.remapped(coordinates: VarRemap, cancellation: ExecutionControl): BoolFoldDefinition? {
+private inline fun BoolFoldDefinition.remapped(
+    coordinates: VarRemap,
+    cancellation: ExecutionControl,
+    onStop: () -> Nothing,
+): BoolFoldDefinition? {
     if (out !in 0 until coordinates.boolCount) return null
     val output = coordinates.bool(out)
     if (output < 0) return null
     var changed: IntArray? = null
     for (i in literalValues.indices) {
         cancellation.charge(1)
-        if (cancellation()) return null
+        if (cancellation()) onStop()
         val literal = literalValues[i]
         val variable = Lit.variable(literal)
         if (variable !in 0 until coordinates.boolCount) return null

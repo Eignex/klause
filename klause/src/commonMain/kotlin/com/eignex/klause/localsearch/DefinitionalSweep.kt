@@ -37,20 +37,23 @@ class DefinitionalSweep internal constructor(
     // Every node's inputs are free vars or earlier nodes.
     private val nodes: List<SweepNode>,
 ) {
+    private val intOutputs = DefinitionOutputRange()
+    private val boolOutputs = DefinitionOutputRange()
+
+    init {
+        for (node in nodes) (if (node.outIsBool) boolOutputs else intOutputs).include(node.out)
+    }
+
     private val maintainedBools: (Int) -> Boolean = run {
-        var minBoolean = 0
-        var maxBoolean = -1
-        var booleanCount = 0
-        for (node in nodes) if (node.outIsBool) {
-            minBoolean = minOf(minBoolean, node.out)
-            maxBoolean = maxOf(maxBoolean, node.out)
-            booleanCount++
-        }
-        val columns = maxBoolean.toLong() + 1
-        if (minBoolean >= 0 && columns <= minOf(Int.MAX_VALUE.toLong(), 32L * booleanCount)) {
+        val columns = boolOutputs.width
+        val first = boolOutputs.first
+        if (columns <= minOf(Int.MAX_VALUE.toLong(), 32L * boolOutputs.count)) {
             val outputs = Bits(columns.toInt())
-            for (node in nodes) if (node.outIsBool) outputs.set(node.out)
-            val contains: (Int) -> Boolean = { id -> id in 0 until outputs.size && outputs[id] }
+            for (node in nodes) if (node.outIsBool) outputs.set((node.out.toLong() - first).toInt())
+            val contains: (Int) -> Boolean = { id ->
+                val offset = id.toLong() - first
+                offset >= 0L && offset < outputs.size && outputs[offset.toInt()]
+            }
             contains
         } else {
             val outputs = IntHashSet()
@@ -436,8 +439,8 @@ class DefinitionalSweep internal constructor(
         captureBooleanCosts: Boolean,
     ): IncrementalObjective? {
         if (cancellation()) return null
-        val intDefinitions = definitionOutputSlots(nodes) { if (it.outIsBool) null else it.out }
-        val boolDefinitions = definitionOutputSlots(nodes) { if (it.outIsBool) it.out else null }
+        val intDefinitions = intOutputs.slots()
+        val boolDefinitions = boolOutputs.slots()
         for ((index, node) in nodes.withIndex()) {
             cancellation.charge(1)
             if (cancellation()) return null
