@@ -685,7 +685,11 @@ subtracting its contribution to that interval. Signed activity checks select the
 arithmetic width before propagation. Learned weighted watches keep their own ordered
 cover and update its live membership in the propagation state.
 One-shot root preparation opens the Boolean watch index when a factor installs
-a watch. Occurrence lists drive wakes through the factor's Boolean variables.
+a watch. On the first Boolean wake, the one-shot fixpoint builds its own
+occurrence index for propagators without literal watches. The index stores
+factor-ID deltas in blocks ordered by variable. It visits each occurrence in
+factor order and charges one unit per visit. Search sessions use the shared
+projection's occurrence tables.
 
 An open global cardinality with one cover entry and mandatory inputs tracks
 definite and possible occurrences directly. Each distinct input contributes its

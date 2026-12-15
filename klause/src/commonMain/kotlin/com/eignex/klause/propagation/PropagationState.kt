@@ -458,6 +458,9 @@ class PropagationState private constructor(
     private val nonBoolWatcherOcc: Array<IntArray> by lazy(LazyThreadSafetyMode.NONE) {
         projection.nonBoolWatcherBoolOccurrences
     }
+    private val rootBoolWakeOccurrences = if (oneShotRoot) lazy(LazyThreadSafetyMode.NONE) {
+        RootBoolWakeOccurrences.build(problem, baseFactors)
+    } else null
     private val nonIntEventWatcherOcc: Array<IntArray> by lazy(LazyThreadSafetyMode.NONE) {
         projection.nonIntEventWatcherIntOccurrences
     }
@@ -1231,8 +1234,17 @@ class PropagationState private constructor(
     }
 
     private fun enqueueForBoolChange(v: Int) {
-        work += nonBoolWatcherOcc[v].size
-        for (fid in nonBoolWatcherOcc[v]) propEnq(fid)
+        val rootOccurrences = rootBoolWakeOccurrences
+        if (rootOccurrences == null) {
+            val occurrences = nonBoolWatcherOcc[v]
+            work += occurrences.size
+            for (fid in occurrences) propEnq(fid)
+        } else {
+            rootOccurrences.value.forEach(v) { fid ->
+                work++
+                propEnq(fid)
+            }
+        }
         // Mid-life presolve factors waking via occurrence lists; null (no overlay) otherwise.
         midlife.boolOccurrences?.let {
             val list = it[v]
