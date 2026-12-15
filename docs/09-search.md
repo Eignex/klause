@@ -698,6 +698,11 @@ attribution consumes them. One-shot conflict reporting follows the forcing
 factor IDs.
 Boolean deduction export counts and fills its result arrays from the packed
 assignments in variable order, omitting matching seed pins.
+Built-in one-shot Boolean fixpoints in the general propagator keep the first
+FIFO pass as a range of pending factors. Later wakes enter the queue in their
+usual order with packed membership. The dirty-variable queue preserves pin
+order. A separate history is needed only for consumers such as guarded
+difference systems.
 On the first Boolean wake, the one-shot fixpoint builds its own
 occurrence index for propagators without literal watches. Each variable owns
 its first and last factor IDs and either one interior ID or a bit mask of
