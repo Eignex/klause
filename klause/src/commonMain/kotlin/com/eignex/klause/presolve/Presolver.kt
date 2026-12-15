@@ -1,11 +1,9 @@
 package com.eignex.klause.presolve
 
-import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
-import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.presolve.PresolveShared.problemComplexity
 import com.eignex.klause.presolve.PresolveShared.withPassDelta
@@ -24,7 +22,6 @@ import com.eignex.klause.solver.result.PresolvePreparationStage
 import com.eignex.klause.solver.result.PresolveSizeStats
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.bindStopControl
-import com.eignex.util.collections.IntHashSet
 
 /**
  * Cost tier of a presolve pass. A [PresolveEmphasis] enables a set of tiers, so the level dial is "how
@@ -56,16 +53,8 @@ internal const val AGGRESSIVE_PROBE_TOTAL_BUDGET = 250_000
 
 // Entry analysis beyond a pass's explicit charges: one unit per factor and variable occurrence. Hosts cache
 // it per factor revision and apply sound eligibility checks before charging.
-internal fun passBaseUnits(factors: Array<Factor>, booleanPins: IntHashSet? = null): Long {
-    var units = factors.size.toLong()
-    for (f in factors) {
-        units += f.structuralKeyWeight
-        if (booleanPins != null && f is Clause && f.literals.size == 1) {
-            booleanPins.add(Lit.variable(f.literals[0]))
-        }
-    }
-    return units
-}
+internal fun passBaseUnits(factors: Array<Factor>): Long =
+    factors.size.toLong() + factors.sumOf { it.structuralKeyWeight.toLong() }
 
 // Per [passBaseUnits] unit, relative to one simplex operation, on top of the pass's own charges.
 internal val PresolvePass.baseWorkWeight: Long

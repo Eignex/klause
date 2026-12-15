@@ -239,7 +239,10 @@ object PresolvePipeline {
         ) { token, observation ->
             val selected = projections?.forEngineView(prebaked)
             val reuse = prebaked is BakedProblem && prebaked.reusesBake(selected?.providers, selected)
-            if (!reuse && presolveBudget?.admitsRootConstruction(prebaked, token) == false) {
+            if (!reuse && presolveBudget?.admitsRootConstruction(
+                    prebaked, token, nativeWatches = selected?.nativePropagation != false,
+                ) == false
+            ) {
                 observation.preparationInterrupted()
                 return@observePreparation null
             }

@@ -110,6 +110,7 @@ fun Problem.propagate(
     cancellation: ExecutionControl = ExecutionControl.Never,
     skipExpensiveBake: Boolean = false,
 ): PropagationResult = runRootPropagation(this, assumptions, cancellation, skipExpensiveBake)
+    ?: PropagationResult.Implied.EMPTY
 
 @Suppress("ThrowsCount") // Each preparation stage must finish before the replacement root is published.
 internal fun BakedProblem.conditionedRoot(assumptions: Assumptions, token: ExecutionControl): BakedProblem {

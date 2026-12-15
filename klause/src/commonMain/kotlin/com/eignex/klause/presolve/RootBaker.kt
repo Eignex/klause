@@ -5,11 +5,13 @@ import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
+import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.PropagationProblem
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.baked
 import com.eignex.klause.propagation.propagate
+import com.eignex.klause.propagation.runRootPropagation
 import com.eignex.klause.solver.result.PresolveInvocationOutcome
 import com.eignex.klause.solver.result.PresolveLane
 import com.eignex.klause.util.ExecutionControl
@@ -370,6 +372,12 @@ object RootBaker {
         initial: PropagationResult.Implied,
         cancellation: ExecutionControl,
     ): PropagationResult {
+        fun probe(assumptions: Assumptions): PropagationResult? {
+            val result = runRootPropagation(problem, assumptions, cancellation, skipExpensiveBake = false)
+            if (result != null) cancellation.recordPresolveProbe()
+            return result
+        }
+
         var acc = initial
         var changed = true
         while (changed) {
@@ -379,26 +387,22 @@ object RootBaker {
                 if (cancellation()) return acc
                 if (acc.boolValueOrNull(v) != null) continue
                 val assumptions = acc.toAssumptions()
-                cancellation.recordPresolveProbe()
-                val tryTrue = problem.propagate(assumptions.withBool(v, true), cancellation)
+                val tryTrue = probe(assumptions.withBool(v, true)) ?: return acc
                 if (tryTrue is PropagationResult.Unsat) {
                     acc = acc.merge(PropagationResult.Implied(mapOf(v to false), emptyMap()))
                     if (cancellation()) return acc
-                    cancellation.recordPresolveProbe()
-                    val repair = problem.propagate(acc.toAssumptions(), cancellation)
+                    val repair = probe(acc.toAssumptions()) ?: return acc
                     if (repair is PropagationResult.Unsat) return repair
                     acc = acc.merge(repair as PropagationResult.Implied)
                     changed = true
                     continue
                 }
                 if (cancellation()) return acc
-                cancellation.recordPresolveProbe()
-                val tryFalse = problem.propagate(assumptions.withBool(v, false), cancellation)
+                val tryFalse = probe(assumptions.withBool(v, false)) ?: return acc
                 if (tryFalse is PropagationResult.Unsat) {
                     acc = acc.merge(PropagationResult.Implied(mapOf(v to true), emptyMap()))
                     if (cancellation()) return acc
-                    cancellation.recordPresolveProbe()
-                    val repair = problem.propagate(acc.toAssumptions(), cancellation)
+                    val repair = probe(acc.toAssumptions()) ?: return acc
                     if (repair is PropagationResult.Unsat) return repair
                     acc = acc.merge(repair as PropagationResult.Implied)
                     changed = true

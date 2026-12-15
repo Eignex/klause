@@ -13,9 +13,14 @@ internal fun runRootPropagation(
     assumptions: Assumptions,
     cancellation: ExecutionControl,
     skipExpensiveBake: Boolean,
-): PropagationResult {
-    val state = PropagationState(PropagationProblem(problem), assumptions, nativeSat = true)
-    if (cancellation.accounting !is RootWorkMeter) {
+): PropagationResult? {
+    val projection = PropagationProblem(problem)
+    val meter = cancellation.accounting as? RootWorkMeter
+    if (meter != null && projection.isNativeSatEligible && !meter.admitsNativeConstruction(problem, cancellation)) {
+        return null
+    }
+    val state = PropagationState(projection, assumptions, nativeSat = true)
+    if (meter == null) {
         return collectRootPropagation(assumptions, state, cancellation, skipExpensiveBake)
     }
     val accounting = RootWorkAccounting(cancellation, state)
@@ -154,7 +159,7 @@ internal fun rootBake(
         Assumptions.None,
         cancellation,
         skipExpensiveBake = true,
-    )
+    ) ?: return seedDeductions
     return when {
         base is PropagationResult.Unsat -> base
         seedDeductions is PropagationResult.Unsat -> seedDeductions

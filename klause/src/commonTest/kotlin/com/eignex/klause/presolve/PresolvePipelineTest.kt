@@ -18,6 +18,7 @@ import com.eignex.klause.lp.bounding.LpPlan
 import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.bake
+import com.eignex.klause.propagation.baked
 import com.eignex.klause.propagation.propagate
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.objective.LinearObjective
@@ -26,6 +27,7 @@ import com.eignex.klause.solver.result.PresolvePreparationStage
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
 class PresolvePipelineTest {
@@ -40,6 +42,55 @@ class PresolvePipelineTest {
         assertTrue(stage.work > 0L)
         assertEquals(budget.spent(), stage.work)
         assertTrue(budget.invocations.isEmpty())
+    }
+
+    @Test
+    fun `root bake should defer when native watches exceed its remaining allowance`() {
+        val problem = Problem(2, 0, emptyArray(), listOf(Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true)))))
+        val budget = PresolveBudget(300L)
+
+        PresolvePipeline.run(problem, null, PresolveConfig.NONE, false, presolveBudget = budget)
+
+        val stage = budget.preparationStages.single { it.stage == PresolvePreparationStage.ROOT_BAKE }
+        assertEquals(PresolveInvocationOutcome.INTERRUPTED, stage.outcome)
+        assertEquals(0L, budget.rootPropagationWork)
+        assertTrue(budget.spent() <= budget.allowance)
+    }
+
+    @Test
+    fun `funded native watch startup should preserve root refutation`() {
+        val problem = Problem(
+            2, 0, emptyArray(),
+            listOf(
+                Clause(intArrayOf(Lit.make(0, true))),
+                Clause(intArrayOf(Lit.make(1, false))),
+                Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true))),
+            ),
+        )
+        val budget = PresolveBudget(2_000L)
+
+        val outcome = PresolvePipeline.run(problem, null, PresolveConfig.NONE, false, presolveBudget = budget)
+
+        assertTrue(outcome.stats.infeasible)
+    }
+
+    @Test
+    fun `unfunded native repair should retain a proved literal`() {
+        val problem = Problem(
+            2, 0, emptyArray(),
+            listOf(
+                Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true))),
+                Clause(intArrayOf(Lit.make(0, false), Lit.make(1, false))),
+            ),
+        )
+        val config = PresolveConfig(PresolveEmphasis.OFF, mapOf(PresolvePass.PROBE_FAILED_LITERALS to true))
+        val budget = PresolveBudget(2_000L)
+
+        val outcome = PresolvePipeline.run(problem, null, config, false, presolveBudget = budget)
+
+        assertEquals(false, assertIs<PropagationResult.Implied>(outcome.problem.baked).boolValueOrNull(0))
+        assertEquals(PresolveInvocationOutcome.INTERRUPTED, budget.invocations.single().outcome)
+        assertTrue(budget.spent() <= budget.allowance)
     }
 
     @Test
