@@ -112,13 +112,14 @@ class BacktrackSolver internal constructor(
      * [BacktrackParams.cancellation] bounds construction, while a separately bound lifetime token persists.
      */
     override fun resumable(objective: LinearObjective, params: BacktrackParams): ResumableSearch =
-        if ((params.nativeSat ?: true) && PropagationProblem(problem).isNativeSatEligible &&
-            params.componentFactory == null
-        ) {
+        if (hasAtomicOptimizationOpening(params)) {
             ResumableMinimize(this, objective, params)
         } else {
             PreparingMinimize(this, objective, params)
         }
+
+    internal fun hasAtomicOptimizationOpening(params: BacktrackParams): Boolean =
+        (params.nativeSat ?: true) && params.componentFactory == null && propagationProjection(true).isNativeSatEligible
 
     // One persistent ResumableMinimize, re-seeded per LNS fragment by rebind, so its learned clauses and LP
     // relaxation survive across fragments. The fragment cutoff replaces params' objectiveBoundSupplier.

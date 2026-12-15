@@ -286,6 +286,7 @@ internal class BacktrackWorkerConfig(
                 }
             }
             it.controlsObjectiveCutoff = objective != null
+            it.atomicOptimizationOpening = objective != null && solver.hasAtomicOptimizationOpening(params)
             it.restartingSearch = params.modeSwitchingRestart || params.emaRestart || params.adaptiveRestart ||
                 params.lubyRestartBase != null
             it.sharedPools = matchedPools

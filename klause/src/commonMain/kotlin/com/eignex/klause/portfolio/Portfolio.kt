@@ -595,7 +595,11 @@ class Portfolio(
             }
             val setup = runTimeSource.markNow()
             val opened = runCatching {
-                run.handles[arm] ?: worker.newResumableSearch(workerBound, armToken, incumbent.current()?.assignment)
+                // Native root setup is one operation. An expired probe must not discard a completed root.
+                val openingToken = if (worker.atomicOptimizationOpening) run.token else armToken
+                run.handles[arm] ?: worker.newResumableSearch(
+                    workerBound, openingToken, incumbent.current()?.assignment,
+                )
                     ?.also { run.handles[arm] = it }
             }
             val handle = opened.getOrNull()

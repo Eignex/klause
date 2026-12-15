@@ -115,7 +115,9 @@ and shared-search installation, checkpointing every 256 entries. A handoff that
 reaches its segment deadline returns before search, and the next segment resumes
 without restarting completed steps. A paused cursor cannot publish an assignment or
 an incomplete fixpoint as a refutation; a completed root conflict can. The packed
-native-SAT path and public satisfaction constructors stay eager. See
+native-SAT optimization path opens its root as one operation under the invocation
+stop. The scheduler records the opening's work and retains the handle when the
+probe expires. Public satisfaction constructors stay eager. See
 [finite propagation](09-search.md#finite-propagation).
 
 An unfinished retained LP root layout remains pending private preparation through the
