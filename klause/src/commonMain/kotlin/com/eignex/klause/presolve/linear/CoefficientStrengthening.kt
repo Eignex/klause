@@ -20,6 +20,7 @@ import com.eignex.klause.presolve.equivalentLinear
 import com.eignex.klause.presolve.equivalentPseudoBoolean
 import com.eignex.klause.presolve.presolveBudget
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.equalityIsIndivisible
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.numbers.CheckedLongOverflowException
 import com.eignex.util.numbers.addExact
@@ -111,12 +112,7 @@ internal object CoefficientStrengthening {
 
     private fun indivisibleEquality(factor: Factor): Boolean = factor.impliedLinearRows.any { row ->
         row.relation == LinearOp.EQ && row.isLongUnconditional &&
-            indivisible((row.constants as IntegerConstants).coeffs, row.bound)
-    }
-
-    private fun indivisible(coeffs: LongArray, bound: Long): Boolean {
-        val g = PresolveShared.gcdOf(coeffs)
-        return g > 1L && bound.mod(g) != 0L
+            equalityIsIndivisible(row.bound, PresolveShared.gcdOf((row.constants as IntegerConstants).coeffs))
     }
 
     // Shared by [LinearOp] and [PbOp] so the bound rewrite is written once.
@@ -133,8 +129,8 @@ internal object CoefficientStrengthening {
     private fun reduceBound(rel: Rel, bound: Long, g: Long): Reduced = when (rel) {
         Rel.LE -> Reduced.Bound(bound.floorDiv(g))
         Rel.GE -> Reduced.Bound(-((-bound).floorDiv(g)))
-        Rel.EQ -> if (bound.mod(g) == 0L) Reduced.Bound(bound / g) else Reduced.Unchanged
-        Rel.NE -> if (bound.mod(g) == 0L) Reduced.Bound(bound / g) else Reduced.Drop
+        Rel.EQ -> if (equalityIsIndivisible(bound, g)) Reduced.Unchanged else Reduced.Bound(bound / g)
+        Rel.NE -> if (equalityIsIndivisible(bound, g)) Reduced.Drop else Reduced.Bound(bound / g)
     }
 
     private fun strengthenLinear(factor: Linear, ranges: ColumnRanges?): Factor? {

@@ -23,8 +23,10 @@ structural-key construction atomic.
 
 Coefficient strengthening divides an integral row by its coefficient gcd and rounds
 the bound inward. Finite preparation checks indivisible equalities before seeding
-the presolve session. The round pass owns row rewrites. Bounded integer
-inequalities can also clamp coefficient magnitudes against the complementary cover
+the presolve session. The check uses the full coefficient gcd magnitude, including
+`2^63`, and accepts a zero coefficient vector only when the bound is zero. The
+round pass owns row rewrites. Bounded integer inequalities can also clamp
+coefficient magnitudes against the complementary cover
 threshold. Magnitudes, shifts, widths and activities use checked arithmetic; an
 overflow declines the lift and retains any completed gcd reduction. Activity and
 clamp eligibility are scanned without term-sized scratch; output arrays are allocated

@@ -48,6 +48,24 @@ class CoefficientStrengtheningTest {
     }
 
     @Test
+    fun `the early equality scan should support full word gcd magnitudes`() {
+        val cases = listOf(
+            Triple(Long.MIN_VALUE, -1L, true),
+            Triple(Long.MIN_VALUE, Long.MIN_VALUE, false),
+            Triple(Long.MIN_VALUE, 0L, false),
+            Triple(1L, Long.MIN_VALUE, false),
+            Triple(0L, -1L, true),
+            Triple(0L, 0L, false),
+        )
+        for ((coefficient, bound, expected) in cases) {
+            val source = Linear(longArrayOf(coefficient), intArrayOf(0), LinearOp.EQ, bound)
+            val model = Problem(0, 1, arrayOf(IntDomain(0, 1)), listOf(source))
+
+            assertEquals(expected, CoefficientStrengthening.hasIndivisibleEquality(model, ExecutionControl.Never))
+        }
+    }
+
+    @Test
     fun `a stopped early equality scan should yield no refutation`() {
         val source = Linear(intArrayOf(2), intArrayOf(0), LinearOp.EQ, 3)
         val model = Problem(0, 1, arrayOf(IntDomain(0, 5)), listOf(source))

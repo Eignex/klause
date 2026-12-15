@@ -5,6 +5,7 @@ import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.lp.lattice.SparseIntRow
 import com.eignex.klause.lp.lattice.sparseIntRow
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.equalityIsIndivisible
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigInt
@@ -19,7 +20,6 @@ import com.eignex.util.numbers.isZero
 import com.eignex.util.numbers.minus
 import com.eignex.util.numbers.negate
 import com.eignex.util.numbers.plus
-import com.eignex.util.numbers.remainderOf
 import com.eignex.util.numbers.times
 import com.eignex.util.numbers.unaryMinus
 
@@ -64,11 +64,10 @@ internal fun exactBoundsInfeasible(
 // which can expose a contradiction in a row that was clean before.
 private fun divisibilityFails(row: SparseIntRow): Boolean {
     val bound = row.upper ?: return false
-    if (row.lower != bound || row.isZero) return false
+    if (row.lower != bound) return false
     var g = BIG_ZERO
     for (c in row.value) g = g.gcd(c)
-    if (g.isZero() || g == BIG_ONE) return false
-    return !bound.remainderOf(g).isZero()
+    return equalityIsIndivisible(bound, g)
 }
 
 private class MutableRow(val coeffs: MutableMap<Int, BigInt>, var bound: BigInt, val equality: Boolean)
