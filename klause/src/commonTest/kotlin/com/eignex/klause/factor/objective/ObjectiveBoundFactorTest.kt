@@ -51,7 +51,8 @@ class ObjectiveBoundFactorTest {
             if (factor is ObjectiveBoundFactor) {
                 PropagationProjection(PropagationCapability.SOUND_FILTERING, AssignmentCheckCapability.UNSUPPORTED) {
                     object : Propagator {
-                        override fun propagate(state: PropagationState, factorId: Int): Boolean = state.pinBool(1, false)
+                        override fun propagate(state: PropagationState, factorId: Int): Boolean =
+                            state.pinBool(1, false)
                     }
                 }
             } else {
