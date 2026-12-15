@@ -306,10 +306,8 @@ internal class NativeSatState(private val state: PropagationState) {
         }
     }
 
-    private fun clauseLits(h: Int): IntArray {
-        return rowLiterals(h).copyOf().also {
-            state.factorAttribution?.remember(it, 1 shl FactorFamily.Clause.ordinal)
-        }
+    private fun clauseLits(h: Int): IntArray = rowLiterals(h).copyOf().also {
+        state.factorAttribution?.remember(it, 1 shl FactorFamily.Clause.ordinal)
     }
 
     // Matches the general clause propagator's reason exactly; null for a single-literal clause.
