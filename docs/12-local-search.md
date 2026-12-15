@@ -265,6 +265,10 @@ search. Each variable's occurrence index lists each active factor once, so a mov
 updates every invariant reading the coordinate exactly once. Assignments, random
 generators, weights and invariant payloads belong to each live state.
 
+The objective ratchet is a private scoring factor. With built-in propagation it
+shares the prepared root domains and deductions under a fresh factor selection
+for the overlay. A custom propagation provider retains its root propagation path.
+
 Dense Cumulative profiles hold at most 1,048,576 time slots. Wider horizons and
 task ends outside the signed integer range use a sweep of start and end events
 with storage proportional to task count. The sweep grades proposed and committed
