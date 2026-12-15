@@ -55,8 +55,9 @@ charge the phase allowance. Interrupted elimination publishes no deduction.
 Sub-sum aggregation contracts a defining equality's partner terms to its output
 variable, retaining the equality. A unit pivot and two distinct integer partners
 are required; models with fewer than three integer columns skip entry analysis.
-Rarest-partner incidence and row widths bound
-candidate scans by indexed size and an absolute work cap.
+Rarest-partner incidence and row widths bound candidate scans by indexed size
+and an absolute work cap. Definitions store sorted signed-word partner terms
+and retain their traversal order for anchor selection and bounded matching.
 
 Opt-in `+sparsify` subtracts retained unconditional integer equalities from complete
 single-row factors, accepting only fewer nonzero terms. Positive target scaling
