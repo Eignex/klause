@@ -38,6 +38,10 @@ internal object LabRuntime {
         val measurement = p.getValue("measurement")
         val recordsJfr = measurement in setOf("jfr", "compilation", "compilation+log")
         val options = runtime + buildList {
+            // Stop at the allocation that first exhausts the heap, before exception handling can allocate.
+            add("-XX:+CrashOnOutOfMemoryError")
+            add("-XX:-CreateCoredumpOnCrash")
+            add("-XX:ErrorFile=$report/first-oom.log")
             p["jvm-tier"]?.let { add("-XX:TieredStopAtLevel=$it") }
             if (recordsJfr) {
                 add("-XX:FlightRecorderOptions=stackdepth=128")
