@@ -77,6 +77,7 @@ internal class MipExactExpressionCapture(
         rational(exponent)?.let { return rationalPower(base, it) }
         val fixedBase = rational(base) ?: throw IllegalArgumentException("nonlinear POW requires a constant operand")
         require(fixedBase.signum() > 0) { "nonlinear POW requires a positive constant base" }
+        if (fixedBase == BigFraction.ONE) return ONE
         val logarithm = function(TranscendentalFunction.LOG, base)
         return function(TranscendentalFunction.EXP, product(listOf(exponent, logarithm)))
     }

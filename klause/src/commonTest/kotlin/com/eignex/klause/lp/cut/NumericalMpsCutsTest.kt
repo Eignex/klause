@@ -166,6 +166,17 @@ class NumericalMpsCutsTest {
     }
 
     @Test
+    fun `a root objective bound should include a column outside the witness mapping`() {
+        val source = source(cost = " COST 3")
+        val view = assertNotNull(lowerLinearSource(source, ProblemSettings(), true, ExecutionControl.Never))
+        val cutSource = NumericalMpsCutSource(source, view.columns.copyOf(1))
+
+        val bound = numericalMpsRootBound(cutSource, false, ProductionLpEngineFactory, ExecutionControl.Never)
+
+        assertTrue(assertNotNull(bound) in 0.399..0.4)
+    }
+
+    @Test
     fun `a rounded free column coefficient should leave its source row relaxed`() {
         val source = LinearSourceProblem(
             listOf(

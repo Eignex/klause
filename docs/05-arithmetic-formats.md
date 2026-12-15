@@ -119,6 +119,8 @@ bounds admit exactly one value. Numerical capture applies each declaration
 side's feasibility slack before intersecting with the column's integer or
 binary domain. A semi-range declaration considers both its inactive band and
 its active interval. The union must admit exactly one value.
+A base of one gives a constant power with the exponent's domain restrictions.
+Numerical constant objective expressions contribute to the objective offset.
 
 ## Reading MPS files
 

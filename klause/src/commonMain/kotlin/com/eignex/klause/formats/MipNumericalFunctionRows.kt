@@ -52,9 +52,7 @@ internal fun QuadraticSourceBuilder.finishMipFunctionSource(
         }
         val originalRows = rows + expressionRows + nonlinear
         val originalObjective = expressions?.objective?.let { expression ->
-            val base = requireNotNull(objective)
-            val term = LinearSourceTerm(capture.capture(expression), SemanticRational.ONE)
-            LinearSourceObjective(base.termValues + term, base.constant, base.sense)
+            capture.objective(expression, requireNotNull(objective))
         } ?: objective
         val originalExtensions = extensions + capture.domains
         val original = finish(

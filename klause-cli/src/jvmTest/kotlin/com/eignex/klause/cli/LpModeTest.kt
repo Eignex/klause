@@ -8,6 +8,32 @@ import kotlin.test.assertTrue
 
 class LpModeTest {
     @Test
+    fun `an exact LP power with a singleton base of one should have constant value`() {
+        val file = File.createTempFile("lp-unit-power-base", ".lp").apply {
+            writeText(
+                """
+                Maximize
+                Subject To
+                Bounds
+                    base = 1
+                    1 <= degree <= 2
+                Nonlinear Objective
+                    ( POW , -1 , -1 ) ( VARIABLE , base , 0 ) ( VARIABLE , degree , 0 )
+                End
+                """.trimIndent(),
+            )
+            deleteOnExit()
+        }
+
+        val output = captureStdout {
+            assertEquals(0, runCli(arrayOf("--exact", "-p", "1", "--param", "node-limit=20", file.absolutePath)))
+        }
+
+        assertTrue("s OPTIMUM FOUND" in output.lines(), output)
+        assertTrue("o 1" in output.lines(), output)
+    }
+
+    @Test
     fun `a numerical LP power should use the singleton integer inside its exponent`() {
         val file = File.createTempFile("lp-declared-power", ".lp").apply {
             writeText(

@@ -813,7 +813,8 @@ releases the sibling at the end of the query.
 
 The root query uses the same source relaxation without committed restrictions
 when the configuration permits LP bounding. It can publish an accepted-set
-bound. When the aggregate selector finds no row,
+bound. Private graph coordinates keep their source relaxation columns and
+receive no bounds from the retained witness mapping. When the aggregate selector finds no row,
 it can check an objective lower bound on each face of a fractional source
 binary. The two face bounds define one interpolated objective cut. The
 augmented root query rechecks the original objective in source units before
