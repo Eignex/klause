@@ -336,8 +336,9 @@ the closed unit interval. The source checks recompute the circular values from
 the reported coordinates.
 The two-argument arctangent bounds each intersected quadrant using the monotone
 angle at its corners. The acute angle uses a smaller-over-larger ratio, and the
-axis values include the possible signed sides of the cut. Corner slices can
-propose a witness, and the frontier can split either argument.
+axis values include the possible signed sides of the cut. A hard strict sign
+excludes its axis while retaining the limiting angle on the permitted side.
+Corner slices can propose a witness, and the frontier can split either argument.
 Source witness enclosures use the cubic correction to bound arctangent when
 its reduced argument is too small to need further series terms.
 
