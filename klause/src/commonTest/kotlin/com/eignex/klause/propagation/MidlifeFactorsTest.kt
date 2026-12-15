@@ -1,11 +1,15 @@
 package com.eignex.klause.propagation
 
 import com.eignex.klause.factor.arithmetic.Linear
+import com.eignex.klause.factor.bool.PseudoBoolean
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.propagation.Assumptions
+import com.eignex.klause.model.PbOp
+import com.eignex.klause.solver.AssignmentCheckCapability
+import com.eignex.klause.solver.FactorProjectionProviders
+import com.eignex.klause.solver.PropagationCapability
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -54,5 +58,23 @@ class MidlifeFactorsTest {
 
         assertEquals(freshBounds(emptyList()), intBounds(state))
         assertEquals(10, state.intDomains[0].max)
+    }
+
+    @Test
+    fun `a delegated pseudo Boolean propagator should enforce its appended row`() {
+        val source = Problem(1, 0, emptyArray(), emptyList())
+        val providers = FactorProjectionProviders(propagation = PropagationProjectionProvider {
+            PropagationProjection(PropagationCapability.SOUND_FILTERING, AssignmentCheckCapability.EXACT) { view ->
+                PropagationProblem(Problem(1, 0, emptyArray(), listOf(view))).propagators.single()
+            }
+        })
+        val state = PropagationState(PropagationProblem(source, providers.prepare(source)),
+            Assumptions.None, incremental = true)
+        val factor = PseudoBoolean(longArrayOf(2L), intArrayOf(0), PbOp.GE, 2L)
+
+        state.addMidlifeFactor(factor)
+        state.runToFixpoint(allFactors = true)
+
+        assertEquals(true, state.boolValues[0])
     }
 }

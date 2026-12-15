@@ -9,6 +9,7 @@ import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.PbAccumulator
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.factorAt
+import com.eignex.klause.propagation.propagatorProjection
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.parseBigInt
@@ -28,7 +29,7 @@ class PseudoBooleanPropagatorTest {
         val state = PropagationState(Problem(1, 0, emptyArray(), arrayOf(factor)), Assumptions.None)
         val reason = PbAccumulator()
 
-        assertTrue((state.factorAt(0) as PseudoBooleanPropagator).loadReason(reason, negative, state))
+        assertTrue((factor.propagatorProjection() as PseudoBooleanPropagator).loadReason(reason, negative, state))
 
         assertEquals(bigIntOf(-2), reason.coefOf(0))
     }

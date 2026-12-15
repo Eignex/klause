@@ -1,6 +1,7 @@
 package com.eignex.klause.propagation
 
 import com.eignex.klause.ir.Lit
+import com.eignex.klause.ir.LongConstList
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigInt
@@ -66,9 +67,15 @@ internal class PbAccumulator {
 
     fun coefOf(variable: Int): BigInt = coefficients[variable] ?: BIG_ZERO
 
-    fun loadPb(weights: LongArray, literals: IntArray, geBound: Long): Boolean {
-        budget?.spend(work = weights.size.toLong(), bytes = weights.size.toLong() * 40)
-        return loadPb(Array(weights.size) { bigIntOf(weights[it]) }, literals, bigIntOf(geBound))
+    fun loadPb(weights: LongArray, literals: IntArray, geBound: Long): Boolean =
+        loadLongPb(weights.size, literals, geBound) { weights[it] }
+
+    fun loadPb(coefficients: LongConstList, literals: IntArray, geBound: Long): Boolean =
+        loadLongPb(coefficients.size, literals, geBound) { coefficients.at(it) }
+
+    private inline fun loadLongPb(size: Int, literals: IntArray, geBound: Long, weight: (Int) -> Long): Boolean {
+        budget?.spend(work = size.toLong(), bytes = size.toLong() * 40)
+        return loadPb(Array(size) { bigIntOf(weight(it)) }, literals, bigIntOf(geBound))
     }
 
     fun loadPb(weights: Array<BigInt>, literals: IntArray, geBound: BigInt): Boolean {
