@@ -51,8 +51,8 @@ kotlin {
     sourceSets {
         commonMain.dependencies {
             api("com.eignex:util:0.0.1-ci.49519077438.1-20261215.103019-1")
-            compileOnly("org.jetbrains.kotlinx:kotlinx-serialization-core:1.11.0")
-            implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.11.0")
+            compileOnly("org.jetbrains.kotlinx:kotlinx-serialization-core")
+            implementation("org.jetbrains.kotlinx:kotlinx-serialization-json")
             api("com.eignex:skema:$skemaPin") {
                 version { strictly(skemaPin) }
             }
@@ -63,10 +63,10 @@ kotlin {
             implementation("com.eignex:kpermute:1.3.1-20261215.102541-9")
         }
         commonTest.dependencies {
-            implementation("org.jetbrains.kotlinx:kotlinx-serialization-core:1.11.0")
-            implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.11.0")
-            implementation("org.jetbrains.kotlinx:kotlinx-serialization-cbor:1.11.0")
-            implementation("org.jetbrains.kotlinx:kotlinx-serialization-protobuf:1.11.0")
+            implementation("org.jetbrains.kotlinx:kotlinx-serialization-core")
+            implementation("org.jetbrains.kotlinx:kotlinx-serialization-json")
+            implementation("org.jetbrains.kotlinx:kotlinx-serialization-cbor")
+            implementation("org.jetbrains.kotlinx:kotlinx-serialization-protobuf")
         }
     }
 }
