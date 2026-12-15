@@ -8,6 +8,18 @@ internal object SourceFormatSuites {
             license = "MIT"
             vendored("semi-continuous", expected = Expected.Sat)
         },
+        suite("mip-power-operands-v1", "MIP power operand declarations") {
+            category = Category.OPTIMIZATION
+            license = "Apache-2.0 (self-authored Eignex Klause fixtures)"
+            vendored("lp-integer-exponent", format = Format.LP, expected = Expected.Sat,
+                relPath = "mip-power-operands-v1/integer-exponent.lp")
+            vendored("lp-integer-base", format = Format.LP, expected = Expected.Opt(1),
+                relPath = "mip-power-operands-v1/integer-base.lp")
+            vendored("mps-integer-exponent", format = Format.MPS, expected = Expected.Sat,
+                relPath = "mip-power-operands-v1/integer-exponent.mps")
+            vendored("mps-semiinteger-exponent", format = Format.MPS, expected = Expected.Opt(1),
+                relPath = "mip-power-operands-v1/semiinteger-exponent.mps")
+        },
         suite("ampl-nl-complementarity-v1", "AMPL NL complementarity controls") {
             format = Format.AMPL_NL
             vendored("upper", relPath = "nl/complementarity/upper.nl", expected = Expected.Sat)
