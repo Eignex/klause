@@ -12,7 +12,7 @@ class NativeWatchEntriesTest {
         for (capacity in listOf(0, 1, 15, 16, 17, 31, 32, 33)) {
             val entries = NativeWatchEntries(capacity)
 
-            repeat(65) { entries.add(it.toLong() shl 32 or (64 - it).toLong()) }
+            repeat(65) { entries.append(it.toLong() shl 32 or (64 - it).toLong()) }
 
             assertEquals(List(65) { it.toLong() shl 32 or (64 - it).toLong() },
                 List(entries.size) { entries[it] })
@@ -22,7 +22,7 @@ class NativeWatchEntriesTest {
     @Test
     fun `removing the final posting in a page should release its primitive capacity`() {
         val entries = NativeWatchEntries()
-        repeat(33) { entries.add(it.toLong()) }
+        repeat(33) { entries.append(it.toLong()) }
         val before = entries.primitiveBytes
 
         entries.removeLast()
@@ -35,12 +35,12 @@ class NativeWatchEntriesTest {
     @Test
     fun `truncation should release every page beyond the retained postings`() {
         val entries = NativeWatchEntries()
-        repeat(65) { entries.add(it.toLong()) }
+        repeat(65) { entries.append(it.toLong()) }
 
         entries.truncateTo(0)
 
         assertEquals(0, entries.size)
-        assertEquals(17L, entries.primitiveBytes)
+        assertEquals(24L, entries.primitiveBytes)
     }
 
     @Test
@@ -51,13 +51,13 @@ class NativeWatchEntriesTest {
 
         val memory = assertNotNull(sample.snapshot { entries.sharingMemory(sample) { false } }.completeValues)
 
-        assertEquals(17L, memory.getValue("ownedPrimitiveBytes"))
+        assertEquals(24L, memory.getValue("ownedPrimitiveBytes"))
     }
 
     @Test
     fun `a protected posting should not protect a different page`() {
         val entries = NativeWatchEntries()
-        repeat(32) { entries.add(it.toLong()) }
+        repeat(32) { entries.append(it.toLong()) }
         val first = SharingMemoryObservation(1000L, 32, { false }, {})
         val firstPage = assertNotNull(first.snapshot { entries.sharingMemory(first) { it == 0L } }.completeValues)
         val all = SharingMemoryObservation(1000L, 32, { false }, {})

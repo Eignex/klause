@@ -1,0 +1,202 @@
+package com.eignex.klause.propagation
+
+import com.eignex.klause.factor.bool.Clause
+import com.eignex.klause.ir.Factor
+import com.eignex.klause.util.SharingMemoryObservation
+
+// Initial posting ranges share storage across literals. A moving or learned watch can reuse a vacated
+// slot in a range. Growth beyond a range owns pages that can be released independently.
+internal class NativeWatchLists(factors: Array<out Factor>, val literalCount: Int) {
+    private val baseCount = factors.size
+    private val starts = IntArray(literalCount + 1)
+    private val sizes = IntArray(literalCount)
+    private val initial: Array<LongArray>
+    private val tails = arrayOfNulls<NativeWatchEntries>(literalCount)
+    val populatedLiterals: Int
+    val initialPostings: Long get() = starts[literalCount].toUInt().toLong()
+
+    init {
+        for (factor in factors) {
+            val row = (factor as Clause).literals
+            if (row.size < 2) continue
+            starts[row[0] + 1]++
+            starts[row[1] + 1]++
+        }
+        var populated = 0
+        for (lit in 0 until literalCount) {
+            if (starts[lit + 1] != 0) populated++
+            starts[lit + 1] += starts[lit]
+        }
+        populatedLiterals = populated
+        val pages = ((initialPostings + POSTING_MASK) ushr POSTING_SHIFT).toInt()
+        initial = Array(pages) { page ->
+            val start = page.toLong() shl POSTING_SHIFT
+            LongArray(minOf(POSTING_SIZE.toLong(), initialPostings - start).toInt())
+        }
+        for (handle in factors.indices) {
+            val row = (factors[handle] as Clause).literals
+            if (row.size < 2) continue
+            seed(row[0], packNativeWatch(handle, row[1]))
+            seed(row[1], packNativeWatch(handle, row[0]))
+        }
+    }
+
+    private fun seed(lit: Int, entry: Long) {
+        setInitial(starts[lit] + sizes[lit], entry)
+        sizes[lit]++
+    }
+
+    // Unsigned offsets fit two postings per factor even when the total crosses Int.MAX_VALUE.
+    private fun initialAt(offset: Int): Long = initial[offset ushr POSTING_SHIFT][offset and POSTING_MASK]
+
+    private fun setInitial(offset: Int, entry: Long) {
+        initial[offset ushr POSTING_SHIFT][offset and POSTING_MASK] = entry
+    }
+
+    private fun capacity(lit: Int): Int = starts[lit + 1] - starts[lit]
+
+    fun size(lit: Int): Int = sizes[lit] and Int.MAX_VALUE
+
+    fun holdsRetired(lit: Int): Boolean = sizes[lit] < 0
+
+    fun markRetired(lit: Int) {
+        if (size(lit) != 0) sizes[lit] = sizes[lit] or Int.MIN_VALUE
+    }
+
+    fun clearRetired(lit: Int) {
+        sizes[lit] = size(lit)
+    }
+
+    private fun resize(lit: Int, size: Int) {
+        sizes[lit] = if (size == 0) 0 else size or (sizes[lit] and Int.MIN_VALUE)
+    }
+
+    fun retirementEpoch(lit: Int): Int = tails[lit]?.retirementEpoch ?: 0
+
+    // A list can hold learned rows only if appending one has installed its sidecar.
+    fun setRetirementEpoch(lit: Int, epoch: Int) {
+        tails[lit]?.retirementEpoch = epoch
+    }
+
+    operator fun get(lit: Int, index: Int): Long {
+        val capacity = capacity(lit)
+        return if (index < capacity) initialAt(starts[lit] + index) else checkNotNull(tails[lit])[index - capacity]
+    }
+
+    operator fun set(lit: Int, index: Int, entry: Long) {
+        val capacity = capacity(lit)
+        if (index < capacity) {
+            val offset = starts[lit] + index
+            val tail = tails[lit]
+            if (tail != null) {
+                if (isLearned(initialAt(offset))) tail.learnedPrefixSize--
+                if (isLearned(entry)) tail.learnedPrefixSize++
+            }
+            setInitial(offset, entry)
+        } else checkNotNull(tails[lit])[index - capacity] = entry
+    }
+
+    private fun isLearned(entry: Long): Boolean = entry.toInt() >= baseCount
+
+    fun append(lit: Int, entry: Long): Long {
+        val index = size(lit)
+        val capacity = capacity(lit)
+        var work = 0L
+        var tail = tails[lit]
+        if (tail == null && (index >= capacity || isLearned(entry))) {
+            tail = NativeWatchEntries(capacity)
+            tails[lit] = tail
+            work++
+        }
+        if (index < capacity) {
+            setInitial(starts[lit] + index, entry)
+            if (isLearned(entry)) checkNotNull(tail).learnedPrefixSize++
+            work++
+        } else work += checkNotNull(tail).append(entry)
+        resize(lit, index + 1)
+        return work
+    }
+
+    fun removalWork(lit: Int): Long {
+        val tail = tails[lit] ?: return 1L
+        return if (size(lit) > capacity(lit)) tail.removalWork + 2L else 4L
+    }
+
+    fun removeLast(lit: Int) {
+        val size = size(lit)
+        val tail = tails[lit]
+        if (tail != null) {
+            if (size > capacity(lit)) tail.removeLast()
+            else releasePrefix(lit, tail, size - 1, size)
+            releaseEmptyTail(lit, tail)
+        }
+        resize(lit, size - 1)
+    }
+
+    fun truncationWork(lit: Int, count: Int): Long {
+        val tail = tails[lit] ?: return 1L
+        val capacity = capacity(lit)
+        val prefixRemoved = (minOf(size(lit), capacity) - count).coerceAtLeast(0)
+        return tail.truncationWork(maxOf(0, count - capacity)) + prefixRemoved * 2L + 2L
+    }
+
+    fun truncateTo(lit: Int, count: Int) {
+        val tail = tails[lit]
+        if (tail != null) {
+            val capacity = capacity(lit)
+            tail.truncateTo(maxOf(0, count - capacity))
+            releasePrefix(lit, tail, count, minOf(size(lit), capacity))
+            releaseEmptyTail(lit, tail)
+        }
+        resize(lit, count)
+    }
+
+    private fun releasePrefix(lit: Int, tail: NativeWatchEntries, start: Int, end: Int) {
+        val base = starts[lit]
+        for (index in start until end) if (isLearned(initialAt(base + index))) tail.learnedPrefixSize--
+    }
+
+    private fun releaseEmptyTail(lit: Int, tail: NativeWatchEntries) {
+        if (tail.size == 0 && tail.learnedPrefixSize == 0) tails[lit] = null
+    }
+
+    fun countPostings(sample: SharingMemoryObservation): Long {
+        var count = 0L
+        for (lit in 0 until literalCount) {
+            sample.step()
+            count += size(lit)
+        }
+        return count
+    }
+
+    fun prepareReclamationStorage(budget: ReclamationPreparation) {
+        for (lit in 0 until literalCount) {
+            budget.visit()
+            val tail = tails[lit]
+            val bytes = capacity(lit).toLong() * Long.SIZE_BYTES + (tail?.primitiveBytes ?: 0L)
+            val refs = tail?.referenceSlots ?: 0L
+            if (bytes != 0L) budget.atomic(bytes + refs, bytes + refs * Long.SIZE_BYTES)
+        }
+    }
+
+    fun sharingMemory(sample: SharingMemoryObservation, protected: (Long) -> Boolean): Long {
+        var bytes = (starts.size.toLong() + sizes.size) * Int.SIZE_BYTES + initialPostings * Long.SIZE_BYTES
+        sample.ownedPool(this, bytes, bytes)
+        sample.ownedReferences(initial, initial.size.toLong(), true)
+        sample.ownedReferences(tails, tails.size.toLong(), true)
+        for (tail in tails) {
+            sample.step()
+            bytes += tail?.sharingMemory(sample, protected) ?: 0L
+        }
+        return bytes
+    }
+
+    private companion object {
+        const val POSTING_SHIFT = 15
+        const val POSTING_SIZE = 1 shl POSTING_SHIFT
+        const val POSTING_MASK = POSTING_SIZE - 1
+    }
+}
+
+internal fun packNativeWatch(handle: Int, blocker: Int): Long =
+    (blocker.toLong() shl 32) or (handle.toLong() and 0xFFFF_FFFFL)

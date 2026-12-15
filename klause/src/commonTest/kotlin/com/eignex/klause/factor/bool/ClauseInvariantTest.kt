@@ -3,6 +3,7 @@ package com.eignex.klause.factor.bool
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.VarRemap
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.Move
@@ -89,6 +90,15 @@ class ClauseInvariantTest {
         val remapped = clause.remap(VarRemap(intArrayOf(0, 0), intArrayOf())) as Clause
 
         assertContentEquals(intArrayOf(Lit.make(0, true)), remapped.literals)
+    }
+
+    @Test
+    fun `a structural clause row should read its distinct literals in increasing order`() {
+        val clause = Clause(intArrayOf(Lit.make(2, false), Lit.make(0, true), Lit.make(2, false)))
+
+        val row = IntArray(clause.size) { Term.lit(clause.ref(it)) }
+
+        assertContentEquals(intArrayOf(Lit.make(0, true), Lit.make(2, false)), row)
     }
 
     private fun naiveIsViolated(literals: IntArray, state: LocalSearchState): Boolean {

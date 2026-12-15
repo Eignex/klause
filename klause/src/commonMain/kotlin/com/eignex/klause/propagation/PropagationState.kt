@@ -726,7 +726,7 @@ class PropagationState private constructor(
     /** Current undo-log size; [PropagationSession] diffs a push by the variables mutated since a position. */
     val undoTop: Int get() = undo.size
 
-    // Declared after [boolPinOrder] and the clause arena, which its construction reads.
+    // Declared after [boolPinOrder], which the native lane reads.
     internal val nativeEngine: NativeSatState? =
         if (usesNativeSat) NativeSatState(this) else null
 
@@ -734,7 +734,7 @@ class PropagationState private constructor(
     internal var nativeConflictReason: IntArray? = null
 
     init {
-        // The native lane uses arena watches and skips general base-factor registration.
+        // The native lane owns its watches and skips general base-factor registration.
         if (prepared == null && nativeEngine == null) {
             for (fid in 0 until problem.numFactors) {
                 registerFactor(fid, projection.enginePropagators[fid], preparation = true)

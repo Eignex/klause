@@ -309,8 +309,8 @@ data class BacktrackParams(
      */
     val cutExchange: CutExchange? = null,
     /**
-     * Whether to route an eligible pure-Boolean problem through the native-SAT lane (arena-packed
-     * two-watched-literal propagation). `null` (default) selects it exactly when the propagation projection is
+     * Whether to route an eligible pure-Boolean problem through the native-SAT lane
+     * (two-watched-literal propagation). `null` (default) selects it exactly when the propagation projection is
      * eligible; `true` requests it (a no-op on an ineligible problem); `false` forces the general path.
      */
     val nativeSat: Boolean? = null,

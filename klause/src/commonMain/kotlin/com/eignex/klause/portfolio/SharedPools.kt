@@ -26,7 +26,7 @@ internal class SharedPools(
     val varBounds: SharedVarBounds? = null,
     val solutions: IncumbentExchange<Sample, Double>? = null,
     val contributions: ContributionTally = ContributionTally(),
-    // Shared clause arena and occurrence indices; native arms keep their watches and trail private.
+    // Shared source clauses and occurrence indices; native arms keep their watches and trail private.
     val nativeProjection: PropagationProblem? = null,
     val localSearchProjection: LocalSearchPreparation? = null,
     val localSearchInvariants: InvariantNetworkPreparation? = null,
