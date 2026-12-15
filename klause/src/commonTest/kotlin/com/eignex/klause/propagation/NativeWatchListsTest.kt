@@ -39,11 +39,15 @@ class NativeWatchListsTest {
     fun `empty overflow directories should release their reference capacity across page boundaries`() {
         val watches = NativeWatchLists(emptyArray(), 130)
         val before = watchReferenceSlots(watches)
-        watches.append(63, packNativeWatch(0, 64))
+        val survivor = packNativeWatch(0, 64)
+        watches.append(62, survivor)
+        watches.append(63, packNativeWatch(1, 64))
         watches.append(64, packNativeWatch(0, 63))
         val grown = watchReferenceSlots(watches)
 
         watches.removeLast(63)
+        assertEquals(survivor, watches[62, 0])
+        watches.removeLast(62)
         watches.truncateTo(64, 0)
         val released = watchReferenceSlots(watches)
 
@@ -51,9 +55,19 @@ class NativeWatchListsTest {
         assertEquals(before, released)
     }
 
-    private fun watchReferenceSlots(watches: NativeWatchLists): Long {
+    @Test
+    fun `a reclaimable overflow posting should not protect its directory page`() {
+        val watches = NativeWatchLists(emptyArray(), 130)
+        val before = watchReferenceSlots(watches, "protectedReferenceSlots")
+
+        watches.append(64, packNativeWatch(0, 63))
+
+        assertEquals(before, watchReferenceSlots(watches, "protectedReferenceSlots"))
+    }
+
+    private fun watchReferenceSlots(watches: NativeWatchLists, metric: String = "ownedReferenceSlots"): Long {
         val sample = SharingMemoryObservation(1_000L, 32, { false }, {})
-        val memory = assertNotNull(sample.snapshot { watches.sharingMemory(sample) { true } }.completeValues)
-        return memory.getValue("ownedReferenceSlots")
+        val memory = assertNotNull(sample.snapshot { watches.sharingMemory(sample) { false } }.completeValues)
+        return memory.getValue(metric)
     }
 }
