@@ -20,6 +20,7 @@ import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.fitsLong
 import com.eignex.util.numbers.subExact
 import com.eignex.util.numbers.toLongExact
+import kotlin.concurrent.Volatile
 
 internal class PseudoBooleanTerms(
     val literals: IntArray,
@@ -27,6 +28,14 @@ internal class PseudoBooleanTerms(
     val sourceLiterals: IntArray = literals,
     val sourceConstants: IntegralConstants = constants,
 ) {
+    @Volatile
+    private var cachedWeights: LongArray? = null
+
+    val weights: LongArray
+        get() = cachedWeights ?: requireNotNull(constants as? IntegerConstants) {
+            "pseudo-Boolean coefficients require exact arithmetic"
+        }.coeffs.also { cachedWeights = it }
+
     fun form(row: LinearRow): LinearForm.Conjunction {
         val rows = listOf(row)
         if (sourceLiterals === literals) return LinearForm.Conjunction(rows)
@@ -35,11 +44,11 @@ internal class PseudoBooleanTerms(
         }
     }
 
-    fun remap(mapping: VarRemap, weights: LongArray?): PseudoBooleanTerms {
+    fun remap(mapping: VarRemap): PseudoBooleanTerms {
         val mapped = mapping.lits(sourceLiterals)
         return when (sourceConstants) {
             is IntegerConstants -> {
-                val sourceWeights = if (sourceLiterals === literals) checkNotNull(weights) else sourceConstants.coeffs
+                val sourceWeights = if (sourceLiterals === literals) weights else sourceConstants.coeffs
                 coalescePbTerms(mapped, sourceWeights, sourceConstants.bound)
             }
 

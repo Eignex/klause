@@ -244,7 +244,9 @@ the Boolean disjunction directly, without private numeric indicator coordinates.
 literal polarity, comparison and right-hand side. Repeated identical literals
 contribute one term with their combined weight. `Cardinality` represents each
 repeated literal by its multiplicity in the linear view. A reified relation
-keeps both directions of equivalence. Weighted Boolean rows expose a tagged
+keeps both directions of equivalence. Signed-word rows keep coefficients in their
+compact representation and materialize an array for consumers that request one.
+Weighted Boolean rows expose a tagged
 `LinearRow` for exact theory installation. Native projections use `Long` arithmetic
 only when activities and residuals fit it, and exact coalesced sums otherwise.
 Presolve lifting, clique and knapsack bounds and LP rows admit only what they can

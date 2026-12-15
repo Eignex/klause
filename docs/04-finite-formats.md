@@ -63,6 +63,12 @@ comments, and the variable count is the largest index referenced. WBO adds a
 `soft:` header with an optional top cost and soft relations prefixed by a bracketed
 nonnegative cost. Coefficients and bounds are parsed at arbitrary integer width.
 
+The parser consumes one semicolon-terminated statement at a time. Direct loading
+from a regular file makes a first pass to find the largest source variable index, so
+auxiliary variables follow the source variables. The second pass lowers each
+statement in order before reading the next, releasing its syntax and temporary
+term arrays. One-shot streams lower from a parsed source document.
+
 Lowering gives each distinct product one shared AND indicator, recorded as a
 `BoolFoldDefinition` for consumers that maintain Boolean definitions. A hard
 relation becomes `PseudoBoolean`; a soft relation becomes `ReifiedPseudoBoolean`

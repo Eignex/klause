@@ -11,6 +11,7 @@ import com.eignex.util.io.StringCharSource
 import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.parseBigInt
 import kotlin.test.Test
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
@@ -194,5 +195,53 @@ class OpbTest {
         fun shape(source: CharSource) = com.eignex.klause.formats.opb.Opb.parse(source).toProblem().problem
             .let { Triple(it.numBoolVars, it.numIntVars, it.factors.size) }
         assertEquals(shape(StringCharSource(text)), shape(perCharSource(text)))
+    }
+
+    @Test
+    fun `a terminated malformed statement fails before reading later input`() {
+        val source = object : CharSource {
+            private var first = true
+
+            override fun next(): String {
+                check(first) { "Read past the malformed statement" }
+                first = false
+                return "+1 x1 8;\n"
+            }
+
+            override fun close() = Unit
+        }
+
+        assertFailsWith<OpbFormatException> { com.eignex.klause.formats.opb.Opb.parse(source) }
+    }
+
+    @Test
+    fun `direct problem loading preserves document lowering across statement and line breaks`() {
+        val text = ";;soft: 5; min: +2 ~x+2 x1\r\n" +
+            "  * x99 in a comment\r\n" +
+            " -9223372036854775808 x3 +9223372036854775808 x3;\n" +
+            "[3] +9223372036854775808 ~x+2 x1 -1 x7 >= 9223372036854775808; -1 x4 = -1;"
+        val expected = Opb.parse(text)
+
+        val actual = com.eignex.klause.formats.opb.Opb.parseProblem({ perCharSource(text) })
+
+        assertEquals(7, actual.numDeclaredVars)
+        assertEquals(expected.problem.numBoolVars, actual.problem.numBoolVars)
+        assertEquals(
+            expected.problem.factors.map { it.structuralKey() },
+            actual.problem.factors.map { it.structuralKey() },
+        )
+        val expectedObjective = assertNotNull(expected.objective)
+        val actualObjective = assertNotNull(actual.objective)
+        assertEquals(expectedObjective.constant, actualObjective.constant)
+        assertContentEquals(expectedObjective.boolWeights, actualObjective.boolWeights)
+    }
+
+    @Test
+    fun `direct problem loading rejects a changed source variable range`() {
+        val passes = listOf("1 x1 >= 1;", "1 x2 >= 1;").iterator()
+
+        assertFailsWith<OpbFormatException> {
+            com.eignex.klause.formats.opb.Opb.parseProblem({ StringCharSource(passes.next()) })
+        }
     }
 }

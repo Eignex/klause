@@ -3,6 +3,7 @@ package com.eignex.klause.formats.opb
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.model.PbOp
 import com.eignex.util.collections.IntArrayList
+import com.eignex.util.collections.LongArrayList
 import com.eignex.util.io.CharSource
 import com.eignex.util.io.lineSequence
 import com.eignex.util.numbers.BigInt
@@ -13,44 +14,94 @@ import com.eignex.util.numbers.parseBigInt
 internal object OpbSyntax {
 
     fun parse(source: CharSource): OpbDocument {
-        val tokens = tokenize(source)
-        var numDeclaredVars = 0
-        for (t in 0 until tokens.size) {
-            varIndexOrNull(tokens, t)?.let { numDeclaredVars = maxOf(numDeclaredVars, it) }
-        }
-
-        val statements = mutableListOf<OpbStatement>()
-        var i = 0
-        while (i < tokens.size) {
-            var end = i
-            while (end < tokens.size && !tokens.matches(end, ";")) end++
-            if (end == tokens.size) opbError("OPB statement missing ';' terminator near token index $i")
-            val from = i
-            i = end + 1
-            if (from == end) continue
-
-            when {
-                tokens.matches(from, "min:") -> statements += OpbStatement.Objective(parseTerms(tokens, from + 1, end))
-
-                tokens.matches(from, "soft:") -> {
-                    val top = if (from + 1 < end) parseLong(tokens, from + 1, "soft top") else null
-                    opbRequire(from + 1 == end || from + 2 == end) {
-                        "OPB soft header has unexpected tokens: ${tokens.join(from, end)}"
-                    }
-                    statements += OpbStatement.SoftHeader(top)
-                }
-
-                else -> {
-                    val softCost = parseSoftCost(tokens, from)
-                    val bodyFrom = if (softCost != null) from + 1 else from
-                    statements += OpbStatement.Constraint(softCost, parseRelation(tokens, bodyFrom, end))
-                }
+        val statements = ArrayList<OpbStatement>()
+        val numDeclaredVars = read(source) { statement ->
+            statements += when (statement) {
+                is OpbStatement.Objective -> statement.copy(terms = statement.terms.toList())
+                is OpbStatement.Constraint -> statement.copy(
+                    relation = statement.relation.copy(terms = statement.relation.terms.toList()),
+                )
+                is OpbStatement.SoftHeader -> statement
             }
         }
         return OpbDocument(numDeclaredVars, statements)
     }
 
-    private fun parseRelation(tokens: TokenArena, from: Int, to: Int): OpbRelation {
+    fun variableCount(source: CharSource): Int {
+        var maxVariableIndex = 0
+        scan(source) { line, from, to ->
+            val prefix = if (line[from] == '~') from + 1 else from
+            if (prefix < to && line[prefix] == 'x') {
+                val index = parseLongOrNull(prefix + 1, to) { line[it] }
+                if (index != null && index in 1..Int.MAX_VALUE.toLong()) {
+                    maxVariableIndex = maxOf(maxVariableIndex, index.toInt())
+                }
+            }
+        }
+        return maxVariableIndex
+    }
+
+    fun read(source: CharSource, variableCount: Int? = null, onStatement: (OpbStatement) -> Unit): Int {
+        val tokens = StatementTokens()
+        var firstToken = 0L
+        var numDeclaredVars = 0
+        scan(source) { line, from, to ->
+            if (line[from] == ';') {
+                if (tokens.size != 0) {
+                    val statement = parseStatement(tokens)
+                    numDeclaredVars = maxOf(numDeclaredVars, tokens.maxVariableIndex)
+                    opbRequire(variableCount == null || numDeclaredVars <= variableCount) {
+                        "OPB variable range changed between input passes"
+                    }
+                    onStatement(statement)
+                }
+                firstToken += tokens.size.toLong() + 1
+                tokens.clear()
+            } else {
+                tokens.add(line, from, to)
+            }
+        }
+        opbRequire(tokens.size == 0) { "OPB statement missing ';' terminator near token index $firstToken" }
+        opbRequire(variableCount == null || numDeclaredVars == variableCount) {
+            "OPB variable range changed between input passes"
+        }
+        return numDeclaredVars
+    }
+
+    private inline fun scan(source: CharSource, token: (String, Int, Int) -> Unit) {
+        for (line in source.lineSequence()) {
+            var i = 0
+            while (i < line.length && line[i].isWhitespace()) i++
+            if (i == line.length || line[i] == '*') continue
+            while (i < line.length) {
+                if (line[i].isWhitespace()) {
+                    i++
+                    continue
+                }
+                val start = i++
+                if (line[start] != ';') {
+                    while (i < line.length && !line[i].isWhitespace() && line[i] != ';') i++
+                }
+                token(line, start, i)
+            }
+        }
+    }
+
+    private fun parseStatement(tokens: StatementTokens): OpbStatement = when {
+        tokens.matches(0, "min:") -> OpbStatement.Objective(parseTerms(tokens, 1, tokens.size))
+        tokens.matches(0, "soft:") -> {
+            val top = if (tokens.size > 1) parseLongIn(tokens, tokens.startOf(1), tokens.endOf(1), "soft top") else null
+            opbRequire(tokens.size <= 2) { "OPB soft header has unexpected tokens: ${tokens.join(0, tokens.size)}" }
+            OpbStatement.SoftHeader(top)
+        }
+        else -> {
+            val softCost = parseSoftCost(tokens, 0)
+            val bodyFrom = if (softCost != null) 1 else 0
+            OpbStatement.Constraint(softCost, parseRelation(tokens, bodyFrom, tokens.size))
+        }
+    }
+
+    private fun parseRelation(tokens: StatementTokens, from: Int, to: Int): OpbRelation {
         var opIdx = -1
         for (t in from until to) {
             if (tokens.matches(t, ">=") || tokens.matches(t, "<=") || tokens.matches(t, "=")) {
@@ -69,24 +120,41 @@ internal object OpbSyntax {
         return OpbRelation(parseTerms(tokens, from, opIdx), op, parseBigInteger(tokens, opIdx + 1, "constraint rhs"))
     }
 
-    private fun parseTerms(tokens: TokenArena, from: Int, to: Int): List<OpbTerm> {
-        val terms = mutableListOf<OpbTerm>()
+    private fun parseTerms(tokens: StatementTokens, from: Int, to: Int): List<OpbTerm> {
+        val coefficients = LongArrayList()
+        val singleLiterals = IntArrayList()
+        var wideCoefficients: MutableMap<Int, BigInt>? = null
+        var products: MutableMap<Int, IntArray>? = null
         var idx = from
         while (idx < to) {
-            val coefficient = parseBigInteger(tokens, idx, "coefficient")
-            idx++
-            val literals = IntArrayList()
-            while (idx < to && isVarToken(tokens, idx)) {
-                literals.add(parseLit(tokens, idx))
-                idx++
+            val term = coefficients.size
+            val coefficient = tokens.longOrNull(tokens.startOf(idx), tokens.endOf(idx))
+            if (coefficient == null) {
+                val wide = parseWideInteger(tokens, idx, "coefficient")
+                val wideTerms = wideCoefficients ?: HashMap<Int, BigInt>().also { wideCoefficients = it }
+                wideTerms[term] = wide
             }
-            opbRequire(literals.size > 0) { "OPB term missing variable after coefficient '$coefficient'" }
-            terms += OpbTerm(coefficient, literals.toIntArray())
+            coefficients.add(coefficient ?: 0L)
+            idx++
+            opbRequire(idx < to && isVarToken(tokens, idx)) {
+                "OPB term missing variable after coefficient '${coefficient ?: wideCoefficients?.get(term)}'"
+            }
+            val first = parseLit(tokens, idx++)
+            singleLiterals.add(first)
+            if (idx < to && isVarToken(tokens, idx)) {
+                val literals = IntArrayList()
+                literals.add(first)
+                do {
+                    literals.add(parseLit(tokens, idx++))
+                } while (idx < to && isVarToken(tokens, idx))
+                val productTerms = products ?: HashMap<Int, IntArray>().also { products = it }
+                productTerms[term] = literals.toIntArray()
+            }
         }
-        return terms
+        return OpbTerms(coefficients.toLongArray(), singleLiterals.toIntArray(), wideCoefficients, products)
     }
 
-    private fun parseSoftCost(tokens: TokenArena, t: Int): Long? {
+    private fun parseSoftCost(tokens: StatementTokens, t: Int): Long? {
         val start = tokens.startOf(t)
         val end = tokens.endOf(t)
         if (end - start < 2 || tokens.charAt(start) != '[' || tokens.charAt(end - 1) != ']') return null
@@ -95,47 +163,39 @@ internal object OpbSyntax {
         }
     }
 
-    private fun parseLong(tokens: TokenArena, t: Int, role: String): Long =
-        parseLongIn(tokens, tokens.startOf(t), tokens.endOf(t), role)
-
-    private fun parseLongIn(tokens: TokenArena, from: Int, to: Int, role: String): Long =
+    private fun parseLongIn(tokens: StatementTokens, from: Int, to: Int, role: String): Long =
         tokens.longOrNull(from, to) ?: if (tokens.isIntegerText(from, to)) {
             opbError("OPB $role exceeds the supported 64-bit range: '${tokens.slice(from, to)}'")
         } else {
             opbError("OPB $role not an integer: '${tokens.slice(from, to)}'")
         }
 
-    private fun parseBigInteger(tokens: TokenArena, t: Int, role: String): BigInt {
+    private fun parseBigInteger(tokens: StatementTokens, t: Int, role: String): BigInt =
+        tokens.longOrNull(tokens.startOf(t), tokens.endOf(t))?.let { bigIntOf(it) } ?: parseWideInteger(tokens, t, role)
+
+    private fun parseWideInteger(tokens: StatementTokens, t: Int, role: String): BigInt {
         val from = tokens.startOf(t)
         val to = tokens.endOf(t)
-        tokens.longOrNull(from, to)?.let { return bigIntOf(it) }
         opbRequire(tokens.isIntegerText(from, to)) { "OPB $role not an integer: '${tokens.slice(from, to)}'" }
         return parseBigInt(tokens.slice(from, to).removePrefix("+"))
     }
 
-    private fun isVarToken(tokens: TokenArena, t: Int): Boolean {
+    private fun isVarToken(tokens: StatementTokens, t: Int): Boolean {
         val c = tokens.charAt(tokens.startOf(t))
         return c == 'x' || c == '~'
     }
 
-    private fun varIndexOrNull(tokens: TokenArena, t: Int): Int? {
-        if (!isVarToken(tokens, t)) return null
-        var p = tokens.startOf(t)
-        val end = tokens.endOf(t)
-        if (tokens.charAt(p) == '~') p++
-        if (p >= end || tokens.charAt(p) != 'x') return null
-        return tokens.intOrNull(p + 1, end)?.takeIf { it >= 1 }
-    }
-
-    private fun parseLit(tokens: TokenArena, t: Int): Int {
+    private fun parseLit(tokens: StatementTokens, t: Int): Int {
         var p = tokens.startOf(t)
         val end = tokens.endOf(t)
         val negated = tokens.charAt(p) == '~'
         if (negated) p++
         opbRequire(p < end && tokens.charAt(p) == 'x') { "OPB variable must start with 'x', got '${tokens.token(t)}'" }
-        val v = tokens.intOrNull(p + 1, end)?.minus(1)
+        val index = tokens.intOrNull(p + 1, end)
             ?: opbError("OPB variable index not parseable: '${tokens.token(t)}'")
+        val v = index - 1
         opbRequire(v >= 0) { "OPB variable index out of range: '${tokens.token(t)}'" }
+        tokens.maxVariableIndex = maxOf(tokens.maxVariableIndex, index)
         return Lit.make(v, positive = !negated)
     }
 }
@@ -146,7 +206,7 @@ private inline fun opbRequire(condition: Boolean, msg: () -> String) {
     if (!condition) throw OpbFormatException(msg())
 }
 
-private class TokenArena {
+private class StatementTokens {
     private var chars = CharArray(INITIAL_CHARS)
     private var charCount = 0
     private var starts = IntArray(INITIAL_TOKENS)
@@ -154,6 +214,13 @@ private class TokenArena {
 
     var size: Int = 0
         private set
+    var maxVariableIndex: Int = 0
+
+    fun clear() {
+        size = 0
+        charCount = 0
+        maxVariableIndex = 0
+    }
 
     fun startOf(t: Int): Int = starts[t]
     fun endOf(t: Int): Int = ends[t]
@@ -205,26 +272,7 @@ private class TokenArena {
         return true
     }
 
-    fun longOrNull(from: Int, to: Int): Long? {
-        var p = from
-        if (p >= to) return null
-        val negative = chars[p] == '-'
-        if (negative || chars[p] == '+') p++
-        if (p >= to) return null
-        var acc = 0L
-        while (p < to) {
-            val c = chars[p]
-            if (c !in '0'..'9') return null
-            val digit = c - '0'
-            if (acc < OVERFLOW_LIMIT) return null
-            acc *= 10
-            if (acc < Long.MIN_VALUE + digit) return null
-            acc -= digit
-            p++
-        }
-        if (negative) return acc
-        return if (acc == Long.MIN_VALUE) null else -acc
-    }
+    fun longOrNull(from: Int, to: Int): Long? = parseLongOrNull(from, to) { chars[it] }
 
     fun intOrNull(from: Int, to: Int): Int? {
         val v = longOrNull(from, to) ?: return null
@@ -234,29 +282,25 @@ private class TokenArena {
     private companion object {
         const val INITIAL_CHARS = 1 shl 12
         const val INITIAL_TOKENS = 1 shl 10
-        const val OVERFLOW_LIMIT = Long.MIN_VALUE / 10
     }
 }
 
-private fun tokenize(source: CharSource): TokenArena {
-    val arena = TokenArena()
-    for (line in source.lineSequence()) {
-        val n = line.length
-        var i = 0
-        while (i < n && line[i].isWhitespace()) i++
-        if (i >= n || line[i] == '*') continue
-        while (i < n) {
-            while (i < n && line[i].isWhitespace()) i++
-            if (i >= n) break
-            if (line[i] == ';') {
-                arena.add(line, i, i + 1)
-                i++
-                continue
-            }
-            val start = i
-            while (i < n && !line[i].isWhitespace() && line[i] != ';') i++
-            arena.add(line, start, i)
-        }
+private inline fun parseLongOrNull(from: Int, to: Int, charAt: (Int) -> Char): Long? {
+    var p = from
+    if (p >= to) return null
+    val negative = charAt(p) == '-'
+    if (negative || charAt(p) == '+') p++
+    if (p >= to) return null
+    var acc = 0L
+    while (p < to) {
+        val c = charAt(p++)
+        if (c !in '0'..'9') return null
+        val digit = c - '0'
+        if (acc < Long.MIN_VALUE / 10) return null
+        acc *= 10
+        if (acc < Long.MIN_VALUE + digit) return null
+        acc -= digit
     }
-    return arena
+    if (negative) return acc
+    return if (acc == Long.MIN_VALUE) null else -acc
 }

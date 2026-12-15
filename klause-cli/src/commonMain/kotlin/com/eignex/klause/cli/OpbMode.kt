@@ -8,6 +8,8 @@ import com.eignex.klause.solver.objective.toLinearObjective
 import com.eignex.util.io.openTextFile
 import com.eignex.util.io.useSource
 
+internal expect fun isRegularInputFile(path: String): Boolean
+
 // The objective is always a minimization. Satisfaction emits its `v` line after the final status.
 internal object OpbMode : CliMode {
     override val names = listOf("opb", "pb", "wbo")
@@ -19,9 +21,12 @@ internal object OpbMode : CliMode {
 
         override fun load(path: String, common: CommonOptions): Solvable {
             val overrides = common.sourceOverrides(opbSemantics)
-            val parsed = openTextFile(path).useSource { Opb.parse(it) }.toProblem(
-                common.config.problemSettings(), semanticOverrides = overrides,
-            )
+            val settings = common.config.problemSettings()
+            val parsed = if (isRegularInputFile(path)) {
+                Opb.parseProblem({ openTextFile(path) }, settings, semanticOverrides = overrides)
+            } else {
+                openTextFile(path).useSource { Opb.parse(it) }.toProblem(settings, semanticOverrides = overrides)
+            }
             cliLogger(common.verbose).v {
                 "parsed ${fileName(path)}: bool=${parsed.problem.numBoolVars} factors=${parsed.problem.numFactors}"
             }
