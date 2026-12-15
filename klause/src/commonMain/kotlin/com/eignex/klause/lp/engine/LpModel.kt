@@ -881,7 +881,11 @@ internal class LpBuilder {
                 val rawRhs = row.rhsD?.let(::exactDouble) ?: BigFraction.ofLong(row.rhs)
                 var b = if (flip) rawRhs.negated() else rawRhs
                 for (k in 0 until row.size) {
-                    val value = if (row.rhsD == null) BigFraction.ofLong(row.wordAt(k)) else exactDouble(row.doubleAt(k))
+                    val value = if (row.rhsD == null) {
+                        BigFraction.ofLong(row.wordAt(k))
+                    } else {
+                        exactDouble(row.doubleAt(k))
+                    }
                     val coeff = if (flip) value.negated() else value
                     b -= coeff * exactDouble(loD[row.columnAt(k)])
                 }
