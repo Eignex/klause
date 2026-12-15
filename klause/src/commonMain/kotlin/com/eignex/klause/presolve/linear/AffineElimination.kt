@@ -11,8 +11,8 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.presolve.AffinePivotOrder
 import com.eignex.klause.presolve.ColumnRanges
 import com.eignex.klause.presolve.PassDelta
-import com.eignex.klause.presolve.PresolveOccurrenceIndex
 import com.eignex.klause.presolve.Presolve
+import com.eignex.klause.presolve.PresolveOccurrenceIndex
 import com.eignex.klause.presolve.PresolveShared
 import com.eignex.klause.presolve.RebuildStep
 import com.eignex.klause.presolve.SharedIntOccurrence

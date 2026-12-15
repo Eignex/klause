@@ -45,7 +45,9 @@ internal object Probing {
     ): PassDelta {
         replay?.clear()
         var incomplete = false
-        val observeIncomplete: (() -> Unit)? = if (replay == null) null else { { incomplete = true } }
+        val observeIncomplete: (() -> Unit)? = if (replay == null) null else {
+            { incomplete = true }
+        }
         val candidates = problem.freeBooleanProbeCandidates(maxCandidates, cancellation, observeIncomplete)
         if (candidates.isEmpty()) return PassDelta()
         var recording = replay?.takeUnless { incomplete }

@@ -179,7 +179,8 @@ internal class PresolveOccurrenceIndex(
         return readers.also(::retainBooleanReaders)
     }
 
-    fun retainedIntegerRows(liveFactors: Array<Factor>): IndexedIntegerRows? = denseInt?.retainedIntegerRows(liveFactors)
+    fun retainedIntegerRows(liveFactors: Array<Factor>): IndexedIntegerRows? =
+        denseInt?.retainedIntegerRows(liveFactors)
 
     fun retainedDenseIntegers(liveFactors: Array<Factor>, numIntVars: Int): SharedIntOccurrence? =
         denseInt?.takeIf { it.ownsLayout(liveFactors, numIntVars) }
