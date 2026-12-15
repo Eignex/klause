@@ -506,6 +506,9 @@ Optional probes and tiers stop at the next polling boundary; a
 completed failed probe keeps its deduction, while an interrupted hypothetical
 branch contributes none. Atomic work can overrun the allowance.
 
+Finite difference posting admits the extended root construction before appending
+the system. It keeps the baked model when the rebuild cannot fit the active allowance.
+
 ### Observations
 
 The effort snapshot retains work, allowance, rounds, pass calls and root work even

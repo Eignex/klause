@@ -28,6 +28,7 @@ import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class PresolvePipelineTest {
@@ -91,6 +92,45 @@ class PresolvePipelineTest {
         assertEquals(false, assertIs<PropagationResult.Implied>(outcome.problem.baked).boolValueOrNull(0))
         assertEquals(PresolveInvocationOutcome.INTERRUPTED, budget.invocations.single().outcome)
         assertTrue(budget.spent() <= budget.allowance)
+    }
+
+    @Test
+    fun `unfunded difference posting should retain the baked root without a rebuild`() {
+        val budget = PresolveBudget(10_000L)
+        val root = Problem(
+            1, 2, Array(2) { IntDomain(0, 10) },
+            listOf(
+                Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.LE, 0),
+                ReifiedLinear(0, longArrayOf(1, -1), intArrayOf(1, 0), LinearOp.LE, -1L),
+            ),
+        ).bake(budget.orSpent(ExecutionControl.Never))
+        budget.charge(budget.remaining() - 300L)
+        val config = PresolveConfig(PresolveEmphasis.OFF, mapOf(PresolvePass.POST_DIFFERENCE_SYSTEM to true))
+
+        val outcome = PresolvePipeline.run(root, null, config, false, presolveBudget = budget)
+
+        assertSame(root, outcome.problem)
+        val posting = budget.invocations.single { it.pass == PresolvePass.POST_DIFFERENCE_SYSTEM.id }
+        assertEquals(PresolveInvocationOutcome.INTERRUPTED, posting.outcome)
+        assertEquals(0L, posting.rebuildWork)
+        assertTrue(budget.spent() <= budget.allowance)
+    }
+
+    @Test
+    fun `funded difference posting should refute a guard that closes a negative cycle`() {
+        val budget = PresolveBudget(10_000L)
+        val root = Problem(
+            1, 2, Array(2) { IntDomain(0, 10) },
+            listOf(
+                Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.LE, 0),
+                ReifiedLinear(0, longArrayOf(1, -1), intArrayOf(1, 0), LinearOp.LE, -1L),
+            ),
+        ).bake(budget.orSpent(ExecutionControl.Never))
+        val config = PresolveConfig(PresolveEmphasis.OFF, mapOf(PresolvePass.POST_DIFFERENCE_SYSTEM to true))
+
+        val outcome = PresolvePipeline.run(root, null, config, false, presolveBudget = budget)
+
+        assertEquals(false, assertIs<PropagationResult.Implied>(outcome.problem.baked).boolValueOrNull(0))
     }
 
     @Test

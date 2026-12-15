@@ -409,7 +409,15 @@ object PresolvePipeline {
                 eligible = { reduced.numBoolVars > 0 && reduced.numIntVars >= 2 },
                 unchanged = { reduced },
                 output = { it },
-            ) { reduced.withDifferenceSystem() }
+            ) {
+                reduced.withDifferenceSystem(cancellation) { extra ->
+                    val admitted = presolveBudget?.admitsRootConstruction(
+                        reduced, cancellation, appendedFactor = extra,
+                    ) != false
+                    if (!admitted) cancellation.interruptPresolveInvocation()
+                    admitted
+                }
+            }
         } else {
             reduced
         }
