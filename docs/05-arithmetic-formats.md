@@ -706,9 +706,9 @@ mathematical equality or disequality.
 After ground function exposure, arrays lower through read-over-write constraints,
 index congruence and reified extensional equality. Each compared array pair carries
 an index witnessing disequality; positive equality makes its reads agree. Closure
-includes store indexes, source reads and introduced witnesses, with a separate
-index pool for each complete array sort. Inner-array witnesses therefore do not
-create outer reads merely because both arrays use the same index sort. The
+propagates store indexes, source reads and introduced witnesses across store,
+conditional and equality links between arrays. Reads of base arrays enforce
+index congruence, which pointwise store and conditional equations preserve. The
 encoding does not enumerate a bitvector address space or assume that a free sort
 is infinite. Scalar indexes and elements retain their source sorts and open bounds.
 
