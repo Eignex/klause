@@ -56,6 +56,7 @@ private class BooleanObjectiveWeights<V : Any>(
             return key is Int && get(key)?.equals(element.value) == true
         }
 
+        @Suppress("IteratorNotThrowingNoSuchElementException") // nextInt throws when the index is exhausted
         override fun iterator(): Iterator<Map.Entry<Int, V>> {
             val keys = variables.iterator()
             return object : Iterator<Map.Entry<Int, V>> {
