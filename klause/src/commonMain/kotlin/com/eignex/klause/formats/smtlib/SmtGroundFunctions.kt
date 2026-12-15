@@ -436,7 +436,8 @@ private class SmtGroundFunctionReducer(private val input: SmtReduction, private 
         }
         // A table's range follows from the source facts about its representative entries.
         val ranges = tables.keys.filterTo(HashSet()) { function ->
-            domains.hasDomain(function.declaration.result) && tables.getValue(function).representativeResultsCovered(domains)
+            domains.hasDomain(function.declaration.result) &&
+                tables.getValue(function).representativeResultsCovered(domains)
         }
         val uncovered = HashSet<Function>()
         for (application in applicationOrder) {
