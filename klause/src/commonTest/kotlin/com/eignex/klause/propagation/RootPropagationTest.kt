@@ -124,6 +124,25 @@ class RootPropagationTest {
     }
 
     @Test
+    fun `a cardinality conflict should report its transitive forcing factors`() {
+        val implied = 2_047
+        val problem = Problem(
+            numBoolVars = implied + 1,
+            numIntVars = 0,
+            intDomains = emptyArray(),
+            factors = arrayOf<Factor>(
+                Clause(intArrayOf(lit(0, true))),
+                Cardinality.exactlyOne(intArrayOf(lit(0, false), lit(implied, true))),
+                Clause(intArrayOf(lit(implied, false))),
+            ),
+        )
+
+        val result = assertIs<PropagationResult.Unsat>(problem.propagate())
+
+        assertEquals(setOf(0, 1, 2), result.conflictFactors.toSet())
+    }
+
+    @Test
     fun `an Implied result should be disjoint from input assumptions`() {
         val p = boolProblem(2, intArrayOf(lit(0, false), lit(1, true)))
         val r = implied(p.propagate(Assumptions(bools = mapOf(0 to true))))

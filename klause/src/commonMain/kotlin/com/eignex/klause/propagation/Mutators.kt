@@ -113,8 +113,8 @@ internal fun PropagationState.pinBoolImpl(v: Int, value: Boolean, antecedents: I
     if (boolAssigned.get(v)) {
         if (boolValueBits.get(v) == value) return true
         // Record [v] so the analyzer can seed a clause from the prior pin when a decision contradicts it.
-        recordConflictLevels(boolLevel[v], currentLevel)
-        seedConflictFactor(boolReason[v])
+        recordConflictLevels(boolLevelAt(v), currentLevel)
+        seedConflictFactor(boolReasonAt(v))
         seedConflictFactor(currentFactor)
         if (currentFactor < 0) lastDecisionConflictVar = v
         return false
@@ -126,13 +126,11 @@ internal fun PropagationState.pinBoolImpl(v: Int, value: Boolean, antecedents: I
     nativeBoolTruth?.set(v, (if (value) 2 else 1).toByte())
     // The undo mark owns the pin's lifetime, even when its clause cites facts from a shallower level.
     // Dating it before that mark lets an asserting backjump erase several supposedly surviving literals.
-    boolLevel[v] = maxOf(currentLevel, levelToDecisionVar.size)
+    val level = maxOf(currentLevel, levelToDecisionVar.size)
     noteLearnedUse(currentFactor)
     noteLearnedBoolReason(currentFactor, 1)
-    boolReason[v] = currentFactor
-    arithmeticLearningTrace?.pin(currentFactor, v, if (value) 1 else 0, "bool", boolLevel[v])
-
-    boolAntecedents[v] = antecedents
+    recordBoolPinMetadata(v, level, antecedents)
+    arithmeticLearningTrace?.pin(currentFactor, v, if (value) 1 else 0, "bool", level)
     boolPinOrder.add(v)
     bumpObjectiveBoolBound(v, value)
     // The native-SAT lane sweeps the pin trail directly and never drains dirtyBools; skipping the
