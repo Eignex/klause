@@ -5,6 +5,7 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
 
 internal interface RootWorkMeter : WorkMeter {
+    fun admitsNativeConstruction(problem: Problem, token: ExecutionControl): Boolean = true
     fun construction(entries: Long)
     fun propagation(units: Long)
 }
