@@ -50,8 +50,15 @@ internal object OpbDecoder {
         document: OpbDocument,
         settings: ProblemSettings = KlauseConfig.current.problemSettings(),
         semantics: EffectiveSourceSemantics = opbSemantics.resolve(),
+    ): OpbProblem = decode(document.numDeclaredVars, document.statements.iterator(), settings, semantics)
+
+    fun decode(
+        numDeclaredVars: Int,
+        statements: Iterator<OpbStatement>,
+        settings: ProblemSettings,
+        semantics: EffectiveSourceSemantics,
     ): OpbProblem {
-        val builder = Builder(document.numDeclaredVars, settings, semantics)
+        val builder = Builder(numDeclaredVars, settings, semantics)
         val objectiveWeights = HashMap<Int, BigInt>()
         var objectiveConstant = BIG_ZERO
         var hasObjective = false
@@ -59,18 +66,12 @@ internal object OpbDecoder {
         val softCosts = LongArrayList()
         val softViolations = IntArrayList()
 
-        for (statement in document.statements) {
+        for (statement in statements) {
             when (statement) {
                 is OpbStatement.Objective -> {
                     hasObjective = true
-                    for (term in statement.terms) {
-                        addObjectiveTerm(
-                            objectiveWeights,
-                            term.coefficient,
-                            builder.literalFor(term),
-                        ) {
-                            objectiveConstant += it
-                        }
+                    builder.forEachTerm(statement.terms) { coefficient, literal ->
+                        addObjectiveTerm(objectiveWeights, coefficient, literal) { objectiveConstant += it }
                     }
                 }
 
@@ -130,17 +131,34 @@ internal object OpbDecoder {
         } else {
             null
         }
-        return OpbProblem(builder.build(), objective, builder.boolFolds, document.numDeclaredVars)
+        return OpbProblem(builder.build(), objective, builder.boolFolds, numDeclaredVars)
     }
 
     private fun lowerRelation(builder: Builder, relation: OpbRelation): Relation {
-        val weights = ArrayList<BigInt>(relation.terms.size)
-        val literals = IntArrayList()
-        for (term in relation.terms) {
-            weights += term.coefficient
-            literals.add(builder.literalFor(term))
+        val terms = relation.terms
+        val literals = IntArray(terms.size)
+        val weights = if (terms is OpbTerms) {
+            Array(terms.size) { index ->
+                literals[index] = builder.literalFor(terms, index)
+                terms.coefficient(index)
+            }
+        } else {
+            val iterator = terms.iterator()
+            Array(terms.size) { index ->
+                val term = iterator.next()
+                literals[index] = builder.literalFor(term.literals)
+                term.coefficient
+            }
         }
-        return Relation(weights.toTypedArray(), literals.toIntArray(), relation.op, relation.bound)
+        return Relation(weights, literals, relation.op, relation.bound)
+    }
+
+    private inline fun Builder.forEachTerm(terms: List<OpbTerm>, visit: (BigInt, Int) -> Unit) {
+        if (terms is OpbTerms) {
+            for (index in terms.indices) visit(terms.coefficient(index), literalFor(terms, index))
+        } else {
+            for (term in terms) visit(term.coefficient, literalFor(term.literals))
+        }
     }
 
     private class Relation(val weights: Array<BigInt>, val literals: IntArray, val op: PbOp, val bound: BigInt)
@@ -171,9 +189,12 @@ internal object OpbDecoder {
 
         override fun newBool(): Int = problemBuilder.newBool()
 
-        fun literalFor(term: OpbTerm): Int {
-            if (term.literals.size == 1) return term.literals[0]
-            val key = term.literals.sorted()
+        fun literalFor(terms: OpbTerms, index: Int): Int =
+            terms.product(index)?.let { literalFor(it) } ?: terms.literal(index)
+
+        fun literalFor(literals: IntArray): Int {
+            if (literals.size == 1) return literals[0]
+            val key = literals.sorted()
             return productCache.getOrPut(key) {
                 val indicator = tseitinAnd(key)
                 boolFolds += BoolFoldDefinition(
