@@ -411,7 +411,7 @@ object PresolvePipeline {
                 output = { it },
             ) {
                 reduced.withDifferenceSystem(cancellation) { extra ->
-                    val admitted = presolveBudget?.admitsRootConstruction(
+                    val admitted = cancellation.presolveBudget()?.admitsRootConstruction(
                         reduced, cancellation, appendedFactor = extra,
                     ) != false
                     if (!admitted) cancellation.interruptPresolveInvocation()
