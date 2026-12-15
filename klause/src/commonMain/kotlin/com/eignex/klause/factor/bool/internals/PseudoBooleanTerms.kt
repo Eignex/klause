@@ -48,7 +48,7 @@ internal class PseudoBooleanTerms(
         val mapped = mapping.lits(sourceLiterals)
         return when (sourceConstants) {
             is IntegerConstants -> {
-                val sourceWeights = cachedWeights?.takeIf { sourceLiterals === literals } ?: sourceConstants.coeffs
+                val sourceWeights = if (sourceLiterals === literals) weights else sourceConstants.coeffs
                 coalescePbTerms(mapped, sourceWeights, sourceConstants.bound)
             }
 
