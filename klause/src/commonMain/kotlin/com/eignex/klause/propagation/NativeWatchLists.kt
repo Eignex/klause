@@ -11,7 +11,11 @@ internal class NativeWatchLists(factors: Array<out Factor>, val literalCount: In
     private val starts = IntArray(literalCount + 1)
     private val sizes = IntArray(literalCount)
     private val initial: Array<LongArray>
-    private val tails = arrayOfNulls<NativeWatchEntries>(literalCount)
+    private val tailPages = arrayOfNulls<Array<NativeWatchEntries?>>(
+        ((literalCount.toLong() + TAIL_MASK) ushr TAIL_SHIFT).toInt(),
+    ).also { pages ->
+        if (pages.size == 1) pages[0] = arrayOfNulls(literalCount)
+    }
     val populatedLiterals: Int
     val initialPostings: Long get() = starts[literalCount].toUInt().toLong()
 
@@ -71,25 +75,46 @@ internal class NativeWatchLists(factors: Array<out Factor>, val literalCount: In
         sizes[lit] = if (size == 0) 0 else size or (sizes[lit] and Int.MIN_VALUE)
     }
 
-    fun retirementEpoch(lit: Int): Int = tails[lit]?.retirementEpoch ?: 0
+    private fun tail(lit: Int): NativeWatchEntries? =
+        tailPages[lit ushr TAIL_SHIFT]?.get(lit and TAIL_MASK)
+
+    private fun installTail(lit: Int, tail: NativeWatchEntries): Long {
+        val pageIndex = lit ushr TAIL_SHIFT
+        val present = tailPages[pageIndex]
+        if (present != null) {
+            present[lit and TAIL_MASK] = tail
+            return 1L
+        }
+        val count = minOf(TAIL_SIZE, literalCount - (pageIndex shl TAIL_SHIFT))
+        val page = arrayOfNulls<NativeWatchEntries>(count)
+        page[lit and TAIL_MASK] = tail
+        tailPages[pageIndex] = page
+        return count + 5L
+    }
+
+    private fun clearTail(lit: Int) {
+        tailPages[lit ushr TAIL_SHIFT]?.set(lit and TAIL_MASK, null)
+    }
+
+    fun retirementEpoch(lit: Int): Int = tail(lit)?.retirementEpoch ?: 0
 
     // A list can hold learned rows only if appending one has installed its sidecar.
     fun setRetirementEpoch(lit: Int, epoch: Int) {
-        tails[lit]?.retirementEpoch = epoch
+        tail(lit)?.retirementEpoch = epoch
     }
 
     operator fun get(lit: Int, index: Int): Long {
         val capacity = capacity(lit)
-        return if (index < capacity) initialAt(starts[lit] + index) else checkNotNull(tails[lit])[index - capacity]
+        return if (index < capacity) initialAt(starts[lit] + index) else checkNotNull(tail(lit))[index - capacity]
     }
 
     fun prefixWriteWork(lit: Int, index: Int): Long =
-        if (index < capacity(lit) && tails[lit] != null) 4L else 0L
+        if (index < capacity(lit) && tail(lit) != null) 4L else 0L
 
     operator fun set(lit: Int, index: Int, entry: Long) {
         val offset = starts[lit] + index
         if (index < capacity(lit)) {
-            val tail = tails[lit]
+            val tail = tail(lit)
             if (tail != null) {
                 if (isLearned(initialAt(offset))) tail.learnedPrefixSize--
                 if (isLearned(entry)) tail.learnedPrefixSize++
@@ -104,7 +129,7 @@ internal class NativeWatchLists(factors: Array<out Factor>, val literalCount: In
     private fun writePosting(lit: Int, index: Int, entry: Long) {
         val capacity = capacity(lit)
         if (index < capacity) setInitial(starts[lit] + index, entry)
-        else checkNotNull(tails[lit])[index - capacity] = entry
+        else checkNotNull(tail(lit))[index - capacity] = entry
     }
 
     private fun isLearned(entry: Long): Boolean = entry.toInt() >= baseCount
@@ -113,11 +138,10 @@ internal class NativeWatchLists(factors: Array<out Factor>, val literalCount: In
         val index = size(lit)
         val capacity = capacity(lit)
         var work = 0L
-        var tail = tails[lit]
+        var tail = tail(lit)
         if (tail == null && (index >= capacity || isLearned(entry))) {
             tail = NativeWatchEntries(capacity)
-            tails[lit] = tail
-            work++
+            work += installTail(lit, tail)
         }
         if (index < capacity) {
             setInitial(starts[lit] + index, entry)
@@ -132,7 +156,7 @@ internal class NativeWatchLists(factors: Array<out Factor>, val literalCount: In
     }
 
     fun removalWork(lit: Int): Long {
-        val tail = tails[lit] ?: return 1L
+        val tail = tail(lit) ?: return 1L
         val capacity = capacity(lit)
         if (capacity == 0) return tail.removalWork
         return if (size(lit) > capacity) tail.removalWork + 2L else 4L
@@ -141,25 +165,25 @@ internal class NativeWatchLists(factors: Array<out Factor>, val literalCount: In
     fun removeLast(lit: Int) {
         val size = size(lit)
         val capacity = capacity(lit)
-        val tail = tails[lit]
+        val tail = tail(lit)
         if (tail != null) {
             if (size > capacity) tail.removeLast()
             else releasePrefix(lit, tail, size - 1, size)
             if (capacity != 0) releaseEmptyTail(lit, tail)
         }
-        if (size == 1) tails[lit] = null
+        if (size == 1) clearTail(lit)
         resize(lit, size - 1)
     }
 
     fun truncationWork(lit: Int, count: Int): Long {
-        val tail = tails[lit] ?: return 1L
+        val tail = tail(lit) ?: return 1L
         val capacity = capacity(lit)
         val prefixRemoved = (minOf(size(lit), capacity) - count).coerceAtLeast(0)
         return tail.truncationWork(maxOf(0, count - capacity)) + prefixRemoved * 2L + 2L
     }
 
     fun truncateTo(lit: Int, count: Int) {
-        val tail = tails[lit]
+        val tail = tail(lit)
         if (tail != null) {
             val capacity = capacity(lit)
             tail.truncateTo(maxOf(0, count - capacity))
@@ -175,13 +199,13 @@ internal class NativeWatchLists(factors: Array<out Factor>, val literalCount: In
     }
 
     private fun releaseEmptyTail(lit: Int, tail: NativeWatchEntries) {
-        if (tail.size == 0 && tail.learnedPrefixSize == 0) tails[lit] = null
+        if (tail.size == 0 && tail.learnedPrefixSize == 0) clearTail(lit)
     }
 
     fun prepareReclamationStorage(budget: ReclamationPreparation) {
         for (lit in 0 until literalCount) {
             budget.visit()
-            val tail = tails[lit]
+            val tail = tail(lit)
             val bytes = capacity(lit).toLong() * Long.SIZE_BYTES + (tail?.primitiveBytes ?: 0L)
             val refs = tail?.referenceSlots ?: 0L
             if (bytes != 0L) budget.atomic(bytes + refs, bytes + refs * Long.SIZE_BYTES)
@@ -192,12 +216,15 @@ internal class NativeWatchLists(factors: Array<out Factor>, val literalCount: In
         var bytes = (starts.size.toLong() + sizes.size) * Int.SIZE_BYTES + initialPostings * Long.SIZE_BYTES
         sample.ownedPool(this, bytes, bytes)
         sample.ownedReferences(initial, initial.size.toLong(), true)
-        sample.ownedReferences(tails, tails.size.toLong(), true)
+        sample.ownedReferences(tailPages, tailPages.size.toLong(), true)
         var postings = 0L
-        for (lit in tails.indices) {
+        for (lit in 0 until literalCount) {
             sample.step()
             postings += size(lit)
-            val tail = tails[lit] ?: continue
+            val page = tailPages[lit ushr TAIL_SHIFT] ?: continue
+            val offset = lit and TAIL_MASK
+            if (offset == 0) sample.ownedReferences(page, page.size.toLong(), true)
+            val tail = page[offset] ?: continue
             bytes += tail.sharingMemory(sample, prefixProtected(lit, tail, sample, protected), protected)
         }
         sample.record(mapOf("sessionWatchEntries" to postings))
@@ -220,6 +247,9 @@ internal class NativeWatchLists(factors: Array<out Factor>, val literalCount: In
     }
 
     private companion object {
+        const val TAIL_SHIFT = 6
+        const val TAIL_SIZE = 1 shl TAIL_SHIFT
+        const val TAIL_MASK = TAIL_SIZE - 1
         const val POSTING_SHIFT = 15
         const val POSTING_SIZE = 1 shl POSTING_SHIFT
         const val POSTING_MASK = POSTING_SIZE - 1

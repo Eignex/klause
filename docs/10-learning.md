@@ -218,8 +218,7 @@ authorize a byte-limit decision.
 
 The opt-in `learned-memory-bytes` soft limit reads that deduplicated ownership:
 native and general clauses, arithmetic rows, private index capacity, copied reasons,
-pending attachments and retained inprocessing buffers, with source arenas shared by
-workers counted once per observation. Its protected floor covers permanent
+pending attachments and retained inprocessing buffers. Its protected floor covers permanent
 assertions, live and saved reasons, pending first assertions and interrupted root
 publication, together with the metadata, reference containers and postings those
 rows need. The floor is conservative, not a minimum compacted representation.
@@ -272,7 +271,7 @@ propagation projection is eligible, and a custom clause projection makes it
 ineligible. Native SAT reads the problem's immutable clause literals in source order
 and uses the model's factor indices as clause handles. Workers own their watch state.
 The initial postings occupy packed ranges indexed by literal, with paged overflow for
-watch moves and learning. Base watch positions use one byte per clause for short rows
+watch moves and learning. Overflow reference pages are seated on first use. Base watch positions use one byte per clause for short rows
 and a compact wide-position table for longer rows. Satisfaction traversals count constructed
 sessions by their actual propagation backend; a constructed session alone establishes
 neither search work nor source completion.
@@ -280,7 +279,8 @@ neither search work nor source completion.
 Propagation is two-watched-literal unit propagation over a trail pointer, without
 per-factor dispatch or integer order literals, reading a per-session truth byte per
 variable; a satisfied blocker settles a posting before its clause is read. The lane
-shares the general trail, pins, antecedents and conflict analyzer. Learned clauses
+shares the general trail, pins, antecedents and conflict analyzer. It wakes directly
+from the pin trail and tracks decision pins in a byte column. Learned clauses
 own copied literal arrays in bounded reference pages, with a replacement-scan cursor
 per clause. Reductions compact handle and reference columns without copying surviving
 literal arrays, and empty pages release their arrays without changing live handles.

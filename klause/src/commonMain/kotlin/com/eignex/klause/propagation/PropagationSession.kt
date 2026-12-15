@@ -216,7 +216,11 @@ class PropagationSession private constructor(
 
     // Decision pins only, primitive-encoded so a push is allocation- and boxing-free; implied facts are read from
     // [state]. [trail] entries are `v` (bool) or `numBoolVars + v` (int).
-    private val boolPinned: IntArray = preparedBuffers?.boolPinned ?: (IntArray(problem.numBoolVars) { -1 })
+    private val nativeBoolPins =
+        if (preparedBuffers == null && state.nativeEngine != null) ByteArray(problem.numBoolVars) else null
+    private val boolPinned = preparedBuffers?.boolPinned
+        ?: if (nativeBoolPins == null) IntArray(problem.numBoolVars) { -1 } else null
+
     private val intPinnedSet: BooleanArray = preparedBuffers?.intPinnedSet ?: (BooleanArray(problem.numIntVars))
     private val intPinnedVal: LongArray = preparedBuffers?.intPinnedVal ?: (LongArray(problem.numIntVars))
     private val intPinnedLevel: IntArray = IntArray(problem.numIntVars)
@@ -224,6 +228,17 @@ class PropagationSession private constructor(
     private var seededRestrictions: DeducedRestrictions = DeducedRestrictions.None
     private var scopedLearnedAssertion = false
     private var assertionRevision = 0L
+
+    private fun decisionBoolPin(variable: Int): Int {
+        val native = nativeBoolPins
+        return if (native != null) native[variable].toInt() - 1 else checkNotNull(boolPinned)[variable]
+    }
+
+    private fun setDecisionBoolPin(variable: Int, value: Int) {
+        val native = nativeBoolPins
+        if (native != null) native[variable] = (value + 1).toByte()
+        else checkNotNull(boolPinned)[variable] = value
+    }
 
     private fun recordScopedAssertion() {
         scopedLearnedAssertion = true
@@ -596,7 +611,7 @@ class PropagationSession private constructor(
 
     private fun preparePin(boolean: Boolean, v: Int, value: Long): Sequence<PropagationResult?> = sequence {
         val alreadyPinned = if (boolean) {
-            boolPinned[v] == if (value != 0L) 1 else 0
+            decisionBoolPin(v) == if (value != 0L) 1 else 0
         } else {
             intPinnedSet[v] && intPinnedVal[v] == value
         }
@@ -623,7 +638,7 @@ class PropagationSession private constructor(
             if (state.rootFixpointPending) yield(null)
         } while (state.rootFixpointPending)
         if (boolean) {
-            boolPinned[v] = if (value != 0L) 1 else 0
+            setDecisionBoolPin(v, if (value != 0L) 1 else 0)
             trail.add(encBool(v))
         } else {
             intPinnedSet[v] = true
@@ -862,7 +877,7 @@ class PropagationSession private constructor(
         while (keep < trail.size) {
             val e = trail[keep]
             val agrees = if (trailIsBool(e)) {
-                desired.boolValueOrNull(e) == (boolPinned[e] == 1)
+                desired.boolValueOrNull(e) == (decisionBoolPin(e) == 1)
             } else {
                 val iv = e - problem.numBoolVars
                 intPinnedSet[iv] && intPinnedLevel[iv] == keep + 1 && desired.intValueOrNull(iv) == intPinnedVal[iv]
@@ -877,7 +892,7 @@ class PropagationSession private constructor(
         val bk = desired.boolKeys
         val bv = desired.boolValues
         for (i in bk.indices) {
-            if (boolPinned[bk[i]] != -1) continue
+            if (decisionBoolPin(bk[i]) != -1) continue
             if (stopReseeding(pauseBetweenPins)) return PropagationResult.Implied.EMPTY
             val r = pushBool(bk[i], bv[i])
             if (r is PropagationResult.Unsat) return r
@@ -919,7 +934,7 @@ class PropagationSession private constructor(
         for (i in 0 until trail.size) {
             val e = trail[i]
             if (trailIsBool(e)) {
-                boolPinned[e] = -1
+                setDecisionBoolPin(e, -1)
             } else {
                 val variable = e - problem.numBoolVars
                 intPinnedSet[variable] = false
@@ -1794,7 +1809,7 @@ class PropagationSession private constructor(
 
     private fun pushBool(v: Int, value: Boolean, reportImplied: Boolean = true): PropagationResult {
         val want = if (value) 1 else 0
-        if (boolPinned[v] == want) return PropagationResult.Implied.EMPTY
+        if (decisionBoolPin(v) == want) return PropagationResult.Implied.EMPTY
         val base = state.undoTop
         val pinned = applyDecision { state.pinBoolAsDecision(v, value) }
         if (pinned == false) return revertAndUnsat(state.conflictLevels ?: emptyIntArray())
@@ -1802,7 +1817,7 @@ class PropagationSession private constructor(
             state.runToFixpoint(allFactors = false, cancellation = cancellation)
         }
         if (conflict != null) return revertAndUnsat(conflict)
-        boolPinned[v] = want
+        setDecisionBoolPin(v, want)
         trail.add(encBool(v))
         levelPush(state.mark())
         return if (reportImplied) impliedSince(base) else PropagationResult.Implied.EMPTY
@@ -1893,7 +1908,7 @@ class PropagationSession private constructor(
             val e = trail[trail.size - 1]
             trail.removeAtSwap(trail.size - 1)
             if (trailIsBool(e)) {
-                boolPinned[e] = -1
+                setDecisionBoolPin(e, -1)
             } else {
                 val variable = e - problem.numBoolVars
                 if (intPinnedLevel[variable] > level) {
@@ -1922,7 +1937,7 @@ class PropagationSession private constructor(
     /** Pop until `v` of [kind] is no longer pinned. No-op if `v` is already unpinned. */
     fun popUntilUnpinned(kind: VarKind, v: Int) {
         val pinned = when (kind) {
-            VarKind.Bool -> boolPinned[v] != -1
+            VarKind.Bool -> decisionBoolPin(v) != -1
             VarKind.Int -> intPinnedSet[v]
         }
         if (!pinned) return
@@ -1942,7 +1957,7 @@ class PropagationSession private constructor(
         for (i in 0 until trail.size) {
             val e = trail[i]
             if (trailIsBool(e)) {
-                bools[e] = boolPinned[e] == 1
+                bools[e] = decisionBoolPin(e) == 1
             } else {
                 val iv = e - problem.numBoolVars
                 if (intPinnedSet[iv] && intPinnedLevel[iv] == i + 1) ints[iv] = intPinnedVal[iv]
@@ -1964,7 +1979,7 @@ class PropagationSession private constructor(
         val bVals = ArrayList<Boolean>()
         for (v in 0 until problem.numBoolVars) {
             val b = state.boolValues[v] ?: continue
-            if (boolPinned[v] != -1) continue
+            if (decisionBoolPin(v) != -1) continue
             bKeys.add(v)
             bVals.add(b)
         }
@@ -2013,7 +2028,7 @@ class PropagationSession private constructor(
             for (v in sorted) {
                 if (v == prev) continue
                 prev = v
-                if (boolPinned[v] != -1) continue // decision var — excluded from implied
+                if (decisionBoolPin(v) != -1) continue // decision var — excluded from implied
                 val b = state.boolValues[v] ?: continue // must be determined
                 bKeys.add(v)
                 bVals.add(b)
