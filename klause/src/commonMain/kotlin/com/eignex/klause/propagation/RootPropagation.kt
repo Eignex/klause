@@ -15,13 +15,12 @@ internal fun runRootPropagation(
     assumptions: Assumptions,
     cancellation: ExecutionControl,
     skipExpensiveBake: Boolean,
-): PropagationResult? {
-    return when (val capture = captureRootPropagation(problem, assumptions, cancellation, skipExpensiveBake)) {
+): PropagationResult? =
+    when (val capture = captureRootPropagation(problem, assumptions, cancellation, skipExpensiveBake)) {
         null -> null
         is RootPropagationCapture.Conflict -> capture.result
         is RootPropagationCapture.Deductions -> capture.export(assumptions)
     }
-}
 
 private fun captureRootPropagation(
     problem: Problem,
