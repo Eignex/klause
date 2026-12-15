@@ -739,6 +739,29 @@ class LpExactContinuationTest {
     }
 
     @Test
+    fun `a retained tableau should explain an incompatible new bound from the current scope`() {
+        val source = assertNotNull(LpBuilder().apply {
+            addVar(0L, 10L)
+            addVar(0L, 10L)
+            addRow(intArrayOf(0, 1), longArrayOf(1L, 1L), Relation.EQ, 1L)
+        }.build(Sense.MINIMIZE).authoritativeModel())
+        val trail = LpBoundTrail(source)
+        val basis = Basis(intArrayOf(2), arrayOf(VarStatus.AT_LOWER, VarStatus.AT_LOWER, VarStatus.BASIC))
+        val cache = LpExactContinuationCache()
+        assertNotNull(continueExactLp(assertNotNull(trail.state.toWorkingModel()), basis, cache).witness)
+        assertTrue(trail.push())
+        assertTrue(trail.assertBound(0, false, ExactLpSide(ExactLpNumber.of(2L)), 11L))
+
+        val proof = assertNotNull(continueRetainedExactLp(
+            trail.state, cache, ExecutionControl.Never, ExactContinuationLimits(), fullEffort = false,
+        ))
+        val support = assertNotNull(proof.support)
+
+        assertEquals(trail.state, support.state)
+        assertEquals(listOf(11L), support.sides.mapNotNull { it.witness?.takeIf { witness -> witness >= 0L } })
+    }
+
+    @Test
     fun `a cancelled bound update should allow a current source retry`() {
         for (arbitrary in listOf(false, true)) {
             val source = assertNotNull(LpBuilder().apply { addVar(0L, 10L) }
