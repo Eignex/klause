@@ -216,6 +216,27 @@ class SmtGroundFunctionsTest : RuntimeInitializedTest() {
     }
 
     @Test
+    fun `finite function lookups keep integer bounds closed`() {
+        val parsed = SmtLib.parse("""
+            (declare-sort U 0)
+            (declare-const a U)
+            (declare-const b U)
+            (declare-const x U)
+            (declare-const y U)
+            (declare-fun f (U U) U)
+            (assert (distinct a b))
+            (assert (and (= (f a a) a) (= (f a b) b) (= (f b a) b) (= (f b b) a)))
+            (assert (or (= x a) (= x b)))
+            (assert (or (= y a) (= y b)))
+            (assert (= (f x y) b))
+        """.trimIndent())
+
+        val bounds = parsed.model.intBounds
+
+        assertTrue((0 until bounds.size).all { bounds.hasLower(it) && bounds.hasUpper(it) })
+    }
+
+    @Test
     fun `finite function table reduction finishes within source work allowance`() {
         val source = buildString {
             appendLine("(declare-sort U 0) (declare-const a U) (declare-const b U) (declare-fun f (U U) U)")
