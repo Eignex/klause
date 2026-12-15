@@ -40,6 +40,20 @@ class SolveMetricTest {
     }
 
     @Test
+    fun `a source load failure should retain the catalog objective kind`() {
+        val source = ProblemRef("simple", Format.AMPL_NL, corpus("nl/simple.nl"), Category.OPTIMIZATION, Expected.Sat)
+        val invocation = SolverInvocation.Result(
+            null, null, null, proven = false, stats = emptyMap(), stdout = SolverOutput.Text(""), command = "cli",
+        )
+
+        val (record, _) = SolveMetric.solve(ResolvedProblem(source, lazy { error("the CLI owns source parsing") }),
+            SolverInvocation.Settings(), Budget(), "now", "fixture", installedBuild = { null },
+            invoke = { _, _, _, _ -> throw SolverInvocation.Failure(invocation, "invalid NL input") })
+
+        assertEquals("optimize", record.kind)
+    }
+
+    @Test
     fun `an unreadable stdout spool leaves the reported incumbent intact`() {
         val directory = Files.createTempDirectory("solve-stdout-").toFile()
         try {

@@ -1,5 +1,6 @@
 package com.eignex.klause.bench.metric
 
+import com.eignex.klause.bench.catalog.Category
 import com.eignex.klause.bench.catalog.Format
 import com.eignex.klause.bench.catalog.ProblemRef
 import com.eignex.klause.bench.profile.SourcePreparationCapture
@@ -13,6 +14,7 @@ import com.eignex.klause.bench.runner.MiniZincIdentityFailure
 import com.eignex.klause.bench.runner.MiniZincRunner
 import com.eignex.klause.bench.runner.ResolvedProblem
 import com.eignex.klause.bench.runner.Runners
+import com.eignex.klause.bench.runner.SourceCliRunner
 import com.eignex.klause.bench.source.ProblemKind
 import com.eignex.klause.formats.flatzinc.UnsupportedFlatZincException
 import com.eignex.klause.formats.smtlib.UnsupportedSmtException
@@ -228,7 +230,8 @@ internal object SolveMetric {
         val optimize = timings.measure("harnessObjectiveMs") {
             SourcePreparationCapture.measure("model-objective") { entry.optimizes }
         }
-        val kind = if (optimize) "optimize" else "satisfy"
+        val catalogObjective = SourceCliRunner.supports(entry.ref) && entry.ref.category == Category.OPTIMIZATION
+        val kind = if (optimize || catalogObjective) "optimize" else "satisfy"
         var sourceHashes: Map<String, String> = emptyMap()
         var provenance: BuildProvenance? = null
         var compiler: MiniZincCompilerIdentity? = null
@@ -346,8 +349,7 @@ internal object SolveMetric {
         sha: String?,
         r: SolverInvocation.Result,
     ): SolveRecord {
-        val sourceSense = r.stats["sourceObjectiveSense"]
-            .takeIf { entry.ref.format == Format.LP || entry.ref.format == Format.AMPL_NL }
+        val sourceSense = r.stats["sourceObjectiveSense"].takeIf { SourceCliRunner.supports(entry.ref) }
         val maximize = when (sourceSense) {
             "MAXIMIZE" -> true
             "MINIMIZE", "SATISFY" -> false
