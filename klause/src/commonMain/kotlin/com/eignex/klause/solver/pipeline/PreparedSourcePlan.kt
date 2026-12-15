@@ -75,26 +75,24 @@ class ExecutionComponentDescriptor internal constructor(
     ),
     participatingFactorIndices: List<Int> = factorIndices,
 ) {
-    private val factors = factorIndices.toList()
-    private val participatingFactors = participatingFactorIndices.toList()
-    private val integers = integerCoordinates.toList()
-    private val reals = realCoordinates.toList()
-    private val booleans = booleanCoordinates.toList()
-
     /** Canonical Boolean coordinates owned by this component. */
-    val booleanCoordinates: List<Int> get() = booleans.toList()
+    val booleanCoordinates: List<Int> = ComponentIndices.snapshot(booleanCoordinates)
 
     /** Canonical source factor indices enforced by this component. */
-    val factorIndices: List<Int> get() = factors.toList()
+    val factorIndices: List<Int> = ComponentIndices.snapshot(factorIndices)
 
     /** Factors consumed by this participant; a factor can participate in several components. */
-    val participatingFactorIndices: List<Int> get() = participatingFactors.toList()
+    val participatingFactorIndices: List<Int> = if (participatingFactorIndices === factorIndices) {
+        this.factorIndices
+    } else {
+        ComponentIndices.snapshot(participatingFactorIndices)
+    }
 
     /** Canonical integer coordinates owned by this component. */
-    val integerCoordinates: List<Int> get() = integers.toList()
+    val integerCoordinates: List<Int> = ComponentIndices.snapshot(integerCoordinates)
 
     /** Canonical continuous coordinates, including private completion auxiliaries. */
-    val realCoordinates: List<Int> get() = reals.toList()
+    val realCoordinates: List<Int> = ComponentIndices.snapshot(realCoordinates)
 }
 
 /** Why preparation cannot construct the required source completion. */
@@ -137,8 +135,8 @@ class PreparedSourcePlan private constructor(
         sourceRealCount: Int,
         objective: LinearObjective? = null,
         maximize: Boolean = false,
-        integerCoordinates: List<Int> = (0 until sourceIntCount).toList(),
-        realCoordinates: List<Int> = (0 until sourceRealCount).toList(),
+        integerCoordinates: List<Int> = ComponentIndices.range(sourceIntCount),
+        realCoordinates: List<Int> = ComponentIndices.range(sourceRealCount),
         operations: Set<ExecutionOperation> = sourceOperations,
         factorProjections: PreparedFactorProjections? = execution.componentPlan?.factorProjections
             ?: execution.model?.let { FactorProjectionProviders.Default.prepare(it) },
@@ -442,10 +440,10 @@ internal fun Problem.prepareExecutionPlan(
                 ExecutionComponentDescriptor(
                     "interrupted-preparation",
                     ComponentResponsibility.UNPLACED,
-                    factors.indices.toList(),
-                    (0 until numIntVars).toList(),
-                    (0 until numRealVars).toList(),
-                    (0 until numBoolVars).toList(),
+                    ComponentIndices.range(numFactors),
+                    ComponentIndices.range(numIntVars),
+                    ComponentIndices.range(numRealVars),
+                    ComponentIndices.range(numBoolVars),
                     unavailableContract(
                         ExecutionDeclineCause.PREPARATION,
                         "interrupted-preparation",
@@ -486,9 +484,9 @@ internal fun Problem.preparedWithComponents(
     maximize: Boolean = false,
 ): PreparedSourcePlan {
     ownership.requireSource(this)
-    val finiteFactors = factors.indices.filter { ownership.factorOwner(it) == FactorOwner.CP }
-    val sharedFactors = factors.indices.filter { ownership.factorOwner(it) == FactorOwner.SHARED }
-    val theoryFactors = factors.indices.filter { ownership.factorOwner(it) == FactorOwner.THEORY }
+    val finiteFactors = ComponentIndices.select(numFactors) { ownership.factorOwner(it) == FactorOwner.CP }
+    val sharedFactors = ComponentIndices.select(numFactors) { ownership.factorOwner(it) == FactorOwner.SHARED }
+    val theoryFactors = ComponentIndices.select(numFactors) { ownership.factorOwner(it) == FactorOwner.THEORY }
     val finiteIntegers = ownership.cpIntVars.toList()
     val completion = when (ownership.theoryPipeline) {
         ProblemPipeline.EXACT_LRA -> checkedCompletionContract(ProcedureCompleteness.DECISION)
@@ -510,7 +508,7 @@ internal fun Problem.preparedWithComponents(
     val completionNeeded = ownership.hasTheoryComponent || numRealVars != 0
     val completeSource = !completionNeeded || completion.support(ExecutionStrategy.COMPLETE).runnable
     val finite = finiteComponentContract(
-        finiteFactors + sharedFactors,
+        sequenceOf(finiteFactors, sharedFactors).flatten().asIterable(),
         finiteIntegers,
         ownership,
         completeSource,
@@ -532,7 +530,7 @@ internal fun Problem.preparedWithComponents(
             sharedFactors,
             emptyList(),
             emptyList(),
-            (0 until numBoolVars).toList(),
+            ComponentIndices.range(numBoolVars),
             checkedCompletionContract(ProcedureCompleteness.DECISION),
         ),
         ExecutionComponentDescriptor(
@@ -540,7 +538,7 @@ internal fun Problem.preparedWithComponents(
             ComponentResponsibility.COMPLETION,
             theoryFactors,
             ownership.theoryIntVars.toList(),
-            (0 until numRealVars).toList(),
+            ComponentIndices.range(numRealVars),
             execution = completion,
             participatingFactorIndices = ownership.encodedFactorIndices,
         ),
