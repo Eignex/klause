@@ -133,17 +133,21 @@ internal class NativeWatchLists(factors: Array<out Factor>, val literalCount: In
 
     fun removalWork(lit: Int): Long {
         val tail = tails[lit] ?: return 1L
-        return if (size(lit) > capacity(lit)) tail.removalWork + 2L else 4L
+        val capacity = capacity(lit)
+        if (capacity == 0) return tail.removalWork
+        return if (size(lit) > capacity) tail.removalWork + 2L else 4L
     }
 
     fun removeLast(lit: Int) {
         val size = size(lit)
+        val capacity = capacity(lit)
         val tail = tails[lit]
         if (tail != null) {
-            if (size > capacity(lit)) tail.removeLast()
+            if (size > capacity) tail.removeLast()
             else releasePrefix(lit, tail, size - 1, size)
-            releaseEmptyTail(lit, tail)
+            if (capacity != 0) releaseEmptyTail(lit, tail)
         }
+        if (size == 1) tails[lit] = null
         resize(lit, size - 1)
     }
 

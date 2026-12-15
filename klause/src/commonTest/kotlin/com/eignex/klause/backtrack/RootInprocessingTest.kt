@@ -86,25 +86,29 @@ class RootInprocessingTest {
     @Test
     fun `a complete source neighborhood should skip unaffected source clauses`() {
         for (native in listOf(false, true)) {
-            val source = Problem(4, 0, emptyArray(), Array<Factor>(130) { index ->
-                Clause(when (index) {
-                    0 -> intArrayOf(1)
-                    129 -> intArrayOf(0, 2, 4)
-                    else -> intArrayOf(4, 6)
-                })
-            }).bake()
-            val projection = PropagationProblem.preparation(source).asSequence().filterNotNull().last()
-            val session = PropagationSession(projection, nativeSat = native)
-            val work = session.work
-            val stats = SearchStatsSink()
+            val chargedWork = listOf(128, 256).map { unaffected ->
+                val source = Problem(4, 0, emptyArray(), Array<Factor>(unaffected + 2) { index ->
+                    Clause(when (index) {
+                        0 -> intArrayOf(1)
+                        unaffected + 1 -> intArrayOf(0, 2, 4)
+                        else -> intArrayOf(4, 6)
+                    })
+                }).bake()
+                val projection = PropagationProblem.preparation(source).asSequence().filterNotNull().last()
+                val session = PropagationSession(projection, nativeSat = native)
+                val work = session.work
+                val stats = SearchStatsSink()
 
-            RootSimplificationPass().run(session, BacktrackParams(), stats)
-            val partners = ArrayList<Int>()
-            session.explanationState.forEachBinaryPartner(2) { partners.add(it) }
+                RootSimplificationPass().run(session, BacktrackParams(), stats)
+                val partners = ArrayList<Int>()
+                session.explanationState.forEachBinaryPartner(2) { partners.add(it) }
 
-            assertEquals(listOf(4), partners)
-            assertEquals(2L, stats.snapshot().learning.getValue("inprocessRootCandidates"))
-            assertTrue(session.work - work < 64L, "native=$native work=${session.work - work}")
+                assertEquals(listOf(4), partners)
+                assertEquals(2L, stats.snapshot().learning.getValue("inprocessRootCandidates"))
+                session.work - work
+            }
+
+            assertEquals(chargedWork[0], chargedWork[1], "native=$native")
         }
     }
 
