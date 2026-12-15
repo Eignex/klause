@@ -352,6 +352,8 @@ internal class LpHints(
         return collection.select(variable, value(variable), alternatives, history, stamp, current)
     }
 
+    fun tracePoint(variable: Int): Double = value(VarRef.IntVar(variable))
+
     private fun value(variable: VarRef): Double = if (!freshRecord) Double.NaN else when (variable) {
         is VarRef.IntVar -> if (intStamp.getOrElse(variable.varId) { -1 } == solveStamp) {
             intVal.getOrElse(variable.varId) { Double.NaN }

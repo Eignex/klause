@@ -55,6 +55,24 @@ class SearchRun internal constructor(
     internal var pauseBeforeDecision: () -> Boolean = { false }
     internal var finishDecision: ((SearchContext) -> ComponentCheck)? = null
     internal var onChargedDecision: ((SearchDecision) -> Unit)? = null
+    internal var onTraceFrame: ((Int, List<SearchDecision>) -> Int)? = null
+    internal var onTraceChild: ((Int, Int, String) -> Unit)? = null
+    private fun trace(frame: Frame, disposition: String) {
+        if (frame.traceId != 0) onTraceChild?.invoke(frame.traceId, frame.next, disposition)
+    }
+
+    internal fun tracedLeafPath(): String {
+        val prefix = session.decisionPrefix(0)
+        return frames.filter {
+            it.traceId != 0 && it.chargedChild > 0 &&
+                prefix.getOrNull(it.level) === it.decisions[it.chargedChild - 1]
+        }.joinToString(",") { "${it.traceId}:${it.chargedChild}" }
+    }
+
+    private fun clearFrames(disposition: String) {
+        if (onTraceChild != null) frames.forEach { trace(it, disposition) }
+        frames.clear()
+    }
     private var unfinishedDecision: SearchDecision? = null
     private var pendingAdvance = false
     private var surfaceSkip = false
@@ -239,7 +257,7 @@ class SearchRun internal constructor(
 
                 SearchModelContinuation.BlockAtRoot -> when (session.blockModelAtRoot(checkNotNull(lastModel))) {
                     ComponentResult.Consistent -> {
-                        frames.clear()
+                        clearFrames("model-block")
                         consumedModel = true
                         lifecycle.onModelBlocked(session).toEvent(SearchComponentStop.Site.ModelBlocked)
                             ?.let { return it }
@@ -367,7 +385,9 @@ class SearchRun internal constructor(
                         restart()?.let { return it }
                         continue
                     }
-                    frames += Frame(session.decisionLevel, alternatives.decisions)
+                    val level = session.decisionLevel
+                    val traceId = onTraceFrame?.invoke(level, alternatives.decisions) ?: 0
+                    frames += Frame(level, alternatives.decisions, traceId = traceId)
                     when (advanceFrame()) {
                         Advance.Expanded -> Unit
                         Advance.Paused -> return SearchRunEvent.Paused
@@ -437,7 +457,7 @@ class SearchRun internal constructor(
                         session.blockModelAtRoot(checkNotNull(lastModel))
                     ) {
                         ComponentResult.Consistent -> {
-                            frames.clear()
+                            clearFrames("model-block")
                             consumedModel = true
                             lifecycle.onModelBlocked(session).toEvent(SearchComponentStop.Site.ModelBlocked)
                                 ?.let { return it }
@@ -506,9 +526,13 @@ class SearchRun internal constructor(
                     return Advance.Budget
                 }
                 decision = frame.decisions[frame.next++]
-                if (!decision.tightens(session)) continue
+                if (!decision.tightens(session)) {
+                    trace(frame, "skipped")
+                    continue
+                }
                 if (!session.executionControls.canCommitDecision()) return Advance.Budget
                 branchObserver?.onAttempt(decision, session)
+                trace(frame, "attempt")
                 result = if (consumedModel) session.pushAfterModelBlock(decision) else session.push(decision)
             }
             if (result == ComponentResult.Consistent && session.lastPushCreatedLevel()) {
@@ -534,10 +558,13 @@ class SearchRun internal constructor(
                         session.markDecisionBudgetExhausted()
                         return Advance.Budget
                     }
+                    frame.chargedChild = frame.next
+                    trace(frame, "charged")
                     return Advance.Expanded
                 }
 
                 ComponentResult.Indeterminate -> {
+                    trace(frame, "indeterminate")
                     val interrupted = session.cancelled()
                     session.popTo(level)
                     if (interrupted) {
@@ -552,6 +579,7 @@ class SearchRun internal constructor(
                 }
 
                 is ComponentResult.Conflict -> {
+                    trace(frame, "assertion-conflict")
                     observer.onConflict(decision)
                     val outcome = if (session.hasNativeConflictResolver) {
                         LearnedOutcome.UNAPPLIED
@@ -570,7 +598,7 @@ class SearchRun internal constructor(
                 }
             }
         }
-        frames.removeLast()
+        trace(frames.removeLast(), "exhausted-frame")
         return Advance.Exhausted
     }
 
@@ -591,7 +619,11 @@ class SearchRun internal constructor(
     private fun backtrack(): Boolean {
         while (frames.isNotEmpty()) {
             val frame = frames.last()
-            if (unfinishedDecision == null && session.decisionLevel > frame.level) session.popTo(frame.level)
+            if (unfinishedDecision == null && session.decisionLevel > frame.level) {
+                trace(frame, "chronological")
+                frame.chargedChild = 0
+                session.popTo(frame.level)
+            }
             when (advanceFrame()) {
                 Advance.Expanded -> return true
 
@@ -675,7 +707,9 @@ class SearchRun internal constructor(
             params.restart.recordConflict(conflict.lbd, session.decisionLevel)
             observer.onLearnedConflict(conflict)
             session.popTo(conflict.decisionLevel)
-            while (frames.isNotEmpty() && frames.last().level >= conflict.decisionLevel) frames.removeLast()
+            while (frames.isNotEmpty() && frames.last().level >= conflict.decisionLevel) {
+                trace(frames.removeLast(), "backjump")
+            }
             when (val result = conflict.apply(session)) {
                 SearchLearnedConflictResult.Resume,
                 SearchLearnedConflictResult.Exhausted,
@@ -767,7 +801,7 @@ class SearchRun internal constructor(
 
     private fun restart(): SearchRunEvent? = when (session.restartAt(queryRoot)) {
         ComponentResult.Consistent -> {
-            frames.clear()
+            clearFrames("restart")
             params.restart.onRestart()
             observer.onRestart(decisionsSinceRestart)
             decisionsSinceRestart = 0L
@@ -822,7 +856,7 @@ class SearchRun internal constructor(
     fun reset() {
         check(session.decisionLevel == minimumDecisionLevel) { "a search run may only reset at its root" }
         queryRoot = minimumDecisionLevel
-        frames.clear()
+        clearFrames("reset")
         decisions = 0L
         decisionsSinceRestart = 0L
         sawIndeterminate = false
@@ -853,7 +887,13 @@ class SearchRun internal constructor(
         params.restart.beginRun()
     }
 
-    private data class Frame(val level: Int, val decisions: List<SearchDecision>, var next: Int = 0)
+    private data class Frame(
+        val level: Int,
+        val decisions: List<SearchDecision>,
+        var next: Int = 0,
+        val traceId: Int = 0,
+        var chargedChild: Int = 0,
+    )
 
     private sealed interface Alternatives {
         data object Leaf : Alternatives

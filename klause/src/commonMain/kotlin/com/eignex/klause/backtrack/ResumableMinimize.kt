@@ -532,6 +532,37 @@ internal class ResumableMinimize(
     private lateinit var brancher: BacktrackBrancher
     private lateinit var searchSession: SearchSession
     private lateinit var run: SearchRun
+    private val traceOrdinarySplits = pausable && !rebindable && params.onEvent != null &&
+        params.lpPlan.branching && !params.lpDirectionalGains &&
+        solver.lpSolveContext.numericalDeductions && problem.numRealVars == 0 && problem.numIntVars > 0
+    private var traceFrameId = 0
+    private var traceGrant = 0
+    private var traceRestart = 0
+
+    private fun splitTrace(receipt: String) {
+        params.onEvent?.invoke(SearchEvent.OrdinarySplitTrace(receipt))
+    }
+
+    private fun traceSplit(depth: Int, alternatives: List<SearchDecision>): Int {
+        if (alternatives.size != 2 || traceFrameId >= 4096) return 0
+        val lower = (alternatives[0] as? SearchDecision.IntAtMost ?: alternatives[1] as? SearchDecision.IntAtMost)
+            ?: return 0
+        val upper = (alternatives[0] as? SearchDecision.IntAtLeast ?: alternatives[1] as? SearchDecision.IntAtLeast)
+            ?: return 0
+        if (lower.variable != upper.variable || lower.upper == Long.MAX_VALUE || lower.upper + 1 != upper.lower) {
+            return 0
+        }
+        val point = lpHints?.tracePoint(lower.variable) ?: return 0
+        if (!point.isFinite() || point <= lower.upper.toDouble() || point >= upper.lower.toDouble()) return 0
+        val id = ++traceFrameId
+        val cutoff = minOf(observedExternalCutoff ?: Double.POSITIVE_INFINITY, bestObj)
+        val order = if (alternatives[0] === lower) "lower" else "upper"
+        val path = searchSession.decisionPrefix(0).hashCode()
+        val work = slice.spent()
+        splitTrace("open id=$id grant=$traceGrant restart=$traceRestart depth=$depth x=${lower.variable} " +
+            "floor=${lower.upper} first=$order point=$point cutoff=$cutoff path=$path work=$work")
+        return id
+    }
     private var rootExhausted: UnsatCore? = null
     private var rootIsExhausted = false
     private var firstRun = true
@@ -747,6 +778,13 @@ internal class ResumableMinimize(
         run = searchSession.openRun(problem.numBoolVars, traversal).also {
             it.recordComponentStops = params.onEvent != null
             it.onChargedDecision = lpHints?.chargedDecisionReceipt(params.cancellation)
+            if (traceOrdinarySplits) {
+                it.onTraceFrame = ::traceSplit
+                it.onTraceChild = { id, child, disposition ->
+                    splitTrace("$disposition id=$id child=$child grant=$traceGrant restart=$traceRestart " +
+                        "work=${slice.spent()}")
+                }
+            }
         }
         initialWork = slice.spent()
     }.iterator()
@@ -836,6 +874,7 @@ internal class ResumableMinimize(
             val admitted = slice.begin(sliceMillis, sliceNodes)
             repaidWork = slice.repaidWork
             if (!admitted) return null
+            if (traceOrdinarySplits) traceGrant++
             if (scopedSearch && sliceNodes >= 0L) {
                 // Repeated optional LP passes must leave traversal work in the private grant.
                 val lpNodes = (sliceNodes / 2L).coerceAtMost(Long.MAX_VALUE / LP_WORK_PER_NODE)
@@ -1308,6 +1347,7 @@ internal class ResumableMinimize(
         sample: Sample,
         o: Double,
         startingWitness: Boolean = false,
+        fromSearchLeaf: Boolean = false,
     ): MinimizeResult.WithSample? {
         val exact = exactSourceObjective(objective, sample, params.toleranceCheck)
         if (rebindable && exact == null) {
@@ -1326,6 +1366,11 @@ internal class ResumableMinimize(
             return null
         }
         if (incumbents.offer(sample, score) !is Publication.Installed) return null
+        if (traceOrdinarySplits) {
+            val ancestry = if (fromSearchLeaf) run.tracedLeafPath() else ""
+            splitTrace("installed objective=${score.display} leaf=$fromSearchLeaf grant=$traceGrant " +
+                "restart=$traceRestart ancestry=$ancestry")
+        }
         singleObj?.let { objVarBest = sample.intValue(it.varId) }
         if (!startingWitness) {
             brancher.onSolution(sample)
@@ -1782,6 +1827,7 @@ internal class ResumableMinimize(
         }
 
         override fun onRestart() {
+            if (traceOrdinarySplits) traceRestart++
             lpHints?.resetHistory()
             restartRootTargetsPending = incumbents.current() == null &&
                 lpEngine.rootPrimalTargets?.components?.offered == true
@@ -1926,7 +1972,7 @@ internal class ResumableMinimize(
             var incomplete = false
             var resourceStopped = false
             val incumbent = if (problem.numRealVars == 0) {
-                recordIfImproving(sample, objective.evaluate(sample))
+                recordIfImproving(sample, objective.evaluate(sample), fromSearchLeaf = true)
             } else {
                 val real = searchedLeaf(sample, if (pausable) {
                     advanceRealLeaf(sample) ?: return SearchModelDisposition.Pause
