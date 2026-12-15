@@ -1,0 +1,13 @@
+; Self-authored mixed linear feasibility case with nearly parallel rows.
+(set-logic QF_LIRA)
+(set-info :status sat)
+(declare-const i Int)
+(declare-const x Real)
+(declare-const y Real)
+(declare-const p Bool)
+(assert (<= (+ x y) (to_real i)))
+(assert (>= (+ x (* 1.000000000000000001 y)) (+ 1.0 (to_real i))))
+(assert (>= (+ (to_real i) (* 0.000000000000000001 y)) 1.5))
+(assert (=> p (<= y 100000000000000000.0)))
+(assert (=> (not p) (>= y 2000000000000000000.0)))
+(check-sat)

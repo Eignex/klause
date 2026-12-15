@@ -15,6 +15,7 @@ internal enum class LpSolvePhase {
     FLOAT_RECESSION,
     EXACT_DUALS,
     CLEANUP,
+    SCOPED_FLOAT,
     EXACT_LADDER,
     EXACT_POINT_RECOVERY,
     BOUND_CERTIFICATE,

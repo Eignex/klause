@@ -45,6 +45,13 @@ fixture with one lower-bounded integer and 300 strictly ordered reals between
 that integer and its successor. The assignment `i = 0`, `x(k) = (k + 1) / 301`
 satisfies every source row.
 
+The self-authored `smtlib/*-scoped-near-parallel*.smt2` fixtures use the difference
+between two nearly parallel exact rows to force a lower bound on `y`. Boolean
+branches tighten a coordinate bound within one query. The satisfiable cases
+admit `x = -2 × 10^18` and `y = 2 × 10^18`, with `i = 0` and `p = false` in the
+mixed case. The unsatisfiable case requires either a smaller `y` or a larger `x`
+than the two unconditional rows permit.
+
 `set=smt-qf-witness-v2` selects eight self-authored Apache-2.0 single-query sources
 from `smtlib`. They cover arrays, 129-bit function arguments, exact arithmetic,
 Euclidean quotients, division-by-zero choices, wide divisibility and integer
