@@ -22,6 +22,7 @@ import com.eignex.klause.propagation.FactorProjectionPreparation
 import com.eignex.klause.propagation.PropagationProjection
 import com.eignex.klause.propagation.Propagator
 import com.eignex.klause.propagation.SelectedProjectionChecks
+import com.eignex.klause.theory.BuiltInEncoderProvider
 import com.eignex.klause.theory.Encoder
 import com.eignex.klause.theory.EncoderDecline
 import com.eignex.klause.theory.EncoderFailure
@@ -41,21 +42,24 @@ class PreparedFactorProjections internal constructor(
     val problem: Problem,
     /** Selectors retained for a later source rewrite. */
     val providers: FactorProjectionProviders,
-    private val propagation: Array<PropagationProjection?> = problem.captureRole(
+    private val propagation: ProjectionTable<PropagationProjection?> = problem.captureRole(
         providers.propagation === BuiltInPropagationProjectionProvider,
         providers.propagation::select, BuiltInPropagationProjectionProvider::select,
     ),
-    private val scoring: Array<ScoringProjection?> = problem.captureRole(
+    private val scoring: ProjectionTable<ScoringProjection?> = problem.captureRole(
         providers.scoring === BuiltInScoringProjectionProvider,
         providers.scoring::select, BuiltInScoringProjectionProvider::select,
     ),
-    private val relaxation: Array<RelaxationProjection?> = problem.captureRole(
+    private val relaxation: ProjectionTable<RelaxationProjection?> = problem.captureRole(
         providers.relaxation === BuiltInRelaxationProjectionProvider,
         providers.relaxation::select, BuiltInRelaxationProjectionProvider::select,
     ),
-    private val encoders: Map<EncodingTarget, Array<Encoder>> = providers.encodingTargets.associateWith { target ->
-        Array(problem.numFactors) { providers.encoder.select(problem.factors[it], target) }
-    },
+    private val encoders: Map<EncodingTarget, ProjectionTable<Encoder>> =
+        providers.encodingTargets.associateWith { target ->
+            ProjectionTable.capture(problem.numFactors, providers.encoder === BuiltInEncoderProvider) {
+                providers.encoder.select(problem.factors[it], target)
+            }
+        },
     /** LP template retention, shared with the compatible views this selection was derived from. */
     internal val lpPreparation: LpPreparationCache = LpPreparationCache(),
 ) {
@@ -92,23 +96,18 @@ class PreparedFactorProjections internal constructor(
             cancellation, completeFiniteConditions, onDecline, onFailure)
     }
 
-    private val declarations = run {
-        val shared = if (providers.usesBuiltInRoleProviders) {
-            HashMap<FactorExecutionCapabilities, FactorExecutionCapabilities>()
-        } else {
-            null
-        }
-        Array(problem.numFactors) { id ->
-            val capabilities = FactorExecutionCapabilities(
-                propagation[id]?.capability ?: PropagationCapability.UNSUPPORTED,
-                propagation[id]?.assignmentCheck ?: AssignmentCheckCapability.UNSUPPORTED,
-                scoring[id]?.assignmentCheck ?: AssignmentCheckCapability.UNSUPPORTED,
-                scoring[id]?.capability ?: ScoringCapability.UNSUPPORTED,
-                relaxation[id]?.capability ?: RelaxationCapability.NONE,
-                propagation[id]?.inertReason ?: scoring[id]?.inertReason,
-            )
-            shared?.getOrPut(capabilities) { capabilities } ?: capabilities
-        }
+    private val declarations = ProjectionTable.capture(problem.numFactors, providers.usesBuiltInRoleProviders) { id ->
+        val deduction = propagation[id]
+        val score = scoring[id]
+        val rows = relaxation[id]
+        FactorExecutionCapabilities(
+            deduction?.capability ?: PropagationCapability.UNSUPPORTED,
+            deduction?.assignmentCheck ?: AssignmentCheckCapability.UNSUPPORTED,
+            score?.assignmentCheck ?: AssignmentCheckCapability.UNSUPPORTED,
+            score?.capability ?: ScoringCapability.UNSUPPORTED,
+            rows?.capability ?: RelaxationCapability.NONE,
+            deduction?.inertReason ?: score?.inertReason,
+        )
     }
 
     internal val nativePropagation: Boolean = propagation.all { it?.builtIn == true }
@@ -151,11 +150,11 @@ class PreparedFactorProjections internal constructor(
             "projection factor mapping differs from its prepared source"
         }
         return PreparedFactorProjections(view, providers,
-            Array(factorIndices.size) { propagation[factorIndices[it]] },
-            Array(factorIndices.size) { scoring[factorIndices[it]] },
-            Array(factorIndices.size) { relaxation[factorIndices[it]] },
+            propagation.reselect(factorIndices.size) { propagation[factorIndices[it]] },
+            scoring.reselect(factorIndices.size) { scoring[factorIndices[it]] },
+            relaxation.reselect(factorIndices.size) { relaxation[factorIndices[it]] },
             encoders.mapValues { (_, selected) ->
-                Array(factorIndices.size) {
+                selected.reselect(factorIndices.size) {
                     val encoder = selected[factorIndices[it]]
                     if (remap == null) encoder else encoder.remapped(remap)
                 }
@@ -173,31 +172,29 @@ class PreparedFactorProjections internal constructor(
             problem.factors.indices.all { view.factors[it] === problem.factors[it] }) {
             "augmented factors must retain their prepared source prefix"
         }
-        return PreparedFactorProjections(view, providers,
-            Array(view.numFactors) {
-                if (it < problem.numFactors) propagation[it] else providers.propagation.select(view.factors[it])
-            },
-            Array(view.numFactors) {
-                if (it < problem.numFactors) scoring[it] else providers.scoring.select(view.factors[it])
-            },
-            Array(view.numFactors) {
-                if (it < problem.numFactors) relaxation[it] else providers.relaxation.select(view.factors[it])
-            }, encoders.mapValues { (target, selected) ->
-                Array(view.numFactors) {
-                    if (it < problem.numFactors) selected[it] else providers.encoder.select(view.factors[it], target)
-                }
-            })
+        return appendSelections(view)
     }
 
     internal fun appended(view: Problem): PreparedFactorProjections {
         require(view.numFactors == problem.numFactors + 1)
-        val extra = view.factors.last()
-        return PreparedFactorProjections(view, providers,
-            propagation + providers.propagation.select(extra),
-            scoring + providers.scoring.select(extra),
-            relaxation + providers.relaxation.select(extra),
-            encoders.mapValues { (target, selected) -> selected + providers.encoder.select(extra, target) })
+        return appendSelections(view)
     }
+
+    private fun appendSelections(view: Problem): PreparedFactorProjections =
+        PreparedFactorProjections(view, providers,
+            propagation.reselect(view.numFactors) {
+                if (it < problem.numFactors) propagation[it] else providers.propagation.select(view.factors[it])
+            },
+            scoring.reselect(view.numFactors) {
+                if (it < problem.numFactors) scoring[it] else providers.scoring.select(view.factors[it])
+            },
+            relaxation.reselect(view.numFactors) {
+                if (it < problem.numFactors) relaxation[it] else providers.relaxation.select(view.factors[it])
+            }, encoders.mapValues { (target, selected) ->
+                selected.reselect(view.numFactors) {
+                    if (it < problem.numFactors) selected[it] else providers.encoder.select(view.factors[it], target)
+                }
+            })
 
     internal fun requireSource(problem: Problem) {
         require(this.problem === problem) { "projection selection belongs to a different canonical source" }
@@ -214,16 +211,16 @@ class PreparedFactorProjections internal constructor(
         require(view.numFactors == problem.numFactors && view.numFactors > 0)
         val last = view.numFactors - 1
         return PreparedFactorProjections(view, providers,
-            Array(view.numFactors) {
+            propagation.reselect(view.numFactors) {
                 if (it == last) providers.propagation.select(view.factors[it]) else propagation[it]
             },
-            Array(view.numFactors) {
+            scoring.reselect(view.numFactors) {
                 if (it == last) providers.scoring.select(view.factors[it]) else scoring[it]
             },
-            Array(view.numFactors) {
+            relaxation.reselect(view.numFactors) {
                 if (it == last) providers.relaxation.select(view.factors[it]) else relaxation[it]
             }, encoders.mapValues { (target, selected) ->
-                Array(view.numFactors) {
+                selected.reselect(view.numFactors) {
                     if (it == last) providers.encoder.select(view.factors[it], target) else selected[it]
                 }
             })
@@ -237,13 +234,15 @@ class PreparedFactorProjections internal constructor(
         propagation[factorId]?.assignmentCheck != AssignmentCheckCapability.EXACT
 
     internal fun forOriginalPointCheck(): PreparedFactorProjections? {
-        if (declarations.none { it.propagation == PropagationCapability.UNSUPPORTED }) return this
-        val checks = propagation.copyOf()
-        for (index in checks.indices) {
-            if (declarations[index].propagation != PropagationCapability.UNSUPPORTED) continue
-            val original = BuiltInPropagationProjectionProvider.select(problem.factors[index])
-            if (original?.assignmentCheck != AssignmentCheckCapability.EXACT) return null
-            checks[index] = original
+        if (declarations.all { it.propagation != PropagationCapability.UNSUPPORTED }) return this
+        val checks = propagation.reselect(problem.numFactors) { index ->
+            if (declarations[index].propagation != PropagationCapability.UNSUPPORTED) {
+                propagation[index]
+            } else {
+                val original = BuiltInPropagationProjectionProvider.select(problem.factors[index])
+                if (original?.assignmentCheck != AssignmentCheckCapability.EXACT) return null
+                original
+            }
         }
         return PreparedFactorProjections(problem, providers, checks, scoring, relaxation, encoders)
     }
@@ -275,10 +274,10 @@ private inline fun <reified T> Problem.captureRole(
     builtIn: Boolean,
     selectFactor: (Factor) -> T?,
     selectCapabilities: (FactorExecutionCapabilities) -> T?,
-): Array<T?> {
-    if (!builtIn) return Array(numFactors) { selectFactor(factors[it]) }
+): ProjectionTable<T?> {
+    if (!builtIn) return ProjectionTable.capture(numFactors, compact = false) { selectFactor(factors[it]) }
     val selected = HashMap<FactorExecutionCapabilities, T?>()
-    return Array(numFactors) {
+    return ProjectionTable.capture(numFactors, compact = true) {
         val capabilities = factors[it].defaultExecutionCapabilities()
         selected.getOrPut(capabilities) { selectCapabilities(capabilities) }
     }
