@@ -270,7 +270,9 @@ attempting a pivot. Source and finite calls use the same pass token and work uni
 
 At-most-one merging replaces pairwise exclusions with a cardinality when at least
 two factors drop. Cardinalities with repeated literals can impose stronger limits
-than pairwise exclusions and stay in the model. Default clausal optimization
+than pairwise exclusions and stay in the model. Source merging charges factor
+collection, conflict-graph setup and footprint indexing to the phase grant.
+Interrupted setup leaves the source factors intact. Default clausal optimization
 retains exclusions for native SAT propagation and learning. The `+amo-clique` pass
 or aggressive emphasis permits conversion.
 XOR unit derivation uses bounded GF(2) elimination and emits only forced values and

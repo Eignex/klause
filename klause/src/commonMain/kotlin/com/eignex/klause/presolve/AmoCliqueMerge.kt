@@ -26,10 +26,19 @@ internal object AmoCliqueMerge {
     // Per factor visited and per literal compared against a candidate clique, in simplex-operation units.
     private const val MATCH_WORK_WEIGHT = 5L
     private const val INDEX_WORK_PER_LITERAL = 48L
+    private const val GRAPH_WORK_PER_MEMBERSHIP = 24L
+    private const val FOOTPRINT_WORK_PER_LITERAL = 32L
 
-    fun mergeAmoCliques(problem: Problem, cancellation: ExecutionControl = ExecutionControl.Never): PassDelta {
+    fun mergeAmoCliques(
+        problem: Problem,
+        cancellation: ExecutionControl = ExecutionControl.Never,
+        source: Boolean = false,
+    ): PassDelta {
         val factors = problem.factors
-        val cliques = maximalPersistentAmoCliques(factors.asList(), cancellation)
+        val fundGraph: ((Long) -> Boolean)? = if (source) {
+            { memberships -> cancellation.payWork(memberships * GRAPH_WORK_PER_MEMBERSHIP) }
+        } else null
+        val cliques = maximalPersistentAmoCliques(factors.asList(), cancellation, fundGraph)
             .filter { it.size >= MIN_CLIQUE_SIZE }
         if (cliques.isEmpty() || cancellation()) return PassDelta()
 
@@ -58,7 +67,9 @@ internal object AmoCliqueMerge {
                 atLeastOne.getOrPut(f.literals.toHashSet()) { i }
             }
             cancellation.charge(MATCH_WORK_WEIGHT)
-            val fp = footprint(f) ?: continue
+            val fp = footprint(f) { literals ->
+                if (source && !cancellation.payWork(literals * FOOTPRINT_WORK_PER_LITERAL)) return PassDelta()
+            } ?: continue
             val cand = litToCliques[fp.first()] ?: continue
             cancellation.charge(MATCH_WORK_WEIGHT * cand.size * fp.size)
             for (k in 0 until cand.size) {
@@ -104,12 +115,12 @@ internal object AmoCliqueMerge {
         return PassDelta(droppedIndices = dropped.toIntArray(), addedFactors = added)
     }
 
-    private fun ExecutionControl.payIndexing(literals: Int): Boolean {
+    private fun ExecutionControl.payIndexing(literals: Int): Boolean = payWork(literals * INDEX_WORK_PER_LITERAL)
+
+    private fun ExecutionControl.payWork(work: Long): Boolean {
         if (accounting == null) return true
-        val work = literals * INDEX_WORK_PER_LITERAL
-        val available = admission?.quotaAvailable
-        if (available != null && work >= available) {
-            presolveBudget()?.activeInvocation?.interrupted = true
+        if (!fitsPresolveEntry(work)) {
+            interruptPresolveInvocation()
             return false
         }
         charge(work)
@@ -118,9 +129,17 @@ internal object AmoCliqueMerge {
 
     // The pairwise footprint must fully represent the factor before a containing clique can replace it.
     // Positive lower bounds and repeated literals can impose stronger constraints than pairwise exclusion.
-    private fun footprint(f: Factor): Set<Int>? = when {
-        f is Clause && f.literals.size == 2 -> hashSetOf(Lit.negate(f.literals[0]), Lit.negate(f.literals[1]))
-        f is Cardinality && f.min == 0 && f.max == 1 && !f.hasRepeatedLiterals -> f.literals.toHashSet()
+    private inline fun footprint(f: Factor, fund: (Int) -> Unit): Set<Int>? = when {
+        f is Clause && f.literals.size == 2 -> {
+            fund(2)
+            hashSetOf(Lit.negate(f.literals[0]), Lit.negate(f.literals[1]))
+        }
+
+        f is Cardinality && f.min == 0 && f.max == 1 && !f.hasRepeatedLiterals -> {
+            fund(f.literals.size)
+            f.literals.toHashSet()
+        }
+
         else -> null
     }
 }

@@ -7,6 +7,7 @@ import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.model.PbOp
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.ScanMeter
 import com.eignex.util.arrays.argsortBy
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.MutableIntIntMap
@@ -23,14 +24,24 @@ internal fun persistentAmoCliques(factors: List<Factor>): List<Set<Int>> = colle
     includeKnapsacks = false,
 )
 
-private fun collectCliques(factors: List<Factor>, includeKnapsacks: Boolean): List<Set<Int>> {
+private fun collectCliques(
+    factors: List<Factor>,
+    includeKnapsacks: Boolean,
+    scan: ScanMeter? = null,
+): List<Set<Int>> {
     val cliques = ArrayList<Set<Int>>()
     for (f in factors) {
+        if (scan?.visit(COLLECTION_WORK_PER_FACTOR) == false) return emptyList()
         when {
-            f is Cardinality && f.max == 1 -> cliques.add(f.literals.toHashSet())
+            f is Cardinality && f.max == 1 -> {
+                if (scan?.visit(f.literals.size * COLLECTION_WORK_PER_LITERAL) == false) return emptyList()
+                cliques.add(f.literals.toHashSet())
+            }
 
-            f is Clause && f.literals.size == 2 ->
+            f is Clause && f.literals.size == 2 -> {
+                if (scan?.visit(2 * COLLECTION_WORK_PER_LITERAL) == false) return emptyList()
                 cliques.add(hashSetOf(Lit.negate(f.literals[0]), Lit.negate(f.literals[1])))
+            }
 
             includeKnapsacks && f is PseudoBoolean -> pbKnapsackClique(f)?.let { cliques.add(it) }
         }
@@ -71,8 +82,22 @@ internal fun maximalAmoCliques(factors: List<Factor>, cancellation: ExecutionCon
 internal fun maximalPersistentAmoCliques(
     factors: List<Factor>,
     cancellation: ExecutionControl = ExecutionControl.Never,
-): List<Set<Int>> =
-    mergeCliques(persistentAmoCliques(factors).also { cancellation.chargeCollection(factors, it) }, cancellation)
+    fundGraph: ((Long) -> Boolean)? = null,
+): List<Set<Int>> {
+    if (fundGraph == null) {
+        val cliques = persistentAmoCliques(factors)
+        cancellation.chargeCollection(factors, cliques)
+        return mergeCliques(cliques, cancellation)
+    }
+    val cliques = ScanMeter(cancellation).use { scan ->
+        collectCliques(factors, includeKnapsacks = false, scan).takeIf { scan.check() }
+    } ?: return emptyList()
+    if (cliques.size >= 2 && !fundGraph(cliques.sumOf { it.size.toLong() })) return emptyList()
+    return mergeCliques(cliques, cancellation)
+}
+
+private const val COLLECTION_WORK_PER_FACTOR = 96L
+private const val COLLECTION_WORK_PER_LITERAL = 32L
 
 // Collection visits every factor and hashes every base clique member.
 private fun ExecutionControl.chargeCollection(factors: List<Factor>, cliques: List<Set<Int>>) {
