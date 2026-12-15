@@ -8,7 +8,9 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.presolve.PassDelta
 import com.eignex.klause.presolve.equivalentLinear
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.SparseLongRow
 import com.eignex.util.collections.IntArrayList
+import com.eignex.util.collections.LongArrayList
 import com.eignex.util.collections.MutableIntLongMap
 import com.eignex.util.collections.MutableIntObjectMap
 import com.eignex.util.numbers.CheckedLongOverflowException
@@ -70,7 +72,9 @@ internal object LinearSubSumAggregation {
     private const val MAX_SCALE = 4L
     private const val SPARSE_WORK_PER_TERM = 128L
 
-    private class SparseRow(val linear: Linear, val terms: Map<Int, Long>, val magnitude: Long)
+    private class SparseRow(val linear: Linear, val terms: SparseLongRow, val magnitude: Long) {
+        val bound: Long get() = terms.upper ?: terms.lower ?: linear.bound
+    }
 
     fun sparsificationEligible(factorCount: Int): Boolean = factorCount <= MAX_FACTORS
 
@@ -85,17 +89,27 @@ internal object LinearSubSumAggregation {
             val linear = problem.factors[i].equivalentLinear() ?: continue
             val constants = linear.integerConstants ?: continue
             if (linear.vars.size > MAX_SPARSE_WIDTH || constants.bound !in -OVERFLOW_GUARD..OVERFLOW_GUARD) continue
-            val terms = LinkedHashMap<Int, Long>()
+            val columns = IntArrayList()
+            val coefficients = LongArrayList()
             var magnitude = 0L
             var safe = true
             for (j in linear.vars.indices) {
                 if (!work.visit()) return PassDelta()
                 val coefficient = constants.coeff(j)
                 if (coefficient !in -OVERFLOW_GUARD..OVERFLOW_GUARD) safe = false
-                if (coefficient != 0L) terms[linear.vars[j]] = coefficient
+                if (coefficient != 0L) {
+                    columns.add(linear.vars[j])
+                    coefficients.add(coefficient)
+                }
                 if (safe) magnitude = maxOf(magnitude, abs(coefficient))
             }
-            if (!safe || terms.isEmpty()) continue
+            if (!safe || columns.size == 0) continue
+            val terms = SparseLongRow.takeSorted(
+                columns.toIntArray(),
+                coefficients.toLongArray(),
+                lower = constants.bound.takeIf { linear.op == LinearOp.EQ || linear.op == LinearOp.GE },
+                upper = constants.bound.takeIf { linear.op == LinearOp.EQ || linear.op == LinearOp.LE },
+            )
             rows[i] = SparseRow(linear, terms, magnitude)
             if (linear.op == LinearOp.EQ) equalities.add(i)
         }
@@ -106,8 +120,9 @@ internal object LinearSubSumAggregation {
         for (i in rows.indices) {
             if (!work.visit()) return PassDelta()
             val row = rows[i] ?: continue
-            for (variable in row.terms.keys) {
+            for (term in 0 until row.terms.size) {
                 if (!work.visit()) return PassDelta()
+                val variable = row.terms.columnAt(term)
                 incidence.getOrPut(variable) { Incidence() }.add(i, row.terms.size)
                 indexedTerms++
             }
@@ -122,18 +137,20 @@ internal object LinearSubSumAggregation {
             val premise = equalities[e]
             if (premise in rewritten) continue
             val equality = checkNotNull(rows[premise])
-            val estimate = sparseScanEstimate(equality, incidence, work) ?: break
+            val pivots = MutableIntLongMap(equality.terms.size)
+            val estimate = sparseScanEstimate(equality.terms, incidence, pivots, work) ?: break
             if (!work.canScan(estimate)) continue
             val seen = HashSet<Int>()
-            for (variable in equality.terms.keys) {
+            for (term in 0 until equality.terms.size) {
                 if (!work.visit()) break
+                val variable = equality.terms.columnAt(term)
                 val candidates = checkNotNull(incidence[variable]).rows
                 for (r in 0 until candidates.size) {
                     if (!work.visit()) break
                     val target = candidates[r]
                     if (target == premise || target in rewritten || target in retained || !seen.add(target)) continue
                     val row = checkNotNull(rows[target])
-                    val replacement = sparsify(row, equality, work) ?: continue
+                    val replacement = sparsify(row, equality, pivots, work) ?: continue
                     dropped.add(target)
                     added.add(replacement)
                     rewritten.add(target)
@@ -145,22 +162,31 @@ internal object LinearSubSumAggregation {
         return PassDelta(droppedIndices = dropped.toIntArray(), addedFactors = added)
     }
 
-    private fun sparseScanEstimate(equality: SparseRow, incidence: MutableIntObjectMap<Incidence>, work: Work): Long? {
+    private fun sparseScanEstimate(
+        terms: SparseLongRow,
+        incidence: MutableIntObjectMap<Incidence>,
+        pivots: MutableIntLongMap,
+        work: Work,
+    ): Long? {
         var estimate = 0L
-        for (variable in equality.terms.keys) {
+        for (term in 0 until terms.size) {
             if (!work.visit()) return null
+            val variable = terms.columnAt(term)
+            pivots.put(variable, terms.coefficientAt(term))
             val bucket = checkNotNull(incidence[variable])
-            estimate += (MAX_RATIOS + 2L) *
-                (bucket.termVisits + bucket.rows.size.toLong() * equality.terms.size)
+            estimate += (MAX_RATIOS + 2L) * (bucket.termVisits + bucket.rows.size.toLong() * terms.size)
         }
         return estimate
     }
 
-    private fun sparsify(row: SparseRow, equality: SparseRow, work: Work): Linear? {
+    private fun sparsify(row: SparseRow, equality: SparseRow, pivots: MutableIntLongMap, work: Work): Linear? {
         val ratios = LinkedHashSet<Pair<Long, Long>>()
-        for ((variable, coefficient) in row.terms) {
+        for (term in 0 until row.terms.size) {
             if (!work.visit()) return null
-            val pivot = equality.terms[variable] ?: continue
+            val variable = row.terms.columnAt(term)
+            val pivot = pivots.getOrDefault(variable, 0L)
+            if (pivot == 0L) continue
+            val coefficient = row.terms.coefficientAt(term)
             var a = abs(coefficient)
             var b = abs(pivot)
             while (b != 0L) {
@@ -191,12 +217,16 @@ internal object LinearSubSumAggregation {
     ): Linear? {
         return try {
             val terms = LinkedHashMap<Int, Long>()
-            for ((variable, coefficient) in row.terms) {
+            for (term in 0 until row.terms.size) {
                 if (!work.visit()) return null
+                val variable = row.terms.columnAt(term)
+                val coefficient = row.terms.coefficientAt(term)
                 terms[variable] = mulExact(scale, coefficient)
             }
-            for ((variable, coefficient) in equality.terms) {
+            for (term in 0 until equality.terms.size) {
                 if (!work.visit()) return null
+                val variable = equality.terms.columnAt(term)
+                val coefficient = equality.terms.coefficientAt(term)
                 val difference = subExact(terms[variable] ?: 0L, mulExact(multiplier, coefficient))
                 if (difference == 0L) terms.remove(variable) else terms[variable] = difference
             }
@@ -209,8 +239,8 @@ internal object LinearSubSumAggregation {
                     if (coefficient !in -growthLimit..growthLimit) return null
                 }
                 val bound = subExact(
-                    mulExact(scale, checkNotNull(row.linear.integerConstants).bound),
-                    mulExact(multiplier, checkNotNull(equality.linear.integerConstants).bound),
+                    mulExact(scale, row.bound),
+                    mulExact(multiplier, equality.bound),
                 )
                 if (bound !in -OVERFLOW_GUARD..OVERFLOW_GUARD || !work.visit()) {
                     null
