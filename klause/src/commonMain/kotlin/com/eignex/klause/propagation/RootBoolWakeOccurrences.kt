@@ -6,16 +6,20 @@ import com.eignex.util.arrays.binarySearchInt
 import com.eignex.util.collections.Bits
 import com.eignex.util.collections.MutableIntObjectMap
 
+private const val WAKE_PAGE_SHIFT = 10
+private const val WAKE_PAGE_SIZE = 1 shl WAKE_PAGE_SHIFT
+private const val WAKE_PAGE_MASK = WAKE_PAGE_SIZE - 1
+
 internal class RootBoolWakeOccurrences(
     private val problem: Problem,
     private val propagators: Array<out Propagator>,
 ) {
     private val first = IntArray(problem.numBoolVars) { -1 }
-    private val last = IntArray(problem.numBoolVars)
-    private val counts = IntArray(problem.numBoolVars)
+    private val tails = arrayOfNulls<TailPage>(
+        ((problem.numBoolVars.toLong() + WAKE_PAGE_MASK) shr WAKE_PAGE_SHIFT).toInt(),
+    )
     private var largeCounts: MutableIntObjectMap<Long>? = null
     private val unsorted = Bits(problem.numFactors)
-    private val interior = IntArray(problem.numBoolVars) { -1 }
     private val hasWindows = Bits(problem.numBoolVars)
 
     init {
@@ -23,9 +27,7 @@ internal class RootBoolWakeOccurrences(
             if (!isWakeSource(propagators[fid])) continue
             var previous = -1
             for (variable in problem.factors[fid].boolVars) {
-                if (first[variable] < 0) first[variable] = fid
-                last[variable] = fid
-                recordOccurrence(variable)
+                if (first[variable] < 0) first[variable] = fid else recordRepeat(variable, fid)
                 if (variable < previous) unsorted.set(fid)
                 previous = variable
             }
@@ -33,16 +35,22 @@ internal class RootBoolWakeOccurrences(
         for (fid in propagators.indices) {
             if (!isWakeSource(propagators[fid])) continue
             for (variable in problem.factors[fid].boolVars) {
+                val page = tails[variable shr WAKE_PAGE_SHIFT] ?: continue
                 val lo = first[variable]
-                val hi = last[variable]
-                if (fid != lo && fid != hi) recordInterior(variable, fid, lo, hi)
+                val hi = page.last[variable and WAKE_PAGE_MASK]
+                if (hi >= 0 && fid != lo && fid != hi) recordInterior(page, variable, fid, lo, hi)
             }
         }
     }
 
-    private fun recordOccurrence(variable: Int) {
-        if (counts[variable] < Int.MAX_VALUE) {
-            counts[variable]++
+    private fun recordRepeat(variable: Int, fid: Int) {
+        val index = variable shr WAKE_PAGE_SHIFT
+        val page = tails[index] ?: TailPage(minOf(WAKE_PAGE_SIZE, first.size - (index shl WAKE_PAGE_SHIFT)))
+            .also { tails[index] = it }
+        val slot = variable and WAKE_PAGE_MASK
+        page.last[slot] = fid
+        if (page.repeats[slot] < Int.MAX_VALUE - 1) {
+            page.repeats[slot]++
         } else {
             val overflow = largeCounts ?: MutableIntObjectMap<Long>().also { largeCounts = it }
             overflow.put(variable, (overflow[variable] ?: Int.MAX_VALUE.toLong()) + 1)
@@ -50,23 +58,29 @@ internal class RootBoolWakeOccurrences(
     }
 
     // Keep a single interior ID exactly. A window mask bounds storage for longer lists.
-    private fun recordInterior(variable: Int, fid: Int, lo: Int, hi: Int) {
+    private fun recordInterior(page: TailPage, variable: Int, fid: Int, lo: Int, hi: Int) {
+        val positions = page.interior ?: IntArray(page.last.size) { -1 }.also { page.interior = it }
+        val slot = variable and WAKE_PAGE_MASK
         val width = windowWidth(lo, hi)
-        val previous = interior[variable]
+        val previous = positions[slot]
         val windows = if (hasWindows.get(variable)) {
             previous
         } else {
             if (previous < 0 || previous == fid) {
-                interior[variable] = fid
+                positions[slot] = fid
                 return
             }
             hasWindows.set(variable)
             1 shl ((previous - lo) / width)
         }
-        interior[variable] = windows or (1 shl ((fid - lo) / width))
+        positions[slot] = windows or (1 shl ((fid - lo) / width))
     }
 
-    fun count(variable: Int): Long = largeCounts?.get(variable) ?: counts[variable].toLong()
+    fun count(variable: Int): Long {
+        if (first[variable] < 0) return 0L
+        val page = tails[variable shr WAKE_PAGE_SHIFT] ?: return 1L
+        return largeCounts?.get(variable) ?: (1L + page.repeats[variable and WAKE_PAGE_MASK])
+    }
 
     inline fun forEachWake(
         variable: Int,
@@ -77,14 +91,14 @@ internal class RootBoolWakeOccurrences(
     ) {
         val lo = first[variable]
         if (lo < 0 || lo > through) return
-        val hi = last[variable]
         if (!isQueued(lo)) wake(lo)
-        if (lo == hi) return
+        val hi = lastAt(variable)
+        if (hi < 0 || lo == hi) return
 
+        val middle = interiorAt(variable)
         if (hasWindows.get(variable)) {
-            scanWindows(variable, through, scan, isQueued, wake)
+            scanWindows(variable, through, middle, scan, isQueued, wake)
         } else {
-            val middle = interior[variable]
             if (middle in 0..through && !isQueued(middle)) wake(middle)
         }
         if (hi <= through && !isQueued(hi)) wake(hi)
@@ -93,13 +107,14 @@ internal class RootBoolWakeOccurrences(
     private inline fun scanWindows(
         variable: Int,
         through: Int,
+        mask: Int,
         scan: ScanMeter,
         isQueued: (Int) -> Boolean,
         wake: (Int) -> Unit,
     ) {
         val lo = first[variable]
-        val hi = last[variable]
-        var windows = interior[variable]
+        val hi = lastAt(variable)
+        var windows = mask
         val width = windowWidth(lo, hi)
         while (windows != 0) {
             val window = windows.countTrailingZeroBits()
@@ -115,6 +130,12 @@ internal class RootBoolWakeOccurrences(
         }
     }
 
+    private fun lastAt(variable: Int): Int =
+        tails[variable shr WAKE_PAGE_SHIFT]?.last?.get(variable and WAKE_PAGE_MASK) ?: -1
+
+    private fun interiorAt(variable: Int): Int =
+        tails[variable shr WAKE_PAGE_SHIFT]?.interior?.get(variable and WAKE_PAGE_MASK) ?: -1
+
     private fun readsVariable(fid: Int, variable: Int, scan: ScanMeter): Boolean {
         if (!isWakeSource(propagators[fid])) return false
         val readers = problem.factors[fid].boolVars
@@ -124,6 +145,12 @@ internal class RootBoolWakeOccurrences(
             if (reader == variable) return true
         }
         return false
+    }
+
+    private class TailPage(size: Int) {
+        val last = IntArray(size) { -1 }
+        val repeats = IntArray(size)
+        var interior: IntArray? = null
     }
 }
 

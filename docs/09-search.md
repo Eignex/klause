@@ -698,6 +698,8 @@ attribution consumes them. One-shot conflict reporting follows the forcing
 factor IDs.
 Boolean deduction export counts and fills its result arrays from the packed
 assignments in variable order, omitting matching seed pins.
+The one-shot fixpoint releases its state before allocating the Boolean
+result arrays.
 Built-in one-shot Boolean fixpoints in the general propagator keep the first
 FIFO pass as a range of pending factors. Later wakes enter the queue in their
 usual order with packed membership. The dirty-variable queue preserves pin
@@ -705,9 +707,11 @@ order. A separate history is needed only for consumers such as guarded
 difference systems.
 On the first Boolean wake, the one-shot fixpoint builds its own
 occurrence index for propagators without literal watches. Each variable owns
-its first and last factor IDs and either one interior ID or a bit mask of
-occupied ranges. Wakeup charges the variable's occurrence count and visits
-factors in order, skipping pending factors. Checking source membership in a
+its first factor ID. Pages allocate the last ID and repeat count only when a
+variable on that page occurs again. Interior storage is also allocated on
+demand, with one interior ID or a bit mask of occupied ranges. Wakeup charges
+the variable's occurrence count and visits factors in order, skipping pending
+factors. Checking source membership in a
 marked range spends the containing scan allowance. An interrupted scan stops
 the one-shot fixpoint. Search sessions use the shared projection's occurrence
 tables.

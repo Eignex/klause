@@ -6,6 +6,7 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.arrays.binarySearchInt
 import com.eignex.util.arrays.emptyBooleanArray
 import com.eignex.util.arrays.emptyIntArray
+import com.eignex.util.collections.Bits
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.LongArrayList
 
@@ -15,6 +16,19 @@ internal fun runRootPropagation(
     cancellation: ExecutionControl,
     skipExpensiveBake: Boolean,
 ): PropagationResult? {
+    return when (val capture = captureRootPropagation(problem, assumptions, cancellation, skipExpensiveBake)) {
+        null -> null
+        is RootPropagationCapture.Conflict -> capture.result
+        is RootPropagationCapture.Deductions -> capture.export(assumptions)
+    }
+}
+
+private fun captureRootPropagation(
+    problem: Problem,
+    assumptions: Assumptions,
+    cancellation: ExecutionControl,
+    skipExpensiveBake: Boolean,
+): RootPropagationCapture? {
     val projection = PropagationProblem(problem)
     val meter = cancellation.accounting as? RootWorkMeter
     if (meter != null && projection.isNativeSatEligible && !meter.admitsNativeConstruction(problem, cancellation)) {
@@ -37,13 +51,11 @@ private fun collectRootPropagation(
     state: PropagationState,
     cancellation: ExecutionControl,
     skipExpensiveBake: Boolean,
-): PropagationResult {
+): RootPropagationCapture {
     if (!state.seeded) {
         val levels = state.conflictLevels ?: emptyIntArray()
-        return PropagationResult.Unsat(
-            state.extractConflictBools(levels),
-            state.extractConflictInts(levels),
-            levels,
+        return RootPropagationCapture.Conflict(
+            PropagationResult.Unsat(state.extractConflictBools(levels), state.extractConflictInts(levels), levels),
         )
     }
     val conflict = state.runToFixpoint(
@@ -52,34 +64,83 @@ private fun collectRootPropagation(
         skipExpensiveBake = skipExpensiveBake,
     )
     if (conflict != null) {
-        return PropagationResult.Unsat(
-            state.extractConflictBools(conflict),
-            state.extractConflictInts(conflict),
-            conflict,
-            state.extractConflictFactors(),
+        return RootPropagationCapture.Conflict(
+            PropagationResult.Unsat(
+                state.extractConflictBools(conflict),
+                state.extractConflictInts(conflict),
+                conflict,
+                state.extractConflictFactors(),
+            ),
         )
     }
 
-    return state.rootDeductions(assumptions)
+    return state.captureRootDeductions(assumptions)
 }
 
-internal fun PropagationState.rootDeductions(assumptions: Assumptions): PropagationResult.Implied {
-    val state = this
-    var boolCount = 0
-    if (assumptions.numBools == 0) {
-        boolCount = boolAssigned.cardinality()
-    } else {
-        forEachRootBoolDeduction(assumptions) { _, _ -> boolCount++ }
-    }
-    val boolKeys = if (boolCount == 0) emptyIntArray() else IntArray(boolCount)
-    val boolValues = if (boolCount == 0) emptyBooleanArray() else BooleanArray(boolCount)
-    if (boolCount != 0) {
-        var index = 0
-        forEachRootBoolDeduction(assumptions) { variable, value ->
-            boolKeys[index] = variable
-            boolValues[index++] = value
+private sealed interface RootPropagationCapture {
+    class Conflict(val result: PropagationResult.Unsat) : RootPropagationCapture
+
+    // Keep only the data that export reads so the fixpoint state can be collected before the arrays are allocated.
+    class Deductions(
+        private val assigned: Bits,
+        private val values: Bits,
+        private val integers: PropagationResult.Implied,
+    ) : RootPropagationCapture {
+        fun export(assumptions: Assumptions): PropagationResult.Implied {
+            var count = 0
+            if (assumptions.numBools == 0) {
+                count = assigned.cardinality()
+            } else {
+                forEachBool(assumptions) { _, _ -> count++ }
+            }
+            if (count == 0) return integers
+            val keys = IntArray(count)
+            val pins = BooleanArray(count)
+            var index = 0
+            forEachBool(assumptions) { variable, value ->
+                keys[index] = variable
+                pins[index++] = value
+            }
+            return PropagationResult.Implied(
+                boolKeys = keys,
+                boolValues = pins,
+                intKeys = integers.intKeys,
+                intValues = integers.intValues,
+                intMinKeys = integers.intMinKeys,
+                intMinValues = integers.intMinValues,
+                intMaxKeys = integers.intMaxKeys,
+                intMaxValues = integers.intMaxValues,
+                intHoleVarIds = integers.intHoleVarIds,
+                intHoleValues = integers.intHoleValues,
+                intSetKeys = integers.intSetKeys,
+                intSetOffsets = integers.intSetOffsets,
+                intSetValues = integers.intSetValues,
+            )
+        }
+
+        private inline fun forEachBool(assumptions: Assumptions, action: (Int, Boolean) -> Unit) {
+            val seedKeys = assumptions.boolKeys
+            val seedValues = assumptions.boolValues
+            var seed = 0
+            assigned.forEachSet { variable ->
+                while (seed < seedKeys.size && seedKeys[seed] < variable) seed++
+                val value = values.get(variable)
+                if (seed >= seedKeys.size || seedKeys[seed] != variable || seedValues[seed] != value) {
+                    action(variable, value)
+                }
+            }
         }
     }
+}
+
+internal fun PropagationState.rootDeductions(assumptions: Assumptions): PropagationResult.Implied =
+    captureRootDeductions(assumptions).export(assumptions)
+
+private fun PropagationState.captureRootDeductions(assumptions: Assumptions): RootPropagationCapture.Deductions =
+    RootPropagationCapture.Deductions(boolAssigned, boolValueBits, rootIntDeductions(assumptions))
+
+private fun PropagationState.rootIntDeductions(assumptions: Assumptions): PropagationResult.Implied {
+    if (problem.numIntVars == 0) return PropagationResult.Implied.EMPTY
     val intKeys = IntArrayList(initialCapacity = 8)
     val intValues = LongArrayList(initialCapacity = 8)
     val intMinKeys = IntArrayList(initialCapacity = 8)
@@ -92,7 +153,7 @@ internal fun PropagationState.rootDeductions(assumptions: Assumptions): Propagat
     val intSetOffsets = IntArrayList(initialCapacity = 4).also { it.add(0) }
     val intSetValues = LongArrayList(initialCapacity = 8)
     for (variable in 0 until problem.numIntVars) {
-        val domain = state.intDomains[variable]
+        val domain = intDomains[variable]
         if (domain.min == domain.max) {
             if (assumptions.intValueOrNull(variable) == domain.min) continue
             intKeys.add(variable)
@@ -110,7 +171,7 @@ internal fun PropagationState.rootDeductions(assumptions: Assumptions): Propagat
             }
             continue
         }
-        val original = state.rootDomains[variable]
+        val original = rootDomains[variable]
         val seedMin = maxOf(original.min, assumptions.deductions.intMinOrNull(variable) ?: Long.MIN_VALUE)
         val seedMax = minOf(original.max, assumptions.deductions.intMaxOrNull(variable) ?: Long.MAX_VALUE)
         if (domain.min > seedMin) {
@@ -140,8 +201,8 @@ internal fun PropagationState.rootDeductions(assumptions: Assumptions): Propagat
         }
     }
     return PropagationResult.Implied(
-        boolKeys = boolKeys,
-        boolValues = boolValues,
+        boolKeys = emptyIntArray(),
+        boolValues = emptyBooleanArray(),
         intKeys = intKeys.toIntArray(),
         intValues = intValues.toLongArray(),
         intMinKeys = intMinKeys.toIntArray(),
@@ -154,22 +215,6 @@ internal fun PropagationState.rootDeductions(assumptions: Assumptions): Propagat
         intSetOffsets = if (intSetKeys.isEmpty()) emptyIntArray() else intSetOffsets.toIntArray(),
         intSetValues = intSetValues.toLongArray(),
     )
-}
-
-private inline fun PropagationState.forEachRootBoolDeduction(
-    assumptions: Assumptions,
-    action: (Int, Boolean) -> Unit,
-) {
-    val seedKeys = assumptions.boolKeys
-    val seedValues = assumptions.boolValues
-    var seed = 0
-    boolAssigned.forEachSet { variable ->
-        while (seed < seedKeys.size && seedKeys[seed] < variable) seed++
-        val value = boolValueAt(variable)
-        if (seed >= seedKeys.size || seedKeys[seed] != variable || seedValues[seed] != value) {
-            action(variable, value)
-        }
-    }
 }
 
 // Merges deductions supplied by presolve.
