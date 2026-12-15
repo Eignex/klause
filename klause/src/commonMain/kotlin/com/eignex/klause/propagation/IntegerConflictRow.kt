@@ -33,8 +33,9 @@ internal class IntegerConflictRow private constructor(
     val coefficients: Array<BigInt>,
     val bound: BigInt,
     val guard: Int = Lit.NONE,
+    val directionHash: Int = 31 * variables.contentHashCode() + coefficients.contentHashCode(),
 ) {
-    val directionHash: Int = 31 * variables.contentHashCode() + coefficients.contentHashCode()
+    fun freshIdentity(): IntegerConflictRow = IntegerConflictRow(variables, coefficients, bound, guard, directionHash)
 
     fun sharingMemory(sample: SharingMemoryObservation, protected: Boolean) {
         sample.owned(this, 2L * Int.SIZE_BYTES, protected)

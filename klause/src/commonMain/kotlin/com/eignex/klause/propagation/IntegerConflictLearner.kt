@@ -8,6 +8,9 @@ import com.eignex.util.numbers.CheckedLongOverflowException
 import com.eignex.util.numbers.abs
 import com.eignex.util.numbers.compareTo
 
+private const val MAX_ROUNDED_MEMO_BYTES = 256L * 1024
+private const val ROUNDED_MEMO_ENTRY_BYTES = 160L
+
 internal class IntegerConflictLearner(private val state: PropagationState) {
     private val budget = ArithmeticLearningBudget(state)
     private val initialWork = state.work
@@ -15,6 +18,8 @@ internal class IntegerConflictLearner(private val state: PropagationState) {
     private val normalized = mutableMapOf<Pair<Any, Boolean>, IntegerConflictRow?>()
     private val eagerMarkers = mutableMapOf<Pair<Int, Boolean>, IntArray?>()
     private val residuals = mutableMapOf<IntegerConflictRow, BigInt>()
+    private var roundedMemo: MutableMap<Pair<IntegerConflictRow, BigInt>, RoundedReduction>? = null
+    private var roundedMemoBytes = minOf(state.arithmeticLearningLimits.allocationBytes / 32, MAX_ROUNDED_MEMO_BYTES)
 
     // Derivation reads a fixed live box. Normalized source rows can recur at several pivots.
     private val liveExcess: (IntegerConflictRow) -> BigInt = { row ->
@@ -42,6 +47,28 @@ internal class IntegerConflictLearner(private val state: PropagationState) {
     private fun decline(cause: String): Nothing? {
         state.arithmeticLearningTrace?.record("integer.decline.$cause")
         return null
+    }
+
+    private class RoundedReduction(val row: IntegerConflictRow, val charges: LongArray)
+
+    private fun roundedSource(source: IntegerConflictRow, divisor: BigInt): IntegerConflictRow? {
+        val key = source to divisor
+        roundedMemo?.get(key)?.let { cached ->
+            budget.replayCharges(cached.charges)
+            state.integerRoundedReplayHits++
+            // The live residual cache prices each distinct rounded row independently.
+            return if (cached.row === source) source else cached.row.freshIdentity()
+        }
+        val maxCharges = ((roundedMemoBytes - ROUNDED_MEMO_ENTRY_BYTES) / Long.SIZE_BYTES).toInt()
+        if (maxCharges <= 0) return source.reduced(state, divisor, budget)
+        val (reduced, charges) = budget.captureCharges(maxCharges) { source.reduced(state, divisor, budget) }
+        if (reduced != null && charges != null) {
+            val memo = roundedMemo ?: mutableMapOf<Pair<IntegerConflictRow, BigInt>, RoundedReduction>()
+                .also { roundedMemo = it }
+            memo[key] = RoundedReduction(reduced, charges)
+            roundedMemoBytes -= ROUNDED_MEMO_ENTRY_BYTES + charges.size.toLong() * Long.SIZE_BYTES
+        }
+        return reduced
     }
 
     private fun derive(
@@ -284,7 +311,7 @@ internal class IntegerConflictLearner(private val state: PropagationState) {
         }
         val roundedReason = resolution === IntegerConflictRow.ConflictCombination.Nonconflicting
         if (roundedReason) {
-            val reduced = sourceRow.reduced(state, sourceRow.coefficient(variable).abs(), budget) ?: return null
+            val reduced = roundedSource(sourceRow, sourceRow.coefficient(variable).abs()) ?: return null
             if (reduced === sourceRow) return null
             resolution = row.resolveConflict(reduced, variable, state, budget, liveExcess) ?: return null
         }

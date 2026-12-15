@@ -1,5 +1,6 @@
 package com.eignex.klause.propagation
 
+import com.eignex.util.collections.LongArrayList
 import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.magnitudeBitLength
 
@@ -20,6 +21,8 @@ internal class ArithmeticLearningBudget(
 ) {
     private val initialWork = state.work
     private var allocation = 0L
+    private var recordedCharges: LongArrayList? = null
+    private var chargeLimit = 0
 
     fun spend(work: Long = 1, bytes: Long = 0) {
         require(work >= 0 && bytes >= 0)
@@ -33,6 +36,30 @@ internal class ArithmeticLearningBudget(
         if (reason != null) throw ArithmeticLearningDeclined(reason)
         state.work += work
         allocation += bytes
+        recordedCharges?.let { charges ->
+            if (charges.size == chargeLimit || work > MAX_PACKED_CHARGE || bytes > MAX_PACKED_CHARGE) {
+                recordedCharges = null
+            } else {
+                charges.add((work shl 32) or bytes)
+            }
+        }
+    }
+
+    fun <T> captureCharges(maxCharges: Int, action: () -> T): Pair<T, LongArray?> {
+        check(recordedCharges == null)
+        chargeLimit = maxCharges
+        recordedCharges = LongArrayList(minOf(maxCharges, 32))
+        return try {
+            val result = action()
+            result to recordedCharges?.toLongArray()
+        } finally {
+            recordedCharges = null
+        }
+    }
+
+    fun replayCharges(charges: LongArray) {
+        // A combined debit could cross a funding or cancellation check at a different point.
+        for (charge in charges) spend(charge ushr 32, charge and MAX_PACKED_CHARGE)
     }
 
     fun scalar(left: BigInt, right: BigInt = left) {
@@ -41,6 +68,8 @@ internal class ArithmeticLearningBudget(
         spend(leftWords * rightWords, 64 + (leftWords + rightWords) * 16)
     }
 }
+
+private const val MAX_PACKED_CHARGE = 0xffff_ffffL
 
 internal fun PropagationState.checkIntegerScalarWork(left: BigInt, right: BigInt = left) {
     spendIntegerWork(integerWords(left) * integerWords(right))
