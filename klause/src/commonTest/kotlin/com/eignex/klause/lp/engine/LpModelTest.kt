@@ -233,6 +233,19 @@ class LpModelTest {
     }
 
     @Test
+    fun `integer rhs shifts should follow authored map order`() {
+        val builder = LpBuilder().apply {
+            val negative = addVar(-1L, -1L)
+            val positive = addVar(1L, 1L)
+            addRow(linkedMapOf(positive to 1L, negative to 1L), Relation.LE, Long.MAX_VALUE)
+        }
+
+        val model = builder.build(Sense.MINIMIZE)
+
+        assertEquals(Long.MAX_VALUE, model.rhs.single())
+    }
+
+    @Test
     fun `IEEE recenter should not erase source authority by deriving integral values`() {
         val zero = ExactLpNumber.of(0L)
         val one = ExactLpNumber.of(1L)
