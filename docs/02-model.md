@@ -119,6 +119,9 @@ belong to [propagation](09-search.md#finite-propagation),
 
 ### Source definition hints
 
+Boolean fold definitions own their member literals. A source attachment captures
+the list of definitions and shares its immutable entries.
+
 `ir.DefinitionHint` records an integer or Boolean output orientation and its source
 relation data, with operand order, constants, multiplicity, strictness and
 polarity. Reference hints retain annotations whose functional form is unavailable.

@@ -135,7 +135,7 @@ private fun FlatZincCompiler.booleanDefinition(c: FznConstraint, output: Int): D
 
         "array_bool_and", "array_bool_or" -> {
             val inputs = runCatching { evalBoolVarArray(c.args[0]) }.getOrNull() ?: return null
-            DefinitionHint.Fold(BoolFoldDefinition(output, inputs, c.name == "array_bool_and"))
+            DefinitionHint.Fold(BoolFoldDefinition.takeLiterals(output, inputs, c.name == "array_bool_and"))
         }
 
         else -> null
