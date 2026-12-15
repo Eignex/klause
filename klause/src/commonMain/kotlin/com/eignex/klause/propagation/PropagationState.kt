@@ -170,7 +170,7 @@ class PropagationState private constructor(
     // Primitive ring buffers avoid autoboxing on every push and poll.
     internal val dirtyBools: IntArrayDeque =
         prepared?.dirtyBools ?: IntArrayDeque(
-            initialCapacity = if (compactRootBools) 8 else problem.numBoolVars.coerceAtLeast(8),
+            initialCapacity = if (compactRootBools || usesNativeSat) 8 else problem.numBoolVars.coerceAtLeast(8),
         )
     internal val dirtyInts: IntArrayDeque =
         prepared?.dirtyInts ?: (IntArrayDeque(initialCapacity = problem.numIntVars.coerceAtLeast(8)))
