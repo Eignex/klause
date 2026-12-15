@@ -8,6 +8,12 @@ internal object SourceFormatSuites {
             license = "MIT"
             vendored("semi-continuous", expected = Expected.Sat)
         },
+        suite("ampl-nl-complementarity-v1", "AMPL NL complementarity controls") {
+            format = Format.AMPL_NL
+            vendored("upper", relPath = "nl/complementarity/upper.nl", expected = Expected.Sat)
+            vendored("upper-only", relPath = "nl/complementarity/upper-only.nl", expected = Expected.Sat)
+            vendored("fixed", relPath = "nl/complementarity/fixed.nl", expected = Expected.Sat)
+        },
         suite("ampl-nl-producer-v1", "Producer AMPL NL input controls") {
             format = Format.AMPL_NL
             license = "AMPL MP license"
