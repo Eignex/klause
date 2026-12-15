@@ -34,7 +34,7 @@ class NativeCiTest(private val scenario: Scenario) {
                 printf '%s' '${scenario.httpStatus}'
                 exit ${scenario.probeExit}
             """.trimIndent()).toFile().setExecutable(true)
-            val process = ProcessBuilder("bash", script.toString())
+            val process = ProcessBuilder("bash", script.toString(), ":klause:linuxX64Test")
                 .directory(directory.toFile())
                 .redirectErrorStream(true)
                 .apply {
@@ -46,7 +46,7 @@ class NativeCiTest(private val scenario: Scenario) {
             assertEquals(scenario.exit, process.waitFor(), output)
             val calls = Files.readAllLines(directory.resolve("calls"))
             assertEquals(scenario.calls, calls.size, output)
-            assertTrue(calls.first().contains("--refresh-dependencies"))
+            assertFalse(calls.first().contains("--refresh-dependencies"))
             if (scenario.probes > 0) {
                 val probes = Files.readAllLines(directory.resolve("probes"))
                 assertEquals(scenario.probes, probes.size)
