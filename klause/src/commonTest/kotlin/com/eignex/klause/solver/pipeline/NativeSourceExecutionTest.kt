@@ -32,6 +32,8 @@ import com.eignex.klause.ir.TranscendentalFunction
 import com.eignex.klause.ir.TranscendentalProblem
 import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.lp.bounding.LpPlan
+import com.eignex.klause.propagation.ClauseExchange
+import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.solver.result.QuadraticOptimizationResult
 import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.util.ExecutionControl
@@ -40,6 +42,7 @@ import com.eignex.util.numbers.bigIntOf
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -600,6 +603,29 @@ class NativeSourceExecutionTest : RuntimeInitializedTest() {
         assertEquals(ExecutionOperation.OPTIMIZE, result.invocation.operation)
         assertEquals(true, result.invocation.maximizeSourceObjective)
         assertEquals(0L, result.result.workSpent)
+    }
+
+    @Test
+    fun `composed function optimization should decline shared clauses across cutoffs`() {
+        val source = TranscendentalProblem(
+            TranscendentalFormula.Constant(true), emptyMap(), emptyMap(), mapOf("b" to 0),
+            objective = TranscendentalExpression.Constant(PolynomialExpression.Constant.of(bigIntOf(0))),
+        ).withFactors(Problem.of(1, 0, emptyArray(), emptyArray()))
+        var started = false
+        val exchange = object : ClauseExchange {
+            override fun onRestart(session: PropagationSession) = Unit
+            override fun onSearchStart(session: PropagationSession) {
+                started = true
+            }
+        }
+        val strategy = PolynomialStrategyParams(backtrack = BacktrackParams(clauseExchange = exchange))
+
+        val result = OpenTheoryPipeline.optimize(
+            source.pipelineRequest(), TranscendentalTheoryParams(strategy = strategy), FiniteEngine.BACKTRACK,
+        )
+
+        assertEquals(TerminationReason.Unsupported, assertIs<OpenTheoryOptimum.Bounded>(result.result.result).reason)
+        assertFalse(started)
     }
 
     @Test

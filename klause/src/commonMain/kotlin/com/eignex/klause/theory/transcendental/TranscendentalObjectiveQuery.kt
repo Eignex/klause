@@ -64,6 +64,7 @@ internal class TranscendentalObjectiveQuery(
         while (pending.isNotEmpty()) {
             step()
             val current = pending.removeFirst()
+            if (current is TranscendentalExpression.ExactValue) return current.value.expression.closedExpression(step)
             if (current !is TranscendentalExpression.Variable) return current
             if (visited.add(current.id)) definitions[current.id]?.let(pending::addAll)
         }

@@ -1,15 +1,140 @@
 package com.eignex.klause.solver
 
+import com.eignex.klause.RuntimeInitializedTest
 import com.eignex.klause.arithmetic.json.ExactRealJson
+import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
 import com.eignex.klause.arithmetic.real.compareExactly
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.formats.json.ProblemJson
+import com.eignex.klause.ir.ObjectiveSense
+import com.eignex.klause.solver.evidence.SourceValue
+import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.solver.pipeline.FiniteEngine
+import com.eignex.klause.solver.pipeline.OpenTheoryExecution
+import com.eignex.klause.solver.pipeline.OpenTheoryOptimum
+import com.eignex.klause.solver.pipeline.PolynomialTheoryParams
+import com.eignex.klause.solver.pipeline.TranscendentalAssignment
+import com.eignex.klause.solver.result.QuadraticOptimizationResult
+import com.eignex.klause.solver.result.TerminationReason
+import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
-class SourceSamplesTest {
+class SourceSamplesTest : RuntimeInitializedTest() {
+    @Test
+    fun `optimization should retain exact pins outside the objective`() {
+        for (value in listOf(
+            "\"1/3\"", """{"root":{"coefficients":["-2","0","1"],"index":2}}""",
+            """{"exp":"1"}""", """{"pi":{}}""",
+        )) {
+            val problem = ProblemJson.default.decodeFromString("""
+                {"bools":2,"reals":[{}],"factors":[{"exactRealEquality":{"real":0,"value":$value}}]}
+            """.trimIndent())
+            val objective = LinearObjective(boolWeights = longArrayOf(-1, 2), realCoefficients = doubleArrayOf(0.0))
+
+            val execution = BacktrackSolver.source(problem).optimize(objective)
+
+            val optimum = assertIs<QuadraticOptimizationResult.Optimal>(execution.result, value)
+            assertEquals(BigFraction.MINUS_ONE, optimum.incumbent.value.rational, value)
+            assertEquals(BigFraction.MINUS_ONE, optimum.bound.value.rational, value)
+            val sample = optimum.incumbent.sample
+            assertTrue(sample.boolValue(0), value)
+            assertEquals(false, sample.boolValue(1), value)
+            assertEquals(0, sample.exactRealValue(0).compareExactly(ExactRealJson.decodeFromString(value)), value)
+            assertEquals(true, problem.checkExactRealSample(sample), value)
+        }
+    }
+
+    @Test
+    fun `maximization with a symbolic pin should report the original objective direction`() {
+        val problem = ProblemJson.default.decodeFromString("""
+            {"bools":2,"reals":[{}],"factors":[{"exactRealEquality":{"real":0,"value":{"pi":{}}}}]}
+        """.trimIndent())
+        val objective = LinearObjective(boolWeights = longArrayOf(-1, 2), constant = -7)
+
+        val execution = BacktrackSolver.source(problem).optimize(objective, FiniteEngine.BACKTRACK,
+            sense = ObjectiveSense.MAXIMIZE)
+
+        val optimum = assertIs<QuadraticOptimizationResult.Optimal>(execution.result)
+        assertEquals(ObjectiveSense.MAXIMIZE, optimum.sense)
+        assertEquals(BigFraction.ofLong(-5), optimum.incumbent.value.rational)
+        assertEquals(BigFraction.ofLong(-5), optimum.bound.value.rational)
+        val sample = optimum.incumbent.sample
+        assertEquals(false, sample.boolValue(0))
+        assertTrue(sample.boolValue(1))
+        assertEquals(true, problem.checkExactRealSample(sample))
+    }
+
+    @Test
+    fun `optimization with a symbolic pin should retain an algebraic score`() {
+        val root = """{"root":{"coefficients":["-2","0","1"],"index":2}}"""
+        val problem = ProblemJson.default.decodeFromString("""
+            {"reals":[{},{}],"factors":[{"exactRealEquality":{"real":0,"value":{"pi":{}}}},
+             {"exactRealEquality":{"real":1,"value":$root}}]}
+        """.trimIndent())
+        val objective = LinearObjective(realCoefficients = doubleArrayOf(0.0, 1.0))
+
+        val execution = BacktrackSolver.source(problem).optimize(
+            objective, PolynomialTheoryParams(maximumWork = 100000),
+        )
+
+        val optimum = assertIs<QuadraticOptimizationResult.Optimal>(execution.result)
+        val expected = requireNotNull(ExactRealJson.decodeFromString(root).algebraic)
+        val arithmetic = AlgebraicArithmetic()
+        assertEquals(0, arithmetic.compare(expected, optimum.incumbent.value))
+        assertEquals(0, arithmetic.compare(expected, optimum.bound.value))
+        assertEquals(true, problem.checkExactRealSample(optimum.incumbent.sample))
+    }
+
+    @Test
+    fun `open optimization should retain a symbolic score in the source direction`() {
+        for (value in listOf("""{"pi":{}}""", """{"exp":"1"}""")) {
+            val problem = ProblemJson.default.decodeFromString("""
+                {"reals":[{}],"factors":[{"exactRealEquality":{"real":0,"value":$value}}]}
+            """.trimIndent())
+            val objective = LinearObjective(realCoefficients = doubleArrayOf(1.0))
+            val polynomial = PolynomialTheoryParams(maximumWork = 100000)
+
+            val execution = assertIs<OpenTheoryExecution.Optimize>(BacktrackSolver.source(problem)
+                .optimizeOpen(objective, polynomial, sense = ObjectiveSense.MAXIMIZE))
+
+            val optimum = assertIs<OpenTheoryOptimum.ExactOptimal>(execution.result)
+            val score = assertIs<SourceValue.Symbolic>(optimum.value).value
+            val expected = ExactRealJson.decodeFromString(value)
+            assertEquals(0, expected.compareExactly(score), value)
+            val sample = assertIs<TranscendentalAssignment>(optimum.assignment).sample
+            assertEquals(true, problem.checkExactRealSample(sample), value)
+        }
+    }
+
+    @Test
+    fun `algebraic optimization should decline a symbolic score`() {
+        val problem = ProblemJson.default.decodeFromString("""
+            {"reals":[{}],"factors":[{"exactRealEquality":{"real":0,"value":{"pi":{}}}}]}
+        """.trimIndent())
+        val objective = LinearObjective(realCoefficients = doubleArrayOf(1.0))
+
+        val execution = BacktrackSolver.source(problem).optimize(
+            objective, PolynomialTheoryParams(maximumWork = 100000),
+        )
+
+        val outcome = assertIs<QuadraticOptimizationResult.Unknown>(execution.result)
+        assertEquals(TerminationReason.Unsupported, outcome.reason)
+    }
+
+    @Test
+    fun `optimization should refute a symbolic pin that contradicts a real bound`() {
+        val problem = ProblemJson.default.decodeFromString("""
+            {"bools":1,"reals":[{"upper":3}],"factors":[{"exactRealEquality":{"real":0,"value":{"pi":{}}}}]}
+        """.trimIndent())
+
+        val execution = BacktrackSolver.source(problem).optimize(LinearObjective(boolWeights = longArrayOf(-1)))
+
+        assertIs<QuadraticOptimizationResult.Infeasible>(execution.result)
+    }
+
     @Test
     fun `exact native equality should retain algebraic and symbolic coordinate authority`() {
         for (value in listOf(

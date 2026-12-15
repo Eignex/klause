@@ -371,10 +371,10 @@ sealed class SourceExecutionResult protected constructor(
         linearSource: LinearSourceOutcome? = null,
     ) : SourceExecutionResult(invocation, linearSource)
 
-    /** Exact affine optimization with polynomial completion and its native certificates. */
+    /** Source optimization with algebraic scores and completion attestations. */
     class Quadratic internal constructor(
         invocation: PreparedSourceInvocation,
-        /** Unmodified native result. */
+        /** Result in the quadratic objective surface. */
         val result: QuadraticOptimizationExecution,
         linearSource: LinearSourceOutcome? = null,
     ) : SourceExecutionResult(invocation, linearSource)

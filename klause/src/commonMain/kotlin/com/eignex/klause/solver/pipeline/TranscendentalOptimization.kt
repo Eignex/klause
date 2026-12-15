@@ -1,7 +1,9 @@
 package com.eignex.klause.solver.pipeline
 
+import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.PolynomialExpression
+import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.QuadraticCoefficient
 import com.eignex.klause.ir.QuadraticObjectiveSpec
 import com.eignex.klause.ir.QuadraticVariable
@@ -14,7 +16,13 @@ import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.SearchInitializationCancelled
 import com.eignex.klause.solver.SolveResult
 import com.eignex.klause.solver.evidence.SourceValue
+import com.eignex.klause.solver.incumbent.ModelIdentity
 import com.eignex.klause.solver.objective.toQuadraticObjectiveSpec
+import com.eignex.klause.solver.result.QuadraticCertificate
+import com.eignex.klause.solver.result.QuadraticClaim
+import com.eignex.klause.solver.result.QuadraticIncumbent
+import com.eignex.klause.solver.result.QuadraticObjectiveBound
+import com.eignex.klause.solver.result.QuadraticOptimizationResult
 import com.eignex.klause.solver.result.RunStats
 import com.eignex.klause.solver.result.SolveStats
 import com.eignex.klause.solver.result.TerminationReason
@@ -39,6 +47,49 @@ data class TranscendentalOptimizationExecution(
     val representationDeclined: Boolean,
 )
 
+internal fun TranscendentalOptimizationExecution.asQuadraticExecution(
+    source: Problem,
+    objective: QuadraticObjectiveSpec,
+    sense: ObjectiveSense,
+): QuadraticOptimizationExecution {
+    // The publication retains source units even when the open result reports a minimized score.
+    val accepted = result.acceptedIncumbent
+    val value = when (val score = accepted?.value) {
+        is SourceValue.Rational -> AlgebraicArithmetic().rational(score.value)
+        is SourceValue.Algebraic -> score.value
+        is SourceValue.Extension, null -> null
+    }
+    val incumbent = value?.let { QuadraticIncumbent(requireNotNull(accepted).sample, it) }
+    val model = ModelIdentity.of(source, objective)
+    fun attestation(claim: QuadraticClaim) = QuadraticCertificate.attested(model, null, claim)
+    val outcome = when (val optimum = result.result) {
+        is OpenTheoryOptimum.Optimal, is OpenTheoryOptimum.ExactOptimal -> if (incumbent == null) {
+            QuadraticOptimizationResult.Unknown(null, TerminationReason.Unsupported, sense, optimum.stats)
+        } else {
+            QuadraticOptimizationResult.Optimal(incumbent,
+                QuadraticObjectiveBound(incumbent.value, false, attestation(QuadraticClaim.Bound)),
+                attestation(QuadraticClaim.Optimal), sense, optimum.stats)
+        }
+
+        is OpenTheoryOptimum.Infeasible ->
+            QuadraticOptimizationResult.Infeasible(attestation(QuadraticClaim.Infeasible), sense, optimum.stats)
+
+        is OpenTheoryOptimum.Bounded -> if (incumbent == null) {
+            QuadraticOptimizationResult.Unknown(null, optimum.reason, sense, optimum.stats)
+        } else {
+            QuadraticOptimizationResult.BestFound(incumbent, null, optimum.reason, sense, optimum.stats)
+        }
+
+        is OpenTheoryOptimum.Unbounded -> error("function objective descent requires a ray to report unboundedness")
+    }
+    return QuadraticOptimizationExecution(outcome, PolynomialTheoryStats(), 0L, workSpent,
+        semantics = result.semantics).also {
+        if (incumbent != null) {
+            it.retainPublication(QuadraticIncumbentPublication(requireNotNull(accepted).version, incumbent))
+        }
+    }
+}
+
 /** Optimize the request's captured objective and observe exact incumbent improvements. */
 fun OpenTheoryPipeline.optimize(
     request: TranscendentalTheoryRequest,
@@ -57,8 +108,9 @@ internal fun optimizeTranscendental(
     val plan = request.preparedPlan
     val semantics = request.problem.semantics
     val completion = (plan.execution as? PreparedExecution.Transcendental)?.completion
+    // Exported finite clauses would outlive the cutoff under which they were learned.
     if (!plan.capabilities.admission(engine, ExecutionOperation.OPTIMIZE).runnable ||
-        !params.supportsInvocation(engine, completion?.finiteMapping != null)
+        !params.supportsInvocation(engine, completion != null)
     ) {
         val reason = if (plan.decline == PreparedPlanDecline.RESOURCE) TerminationReason.BudgetExhausted
         else TerminationReason.Unsupported
@@ -243,10 +295,23 @@ private fun TranscendentalProblem.objectiveExpression(spec: QuadraticObjectiveSp
         is QuadraticVariable.Int -> TranscendentalExpression.Variable(SourceRealId(integerCoordinates[value.id.index]))
         is QuadraticVariable.Real -> TranscendentalExpression.Variable(SourceRealId(realCoordinates[value.id.index]))
     }
-    return TranscendentalExpression.Sum(listOf(constant(spec.constant)) + spec.terms.map { term ->
-        TranscendentalExpression.Product(listOfNotNull(constant(term.coefficient), variable(term.first),
-            term.second?.let(::variable)))
-    })
+    val summands = buildList {
+        if (spec.constant != QuadraticCoefficient.ZERO) add(constant(spec.constant))
+        for (term in spec.terms) {
+            if (term.coefficient == QuadraticCoefficient.ZERO) continue
+            val factors = buildList {
+                if (term.coefficient != QuadraticCoefficient.ONE) add(constant(term.coefficient))
+                add(variable(term.first))
+                term.second?.let { add(variable(it)) }
+            }
+            add(factors.singleOrNull() ?: TranscendentalExpression.Product(factors))
+        }
+    }
+    return when (summands.size) {
+        0 -> constant(QuadraticCoefficient.ZERO)
+        1 -> summands.single()
+        else -> TranscendentalExpression.Sum(summands)
+    }
 }
 
 private fun constant(coefficient: QuadraticCoefficient) = TranscendentalExpression.Constant(

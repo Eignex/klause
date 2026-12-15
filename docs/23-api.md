@@ -51,7 +51,7 @@ Schemas and direct IR construction share source declarations and factor semantic
 `BacktrackSolver.source(...)` and `LocalSearchSolver.source(...)` accept a problem,
 compiled schema or schema and return a `SourceStrategy` that arranges shared
 preparation and required arithmetic completion. `solve` returns `OpenTheoryResult`
-with exact source-coordinate assignments, including algebraic reals and
+with exact source-coordinate assignments, including algebraic or symbolic reals and
 arbitrary-width integers. Finite globals stay part of the same source.
 
 Explicit `FiniteEngine` overloads of `solve` and `optimize` select FIXED, BACKTRACK,
@@ -64,10 +64,11 @@ deduction scopes and CP tolerance acceptance are refused because source executio
 requires exact coordinates.
 
 `optimize` returns `QuadraticOptimizationExecution` for affine and quadratic
-objectives; `optimizeOpen` returns `OpenTheoryExecution` for finite and open-integer
-linear sources. Objective values are evaluated exactly from reconstructed source
-coordinates in the caller's direction; rounded finite scores never become exact
-claims. The baked `BacktrackSolver` and `LocalSearchSolver` keep their finite
+objectives with algebraic scores in the source direction. `optimizeOpen` returns
+`OpenTheoryExecution` for affine objectives over finite, open linear and exact
+function sources. The open result uses minimized units for rational scores and
+source units for exact nonrational scores and incumbent publications. The baked
+`BacktrackSolver` and `LocalSearchSolver` keep their finite
 sessions, streams, enumeration and resumable APIs, which source strategies do not
 offer for continuous or open models.
 
@@ -101,7 +102,7 @@ witnesses use the original coordinates.
 
 `OpenTheoryPipeline.optimize(functions.pipelineRequest(), params)` runs a captured
 transcendental source objective before or after finite composition. Its incumbent
-callback receives the checked rational value in the source direction. See the
+callback receives the checked exact value in the source direction. See the
 [objective descent](19-nonlinear-arithmetic.md#objective-descent) for the admitted
 objectives and result semantics.
 

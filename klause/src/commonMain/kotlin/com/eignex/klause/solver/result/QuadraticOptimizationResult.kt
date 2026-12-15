@@ -72,7 +72,7 @@ class QuadraticCertificate private constructor(
     }
 
     internal companion object {
-        fun attested(model: ModelIdentity, scope: SourceScope, claim: QuadraticClaim): QuadraticCertificate =
+        fun attested(model: ModelIdentity, scope: SourceScope?, claim: QuadraticClaim): QuadraticCertificate =
             QuadraticCertificate(model, claim, null, scope)
 
         fun captured(
@@ -93,7 +93,7 @@ class QuadraticCertificate private constructor(
 
 /** A complete source assignment and its exactly evaluated objective. */
 data class QuadraticIncumbent(
-    /** Source Boolean, integer and exact rational/algebraic real coordinates. */
+    /** Source Boolean, integer and exact real coordinates, including symbolic values. */
     val sample: Sample,
     /** Exact source objective value, without objective-direction conversion. */
     val value: AlgebraicReal,
