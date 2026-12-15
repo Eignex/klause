@@ -34,12 +34,12 @@ internal object MpsMode : CliMode {
             if (parsed.hasFunctionConstraints) {
                 val policy = parsed.semantics.resolve(overrides)
                 if (policy.relaxesFeasibility) {
-                    return solveNumericalQuadraticSource(policy, parsed.constraints.map { it.name }, common, start) {
+                    return solveNumericalQuadraticSource(policy, parsed.rowNames, common, start) {
                         parsed.numericalFunctionSource(overrides, it)
                     }
                 }
                 val elapsed = start.elapsedNow().inWholeMilliseconds
-                describeSource(policy, emptyList(), common, analytic = true)
+                describeSource(policy, parsed.rowNames, common, analytic = true)
                 val source = checkNotNull(parsed.functionSource(common.config.problemSettings(), overrides))
                 return mipFunctionSolvable(source, common, elapsed)
             }

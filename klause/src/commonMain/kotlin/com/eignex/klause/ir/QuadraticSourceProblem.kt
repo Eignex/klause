@@ -12,10 +12,12 @@ class QuadraticSourceProblem internal constructor(
     internal val working: LinearSourceProblem = linearized,
     functions: List<SourceNumericalFunction> = emptyList(),
     hardRows: List<LinearSourceRow> = emptyList(),
+    functionResults: List<SourceFunctionResult> = emptyList(),
 ) : SourceSemanticsOwner {
     internal val definitions: List<QuadraticSourceDefinition> = definitions.toList()
     internal val functions: List<SourceNumericalFunction> = functions.toList()
     internal val hardRows: List<LinearSourceRow> = hardRows.toList()
+    internal val functionResults: List<SourceFunctionResult> = functionResults.toList()
     internal val originalColumnCount: Int get() = affine.variableValues.size
     internal val hasSourceRoot = this.definitions.any {
         it is QuadraticSourceDefinition.PrincipalRoot && it.result < linearized.variableValues.size
@@ -31,6 +33,8 @@ class QuadraticSourceProblem internal constructor(
     /** Original declarations in source order. */
     val variables: List<LinearSourceVariable> get() = affine.variables
 }
+
+internal data class SourceFunctionResult(val result: Int, val expected: Int)
 
 internal sealed interface SourceNumericalFunction {
     val result: Int

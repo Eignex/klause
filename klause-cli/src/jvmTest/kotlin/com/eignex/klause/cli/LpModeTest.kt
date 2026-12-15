@@ -8,6 +8,41 @@ import kotlin.test.assertTrue
 
 class LpModeTest {
     @Test
+    fun `an integer expression column should return a numerical verdict`() {
+        val file = File.createTempFile("klause-lp", ".lp").apply {
+            writeText(
+                """
+                Subject To
+                Bounds
+                    a = 0
+                    b = 0
+                    c = 0
+                    d = 0
+                    e = 0
+                    f = 0
+                    y = 0
+                    z = 2
+                    x free
+                Generals
+                    a b c d e f
+                General Constraints
+                    y = NL : ( VARIABLE , f , -1 )
+                    z = NL : ( EXP , -1 , -1 ) ( VARIABLE , x , 0 )
+                End
+                """.trimIndent(),
+            )
+            deleteOnExit()
+        }
+
+        val output = captureStdout {
+            assertEquals(0, runCli(arrayOf("-p", "1", "-e", "cp", "--param", "nra-work-limit=3000",
+                file.absolutePath)))
+        }
+
+        assertTrue(output.lineSequence().any { it == "s SATISFIABLE" || it == "s UNKNOWN" }, output)
+    }
+
+    @Test
     fun `an exact LP quadratic objective should retain its half multiplier`() {
         val file = File.createTempFile("klause-lp", ".lp").apply {
             writeText(

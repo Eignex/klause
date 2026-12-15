@@ -197,7 +197,7 @@ fun MpsModel.functionSource(
     overrides: SemanticOverrides = captureOverrides,
 ): MipFunctionSource? {
     val functions = extensions?.functions.orEmpty()
-    if (functions.isEmpty()) return null
+    if (!hasFunctionConstraints) return null
     val policy = resolveCapture(overrides)
     if (policy.relaxesFeasibility) throw MpsLoweringException("function constraints require zero feasibility tolerance")
     val compiled = quadratics?.let { compileQuadratics(it, settings, overrides) } ?: run {
@@ -208,5 +208,5 @@ fun MpsModel.functionSource(
         column.name to (if (column.real) Term.ofRealVar(column.id) else Term.ofIntVar(column.id))
     }
     return mipFunctionSource(compiled.model, columns, functions, compiled.objective,
-        BigFraction.ofLong(compiled.objectiveScale), sense)
+        BigFraction.ofLong(compiled.objectiveScale), sense, expressions = extensions?.expressions)
 }

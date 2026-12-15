@@ -280,7 +280,12 @@ class MpsModel(
     val isQuadratic: Boolean get() = quadratics != null
 
     /** Whether the file carries a norm or general function that requires an analytic source. */
-    val hasFunctionConstraints: Boolean get() = extensions?.functions?.isNotEmpty() == true
+    val hasFunctionConstraints: Boolean
+        get() = extensions?.functions?.isNotEmpty() == true || extensions?.expressions != null
+
+    /** Linear and nonlinear source row names in capture order. */
+    val rowNames: List<String>
+        get() = constraints.map { it.name } + extensions?.expressions?.rows.orEmpty().map { requireNotNull(it.name) }
 
     internal val captureOverrides: SemanticOverrides get() = parseOverrides ?: SemanticOverrides()
 

@@ -2,6 +2,7 @@ package com.eignex.klause.formats.mps
 
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.SemanticOverrides
+import com.eignex.klause.ir.SemanticRational.Companion.ofLong
 import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.util.perCharSource
 import com.eignex.util.io.CharSource
@@ -15,6 +16,108 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class MpsTest {
+
+    @Test
+    fun `a following tree root should distinguish a free format nonlinear row header`() {
+        val model = Mps.parse(
+            """
+            NAME NONLINEAR
+            ROWS
+             N COST
+            COLUMNS
+                E COST 1
+            NLCONS
+                FIRST L 3
+                PLUS -1 -1
+                VARIABLE E 0
+                VARIABLE E 0
+                SQUARE -1 -1
+                VARIABLE E 0
+            ENDATA
+            """.trimIndent(),
+        )
+
+        assertEquals(listOf("FIRST", "VARIABLE"), model.rowNames)
+    }
+
+    @Test
+    fun `a nonlinear row header and a leaf root should be resolved through adjacent records`() {
+        val model = Mps.parse(
+            """
+            NAME NONLINEAR
+            ROWS
+             N COST
+            COLUMNS
+                E COST 1
+            NLCONS
+             FIRST L 3
+                PLUS -1 -1
+                VARIABLE E 0
+             VARIABLE E -1
+                UMINUS -1 -1
+                VARIABLE E 0
+             LAST G 0
+             PLUS -1 -1
+             VARIABLE E 0
+            ENDATA
+            """.trimIndent(),
+        )
+
+        assertEquals(listOf("FIRST", "VARIABLE", "LAST"), model.rowNames)
+    }
+
+    @Test
+    fun `a nonlinear MPS row should accept a variable named like a row sense`() {
+        val model = Mps.parse(
+            """
+            NAME NONLINEAR
+            ROWS
+             N COST
+            COLUMNS
+                E COST 1
+            NLCONS
+             FIRST L 3
+                VARIABLE E -1
+                PLUS E 4
+                SQUARE -1 -1
+                VARIABLE E 0
+            ENDATA
+            """.trimIndent(),
+        )
+
+        val rows = assertNotNull(model.numericalFunctionSource()).linearized.rows
+        assertEquals(listOf("FIRST", "PLUS"), model.rowNames)
+        assertEquals(listOf(null to ofLong(3), ofLong(4) to ofLong(4)), rows.map { it.lower to it.upper })
+    }
+
+    @Test
+    fun `a nonlinear MPS tree should capture a numerical source in column order`() {
+        val source = Mps.parse(
+            """
+            NAME QUOTIENT
+            ROWS
+             N COST
+             L KEEP
+            COLUMNS
+                x KEEP 1
+                z COST 1
+            RHS
+                DATA KEEP 2
+            BOUNDS
+             FX BB x 2
+             FR BB z
+            GENCONS
+             NL quotient
+                z
+                DIVIDE   -1 -1
+                CONSTANT  6  0
+                VARIABLE  x  0
+            ENDATA
+            """.trimIndent(),
+        ).numericalFunctionSource()
+
+        assertEquals(listOf("x", "z"), assertNotNull(source).variables.map { it.name })
+    }
 
     @Test
     fun `parsing should read rows columns rhs and bounds into a model`() {

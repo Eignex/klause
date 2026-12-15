@@ -5,6 +5,7 @@ import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.QuadraticSourceDefinition
 import com.eignex.klause.ir.QuadraticSourceProblem
 import com.eignex.klause.ir.SourceExponentialFunction
+import com.eignex.klause.ir.SourceFunctionResult
 import com.eignex.klause.ir.Term
 import com.eignex.klause.lowering.lowerQuadraticSource
 import com.eignex.klause.solver.objective.toLinearObjective
@@ -27,11 +28,15 @@ internal fun prepareNumericalQuadraticSource(
     val source = quadratic.linearized
     val bands = quadratic.working.numericalSourceBands(source, stop) ?: return interrupted()
     val lowered = lowerQuadraticSource(quadratic, bands, request.source.settings, stop) ?: return interrupted()
-    val functionReals = quadratic.functions.mapNotNull { function ->
+    val functionResults = quadratic.functionResults + quadratic.functions.map { function ->
+        SourceFunctionResult(function.result, function.expected)
+    }
+    val functionReals = functionResults.mapNotNull { function ->
         stop.charge(1L)
         if (stop()) return interrupted()
         val result = lowered.columns[function.result]
-        if (Term.isReal(result)) Term.realVar(result) to Term.realVar(lowered.columns[function.expected]) else null
+        val expected = lowered.columns[function.expected]
+        if (Term.isReal(result) && Term.isReal(expected)) Term.realVar(result) to Term.realVar(expected) else null
     }
     val view = lowered.retainOriginalSource(source, quadratic.originalColumnCount)
     val objective = view.objective?.toLinearObjective()
@@ -43,7 +48,8 @@ internal fun prepareNumericalQuadraticSource(
     val prepared = PreparedLinearSource(view, objective, claimsCoverTolerance = false,
         acceptedObjectiveBound = null, quadratic = quadratic, functionReals = functionReals,
         workingToleranceDeclarations = bands.variableValues.takeIf {
-            quadratic.hasSourceRoot || hasSpatialFunctions || hasConstantExponential
+            quadratic.hasSourceRoot || hasSpatialFunctions || hasConstantExponential ||
+                quadratic.functionResults.isNotEmpty()
         })
     val hasRealLogic = quadratic.definitions.any { it is QuadraticSourceDefinition.Selection } ||
         source.extensions.any { extension ->

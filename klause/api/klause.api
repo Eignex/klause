@@ -3036,6 +3036,7 @@ public final class com/eignex/klause/formats/mps/MpsModel {
 	public final fun getHasFunctionConstraints ()Z
 	public final fun getName ()Ljava/lang/String;
 	public final fun getObjective ()Lcom/eignex/klause/formats/mps/MpsObjective;
+	public final fun getRowNames ()Ljava/util/List;
 	public final fun getSemantics ()Lcom/eignex/klause/ir/SourceSemantics;
 	public final fun getSense ()Lcom/eignex/klause/ir/ObjectiveSense;
 	public final fun getVariables ()Ljava/util/List;

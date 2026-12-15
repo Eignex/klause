@@ -106,7 +106,9 @@ internal fun MpsModel.captureLinearSource(
             row.indicator?.let { LinearSourceIndicator(it.column, it.whenOne) })
     }
     val original = objective
-    val objective = if (original.name.isEmpty() && original.indices.isEmpty()) null else {
+    val objective = if (original.name.isEmpty() && original.indices.isEmpty() &&
+        extensions?.expressions?.objective == null
+    ) null else {
         val terms = ArrayList<LinearSourceTerm>(original.indices.size)
         for (entry in original.indices.indices) {
             cancellation.charge(1L)

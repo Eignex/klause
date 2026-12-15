@@ -25,11 +25,17 @@ internal enum class MipFunctionKind {
 }
 
 internal sealed interface MipFunctionalConstraint {
-    fun formula(column: (String) -> TranscendentalExpression): TranscendentalFormula
+    fun formula(capture: MipExactExpressionCapture): TranscendentalFormula
+
+    class Nonlinear(val result: String, val expression: MipExpressionTree) : MipFunctionalConstraint {
+        override fun formula(capture: MipExactExpressionCapture): TranscendentalFormula =
+            functionEquality(capture.column(result), capture.capture(expression))
+    }
 
     class EuclideanNorm(val result: String, val inputs: List<String>) :
         MipFunctionalConstraint {
-        override fun formula(column: (String) -> TranscendentalExpression): TranscendentalFormula {
+        override fun formula(capture: MipExactExpressionCapture): TranscendentalFormula {
+            val column = capture.column
             val y = column(result)
             val squares = TranscendentalExpression.Sum(inputs.map { TranscendentalExpression.Power(column(it), 2) })
             return TranscendentalFormula.And(listOf(
@@ -89,7 +95,8 @@ internal sealed interface MipFunctionalConstraint {
             return MipPolynomialFunction(input, result, coefficients)
         }
 
-        override fun formula(column: (String) -> TranscendentalExpression): TranscendentalFormula {
+        override fun formula(capture: MipExactExpressionCapture): TranscendentalFormula {
+            val column = capture.column
             val y = column(result)
             val x = input?.let(column) ?: ZERO
             fun fn(function: TranscendentalFunction, value: TranscendentalExpression = x) =
@@ -176,7 +183,7 @@ private fun rationalPower(
     }
 }
 
-private fun widePower(base: TranscendentalExpression, exponent: BigInt): TranscendentalExpression {
+internal fun widePower(base: TranscendentalExpression, exponent: BigInt): TranscendentalExpression {
     val digits = exponent.toString()
     digits.toIntOrNull()?.let { return TranscendentalExpression.Power(base, it) }
     return digits.fold(ONE as TranscendentalExpression) { previous, digit ->

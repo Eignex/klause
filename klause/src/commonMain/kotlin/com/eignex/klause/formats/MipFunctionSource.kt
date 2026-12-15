@@ -10,6 +10,8 @@ import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.TranscendentalExpression
 import com.eignex.klause.ir.TranscendentalFormula
 import com.eignex.klause.ir.TranscendentalProblem
+import com.eignex.klause.lowering.PolynomialSourceInterrupted
+import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.times
 
@@ -28,7 +30,9 @@ internal fun mipFunctionSource(
     objective: LinearObjectiveSpec?,
     objectiveScale: BigFraction,
     sense: ObjectiveSense,
-): MipFunctionSource {
+    stop: ExecutionControl = ExecutionControl.Never,
+    expressions: MipExpressionSections? = null,
+): MipFunctionSource? = try {
     val integerNames = arrayOfNulls<String>(factors.numIntVars)
     val realNames = arrayOfNulls<String>(factors.numRealVars)
     fun variable(reference: Int): TranscendentalExpression.Variable =
@@ -44,10 +48,13 @@ internal fun mipFunctionSource(
         val name = original ?: generateSequence { "_aux${next++}" }.first(usedNames::add)
         name to (index + offset)
     }.toMap()
-    val formula = TranscendentalFormula.And(relations.map { relation ->
-        relation.formula { name -> variable(columns.getValue(name)) }
-    })
-    val cost = objective?.let { spec ->
+    val capture = MipExactExpressionCapture(factors.numIntVars + factors.numRealVars,
+        { name -> variable(columns.getValue(name)) }, stop)
+    val constraints = relations.map { relation -> relation.formula(capture) } + expressions?.rows.orEmpty().map { row ->
+        val bound = functionConstant(BigFraction.of(row.bound.numerator, row.bound.denominator))
+        TranscendentalFormula.Atom(capture.capture(row.expression), row.relation, bound)
+    }
+    val affineCost = objective?.let { spec ->
         val inverseScale = objectiveScale.reciprocal()
         fun term(coefficient: BigFraction, index: Int): TranscendentalExpression {
             val scaled = functionConstant(coefficient * inverseScale)
@@ -63,9 +70,17 @@ internal fun mipFunctionSource(
         }
         if (terms.isEmpty()) functionConstant(BigFraction.ZERO) else TranscendentalExpression.Sum(terms)
     }
-    val source = TranscendentalProblem(formula, names(integerNames, 0), names(realNames, factors.numIntVars),
-        names(arrayOfNulls(factors.numBoolVars), 0), cost, sense, factors.semantics).withFactors(factors)
-    return MipFunctionSource(source, columns.keys.toList())
+    val expressionCost = expressions?.objective?.let(capture::capture)
+    val cost = if (affineCost == null) expressionCost else if (expressionCost == null) affineCost
+    else TranscendentalExpression.Sum(listOf(affineCost, expressionCost))
+    val formula = TranscendentalFormula.And(constraints + capture.domains)
+    val expanded = factors.withAdditionalOpenReals(capture.auxiliaryCount)
+    val realColumns = names(realNames.copyOf(expanded.numRealVars), factors.numIntVars)
+    val source = TranscendentalProblem(formula, names(integerNames, 0), realColumns,
+        names(arrayOfNulls(factors.numBoolVars), 0), cost, sense, factors.semantics).withFactors(expanded)
+    MipFunctionSource(source, columns.keys.toList())
+} catch (_: PolynomialSourceInterrupted) {
+    null
 }
 
 internal fun functionVariable(index: Int): TranscendentalExpression.Variable =

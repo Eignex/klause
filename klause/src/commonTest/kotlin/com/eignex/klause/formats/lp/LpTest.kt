@@ -18,6 +18,75 @@ import kotlin.test.assertTrue
 
 class LpTest {
     @Test
+    fun `a nonlinear general constraint should allow an unlabeled function attribute record next`() {
+        val model = Lp.parse(
+            """
+            Subject To
+            General Constraints
+                y = NL : ( VARIABLE , x , -1 )
+                ( FuncPieceError = 0.00001 ) z = SIN ( x )
+            End
+            """.trimIndent(),
+        )
+
+        assertEquals(listOf("y", "x", "z"), assertNotNull(model.numericalFunctionSource()).variables.map { it.name })
+    }
+
+    @Test
+    fun `a nonlinear LP objective should preserve the affine objective and direction`() {
+        val source = Lp.parse(
+            """
+            Maximize
+                2 x + 3
+            Subject To
+            Nonlinear Objective
+                ( SQUARE , -1 , -1 ) ( VARIABLE , x , 0 )
+            End
+            """.trimIndent(),
+        ).numericalFunctionSource()
+
+        val objective = assertNotNull(assertNotNull(source).linearized.objective)
+        assertEquals(ObjectiveSense.MAXIMIZE, objective.sense)
+        assertEquals(ofLong(3), objective.constant)
+        assertEquals(listOf(LinearSourceTerm(0, ofLong(2)), LinearSourceTerm(1, ofLong(1))), objective.terms)
+    }
+
+    @Test
+    fun `nonlinear LP rows should keep their names and closed sides`() {
+        val model = Lp.parse(
+            """
+            Subject To
+                linear: x >= 0
+            Nonlinear Constraints
+                upper: ( SQUARE , -1 , -1 ) ( VARIABLE , x , 0 ) <= 9
+                ( VARIABLE , x , -1 ) = 2
+            End
+            """.trimIndent(),
+        )
+
+        val rows = assertNotNull(model.numericalFunctionSource()).linearized.rows
+        assertEquals(listOf("linear", "upper", "c1"), model.rowNames)
+        assertEquals(listOf(ofLong(0) to null, null to ofLong(9), ofLong(2) to ofLong(2)),
+            rows.map { it.lower to it.upper })
+    }
+
+    @Test
+    fun `a nonlinear LP tree should reject a node after its parent subtree closes`() {
+        val error = assertFailsWith<LpFormatException> {
+            Lp.parse(
+                """
+                Subject To
+                General Constraints
+                    z = NL : ( PLUS , -1 , -1 ) ( PLUS , -1 , 0 ) ( VARIABLE , x , 0 ) ( CONSTANT , 1 , 1 )
+                End
+                """.trimIndent(),
+            )
+        }
+
+        assertTrue("parent 1 is not an ancestor" in error.message.orEmpty())
+    }
+
+    @Test
     fun `a multiline objective should retain its offset and combine repeated terms`() {
         val source = Lp.parse(
             """
