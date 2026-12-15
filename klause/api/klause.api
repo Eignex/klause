@@ -4209,7 +4209,6 @@ public final class com/eignex/klause/ir/LinearFormKt {
 }
 
 public final class com/eignex/klause/ir/LinearObjectiveSpec {
-	public fun <init> ()V
 	public fun <init> ([J)V
 	public fun <init> ([J[J)V
 	public fun <init> ([J[JJ)V
@@ -12578,7 +12577,6 @@ public final class com/eignex/klause/solver/objective/IncrementalObjective$Defau
 }
 
 public final class com/eignex/klause/solver/objective/LinearObjective : com/eignex/klause/solver/objective/Objective {
-	public fun <init> ()V
 	public fun <init> ([J)V
 	public fun <init> ([J[J)V
 	public fun <init> ([J[JJ)V
