@@ -4,12 +4,13 @@ import com.eignex.klause.factor.arithmetic.saturatedIntegerPower
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.localsearch.DefinitionalSweep
 import com.eignex.klause.localsearch.Move
+import com.eignex.klause.localsearch.definitionOutputSlots
+import com.eignex.klause.localsearch.objectiveValue
 import com.eignex.klause.solver.Assignment
 import com.eignex.klause.solver.Sample
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.arrays.emptyLongArray
 import com.eignex.util.collections.IntHashSet
-import com.eignex.util.collections.IntIntMap
 import com.eignex.util.collections.MutableIntLongMap
 import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.CheckedLongOverflowException
@@ -39,7 +40,7 @@ internal class FunctionalObjective internal constructor(
     private val boolTermCoeffs: LongArray = emptyLongArray(),
     boolNodes: List<BoolFold> = emptyList(),
     val boolLeafVars: IntArray = emptyIntArray(),
-    definitions: List<Definition> = emptyList(),
+    definitions: List<DefinitionalSweep.SweepNode> = emptyList(),
     internal val booleanCostSweep: DefinitionalSweep? = null,
 ) : IncrementalObjective {
 
@@ -105,11 +106,9 @@ internal class FunctionalObjective internal constructor(
         }
     }
 
-    internal class Definition(
+    private class Definition(
         val out: Int,
         val outIsBool: Boolean,
-        val origin: DefinitionalSweep.SweepNode? = null,
-        val keepsOutputOnNoWrite: Boolean = false,
         val compute: ((Int) -> Long, (Int) -> Boolean) -> Long,
     )
 
@@ -118,21 +117,25 @@ internal class FunctionalObjective internal constructor(
     )
 
     internal fun prepareBooleanDelta(numBooleans: Int): Sequence<PreparedBooleanObjectiveDelta?> =
-        if (terms.isNotEmpty()) sequenceOf(PreparedBooleanObjectiveDelta(null)) else
-            BooleanObjectiveDelta.preparation(coneMemo.ordered, boolTerms, boolTermCoeffs, minimize, numBooleans)
+        if (terms.isNotEmpty() || !coneMemo.hasSourceDefinitions) sequenceOf(PreparedBooleanObjectiveDelta(null)) else
+            BooleanObjectiveDelta.preparation(coneMemo.sourceDefinitions, boolTerms, boolTermCoeffs, minimize, numBooleans)
 
     // Agrees with the cones wherever every cone variable holds its definition's value; null when a combined
     // coefficient leaves the Long range.
     internal val termForm: LinearObjective? = termForm(terms, termCoeffs, constant, boolTerms, boolTermCoeffs)
 
     internal fun conesMaintained(maintains: (DefinitionalSweep.SweepNode) -> Boolean): Boolean =
-        coneMemo.ordered.all { definition -> definition.origin?.let(maintains) == true }
+        coneMemo.hasSourceDefinitions && coneMemo.sourceDefinitions.all(maintains)
 
     internal fun coneMaintenanceSteps(
         maintains: (DefinitionalSweep.SweepNode) -> Boolean,
     ): Sequence<Boolean?> = sequence {
-        for ((index, definition) in coneMemo.ordered.withIndex()) {
-            if (definition.origin?.let(maintains) != true) {
+        if (!coneMemo.hasSourceDefinitions) {
+            yield(false)
+            return@sequence
+        }
+        for ((index, definition) in coneMemo.sourceDefinitions.withIndex()) {
+            if (!maintains(definition)) {
                 yield(false)
                 return@sequence
             }
@@ -177,25 +180,32 @@ internal class FunctionalObjective internal constructor(
         boolNodes: List<BoolFold>,
         private val boolTerms: IntArray,
         private val boolTermCoeffs: LongArray,
-        definitions: List<Definition>,
+        val sourceDefinitions: List<DefinitionalSweep.SweepNode>,
     ) {
-        val ordered = if (definitions.isNotEmpty()) definitions else
+        private val nativeDefinitions = if (sourceDefinitions.isNotEmpty()) emptyList() else
             nodes.map { node -> Definition(node.out, false) { intOf, _ -> node.compute(intOf) } } +
                 boolNodes.map { node ->
                     Definition(node.out, true) { _, boolOf -> if (node.compute(boolOf)) 1L else 0L }
                 }
+        val hasSourceDefinitions: Boolean get() = nativeDefinitions.isEmpty()
+        private val definitionCount = sourceDefinitions.size + nativeDefinitions.size
         private val intSlots = slots(false)
         private val boolSlots = slots(true)
 
-        private fun slots(isBool: Boolean): IntIntMap {
-            val indices = ordered.indices.filter { ordered[it].outIsBool == isBool }
-            return IntIntMap.build(
-                IntArray(indices.size) { ordered[indices[it]].out }, indices.toIntArray(), absent = -1,
-            )
+        private fun slots(isBool: Boolean) = if (hasSourceDefinitions) {
+            definitionOutputSlots(sourceDefinitions) { if (it.outIsBool == isBool) it.out else null }
+                .also { slots ->
+                    for ((i, node) in sourceDefinitions.withIndex()) if (node.outIsBool == isBool) slots[node.out] = i
+                }
+        } else {
+            definitionOutputSlots(nativeDefinitions) { if (it.outIsBool == isBool) it.out else null }
+                .also { slots ->
+                    for ((i, node) in nativeDefinitions.withIndex()) if (node.outIsBool == isBool) slots[node.out] = i
+                }
         }
 
         fun evaluate(intBase: (Int) -> Long, boolBase: (Int) -> Boolean): BigInt {
-            val values = LongArray(ordered.size)
+            val values = LongArray(definitionCount)
             val intOf: (Int) -> Long = { id ->
                 val slot = intSlots[id]
                 if (slot >= 0) values[slot] else intBase(id)
@@ -204,12 +214,11 @@ internal class FunctionalObjective internal constructor(
                 val slot = boolSlots[id]
                 if (slot >= 0) values[slot] != 0L else boolBase(id)
             }
-            for (i in ordered.indices) {
-                val definition = ordered[i]
-                val value = definition.compute(intOf, boolOf)
-                values[i] = if (definition.keepsOutputOnNoWrite && value == DefinitionalSweep.SweepNode.NO_WRITE) {
-                    intBase(definition.out)
-                } else value
+            for (i in sourceDefinitions.indices) {
+                values[i] = sourceDefinitions[i].objectiveValue(intOf, boolOf, intBase)
+            }
+            for (i in nativeDefinitions.indices) {
+                values[i] = nativeDefinitions[i].compute(intOf, boolOf)
             }
             try {
                 var total = constant

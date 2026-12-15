@@ -103,7 +103,7 @@ internal class BooleanObjectiveDelta private constructor(
 
     companion object {
         fun preparation(
-            definitions: List<FunctionalObjective.Definition>,
+            definitions: List<DefinitionalSweep.SweepNode>,
             terms: IntArray,
             coefficients: LongArray,
             minimize: Boolean,
@@ -114,7 +114,7 @@ internal class BooleanObjectiveDelta private constructor(
                 return@sequence
             }
             for ((index, definition) in definitions.withIndex()) {
-                val fold = definition.origin as? DefinitionalSweep.SweepNode.BoolFold
+                val fold = definition as? DefinitionalSweep.SweepNode.BoolFold
                 if (fold == null || fold.out !in 0 until numBooleans) {
                     yield(PreparedBooleanObjectiveDelta(null))
                     return@sequence
@@ -124,7 +124,7 @@ internal class BooleanObjectiveDelta private constructor(
             val outputs = arrayOfNulls<DefinitionalSweep.SweepNode.BoolFold>(numBooleans)
             yield(null)
             for ((index, definition) in definitions.withIndex()) {
-                val fold = definition.origin as DefinitionalSweep.SweepNode.BoolFold
+                val fold = definition as DefinitionalSweep.SweepNode.BoolFold
                 if (outputs[fold.out] != null) {
                     yield(PreparedBooleanObjectiveDelta(null))
                     return@sequence

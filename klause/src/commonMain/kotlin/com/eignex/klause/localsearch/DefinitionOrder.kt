@@ -15,39 +15,40 @@ internal fun orderedDefinitions(
 ): List<SweepNode> {
     var visits = 0
     fun stopped(): Boolean = visits++ % INITIALIZATION_BATCH == 0 && cancellation()
-    val intOutputs = MutableIntIntMap()
-    val boolOutputs = MutableIntIntMap()
+    val intOutputs = DefinitionOutputSlots(problem.numIntVars.toLong(), nodes.size)
+    val boolOutputs = DefinitionOutputSlots(problem.numBoolVars.toLong(), nodes.size)
     for (i in nodes.indices) {
         if (stopped()) return emptyList()
         val node = nodes[i]
         val count = if (node.outIsBool) problem.numBoolVars else problem.numIntVars
-        if (node.out !in 0 until count || node.intInputs.any { it !in 0 until problem.numIntVars } ||
-            node.boolInputs.any { it !in 0 until problem.numBoolVars }
-        ) return emptyList()
+        if (node.out !in 0 until count || node.intInputs.any { it !in 0 until problem.numIntVars }) return emptyList()
+        node.forEachBooleanInput { if (it !in 0 until problem.numBoolVars) return emptyList() }
         val outputs = if (node.outIsBool) boolOutputs else intOutputs
-        outputs.put(node.out, if (outputs.containsKey(node.out)) -2 else i)
+        outputs[node.out] = if (outputs[node.out] != -1) -2 else i
     }
     val pending = IntArray(nodes.size)
-    val followers = Array(nodes.size) { IntArrayList() }
+    val followers = arrayOfNulls<IntArrayList>(nodes.size)
     val ready = IntArrayDeque()
     for (i in nodes.indices) {
         if (stopped()) return emptyList()
         val node = nodes[i]
-        if ((if (node.outIsBool) boolOutputs else intOutputs).getOrDefault(node.out, -1) != i) continue
+        if ((if (node.outIsBool) boolOutputs else intOutputs)[node.out] != i) continue
         for (input in node.intInputs) {
             if (stopped()) return emptyList()
-            val parent = intOutputs.getOrDefault(input, -1)
+            val parent = intOutputs[input]
             if (parent >= 0) {
                 pending[i]++
-                followers[parent].add(i)
+                val children = followers[parent] ?: IntArrayList().also { followers[parent] = it }
+                children.add(i)
             }
         }
-        for (input in node.boolInputs) {
+        node.forEachBooleanInput { input ->
             if (stopped()) return emptyList()
-            val parent = boolOutputs.getOrDefault(input, -1)
+            val parent = boolOutputs[input]
             if (parent >= 0) {
                 pending[i]++
-                followers[parent].add(i)
+                val children = followers[parent] ?: IntArrayList().also { followers[parent] = it }
+                children.add(i)
             }
         }
         if (pending[i] == 0) ready.addLast(i)
@@ -57,13 +58,45 @@ internal fun orderedDefinitions(
         if (stopped()) return emptyList()
         val i = ready.removeFirst()
         ordered.add(nodes[i])
-        for (k in 0 until followers[i].size) {
+        val children = followers[i] ?: continue
+        for (k in 0 until children.size) {
             if (stopped()) return emptyList()
-            val child = followers[i][k]
+            val child = children[k]
             if (--pending[child] == 0) ready.addLast(child)
         }
     }
     return if (cancellation()) emptyList() else ordered
+}
+
+internal class DefinitionOutputSlots(coordinates: Long, candidates: Int) {
+    private val dense =
+        if (coordinates in 0L..minOf(Int.MAX_VALUE.toLong(), 2L * candidates)) IntArray(coordinates.toInt()) { -1 }
+        else null
+    private val sparse = if (dense == null) MutableIntIntMap() else null
+
+    operator fun get(coordinate: Int): Int {
+        val slots = dense ?: return checkNotNull(sparse).getOrDefault(coordinate, -1)
+        return slots.getOrElse(coordinate) { -1 }
+    }
+
+    operator fun set(coordinate: Int, index: Int) {
+        if (dense != null) dense[coordinate] = index else checkNotNull(sparse).put(coordinate, index)
+    }
+}
+
+internal inline fun <T> definitionOutputSlots(
+    nodes: List<T>,
+    output: (T) -> Int?,
+): DefinitionOutputSlots {
+    var columns = 0L
+    var count = 0
+    for (node in nodes) {
+        val coordinate = output(node) ?: continue
+        if (coordinate < 0) return DefinitionOutputSlots(-1, 0)
+        columns = maxOf(columns, coordinate.toLong() + 1)
+        count++
+    }
+    return DefinitionOutputSlots(columns, count)
 }
 
 internal fun ExecutionControl.definitionStopped(): Boolean {

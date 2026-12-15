@@ -109,7 +109,7 @@ private fun SourceDefinitionReferences.foldsForMoves(
     cancellation: ExecutionControl,
 ): List<BoolFoldDefinition>? {
     if (objective == null) return emptyList()
-    val weights = objective.boolWeights
+    val weights = objective.boolWeightValues
     val retained = ArrayList<BoolFoldDefinition>()
     for (fold in folds) {
         cancellation.charge(1)

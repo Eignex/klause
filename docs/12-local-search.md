@@ -374,10 +374,12 @@ trajectory unchanged.
 
 Definitions come from two places. A source can supply neutral `DefinitionHint`
 relations, as FlatZinc and XCSP3 do through `SourceSetup`, and the consumer can
-infer native definitions from its working factors. `DefinitionalSweep.fromSource` reads the
-hints from the unchanged source and builds the dependency graph with separate
-integer and Boolean namespaces. Without hints, absolute-value, product, power,
-quotient and remainder outputs are still maintained.
+infer native definitions from its working factors. Unchanged Boolean folds share their
+source metadata and literal buffers during projection. The dependency graph keeps
+separate integer and Boolean output indexes and stores follower lists only for
+definitions with dependents. It reads Boolean fold inputs directly from the signed
+literals. Without hints, absolute-value, product, power, quotient and remainder
+outputs are still maintained.
 
 `PortfolioBuilder` requests the view only after composing the actual local-search or
 ALNS configurations, so a complete-only pool never builds it. Each worker constructs
@@ -399,10 +401,10 @@ and recipes without per-move invariants retain their selected definition view.
 
 Competing, cyclic and cycle-dependent outputs remain searched. Source bounds decide
 when signed-word kernels are safe; wider intermediates use exact evaluation.
-`functionalObjective(LinearObjective)` builds an optional gradient view from the
-materialized cones that agrees with the canonical objective at every feasible
-assignment. Source factors stay enforced, and hints grant no feasibility or proof
-authority.
+`functionalObjective(LinearObjective)` indexes the reachable definitions in their
+existing order and retains the sweep nodes for evaluation. This optional gradient
+view agrees with the canonical objective at every feasible assignment. Source
+factors stay enforced, and hints grant no feasibility or proof authority.
 Native Element cones evaluate their selected constant or variable cell. An invalid
 index retains the stored result, matching the maintenance node's no-write behavior.
 Live-network scoring reads the canonical terms after the complete maintained probe,

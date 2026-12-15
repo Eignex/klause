@@ -21,6 +21,7 @@ import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.arrays.emptyLongArray
+import com.eignex.util.collections.Bits
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.LongArrayList
@@ -36,8 +37,27 @@ class DefinitionalSweep internal constructor(
     // Every node's inputs are free vars or earlier nodes.
     private val nodes: List<SweepNode>,
 ) {
-    private val maintainedBools = IntHashSet().also { defined ->
-        for (node in nodes) if (node.outIsBool) defined.add(node.out)
+    private val maintainedBools: (Int) -> Boolean = run {
+        var minBoolean = 0
+        var maxBoolean = -1
+        var booleanCount = 0
+        for (node in nodes) if (node.outIsBool) {
+            minBoolean = minOf(minBoolean, node.out)
+            maxBoolean = maxOf(maxBoolean, node.out)
+            booleanCount++
+        }
+        val columns = maxBoolean.toLong() + 1
+        if (minBoolean >= 0 && columns <= minOf(Int.MAX_VALUE.toLong(), 32L * booleanCount)) {
+            val outputs = Bits(columns.toInt())
+            for (node in nodes) if (node.outIsBool) outputs.set(node.out)
+            val contains: (Int) -> Boolean = { id -> id in 0 until outputs.size && outputs[id] }
+            contains
+        } else {
+            val outputs = IntHashSet()
+            for (node in nodes) if (node.outIsBool) outputs.add(node.out)
+            val contains: (Int) -> Boolean = { id -> id in outputs }
+            contains
+        }
     }
 
     private val unitBooleanLinks: MutableIntObjectMap<IntArray> = run {
@@ -99,9 +119,9 @@ class DefinitionalSweep internal constructor(
             cancellation: ExecutionControl,
         ): DefinitionalSweep? {
             if (cancellation()) return null
-            val base = infer(problem.factors, problem.numIntVars, definedHints, boolFolds, cancellation)
+            val nodes = inferNodes(problem.factors, problem.numIntVars, definedHints, boolFolds, cancellation)
+                ?: return null
             if (cancellation()) return null
-            val nodes = ArrayList(base?.nodes.orEmpty())
             nodes += elementResultDefinitions(problem, definedHints, cancellation)
             if (cancellation()) return null
             nodes += divModDefinitions(problem, cancellation)
@@ -157,7 +177,17 @@ class DefinitionalSweep internal constructor(
             definedHints: IntArray,
             boolFolds: List<BoolFoldDefinition>,
             cancellation: ExecutionControl,
-        ): DefinitionalSweep? {
+        ): DefinitionalSweep? = inferNodes(factors, numIntVars, definedHints, boolFolds, cancellation)
+            ?.takeIf { it.isNotEmpty() }
+            ?.let(::DefinitionalSweep)
+
+        private fun inferNodes(
+            factors: Array<Factor>,
+            numIntVars: Int,
+            definedHints: IntArray,
+            boolFolds: List<BoolFoldDefinition>,
+            cancellation: ExecutionControl,
+        ): ArrayList<SweepNode>? {
             if (cancellation()) return null
             val def = arrayOfNulls<Factor>(numIntVars)
             val defOut = IntArray(numIntVars) { -1 } // for a Linear definer, the output var's index
@@ -243,7 +273,7 @@ class DefinitionalSweep internal constructor(
                 }
             }
             if (cancellation()) return null
-            val nodes = ArrayList<SweepNode>()
+            val nodes = ArrayList<SweepNode>(boolFolds.size)
             val state = ByteArray(numIntVars) // 0 unseen, 1 on-stack, 2 done
             val cyclic = BooleanArray(numIntVars)
             fun visit(v: Int) {
@@ -330,7 +360,7 @@ class DefinitionalSweep internal constructor(
                 for (i in bf.literalValues.indices) if (cancellation.definitionStopped()) return null
                 nodes.add(SweepNode.BoolFold(bf.out, bf.literalValues, bf.isAnd))
             }
-            return if (cancellation() || nodes.isEmpty()) null else DefinitionalSweep(nodes)
+            return if (cancellation()) null else nodes
         }
     }
 
@@ -406,113 +436,95 @@ class DefinitionalSweep internal constructor(
         captureBooleanCosts: Boolean,
     ): IncrementalObjective? {
         if (cancellation()) return null
-        val intDefinitions = MutableIntObjectMap<SweepNode>()
-        val boolDefinitions = MutableIntObjectMap<SweepNode>()
-        for (node in nodes) {
+        val intDefinitions = definitionOutputSlots(nodes) { if (it.outIsBool) null else it.out }
+        val boolDefinitions = definitionOutputSlots(nodes) { if (it.outIsBool) it.out else null }
+        for ((index, node) in nodes.withIndex()) {
             cancellation.charge(1)
             if (cancellation()) return null
-            (if (node.outIsBool) boolDefinitions else intDefinitions).put(node.out, node)
+            (if (node.outIsBool) boolDefinitions else intDefinitions)[node.out] = index
         }
         var defined = false
         for (term in terms) {
             cancellation.charge(1)
             if (cancellation()) return null
-            if (intDefinitions.containsKey(term)) defined = true
+            if (intDefinitions[term] >= 0) defined = true
         }
         for (term in boolTerms) {
             cancellation.charge(1)
             if (cancellation()) return null
-            if (boolDefinitions.containsKey(term)) defined = true
+            if (boolDefinitions[term] >= 0) defined = true
         }
         if (!defined) return null
-        val reachableInts = IntHashSet()
-        val reachableBools = IntHashSet()
-        val leaves = LinkedHashSet<Int>()
-        val boolLeaves = LinkedHashSet<Int>()
-        val work = ArrayDeque<Pair<Int, Boolean>>()
-        for (term in terms) {
+        val reachable = Bits(nodes.size)
+        fun reached(index: Int): Boolean = index >= 0 && reachable[index]
+        val leaves = IntArrayList()
+        val boolLeaves = IntArrayList()
+        val seenLeaves = IntHashSet()
+        val seenBoolLeaves = IntHashSet()
+        val work = LongArrayList()
+        repeat(terms.size) {
             cancellation.charge(1)
             if (cancellation()) return null
-            work.addLast(term to false)
         }
-        for (term in boolTerms) {
+        repeat(boolTerms.size) {
             cancellation.charge(1)
             if (cancellation()) return null
-            work.addLast(term to true)
         }
-        while (work.isNotEmpty()) {
+        var pendingIntTerms = terms.size
+        var pendingBoolTerms = boolTerms.size
+        while (work.size > 0 || pendingBoolTerms > 0 || pendingIntTerms > 0) {
             cancellation.charge(1)
             if (cancellation()) return null
-            val (id, isBool) = work.removeLast()
-            val definition = (if (isBool) boolDefinitions else intDefinitions)[id]
-            if (definition == null) continue
-            if (!(if (isBool) reachableBools else reachableInts).add(id)) continue
-            if (definition !is SweepNode.IntDef && definition !is SweepNode.BoolFold &&
-                definition !is LiteralIntDefinition && definition !is UnaryPredicateDefinition &&
-                definition !is CapturedBooleanDefinition && definition !is ElementResultDefinition
-            ) {
-                return null
+            // Unread objective roots sit below any descendants on the stack.
+            val reference = when {
+                work.size > 0 -> work.last().also { work.truncateTo(work.size - 1) }
+                pendingBoolTerms > 0 -> (boolTerms[--pendingBoolTerms].toLong() shl 1) or 1
+                else -> terms[--pendingIntTerms].toLong() shl 1
             }
+            val index = (if (reference and 1L != 0L) boolDefinitions else intDefinitions)[(reference shr 1).toInt()]
+            if (index < 0 || reached(index)) continue
+            reachable.set(index)
+            val definition = nodes[index]
+            if (!definition.supportsObjective()) return null
             for (input in definition.intInputs) {
                 cancellation.charge(1)
                 if (cancellation()) return null
-                work.addLast(input to false)
+                work.add(input.toLong() shl 1)
             }
-            for (input in definition.boolInputs) {
+            definition.forEachBooleanInput { input ->
                 cancellation.charge(1)
                 if (cancellation()) return null
-                work.addLast(input to true)
+                work.add((input.toLong() shl 1) or 1)
             }
         }
-        val cone = ArrayList<FunctionalObjective.Definition>()
+        val cone = ArrayList<SweepNode>(reachable.cardinality())
         for (node in nodes) {
             cancellation.charge(1)
             if (cancellation()) return null
-            if (node.out !in (if (node.outIsBool) reachableBools else reachableInts)) continue
-            val compute: ((Int) -> Long, (Int) -> Boolean) -> Long = when (node) {
-                is SweepNode.IntDef -> { intOf, _ -> node.node.compute(intOf) }
-
-                is SweepNode.BoolFold -> {
-                    val fold = FunctionalObjective.BoolFold(node.out, node.ins, node.isAnd)
-                    val evaluator: ((Int) -> Long, (Int) -> Boolean) -> Long =
-                        { _, boolOf -> if (fold.compute(boolOf)) 1L else 0L }
-                    evaluator
-                }
-
-                is LiteralIntDefinition -> { _, boolOf ->
-                    if (boolOf(Lit.variable(node.literal)) == Lit.isPositive(node.literal)) 1L else 0L
-                }
-
-                is UnaryPredicateDefinition -> { intOf, _ -> if (node.holds(intOf(node.input))) 1L else 0L }
-
-                is CapturedBooleanDefinition -> { intOf, _ -> if (node.holds(intOf)) 1L else 0L }
-
-                is ElementResultDefinition -> { intOf, _ -> node.compute(intOf) }
-
-                else -> return null
-            }
-            cone.add(FunctionalObjective.Definition(node.out, node.outIsBool, node,
-                keepsOutputOnNoWrite = node is ElementResultDefinition, compute = compute))
+            val selected = (if (node.outIsBool) boolDefinitions else intDefinitions)[node.out]
+            if (!reached(selected)) continue
+            if (!node.supportsObjective()) return null
+            cone.add(node)
             for (input in node.intInputs) {
                 cancellation.charge(1)
                 if (cancellation()) return null
-                if (input !in reachableInts) leaves.add(input)
+                if (!reached(intDefinitions[input]) && seenLeaves.add(input)) leaves.add(input)
             }
-            for (input in node.boolInputs) {
+            node.forEachBooleanInput { input ->
                 cancellation.charge(1)
                 if (cancellation()) return null
-                if (input !in reachableBools) boolLeaves.add(input)
+                if (!reached(boolDefinitions[input]) && seenBoolLeaves.add(input)) boolLeaves.add(input)
             }
         }
         for (term in terms) {
             cancellation.charge(1)
             if (cancellation()) return null
-            if (term !in reachableInts) leaves.add(term)
+            if (!reached(intDefinitions[term]) && seenLeaves.add(term)) leaves.add(term)
         }
         for (term in boolTerms) {
             cancellation.charge(1)
             if (cancellation()) return null
-            if (term !in reachableBools) boolLeaves.add(term)
+            if (!reached(boolDefinitions[term]) && seenBoolLeaves.add(term)) boolLeaves.add(term)
         }
         val result = FunctionalObjective(
             terms, termCoeffs, constant, minimize, emptyList(), leaves.toIntArray(),
@@ -679,11 +691,13 @@ class DefinitionalSweep internal constructor(
         ) : SweepNode {
             override val outIsBool: Boolean get() = true
             override val intInputs: IntArray get() = emptyIntArray()
-            override val boolInputs: IntArray = IntArray(ins.size) { Lit.variable(ins[it]) }
-            override fun eval(assignment: Assignment, domains: Array<IntDomain>): Long {
+            override val boolInputs: IntArray get() = IntArray(ins.size) { Lit.variable(ins[it]) }
+            override fun eval(assignment: Assignment, domains: Array<IntDomain>): Long = compute(assignment::boolValue)
+
+            internal inline fun compute(boolValue: (Int) -> Boolean): Long {
                 var acc = isAnd
                 for (lit in ins) {
-                    val raw = assignment.boolValue(Lit.variable(lit))
+                    val raw = boolValue(Lit.variable(lit))
                     val v = if (Lit.isPositive(lit)) raw else !raw
                     acc = if (isAnd) acc && v else acc || v
                     if (acc != isAnd) break
@@ -803,7 +817,7 @@ class DefinitionalSweep internal constructor(
             if (i % INITIALIZATION_BATCH == 0) yield(Unit)
             val f = factors[i]
             if (f !is ReifiedLinear) continue
-            if (f.auxBoolVar in maintainedBools) continue
+            if (maintainedBools(f.auxBoolVar)) continue
             if (frozenBool(f.auxBoolVar)) continue
             val row = f.integerConstants ?: continue
             var sum = 0L
@@ -816,5 +830,34 @@ class DefinitionalSweep internal constructor(
             }
             assignment.setBool(f.auxBoolVar, holds)
         }
+    }
+}
+
+private fun DefinitionalSweep.SweepNode.supportsObjective(): Boolean = when (this) {
+    is DefinitionalSweep.SweepNode.IntDef, is DefinitionalSweep.SweepNode.BoolFold,
+    is LiteralIntDefinition, is UnaryPredicateDefinition, is CapturedBooleanDefinition, is ElementResultDefinition -> true
+    else -> false
+}
+
+internal fun DefinitionalSweep.SweepNode.objectiveValue(
+    intOf: (Int) -> Long,
+    boolOf: (Int) -> Boolean,
+    intBase: (Int) -> Long,
+): Long = when (this) {
+    is DefinitionalSweep.SweepNode.IntDef -> node.compute(intOf)
+    is DefinitionalSweep.SweepNode.BoolFold -> compute(boolOf)
+    is LiteralIntDefinition -> if (boolOf(Lit.variable(literal)) == Lit.isPositive(literal)) 1L else 0L
+    is UnaryPredicateDefinition -> if (holds(intOf(input))) 1L else 0L
+    is CapturedBooleanDefinition -> if (holds(intOf)) 1L else 0L
+    is ElementResultDefinition ->
+        compute(intOf).let { if (it == DefinitionalSweep.SweepNode.NO_WRITE) intBase(out) else it }
+    else -> error("sweep node has no objective evaluator")
+}
+
+internal inline fun DefinitionalSweep.SweepNode.forEachBooleanInput(visit: (Int) -> Unit) {
+    if (this is DefinitionalSweep.SweepNode.BoolFold) {
+        for (literal in ins) visit(Lit.variable(literal))
+    } else {
+        for (input in boolInputs) visit(input)
     }
 }
