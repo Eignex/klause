@@ -7,7 +7,7 @@
 (declare-const p Bool)
 (assert (<= (+ x y) (to_real i)))
 (assert (>= (+ x (* 1.000000000000000001 y)) (+ 1.0 (to_real i))))
-(assert (>= (+ (to_real i) (/ y 1000000000000000000.0)) 1.5))
+(assert (>= (+ (to_real i) (* 0.000000000000000001 y)) 1.5))
 (assert (=> p (<= y 100000000000000000.0)))
 (assert (=> (not p) (>= y 2000000000000000000.0)))
 (check-sat)
