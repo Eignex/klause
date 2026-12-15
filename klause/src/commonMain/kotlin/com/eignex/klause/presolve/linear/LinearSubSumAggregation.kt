@@ -65,7 +65,14 @@ internal object LinearSubSumAggregation {
     }
 
     // `y = b + Σ form(x_j)·x_j`; [defIndex] keeps the equality from being rewritten against itself.
-    private class Definition(val defIndex: Int, val y: Int, val b: Long, val form: Map<Int, Long>)
+    private class Definition(
+        val defIndex: Int,
+        val y: Int,
+        val b: Long,
+        val form: SparseLongRow,
+        // Anchor ties and failed multiplier checks consume work in partner order.
+        val partnerOrder: IntArray,
+    )
 
     private const val MAX_SPARSE_WIDTH = 4096
     private const val MAX_RATIOS = 8
@@ -293,7 +300,7 @@ internal object LinearSubSumAggregation {
         for (def in definitions) {
             if (!work.visit()) break
             if (def.defIndex in rewritten) continue
-            val anchor = rarestPartner(def.form, rowsByVar, work) ?: continue
+            val anchor = rarestPartner(def, rowsByVar, work) ?: continue
             // Matching reads a candidate and its partners; a successful rewrite reads the row again.
             val estimate = anchor.termVisits + anchor.rows.size.toLong() * def.form.size
             if (!work.canScan(estimate)) continue
@@ -328,14 +335,28 @@ internal object LinearSubSumAggregation {
             val p = unitPivotIndex(f.vars, c, work) ?: continue
             val sign = c.coeff(p) // ±1
             val definition = try {
-                val form = HashMap<Int, Long>(f.vars.size)
+                val columns = IntArrayList()
+                val coefficients = LongArrayList()
+                val positions = HashMap<Int, Int>(f.vars.size)
                 // A zero coefficient names no partner and cannot determine a multiplier.
                 for (j in f.vars.indices) {
                     if (!work.visit()) return emptyList()
-                    if (j != p && c.coeff(j) != 0L) form[f.vars[j]] = mulExact(-sign, c.coeff(j))
+                    if (j == p) continue
+                    val coefficient = c.coeff(j)
+                    if (coefficient == 0L) continue
+                    val variable = f.vars[j]
+                    positions[variable] = columns.size
+                    columns.add(variable)
+                    coefficients.add(mulExact(-sign, coefficient))
                 }
-                if (form.size < 2) continue
-                Definition(i, f.vars[p], mulExact(sign, c.bound), form)
+                if (columns.size < 2) continue
+                Definition(
+                    i,
+                    f.vars[p],
+                    mulExact(sign, c.bound),
+                    SparseLongRow.takeSorted(columns.toIntArray(), coefficients.toLongArray()),
+                    positions.values.toIntArray(),
+                )
             } catch (_: CheckedLongOverflowException) {
                 continue
             }
@@ -355,10 +376,11 @@ internal object LinearSubSumAggregation {
         return if (best < 0) null else best
     }
 
-    private fun rarestPartner(form: Map<Int, Long>, rowsByVar: MutableIntObjectMap<Incidence>, work: Work): Incidence? {
+    private fun rarestPartner(def: Definition, rowsByVar: MutableIntObjectMap<Incidence>, work: Work): Incidence? {
         var best: Incidence? = null
-        for (v in form.keys) {
+        for (position in def.partnerOrder) {
             if (!work.visit()) return null
+            val v = def.form.columnAt(position)
             val rows = rowsByVar[v] ?: return null
             if (best == null || rows.rows.size < best.rows.size) best = rows
         }
@@ -373,8 +395,10 @@ internal object LinearSubSumAggregation {
             coeffByVar.put(row.vars[j], constants.coeff(j))
         }
         var k = 0L
-        for ((x, a) in def.form) {
+        for (position in def.partnerOrder) {
             if (!work.visit()) return null
+            val x = def.form.columnAt(position)
+            val a = def.form.coefficientAt(position)
             if (!coeffByVar.containsKey(x)) return null
             val c = coeffByVar.getOrDefault(x, 0L)
             if (a == 0L) return null
@@ -402,12 +426,17 @@ internal object LinearSubSumAggregation {
                 null
             } else {
                 val vars = IntArrayList(row.vars.size)
-                val coeffs = ArrayList<Long>(row.vars.size)
+                val coeffs = LongArrayList(row.vars.size)
+                var partner = 0
                 for (j in row.vars.indices) {
                     if (!work.visit()) return null
-                    if (def.form.containsKey(row.vars[j])) continue
-                    if (row.vars[j] == def.y) addExact(constants.coeff(j), k)
-                    vars.add(row.vars[j])
+                    val variable = row.vars[j]
+                    if (partner < def.form.size && def.form.columnAt(partner) == variable) {
+                        partner++
+                        continue
+                    }
+                    if (variable == def.y) addExact(constants.coeff(j), k)
+                    vars.add(variable)
                     coeffs.add(constants.coeff(j))
                 }
                 vars.add(def.y)
