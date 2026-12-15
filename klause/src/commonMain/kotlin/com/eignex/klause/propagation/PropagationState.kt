@@ -513,7 +513,9 @@ class PropagationState private constructor(
     val totalFactorCount: Int get() = problem.numFactors + learned.size + midlife.store.size
 
     private val watchIndex = lazy(LazyThreadSafetyMode.NONE) {
-        prepared?.watches ?: BoolWatcherIndex(problem.numBoolVars, baseFactorCount = baseFactorCount)
+        prepared?.watches ?: BoolWatcherIndex(
+            problem.numBoolVars, baseFactorCount = baseFactorCount, compactRoot = oneShotRoot,
+        )
     }
     internal val watches: BoolWatcherIndex get() = watchIndex.value
     internal val initializedWatches: BoolWatcherIndex?
@@ -1312,14 +1314,9 @@ class PropagationState private constructor(
         // The literal opposing the pin just became false; the var is assigned, so read the packed bit unboxed.
         val index = initializedWatches ?: return true
         val falseLit = Lit.make(v, !boolValueBits.get(v))
-        val watchers = index.byLit[falseLit]
-        val blockers = index.blockersByLit[falseLit]
-        work += watchers.size
-        for (i in 0 until watchers.size) {
+        index.forEach(falseLit, { work += it }) { factor, blocker ->
             // A true blocker means the factor is satisfied: skip the wake and the clause dereference.
-            val blocker = blockers[i]
-            if (blocker != NO_BLOCKER && litTrue(blocker)) continue
-            propEnq(watchers[i])
+            if (blocker == NO_BLOCKER || !litTrue(blocker)) propEnq(factor)
         }
         return true
     }
