@@ -100,6 +100,29 @@ class CorpusIndexTest {
     }
 
     @Test
+    fun `regenerating an index preserves the packed identity for the same decoded bytes`() {
+        val root = Files.createTempDirectory("inputindex").toFile()
+        try {
+            val cache = File(root, "cache")
+            val tree = File(cache, "fixture").apply { mkdirs() }
+            val workspace = File(root, "workspace")
+            val packed = File(tree, "model.cnf.zst")
+            val bytes = "original source bytes\n".encodeToByteArray()
+            ZstdOutputStreamNoFinalizer(packed.outputStream(), 1).use { it.write(bytes) }
+            val stored = CorpusIndex.of("fixture", tree)
+            val decoded = CommittedCorpusIndexes.fromSources("fixture", tree)
+            CommittedCorpusIndexes.write(decoded.copy(files = decoded.files + stored.files), workspace)
+            ZstdOutputStreamNoFinalizer(packed.outputStream(), 1).setChecksum(true).use { it.write(bytes) }
+
+            CommittedCorpusIndexes.main(arrayOf(cache.path, workspace.path, "fixture"))
+
+            assertEquals(decoded.files + stored.files, CommittedCorpusIndexes.load("fixture", workspace)?.files)
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
     fun `an index lists what the pack holds and survives its wire form`() {
         val root = Files.createTempDirectory("corpusindex").toFile()
         try {

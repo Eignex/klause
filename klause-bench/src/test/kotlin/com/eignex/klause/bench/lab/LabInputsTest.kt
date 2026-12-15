@@ -11,10 +11,13 @@ import com.eignex.lab.bench.BenchContext
 import com.eignex.lab.bench.BenchInput
 import com.eignex.lab.bench.BenchInputRoot
 import com.eignex.lab.bench.BenchRequest
+import com.github.luben.zstd.ZstdOutputStreamNoFinalizer
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
 import java.nio.file.Files
 import java.nio.file.Path
+import java.security.MessageDigest
+import java.util.HexFormat
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -73,7 +76,7 @@ class LabInputsTest {
     @ParameterizedTest
     @CsvSource(
         "model with spaces.cnf,CORPUS",
-        "normalized-ppp:1-12.cnf.zst,SOURCE",
+        "normalized-ppp:1-12.cnf,SOURCE",
         "directory:one/model.cnf,SOURCE",
     )
     fun `corpus symlink resolves to a portable input`(name: String, expectedRoot: BenchInputRoot) {
@@ -121,6 +124,28 @@ class LabInputsTest {
                 System.setProperty("klause.bench.corpusCache", corpusProperty)
             }
             root.toFile().deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `accepted packed inputs verify against their recorded stored hash`() {
+        val corpus = Files.createTempDirectory("accepted-packed-input-")
+        try {
+            val packed = corpus.resolve("model.cnf.zst")
+            val model = "p cnf 1 1\n1 0\n".encodeToByteArray()
+            ZstdOutputStreamNoFinalizer(Files.newOutputStream(packed), 1).use { it.write(model) }
+            val stored = Files.readAllBytes(packed)
+            val sha256 = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(stored))
+            val input = BenchInput("model.cnf.zst", BenchInputRoot.CORPUS, "model", sha256)
+            val accepted = BenchCase("accepted", inputs = listOf(input))
+            val context = BenchContext(corpus, corpusDirectory = corpus)
+
+            LabInputs.verify(accepted, context, cacheDirectory = null)
+
+            ZstdOutputStreamNoFinalizer(Files.newOutputStream(packed), 1).setChecksum(true).use { it.write(model) }
+            assertFailsWith<IllegalArgumentException> { LabInputs.verify(accepted, context, cacheDirectory = null) }
+        } finally {
+            corpus.toFile().deleteRecursively()
         }
     }
 

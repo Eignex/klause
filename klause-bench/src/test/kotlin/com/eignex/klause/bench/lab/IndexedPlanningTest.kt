@@ -2,9 +2,12 @@ package com.eignex.klause.bench.lab
 
 import com.eignex.klause.bench.catalog.Catalog
 import com.eignex.klause.bench.catalog.Category
+import com.eignex.klause.bench.catalog.Expected
 import com.eignex.klause.bench.catalog.ExternalCollection
 import com.eignex.klause.bench.catalog.FetchMethod
 import com.eignex.klause.bench.catalog.Format
+import com.eignex.klause.bench.catalog.ProblemRef
+import com.eignex.klause.bench.catalog.ProblemSource
 import com.eignex.klause.bench.source.CommittedCorpusIndexes
 import com.eignex.klause.bench.source.CorpusFetcher
 import com.eignex.klause.bench.source.CorpusFiles
@@ -13,8 +16,12 @@ import com.eignex.klause.bench.source.CorpusIndexes
 import com.eignex.klause.bench.source.CorpusSelection
 import com.eignex.lab.bench.BenchInput
 import com.eignex.lab.bench.BenchInputRoot
+import com.eignex.lab.bench.BenchRequest
 import com.github.luben.zstd.ZstdOutputStreamNoFinalizer
 import org.junit.jupiter.api.BeforeAll
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
+import org.junit.jupiter.params.provider.ValueSource
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.nio.file.Files
@@ -24,6 +31,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
 
 class IndexedPlanningTest {
@@ -38,16 +46,16 @@ class IndexedPlanningTest {
     // Fetching this collection fails at once, so a plan that touches its bytes fails the test.
     private val collection = ExternalCollection(
         "indexed-fixture",
-        "https://fixture.invalid/indexed",
+        "unused",
         "test",
         "indexed planning fixture",
         FetchMethod.Tar,
     )
 
     private val files = mapOf(
-        "set/family-a/one.cnf.zst" to "packed one",
+        "set/family-a/one.cnf" to "p cnf 1 1\n-1 0\n",
         "set/family-a/two.cnf" to "p cnf 1 1\n1 0\n",
-        "set/family-b/three.cnf.zst" to "packed three",
+        "set/family-b/three.cnf" to "p cnf 1 2\n1 0\n-1 0\n",
         "set/README" to "not an instance",
     )
 
@@ -58,6 +66,52 @@ class IndexedPlanningTest {
         Category.SAT,
         format = Format.DIMACS,
     )
+
+    @ParameterizedTest
+    @CsvSource("model,CORPUS", "model:part,SOURCE")
+    fun `planning identifies decoded corpus bytes across zstd encodings`(name: String, root: BenchInputRoot) =
+        withCache { cache ->
+            val workspace = File(cache, "workspace").apply { mkdir() }
+            val suite = Catalog.dynamicSuites.first { it.id == "smtlib-qflra" }
+            val archive = requireNotNull(suite.sourceLayout)
+            val relative = "${archive.layout.subDir}/fixture/$name.smt2"
+            val packed = File(cache, "${archive.collection.id}/$relative.zst").apply { parentFile.mkdirs() }
+            val request = BenchRequest(parameters = mapOf("suite" to suite.id, "name" to "fixture/$name"))
+            val original = "(set-logic QF_LRA)\n(assert true)\n(check-sat)\n"
+            val changed = original.replace("true", "false")
+            val saved = System.getProperty("klause.workspace.root")
+            try {
+                System.setProperty("klause.workspace.root", workspace.path)
+                fun plan(text: String, checksum: Boolean): BenchInput {
+                    ZstdOutputStreamNoFinalizer(packed.outputStream(), 1).setChecksum(checksum).use {
+                        it.write(text.encodeToByteArray())
+                    }
+                    return withProperties(cache, declared = false) {
+                        KlauseLabSuite.plan(request).single().inputs.single()
+                    }
+                }
+
+                val first = plan(original, checksum = false)
+                val firstEncoding = packed.readBytes().toList()
+                val second = plan(original, checksum = true)
+                assertNotEquals(firstEncoding, packed.readBytes().toList())
+                val different = plan(changed, checksum = true)
+
+                val digest = sha256(original)
+                val expectedPath = if (root == BenchInputRoot.CORPUS) "${archive.collection.id}/$relative" else
+                    "klause-bench/build/lab-inputs/$digest/input-model_part.smt2"
+                assertEquals(BenchInput(expectedPath, root, "model", digest), first)
+                assertEquals(first, second)
+                assertEquals(sha256(changed), different.sha256)
+                val inputRoot = if (root == BenchInputRoot.CORPUS) cache else workspace
+                val plain = File(inputRoot, different.path)
+                assertEquals(changed, plain.readText())
+                assertEquals(changed, CorpusFiles.readText(File("${plain.path}.zst")))
+            } finally {
+                if (saved == null) System.clearProperty("klause.workspace.root")
+                else System.setProperty("klause.workspace.root", saved)
+            }
+        }
 
     @Test
     fun `canonical committed inputs preserve identical declared and materialized plans`() = withCache { cache ->
@@ -76,7 +130,9 @@ class IndexedPlanningTest {
         val saved = System.getProperty("klause.workspace.root")
         try {
             System.setProperty("klause.workspace.root", workspace.path)
-            val declared = planned(materialized, declared = true)
+            val fresh = File(cache, "fresh")
+            val declared = planned(fresh, declared = true)
+            assertFalse(File(fresh, collection.id).exists())
             assertFalse(plain.exists())
 
             val actual = planned(materialized, declared = false)
@@ -185,6 +241,26 @@ class IndexedPlanningTest {
                 ".index",
             ).walkTopDown().filter { it.isFile }.all { it.extension == "json" || it.length() == 0L },
         )
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = [false, true])
+    fun `mixed indexes use the plain hash without corpus bytes`(byPosition: Boolean) = withCache { cache ->
+        val source = if (byPosition) {
+            ProblemSource.ExternalIndexed(collection, 0, "cnf")
+        } else {
+            ProblemSource.External(collection, "model.cnf.zst")
+        }
+        val ref = ProblemRef("model", Format.DIMACS, source, Category.SAT, Expected.Unknown)
+        val plain = CorpusIndex.Entry("model.cnf", sha256("decoded"), 7)
+        val packed = CorpusIndex.Entry("model.cnf.zst", sha256("packed"), 6)
+        val expected = BenchInput("${collection.id}/${plain.path}", BenchInputRoot.CORPUS, "model", plain.sha256)
+        CorpusIndexes(cache).save(CorpusIndex(collection.id, listOf(plain, packed)))
+
+        val inputs = withProperties(cache, declared = true) { LabInputs.resolve(ref) }
+
+        assertEquals(expected, inputs.single())
+        assertFalse(File(cache, collection.id).exists())
     }
 
     @Test
