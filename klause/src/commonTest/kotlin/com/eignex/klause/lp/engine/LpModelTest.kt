@@ -204,6 +204,31 @@ class LpModelTest {
     }
 
     @Test
+    fun `installed cuts should shift the floating right side in authored order`() {
+        val model = LpBuilder().apply {
+            val x = addRealVar(1.0, 2.0)
+            val y = addRealVar(1.0, 2.0)
+            val z = addRealVar(1.0, 2.0)
+            val large = 1L shl 53
+            addRow(Cut(intArrayOf(y, z, x), longArrayOf(large, 1L, -large), Relation.LE, 0L))
+        }.build(Sense.MINIMIZE)
+
+        assertEquals(0.0, assertNotNull(model.doubleView).rhs.single())
+    }
+
+    @Test
+    fun `installed cuts should sum duplicate floating coefficients in authored order`() {
+        val model = LpBuilder().apply {
+            val x = addRealVar(0.0, 2.0)
+            val y = addRealVar(0.0, 2.0)
+            val large = 1L shl 53
+            addRow(Cut(intArrayOf(x, y, x, x), longArrayOf(large, 2L, 1L, -large), Relation.LE, 0L))
+        }.build(Sense.MINIMIZE)
+
+        assertContentEquals(doubleArrayOf(2.0), assertNotNull(model.doubleView).colVal)
+    }
+
+    @Test
     fun `integer columns should retain row order through duplicate cancellation`() {
         val model = LpBuilder().apply {
             val x = addVar(0L, 2L)

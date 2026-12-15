@@ -35,7 +35,7 @@ internal class LpRetainedCuts(private val observe: (CutFamily, String) -> Unit =
     private class Binding(val id: Long, val source: SourceCut, val numeric: Cut) {
         val numericKey = numeric.key()
         val proof: CutProvenance get() = requireNotNull(numeric.provenance)
-        val storageUnits: Long = numeric.cols.size.toLong() * 2L + numericKey.vector.terms.size * 3L +
+        val storageUnits: Long = numeric.terms.size.toLong() * 2L + numericKey.vector.terms.size * 3L +
             source.expression.storageUnits + proof.storageUnits + 5L
     }
     private class Change(val depth: Int, val previous: List<Binding>)
@@ -90,9 +90,9 @@ internal class LpRetainedCuts(private val observe: (CutFamily, String) -> Unit =
             val row = state.rows.index(previous.id)
             check(row >= 0 && remap.row(row) >= 0)
             val cut = previous.numeric
-            val columns = IntArray(cut.cols.size) { remap.column(cut.cols[it]).also { column -> check(column >= 0) } }
-            if (columns.contentEquals(cut.cols)) previous else {
-                Binding(previous.id, previous.source, Cut(columns, cut.coeffs, cut.rel, cut.rhs,
+            val terms = cut.terms.remappedTerms { remap.column(it).also { column -> check(column >= 0) } }
+            if (terms === cut.terms) previous else {
+                Binding(previous.id, previous.source, Cut(terms, cut.rel, cut.rhs,
                     cut.global, previous.proof, family = cut.family))
             }
         }
@@ -194,9 +194,9 @@ internal class LpRetainedCuts(private val observe: (CutFamily, String) -> Unit =
         val coefficients = LinkedHashMap<Int, BigFraction>()
         val sign = if (cut.rel == Relation.GE) BigFraction.MINUS_ONE else BigFraction.ONE
         var rhs = BigFraction.ofLong(cut.rhs) * sign
-        for (index in cut.cols.indices) {
-            val column = cut.cols[index]
-            val coefficient = BigFraction.ofLong(cut.coeffs[index]) * sign
+        for (index in 0 until cut.terms.size) {
+            val column = cut.terms.columnAt(index)
+            val coefficient = BigFraction.ofLong(cut.terms.coefficientAt(index)) * sign
             coefficients[column] = (coefficients[column] ?: BigFraction.ZERO) + coefficient
             rhs -= coefficient * state.model.column(column).origin.value
         }

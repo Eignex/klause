@@ -4,6 +4,7 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 import kotlin.math.abs
 import kotlin.test.Test
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
@@ -857,7 +858,7 @@ class ComponentLpSolverTest {
                 assertSame(model, proof.model)
                 assertEquals(listOf(index), proof.rows.map { it.index })
                 assertEquals(listOf(index), proof.columns.map { it.column })
-                assertEquals(listOf(index), proof.rows.single().columns.toList())
+                assertContentEquals(intArrayOf(index), proof.rows.single().terms.copyColumns())
                 assertFalse(cut.global)
             }
         }

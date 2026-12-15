@@ -2,6 +2,7 @@ package com.eignex.klause.lp.engine
 
 import com.eignex.klause.simplex.exact.ExactSimplexDoubleView
 import com.eignex.klause.simplex.exact.ExactSimplexModel
+import com.eignex.klause.util.LongRowTerms
 import com.eignex.klause.util.SparseLongRow
 import com.eignex.util.arrays.argsortByIntKey
 import com.eignex.util.arrays.binarySearchInt
@@ -468,9 +469,22 @@ internal class LpBuilder {
         override fun doubleAt(index: Int): Double = doubles?.get(index) ?: wordAt(index).toDouble()
     }
 
-    private fun columnOrder(columns: IntArray): IntArray? {
-        for (index in 1 until columns.size) {
-            if (columns[index - 1] >= columns[index]) return argsortByIntKey(columns.size) { columns[it] }
+    private class InstalledCutRow(
+        private val terms: LongRowTerms,
+        rel: Relation,
+        override val rhs: Long,
+        global: Boolean,
+        order: IntArray?,
+    ) : RawRow(rel, global, premises = null, order = order) {
+        override val size: Int get() = terms.size
+
+        override fun columnAt(index: Int): Int = terms.columnAt(index)
+        override fun wordAt(index: Int): Long = terms.coefficientAt(index)
+    }
+
+    private inline fun columnOrder(size: Int, crossinline columnAt: (Int) -> Int): IntArray? {
+        for (index in 1 until size) {
+            if (columnAt(index - 1) >= columnAt(index)) return argsortByIntKey(size) { columnAt(it) }
         }
         return null
     }
@@ -580,7 +594,7 @@ internal class LpBuilder {
                 } else {
                     LpRowPremises(emptyIntArray(), BooleanArray(0), emptyLongArray(), premiseLits.copyOf())
                 },
-                order = columnOrder(columns),
+                order = columnOrder(columns.size) { columns[it] },
                 doubles = vals.copyOf(),
                 rhsD = rhs,
                 strict = strict,
@@ -664,6 +678,13 @@ internal class LpBuilder {
         appendIntegerRow(cols.copyOf(), vals.copyOf(), rel, rhs, global, premises)
     }
 
+    fun addRow(cut: Cut) {
+        val terms = cut.terms
+        val order = if (terms is SparseLongRow) null else columnOrder(terms.size) { terms.columnAt(it) }
+        rows.add(InstalledCutRow(terms, cut.rel, cut.rhs, cut.global, order))
+        rowEntries += terms.size
+    }
+
     fun addRow(coeffs: Map<Int, Long>, rel: Relation, rhs: Long) {
         val cols = IntArray(coeffs.size)
         val vals = LongArray(coeffs.size)
@@ -685,7 +706,7 @@ internal class LpBuilder {
         premises: LpRowPremises?,
         lower: Long? = null,
     ) {
-        val order = columnOrder(cols)
+        val order = columnOrder(cols.size) { cols[it] }
         val row = if (order == null && vals.none { it == 0L }) {
             val lowerSide = if (rel == Relation.LE) lower else rhs
             val upperSide = if (rel == Relation.GE) null else rhs

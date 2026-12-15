@@ -965,17 +965,11 @@ internal class ComponentLpSolver(
             val proof = cut.tableau ?: continue
             if (proof.model !== part.model) continue
             into += Cut(
-                cut.cols.map { part.cols[it] }.toIntArray(), cut.coeffs, cut.rel, cut.rhs,
+                cut.terms.remappedTerms { part.cols[it] }, cut.rel, cut.rhs,
                 tableau = TableauCutProvenance(
                     model,
                     proof.columns.map { it.copy(column = part.cols[it.column]) },
-                    proof.rows.map { row ->
-                        CutInputRow(
-                            part.rows[row.index], row.global, row.multiplier, row.rhs, row.relation,
-                            row.columns.map { part.cols[it] }.toIntArray(), row.coefficients,
-                            row.premises, row.exactPremises,
-                        )
-                    },
+                    proof.rows.map { row -> row.remap(part.rows[row.index]) { part.cols[it] } },
                     proof.divisor, proof.mir, proof.reduction,
                 ),
             )

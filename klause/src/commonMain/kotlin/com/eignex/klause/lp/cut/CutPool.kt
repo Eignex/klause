@@ -321,7 +321,7 @@ internal class CutPool(
     fun cuts(): List<Cut> = entries.mapNotNull { it.cut }
 
     fun constantContradiction(): Cut? = entries.firstNotNullOfOrNull { entry ->
-        entry.cut?.takeIf { it.cols.isEmpty() && efficacy(it, emptyDoubleArray(), 0.0) > 0.0 }
+        entry.cut?.takeIf { it.terms.size == 0 && efficacy(it, emptyDoubleArray(), 0.0) > 0.0 }
     }
 
     fun observe(primal: DoubleArray) {
@@ -378,9 +378,9 @@ internal class CutPool(
 
     private fun slack(cut: Cut, primal: DoubleArray): Double {
         var lhs = 0.0
-        for (k in cut.cols.indices) {
-            val col = cut.cols[k]
-            if (col in primal.indices) lhs += cut.coeffs[k] * primal[col]
+        for (k in 0 until cut.terms.size) {
+            val col = cut.terms.columnAt(k)
+            if (col in primal.indices) lhs += cut.terms.coefficientAt(k) * primal[col]
         }
         return abs(cut.rhs - lhs)
     }
@@ -425,18 +425,18 @@ internal class CutPool(
     ): Double {
         if (cutNorm == 0.0 || objectiveNorm == 0.0 || !cutNorm.isFinite() || !objectiveNorm.isFinite()) return 0.0
         var dot = 0.0
-        for (k in cut.cols.indices) {
-            val col = cut.cols[k]
-            if (col in objective.indices) dot += cut.coeffs[k].toDouble() * objective[col]
+        for (k in 0 until cut.terms.size) {
+            val col = cut.terms.columnAt(k)
+            if (col in objective.indices) dot += cut.terms.coefficientAt(k).toDouble() * objective[col]
         }
         return abs(dot) / (cutNorm * objectiveNorm)
     }
 
     private fun efficacy(cut: Cut, primal: DoubleArray, norm: Double): Double {
         var lhs = 0.0
-        for (k in cut.cols.indices) {
-            val col = cut.cols[k]
-            if (col in primal.indices) lhs += cut.coeffs[k] * primal[col]
+        for (k in 0 until cut.terms.size) {
+            val col = cut.terms.columnAt(k)
+            if (col in primal.indices) lhs += cut.terms.coefficientAt(k) * primal[col]
         }
         val violation = when (cut.rel) {
             Relation.GE -> cut.rhs - lhs
@@ -452,7 +452,10 @@ internal class CutPool(
 
     private fun l2(cut: Cut): Double {
         var s = 0.0
-        for (c in cut.coeffs) s += c.toDouble() * c.toDouble()
+        for (index in 0 until cut.terms.size) {
+            val coefficient = cut.terms.coefficientAt(index).toDouble()
+            s += coefficient * coefficient
+        }
         return sqrt(s)
     }
 
@@ -464,12 +467,15 @@ internal class CutPool(
         if (na == 0.0 || nb == 0.0) return 0.0
         val bIndex = cosineIndex
         bIndex.clear()
-        for (k in b.cut.cols.indices) bIndex.put(b.cut.cols[k], b.cut.coeffs[k])
+        val bTerms = b.cut.terms
+        for (k in 0 until bTerms.size) bIndex.put(bTerms.columnAt(k), bTerms.coefficientAt(k))
+        val aTerms = a.cut.terms
         var dot = 0.0
-        for (k in a.cut.cols.indices) {
-            if (!bIndex.containsKey(a.cut.cols[k])) continue
-            val bc = bIndex.getOrDefault(a.cut.cols[k], 0L)
-            dot += a.cut.coeffs[k].toDouble() * bc.toDouble()
+        for (k in 0 until aTerms.size) {
+            val column = aTerms.columnAt(k)
+            if (!bIndex.containsKey(column)) continue
+            val bc = bIndex.getOrDefault(column, 0L)
+            dot += aTerms.coefficientAt(k).toDouble() * bc.toDouble()
         }
         return abs(dot) / (na * nb)
     }

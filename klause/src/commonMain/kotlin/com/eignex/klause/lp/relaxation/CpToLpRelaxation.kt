@@ -935,10 +935,10 @@ internal class CpToLpRelaxation(
                     }
                     candidate
                 }
-                if (cut.cols.all { it in 0 until builder.varCount }) {
+                if ((0 until cut.terms.size).all { cut.terms.columnAt(it) in 0 until builder.varCount }) {
                     val index = builder.rowCount
                     cut.provenance?.let { cutParents[index] = it }
-                    builder.addRow(cut.cols, cut.coeffs, cut.rel, cut.rhs, cut.global)
+                    builder.addRow(cut)
                 }
             }
 
