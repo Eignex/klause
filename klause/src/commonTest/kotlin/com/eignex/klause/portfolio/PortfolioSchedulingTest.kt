@@ -1,10 +1,14 @@
 package com.eignex.klause.portfolio
 
+import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.factor.bool.Clause
+import com.eignex.klause.solver.ResumableOptimizer
 import com.eignex.klause.solver.ResumableSearch
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.SearchInitializationCancelled
 import com.eignex.klause.solver.SolveResult
+import com.eignex.klause.solver.StatelessSession
+import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.result.LocalSearchStats
 import com.eignex.klause.solver.result.MinimizeResult
 import com.eignex.klause.solver.result.SolveStats
@@ -25,6 +29,43 @@ import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TestTimeSource
 
 class PortfolioSchedulingTest {
+    @Test
+    fun `atomic optimization opening should survive an expired probe`() {
+        val clock = TestTimeSource()
+        val slices = mutableListOf<Long>()
+        val finished = MinimizeResult.Unknown(TerminationReason.BudgetExhausted)
+        val handle = object : ResumableSearch by TrackingResumableSearch(finished) {
+            override fun runSlice(
+                global: ExecutionControl,
+                sliceMillis: Long,
+                sliceNodes: Long,
+                onIncumbent: (MinimizeResult.WithSample) -> Unit,
+            ): MinimizeResult {
+                slices += sliceMillis
+                return finished
+            }
+        }
+        val optimizer = object : ResumableOptimizer<BacktrackParams> by TrackingResumableOptimizer(handle) {
+            override fun resumable(objective: LinearObjective, params: BacktrackParams): ResumableSearch {
+                clock += 2.seconds
+                if (params.cancellation()) throw SearchInitializationCancelled(SolveStats.EMPTY, 1)
+                return handle
+            }
+        }
+        val native = PortfolioWorker.of(
+            "native", 0, StatelessSession(optimizer), BacktrackParams(), objective = LinearObjective(),
+        ).also { it.atomicOptimizationOpening = true }
+        val peer = trackingWorker(
+            "peer", 1, TrackingResumableSearch(MinimizeResult.Unknown(TerminationReason.Cancelled)),
+        )
+
+        Portfolio.thompson(listOf(native, peer), baseSliceMillis = 1).also { it.runTimeSource = clock }.use {
+            it.minimize(ExecutionControl.until(clock.markNow() + 10.seconds))
+        }
+
+        assertTrue(slices.single() > 0L)
+    }
+
     @Test
     fun `non-restarting complete search should reach improvements beyond non-improving segments`() {
         for (threshold in listOf(1, 3)) {

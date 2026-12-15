@@ -19,28 +19,45 @@ internal class SourceDefinitionReferences(definedVars: IntArray, boolFolds: List
                 coordinates.int(id).takeIf { it >= 0 }?.let(mappedIntegers::add)
             }
         }
-        val mappedFolds = ArrayList<BoolFoldDefinition>()
-        for (fold in folds) {
+        var mappedFolds: ArrayList<BoolFoldDefinition>? = null
+        for ((index, fold) in folds.withIndex()) {
             cancellation.charge(1)
             if (cancellation()) return null
-            if (fold.out !in 0 until coordinates.boolCount) continue
-            val output = coordinates.bool(fold.out)
-            if (output < 0) continue
-            val literals = IntArray(fold.literalValues.size)
-            var retained = true
-            for (i in fold.literalValues.indices) {
-                cancellation.charge(1)
-                if (cancellation()) return null
-                val literal = fold.literalValues[i]
-                val variable = Lit.variable(literal)
-                if (variable !in 0 until coordinates.boolCount || coordinates.bool(variable) < 0) {
-                    retained = false
-                    break
-                }
-                literals[i] = Lit.make(coordinates.bool(variable), Lit.isPositive(literal))
+            val mapped = fold.remapped(coordinates, cancellation) { return null }
+            if (mapped !== fold && mappedFolds == null) {
+                mappedFolds = ArrayList(folds.subList(0, index))
             }
-            if (retained) mappedFolds += BoolFoldDefinition.takeLiterals(output, literals, fold.isAnd)
+            if (mapped != null) mappedFolds?.add(mapped)
         }
-        return if (cancellation()) null else SourceDefinitionReferences(mappedIntegers.toIntArray(), mappedFolds)
+        if (cancellation()) return null
+        val intArray = mappedIntegers.toIntArray()
+        if (mappedFolds == null && intArray.contentEquals(integers)) return this
+        return SourceDefinitionReferences(intArray, mappedFolds ?: folds)
     }
+}
+
+private inline fun BoolFoldDefinition.remapped(
+    coordinates: VarRemap,
+    cancellation: ExecutionControl,
+    onStop: () -> Nothing,
+): BoolFoldDefinition? {
+    if (out !in 0 until coordinates.boolCount) return null
+    val output = coordinates.bool(out)
+    if (output < 0) return null
+    var changed: IntArray? = null
+    for (i in literalValues.indices) {
+        cancellation.charge(1)
+        if (cancellation()) onStop()
+        val literal = literalValues[i]
+        val variable = Lit.variable(literal)
+        if (variable !in 0 until coordinates.boolCount) return null
+        val mapped = coordinates.bool(variable)
+        if (mapped < 0) return null
+        if (mapped != variable) {
+            val literals = changed ?: literalValues.copyOf().also { changed = it }
+            literals[i] = Lit.make(mapped, Lit.isPositive(literal))
+        }
+    }
+    return if (output == out && changed == null) this else
+        BoolFoldDefinition.takeLiterals(output, changed ?: literalValues, isAnd)
 }

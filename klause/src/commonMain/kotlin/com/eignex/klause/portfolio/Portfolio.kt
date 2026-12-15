@@ -595,7 +595,11 @@ class Portfolio(
             }
             val setup = runTimeSource.markNow()
             val opened = runCatching {
-                run.handles[arm] ?: worker.newResumableSearch(workerBound, armToken, incumbent.current()?.assignment)
+                // Native root setup is one operation. An expired probe must not discard a completed root.
+                val openingToken = if (worker.atomicOptimizationOpening) run.token else armToken
+                run.handles[arm] ?: worker.newResumableSearch(
+                    workerBound, openingToken, incumbent.current()?.assignment,
+                )
                     ?.also { run.handles[arm] = it }
             }
             val handle = opened.getOrNull()
@@ -611,8 +615,10 @@ class Portfolio(
                     openingFailure is SearchInitializationCancelled,
                 )
             }
+            val atomicHandle = handle != null && worker.atomicOptimizationOpening
+            var openingConsumedSlice = false
             claim.preparing = handle?.preparationPending == true
-            if (openingFailure == null) run.locked { run.firstQuery(arm) }
+            if (openingFailure == null && !atomicHandle) run.locked { run.firstQuery(arm) }
             var terminal: MinimizeResult? = null
             var offeredMillis: Long? = null
             val failure: Throwable?
@@ -632,6 +638,12 @@ class Portfolio(
                 val outcome = runCatching {
                     worker.withPublicationBatch(run.token) {
                         val millis = remainingMillis(armToken)
+                        if (opening && atomicHandle && millis == 0L) {
+                            openingConsumedSlice = true
+                            claim.preparing = true
+                            return@withPublicationBatch null
+                        }
+                        if (atomicHandle) run.locked { run.firstQuery(arm) }
                         offeredMillis = millis
                         val pausable = handle as? SlicePausableSearch
                         val pause = pausable?.let { claim.decisionPause() }
@@ -785,7 +797,7 @@ class Portfolio(
                     run.continuePreparation(arm)
                 }
                 if (handle != null && terminal == null && !failed &&
-                    (handle.preparationPending ||
+                    (openingConsumedSlice || handle.preparationPending ||
                         (worker.family == ArmFamily.LocalSearch && stats?.ls?.moves?.sum == 0.0))
                 ) {
                     run.revisitPreparation(arm)

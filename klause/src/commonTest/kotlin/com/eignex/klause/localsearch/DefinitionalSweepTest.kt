@@ -4,6 +4,7 @@ import com.eignex.klause.factor.arithmetic.ArrayMinMax
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.arithmetic.ReifiedLinear
+import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.table.Element
 import com.eignex.klause.ir.BoolFoldDefinition
 import com.eignex.klause.ir.DefinitionHint
@@ -26,6 +27,23 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 
 class DefinitionalSweepTest {
+    @Test
+    fun `classified clause inference should retain the ordinary definition debit`() {
+        val problem = Problem(3, 0, emptyArray(), arrayOf(Clause(intArrayOf(Lit.make(0, true)))))
+        val folds = listOf(
+            BoolFoldDefinition(1, intArrayOf(Lit.make(0, true)), true),
+            BoolFoldDefinition(2, intArrayOf(Lit.make(1, true)), false),
+        )
+        fun charged(clausesOnly: Boolean): Long {
+            var work = 0L
+            val stop = ExecutionControl(accounting = WorkMeter { work += it })
+            assertNotNull(DefinitionalSweep.infer(problem, IntArray(0), folds, stop, clausesOnly))
+            return work
+        }
+
+        assertEquals(charged(clausesOnly = false), charged(clausesOnly = true))
+    }
+
     @Test
     fun `nested Boolean costs should decline a complete flat cost sweep`() {
         val problem = Problem(3, 0, emptyArray(), emptyArray())

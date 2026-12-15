@@ -115,7 +115,9 @@ and shared-search installation, checkpointing every 256 entries. A handoff that
 reaches its segment deadline returns before search, and the next segment resumes
 without restarting completed steps. A paused cursor cannot publish an assignment or
 an incomplete fixpoint as a refutation; a completed root conflict can. The packed
-native-SAT path and public satisfaction constructors stay eager. See
+native-SAT optimization path opens its root as one operation under the invocation
+stop. The scheduler records the opening's work and retains the handle when the
+probe expires. Public satisfaction constructors stay eager. See
 [finite propagation](09-search.md#finite-propagation).
 
 An unfinished retained LP root layout remains pending private preparation through the
@@ -876,7 +878,8 @@ returns a core: a set of terms at least one of which must be violated. The worke
 the core's minimum residual weight to an exact lower bound and relaxes the core with a
 reified cardinality, replacing its violation count `s` by `1 + sum(k = 2..n, s >= k)`;
 only the first unspent threshold of each count is materialized. Weights and the bound
-use arbitrary-precision integers.
+use arbitrary-precision integers. Scalar proof admission debits Boolean magnitudes
+against the exact double-integer limit before including any wide integer terms.
 
 Objective terms, residual-core updates, weight scans, core projection and query-pin
 selection keep private cursors across slices, and a completed pin set stays with its

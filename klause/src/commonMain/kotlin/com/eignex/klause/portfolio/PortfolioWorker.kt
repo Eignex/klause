@@ -72,6 +72,7 @@ class PortfolioWorker private constructor(
     internal var family: ArmFamily = if (withInstructions) ArmFamily.LocalSearch else ArmFamily.Backtrack
 
     internal var restartingSearch: Boolean = false
+    internal var atomicOptimizationOpening: Boolean = false
 
     // Null outside a composed roster.
     internal var role: String? = null

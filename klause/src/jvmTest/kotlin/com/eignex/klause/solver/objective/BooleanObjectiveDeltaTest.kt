@@ -137,8 +137,7 @@ class BooleanObjectiveDeltaTest(private val minimize: Boolean) {
     @Test
     fun `a flip should score its affected cone within a bounded poll allowance`() {
         val definitions = List(128) { variable ->
-            val fold = DefinitionalSweep.SweepNode.BoolFold(128 + variable, intArrayOf(Lit.make(variable, true)), true)
-            FunctionalObjective.Definition(fold.out, true, fold) { _, boolOf -> if (boolOf(variable)) 1L else 0L }
+            DefinitionalSweep.SweepNode.BoolFold(128 + variable, intArrayOf(Lit.make(variable, true)), true)
         }
         val evaluator = assertNotNull(
             BooleanObjectiveDelta.preparation(
@@ -181,12 +180,9 @@ class BooleanObjectiveDeltaTest(private val minimize: Boolean) {
             intArrayOf(Lit.make(0, true), Lit.make(0, true), Lit.make(1, true)),
             false,
         )
-        val definition = FunctionalObjective.Definition(3, true, fold) { _, boolOf ->
-            if (boolOf(0) || boolOf(1)) 1L else 0L
-        }
         val evaluator = assertNotNull(
             BooleanObjectiveDelta.preparation(
-                listOf(definition), intArrayOf(3, 0, 2), longArrayOf(Long.MAX_VALUE, Long.MIN_VALUE, 7L), minimize, 4,
+                listOf(fold), intArrayOf(3, 0, 2), longArrayOf(Long.MAX_VALUE, Long.MIN_VALUE, 7L), minimize, 4,
             ).filterNotNull().last().evaluator,
         )
         val assignment = Assignment(4, 0)
@@ -207,12 +203,9 @@ class BooleanObjectiveDeltaTest(private val minimize: Boolean) {
     @Test
     fun `flipping a defined output should not change its input based cost`() {
         val fold = DefinitionalSweep.SweepNode.BoolFold(2, intArrayOf(Lit.make(0, true), Lit.make(1, false)), true)
-        val definition = FunctionalObjective.Definition(2, true, fold) { _, boolOf ->
-            if (boolOf(0) && !boolOf(1)) 1L else 0L
-        }
         val evaluator = assertNotNull(
             BooleanObjectiveDelta.preparation(
-                listOf(definition), intArrayOf(2), longArrayOf(9L), minimize, 3,
+                listOf(fold), intArrayOf(2), longArrayOf(9L), minimize, 3,
             ).filterNotNull().last().evaluator,
         )
         val assignment = Assignment(3, 0)
@@ -228,9 +221,7 @@ class BooleanObjectiveDeltaTest(private val minimize: Boolean) {
     fun `nested objective folds should retain generic evaluation`() {
         val first = DefinitionalSweep.SweepNode.BoolFold(1, intArrayOf(Lit.make(0, true)), true)
         val second = DefinitionalSweep.SweepNode.BoolFold(2, intArrayOf(Lit.make(1, true)), true)
-        val definitions = listOf(first, second).map { fold ->
-            FunctionalObjective.Definition(fold.out, true, fold) { _, _ -> 0L }
-        }
+        val definitions = listOf(first, second)
 
         val prepared = BooleanObjectiveDelta.preparation(
             definitions,

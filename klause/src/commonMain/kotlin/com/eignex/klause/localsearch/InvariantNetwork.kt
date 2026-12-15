@@ -87,12 +87,12 @@ class InvariantNetwork private constructor(data: DefinitionIndex) {
                 }
             }
             var intReaders: Array<IntArray>? = null
-            for (part in readerPreparation(nodeArr, numIntVars) { it.intInputs }) {
+            for (part in readerPreparation(nodeArr, numIntVars, boolean = false)) {
                 if (part == null) yield(null) else intReaders = part
             }
             yield(null)
             var boolReaders: Array<IntArray>? = null
-            for (part in readerPreparation(nodeArr, numBoolVars) { it.boolInputs }) {
+            for (part in readerPreparation(nodeArr, numBoolVars, boolean = true)) {
                 if (part == null) yield(null) else boolReaders = part
             }
             yield(
@@ -108,14 +108,14 @@ class InvariantNetwork private constructor(data: DefinitionIndex) {
         private fun readerPreparation(
             nodes: Array<DefinitionalSweep.SweepNode>,
             slots: Int,
-            inputs: (DefinitionalSweep.SweepNode) -> IntArray,
+            boolean: Boolean,
         ): Sequence<Array<IntArray>?> = sequence {
             val counts = IntArray(slots)
             yield(null)
             var visits = 0
             for (node in nodes) {
                 if (++visits % INITIALIZATION_BATCH == 0) yield(null)
-                for (v in inputs(node)) {
+                forEachReader(node, boolean) { v ->
                     counts[v]++
                     if (++visits % INITIALIZATION_BATCH == 0) yield(null)
                 }
@@ -129,13 +129,17 @@ class InvariantNetwork private constructor(data: DefinitionIndex) {
             }
             for (i in nodes.indices) {
                 if (++visits % INITIALIZATION_BATCH == 0) yield(null)
-                for (v in inputs(nodes[i])) {
+                forEachReader(nodes[i], boolean) { v ->
                     checkNotNull(result[v])[counts[v]++] = i
                     if (++visits % INITIALIZATION_BATCH == 0) yield(null)
                 }
             }
             @Suppress("UNCHECKED_CAST")
             yield(result as Array<IntArray>)
+        }
+
+        private inline fun forEachReader(node: DefinitionalSweep.SweepNode, boolean: Boolean, visit: (Int) -> Unit) {
+            if (boolean) node.forEachBooleanInput(visit) else for (input in node.intInputs) visit(input)
         }
     }
 

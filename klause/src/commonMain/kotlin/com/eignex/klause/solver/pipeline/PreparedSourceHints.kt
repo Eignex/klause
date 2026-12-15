@@ -24,6 +24,7 @@ internal fun PreparedSourceInvocation.heuristicHints(
     cancellation: ExecutionControl,
     strategies: Set<ExecutionStrategy>,
     capabilities: ExecutionCapabilities,
+    clausesOnly: Boolean = false,
 ): PreparedSourceHints? {
     val plan = requireNotNull(enginePlan)
     val route = engineRoute as? SourceProblemRoute.Finite ?: return null
@@ -87,12 +88,12 @@ internal fun PreparedSourceInvocation.heuristicHints(
         return if (stop()) null else PreparedSourceHints(sweep, functional)
     }
     val moveFolds = references.foldsForMoves(objective, stop) ?: return null
-    val inferred = DefinitionalSweep.infer(problem, references.integers, moveFolds, stop)
+    val inferred = DefinitionalSweep.infer(problem, references.integers, moveFolds, stop, clausesOnly)
     if (stop()) return null
     val sweep = DefinitionalSweep.withSource(problem, inferred, hints, stop)
     if (stop()) return null
     val gradient = if (objective != null && references.folds.isNotEmpty()) {
-        val allFolds = DefinitionalSweep.infer(problem, references.integers, references.folds, stop)
+        val allFolds = DefinitionalSweep.infer(problem, references.integers, references.folds, stop, clausesOnly)
         if (stop()) return null
         DefinitionalSweep.withSource(problem, allFolds, hints, stop)
     } else sweep
@@ -100,7 +101,12 @@ internal fun PreparedSourceInvocation.heuristicHints(
     val captureBooleanCosts = sweep == null && ExecutionStrategy.LOCAL_SEARCH in strategies &&
         problem.semantics.effective.format == SourceFormat.WCNF &&
         problem.numBoolVars <= 1_000_000 && problem.numIntVars == 0 && problem.numRealVars == 0
-    val functional = objective?.let { gradient?.functionalObjective(it, stop, captureBooleanCosts) }
+    val functional = objective?.let {
+        gradient?.functionalObjective(
+            it, stop, captureBooleanCosts,
+            compactBoolean = clausesOnly && hints.isEmpty() && sweep == null && !captureBooleanCosts,
+        )
+    }
     return if (stop()) null else PreparedSourceHints(sweep, functional)
 }
 
@@ -109,7 +115,7 @@ private fun SourceDefinitionReferences.foldsForMoves(
     cancellation: ExecutionControl,
 ): List<BoolFoldDefinition>? {
     if (objective == null) return emptyList()
-    val weights = objective.boolWeights
+    val weights = objective.boolWeightValues
     val retained = ArrayList<BoolFoldDefinition>()
     for (fold in folds) {
         cancellation.charge(1)

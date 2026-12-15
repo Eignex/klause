@@ -14,17 +14,20 @@ import com.eignex.klause.solver.incumbent.Candidate
 import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.solver.validation.FinitePointCheck
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.util.arrays.emptyIntArray
 
 internal class UnscoredCandidateCheck(
     problem: Problem,
     private val selection: PreparedFactorProjections? = (problem as? BakedProblem)?.factorProjections,
     enforcingPeers: Set<Int> = emptySet(),
 ) {
-    private val factorIds = problem.factors.indices.filter {
-        it !in enforcingPeers &&
-            ((selection?.capabilities(it) ?: problem.factors[it].executionCapabilities()).assignmentCheck ==
-                AssignmentCheckCapability.UNSUPPORTED || selection?.requiresOriginalScoringCheck(it) == true)
-    }.toIntArray()
+    private val factorIds = if (selection?.uniformExactScoring == true) emptyIntArray() else {
+        problem.factors.indices.filter {
+            it !in enforcingPeers &&
+                ((selection?.capabilities(it) ?: problem.factors[it].executionCapabilities()).assignmentCheck ==
+                    AssignmentCheckCapability.UNSUPPORTED || selection?.requiresOriginalScoringCheck(it) == true)
+        }.toIntArray()
+    }
     private val unchecked = if (factorIds.isEmpty()) null else
         problem.withFactors(Array(factorIds.size) { problem.factors[factorIds[it]] })
     private val uncheckedSelection = unchecked?.let { selection?.projected(it, factorIds) }

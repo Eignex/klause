@@ -1035,6 +1035,16 @@ class CoreGuidedSearchTest {
     }
 
     @Test
+    fun `scalar proofs should count Boolean cost magnitude without overflow`() {
+        val problem = Problem(1, 0, emptyArray(), emptyArray()).bake()
+        val limit = 1L shl 53
+
+        assertTrue(CoreGuidedSearch.scalarProofs(problem, LinearObjective(longArrayOf(-limit))))
+        assertFalse(CoreGuidedSearch.scalarProofs(problem, LinearObjective(longArrayOf(-limit), constant = 1)))
+        assertFalse(CoreGuidedSearch.scalarProofs(problem, LinearObjective(longArrayOf(Long.MIN_VALUE))))
+    }
+
+    @Test
     fun `closed pending search should reject another slice`() {
         val problem = Problem(1, 0, emptyArray(), emptyArray()).bake()
         val search = CoreGuidedSearch(problem, LinearObjective(longArrayOf(1)), BacktrackParams(),

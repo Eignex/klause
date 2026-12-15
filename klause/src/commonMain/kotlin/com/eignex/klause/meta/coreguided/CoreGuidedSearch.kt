@@ -50,6 +50,7 @@ import com.eignex.util.numbers.plus
 import com.eignex.util.numbers.saturatedAdd
 import com.eignex.util.numbers.times
 import com.eignex.util.numbers.toDouble
+import kotlin.math.abs
 import kotlin.math.nextDown
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
@@ -710,9 +711,15 @@ internal class CoreGuidedSearch(
 
     companion object {
         fun scalarProofs(problem: BakedProblem, objective: LinearObjective): Boolean {
-            var magnitude = objective.boolWeightValues.fold(bigIntOf(objective.constant).abs()) { total, weight ->
-                total + bigIntOf(weight).abs()
+            val exactLimit = 9_007_199_254_740_992L
+            if (objective.constant !in -exactLimit..exactLimit) return false
+            var remaining = exactLimit - abs(objective.constant)
+            for (weight in objective.boolWeightValues) {
+                if (weight !in -remaining..remaining) return false
+                remaining -= abs(weight)
             }
+            if (objective.intCoefficientValues.isEmpty()) return true
+            var magnitude = bigIntOf(exactLimit - remaining)
             for (v in objective.intCoefficientValues.indices) {
                 val coefficient = objective.intCoefficientValues[v]
                 if (coefficient == 0L) continue
@@ -723,7 +730,7 @@ internal class CoreGuidedSearch(
                 val extreme = if (low > high) low else high
                 magnitude += bigIntOf(coefficient).abs() * extreme
             }
-            return magnitude <= bigIntOf(9_007_199_254_740_992L)
+            return magnitude <= bigIntOf(exactLimit)
         }
 
         fun eligible(problem: BakedProblem, objective: LinearObjective): Boolean =

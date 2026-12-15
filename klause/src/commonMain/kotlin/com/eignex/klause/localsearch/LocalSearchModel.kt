@@ -111,6 +111,7 @@ private fun Problem.declaredSearchDomain(v: Int): IntDomain {
 
 // Only the built-in scheduling scorer needs wide Cumulative columns windowed.
 private fun scheduleWindows(problem: BakedProblem, domains: Array<IntDomain>): Array<IntDomain> {
+    if (domains.isEmpty()) return domains
     val selection = problem.factorProjections
     val windowed = problem.factors.indices.filter {
         problem.factors[it] is Cumulative && selection?.usesBuiltInScoring(it) != false
