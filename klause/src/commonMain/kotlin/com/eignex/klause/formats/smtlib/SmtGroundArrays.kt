@@ -28,11 +28,12 @@ private class SmtGroundArrayReducer(private val input: SmtReduction, private val
     private data class Node(val head: SExpr, val arguments: List<Int>)
     private class ArrayTerm(val term: Term, val operator: String, val arguments: List<Term>) {
         val reads = LinkedHashMap<Int, Read>()
-        val peers = ArrayList<ArrayTerm>()
-        val agreements = ArrayList<Equality>()
+        val peers = LinkedHashSet<ArrayTerm>()
+        val agreements = ArrayList<Agreement>()
     }
     private data class PairKey(val first: Int, val second: Int)
-    private class Equality(val left: ArrayTerm, val right: ArrayTerm, val flag: Term, val witness: Term)
+    private class Equality(val left: Term, val right: Term, val flag: Term)
+    private data class Agreement(val left: ArrayTerm, val right: ArrayTerm, val guard: SExpr)
     private class Read(val array: ArrayTerm, val index: Term, val value: Term) {
         var processed = false
     }
@@ -47,7 +48,8 @@ private class SmtGroundArrayReducer(private val input: SmtReduction, private val
 
     private val atoms = HashMap<Pair<String, SmtSort>, Term>()
     private val equalities = LinkedHashMap<PairKey, Equality>()
-    private val pendingEqualities = ArrayDeque<Equality>()
+    private val agreements = HashSet<Agreement>()
+    private val pendingAgreements = ArrayDeque<Agreement>()
     private val pendingReads = ArrayDeque<Read>()
     private val captures = HashMap<Int, Term>()
     private val defaults = LinkedHashMap<SmtSort, Term>()
@@ -85,7 +87,7 @@ private class SmtGroundArrayReducer(private val input: SmtReduction, private val
         for (equality in equalities.values) {
             step()
             checks += SmtArrayEqualityCheck(equality.flag.expressionName(),
-                equality.left.term.expressionName(), equality.right.term.expressionName())
+                equality.left.expressionName(), equality.right.expressionName())
         }
         val originalArrays = arrays.values.toList()
         for (array in originalArrays) {
@@ -218,30 +220,55 @@ private class SmtGroundArrayReducer(private val input: SmtReduction, private val
 
     private fun equal(left: Term, right: Term): SExpr {
         if (left.id == right.id) return SExpr.Atom("true")
-        val sort = left.sort
-        if (sort !is SmtSort.Array) return form("=", left.expression, right.expression)
+        if (left.sort !is SmtSort.Array) return form("=", left.expression, right.expression)
         val key = if (left.id < right.id) PairKey(left.id, right.id) else PairKey(right.id, left.id)
         return equalities.getOrPut(key) {
             step()
             val flag = fresh(SmtSort.Bool)
-            val witness = fresh(sort.index)
-            if (sort.index is SmtSort.Array) arrays[witness.id] = ArrayTerm(witness, "base", emptyList())
-            Equality(arrays.getValue(left.id), arrays.getValue(right.id), flag, witness)
-                .also(pendingEqualities::addLast)
+            requireEqual(flag.expression, left, right)
+            axioms += assertion(form("or", flag.expression, separatingRead(left, right)))
+            Equality(left, right, flag)
         }.flag.expression
     }
 
-    private fun close() {
-        while (pendingEqualities.isNotEmpty() || pendingReads.isNotEmpty()) {
+    // A witness is needed for the negative direction of a comparison. It follows one
+    // path to scalar elements, even when every positive agreement spans many reads.
+    private fun separatingRead(left: Term, right: Term): SExpr {
+        var first = left
+        var second = right
+        while (true) {
             step()
-            while (pendingEqualities.isNotEmpty()) expand(pendingEqualities.removeFirst())
+            val sort = first.sort as? SmtSort.Array ?: return form("not", equal(first, second))
+            val witness = fresh(sort.index)
+            if (sort.index is SmtSort.Array) arrays[witness.id] = ArrayTerm(witness, "base", emptyList())
+            first = read(arrays.getValue(first.id), witness)
+            second = read(arrays.getValue(second.id), witness)
+        }
+    }
+
+    private fun requireEqual(guard: SExpr, left: Term, right: Term) {
+        if (left.id == right.id) return
+        if (left.sort !is SmtSort.Array) {
+            axioms += assertion(form("=>", guard, equal(left, right)))
+            return
+        }
+        val first = arrays.getValue(minOf(left.id, right.id))
+        val second = arrays.getValue(maxOf(left.id, right.id))
+        val agreement = Agreement(first, second, guard)
+        if (agreements.add(agreement)) pendingAgreements.addLast(agreement)
+    }
+
+    private fun close() {
+        while (pendingAgreements.isNotEmpty() || pendingReads.isNotEmpty()) {
+            step()
+            while (pendingAgreements.isNotEmpty()) expand(pendingAgreements.removeFirst())
             pendingReads.removeFirstOrNull()?.let(::expand)
         }
     }
 
     // Connected arrays must share the same finite support for pointwise comparison and reconstruction.
     private fun connect(left: ArrayTerm, right: ArrayTerm) {
-        left.peers += right
+        if (!left.peers.add(right)) return
         right.peers += left
         // FIFO expansion leaves the processed reads at the start of each insertion-ordered map.
         for (read in left.reads.values) {
@@ -256,24 +283,19 @@ private class SmtGroundArrayReducer(private val input: SmtReduction, private val
         }
     }
 
-    private fun expand(equality: Equality) {
+    private fun expand(agreement: Agreement) {
         step()
-        connect(equality.left, equality.right)
-        equality.left.agreements += equality
-        val witness = equality.witness
-        axioms += assertion(form("=", equality.flag.expression,
-            equal(read(equality.left, witness), read(equality.right, witness))))
-        for (read in equality.left.reads.values) {
+        connect(agreement.left, agreement.right)
+        agreement.left.agreements += agreement
+        for (read in agreement.left.reads.values) {
             if (!read.processed) break
-            agree(equality, read)
+            agree(agreement, read)
         }
     }
 
-    private fun agree(equality: Equality, read: Read) {
+    private fun agree(agreement: Agreement, read: Read) {
         step()
-        if (read.index.id == equality.witness.id) return
-        axioms += assertion(form("=>", equality.flag.expression,
-            equal(read.value, read(equality.right, read.index))))
+        requireEqual(agreement.guard, read.value, read(agreement.right, read.index))
     }
 
     private fun expand(read: Read) {
@@ -284,22 +306,30 @@ private class SmtGroundArrayReducer(private val input: SmtReduction, private val
             step()
             read(peer, index)
         }
-        for (equality in array.agreements) agree(equality, read)
+        for (agreement in array.agreements) agree(agreement, read)
         val args = array.arguments
         when (array.operator) {
-            "store" -> axioms += assertion(form("ite", equal(index, args[1]),
-                equal(value, args[2]), equal(value, read(arrays.getValue(args[0].id), index))))
-            "ite" -> axioms += assertion(form("ite", args[0].expression,
-                equal(value, read(arrays.getValue(args[1].id), index)),
-                equal(value, read(arrays.getValue(args[2].id), index))))
+            "store" -> requireBranch(equal(index, args[1]), value, args[2],
+                read(arrays.getValue(args[0].id), index))
+            "ite" -> requireBranch(args[0].expression, value, read(arrays.getValue(args[1].id), index),
+                read(arrays.getValue(args[2].id), index))
             // Stores and conditionals inherit congruence from their operands via the pointwise equations.
             "base" -> for (previous in array.reads.values) {
                 if (!previous.processed) break
                 step()
-                axioms += assertion(form("=>", equal(previous.index, index), equal(previous.value, value)))
+                requireEqual(equal(previous.index, index), previous.value, value)
             }
         }
         read.processed = true
+    }
+
+    private fun requireBranch(guard: SExpr, value: Term, selected: Term, otherwise: Term) {
+        if (value.sort is SmtSort.Array) {
+            requireEqual(guard, value, selected)
+            requireEqual(form("not", guard), value, otherwise)
+        } else {
+            axioms += assertion(form("ite", guard, equal(value, selected), equal(value, otherwise)))
+        }
     }
 
     private fun registerDefaults(element: SmtSort) {

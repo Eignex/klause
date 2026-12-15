@@ -22,6 +22,7 @@ import com.eignex.klause.solver.pipeline.SourceSetupRequest
 import com.eignex.klause.solver.pipeline.execute
 import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.WorkMeter
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -80,6 +81,46 @@ class SmtGroundArraysTest {
         val result = BacktrackSolver.source(source.model).solve()
 
         assertIs<OpenTheoryResult.Unsat>(result)
+    }
+
+    @Test
+    fun `nested read agreement should close within its work allowance`() {
+        val script = buildString {
+            appendLine("(declare-const a (Array Int (Array Int Int)))")
+            appendLine("(declare-const b (Array Int (Array Int Int)))")
+            repeat(8) { i ->
+                appendLine("(declare-const i$i Int)")
+                appendLine("(assert (= (select (select a i$i) 0) 0))")
+            }
+            appendLine("(assert (= a b))")
+        }
+        val input = captureSmtSource(SExprReader(script).readAll(), ExecutionControl.Never)
+        var work = 0L
+        val control = ExecutionControl(Cancellation { work >= 5_000 }, WorkMeter { work += it })
+
+        reduceSmtGroundArrays(input, control)
+
+        assertTrue(work < 5_000)
+    }
+
+    @Test
+    fun `nested disequality should witness a difference at an unobserved inner index`() {
+        val source = source("(declare-const a (Array Bool (Array Bool Bool))) " +
+            "(declare-const b (Array Bool (Array Bool Bool))) (assert (distinct a b)) " +
+            "(assert (= (select a false) (select b false))) " +
+            "(assert (= (select (select a true) false) (select (select b true) false)))")
+
+        val assignment = assertIs<OpenTheoryResult.Sat>(BacktrackSolver.source(source.model).solve()).assignment
+        val model = source.reconstructModel(assignment)
+
+        val index = SmtValue.Boolean(true)
+        fun SmtValue.atTrue(): SmtValue {
+            val array = assertIs<SmtValue.Array>(this)
+            return array.entries.lastOrNull { it.first == index }?.second ?: array.default
+        }
+        val a = model.values.single { it.first.name == "a" }.second
+        val b = model.values.single { it.first.name == "b" }.second
+        assertTrue(a.atTrue().atTrue() != b.atTrue().atTrue())
     }
 
     @Test
