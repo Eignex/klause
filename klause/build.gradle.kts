@@ -37,7 +37,7 @@ eignexPublish {
 // local build/check and CI use the same target set. The release builds every target via -Ptargets.full.
 val fullTargets = providers.gradleProperty("targets.full").isPresent
 
-val skemaPin = "0.4.1-20261116.152019-3"
+val skemaPin = "0.4.1-20261215.102552-4"
 
 kotlin {
     jvm()
@@ -50,17 +50,17 @@ kotlin {
 
     sourceSets {
         commonMain.dependencies {
-            api("com.eignex:util:0.0.1-ci.48968409060.1-20261212.112456-1")
+            api("com.eignex:util:0.0.1-ci.49519077438.1-20261215.103019-1")
             compileOnly("org.jetbrains.kotlinx:kotlinx-serialization-core:1.11.0")
             implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.11.0")
             api("com.eignex:skema:$skemaPin") {
                 version { strictly(skemaPin) }
             }
-            implementation("com.eignex:koblas:0.1.1-20261210.125626-363") {
-                version { strictly("0.1.1-20261210.125626-363") }
+            implementation("com.eignex:koblas:0.1.1-20261215.104547-366") {
+                version { strictly("0.1.1-20261215.104547-366") }
             }
-            implementation("com.eignex:kumulant:0.3.4-20261210.131434-155")
-            implementation("com.eignex:kpermute:1.3.1-20261116.152032-8")
+            implementation("com.eignex:kumulant:0.3.4-20261215.110238-156")
+            implementation("com.eignex:kpermute:1.3.1-20261215.102541-9")
         }
         commonTest.dependencies {
             implementation("org.jetbrains.kotlinx:kotlinx-serialization-core:1.11.0")
