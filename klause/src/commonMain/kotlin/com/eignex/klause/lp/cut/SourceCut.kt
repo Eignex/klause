@@ -27,6 +27,7 @@ import com.eignex.klause.lp.relaxation.LpRelaxation
 import com.eignex.klause.lp.relaxation.layoutFor
 import com.eignex.klause.lp.rowDivisor
 import com.eignex.klause.lp.scaledRowCoefficient
+import com.eignex.klause.util.LongRowTerms
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.bigIntOf
@@ -169,13 +170,12 @@ private class PreparedSourceCutProjection(
     val layout: CutColumnLayout,
     cut: Cut,
 ) : PreparedSourceCutInput(input.source, input.terms, input.bits) {
-    private val columns = cut.cols.copyOf()
-    private val coefficients = cut.coeffs.copyOf()
+    private val cutTerms = cut.terms
     private val bound = cut.rhs
     override val projection: Boolean get() = true
     override val storageUnits: Long get() = source.projectedPreparationUnits
 
-    fun cut(proof: CutProvenance): Cut = Cut(columns, coefficients, source.relation, bound,
+    fun cut(proof: CutProvenance): Cut = Cut(cutTerms, source.relation, bound,
         global = proof.global, provenance = proof, family = source.family)
 }
 
@@ -327,10 +327,10 @@ internal class SourceCut(
             family,
         )
         if (proof !== original && !limits.accepts(proof)) return CutMapping.Declined(CutMappingDecline.ARITHMETIC_LIMIT)
+        val terms = LongRowTerms.take(values.keys.toIntArray(), LongArray(values.size) { integers[it].toLongExact() })
         val result = CutMapping.Mapped(
             Cut(
-                values.keys.toIntArray(),
-                integers.dropLast(1).map { it.toLongExact() }.toLongArray(),
+                terms,
                 relation,
                 integers.last().toLongExact(),
                 global = proof.global,
@@ -392,14 +392,21 @@ private class SourceCutMapper(
         columns: List<Int>,
         coefficients: List<BigFraction>,
         constant: BigFraction = BigFraction.ZERO,
+    ): CutExpression = expression(columns.size, { columns[it] }, { coefficients[it] }, constant)
+
+    private inline fun expression(
+        size: Int,
+        columnAt: (Int) -> Int,
+        coefficientAt: (Int) -> BigFraction,
+        constant: BigFraction = BigFraction.ZERO,
     ): CutExpression {
-        charge(columns.size)
+        charge(size)
         val terms = LinkedHashMap<CutSource, BigFraction>()
         var offset = checked(constant)
-        for (k in columns.indices) {
-            val coefficient = checked(coefficients[k])
+        for (k in 0 until size) {
+            val coefficient = checked(coefficientAt(k))
             if (coefficient.isZero) continue
-            val definition = sources.column(columns[k]) ?: decline(CutMappingDecline.MISSING_SOURCE)
+            val definition = sources.column(columnAt(k)) ?: decline(CutMappingDecline.MISSING_SOURCE)
             terms[definition.source] = checked(
                 (terms[definition.source] ?: BigFraction.ZERO) + coefficient * checked(definition.scale),
             )
@@ -434,15 +441,15 @@ private class SourceCutMapper(
 
     fun map(cut: Cut): CutMapping<SourceCut> {
         val structuralScheduling = cut.family == CutFamily.SCHEDULING_COMPLETION && cut.tableau == null &&
-            cut.cols.all { it in 0 until model.n }
-        if (cut.cols.size > limits.terms || (model.n > limits.terms && !structuralScheduling)) {
+            (0 until cut.terms.size).all { cut.terms.columnAt(it) in 0 until model.n }
+        if (cut.terms.size > limits.terms || (model.n > limits.terms && !structuralScheduling)) {
             decline(CutMappingDecline.ARITHMETIC_LIMIT)
         }
         val columns = LinkedHashMap<Int, BigFraction>()
         var constant = BigFraction.ZERO
-        for (k in cut.cols.indices) {
-            val col = cut.cols[k]
-            val coefficient = BigFraction.ofLong(cut.coeffs[k])
+        for (k in 0 until cut.terms.size) {
+            val col = cut.terms.columnAt(k)
+            val coefficient = BigFraction.ofLong(cut.terms.coefficientAt(k))
             if (col in 0 until model.n) {
                 columns[col] = checked((columns[col] ?: BigFraction.ZERO) + coefficient)
             } else if (col in model.n until model.numVars) {
@@ -497,7 +504,10 @@ private class SourceCutMapper(
             val weightedRows = ArrayList<CutWeightedRow>()
             if (tableau.rows.size > limits.terms) decline(CutMappingDecline.ARITHMETIC_LIMIT)
             for (row in tableau.rows) {
-                val rowExpression = expression(row.columns.toList(), row.coefficients.map { BigFraction.ofLong(it) })
+                val terms = row.terms
+                val rowExpression = expression(
+                    terms.size, terms::columnAt, { BigFraction.ofLong(terms.coefficientAt(it)) },
+                )
                 val rowFact = CutPremise.Row(rowExpression, row.relation, row.rhs)
                 val parent = sources.parent(row.index)
                 if (parent != null) {

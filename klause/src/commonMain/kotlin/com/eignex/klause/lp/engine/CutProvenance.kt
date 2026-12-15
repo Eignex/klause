@@ -1,5 +1,6 @@
 package com.eignex.klause.lp.engine
 
+import com.eignex.klause.util.LongRowTerms
 import com.eignex.util.numbers.BigFraction
 
 internal enum class CutSourceKind { INTEGER, BOOLEAN, REAL, TERM, AUXILIARY }
@@ -168,33 +169,50 @@ private fun CutPremise.storageUnits(): Long = when (this) {
 
 internal data class CutColumnPremise(val column: Int, val lower: Long, val integral: Boolean)
 
-internal class CutInputRow(
+internal class CutInputRow private constructor(
     val index: Int,
     val global: Boolean,
     val multiplier: Long,
     val rhs: BigFraction,
     val relation: Relation,
-    columns: IntArray,
-    coefficients: LongArray,
-    premises: LpRowPremises?,
-    val exactPremises: ExactLpPremises? = null,
+    val terms: LongRowTerms,
+    private val premiseSnapshot: LpRowPremises?,
+    val exactPremises: ExactLpPremises?,
 ) {
-    private val columnSnapshot = columns.copyOf()
-    private val coefficientSnapshot = coefficients.copyOf()
-    private val premiseSnapshot = premises?.let {
-        LpRowPremises(
-            it.vars.copyOf(),
-            it.isUpper.copyOf(),
-            it.thresholds.copyOf(),
-            it.boolLits.copyOf(),
-        )
-    }
-    val columns: IntArray get() = columnSnapshot.copyOf()
-    val coefficients: LongArray get() = coefficientSnapshot.copyOf()
-    val premises: LpRowPremises? get() = premiseSnapshot?.let {
-        LpRowPremises(it.vars.copyOf(), it.isUpper.copyOf(), it.thresholds.copyOf(), it.boolLits.copyOf())
-    }
+    constructor(
+        index: Int,
+        global: Boolean,
+        multiplier: Long,
+        rhs: BigFraction,
+        relation: Relation,
+        columns: IntArray,
+        coefficients: LongArray,
+        premises: LpRowPremises?,
+        exactPremises: ExactLpPremises? = null,
+    ) : this(
+        LongRowTerms.snapshot(columns, coefficients), index, global, multiplier, rhs, relation, premises, exactPremises,
+    )
+
+    constructor(
+        terms: LongRowTerms,
+        index: Int,
+        global: Boolean,
+        multiplier: Long,
+        rhs: BigFraction,
+        relation: Relation,
+        premises: LpRowPremises?,
+        exactPremises: ExactLpPremises? = null,
+    ) : this(index, global, multiplier, rhs, relation, terms, premises?.snapshot(), exactPremises)
+
+    val premises: LpRowPremises? get() = premiseSnapshot?.snapshot()
+
+    fun remap(index: Int, column: (Int) -> Int): CutInputRow = CutInputRow(
+        index, global, multiplier, rhs, relation, terms.remappedTerms(column), premiseSnapshot, exactPremises,
+    )
 }
+
+private fun LpRowPremises.snapshot(): LpRowPremises =
+    LpRowPremises(vars.copyOf(), isUpper.copyOf(), thresholds.copyOf(), boolLits.copyOf())
 
 internal class TableauCutProvenance(
     val model: LpModel,

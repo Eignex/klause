@@ -3,6 +3,7 @@ package com.eignex.klause.lp.engine
 import com.eignex.klause.simplex.basis.IndexedVector
 import com.eignex.klause.simplex.basis.KotlinBasisSolver
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.LongRowTerms
 import com.eignex.koblas.SparseMatrix
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.LongArrayList
@@ -479,7 +480,7 @@ private fun emitGeCut(
         // Σ (vals/g) x ≥ rhs/g, integral LHS ⇒ ≥ ⌈rhs/g⌉.
         rhs = ceilDiv(rhs, g)
     }
-    return Cut(outCols, outVals, Relation.GE, rhs, tableau = provenance.reduced(g))
+    return Cut(LongRowTerms.take(outCols, outVals), Relation.GE, rhs, tableau = provenance.reduced(g))
 }
 
 // b > 0.
@@ -512,13 +513,12 @@ private fun tableauProvenance(
             }
         }
         CutInputRow(
+            LongRowTerms.take(cols.toIntArray(), values.toLongArray()),
             row,
             model.exactState?.model?.row(row)?.global ?: model.rowGlobal[row],
             weights[row],
             rhs,
             if (model.hasFiniteUpper(model.slackCol(row))) Relation.EQ else Relation.LE,
-            cols.toIntArray(),
-            values.toLongArray(),
             model.rowPremises[row],
             model.exactState?.model?.row(row)?.premises,
         )

@@ -681,6 +681,10 @@ and intersects their allowed activity intervals within a common source scope.
 Portable keys include the source namespace, required guards, assumptions and
 auxiliary definitions. A layout-only row can be upgraded to an equivalent
 portable row. The cut used by the relaxation keeps its authored scaling and proof.
+Cuts and tableau input rows share sparse integer term storage for strictly ascending
+LP columns with nonzero coefficients. Other cuts retain the authored term sequence,
+including repeated columns and zeros, for binary64 accumulation and installation
+keys. Tableau input rows keep their rational right side and premise snapshots.
 A cut pool can retain a mapping's arithmetic
 validation and a projected column layout for an immutable source definition within
 its 262,144-unit ceiling, but every mapping still checks the current namespace,

@@ -10,7 +10,8 @@ columns and nonzero coefficients share `SparseLongRow` storage with other
 integer rows. Other inputs keep their authored sequence for right-hand-side
 shifts and a stable column order for duplicate sums. The builder creates both
 sparse matrix layouts from the same coalesced entries. The row layout remains
-available to component and neighborhood scans.
+available to component and neighborhood scans. Installed cuts lend their immutable
+terms to the builder, which uses the same authored shifts and duplicate grouping.
 A representable ranged comparison shares one logical slack bounded by the
 interval width. Numerical assembly uses separate endpoint rows when the boxed
 form would change a shifted endpoint. Bound rebinding and neighborhood

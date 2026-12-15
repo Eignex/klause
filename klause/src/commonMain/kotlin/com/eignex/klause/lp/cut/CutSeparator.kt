@@ -53,7 +53,7 @@ internal class CutContext(
             }
         }
         val proof = CutProvenance(map.model, map.epoch, facts, map.assumptions)
-        return Cut(cut.cols, cut.coeffs, cut.rel, cut.rhs, global = proof.global, provenance = proof)
+        return Cut(cut.terms, cut.rel, cut.rhs, global = proof.global, provenance = proof)
     }
 }
 
