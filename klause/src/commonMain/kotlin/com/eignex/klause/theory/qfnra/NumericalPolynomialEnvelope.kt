@@ -22,6 +22,7 @@ internal class NumericalPolynomialEnvelope private constructor(
     val exponentials: List<Exponential>,
     val circulars: List<Circular>,
     val angles: List<Atan2>,
+    private val strictAngleSides: Map<Int, StrictZeroSide>,
 ) {
     val columns: Int get() = sourceColumns + products.size
 
@@ -43,7 +44,7 @@ internal class NumericalPolynomialEnvelope private constructor(
         }
         for (angle in angles) {
             arithmetic.step()
-            angle.appendEnvelope(bounds, rows, arithmetic::step)
+            angle.appendEnvelope(bounds, rows, strictAngleSides, arithmetic::step)
         }
         for (product in products) {
             arithmetic.step()
@@ -109,9 +110,40 @@ internal class NumericalPolynomialEnvelope private constructor(
                 val images = exponentials.mapTo(HashSet()) { it.result }
                 if (rows.any { it.excludesPositiveImage(images, arithmetic) }) rows += NUMERICAL_DOMAIN_CONFLICT
             }
-            return NumericalPolynomialEnvelope(variables, rows, products, exponentials, circulars, angles)
+            val sides = strictAngleSides(rows, angles, arithmetic)
+            return NumericalPolynomialEnvelope(variables, rows, products, exponentials, circulars, angles, sides)
         }
     }
+}
+
+private fun strictAngleSides(
+    rows: List<NumericalEnvelopeRow>,
+    angles: List<Atan2>,
+    arithmetic: PolynomialArithmetic,
+): Map<Int, StrictZeroSide> {
+    if (angles.isEmpty()) return emptyMap()
+    val coordinates = HashSet<Int>()
+    for (angle in angles) {
+        arithmetic.step()
+        coordinates += angle.ordinate
+        coordinates += angle.abscissa
+    }
+    val sides = HashMap<Int, StrictZeroSide>()
+    for (row in rows) {
+        arithmetic.step()
+        if (!row.strict || row.rhs != 0.0 || row.columns.size != 1) continue
+        val coordinate = row.columns[0]
+        if (coordinate !in coordinates) continue
+        val positive = when (row.relation) {
+            Relation.GE -> row.coefficients[0] > 0.0
+            Relation.LE -> row.coefficients[0] < 0.0
+            Relation.EQ -> continue
+        }
+        val side = if (positive) StrictZeroSide.POSITIVE else StrictZeroSide.NEGATIVE
+        val previous = sides[coordinate]
+        sides[coordinate] = if (previous == null || previous == side) side else StrictZeroSide.CONFLICT
+    }
+    return sides
 }
 
 private fun NumericalEnvelopeRow.excludesPositiveImage(images: Set<Int>, arithmetic: PolynomialArithmetic): Boolean {
