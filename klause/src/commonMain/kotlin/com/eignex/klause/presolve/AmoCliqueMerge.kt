@@ -71,7 +71,12 @@ internal object AmoCliqueMerge {
                 if (source && !cancellation.payWork(literals * FOOTPRINT_WORK_PER_LITERAL)) return PassDelta()
             } ?: continue
             val cand = litToCliques[fp.first()] ?: continue
-            cancellation.charge(MATCH_WORK_WEIGHT * cand.size * fp.size)
+            val matchWork = MATCH_WORK_WEIGHT * cand.size * fp.size
+            if (source) {
+                if (!cancellation.payWork(matchWork)) return PassDelta()
+            } else {
+                cancellation.charge(matchWork)
+            }
             for (k in 0 until cand.size) {
                 val ci = cand[k]
                 val c = cliques[ci]
@@ -120,7 +125,7 @@ internal object AmoCliqueMerge {
     private fun ExecutionControl.payWork(work: Long): Boolean {
         if (accounting == null) return true
         if (!fitsPresolveEntry(work)) {
-            interruptPresolveInvocation()
+            presolveBudget()?.activeInvocation?.interrupted = true
             return false
         }
         charge(work)
