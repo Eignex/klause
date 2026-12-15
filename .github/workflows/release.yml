@@ -118,6 +118,12 @@ jobs:
         with:
           ref: ${{ needs.prepare.outputs.revision }}
           persist-credentials: false
+      - name: Isolate the snapshot publication attempt
+        if: env.IS_SNAPSHOT == 'true'
+        run: |
+          # Maven counts uploads per artifact; a fresh version keeps every target on build one.
+          # Resolve here so rerunning only a failed publish job also gets a fresh version.
+          echo "RELEASE_VERSION=${RELEASE_VERSION%-SNAPSHOT}-ci.${GITHUB_RUN_ID}.${GITHUB_RUN_ATTEMPT}-SNAPSHOT" >> "$GITHUB_ENV"
       - name: Set up JDK
         uses: actions/setup-java@v6
         with:
@@ -135,9 +141,6 @@ jobs:
           key: ${{ runner.os }}-${{ runner.arch }}-konan-${{ hashFiles('**/*.gradle.kts', '**/gradle.properties', '**/gradle-wrapper.properties', '**/*.versions.toml') }}
           restore-keys: ${{ runner.os }}-${{ runner.arch }}-konan-
 
-      - name: Assemble
-        if: env.IS_SNAPSHOT == 'false'
-        run: ./gradlew assemble -Ptargets.full -PciVersion="$RELEASE_VERSION"
       - name: Build and Test
         if: env.IS_SNAPSHOT == 'false'
         run: ./gradlew build -Ptargets.full -PciVersion="$RELEASE_VERSION" --max-workers=2
@@ -157,15 +160,18 @@ jobs:
           ORG_GRADLE_PROJECT_mavenCentralPassword: ${{ secrets.CENTRAL_PORTAL_PASSWORD }}
           ORG_GRADLE_PROJECT_signingKey: ${{ secrets.SIGNING_KEY }}
           ORG_GRADLE_PROJECT_signingPassword: ${{ secrets.SIGNING_PASSWORD }}
-        run: ./gradlew publishToMavenCentral -PciVersion="$RELEASE_VERSION"
+        run: ./gradlew :klause:publishToMavenCentral -Ptargets.full -PciVersion="$RELEASE_VERSION"
       - name: Publish to Sonatype Snapshots
         if: env.IS_SNAPSHOT == 'true' && env.DRY_RUN != 'true'
         env:
           ORG_GRADLE_PROJECT_mavenCentralUsername: ${{ secrets.CENTRAL_PORTAL_USER }}
           ORG_GRADLE_PROJECT_mavenCentralPassword: ${{ secrets.CENTRAL_PORTAL_PASSWORD }}
-          ORG_GRADLE_PROJECT_signingKey: ${{ secrets.SIGNING_KEY }}
-          ORG_GRADLE_PROJECT_signingPassword: ${{ secrets.SIGNING_PASSWORD }}
-        run: ./gradlew publishAllPublicationsToSonatypeSnapshotsRepository -Ptargets.full -PciVersion="$RELEASE_VERSION"
+        run: ./gradlew :klause:publishAllPublicationsToSonatypeSnapshotsRepository -Ptargets.full -PciVersion="$RELEASE_VERSION"
+      - name: Verify one snapshot pin for every publication
+        if: env.IS_SNAPSHOT == 'true' && env.DRY_RUN != 'true'
+        run: |
+          pin=$(java .github/scripts/VerifySnapshot.java "$RELEASE_VERSION" klause/build/publications)
+          echo "Published ${GITHUB_REPOSITORY#*/} pin: \`$pin\`" >> "$GITHUB_STEP_SUMMARY"
       - name: Build CLI release assets
         if: env.IS_SNAPSHOT == 'false'
         run: ./gradlew :klause-cli:releaseAssets -Ptargets.full -PciVersion="$RELEASE_VERSION"

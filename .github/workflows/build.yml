@@ -97,15 +97,9 @@ jobs:
         with:
           name: test-reports
           path: |
-            klause/build/reports/tests/
-            klause/build/test-results/
+            **/build/reports/tests/
+            **/build/test-results/
             klause/build/kotlin/abi/
-            klause-cli/build/reports/tests/
-            klause-cli/build/test-results/
-            klause-bench/build/reports/tests/
-            klause-bench/build/test-results/
-            buildSrc/build/reports/tests/
-            buildSrc/build/test-results/
           if-no-files-found: ignore
 
       - name: Upload results to Codecov (main only)
@@ -189,10 +183,8 @@ jobs:
           name: native-test-reports-${{ github.run_attempt }}
           path: |
             native-diagnostics/
-            klause/build/reports/tests/
-            klause/build/test-results/
-            klause-cli/build/reports/tests/
-            klause-cli/build/test-results/
+            **/build/reports/tests/
+            **/build/test-results/
           if-no-files-found: ignore
 
   # Release links are the slowest native tasks, so each executable links in its own job beside the tests.
@@ -284,6 +276,11 @@ jobs:
 
       - name: Run linter
         run: ./gradlew lintDocs checkKdoc checkNativeSafeTestNames
+
+      - name: Test snapshot publication verification
+        run: |
+          javac -d "$RUNNER_TEMP/snapshot-tests" .github/scripts/VerifySnapshot*.java
+          java -cp "$RUNNER_TEMP/snapshot-tests" VerifySnapshotTest
 
       - name: Verify Kotlin sources are unchanged
         if: always()

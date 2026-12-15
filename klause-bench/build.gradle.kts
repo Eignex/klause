@@ -86,8 +86,8 @@ dependencies {
     testImplementation("org.junit.jupiter:junit-jupiter")
     // SolveStats exposes kumulant summary types.
     implementation("com.eignex:kumulant:0.3.4-20261215.110238-156")
-    implementation("org.jetbrains.kotlinx:kotlinx-serialization-core:1.11.0")
-    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.11.0")
+    implementation("org.jetbrains.kotlinx:kotlinx-serialization-core")
+    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json")
     implementation("org.tukaani:xz:1.12")
     implementation("org.apache.commons:commons-compress:1.28.0")
     implementation("com.github.luben:zstd-jni:1.5.7-24")
