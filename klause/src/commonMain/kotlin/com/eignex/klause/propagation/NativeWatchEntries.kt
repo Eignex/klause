@@ -84,7 +84,7 @@ internal class NativeWatchEntries(initialSize: Int = 0) {
         sample: SharingMemoryObservation,
         prefixProtected: Boolean = false,
         protected: (Long) -> Boolean,
-    ): Long {
+    ): Boolean {
         var protectedWords = 0L
         for (index in pages.indices) {
             sample.step()
@@ -104,7 +104,7 @@ internal class NativeWatchEntries(initialSize: Int = 0) {
         sample.ownedPool(this, primitiveBytes, protectedBytes)
         sample.ownedReferences(this, 1L, retained)
         sample.ownedReferences(pages, pages.size.toLong(), retained)
-        return primitiveBytes
+        return retained
     }
 
     private fun pageSlots(count: Int): Int = if (count == 0) 0 else pageIndex(count - 1) + 1

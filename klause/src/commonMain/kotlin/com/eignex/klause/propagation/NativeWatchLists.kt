@@ -233,20 +233,26 @@ internal class NativeWatchLists(factors: Array<out Factor>, val literalCount: In
         if (smallTails != null) sample.ownedReferences(smallTails, smallTails.size.toLong(), true)
         else sample.ownedReferences(tailPages, tailPages.size.toLong(), true)
         var postings = 0L
+        var protectedPage = false
         for (lit in 0 until literalCount) {
             sample.step()
             postings += size(lit)
-            if (smallTails == null && lit and TAIL_MASK == 0) {
+            val tail = tail(lit)
+            if (tail != null) {
+                val retained = tail.sharingMemory(sample, prefixProtected(lit, tail, sample, protected), protected)
+                protectedPage = protectedPage || retained
+                bytes += tail.primitiveBytes
+            }
+            if (smallTails == null && (lit and TAIL_MASK == TAIL_MASK || lit == literalCount - 1)) {
                 val page = tailPages[lit ushr TAIL_SHIFT]
                 if (page != null) {
-                    sample.owned(page, Int.SIZE_BYTES.toLong(), true)
-                    sample.ownedReferences(page, 1L, true)
-                    sample.ownedReferences(page.entries, page.entries.size.toLong(), true)
+                    sample.owned(page, Int.SIZE_BYTES.toLong(), protectedPage)
+                    sample.ownedReferences(page, 1L, protectedPage)
+                    sample.ownedReferences(page.entries, page.entries.size.toLong(), protectedPage)
                     bytes += Int.SIZE_BYTES
                 }
+                protectedPage = false
             }
-            val tail = tail(lit) ?: continue
-            bytes += tail.sharingMemory(sample, prefixProtected(lit, tail, sample, protected), protected)
         }
         sample.record(mapOf("sessionWatchEntries" to postings))
         return bytes
