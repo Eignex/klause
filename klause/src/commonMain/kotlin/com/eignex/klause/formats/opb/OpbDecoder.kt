@@ -102,7 +102,7 @@ internal object OpbDecoder {
                 if (sat == null) PseudoBoolean(weights, literals, relation.op, relation.bound)
                 else ReifiedPseudoBoolean(sat, weights, literals, relation.op, relation.bound)
             }
-            if (sat != null && softCost != null) {
+            if (sat != null) {
                 hasObjective = true
                 val violation = Lit.make(sat, positive = false)
                 addObjectiveTerm(objectiveWeights, bigIntOf(softCost), violation) { objectiveConstant += it }
