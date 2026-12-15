@@ -77,8 +77,12 @@ object BuiltInEncoderProvider : EncoderProvider {
     }
 
     override fun select(factor: Factor, target: EncodingTarget): Encoder = when {
+        factor is Clause -> when (target) {
+            EncodingTarget.LINEAR, EncodingTarget.DIFFERENCE -> nativeLinear
+            EncodingTarget.POLYNOMIAL -> polynomialClause
+            else -> unsupported
+        }
         target !in EncodingTarget.entries -> unsupported
-        target == EncodingTarget.POLYNOMIAL && factor is Clause -> polynomialClause
         factor is AllDifferent -> when (target) {
             EncodingTarget.LINEAR -> AllDifferentEncoder.linear
             EncodingTarget.POLYNOMIAL -> AllDifferentEncoder.polynomial
