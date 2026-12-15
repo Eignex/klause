@@ -79,10 +79,23 @@ class PropagationState private constructor(
 
     private val usesNativeSat = nativeSat && projection.isNativeSatEligible
 
-    // Custom propagators can read or mutate the public metadata arrays during a fire.
-    private val compactRootBools = oneShotRoot &&
-        (projection.selection?.providers?.propagation ?: BuiltInPropagationProjectionProvider) ===
-        BuiltInPropagationProjectionProvider && problem.factors.none { it is Propagator }
+    private val compactRootBools: Boolean
+    private val baseBinaryClauseCount: Int
+
+    init {
+        val provider = projection.selection?.providers?.propagation ?: BuiltInPropagationProjectionProvider
+        var compact = oneShotRoot && provider === BuiltInPropagationProjectionProvider
+        var binaries = 0
+        if (prepared == null) {
+            for (factor in problem.factors) {
+                if (factor is Clause && factor.literals.size == 2) binaries++
+                // Custom propagators can read or mutate the public metadata arrays during a fire.
+                if (compact && factor is Propagator) compact = false
+            }
+        }
+        compactRootBools = compact
+        baseBinaryClauseCount = prepared?.binaryClauseCount ?: binaries
+    }
 
     // [boolValueBits] holds the value when [boolAssigned] is set; packed bits are denser than `Array<Boolean?>`.
     internal val boolAssigned: Bits = prepared?.boolAssigned ?: (Bits(problem.numBoolVars))
@@ -462,11 +475,7 @@ class PropagationState private constructor(
     }
 
     internal val learned: LearnedClauseDb = LearnedClauseDb(
-        binaryClauseCount = prepared?.binaryClauseCount ?: run {
-            var n = 0
-            for (f in problem.factors) if (f is Clause && f.literals.size == 2) n++
-            n
-        },
+        binaryClauseCount = baseBinaryClauseCount,
         initializeRows = !usesNativeSat && !incremental,
         rowOwner = this,
     )
