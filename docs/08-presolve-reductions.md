@@ -291,6 +291,10 @@ domains, and value pins and precedence chains use only columns with live factor
 readers. Value orbits intersecting an active objective column's domain stay fixed.
 Active-column scans charge and poll the pass token; an interrupted scan
 posts no break. Both passes stay off for solution-set-sensitive queries.
+Automatic `symmetry` in each lane begins with a separate work credit within that
+lane's pass slice. Consumed work reduces the credit. Retained symmetry factors
+or column tightenings earn more for subsequent eligible rounds, up to the
+initial credit. Explicitly enabled symmetry uses the ordinary pass slice.
 
 The finite `objective-symmetry` pass replaces the ordinary `symmetry` scan by default
 for complete optimization routes with an exact current objective. It admits

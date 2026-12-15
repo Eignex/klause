@@ -235,6 +235,7 @@ object Presolver {
             ctx.presolveBudget,
             host,
             config.abortFraction,
+            config.overrides,
         )
         cancellation()
         return SourcePresolved(
@@ -332,7 +333,7 @@ object Presolver {
         // EXHAUSTIVE pass (probing, implication graph, BVE / BCE), which keeps the fresh-rebuild path.
         if (passes.none { it.timing == PresolveTiming.EXHAUSTIVE }) {
             return runIncremental(
-                problem, passes, maxRounds, ctx, stop, config.abortFraction, config.structuralImpactLimit,
+                problem, passes, config, ctx, stop,
             ).also { cancellation() }
         }
 
@@ -406,7 +407,7 @@ object Presolver {
             override fun changedUnits(): Long = changed
         }
         val rounds = PresolveRoundEngine.run(
-            passes, maxRounds, stop, ctx.presolveBudget, host, config.abortFraction,
+            passes, maxRounds, stop, ctx.presolveBudget, host, config.abortFraction, config.overrides,
         )
         cancellation()
         val mapping = SourceMapping(
@@ -431,11 +432,9 @@ object Presolver {
     private fun runIncremental(
         problem: BakedProblem,
         passes: List<PresolvePass>,
-        maxRounds: Int,
+        config: PresolveConfig,
         initialContext: PresolveContext,
         cancellation: ExecutionControl,
-        abortFraction: Double,
-        structuralImpactLimit: Int,
     ): Presolved {
         var ctx = initialContext
         val session = ctx.presolveBudget.observePreparation(
@@ -527,7 +526,7 @@ object Presolver {
                     }
                     invocation.recordDelta(input.factors, delta.droppedIndices, delta.addedFactors)
                     invocation.recordStructuralImpact(input, delta.droppedIndices, delta.addedFactors,
-                        delta.rebuild, structuralImpactLimit, token)
+                        delta.rebuild, config.structuralImpactLimit, token)
                     delta.reconstruct?.let(reconstructs::add)
                     if (delta.reconstruct != null && delta.rebuild.isEmpty) liftDescribedByRebuild = false
                     if (!delta.rebuild.isEmpty) rebuilds.add(delta.rebuild)
@@ -594,7 +593,9 @@ object Presolver {
 
             override fun changedUnits(): Long = changed
         }
-        val rounds = PresolveRoundEngine.run(passes, maxRounds, cancellation, ctx.presolveBudget, host, abortFraction)
+        val rounds = PresolveRoundEngine.run(
+            passes, config.maxRounds, cancellation, ctx.presolveBudget, host, config.abortFraction, config.overrides,
+        )
 
         // No pass fired: return the input problem itself, matching the fresh path's identity on a no-op.
         if (rounds.fired.isEmpty()) {

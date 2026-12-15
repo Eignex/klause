@@ -57,6 +57,7 @@ class PresolveRoundEngineTest {
         private val fixed: Boolean = false,
     ) : PresolveRoundEngine.RoundHost {
         val runs = ArrayList<PresolvePass>()
+        val grants = ArrayList<Pair<PresolvePass, Long?>>()
         private var units = 0L
 
         override fun runPass(pass: PresolvePass, slice: ExecutionControl?): PassOutcome = budget.observe(
@@ -64,6 +65,7 @@ class PresolveRoundEngineTest {
         ) { invocation ->
             val change = changes[pass]?.getOrNull(runs.count { it == pass }) ?: 0L
             runs.add(pass)
+            grants.add(pass to slice?.admission?.quotaAvailable)
             budget?.charge(work[pass] ?: 0L)
             invocation?.let {
                 when {
@@ -228,5 +230,53 @@ class PresolveRoundEngineTest {
         val runs = runs(listOf(expensive, cheap), host)
 
         assertEquals(listOf(expensive, cheap, cheap, expensive, cheap), runs)
+    }
+
+    @Test
+    fun `automatic symmetry should cap its slice while explicit symmetry keeps the ordinary share`() {
+        val symmetry = PresolvePass.BREAK_SYMMETRIES
+        val cheap = PresolvePass.STRENGTHEN_COEFFICIENTS
+        for ((allowance, explicit, expected) in listOf(
+            Triple(100_000_000L, false, 32_000_000L),
+            Triple(100_000_000L, true, 50_000_000L),
+            Triple(20_000_000L, false, 10_000_000L),
+        )) {
+            val host = ScriptedHost(1_000, emptyMap(), budget = PresolveBudget(allowance))
+            val overrides = if (explicit) mapOf(symmetry to true) else emptyMap()
+
+            PresolveRoundEngine.run(
+                listOf(symmetry, cheap), 1, ExecutionControl.Never, host.budget, host, overrides = overrides,
+            )
+
+            assertEquals(symmetry to expected, host.grants.first())
+        }
+    }
+
+    @Test
+    fun `a retained symmetry tightening should earn work for an eligible rerun`() {
+        val symmetry = PresolvePass.BREAK_SYMMETRIES
+        val cheap = PresolvePass.STRENGTHEN_COEFFICIENTS
+        val host = ScriptedHost(
+            1_000, mapOf(symmetry to listOf(1L), cheap to listOf(30_000_000L)),
+            budget = PresolveBudget(150_000_000L), work = mapOf(symmetry to 20_000_000L), narrowed = true,
+        )
+
+        runs(listOf(symmetry, cheap), host)
+
+        assertEquals(listOf(32_000_000L, 20_000_000L), host.grants.filter { it.first == symmetry }.map { it.second })
+    }
+
+    @Test
+    fun `an interrupted symmetry scan should spend its credit without earning a retry`() {
+        val symmetry = PresolvePass.BREAK_SYMMETRIES
+        val cheap = PresolvePass.STRENGTHEN_COEFFICIENTS
+        val host = ScriptedHost(
+            1_000, mapOf(cheap to listOf(40_000_000L)), budget = PresolveBudget(150_000_000L),
+            work = mapOf(symmetry to 32_000_000L), interrupted = setOf(symmetry),
+        )
+
+        val actual = runs(listOf(symmetry, cheap), host)
+
+        assertEquals(1, actual.count { it == symmetry })
     }
 }

@@ -7,6 +7,8 @@ import com.eignex.klause.util.ExecutionControl
 // Share of the model that other passes must change before a pass above [PresolveTiming.FAST] runs again,
 // in addition to its observed cost/yield threshold.
 private const val RERUN_CHANGE_FRACTION = 0.01
+private const val SYMMETRY_WORK_GRANT = 32_000_000L
+private const val SYMMETRY_RETAINED_REDUCTION_CREDIT = 8_000_000L
 
 internal enum class PassOutcome {
     UNCHANGED,
@@ -62,6 +64,7 @@ internal object PresolveRoundEngine {
         budget: PresolveBudget?,
         host: RoundHost,
         abortFraction: Double = 0.001,
+        overrides: Map<PresolvePass, Boolean> = emptyMap(),
     ): Result {
         var version = 0
         val ranAtVersion = HashMap<PresolvePass, Int>()
@@ -75,9 +78,12 @@ internal object PresolveRoundEngine {
         var infeasible = false
         var round = 0
         var roundStartComplexity = host.complexity()
+        val fundedSymmetry = PresolvePass.BREAK_SYMMETRIES.takeIf { budget != null && overrides[it] != true }
+        var symmetryCredit = SYMMETRY_WORK_GRANT
 
         fun due(pass: PresolvePass): Boolean {
             if (ranAtVersion[pass] == version) return false
+            if (pass == fundedSymmetry && symmetryCredit == 0L) return false
             if (pass in exhausted) {
                 val revision = host.inputRevision(pass)
                 if (revision == null || revision == exhausted[pass]) return false
@@ -98,12 +104,24 @@ internal object PresolveRoundEngine {
                 if (!due(pass)) continue
                 ranAtVersion[pass] = version
                 ranAny = true
-                val slice = budget?.let { sliceOf(it, cancellation, eligible) }
+                val funded = pass == fundedSymmetry
+                val slice = budget?.let {
+                    sliceOf(it, cancellation, eligible, if (funded) symmetryCredit else Long.MAX_VALUE)
+                }
                 eligible--
                 val size = host.modelSize()
                 budget?.recordPass(pass)
                 val before = budget?.lastInvocation
-                when (host.runPass(pass, slice)) {
+                val spentBefore = if (funded) budget?.spent() ?: 0L else 0L
+                val outcome = host.runPass(pass, slice)
+                if (funded && budget != null) {
+                    val retained = budget.lastInvocation?.takeIf {
+                        it !== before && it.pass == pass.id && outcome == PassOutcome.CHANGED
+                    }
+                    val left = (symmetryCredit - (budget.spent() - spentBefore)).coerceAtLeast(0L)
+                    symmetryCredit = minOf(SYMMETRY_WORK_GRANT, left + (retained?.symmetryCredit() ?: 0L))
+                }
+                when (outcome) {
                     PassOutcome.INFEASIBLE -> {
                         fired.add(pass)
                         infeasible = true
@@ -145,12 +163,22 @@ internal object PresolveRoundEngine {
         { sample -> reconstructs.foldRight(sample) { f, acc -> f(acc) } }
     }
 
-    private fun sliceOf(budget: PresolveBudget, cancellation: ExecutionControl, eligible: Int): ExecutionControl {
+    private fun sliceOf(
+        budget: PresolveBudget,
+        cancellation: ExecutionControl,
+        eligible: Int,
+        workLimit: Long,
+    ): ExecutionControl {
         val left = budget.remaining()
         val share = if (eligible > 1) left / 2 else left
-        return budget.slice(share) or cancellation
+        return budget.slice(minOf(share, workLimit)) or cancellation
     }
 }
+
+private fun PresolveInvocationStats.symmetryCredit(): Long =
+    // A fixed column can also be counted as narrowed or appear as an added unit.
+    maxOf(output.factors - input.factors, narrowedColumns, fixedColumns).toLong() *
+        SYMMETRY_RETAINED_REDUCTION_CREDIT
 
 private fun PresolveInvocationStats.changeForCost(pass: PresolvePass): Long {
     val removedOccurrences = input.occurrences?.let { before -> output.occurrences?.let { before - it } } ?: 0L
