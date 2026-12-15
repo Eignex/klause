@@ -687,11 +687,12 @@ cover and update its live membership in the propagation state.
 One-shot root preparation opens the Boolean watch index when a factor installs
 a watch. On the first Boolean wake, the one-shot fixpoint builds its own
 occurrence index for propagators without literal watches. Each variable owns
-its first and last factor IDs and a bit mask of occupied ranges in between.
-Wakeup charges the variable's occurrence count. It visits the endpoints and
-marked ranges in factor order, skipping pending factors. Range scans check
-source membership and poll the containing token. An interrupted scan stops the
-one-shot fixpoint. Search sessions use the shared projection's occurrence tables.
+its first and last factor IDs and either one interior ID or a bit mask of
+occupied ranges. Wakeup charges the variable's occurrence count and visits
+factors in order, skipping pending factors. Checking source membership in a
+marked range spends the containing scan allowance. An interrupted scan stops
+the one-shot fixpoint. Search sessions use the shared projection's occurrence
+tables.
 
 An open global cardinality with one cover entry and mandatory inputs tracks
 definite and possible occurrences directly. Each distinct input contributes its
