@@ -89,16 +89,18 @@ class AlnsResumableTest {
             withInstructionBudget = { params, limit -> params.copy(maxInstructions = limit) },
         ).also { it.family = ArmFamily.Lns }
         var nodesAtSibling: Long? = null
-        val sibling = trackingWorker("sibling", 1, TrackingResumableSearch(
-            MinimizeResult.Unknown(TerminationReason.BudgetExhausted),
-            onRun = { nodesAtSibling = bootstrapNodes },
-        ))
+        val siblingSearch = object : ResumableSearch by TrackingResumableSearch(
+            null, onRun = { if (nodesAtSibling == null) nodesAtSibling = bootstrapNodes },
+        ) {
+            override val stats = SolveStats(ls = LocalSearchStats(moves = SumResult(1.0)))
+        }
+        val sibling = trackingWorker("sibling", 1, siblingSearch).also { it.family = ArmFamily.LocalSearch }
         val charges = mutableListOf<Long>()
         val diagnostics = PortfolioDiagnostics(3 * offer) { event ->
             if (event is PortfolioEvent.Charged) charges += event.charge
         }
 
-        Portfolio(listOf(lns, sibling), fixedBandit(2, 0), baseSliceWork = offer, maxSliceWork = offer,
+        Portfolio(listOf(lns, sibling), fixedBandit(2, 1), baseSliceWork = offer, maxSliceWork = offer,
             diagnostics = diagnostics,
         ).apply { runTimeSource = clock }.use {
             it.minimize(ExecutionControl.until(clock.markNow() + 20.milliseconds))

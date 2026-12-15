@@ -554,7 +554,6 @@ internal class Alns(
         private var lsAttempted = false
         private var cpFinished = backtrack == null
         private var cpBootstrapDebt = 0L
-        private var cpUsedFullOffer = false
         private var lsFinished = false
         private var bootstrapStats = SolveStats.EMPTY
         private var neighborhood: NeighborhoodSearch? = null
@@ -570,8 +569,8 @@ internal class Alns(
         override val work: Long get() = (chargedInstructions / LS_INSTRUCTIONS_PER_WORK).toLong()
         override val preparationPending: Boolean
             get() = neighborhood == null && !closed &&
-                (cpBootstrap?.preparationPending == true || (!cpUsedFullOffer &&
-                    (!lsAttempted || (lsBootstrap?.isDone == false && lsBootstrap?.stats?.ls?.moves?.sum == 0.0))))
+                (cpBootstrap?.preparationPending == true || !lsAttempted ||
+                    (lsBootstrap?.isDone == false && lsBootstrap?.stats?.ls?.moves?.sum == 0.0))
 
         override val stats: SolveStats
             get() {
@@ -629,7 +628,6 @@ internal class Alns(
                     remainingWork == 0L -> 0L
                     else -> minOf(sliceInstructions, (remainingWork * instructionsPerWork).toLong().coerceAtLeast(1L))
                 }
-                cpUsedFullOffer = cpWork > 0L && remainingWork == 0L && !cpFinished
                 val localBootstrap = neighborhood == null && remainingInstructions > 0L && !token() && !lsFinished
                 if (localBootstrap) {
                     bootstrapLs(token, remainingInstructions, onIncumbent)
