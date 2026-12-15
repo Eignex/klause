@@ -222,7 +222,7 @@ class OpbTest {
             "[3] +9223372036854775808 ~x+2 x1 -1 x7 >= 9223372036854775808; -1 x4 = -1;"
         val expected = Opb.parse(text)
 
-        val actual = com.eignex.klause.formats.opb.Opb.parseProblem(perCharSource(text))
+        val actual = com.eignex.klause.formats.opb.Opb.parseProblem({ perCharSource(text) })
 
         assertEquals(7, actual.numDeclaredVars)
         assertEquals(expected.problem.numBoolVars, actual.problem.numBoolVars)
@@ -234,5 +234,14 @@ class OpbTest {
         val actualObjective = assertNotNull(actual.objective)
         assertEquals(expectedObjective.constant, actualObjective.constant)
         assertContentEquals(expectedObjective.boolWeights, actualObjective.boolWeights)
+    }
+
+    @Test
+    fun `direct problem loading rejects a changed source variable range`() {
+        val passes = listOf("1 x1 >= 1;", "1 x2 >= 1;").iterator()
+
+        assertFailsWith<OpbFormatException> {
+            com.eignex.klause.formats.opb.Opb.parseProblem({ StringCharSource(passes.next()) })
+        }
     }
 }

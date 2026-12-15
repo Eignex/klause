@@ -3125,8 +3125,8 @@ public final class com/eignex/klause/formats/opb/Opb {
 	public static final field INSTANCE Lcom/eignex/klause/formats/opb/Opb;
 	public final fun parse (Lcom/eignex/util/io/CharSource;)Lcom/eignex/klause/formats/opb/OpbDocument;
 	public final fun parse (Ljava/lang/String;)Lcom/eignex/klause/formats/opb/OpbDocument;
-	public final fun parseProblem (Lcom/eignex/util/io/CharSource;Lcom/eignex/klause/ir/ProblemSettings;Lcom/eignex/klause/ir/SemanticOverrides;)Lcom/eignex/klause/formats/opb/OpbProblem;
-	public static synthetic fun parseProblem$default (Lcom/eignex/klause/formats/opb/Opb;Lcom/eignex/util/io/CharSource;Lcom/eignex/klause/ir/ProblemSettings;Lcom/eignex/klause/ir/SemanticOverrides;ILjava/lang/Object;)Lcom/eignex/klause/formats/opb/OpbProblem;
+	public final fun parseProblem (Lkotlin/jvm/functions/Function0;Lcom/eignex/klause/ir/ProblemSettings;Lcom/eignex/klause/ir/SemanticOverrides;)Lcom/eignex/klause/formats/opb/OpbProblem;
+	public static synthetic fun parseProblem$default (Lcom/eignex/klause/formats/opb/Opb;Lkotlin/jvm/functions/Function0;Lcom/eignex/klause/ir/ProblemSettings;Lcom/eignex/klause/ir/SemanticOverrides;ILjava/lang/Object;)Lcom/eignex/klause/formats/opb/OpbProblem;
 }
 
 public final class com/eignex/klause/formats/opb/OpbDecoderKt {

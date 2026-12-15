@@ -50,23 +50,25 @@ internal object OpbDecoder {
         document: OpbDocument,
         settings: ProblemSettings = KlauseConfig.current.problemSettings(),
         semantics: EffectiveSourceSemantics = opbSemantics.resolve(),
-    ): OpbProblem = decode(document.numDeclaredVars, document.statements.iterator(), settings, semantics)
+    ): OpbProblem = Lowering(document.numDeclaredVars, settings, semantics).run {
+        document.statements.forEach(::accept)
+        finish()
+    }
 
-    fun decode(
-        numDeclaredVars: Int,
-        statements: Iterator<OpbStatement>,
+    class Lowering(
+        private val numDeclaredVars: Int,
         settings: ProblemSettings,
         semantics: EffectiveSourceSemantics,
-    ): OpbProblem {
-        val builder = Builder(numDeclaredVars, settings, semantics)
-        val objectiveWeights = HashMap<Int, BigInt>()
-        var objectiveConstant = BIG_ZERO
-        var hasObjective = false
-        var softTop: Long? = null
-        val softCosts = LongArrayList()
-        val softViolations = IntArrayList()
+    ) {
+        private val builder = Builder(numDeclaredVars, settings, semantics)
+        private val objectiveWeights = HashMap<Int, BigInt>()
+        private var objectiveConstant = BIG_ZERO
+        private var hasObjective = false
+        private var softTop: Long? = null
+        private val softCosts = LongArrayList()
+        private val softViolations = IntArrayList()
 
-        for (statement in statements) {
+        fun accept(statement: OpbStatement) {
             when (statement) {
                 is OpbStatement.Objective -> {
                     hasObjective = true
@@ -77,80 +79,57 @@ internal object OpbDecoder {
 
                 is OpbStatement.SoftHeader -> softTop = statement.top
 
-                is OpbStatement.Constraint -> {
-                    val relation = lowerRelation(builder, statement.relation)
-                    if (statement.softCost == null) {
-                        builder.factors += PseudoBoolean(
-                            relation.weights, relation.literals, relation.op, relation.bound)
-                    } else {
-                        val sat = builder.newBool()
-                        builder.factors += ReifiedPseudoBoolean(
-                            sat,
-                            relation.weights,
-                            relation.literals,
-                            relation.op,
-                            relation.bound,
-                        )
-                        hasObjective = true
-                        addObjectiveTerm(
-                            objectiveWeights,
-                            bigIntOf(statement.softCost),
-                            Lit.make(sat, positive = false),
-                        ) {
-                            objectiveConstant += it
-                        }
-                        softCosts.add(statement.softCost)
-                        softViolations.add(Lit.make(sat, positive = false))
-                    }
+                is OpbStatement.Constraint -> addConstraint(statement.relation, statement.softCost)
+            }
+        }
+
+        private fun addConstraint(relation: OpbRelation, softCost: Long?) {
+            val terms = relation.terms
+            val literals = builder.lowerLiterals(terms)
+            val sat = softCost?.let { builder.newBool() }
+            val signedWeights = (terms as? OpbTerms)?.longCoefficients
+            builder.factors += if (signedWeights != null && relation.bound.fitsLong()) {
+                val bound = relation.bound.toLongExact()
+                if (sat == null) PseudoBoolean(signedWeights, literals, relation.op, bound)
+                else ReifiedPseudoBoolean(sat, signedWeights, literals, relation.op, bound)
+            } else {
+                val weights = if (terms is OpbTerms) {
+                    Array(terms.size) { terms.coefficient(it) }
+                } else {
+                    val iterator = terms.iterator()
+                    Array(terms.size) { iterator.next().coefficient }
                 }
+                if (sat == null) PseudoBoolean(weights, literals, relation.op, relation.bound)
+                else ReifiedPseudoBoolean(sat, weights, literals, relation.op, relation.bound)
+            }
+            if (sat != null && softCost != null) {
+                hasObjective = true
+                val violation = Lit.make(sat, positive = false)
+                addObjectiveTerm(objectiveWeights, bigIntOf(softCost), violation) { objectiveConstant += it }
+                softCosts.add(softCost)
+                softViolations.add(violation)
             }
         }
 
-        softTop?.let { top ->
-            if (softViolations.size > 0) {
+        fun finish(): OpbProblem {
+            val top = softTop
+            if (top != null && softViolations.size > 0) {
                 if (top == Long.MIN_VALUE) throw OpbLoweringException("OPB soft top is too small: $top")
-                builder.factors += PseudoBoolean(
-                    softCosts.toLongArray(),
-                    softViolations.toIntArray(),
-                    PbOp.LE,
-                    top - 1,
+                builder.factors += PseudoBoolean(softCosts.toLongArray(), softViolations.toIntArray(), PbOp.LE, top - 1)
+            }
+            val objective = if (hasObjective) {
+                LinearObjectiveSpec(
+                    boolWeights = LongArray(builder.numBoolVars).also { weights ->
+                        objectiveWeights.forEach { (v, w) -> weights[v] = requireLong(w, "objective coefficient") }
+                    },
+                    intCoefficients = emptyLongArray(),
+                    constant = requireLong(objectiveConstant, "objective constant"),
                 )
+            } else {
+                null
             }
+            return OpbProblem(builder.build(), objective, builder.boolFolds, numDeclaredVars)
         }
-
-        val objective = if (hasObjective) {
-            LinearObjectiveSpec(
-                boolWeights = LongArray(
-                    builder.numBoolVars,
-                ).also { weights ->
-                    objectiveWeights.forEach { (v, w) -> weights[v] = requireLong(w, "objective coefficient") }
-                },
-                intCoefficients = emptyLongArray(),
-                constant = requireLong(objectiveConstant, "objective constant"),
-            )
-        } else {
-            null
-        }
-        return OpbProblem(builder.build(), objective, builder.boolFolds, numDeclaredVars)
-    }
-
-    private fun lowerRelation(builder: Builder, relation: OpbRelation): Relation {
-        val terms = relation.terms
-        val literals = IntArray(terms.size)
-        val weights = if (terms is OpbTerms) {
-            Array(terms.size) { index ->
-                literals[index] = builder.literalFor(terms, index)
-                terms.coefficient(index)
-            }
-        } else {
-            val iterator = terms.iterator()
-            Array(terms.size) { index ->
-                val term = iterator.next()
-                literals[index] = builder.literalFor(term.literals)
-                term.coefficient
-            }
-        }
-        return Relation(weights, literals, relation.op, relation.bound)
     }
 
     private inline fun Builder.forEachTerm(terms: List<OpbTerm>, visit: (BigInt, Int) -> Unit) {
@@ -160,8 +139,6 @@ internal object OpbDecoder {
             for (term in terms) visit(term.coefficient, literalFor(term.literals))
         }
     }
-
-    private class Relation(val weights: Array<BigInt>, val literals: IntArray, val op: PbOp, val bound: BigInt)
 
     private class Builder(
         numDeclaredVars: Int,
@@ -182,12 +159,15 @@ internal object OpbDecoder {
 
         init {
             problemBuilder.reserveBoolVars(numDeclaredVars)
-            for (id in 0 until numDeclaredVars) {
-                problemBuilder.bindBoolName("x${id + 1}", id)
-            }
         }
 
         override fun newBool(): Int = problemBuilder.newBool()
+
+        fun lowerLiterals(terms: List<OpbTerm>): IntArray {
+            if (terms is OpbTerms) return IntArray(terms.size) { literalFor(terms, it) }
+            val iterator = terms.iterator()
+            return IntArray(terms.size) { literalFor(iterator.next().literals) }
+        }
 
         fun literalFor(terms: OpbTerms, index: Int): Int =
             terms.product(index)?.let { literalFor(it) } ?: terms.literal(index)

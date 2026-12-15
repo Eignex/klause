@@ -64,9 +64,9 @@ comments, and the variable count is the largest index referenced. WBO adds a
 nonnegative cost. Coefficients and bounds are parsed at arbitrary integer width.
 
 The parser consumes one semicolon-terminated statement at a time. Direct problem
-loading keeps signed-word coefficients and single literals in primitive arrays until
-the largest source variable index is known. It then lowers statements in order,
-releasing each one while reserving auxiliary variables after the source variables.
+loading makes a first pass to find the largest source variable index, so auxiliary
+variables follow the source variables. The second pass lowers each statement in order
+before reading the next, releasing its syntax and temporary term arrays.
 
 Lowering gives each distinct product one shared AND indicator, recorded as a
 `BoolFoldDefinition` for consumers that maintain Boolean definitions. A hard

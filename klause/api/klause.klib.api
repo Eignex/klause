@@ -19787,7 +19787,7 @@ final object com.eignex.klause.formats.nl/AmplNl { // com.eignex.klause.formats.
 final object com.eignex.klause.formats.opb/Opb { // com.eignex.klause.formats.opb/Opb|null[0]
     final fun parse(com.eignex.util.io/CharSource): com.eignex.klause.formats.opb/OpbDocument // com.eignex.klause.formats.opb/Opb.parse|parse(com.eignex.util.io.CharSource){}[0]
     final fun parse(kotlin/String): com.eignex.klause.formats.opb/OpbDocument // com.eignex.klause.formats.opb/Opb.parse|parse(kotlin.String){}[0]
-    final fun parseProblem(com.eignex.util.io/CharSource, com.eignex.klause.ir/ProblemSettings = ..., com.eignex.klause.ir/SemanticOverrides = ...): com.eignex.klause.formats.opb/OpbProblem // com.eignex.klause.formats.opb/Opb.parseProblem|parseProblem(com.eignex.util.io.CharSource;com.eignex.klause.ir.ProblemSettings;com.eignex.klause.ir.SemanticOverrides){}[0]
+    final fun parseProblem(kotlin/Function0<com.eignex.util.io/CharSource>, com.eignex.klause.ir/ProblemSettings = ..., com.eignex.klause.ir/SemanticOverrides = ...): com.eignex.klause.formats.opb/OpbProblem // com.eignex.klause.formats.opb/Opb.parseProblem|parseProblem(kotlin.Function0<com.eignex.util.io.CharSource>;com.eignex.klause.ir.ProblemSettings;com.eignex.klause.ir.SemanticOverrides){}[0]
 }
 
 final object com.eignex.klause.formats.smtlib/SmtLib { // com.eignex.klause.formats.smtlib/SmtLib|null[0]

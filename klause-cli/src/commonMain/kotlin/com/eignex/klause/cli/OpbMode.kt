@@ -5,7 +5,6 @@ import com.eignex.klause.formats.opb.opbSemantics
 import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.objective.toLinearObjective
 import com.eignex.util.io.openTextFile
-import com.eignex.util.io.useSource
 
 // The objective is always a minimization. Satisfaction emits its `v` line after the final status.
 internal object OpbMode : CliMode {
@@ -18,9 +17,11 @@ internal object OpbMode : CliMode {
 
         override fun load(path: String, common: CommonOptions): Solvable {
             val overrides = common.sourceOverrides(opbSemantics)
-            val parsed = openTextFile(path).useSource {
-                Opb.parseProblem(it, common.config.problemSettings(), semanticOverrides = overrides)
-            }
+            val parsed = Opb.parseProblem(
+                { openTextFile(path) },
+                common.config.problemSettings(),
+                semanticOverrides = overrides,
+            )
             cliLogger(common.verbose).v {
                 "parsed ${fileName(path)}: bool=${parsed.problem.numBoolVars} factors=${parsed.problem.numFactors}"
             }

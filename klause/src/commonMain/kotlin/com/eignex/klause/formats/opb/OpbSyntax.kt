@@ -27,34 +27,64 @@ internal object OpbSyntax {
         return OpbDocument(numDeclaredVars, statements)
     }
 
-    fun read(source: CharSource, onStatement: (OpbStatement) -> Unit): Int {
+    fun variableCount(source: CharSource): Int {
+        var maxVariableIndex = 0
+        scan(source) { line, from, to ->
+            val prefix = if (line[from] == '~') from + 1 else from
+            if (prefix < to && line[prefix] == 'x') {
+                val index = parseLongOrNull(prefix + 1, to) { line[it] }
+                if (index != null && index in 1..Int.MAX_VALUE.toLong()) {
+                    maxVariableIndex = maxOf(maxVariableIndex, index.toInt())
+                }
+            }
+        }
+        return maxVariableIndex
+    }
+
+    fun read(source: CharSource, variableCount: Int? = null, onStatement: (OpbStatement) -> Unit): Int {
         val tokens = StatementTokens()
         var firstToken = 0L
         var numDeclaredVars = 0
+        scan(source) { line, from, to ->
+            if (line[from] == ';') {
+                if (tokens.size != 0) {
+                    val statement = parseStatement(tokens)
+                    numDeclaredVars = maxOf(numDeclaredVars, tokens.maxVariableIndex)
+                    opbRequire(variableCount == null || numDeclaredVars <= variableCount) {
+                        "OPB variable range changed between input passes"
+                    }
+                    onStatement(statement)
+                }
+                firstToken += tokens.size.toLong() + 1
+                tokens.clear()
+            } else {
+                tokens.add(line, from, to)
+            }
+        }
+        opbRequire(tokens.size == 0) { "OPB statement missing ';' terminator near token index $firstToken" }
+        opbRequire(variableCount == null || numDeclaredVars == variableCount) {
+            "OPB variable range changed between input passes"
+        }
+        return numDeclaredVars
+    }
+
+    private inline fun scan(source: CharSource, token: (String, Int, Int) -> Unit) {
         for (line in source.lineSequence()) {
             var i = 0
             while (i < line.length && line[i].isWhitespace()) i++
             if (i == line.length || line[i] == '*') continue
             while (i < line.length) {
-                when {
-                    line[i].isWhitespace() -> i++
-                    line[i] == ';' -> {
-                        if (tokens.size != 0) onStatement(parseStatement(tokens))
-                        numDeclaredVars = maxOf(numDeclaredVars, tokens.maxVariableIndex)
-                        firstToken += tokens.size.toLong() + 1
-                        tokens.clear()
-                        i++
-                    }
-                    else -> {
-                        val start = i
-                        while (i < line.length && !line[i].isWhitespace() && line[i] != ';') i++
-                        tokens.add(line, start, i)
-                    }
+                if (line[i].isWhitespace()) {
+                    i++
+                    continue
                 }
+                val start = i++
+                if (line[start] != ';') {
+                    while (i < line.length && !line[i].isWhitespace() && line[i] != ';') i++
+                }
+                token(line, start, i)
             }
         }
-        opbRequire(tokens.size == 0) { "OPB statement missing ';' terminator near token index $firstToken" }
-        return numDeclaredVars
     }
 
     private fun parseStatement(tokens: StatementTokens): OpbStatement = when {
@@ -242,26 +272,7 @@ private class StatementTokens {
         return true
     }
 
-    fun longOrNull(from: Int, to: Int): Long? {
-        var p = from
-        if (p >= to) return null
-        val negative = chars[p] == '-'
-        if (negative || chars[p] == '+') p++
-        if (p >= to) return null
-        var acc = 0L
-        while (p < to) {
-            val c = chars[p]
-            if (c !in '0'..'9') return null
-            val digit = c - '0'
-            if (acc < OVERFLOW_LIMIT) return null
-            acc *= 10
-            if (acc < Long.MIN_VALUE + digit) return null
-            acc -= digit
-            p++
-        }
-        if (negative) return acc
-        return if (acc == Long.MIN_VALUE) null else -acc
-    }
+    fun longOrNull(from: Int, to: Int): Long? = parseLongOrNull(from, to) { chars[it] }
 
     fun intOrNull(from: Int, to: Int): Int? {
         val v = longOrNull(from, to) ?: return null
@@ -271,6 +282,25 @@ private class StatementTokens {
     private companion object {
         const val INITIAL_CHARS = 1 shl 12
         const val INITIAL_TOKENS = 1 shl 10
-        const val OVERFLOW_LIMIT = Long.MIN_VALUE / 10
     }
+}
+
+private inline fun parseLongOrNull(from: Int, to: Int, charAt: (Int) -> Char): Long? {
+    var p = from
+    if (p >= to) return null
+    val negative = charAt(p) == '-'
+    if (negative || charAt(p) == '+') p++
+    if (p >= to) return null
+    var acc = 0L
+    while (p < to) {
+        val c = charAt(p++)
+        if (c !in '0'..'9') return null
+        val digit = c - '0'
+        if (acc < Long.MIN_VALUE / 10) return null
+        acc *= 10
+        if (acc < Long.MIN_VALUE + digit) return null
+        acc -= digit
+    }
+    if (negative) return acc
+    return if (acc == Long.MIN_VALUE) null else -acc
 }

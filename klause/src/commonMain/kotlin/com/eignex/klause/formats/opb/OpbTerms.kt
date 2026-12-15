@@ -12,6 +12,8 @@ internal class OpbTerms(
 ) : AbstractList<OpbTerm>() {
     override val size: Int get() = coefficients.size
 
+    val longCoefficients: LongArray? get() = if (wideCoefficients == null) coefficients else null
+
     fun coefficient(index: Int): BigInt = wideCoefficients?.get(index) ?: bigIntOf(coefficients[index])
 
     fun literal(index: Int): Int = singleLiterals[index]

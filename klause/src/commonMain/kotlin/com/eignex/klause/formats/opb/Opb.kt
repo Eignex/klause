@@ -6,6 +6,7 @@ import com.eignex.klause.ir.ProblemSettings
 import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.util.io.CharSource
 import com.eignex.util.io.StringCharSource
+import com.eignex.util.io.useSource
 
 /** Raised when an OPB/WBO document is malformed. */
 class OpbFormatException(msg: String) : FormatException("OPB", msg)
@@ -19,19 +20,18 @@ object Opb {
     /** Parse an OPB [source] into an [OpbDocument], consuming it line by line. */
     fun parse(source: CharSource): OpbDocument = OpbSyntax.parse(source)
 
-    /** Parse and lower an OPB or WBO [source], releasing parsed statements as they are lowered. */
+    /**
+     * Parse and lower an OPB or WBO input. [openSource] returns a fresh source over the same input on
+     * each pass. The parser closes each source after use.
+     */
     fun parseProblem(
-        source: CharSource,
+        openSource: () -> CharSource,
         settings: ProblemSettings = KlauseConfig.current.problemSettings(),
         semanticOverrides: SemanticOverrides = SemanticOverrides(),
     ): OpbProblem {
-        val statements = ArrayDeque<OpbStatement>()
-        val numDeclaredVars = OpbSyntax.read(source, statements::addLast)
-        return OpbDecoder.decode(
-            numDeclaredVars,
-            generateSequence { statements.removeFirstOrNull() }.iterator(),
-            settings,
-            opbSemantics.resolve(semanticOverrides),
-        )
+        val numDeclaredVars = openSource().useSource(OpbSyntax::variableCount)
+        val decoder = OpbDecoder.Lowering(numDeclaredVars, settings, opbSemantics.resolve(semanticOverrides))
+        openSource().useSource { OpbSyntax.read(it, numDeclaredVars, decoder::accept) }
+        return decoder.finish()
     }
 }
