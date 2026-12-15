@@ -82,9 +82,9 @@ internal fun maximalAmoCliques(factors: List<Factor>, cancellation: ExecutionCon
 internal fun maximalPersistentAmoCliques(
     factors: List<Factor>,
     cancellation: ExecutionControl = ExecutionControl.Never,
-    fundGraph: ((Long) -> Boolean)? = null,
+    fundWork: ((Long) -> Boolean)? = null,
 ): List<Set<Int>> {
-    if (fundGraph == null) {
+    if (fundWork == null) {
         val cliques = persistentAmoCliques(factors)
         cancellation.chargeCollection(factors, cliques)
         return mergeCliques(cliques, cancellation)
@@ -92,12 +92,15 @@ internal fun maximalPersistentAmoCliques(
     val cliques = ScanMeter(cancellation).use { scan ->
         collectCliques(factors, includeKnapsacks = false, scan).takeIf { scan.check() }
     } ?: return emptyList()
-    if (cliques.size >= 2 && !fundGraph(cliques.sumOf { it.size.toLong() })) return emptyList()
-    return mergeCliques(cliques, cancellation)
+    if (cliques.size >= 2 && !fundWork(cliques.sumOf { it.size.toLong() } * GRAPH_WORK_PER_MEMBERSHIP)) {
+        return emptyList()
+    }
+    return ScanMeter(cancellation).use { mergeCliques(cliques, cancellation, fundWork, it) }
 }
 
 private const val COLLECTION_WORK_PER_FACTOR = 96L
 private const val COLLECTION_WORK_PER_LITERAL = 32L
+private const val GRAPH_WORK_PER_MEMBERSHIP = 24L
 
 // Collection visits every factor and hashes every base clique member.
 private fun ExecutionControl.chargeCollection(factors: List<Factor>, cliques: List<Set<Int>>) {
@@ -108,8 +111,17 @@ private fun ExecutionControl.chargeCollection(factors: List<Factor>, cliques: Li
 // clique whose extension would overrun the budget is kept as it came in, losing strength, never soundness.
 // Clique merging as in Achterberg, Bixby, Gu, Rothberg and Weninger, "Presolve Reductions in Mixed Integer
 // Programming", INFORMS J. Comput. 2020, https://doi.org/10.1287/ijoc.2018.0857.
-internal fun mergeCliques(cliques: List<Set<Int>>, cancellation: ExecutionControl =
-    ExecutionControl.Never): List<Set<Int>> {
+internal fun mergeCliques(
+    cliques: List<Set<Int>>,
+    cancellation: ExecutionControl = ExecutionControl.Never,
+): List<Set<Int>> = mergeCliques(cliques, cancellation, null, null)
+
+private fun mergeCliques(
+    cliques: List<Set<Int>>,
+    cancellation: ExecutionControl,
+    fundWork: ((Long) -> Boolean)?,
+    adjacencyWork: ScanMeter?,
+): List<Set<Int>> {
     if (cliques.size < 2) return cliques
     var budget = CLIQUE_MERGE_WORK_BUDGET
     val graph = ConflictGraph(cliques)
@@ -124,25 +136,39 @@ internal fun mergeCliques(cliques: List<Set<Int>>, cancellation: ExecutionContro
             continue
         }
         budget -= cost
-        cancellation.charge(CLIQUE_MERGE_WORK_WEIGHT * cost)
+        if (!cancellation.admitCliqueWork(cost, fundWork)) return emptyList()
         val members = clique.toHashSet()
         // Candidates: lits adjacent to every base member, taken in id order for determinism. Each
         // one is then re-checked against the members added before it, which the candidate set of the
         // *base* clique does not account for.
         val candidates = graph.commonNeighbours(clique)
+        if (fundWork?.invoke(CLIQUE_MERGE_WORK_WEIGHT * candidates.size) == false) return emptyList()
         val stepsBefore = graph.steps
         for (c in candidates) {
-            if (graph.steps - stepsBefore > budget) break
-            if (members.all { it == c || graph.adjacent(it, c) }) members.add(c)
+            if (graph.steps - stepsBefore > budget || adjacencyWork?.stopped == true) break
+            if (members.all { it == c || graph.adjacent(it, c, adjacencyWork) }) members.add(c)
         }
         // Each adjacency test merges two clique lists, so the steps taken, not the pairs tested, are the cost.
         val checks = candidates.size + graph.steps - stepsBefore
         budget -= checks
-        cancellation.charge(CLIQUE_MERGE_WORK_WEIGHT * checks)
+        if (adjacencyWork == null) {
+            cancellation.charge(CLIQUE_MERGE_WORK_WEIGHT * checks)
+        } else {
+            adjacencyWork.flush()
+            if (adjacencyWork.stopped) return emptyList()
+        }
         grown.add(members)
     }
-    cancellation.charge(CLIQUE_MERGE_WORK_WEIGHT * grown.sumOf { it.size.toLong() })
+    if (fundWork != null && stopped) return emptyList()
+    if (!cancellation.admitCliqueWork(grown.sumOf { it.size.toLong() }, fundWork)) return emptyList()
     return dropSubsumedCliques(grown)
+}
+
+private fun ExecutionControl.admitCliqueWork(units: Long, fundWork: ((Long) -> Boolean)?): Boolean {
+    val work = CLIQUE_MERGE_WORK_WEIGHT * units
+    if (fundWork != null) return fundWork(work)
+    charge(work)
+    return true
 }
 
 // In descending size every strict superset is already kept, and it must contain every member, so probing
@@ -223,7 +249,7 @@ private class ConflictGraph(private val cliques: List<Set<Int>>) {
     }
 
     // Both slices are ascending, so this is a merge.
-    fun adjacent(u: Int, v: Int): Boolean {
+    fun adjacent(u: Int, v: Int, work: ScanMeter?): Boolean {
         val pu = positionOf.getOrDefault(u, -1)
         val pv = positionOf.getOrDefault(v, -1)
         if (pu < 0 || pv < 0) return false
@@ -232,6 +258,7 @@ private class ConflictGraph(private val cliques: List<Set<Int>>) {
         val endI = cliqueStart[pu + 1]
         val endJ = cliqueStart[pv + 1]
         while (i < endI && j < endJ) {
+            if (work?.visit(CLIQUE_MERGE_WORK_WEIGHT) == false) return false
             steps++
             val a = cliquesOf[i]
             val b = cliquesOf[j]

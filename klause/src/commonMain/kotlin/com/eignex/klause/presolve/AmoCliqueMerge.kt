@@ -26,7 +26,6 @@ internal object AmoCliqueMerge {
     // Per factor visited and per literal compared against a candidate clique, in simplex-operation units.
     private const val MATCH_WORK_WEIGHT = 5L
     private const val INDEX_WORK_PER_LITERAL = 48L
-    private const val GRAPH_WORK_PER_MEMBERSHIP = 24L
     private const val FOOTPRINT_WORK_PER_LITERAL = 32L
 
     fun mergeAmoCliques(
@@ -35,12 +34,12 @@ internal object AmoCliqueMerge {
         source: Boolean = false,
     ): PassDelta {
         val factors = problem.factors
-        val fundGraph: ((Long) -> Boolean)? = if (source) {
-            { memberships -> cancellation.payWork(memberships * GRAPH_WORK_PER_MEMBERSHIP) }
+        val fundWork: ((Long) -> Boolean)? = if (source) {
+            { work -> cancellation.payWork(work) }
         } else null
-        val cliques = maximalPersistentAmoCliques(factors.asList(), cancellation, fundGraph)
+        val cliques = maximalPersistentAmoCliques(factors.asList(), cancellation, fundWork)
             .filter { it.size >= MIN_CLIQUE_SIZE }
-        if (cliques.isEmpty() || cancellation()) return PassDelta()
+        if (cancellation() || cliques.isEmpty()) return PassDelta()
 
         // Index cliques by member literal so each factor is matched only against the cliques that could
         // contain its footprint, rather than all of them.
