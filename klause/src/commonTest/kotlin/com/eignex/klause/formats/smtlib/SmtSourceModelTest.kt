@@ -13,6 +13,26 @@ import kotlin.test.assertTrue
 
 class SmtSourceModelTest {
     @Test
+    fun `function table entries should render valid argument matches`() {
+        val cases = listOf(
+            1 to "(define-fun f ((.klause.argument.0 Int)) Bool (ite (= .klause.argument.0 1) true false))",
+            0 to "(define-fun f () Bool (ite true true false))",
+            2 to ("(define-fun f ((.klause.argument.0 Int) (.klause.argument.1 Int)) Bool " +
+                "(ite (and (= .klause.argument.0 1) (= .klause.argument.1 2)) true false))"),
+        )
+        for ((arity, expected) in cases) {
+            val parameters = List(arity) { SmtSort.Int }
+            val arguments = List(arity) { SmtValue.Integer((it + 1).toString()) }
+            val declaration = SmtSourceDeclaration("f", parameters, SmtSort.Bool)
+            val value = SmtValue.Function(parameters, listOf(arguments to SmtValue.Boolean(true)),
+                SmtValue.Boolean(false))
+            val model = SmtSourceModel(listOf(declaration to value))
+
+            assertEquals("(\n  $expected\n)", model.toSmtLib(), "arity $arity")
+        }
+    }
+
+    @Test
     fun `original declaration order and spellings should survive exact fallback`() {
         val source = SmtLib.parse("(declare-const |result| Real) (declare-const flag Bool) " +
             "(assert (= (* result result) 2.0))")

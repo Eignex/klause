@@ -483,11 +483,16 @@ fun SmtSourceModel.toSmtLib(): String = buildString {
         append(") ${declaration.result.toSmtLib()} ")
         if (value is SmtValue.Function) {
             for ((arguments, result) in value.entries) {
-                append("(ite (and")
+                append("(ite ")
+                if (arguments.isEmpty()) append("true")
+                val conjunction = arguments.size > 1
+                if (conjunction) append("(and ")
                 for ((index, argument) in arguments.withIndex()) {
-                    append(" (= ${formals[index]} ${argument.toSmtLib()})")
+                    if (index > 0) append(' ')
+                    append("(= ${formals[index]} ${argument.toSmtLib()})")
                 }
-                append(") ${result.toSmtLib()} ")
+                if (conjunction) append(')')
+                append(" ${result.toSmtLib()} ")
             }
             append(value.default.toSmtLib())
             repeat(value.entries.size) { append(')') }
