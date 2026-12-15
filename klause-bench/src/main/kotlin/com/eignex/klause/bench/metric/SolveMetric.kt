@@ -88,7 +88,7 @@ internal object SolveMetric {
     private const val MAX_LOAD_CAUSE_DEPTH = 64
 
     // A problem that fails to load gets a record too: `stats.unsupported` when klause declines the model, else
-    // `stats.loadError`.
+    // `stats.loadError`. The caller decides where the record goes.
     fun solveOne(
         ref: ProblemRef,
         budget: Budget,
@@ -105,7 +105,7 @@ internal object SolveMetric {
         val timestamp = Instant.now().toString()
         val sha = timings.measure("harnessGitIdentityMs") { Reports.readGitSha() }
         val name = Reports.fileStem(ref.name)
-        val stdoutFile = File(outDir, "$name.out")
+        val stdoutFile = stdoutFile(settings, outDir, name)
         val modelOutputFile = if (ref.format == Format.MINIZINC) File(outDir, "$name.model.dzn") else null
         val (rec, raw) = runCatching {
             timings.measure("harnessModelResolveMs") {
@@ -125,7 +125,7 @@ internal object SolveMetric {
                         }
                     }
                 }
-                solve(entry, settings.copy(stdoutFile = settings.stdoutFile ?: stdoutFile), budget, timestamp, sha,
+                solve(entry, settings.copy(stdoutFile = stdoutFile), budget, timestamp, sha,
                     modelOutputFile = modelOutputFile, timings = timings)
             },
             { failure ->
@@ -158,10 +158,13 @@ internal object SolveMetric {
         }
         // Excludes serialization and writing of the timing record itself.
         timings.finish("harnessSolveOneMs", started)
-        val retained = rec.copy(stats = rec.stats + outputStats + timings.stats())
-        File(outDir, "$name.json").writeText(Reports.json.encodeToString(retained))
-        return retained
+        return rec.copy(stats = rec.stats + outputStats + timings.stats())
     }
+
+    // The solver's stdout is kept once: in the capture directory's spool when one is configured, else beside the
+    // record.
+    internal fun stdoutFile(settings: SolverInvocation.Settings, outDir: File, name: String): File =
+        settings.stdoutFile ?: File(outDir, "$name.out")
 
     internal fun loadFailureRecord(
         ref: ProblemRef,

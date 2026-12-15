@@ -76,7 +76,7 @@ internal object LabRuntime {
                 put("validationPolicy", "reported-result-v1")
                 putJsonArray("javaOptions") { options.forEach { add(it) } }
                 putJsonArray("metricSources") {
-                    add("solve-record.json")
+                    add("result.json")
                     if (measurement != "none") add("resources.txt")
                 }
             }.toString(),

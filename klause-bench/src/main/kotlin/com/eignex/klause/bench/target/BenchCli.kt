@@ -6,6 +6,7 @@ import com.eignex.klause.bench.catalog.ProblemSets
 import com.eignex.klause.bench.metric.InstalledBuild
 import com.eignex.klause.bench.metric.InstanceClassifier
 import com.eignex.klause.bench.metric.SolveMetric
+import com.eignex.klause.bench.metric.SolveRecord
 import com.eignex.klause.bench.metric.SolverInvocation
 import com.eignex.klause.bench.report.Reports
 import com.eignex.klause.bench.runner.Budget
@@ -179,6 +180,8 @@ object BenchCli {
         )
         val budget = f["timeout"]?.toLongOrNull()?.let { Budget(it) } ?: Budget()
         val record = SolveMetric.solveOne(ref, budget, settings, File(out))
+        File(out, "${Reports.fileStem(ref.name)}.json")
+            .writeText(Reports.json.encodeToString(SolveRecord.serializer(), record))
         println("${record.problem}: feasible=${record.feasible} objective=${record.objective} proven=${record.proven}")
     }
 
