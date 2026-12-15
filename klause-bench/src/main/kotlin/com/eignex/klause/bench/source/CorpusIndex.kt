@@ -6,7 +6,6 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import java.io.File
-import java.net.URI
 import java.nio.file.FileSystemException
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption.ATOMIC_MOVE
@@ -194,23 +193,6 @@ internal object CommittedCorpusIndexes {
         }
     }
 
-    private fun capturePacks(ids: List<String>) {
-        require(ids.isNotEmpty()) { "--lab-packs requires collection IDs" }
-        val mirror = CorpusMirror(URI(requireNotNull(System.getenv("LAB_CORPUS_MIRROR"))))
-        val output = File(requireNotNull(System.getenv("OUT")))
-        for (id in ids) {
-            val scratch = Files.createTempDirectory(output.toPath().parent, "corpus-index-").toFile()
-            try {
-                val tree = File(scratch, "corpus")
-                require(mirror.restore(id, tree)) { "Missing corpus pack $id" }
-                write(fromSources(id, tree), output)
-                System.err.println("indexed $id")
-            } finally {
-                scratch.deleteRecursively()
-            }
-        }
-    }
-
     private fun refresh(index: CorpusIndex, workspace: File) {
         val previous = load(index.collection, workspace)
         val retained = previous?.files.orEmpty().filter { stored ->
@@ -225,10 +207,6 @@ internal object CommittedCorpusIndexes {
     // Writes the committed index of every complete collection tree in the cache, or of the named ids alone.
     @JvmStatic
     fun main(args: Array<String>) {
-        if (args.firstOrNull() == "--lab-packs") {
-            capturePacks(args.drop(1))
-            return
-        }
         require(args.size >= 2) { "usage: CommittedCorpusIndexes CORPUS_CACHE WORKSPACE [COLLECTION...]" }
         val cache = File(args[0])
         val workspace = File(args[1])
