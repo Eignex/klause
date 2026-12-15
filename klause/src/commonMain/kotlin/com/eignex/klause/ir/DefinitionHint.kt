@@ -40,11 +40,11 @@ sealed interface DefinitionHint {
             )
             is Membership -> mapping.int(input).takeIf { it >= 0 }?.let { Membership(target, it, values) }
             is Fold -> {
-                val literals = IntArray(definition.lits.size)
+                val literals = IntArray(definition.literalValues.size)
                 for (k in literals.indices) {
-                    literals[k] = definition.lits[k].remappedLiteral(mapping) ?: return null
+                    literals[k] = definition.literalValues[k].remappedLiteral(mapping) ?: return null
                 }
-                Fold(BoolFoldDefinition(target, literals, definition.isAnd))
+                Fold(BoolFoldDefinition.takeLiterals(target, literals, definition.isAnd))
             }
             is IntegerReference -> IntegerReference(target)
             is BooleanReference -> BooleanReference(target, literal.remappedLiteral(mapping) ?: return null)

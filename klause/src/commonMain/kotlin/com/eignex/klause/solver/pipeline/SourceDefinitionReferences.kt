@@ -7,7 +7,7 @@ import com.eignex.klause.util.ExecutionControl
 
 internal class SourceDefinitionReferences(definedVars: IntArray, boolFolds: List<BoolFoldDefinition>) {
     val integers = definedVars.copyOf()
-    val folds = boolFolds.map { BoolFoldDefinition(it.out, it.lits.copyOf(), it.isAnd) }
+    val folds = boolFolds.toList()
 
     fun remapped(coordinates: VarRemap, cancellation: ExecutionControl): SourceDefinitionReferences? {
         if (cancellation()) return null
@@ -26,19 +26,20 @@ internal class SourceDefinitionReferences(definedVars: IntArray, boolFolds: List
             if (fold.out !in 0 until coordinates.boolCount) continue
             val output = coordinates.bool(fold.out)
             if (output < 0) continue
-            val literals = IntArray(fold.lits.size)
+            val literals = IntArray(fold.literalValues.size)
             var retained = true
-            for (i in fold.lits.indices) {
+            for (i in fold.literalValues.indices) {
                 cancellation.charge(1)
                 if (cancellation()) return null
-                val variable = Lit.variable(fold.lits[i])
+                val literal = fold.literalValues[i]
+                val variable = Lit.variable(literal)
                 if (variable !in 0 until coordinates.boolCount || coordinates.bool(variable) < 0) {
                     retained = false
                     break
                 }
-                literals[i] = Lit.make(coordinates.bool(variable), Lit.isPositive(fold.lits[i]))
+                literals[i] = Lit.make(coordinates.bool(variable), Lit.isPositive(literal))
             }
-            if (retained) mappedFolds += BoolFoldDefinition(output, literals, fold.isAnd)
+            if (retained) mappedFolds += BoolFoldDefinition.takeLiterals(output, literals, fold.isAnd)
         }
         return if (cancellation()) null else SourceDefinitionReferences(mappedIntegers.toIntArray(), mappedFolds)
     }

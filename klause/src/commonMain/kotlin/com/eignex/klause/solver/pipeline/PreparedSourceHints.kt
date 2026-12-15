@@ -115,14 +115,14 @@ private fun SourceDefinitionReferences.foldsForMoves(
         cancellation.charge(1)
         if (cancellation()) return null
         var priced = true
-        for (literal in fold.lits) {
+        for (literal in fold.literalValues) {
             cancellation.charge(1)
             if (cancellation()) return null
             val id = Lit.variable(literal)
             if (id !in weights.indices || weights[id] == 0L) priced = false
         }
         // Unit folds preserve literal moves; wider unpriced folds remain searched for feasibility repair.
-        if (fold.lits.size == 1 || priced) retained += fold
+        if (fold.literalValues.size == 1 || priced) retained += fold
     }
     return if (cancellation()) null else retained
 }

@@ -96,7 +96,7 @@ fun WcnfDocument.toProblem(
         for (literal in soft.literals) {
             factors.add(Clause(intArrayOf(Lit.make(relax, positive = false), Lit.negate(literal))))
         }
-        boolFolds.add(BoolFoldDefinition(
+        boolFolds.add(BoolFoldDefinition.takeLiterals(
             relax, soft.literals.map { Lit.negate(it) }.distinct().toIntArray(), isAnd = true,
         ))
         weights[relax++] = soft.weight

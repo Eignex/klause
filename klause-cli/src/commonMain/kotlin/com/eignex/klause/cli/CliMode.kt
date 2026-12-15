@@ -676,7 +676,10 @@ private fun foldsOverObjectiveVars(
     if (folds.isEmpty()) return folds
     val bw = objective.boolWeights
     fun isObjectiveVar(v: Int) = v in bw.indices && bw[v] != 0L
-    return folds.filter { spec -> spec.lits.size == 1 || spec.lits.all { isObjectiveVar(Lit.variable(it)) } }
+    return folds.filter { spec ->
+        val literals = spec.lits
+        literals.size == 1 || literals.all { isObjectiveVar(Lit.variable(it)) }
+    }
 }
 
 // The coefficients already encode the maximize sign, so the functional objective minimizes them.

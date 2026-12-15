@@ -186,7 +186,7 @@ internal object OpbDecoder {
             val key = literals.sorted()
             return productCache.getOrPut(key) {
                 val indicator = tseitinAnd(key)
-                boolFolds += BoolFoldDefinition(
+                boolFolds += BoolFoldDefinition.takeLiterals(
                     Lit.variable(indicator),
                     key.toIntArray(),
                     isAnd = true,

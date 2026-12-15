@@ -327,8 +327,8 @@ class DefinitionalSweep internal constructor(
             // cone; callers list them so an input fold precedes any fold that reads it.
             for (bf in boolFolds) {
                 if (cancellation.definitionStopped()) return null
-                for (i in bf.lits.indices) if (cancellation.definitionStopped()) return null
-                nodes.add(SweepNode.BoolFold(bf.out, bf.lits, bf.isAnd))
+                for (i in bf.literalValues.indices) if (cancellation.definitionStopped()) return null
+                nodes.add(SweepNode.BoolFold(bf.out, bf.literalValues, bf.isAnd))
             }
             return if (cancellation() || nodes.isEmpty()) null else DefinitionalSweep(nodes)
         }

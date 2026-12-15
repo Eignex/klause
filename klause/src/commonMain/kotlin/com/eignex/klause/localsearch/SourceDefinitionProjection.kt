@@ -67,7 +67,7 @@ private fun sourceDefinitionNode(problem: Problem, hint: DefinitionHint): SweepN
 
     is DefinitionHint.Membership -> CapturedBooleanDefinition(hint)
 
-    is DefinitionHint.Fold -> hint.definition.let { SweepNode.BoolFold(it.out, it.lits, it.isAnd) }
+    is DefinitionHint.Fold -> hint.definition.let { SweepNode.BoolFold(it.out, it.literalValues, it.isAnd) }
 
     is DefinitionHint.IntegerReference, is DefinitionHint.BooleanReference -> null
 
