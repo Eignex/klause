@@ -615,10 +615,10 @@ class Portfolio(
                     openingFailure is SearchInitializationCancelled,
                 )
             }
-            val openingConsumedSlice = opening && handle != null && worker.atomicOptimizationOpening &&
-                remainingMillis(armToken) == 0L
-            claim.preparing = openingConsumedSlice || handle?.preparationPending == true
-            if (openingFailure == null && !openingConsumedSlice) run.locked { run.firstQuery(arm) }
+            val atomicHandle = handle != null && worker.atomicOptimizationOpening
+            var openingConsumedSlice = false
+            claim.preparing = handle?.preparationPending == true
+            if (openingFailure == null && !atomicHandle) run.locked { run.firstQuery(arm) }
             var terminal: MinimizeResult? = null
             var offeredMillis: Long? = null
             val failure: Throwable?
@@ -626,9 +626,6 @@ class Portfolio(
             if (openingFailure != null) {
                 failure = openingFailure
                 work = (openingFailure as? SearchInitializationCancelled)?.work ?: 0L
-            } else if (openingConsumedSlice) {
-                failure = null
-                work = checkNotNull(handle).initialWork
             } else if (handle != null) {
                 val workBefore = handle.work - if (opening) handle.initialWork else 0L
                 val auxiliaryBefore = (handle as? InstructionSlicedSearch)?.auxiliaryWork ?: 0L
@@ -641,6 +638,12 @@ class Portfolio(
                 val outcome = runCatching {
                     worker.withPublicationBatch(run.token) {
                         val millis = remainingMillis(armToken)
+                        if (opening && atomicHandle && millis == 0L) {
+                            openingConsumedSlice = true
+                            claim.preparing = true
+                            return@withPublicationBatch null
+                        }
+                        if (atomicHandle) run.locked { run.firstQuery(arm) }
                         offeredMillis = millis
                         val pausable = handle as? SlicePausableSearch
                         val pause = pausable?.let { claim.decisionPause() }
