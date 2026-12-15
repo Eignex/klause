@@ -81,7 +81,7 @@ class AmoCliqueMergeTest {
                 clause(neg(0), neg(1), neg(2)),
             ),
         )
-        val budget = PresolveBudget(1_450L)
+        val budget = PresolveBudget(2_200L)
         val config = PresolveConfig.parse("off,+amo-clique")
 
         PresolvePipeline.prepareSource(problem, config, presolveBudget = budget)
