@@ -378,8 +378,10 @@ infer native definitions from its working factors. Unchanged Boolean folds share
 source metadata and literal buffers during projection. The dependency graph keeps
 separate integer and Boolean output indexes and stores follower lists only for
 definitions with dependents. It reads Boolean fold inputs directly from the signed
-literals. Without hints, absolute-value, product, power, quotient and remainder
-outputs are still maintained.
+literals. For a profile that establishes the working factors are all clauses, hint
+preparation proceeds directly to the Boolean folds with the same inspection debit.
+Without hints, absolute-value, product, power, quotient and remainder outputs are
+still maintained.
 
 `PortfolioBuilder` requests the view only after composing the actual local-search or
 ALNS configurations, so a complete-only pool never builds it. Each worker constructs

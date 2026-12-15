@@ -120,8 +120,10 @@ class DefinitionalSweep internal constructor(
             definedHints: IntArray,
             boolFolds: List<BoolFoldDefinition>,
             cancellation: ExecutionControl,
+            clausesOnly: Boolean = false,
         ): DefinitionalSweep? {
             if (cancellation()) return null
+            if (clausesOnly && definedHints.isEmpty()) return inferClauseFolds(problem, boolFolds, cancellation)
             val nodes = inferNodes(problem.factors, problem.numIntVars, definedHints, boolFolds, cancellation)
                 ?: return null
             if (cancellation()) return null
@@ -133,6 +135,34 @@ class DefinitionalSweep internal constructor(
             if (cancellation()) return null
             val ordered = literalDefinitions(problem, definedHints, nodes, cancellation)
             return if (cancellation() || ordered.isEmpty()) null else DefinitionalSweep(ordered)
+        }
+
+        private fun inferClauseFolds(
+            problem: Problem,
+            boolFolds: List<BoolFoldDefinition>,
+            cancellation: ExecutionControl,
+        ): DefinitionalSweep? {
+            val factors = problem.numFactors.toLong()
+            // The profile has already proved every row is a clause. Abs, Product, Power and the three extremum
+            // passes cannot claim an output here. Preserve their inspection debit ahead of the source folds.
+            if (cancellation.emptyDefinitionScans(6 * factors)) return null
+            val nodes = ArrayList<SweepNode>(boolFolds.size)
+            if (!nodes.appendBooleanFolds(boolFolds, cancellation)) return null
+            // Element and the two div/mod passes precede the channel scan, which also visits the inferred nodes.
+            if (cancellation.emptyDefinitionScans(4 * factors + nodes.size)) return null
+            val ordered = orderedDefinitions(problem, nodes, cancellation)
+            return if (cancellation() || ordered.isEmpty()) null else DefinitionalSweep(ordered)
+        }
+
+        private fun ExecutionControl.emptyDefinitionScans(visits: Long): Boolean {
+            if (accounting == null && !workScheduled) return this()
+            // A work owner can cancel on any visit, so charge one unit and check before advancing.
+            var remaining = visits
+            while (remaining > 0) {
+                if (definitionStopped()) return true
+                remaining--
+            }
+            return this()
         }
 
         internal fun withSource(
@@ -358,12 +388,20 @@ class DefinitionalSweep internal constructor(
             // Bool AND/OR definitions supplied by the front-end (e.g. OPB Tseitin product indicators),
             // which the factor IR alone can't recover from the reified clauses. Appended after the int
             // cone; callers list them so an input fold precedes any fold that reads it.
-            for (bf in boolFolds) {
-                if (cancellation.definitionStopped()) return null
-                for (i in bf.literalValues.indices) if (cancellation.definitionStopped()) return null
-                nodes.add(SweepNode.BoolFold(bf.out, bf.literalValues, bf.isAnd))
-            }
+            if (!nodes.appendBooleanFolds(boolFolds, cancellation)) return null
             return if (cancellation()) null else nodes
+        }
+
+        private fun MutableList<SweepNode>.appendBooleanFolds(
+            boolFolds: List<BoolFoldDefinition>,
+            cancellation: ExecutionControl,
+        ): Boolean {
+            for (fold in boolFolds) {
+                if (cancellation.definitionStopped()) return false
+                for (i in fold.literalValues.indices) if (cancellation.definitionStopped()) return false
+                add(SweepNode.BoolFold(fold.out, fold.literalValues, fold.isAnd))
+            }
+            return true
         }
     }
 
@@ -838,7 +876,8 @@ class DefinitionalSweep internal constructor(
 
 private fun DefinitionalSweep.SweepNode.supportsObjective(): Boolean = when (this) {
     is DefinitionalSweep.SweepNode.IntDef, is DefinitionalSweep.SweepNode.BoolFold,
-    is LiteralIntDefinition, is UnaryPredicateDefinition, is CapturedBooleanDefinition, is ElementResultDefinition -> true
+    is LiteralIntDefinition, is UnaryPredicateDefinition,
+    is CapturedBooleanDefinition, is ElementResultDefinition -> true
     else -> false
 }
 

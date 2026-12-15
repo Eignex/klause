@@ -666,6 +666,7 @@ private fun executePortfolio(
                     request.cancellation,
                     strategies,
                     request.preparedPlan.capabilities,
+                    clausesOnly = profile.problemClass == ProblemClass.Sat,
                 )
             }
         },
