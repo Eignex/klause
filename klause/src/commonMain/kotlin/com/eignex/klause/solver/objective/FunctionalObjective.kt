@@ -117,8 +117,13 @@ internal class FunctionalObjective internal constructor(
     )
 
     internal fun prepareBooleanDelta(numBooleans: Int): Sequence<PreparedBooleanObjectiveDelta?> =
-        if (terms.isNotEmpty() || !coneMemo.hasSourceDefinitions) sequenceOf(PreparedBooleanObjectiveDelta(null)) else
-            BooleanObjectiveDelta.preparation(coneMemo.sourceDefinitions, boolTerms, boolTermCoeffs, minimize, numBooleans)
+        if (terms.isNotEmpty() || !coneMemo.hasSourceDefinitions) {
+            sequenceOf(PreparedBooleanObjectiveDelta(null))
+        } else {
+            BooleanObjectiveDelta.preparation(
+                coneMemo.sourceDefinitions, boolTerms, boolTermCoeffs, minimize, numBooleans,
+            )
+        }
 
     // Agrees with the cones wherever every cone variable holds its definition's value; null when a combined
     // coefficient leaves the Long range.
