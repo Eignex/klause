@@ -24,7 +24,13 @@ private class BooleanObjectiveWeights(private val weights: LongArray, override v
 
     override val entries: Set<Map.Entry<Int, Long>> = object : AbstractSet<Map.Entry<Int, Long>>() {
         override val size: Int get() = this@BooleanObjectiveWeights.size
-        override fun contains(element: Map.Entry<Int, Long>): Boolean = get(element.key) == element.value
+
+        override fun contains(element: Map.Entry<Int, Long>): Boolean {
+            val entry: Map.Entry<*, *> = element
+            val variable = entry.key as? Int ?: return false
+            val weight = entry.value as? Long ?: return false
+            return get(variable) == weight
+        }
 
         override fun iterator(): Iterator<Map.Entry<Int, Long>> {
             val variables = variableIterator()
