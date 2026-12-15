@@ -36,24 +36,29 @@ import com.eignex.util.numbers.BigInt
  * can retain descriptors through their explicit factor mapping. LP template retention belongs to an
  * LP-owned preparation cache that compatible views inherit.
  */
-class PreparedFactorProjections private constructor(
+class PreparedFactorProjections internal constructor(
     /** Canonical model whose factor indices these selections describe. */
     val problem: Problem,
     /** Selectors retained for a later source rewrite. */
     val providers: FactorProjectionProviders,
-    private val roles: Array<SelectedFactorRoles>,
+    private val propagation: Array<PropagationProjection?> = problem.captureRole(
+        providers.propagation === BuiltInPropagationProjectionProvider,
+        providers.propagation::select, BuiltInPropagationProjectionProvider::select,
+    ),
+    private val scoring: Array<ScoringProjection?> = problem.captureRole(
+        providers.scoring === BuiltInScoringProjectionProvider,
+        providers.scoring::select, BuiltInScoringProjectionProvider::select,
+    ),
+    private val relaxation: Array<RelaxationProjection?> = problem.captureRole(
+        providers.relaxation === BuiltInRelaxationProjectionProvider,
+        providers.relaxation::select, BuiltInRelaxationProjectionProvider::select,
+    ),
     private val encoders: Map<EncodingTarget, Array<Encoder>> = providers.encodingTargets.associateWith { target ->
         Array(problem.numFactors) { providers.encoder.select(problem.factors[it], target) }
     },
     /** LP template retention, shared with the compatible views this selection was derived from. */
     internal val lpPreparation: LpPreparationCache = LpPreparationCache(),
 ) {
-    internal constructor(
-        problem: Problem,
-        providers: FactorProjectionProviders,
-        lpPreparation: LpPreparationCache = LpPreparationCache(),
-    ) : this(problem, providers, problem.captureRoles(providers), lpPreparation = lpPreparation)
-
     /** Immutable whole-relation selection in this canonical source's factor namespace. */
     fun encoder(factorId: Int, target: EncodingTarget): Encoder = encoders.getValue(target)[factorId]
 
@@ -87,10 +92,29 @@ class PreparedFactorProjections private constructor(
             cancellation, completeFiniteConditions, onDecline, onFailure)
     }
 
-    internal val nativePropagation: Boolean = roles.all { it.propagation?.builtIn == true }
-    internal val builtInScoring: Boolean = roles.all { it.scoring?.builtIn == true }
+    private val declarations = run {
+        val shared = if (providers.usesBuiltInRoleProviders) {
+            HashMap<FactorExecutionCapabilities, FactorExecutionCapabilities>()
+        } else {
+            null
+        }
+        Array(problem.numFactors) { id ->
+            val capabilities = FactorExecutionCapabilities(
+                propagation[id]?.capability ?: PropagationCapability.UNSUPPORTED,
+                propagation[id]?.assignmentCheck ?: AssignmentCheckCapability.UNSUPPORTED,
+                scoring[id]?.assignmentCheck ?: AssignmentCheckCapability.UNSUPPORTED,
+                scoring[id]?.capability ?: ScoringCapability.UNSUPPORTED,
+                relaxation[id]?.capability ?: RelaxationCapability.NONE,
+                propagation[id]?.inertReason ?: scoring[id]?.inertReason,
+            )
+            shared?.getOrPut(capabilities) { capabilities } ?: capabilities
+        }
+    }
+
+    internal val nativePropagation: Boolean = propagation.all { it?.builtIn == true }
+    internal val builtInScoring: Boolean = scoring.all { it?.builtIn == true }
     internal val builtInRelaxation: Boolean = providers.relaxation === BuiltInRelaxationProjectionProvider ||
-        roles.indices.all(::usesBuiltInRelaxation)
+        relaxation.indices.all(::usesBuiltInRelaxation)
 
     internal val originalChecks: SelectedProjectionChecks? = if (problem.factors.indices.any { id ->
             requiresOriginalCheck(id) && problem.factors[id].variables.reals.isEmpty() &&
@@ -99,7 +123,7 @@ class PreparedFactorProjections private constructor(
 
     internal val requiresRealSourceCheck: Boolean = problem.factors.indices.any { id ->
         problem.factors[id].variables.reals.isNotEmpty() &&
-            (capabilities(id).propagationCheck != AssignmentCheckCapability.EXACT || !usesBuiltInRelaxation(id))
+            (declarations[id].propagationCheck != AssignmentCheckCapability.EXACT || !usesBuiltInRelaxation(id))
     }
 
     /** Retain selection only for the identical canonical source; rewrites select against their own factors. */
@@ -127,7 +151,9 @@ class PreparedFactorProjections private constructor(
             "projection factor mapping differs from its prepared source"
         }
         return PreparedFactorProjections(view, providers,
-            Array(factorIndices.size) { roles[factorIndices[it]] },
+            Array(factorIndices.size) { propagation[factorIndices[it]] },
+            Array(factorIndices.size) { scoring[factorIndices[it]] },
+            Array(factorIndices.size) { relaxation[factorIndices[it]] },
             encoders.mapValues { (_, selected) ->
                 Array(factorIndices.size) {
                     val encoder = selected[factorIndices[it]]
@@ -148,8 +174,15 @@ class PreparedFactorProjections private constructor(
             "augmented factors must retain their prepared source prefix"
         }
         return PreparedFactorProjections(view, providers,
-            roles + view.captureRoles(providers, problem.numFactors),
-            encoders.mapValues { (target, selected) ->
+            Array(view.numFactors) {
+                if (it < problem.numFactors) propagation[it] else providers.propagation.select(view.factors[it])
+            },
+            Array(view.numFactors) {
+                if (it < problem.numFactors) scoring[it] else providers.scoring.select(view.factors[it])
+            },
+            Array(view.numFactors) {
+                if (it < problem.numFactors) relaxation[it] else providers.relaxation.select(view.factors[it])
+            }, encoders.mapValues { (target, selected) ->
                 Array(view.numFactors) {
                     if (it < problem.numFactors) selected[it] else providers.encoder.select(view.factors[it], target)
                 }
@@ -160,7 +193,9 @@ class PreparedFactorProjections private constructor(
         require(view.numFactors == problem.numFactors + 1)
         val extra = view.factors.last()
         return PreparedFactorProjections(view, providers,
-            roles + providers.captureRoles(extra),
+            propagation + providers.propagation.select(extra),
+            scoring + providers.scoring.select(extra),
+            relaxation + providers.relaxation.select(extra),
             encoders.mapValues { (target, selected) -> selected + providers.encoder.select(extra, target) })
     }
 
@@ -169,106 +204,85 @@ class PreparedFactorProjections private constructor(
     }
 
     /** Inspect captured roles for a canonical factor; [encoder] reports arithmetic representation separately. */
-    fun capabilities(factorId: Int): FactorExecutionCapabilities = roles[factorId].capabilities
+    fun capabilities(factorId: Int): FactorExecutionCapabilities = declarations[factorId]
 
-    internal fun usesBuiltInPropagation(factorId: Int): Boolean = roles[factorId].propagation?.builtIn == true
+    internal fun usesBuiltInPropagation(factorId: Int): Boolean = propagation[factorId]?.builtIn == true
 
-    internal fun usesBuiltInScoring(factorId: Int): Boolean = roles[factorId].scoring?.builtIn == true
+    internal fun usesBuiltInScoring(factorId: Int): Boolean = scoring[factorId]?.builtIn == true
 
     internal fun replacedLast(view: Problem): PreparedFactorProjections {
         require(view.numFactors == problem.numFactors && view.numFactors > 0)
         val last = view.numFactors - 1
-        val replaced = roles.copyOf()
-        replaced[last] = providers.captureRoles(view.factors[last])
         return PreparedFactorProjections(view, providers,
-            replaced, encoders.mapValues { (target, selected) ->
+            Array(view.numFactors) {
+                if (it == last) providers.propagation.select(view.factors[it]) else propagation[it]
+            },
+            Array(view.numFactors) {
+                if (it == last) providers.scoring.select(view.factors[it]) else scoring[it]
+            },
+            Array(view.numFactors) {
+                if (it == last) providers.relaxation.select(view.factors[it]) else relaxation[it]
+            }, encoders.mapValues { (target, selected) ->
                 Array(view.numFactors) {
                     if (it == last) providers.encoder.select(view.factors[it], target) else selected[it]
                 }
             })
     }
 
-    internal fun requiresOriginalScoringCheck(factorId: Int): Boolean = roles[factorId].scoring?.builtIn == false &&
-        capabilities(factorId).assignmentCheck == AssignmentCheckCapability.SOURCE_CERTIFICATION &&
+    internal fun requiresOriginalScoringCheck(factorId: Int): Boolean = scoring[factorId]?.builtIn == false &&
+        scoring[factorId]?.assignmentCheck == AssignmentCheckCapability.SOURCE_CERTIFICATION &&
         problem.factors[factorId].variables.reals.isEmpty() && problem.factors[factorId] !is ObjectiveBoundFactor
 
-    internal fun requiresOriginalCheck(factorId: Int): Boolean = roles[factorId].propagation?.builtIn == false &&
-        capabilities(factorId).propagationCheck != AssignmentCheckCapability.EXACT
+    internal fun requiresOriginalCheck(factorId: Int): Boolean = propagation[factorId]?.builtIn == false &&
+        propagation[factorId]?.assignmentCheck != AssignmentCheckCapability.EXACT
 
     internal fun forOriginalPointCheck(): PreparedFactorProjections? {
-        if (roles.none { it.capabilities.propagation == PropagationCapability.UNSUPPORTED }) return this
-        val checks = roles.copyOf()
+        if (declarations.none { it.propagation == PropagationCapability.UNSUPPORTED }) return this
+        val checks = propagation.copyOf()
         for (index in checks.indices) {
-            if (capabilities(index).propagation != PropagationCapability.UNSUPPORTED) continue
+            if (declarations[index].propagation != PropagationCapability.UNSUPPORTED) continue
             val original = BuiltInPropagationProjectionProvider.select(problem.factors[index])
             if (original?.assignmentCheck != AssignmentCheckCapability.EXACT) return null
-            val selected = roles[index]
-            checks[index] = SelectedFactorRoles(original, selected.scoring, selected.relaxation)
+            checks[index] = original
         }
-        return PreparedFactorProjections(problem, providers, checks, encoders)
+        return PreparedFactorProjections(problem, providers, checks, scoring, relaxation, encoders)
     }
 
     internal fun hasCompleteFiniteCheck(factorId: Int): Boolean =
-        capabilities(factorId).propagationCheck == AssignmentCheckCapability.EXACT ||
+        declarations[factorId].propagationCheck == AssignmentCheckCapability.EXACT ||
             (requiresOriginalCheck(factorId) && problem.factors[factorId].variables.reals.isEmpty() &&
                 problem.factors[factorId].defaultExecutionCapabilities().propagationCheck ==
                 AssignmentCheckCapability.EXACT)
 
     internal fun propagator(factorId: Int, preparation: FactorProjectionPreparation?): Propagator =
-        checkNotNull(roles[factorId].propagation) { "unsupported propagation route for factor $factorId" }
+        checkNotNull(propagation[factorId]) { "unsupported propagation route for factor $factorId" }
             .create(problem.factors[factorId], preparation)
 
     internal fun invariant(factorId: Int, domains: Array<IntDomain>?): Invariant =
-        checkNotNull(roles[factorId].scoring) { "unsupported local-search route for factor $factorId" }
+        checkNotNull(scoring[factorId]) { "unsupported local-search route for factor $factorId" }
             .create(problem.factors[factorId], domains)
 
-    internal fun usesBuiltInRelaxation(factorId: Int): Boolean = roles[factorId].relaxation?.builtIn == true ||
-        (roles[factorId].relaxation == null &&
+    internal fun usesBuiltInRelaxation(factorId: Int): Boolean = relaxation[factorId]?.builtIn == true ||
+        (relaxation[factorId] == null &&
             problem.factors[factorId].defaultExecutionCapabilities().relaxation == RelaxationCapability.NONE)
 
     internal fun emitRelaxation(factorId: Int, builder: RelaxationBuilder, linear: LinearLpProjection?) {
-        roles[factorId].relaxation?.emit(problem.factors[factorId], builder, linear)
+        relaxation[factorId]?.emit(problem.factors[factorId], builder, linear)
     }
 }
 
-private class SelectedFactorRoles(
-    val propagation: PropagationProjection?,
-    val scoring: ScoringProjection?,
-    val relaxation: RelaxationProjection?,
-) {
-    val capabilities = FactorExecutionCapabilities(
-        propagation?.capability ?: PropagationCapability.UNSUPPORTED,
-        propagation?.assignmentCheck ?: AssignmentCheckCapability.UNSUPPORTED,
-        scoring?.assignmentCheck ?: AssignmentCheckCapability.UNSUPPORTED,
-        scoring?.capability ?: ScoringCapability.UNSUPPORTED,
-        relaxation?.capability ?: RelaxationCapability.NONE,
-        propagation?.inertReason ?: scoring?.inertReason,
-    )
-}
-
-private fun Problem.captureRoles(providers: FactorProjectionProviders, fromIndex: Int = 0): Array<SelectedFactorRoles> {
-    val count = numFactors - fromIndex
-    if (providers.usesBuiltInRoleProviders) {
-        val selections = HashMap<FactorExecutionCapabilities, SelectedFactorRoles>()
-        return Array(count) {
-            val declared = factors[fromIndex + it].defaultExecutionCapabilities()
-            selections.getOrPut(declared) {
-                SelectedFactorRoles(
-                    BuiltInPropagationProjectionProvider.select(declared),
-                    BuiltInScoringProjectionProvider.select(declared),
-                    BuiltInRelaxationProjectionProvider.select(declared),
-                )
-            }
-        }
+private inline fun <reified T> Problem.captureRole(
+    builtIn: Boolean,
+    selectFactor: (Factor) -> T?,
+    selectCapabilities: (FactorExecutionCapabilities) -> T?,
+): Array<T?> {
+    if (!builtIn) return Array(numFactors) { selectFactor(factors[it]) }
+    val selected = HashMap<FactorExecutionCapabilities, T?>()
+    return Array(numFactors) {
+        val capabilities = factors[it].defaultExecutionCapabilities()
+        selected.getOrPut(capabilities) { selectCapabilities(capabilities) }
     }
-    val propagation = Array(count) { providers.propagation.select(factors[fromIndex + it]) }
-    val scoring = Array(count) { providers.scoring.select(factors[fromIndex + it]) }
-    val relaxation = Array(count) { providers.relaxation.select(factors[fromIndex + it]) }
-    return Array(count) { SelectedFactorRoles(propagation[it], scoring[it], relaxation[it]) }
 }
-
-private fun FactorProjectionProviders.captureRoles(factor: Factor): SelectedFactorRoles =
-    SelectedFactorRoles(propagation.select(factor), scoring.select(factor), relaxation.select(factor))
 
 internal fun Problem.selectedFactorProjections(): PreparedFactorProjections =
     (this as? BakedProblem)?.factorProjections ?: FactorProjectionProviders.Default.prepare(this)
