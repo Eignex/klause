@@ -11,11 +11,15 @@ internal class NativeWatchLists(factors: Array<out Factor>, val literalCount: In
     private val starts = IntArray(literalCount + 1)
     private val sizes = IntArray(literalCount)
     private val initial: Array<LongArray>
-    private val tailPages = arrayOfNulls<Array<NativeWatchEntries?>>(
-        ((literalCount.toLong() + TAIL_MASK) ushr TAIL_SHIFT).toInt(),
-    ).also { pages ->
-        if (pages.size == 1) pages[0] = arrayOfNulls(literalCount)
+    private class TailPage(size: Int) {
+        val entries = arrayOfNulls<NativeWatchEntries>(size)
+        var used = 0
     }
+
+    private val smallTails = if (literalCount <= TAIL_SIZE) arrayOfNulls<NativeWatchEntries>(literalCount) else null
+    private val tailPages: Array<TailPage?> = if (smallTails != null) emptyArray() else arrayOfNulls<TailPage>(
+        ((literalCount.toLong() + TAIL_MASK) ushr TAIL_SHIFT).toInt(),
+    )
     val populatedLiterals: Int
     val initialPostings: Long get() = starts[literalCount].toUInt().toLong()
 
@@ -76,24 +80,33 @@ internal class NativeWatchLists(factors: Array<out Factor>, val literalCount: In
     }
 
     private fun tail(lit: Int): NativeWatchEntries? =
-        tailPages[lit ushr TAIL_SHIFT]?.get(lit and TAIL_MASK)
+        if (smallTails != null) smallTails[lit]
+        else tailPages[lit ushr TAIL_SHIFT]?.entries?.get(lit and TAIL_MASK)
 
     private fun installTail(lit: Int, tail: NativeWatchEntries): Long {
-        val pageIndex = lit ushr TAIL_SHIFT
-        val present = tailPages[pageIndex]
-        if (present != null) {
-            present[lit and TAIL_MASK] = tail
+        if (smallTails != null) {
+            smallTails[lit] = tail
             return 1L
         }
-        val count = minOf(TAIL_SIZE, literalCount - (pageIndex shl TAIL_SHIFT))
-        val page = arrayOfNulls<NativeWatchEntries>(count)
-        page[lit and TAIL_MASK] = tail
-        tailPages[pageIndex] = page
-        return count + 5L
+        val index = lit ushr TAIL_SHIFT
+        val present = tailPages[index]
+        val page = present ?: TailPage(minOf(TAIL_SIZE, literalCount - (index shl TAIL_SHIFT)))
+        page.entries[lit and TAIL_MASK] = tail
+        page.used++
+        if (present != null) return 3L
+        tailPages[index] = page
+        return page.entries.size + 7L
     }
 
     private fun clearTail(lit: Int) {
-        tailPages[lit ushr TAIL_SHIFT]?.set(lit and TAIL_MASK, null)
+        if (smallTails != null) {
+            smallTails[lit] = null
+            return
+        }
+        val index = lit ushr TAIL_SHIFT
+        val page = checkNotNull(tailPages[index])
+        page.entries[lit and TAIL_MASK] = null
+        if (--page.used == 0) tailPages[index] = null
     }
 
     fun retirementEpoch(lit: Int): Int = tail(lit)?.retirementEpoch ?: 0
@@ -158,8 +171,9 @@ internal class NativeWatchLists(factors: Array<out Factor>, val literalCount: In
     fun removalWork(lit: Int): Long {
         val tail = tail(lit) ?: return 1L
         val capacity = capacity(lit)
-        if (capacity == 0) return tail.removalWork
-        return if (size(lit) > capacity) tail.removalWork + 2L else 4L
+        val directoryWork = if (smallTails == null && tail.size <= 1) 3L else 0L
+        if (capacity == 0) return tail.removalWork + directoryWork
+        return directoryWork + if (size(lit) > capacity) tail.removalWork + 2L else 4L
     }
 
     fun removeLast(lit: Int) {
@@ -169,9 +183,8 @@ internal class NativeWatchLists(factors: Array<out Factor>, val literalCount: In
         if (tail != null) {
             if (size > capacity) tail.removeLast()
             else releasePrefix(lit, tail, size - 1, size)
-            if (capacity != 0) releaseEmptyTail(lit, tail)
+            if (size == 1 || capacity != 0) releaseEmptyTail(lit, tail)
         }
-        if (size == 1) clearTail(lit)
         resize(lit, size - 1)
     }
 
@@ -179,7 +192,8 @@ internal class NativeWatchLists(factors: Array<out Factor>, val literalCount: In
         val tail = tail(lit) ?: return 1L
         val capacity = capacity(lit)
         val prefixRemoved = (minOf(size(lit), capacity) - count).coerceAtLeast(0)
-        return tail.truncationWork(maxOf(0, count - capacity)) + prefixRemoved * 2L + 2L
+        val directoryWork = if (smallTails == null && count <= capacity) 3L else 0L
+        return tail.truncationWork(maxOf(0, count - capacity)) + prefixRemoved * 2L + 2L + directoryWork
     }
 
     fun truncateTo(lit: Int, count: Int) {
@@ -216,15 +230,22 @@ internal class NativeWatchLists(factors: Array<out Factor>, val literalCount: In
         var bytes = (starts.size.toLong() + sizes.size) * Int.SIZE_BYTES + initialPostings * Long.SIZE_BYTES
         sample.ownedPool(this, bytes, bytes)
         sample.ownedReferences(initial, initial.size.toLong(), true)
-        sample.ownedReferences(tailPages, tailPages.size.toLong(), true)
+        if (smallTails != null) sample.ownedReferences(smallTails, smallTails.size.toLong(), true)
+        else sample.ownedReferences(tailPages, tailPages.size.toLong(), true)
         var postings = 0L
         for (lit in 0 until literalCount) {
             sample.step()
             postings += size(lit)
-            val page = tailPages[lit ushr TAIL_SHIFT] ?: continue
-            val offset = lit and TAIL_MASK
-            if (offset == 0) sample.ownedReferences(page, page.size.toLong(), true)
-            val tail = page[offset] ?: continue
+            if (smallTails == null && lit and TAIL_MASK == 0) {
+                val page = tailPages[lit ushr TAIL_SHIFT]
+                if (page != null) {
+                    sample.owned(page, Int.SIZE_BYTES.toLong(), true)
+                    sample.ownedReferences(page, 1L, true)
+                    sample.ownedReferences(page.entries, page.entries.size.toLong(), true)
+                    bytes += Int.SIZE_BYTES
+                }
+            }
+            val tail = tail(lit) ?: continue
             bytes += tail.sharingMemory(sample, prefixProtected(lit, tail, sample, protected), protected)
         }
         sample.record(mapOf("sessionWatchEntries" to postings))

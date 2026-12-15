@@ -271,8 +271,9 @@ propagation projection is eligible, and a custom clause projection makes it
 ineligible. Native SAT reads the problem's immutable clause literals in source order
 and uses the model's factor indices as clause handles. Workers own their watch state.
 The initial postings occupy packed ranges indexed by literal, with paged overflow for
-watch moves and learning. Overflow reference pages are seated on first use. Base watch positions use one byte per clause for short rows
-and a compact wide-position table for longer rows. Satisfaction traversals count constructed
+watch moves and learning. Overflow reference pages are allocated on first use and
+released when their last list empties. Base watch positions use one byte per clause
+for short rows and a compact wide-position table for longer rows. Satisfaction traversals count constructed
 sessions by their actual propagation backend; a constructed session alone establishes
 neither search work nor source completion.
 
