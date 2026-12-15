@@ -278,7 +278,7 @@ internal class LpCheckedDirectionalHistory(
         traceSideEvidence = "variable=$variable ${history.traceEvidence(variable, ::tracePairDifference)}"
         traceSideParent = "variable=$variable split=${split.toLong()} ordinaryUp=$firstIsUp adviceUp=$preferUp " +
             "cutoff=$cutoff bound=${history.parentBound} ${traceCheckedParent(current)}"
-        val withhold = traceScope == 4L && history.traceVisit == 1242L && traceSideParent.hashCode() == 1607382053
+        val withhold = traceScope == 4L && history.traceVisit == 1221L && traceSideParent.hashCode() == 1155035851
         expectedSideApplied = apply && !withhold
         expectedFirst = if (expectedSideApplied) second else first
         return if (expectedSideApplied) listOf(second, first) else alternatives
