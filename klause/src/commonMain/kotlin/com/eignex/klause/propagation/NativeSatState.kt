@@ -1,5 +1,6 @@
 package com.eignex.klause.propagation
 
+import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.solver.search.LearnedKind
 import com.eignex.klause.solver.search.LearnedStage
@@ -12,15 +13,13 @@ import com.eignex.util.collections.storage.borrowBackingArray
 import com.eignex.util.collections.storage.primitiveCapacityBytes
 
 // Two-watched-literal BCP (Moskewicz et al., "Chaff: engineering an efficient SAT solver", DAC 2001,
-// https://doi.org/10.1145/378239.379017) for arena-packed pure-Boolean problems. A trail-pointer literal sweep
+// https://doi.org/10.1145/378239.379017) for pure-Boolean problems. A trail-pointer literal sweep
 // avoids factor dispatch and order-literal atoms; the trail, pin machinery and [ConflictAnalyzer] stay shared.
-// Watches are rebuilt per session and may drift across backtracking. Base literals stay in the immutable
-// [ClauseArena], so it remains shareable read-only.
+// Watches belong to the session and may drift across backtracking. Base literals are borrowed from the problem.
 internal class NativeSatState(private val state: PropagationState) {
 
-    private val arena = state.projection.clauseArena
-    private val baseCount = arena.clauseCount
-    private val numBoolVars = state.problem.numBoolVars
+    private val baseFactors = state.problem.factors
+    private val baseCount = baseFactors.size
     private val boolTruth = checkNotNull(state.nativeBoolTruth)
 
     private fun litTrue(lit: Int): Boolean {
@@ -71,26 +70,8 @@ internal class NativeSatState(private val state: PropagationState) {
 
     val importUses = OriginCounts()
 
-    // Keep learned positions separate so the first learned clause cannot double the base allocation.
-    // Single-literal clauses are examined directly after retraction instead of watching a literal.
-    private val watchPos = IntArray(2 * baseCount)
-
-    // Pack each handle and blocker into one word. Empty literals own no posting container;
-    // page boundaries release retired posting capacity without moving factor handles.
-    private val watchSizes = IntArray(2 * numBoolVars)
-    private val watchEntries: Array<NativeWatchEntries?> = run {
-        for (h in 0 until baseCount) {
-            if (arena.length(h) < 2) continue
-            watchSizes[arena.lits[arena.start(h)]]++
-            watchSizes[arena.lits[arena.start(h) + 1]]++
-        }
-        Array(watchSizes.size) { lit ->
-            if (watchSizes[lit] == 0) null else {
-                state.preparationIndexWork++
-                NativeWatchEntries(watchSizes[lit])
-            }
-        }.also { watchSizes.fill(0) }
-    }
+    private val watchPos = NativeBaseWatchPositions(baseFactors)
+    private val watches = NativeWatchLists(baseFactors, 2 * state.problem.numBoolVars)
 
     // Base unit clauses, pinned once at root during the initial full propagation.
     private val baseUnits = IntArrayList()
@@ -108,9 +89,10 @@ internal class NativeSatState(private val state: PropagationState) {
         check(factor in 0 until baseCount)
         val retired = retiredRootSources ?: IntHashSet().also { retiredRootSources = it }
         retired.add(factor)
-        if (arena.length(factor) < 2) return
-        watchEntries[litOf(factor, watchPos[2 * factor])]?.holdsRetired = true
-        watchEntries[litOf(factor, watchPos[2 * factor + 1])]?.holdsRetired = true
+        val literals = rowLiterals(factor)
+        if (literals.size < 2) return
+        watches.markRetired(literals[watchPos[factor, 0, literals.size]])
+        watches.markRetired(literals[watchPos[factor, 1, literals.size]])
     }
 
     private var initialized = false
@@ -119,39 +101,25 @@ internal class NativeSatState(private val state: PropagationState) {
     init {
         state.preparationIndexWork += metadata.preparationWork
         state.preparationIndexWork += learnedPayloads.preparationWork
-        state.preparationIndexWork += 2L
-        for (h in 0 until baseCount) {
-            val len = arena.length(h)
-            if (len == 1) {
-                baseUnits.add(h)
-                continue
-            }
-            watchPos[2 * h] = 0
-            watchPos[2 * h + 1] = 1
-            addWatch(litOf(h, 0), h, litOf(h, 1))
-            addWatch(litOf(h, 1), h, litOf(h, 0))
-        }
+        state.preparationIndexWork += 2L + watches.populatedLiterals
+        for (h in 0 until baseCount) if (clauseLen(h) == 1) baseUnits.add(h)
+        state.work += watches.initialPostings
     }
 
     private fun IntArrayList.growTo(n: Int) {
         while (size < n) add(0)
     }
 
+    private fun rowLiterals(h: Int): IntArray =
+        if (h < baseCount) (baseFactors[h] as Clause).literals else learnedPayloads[h - baseCount]
+
     private fun clauseLen(h: Int): Int =
-        if (h < baseCount) arena.length(h) else learnedPayloads.length(h - baseCount)
+        if (h < baseCount) rowLiterals(h).size else learnedPayloads.length(h - baseCount)
 
-    private fun litOf(h: Int, k: Int): Int =
-        if (h < baseCount) arena.lits[arena.start(h) + k] else learnedPayloads[h - baseCount][k]
-
-    private fun packWatch(handle: Int, blocker: Int): Long =
-        (blocker.toLong() shl 32) or (handle.toLong() and 0xFFFFFFFFL)
-
-    private fun watchPosition(h: Int, slot: Int): Int =
-        if (h < baseCount) watchPos[2 * h + slot] else metadata[h - baseCount, NativeLearnedMetadata.WATCH_FIRST + slot]
+    private fun litOf(h: Int, k: Int): Int = rowLiterals(h)[k]
 
     private fun setWatchPosition(h: Int, slot: Int, position: Int) {
-        if (h < baseCount) watchPos[2 * h + slot] = position
-        else metadata[h - baseCount, NativeLearnedMetadata.WATCH_FIRST + slot] = position
+        metadata[h - baseCount, NativeLearnedMetadata.WATCH_FIRST + slot] = position
     }
 
     private var watchCleanupLiteral = 0
@@ -192,12 +160,7 @@ internal class NativeSatState(private val state: PropagationState) {
     }
 
     private fun addWatch(lit: Int, handle: Int, blocker: Int) {
-        val entries = watchEntries[lit] ?: run {
-            state.work++
-            NativeWatchEntries().also { watchEntries[lit] = it }
-        }
-        state.work += entries.append(packWatch(handle, blocker))
-        watchSizes[lit] = entries.size
+        state.work += watches.append(lit, packNativeWatch(handle, blocker))
     }
 
     private fun cleanupScanAfterRemoval(lit: Int, index: Int, remaining: Int): Int {
@@ -208,38 +171,33 @@ internal class NativeSatState(private val state: PropagationState) {
     }
 
     private fun watchRemovalWork(lit: Int, index: Int): Long =
-        checkNotNull(watchEntries[lit]).removalWork + 4L +
-            if (cleanupScanAfterRemoval(lit, index, watchSizes[lit] - 1) != watchCleanupScan) 1L else 0L
+        watches.removalWork(lit) + 4L +
+            if (cleanupScanAfterRemoval(lit, index, watches.size(lit) - 1) != watchCleanupScan) 1L else 0L
 
     private fun removeWatchAt(lit: Int, idx: Int) {
-        val entries = checkNotNull(watchEntries[lit])
-        val scan = cleanupScanAfterRemoval(lit, idx, entries.size - 1)
-        entries[idx] = entries[entries.size - 1]
-        entries.removeLast()
-        watchSizes[lit] = entries.size
-        if (entries.size == 0) watchEntries[lit] = null
+        val scan = cleanupScanAfterRemoval(lit, idx, watches.size(lit) - 1)
+        watches[lit, idx] = watches[lit, watches.size(lit) - 1]
+        watches.removeLast(lit)
         if (lit == watchCleanupLiteral && idx < watchCleanupIndex) watchCleanupIndex = idx
         if (scan != watchCleanupScan) watchCleanupScan = scan
     }
 
     // Live postings keep their order, so the sweep that follows meets them as it would without the retired ones.
-    private fun dropRetiredPostings(lit: Int, entries: NativeWatchEntries) {
+    private fun dropRetiredPostings(lit: Int) {
         var write = 0
-        for (read in 0 until watchSizes[lit]) {
+        for (read in 0 until watches.size(lit)) {
             state.work++
-            val entry = entries[read]
+            val entry = watches[lit, read]
             if (isRetired(entry.toInt())) continue
             if (write != read) {
                 state.work++
-                entries[write] = entry
+                watches[lit, write] = entry
             }
             write++
         }
-        state.work += entries.truncationWork(write) + 3L
-        entries.truncateTo(write)
-        watchSizes[lit] = write
-        entries.holdsRetired = false
-        if (write == 0) watchEntries[lit] = null
+        state.work += watches.truncationWork(lit, write) + 3L
+        watches.truncateTo(lit, write)
+        watches.clearRetired(lit)
         // A suspended cleanup scan of this list starts over on the compacted postings.
         if (lit == watchCleanupLiteral) {
             watchCleanupIndex = 0
@@ -249,8 +207,8 @@ internal class NativeSatState(private val state: PropagationState) {
 
     private fun flagRetiredPostings(index: Int) {
         val literals = learnedPayloads[index]
-        watchEntries[literals[metadata[index, NativeLearnedMetadata.WATCH_FIRST]]]?.holdsRetired = true
-        watchEntries[literals[metadata[index, NativeLearnedMetadata.WATCH_SECOND]]]?.holdsRetired = true
+        watches.markRetired(literals[metadata[index, NativeLearnedMetadata.WATCH_FIRST]])
+        watches.markRetired(literals[metadata[index, NativeLearnedMetadata.WATCH_SECOND]])
     }
 
     internal fun sweepRetiredWatches(budget: ReclamationPreparation) {
@@ -264,28 +222,27 @@ internal class NativeSatState(private val state: PropagationState) {
             if (watchCleanupSparse != sparse) watchCleanupSparse = sparse
             watchCleanupEpoch = retiredCount
         }
-        while (watchCleanupLiteral < watchEntries.size) {
+        while (watchCleanupLiteral < watches.literalCount) {
             val index = defaultCapIndex
             val sparse = watchCleanupSparse && index?.hasIndexedRows == true &&
                 index.retirementBaseline <= watchCleanupEpoch
             budget.visit(if (sparse) 5L else 4L)
             budget.visit(0L)
-            val entries = watchEntries[watchCleanupLiteral]
-            if (entries == null || watchCleanupIndex >= entries.size ||
-                (sparse && watchCleanupIndex == 0 && watchCleanupScan == 0 && entries.retirementEpoch == 0)
+            val lit = watchCleanupLiteral
+            val epoch = watches.retirementEpoch(lit)
+            if (watchCleanupIndex >= watches.size(lit) ||
+                (sparse && watchCleanupIndex == 0 && watchCleanupScan == 0 && epoch == 0)
             ) {
-                val clear = entries != null && entries.retirementEpoch != 0 &&
-                    entries.retirementEpoch <= watchCleanupEpoch
+                val clear = epoch != 0 && epoch <= watchCleanupEpoch
                 budget.visit((if (watchCleanupScan == 0) 0L else 1L) + (if (clear) 1L else 0L))
                 budget.visit(0L)
-                if (clear) checkNotNull(entries).retirementEpoch = 0
+                if (clear) watches.setRetirementEpoch(lit, 0)
                 watchCleanupLiteral++
                 watchCleanupIndex = 0
                 watchCleanupScan = 0
             } else if (watchCleanupReadIndex > watchCleanupIndex) {
-                advanceWatchCleanup(entries, budget)
-            } else if (entries[watchCleanupIndex].toInt() >= baseCount &&
-                retiredOf(entries[watchCleanupIndex].toInt() - baseCount)) {
+                advanceWatchCleanup(lit, budget)
+            } else if (watchPostingRetired(watches[lit, watchCleanupIndex])) {
                 budget.visit(1L)
                 budget.visit(0L)
                 watchCleanupScan = watchCleanupIndex + 1
@@ -300,41 +257,44 @@ internal class NativeSatState(private val state: PropagationState) {
         watchCleanupScan = 0
     }
 
-    private fun advanceWatchCleanup(entries: NativeWatchEntries, budget: ReclamationPreparation) {
+    private fun watchPostingRetired(entry: Long): Boolean =
+        entry.toInt() >= baseCount && retiredOf(entry.toInt() - baseCount)
+
+    private fun advanceWatchCleanup(lit: Int, budget: ReclamationPreparation) {
         val read = watchCleanupReadIndex
-        if (read >= entries.size) {
-            val last = entries.size - 1
+        val size = watches.size(lit)
+        if (read >= size) {
+            val last = size - 1
             budget.visit(watchRemovalWork(watchCleanupLiteral, last))
             budget.visit(0L)
             removeWatchAt(watchCleanupLiteral, last)
             return
         }
         if (watchCleanupScan >= 0) {
-            checkWatchCleanupTail(entries, budget)
+            checkWatchCleanupTail(lit, budget)
             return
         }
         budget.visit(1L)
-        val entry = entries[read]
-        if (entry.toInt() >= baseCount && retiredOf(entry.toInt() - baseCount)) {
+        val entry = watches[lit, read]
+        if (watchPostingRetired(entry)) {
             budget.visit(1L)
             budget.visit(0L)
-            watchCleanupScan = if (read + 1 == entries.size) read + 1 else (read + 1).inv()
+            watchCleanupScan = if (read + 1 == size) read + 1 else (read + 1).inv()
         } else {
             budget.visit(4L)
             budget.visit(0L)
-            val retired = entries[watchCleanupIndex]
-            entries[watchCleanupIndex] = entry
-            entries[read] = retired
+            val retired = watches[lit, watchCleanupIndex]
+            watches[lit, watchCleanupIndex] = entry
+            watches[lit, read] = retired
             watchCleanupIndex++
-            watchCleanupScan = if (read + 1 == entries.size) read + 1 else (read + 1).inv()
+            watchCleanupScan = if (read + 1 == size) read + 1 else (read + 1).inv()
         }
     }
 
-    private fun checkWatchCleanupTail(entries: NativeWatchEntries, budget: ReclamationPreparation) {
-        val last = entries.size - 1
+    private fun checkWatchCleanupTail(lit: Int, budget: ReclamationPreparation) {
+        val last = watches.size(lit) - 1
         budget.visit(1L)
-        val entry = entries[last]
-        if (entry.toInt() >= baseCount && retiredOf(entry.toInt() - baseCount)) {
+        if (watchPostingRetired(watches[lit, last])) {
             budget.visit(watchRemovalWork(watchCleanupLiteral, last))
             budget.visit(0L)
             removeWatchAt(watchCleanupLiteral, last)
@@ -347,9 +307,7 @@ internal class NativeSatState(private val state: PropagationState) {
     }
 
     private fun clauseLits(h: Int): IntArray {
-        val lits = if (h < baseCount) arena.lits else learnedPayloads[h - baseCount]
-        val start = if (h < baseCount) arena.start(h) else 0
-        return lits.copyOfRange(start, start + clauseLen(h)).also {
+        return rowLiterals(h).copyOf().also {
             state.factorAttribution?.remember(it, 1 shl FactorFamily.Clause.ordinal)
         }
     }
@@ -358,11 +316,10 @@ internal class NativeSatState(private val state: PropagationState) {
     private fun antecedentsExcept(h: Int, skip: Int): IntArray? {
         val len = clauseLen(h)
         if (len <= 1) return null
-        val lits = if (h < baseCount) arena.lits else learnedPayloads[h - baseCount]
-        val start = if (h < baseCount) arena.start(h) else 0
+        val lits = rowLiterals(h)
         val out = IntArray(len - 1)
         var next = 0
-        for (k in 0 until len) if (k != skip) out[next++] = lits[start + k]
+        for (k in 0 until len) if (k != skip) out[next++] = lits[k]
         return out
     }
 
@@ -526,32 +483,22 @@ internal class NativeSatState(private val state: PropagationState) {
         learnedPayloads.sharingMemory(sample, protectedRows, permanentCount == learnedCount) { index ->
             metadata[index, NativeLearnedMetadata.PERMANENT] == 1 || sample.contains(protected, index)
         }
-        sample.owned(arena.lits, arena.lits.size.toLong() * Int.SIZE_BYTES, true, shared = true)
-        sample.owned(arena.starts, arena.starts.size.toLong() * Int.SIZE_BYTES, true, shared = true)
-        sample.owned(watchSizes, watchSizes.size.toLong() * Int.SIZE_BYTES, true)
-        sample.owned(watchPos, watchPos.size.toLong() * Int.SIZE_BYTES, true)
+        watchPos.sharingMemory(sample)
         sample.owned(
             baseUnits.borrowBackingArray(),
             baseUnits.borrowBackingArray().size.toLong() * Int.SIZE_BYTES,
             true,
         )
-        sample.ownedReferences(watchEntries, watchEntries.size.toLong(), true)
-        var watchBytes = 0L
-        var watchPostings = 0L
         sample.ownedPool(this, 33L, (if (protectedRows) 12L else 0L) +
             (if (watchCleanupEpoch >= 0) 17L else 0L) +
             (if (metadata.hasRetiredRows) 4L else 0L))
-        for (entries in watchEntries) {
-            sample.step()
-            if (entries == null) continue
-            watchPostings += entries.size
-            watchBytes += entries.sharingMemory(sample) { entry ->
-                val handle = entry.toInt()
-                handle < baseCount || permanentCount == learnedCount ||
-                    metadata[handle - baseCount, NativeLearnedMetadata.PERMANENT] == 1 ||
-                    sample.contains(protected, handle - baseCount)
-            }
+        val watchBytes = watches.sharingMemory(sample) { entry ->
+            val handle = entry.toInt()
+            handle < baseCount || permanentCount == learnedCount ||
+                metadata[handle - baseCount, NativeLearnedMetadata.PERMANENT] == 1 ||
+                sample.contains(protected, handle - baseCount)
         }
+        val watchPostings = watches.countPostings(sample)
         sample.record(mapOf(
             "learnedObjects" to learnedCount.toLong(),
             "learnedRetiredSlots" to retiredCount.toLong(),
@@ -565,7 +512,7 @@ internal class NativeSatState(private val state: PropagationState) {
                 Long.SIZE_BYTES + (defaultCapIndex?.modeledBytes ?: 0L),
             "sessionWatchEntries" to watchPostings,
             "sessionWatchCapacityBytes" to watchBytes +
-                (watchSizes.size.toLong() + watchPos.size) * Int.SIZE_BYTES +
+                watchPos.primitiveBytes +
                 baseUnits.borrowBackingArray().size.toLong() * Int.SIZE_BYTES,
             "rootRetiredSourceCapacityBytes" to (retiredRootSources?.primitiveCapacityBytes ?: 0L),
             "pendingAttachments" to (rechecks.size - recheckHead).toLong(),
@@ -819,8 +766,8 @@ internal class NativeSatState(private val state: PropagationState) {
 
     private fun markRetiredWatchLists(watched: Long) {
         if (watched < 0L) return
-        watchEntries[watched.toInt()]?.retirementEpoch = retiredCount + 1
-        watchEntries[(watched ushr 32).toInt()]?.retirementEpoch = retiredCount + 1
+        watches.setRetirementEpoch(watched.toInt(), retiredCount + 1)
+        watches.setRetirementEpoch((watched ushr 32).toInt(), retiredCount + 1)
     }
 
     internal fun noteBoolReason(factor: Int, delta: Int) {
@@ -890,10 +837,9 @@ internal class NativeSatState(private val state: PropagationState) {
     fun variableOf(i: Int, k: Int): Int = Lit.variable(litOf(baseCount + i, k))
 
     fun forEachBinaryPartner(lit: Int, action: (Int) -> Unit) {
-        val entries = watchEntries[lit] ?: return
-        for (i in 0 until watchSizes[lit]) {
+        for (i in 0 until watches.size(lit)) {
             state.work++
-            val h = entries[i].toInt()
+            val h = watches[lit, i].toInt()
             if (isRetired(h) || clauseLen(h) != 2) continue
             val first = litOf(h, 0)
             action(if (first == lit) litOf(h, 1) else first)
@@ -938,12 +884,7 @@ internal class NativeSatState(private val state: PropagationState) {
                 column.borrowBackingArray().size.toLong() * Int.SIZE_BYTES,
             )
         }
-        for (entries in watchEntries) {
-            budget.visit()
-            if (entries == null) continue
-            budget.atomic(entries.primitiveBytes + entries.referenceSlots,
-                entries.primitiveBytes + entries.referenceSlots * Long.SIZE_BYTES)
-        }
+        watches.prepareReclamationStorage(budget)
     }
 
     internal fun prepareReclamation(
@@ -1003,25 +944,24 @@ internal class NativeSatState(private val state: PropagationState) {
         rechecks.truncateTo(queued)
         recheckHead = 0
 
-        for (lit in watchEntries.indices) {
+        for (lit in 0 until watches.literalCount) {
             state.work++
-            val entries = watchEntries[lit] ?: continue
+            val size = watches.size(lit)
+            if (size == 0) continue
             state.work++
-            entries.retirementEpoch = 1
-            if (retiredSurvivors) entries.holdsRetired = true
+            watches.setRetirementEpoch(lit, 1)
+            if (retiredSurvivors) watches.markRetired(lit)
             var w = 0
-            for (r in 0 until watchSizes[lit]) {
+            for (r in 0 until size) {
                 state.work++
-                val entry = entries[r]
+                val entry = watches[lit, r]
                 val h = entry.toInt()
                 val newH = if (h < baseCount) h else remap[h - baseCount].let { if (it < 0) -1 else baseCount + it }
                 if (newH < 0) continue
-                entries[w++] = packWatch(newH, (entry ushr 32).toInt())
+                watches[lit, w++] = packNativeWatch(newH, (entry ushr 32).toInt())
             }
-            watchSizes[lit] = w
-            state.work += entries.truncationWork(w)
-            entries.truncateTo(w)
-            if (w == 0) watchEntries[lit] = null
+            state.work += watches.truncationWork(lit, w)
+            watches.truncateTo(lit, w)
         }
 
         watchCleanupLiteral = 0
@@ -1215,17 +1155,13 @@ internal class NativeSatState(private val state: PropagationState) {
 
     // Returns false on conflict.
     private fun propagateFalse(falseLit: Int): Boolean {
-        var entries = watchEntries[falseLit] ?: return true
-        if (entries.holdsRetired) {
-            dropRetiredPostings(falseLit, entries)
-            entries = watchEntries[falseLit] ?: return true
-        }
+        if (watches.holdsRetired(falseLit)) dropRetiredPostings(falseLit)
         // Posting and truth reads are charged once per exit instead of one ledger write each.
         val truth = boolTruth
         var work = 0L
         var wi = 0
-        while (wi < watchSizes[falseLit]) {
-            val entry = entries[wi]
+        while (wi < watches.size(falseLit)) {
+            val entry = watches[falseLit, wi]
             val h = entry.toInt()
             // A satisfied blocker settles the posting without reading the clause.
             val blocker = (entry ushr 32).toInt()
@@ -1235,44 +1171,46 @@ internal class NativeSatState(private val state: PropagationState) {
                 continue
             }
             val baseClause = h < baseCount
-            val lits = if (baseClause) arena.lits else learnedPayloads[h - baseCount]
-            val start = if (baseClause) arena.start(h) else 0
-            val len = if (baseClause) arena.length(h) else lits.size
+            val lits = rowLiterals(h)
+            val len = lits.size
             // One row lookup serves the watch positions and scan cursor of a learned clause.
-            val row = if (baseClause) watchPos else metadata.rowValues(h - baseCount)
-            val watches = if (baseClause) 2 * h
+            val learnedRow = if (baseClause) null else metadata.rowValues(h - baseCount)
+            val learnedWatch = if (baseClause) 0
             else metadata.rowOffset(h - baseCount) + NativeLearnedMetadata.WATCH_FIRST
-            val i0 = row[watches]
-            val i1 = row[watches + 1]
-            val slot0IsFalse = lits[start + i0] == falseLit
+            val i0 = learnedRow?.get(learnedWatch) ?: watchPos[h, 0, len]
+            val i1 = learnedRow?.get(learnedWatch + 1) ?: watchPos[h, 1, len]
+            val slot0IsFalse = lits[i0] == falseLit
             val lIdx = if (slot0IsFalse) i0 else i1
             val otherIdx = if (slot0IsFalse) i1 else i0
-            val otherLit = lits[start + otherIdx]
+            val otherLit = lits[otherIdx]
             val otherTruth = truth[Lit.variable(otherLit)].toInt()
             work++
             if (otherTruth == 2 - (otherLit and 1)) {
-                entries[wi] = packWatch(h, otherLit) // refresh the blocker to the satisfying literal
+                watches[falseLit, wi] = packNativeWatch(h, otherLit) // refresh the blocker to the satisfying literal
                 wi++
                 continue
             }
-            val scan = watches + NativeLearnedMetadata.SCAN - NativeLearnedMetadata.WATCH_FIRST
-            val scanStart = if (baseClause) 0 else row[scan]
-            val replacement = findNonFalse(lits, start, len, lIdx, otherIdx, scanStart)
+            val scan = learnedWatch + NativeLearnedMetadata.SCAN - NativeLearnedMetadata.WATCH_FIRST
+            val scanStart = learnedRow?.get(scan) ?: 0
+            val replacement = findNonFalse(lits, lIdx, otherIdx, scanStart)
             if (replacement >= 0) {
-                if (!baseClause) row[scan] = if (replacement + 1 == len) 0 else replacement + 1
-                val newLit = lits[start + replacement]
-                row[if (slot0IsFalse) watches else watches + 1] = replacement
+                val slot = if (slot0IsFalse) 0 else 1
+                if (learnedRow == null) {
+                    watchPos[h, slot, len] = replacement
+                } else {
+                    learnedRow[scan] = if (replacement + 1 == len) 0 else replacement + 1
+                    learnedRow[learnedWatch + slot] = replacement
+                }
+                val newLit = lits[replacement]
                 // Swap-pop; the moved posting is processed at the same index. Only a list under the cleanup
                 // cursor has scan state to keep.
                 if (falseLit == watchCleanupLiteral) {
                     state.work += watchRemovalWork(falseLit, wi)
                     removeWatchAt(falseLit, wi)
                 } else {
-                    work += entries.removalWork + 4L
-                    entries[wi] = entries[entries.size - 1]
-                    entries.removeLast()
-                    watchSizes[falseLit] = entries.size
-                    if (entries.size == 0) watchEntries[falseLit] = null
+                    work += watches.removalWork(falseLit) + 4L
+                    watches[falseLit, wi] = watches[falseLit, watches.size(falseLit) - 1]
+                    watches.removeLast(falseLit)
                 }
                 addWatch(newLit, h, otherLit)
                 continue
@@ -1290,11 +1228,12 @@ internal class NativeSatState(private val state: PropagationState) {
         return true
     }
 
-    private fun findNonFalse(lits: IntArray, start: Int, len: Int, lIdx: Int, otherIdx: Int, scanStart: Int): Int {
+    private fun findNonFalse(lits: IntArray, lIdx: Int, otherIdx: Int, scanStart: Int): Int {
+        val len = lits.size
         if (len == 2) return -1
         if (len == 3) {
             val remaining = 3 - lIdx - otherIdx
-            return if (!litFalse(lits[start + remaining])) remaining else -1
+            return if (!litFalse(lits[remaining])) remaining else -1
         }
         val truth = boolTruth
         var found = -1
@@ -1304,7 +1243,7 @@ internal class NativeSatState(private val state: PropagationState) {
         var remaining = len
         while (remaining-- > 0) {
             if (k != lIdx && k != otherIdx) {
-                val lit = lits[start + k]
+                val lit = lits[k]
                 inspected++
                 if (truth[Lit.variable(lit)].toInt() != 1 + (lit and 1)) {
                     found = k

@@ -269,9 +269,11 @@ retention are separate policy decisions.
 A pure-Boolean model whose factors are all clauses runs on a dedicated lane. The
 `nativeSat` setting auto-dispatches by default: the lane is selected exactly when the
 propagation projection is eligible, and a custom clause projection makes it
-ineligible. Clause literals are packed into an immutable arena whose clause indices
-match the model's factors, so reasons still identify source factors, and the arena is
-shared read-only across portfolio workers. Satisfaction traversals count constructed
+ineligible. Native SAT reads the problem's immutable clause literals in source order
+and uses the model's factor indices as clause handles. Workers own their watch state.
+The initial postings occupy packed ranges indexed by literal, with paged overflow for
+watch moves and learning. Base watch positions use one byte per clause for short rows
+and a compact wide-position table for longer rows. Satisfaction traversals count constructed
 sessions by their actual propagation backend; a constructed session alone establishes
 neither search work nor source completion.
 

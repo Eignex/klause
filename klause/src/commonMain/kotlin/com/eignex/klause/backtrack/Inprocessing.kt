@@ -16,7 +16,7 @@ import kotlin.time.TimeSource
 // single restart never stalls on a full database sweep.
 //
 // Every pass must preserve the variable set: the portfolio shares learned clauses across arms under globally
-// stable variable ids, and the native-SAT lane shares its base clause arena read-only across arms. Variable
+// stable variable ids, and the native-SAT lane reads the same immutable source clauses across arms. Variable
 // elimination runs once in presolve, before the portfolio fork.
 internal interface InprocessingPass {
     // True when the pass never adds, removes, or renames variables.

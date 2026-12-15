@@ -185,8 +185,6 @@ class PropagationProblem private constructor(
     internal fun hasPositiveLinkedDiffnEnd(state: PropagationState, variable: Int): Boolean =
         (preparedLinkedDiffnBoxes ?: compiled.linkedDiffnBoxes).hasPositiveArea(state, variable)
 
-    internal val clauseArena: ClauseArena by lazy { ClauseArena.of(problem) }
-
     internal companion object {
         fun forMutablePresolve(problem: BakedProblem): PropagationProblem =
             PropagationProblem(problem, null, selection = problem.factorProjections, retainAffineEnds = false)
