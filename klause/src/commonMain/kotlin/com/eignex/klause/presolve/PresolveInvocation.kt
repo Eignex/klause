@@ -224,13 +224,20 @@ internal fun ExecutionControl.fitsPresolveEntry(work: Long): Boolean {
     return work < available
 }
 
-internal fun ExecutionControl.payPresolveEntry(pass: PresolvePass, units: Long?): Boolean {
+internal fun ExecutionControl.payPresolveEntry(pass: PresolvePass, units: Long?, sourceFactors: Int? = null): Boolean {
     if (units == null) return false
-    val work = saturatedMul(pass.baseWorkWeight, units)
+    val work = if (pass == PresolvePass.REMOVE_REDUNDANT && sourceFactors != null) {
+        // The source scan meters row visits and materializes full keys only on shallow collisions.
+        minOf(units, sourceFactors.toLong()) * SOURCE_SUBSUME_ENTRY_WEIGHT
+    } else {
+        saturatedMul(pass.baseWorkWeight, units)
+    }
     if (!fitsPresolveEntry(work)) return false
     charge(work)
     return true
 }
+
+private const val SOURCE_SUBSUME_ENTRY_WEIGHT = 32L
 
 internal fun PresolveInvocation?.recordEntries(units: Long?) {
     if (this == null || units == null) return

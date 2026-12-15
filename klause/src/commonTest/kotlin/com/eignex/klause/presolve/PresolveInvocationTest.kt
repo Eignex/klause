@@ -7,6 +7,7 @@ import com.eignex.klause.factor.arithmetic.ReifiedLinear
 import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.table.Element
+import com.eignex.klause.factor.table.Table
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.FactorReduction
 import com.eignex.klause.ir.IntDomain
@@ -783,6 +784,21 @@ class PresolveInvocationTest {
         assertEquals(1L, budget.entrySizeVisits)
         assertTrue(budget.invocations.all { it.outcome == PresolveInvocationOutcome.COMPLETE_MISS })
         assertEquals(2, budget.invocations.size)
+    }
+
+    @Test
+    fun `source subsumption can drop a duplicate without charging for unrelated table cells`() {
+        val table = Table(intArrayOf(0, 1), LongArray(256) { (it / 2).toLong() })
+        val clause = Clause(intArrayOf(0, 2))
+        val problem = Problem(2, 2, Array(2) { IntDomain(0, 127) }, listOf(table, clause, clause))
+        val budget = PresolveBudget(2_000L)
+
+        val result = Presolver.runSource(
+            problem, PresolveConfig.parse("off,+subsume"), PresolveContext(presolveBudget = budget),
+            budget.orSpent(ExecutionControl.Never),
+        )
+
+        assertContentEquals(arrayOf(table, clause), result.problem.factors)
     }
 
     @Test
