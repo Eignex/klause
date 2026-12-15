@@ -1,7 +1,7 @@
 package com.eignex.klause.propagation
 
 import com.eignex.klause.factor.bool.ClausePropagator
-import com.eignex.klause.factor.bool.PseudoBooleanPropagator
+import com.eignex.klause.factor.bool.WatchedPseudoBooleanPropagator
 import com.eignex.klause.util.SharingMemoryObservation
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.storage.borrowBackingArray
@@ -178,7 +178,7 @@ private fun PropagationState.learnedSharingMemory(
         add(propagator.initialIntEventWatches)
         when (propagator) {
             is ClausePropagator -> add(propagator.literals)
-            is PseudoBooleanPropagator -> {
+            is WatchedPseudoBooleanPropagator -> {
                 add(propagator.literals)
                 add(propagator.byWeightDesc)
                 addLong(propagator.weights)

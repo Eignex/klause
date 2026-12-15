@@ -677,6 +677,16 @@ scans. Its window scratch belongs to one fire, so interruption discards that scr
 and leaves the factor queued to rebuild it. Completed deductions and their historical
 reasons survive; an incomplete fixpoint supplies no LP rounding witness or refutation.
 
+Signed-word pseudo-Boolean propagators borrow the source row's compact coefficient
+storage. The internal compiled dispatch for an unreified row resolves its payload
+by factor ID. The public projection exposes source-bound pseudo-Boolean propagators. Each
+fire retains the total activity interval and tests a free literal by
+subtracting its contribution to that interval. Signed activity checks select the
+arithmetic width before propagation. Learned weighted watches keep their own ordered
+cover and update its live membership in the propagation state.
+One-shot root preparation opens the Boolean watch index when a factor installs
+a watch. Occurrence lists drive wakes through the factor's Boolean variables.
+
 An open global cardinality with one cover entry and mandatory inputs tracks
 definite and possible occurrences directly. Each distinct input contributes its
 multiplicity when pinned to the value or when its domain still contains the

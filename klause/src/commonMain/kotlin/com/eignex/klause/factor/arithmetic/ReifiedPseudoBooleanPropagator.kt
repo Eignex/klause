@@ -2,22 +2,20 @@ package com.eignex.klause.factor.arithmetic
 
 import com.eignex.klause.factor.arithmetic.internals.reifiedAuxTail
 import com.eignex.klause.factor.bool.internals.pbFalseFormAntecedents
-import com.eignex.klause.factor.bool.internals.pbLitRanges
 import com.eignex.klause.factor.bool.internals.pbSumRange
 import com.eignex.klause.factor.bool.internals.propagatePbBounds
 import com.eignex.klause.ir.Lit
+import com.eignex.klause.ir.LongConstList
 import com.eignex.klause.model.PbOp
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.Propagator
 
 internal class ReifiedPseudoBooleanPropagator(
     val auxBoolVar: Int,
-    val weights: LongArray,
+    val coefficients: LongConstList,
     val literals: IntArray,
     val op: PbOp,
     val bound: Long,
-    val boolVars: IntArray,
-    val intVars: IntArray,
 ) : Propagator {
 
     override fun conflictReason(state: PropagationState, factorId: Int): IntArray? {
@@ -26,9 +24,9 @@ internal class ReifiedPseudoBooleanPropagator(
     }
 
     override fun propagate(state: PropagationState, factorId: Int): Boolean {
-        val range = pbSumRange(state, weights, literals)
-        val sumLo = range[0]
-        val sumHi = range[1]
+        val range = pbSumRange(state, coefficients, literals)
+        val sumLo = range.lo
+        val sumHi = range.hi
         val bnd = bound
         val alwaysHolds = when (op) {
             PbOp.LE -> sumHi <= bnd
@@ -45,15 +43,15 @@ internal class ReifiedPseudoBooleanPropagator(
             alwaysHolds,
             neverHolds,
             pinAntecedent = { pbFalseFormAntecedents(state, literals, excludeVar = auxBoolVar, extraLit = Lit.NONE) },
-            propagateTrue = { a -> propagatePbBounds(state, weights, literals, op, bnd, extraLit = a) },
+            propagateTrue = { a -> propagatePbBounds(state, coefficients, literals, op, bnd, extraLit = a) },
             propagateFalse = { a ->
                 when (val falseForm = falseForm(op, bnd)) {
                     null -> false
 
                     is FalseForm.Inequality ->
-                        propagatePbBounds(state, weights, literals, falseForm.op, falseForm.bound, extraLit = a)
+                        propagatePbBounds(state, coefficients, literals, falseForm.op, falseForm.bound, extraLit = a)
 
-                    FalseForm.NotEqual -> propagatePbNotEqual(state, weights, literals, bnd, extraLit = a)
+                    FalseForm.NotEqual -> propagatePbNotEqual(state, range.lo, range.hi, extraLit = a)
                 }
             },
         )
@@ -73,22 +71,18 @@ internal class ReifiedPseudoBooleanPropagator(
 
     private fun propagatePbNotEqual(
         state: PropagationState,
-        weights: LongArray,
-        literals: IntArray,
-        bound: Long,
-        extraLit: Int = Lit.NONE,
+        sumLo: Long,
+        sumHi: Long,
+        extraLit: Int,
     ): Boolean {
-        val r = pbLitRanges(state, weights, literals)
-        val sumLo = r.sumLo
-        val sumHi = r.sumHi
         if (sumLo == bound && sumHi == bound) return false
         for (i in literals.indices) {
-            val w = weights[i]
+            val w = coefficients.at(i)
             if (w == 0L) continue
             val v = Lit.variable(literals[i])
             if (state.boolValues[v] != null) continue
-            val otherLo = sumLo - r.litLo[i]
-            val otherHi = sumHi - r.litHi[i]
+            val otherLo = sumLo - minOf(0L, w)
+            val otherHi = sumHi - maxOf(0L, w)
             val trueOk = !(otherLo + w == bound && otherHi + w == bound)
             val falseOk = !(otherLo == bound && otherHi == bound)
             if (!trueOk && !falseOk) return false

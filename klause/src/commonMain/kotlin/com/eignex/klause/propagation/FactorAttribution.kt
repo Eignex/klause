@@ -5,6 +5,7 @@ import com.eignex.klause.factor.arithmetic.ReifiedLinearPropagator
 import com.eignex.klause.factor.arithmetic.WideLinearPropagator
 import com.eignex.klause.factor.arithmetic.WideReifiedLinearPropagator
 import com.eignex.klause.factor.bool.ClausePropagator
+import com.eignex.klause.factor.bool.IndexedPseudoBooleanPropagator
 import com.eignex.klause.factor.bool.PseudoBooleanPropagator
 import com.eignex.klause.factor.global.AffineDistinctPropagator
 import com.eignex.klause.factor.global.AllDifferentPropagator
@@ -19,7 +20,7 @@ internal enum class FactorFamily { Clause, Pb, Linear, Table, Mdd, Distinct, Sch
 
 internal fun Propagator.propagationFamily(): FactorFamily = when (this) {
     is ClausePropagator -> FactorFamily.Clause
-    is PseudoBooleanPropagator, is LearnedExactPbPropagator -> FactorFamily.Pb
+    IndexedPseudoBooleanPropagator, is PseudoBooleanPropagator, is LearnedExactPbPropagator -> FactorFamily.Pb
     is LinearPropagator, is ReifiedLinearPropagator, is WideLinearPropagator,
     is WideReifiedLinearPropagator, -> FactorFamily.Linear
     is TablePropagator -> FactorFamily.Table

@@ -19,7 +19,7 @@ internal fun runRootPropagation(
     if (meter != null && projection.isNativeSatEligible && !meter.admitsNativeConstruction(problem, cancellation)) {
         return null
     }
-    val state = PropagationState(projection, assumptions, nativeSat = true)
+    val state = PropagationState.root(projection, assumptions)
     if (meter == null) {
         return collectRootPropagation(assumptions, state, cancellation, skipExpensiveBake)
     }

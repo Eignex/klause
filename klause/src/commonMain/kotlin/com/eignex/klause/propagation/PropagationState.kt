@@ -54,6 +54,7 @@ class PropagationState private constructor(
     // Ignored on problems with integer variables: order-literal atoms have no PB reason.
     internal val pbLearning: Boolean = false,
     prepared: PropagationBuffers?,
+    oneShotRoot: Boolean = false,
 ) {
     constructor(
         projection: PropagationProblem,
@@ -451,7 +452,7 @@ class PropagationState private constructor(
 
     // The native SAT lane does not use CP propagators or occurrence indices. Keep their tables
     // deferred so a clause-only state does not retain both representations of every factor.
-    internal val baseFactors: Array<out Propagator> by lazy(LazyThreadSafetyMode.NONE) { projection.propagators }
+    internal val baseFactors: Array<out Propagator> by lazy(LazyThreadSafetyMode.NONE) { projection.enginePropagators }
     internal val baseFactorCount: Int = problem.factors.size
 
     private val nonBoolWatcherOcc: Array<IntArray> by lazy(LazyThreadSafetyMode.NONE) {
@@ -682,12 +683,18 @@ class PropagationState private constructor(
     init {
         // The native lane uses arena watches and skips general base-factor registration.
         if (prepared == null && nativeEngine == null) {
-            for (fid in 0 until problem.numFactors) registerFactor(fid, projection.propagators[fid], preparation = true)
-            reserveWatchPositions()
+            for (fid in 0 until problem.numFactors) {
+                registerFactor(fid, projection.enginePropagators[fid], preparation = true)
+            }
+            // A one-shot fixpoint only needs the watch index when a base factor registers a watch.
+            if (!oneShotRoot || initializedWatches != null) reserveWatchPositions()
         }
     }
 
     internal companion object {
+        fun root(projection: PropagationProblem, assumptions: Assumptions): PropagationState =
+            PropagationState(projection, assumptions, nativeSat = true, prepared = null, oneShotRoot = true)
+
         fun preparation(projection: PropagationProblem, pbLearning: Boolean): Iterator<PropagationState?> = sequence {
             var buffers: PropagationBuffers? = null
             for (next in PropagationBuffers.preparation(projection)) {
@@ -697,8 +704,8 @@ class PropagationState private constructor(
             val state = PropagationState(projection, Assumptions.None, false, false, pbLearning, checkNotNull(buffers))
             yield(null)
             var visits = 0
-            for (fid in projection.propagators.indices) {
-                val propagator = projection.propagators[fid]
+            for (fid in projection.enginePropagators.indices) {
+                val propagator = projection.enginePropagators[fid]
                 val watchers = propagator.initialBoolWatchers
                 if (watchers != null) {
                     val blockers = propagator.initialBoolWatcherBlockers
@@ -1233,9 +1240,10 @@ class PropagationState private constructor(
             for (i in 0 until list.size) propEnq(list[i])
         }
         // The literal opposing the pin just became false; the var is assigned, so read the packed bit unboxed.
+        val index = initializedWatches ?: return
         val falseLit = Lit.make(v, !boolValueBits.get(v))
-        val watchers = watches.byLit[falseLit]
-        val blockers = watches.blockersByLit[falseLit]
+        val watchers = index.byLit[falseLit]
+        val blockers = index.blockersByLit[falseLit]
         work += watchers.size
         for (i in 0 until watchers.size) {
             // A true blocker means the factor is satisfied: skip the wake and the clause dereference.

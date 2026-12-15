@@ -34,9 +34,9 @@ internal fun ReifiedPseudoBooleanPropagator.loadArithmeticReason(
     budget: ArithmeticLearningBudget,
 ): Boolean {
     budget.spend(bytes = literals.size.toLong() * 48 + 80)
-    val exact = Array(weights.size) {
+    val exact = Array(coefficients.size) {
         budget.spend()
-        bigIntOf(weights[it])
+        bigIntOf(coefficients.at(it))
     }
     return PbArithmeticSource(exact, literals, bigIntOf(bound), op, auxBoolVar).load(target, forced, state, budget)
 }

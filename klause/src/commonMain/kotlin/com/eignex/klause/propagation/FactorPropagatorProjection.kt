@@ -147,10 +147,13 @@ internal fun Factor.buildPropagatorProjection(preparation: FactorProjectionPrepa
         is Power.Coordinate.Real -> NoPropagator
     }
 
-    is PseudoBoolean -> if (permitsLongPseudoBoolean(constants)) {
-        PseudoBooleanPropagator(boolVars, intVars, weights, literals, op, bound)
-    } else {
-        ExactPseudoBooleanPropagator(constants, literals, op)
+    is PseudoBoolean -> {
+        val words = integerConstants?.takeIf(::permitsLongPseudoBoolean)
+        when {
+            words == null -> ExactPseudoBooleanPropagator(constants, literals, op)
+            preparation != null -> IndexedPseudoBooleanPropagator
+            else -> PseudoBooleanPropagator(words.coefficients, literals, op, words.bound)
+        }
     }
 
     is RealAbs -> NoPropagator
@@ -167,10 +170,13 @@ internal fun Factor.buildPropagatorProjection(preparation: FactorProjectionPrepa
 
     is ReifiedLinear -> propagationView()
 
-    is ReifiedPseudoBoolean -> if (permitsLongPseudoBoolean(constants)) {
-        ReifiedPseudoBooleanPropagator(auxBoolVar, weights, literals, op, bound, boolVars, intVars)
-    } else {
-        ExactPseudoBooleanPropagator(constants, literals, op, auxBoolVar)
+    is ReifiedPseudoBoolean -> {
+        val words = integerConstants?.takeIf(::permitsLongPseudoBoolean)
+        if (words != null) {
+            ReifiedPseudoBooleanPropagator(auxBoolVar, words.coefficients, literals, op, words.bound)
+        } else {
+            ExactPseudoBooleanPropagator(constants, literals, op, auxBoolVar)
+        }
     }
 
     is ReifiedRealLinear -> NoPropagator

@@ -2,10 +2,9 @@ package com.eignex.klause.propagation
 
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.bool.ClausePropagator
-import com.eignex.klause.factor.bool.PseudoBooleanPropagator
+import com.eignex.klause.factor.bool.WatchedPseudoBooleanPropagator
 import com.eignex.klause.factor.litVars
 import com.eignex.klause.ir.Lit
-import com.eignex.klause.model.PbOp
 import com.eignex.klause.propagation.Propagator
 import com.eignex.klause.solver.search.LearnedKind
 import com.eignex.klause.solver.search.LearnedStage
@@ -99,7 +98,7 @@ internal fun PropagationState.addLearnedClause(
     return newFid
 }
 
-// Watches cover only the weighted covering set from PseudoBooleanPropagator.selectWatched.
+// Watches cover only the weighted covering set from WatchedPseudoBooleanPropagator.selectWatched.
 internal fun PropagationState.addLearnedPb(
     weights: LongArray,
     literals: IntArray,
@@ -108,14 +107,11 @@ internal fun PropagationState.addLearnedPb(
     permanent: Boolean = false,
 ): Int {
     learned.lifecycle.note(LearnedKind.Pb, LearnedStage.Constructed)
-    val prop = PseudoBooleanPropagator(
+    val prop = WatchedPseudoBooleanPropagator(
         literals.litVars(),
-        emptyIntArray(),
         weights.copyOf(),
         literals.copyOf(),
-        PbOp.GE,
         degree,
-        watched = true,
     )
     val newFid = totalFactorCount
     addGeneralLearnedRow(prop, 0, lbd, permanent, OWN_ORIGIN)
@@ -480,7 +476,7 @@ internal fun PropagationState.remapQueue(queue: IntArrayDeque, remap: IntArray, 
 }
 
 internal fun PropagationState.learnedKind(index: Int): LearnedKind = when (learned.store[index]) {
-    is PseudoBooleanPropagator, is LearnedExactPbPropagator -> LearnedKind.Pb
+    is WatchedPseudoBooleanPropagator, is LearnedExactPbPropagator -> LearnedKind.Pb
     is LearnedIntegerPropagator -> LearnedKind.Integer
     else -> LearnedKind.Clause
 }
