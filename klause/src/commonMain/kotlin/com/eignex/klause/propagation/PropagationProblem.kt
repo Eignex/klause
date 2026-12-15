@@ -15,8 +15,8 @@ import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.MutableIntObjectMap
 
 /**
- * Propagation-engine projection of an immutable `Problem`. It owns the propagator table and every
- * propagation wakeup index, keeping those engine allocations out of the model object.
+ * Propagation-engine projection of an immutable `Problem`. It owns the propagator table and shared
+ * occurrence indexes, keeping those engine allocations out of the model object.
  */
 class PropagationProblem private constructor(
     /** Immutable model data compiled by this projection. */
