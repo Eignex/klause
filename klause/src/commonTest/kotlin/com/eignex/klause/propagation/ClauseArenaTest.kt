@@ -23,7 +23,7 @@ class ClauseArenaTest {
 
     @Test
     fun `the arena should keep the first distinct watches of each clause`() {
-        val c0 = intArrayOf(Lit.make(0, true), Lit.make(1, false))
+        val c0 = intArrayOf(Lit.make(1, false), Lit.make(0, true))
         val c1 = intArrayOf(Lit.make(2, true))
         val c2 = intArrayOf(Lit.make(2, false), Lit.make(0, false), Lit.make(1, true))
         val arena = cnf(c0, c1, intArrayOf(c2[0]) + c2).clauseArena

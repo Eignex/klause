@@ -34,29 +34,36 @@ class Clause(literals: IntArray) :
     Factor,
     LinearRow {
 
-    // Structural rows borrow the canonical array. Search can still traverse first occurrences in source order.
-    private val canonical = distinctLiterals(literals.copyOf())
+    // A descending pair can serve both views without keeping a second literal array.
+    private val reversedPair = literals.size == 2 && literals[0] > literals[1]
+    private val rowLiterals = if (reversedPair) literals.copyOf() else distinctLiterals(literals.copyOf())
 
     /** Distinct literals in the order used to seed and traverse watches. */
-    val literals: IntArray = inSourceOrder(literals, canonical)
+    val literals: IntArray = if (reversedPair) rowLiterals else inSourceOrder(literals, rowLiterals)
 
-    internal val tautological: Boolean = hasComplementaryLiterals(canonical)
+    internal val tautological: Boolean = hasComplementaryLiterals(rowLiterals)
 
     init {
         require(literals.isNotEmpty()) { "Clause must have at least one literal" }
     }
 
-    override fun structuralKey(): StructuralKey = materializeKey(FactorKind.CLAUSE) { it.boolLits(canonical) }
+    override fun structuralKey(): StructuralKey = materializeKey(FactorKind.CLAUSE) { key ->
+        if (reversedPair) {
+            key.int(2)
+            key.boolLit(rowLiterals[1])
+            key.boolLit(rowLiterals[0])
+        } else {
+            key.boolLits(rowLiterals)
+        }
+    }
 
     override fun remapStructuralHash(mapping: VarRemap): Int = hashRemappedKey(FactorKind.CLAUSE, mapping) {
-        it.constInts(distinctLiterals(mapping.lits(canonical)))
+        it.constInts(distinctLiterals(mapping.lits(rowLiterals)))
     }
 
     override fun remap(mapping: VarRemap): Factor = Clause(mapping.lits(literals))
 
-    override val variables: VarList = BoolVars(
-        if (literals === canonical) canonical.sortedLitVars() else literals.litVars(),
-    )
+    override val variables: VarList = BoolVars(clauseVariables(this.literals, rowLiterals))
 
     // −1 unknown, 0 contains atom literals, 1 only Boolean variables. A pure-Boolean clause fires at the
     // current decision level, so dispatch can skip its level scan; atom literals may fire below it.
@@ -80,8 +87,8 @@ class Clause(literals: IntArray) :
     // The clause *is* its own exact linear row `Σ literals ≥ 1`, read by presolve with no allocation.
     override val relation: LinearOp get() = LinearOp.GE
     override val bound: Long get() = 1L
-    override val size: Int get() = canonical.size
-    override fun ref(k: Int): Int = Term.ofLit(canonical[k])
+    override val size: Int get() = rowLiterals.size
+    override fun ref(k: Int): Int = Term.ofLit(rowLiterals[if (reversedPair) 1 - k else k])
     override fun coeff(k: Int): Long = 1L
     override val isIntegerOnly: Boolean get() = false
 
@@ -97,6 +104,15 @@ class Clause(literals: IntArray) :
         get() = cachedForm ?: LinearForm.Conjunction(listOf(this)).also { cachedForm = it }
 
     private companion object {
+        fun clauseVariables(literals: IntArray, rowLiterals: IntArray): IntArray {
+            if (literals.size == 2) {
+                val first = Lit.variable(literals[0])
+                val second = Lit.variable(literals[1])
+                return if (first == second) intArrayOf(first) else intArrayOf(first, second)
+            }
+            return if (literals === rowLiterals) rowLiterals.sortedLitVars() else literals.litVars()
+        }
+
         fun inSourceOrder(source: IntArray, canonical: IntArray): IntArray {
             if (source.size == canonical.size) {
                 return if (source.contentEquals(canonical)) canonical else source.copyOf()

@@ -226,6 +226,7 @@ class FactorRemapTest {
         ),
         "Cardinality" to Cardinality(intArrayOf(pos(4), neg(1), pos(6)), 1, 2),
         "Clause" to Clause(intArrayOf(pos(4), neg(1), pos(6))),
+        "Binary Clause" to Clause(intArrayOf(pos(4), neg(1))),
         "Xor" to Xor(intArrayOf(pos(3), neg(5), pos(0)), 1),
         "PseudoBoolean" to PseudoBoolean(longArrayOf(2, 1, 3), intArrayOf(pos(4), neg(2), pos(7)), PbOp.LE, 2),
         "Regular" to Regular(
