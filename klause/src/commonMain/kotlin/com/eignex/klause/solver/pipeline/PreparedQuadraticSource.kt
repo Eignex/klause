@@ -5,6 +5,7 @@ import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.QuadraticSourceDefinition
 import com.eignex.klause.ir.QuadraticSourceProblem
 import com.eignex.klause.ir.SourceExponentialFunction
+import com.eignex.klause.ir.SourceFormat
 import com.eignex.klause.ir.SourceFunctionResult
 import com.eignex.klause.ir.Term
 import com.eignex.klause.lowering.lowerQuadraticSource
@@ -26,6 +27,10 @@ internal fun prepareNumericalQuadraticSource(
     fun interrupted(): SourceRouteSelection =
         SourceRouteSelection(request, SourceProblemRoute.NativeFormula(null), stop)
     val source = quadratic.linearized
+    val format = source.semantics.effective.format
+    if (!request.linearToleranceEnvelope && (format == SourceFormat.LP || format == SourceFormat.MPS) &&
+        quadratic.isAffineSource()
+    ) return prepareLinearSource(request, source, stop, onLpStats)
     val bands = quadratic.working.numericalSourceBands(source, stop) ?: return interrupted()
     val lowered = lowerQuadraticSource(quadratic, bands, request.source.settings, stop) ?: return interrupted()
     val functionResults = quadratic.functionResults + quadratic.functions.map { function ->
@@ -73,5 +78,9 @@ internal fun prepareNumericalQuadraticSource(
     if (hasRealLogic && route is SourceProblemRoute.Finite &&
         !view.model.finiteRowsSupported(exactIntegerRows = true)
     ) return unsupportedRows()
-    return SourceRouteSelection(request, prepared.bind(route), stop, prepared)
+    return SourceRouteSelection(request, prepared.bind(route, request.source.originalSource), stop, prepared)
 }
+
+private fun QuadraticSourceProblem.isAffineSource(): Boolean = linearized === working &&
+    linearized.variableValues.size == originalColumnCount && definitions.isEmpty() && hardRows.isEmpty() &&
+    functions.isEmpty() && functionResults.isEmpty() && linearized.extensions.none { it is LinearSourceExtension.Logical }

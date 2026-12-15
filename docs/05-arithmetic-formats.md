@@ -121,6 +121,8 @@ binary domain. A semi-range declaration considers both its inactive band and
 its active interval. The union must admit exactly one value.
 A base of one gives a constant power with the exponent's domain restrictions.
 Numerical constant objective expressions contribute to the objective offset.
+An affine MIP source with no remaining graph definitions or domain predicates
+uses the ordinary linear source pipeline.
 
 ## Reading MPS files
 

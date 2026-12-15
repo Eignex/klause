@@ -52,7 +52,7 @@ class MpsModeTest {
         }
 
         val output = captureStdout {
-            assertEquals(0, runCli(arrayOf("-p", "1", "--param", "node-limit=1000", source.absolutePath)))
+            assertEquals(0, runCli(arrayOf("-p", "1", "--param", "node-limit=100", source.absolutePath)))
         }
 
         assertTrue("s OPTIMUM FOUND" in output.lines(), output)

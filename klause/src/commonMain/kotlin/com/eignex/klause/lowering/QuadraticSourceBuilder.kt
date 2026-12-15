@@ -24,7 +24,8 @@ internal class QuadraticSourceBuilder(private val source: LinearSourceProblem) {
 
     fun column(name: String): Int? = indices[name]
 
-    fun singletonDeclarations(stop: ExecutionControl): SingletonSourceDeclarations = SingletonSourceDeclarations(source, stop)
+    fun singletonDeclarations(stop: ExecutionControl): SingletonSourceDeclarations =
+        SingletonSourceDeclarations(source, stop)
 
     fun product(left: Int, right: Int): Int {
         val pair = minOf(left, right) to maxOf(left, right)

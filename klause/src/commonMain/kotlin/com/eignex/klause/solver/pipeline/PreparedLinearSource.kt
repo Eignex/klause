@@ -16,6 +16,7 @@ import com.eignex.klause.ir.QuadraticSourceProblem
 import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceAnalyticFunction
 import com.eignex.klause.ir.SourceFormat
+import com.eignex.klause.ir.SourceSemanticsOwner
 import com.eignex.klause.ir.Term
 import com.eignex.klause.lowering.LinearSourceView
 import com.eignex.klause.lowering.lowerLinearSource
@@ -170,7 +171,7 @@ internal fun prepareLinearSource(
         routePureRealToTheory = openExtensions, numericalLp = numerical && !prepared.acceptedModelExact,
         routeLinearToTheory = openExtensions)
     if (stop()) return interrupted()
-    return SourceRouteSelection(request, prepared.bind(route), stop, prepared)
+    return SourceRouteSelection(request, prepared.bind(route, request.source.originalSource), stop, prepared)
 }
 
 internal val LinearSourceProblem.hasTypedIntegerRows: Boolean
@@ -193,10 +194,10 @@ internal fun LinearSourceView.retainOriginalSource(
     )
 }
 
-internal fun PreparedLinearSource.bind(route: SourceProblemRoute): SourceProblemRoute {
+internal fun PreparedLinearSource.bind(route: SourceProblemRoute, identity: SourceSemanticsOwner): SourceProblemRoute {
     fun bound(plan: PreparedSourcePlan): PreparedSourcePlan =
         plan.withLinearSource(view.source, view.sourceIntegerCoordinates, view.sourceRealCoordinates, objective,
-            identity = quadratic ?: view.source)
+            identity = identity)
     return when (route) {
         is SourceProblemRoute.Finite -> route.copy(preparedPlan = bound(route.preparedPlan))
 
