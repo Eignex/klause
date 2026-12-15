@@ -161,7 +161,9 @@ Small ground tables allocate survivor storage on the first rejected tuple,
 copying the retained prefix once; unchanged tables keep their tuple payload.
 Redundancy and subsumption use indexes maintained across rounds. Duplicate removal and index
 retraction identify stable factor occurrences, so repeated references to one immutable
-factor retain one representative. Clique-implied subsumption admits
+factor retain one representative. Source subsumption charges a clause's entry per factor.
+Its scan meters literal visits and charges the full structural key on shallow collisions.
+Clique-implied subsumption admits
 only unconditional positive Boolean knapsacks and derives activity bounds from
 retained clauses/cardinalities, so a dropped row cannot justify its own removal.
 Strict-subset domination uses checked arithmetic for extra activity and scaled

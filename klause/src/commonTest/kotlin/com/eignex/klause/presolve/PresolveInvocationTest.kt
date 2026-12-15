@@ -786,6 +786,21 @@ class PresolveInvocationTest {
     }
 
     @Test
+    fun `source subsumption can drop a duplicate beside a long clause under a small allowance`() {
+        val longClause = Clause(IntArray(256) { 2 * (it + 2) })
+        val clause = Clause(intArrayOf(0, 2))
+        val problem = Problem(258, 0, emptyArray(), listOf(longClause, clause, clause))
+        val budget = PresolveBudget(4_000L)
+
+        val result = Presolver.runSource(
+            problem, PresolveConfig.parse("off,+subsume"), PresolveContext(presolveBudget = budget),
+            budget.orSpent(ExecutionControl.Never),
+        )
+
+        assertContentEquals(arrayOf(longClause, clause), result.problem.factors)
+    }
+
+    @Test
     fun `source reductions should report factor and occurrence yield from their delta`() {
         val budget = PresolveBudget(Long.MAX_VALUE)
         val problem = Problem(

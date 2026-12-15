@@ -52,6 +52,7 @@ class PresolveBudget(
     private var cachedNativeRootEntries = FactorEntries(0L, 0L)
     internal var entryBooleanPins = IntHashSet()
         private set
+    internal val entryClauseOccurrences: Long get() = cachedFactorEntries.clauseOccurrences
 
     /** Invocation observations in completion order, including nested construction stages. */
     val invocations: List<PresolveInvocationStats> get() = observations.toList()
@@ -279,15 +280,18 @@ class PresolveBudget(
     }
 }
 
-private class FactorEntries(val units: Long, val nativeWatches: Long)
+internal class FactorEntries(val units: Long, val nativeWatches: Long, val clauseOccurrences: Long = 0L)
 
-private fun measureFactorEntries(factors: Array<Factor>, booleanPins: IntHashSet? = null): FactorEntries {
+internal fun measureFactorEntries(factors: Array<Factor>, booleanPins: IntHashSet? = null): FactorEntries {
     var units = factors.size.toLong()
+    var clauseOccurrences = 0L
     var watchPostings = 0L
     var allClauses = true
     for (factor in factors) {
-        units += factor.structuralKeyWeight
+        val weight = factor.structuralKeyWeight
+        units += weight
         if (factor is Clause) {
+            clauseOccurrences += weight
             if (factor.literals.size == 1) booleanPins?.add(Lit.variable(factor.literals[0]))
             else watchPostings += 2L
         } else {
@@ -295,7 +299,7 @@ private fun measureFactorEntries(factors: Array<Factor>, booleanPins: IntHashSet
         }
     }
     // The native constructor reserves both postings for each non-unit clause before entering BCP.
-    return FactorEntries(units, if (allClauses) watchPostings else 0L)
+    return FactorEntries(units, if (allClauses) watchPostings else 0L, clauseOccurrences)
 }
 
 private class PresolveRootWorkMeter(val budget: PresolveBudget) : RootWorkMeter {
