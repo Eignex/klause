@@ -2014,6 +2014,7 @@ internal class LpEngine(
                     await(openLeafInteriorPoint(
                         interior, leafSample(session, DoubleArray(problem.numRealVars)), toleranceCheck,
                         params.cancellation, solveContext, pricingOptions, params.lpPlan.componentSplit, sink.lp,
+                        onSetupWork = ::noteNodeOverhead,
                     ))
                 } else null
                 if (point == null) LeafRealResult(LpVerdict.INDETERMINATE, emptyDoubleArray())

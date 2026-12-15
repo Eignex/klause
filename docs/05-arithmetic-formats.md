@@ -210,9 +210,9 @@ the configured tolerance. Witness checks evaluate the hard definitions from
 the reported variables and check the original rows and objective. Complementarity chooses
 an active variable bound with the corresponding body sign or a zero body.
 It uses the declaration tolerance at an endpoint and checks the body in its
-own units. At a fixed discrete leaf, a refused float point can trigger an
-interior query over the declaration and row bands with the same complementarity
-guards and hard graph links. The original source check qualifies the proposal.
+own units. For absolute-tolerance satisfaction, a refused float point at a fixed discrete
+leaf can trigger an interior query over the declaration and row bands with the
+same complementarity guards and hard graph links. The original source check qualifies the proposal.
 Logical rows use reified comparisons and Boolean clauses. Logical truth
 uses the original operands without feasibility slack. Counting and numeric
 conditionals use hard selection links. A conditional or short-circuited quotient
