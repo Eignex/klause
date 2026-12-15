@@ -2,6 +2,7 @@ package com.eignex.klause.propagation
 
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.solver.AssignmentCheckCapability
+import com.eignex.klause.solver.FactorExecutionCapabilities
 import com.eignex.klause.solver.PropagationCapability
 import com.eignex.klause.solver.defaultExecutionCapabilities
 
@@ -61,8 +62,9 @@ object BuiltInPropagationProjectionProvider : PropagationProjectionProvider {
         }
     }
 
-    override fun select(factor: Factor): PropagationProjection? {
-        val capabilities = factor.defaultExecutionCapabilities()
+    override fun select(factor: Factor): PropagationProjection? = select(factor.defaultExecutionCapabilities())
+
+    internal fun select(capabilities: FactorExecutionCapabilities): PropagationProjection? {
         if (capabilities.propagation == PropagationCapability.UNSUPPORTED) return null
         return PropagationProjection(
             capabilities.propagation, capabilities.propagationCheck, capabilities.inertReason,

@@ -1,12 +1,14 @@
 package com.eignex.klause.solver
 
 import com.eignex.klause.factor.objective.ObjectiveBoundFactor
+import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.RetainedFactors
 import com.eignex.klause.ir.SourceBoolId
 import com.eignex.klause.ir.SourceIntId
 import com.eignex.klause.ir.VarRemap
+import com.eignex.klause.localsearch.BuiltInScoringProjectionProvider
 import com.eignex.klause.localsearch.Invariant
 import com.eignex.klause.localsearch.ScoringProjection
 import com.eignex.klause.lp.BuiltInRelaxationProjectionProvider
@@ -39,12 +41,18 @@ class PreparedFactorProjections internal constructor(
     val problem: Problem,
     /** Selectors retained for a later source rewrite. */
     val providers: FactorProjectionProviders,
-    private val propagation: Array<PropagationProjection?> =
-        Array(problem.numFactors) { providers.propagation.select(problem.factors[it]) },
-    private val scoring: Array<ScoringProjection?> =
-        Array(problem.numFactors) { providers.scoring.select(problem.factors[it]) },
-    private val relaxation: Array<RelaxationProjection?> =
-        Array(problem.numFactors) { providers.relaxation.select(problem.factors[it]) },
+    private val propagation: Array<PropagationProjection?> = problem.captureRole(
+        providers.propagation === BuiltInPropagationProjectionProvider,
+        providers.propagation::select, BuiltInPropagationProjectionProvider::select,
+    ),
+    private val scoring: Array<ScoringProjection?> = problem.captureRole(
+        providers.scoring === BuiltInScoringProjectionProvider,
+        providers.scoring::select, BuiltInScoringProjectionProvider::select,
+    ),
+    private val relaxation: Array<RelaxationProjection?> = problem.captureRole(
+        providers.relaxation === BuiltInRelaxationProjectionProvider,
+        providers.relaxation::select, BuiltInRelaxationProjectionProvider::select,
+    ),
     private val encoders: Map<EncodingTarget, Array<Encoder>> = providers.encodingTargets.associateWith { target ->
         Array(problem.numFactors) { providers.encoder.select(problem.factors[it], target) }
     },
@@ -84,15 +92,23 @@ class PreparedFactorProjections internal constructor(
             cancellation, completeFiniteConditions, onDecline, onFailure)
     }
 
-    private val declarations = Array(problem.numFactors) { id ->
-        FactorExecutionCapabilities(
-            propagation[id]?.capability ?: PropagationCapability.UNSUPPORTED,
-            propagation[id]?.assignmentCheck ?: AssignmentCheckCapability.UNSUPPORTED,
-            scoring[id]?.assignmentCheck ?: AssignmentCheckCapability.UNSUPPORTED,
-            scoring[id]?.capability ?: ScoringCapability.UNSUPPORTED,
-            relaxation[id]?.capability ?: RelaxationCapability.NONE,
-            propagation[id]?.inertReason ?: scoring[id]?.inertReason,
-        )
+    private val declarations = run {
+        val shared = if (providers.usesBuiltInRoleProviders) {
+            HashMap<FactorExecutionCapabilities, FactorExecutionCapabilities>()
+        } else {
+            null
+        }
+        Array(problem.numFactors) { id ->
+            val capabilities = FactorExecutionCapabilities(
+                propagation[id]?.capability ?: PropagationCapability.UNSUPPORTED,
+                propagation[id]?.assignmentCheck ?: AssignmentCheckCapability.UNSUPPORTED,
+                scoring[id]?.assignmentCheck ?: AssignmentCheckCapability.UNSUPPORTED,
+                scoring[id]?.capability ?: ScoringCapability.UNSUPPORTED,
+                relaxation[id]?.capability ?: RelaxationCapability.NONE,
+                propagation[id]?.inertReason ?: scoring[id]?.inertReason,
+            )
+            shared?.getOrPut(capabilities) { capabilities } ?: capabilities
+        }
     }
 
     internal val nativePropagation: Boolean = propagation.all { it?.builtIn == true }
@@ -252,6 +268,19 @@ class PreparedFactorProjections internal constructor(
 
     internal fun emitRelaxation(factorId: Int, builder: RelaxationBuilder, linear: LinearLpProjection?) {
         relaxation[factorId]?.emit(problem.factors[factorId], builder, linear)
+    }
+}
+
+private inline fun <reified T> Problem.captureRole(
+    builtIn: Boolean,
+    selectFactor: (Factor) -> T?,
+    selectCapabilities: (FactorExecutionCapabilities) -> T?,
+): Array<T?> {
+    if (!builtIn) return Array(numFactors) { selectFactor(factors[it]) }
+    val selected = HashMap<FactorExecutionCapabilities, T?>()
+    return Array(numFactors) {
+        val capabilities = factors[it].defaultExecutionCapabilities()
+        selected.getOrPut(capabilities) { selectCapabilities(capabilities) }
     }
 }
 
