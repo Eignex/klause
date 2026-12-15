@@ -34,7 +34,7 @@ class NativeCiTest(private val scenario: Scenario) {
                 printf '%s' '${scenario.httpStatus}'
                 exit ${scenario.probeExit}
             """.trimIndent()).toFile().setExecutable(true)
-            val process = ProcessBuilder("bash", script.toString())
+            val process = ProcessBuilder("bash", script.toString(), ":klause:linuxX64Test")
                 .directory(directory.toFile())
                 .redirectErrorStream(true)
                 .apply {

@@ -4,6 +4,9 @@ plugins {
 
 eignexBuild { jvmToolchain.set(25) }
 
+// The JVM test job passes -Plint=false because the lint job owns detekt and KDoc checks.
+eignexLint { enabled.set(providers.gradleProperty("lint").map(String::toBoolean).orElse(true)) }
+
 // Build identity, mirrored by the MiniZinc solver configuration checked below. These feed the
 // generated BuildInfo that `--version` reports.
 val cliAppName = "Klause"
