@@ -321,7 +321,8 @@ class PropagationState private constructor(
     @Suppress("DoubleMutabilityForCollection") // lazily allocated on conflict
     internal var conflictLevels: IntArray? = null
 
-    private val boolReasons = prepared?.boolReason ?: if (compactRootBools) null else IntArray(problem.numBoolVars) { -1 }
+    private val boolReasons = prepared?.boolReason
+        ?: if (compactRootBools) null else IntArray(problem.numBoolVars) { -1 }
     private val rootBoolReasons = if (compactRootBools) RootBoolReasons(problem.numBoolVars) else null
 
     /** Factor that most recently forced each bool, `-1` for a decision or assumption. */
