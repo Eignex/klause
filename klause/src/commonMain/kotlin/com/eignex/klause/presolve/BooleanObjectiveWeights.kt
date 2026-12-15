@@ -4,14 +4,28 @@ import com.eignex.klause.solver.objective.LinearObjective
 
 internal fun booleanObjectiveWeights(objective: LinearObjective): Map<Int, Long> {
     val weights = objective.boolWeightValues
-    val count = weights.count { it != 0L }
+    var count = 0
+    var hasPositiveWeight = false
+    for (weight in weights) {
+        if (weight != 0L) count++
+        if (weight > 0L) hasPositiveWeight = true
+    }
     if (count == 0) return emptyMap()
     val variables = IntArray(count)
     var index = 0
     for (variable in weights.indices) {
         if (weights[variable] != 0L) variables[index++] = variable
     }
-    return BooleanObjectiveWeights(weights, variables) { it }
+    return BooleanObjectiveWeights(weights, variables, hasPositiveWeight) { it }
+}
+
+internal fun Map<Int, Long>.hasPositiveBooleanWeight(visit: () -> Boolean): Boolean {
+    if (this is BooleanObjectiveWeights<*>) return visit() && hasPositiveWeight
+    for (weight in values) {
+        if (!visit()) return false
+        if (weight > 0L) return true
+    }
+    return false
 }
 
 private fun interface BoxWeight<out V> {
@@ -23,6 +37,7 @@ private fun interface BoxWeight<out V> {
 private class BooleanObjectiveWeights<V : Any>(
     private val weights: LongArray,
     private val variables: IntArray,
+    val hasPositiveWeight: Boolean,
     private val boxWeight: BoxWeight<V>,
 ) : AbstractMap<Int, V>() {
 

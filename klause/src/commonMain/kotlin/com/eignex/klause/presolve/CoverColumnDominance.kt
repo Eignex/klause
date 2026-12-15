@@ -67,15 +67,7 @@ internal object CoverColumnDominance {
         work: Work,
         occurrenceIndex: (() -> PresolveOccurrenceIndex?)?,
     ): List<Factor> {
-        var hasPositiveCost = false
-        for (cost in costs.values) {
-            if (!work.visit()) return emptyList()
-            if (cost > 0L) {
-                hasPositiveCost = true
-                break
-            }
-        }
-        if (!hasPositiveCost) return emptyList()
+        if (!costs.hasPositiveBooleanWeight(work::visit)) return emptyList()
         val occurrences = if (occurrenceIndex == null) {
             null
         } else {
