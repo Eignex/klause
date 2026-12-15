@@ -721,11 +721,14 @@ mathematical equality or disequality.
 ### Ground arrays
 
 After ground function exposure, arrays lower through read-over-write constraints,
-index congruence and reified extensional equality. Each compared array pair carries
-an index witnessing disequality; positive equality makes its reads agree. Closure
-propagates store indexes, source reads and introduced witnesses across store,
-conditional and equality links between arrays. Reads of base arrays enforce
-index congruence, which pointwise store and conditional equations preserve. The
+index congruence and reified extensional equality. A reified comparison carries a
+disequality witness that follows one index path through nested arrays to distinct
+scalar values. Positive equality, index congruence, stores and conditionals emit
+guarded read agreements. A guarded agreement on nested values carries the same
+guard to their reads without introducing a disequality witness. Closure propagates
+store indexes, source reads and witness indexes across store, conditional and
+agreement links between arrays. Reads of base arrays enforce index congruence,
+which pointwise store and conditional equations preserve. The
 encoding does not enumerate a bitvector address space or assume that a free sort
 is infinite. Scalar indexes and elements retain their source sorts and open bounds.
 
