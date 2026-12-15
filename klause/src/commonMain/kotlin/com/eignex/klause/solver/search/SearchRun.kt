@@ -56,9 +56,10 @@ class SearchRun internal constructor(
     internal var finishDecision: ((SearchContext) -> ComponentCheck)? = null
     internal var onChargedDecision: ((SearchDecision) -> Unit)? = null
     internal var onTraceFrame: ((Int, List<SearchDecision>) -> Int)? = null
-    internal var onTraceChild: ((Int, Int, String) -> Unit)? = null
+    internal var onTraceChild: ((Int, Int, Int, String) -> Unit)? = null
+    internal var traceOrder: List<SearchDecision>? = null
     private fun trace(frame: Frame, disposition: String) {
-        if (frame.traceId != 0) onTraceChild?.invoke(frame.traceId, frame.next, disposition)
+        if (frame.traceId != 0) onTraceChild?.invoke(frame.traceId, frame.level, frame.next, disposition)
     }
 
     internal fun tracedLeafPath(): String {
@@ -387,7 +388,9 @@ class SearchRun internal constructor(
                     }
                     val level = session.decisionLevel
                     val traceId = onTraceFrame?.invoke(level, alternatives.decisions) ?: 0
-                    frames += Frame(level, alternatives.decisions, traceId = traceId)
+                    val ordered = traceOrder ?: alternatives.decisions
+                    traceOrder = null
+                    frames += Frame(level, ordered, traceId = traceId)
                     when (advanceFrame()) {
                         Advance.Expanded -> Unit
                         Advance.Paused -> return SearchRunEvent.Paused

@@ -1,5 +1,6 @@
 package com.eignex.klause.backtrack
 
+import com.eignex.klause.backtrack.lp.FiniteRestartedSibling
 import com.eignex.klause.backtrack.lp.LpHints
 import com.eignex.klause.backtrack.lp.lbTreeSearch
 import com.eignex.klause.backtrack.lp.lpBranchPick
@@ -538,29 +539,38 @@ internal class ResumableMinimize(
     private var traceFrameId = 0
     private var traceGrant = 0
     private var traceRestart = 0
+    private var ordinarySplitOffer: List<SearchDecision>? = null
+    private val restartSibling by lazy(LazyThreadSafetyMode.NONE) {
+        FiniteRestartedSibling(params.lpDirectionalAdvice, ::payRestartSibling, ::splitTrace)
+    }
+
+    private fun payRestartSibling(work: Long): Boolean {
+        if (lpEngine.lpWorkAllowanceSpent(work) || params.cancellation()) return false
+        lpEngine.noteNodeOverhead(work)
+        return !params.cancellation()
+    }
 
     private fun splitTrace(receipt: String) {
         params.onEvent?.invoke(SearchEvent.OrdinarySplitTrace(receipt))
     }
 
     private fun traceSplit(depth: Int, alternatives: List<SearchDecision>): Int {
-        if (alternatives.size != 2 || traceFrameId >= 4096) return 0
-        val lower = (alternatives[0] as? SearchDecision.IntAtMost ?: alternatives[1] as? SearchDecision.IntAtMost)
-            ?: return 0
-        val upper = (alternatives[0] as? SearchDecision.IntAtLeast ?: alternatives[1] as? SearchDecision.IntAtLeast)
-            ?: return 0
-        if (lower.variable != upper.variable || lower.upper == Long.MAX_VALUE || lower.upper + 1 != upper.lower) {
-            return 0
-        }
-        val point = lpHints?.tracePoint(lower.variable) ?: return 0
-        if (!point.isFinite() || point <= lower.upper.toDouble() || point >= upper.lower.toDouble()) return 0
+        if (traceFrameId >= 4096) return 0
+        val split = FiniteRestartedSibling.Split.of(alternatives) ?: return 0
+        val point = lpHints?.tracePoint(split.variable) ?: return 0
+        if (!split.contains(point)) return 0
         val id = ++traceFrameId
         val cutoff = minOf(observedExternalCutoff ?: Double.POSITIVE_INFINITY, bestObj)
-        val order = if (alternatives[0] === lower) "lower" else "upper"
         val path = searchSession.decisionPrefix(0).hashCode()
         val work = slice.spent()
-        splitTrace("open id=$id grant=$traceGrant restart=$traceRestart depth=$depth x=${lower.variable} " +
-            "floor=${lower.upper} first=$order point=$point cutoff=$cutoff path=$path work=$work")
+        val ordered = if (ordinarySplitOffer === alternatives) {
+            restartSibling.opened(id, depth, split, cutoff, traceRestart, work, alternatives)
+        } else alternatives
+        run.traceOrder = ordered.takeUnless { it === alternatives }
+        val lowerFirst = split.lowerFirst == (ordered === alternatives)
+        val side = if (lowerFirst) "lower" else "upper"
+        splitTrace("open id=$id grant=$traceGrant restart=$traceRestart depth=$depth x=${split.variable} " +
+            "floor=${split.floor} first=$side point=$point cutoff=$cutoff path=$path work=$work")
         return id
     }
     private var rootExhausted: UnsatCore? = null
@@ -780,9 +790,11 @@ internal class ResumableMinimize(
             it.onChargedDecision = lpHints?.chargedDecisionReceipt(params.cancellation)
             if (traceOrdinarySplits) {
                 it.onTraceFrame = ::traceSplit
-                it.onTraceChild = { id, child, disposition ->
+                it.onTraceChild = { id, depth, child, disposition ->
+                    val work = slice.spent()
+                    restartSibling.child(id, depth, child, disposition, work)
                     splitTrace("$disposition id=$id child=$child grant=$traceGrant restart=$traceRestart " +
-                        "work=${slice.spent()}")
+                        "work=$work")
                 }
             }
         }
@@ -1367,6 +1379,7 @@ internal class ResumableMinimize(
         }
         if (incumbents.offer(sample, score) !is Publication.Installed) return null
         if (traceOrdinarySplits) {
+            restartSibling.witness()
             val ancestry = if (fromSearchLeaf) run.tracedLeafPath() else ""
             splitTrace("installed objective=${score.display} leaf=$fromSearchLeaf grant=$traceGrant " +
                 "restart=$traceRestart ancestry=$ancestry")
@@ -1816,6 +1829,7 @@ internal class ResumableMinimize(
         private var sourceValueObserved = false
 
         override fun onBranch(variable: VarRef) {
+            ordinarySplitOffer = null
             sourcePreference = null
             sourceDecision = null
             lpHints?.branch(variable)
@@ -1864,6 +1878,8 @@ internal class ResumableMinimize(
             if (sourcePreference != null) {
                 val first = ordered.firstOrNull()
                 if (first === alternatives.firstOrNull()) sourceDecision = first
+            } else if (traceOrdinarySplits && ordered === alternatives) {
+                ordinarySplitOffer = ordered
             }
             return ordered
         }
