@@ -233,8 +233,16 @@ internal fun executeNativeSource(
                         if (publication.accept(candidate, stop)) null else publication.reason
                     }
                 }
-                SourceExecutionResult.TranscendentalOptimization(invocation,
-                    optimizeTranscendental(native.request, params, engine, callbacks.onLinearIncumbent, validate))
+                val result = optimizeTranscendental(
+                    native.request, params, engine, callbacks.onLinearIncumbent, validate,
+                )
+                if (invocation.request.requiresQuadraticCompletion) {
+                    SourceExecutionResult.Quadratic(invocation, result.asQuadraticExecution(
+                        invocation.source.problem, requireNotNull(quadratic), sense,
+                    ))
+                } else {
+                    SourceExecutionResult.TranscendentalOptimization(invocation, result)
+                }
             } else {
                 SourceExecutionResult.Transcendental(invocation,
                     OpenTheoryPipeline.execute(native.request, params, engine, request.cores))

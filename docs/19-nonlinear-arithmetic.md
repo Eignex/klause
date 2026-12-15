@@ -788,11 +788,12 @@ Optimization uses one traversal worker. MIXED selects that arm automatically.
 
 Each accepted value sets a strict cutoff in the original objective direction.
 An exact symbolic cutoff retains its closed expression. The relaxation can
-expose required objective definitions and share applications whose arguments
-are fixed by required equalities. Polynomial completion can bind an algebraic
-cutoff argument by its defining polynomial and isolating interval. A required
-source condition can select a branch of a cutoff argument. Identical functions
-require different arguments for strict improvement. Exponential and logarithmic
+expose required objective definitions, including closed exact values, and share
+applications whose arguments are fixed by required equalities. Polynomial
+completion can bind an algebraic cutoff argument by its defining polynomial and
+isolating interval. A required source condition can select a branch of a cutoff
+argument. Identical functions require different arguments for strict improvement.
+Exponential and logarithmic
 comparisons also preserve the order of the arguments.
 Declared endpoints can propose additional
 incumbents, which undergo the complete original-source check.
@@ -803,6 +804,8 @@ composition keeps the same native factors and completes each candidate under the
 finite trail. The traversal and proof scope belong to one cutoff, while the
 worker, native meter and containing decision allowance span the descent. A paused
 traversal retains its current cutoff and incumbent.
+Optimization declines caller-supplied finite exchange hooks because exported
+deductions would outlive the cutoff under which they were proved.
 
 ### Results and proof authority
 
@@ -818,6 +821,14 @@ establish an attained optimum. The same refutation without a cutoff establishes
 infeasibility. An undecided improvement query leaves the latest accepted value
 as best-found. This descent publishes attained optima through cutoff refutation.
 Unattained limits and unboundedness require separate source evidence.
+
+Native factor sources with a symbolic `ExactRealEquality` use this descent for
+bound affine and quadratic objectives. An exact symbolic coordinate stays in the
+assignment even when its objective coefficient is zero. The quadratic result
+surface publishes rational and algebraic scores in the source direction and
+reports `Unknown(Unsupported)` for a proved symbolic optimum. For affine
+objectives, `SourceStrategy.optimizeOpen` carries checked symbolic scores through
+the open result surface.
 
 For positive rational `x` and a nonnegative integer `n`, the exact identity
 `exp(n*log(x)) = x^n` retains a rational coordinate. Repeated squaring charges the

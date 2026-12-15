@@ -16,7 +16,7 @@ data class QuadraticOptimizationExecution(
     val polynomialStats: PolynomialTheoryStats,
     /** Numerical proposal and certification work. */
     val numericalWork: Long,
-    /** Cumulative numerical plus polynomial native work. */
+    /** Cumulative native arithmetic work. */
     val nativeWork: Long,
     /** Mandatory arithmetic representation decline, when one stopped execution. */
     val resource: PolynomialTheoryResource? = null,

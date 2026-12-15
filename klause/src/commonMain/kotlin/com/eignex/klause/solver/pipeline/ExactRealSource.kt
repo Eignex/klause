@@ -14,7 +14,7 @@ private fun unavailable(): Nothing = throw ExactRealSourceUnavailable()
 
 internal fun prepareExactRealSource(request: SourceSetupRequest,
     stop: ExecutionControl): SourceProblemRoute.NativeFormula {
-    if (request.operation != ExecutionOperation.SATISFY) {
+    if (request.operation != ExecutionOperation.SATISFY && request.operation != ExecutionOperation.OPTIMIZE) {
         return SourceProblemRoute.NativeFormula(
             null,
             com.eignex.klause.solver.result.TerminationReason.Unsupported,

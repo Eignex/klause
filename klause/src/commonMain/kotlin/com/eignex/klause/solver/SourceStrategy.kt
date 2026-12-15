@@ -23,6 +23,7 @@ import com.eignex.klause.solver.pipeline.FiniteSolveOutcome
 import com.eignex.klause.solver.pipeline.FiniteSolveRequest
 import com.eignex.klause.solver.pipeline.FiniteSolveResult
 import com.eignex.klause.solver.pipeline.FiniteSolveVerdict
+import com.eignex.klause.solver.pipeline.NativeSourceExecution
 import com.eignex.klause.solver.pipeline.OpenTheoryAssignment
 import com.eignex.klause.solver.pipeline.OpenTheoryExecution
 import com.eignex.klause.solver.pipeline.OpenTheoryOptimum
@@ -182,8 +183,8 @@ class SourceStrategy internal constructor(
 
     /**
      * Optimize an exact quadratic source objective with an explicit engine and common execution controls. The
-     * finished incumbent's algebraic coordinates carry their nearest binary64 values when a bounded narrowing of
-     * their isolating intervals settles them.
+     * finished polynomial witness carries the nearest binary64 values for its algebraic coordinates when bounded
+     * narrowing of their isolating intervals settles them.
      */
     fun optimize(
         objective: QuadraticObjectiveSpec,
@@ -328,8 +329,8 @@ class SourceStrategy internal constructor(
     /**
      * Optimize an affine objective over supported integer declarations and exact continuous constraints.
      * The lossless shared bridge retains exact values, objective direction, bounds and attainment results.
-     * [optimizeOpen] retains the linear result surface; an unsupported polynomial encoding explicitly declines.
-     * The finished incumbent's algebraic coordinates are narrowed to their nearest binary64 values.
+     * The incumbent's score uses an algebraic scalar. [optimizeOpen] can report symbolic scores from function sources.
+     * Polynomial witnesses narrow their algebraic coordinates toward their nearest binary64 values.
      */
     fun optimize(
         objective: LinearObjective,
@@ -371,8 +372,8 @@ class SourceStrategy internal constructor(
     }
 
     /**
-     * Optimize a captured exact quadratic objective over the source's integer and real constraints. The finished
-     * incumbent's algebraic coordinates are narrowed to their nearest binary64 values.
+     * Optimize a captured exact quadratic objective over the source's integer and real constraints.
+     * Polynomial witnesses narrow their algebraic coordinates toward their nearest binary64 values.
      */
     fun optimize(
         objective: QuadraticObjectiveSpec,
@@ -404,9 +405,10 @@ class SourceStrategy internal constructor(
     }
 
     /**
-     * Optimize an affine source through its captured finite or native linear execution.
-     * Native costs and bounds retain minimization sense; [sense] selects the source objective direction.
-     * Unsupported fragment or invocation controls return the native incomplete result, without finite boxing.
+     * Optimize an affine source through its captured finite, linear or exact function execution.
+     * Rational costs and bounds use minimization sense. Nonrational function values keep the source direction.
+     * [sense] selects the source objective direction. [polynomial] controls exact function execution and [theory]
+     * controls open linear execution.
      */
     fun optimizeOpen(
         objective: LinearObjective,
@@ -470,6 +472,19 @@ class SourceStrategy internal constructor(
                     is SourceExecutionResult.Linear -> execution.result
                     is SourceExecutionResult.Declined -> incomplete(execution.reason)
                     else -> error("open optimization requires a linear result")
+                }
+            }
+
+            is SourceProblemRoute.NativeFormula -> {
+                if (route.execution != null && route.execution !is NativeSourceExecution.Functions) {
+                    return incomplete(TerminationReason.Unsupported)
+                }
+                val execution = SourceSetup.execute(SourceExecutionRequest(invocation,
+                    theory = scope.theory, polynomial = scope.polynomial))
+                when (execution) {
+                    is SourceExecutionResult.TranscendentalOptimization -> execution.result.result
+                    is SourceExecutionResult.Declined -> incomplete(execution.reason)
+                    else -> error("exact function optimization requires a function result")
                 }
             }
 
