@@ -9,6 +9,7 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.Propagator
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.ScanMeter
 import com.eignex.klause.util.monotonicNanos
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.Bits
@@ -463,6 +464,7 @@ class PropagationState private constructor(
     } else null
     // At an all-factor root, every base factor beyond the dequeue frontier is already pending.
     private var rootWakeThrough = Int.MAX_VALUE
+    private var rootWakeScan: ScanMeter? = null
     private val nonIntEventWatcherOcc: Array<IntArray> by lazy(LazyThreadSafetyMode.NONE) {
         projection.nonIntEventWatcherIntOccurrences
     }
@@ -908,6 +910,8 @@ class PropagationState private constructor(
         try {
             return drainFixpoint(allFactors, initialFactor, initialFactors, cancellation, skipExpensiveBake)
         } finally {
+            rootWakeScan?.close()
+            rootWakeScan = null
             deferUnfiredAttachments()
             propagationNanos += monotonicNanos() - start
         }
@@ -1248,7 +1252,8 @@ class PropagationState private constructor(
                 val occurrences = rootOccurrences.value
                 // Every source occurrence is charged, including repeated mentions and already queued factors.
                 work += occurrences.count(v)
-                occurrences.forEachWake(v, rootWakeThrough, finiteWork, { propStamp[it] == propGen }) { propEnq(it) }
+                val scan = rootWakeScan ?: ScanMeter(finiteWork.cancellation).also { rootWakeScan = it }
+                occurrences.forEachWake(v, rootWakeThrough, scan, { propStamp[it] == propGen }) { propEnq(it) }
             } catch (_: FinitePropagationInterrupted) {
                 runCancelled = true
                 return false
