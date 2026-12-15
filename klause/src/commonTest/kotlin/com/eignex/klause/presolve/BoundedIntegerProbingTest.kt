@@ -18,6 +18,25 @@ import kotlin.test.assertSame
 
 class BoundedIntegerProbingTest {
     @Test
+    fun `unfunded probe startup should retain the baked root without rebuild work`() {
+        val budget = PresolveBudget(10_000)
+        val source = Problem(
+            0, 1, arrayOf(IntDomain(0, 3)),
+            listOf(Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 1)),
+        ).bake(budget.orSpent(ExecutionControl.Never))
+        budget.charge(budget.remaining() - 400L)
+
+        val result = RootBaker.reseedBounded(source, BakeConfig())
+
+        assertSame(source, result)
+        assertEquals(1L, result.rootIntDomain(0).max)
+        assertEquals(0L, budget.probeCalls)
+        val invocation = budget.invocations.single()
+        assertEquals(PresolveInvocationOutcome.INTERRUPTED, invocation.outcome)
+        assertEquals(0L, invocation.rebuildWork)
+    }
+
+    @Test
     fun `unproductive sparse probing should retain the original model`() {
         val budget = PresolveBudget(Long.MAX_VALUE)
         val source = Problem(
