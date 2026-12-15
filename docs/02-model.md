@@ -340,8 +340,9 @@ strength or search guidance.
 `FactorProjectionProviders.prepare(problem)` captures immutable propagation,
 scoring, relaxation and theory encoder descriptors against one canonical `Problem`.
 Within a selection, built-in propagation, scoring and relaxation descriptors are
-shared by capability. Large built-in selections index repeated descriptors with
-byte codes, with direct per-factor storage for custom or highly varied selections.
+shared by capability. Large built-in selections with a single descriptor store it
+once for the whole role. Selections with several repeated descriptors use byte
+codes, with direct per-factor storage for custom or highly varied selections.
 Factories receive the factor in the requested engine view when opened. Theory
 selection reads the integral row contract of weighted
 Boolean factors without building the linear view used by encoder installation.

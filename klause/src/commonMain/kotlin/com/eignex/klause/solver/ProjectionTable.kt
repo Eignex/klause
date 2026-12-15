@@ -6,11 +6,17 @@ internal class ProjectionTable<out T> private constructor(
     private val values: Array<out T>,
     private val codes: ByteArray?,
     private val compact: Boolean,
+    val size: Int,
 ) {
-    val size: Int get() = codes?.size ?: values.size
     val indices: IntRange get() = 0 until size
+    val isUniform: Boolean get() = values.size == 1
 
-    operator fun get(index: Int): T = if (codes == null) values[index] else values[codes[index].descriptorIndex()]
+    operator fun get(index: Int): T = when {
+        codes != null -> values[codes[index].descriptorIndex()]
+        values.size == size -> values[index]
+        index in indices -> values[0]
+        else -> throw IndexOutOfBoundsException("factor index $index outside size $size")
+    }
 
     fun getOrNull(index: Int): T? = if (index in indices) get(index) else null
 
@@ -20,12 +26,33 @@ internal class ProjectionTable<out T> private constructor(
         capture(size, compact, select)
 
     companion object {
+        inline fun <reified T> uniform(size: Int, compact: Boolean, value: T): ProjectionTable<T> =
+            ProjectionTable(arrayOf(value), null, compact, size)
+
         inline fun <reified T> capture(size: Int, compact: Boolean, select: (Int) -> T): ProjectionTable<T> {
-            if (!compact || size < DESCRIPTOR_COUNT) return ProjectionTable(Array(size) { select(it) }, null, compact)
+            if (!compact || size < DESCRIPTOR_COUNT) {
+                return ProjectionTable(Array(size) { select(it) }, null, compact, size)
+            }
+            val first = select(0)
+            for (index in 1 until size) {
+                val value = select(index)
+                if (value != first) return captureDiverse(size, first, index, value, select)
+            }
+            return uniform(size, compact, first)
+        }
+
+        private inline fun <reified T> captureDiverse(
+            size: Int,
+            first: T,
+            differingIndex: Int,
+            differingValue: T,
+            select: (Int) -> T,
+        ): ProjectionTable<T> {
             val codes = ByteArray(size)
-            val descriptors = ArrayList<T>()
-            val indices = HashMap<T, Int>()
-            for (index in codes.indices) {
+            val descriptors = arrayListOf(first, differingValue)
+            val indices = hashMapOf(first to 0, differingValue to 1)
+            codes[differingIndex] = 1
+            for (index in differingIndex + 1 until size) {
                 val value = select(index)
                 val existing = indices[value]
                 if (existing != null) {
@@ -40,14 +67,14 @@ internal class ProjectionTable<out T> private constructor(
                             else -> select(position)
                         }
                     }
-                    return ProjectionTable(dense, null, compact)
+                    return ProjectionTable(dense, null, compact = true, size = size)
                 }
                 val code = descriptors.size
                 indices[value] = code
                 descriptors.add(value)
                 codes[index] = code.toByte()
             }
-            return ProjectionTable(descriptors.toTypedArray(), codes, compact)
+            return ProjectionTable(descriptors.toTypedArray(), codes, compact = true, size = size)
         }
     }
 }

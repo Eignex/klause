@@ -96,11 +96,17 @@ class PreparedFactorProjections internal constructor(
             cancellation, completeFiniteConditions, onDecline, onFailure)
     }
 
-    private val declarations = ProjectionTable.capture(problem.numFactors, providers.usesBuiltInRoleProviders) { id ->
+    private val declarations = if (propagation.isUniform && scoring.isUniform && relaxation.isUniform) {
+        ProjectionTable.uniform(problem.numFactors, providers.usesBuiltInRoleProviders, describeRoles(0))
+    } else {
+        ProjectionTable.capture(problem.numFactors, providers.usesBuiltInRoleProviders, ::describeRoles)
+    }
+
+    private fun describeRoles(id: Int): FactorExecutionCapabilities {
         val deduction = propagation[id]
         val score = scoring[id]
         val rows = relaxation[id]
-        FactorExecutionCapabilities(
+        return FactorExecutionCapabilities(
             deduction?.capability ?: PropagationCapability.UNSUPPORTED,
             deduction?.assignmentCheck ?: AssignmentCheckCapability.UNSUPPORTED,
             score?.assignmentCheck ?: AssignmentCheckCapability.UNSUPPORTED,
