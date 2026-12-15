@@ -24,11 +24,12 @@ internal fun PropagationState.forEachBinaryPartner(lit: Int, action: (other: Int
         it.forEachBinaryPartner(lit, action)
         return
     }
-    val list = watches.byLit[lit]
-    for (i in 0 until list.size) {
+    val index = watches
+    for (i in 0 until index.postingSize(lit)) {
+        val factor = index.factorAt(lit, i)
         work++
-        if (retiredLearnedFactor(list[i])) continue
-        val f = factorAt(list[i])
+        if (retiredLearnedFactor(factor)) continue
+        val f = factorAt(factor)
         if (f is ClausePropagator && f.literals.size == 2) {
             val a = f.literals[0]
             val b = f.literals[1]
@@ -85,13 +86,12 @@ internal fun PropagationState.addLearnedClause(
     val blockers = clause.initialBoolWatcherBlockers
     if (watchers.size == 2 && watchers[0] != watchers[1] &&
         watchers.all { Lit.variable(it) < problem.numBoolVars }) {
-        val first = watches.byLit[watchers[0]]
-        val second = watches.byLit[watchers[1]]
-        work += watches.pos.putPair(newFid, watchers[0], first.size, watchers[1], second.size)
-        first.add(newFid)
-        second.add(newFid)
-        watches.blockersByLit[watchers[0]].add(blockers?.getOrNull(0) ?: NO_BLOCKER)
-        watches.blockersByLit[watchers[1]].add(blockers?.getOrNull(1) ?: NO_BLOCKER)
+        val index = watches
+        val first = watchers[0]
+        val second = watchers[1]
+        work += index.pos.putPair(newFid, first, index.postingSize(first), second, index.postingSize(second))
+        index.append(first, newFid, blockers?.getOrNull(0) ?: NO_BLOCKER)
+        index.append(second, newFid, blockers?.getOrNull(1) ?: NO_BLOCKER)
     } else {
         for (i in watchers.indices) installLitWatch(watchers[i], newFid, blockers?.getOrNull(i) ?: NO_BLOCKER)
     }
