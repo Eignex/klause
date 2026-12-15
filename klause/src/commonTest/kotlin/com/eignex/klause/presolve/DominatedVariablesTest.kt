@@ -192,6 +192,16 @@ class DominatedVariablesTest {
     }
 
     @Test
+    fun `an unfunded safety scan should leave the source column unpinned`() {
+        val problem = openAbove(0L, Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 7))
+        val budget = PresolveBudget(12L)
+
+        val delta = Presolve.fixDominatedSourceVariables(problem, emptyMap(), cancellation = budget.slice(12L))
+
+        assertTrue(delta.isEmpty)
+    }
+
+    @Test
     fun `a down-safe column open below should be left free`() {
         val problem = openBelow(7L, Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 7))
 

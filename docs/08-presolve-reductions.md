@@ -200,8 +200,9 @@ successive folds last first.
 The quotient used for an open split rounds and clamps before converting to the
 witness representation. A recovered integer outside the machine word stays
 arbitrary precision.
-Dual fixing selects a bound when neither occurrences
-nor the objective prefer the opposite direction. These change the solution set.
+Dual fixing selects a bound when neither occurrences nor the objective prefer
+the opposite direction. Its shared safety scan charges factor and term visits;
+an incomplete scan supplies no fixings. Dual fixing changes the solution set.
 
 Boolean cover dominance extends dual fixing: a positive-cost unfixed Boolean read
 only by positive unconditional cover clauses can be pinned false if a strictly
