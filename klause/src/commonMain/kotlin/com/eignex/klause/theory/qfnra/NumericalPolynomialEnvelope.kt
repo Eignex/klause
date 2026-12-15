@@ -15,6 +15,8 @@ import kotlin.math.nextUp
 
 internal val NUMERICAL_DOMAIN_CONFLICT = NumericalEnvelopeRow(intArrayOf(), doubleArrayOf(), Relation.GE, 1.0)
 
+internal enum class StrictZeroSide { NEGATIVE, POSITIVE, CONFLICT }
+
 internal class NumericalPolynomialEnvelope private constructor(
     private val sourceColumns: Int,
     private val baseRows: List<NumericalEnvelopeRow>,

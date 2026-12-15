@@ -12,8 +12,6 @@ import kotlin.math.abs
 import kotlin.math.nextDown
 import kotlin.math.nextUp
 
-internal enum class StrictZeroSide { NEGATIVE, POSITIVE, CONFLICT }
-
 internal fun Atan2.appendEnvelope(
     bounds: MutableList<NumericalEnvelopeInterval>,
     rows: MutableList<NumericalEnvelopeRow>,
