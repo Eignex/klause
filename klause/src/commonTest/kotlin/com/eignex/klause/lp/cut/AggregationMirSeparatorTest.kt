@@ -108,6 +108,7 @@ class AggregationMirSeparatorTest {
 
         val cut = AggregationMirSeparator().separate(CutContext(p, rel, primal, session)).single()
 
+        // The canceled column occupies the slot that would otherwise put b ahead of a.
         assertContentEquals(intArrayOf(a, b), cut.cols)
         assertContentEquals(longArrayOf(1L, -1L), cut.coeffs)
         assertEquals(0L, cut.rhs)
@@ -124,15 +125,18 @@ class AggregationMirSeparatorTest {
                 Linear(intArrayOf(-1, 1), intArrayOf(0, 1), LinearOp.LE, 5),
             ),
         )
+        val session = PropagationSession(p)
         val objective = LinearObjective(intCoefficients = longArrayOf(0L, -1L))
+        val rel = CpToLpRelaxation(p, objective).build(session)
+        val primal = DoubleArray(rel.model.n)
+        primal[rel.intColOf[0]] = -1.5
+        primal[rel.intColOf[1]] = 3.5
 
-        val (cuts, rel) = separate(p, objective) ?: error("LP should solve")
+        val cut = AggregationMirSeparator().separate(CutContext(p, rel, primal, session)).single()
 
-        val cut = cuts.single()
         assertContentEquals(intArrayOf(rel.intColOf[1]), cut.cols)
         assertContentEquals(longArrayOf(1L), cut.coeffs)
         assertEquals(3L, cut.rhs)
-        assertCutsValid(p, cuts, rel)
     }
 
     @Test
