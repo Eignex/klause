@@ -15,6 +15,8 @@ internal actual fun sourceSetupCensus(stage: String, factors: Int) {
     for (line in histogram.lineSequence()) {
         if (line.contains("Total") || line.contains("PseudoBoolean") ||
             line.contains("LinearForm") || line.contains("SingletonList") ||
+            line.contains("PropagationProjection") || line.contains("ScoringProjection") ||
+            line.contains("RelaxationProjection") ||
             line.contains(".theory.Encoder;") || line.contains("FactorExecutionCapabilities")
         ) System.err.println(line)
     }

@@ -27,6 +27,7 @@ import com.eignex.klause.theory.EncodingTarget
 import com.eignex.klause.theory.TheoryEncoding
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigInt
+internal expect fun sourceSetupCensus(stage: String, factors: Int)
 
 /**
  * Immutable source-associated mechanism selection. Factories are retained, never mutable workspaces;
