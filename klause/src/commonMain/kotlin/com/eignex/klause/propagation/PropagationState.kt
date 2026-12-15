@@ -186,6 +186,7 @@ class PropagationState private constructor(
         prepared?.propQueue ?: IntArrayDeque(
             initialCapacity = if (usesNativeSat || rootQueued != null) 8 else problem.numFactors.coerceAtLeast(8),
         )
+
     // Retained states reset the queue per pin by bumping [propGen].
     private var propStamp: IntArray = prepared?.propStamp ?: IntArray(
         if (usesNativeSat || rootQueued != null) 8 else problem.numFactors.coerceAtLeast(8),
