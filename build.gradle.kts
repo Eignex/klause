@@ -13,29 +13,29 @@ val koblasJvmArgs = buildList {
 }
 
 val koblasPins = mapOf(
-    "koblas" to "0.1.1-20261210.125626-363",
-    "koblas-jvm" to "0.1.1-20261210.125626-366",
-    "koblas-linuxx64" to "0.1.1-20261210.125626-361",
-    "koblas-linuxarm64" to "0.1.1-20261210.125626-363",
-    "koblas-macosarm64" to "0.1.1-20261210.125626-385",
+    "koblas" to "0.1.1-20261215.104547-366",
+    "koblas-jvm" to "0.1.1-20261215.104547-369",
+    "koblas-linuxx64" to "0.1.1-20261215.104547-364",
+    "koblas-linuxarm64" to "0.1.1-20261215.104547-366",
+    "koblas-macosarm64" to "0.1.1-20261215.104547-388",
 )
 
 val skemaPins = listOf("skema", "skema-jvm", "skema-linuxx64", "skema-linuxarm64", "skema-macosarm64")
-    .associateWith { "0.4.1-20261116.152019-3" }
+    .associateWith { "0.4.1-20261215.102552-4" }
 
 val kumulantPins = mapOf(
-    "kumulant" to "0.3.4-20261210.131434-155",
-    "kumulant-jvm" to "0.3.4-20261210.131434-155",
-    "kumulant-linuxx64" to "0.3.4-20261210.131434-155",
-    "kumulant-linuxarm64" to "0.3.4-20261210.131434-155",
-    "kumulant-macosarm64" to "0.3.4-20261210.131434-154",
+    "kumulant" to "0.3.4-20261215.110238-156",
+    "kumulant-jvm" to "0.3.4-20261215.110238-156",
+    "kumulant-linuxx64" to "0.3.4-20261215.110238-156",
+    "kumulant-linuxarm64" to "0.3.4-20261215.110238-156",
+    "kumulant-macosarm64" to "0.3.4-20261215.110238-155",
 )
 
 val utilPins = listOf("util", "util-jvm", "util-linuxx64", "util-linuxarm64", "util-macosarm64")
-    .associateWith { "0.0.1-ci.48968409060.1-20261212.112456-1" }
+    .associateWith { "0.0.1-ci.49519077438.1-20261215.103019-1" }
 
 val kpermutePins = listOf("kpermute", "kpermute-jvm", "kpermute-linuxx64", "kpermute-linuxarm64", "kpermute-macosarm64")
-    .associateWith { "1.3.1-20261116.152032-8" }
+    .associateWith { "1.3.1-20261215.102541-9" }
 
 if (providers.environmentVariable("LAB_SOURCE_COMMIT").isPresent) {
     // Lab builds retain complete distributions; each fresh tree discards its incremental indexes.

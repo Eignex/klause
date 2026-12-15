@@ -64,11 +64,11 @@ kotlin {
 
     sourceSets {
         commonMain.dependencies {
-            implementation("com.eignex:util:0.0.1-ci.48968409060.1-20261212.112456-1")
+            implementation("com.eignex:util:0.0.1-ci.49519077438.1-20261215.103019-1")
             implementation(project(":klause"))
             implementation("co.touchlab:kermit:2.1.0")
             // SolveStats exposes kumulant summary types, rendered as %%%mzn-stat lines.
-            implementation("com.eignex:kumulant:0.3.4-20261210.131434-155")
+            implementation("com.eignex:kumulant:0.3.4-20261215.110238-156")
         }
     }
 }
