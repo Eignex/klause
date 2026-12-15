@@ -1,6 +1,7 @@
 package com.eignex.klause.theory.qflra
 
 import com.eignex.klause.factor.arithmetic.ReifiedPseudoBoolean
+import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.bool.PseudoBoolean
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntegralConstants
@@ -18,8 +19,8 @@ internal fun Problem.supportsExactBooleanRelations(): Boolean =
 
 internal val Factor.exactTheoryOwnable: Boolean
     get() {
-        // Weighted Boolean rows declare a complete integral conjunction without opening its linear view.
-        if (this is PseudoBoolean || this is ReifiedPseudoBoolean) return true
+        // These Boolean factors guarantee complete integral conjunctions without materializing their linear views.
+        if (this is Clause || this is PseudoBoolean || this is ReifiedPseudoBoolean) return true
         val form = linearForm
         return (form is LinearForm.Conjunction || form is LinearForm.Disjunction) && form.rows.all { row ->
             when (val constants = row.constants) {

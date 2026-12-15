@@ -22,6 +22,8 @@ reification, disjunction and strictness remain authoritative. Nonconstant real
 products belong to [polynomial real arithmetic](19-nonlinear-arithmetic.md#polynomial-real-arithmetic).
 Real difference rows use the same certified LP owner as general linear rows.
 Exact linear encodings can also enforce Boolean relations with no arithmetic columns.
+Eligibility recognizes clauses and pseudo-Boolean factors directly, so their linear
+views are only needed by consumers of the rows.
 The composed search gives plain clauses selected for watched propagation to the shared
 Boolean component. A standalone exact component receives its full selected fragment.
 
