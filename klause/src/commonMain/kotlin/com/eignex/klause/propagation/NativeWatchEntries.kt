@@ -80,7 +80,11 @@ internal class NativeWatchEntries(initialSize: Int = 0) {
         size = count
     }
 
-    fun sharingMemory(sample: SharingMemoryObservation, protected: (Long) -> Boolean): Long {
+    fun sharingMemory(
+        sample: SharingMemoryObservation,
+        prefixProtected: Boolean = false,
+        protected: (Long) -> Boolean,
+    ): Long {
         var protectedWords = 0L
         for (index in pages.indices) {
             sample.step()
@@ -95,7 +99,7 @@ internal class NativeWatchEntries(initialSize: Int = 0) {
                 }
             }
         }
-        val retained = protectedWords > 0L || learnedPrefixSize > 0
+        val retained = protectedWords > 0L || prefixProtected
         val protectedBytes = if (retained) 24L + protectedWords * Long.SIZE_BYTES else 0L
         sample.ownedPool(this, primitiveBytes, protectedBytes)
         sample.ownedReferences(this, 1L, retained)
