@@ -34,20 +34,24 @@ class Vsids(private val decay: Double = 0.95, private val rescaleThreshold: Doub
     // re-offers every removed var with its stored activity.
     private var lastState: BranchingState? = null
 
-    private fun ensureSized(numBool: Int, numInt: Int) {
-        if (heap != null && numBoolCached == numBool && numIntCached == numInt) return
-        val h = IndexedMaxHeap(numBool + numInt)
-        for (i in 0 until numBool + numInt) h.insert(i, 0.0)
+    private fun ensureSized(state: BranchingState): IndexedMaxHeap {
+        val numBool = state.numBoolVars
+        val numInt = state.numIntVars
+        val current = heap
+        if (current != null && numBoolCached == numBool && numIntCached == numInt) return current
+        val h = IndexedMaxHeap.fullWithZeroKeys(numBool + numInt)
         heap = h
         numBoolCached = numBool
         numIntCached = numInt
+        // The initial heap already contains every variable in insertion order.
+        lastState = state
+        return h
     }
 
     override val tracksUnassign: Boolean get() = true
 
     override fun pick(state: BranchingState, rng: Random): VarRef? {
-        ensureSized(state.numBoolVars, state.numIntVars)
-        val h = requireNotNull(heap)
+        val h = ensureSized(state)
         if (state !== lastState) {
             lastState = state
             val total = numBoolCached + numIntCached
