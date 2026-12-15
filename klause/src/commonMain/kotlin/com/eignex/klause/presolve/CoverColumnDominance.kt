@@ -21,18 +21,32 @@ internal object CoverColumnDominance {
     private class Work(private val cancellation: ExecutionControl) : AutoCloseable {
         private val scan = ScanMeter(cancellation)
         private var remaining = MAX_INDEX_WORK
-        var entries = 0L
-            private set
+        private var comparisonCredit = 0L
 
         fun visit(): Boolean {
             if (remaining == 0L || !scan.visit(1L)) return false
             remaining--
-            entries++
+            comparisonCredit++
             return true
         }
 
+        fun admitCosts(costs: Map<Int, Long>): Boolean {
+            val indexedPositive = costs.indexedPositiveBooleanWeight()
+            if (indexedPositive != null) {
+                if (!visit() || !indexedPositive) return false
+                // Fund comparisons from the prepared index independently of the first positive column's position.
+                comparisonCredit += costs.size - 1L
+                return true
+            }
+            for (cost in costs.values) {
+                if (!visit()) return false
+                if (cost > 0L) return true
+            }
+            return false
+        }
+
         fun beginComparisons(): Boolean {
-            remaining = minOf(MAX_COMPARE_WORK, entries * COMPARE_WORK_PER_ENTRY)
+            remaining = minOf(MAX_COMPARE_WORK, comparisonCredit * COMPARE_WORK_PER_ENTRY)
             return scan.check()
         }
 
@@ -67,7 +81,7 @@ internal object CoverColumnDominance {
         work: Work,
         occurrenceIndex: (() -> PresolveOccurrenceIndex?)?,
     ): List<Factor> {
-        if (!costs.hasPositiveBooleanWeight(work::visit)) return emptyList()
+        if (!work.admitCosts(costs)) return emptyList()
         val occurrences = if (occurrenceIndex == null) {
             null
         } else {

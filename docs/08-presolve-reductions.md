@@ -210,6 +210,8 @@ only by positive unconditional cover clauses can be pinned false if a strictly
 cheaper nonnegative-cost column covers every one of its clauses. Other readers,
 unit pins and finite root fixings exclude either column. Exact subset checks use
 the session's stable Boolean readers; incomplete indexing publishes nothing.
+With a prepared objective index, the comparison cap uses its nonzero column
+count alongside reader visits. The phase allowance charges the work performed.
 Strictly decreasing costs make replacement chains acyclic, preserving an optimum.
 Like dual fixing, this rule is excluded from complete-coverage queries.
 

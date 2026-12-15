@@ -19,14 +19,8 @@ internal fun booleanObjectiveWeights(objective: LinearObjective): Map<Int, Long>
     return BooleanObjectiveWeights(weights, variables, hasPositiveWeight) { it }
 }
 
-internal fun Map<Int, Long>.hasPositiveBooleanWeight(visit: () -> Boolean): Boolean {
-    if (this is BooleanObjectiveWeights<*>) return visit() && hasPositiveWeight
-    for (weight in values) {
-        if (!visit()) return false
-        if (weight > 0L) return true
-    }
-    return false
-}
+internal fun Map<Int, Long>.indexedPositiveBooleanWeight(): Boolean? =
+    (this as? BooleanObjectiveWeights<*>)?.hasPositiveWeight
 
 private fun interface BoxWeight<out V> {
     fun box(weight: Long): V
