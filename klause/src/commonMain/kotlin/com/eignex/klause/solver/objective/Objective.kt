@@ -15,6 +15,7 @@ import com.eignex.util.numbers.mulExactOrNull
 import com.eignex.util.numbers.plus
 import com.eignex.util.numbers.times
 import com.eignex.util.numbers.toDouble
+import kotlin.jvm.JvmOverloads
 
 /**
  * A local-search scoring view of an assignment; lower is better. The optimizer API itself takes
@@ -42,16 +43,27 @@ interface IncrementalObjective : Objective {
 /**
  * `Σ boolWeights(b) · bool(b) + Σ intCoefficients(i) · int(i) + Σ realCoefficients(r) · real(r) + constant`,
  * minimized. Integer coefficients let branch-and-bound bound and cut off in exact [Long] arithmetic.
- * [boolWeights] and [intCoefficients] index by original-problem variable id. Coefficient buffers are
- * copied at construction and on export. [constant] is added to every value.
+ * [boolWeights] and [intCoefficients] index by original-problem variable id. Public coefficient
+ * arrays are copied on input and export. [constant] is added to every value.
  */
-class LinearObjective(
-    boolWeights: LongArray = emptyLongArray(),
-    intCoefficients: LongArray = emptyLongArray(),
-    val constant: Long = 0L,
-    /** Coefficient of each LP-only real variable by real var id; [evaluateLong] ignores them. */
-    realCoefficients: DoubleArray = emptyDoubleArray(),
+class LinearObjective private constructor(
+    val constant: Long,
+    internal val boolWeightValues: LongArray,
+    internal val intCoefficientValues: LongArray,
+    internal val realCoefficientValues: DoubleArray,
 ) : Objective {
+    /** Capture coefficients, including LP-only real coefficients ignored by [evaluateLong]. */
+    @JvmOverloads
+    constructor(
+        boolWeights: LongArray = emptyLongArray(),
+        intCoefficients: LongArray = emptyLongArray(),
+        constant: Long = 0L,
+        realCoefficients: DoubleArray = emptyDoubleArray(),
+    ) : this(constant, boolWeights.copyOf(), intCoefficients.copyOf(), realCoefficients.copyOf())
+
+    internal constructor(spec: LinearObjectiveSpec) :
+        this(spec.constant, spec.boolWeightValues, spec.intCoefficientValues, spec.realCoefficientValues)
+
     private var capturedSourcePairing: SourceObjectivePairing? = null
     private var capturedBinaryIntegerSource: BinaryIntegerObjectiveSource? = null
 
@@ -63,17 +75,11 @@ class LinearObjective(
 
     internal val sourcePairing: SourceObjectivePairing? get() = capturedSourcePairing
 
-    internal val boolWeightValues: LongArray = boolWeights.copyOf()
-
     /** Independent copy of the boolWeights coordinates. */
     val boolWeights: LongArray get() = boolWeightValues.copyOf()
 
-    internal val intCoefficientValues: LongArray = intCoefficients.copyOf()
-
     /** Independent copy of the intCoefficients coordinates. */
     val intCoefficients: LongArray get() = intCoefficientValues.copyOf()
-
-    internal val realCoefficientValues: DoubleArray = realCoefficients.copyOf()
 
     /** Independent copy of the realCoefficients coordinates. */
     val realCoefficients: DoubleArray get() = realCoefficientValues.copyOf()
@@ -254,13 +260,8 @@ class LinearObjective(
 /** A [LinearObjective] that minimises [varId] when [ascending], else maximises it. */
 data class SingleIntObjective(val varId: Int, val ascending: Boolean)
 
-/** Materialize a lowered objective for engine evaluation and bounding. */
-fun LinearObjectiveSpec.toLinearObjective(): LinearObjective = LinearObjective(
-    boolWeights = boolWeightValues,
-    intCoefficients = intCoefficientValues,
-    constant = constant,
-    realCoefficients = realCoefficientValues,
-)
+/** Expose a lowered objective's captured coefficients to engine evaluation and bounding. */
+fun LinearObjectiveSpec.toLinearObjective(): LinearObjective = LinearObjective(this)
 
 // A product of two 31-bit values cannot leave the 64-bit range.
 private fun fitsHalf(v: Long): Boolean = v in -HALF_RANGE..HALF_RANGE
