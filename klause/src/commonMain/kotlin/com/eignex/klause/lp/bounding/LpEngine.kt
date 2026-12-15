@@ -78,6 +78,7 @@ import com.eignex.klause.lp.relaxation.exactLeafResult
 import com.eignex.klause.lp.relaxation.floatReals
 import com.eignex.klause.lp.relaxation.gatedEnforcement
 import com.eignex.klause.lp.relaxation.observeConsumption
+import com.eignex.klause.lp.relaxation.openLeafInteriorPoint
 import com.eignex.klause.lp.relaxation.openLeafToleranceSolve
 import com.eignex.klause.lp.relaxation.prepareSchedulingViews
 import com.eignex.klause.lp.relaxation.toleranceUnboundedLeaf
@@ -90,6 +91,7 @@ import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.result.LpRoute
 import com.eignex.klause.solver.result.SolveStatsSink
+import com.eignex.klause.solver.validation.FiniteSourceAcceptance
 import com.eignex.klause.solver.validation.floatingOptimumAcceptance
 import com.eignex.klause.solver.validation.permitsToleranceOptimum
 import com.eignex.klause.util.CONSTRUCTION_BATCH_SIZE
@@ -1957,13 +1959,17 @@ internal class LpEngine(
         val model = relaxation.model
         val solver = leafSolver ?: LpSolveSession(solveContext, pricingOptions, params.lpPlan.componentSplit)
             .also { leafSolver = it }
+        val interior = (toleranceCheck as? FiniteSourceAcceptance)?.leafInteriorModel
+        var refused = false
         val certified = await(solver.openSolve(
             model,
             cancellation = params.cancellation,
             observer = sink.lp.certificationObserver(LpRoute.STANDALONE),
             counterResults = lpCounterResults,
             floatAccept = toleranceCheck.floatingOptimumAcceptance()?.let { check ->
-                { result -> check(leafSample(session, relaxation.floatReals(result.primal, problem))) }
+                { result ->
+                    check(leafSample(session, relaxation.floatReals(result.primal, problem))).also { refused = !it }
+                }
             },
             floatOffset = relaxation.objectiveConstant.toDouble(),
             claim = LpClaim.ATTAINED_OPTIMUM,
@@ -2003,10 +2009,16 @@ internal class LpEngine(
                     refutesWithinTolerance = certified.refutesWithinTolerance)
             }
 
-            LpVerdict.INDETERMINATE, LpVerdict.CERTIFIED_BOUND -> LeafRealResult(
-                LpVerdict.INDETERMINATE,
-                emptyDoubleArray(),
-            )
+            LpVerdict.INDETERMINATE, LpVerdict.CERTIFIED_BOUND -> {
+                val point = if (refused && interior != null && solveContext.numericalDeductions && !params.cancellation()) {
+                    await(openLeafInteriorPoint(
+                        interior, leafSample(session, DoubleArray(problem.numRealVars)), toleranceCheck,
+                        params.cancellation, solveContext, pricingOptions, params.lpPlan.componentSplit, sink.lp,
+                    ))
+                } else null
+                if (point == null) LeafRealResult(LpVerdict.INDETERMINATE, emptyDoubleArray())
+                else LeafRealResult(LpVerdict.FEASIBLE, point, toleranceCompletion = true)
+            }
         }.also { it.observeConsumption(sink.lp) }
     }
 

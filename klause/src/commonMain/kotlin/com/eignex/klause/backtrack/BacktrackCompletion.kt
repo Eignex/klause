@@ -259,8 +259,15 @@ private class ResidualRealComponent(
             return ComponentCheck.Feasible
         }
         if (context.cancelled()) return ComponentCheck.Indeterminate
-        val refuted = await(engine.openLeafCertify(cp.session, check)).verdict == LpVerdict.INFEASIBLE
-        return if (refuted) ComponentCheck.Infeasible() else ComponentCheck.Indeterminate
+        val result = await(engine.openLeafCertify(cp.session, check))
+        return when {
+            result.verdict == LpVerdict.INFEASIBLE -> ComponentCheck.Infeasible()
+            result.verdict == LpVerdict.FEASIBLE && result.toleranceCompletion -> {
+                completed = discrete().copy(reals = result.reals)
+                ComponentCheck.Feasible
+            }
+            else -> ComponentCheck.Indeterminate
+        }
     }
 
     private fun exactChoiceLeaf(completion: AbsRealCompletion, context: SearchContext): ComponentCheck {

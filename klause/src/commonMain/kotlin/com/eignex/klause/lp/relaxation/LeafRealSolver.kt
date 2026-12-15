@@ -21,6 +21,7 @@ import com.eignex.klause.solver.result.LpRoute
 import com.eignex.klause.solver.result.LpStatsSink
 import com.eignex.klause.solver.selectedFactorProjections
 import com.eignex.klause.solver.validation.FiniteSourceAcceptance
+import com.eignex.klause.solver.validation.LeafToleranceModel
 import com.eignex.klause.solver.validation.floatingOptimumAcceptance
 import com.eignex.klause.solver.validation.permitsToleranceOptimum
 import com.eignex.klause.theory.finiteLinearModel
@@ -48,12 +49,8 @@ internal fun ((Sample) -> Boolean)?.openLeafToleranceSolve(
             ?: return@LpSolveCursor LeafRealResult(LpVerdict.INDETERMINATE, emptyDoubleArray())
         val leaf = sample()
         val pins = widened.reconstruct(leaf)
-        if (pins.exactInts?.any { !it.fitsLong() } == true || cancellation()) {
-            return@LpSolveCursor LeafRealResult(LpVerdict.INDETERMINATE, emptyDoubleArray())
-        }
-        // Retained row assembly reads its root domains even though every recovery query has fixed integers.
-        val domains = Array(widened.problem.numIntVars) { id -> pins.intValue(id).let { IntDomain(it, it) } }
-        val pinned = widened.problem.withDeclaredIntDomains(SourceIntDomains.ofDomains(domains))
+        val pinned = widened.problem.pinLeafIntegers(pins, cancellation)
+            ?: return@LpSolveCursor LeafRealResult(LpVerdict.INDETERMINATE, emptyDoubleArray())
         var restored: DoubleArray? = null
         val acceptance: (Sample) -> Boolean = { point ->
             val reals = widened.restoreReals(pins, point.reals, cancellation)
@@ -78,6 +75,38 @@ internal fun ((Sample) -> Boolean)?.openLeafToleranceSolve(
             }
         }
     }
+}
+
+internal fun openLeafInteriorPoint(
+    model: (ExecutionControl) -> LeafToleranceModel?,
+    leaf: Sample,
+    check: (Sample) -> Boolean,
+    cancellation: ExecutionControl,
+    context: LpSolveContext,
+    pricing: LpPricingOptions,
+    componentSplit: Boolean,
+    sink: LpStatsSink?,
+): LpSolveCursor<DoubleArray?> = LpSolveCursor {
+    val interior = model(cancellation) ?: return@LpSolveCursor null
+    val pins = interior.reconstruct(leaf)
+    val pinned = interior.problem.pinLeafIntegers(pins, cancellation) ?: return@LpSolveCursor null
+    var restored: DoubleArray? = null
+    LeafRealSolver(pinned, interior.objective, componentSplit, sink, context, pricing).use { solver ->
+        await(solver.openFloatPoint(pins, cancellation) { point ->
+            val reals = interior.restoreReals(pins, point, cancellation) ?: return@openFloatPoint false
+            if (!check(leaf.copy(reals = reals, exactReals = null))) return@openFloatPoint false
+            restored = reals
+            true
+        })
+    }
+    restored.takeUnless { cancellation() }
+}
+
+private fun Problem.pinLeafIntegers(sample: Sample, cancellation: ExecutionControl): Problem? {
+    if (sample.exactInts?.any { !it.fitsLong() } == true || cancellation()) return null
+    // Retained row assembly reads its root domains even though every recovery query has fixed integers.
+    val domains = Array(numIntVars) { id -> sample.intValue(id).let { IntDomain(it, it) } }
+    return withDeclaredIntDomains(SourceIntDomains.ofDomains(domains))
 }
 
 internal class LeafRealSolver(
@@ -190,6 +219,27 @@ internal class LeafRealSolver(
                 .checkedEncoding(encoded, sample, cancellation)
             if (cancellation()) LeafRealResult(LpVerdict.INDETERMINATE, emptyDoubleArray())
             else result.also { it.observeConsumption(sink) }
+        }.also { activeSolve = it }
+    }
+
+    fun openFloatPoint(
+        sample: Sample,
+        cancellation: ExecutionControl,
+        accept: (DoubleArray) -> Boolean,
+    ): LpSolveCursor<Unit> {
+        check(!closed && activeSolve == null && context.numericalDeductions)
+        return LpSolveCursor<Unit>(completed = { activeSolve = null }) {
+            if (cancellation()) return@LpSolveCursor
+            val relaxation = try {
+                relaxation(sample, cancellation)
+            } catch (_: LpAssemblyCancelled) {
+                null
+            } ?: return@LpSolveCursor
+            await(solvers.openSolveFloat(
+                relaxation.model, cancellation, sink?.certificationObserver(LpRoute.STANDALONE),
+                { result -> accept(relaxation.floatReals(result.primal, problem)) },
+                relaxation.objectiveConstant.toDouble(),
+            ))
         }.also { activeSolve = it }
     }
 

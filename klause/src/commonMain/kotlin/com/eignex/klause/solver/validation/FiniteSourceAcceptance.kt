@@ -12,6 +12,7 @@ internal class FiniteSourceAcceptance(
     // Source objectives can differ from a rounded working auxiliary even when their displays tie.
     val objective: ((Sample) -> BigFraction?)? = null,
     val leafToleranceModel: ((ExecutionControl) -> LeafToleranceModel?)? = null,
+    val leafInteriorModel: ((ExecutionControl) -> LeafToleranceModel?)? = null,
 ) : (Sample) -> Boolean {
     override fun invoke(sample: Sample): Boolean = accepts(sample)
 }

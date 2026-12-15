@@ -576,11 +576,14 @@ internal fun FinitePipeline.solve(
             onPortfolioSession = onPortfolioSession,
             onPortfolioRootPoint = onPortfolioRootPoint,
             toleranceCheck = sourceCheck?.let { check ->
+                val numerical = lpSolveContext.numericalDeductions && check.permitsToleranceOptimum()
                 FiniteSourceAcceptance({ check(preparation.reconstruct(it)) }, check.permitsToleranceOptimum(),
                     (check as? FiniteSourceAcceptance)?.objective?.let { score ->
                         { sample -> score(preparation.reconstruct(sample)) }
-                    }, leafToleranceModel = if (lpSolveContext.numericalDeductions && check.permitsToleranceOptimum()) {
+                    }, leafToleranceModel = if (numerical) {
                         linearSource?.leafToleranceModel(preparation, request.shape.optimize)
+                    } else null, leafInteriorModel = if (numerical && !request.shape.optimize) {
+                        linearSource?.leafInteriorModel(preparation)
                     } else null)
             },
             sourceInvocation = request.shape.sourceInvocation,
