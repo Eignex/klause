@@ -465,14 +465,13 @@ internal fun Problem.requiresPolynomialCompletion(
 ): Boolean {
     val openInteger = (0 until numIntVars).any { !intBounds.hasLower(it) || !intBounds.hasUpper(it) }
     return factors.indices.any { index ->
-        !projections.encoder(index, EncodingTarget.LINEAR).enforcesSource &&
+        val factor = factors[index]
+        (factor.variables.reals.isNotEmpty() ||
+            factor.intVars.any { !intBounds.hasLower(it) || !intBounds.hasUpper(it) } ||
+            projections.capabilities(index).propagation == PropagationCapability.UNSUPPORTED) &&
+            !projections.encoder(index, EncodingTarget.LINEAR).enforcesSource &&
             !(openInteger && projections.conditionedLinearSupported(index)) &&
             projections.encoder(index, EncodingTarget.POLYNOMIAL).enforcesSource &&
-            (
-                factors[index].variables.reals.isNotEmpty() ||
-                    factors[index].intVars.any { !intBounds.hasLower(it) || !intBounds.hasUpper(it) } ||
-                    projections.capabilities(index).propagation == PropagationCapability.UNSUPPORTED
-                ) &&
             (!preferFinite || !finiteRealFactorSupported(index, projections))
     }
 }
