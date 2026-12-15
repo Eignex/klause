@@ -37,6 +37,10 @@ internal abstract class LinearSourceSession(private val format: SourceFormat) : 
         state = LinearSourceOutputState()
     }
 
+    protected fun describeObjective(sense: ObjectiveSense?) {
+        println("c sourceObjectiveSense=${sense?.name ?: "SATISFY"}")
+    }
+
     protected fun solveSource(
         source: LinearSourceProblem,
         rowNames: List<String>,

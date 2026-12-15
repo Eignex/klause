@@ -346,8 +346,20 @@ internal object SolveMetric {
         sha: String?,
         r: SolverInvocation.Result,
     ): SolveRecord {
-        val (firstFeasibleMs, bestMs) = timings(r, entry.maximize)
-        val (processFirstMs, processBestMs) = processTimings(r, entry.maximize)
+        val sourceSense = r.stats["sourceObjectiveSense"]
+            .takeIf { entry.ref.format == Format.LP || entry.ref.format == Format.AMPL_NL }
+        val maximize = when (sourceSense) {
+            "MAXIMIZE" -> true
+            "MINIMIZE", "SATISFY" -> false
+            else -> entry.maximize
+        }
+        val recordedKind = when (sourceSense) {
+            "MAXIMIZE", "MINIMIZE" -> "optimize"
+            "SATISFY" -> "satisfy"
+            else -> kind
+        }
+        val (firstFeasibleMs, bestMs) = timings(r, maximize)
+        val (processFirstMs, processBestMs) = processTimings(r, maximize)
         return SolveRecord(
             problem = entry.name,
             solver = SolverInvocation.KLAUSE,
@@ -355,8 +367,8 @@ internal object SolveMetric {
             processors = s.processors ?: 1,
             seed = s.seed,
             budgetMs = budget.timeoutMillis,
-            kind = kind,
-            maximize = entry.maximize,
+            kind = recordedKind,
+            maximize = maximize,
             feasible = r.feasible,
             objective = r.objective,
             exactObjective = r.exactObjective,

@@ -1,10 +1,11 @@
 package com.eignex.klause.bench.source
 
+import com.eignex.klause.bench.catalog.Category
 import com.eignex.klause.bench.catalog.Format
 import com.eignex.klause.bench.catalog.ProblemRef
 
 // Classifies before sampling and without compilation, which keeps capped kind selections full. Each format uses the
-// same objective directive as its runner.
+// the source declaration or catalog metadata for its objective kind.
 internal object ProblemKind {
     fun isCop(ref: ProblemRef): Boolean = when (ref.format) {
         Format.DIMACS, Format.JSON_SCHEMA, Format.IN_CODE -> false
@@ -15,6 +16,7 @@ internal object ProblemKind {
         Format.MPS -> runCatching {
             MpsObjective.read(CorpusFetcher.resolve(ref.source)) != null
         }.getOrDefault(false)
+        Format.LP, Format.AMPL_NL -> ref.category == Category.OPTIMIZATION
         Format.MINIZINC -> runCatching {
             FlatZincObjective.read(CorpusFetcher.resolve(ref.source)) != null
         }.getOrDefault(false)

@@ -31,7 +31,7 @@ internal object Suites {
             NonlinearIntegerImageSuite.suite +
             NonlinearIntegerBooleanResidueSuite.suite +
             DivModSuite.suite + AbsSuite.suite + SchedulingCompletionSuite.suite +
-            ContinuousArithmeticSuite.suite + MpsLinearSourceSuite.suite + LpLifecycleSuite.suite +
+            ContinuousArithmeticSuite.suite + MpsLinearSourceSuite.suite + SourceFormatSuites.all + LpLifecycleSuite.suite +
             LpLifecycleSuite.heldoutSuite + LpLifecycleSuite.reuseSuite +
             SourceOwnershipSuite.suite + RewriteStructureSuite.suite + RewriteStructureSuite.canonicalSuite +
             ExactGlobalsSuite.suite +
