@@ -16,7 +16,6 @@ import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.MoveSink
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.NoPropagator
-import com.eignex.klause.propagation.withAppendedFactor
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.util.arrays.emptyDoubleArray
 import com.eignex.util.arrays.emptyIntArray
@@ -24,15 +23,13 @@ import com.eignex.util.collections.IntIntMap
 import kotlin.math.abs
 import kotlin.math.ceil
 
-// Null when the objective has no variable terms. The appended factor has no propagator, so the overlay bakes
-// exactly like the base.
 internal fun objectiveBoundOverlay(
     problem: BakedProblem,
     objective: LinearObjective,
 ): Pair<BakedProblem, MutableObjectiveBound>? {
     val bound = MutableObjectiveBound(objective.constant)
     val factor = ObjectiveBoundFactor.of(objective, bound) ?: return null
-    return problem.withAppendedFactor(factor) to bound
+    return BakedProblem.withObjectiveBound(problem, factor) to bound
 }
 
 // The minimize engine tightens this at each incumbent, so the bound factor turns "beat the incumbent" into
