@@ -685,7 +685,12 @@ subtracting its contribution to that interval. Signed activity checks select the
 arithmetic width before propagation. Learned weighted watches keep their own ordered
 cover and update its live membership in the propagation state.
 One-shot root preparation opens the Boolean watch index when a factor installs
-a watch. On the first Boolean wake, the one-shot fixpoint builds its own
+a watch. With built-in propagators and no assumptions, assigned Booleans have
+implicit decision level zero. Conditioned roots record their Boolean levels.
+Built-in one-shot roots keep forcing factor IDs in pages allocated on demand
+for conflict reporting. Undo positions and Boolean antecedents belong to
+trailed analysis. Custom propagators retain access to dense pin metadata.
+On the first Boolean wake, the one-shot fixpoint builds its own
 occurrence index for propagators without literal watches. Each variable owns
 its first and last factor IDs and either one interior ID or a bit mask of
 occupied ranges. Wakeup charges the variable's occurrence count and visits

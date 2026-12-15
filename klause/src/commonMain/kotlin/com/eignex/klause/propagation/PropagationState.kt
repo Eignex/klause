@@ -79,6 +79,11 @@ class PropagationState private constructor(
 
     private val usesNativeSat = nativeSat && projection.isNativeSatEligible
 
+    // Custom propagators can read or mutate the public metadata arrays during a fire.
+    private val compactRootBools = oneShotRoot &&
+        (projection.selection?.providers?.propagation ?: BuiltInPropagationProjectionProvider) ===
+        BuiltInPropagationProjectionProvider && problem.factors.none { it is Propagator }
+
     // [boolValueBits] holds the value when [boolAssigned] is set; packed bits are denser than `Array<Boolean?>`.
     internal val boolAssigned: Bits = prepared?.boolAssigned ?: (Bits(problem.numBoolVars))
     internal val boolValueBits: Bits = prepared?.boolValueBits ?: (Bits(problem.numBoolVars))
@@ -142,7 +147,9 @@ class PropagationState private constructor(
 
     // Primitive ring buffers avoid autoboxing on every push and poll.
     internal val dirtyBools: IntArrayDeque =
-        prepared?.dirtyBools ?: (IntArrayDeque(initialCapacity = problem.numBoolVars.coerceAtLeast(8)))
+        prepared?.dirtyBools ?: IntArrayDeque(
+            initialCapacity = if (compactRootBools) 8 else problem.numBoolVars.coerceAtLeast(8),
+        )
     internal val dirtyInts: IntArrayDeque =
         prepared?.dirtyInts ?: (IntArrayDeque(initialCapacity = problem.numIntVars.coerceAtLeast(8)))
 
@@ -186,8 +193,15 @@ class PropagationState private constructor(
         }
     }
 
+    private val boolLevels = prepared?.boolLevel
+        ?: if (compactRootBools && assumptions.isEmpty && assumptions.deductions.isEmpty) null
+        else IntArray(problem.numBoolVars) { -1 }
+
     /** Decision level when each bool was first pinned (-1 = unpinned). */
-    val boolLevel: IntArray = prepared?.boolLevel ?: (IntArray(problem.numBoolVars) { -1 })
+    val boolLevel: IntArray get() = checkNotNull(boolLevels)
+
+    internal fun boolLevelAt(variable: Int): Int =
+        boolLevels?.get(variable) ?: if (boolAssignedAt(variable)) 0 else -1
 
     /** Deepest decision level contributing to this int var's current domain (-1 = untouched). */
     val intLevel: IntArray = prepared?.intLevel ?: (IntArray(problem.numIntVars) { -1 })
@@ -230,7 +244,10 @@ class PropagationState private constructor(
 
     // Per Boolean variable, the undo-log size when its current pin was logged, so a lazy reason can tell a pin
     // that predates its deduction from a later one ([boolPinnedAt]). Meaningful only while the variable is pinned.
-    internal val boolPinPos = prepared?.boolPinPos ?: (IntArray(problem.numBoolVars))
+    private val boolPinPositions = prepared?.boolPinPos ?: if (compactRootBools) null else IntArray(problem.numBoolVars)
+    internal val boolPinPos: IntArray get() = checkNotNull(boolPinPositions)
+
+    internal fun boolPinPositionAt(variable: Int): Int = boolPinPositions?.get(variable) ?: 0
 
     // Index `lvl-1` holds a bool var id or `numBoolVars + intVar`.
     internal val levelToDecisionVar: IntArrayList =
@@ -291,8 +308,13 @@ class PropagationState private constructor(
     @Suppress("DoubleMutabilityForCollection") // lazily allocated on conflict
     internal var conflictLevels: IntArray? = null
 
+    private val boolReasons = prepared?.boolReason ?: if (compactRootBools) null else IntArray(problem.numBoolVars) { -1 }
+    private val rootBoolReasons = if (compactRootBools) RootBoolReasons(problem.numBoolVars) else null
+
     /** Factor that most recently forced each bool, `-1` for a decision or assumption. */
-    val boolReason: IntArray = prepared?.boolReason ?: (IntArray(problem.numBoolVars) { -1 })
+    val boolReason: IntArray get() = checkNotNull(boolReasons)
+
+    internal fun boolReasonAt(variable: Int): Int = boolReasons?.get(variable) ?: rootBoolReasons?.get(variable) ?: -1
 
     /** Factor that most recently tightened this int var's lower bound, `-1` for a decision or the initial domain. */
     val intMinReason: IntArray = prepared?.intMinReason ?: (IntArray(problem.numIntVars) { -1 })
@@ -487,11 +509,21 @@ class PropagationState private constructor(
     internal val initializedWatches: BoolWatcherIndex?
         get() = if (watchIndex.isInitialized()) watchIndex.value else null
 
+    private val boolPremises = prepared?.boolAntecedents
+        ?: if (compactRootBools) null else arrayOfNulls<IntArray>(problem.numBoolVars)
+
     /**
      * Reasons for implied Boolean pins, as eager antecedent literals or [lazyReason] markers. Null denotes a
      * decision, assumption or deduction with no recorded reason, a leaf in conflict analysis.
      */
-    val boolAntecedents: Array<IntArray?> = prepared?.boolAntecedents ?: (arrayOfNulls(problem.numBoolVars))
+    val boolAntecedents: Array<IntArray?> get() = checkNotNull(boolPremises)
+
+    internal fun recordBoolPinMetadata(variable: Int, level: Int, antecedents: IntArray?) {
+        boolLevels?.set(variable, level)
+        boolReasons?.set(variable, currentFactor)
+        rootBoolReasons?.set(variable, currentFactor)
+        boolPremises?.set(variable, antecedents)
+    }
 
     /**
      * Literals that forced the current lower bound of `intDomains[v]`; null when none were recorded, which
@@ -612,8 +644,9 @@ class PropagationState private constructor(
     }
 
     // Bool pins and atom establishments in pin order; 1UIP resolves against the most recently pinned variable.
-    internal val boolPinOrder: IntArrayList =
-        IntArrayList(initialCapacity = problem.numBoolVars.coerceAtLeast(8))
+    internal val boolPinOrder = IntArrayList(
+        initialCapacity = if (compactRootBools) 8 else problem.numBoolVars.coerceAtLeast(8),
+    )
 
     /** Called with each variable [undoTo] unassigns; null when unsubscribed. */
     var unassignListener: ((Int) -> Unit)? = null

@@ -373,7 +373,7 @@ internal class NativeSatState(private val state: PropagationState) {
         val levels = IntHashSet()
         val len = clauseLen(h)
         for (k in 0 until len) {
-            val lvl = state.boolLevel[Lit.variable(litOf(h, k))]
+            val lvl = state.boolLevelAt(Lit.variable(litOf(h, k)))
             if (lvl > 0) levels.add(lvl)
         }
         state.conflictLevels = levels.toIntArray()
@@ -446,7 +446,7 @@ internal class NativeSatState(private val state: PropagationState) {
         var level = -1
         for (k in 0 until clauseLen(h)) {
             if (k == excluded) continue
-            val candidate = state.boolLevel[Lit.variable(litOf(h, k))]
+            val candidate = state.boolLevelAt(Lit.variable(litOf(h, k)))
             if (best < 0 || candidate > level) {
                 best = k
                 level = candidate
