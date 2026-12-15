@@ -122,8 +122,6 @@ internal object RootMultiplierAdapter : BenchSuite {
             invocation.stats["undercutsCheckedRoot"] == "true" -> "Source point is better than the checked bound"
             else -> null
         }
-        Files.writeString(report.resolve("solve-record.json"),
-            Reports.json.encodeToString(SolveRecord.serializer(), record))
         return BenchResult(case.id, if (failure == null) BenchStatus.SUCCESS else BenchStatus.FAILED,
             metrics = KlauseLabSuite.metrics(record) + resources, artifacts = context.artifacts(),
             details = Reports.json.encodeToJsonElement(SolveRecord.serializer(), record) as JsonObject,

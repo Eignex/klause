@@ -6,9 +6,12 @@ import com.eignex.klause.bench.catalog.Format
 import com.eignex.klause.bench.catalog.ProblemRef
 import com.eignex.klause.bench.catalog.ProblemSource
 import com.eignex.klause.bench.metric.SolveMetric
+import com.eignex.klause.bench.metric.SolveRecord
 import com.eignex.klause.bench.metric.SolverInvocation
+import com.eignex.klause.bench.report.Reports
 import com.eignex.klause.bench.runner.Budget
 import com.eignex.lab.bench.*
+import kotlinx.serialization.SerializationException
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.ValueSource
@@ -357,6 +360,46 @@ class LabAdapterTest {
         assertTrue(KlauseLabSuite.failure(record) != null)
         assertEquals(true, record.feasible)
         assertNull(record.objective)
+    }
+
+    @Test
+    fun `the handed over solve record is read and not retained beside the result`() {
+        val report = Files.createTempDirectory("lab-handoff-")
+        try {
+            val ref =
+                ProblemRef("case", Format.DIMACS, ProblemSource.Vendored("absent"), Category.CSP, Expected.Unknown)
+            val record = SolveMetric.loadFailureRecord(
+                ref,
+                SolverInvocation.Settings(),
+                Budget(1000),
+                "timestamp",
+                null,
+                IllegalArgumentException("unavailable"),
+            )
+            val handoff = report.resolve(KlauseLabSuite.RECORD_HANDOFF)
+            Files.writeString(handoff, Reports.json.encodeToString(SolveRecord.serializer(), record))
+
+            val taken = KlauseLabSuite.takeRecord(report)
+
+            assertEquals(record, taken)
+            assertFalse(Files.exists(handoff))
+        } finally {
+            report.toFile().deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `an unreadable handed over record stays for diagnosis`() {
+        val report = Files.createTempDirectory("lab-handoff-")
+        try {
+            val handoff = Files.writeString(report.resolve(KlauseLabSuite.RECORD_HANDOFF), "{")
+
+            assertFailsWith<SerializationException> { KlauseLabSuite.takeRecord(report) }
+
+            assertTrue(Files.exists(handoff))
+        } finally {
+            report.toFile().deleteRecursively()
+        }
     }
 
     @Test

@@ -428,8 +428,9 @@ states and workers; they establish execution, not a checked point or performance
 | `exact=true\|false`, `param=key=value` | Exact mode and repeatable CLI parameters |
 | `complete-assignment=true\|false` | Opt-in bounded complete integer/Boolean FlatZinc coordinates as witness comments |
 
-Each run writes `<problem>.out` and `<problem>.json` under `out`, including failed
-loads and solves. Records retain solver reports, statistics, source hashes,
+Each run writes `<problem>.json` and the solver stdout under `out`, including failed
+loads and solves. Stdout goes to `<problem>.out`, or to `diagnostics/cli.stdout` when a
+diagnostic capture parameter is set. Records retain solver reports, statistics, source hashes,
 installed-build identity and available witnesses. Inspect the JSON record even
 when the bench process exits successfully. Independent source validation runs in
 the lab; the bench records `validationPolicy=reported-result-v1`.
@@ -498,6 +499,8 @@ Corpus files with names outside the lab's portable path contract are copied into
 `klause-bench/build/lab-inputs` under their content hash. Selection identities and
 input bytes stay fixed; private workspace cleanup removes these staged files.
 Report filenames escape nonportable characters; records retain original problem identities.
+Each case keeps its solve record once, as `details` in `result.json`, and the solver stdout once,
+as `report/cli.stdout`.
 A minimal lab request is:
 
 ```json

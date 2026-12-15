@@ -135,8 +135,6 @@ internal object LpLibrarySuite : BenchSuite {
             "heap-mib" to if (runtime == "native") "not-applicable-native" else p.getValue("heap-mib"),
             "gc" to if (runtime == "native") "compiled-default" else p.getValue("gc"),
         ))
-        Files.writeString(report.resolve("solve-record.json"),
-            Reports.json.encodeToString(SolveRecord.serializer(), retained))
         val failure = KlauseLabSuite.failure(retained)
         return BenchResult(case.id, if (failure == null) BenchStatus.SUCCESS else BenchStatus.FAILED,
             metrics = KlauseLabSuite.metrics(retained) + LabRuntime.resourceMetrics(report),

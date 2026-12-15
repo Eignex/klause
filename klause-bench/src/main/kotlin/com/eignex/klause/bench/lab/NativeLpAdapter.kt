@@ -81,8 +81,6 @@ internal object NativeLpSuite : BenchSuite {
                     put("libraryFingerprint", identities.libraryFingerprint)
                 }
             })
-        Files.writeString(report.resolve("solve-record.json"),
-            Reports.json.encodeToString(SolveRecord.serializer(), retained))
         Files.writeString(context.outputDirectory.resolve("runtime.json"), buildJsonObject {
             put("scope", "whole-cli-native")
             put("adapterScope", "input verification, source decoding, binary/runtime hashing, CLI, witness decoding")

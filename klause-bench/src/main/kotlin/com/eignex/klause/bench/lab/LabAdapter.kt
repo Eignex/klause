@@ -44,7 +44,7 @@ fun main(args: Array<String>) {
             ),
         )
         Files.writeString(
-            output.resolve("solve-record.json"),
+            output.resolve(KlauseLabSuite.RECORD_HANDOFF),
             Reports.json.encodeToString(SolveRecord.serializer(), record),
         )
     } else {
@@ -63,6 +63,9 @@ internal fun configureLabPaths() {
 }
 
 internal object KlauseLabSuite : BenchSuite {
+    // The report file through which the solve subprocess hands its record to run.
+    internal const val RECORD_HANDOFF = "solve-record.json"
+
     override fun describe() = BenchDescriptor(
         "klause-bench",
         "Frozen catalog workloads and installed CLI solve records",
@@ -221,10 +224,7 @@ internal object KlauseLabSuite : BenchSuite {
         timings.finish("harnessComparisonProvenanceMs", provenanceStarted)
         // Excludes JVM startup, parent verification and final record encoding and write.
         timings.finish("harnessCaseMs", started)
-        val retained = reported.copy(stats = reported.stats + timings.stats())
-        val recordPath = context.outputDirectory.resolve("report/${Reports.fileStem(ref.name)}.json")
-        Files.writeString(recordPath, Reports.json.encodeToString(SolveRecord.serializer(), retained))
-        return retained
+        return reported.copy(stats = reported.stats + timings.stats())
     }
 
     internal fun comparisonControls(case: BenchCase): Map<String, String> = buildMap {
@@ -280,12 +280,7 @@ internal object KlauseLabSuite : BenchSuite {
                 command,
                 environment,
             )
-            val file = report.resolve("solve-record.json")
-            record = if (Files.isRegularFile(file)) {
-                Reports.json.decodeFromString<SolveRecord>(Files.readString(file))
-            } else {
-                null
-            }
+            record = takeRecord(report)
             record?.let(::failure) ?: if (exit != 0 || record == null) {
                 "CLI adapter failed (exit $exit); inspect solve.log"
             } else {
@@ -310,6 +305,17 @@ internal object KlauseLabSuite : BenchSuite {
             details = record?.let { Reports.json.encodeToJsonElement(SolveRecord.serializer(), it) as JsonObject },
             message = error,
         )
+    }
+
+    // The result's `details` carry the record, so the hand-off file is removed once read; an unreadable one stays for
+    // diagnosis.
+    internal fun takeRecord(report: Path): SolveRecord? {
+        val file = report.resolve(RECORD_HANDOFF)
+        if (!Files.isRegularFile(file)) return null
+        val record = Reports.json.decodeFromString<SolveRecord>(Files.readString(file))
+        // A file left behind only costs transfer; it must not fail a solved case.
+        runCatching { Files.delete(file) }
+        return record
     }
 
     internal fun metrics(record: SolveRecord): List<BenchMetric> = buildList {

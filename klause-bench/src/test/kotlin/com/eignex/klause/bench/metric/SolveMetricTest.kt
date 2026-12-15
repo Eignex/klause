@@ -15,6 +15,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.ValueSource
+import java.io.File
 import java.nio.file.Files
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -185,6 +186,18 @@ class SolveMetricTest {
         null,
         failure,
     ).stats
+
+    @ParameterizedTest
+    @ValueSource(booleans = [true, false])
+    fun `solver stdout is kept in one file with or without a capture directory`(captured: Boolean) {
+        val out = File("out")
+        val capture = out.resolve("report")
+        val settings = SolverInvocation.Settings(captureDirectory = capture.takeIf { captured })
+
+        val stdout = SolveMetric.stdoutFile(settings, out, "fam_inst")
+
+        assertEquals(if (captured) capture.resolve("cli.stdout") else out.resolve("fam_inst.out"), stdout)
+    }
 
     @Test
     fun `a declined model should be recorded as unsupported with its reason`() {
