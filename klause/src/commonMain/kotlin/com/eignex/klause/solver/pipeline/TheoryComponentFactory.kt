@@ -15,6 +15,7 @@ import com.eignex.klause.solver.search.SearchModel
 import com.eignex.klause.theory.qflra.ExactLiraAssignment
 import com.eignex.klause.theory.qflra.PreparedExactLiraComponentFactory
 import com.eignex.klause.theory.qflra.prepareExactLiraSource
+import com.eignex.klause.theory.recordExactOpeningStage
 import com.eignex.klause.util.ExecutionControl
 
 internal fun ComponentPlan.theoryComponent(
@@ -54,7 +55,10 @@ internal fun ComponentPlan.theoryComponentFactory(
             override fun initialize(context: SearchContext): ComponentResult = ComponentResult.Indeterminate
             override fun check(context: SearchContext): ComponentCheck = ComponentCheck.Indeterminate
         })
-        return listOf(factory.open(cpIntVars, contribution).also { component ->
+        val exactComponent = recordExactOpeningStage("live-exact-component") {
+            factory.open(cpIntVars, contribution)
+        }
+        return listOf(exactComponent.also { component ->
             opening.ownComponent(component)
             component.useSolveStop(opening.theorySolveStop)
             if (theoryPipeline == ProblemPipeline.EXACT_LIRA) component.useIntegerDifferenceStructure()

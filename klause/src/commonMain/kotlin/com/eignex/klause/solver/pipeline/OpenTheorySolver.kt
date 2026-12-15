@@ -45,6 +45,7 @@ import com.eignex.klause.theory.qflra.ExactLiraAssignment
 import com.eignex.klause.theory.qflra.ExactLiraSearchComponent
 import com.eignex.klause.theory.qflra.ExactLraAssignment
 import com.eignex.klause.theory.qfnra.ExactNraAssignment
+import com.eignex.klause.theory.recordExactOpeningStage
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.includingStop
 import com.eignex.kumulant.stat.summary.MaxResult
@@ -351,12 +352,21 @@ class OpenTheoryEngine internal constructor(
     // Stops at the first branch: decided when preparation or the root settles the model, else a run
     // [OpenTheoryRun.advance] drives. [nodePolicy] sees every branch, so a caller that pauses there gets a
     // resumable run; the theory's own checks stop only on [params]' tokens, never on a slice.
-    @Suppress("TooGenericExceptionCaught") // Invocation cleanup preserves an arbitrary primary failure.
     internal fun begin(
         params: TheoryParams,
         state: OpenTheorySolveState,
         nodePolicy: SearchNodePolicy,
         automaticRealLinearScheduling: Boolean = false,
+    ): OpenTheoryStart = recordExactOpeningStage("open") {
+        beginWithin(params, state, nodePolicy, automaticRealLinearScheduling)
+    }
+
+    @Suppress("TooGenericExceptionCaught") // Invocation cleanup preserves an arbitrary primary failure.
+    private fun beginWithin(
+        params: TheoryParams,
+        state: OpenTheorySolveState,
+        nodePolicy: SearchNodePolicy,
+        automaticRealLinearScheduling: Boolean,
     ): OpenTheoryStart {
         val work = state.work
         val cancellation = params.timeout.withAccounting(params.cancellation).includingStop( params.cancellation)
@@ -366,7 +376,7 @@ class OpenTheoryEngine internal constructor(
         // starts rather than after it.
         if (cancellation()) return OpenTheoryStart.Decided(unknown(params.timeout(), stats = stats, state = state))
         // Preparation runs before the route exists, so its refutation is the model's verdict.
-        val source = prepare(cancellation)
+        val source = recordExactOpeningStage("source-preparation") { prepare(cancellation) }
         val prepared = source.prepared
         stats.presolve = prepared.stats
         if (cancellation()) return OpenTheoryStart.Decided(unknown(params.timeout(), stats = stats, state = state))
@@ -407,19 +417,23 @@ class OpenTheoryEngine internal constructor(
                 is OpenPresolveResult.Tightened -> closed.spec
             }
         }
-        val plan = selectedPlan.forObjectiveRound(model, appended = false, cancellation = cancellation)
+        val plan = recordExactOpeningStage("objective-round-plan") {
+            selectedPlan.forObjectiveRound(model, appended = false, cancellation = cancellation)
+        }
         if (cancellation()) return OpenTheoryStart.Decided(unknown(params.timeout(), stats = stats, state = state))
         val cpDomains = plan.cpSourceDomains(model)
-        val planned = plan.search(
-            model,
-            cpDomains,
-            maxChecks = params.maxLeaves,
-            cancellation = cancellation,
-            learnedDb = SearchLearnedDbParams(params.maxLearnedClauses, params.lbdGlue),
-            smtStats = state.smt,
-            theorySolveStop = cancellation,
-            openHintFlips = params.openHintFlips,
-        )
+        val planned = recordExactOpeningStage("search-construction") {
+            plan.search(
+                model,
+                cpDomains,
+                maxChecks = params.maxLeaves,
+                cancellation = cancellation,
+                learnedDb = SearchLearnedDbParams(params.maxLearnedClauses, params.lbdGlue),
+                smtStats = state.smt,
+                theorySolveStop = cancellation,
+                openHintFlips = params.openHintFlips,
+            )
+        }
         var handedOff = false
         var failure: Throwable? = null
         try {
@@ -437,7 +451,8 @@ class OpenTheoryEngine internal constructor(
                 }
             }
             planned.session.bindOpenTheoryWork(work)
-            when (planned.session.initialize()) {
+            val initialized = recordExactOpeningStage("root-initialization") { planned.session.initialize() }
+            when (initialized) {
                 ComponentResult.Consistent -> Unit
 
                 is ComponentResult.Conflict -> return OpenTheoryStart.Decided(
@@ -474,24 +489,26 @@ class OpenTheoryEngine internal constructor(
                 OpenBranching.Activity -> HeuristicBooleanBranching(Vsids(), model.numBoolVars)
                 OpenBranching.SourceOrder, OpenBranching.Automatic -> BooleanBranching.SourceOrder(model.numBoolVars)
             }
-            val run = planned.session.openRun(
-                model.numBoolVars,
-                solveParams,
-                decisionBudget = state.decisionBudget,
-                booleanBranching = branching,
-                observer = branching as? SearchRunObserver ?: SearchRunObserver.None,
-                nodePolicy = nodePolicy,
-                candidateHints = observedCandidateHints(hints, planned.candidateHints, state.smt.hintUsage),
-                branchSelection = if ((planned.theory as? ExactLiraSearchComponent)
-                        ?.prefersRelativeIntegerBranches == true
-                ) {
-                    SearchBranchSelection.Priority(listOf(SearchBranchKind.Arithmetic, SearchBranchKind.Boolean,
-                        SearchBranchKind.Finite))
-                } else if (plan.theoryPipeline == ProblemPipeline.EXACT_LIRA &&
-                    plan.cpIntVars.isNotEmpty()
-                ) SearchBranchSelection.Priority(listOf(SearchBranchKind.Boolean, SearchBranchKind.Arithmetic,
-                    SearchBranchKind.Finite)) else SearchBranchSelection.Default,
-            )
+            val run = recordExactOpeningStage("open-traversal") {
+                planned.session.openRun(
+                    model.numBoolVars,
+                    solveParams,
+                    decisionBudget = state.decisionBudget,
+                    booleanBranching = branching,
+                    observer = branching as? SearchRunObserver ?: SearchRunObserver.None,
+                    nodePolicy = nodePolicy,
+                    candidateHints = observedCandidateHints(hints, planned.candidateHints, state.smt.hintUsage),
+                    branchSelection = if ((planned.theory as? ExactLiraSearchComponent)
+                            ?.prefersRelativeIntegerBranches == true
+                    ) {
+                        SearchBranchSelection.Priority(listOf(SearchBranchKind.Arithmetic, SearchBranchKind.Boolean,
+                            SearchBranchKind.Finite))
+                    } else if (plan.theoryPipeline == ProblemPipeline.EXACT_LIRA &&
+                        plan.cpIntVars.isNotEmpty()
+                    ) SearchBranchSelection.Priority(listOf(SearchBranchKind.Boolean, SearchBranchKind.Arithmetic,
+                        SearchBranchKind.Finite)) else SearchBranchSelection.Default,
+                )
+            }
             handedOff = true
             return OpenTheoryStart.Running(OpenTheoryRun(planned, run, prepared, stats, state, params))
         } catch (primary: Throwable) {
@@ -518,7 +535,9 @@ class OpenTheoryEngine internal constructor(
         val session: com.eignex.klause.solver.search.SearchSession get() = planned.session
 
         // Null when the node policy paused the search.
-        fun advance(): OpenTheoryResult? = when (val event = run.next()) {
+        fun advance(): OpenTheoryResult? = recordExactOpeningStage("advance") { advanceWithin() }
+
+        private fun advanceWithin(): OpenTheoryResult? = when (val event = run.next()) {
             is SearchRunEvent.Satisfied -> {
                 val assignment = witnesses.assemble(event.model, prepared.mapping)
                 if (assignment != null) {

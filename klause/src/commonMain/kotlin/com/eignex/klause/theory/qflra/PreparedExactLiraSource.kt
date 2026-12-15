@@ -13,6 +13,7 @@ import com.eignex.klause.lp.ExactRowForm
 import com.eignex.klause.lp.ExactRowTermPool
 import com.eignex.klause.lp.exactForm
 import com.eignex.klause.solver.search.SearchModel
+import com.eignex.klause.theory.recordExactOpeningStage
 import com.eignex.klause.theory.rebindEncoding
 import com.eignex.klause.util.ArithmeticExecution
 import com.eignex.klause.util.ExecutionControl
@@ -44,8 +45,9 @@ internal class PreparedExactLiraComponentFactory(
 internal fun prepareExactLiraSource(
     fragment: Problem,
     stop: ExecutionControl,
-): PreparedExactLiraComponentFactory? = sharedExactLiraSource(fragment, stop)
-    ?.let(::PreparedExactLiraComponentFactory)?.takeUnless { stop() }
+): PreparedExactLiraComponentFactory? = recordExactOpeningStage("source-row-forms") {
+    sharedExactLiraSource(fragment, stop)?.let(::PreparedExactLiraComponentFactory)?.takeUnless { stop() }
+}
 
 internal class PreparedExactLiraSource(
     val model: Problem,
