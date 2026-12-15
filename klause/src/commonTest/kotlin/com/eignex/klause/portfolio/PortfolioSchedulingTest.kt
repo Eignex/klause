@@ -32,7 +32,19 @@ class PortfolioSchedulingTest {
     @Test
     fun `atomic optimization opening should survive an expired probe`() {
         val clock = TestTimeSource()
-        val handle = TrackingResumableSearch(MinimizeResult.Unknown(TerminationReason.BudgetExhausted))
+        val slices = mutableListOf<Long>()
+        val finished = MinimizeResult.Unknown(TerminationReason.BudgetExhausted)
+        val handle = object : ResumableSearch by TrackingResumableSearch(finished) {
+            override fun runSlice(
+                global: ExecutionControl,
+                sliceMillis: Long,
+                sliceNodes: Long,
+                onIncumbent: (MinimizeResult.WithSample) -> Unit,
+            ): MinimizeResult {
+                slices += sliceMillis
+                return finished
+            }
+        }
         val optimizer = object : ResumableOptimizer<BacktrackParams> by TrackingResumableOptimizer(handle) {
             override fun resumable(objective: LinearObjective, params: BacktrackParams): ResumableSearch {
                 clock += 2.seconds
@@ -51,7 +63,7 @@ class PortfolioSchedulingTest {
             it.minimize(ExecutionControl.until(clock.markNow() + 10.seconds))
         }
 
-        assertEquals(1, handle.closes)
+        assertTrue(slices.single() > 0L)
     }
 
     @Test

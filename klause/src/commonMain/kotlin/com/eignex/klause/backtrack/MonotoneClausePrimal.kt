@@ -298,13 +298,17 @@ internal class MonotoneClausePrimal private constructor(
             val start = TimeSource.Monotonic.markNow()
             val problem = solver.problem
             if (problem.numIntVars != 0 || problem.numRealVars != 0 ||
-                objective.boolWeightValues.any { it < 0L } || objective.intCoefficientValues.any { it != 0L }
+                objective.intCoefficientValues.any { it != 0L }
             ) return null
+            val costVariables = ArrayList<Int>()
+            for ((variable, weight) in objective.boolWeightValues.withIndex()) {
+                if (weight < 0L || (weight > 0L && costVariables.size == 64)) return null
+                if (weight > 0L) costVariables.add(variable)
+            }
+            if (costVariables.isEmpty()) return null
+            costVariables.sortWith(compareByDescending<Int> { objective.boolWeightValues[it] }.thenByDescending { it })
             val rootPins = (problem.rootDeductions as? PropagationResult.Implied)?.toAssumptions() ?: Assumptions.None
             val scopedParams = params.copy(assumptions = rootPins.mergedWith(params.assumptions))
-            val costVariables = objective.boolWeightValues.indices.filter { objective.boolWeightValues[it] > 0L }
-                .sortedWith(compareByDescending<Int> { objective.boolWeightValues[it] }.thenByDescending { it })
-            if (costVariables.isEmpty() || costVariables.size > 64) return null
             if (costVariables.any { variable ->
                     variable >= problem.numBoolVars || params.assumptions.boolValueOrNull(variable) != null
                 }

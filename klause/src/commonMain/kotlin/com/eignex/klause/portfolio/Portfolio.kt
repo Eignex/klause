@@ -615,8 +615,10 @@ class Portfolio(
                     openingFailure is SearchInitializationCancelled,
                 )
             }
-            claim.preparing = handle?.preparationPending == true
-            if (openingFailure == null) run.locked { run.firstQuery(arm) }
+            val openingConsumedSlice = opening && handle != null && worker.atomicOptimizationOpening &&
+                remainingMillis(armToken) == 0L
+            claim.preparing = openingConsumedSlice || handle?.preparationPending == true
+            if (openingFailure == null && !openingConsumedSlice) run.locked { run.firstQuery(arm) }
             var terminal: MinimizeResult? = null
             var offeredMillis: Long? = null
             val failure: Throwable?
@@ -624,6 +626,9 @@ class Portfolio(
             if (openingFailure != null) {
                 failure = openingFailure
                 work = (openingFailure as? SearchInitializationCancelled)?.work ?: 0L
+            } else if (openingConsumedSlice) {
+                failure = null
+                work = checkNotNull(handle).initialWork
             } else if (handle != null) {
                 val workBefore = handle.work - if (opening) handle.initialWork else 0L
                 val auxiliaryBefore = (handle as? InstructionSlicedSearch)?.auxiliaryWork ?: 0L
@@ -789,7 +794,7 @@ class Portfolio(
                     run.continuePreparation(arm)
                 }
                 if (handle != null && terminal == null && !failed &&
-                    (handle.preparationPending ||
+                    (openingConsumedSlice || handle.preparationPending ||
                         (worker.family == ArmFamily.LocalSearch && stats?.ls?.moves?.sum == 0.0))
                 ) {
                     run.revisitPreparation(arm)
