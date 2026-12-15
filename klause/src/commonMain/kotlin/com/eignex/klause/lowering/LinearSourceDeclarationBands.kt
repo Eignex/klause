@@ -65,8 +65,8 @@ private data class DeclarationRange(val lower: BigFraction?, val upper: BigFract
     } else this
 
     fun intersect(other: DeclarationRange): DeclarationRange = DeclarationRange(
-        if (lower == null || other.lower != null && other.lower > lower) other.lower else lower,
-        if (upper == null || other.upper != null && other.upper < upper) other.upper else upper,
+        if (lower == null || (other.lower != null && other.lower > lower)) other.lower else lower,
+        if (upper == null || (other.upper != null && other.upper < upper)) other.upper else upper,
     )
 
     fun isEmpty(): Boolean = lower != null && upper != null && lower > upper
