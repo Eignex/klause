@@ -33,7 +33,7 @@ internal fun checkLinearSourceRecession(
 ): Boolean {
     val quadratic = base.quadraticSource
     if (quadratic != null && quadratic.linearized.variableValues.size > quadratic.originalColumnCount) return false
-    val source = base.source
+    val source = quadratic?.takeIf { it.hasAffineForm }?.linearized ?: base.source
     val objective = source.objective ?: return false
     if (direction.size != source.variableValues.size || stop()) return false
     val poll = Poll(stop)

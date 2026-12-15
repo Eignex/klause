@@ -2,12 +2,14 @@ package com.eignex.klause.formats.mps
 
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.SemanticOverrides
+import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SemanticRational.Companion.ofLong
 import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.util.perCharSource
 import com.eignex.util.io.CharSource
 import com.eignex.util.io.StringCharSource
 import com.eignex.util.numbers.BigFraction
+import com.eignex.util.numbers.bigIntOf
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -16,6 +18,50 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class MpsTest {
+
+    @Test
+    fun `a semiinteger exponent with an empty active lattice should supply zero`() {
+        val source = Mps.parse(semiIntegerPower).numericalFunctionSource()
+
+        assertNotNull(source)
+    }
+
+    @Test
+    fun `a semiinteger exponent with a tolerated active integer should stay variable`() {
+        val tolerance = SourceTolerance(SemanticRational.of(bigIntOf(1), bigIntOf(4)))
+        val model = Mps.parse(semiIntegerPower, SemanticOverrides(feasibilityTolerance = tolerance))
+
+        val error = assertFailsWith<IllegalArgumentException> { model.numericalFunctionSource() }
+
+        assertEquals("nonlinear POW requires a constant operand", error.message)
+    }
+
+    @Test
+    fun `absolute tolerance should leave a nominally fixed real power exponent variable`() {
+        val model = Mps.parse(
+            """
+            NAME POWER
+            ROWS
+             N COST
+            COLUMNS
+                x COST 0
+                degree COST 0
+            BOUNDS
+             LO B x 1
+             UP B x 2
+             FX B degree 2
+            NLOBJ
+                POW -1 -1
+                VARIABLE x 0
+                VARIABLE degree 0
+            ENDATA
+            """.trimIndent(),
+        )
+
+        val error = assertFailsWith<IllegalArgumentException> { model.numericalFunctionSource() }
+
+        assertEquals("nonlinear POW requires a constant operand", error.message)
+    }
 
     @Test
     fun `a following tree root should distinguish a free format nonlinear row header`() {
@@ -498,3 +544,22 @@ class MpsTest {
         assertEquals(shape(StringCharSource(text)), shape(perCharSource(text)))
     }
 }
+
+private val semiIntegerPower = """
+    NAME POWER
+    ROWS
+     N COST
+    COLUMNS
+        x COST 0
+        degree COST 0
+    BOUNDS
+     LO B x 1
+     UP B x 2
+     LO B degree 1.25
+     SI B degree 1.75
+    NLOBJ
+        POW -1 -1
+        VARIABLE x 0
+        VARIABLE degree 0
+    ENDATA
+""".trimIndent()

@@ -1,0 +1,18 @@
+NAME POWER
+OBJSENSE MAX
+ROWS
+ N COST
+COLUMNS
+    x COST 0
+    M0 'MARKER' 'INTORG'
+    degree COST 0
+    M1 'MARKER' 'INTEND'
+BOUNDS
+ FX B x -2
+ LO B degree 1.5
+ UP B degree 2.5
+NLOBJ
+    POW -1 -1
+    VARIABLE x 0
+    VARIABLE degree 0
+ENDATA

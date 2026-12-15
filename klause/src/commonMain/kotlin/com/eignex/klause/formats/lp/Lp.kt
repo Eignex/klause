@@ -107,9 +107,10 @@ class LpModel internal constructor(
                 allowIntegralRealBounds = false)
         } ?: return null
         if (cancellation()) return null
-        val source = mipFunctionSource(view.model, originalColumns(view.columns), functions,
-            view.objective, view.objectiveScale,
-            affineSource.objective?.sense ?: ObjectiveSense.MINIMIZE, cancellation, expressions)
+        val source = mipFunctionSource(
+            view.model, originalColumns(view.columns), affineSource, functions, view.objective,
+            view.objectiveScale, affineSource.objective?.sense ?: ObjectiveSense.MINIMIZE, cancellation, expressions,
+        )
         return source.takeUnless { cancellation() }
     }
 

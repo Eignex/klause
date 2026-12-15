@@ -1,0 +1,16 @@
+NAME POWER
+OBJSENSE MAX
+ROWS
+ N COST
+COLUMNS
+    x COST 0
+    degree COST 0
+BOUNDS
+ FX B x -2
+ LO B degree 1.25
+ SI B degree 1.75
+NLOBJ
+    POW -1 -1
+    VARIABLE x 0
+    VARIABLE degree 0
+ENDATA

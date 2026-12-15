@@ -166,6 +166,19 @@ class NumericalMpsCutsTest {
     }
 
     @Test
+    fun `an unmapped source column should keep its declaration band at the root`() {
+        val source = source(realUpper = "2", cost = " COST 3")
+        val view = assertNotNull(lowerLinearSource(source, ProblemSettings(), true, ExecutionControl.Never))
+        val full = NumericalMpsCuts(NumericalMpsCutSource(source, view.columns))
+        val partial = NumericalMpsCuts(NumericalMpsCutSource(source, view.columns.copyOf(1)))
+
+        val mapped = assertNotNull(full.sourceNode(null, ExecutionControl.Never))
+        val unmapped = assertNotNull(partial.sourceNode(null, ExecutionControl.Never))
+
+        assertEquals(mapped.model.column(1).bounds, unmapped.model.column(1).bounds)
+    }
+
+    @Test
     fun `a rounded free column coefficient should leave its source row relaxed`() {
         val source = LinearSourceProblem(
             listOf(

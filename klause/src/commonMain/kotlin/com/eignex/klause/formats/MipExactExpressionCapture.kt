@@ -14,6 +14,7 @@ import com.eignex.util.numbers.unaryMinus
 internal class MipExactExpressionCapture(
     private val firstAuxiliary: Int,
     val column: (String) -> TranscendentalExpression,
+    private val fixedColumn: (String) -> BigFraction?,
     private val stop: ExecutionControl,
 ) {
     val domains = ArrayList<TranscendentalFormula>()
@@ -25,9 +26,10 @@ internal class MipExactExpressionCapture(
             stop.polynomialSourceCheckpoint(1L)
             functionConstant(value)
         },
-        { name ->
+        { name, insidePower ->
             stop.polynomialSourceCheckpoint(1L)
-            column(name)
+            val fixed = if (insidePower) fixedColumn(name) else null
+            fixed?.let(::functionConstant) ?: column(name)
         },
         ::apply,
     )
@@ -75,6 +77,7 @@ internal class MipExactExpressionCapture(
         rational(exponent)?.let { return rationalPower(base, it) }
         val fixedBase = rational(base) ?: throw IllegalArgumentException("nonlinear POW requires a constant operand")
         require(fixedBase.signum() > 0) { "nonlinear POW requires a positive constant base" }
+        if (fixedBase == BigFraction.ONE) return ONE
         val logarithm = function(TranscendentalFunction.LOG, base)
         return function(TranscendentalFunction.EXP, product(listOf(exponent, logarithm)))
     }

@@ -5,6 +5,7 @@ import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.QuadraticSourceDefinition
 import com.eignex.klause.ir.QuadraticSourceProblem
 import com.eignex.klause.ir.SourceExponentialFunction
+import com.eignex.klause.ir.SourceFormat
 import com.eignex.klause.ir.SourceFunctionResult
 import com.eignex.klause.ir.Term
 import com.eignex.klause.lowering.lowerQuadraticSource
@@ -26,6 +27,9 @@ internal fun prepareNumericalQuadraticSource(
     fun interrupted(): SourceRouteSelection =
         SourceRouteSelection(request, SourceProblemRoute.NativeFormula(null), stop)
     val source = quadratic.linearized
+    if (quadratic.isAffineMipSource) {
+        return prepareLinearSource(request, source, stop, onLpStats, quadratic)
+    }
     val bands = quadratic.working.numericalSourceBands(source, stop) ?: return interrupted()
     val lowered = lowerQuadraticSource(quadratic, bands, request.source.settings, stop) ?: return interrupted()
     val functionResults = quadratic.functionResults + quadratic.functions.map { function ->
@@ -75,3 +79,9 @@ internal fun prepareNumericalQuadraticSource(
     ) return unsupportedRows()
     return SourceRouteSelection(request, prepared.bind(route), stop, prepared)
 }
+
+internal val QuadraticSourceProblem.isAffineMipSource: Boolean
+    get() {
+        val format = semantics.effective.format
+        return (format == SourceFormat.LP || format == SourceFormat.MPS) && hasAffineForm
+    }

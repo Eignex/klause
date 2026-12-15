@@ -8,6 +8,7 @@ import com.eignex.klause.ir.LinearSourceTerm
 import com.eignex.klause.ir.LinearSourceVariable
 import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceTolerance
+import com.eignex.klause.lowering.numericalDeclarationBand
 import com.eignex.klause.simplex.exact.ExactRationalInequality
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
@@ -73,23 +74,6 @@ private data class NormalizedWitnessSide(
     val rhs: BigFraction,
 ) {
     fun opposite() = NormalizedWitnessSide(columns, coefficients.map(BigFraction::negated), rhs.negated())
-}
-
-private fun LinearSourceVariable.numericalDeclarationBand(
-    absolute: BigFraction,
-    relative: BigFraction,
-    binary: Boolean,
-): LinearSourceVariable {
-    fun slack(bound: BigFraction): BigFraction {
-        val scaled = relative * bound.magnitude()
-        return if (absolute >= scaled) absolute else scaled
-    }
-    val lo = lower?.fraction()?.let { (it - slack(it)).semantic() }
-    val hi = upper?.fraction()?.let { (it + slack(it)).semantic() }
-    return if (binary) {
-        copy(lower = maxOf(lo ?: SemanticRational.ZERO, SemanticRational.ZERO),
-            upper = minOf(hi ?: SemanticRational.ONE, SemanticRational.ONE))
-    } else copy(lower = lo, upper = hi)
 }
 
 private class NumericalSourceBands(

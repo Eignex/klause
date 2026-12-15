@@ -29,7 +29,8 @@ import kotlin.math.round
 import kotlin.math.sqrt
 
 internal class NumericalMpsCutSource(val model: LinearSourceProblem, columns: IntArray, val fullMir: Boolean = true) {
-    val columns = columns.copyOf()
+    // The witness mapping covers the original columns. The relaxation also contains private graph coordinates.
+    val columns = IntArray(model.variableValues.size) { columns.getOrElse(it) { NumericalMpsCuts.UNMAPPED_TERM } }
 }
 
 // A directed enclosure is used on the premises before rounding the integral activity. The only LP

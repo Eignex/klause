@@ -55,18 +55,23 @@ internal fun mipExpressionOpcode(name: String, error: (String) -> Nothing): MipE
         ?: error("unsupported nonlinear expression opcode '$name'")
 
 internal class MipExpressionTree private constructor(private val nodes: List<Node>) {
-    private data class Node(val opcode: MipExpressionOpcode, val data: MipExpressionData, val children: Int)
+    private data class Node(
+        val opcode: MipExpressionOpcode,
+        val data: MipExpressionData,
+        val children: Int,
+        val insidePower: Boolean,
+    )
 
     fun <T : Any> fold(
         constant: (BigFraction) -> T,
-        variable: (String) -> T,
+        variable: (String, Boolean) -> T,
         apply: (MipExpressionOpcode, List<T>) -> T,
     ): T {
         val values = ArrayDeque<T>()
         for (node in nodes.asReversed()) {
             val value = when (val data = node.data) {
                 is MipExpressionData.Constant -> constant(data.value)
-                is MipExpressionData.Variable -> variable(data.name)
+                is MipExpressionData.Variable -> variable(data.name, node.insidePower)
                 MipExpressionData.None -> apply(node.opcode, List(node.children) { values.removeLast() })
             }
             values.addLast(value)
@@ -75,7 +80,12 @@ internal class MipExpressionTree private constructor(private val nodes: List<Nod
     }
 
     class Capture {
-        private class Pending(val index: Int, val opcode: MipExpressionOpcode, val data: MipExpressionData) {
+        private class Pending(
+            val index: Int,
+            val opcode: MipExpressionOpcode,
+            val data: MipExpressionData,
+            val insidePower: Boolean,
+        ) {
             var children = 0
         }
 
@@ -114,7 +124,9 @@ internal class MipExpressionTree private constructor(private val nodes: List<Nod
                 ancestor.children++
                 if (ancestor.children == ancestor.opcode.arity.first) incomplete--
             }
-            val node = Pending(nodes.size, opcode, data)
+            val ancestor = ancestors.lastOrNull()
+            val insidePower = ancestor != null && (ancestor.opcode == MipExpressionOpcode.POW || ancestor.insidePower)
+            val node = Pending(nodes.size, opcode, data, insidePower)
             if (opcode.arity.first != 0) incomplete++
             nodes.add(node)
             ancestors.addLast(node)
@@ -123,7 +135,7 @@ internal class MipExpressionTree private constructor(private val nodes: List<Nod
         fun finish(error: (String) -> Nothing): MipExpressionTree {
             if (nodes.isEmpty()) error("missing nonlinear expression tree")
             for (node in ancestors) validateArity(node, error)
-            return MipExpressionTree(nodes.map { Node(it.opcode, it.data, it.children) })
+            return MipExpressionTree(nodes.map { Node(it.opcode, it.data, it.children, it.insidePower) })
         }
 
         private fun validateArity(node: Pending, error: (String) -> Nothing) {

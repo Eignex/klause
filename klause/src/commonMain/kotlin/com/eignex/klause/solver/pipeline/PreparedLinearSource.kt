@@ -84,6 +84,7 @@ internal fun prepareLinearSource(
     source: LinearSourceProblem,
     stop: ExecutionControl,
     onLpStats: ((LpStats) -> Unit)?,
+    quadratic: QuadraticSourceProblem? = null,
 ): SourceRouteSelection {
     if (request.objective != null || request.quadraticObjective != null) {
         throw PipelineConfigException("a linear source binds its original affine objective in the source snapshot")
@@ -153,6 +154,7 @@ internal fun prepareLinearSource(
     val prepared = PreparedLinearSource(view, objective, covers, acceptedBound,
         components?.takeIf { it.isNotEmpty() }?.let { IndependentLinearSourceChecks(requireNotNull(projections), it) },
         acceptedModelExact = envelope && explicitWorking != null && lowered.exact, toleranceEnvelope = envelope,
+        quadratic = quadratic,
         workingToleranceDeclarations = working.variableValues.takeIf { needsExtensionBands },
         recoverNumericalBoundary = needsSemiBands)
     if (!supported) {

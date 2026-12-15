@@ -2,6 +2,7 @@ package com.eignex.klause.formats
 
 import com.eignex.klause.arithmetic.transcendental.CircularFunction
 import com.eignex.klause.ir.LinearSourceExtension
+import com.eignex.klause.ir.LinearSourceObjective
 import com.eignex.klause.ir.LinearSourcePredicate
 import com.eignex.klause.ir.LinearSourceTerm
 import com.eignex.klause.ir.PolynomialRelation
@@ -28,19 +29,38 @@ internal class MipNumericalExpressionCapture(
     }
 
     private val constantColumns = HashMap<BigFraction, Int>()
+    private val powerColumns = HashMap<Int, Value>()
+    private val declarations by lazy(LazyThreadSafetyMode.NONE) { graph.singletonDeclarations(stop) }
     val domains = ArrayList<LinearSourceExtension.Logical>()
 
-    fun capture(tree: MipExpressionTree): Int = coordinate(tree.fold(
+    fun capture(tree: MipExpressionTree): Int = coordinate(value(tree))
+
+    fun objective(tree: MipExpressionTree, base: LinearSourceObjective): LinearSourceObjective =
+        when (val expression = value(tree)) {
+            is Value.Constant -> {
+                val constant = BigFraction.of(base.constant.numerator, base.constant.denominator) + expression.value
+                LinearSourceObjective(base.termValues, SemanticRational.fromFraction(constant), base.sense)
+            }
+            is Value.Column -> {
+                val term = LinearSourceTerm(expression.index, SemanticRational.ONE)
+                LinearSourceObjective(base.termValues + term, base.constant, base.sense)
+            }
+        }
+
+    private fun value(tree: MipExpressionTree): Value = tree.fold(
         { value ->
             stop.polynomialSourceCheckpoint(1L)
             Value.Constant(value)
         },
-        { name ->
+        { name, insidePower ->
             stop.polynomialSourceCheckpoint(1L)
-            Value.Column(requireNotNull(graph.column(name)))
+            val column = requireNotNull(graph.column(name))
+            if (!insidePower) Value.Column(column) else powerColumns.getOrPut(column) {
+                declarations.value(column)?.let { Value.Constant(it) } ?: Value.Column(column)
+            }
         },
         ::apply,
-    ))
+    )
 
     private fun apply(opcode: MipExpressionOpcode, operands: List<Value>): Value {
         stop.polynomialSourceCheckpoint(1L + operands.size)
@@ -110,6 +130,7 @@ internal class MipNumericalExpressionCapture(
         val fixedBase = (base as? Value.Constant)?.value
             ?: throw IllegalArgumentException("nonlinear POW requires a constant operand")
         require(fixedBase.signum() > 0) { "nonlinear POW requires a positive constant base" }
+        if (fixedBase == BigFraction.ONE) return base
         return exponentialPower(base, exponent)
     }
 

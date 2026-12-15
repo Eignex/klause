@@ -8,6 +8,60 @@ import kotlin.test.assertTrue
 
 class LpModeTest {
     @Test
+    fun `an exact LP power with a singleton base of one should have constant value`() {
+        val file = File.createTempFile("lp-unit-power-base", ".lp").apply {
+            writeText(
+                """
+                Maximize
+                Subject To
+                Bounds
+                    base = 1
+                    1 <= degree <= 2
+                Nonlinear Objective
+                    ( POW , -1 , -1 ) ( VARIABLE , base , 0 ) ( VARIABLE , degree , 0 )
+                End
+                """.trimIndent(),
+            )
+            deleteOnExit()
+        }
+
+        val output = captureStdout {
+            assertEquals(0, runCli(arrayOf("--exact", "-p", "1", "--param", "node-limit=20", file.absolutePath)))
+        }
+
+        assertTrue("s OPTIMUM FOUND" in output.lines(), output)
+        assertTrue("o 1" in output.lines(), output)
+    }
+
+    @Test
+    fun `a numerical LP power should use the singleton integer inside its exponent`() {
+        val file = File.createTempFile("lp-declared-power", ".lp").apply {
+            writeText(
+                """
+                Subject To
+                Bounds
+                    x = -2
+                    2.5 <= degree <= 3.5
+                Generals
+                    x degree
+                Nonlinear Constraints
+                    ( POW , -1 , -1 ) ( VARIABLE , x , 0 ) ( PLUS , -1 , 0 )
+                    ( VARIABLE , degree , 2 ) ( CONSTANT , -1 , 2 ) = 4
+                End
+                """.trimIndent(),
+            )
+            deleteOnExit()
+        }
+
+        val output = captureStdout {
+            assertEquals(0, runCli(arrayOf("-p", "1", "--param", "node-limit=20", file.absolutePath)))
+        }
+
+        assertTrue("s SATISFIABLE" in output.lines(), output)
+        assertTrue("v x=-2 degree=3" in output.lines(), output)
+    }
+
+    @Test
     fun `an integer expression column should return a numerical verdict`() {
         val file = File.createTempFile("klause-lp", ".lp").apply {
             writeText(
