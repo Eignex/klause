@@ -693,6 +693,11 @@ implicit decision level zero. Conditioned roots record their Boolean levels.
 Built-in one-shot roots keep forcing factor IDs in pages allocated on demand
 for conflict reporting. Undo positions and Boolean antecedents belong to
 trailed analysis. Custom propagators retain access to dense pin metadata.
+Pseudo-Boolean pins build antecedents only when pin metadata or factor
+attribution consumes them. One-shot conflict reporting follows the forcing
+factor IDs.
+Boolean deduction export counts and fills its result arrays from the packed
+assignments in variable order, omitting matching seed pins.
 On the first Boolean wake, the one-shot fixpoint builds its own
 occurrence index for propagators without literal watches. Each variable owns
 its first and last factor IDs and either one interior ID or a bit mask of

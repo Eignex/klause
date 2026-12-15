@@ -2,6 +2,7 @@ package com.eignex.klause.factor.bool
 
 import com.eignex.klause.factor.bool.internals.ExactBooleanSum
 import com.eignex.klause.factor.bool.internals.pbFalseFormAntecedents
+import com.eignex.klause.factor.bool.internals.pbPinAntecedents
 import com.eignex.klause.ir.IntegralConstants
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.model.PbOp
@@ -41,7 +42,7 @@ internal class ExactPseudoBooleanPropagator(
             val positive = possible(lo, hi, true)
             val negative = possible(lo, hi, false)
             if (!positive || !negative) {
-                val reason = pbFalseFormAntecedents(state, literals, auxBoolVar, Lit.NONE)
+                val reason = pbPinAntecedents(state, literals, auxBoolVar, Lit.NONE)
                 return state.pinBool(auxBoolVar, positive, reason)
             }
             return true
@@ -59,7 +60,7 @@ internal class ExactPseudoBooleanPropagator(
             val trueOk = possible(withoutLo + coefficient, withoutHi + coefficient, wanted)
             if (!falseOk && !trueOk) return false
             if (falseOk == trueOk) continue
-            val reason = pbFalseFormAntecedents(state, literals, variable, auxReason)
+            val reason = pbPinAntecedents(state, literals, variable, auxReason)
             if (!state.pinBool(variable, trueOk, reason)) return false
         }
         return true

@@ -4,6 +4,7 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.arrays.binarySearchInt
+import com.eignex.util.arrays.emptyBooleanArray
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.LongArrayList
@@ -64,13 +65,20 @@ private fun collectRootPropagation(
 
 internal fun PropagationState.rootDeductions(assumptions: Assumptions): PropagationResult.Implied {
     val state = this
-    val boolKeys = IntArrayList(initialCapacity = 8)
-    val boolValues = ArrayList<Boolean>()
-    for (variable in 0 until problem.numBoolVars) {
-        val value = state.boolValues[variable] ?: continue
-        if (assumptions.boolValueOrNull(variable) == value) continue
-        boolKeys.add(variable)
-        boolValues.add(value)
+    var boolCount = 0
+    if (assumptions.numBools == 0) {
+        boolCount = boolAssigned.cardinality()
+    } else {
+        forEachRootBoolDeduction(assumptions) { _, _ -> boolCount++ }
+    }
+    val boolKeys = if (boolCount == 0) emptyIntArray() else IntArray(boolCount)
+    val boolValues = if (boolCount == 0) emptyBooleanArray() else BooleanArray(boolCount)
+    if (boolCount != 0) {
+        var index = 0
+        forEachRootBoolDeduction(assumptions) { variable, value ->
+            boolKeys[index] = variable
+            boolValues[index++] = value
+        }
     }
     val intKeys = IntArrayList(initialCapacity = 8)
     val intValues = LongArrayList(initialCapacity = 8)
@@ -132,8 +140,8 @@ internal fun PropagationState.rootDeductions(assumptions: Assumptions): Propagat
         }
     }
     return PropagationResult.Implied(
-        boolKeys = boolKeys.toIntArray(),
-        boolValues = BooleanArray(boolValues.size) { boolValues[it] },
+        boolKeys = boolKeys,
+        boolValues = boolValues,
         intKeys = intKeys.toIntArray(),
         intValues = intValues.toLongArray(),
         intMinKeys = intMinKeys.toIntArray(),
@@ -146,6 +154,22 @@ internal fun PropagationState.rootDeductions(assumptions: Assumptions): Propagat
         intSetOffsets = if (intSetKeys.isEmpty()) emptyIntArray() else intSetOffsets.toIntArray(),
         intSetValues = intSetValues.toLongArray(),
     )
+}
+
+private inline fun PropagationState.forEachRootBoolDeduction(
+    assumptions: Assumptions,
+    action: (Int, Boolean) -> Unit,
+) {
+    val seedKeys = assumptions.boolKeys
+    val seedValues = assumptions.boolValues
+    var seed = 0
+    boolAssigned.forEachSet { variable ->
+        while (seed < seedKeys.size && seedKeys[seed] < variable) seed++
+        val value = boolValueAt(variable)
+        if (seed >= seedKeys.size || seedKeys[seed] != variable || seedValues[seed] != value) {
+            action(variable, value)
+        }
+    }
 }
 
 // Merges deductions supplied by presolve.
