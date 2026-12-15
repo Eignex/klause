@@ -61,6 +61,8 @@ candidate scans by indexed size and an absolute work cap.
 Opt-in `+sparsify` subtracts retained unconditional integer equalities from complete
 single-row factors, accepting only fewer nonzero terms. Positive target scaling
 preserves the comparison; no domain, objective or variable elimination is involved.
+Sparsification holds normalized candidates as sorted signed-word rows and
+indexes the active equality's coefficients during its metered estimate.
 Overlap incidence, width, ratio and checked coefficient-growth limits bound attempts.
 If every term cancels, a zero term represents the constant comparison.
 Both row-rewrite passes discard unfinished attempts and keep completed replacements

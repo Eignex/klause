@@ -25,9 +25,20 @@ internal class SparseLongRow private constructor(
     override fun hashCode(): Int = hash
 
     companion object {
+        // The caller transfers ownership of arrays already sorted by distinct column, with no zero terms.
+        fun takeSorted(
+            columns: IntArray,
+            coefficients: LongArray,
+            lower: Long? = null,
+            upper: Long? = null,
+        ): SparseLongRow {
+            require(columns.size == coefficients.size)
+            return SparseLongRow(columns, coefficients, lower, upper)
+        }
+
         fun of(coefficients: MutableIntLongMap, lower: Long? = null, upper: Long? = null): SparseLongRow {
             val (columns, values) = sortedRowTerms(coefficients)
-            return SparseLongRow(columns, values, lower, upper)
+            return takeSorted(columns, values, lower, upper)
         }
     }
 }
