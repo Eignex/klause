@@ -33,7 +33,8 @@ internal fun PreparedLinearSource.leafToleranceModel(
 ): ((ExecutionControl) -> LeafToleranceModel?)? {
     val source = view.source
     val semantics = source.semantics.effective
-    if (quadratic != null || claimsCoverTolerance || toleranceEnvelope || !semantics.format.hasLinearTextTolerance ||
+    if (quadratic?.isAffineMipSource == false || claimsCoverTolerance || toleranceEnvelope ||
+        !semantics.format.hasLinearTextTolerance ||
         semantics.feasibilityTolerance?.relative != SemanticRational.ZERO || view.sourceRealCoordinates.isEmpty()
     ) return null
     val model = AtomicReference<LeafToleranceModel?>(null)

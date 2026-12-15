@@ -19,6 +19,10 @@ class QuadraticSourceProblem internal constructor(
     internal val hardRows: List<LinearSourceRow> = hardRows.toList()
     internal val functionResults: List<SourceFunctionResult> = functionResults.toList()
     internal val originalColumnCount: Int get() = affine.variableValues.size
+    internal val hasAffineForm: Boolean
+        get() = linearized === working && linearized.variableValues.size == originalColumnCount &&
+            definitions.isEmpty() && hardRows.isEmpty() && functions.isEmpty() && functionResults.isEmpty() &&
+            linearized.extensions.none { it is LinearSourceExtension.Logical }
     internal val hasSourceRoot = this.definitions.any {
         it is QuadraticSourceDefinition.PrincipalRoot && it.result < linearized.variableValues.size
     }

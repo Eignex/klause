@@ -16,7 +16,6 @@ import com.eignex.klause.ir.QuadraticSourceProblem
 import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceAnalyticFunction
 import com.eignex.klause.ir.SourceFormat
-import com.eignex.klause.ir.SourceSemanticsOwner
 import com.eignex.klause.ir.Term
 import com.eignex.klause.lowering.LinearSourceView
 import com.eignex.klause.lowering.lowerLinearSource
@@ -85,6 +84,7 @@ internal fun prepareLinearSource(
     source: LinearSourceProblem,
     stop: ExecutionControl,
     onLpStats: ((LpStats) -> Unit)?,
+    quadratic: QuadraticSourceProblem? = null,
 ): SourceRouteSelection {
     if (request.objective != null || request.quadraticObjective != null) {
         throw PipelineConfigException("a linear source binds its original affine objective in the source snapshot")
@@ -154,6 +154,7 @@ internal fun prepareLinearSource(
     val prepared = PreparedLinearSource(view, objective, covers, acceptedBound,
         components?.takeIf { it.isNotEmpty() }?.let { IndependentLinearSourceChecks(requireNotNull(projections), it) },
         acceptedModelExact = envelope && explicitWorking != null && lowered.exact, toleranceEnvelope = envelope,
+        quadratic = quadratic,
         workingToleranceDeclarations = working.variableValues.takeIf { needsExtensionBands },
         recoverNumericalBoundary = needsSemiBands)
     if (!supported) {
@@ -171,7 +172,7 @@ internal fun prepareLinearSource(
         routePureRealToTheory = openExtensions, numericalLp = numerical && !prepared.acceptedModelExact,
         routeLinearToTheory = openExtensions)
     if (stop()) return interrupted()
-    return SourceRouteSelection(request, prepared.bind(route, request.source.originalSource), stop, prepared)
+    return SourceRouteSelection(request, prepared.bind(route), stop, prepared)
 }
 
 internal val LinearSourceProblem.hasTypedIntegerRows: Boolean
@@ -194,10 +195,10 @@ internal fun LinearSourceView.retainOriginalSource(
     )
 }
 
-internal fun PreparedLinearSource.bind(route: SourceProblemRoute, identity: SourceSemanticsOwner): SourceProblemRoute {
+internal fun PreparedLinearSource.bind(route: SourceProblemRoute): SourceProblemRoute {
     fun bound(plan: PreparedSourcePlan): PreparedSourcePlan =
         plan.withLinearSource(view.source, view.sourceIntegerCoordinates, view.sourceRealCoordinates, objective,
-            identity = identity)
+            identity = quadratic ?: view.source)
     return when (route) {
         is SourceProblemRoute.Finite -> route.copy(preparedPlan = bound(route.preparedPlan))
 
