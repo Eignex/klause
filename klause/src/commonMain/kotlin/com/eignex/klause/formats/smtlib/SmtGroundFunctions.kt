@@ -54,7 +54,8 @@ private class SmtGroundFunctionReducer(private val input: SmtReduction, private 
         val partial: Boolean = false)
     private data class NodeKey(val head: SExpr, val arguments: List<Int>)
     private data class ApplicationKey(val function: Int, val arguments: List<Int>)
-    private data class Application(val arguments: List<String>, val result: String)
+    private data class Application(val function: Function, val arguments: List<String>, val result: String,
+        val index: Int, val afterDeclaration: Int)
     private data class Binding(val version: Int, val term: Term? = null, val function: Function? = null,
         val macro: Macro? = null)
     private class Function(val id: Int, val declaration: SmtSourceDeclaration, val declarationIndex: Int) {
@@ -92,6 +93,7 @@ private class SmtGroundFunctionReducer(private val input: SmtReduction, private 
     private val nodes = HashMap<NodeKey, Term>()
     private val coordinateSorts = HashMap<Int, SmtSort>()
     private val applications = HashMap<ApplicationKey, Term>()
+    private val applicationOrder = ArrayList<Application>()
     private val identities = LinkedHashMap<SmtSort.Uninterpreted, MutableList<String>>()
     private val usedNames = HashSet<String>()
     private var nextTerm = 0
@@ -135,15 +137,7 @@ private class SmtGroundFunctionReducer(private val input: SmtReduction, private 
             function.applications.firstOrNull()?.result ?: (freshValue(function.declaration.result,
                 deferredDeclarations.getOrPut(function.declarationIndex) { ArrayList() }).expression as SExpr.Atom).text
         }
-        if (deferredDeclarations.isNotEmpty()) {
-            val commands = output.toList()
-            output.clear()
-            for (index in 0..commands.size) {
-                step()
-                deferredDeclarations[index]?.let(output::addAll)
-                if (index < commands.size) output += commands[index]
-            }
-        }
+        val lookups = completeCongruence(deferredDeclarations)
         val bounds = ArrayList<SExpr>()
         for ((_, names) in identities) {
             val upper = atom((names.size - 1).toString()).expression
@@ -157,7 +151,9 @@ private class SmtGroundFunctionReducer(private val input: SmtReduction, private 
             it is SExpr.SList &&
                 it.polynomialHead() in setOf("check-sat", "check-sat-assuming", "get-model", "exit")
         }
-        output.addAll(if (query < 0) output.size else query, bounds)
+        val firstQuery = if (query < 0) output.size else query
+        output.addAll(firstQuery, bounds)
+        output.addAll(firstQuery + bounds.size, lookups)
         for ((name, function) in functions) {
             step()
             val declaration = function.declaration
@@ -370,27 +366,86 @@ private class SmtGroundFunctionReducer(private val input: SmtReduction, private 
         }
         val result = freshValue(function.declaration.result)
         val resultName = (result.expression as SExpr.Atom).text
-        for (previous in function.applications) {
+        val application = Application(function, argumentNames, resultName, function.applications.size, output.size)
+        if (encodeUninterpreted) applicationOrder += application else emitPairwiseCongruence(application)
+        function.applications += application
+        applications[key] = result
+        return result
+    }
+
+    private fun emitPairwiseCongruence(application: Application) {
+        val argumentNames = application.arguments
+        val result = SExpr.Atom(application.result)
+        for (previousIndex in 0 until application.index) {
             step()
+            val previous = application.function.applications[previousIndex]
             val equalArguments = argumentNames.indices.map { index ->
                 step()
                 expression("=", SExpr.Atom(previous.arguments[index]), SExpr.Atom(argumentNames[index]))
             }
             output += groundCommand("assert", expression("=>", expression("and", *equalArguments.toTypedArray()),
-                expression("=", SExpr.Atom(previous.result), result.expression)))
+                expression("=", SExpr.Atom(previous.result), result)))
         }
-        function.applications += Application(argumentNames, resultName)
-        applications[key] = result
-        return result
+    }
+
+    private fun completeCongruence(deferredDeclarations: Map<Int, List<SExpr>>): List<SExpr> {
+        if (applicationOrder.isEmpty() && deferredDeclarations.isEmpty()) return emptyList()
+        val tables = planFunctionTables()
+        val commands = output.toList()
+        output.clear()
+        var applicationIndex = 0
+        for (index in 0..commands.size) {
+            step()
+            val application = applicationOrder.getOrNull(applicationIndex)
+            if (application != null && application.afterDeclaration == index) {
+                if (application.function !in tables) emitPairwiseCongruence(application)
+                applicationIndex++
+            }
+            deferredDeclarations[index]?.let(output::addAll)
+            if (index < commands.size) output += commands[index]
+        }
+        val lookups = ArrayList<SExpr>()
+        for ((function, table) in tables) {
+            step()
+            val resultSort = function.declaration.result.let { if (it is SmtSort.Uninterpreted) SmtSort.Int else it }
+            val sort = sortExpression(resultSort)
+            table.emit(lookups) { SExpr.Atom(freshName()).also { lookups += groundCommand("declare-const", it, sort) } }
+        }
+        return lookups
+    }
+
+    private fun planFunctionTables(): Map<Function, SmtGroundFunctionTable> {
+        if (applicationOrder.isEmpty() || identities.isEmpty()) return emptyMap()
+        val domains = SmtGroundFunctionDomains(output, identities, cancellation)
+        val tables = LinkedHashMap<Function, SmtGroundFunctionTable>()
+        for (function in functions.values) {
+            val parameters = domains.parameters(function.declaration.parameters) ?: continue
+            val entries = function.applications.associate { application ->
+                step()
+                application.arguments to application.result
+            }
+            val table = SmtGroundFunctionTable.create(parameters, entries, cancellation) ?: continue
+            tables[function] = table
+        }
+        // A table's range follows from the source facts about its representative entries.
+        val ranges = tables.keys.filterTo(HashSet()) { function ->
+            domains.hasDomain(function.declaration.result) && tables.getValue(function).representativeResultsCovered(domains)
+        }
+        val uncovered = HashSet<Function>()
+        for (application in applicationOrder) {
+            step()
+            val function = application.function
+            val table = tables[function] ?: continue
+            if (!table.covers(application.arguments, domains)) uncovered += function
+            else if (function in ranges) domains.markCovered(application.result)
+        }
+        tables.keys.removeAll(uncovered)
+        return tables
     }
 
     private fun freshValue(sort: SmtSort, declarations: MutableList<SExpr> = output): Term {
         step()
-        var name: String
-        do {
-            step()
-            name = "@klause.uf.${nextName++}"
-        } while (!usedNames.add(name))
+        val name = freshName()
         val encodedSort = if (encodeUninterpreted && sort is SmtSort.Uninterpreted) SmtSort.Int else sort
         declarations += groundCommand("declare-const", SExpr.Atom(name), sortExpression(encodedSort))
         privateBindings[name] = if (encodeUninterpreted && sort is SmtSort.Uninterpreted) {
@@ -400,6 +455,15 @@ private class SmtGroundFunctionReducer(private val input: SmtReduction, private 
             FreeSortReconstruction(sort, name)
         } else SmtReconstruction.Scalar(name, sort)
         return atom(name, encodedSort).also { coordinateSorts[it.id] = sort }
+    }
+
+    private fun freshName(): String {
+        var name: String
+        do {
+            step()
+            name = "@klause.uf.${nextName++}"
+        } while (!usedNames.add(name))
+        return name
     }
 
     private fun atom(text: String, sort: SmtSort? = null): Term {
