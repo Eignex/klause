@@ -1,8 +1,8 @@
 plugins {
-    // Pinned once in the root classloader: the Kotlin/Native bundle build service cannot span per-project
-    // classloaders, so subprojects apply the plugins without a version.
-    kotlin("multiplatform") version "2.4.21" apply false
-    kotlin("plugin.serialization") version "2.4.21" apply false
+    // Loaded once in the root classloader: the Kotlin/Native bundle build service cannot span per-project
+    // classloaders. kbuild supplies the Kotlin and serialization plugin versions.
+    id("com.eignex.kmp") apply false
+    kotlin("plugin.serialization") apply false
 }
 
 val koblasJvmArgs = buildList {
